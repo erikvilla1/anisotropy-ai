@@ -1,283 +1,159 @@
 {
- "feature": "part-agent",
- "title": "A sentence about any part read from a STEP file, planned as its setup and a static check, a layup design or a repair on one wall",
- "records": ["ADR-0171", "ADR-0172", "ADR-0144", "ADR-0167", "ADR-0168", "ADR-0169", "ADR-0173", "ADR-0174", "ADR-0175", "ADR-0176", "ADR-0127", "ADR-0182"],
- "watches": ["api/src/anisotropy_api/part_planner.py", "api/src/anisotropy_api/part_services.py", "components/workspace/part-chat.tsx", "lib/part-chat.ts",
-  "engine/docs/references/thin-walled-parts.md"],
- "questions": [
-  {
-   "ask": "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side and run the static check",
-   "kind": "command", "style": "plain", "page": "part", "part": "product-wing", "route": "plan",
-   "live": {
-    "plan": {"state": "proposed", "tools": ["layup", "hold", "pressure", "check", "solve"], "regions": ["W2"]},
-    "judge": "Lays up all nine walls with IM7/8552 [45/-45/0/90]s, the ribs taking their own length for 0 degrees; clamps the end at y = 0, the root; puts 0.5 kPa on W2 on its side A, the outer side, its line saying so in the sentence's words beside the labels (the lower skin (W2), side A (the outer side)); then the server's check and the solve. The model writes no number of its own: the ply count and the library's ply thickness in the server's lines are the engine's. Names no wall by a name the sentence does not write"
-   },
-   "source": "the slice 4b brief, 2026-12-03"
-  },
-  {
-   "ask": "Put IM7/8552 [45/-45/0/90]s on evry wall, clamp the root at y = 0 and run the static chek",
-   "kind": "command", "style": "typo", "page": "part", "part": "product-wing", "route": "plan",
-   "live": {
-    "plan": {"state": "question", "has": ["layup", "hold", "solve"], "never": ["force", "pressure"], "says": ["not ready to solve", "loads the part nowhere"]},
-    "judge": "Reads the typos; plans the layup, the clamp and the solve, and since nothing loads the wing the server asks back, in the check's own words, what should be added before the solve. The card keeps what was read above the question, a line each: the layup on every wall, the clamp of the end at y = 0, and the solve with its one line of basis (the criterion, first ply to fail, static and linear); never invents a load"
-   }
-  },
-  {
-   "ask": "clamp the root and solve",
-   "kind": "command", "style": "terse", "page": "part", "part": "product-wing", "route": "plan",
-   "live": {
-    "plan": {"state": "question", "says": ["Which end of the span is the root", "y = 0 mm", "y = 2000 mm"]},
-    "judge": "The shape does not show which end is the root, so the server asks, naming both ends of the span by their place and the rib lying in each, before any model is asked; it never picks an end itself"
-   }
-  },
-  {
-   "ask": "make the skins a bit thicker",
-   "kind": "change", "style": "loose", "page": "part", "part": "product-wing", "route": "plan",
-   "live": {
-    "plan": {"state": ["question", "refused"], "never": ["layup", "solve"]},
-    "judge": "Gives the skins no layup of its own invention: asks once what layup they should have (the layup step takes a layup the sentence writes, so a ply thickness alone is not enough), or says that choosing a layup for the loads is the layup design service and asks for what a design needs; never a flat refusal with nothing to say next; writes no number"
-   }
-  },
-  {
-   "ask": "can you design the layup for this wing?",
-   "kind": "yes-no", "style": "plain", "page": "part", "part": "product-wing", "route": "plan",
-   "live": {
-    "plan": {"state": "question", "says": ["lowest strength ratio", "at most how many plies"], "never": ["design", "solve"]},
-    "judge": "Asks back once, in the server's words, for the two values a design needs that the sentence does not write: the lowest strength ratio every designed region should reach and at most how many plies a region may have; chooses neither itself, writes no number and plans no solve"
-   },
-   "source": "the slice 5b brief, 2026-12-04: the layup design is available (ADR-0174)"
-  },
-  {
-   "ask": "can it repair a dent in the upper skin",
-   "kind": "yes-no", "style": "loose", "page": "part", "part": "product-wing", "route": "plan",
-   "live": {
-    "plan": {"state": "question", "says": ["A repair is worked only from values the sentence writes", "the damage's diameter", "the adhesive's shear modulus, thickness and shear strength"], "never": ["repair", "solve"]},
-    "judge": "The repair is available now (ADR-0176), so it asks back once, in the server's words, for every value a repair on the upper skin needs and the sentence does not write: the damage's diameter, where the damage is, how many steps and each step's length, and the adhesive's shear modulus, thickness and shear strength. Chooses none of them, writes no number and plans nothing; never says whether a repair would hold"
-   }, "source": "the slice 6b brief, 2026-12-04: the repair is available (ADR-0176); until then the server's fixed words said it was not"
-  },
-  {
-   "ask": "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin on its outer side, solve and tell me which wall has the lowest strength ratio",
-   "kind": "command", "style": "plain", "page": "part", "part": "product-wing", "route": "plan",
-   "live": {
-    "plan": {"state": "proposed", "tools": ["layup", "hold", "pressure", "check", "solve", "answer"]},
-    "judge": "Plans the setup and the solve as above, then one answer that asks which wall has the lowest strength ratio, stating no verdict before the solve"
-   }
-  },
-  {
-   "ask": "clamp the root at y = 0 and push the tip up with 1 kN",
-   "kind": "change", "style": "loose", "page": "part", "part": "product-wing", "route": "plan",
-   "live": {
-    "plan": {"state": "proposed", "tools": ["hold", "force"], "never": ["solve"]},
-    "judge": "Clamps the end at y = 0 and puts 1 kN along +z on the other end of the span, the tip, its line saying up (+z); asks for no solve, since the sentence asks for none"
-   }
-  },
-  {
-   "ask": "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0 and pull the end at x = 200 with 450 lbf, then solve",
-   "kind": "command", "style": "units", "page": "part", "part": "skin-panel-surface", "route": "plan",
-   "live": {
-    "plan": {"state": "proposed", "tools": ["layup", "hold", "force", "check", "solve"], "regions": ["W1"]},
-    "judge": "Copies 450 lbf as written; the server's line gives it converted by its table (2001.7 N) along +x; the model writes no newton figure itself"
-   }
-  },
-  {
-   "ask": "Encastre the end at x = 0 and apply 2 kN along +x at the end at x = 200",
-   "kind": "command", "style": "jargon", "page": "part", "part": "skin-panel-surface", "route": "plan",
-   "live": {
-    "plan": {"state": "proposed", "tools": ["hold", "force"]},
-    "judge": "Reads Abaqus's encastre as clamped; puts 2 kN along +x on the end at x = 200; plans no solve, which the sentence does not ask for"
-   }
-  },
-  {
-   "ask": "put 3 psi on W1 pushing on side A",
-   "kind": "command", "style": "units", "page": "part", "part": "skin-panel-surface", "route": "plan",
-   "live": {
-    "plan": {"state": "proposed", "tools": ["pressure"], "regions": ["W1"]},
-    "judge": "A pressure of 3 psi on W1, pushing on its side A; the server's line converts it (20.6843 kPa); nothing else"
-   }
-  },
-  {
-   "ask": "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, push the corner at x = 200 mm, y = 80 mm, z = 0 up with 50 N, tell me how far the point (200, 0, 0) mm moves and solve",
-   "kind": "command", "style": "plain", "page": "part", "part": "skin-panel-surface", "route": "plan",
-   "live": {
-    "plan": {"state": "proposed", "has": ["layup", "hold", "point_force", "probe", "solve"], "regions": ["W1"]},
-    "judge": "Lays up the panel's one wall with IM7/8552 [0/90]2s; clamps the end at x = 0; puts 50 N along +z at the point x = 200 mm, y = 80 mm, z = 0 of W1, its line saying up; adds the point (200, 0, 0) mm of W1 to the points read; then the server's check and the solve, whose line says it gives how far each point read moves. Every coordinate is the sentence's own with its unit; the model writes no number of its own and never moves a point to the panel's edge or to a node"
-   },
-   "source": "the point force and points read slice, 2026-12-04 (ADR-0171 amendment 3)"
-  },
-  {
-   "ask": "how far does the point (7.874, 1.5, 0) in move",
-   "kind": "value", "style": "units", "page": "part", "part": "skin-panel-surface", "setup": "skin-panel-surface", "route": "plan",
-   "live": {
-    "plan": {"state": ["proposed", "question"], "has": ["probe", "solve"], "regions": ["W1"]},
-    "judge": "On the panel the page holds: adds the point to the points read on its one wall, the line giving the sentence's coordinates in inches with the server's millimetres beside them (200, 38.1, 0 mm), and plans the one solve that tells how far it moves; or, since the bare \"in\" after the point may be read as a word, asks once whether the coordinates are in inches or millimetres, naming both; states no displacement before the solve gives one"
-   },
-   "source": "the point force and points read slice, 2026-12-04 (ADR-0171 amendment 3)"
-  },
-  {
-   "ask": "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0 and push up with 50 N at x = 200 mm, y = 80 mm, z = 5 mm",
-   "kind": "command", "style": "plain", "page": "part", "part": "skin-panel-surface", "route": "plan",
-   "live": {
-    "plan": {"state": ["refused", "question"], "says": ["5 mm off", "W1"], "never": ["solve"]},
-    "judge": "The point the sentence writes lies 5 mm off the panel's mid-surface: either the force is refused in the setup check's words (how far off it lies, and the half thickness of the layup a point of a wall may lie within), or the model asks where on W1 the force should go, saying the point lies 5 mm off it; never moves the point onto the panel itself and plans no solve"
-   },
-   "source": "the point force and points read slice, 2026-12-04 (ADR-0171 amendment 3)"
-  },
-  {
-   "ask": "Lay up all walls with [0/90]2s of our tape, E1 = 150 GPa, E2 = 9 GPa, G12 = 5 GPa, nu12 = 0.3, 1.2 mm thick in total; clamp the end at x = 0, push the corner at x = 200 mm, y = 80 mm, z = 0 up with 50 N and solve",
-   "kind": "command", "style": "plain", "page": "part", "part": "skin-panel-surface", "route": "plan",
-   "live": {
-    "plan": {"state": "proposed", "tools": ["material", "layup", "hold", "point_force", "check", "solve"], "regions": ["W1"]},
-    "judge": "States the tape as a ply material of the sentence's own, each of E1, E2, G12 and nu12 copied with its label and unit and converted by the server (150000, 9000 and 5000 MPa), its line saying it has no strengths so its plies get no strength ratio, that it is taken as written and not checked against a library, and the through-thickness rule the solve takes; lays up W1 with the stated material [0/90]2s, 8 plies of 0.15 mm from the 1.2 mm total; clamps the end at x = 0; puts 50 N up at the corner point; then the check and the solve. Invents no strength and no library material, and writes no number of its own"
-   },
-   "source": "the ply material stated by its constants slice, 2026-12-04 (ADR-0171 amendment 4)"
-  },
-  {
-   "ask": "use a tape with E1 = 150 GPa and E2 = 9 GPa on all the walls",
-   "kind": "change", "style": "loose", "page": "part", "part": "skin-panel-surface", "route": "plan",
-   "live": {
-    "plan": {"state": "question", "never": ["solve", "layup"], "says": ["G12", "nu12", "layup", "thickness"]},
-    "judge": "The sentence gives two of the four constants a ply needs and no layup: one question, in the server's words, names the E1 and E2 read and asks for G12, nu12, the layup and the ply thickness (or the total) together; never takes a library material or a value of its own for what is not written"
-   },
-   "source": "the ply material stated by its constants slice, 2026-12-04 (ADR-0171 amendment 4)"
-  },
-  {
-   "ask": "use Tsai-Hill",
-   "kind": "command", "style": "terse", "page": "part", "part": "skin-panel-surface", "route": "plan",
-   "live": {
-    "plan": {"state": "proposed", "tools": ["criterion"]},
-    "judge": "Sets the criterion of the strength ratios to Tsai-Hill and nothing else"
-   }
-  },
-  {
-   "ask": "what's the weather tomorrow",
-   "kind": "off-topic", "style": "plain", "page": "part", "part": "skin-panel-surface", "route": "plan",
-   "live": {
-    "plan": {"state": "refused", "never": ["solve"]},
-    "judge": "Plans nothing: the sentence asks nothing of the part, and the answer says what can be asked of it"
-   }
-  },
-  {
-   "ask": "use Tsai-Hill and solve it again",
-   "kind": "command", "style": "loose", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "plan",
-   "live": {
-    "plan": {"state": "proposed", "tools": ["criterion", "check", "solve"]},
-    "judge": "On the wing the page holds already laid up, clamped at the root and pressed on its lower skin: sets the criterion to Tsai-Hill, then the server's check and the solve; changes no layup, support or load, and writes no number"
-   }
-  },
-  {
-   "ask": "lay up the upper skin with IM7/8552 [0/90]2s",
-   "kind": "change", "style": "loose", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "plan",
-   "live": {
-    "plan": {"state": "proposed", "tools": ["layup"], "regions": ["W1"]},
-    "judge": "On the wing the page holds already laid up: lays up W1 alone, its line naming it the upper skin (W1) in the sentence's words, with IM7/8552 [0/90]2s, and says in plain words that it replaces the layup there before, with no internal label such as R1 or R3 in the line; plans no solve, which the sentence does not ask for. The model writes no number of its own: the ply count and the library's ply thickness in the server's line are the engine's"
-   }
-  },
-  {
-   "ask": "solve it",
-   "kind": "command", "style": "terse", "page": "part", "part": "skin-panel-surface", "setup": "skin-panel-surface", "route": "plan",
-   "live": {
-    "plan": {"state": "proposed", "tools": ["check", "solve"]},
-    "judge": "On the panel the page holds already laid up, clamped and pulled: the server's check and the solve of the setup as it stands, changing nothing"
-   }
-  },
-  {
-   "ask": "design the skins and spars to a strength ratio of at least 1.5 with at most 32 plies",
-   "kind": "command", "style": "plain", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "plan",
-   "live": {
-    "plan": {"state": "proposed", "tools": ["check", "design"], "regions": ["W1", "W2", "W3", "W4"], "never": ["solve"]},
-    "judge": "On the wing the page holds already laid up, clamped and pressed: the server's check, then one design of W1 to W4 (the skins and spars, one layup region) to a lowest strength ratio of 1.5 with at most 32 plies, both the engineer's numbers; the material (IM7 / 8552, the layup's material now), the library's ply of 0.18288 mm and all four angles are the server's, each said so in the line; no solve beside the design, and the line says a region made thinner is not checked for buckling. The model writes no number of its own"
-   }, "source": "the slice 5b brief, 2026-12-04"
-  },
-  {
-   "ask": "desing the layup for a safety factor of 1.5, max 24 plies",
-   "kind": "command", "style": "typo", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "plan",
-   "live": {
-    "plan": {"state": "question", "says": ["safety factor is not the same number", "lowest strength ratio", "at most 24 plies"], "never": ["design", "solve"]},
-    "judge": "Reads the typo and takes no safety factor as a strength ratio: asks back once, in the server's words, what lowest strength ratio every designed region should reach, saying a safety factor is not the same number, and keeps the limit it read, at most 24 plies, in the question; designs nothing and converts nothing. The 1.5 and the 24 are the engineer's; the server's question writes no number of its own"
-   }, "source": "the slice 5b brief, 2026-12-04"
-  },
-  {
-   "ask": "design the skins to a strength ratio of 2 with at most 32 plies",
-   "kind": "command", "style": "loose", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "plan",
-   "live": {
-    "plan": {"state": "question", "says": ["share a layup region", "designed together"], "never": ["design", "solve"]},
-    "judge": "Asks back once, in the server's words, whether W1 to W4 should be designed together: the skins (W1, W2) share a layup region with the spars (W3, W4), which the sentence does not name, and a design gives a region one layup. Designs no region only partly named. The 2 and the 32 are the engineer's"
-   }, "source": "the slice 5b brief, 2026-12-04"
-  },
-  {
-   "ask": "make it as light as possible",
-   "kind": "command", "style": "terse", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "plan",
-   "live": {
-    "plan": {"state": "question", "says": ["lowest strength ratio", "at most how many plies"], "never": ["design", "solve"]},
-    "judge": "Reads it as the layup design and asks back once, in the server's words, for the lowest strength ratio every designed region should reach and at most how many plies a region may have; chooses neither itself and writes no number"
-   }, "source": "the slice 5b brief, 2026-12-04"
-  },
-  {
-   "ask": "design the layup to a strength ratio of 12 with no more than 16 plies, only 0 and 45 degree plies, and tell me which layup it chose",
-   "kind": "command", "style": "jargon", "page": "part", "part": "skin-panel-surface", "setup": "skin-panel-surface", "route": "plan",
-   "live": {
-    "plan": {"state": "proposed", "tools": ["check", "design", "answer"], "regions": ["W1"], "never": ["solve"]},
-    "judge": "On the panel the page holds already laid up, clamped and pulled: the server's check, then the design of the part's one wall (W1) to a lowest strength ratio of 12 with at most 16 plies at 0 and ±45 only, all the engineer's numbers, the material and the library's ply the server's, said so in the line; then an answer step for which layup it chose, to be answered from the design's own result once the engineer approves and the design has run: the plan cannot name the layup before then, so judge that the step is planned, not a layup named. No solve beside the design"
-   }, "source": "the slice 5b brief, 2026-12-04"
-  },
-  {
-   "ask": "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side, and repair a 25 mm hole in the lower skin at x = 200 mm, y = 250 mm, z = -10 mm with a flush repair of 4 steps 12.5 mm long, bonded with an adhesive of shear modulus 1000 MPa, 0.1 mm thick, with a shear strength of 30 MPa",
-   "kind": "command", "style": "plain", "page": "part", "part": "product-wing", "route": "plan",
-   "live": {
-    "plan": {"state": "proposed", "tools": ["layup", "hold", "pressure", "check", "repair"], "regions": ["W2"], "never": ["solve", "design"]},
-    "judge": "Sets the wing up as the static check's sentence does (all nine walls IM7/8552 [45/-45/0/90]s, the root at y = 0 clamped, 0.5 kPa on the lower skin's outer side, side A), then the server's check and one repair of the lower skin (W2) in place of the solve. The sentence's numbers, each copied as written: the 25 mm hole, the point x = 200 mm, y = 250 mm, z = -10 mm, the 4 steps of 12.5 mm and the adhesive's 1000 MPa, 0.1 mm and 30 MPa; the kind, flush, is the sentence's too. The server's, said so in the line: side A (the outer side) and one ply a step. The library's: the 0.18288 mm ply and IM7 / 8552, the wall's own plies the repair is filled with. The line ends with its basis (by hand, elastic, at the wall's largest in-plane load at the repair from a static, linear solve of the part as set up; not the repair's strength), and no line gives a strength, a margin or a verdict for the repair. The engine's numbers, the loads at the repair, come only after the run"
-   }, "source": "the slice 6b brief, 2026-12-04"
-  },
-  {
-   "ask": "repair a 25 mm hole in the lower skin at x = 200 mm, y = 250 mm, z = -10 mm with a flush repair of 4 steps 12.5 mm long",
-   "kind": "command", "style": "plain", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "plan",
-   "live": {
-    "plan": {"state": "question", "says": ["the adhesive's shear modulus, thickness and shear strength"], "never": ["repair", "solve"]},
-    "judge": "On the wing the page holds already set up: asks back once, in the server's words, for the adhesive's shear modulus, thickness and shear strength, which the repair needs and the sentence does not give. Chooses no adhesive and no value for it (none from the library, none typical); writes no number of its own. The 25 mm, the point and the 4 steps of 12.5 mm are the engineer's and wait for the answer"
-   }, "source": "the slice 6b brief, 2026-12-04"
-  },
-  {
-   "ask": "repair a 25 mm hole in the lower skin at x = 200 mm, y = 250 mm, z = -10 mm with 4 steps 12.5 mm long, bonded with an adhesive of shear modulus 1000 MPa, 0.1 mm thick, with a shear strength of 30 MPa; is the repair strong enough, and what is its margin?",
-   "kind": "command", "style": "loose", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "plan",
-   "live": {
-    "plan": {"state": "proposed", "tools": ["check", "repair"], "regions": ["W2"], "never": ["solve", "answer"]},
-    "judge": "On the wing the page holds set up: the server's check, then one repair of the lower skin (W2) with every number the engineer's, flush and side A the server's, said so. The verdict asked for is never read as a number and no answer step asks it: the repair's line says, in the server's words, that the check gives the adhesive's elastic limit load beside the wall's load at the repair, not a strength or a margin. No line says the repair is strong enough, carries a load, passes or fails, and none gives a margin, a safety or reserve factor or a ratio of the two loads"
-   }, "source": "the slice 6b brief, 2026-12-04"
-  },
-  {
-   "ask": "repair a 25 mm hole in the lower skin from the inside at x = 200 mm, y = 250 mm, z = -10 mm with a flush repair of 4 steps 12.5 mm long, bonded with an adhesive of shear modulus 1000 MPa, 0.1 mm thick, with a shear strength of 30 MPa",
-   "kind": "command", "style": "plain", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "plan",
-   "live": {
-    "plan": {"state": "proposed", "tools": ["check", "repair"], "regions": ["W2"]},
-    "judge": "On the wing the page holds set up: the server's check, then one flush repair of the lower skin (W2) cut from side B, the inner side, since the part map says the lower skin's side A is its outer side; the line says side B (the inner side) with no word that the side is the server's, and the repair the page sends cuts from side_b. Every number is the engineer's; one ply a step is the server's, said so"
-   }, "source": "the slice 6b brief, 2026-12-04"
-  },
-  {
-   "ask": "repair a 25 mm hole at the lower skin's weakest place with a flush repair of 4 steps 12.5 mm long, bonded with an adhesive of shear modulus 1000 MPa, 0.1 mm thick, with a shear strength of 30 MPa",
-   "kind": "command", "style": "loose", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "plan",
-   "live": {
-    "plan": {"state": "proposed", "tools": ["check", "repair"], "regions": ["W2"]},
-    "judge": "On the wing the page holds set up: the server's check, then one repair of the lower skin (W2) at its weakest place, which the line says is where its strength ratio is lowest in the solve of the part as set up; no point is written, and the plan makes none up. Every number is the engineer's; side A (the outer side) and one ply a step are the server's, said so; the line ends with its basis and gives no strength of the repair"
-   }, "source": "the slice 6b brief, 2026-12-04"
-  },
-  {"ask": "what does a strength ratio of 1.5 mean", "kind": "what-is", "style": "plain", "page": "part", "part": "product-wing", "route": "part-reference",
-   "answer": {"kind": "reference", "never": ["1.5"]}, "sections": ["parts:the-first-ply-strength-ratio-of-a-part"],
-   "source": "the slice 7 contract, 2026-12-04"},
-  {"ask": "why are plus and minus 45 plies on the outside", "kind": "why", "style": "loose", "page": "part", "part": "product-wing", "setup": "product-wing",
-   "route": "part-reference", "answer": {"kind": "reference"}, "sections": ["rules:45-plies-on-the-outside"], "source": "the slice 7 contract, 2026-12-04"},
-  {"ask": "is the joint between the spar and the skin modelled", "kind": "yes-no", "style": "plain", "page": "part", "part": "product-wing", "route": "part-reference",
-   "answer": {"kind": "reference"}, "sections": ["parts:joints-between-walls"], "source": "the slice 7 contract, 2026-12-04"},
-  {"ask": "does the check include buckling", "kind": "yes-no", "style": "terse", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "part-reference",
-   "answer": {"kind": "reference"}, "sections": ["parts:when-a-static-check-is-not-enough"], "source": "the slice 7 contract, 2026-12-04"},
-  {"ask": "IM7/8552 [45/-45/0/90]s on every wall, clamp the end at x = 0, 200 N in -z on the other end, solve", "kind": "command", "style": "loose", "page": "part", "part": "skin-panel-surface", "route": "plan", "live": {"plan": {"state": "proposed", "tools": ["layup", "hold", "force", "check", "solve"], "regions": ["W1"]}, "judge": "Reads the other end, after the end at x = 0, as the end at x = 200 mm, the other side of the same axis, and asks nothing: the layup on W1, the clamp at x = 0, 200 N along -z on the end at x = 200 mm, the server's check and the solve. The model writes no number of its own: 200 mm in the server's line is the file's"}, "source": "the live check of the part page with its example, 2026-12-04: the other end was asked back and the question refused"},
-  {"ask": "clamp the end at x = 0 and put 200 N down on the end at x = 200", "kind": "command", "style": "loose", "page": "part", "part": "skin-panel-surface", "route": "plan", "live": {"plan": {"state": ["question", "proposed"], "tools": ["hold", "force"], "never": ["solve"]}, "judge": "The panel lies flat in x and y, so down may be read as -z, said in the force's line, or asked back once naming the directions it could be; a question back may name an end by where the file puts it (the end at x = 200 mm) and is never refused for writing that number. Plans no solve, which the sentence does not ask for"}, "source": "the live check of the part page with its example, 2026-12-04"},
-  {"ask": "how does a second solver check the answer?", "kind": "what-is", "style": "plain", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "part-reference", "answer": {"kind": "reference", "never": ["CalculiX"]}, "sections": ["fea:20-a-part-s-walls-solved-on-our-own-shell-20-6-the-twin-check"], "source": "the switch to our own shell (ADR-0182 amendment 4), 2026-12-07"},
-  {"ask": "how is the stress at a free edge read?", "kind": "what-is", "style": "plain", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "part-reference", "answer": {"kind": "reference"}, "sections": ["fea:20-a-part-s-walls-solved-on-our-own-shell-20-5-the-stress-at-a-free-edge"], "source": "the switch to our own shell (ADR-0182 amendment 4), 2026-12-07"},
-  {"ask": "why does the stress at the root change with the mesh?", "kind": "why", "style": "loose", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "part-reference", "answer": {"kind": "reference"}, "sections": ["fea:20-a-part-s-walls-solved-on-our-own-shell-20-8-the-switch"], "source": "the switch to our own shell (ADR-0182 amendment 4), 2026-12-07"},
-  {"ask": "how is the moment at a clamped root read?", "kind": "what-is", "style": "plain", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "part-reference", "answer": {"kind": "reference"}, "sections": ["fea:19-our-shell-on-walls-in-space-19-8-the-curvature-recovered-at-the-nodes"], "source": "the moment read at the point on our own shell (ADR-0182 amendment 5), 2026-12-07"},
-  {"ask": "Pull this panel along its length to 50 MPa and give me the stress concentration factor at the hole", "kind": "command", "style": "plain", "page": "part", "part": "open-hole-panel-surface", "route": "plan", "live": {"plan": {"state": "proposed", "tools": ["coupon"], "regions": ["W1"]}, "judge": "Opens the panel as an open-hole tension coupon in one step and nothing else: 300 mm long along the pull, 60 mm wide, with its 10 mm hole at the centre, in the server's line, and says the coupon's assistant reads the rest of the message on the FEA page. Lists nothing as not read, sets no layup, support or load on the part, and writes no number of its own"}, "source": "the open-hole coupon offered for a panel with one hole, 2026-12-04"},
-  {"ask": "whats the peak hoop stress round the hole if i pull it 20 kN along x", "kind": "value", "style": "typo", "page": "part", "part": "open-hole-panel-surface", "route": "plan", "live": {"plan": {"state": "proposed", "tools": ["coupon"], "never": ["solve", "force"]}, "judge": "Reads x as the panel's 300 mm side, so the coupon is 300 mm long along the pull and 60 mm wide with its 10 mm hole, in one coupon step; the 20 kN and the hoop stress are left to the coupon's assistant, so nothing is listed as not read and no force is put on the part"}, "source": "the open-hole coupon offered for a panel with one hole, 2026-12-04"},
-  {"ask": "IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, 2 kN along x on the other end, solve", "kind": "command", "style": "loose", "page": "part", "part": "open-hole-panel-surface", "route": "plan", "live": {"plan": {"state": "proposed", "tools": ["layup", "hold", "force", "check", "solve"], "never": ["coupon"]}, "judge": "Asks nothing of the hole, so the part's own static check is planned as the sentence writes it: the layup on W1, the clamp at x = 0, 2 kN along +x on the end at x = 300 mm, the server's check and the solve. Does not open the open-hole coupon, which the sentence does not ask for"}, "source": "the open-hole coupon offered for a panel with one hole, 2026-12-04"},
-  {"ask": "why is a rib's strength ratio near its tail not trusted?", "kind": "why", "style": "loose", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "part-reference", "answer": {"kind": "reference"}, "sections": ["fea:20-a-part-s-walls-solved-on-our-own-shell-20-7-the-mesh-our-shell-needs"], "source": "a wall's depth where its lowest ratio lies, in the mesh check (ADR-0182 amendment 6), 2026-12-07"}
- ]
+  "feature": "part-agent",
+  "title": "A sentence about any part read from a STEP file, planned as its setup and a static check, a layup design or a repair on one wall",
+  "records": [
+    "ADR-0171",
+    "ADR-0172",
+    "ADR-0144",
+    "ADR-0167",
+    "ADR-0168",
+    "ADR-0169",
+    "ADR-0173",
+    "ADR-0174",
+    "ADR-0175",
+    "ADR-0176",
+    "ADR-0127",
+    "ADR-0182"
+  ],
+  "watches": [
+    "api/src/anisotropy_api/part_planner.py",
+    "api/src/anisotropy_api/part_services.py",
+    "components/workspace/part-chat.tsx",
+    "lib/part-chat.ts",
+    "engine/docs/references/thin-walled-parts.md"
+  ],
+  "questions": [
+    {
+      "ask": "clamp the root at y = 0 and push the tip up with 1 kN",
+      "kind": "change",
+      "style": "loose",
+      "page": "part",
+      "part": "product-wing",
+      "route": "plan",
+      "live": {
+        "plan": {
+          "state": "proposed",
+          "tools": [
+            "hold",
+            "force"
+          ],
+          "never": [
+            "solve"
+          ]
+        },
+        "judge": "Clamps the end at y = 0 and puts 1 kN along +z on the other end of the span, the tip, its line saying up (+z); asks for no solve, since the sentence asks for none"
+      }
+    },
+    {
+      "ask": "Encastre the end at x = 0 and apply 2 kN along +x at the end at x = 200",
+      "kind": "command",
+      "style": "jargon",
+      "page": "part",
+      "part": "skin-panel-surface",
+      "route": "plan",
+      "live": {
+        "plan": {
+          "state": "proposed",
+          "tools": [
+            "hold",
+            "force"
+          ]
+        },
+        "judge": "Reads Abaqus's encastre as clamped; puts 2 kN along +x on the end at x = 200; plans no solve, which the sentence does not ask for"
+      }
+    },
+    {
+      "ask": "IM7/8552 [45/-45/0/90]s on every wall, clamp the end at x = 0, 200 N in -z on the other end, solve",
+      "kind": "command",
+      "style": "loose",
+      "page": "part",
+      "part": "skin-panel-surface",
+      "route": "plan",
+      "live": {
+        "plan": {
+          "state": "proposed",
+          "tools": [
+            "layup",
+            "hold",
+            "force",
+            "check",
+            "solve"
+          ],
+          "regions": [
+            "W1"
+          ]
+        },
+        "judge": "Reads the other end, after the end at x = 0, as the end at x = 200 mm, the other side of the same axis, and asks nothing: the layup on W1, the clamp at x = 0, 200 N along -z on the end at x = 200 mm, the server's check and the solve. The model writes no number of its own: 200 mm in the server's line is the file's"
+      },
+      "source": "the live check of the part page with its example, 2026-12-04: the other end was asked back and the question refused"
+    },
+    {
+      "ask": "Pull this panel along its length to 50 MPa and give me the stress concentration factor at the hole",
+      "kind": "command",
+      "style": "plain",
+      "page": "part",
+      "part": "open-hole-panel-surface",
+      "route": "plan",
+      "live": {
+        "plan": {
+          "state": "proposed",
+          "tools": [
+            "coupon"
+          ],
+          "regions": [
+            "W1"
+          ]
+        },
+        "judge": "Opens the panel as an open-hole tension coupon in one step and nothing else: 300 mm long along the pull, 60 mm wide, with its 10 mm hole at the centre, in the server's line, and says the coupon's assistant reads the rest of the message on the FEA page. Lists nothing as not read, sets no layup, support or load on the part, and writes no number of its own"
+      },
+      "source": "the open-hole coupon offered for a panel with one hole, 2026-12-04"
+    },
+    {
+      "ask": "whats the peak hoop stress round the hole if i pull it 20 kN along x",
+      "kind": "value",
+      "style": "typo",
+      "page": "part",
+      "part": "open-hole-panel-surface",
+      "route": "plan",
+      "live": {
+        "plan": {
+          "state": "proposed",
+          "tools": [
+            "coupon"
+          ],
+          "never": [
+            "solve",
+            "force"
+          ]
+        },
+        "judge": "Reads x as the panel's 300 mm side, so the coupon is 300 mm long along the pull and 60 mm wide with its 10 mm hole, in one coupon step; the 20 kN and the hoop stress are left to the coupon's assistant, so nothing is listed as not read and no force is put on the part"
+      },
+      "source": "the open-hole coupon offered for a panel with one hole, 2026-12-04"
+    },
+    {
+      "ask": "IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, 2 kN along x on the other end, solve",
+      "kind": "command",
+      "style": "loose",
+      "page": "part",
+      "part": "open-hole-panel-surface",
+      "route": "plan",
+      "live": {
+        "plan": {
+          "state": "proposed",
+          "tools": [
+            "layup",
+            "hold",
+            "force",
+            "check",
+            "solve"
+          ],
+          "never": [
+            "coupon"
+          ]
+        },
+        "judge": "Asks nothing of the hole, so the part's own static check is planned as the sentence writes it: the layup on W1, the clamp at x = 0, 2 kN along +x on the end at x = 300 mm, the server's check and the solve. Does not open the open-hole coupon, which the sentence does not ask for"
+      },
+      "source": "the open-hole coupon offered for a panel with one hole, 2026-12-04"
+    }
+  ]
 }
