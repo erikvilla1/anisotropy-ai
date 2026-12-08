@@ -70,7 +70,8 @@ async function playWingPlans(page: Page, plan: Record<string, unknown>) {
 }
 
 /** The repair's page with a model reading; `plan` is what planning answers, and the approval waits until the test lets it answer. */
-async function playRepairPlans(page: Page, plan: Record<string, unknown>) {
+async function playRepairPlans(page: Page, plan: Record<string, unknown> | ((asked: number) => Record<string, unknown>),
+  approval: Record<string, unknown> = planner("repair-approve-answered")) {
   const sent = { asked: [] as { ask: string; repair: Record<string, unknown> }[], approved: [] as { repair: Record<string, unknown>; base: string }[],
     reported: [] as Reported[], analyzed: [] as Record<string, unknown>[], swept: 0 };
   let release: () => void = () => undefined;
@@ -84,14 +85,15 @@ async function playRepairPlans(page: Page, plan: Record<string, unknown>) {
     const plans = /^\/v1\/workspace\/repair-plans(?:\/([^/]+))?(\/approve|\/steps\/(\d+))?$/.exec(path);
     if (plans) {
       const [, planId, tail, n] = plans;
-      if (!planId) { sent.asked.push(request.postDataJSON()); return json(route, plan); }
+      const planned = () => (typeof plan === "function" ? plan(sent.asked.length) : plan);
+      if (!planId) { sent.asked.push(request.postDataJSON()); return json(route, planned()); }
       if (tail === "/approve") { // the sweep, its pick, the solve and the bond run inside the request: seconds up to about two minutes
         sent.approved.push(request.postDataJSON());
         await approving;
-        return json(route, planner("repair-approve-answered"));
+        return json(route, approval);
       }
-      if (n) { sent.reported.push({ n: Number(n), ...(request.postDataJSON() as { state: string; note: string | null }) }); return json(route, planner("repair-approve-answered").plan); }
-      return json(route, plan);
+      if (n) { sent.reported.push({ n: Number(n), ...(request.postDataJSON() as { state: string; note: string | null }) }); return json(route, (approval as { plan: unknown }).plan); }
+      return json(route, planned());
     }
     return json(route, { detail: "not in this scenario" }, 404);
   });
@@ -239,6 +241,42 @@ test.describe("pictured", () => {
     await page.setViewportSize({ width: 1440, height: 2400 }); // the done card is taller than the window: the whole of it in one picture
     await card.scrollIntoViewIfNeeded();
     await shoot(card, "repair-plan-done");
+    expect(errors).toEqual([]);
+  });
+
+  test("a repair's sentence of two cases plans the first, and once it has run plans the next with the case done (ADR-0144 amendment 7)", async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    const cases = ["a. shear modulus 150 ksi and shear strength 6 ksi", "b. shear modulus 260 ksi and shear strength 8 ksi"];
+    const first = { ...planner("repair-plan-answered"), cases, case: cases[0] };
+    const approval = planner("repair-approve-answered");
+    const ran = { ...approval, plan: { ...approval.plan, cases, case: cases[0] } };
+    const second = { ...first, id: "00000000-0000-4000-8000-000000000002", case: cases[1] };
+    const { sent, release } = await playRepairPlans(page, (asked) => (asked <= 1 ? first : second), ran);
+    await page.goto("/workspace/repair");
+    const box = page.getByLabel("Message the repair assistant");
+    await expect.poll(() => sent.analyzed.length).toBeGreaterThan(0);
+    await box.fill(first.ask);
+    await box.press("Enter");
+    const chat = page.getByTestId("repair-chat");
+    const card = chat.getByTestId("plan-card").first();
+    await expect(card).toHaveAttribute("data-state", "proposed", { timeout: 15_000 });
+    await expect(card.getByTestId("plan-case")).toHaveText(`Case 1 of 2: ${cases[0]}`);
+    expect(sent.asked.map((a) => ({ ...a, repair: undefined }))).toEqual([{ ask: first.ask, repair: undefined }]);
+    release();
+    await card.getByTestId("plan-approve").click();
+    await expect(card.getByTestId("plan-heading")).toHaveText("Plan done · 5 of 5 steps", { timeout: 30_000 });
+    await expect(card.getByTestId("plan-next-case")).toHaveText("Case 2 of 2 is planned next, below.");
+    // the next case, asked once with the case done and the repair the first case left, shown for its own approval: nothing applied yet
+    await expect(chat.getByTestId("plan-card")).toHaveCount(2, { timeout: 15_000 });
+    const next = chat.getByTestId("plan-card").nth(1);
+    await expect(next).toHaveAttribute("data-state", "proposed");
+    await expect(next.getByTestId("plan-case")).toHaveText(`Case 2 of 2: ${cases[1]}`);
+    expect(sent.asked.map((a) => (a as { cases_done?: string[] }).cases_done)).toEqual([undefined, [cases[0]]]);
+    expect(sent.asked[1].repair).toEqual(approval.repair);
+    await page.waitForTimeout(500);
+    expect(sent.asked).toHaveLength(2); // asked once
+    expect(sent.approved).toHaveLength(1);
     expect(errors).toEqual([]);
   });
 

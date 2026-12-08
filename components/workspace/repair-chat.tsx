@@ -14,6 +14,7 @@ import {
 } from "@/lib/repair-chat";
 import { pointsAtPick } from "@/lib/ask-words";
 import { newKindFlow, repairRuns, type KindFlow } from "@/lib/plan-kinds";
+import { planCase } from "@/lib/plan-steps";
 import { bondWords, CARRIES_IS_NOT_THE_STRENGTH, inSentence, kindOf, LET_GO_IS_NOT_THE_STRENGTH, NOT_THE_STRENGTH, PLIES_NO_ANSWER, pliesProgress, pliesWords, sameRepair, sliceWords,
   type RepairDescription } from "@/lib/repair";
 import { bannedIn, sectionProse as prose } from "@/lib/studio-copy";
@@ -213,8 +214,9 @@ export function RepairChat() {
 
   /** A sentence planned by the API on the repair the page holds (ADR-0144, step 5): a repair is not a kept project, so the description
    * goes with it. With no planner here the sentence is read as before, and the planner is not asked again this session. `said` is the
-   * message as typed, null when a plan is asked again from its card; `ask` is the sentence planned. */
-  async function planFor(said: string | null, ask: string) {
+   * message as typed, null when a plan is asked again from its card; `ask` is the sentence planned; `casesDone`, for the next case of a
+   * sentence of several, the words of each case planned before (ADR-0144 amendment 7). */
+  async function planFor(said: string | null, ask: string, casesDone: readonly string[] = []) {
     const echo = said === null ? null : nextId();
     if (echo !== null) setEntries((list) => [...list, { id: echo, role: "user", text: said! }]);
     const usual = () => {
@@ -225,7 +227,7 @@ export function RepairChat() {
     setPlanning(true);
     let plan: Plan;
     try {
-      plan = await askRepairPlan(apiBaseUrl, ask, live.current.repair);
+      plan = await askRepairPlan(apiBaseUrl, ask, live.current.repair, undefined, casesDone);
     } catch (error) {
       setPlanning(false);
       if (noPlanner(error)) { usual(); return; }
@@ -292,7 +294,11 @@ export function RepairChat() {
                 <div>
                   {e.role === "plan" ? (
                     <RepairPlanCard flow={e.flow} onFlow={(change) => updateFlow(e.id, change)} onApprove={() => void approve(e.id)}
-                      onEdit={() => edit(e.id, e.flow.plan.ask)} onPlanAgain={() => void planFor(null, e.flow.plan.ask)} onUsual={() => answerUsual(e.said)} />
+                      onEdit={() => edit(e.id, e.flow.plan.ask)} onPlanAgain={() => void planFor(null, e.flow.plan.ask, planCase(e.flow.plan)?.done.slice(0, -1))}
+                      onUsual={() => answerUsual(e.said)} onRun={() => { // the next case of a sentence of several, once this one has run (ADR-0144 amendment 7)
+                        const of = planCase(e.flow.plan);
+                        if (of?.next) void planFor(null, e.flow.plan.ask, of.done);
+                      }} />
                   ) : e.role === "problem" ? (
                     <><h4>{e.title}</h4><p className="chat-problem" role="alert" data-testid="plan-failed">{e.text}</p></>
                   ) : (

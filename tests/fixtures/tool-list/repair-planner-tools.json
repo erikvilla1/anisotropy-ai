@@ -1,0 +1,94 @@
+{
+ "about": "The repair planner's tools as its model was shown them on main before they moved into the tool list (ADR-0183 amendment 3), from planner_kinds.repair_view at 189683c: the list must keep showing exactly these.",
+ "tools": [
+  {
+   "name": "describe",
+   "does": "State the repair, or any part of it, as the sentence describes it in values (ADR-0136 amendment 2): its units, whether the patch is flush or bonded on top, the material and plies of the laminate, of the patch and of the cover plies, the steps (how many, the plies in each, their lengths), the hole, the panel, the adhesive and the load. A value the sentence leaves out is kept as the repair holds it; a material stated is a new one, and one typed by its constants states its ply thickness with them.",
+   "takes": {
+    "stated": "one entry for each value: its path on offer, the value as the sentence writes it (a number, a count in digits or a word, a choice by its name on offer, a library material's name as written, or a typed material's name), and the unit written beside a number, or an empty string; a list (a layup's angles, the steps' lengths) is one entry for each item, in order"
+   }
+  },
+  {
+   "name": "set",
+   "does": "Set one quantity of the repair to a value: the step length, the bondline's thickness, the load per unit width, the damage's diameter, the cover plies' overlap or the patch's overlap.",
+   "takes": {
+    "quantity": "the quantity, by name",
+    "value": "the value as the sentence writes it",
+    "unit": "the unit written beside it, or null"
+   }
+  },
+  {
+   "name": "add_steps",
+   "does": "Add steps to the repair, each one more group of plies cut; a patch whose plies are listed needs the angles of the new plies.",
+   "takes": {
+    "count": "how many steps, as written, in digits or a word",
+    "angles": "the angles of the new plies as the sentence writes them, or null"
+   }
+  },
+  {
+   "name": "remove_steps",
+   "does": "Take steps away from the repair.",
+   "takes": {
+    "count": "how many steps, as written, in digits or a word"
+   }
+  },
+  {
+   "name": "set_steps",
+   "does": "Make the number of steps a given number.",
+   "takes": {
+    "count": "the number of steps, as written",
+    "angles": "the angles of any new plies as written, or null"
+   }
+  },
+  {
+   "name": "regroup",
+   "does": "Group the same plies in steps of a given number of plies each.",
+   "takes": {
+    "count": "the plies in each step, as written"
+   }
+  },
+  {
+   "name": "regroup_steps",
+   "does": "Cut the same plies in a given number of equal steps.",
+   "takes": {
+    "count": "the number of steps, as written"
+   }
+  },
+  {
+   "name": "sweep",
+   "does": "Work the repair by hand over a range of one quantity (the step length, the bondline's thickness, the cover plies' or the patch's overlap, or the number of steps the same plies are grouped in). With a load named it picks, by its own rule, the smallest repair whose adhesive is still elastic at that load.",
+   "takes": {
+    "quantity": "the quantity to vary, by name: the step length when the sentence names none",
+    "start": "the range's start as written, or null",
+    "end": "the range's end as written, or null",
+    "unit": "the unit of the range as written, or null",
+    "load": "the load per unit width the adhesive is to stay elastic at, as written, or null",
+    "load_unit": "the unit written beside the load, or null"
+   }
+  },
+  {
+   "name": "use_pick",
+   "does": "Make the repair the sweep's pick, right after the sweep: the pick is the sweep's own, so this step takes no value.",
+   "takes": {}
+  },
+  {
+   "name": "solve",
+   "does": "Solve the slice of the repair as it then stands (a few seconds): its bondline's shear and peel, its plies and what reaches its limit first; after use_pick, the pick held to the load the sweep named.",
+   "takes": {
+    "cut_faces": "whether the adhesive on the cut faces of a flush repair carries load (bonded) or not (open); null for open"
+   }
+  },
+  {
+   "name": "bond",
+   "does": "Follow the repair's bond until it lets go (up to a minute or so): the load where it first softens and where it lets go.",
+   "takes": {}
+  },
+  {
+   "name": "answer",
+   "does": "Answer a question about the result of the sweep, the solve or the bond, from the result's own values, after it.",
+   "takes": {
+    "question": "the engineer's question about the result, in one short sentence"
+   }
+  }
+ ]
+}

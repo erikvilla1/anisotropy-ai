@@ -1820,6 +1820,2208 @@
    "generated": false,
    "words_for": {},
    "takes_for": {}
+  },
+  {
+   "id": "wing.add_plies",
+   "name": "add_plies",
+   "group": "wing",
+   "kind": "changes",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "wing_planner"
+   ],
+   "words": "Add plies of one angle to one part of the wing over a stretch of the half span (the whole span when the sentence names none). A laminate stays symmetric: plies go in pairs, one each side of its middle, or one on each face of a sandwich.",
+   "takes": {
+    "part": "the part, by name",
+    "angle": "the ply angle in degrees, as the sentence writes it",
+    "count": "the plies of the whole laminate as the sentence writes them, in digits or a word",
+    "from": "where along the half span it starts: root, or a percentage of the half span as written; null for the root",
+    "to": "where it ends: tip, or a percentage of the half span as written; null for the tip",
+    "placement": "beside the plies of the same angle, or at the middle of the laminate; null for beside"
+   },
+   "input": null,
+   "route": null,
+   "carries": "add_plies",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "wing.remove_plies",
+   "name": "remove_plies",
+   "group": "wing",
+   "kind": "changes",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "wing_planner"
+   ],
+   "words": "Take plies of one angle out of one part of the wing over a stretch of the half span (the whole span when the sentence names none), the ones nearest the middle, in pairs.",
+   "takes": {
+    "part": "the part, by name",
+    "angle": "the ply angle in degrees, as the sentence writes it",
+    "count": "the plies of the whole laminate as the sentence writes them, in digits or a word",
+    "from": "where along the half span it starts: root, or a percentage of the half span as written; null for the root",
+    "to": "where it ends: tip, or a percentage of the half span as written; null for the tip"
+   },
+   "input": null,
+   "route": null,
+   "carries": "remove_plies",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "wing.analyze",
+   "name": "analyze",
+   "group": "wing",
+   "kind": "starts_run",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "wing_planner"
+   ],
+   "words": "Work the wing as it then stands by the hand calculation: every flight case, its margins, mass, tip deflection and frequencies, in a moment.",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "wing.check",
+   "name": "check",
+   "group": "wing",
+   "kind": "starts_run",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "wing_planner"
+   ],
+   "words": "Run the finite element check of the wing as it then stands, beside the hand calculation: a background job of a minute or so, counted among the day's analyses.",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "wing.answer",
+   "name": "answer",
+   "group": "wing",
+   "kind": "reads",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "wing_planner"
+   ],
+   "words": "Answer a question about the result of the hand calculation or the check, from the result's own values, after it.",
+   "takes": {
+    "question": "the engineer's question about the result, in one short sentence"
+   },
+   "input": null,
+   "route": null,
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "wing.read_wing",
+   "name": "read_wing",
+   "group": "wing",
+   "kind": "reads",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "The wing as the engine reads its file: its title, units, geometry, material and the strengths' basis, each part's half stack (the outer half of a symmetric laminate; a sandwich's is one face) and its zones along the span, the design rule limits and the flight envelope. Read it to say what the wing is before answering about it.",
+   "takes": {},
+   "input": {
+    "properties": {
+     "wing": {
+      "description": "The wing file (.toml) on this machine, by its full path, or example for Anisotropy's example wing",
+      "type": "string"
+     }
+    },
+    "required": [
+     "wing"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/wings/analyze",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "wing.wing_results",
+   "name": "wing_results",
+   "group": "wing",
+   "kind": "reads",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "The wing's hand calculation: whether it passes the flight cases run, what governs and where, each check's lowest margin at ultimate load with its case and place and, for a ply check, its ply's stresses at limit load, the largest tip deflection and twist, the mass and stiffness, the first bending frequency, divergence and aileron reversal, and the cases that wait for inputs. Margins are on the strengths wing_strengths lists.",
+   "takes": {},
+   "input": {
+    "properties": {
+     "wing": {
+      "description": "The wing file (.toml) on this machine, by its full path, or example for Anisotropy's example wing",
+      "type": "string"
+     }
+    },
+    "required": [
+     "wing"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/wings/analyze",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "wing.wing_rules",
+   "name": "wing_rules",
+   "group": "wing",
+   "kind": "reads",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "The design rules judged on each layup of the wing and at each ply drop along the span: the 10 % rule, plies of one angle in a row, balance, symmetry, plies ending at one place, the ply drop ratio and the outside ply over the drop, each met or not with the wing's own sentence, and the limits the wing sets.",
+   "takes": {},
+   "input": {
+    "properties": {
+     "wing": {
+      "description": "The wing file (.toml) on this machine, by its full path, or example for Anisotropy's example wing",
+      "type": "string"
+     },
+     "part": {
+      "anyOf": [
+       {
+        "enum": [
+         "skin",
+         "spar",
+         "cap",
+         "rib"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "skin, spar (the webs), cap (the spar caps) or rib; leave out for every part"
+     }
+    },
+    "required": [
+     "wing"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/wings/analyze",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "wing.wing_strengths",
+   "name": "wing_strengths",
+   "group": "wing",
+   "kind": "reads",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "The ply strengths the wing's margins use: the material, the basis (B-basis from the material's public qualification report, or test means, which are not design values), the dataset, the report, and each strength in the file's stress unit with its basis (B-basis or B-estimate), its value in the report's unit and the report's page and link. Every part uses the one ply material.",
+   "takes": {},
+   "input": {
+    "properties": {
+     "wing": {
+      "description": "The wing file (.toml) on this machine, by its full path, or example for Anisotropy's example wing",
+      "type": "string"
+     }
+    },
+    "required": [
+     "wing"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/wings/analyze",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "wing.search_wing_references",
+   "name": "search_wing_references",
+   "group": "wing",
+   "kind": "reads",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "The sections of Anisotropy's pages a question's words find: the wing's theory and three reference pages written in our own words, design rules for laminates, the test methods behind a strength and allowables, each section ending with its sources. For why, how, a rule's purpose, a test method or a basis. A section explains; its numbers are not the wing's.",
+   "takes": {},
+   "input": {
+    "properties": {
+     "question": {
+      "description": "The engineer's question, in their words",
+      "maxLength": 2000,
+      "minLength": 1,
+      "type": "string"
+     }
+    },
+    "required": [
+     "question"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/workspace/theory-sections",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "wing.preview_wing_change",
+   "name": "preview_wing_change",
+   "group": "wing",
+   "kind": "checks",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Preview a change of plies on the wing, never applied: the engine makes it on a copy of the wing file (splitting the part into zones where it covers a stretch) and works the wing as it is and as changed. Returns the change in one sentence with the stacks it gives, the summary before and after (the lowest margin and where, each check's lowest margin, mass, tip deflection, first bending frequency, the strengths' basis), the design rules of the part changed, and the part's table as changed.",
+   "takes": {},
+   "input": {
+    "properties": {
+     "wing": {
+      "description": "The wing file (.toml) on this machine, by its full path, or example for Anisotropy's example wing",
+      "type": "string"
+     },
+     "action": {
+      "description": "add_plies or remove_plies",
+      "enum": [
+       "add_plies",
+       "remove_plies"
+      ],
+      "type": "string"
+     },
+     "part": {
+      "description": "skin, spar (the webs) or spar_caps",
+      "enum": [
+       "skin",
+       "spar",
+       "spar_caps"
+      ],
+      "type": "string"
+     },
+     "angle": {
+      "description": "The plies' angle in degrees from the span, e.g. 0, 45, -45, 90",
+      "maximum": 180,
+      "minimum": -90,
+      "type": "number"
+     },
+     "count": {
+      "description": "Plies of the whole laminate, both halves: 2 is one each side of the middle (one on each face of a sandwich). Always even",
+      "maximum": 40,
+      "minimum": 2,
+      "type": "integer"
+     },
+     "start": {
+      "default": 0.0,
+      "description": "Where the change starts, as a fraction of the half span from the root: 0 is the root",
+      "exclusiveMaximum": 1,
+      "minimum": 0,
+      "type": "number"
+     },
+     "end": {
+      "default": 1.0,
+      "description": "Where it ends, as a fraction of the half span: 0.4 is 40 % span, 1 the tip",
+      "exclusiveMinimum": 0,
+      "maximum": 1,
+      "type": "number"
+     },
+     "placement": {
+      "default": "beside",
+      "description": "beside: next to the plies of that angle nearest the outside (the default); middle: at the middle of the laminate",
+      "enum": [
+       "beside",
+       "middle"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "wing",
+     "action",
+     "part",
+     "angle",
+     "count"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/wings/changes",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "wing.read_wing_shape",
+   "name": "read_wing_shape",
+   "group": "wing",
+   "kind": "reads",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Read a wing's shape as CAD makes it: each size with the names it is asked by, its unit and its value (the span and the spars' places from the leading edge worked out by the engine), the airfoil, the ribs by number from the root, the spar caps and the zones the plies fill, the parts the shape is built of, the hand calculation's summary, and what the engine, the shape and the hand calculation say of it (judged). Nothing is kept.",
+   "takes": {},
+   "input": {
+    "properties": {
+     "wing": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "additionalProperties": true,
+        "type": "object"
+       }
+      ],
+      "description": "The wing: its wing file (.toml) on this machine by its full path, example for Anisotropy's example wing, or the wing_after a preview_wing_shape_change returned, passed back as it came"
+     }
+    },
+    "required": [
+     "wing"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/wings/shape-map",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "wing.preview_wing_shape_change",
+   "name": "preview_wing_shape_change",
+   "group": "wing",
+   "kind": "checks",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Preview changes to a wing's shape, never applied: a size set, scaled or added to, the airfoil set, a rib added, moved or removed, or the ribs turned on or off, every change made by the engine on a copy of the wing file or none, with the reason for each refused one. Returns the lines of what changed, what the engine, the shape and the hand calculation say of the wing after (judged), the hand calculation's summary before and after, the shape after and the wing after.",
+   "takes": {},
+   "input": {
+    "$defs": {
+     "WingShapeChange": {
+      "additionalProperties": false,
+      "description": "One change to a wing's shape (ADR-0150), as the API's wing shape tools take it.",
+      "properties": {
+       "action": {
+        "description": "set: the size set to value. scale: the size times factor. add: value, signed, added to the size. feature: the ribs turned on (with sizes {\"rib_spacing\": ...}) or off. add_rib: a rib at a place. remove_rib: rib number rib. move_rib: rib number rib to at, or by a signed amount",
+        "enum": [
+         "set",
+         "scale",
+         "add",
+         "feature",
+         "add_rib",
+         "remove_rib",
+         "move_rib"
+        ],
+        "type": "string"
+       },
+       "size": {
+        "anyOf": [
+         {
+          "maxLength": 40,
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For set, scale and add: a size's key as read_wing_shape names it (half_span, span, chord, airfoil, front_spar, rear_spar, front_cap_width, rear_cap_width, rib_spacing)"
+       },
+       "value": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For set: the new size (the airfoil by its NACA name, naca-4412); for add: the amount, negative to take away. As the engineer wrote it"
+       },
+       "unit": {
+        "anyOf": [
+         {
+          "maxLength": 20,
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "The unit the engineer wrote (mm, m, in, ft, or % for a share of the chord or of the half span); leave out for the file's own. Never convert"
+       },
+       "factor": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For scale: the factor above 0 other than 1 (1.2 for 20 % larger, 0.5 for half)"
+       },
+       "feature": {
+        "anyOf": [
+         {
+          "const": "ribs",
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For feature: ribs"
+       },
+       "on": {
+        "anyOf": [
+         {
+          "type": "boolean"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For feature: true to turn the ribs on, false to take them away"
+       },
+       "sizes": {
+        "anyOf": [
+         {
+          "additionalProperties": {
+           "anyOf": [
+            {
+             "type": "number"
+            },
+            {
+             "type": "string"
+            }
+           ]
+          },
+          "maxProperties": 4,
+          "type": "object"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For feature on, on a wing without ribs: {\"rib_spacing\": the spacing the engineer stated, a number}, its unit in unit; none is chosen for them"
+       },
+       "rib": {
+        "anyOf": [
+         {
+          "maximum": 1001,
+          "minimum": 1,
+          "type": "integer"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For remove_rib and move_rib: the rib's number from the root, as read_wing_shape lists it"
+       },
+       "at": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For add_rib and move_rib: the place, a length from the root with unit, or a share of the half span with %"
+       },
+       "by": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For move_rib: a signed amount to move the rib by, toward the tip if positive, with unit"
+       }
+      },
+      "required": [
+       "action"
+      ],
+      "type": "object"
+     }
+    },
+    "properties": {
+     "wing": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "additionalProperties": true,
+        "type": "object"
+       }
+      ],
+      "description": "The wing: its wing file (.toml) on this machine by its full path, example for Anisotropy's example wing, or the wing_after a preview_wing_shape_change returned, passed back as it came"
+     },
+     "changes": {
+      "description": "The changes, made in order",
+      "items": {
+       "$ref": "#/$defs/WingShapeChange"
+      },
+      "maxItems": 24,
+      "minItems": 1,
+      "type": "array"
+     }
+    },
+    "required": [
+     "wing",
+     "changes"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/wings/shape-changes",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.describe",
+   "name": "describe",
+   "group": "repair",
+   "kind": "changes",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "repair_planner"
+   ],
+   "words": "State the repair, or any part of it, as the sentence describes it in values (ADR-0136 amendment 2): its units, whether the patch is flush or bonded on top, the material and plies of the laminate, of the patch and of the cover plies, the steps (how many, the plies in each, their lengths), the hole, the panel, the adhesive and the load. A value the sentence leaves out is kept as the repair holds it; a material stated is a new one, and one typed by its constants states its ply thickness with them.",
+   "takes": {
+    "stated": "one entry for each value: its path on offer, the value as the sentence writes it (a number, a count in digits or a word, a choice by its name on offer, a library material's name as written, or a typed material's name), and the unit written beside a number, or an empty string; a list (a layup's angles, the steps' lengths) is one entry for each item, in order"
+   },
+   "input": null,
+   "route": null,
+   "carries": "describe",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.set",
+   "name": "set",
+   "group": "repair",
+   "kind": "changes",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "repair_planner"
+   ],
+   "words": "Set one quantity of the repair to a value: the step length, the bondline's thickness, the load per unit width, the damage's diameter, the cover plies' overlap or the patch's overlap.",
+   "takes": {
+    "quantity": "the quantity, by name",
+    "value": "the value as the sentence writes it",
+    "unit": "the unit written beside it, or null"
+   },
+   "input": null,
+   "route": null,
+   "carries": "set",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.add_steps",
+   "name": "add_steps",
+   "group": "repair",
+   "kind": "changes",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "repair_planner",
+    "draft"
+   ],
+   "words": "Add steps to the repair, each one more group of plies cut; a patch whose plies are listed needs the angles of the new plies.",
+   "takes": {
+    "count": "how many steps, as written, in digits or a word",
+    "angles": "the angles of the new plies as the sentence writes them, or null"
+   },
+   "input": null,
+   "route": null,
+   "carries": "add_steps",
+   "service": null,
+   "generated": false,
+   "words_for": {
+    "draft": "Steps added to a repair: count; and angles for the new plies where the patch's plies are listed."
+   },
+   "takes_for": {
+    "draft": {}
+   }
+  },
+  {
+   "id": "repair.remove_steps",
+   "name": "remove_steps",
+   "group": "repair",
+   "kind": "changes",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "repair_planner",
+    "draft"
+   ],
+   "words": "Take steps away from the repair.",
+   "takes": {
+    "count": "how many steps, as written, in digits or a word"
+   },
+   "input": null,
+   "route": null,
+   "carries": "remove_steps",
+   "service": null,
+   "generated": false,
+   "words_for": {
+    "draft": "Steps taken away from a repair: count."
+   },
+   "takes_for": {
+    "draft": {}
+   }
+  },
+  {
+   "id": "repair.set_steps",
+   "name": "set_steps",
+   "group": "repair",
+   "kind": "changes",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "repair_planner",
+    "draft"
+   ],
+   "words": "Make the number of steps a given number.",
+   "takes": {
+    "count": "the number of steps, as written",
+    "angles": "the angles of any new plies as written, or null"
+   },
+   "input": null,
+   "route": null,
+   "carries": "set_steps",
+   "service": null,
+   "generated": false,
+   "words_for": {
+    "draft": "A repair's number of steps set: count."
+   },
+   "takes_for": {
+    "draft": {}
+   }
+  },
+  {
+   "id": "repair.regroup",
+   "name": "regroup",
+   "group": "repair",
+   "kind": "changes",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "repair_planner",
+    "draft"
+   ],
+   "words": "Group the same plies in steps of a given number of plies each.",
+   "takes": {
+    "count": "the plies in each step, as written"
+   },
+   "input": null,
+   "route": null,
+   "carries": "regroup",
+   "service": null,
+   "generated": false,
+   "words_for": {
+    "draft": "The repair's plies regrouped so each step has count plies."
+   },
+   "takes_for": {
+    "draft": {}
+   }
+  },
+  {
+   "id": "repair.regroup_steps",
+   "name": "regroup_steps",
+   "group": "repair",
+   "kind": "changes",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "repair_planner",
+    "draft"
+   ],
+   "words": "Cut the same plies in a given number of equal steps.",
+   "takes": {
+    "count": "the number of steps, as written"
+   },
+   "input": null,
+   "route": null,
+   "carries": "regroup_steps",
+   "service": null,
+   "generated": false,
+   "words_for": {
+    "draft": "The repair's plies regrouped into count steps."
+   },
+   "takes_for": {
+    "draft": {}
+   }
+  },
+  {
+   "id": "repair.sweep",
+   "name": "sweep",
+   "group": "repair",
+   "kind": "starts_run",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "repair_planner"
+   ],
+   "words": "Work the repair by hand over a range of one quantity (the step length, the bondline's thickness, the cover plies' or the patch's overlap, or the number of steps the same plies are grouped in). With a load named it picks, by its own rule, the smallest repair whose adhesive is still elastic at that load.",
+   "takes": {
+    "quantity": "the quantity to vary, by name: the step length when the sentence names none",
+    "start": "the range's start as written, or null",
+    "end": "the range's end as written, or null",
+    "unit": "the unit of the range as written, or null",
+    "load": "the load per unit width the adhesive is to stay elastic at, as written, or null",
+    "load_unit": "the unit written beside the load, or null"
+   },
+   "input": null,
+   "route": null,
+   "carries": "sweep",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.use_pick",
+   "name": "use_pick",
+   "group": "repair",
+   "kind": "changes",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "repair_planner"
+   ],
+   "words": "Make the repair the sweep's pick, right after the sweep: the pick is the sweep's own, so this step takes no value.",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "use_pick",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.solve",
+   "name": "solve",
+   "group": "repair",
+   "kind": "starts_run",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "repair_planner"
+   ],
+   "words": "Solve the slice of the repair as it then stands (a few seconds): its bondline's shear and peel, its plies and what reaches its limit first; after use_pick, the pick held to the load the sweep named.",
+   "takes": {
+    "cut_faces": "whether the adhesive on the cut faces of a flush repair carries load (bonded) or not (open); null for open"
+   },
+   "input": null,
+   "route": null,
+   "carries": "solve",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.bond",
+   "name": "bond",
+   "group": "repair",
+   "kind": "starts_run",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "repair_planner"
+   ],
+   "words": "Follow the repair's bond until it lets go (up to a minute or so): the load where it first softens and where it lets go.",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "bond",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.answer",
+   "name": "answer",
+   "group": "repair",
+   "kind": "reads",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "repair_planner"
+   ],
+   "words": "Answer a question about the result of the sweep, the solve or the bond, from the result's own values, after it.",
+   "takes": {
+    "question": "the engineer's question about the result, in one short sentence"
+   },
+   "input": null,
+   "route": null,
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.read_repair",
+   "name": "read_repair",
+   "group": "repair",
+   "kind": "reads",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "The repair as the engine reads its file: its kind (flush in a stepped cut, or a patch bonded on top), units, the laminate and its layup, the damage, the steps, the patch, the cover plies, the adhesive, the panel and the load, with the sizes they work out to (the depth of the cut, the plies removed and left, the patch's and the repair's width). Read it to say what the repair is.",
+   "takes": {},
+   "input": {
+    "properties": {
+     "repair": {
+      "description": "The repair file (.toml) on this machine, by its full path, or example for Anisotropy's example of a flush stepped repair, or example-external for its example of a patch bonded on top",
+      "type": "string"
+     }
+    },
+    "required": [
+     "repair"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/repairs/analyze",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.repair_results",
+   "name": "repair_results",
+   "group": "repair",
+   "kind": "reads",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "The repair's bondline worked by hand: the largest shear stress in the adhesive under the load stated, the step and the end it is at, the force the patch carries at the inner end of each step, and the load at which the adhesive reaches its elastic limit in shear. With solve, the solved slice beside it: the largest shear and peel stress and where, the first ply to reach a strength, and which comes first as the load grows; the adhesive's two strengths; and the working, each limit's relation with the numbers put in as the repair's page writes it (ADR-0160). None of these is the repair's strength or a failure load.",
+   "takes": {},
+   "input": {
+    "properties": {
+     "repair": {
+      "description": "The repair file (.toml) on this machine, by its full path, or example for Anisotropy's example of a flush stepped repair, or example-external for its example of a patch bonded on top",
+      "type": "string"
+     },
+     "solve": {
+      "default": false,
+      "description": "true also solves the slice through the repair (a few seconds): the peel stress, each ply's check and what reaches its limit first. Leave false for the hand calculation alone",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "repair"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/repairs/analyze",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.preview_repair_change",
+   "name": "preview_repair_change",
+   "group": "repair",
+   "kind": "checks",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Preview one change to the repair, never applied: the engine makes it on a copy of the repair file and works the repair by hand as it is and as changed. Returns the change in one sentence and, before and after, the steps, the repair's width, the load, the largest shear stress in the adhesive and where, and the load at the adhesive's elastic limit.",
+   "takes": {},
+   "input": {
+    "properties": {
+     "repair": {
+      "description": "The repair file (.toml) on this machine, by its full path, or example for Anisotropy's example of a flush stepped repair, or example-external for its example of a patch bonded on top",
+      "type": "string"
+     },
+     "action": {
+      "description": "set: one quantity to a value. add_steps, remove_steps: count steps more or fewer. set_steps: the number of steps is count. regroup: the same plies in steps of count plies each. regroup_steps: the same plies cut in count steps",
+      "enum": [
+       "set",
+       "add_steps",
+       "remove_steps",
+       "set_steps",
+       "regroup",
+       "regroup_steps"
+      ],
+      "type": "string"
+     },
+     "quantity": {
+      "anyOf": [
+       {
+        "enum": [
+         "step_length",
+         "bondline",
+         "load",
+         "damage",
+         "cover_overlap",
+         "patch_overlap"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "For set: step_length, bondline (the adhesive's thickness), load (per unit width), damage (its diameter), cover_overlap (a flush repair's cover plies) or patch_overlap (a patch bonded on top)"
+     },
+     "value": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "For set: the value, as the engineer wrote it"
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "maxLength": 20,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The unit the engineer wrote the value in (mm, in, N/mm, lb/in, ...); leave out when none was written and the file's own unit is meant. Never convert"
+     },
+     "count": {
+      "anyOf": [
+       {
+        "maximum": 40,
+        "minimum": 1,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "For the steps' actions: how many steps, or plies per step for regroup"
+     },
+     "angles": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "number"
+        },
+        "maxItems": 40,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "For add_steps or set_steps where the patch's plies are listed: the angles of a new step's plies, in degrees"
+     }
+    },
+    "required": [
+     "repair",
+     "action"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/repairs/changes",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.sweep_repair",
+   "name": "sweep_repair",
+   "group": "repair",
+   "kind": "reads",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Work the repair by hand at every value of one quantity, about 25 of them: each row is a whole repair, with its width, its largest shear stress in the adhesive and the load at the adhesive's elastic limit. With a load, the pick is the smallest repair whose adhesive is still elastic at it (the nearest to the repair as it stands when the quantity leaves the width alone), and that pick is solved as a slice: `check` says what the slice gives and whether it holds the pick. Nothing is applied.",
+   "takes": {},
+   "input": {
+    "properties": {
+     "repair": {
+      "description": "The repair file (.toml) on this machine, by its full path, or example for Anisotropy's example of a flush stepped repair, or example-external for its example of a patch bonded on top",
+      "type": "string"
+     },
+     "quantity": {
+      "description": "What is varied: step_length, bondline (the adhesive's thickness), cover_overlap, patch_overlap, or steps (the same plies cut in every number of steps that divides them)",
+      "enum": [
+       "step_length",
+       "bondline",
+       "cover_overlap",
+       "patch_overlap",
+       "steps"
+      ],
+      "type": "string"
+     },
+     "start": {
+      "anyOf": [
+       {
+        "exclusiveMinimum": 0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The range's first value, with end; leave both out for a fifth of the value to twice it"
+     },
+     "end": {
+      "anyOf": [
+       {
+        "exclusiveMinimum": 0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The range's last value"
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "maxLength": 20,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The unit the range was written in; leave out for the file's own"
+     },
+     "load": {
+      "anyOf": [
+       {
+        "exclusiveMinimum": 0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The load per unit width the adhesive is to stay elastic at, when the engineer names one: the sweep then picks the smallest repair that does"
+     },
+     "load_unit": {
+      "anyOf": [
+       {
+        "maxLength": 20,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The unit the load was written in (N/mm, lb/in, ...); leave out for the file's own"
+     }
+    },
+    "required": [
+     "repair",
+     "quantity"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/repairs/sweeps",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.search_repair_references",
+   "name": "search_repair_references",
+   "group": "repair",
+   "kind": "reads",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "The sections of Anisotropy's pages a question about a bonded repair finds: the theory of the stepped lap and of the solved slice, and the page Bonded repairs, written in our own words, each section ending with its sources. For why, how or what a thing is: why the shear stress peaks at the ends of a step, why a longer step stops helping, peel stress, why the elastic limit is not the strength, what a sweep's pick means. A section explains; its numbers are not the repair's.",
+   "takes": {},
+   "input": {
+    "properties": {
+     "question": {
+      "description": "The engineer's question, in their words",
+      "maxLength": 2000,
+      "minLength": 1,
+      "type": "string"
+     }
+    },
+    "required": [
+     "question"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/workspace/theory-sections",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.read_repair_shape",
+   "name": "read_repair_shape",
+   "group": "repair",
+   "kind": "reads",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Read a repair's shape as CAD makes it: each size with the names it is asked by, its unit and its value; the counts (steps, plies in each step) and the changes that change them; the features its kind may have and which it has; the plies; what the sizes work out to by the engine (the widest cut and the repair across, the cut's depth, the plies cut and left, each step's radius); what the repair cannot have; and what the engine says of the shape (judged). Nothing is computed by you or kept.",
+   "takes": {},
+   "input": {
+    "properties": {
+     "repair": {
+      "description": "The repair file (.toml) on this machine, by its full path, or example for Anisotropy's example of a flush stepped repair, or example-external for its example of a patch bonded on top",
+      "type": "string"
+     }
+    },
+    "required": [
+     "repair"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/repairs/shape-map",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.preview_repair_shape_change",
+   "name": "preview_repair_shape_change",
+   "group": "repair",
+   "kind": "checks",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Preview changes to a repair's shape, never applied: a size set, scaled or added to (the engine works the new size out), steps added, removed or regrouped, or a feature turned on or off, every change made on a copy or none, with the reason for each refused one. Returns the lines of what changed, what the engine says of the shape after (judged) and the shape after.",
+   "takes": {},
+   "input": {
+    "$defs": {
+     "RepairShapeChange": {
+      "additionalProperties": false,
+      "description": "One change to a repair's shape (ADR-0151), as the API's repair shape tools take it.",
+      "properties": {
+       "action": {
+        "description": "set: the size set to value. scale: the size times factor. add: value, signed, added to the size. add_steps, remove_steps: count steps more or fewer. set_steps: the number of steps is count. regroup: the same plies in steps of count plies each. regroup_steps: the same plies in count steps. feature: the feature turned on or off",
+        "enum": [
+         "set",
+         "scale",
+         "add",
+         "feature",
+         "add_steps",
+         "remove_steps",
+         "set_steps",
+         "regroup",
+         "regroup_steps"
+        ],
+        "type": "string"
+       },
+       "size": {
+        "anyOf": [
+         {
+          "maxLength": 40,
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For set, scale and add: a size's key as read_repair_shape names it (panel_length, step_length, damage, ...)"
+       },
+       "value": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For set: the new size; for add: the amount, negative to take away. As the engineer wrote it"
+       },
+       "unit": {
+        "anyOf": [
+         {
+          "maxLength": 20,
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "The unit the engineer wrote (mm, in, ...); leave out for the repair file's own. Never convert"
+       },
+       "factor": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For scale: the factor above 0 other than 1 (1.2 for 20 % larger, 0.5 for half)"
+       },
+       "count": {
+        "anyOf": [
+         {
+          "maximum": 40,
+          "minimum": 1,
+          "type": "integer"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For the steps' actions: how many steps, or plies in each step for regroup"
+       },
+       "angles": {
+        "anyOf": [
+         {
+          "items": {
+           "type": "number"
+          },
+          "maxItems": 40,
+          "minItems": 1,
+          "type": "array"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "The angles of new plies, in degrees, as the engineer stated them: a new step's where the patch's plies are listed, or the cover plies' (lowest first) when they are turned on"
+       },
+       "feature": {
+        "anyOf": [
+         {
+          "enum": [
+           "cover",
+           "strip"
+          ],
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For feature: cover (a flush repair's cover plies) or strip (a patch bonded on top made a band across the panel)"
+       },
+       "on": {
+        "anyOf": [
+         {
+          "type": "boolean"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For feature: true to turn it on, false to turn it off"
+       },
+       "sizes": {
+        "anyOf": [
+         {
+          "additionalProperties": {
+           "type": "number"
+          },
+          "maxProperties": 4,
+          "type": "object"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For the cover turned on: {\"cover_overlap\": how far they reach past the widest cut}, as the engineer stated it"
+       }
+      },
+      "required": [
+       "action"
+      ],
+      "type": "object"
+     }
+    },
+    "properties": {
+     "repair": {
+      "description": "The repair file (.toml) on this machine, by its full path, or example for Anisotropy's example of a flush stepped repair, or example-external for its example of a patch bonded on top",
+      "type": "string"
+     },
+     "changes": {
+      "description": "The changes, made in order",
+      "items": {
+       "$ref": "#/$defs/RepairShapeChange"
+      },
+      "maxItems": 24,
+      "minItems": 1,
+      "type": "array"
+     }
+    },
+    "required": [
+     "repair",
+     "changes"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/repairs/shape-changes",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.list_materials",
+   "name": "list_materials",
+   "group": "materials",
+   "kind": "reads",
+   "fits": [
+    "coupon",
+    "plate",
+    "wing",
+    "repair",
+    "part"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "The materials of Anisotropy's library, each with its dataset, its source's rights class, and whether a coupon setup can name it (the `library` row takes that id). Use material_values for a material's constants.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {},
+    "required": []
+   },
+   "route": {
+    "method": "GET",
+    "path": "/v1/materials",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.material_values",
+   "name": "material_values",
+   "group": "materials",
+   "kind": "reads",
+   "fits": [
+    "coupon",
+    "plate",
+    "wing",
+    "repair",
+    "part"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "The values the engine would use for a library material, in SI units, each with the page of its source.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "material_id": {
+      "type": "string",
+      "description": "A material_id from list_materials, e.g. im7-8552"
+     },
+     "dataset": {
+      "type": "string",
+      "description": "A dataset_id of that material; leave out for its primary dataset"
+     }
+    },
+    "required": [
+     "material_id"
+    ]
+   },
+   "route": {
+    "method": "GET",
+    "path": "/v1/materials/{material_id}",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.laminate_response",
+   "name": "laminate_response",
+   "group": "materials",
+   "kind": "reads",
+   "fits": [
+    "coupon",
+    "plate",
+    "wing",
+    "repair",
+    "part"
+   ],
+   "doors": [],
+   "words": "Work a laminate by classical laminate theory in SI base units, from its ply material, its plies from the bottom face up and its six force and moment resultants per unit width: its A, B and D matrices, its mid-plane strains and curvatures, its stack described and its first ply to fail by each criterion its material's strengths allow.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "unit_system": {
+      "type": "string",
+      "enum": [
+       "SI_BASE"
+      ],
+      "description": "SI_BASE: pascals, metres, N/m and N*m/m"
+     },
+     "material": {
+      "type": "object",
+      "description": "The ply material: {\"library_id\": a library material's id such as im7-8552, \"dataset_id\": one of its datasets, or left out for its primary one} or its constants {\"E1_pa\", \"E2_pa\", \"G12_pa\": in pascals, \"nu12\", \"source_reference\": where they come from}"
+     },
+     "plies": {
+      "type": "array",
+      "description": "The plies from the bottom face up, each {\"angle_deg\": counterclockwise from x to the fibres, \"thickness_m\": in metres}",
+      "items": {
+       "type": "object"
+      }
+     },
+     "loads": {
+      "type": "object",
+      "description": "The six resultants per unit width, every one given, zeros too: {\"Nx\", \"Ny\", \"Nxy\": in N/m, \"Mx\", \"My\", \"Mxy\": in N*m/m}"
+     }
+    },
+    "required": [
+     "unit_system",
+     "material",
+     "plies",
+     "loads"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/laminates/response",
+    "body": {
+     "unit_system": {
+      "from": "unit_system"
+     },
+     "material": {
+      "from": "material"
+     },
+     "plies": {
+      "from": "plies"
+     },
+     "loads": {
+      "from": "loads"
+     }
+    }
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.solve_laminate",
+   "name": "solve_laminate",
+   "group": "materials",
+   "kind": "reads",
+   "fits": [
+    "coupon",
+    "plate",
+    "wing",
+    "repair",
+    "part"
+   ],
+   "doors": [],
+   "words": "Solve a laminate problem stated with each value in the unit it was written in (the ply material from the library or by its constants, the angles from the bottom face up, the ply thickness, the six resultants per unit width and a temperature change when given): everything it determines in the units asked for, the stack described, the strength ratio by each criterion and the answer in words made from those numbers.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "title": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "A title for the problem, when the engineer gives one"
+     },
+     "material": {
+      "type": "object",
+      "description": "The ply material: {\"library\": a library material's id, \"dataset\": one of its datasets or left out, \"strain_limits\": \"from-strengths\" only to ask for maximum strain} or the engineer's own {\"name\", \"E1\", \"E2\", \"G12\": each {\"value\": the number, \"unit\": the unit it was written in}, \"nu12\": a number, \"F1t\", \"F1c\", \"F2t\", \"F2c\", \"F6\": all five strengths or none, \"source\": where the numbers come from, \"alpha1\", \"alpha2\": thermal expansion, together or not at all}"
+     },
+     "layup": {
+      "type": "array",
+      "description": "Every ply's angle in degrees, bottom face first, mirrored plies written out",
+      "items": {
+       "type": "number"
+      }
+     },
+     "layup_notation": {
+      "type": "string",
+      "maxLength": 120,
+      "description": "The layup as the engineer wrote it, such as [0/45/-45/90]s"
+     },
+     "ply_thickness": {
+      "type": "object",
+      "description": "Each ply's thickness, {\"value\": the number, \"unit\": the unit it was written in}; left out only when the library dataset records one"
+     },
+     "loads": {
+      "type": "object",
+      "description": "The six resultants per unit width, every one given, zeros too: {\"Nx\", \"Ny\", \"Nxy\", \"Mx\", \"My\", \"Mxy\"}, each {\"value\": the number, \"unit\": the unit it was written in}"
+     },
+     "f12_star": {
+      "type": "number",
+      "description": "Tsai-Wu's normalised interaction term, only when the engineer gives one"
+     },
+     "delta_T": {
+      "type": "object",
+      "description": "A uniform temperature change, {\"value\": the number, \"unit\": the unit it was written in} (degC, K or degF); the material needs alpha1 and alpha2"
+     },
+     "report_units": {
+      "type": "string",
+      "enum": [
+       "SI",
+       "mm-MPa",
+       "US",
+       "psi"
+      ],
+      "description": "The units the answer is given in"
+     }
+    },
+    "required": [
+     "material",
+     "layup",
+     "loads",
+     "report_units"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/laminates/solve",
+    "body": {
+     "title": {
+      "from": "title"
+     },
+     "material": {
+      "from": "material"
+     },
+     "layup": {
+      "from": "layup"
+     },
+     "layup_notation": {
+      "from": "layup_notation"
+     },
+     "ply_thickness": {
+      "from": "ply_thickness"
+     },
+     "loads": {
+      "from": "loads"
+     },
+     "f12_star": {
+      "from": "f12_star"
+     },
+     "delta_T": {
+      "from": "delta_T"
+     },
+     "report_units": {
+      "from": "report_units"
+     }
+    }
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.laminate_moments_for_curvature",
+   "name": "laminate_moments_for_curvature",
+   "group": "materials",
+   "kind": "reads",
+   "fits": [
+    "coupon",
+    "plate",
+    "wing",
+    "repair",
+    "part"
+   ],
+   "doors": [],
+   "words": "Find the three moments per unit width that hold a laminate at a curvature given, flat when all three are zero, under known in-plane resultants, in SI base units, with its mid-plane strains and a check that solving forward gives the curvature back.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "unit_system": {
+      "type": "string",
+      "enum": [
+       "SI_BASE"
+      ],
+      "description": "SI_BASE: pascals, metres and N/m"
+     },
+     "stacking_order": {
+      "type": "string",
+      "enum": [
+       "bottom_to_top"
+      ],
+      "description": "The plies are listed from the bottom face up; reversing the stack reverses the moments' signs"
+     },
+     "material": {
+      "type": "object",
+      "description": "The ply material: {\"library_id\": a library material's id such as im7-8552, \"dataset_id\": one of its datasets, or left out for its primary one} or its constants {\"E1_pa\", \"E2_pa\", \"G12_pa\": in pascals, \"nu12\", \"source_reference\": where they come from}"
+     },
+     "plies": {
+      "type": "array",
+      "description": "The plies from the bottom face up, each {\"angle_deg\": counterclockwise from x to the fibres, \"thickness_m\": in metres}",
+      "items": {
+       "type": "object"
+      }
+     },
+     "forces": {
+      "type": "object",
+      "description": "The known in-plane resultants per unit width: {\"Nx\", \"Ny\", \"Nxy\": in N/m}"
+     },
+     "prescribed_curvature_per_m": {
+      "type": "array",
+      "description": "[kappa_x, kappa_y, kappa_xy] in 1/m, twist as engineering curvature; [0, 0, 0] holds the laminate flat",
+      "items": {
+       "type": "number"
+      }
+     }
+    },
+    "required": [
+     "unit_system",
+     "stacking_order",
+     "material",
+     "plies",
+     "forces",
+     "prescribed_curvature_per_m"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/laminates/prescribed-curvature",
+    "body": {
+     "unit_system": {
+      "from": "unit_system"
+     },
+     "stacking_order": {
+      "from": "stacking_order"
+     },
+     "material": {
+      "from": "material"
+     },
+     "plies": {
+      "from": "plies"
+     },
+     "forces": {
+      "from": "forces"
+     },
+     "prescribed_curvature_per_m": {
+      "from": "prescribed_curvature_per_m"
+     }
+    }
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.suggest_change",
+   "name": "suggest_change",
+   "group": "materials",
+   "kind": "reads",
+   "fits": [
+    "coupon",
+    "plate"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "The lowest margin of a coupon's or a plate's setup (the criterion that fails first, its R, the ply, its angle and mode, where) and one change to try next, which written rules offer and preview solves judge: plies added at the angle that carries the load, a weak ply turned, or the part made wider. The setup is solved as a preview first, so no result is needed; it needs the layup, the material and the load, and blank sizes are the standard's. Each candidate is solved as a preview on a copy, and the one that raises R the most is offered, or none with the reason. Nothing is applied.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "setup": {
+      "type": "object",
+      "description": "The model as the workspace keeps it: {\"form\": the coupon form's rows by key, each as text (\"length\": \"250\", \"ply_1\": \"0\", ..., one row a ply; a blank size is left to the standard and the software), \"plate\": {\"supports\": [...], \"loads\": [...], \"regions\": [...]}}; a coupon's lists are empty, and a setup_after from preview_shape_change is passed back as it came"
+     }
+    },
+    "required": [
+     "setup"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/workspace/suggestion",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.suggest_wing_change",
+   "name": "suggest_wing_change",
+   "group": "materials",
+   "kind": "reads",
+   "fits": [
+    "wing"
+   ],
+   "doors": [],
+   "words": "One change to try after a wing's result: pairs of plies added to the part of the wing whose check governs, over a stretch from the root, each worked on a copy by the hand calculation, and one offered (the lightest that makes a failing wing pass, else the most margin for each unit of mass added) or none with the reason; nothing is applied.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "wing": {
+      "type": "object",
+      "description": "The wing, as the JSON object of a wing file in the file's own units, as the wing's page keeps it"
+     }
+    },
+    "required": [
+     "wing"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/wings/suggestion",
+    "body": {
+     "wing": {
+      "from": "wing"
+     }
+    }
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.suggest_repair_change",
+   "name": "suggest_repair_change",
+   "group": "materials",
+   "kind": "reads",
+   "fits": [
+    "repair"
+   ],
+   "doors": [],
+   "words": "One change to try after a repair's result: longer steps, one more step, a longer overlap or a thicker bondline (never past 0.25 mm), each worked by hand on a copy, and one offered (past its first limit, the change that carries the load with the smallest repair; elastic, the largest rise) or none with the reason; nothing is applied.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "repair": {
+      "type": "object",
+      "description": "The repair, as the JSON object of a repair file in the file's own units, as the repair's page keeps it"
+     }
+    },
+    "required": [
+     "repair"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/repairs/suggestion",
+    "body": {
+     "repair": {
+      "from": "repair"
+     }
+    }
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.set",
+   "name": "set",
+   "group": "materials",
+   "kind": "changes",
+   "fits": [
+    "coupon",
+    "plate",
+    "wing",
+    "repair"
+   ],
+   "doors": [
+    "draft"
+   ],
+   "words": "Set a size to a value: size, value as written and its unit as written beside it.",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "set",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.scale",
+   "name": "scale",
+   "group": "materials",
+   "kind": "changes",
+   "fits": [
+    "coupon",
+    "plate",
+    "wing",
+    "repair"
+   ],
+   "doors": [
+    "draft"
+   ],
+   "words": "Make a size a share larger or smaller: size and either percent (the percentage as written, with grow true for longer, wider or bigger and false for shorter, narrower or smaller) or times (a multiple as written: a number, or double, twice, triple or half).",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "scale",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.add",
+   "name": "add",
+   "group": "materials",
+   "kind": "changes",
+   "fits": [
+    "coupon",
+    "plate",
+    "wing",
+    "repair"
+   ],
+   "doors": [
+    "draft"
+   ],
+   "words": "Add an amount to a size, or take it away: size, value as written (a minus sign to take away, when the words say shorter, narrower or smaller) and its unit.",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "add",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.feature",
+   "name": "feature",
+   "group": "materials",
+   "kind": "changes",
+   "fits": [
+    "coupon",
+    "plate",
+    "wing",
+    "repair"
+   ],
+   "doors": [
+    "draft"
+   ],
+   "words": "Turn a feature of the template on or off: feature, on, and to turn one on its sizes, each as a size and a value as written, with unit; the repair's cover plies take their angles too.",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "feature",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.add_rib",
+   "name": "add_rib",
+   "group": "materials",
+   "kind": "changes",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "draft"
+   ],
+   "words": "A wing's rib added at a place along the half span: at, as written, with unit (a length from the root, or %).",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "add_rib",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.remove_rib",
+   "name": "remove_rib",
+   "group": "materials",
+   "kind": "changes",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "draft"
+   ],
+   "words": "A wing's rib taken away: rib, its number counted from the root (the root's is 1).",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "remove_rib",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.move_rib",
+   "name": "move_rib",
+   "group": "materials",
+   "kind": "changes",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "draft"
+   ],
+   "words": "A wing's rib moved: rib, and at (where to) or by (how far, signed), with unit.",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "move_rib",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
   }
  ]
 }

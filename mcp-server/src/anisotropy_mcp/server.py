@@ -23,6 +23,7 @@ from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import part_tools, results, tool_list
+from .tool_list import argument, listed
 from .api import Api, ApiRefused
 
 REPO = Path(__file__).resolve().parents[3]
@@ -168,8 +169,10 @@ class ShapeChange(BaseModel):
         _change_field("coupon_plate.preview_shape_change", "ShapeChange", "sizes")))
 
 
-WING_SHAPE = ("The wing: its wing file (.toml) on this machine by its full path, example for Anisotropy's example wing, or the wing_after a "
-              "preview_wing_shape_change returned, passed back as it came")
+WING_SHAPE = argument("wing.read_wing_shape", "wing")  # the wing as the shape tools take it, from the one tool list (ADR-0183)
+PREVIEW_PLIES = "wing.preview_wing_change"  # the list's id of the preview of a change of plies
+# A shape change's fields as the one tool list describes them (its `wing` group, `preview_wing_shape_change`'s input).
+_SHAPE_CHANGE = listed("wing.preview_wing_shape_change")["input"]["$defs"]["WingShapeChange"]["properties"]
 
 
 class WingShapeChange(BaseModel):
@@ -177,25 +180,18 @@ class WingShapeChange(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    action: Literal["set", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib"] = Field(description=(
-        "set: the size set to value. scale: the size times factor. add: value, signed, added to the size. feature: the ribs turned on "
-        "(with sizes {\"rib_spacing\": ...}) or off. add_rib: a rib at a place. remove_rib: rib number rib. move_rib: rib number rib to at, or by "
-        "a signed amount"))
-    size: str | None = Field(default=None, max_length=40, description=(
-        "For set, scale and add: a size's key as read_wing_shape names it (half_span, span, chord, airfoil, front_spar, rear_spar, "
-        "front_cap_width, rear_cap_width, rib_spacing)"))
-    value: float | str | None = Field(default=None, description=(
-        "For set: the new size (the airfoil by its NACA name, naca-4412); for add: the amount, negative to take away. As the engineer wrote it"))
-    unit: str | None = Field(default=None, max_length=20, description=(
-        "The unit the engineer wrote (mm, m, in, ft, or % for a share of the chord or of the half span); leave out for the file's own. Never convert"))
-    factor: float | str | None = Field(default=None, description="For scale: the factor above 0 other than 1 (1.2 for 20 % larger, 0.5 for half)")
-    feature: Literal["ribs"] | None = Field(default=None, description="For feature: ribs")
-    on: bool | None = Field(default=None, description="For feature: true to turn the ribs on, false to take them away")
-    sizes: dict[str, float | str] | None = Field(default=None, max_length=4, description=(
-        "For feature on, on a wing without ribs: {\"rib_spacing\": the spacing the engineer stated, a number}, its unit in unit; none is chosen for them"))
-    rib: int | None = Field(default=None, ge=1, le=1001, description="For remove_rib and move_rib: the rib's number from the root, as read_wing_shape lists it")
-    at: float | str | None = Field(default=None, description="For add_rib and move_rib: the place, a length from the root with unit, or a share of the half span with %")
-    by: float | str | None = Field(default=None, description="For move_rib: a signed amount to move the rib by, toward the tip if positive, with unit")
+    action: Literal["set", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib"] = Field(
+        description=_SHAPE_CHANGE["action"]["description"])
+    size: str | None = Field(default=None, max_length=40, description=_SHAPE_CHANGE["size"]["description"])
+    value: float | str | None = Field(default=None, description=_SHAPE_CHANGE["value"]["description"])
+    unit: str | None = Field(default=None, max_length=20, description=_SHAPE_CHANGE["unit"]["description"])
+    factor: float | str | None = Field(default=None, description=_SHAPE_CHANGE["factor"]["description"])
+    feature: Literal["ribs"] | None = Field(default=None, description=_SHAPE_CHANGE["feature"]["description"])
+    on: bool | None = Field(default=None, description=_SHAPE_CHANGE["on"]["description"])
+    sizes: dict[str, float | str] | None = Field(default=None, max_length=4, description=_SHAPE_CHANGE["sizes"]["description"])
+    rib: int | None = Field(default=None, ge=1, le=1001, description=_SHAPE_CHANGE["rib"]["description"])
+    at: float | str | None = Field(default=None, description=_SHAPE_CHANGE["at"]["description"])
+    by: float | str | None = Field(default=None, description=_SHAPE_CHANGE["by"]["description"])
 
 
 Step = Literal["strain", "stress", "criterion", "loading"]  # the steps of the fea package's working, in order (ADR-0103)
@@ -347,7 +343,7 @@ def by_number(entry: Any) -> Any:
     return {**entry, "element": results.number_of(label)} if isinstance(label, str) else {k: v for k, v in entry.items() if k != "element"}
 
 
-WING = "The wing file (.toml) on this machine, by its full path, or example for Anisotropy's example wing"
+WING = argument("wing.read_wing", "wing")  # a wing file or the example, as the wing's tools take it, from the one tool list (ADR-0183)
 
 
 def wing_text(wing: str) -> str:
@@ -886,8 +882,7 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
 
     @server.tool(annotations=ASKS, structured_output=False)
     def wing_rules(wing: Annotated[str, Field(description=WING)],
-                   part: Annotated[Literal["skin", "spar", "cap", "rib"] | None, Field(description="skin, spar (the webs), cap (the spar caps) or rib; leave "
-                                                                                            "out for every part")] = None) -> str:
+                   part: Annotated[Literal["skin", "spar", "cap", "rib"] | None, Field(description=argument("wing.wing_rules", "part"))] = None) -> str:
         """The design rules judged on each layup of the wing and at each ply drop along the span: the 10 % rule, plies of one angle in a
         row, balance, symmetry, plies ending at one place, the ply drop ratio and the outside ply over the drop, each met or not with the
         wing's own sentence, and the limits the wing sets."""
@@ -911,7 +906,8 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
                              "report recommends no value. Room temperature, dry: hot and wet strengths are not worked."})
 
     @server.tool(annotations=ASKS, structured_output=False)
-    def search_wing_references(question: Annotated[str, Field(min_length=1, max_length=2000, description="The engineer's question, in their words")]) -> str:
+    def search_wing_references(question: Annotated[str, Field(min_length=1, max_length=2000,
+                                                              description=argument("wing.search_wing_references", "question"))]) -> str:
         """The sections of Anisotropy's pages a question's words find: the wing's theory and three reference pages written in our own
         words, design rules for laminates, the test methods behind a strength and allowables, each section ending with its sources. For
         why, how, a rule's purpose, a test method or a basis. A section explains; its numbers are not the wing's."""
@@ -924,15 +920,13 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
     @server.tool(annotations=ASKS, structured_output=False)
     def preview_wing_change(
         wing: Annotated[str, Field(description=WING)],
-        action: Annotated[Literal["add_plies", "remove_plies"], Field(description="add_plies or remove_plies")],
-        part: Annotated[Literal["skin", "spar", "spar_caps"], Field(description="skin, spar (the webs) or spar_caps")],
-        angle: Annotated[float, Field(ge=-90, le=180, description="The plies' angle in degrees from the span, e.g. 0, 45, -45, 90")],
-        count: Annotated[int, Field(ge=2, le=40, description="Plies of the whole laminate, both halves: 2 is one each side of the middle (one on each face "
-                                                             "of a sandwich). Always even")],
-        start: Annotated[float, Field(ge=0, lt=1, description="Where the change starts, as a fraction of the half span from the root: 0 is the root")] = 0.0,
-        end: Annotated[float, Field(gt=0, le=1, description="Where it ends, as a fraction of the half span: 0.4 is 40 % span, 1 the tip")] = 1.0,
-        placement: Annotated[Literal["beside", "middle"], Field(description="beside: next to the plies of that angle nearest the outside (the default); "
-                                                                             "middle: at the middle of the laminate")] = "beside",
+        action: Annotated[Literal["add_plies", "remove_plies"], Field(description=argument(PREVIEW_PLIES, "action"))],
+        part: Annotated[Literal["skin", "spar", "spar_caps"], Field(description=argument(PREVIEW_PLIES, "part"))],
+        angle: Annotated[float, Field(ge=-90, le=180, description=argument(PREVIEW_PLIES, "angle"))],
+        count: Annotated[int, Field(ge=2, le=40, description=argument(PREVIEW_PLIES, "count"))],
+        start: Annotated[float, Field(ge=0, lt=1, description=argument(PREVIEW_PLIES, "start"))] = 0.0,
+        end: Annotated[float, Field(gt=0, le=1, description=argument(PREVIEW_PLIES, "end"))] = 1.0,
+        placement: Annotated[Literal["beside", "middle"], Field(description=argument(PREVIEW_PLIES, "placement"))] = "beside",
     ) -> str:
         """Preview a change of plies on the wing, never applied: the engine makes it on a copy of the wing file (splitting the part into
         zones where it covers a stretch) and works the wing as it is and as changed. Returns the change in one sentence with the stacks it
@@ -1114,7 +1108,8 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
 
     @server.tool(annotations=ASKS, structured_output=False)
     def preview_wing_shape_change(wing: Annotated[str | dict[str, Any], Field(description=WING_SHAPE)],
-                                  changes: Annotated[list[WingShapeChange], Field(min_length=1, max_length=24, description="The changes, made in order")]) -> str:
+                                  changes: Annotated[list[WingShapeChange], Field(min_length=1, max_length=24, description=argument(
+                                      "wing.preview_wing_shape_change", "changes"))]) -> str:
         """Preview changes to a wing's shape, never applied: a size set, scaled or added to, the airfoil set, a rib added, moved or removed,
         or the ribs turned on or off, every change made by the engine on a copy of the wing file or none, with the reason for each refused
         one. Returns the lines of what changed, what the engine, the shape and the hand calculation say of the wing after (judged), the
