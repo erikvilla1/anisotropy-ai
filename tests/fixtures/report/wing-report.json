@@ -1,10 +1,10 @@
 {
  "written": {
-  "id": "ee083e48-d7c9-483f-b3eb-1f4afe7744d5",
-  "project": "67994e80-4aa3-4f35-95e7-25ded9f863d3",
+  "id": "ca54823d-1d52-4af5-a7a4-0e1296f1d08f",
+  "project": "0f754280-ec57-436e-8342-a5bb3ef60244",
   "kind": "wing",
   "title": "Example straight wing",
-  "written_at": "2026-12-08T11:30:41.578421+00:00",
+  "written_at": "2026-12-08T18:39:59.041596+00:00",
   "sections": [
    {
     "key": "problem",
@@ -216,7 +216,7 @@
      },
      {
       "id": "strength_ratio",
-      "label": "Strength ratio of that ply at limit load: the lowest margin is it over the ultimate factor, less one",
+      "label": "Strength ratio of that ply at limit load; the lowest margin is this ratio divided by the ultimate factor, minus one",
       "value": "1.592",
       "unit": ""
      },
@@ -305,8 +305,8 @@
   "model": null,
   "withheld": false,
   "reason": null,
-  "agent_version": "9f2fe5b36f01",
-  "record_sha256": "3e30a44a7a4c2fb3e439ffbf9d0ca580dc3abe5b82c9222858c06f94ccb2a0e5",
+  "agent_version": "82ef2e90f46d",
+  "record_sha256": "ceddec0627d3b97cd0a51c433c1e46fae67a345b9a6c949c83ec6cceeef7d0ad",
   "runs": [
    {
     "what": "hand calculation",
@@ -518,7 +518,7 @@
     {
      "id": "strength_ratio",
      "part": "results",
-     "label": "Strength ratio of that ply at limit load: the lowest margin is it over the ultimate factor, less one",
+     "label": "Strength ratio of that ply at limit load; the lowest margin is this ratio divided by the ultimate factor, minus one",
      "shown": "1.592",
      "value": 1.5917415669748713,
      "unit": "",
@@ -647,13 +647,13 @@
     }
    ]
   },
-  "run_id": "0d301444-0282-4fc7-be70-bdf1eed249bd"
+  "run_id": "26905373-10dc-4da4-9238-9dd668c925c8"
  },
  "listed": [
   {
-   "id": "ee083e48-d7c9-483f-b3eb-1f4afe7744d5",
+   "id": "ca54823d-1d52-4af5-a7a4-0e1296f1d08f",
    "title": "Example straight wing",
-   "written_at": "2026-12-08T11:30:41.578421+00:00",
+   "written_at": "2026-12-08T18:39:59.041596+00:00",
    "writer": "template",
    "withheld": false
   }

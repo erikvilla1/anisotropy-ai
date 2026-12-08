@@ -1,10 +1,10 @@
 {
  "written": {
-  "id": "ab0ea061-f869-4d32-817d-3f335d86cedd",
-  "project": "b5997792-5bf1-48d4-ba6b-c6fc400a0f6d",
+  "id": "754086b9-74f0-423e-98ca-e314fee7047c",
+  "project": "3eef1246-a2e0-4ffc-8f1e-4532ed30bdc9",
   "kind": "coupon",
   "title": "Bracket for the north site",
-  "written_at": "2026-12-08T11:30:43.694449+00:00",
+  "written_at": "2026-12-08T18:40:01.882758+00:00",
   "sections": [
    {
     "key": "problem",
@@ -224,12 +224,12 @@
   "model": null,
   "withheld": false,
   "reason": null,
-  "agent_version": "9f2fe5b36f01",
-  "record_sha256": "d9c5322fbd592648c04ba7a1b5aac72359d5457da58983d4d72848eb98b08cc7",
+  "agent_version": "82ef2e90f46d",
+  "record_sha256": "9c0b949624f7d8ed58dbdc0270237ab0fc460258e0ea289dae49f0394728dcbb",
   "runs": [
    {
     "what": "finite element analysis",
-    "job": "5f558d08-75f5-4d1d-b899-89f44f7b18b9",
+    "job": "8faaf10d-6725-497a-b777-55409dd38513",
     "run": null,
     "finished_at": null
    }
@@ -449,13 +449,13 @@
    "runs": [
     {
      "what": "finite element analysis",
-     "job": "5f558d08-75f5-4d1d-b899-89f44f7b18b9",
+     "job": "8faaf10d-6725-497a-b777-55409dd38513",
      "run": null,
      "finished_at": null
     }
    ]
   },
-  "run_id": "eae1adce-0b03-4a4f-a754-be555b8e6be7"
+  "run_id": "2eb3e917-bcce-43db-bf21-c265b20da45f"
  },
  "refused": {
   "detail": "A report is written from a finished analysis of the model as it stands. Run the analysis, then ask for the report."
