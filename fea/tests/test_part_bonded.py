@@ -197,3 +197,18 @@ def test_the_second_solver_ties_the_bonded_faces_and_agrees_within_its_bonded_li
     assert twin["passed"] and 0.005 < twin["displacement"] <= TWIN_BONDED_MOVED
     assert twin["stress_95th"] <= 0.01
     assert "ties their faces, not their mid-surfaces" in twin["says"]
+
+
+@needs_ccx
+def test_the_second_solver_finds_a_bonded_parts_frequencies_and_buckling_factors_within_the_twins_three_percent(drawn):
+    """The tie written for CalculiX's frequency and buckle steps as for its static one: a doubler over the strip's middle vibrates
+    and buckles in CalculiX within the modes twin's 3 % (1.8 % and 1.3 % measured, its face tie the softer)."""
+    from anisotropy_fea.part_modes import modes_twin_check
+
+    path, mapped = drawn["middle"]
+    shaken = part_solve.solve(path, mapped, bonded_setup(mapped, [], analysis="frequencies", modes=3), element_size_mm=5.0)
+    pressed = part_solve.solve(path, mapped, bonded_setup(mapped, tip_load(mapped, [-100.0, 0.0, 0.0]), analysis="buckling", modes=2),
+                               element_size_mm=5.0)
+    for solved in (shaken, pressed):
+        twin = modes_twin_check(solved)
+        assert twin["run"] and twin["passed"], twin["says"]
