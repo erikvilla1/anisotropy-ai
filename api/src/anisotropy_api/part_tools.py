@@ -81,6 +81,9 @@ SETUP = {"type": "object", "description": (
     "pressure in kilopascals, \"pushes_on\": \"side_a\" or \"side_b\"}], \"probes\": [{\"id\": \"P1\", \"wall\": \"W2\", \"at_mm\": "
     "[x, y, z], \"name\": optional}] only when the engineer asks how far points move or what the stress is at a point (each one reads "
     "the displacement there, every ply's stress and strength ratio on both its faces, the lowest, and the force and moment per width), "
+    "\"paths\": [{\"id\": \"A1\", \"wall\": \"W1\", \"from_mm\": [x, y, z], \"to_mm\": [x, y, z], \"points\": 2 to 201, 21 "
+    "when left out, \"name\": optional}] only when the engineer asks how a value varies along a line (each point along it reads the "
+    "displacement, the lowest strength ratio and the force and moment per width; a point in a hole reads as off the wall), "
     "\"pieces\": [{\"id\": \"C1\", \"wall\": \"W1\", "
     "\"edge\": \"E4\" or \"hole\": \"H2\", \"within_mm\": [[x0, y0, z0], [x1, y1, z1]], the box in the part's axes whose part of the "
     "edge or hole it is (left out, the whole of it), \"name\": optional}] only when the engineer holds or loads part of an edge or a hole "
@@ -137,8 +140,8 @@ TOOLS: tuple[PartTool, ...] = (
         name="solve_part",
         words="Start the static check of a part that read_part read, with a setup that checks ready: one linear static solve of its "
               "walls under the loads stated, a run of minutes that answers a job_id to follow with part_job, and once done the largest "
-              "displacement, at each probe the displacement and every ply's stress through the thickness, each wall's lowest strength "
-              "ratio and the supports' reactions.",
+              "displacement, at each probe the displacement and every ply's stress through the thickness, along each path the "
+              "values at its points, each wall's lowest strength ratio and the supports' reactions.",
         kind="starts_run", service="static_check", method="POST", route="/v1/part-solves",
         input=_input(part_id=PART, setup=SETUP),
         body={"file_base64": {"held": "file", "by": "part_id"}, "part_map": {"held": "map", "by": "part_id"}, "setup": {"from": "setup"}},

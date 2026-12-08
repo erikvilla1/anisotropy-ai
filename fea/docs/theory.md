@@ -959,6 +959,10 @@ A cantilever strip under a force on its tip reads $`M_x = F(L - x)/b`$ at the pr
 
 <!-- code: probe_reading -->
 
+A path (ADR-0198 amendment 1) is a straight line on a wall read the same way at $`n`$ points evenly spaced along it, $`\mathbf{x}_k = \mathbf{a} + \tfrac{k}{n-1}(\mathbf{b} - \mathbf{a})`$, each placed as a probe is. A point no element of the wall comes within a probe's reach of, in a hole or past an edge, is read as off the wall. Along a cantilever under a tip force its moment per width falls as $`F(L - x)/b`$ and its deflection follows $`F x^2 (3L - x)/6EI`$ (`test_part_paths.py`). The points and what they read are computed by `path_places` and `path_reading`.
+
+<!-- code: path_places, path_reading -->
+
 ### 15.6 The supports' reactions
 
 CalculiX expands each S8R shell into a twenty-node brick through the laminate's thickness along each node's normal (the mean of the elements' normals at the node; elements whose normals differ by 20 degrees or more get their own, a knot), holds a clamped node's turning through the brick's nodes above and below it, and prints no reaction moment for a composite shell's node. The forces each element puts on the brick nodes at a support are therefore worked out from its printed stresses, by the brick's own reduced integration, two by two points in the plane and two through each layer:

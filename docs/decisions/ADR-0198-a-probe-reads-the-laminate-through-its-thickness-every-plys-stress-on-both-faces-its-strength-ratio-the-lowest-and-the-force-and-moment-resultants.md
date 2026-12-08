@@ -43,3 +43,19 @@
 
 - A team's file's probe value that differs from Abaqus's or Ansys's at the same point by more than the two programs' own averaging: the element value would need the averaged one beside it.
 - A curved wall where the four points' fibre axes differ enough that blending their stresses in fibre axes departs from blending them in global axes.
+
+## Amendment 1 (2026-12-08): a path, a value along a straight line on a wall
+
+- Status: Proposed; slice F8b of the FEA agent
+- Context: an analyst reads how a value varies along a line (the pull across a section, the moment along a beam, the stress up to a hole) with a path plot. A probe gives one point; asking for twenty probes by hand is not how an engineer asks.
+- Decision:
+  - A setup may state `paths` (at most 20): `{"id": "A1", "wall": "W1", "from_mm": [x, y, z], "to_mm": [x, y, z], "points"?: 2 to 201, 21 without it, "name"?}`. The check refuses a path whose ends are one point or whose points are out of range, and one whose ends are off its wall's plane, as a probe's point.
+  - The solve places each point, evenly spaced from start to end, on the wall's mesh as a probe is (`part_solve.path_places`). A point farther from every element than a probe may lie (in a hole, past an edge) is listed as off the wall, with nothing read; a path with no point on its wall is refused before the solve runs.
+  - Each point on the wall reads, as a probe does (`probe_reading`), its displacement, the laminate's lowest strength ratio there with its ply and face, and the force and moment per width (`part_solve.path_reading`). The path's own lines give its length, its largest displacement and its lowest ratio, each with where along it, and how many points were off the wall. Both shells.
+  - The MCP door's setup words name paths "only when the engineer asks how a value varies along a line"; solve_part names them. The page's planner and the part page do not change.
+  - The panel run the exam answers from gains a path across the middle (`skin-panel-probed.json`), and the FEA exam a question on it.
+- Why: `cd fea && uv run --extra mesh pytest -q tests/test_part_paths.py`: 4 passed (2026-12-08).
+  - Along the cantilever strip under 1 N on its tip, 18 points from x = 20 to 190 mm: Mx = F (L - x) / b within 1 % and the deflection F x^2 (3L - x) / 6EI (EI = b / d11) within 2 % at every point, on both shells; the lowest ratio lies at the root's end.
+  - Across the skin panel at x = 100 mm, 41 points: Nx summed over the width is the 2 kN pull within 1 %. Along its holes' line, the points inside the holes are off the wall and those clear of them on it.
+  - The check refuses a path that starts where it ends, one with 500 points and one off its wall's plane; the solve refuses one that misses its wall.
+- Consequences: the agent can show how a value varies, and where along a line it peaks, from one run. A path follows a straight line; a path along a curved edge or across walls is not yet possible.

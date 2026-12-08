@@ -435,6 +435,31 @@
      "\"stress_MPa\":[22.7558"
     ]
    }
+  },
+  {
+   "ask": "whats the force per width at each point across the middle of the panel, edge to edge, and where is it lowest",
+   "kind": "what-is",
+   "style": "loose",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "setup": "skin-panel-probed",
+   "route": "plan",
+   "mcp": {
+    "tool": "part_job",
+    "context": "part-job",
+    "started_by": "solve_part",
+    "args": {
+     "kind": "solve",
+     "job_id": "example"
+    },
+    "says": [
+     "\"name\":\"Across the middle\"",
+     "\"off_wall\":0",
+     "\"distance_mm\":40.0",
+     "\"N_N_per_mm\":[17.586269",
+     "\"N_N_per_mm\":[26.792951"
+    ]
+   }
   }
  ]
 }

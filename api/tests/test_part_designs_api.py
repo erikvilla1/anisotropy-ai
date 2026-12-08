@@ -492,11 +492,13 @@ def test_a_public_panels_mesh_study_runs_as_a_solve_by_the_real_tools_and_its_fi
 
 # A probe at the middle of the panel, between its holes, where the engineer asks the stress through its thickness (ADR-0198).
 PANEL_PROBE = [{"id": "P1", "wall": "W1", "at_mm": [100.0, 40.0, 0.0], "name": "Middle of the panel"}]
+# And a path across it there, from edge to edge, where the engineer asks how the pull per width varies (ADR-0198 amendment 1).
+PANEL_PATH = [{"id": "A1", "wall": "W1", "from_mm": [100.0, 0.0, 0.0], "to_mm": [100.0, 80.0, 0.0], "points": 9, "name": "Across the middle"}]
 
 
 @pytest.mark.skipif(not READY, reason="the fea environment with Gmsh (uv sync --extra mesh in fea/) and CalculiX are not both installed")
 def test_a_public_panel_solved_with_a_probe_reads_its_plies_through_the_thickness_and_its_fixtures_are_its_answers(tmp_path, monkeypatch):
-    """ADR-0198: the skin panel set up as the page holds it, with a probe at its middle, solved through /v1/part-solves by the solve's own
+    """ADR-0198: the skin panel set up as the page holds it, with a probe at its middle and a path across it there, solved through /v1/part-solves by the solve's own
     tool: the probe reads every ply's stress on both faces and the laminate's resultants there, less than the pull of 2 kN over the
     80 mm width, the middle lying in the holes' shadow (fea/tests/test_part_probes.py sums the section). The MCP server's stand-in answers a solve of that setup with this test's answers
     (`part-probe-running.json`, `part-probe-done.json`, of the setup in `skin-panel-probed.json`), written again with
@@ -518,7 +520,7 @@ def test_a_public_panel_solved_with_a_probe_reads_its_plies_through_the_thicknes
     polls = []
     try:
         answer = client.post("/v1/part-solves", json={"file_base64": encoded, "part_map": page["read"]["map"],
-                                                      "setup": {**page["setup"], "probes": PANEL_PROBE}})
+                                                      "setup": {**page["setup"], "probes": PANEL_PROBE, "paths": PANEL_PATH}})
         assert answer.status_code == 202, answer.text
         deadline = time.monotonic() + 300
         status = answer.json()
@@ -533,10 +535,13 @@ def test_a_public_panel_solved_with_a_probe_reads_its_plies_through_the_thicknes
     probe = status["result"]["probes"][0]
     assert probe["id"] == "P1" and len(probe["plies"]) == 8 and all(len(ply["faces"]) == 2 for ply in probe["plies"])
     assert 0.5 * 2000 / 80 < probe["resultants"]["N_N_per_mm"][0] < 2000 / 80  # in the holes' shadow: the pull runs round them
+    across = status["result"]["paths"][0]
+    assert across["id"] == "A1" and len(across["points"]) == 9 and across["off_wall"] == 0
+    assert across["points"][4]["N_N_per_mm"][0] == pytest.approx(probe["resultants"]["N_N_per_mm"][0], rel=1e-6)  # the probe's point
     running = [poll for poll in polls if poll["state"] == "running"][-1]
-    probed = {"about": "The skin panel as its page holds it, with a probe at its middle: the setup the MCP server's stand-in solves "
+    probed = {"about": "The skin panel as its page holds it, with a probe at its middle and a path across it there: the setup the MCP server's stand-in solves "
                        "into part-probe-running.json and part-probe-done.json (ADR-0198)", "read": {"map": page["read"]["map"]},
-              "setup": {**page["setup"], "probes": PANEL_PROBE}}
+              "setup": {**page["setup"], "probes": PANEL_PROBE, "paths": PANEL_PATH}}
     for name, body in (("skin-panel-probed.json", probed), ("part-probe-running.json", running), ("part-probe-done.json", status)):
         ours = fixed(body)
         path = PAGES / name
