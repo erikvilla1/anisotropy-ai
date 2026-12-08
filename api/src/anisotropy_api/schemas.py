@@ -2801,6 +2801,24 @@ class StageChangeIn(Contract):
     change: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
 
 
+class RepairAdvanceIn(Contract):
+    """A repair's request asked for its next step (ADR-0191 amendment 10), with the repair's description as the page holds it now: the
+    stage is planned on it, as a repair's plan is."""
+
+    repair: dict[str, Any]
+
+    @model_validator(mode="after")
+    def stated(self) -> Self:
+        repair_stated(self.repair)
+        return self
+
+
+class RepairStageChangeIn(RepairAdvanceIn):
+    """What the engineer wants changed in a repair's stage that waits for approval, with the description as the page holds it now."""
+
+    change: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
+
+
 class AdvanceReceipt(Contract):
     """What a request's next step was asked on, as its run record keeps it: the request and the stage it stood at."""
 
@@ -2842,8 +2860,8 @@ class AgentRequestOutput(Contract):
     how many calls to the model it has made of the most it may, and how many planned requests the person has left today."""
 
     id: str
-    kind: Literal["coupon", "plate", "wing"]
-    project: str
+    kind: Literal["coupon", "plate", "wing", "repair"]
+    project: str | None  # none for a repair's request: a repair is no kept project
     ask: str
     state: Literal["staged", "working", "waiting", "question", "refused", "unavailable", "capped", "done", "stopped"]
     stages: list[StageOutput]
