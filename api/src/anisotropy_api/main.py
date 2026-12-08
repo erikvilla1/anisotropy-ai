@@ -4814,7 +4814,8 @@ def workspace_assistant(request: Request) -> AssistantInfo:
     proposes = assistant.name != "template"
     model = getattr(assistant, "model", None) if proposes else None
     return AssistantInfo(proposes=proposes, provider=assistant.name if proposes else None, model=model,
-                         checked=None if model is None else model in CHECKED_MODELS)
+                         checked=None if model is None else model in CHECKED_MODELS,
+                         stages=proposes and bool(getattr(getattr(request.app.state, "settings", None), "orchestrator", False)))
 
 
 @app.get("/v1/coupon-tests", response_model=CouponTests)

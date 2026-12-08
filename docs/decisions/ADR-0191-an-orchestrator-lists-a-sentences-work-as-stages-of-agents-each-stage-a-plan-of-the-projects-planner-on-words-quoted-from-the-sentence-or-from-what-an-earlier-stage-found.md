@@ -68,3 +68,15 @@
 
 **Evidence.** `cd api && uv run pytest -q tests/test_orchestrator_bank.py`: 41 passed. `uv run --project api python scripts/assistant-live.py --features orchestrator --dry-run`: 37 questions, about $0.42 on the high side in a batch. No real-model run yet: UNVERIFIED what the model makes of the bank; the switch stays off until a run's report is read.
 
+## Amendment 2, 2026-12-08 (the stage card on the wing's page, behind the same switch; the look confirmed by the founder, the build not yet)
+
+**Context.** The founder chose "Yes, as proposed" for the workspace's proposal on 2026-12-07 (one assistant, the plan card becomes the stage card, steps under the agents' names, one approval per stage that changes the model, none for a stage that only reads). The API of this record had no page.
+
+**Options.** (1) A new chat for requests: rejected, the proposal keeps one chat. (2) The page tries the requests route on every sentence and falls back on a 404: rejected, a sentence the page's patterns answer today would cost a call and a wait where the switch is off. (3) Chosen: `GET /v1/workspace/assistant` says whether a sentence is worked as stages here (`stages`: a model reads and the switch is on); only then does the wing's chat send to the requests route, and only a sentence a planner would take or one that is work for several stages (`asksWingStages`: more than one clause, one a change of plies or a change left to the engine, another a run, an answer or a change). Everything else, and everything where `stages` is false, is read exactly as before.
+
+**Decision.** `lib/agent-requests.ts` reads the API's answers and makes its three calls; `components/workspace/stage-card.tsx` draws the request on the plan card's frame: "Stage n of m", each stage under its agents' names with its one line, what a reading stage found in the engine's words with "Read only: nothing was changed", and a working stage's plan inside its row (the wing's own plan card, its steps under the agents' names from `step_agents`, one "Approve this stage"). The chat asks for one step at a time until a plan waits or the request ends, approves through the plan's own route, and asks the request to close a stage once the plan's last step is reported. A sentence the orchestrator cannot list is planned or read as before.
+
+## As built (2026-12-08, amendment 2)
+
+Built on the wing's page only. Not yet built from the approved proposal: the proposed change drawn dashed on the model and on the tree's row with the agent's name, "Change" on a waiting stage (the card has the plan's Edit), the coupon's and the plate's pages, and one page from shape to report. Evidence: `npx tsx --test tests/agent-requests.test.ts` 4 pass; `BROWSER_CHANNEL=chromium npx playwright test tests/browser/stage-card.spec.ts` 2 passed (the request end to end against the API's own answers, `tests/fixtures/orchestrator/wing-request.json`, written by `api/tests/test_orchestrator.py`; and no request asked where `stages` is false); `tests/browser/plan-kinds.spec.ts` 5 passed unchanged. No real model has driven the card: UNVERIFIED.
+
