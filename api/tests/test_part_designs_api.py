@@ -422,7 +422,7 @@ def test_a_public_panel_is_designed_as_a_job_by_the_real_tools_and_the_pages_fix
     assert status["state"] == "done", (status["problem"], status["message"])
     result = status["result"]
     assert result["schema"] == "anisotropy.part-design.v1" and result["state"] == "designed" and result["setup_check"] == "ready"
-    assert [r["chosen"]["stack"] for r in result["regions"]] == ["[45/-45/0/90/0]s"] and result["regions"][0]["meets_target"] is True
+    assert [r["chosen"]["stack"] for r in result["regions"]] == ["[45/-45/0/0/90/0]s"] and result["regions"][0]["meets_target"] is True
     assert status["stages"] == STAGES and status["stages_done"][:3] == ["check", "mesh", "solve 1"]
     running = [poll for poll in polls if poll["state"] == "running" and poll["stage"] and poll["stage"].startswith("solve")][-1]
     job = app.state.coupon_jobs.get(uuid.UUID(status["job_id"]))
