@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Fields } from "../lib/studio-api";
-import { answerOf, answerStat, extremeRows, heldOf, heldSentence, outsideWhere, peaksNote, peakWhere } from "../lib/studio-answer";
+import { answerOf, answerStat, extremeRows, holeEdgeStat, heldOf, heldSentence, outsideWhere, peaksNote, peakWhere } from "../lib/studio-answer";
 import { firstMeshOf, verificationOf } from "../lib/studio-copy";
 
 // The answer card reads what the package wrote (ADR-0085); the fixtures are the package's own output (`studio_tool.py fixtures`).
@@ -200,4 +200,26 @@ test("a run's study of the hole's rows says in one line how many meshes it tried
   assert.equal(verificationOf("57 of 57 recorded values agree with CalculiX", null, true, firstMeshOf(studied(true).summary))!.line,
     "Checked by a second solver on the first mesh round the hole (64 nodes), not the finer one the answer is on");
   assert.equal(firstMeshOf(fields.summary), null);
+});
+
+test("with no failure criterion an open-hole run gives the peak stress at the hole it settled, says it is a stress that settled, and where it did not settle that it is not known from this mesh (ADR-0030 amendment 14)", () => {
+  const print = (value: number) => String(Number(value.toPrecision(4)));
+  const fields = fixture("studio");
+  const series = [{ nodes: 64, rings: 12, elements: 10556, factor: 2127.8 }, { nodes: 96, rings: 18, elements: 13052, factor: 2207.6 },
+    { nodes: 144, rings: 27, elements: 17516, factor: 2250.8 }];
+  const studied = (settled: boolean) => ({ ...fields, summary: { ...fields.summary, verdict: null, fpf: {}, fpf_gauge: {},
+    hole_edge: { value: 2250.8, element: 17000, label: "Coupon-1.17001", xy: [2.5, 150.0] },
+    hole_study: { on: "peak", settled, left: settled ? 0.004 : 0.0071, mark: 0.005, rows: { nodes: 144, rings: 27, elements: 17516 },
+      first: { nodes: 64, rings: 12, elements: 10556 }, meshes: 3, at_the_limit: !settled, most: 40000, series } } }) as Fields;
+  assert.equal(answerStat(studied(true), print), null); // no criterion, no verdict
+  const settled = holeEdgeStat(studied(true), print)!;
+  assert.deepEqual(settled, { value: "2251", unit: fields.labels.stress, notKnown: false,
+    line: "The mesh round the hole was refined until the peak stress at the hole settled: 3 meshes, from 64 to 144 nodes round it, within an estimated 0.4 %." });
+  const open = holeEdgeStat(studied(false), print)!;
+  assert.equal(open.notKnown, true);
+  assert.equal(open.line, "The mesh round the hole was refined to the finest the element limit allows (3 meshes, from 64 to 144 nodes round it) and the peak stress at the hole did not settle, so it is not known from this mesh.");
+  // a quick solve has no study: the value alone, which the preview's own words qualify
+  const quick = { ...studied(true), summary: { ...studied(true).summary, hole_study: null } } as Fields;
+  assert.deepEqual(holeEdgeStat(quick, print), { value: "2251", unit: fields.labels.stress, notKnown: false, line: null });
+  assert.equal(holeEdgeStat(fields, print), null); // a result with a verdict leads with it
 });
