@@ -33,6 +33,15 @@ test("the start box drafts only with a model reading; otherwise it opens the wor
   assert.deepEqual(routeWorkspace("What is a mesh convergence study?", MODEL), { route: "workspace-pick" });
 });
 
+test("a bonded joint is no template's: its panel is not drafted as a plate, and FEA opens with the sentence for the joint's page (ADR-0184 amendment 3)", () => {
+  const joint = "a titanium strap bonded to a carbon panel with a 3-step lap joint, 250 N/mm";
+  assert.equal(draftPart(joint, true), null);
+  assert.deepEqual(routeWorkspace(joint, MODEL), { route: "workspace-open", target: "fea" });
+  assert.deepEqual(routeWorkspace(joint, { modelReads: false, plates: true }), { route: "workspace-open", target: "fea" });
+  assert.deepEqual(routeWorkspace("what is a double lap joint?", MODEL), { route: "workspace-open", target: "fea" }, "the FEA assistant answers it");
+  assert.equal(draftPart("a stepped lap over the damage of a 30 mm hole, 4 steps", true), "repair", "a repair's words win");
+});
+
 test("a proposed draft is read into the template, its typed changes in order and the words FEA is given", () => {
   const plan = fixture("draft-proposed.json");
   assert.equal(plan.kind, "draft");
