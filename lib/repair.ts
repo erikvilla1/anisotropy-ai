@@ -565,7 +565,7 @@ export function pliesFinerLine(job: RepairPliesJob, finer: RepairPliesJob): { al
   return { alert: false, text: pliesWords(job.report, finer.report).mesh };
 }
 
-const CRACK_WORDS: Record<PliesCrack, string> = { fibre_tension: "broken across the fibres", fibre_compression: "crushed along the fibres", matrix: "cracked along the fibres" };
+export const CRACK_WORDS: Record<PliesCrack, string> = { fibre_tension: "broken across the fibres", fibre_compression: "crushed along the fibres", matrix: "cracked along the fibres" };
 /** A ply by its part, its number and its angle, as the slice names its plies: "Laminate ply 4 (90°)". */
 export function plyName(place: PliesPlace): string {
   const part = place.kind === "parent" ? "Laminate" : place.kind === "patch" ? "Patch" : "Cover";

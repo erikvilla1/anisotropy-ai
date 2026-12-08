@@ -11,7 +11,7 @@ import { aboutAnswer, checkTitle, unreadWords } from "../../lib/chat-about";
 import { modelFileAnswer } from "../../lib/model-file";
 import { EMPTY_PART_SETUP, MODEL_FILE_LABELS } from "../../lib/studio-api";
 import { answerResultQuestion, comparisonNote, describeElement, elementWhere, extremeLines, extremesNote, RESULT_COLUMNS, questionFrom, resultOffer, resultUnit, thresholdVerdict, valueLines, type ResultQuestion } from "../../lib/result-question";
-import { confirmsFailure, contradictsFailure, decidesNote, failureAnswer, failureLines, failureVerdict, marginNote } from "../../lib/result-failure";
+import { confirmsFailure, contradictsFailure, decidesNote, failureAnswer, failureLines, failureVerdict, marginNote, missingLine } from "../../lib/result-failure";
 import { summaryAnswer } from "../../lib/result-summary";
 import { isConditionOrLoad, termLines } from "../../lib/fea-terms";
 import { workingFor } from "../../lib/result-working";
@@ -500,7 +500,7 @@ export function pageAnswer(text: string, s: Scene, routed: ChatRoute): Said {
       const held = found.row.held ? [found.row.held] : [];
       // and an answer beside a hole that is not known from its mesh says why, under the held edge (ADR-0030 amendments 12 and 13)
       // a criterion asked that the result does not hold is said so under the card (coupon-chat.tsx, `chat-failure-missing`)
-      const missing = found.missing ? [`${found.missing} is not in this result, so the governing criterion is shown.`] : [];
+      const missing = found.missing ? [missingLine(found.missing)] : [];
       const facts = [...held, ...(lines.notKnown ? [lines.notKnown] : []), lines.facts.join(" · "), ...(margin ? [margin] : []), ...(decides ? [decides] : []), ...missing];
       if (confirmed) return said("failure", "Yes", [lines.confirmed!, ...facts], data);
       // as failureMessage in coupon-chat.tsx: a loading stated back wrongly is answered No, "does it fail?" opens with Yes or No

@@ -348,6 +348,24 @@ test("the patch analysis is answered, its largest shear marked on the 3D repair,
   await expect(peak.getByTestId("repair-chat-heading")).not.toHaveText(title);
 });
 
+test("the plies' largest stress and the first ply are answered as a ply's and marked on that ply of the 3D repair (ADR-0136 amendment)", async ({ page }) => {
+  await playRepairs(page);
+  await page.goto("/workspace/repair");
+  const model = page.getByTestId("repair-model");
+  await expect(model).toHaveAttribute("data-drawn", "true");
+  const hand = await ask(page, "Give me the patch analysis");
+  await hand.getByTestId("repair-chat-solve").click();
+  await expect(model).toHaveAttribute("data-source", "slice");
+  const part = page.getByTestId("repair-part");
+  const plies = await ask(page, "whats the largest stress in the plies");
+  await expect(plies.getByTestId("repair-chat-heading")).toHaveText("13.92 MPa tension across the fibres, laminate ply 6 (−45°)");
+  await expect(part).toHaveAttribute("data-part", SOLVE.report.first_ply.name);
+  await page.getByTestId("repair-part-close").click();
+  const first = await ask(page, "where is the max stress and how big is it?");
+  await expect(first.getByTestId("repair-chat-heading")).toContainText("by hand");
+  await expect(part).toHaveAttribute("data-part", SOLVE.report.bond.peak_shear.part);
+});
+
 test("the repair's limits are worked out one tap under the answer, the slice's with the hand calculation beside it (ADR-0160)", async ({ page }) => {
   await playRepairs(page);
   await page.goto("/workspace/repair");
