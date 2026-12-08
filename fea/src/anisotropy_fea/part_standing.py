@@ -27,7 +27,7 @@ The checks, in the order they are said:
   when none that does lies beside a wall's lowest strength ratio (said all the same); otherwise a warning on the walls whose lowest
   strength ratio lies beside one. `not run` on a result that holds none.
 - `second solver`: the result's twin check (`part_shell.twin_check`): pass, warn where the two differ, `not run` with why, or `not run`
-  where CalculiX answered (a part with a hole: no second solver yet).
+  where CalculiX answered (a part with a hole, or solved as solid layers: no second solver yet).
 - `singular point`: a wall's lowest strength ratio lies within `NEAR_ELEMENTS` elements of a point force, an end of a held edge, or an
   edge where walls meet at an angle. A stress there rises each time the mesh is refined (a point load, the corner of a support, a sharp
   joint): the value is the mesh's, not the part's. It warns, and names the place; reading a short distance away is the agent's skill (S3).
@@ -37,6 +37,9 @@ The checks, in the order they are said:
   as it stretches and a linear answer can read high. Either warns, naming the large deflection solve as the check.
 - `shell`: a wall less than `part_reading.THICK_SPAN` times as wide as its laminate is thick warns: a shell holds its shear through the
   thickness to one fixed share.
+  A part solved as solid layers (ADR-0200) has no shell: `bricks through the plies` instead, the result's own check, a warning where
+  its bricks are too long for the stresses between plies, which never counts against the answer (its displacements and its plies'
+  own stresses stand).
 - `hand value` and `solver warnings`: `not run`, with why (no hand value for a general part yet; the solvers' warnings are not read yet).
 
 Nothing here computes a stress or a strength ratio (ADR-0001): every number is the result's, the map's or the setup's, and the distances
@@ -60,12 +63,14 @@ BALANCE = ("equilibrium", "moment equilibrium")
 MESH_CHECK = "mesh at small features"
 HOLE_CHECK = "stress at holes"  # `part_solve.HOLE_CHECK`
 TWIN = "twin"
+SOLID_ELEMENT = "C3D20R"  # the element of a part solved as solid layers (part_solid.ELEMENT, ADR-0200)
+BRICK_CHECK = "bricks through the plies"  # its check (part_solid.brick_check)
 CORNER_JOINS = ("corner", "tee", "crossing")  # joins at an angle; `smooth` runs on
 SHORT = {"balance": "the reactions balance the loads", "held": "the supports hold the part against every rigid motion",
          "mesh at small features": "the mesh is fine enough at its small features", "stress at holes": "the stress at its holes is known",
          "mesh study": "a mesh study shows its numbers settled", "mesh quality": "its elements are well shaped", "second solver": "a second solver agrees",
          "singular point": "no lowest strength ratio sits on a singular point", "linear": "the deflection is small enough for a linear answer",
-         "shell": "every wall is thin enough for a shell"}
+         "shell": "every wall is thin enough for a shell", BRICK_CHECK: "its bricks are short enough for the stresses between plies"}
 
 
 class PartStandingRefused(ValueError):
@@ -207,9 +212,11 @@ def part_standing(result: dict, part_map: dict, setup: dict) -> dict[str, Any]:
     # second solver
     twin = checks_by_name.get(TWIN)
     solver = (result.get("solver") or {}).get("name")
+    solid = (result.get("mesh") or {}).get("element") == SOLID_ELEMENT
     if twin is None:
-        why = "the part has a hole, and its answer comes from the solver that would check it" if solver == "CalculiX" else \
-            "no second solver was run for this answer"
+        why = ("the part is solved as solid layers, which no second solver solves here yet" if solid else
+               "the part has a hole, and its answer comes from the solver that would check it" if solver == "CalculiX" else
+               "no second solver was run for this answer")
         checks.append(_check("second solver", "not run", why))
     elif twin.get("run") is False:
         checks.append(_check("second solver", "not run", str(twin.get("why") or "it could not run")))
@@ -268,9 +275,16 @@ def part_standing(result: dict, part_map: dict, setup: dict) -> dict[str, Any]:
         checks.append(_check("linear", "pass", f"the largest displacement, {_num(float(largest))} mm on {on}, is small enough for a linear "
                                                "answer"))
 
-    # shell
+    # shell, or the solid's bricks through its plies (ADR-0200)
     thick = [w["id"] for w in reading["shape"]["walls"] if w["thick_for_a_shell"]]
-    if thick:
+    bricks = checks_by_name.get(BRICK_CHECK)
+    if solid:
+        if bricks is None:
+            checks.append(_check(BRICK_CHECK, "not run", "the result holds no check of its bricks through the plies"))
+        else:
+            checks.append(_check(BRICK_CHECK, "pass" if bricks.get("passed") else "warn", str(bricks.get("says")),
+                                 [] if bricks.get("passed") else [w["id"] for w in result["walls"]]))  # never against the answer
+    elif thick:
         checks.append(_check("shell", "warn", f"{_and(thick)} {'is' if len(thick) == 1 else 'are'} less than {THICK_SPAN:g} times as wide as "
                                               "thick: a shell holds the shear through the thickness to one fixed share, so the stresses there "
                                               "can be off", thick))
@@ -284,10 +298,11 @@ def part_standing(result: dict, part_map: dict, setup: dict) -> dict[str, Any]:
                                              "at_mm": lowest.get("at_mm"), "criterion": lowest.get("criterion"), "mode": lowest.get("mode")}
     gov_wall = lowest["id"] if lowest else None
     against = [c for c in checks if c["verdict"] == "fail"
-               or (c["verdict"] == "warn" and (not c["walls"] or gov_wall in c["walls"] or c["name"] in ("held", "linear")))]
+               or (c["verdict"] == "warn" and c["name"] != BRICK_CHECK  # long bricks blur the stresses between plies alone
+                   and (not c["walls"] or gov_wall in c["walls"] or c["name"] in ("held", "linear")))]
     trusted = not against
     verdict = {c["name"]: c["verdict"] for c in checks}
-    found = {"thick-wall": verdict["shell"] == "warn", "coarse-at-feature": verdict[MESH_CHECK] == "warn",
+    found = {"thick-wall": verdict.get("shell") == "warn", "coarse-at-feature": verdict[MESH_CHECK] == "warn",
              "free-to-move": verdict["held"] in ("fail", "warn"), "point-force": "point-force" in reading["situations"],
              "peak-at-singular-point": verdict["singular point"] == "warn",
              "unsettled": "warn" in (verdict[MESH_CHECK], verdict.get(HOLE_CHECK), verdict.get("mesh study"), verdict["singular point"],

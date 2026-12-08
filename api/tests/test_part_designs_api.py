@@ -551,3 +551,63 @@ def test_a_public_panel_solved_with_a_probe_reads_its_plies_through_the_thicknes
         assert set(kept) == set(ours) and kept.get("state") == ours.get("state") and kept.get("stages") == ours.get("stages"), name
     kept = json.loads((PAGES / "part-probe-done.json").read_text(encoding="utf-8"))["result"]["probes"][0]
     assert [ply["angle_degrees"] for ply in kept["plies"]] == [ply["angle_degrees"] for ply in probe["plies"]]
+
+
+
+@pytest.mark.skipif(not READY, reason="the fea environment with Gmsh (uv sync --extra mesh in fea/) and CalculiX are not both installed")
+def test_a_public_panel_solved_as_solid_layers_reads_the_stresses_between_its_plies_and_its_fixtures_are_its_answers(tmp_path, monkeypatch):
+    """ADR-0200: the skin panel set up as the page holds it, its walls solved as solid layers (one brick through each ply) with a
+    probe at its middle, solved through /v1/part-solves by the solve's own tool: the probe reads the stresses between every two plies
+    as well as their own, and the wall its largest stresses between plies, beside the holes and supports and away from them. The
+    numbers are fea/tests/test_part_solid.py's to judge. The MCP server's stand-in answers a solve of that setup with this test's
+    answers (`part-solid-running.json`, `part-solid-done.json`, of the setup in `skin-panel-solid.json`), written again with
+    ANISOTROPY_WRITE_PLANNER_FIXTURES=1."""
+    from anisotropy_api.coupon_jobs import part_job_command
+    from test_planner_kinds import fixed
+
+    uv = shutil.which("uv")
+    drawn = subprocess.run([uv, "run", "--project", str(FEA), "--no-sync", "python", "-c", WRITE_PANEL, str(tmp_path)], cwd=FEA,
+                           capture_output=True, text=True, timeout=120)
+    assert drawn.returncode == 0, drawn.stderr
+    encoded = base64.b64encode(Path(drawn.stdout.strip().splitlines()[-1]).read_bytes()).decode("ascii")
+    page = json.loads((PAGES / "skin-panel-surface.json").read_text(encoding="utf-8"))
+    live = LiveSolver([uv, "run", "--project", str(FEA), "--no-sync", "python", str(coupon_jobs.STUDIO), "--root", str(tmp_path / "coupons")],
+                      tmp_path / "live", 0, timeout_s=600.0, wait_s=60.0)
+    monkeypatch.setattr(app.state, "live", live, raising=False)
+    monkeypatch.setattr(app.state, "settings", None, raising=False)
+    monkeypatch.setattr(app.state, "coupon_jobs", CouponJobs(None, lambda *a: None, tmp_path / "jobs", part=part_job_command()), raising=False)
+    polls = []
+    try:
+        answer = client.post("/v1/part-solves", json={"file_base64": encoded, "part_map": page["read"]["map"],
+                                                      "setup": {**page["setup"], "probes": PANEL_PROBE, "elements": "solid"}})
+        assert answer.status_code == 202, answer.text
+        deadline = time.monotonic() + 600
+        status = answer.json()
+        while status["state"] in ("queued", "running"):
+            assert time.monotonic() < deadline
+            polls.append(status)
+            time.sleep(0.05)
+            status = client.get(f"/v1/part-solves/{status['job_id']}").json()
+    finally:
+        live.close()
+    assert status["state"] == "done", (status["problem"], status["message"])
+    result = status["result"]
+    assert result["mesh"]["element"] == "C3D20R" and result["mesh"]["elements"] == 8 * result["mesh"]["in_plane_elements"]
+    probe = result["probes"][0]
+    assert len(probe["plies"]) == 8 and [i["between_plies"] for i in probe["interfaces"]] == [[k, k + 1] for k in range(1, 8)]
+    between = result["walls"][0]["interlaminar"]
+    assert between["tau_xz"]["largest"]["beside"] is not None and between["tau_xz"]["largest_away"] is not None
+    assert any(c["name"] == "bricks through the plies" for c in result["checks"])
+    running = [poll for poll in polls if poll["state"] == "running"][-1]
+    solid = {"about": "The skin panel as its page holds it, its walls solved as solid layers with a probe at its middle: the setup the MCP server's "
+                      "stand-in solves into part-solid-running.json and part-solid-done.json (ADR-0200)", "read": {"map": page["read"]["map"]},
+             "setup": {**page["setup"], "probes": PANEL_PROBE, "elements": "solid"}}
+    for name, body in (("skin-panel-solid.json", solid), ("part-solid-running.json", running), ("part-solid-done.json", status)):
+        ours = fixed(body)
+        path = PAGES / name
+        if os.environ.get(WRITE) == "1":
+            path.write_text(json.dumps(ours, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        kept = json.loads(path.read_text(encoding="utf-8"))
+        assert set(kept) == set(ours) and kept.get("state") == ours.get("state") and kept.get("stages") == ours.get("stages"), name
+    kept = json.loads((PAGES / "part-solid-done.json").read_text(encoding="utf-8"))["result"]
+    assert kept["mesh"]["element"] == "C3D20R" and len(kept["probes"][0]["interfaces"]) == 7

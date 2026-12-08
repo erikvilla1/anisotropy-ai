@@ -98,7 +98,10 @@ SETUP = {"type": "object", "description": (
     "(a clamp on part of an edge, a bolt bearing on half its hole), each then named in a support's or an edge force's on as "
     "{\"piece\": \"C1\"}, \"refine\": [{\"id\": \"F1\", \"wall\": \"W1\" with \"edge\": \"E2\" or \"hole\": \"H1\", or "
     "\"piece\": \"C1\", \"size_mm\": the element size there}] only when the engineer asks for a finer mesh along that edge, hole or "
-    "piece alone, and \"criterion\": max_stress, max_strain, "
+    "piece alone, \"elements\": \"solid\" only when the engineer asks for solid elements, the stresses between plies (interlaminar "
+    "shear or peel, delamination) or a wall too thick for a shell, and the walls are flat and join no other (each ply becomes a "
+    "layer of bricks; for the stresses between plies an element size at most 15 ply thicknesses), and "
+    "\"criterion\": max_stress, max_strain, "
     "tsai_hill or tsai_wu only when the engineer names one (maximum stress without it)}. Every wall is in one region; a setup that "
     "check_part_setup or a run answered is passed back as it came")}
 DESIGN = {"type": "object", "description": (
@@ -150,7 +153,9 @@ TOOLS: tuple[PartTool, ...] = (
               "walls under the loads stated, a run of minutes that answers a job_id to follow with part_job, and once done the largest "
               "displacement, at each probe the displacement and every ply's stress through the thickness, along each path the "
               "values at its points, each wall's lowest strength ratio with its other low places and how much of its area is highly "
-              "stressed, and the supports' reactions.",
+              "stressed, and the supports' reactions; a setup solved as solid layers adds, at each probe, the shear and peel between "
+              "every two plies, and for each wall its largest stresses between plies, beside a support, a load or a free edge (a "
+              "singular point) and away from them.",
         kind="starts_run", service="static_check", method="POST", route="/v1/part-solves",
         input=_input(part_id=PART, setup=SETUP),
         body={"file_base64": {"held": "file", "by": "part_id"}, "part_map": {"held": "map", "by": "part_id"}, "setup": {"from": "setup"}},

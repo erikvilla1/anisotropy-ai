@@ -1037,6 +1037,32 @@ A part that CalculiX answers (a part with a hole, Section 20.8) and that is not 
 
 <!-- code: edge_plies -->
 
+### 15.12 A wall solved as solid layers (`part_solid.py`, ADR-0200)
+
+A shell takes the stress through the thickness to be nil, and its transverse shear to be of a set shape, which lets one element span the whole laminate. A thick laminate, a short span, and the stresses the plies pass between them (the interlaminar shear tau_xz, tau_yz and the peel sigma_zz, where delamination starts) need the wall built as a solid: each ply its own layer of twenty-node bricks (C3D20R) stacked along the normal, as an analyst models it with C3D20R in Abaqus or SOLID186 layered in Ansys. A setup asks for it with `"elements": "solid"`.
+
+Each eight-node quadrilateral of the shell mesh becomes n bricks for its n plies. Its in-plane nodes are copied to the 2n + 1 levels z_0 < z_1 < ... < z_2n (each ply's lower face, middle and upper face, side B first, the laminate centred on the mid-surface); a brick's twenty nodes are its element's eight at its ply's lower and upper faces and its four corners at the ply's middle. Each ply's bricks take its material in its fibre axes, the out-of-plane constants by the shells' rule (E3 = E2, G13 = G12, G23 = E2 / 3, nu13 = nu23 = 0), so with no Poisson coupling through the thickness a thin wall answers laminate theory.
+
+Loads go on as consistent nodal forces, f_a = integral of N_a t dA (or dV), with the eight serendipity functions on a face or the twenty on a brick, three Gauss points each way: an edge force as a uniform traction over the edge's faces through the whole thickness, a pressure on its side's face, a point force on the side A face, an acceleration as rho a through every brick.
+
+A support holds translations, a node having no turns. Those it holds are held on the middle level z_n, the line a pin holds; where an edge's middle node has no node there (n odd, z_n the middle of a ply), the mean of the two faces beside it is held by the equation u(z_(n-1)) + u(z_(n+1)) = 2 u_held. A held turn about the axis a would move each line through the thickness along a x n, so that translation, which the support must hold, is held at every level: a clamp holds every level, a symmetry plane its normal translation at every level.
+
+A C3D20R's eight points lie at +-1/sqrt 3 of its half-size each way, xi counted first, then eta, then zeta. Its displacement is quadratic through the ply, so its stress is linear there, and the two levels of points give the ply's faces exactly:
+
+sigma(face) = sigma_mid -+ (sigma_upper - sigma_lower) / (2 / sqrt 3), sigma_mid the mean of the two levels.
+
+Each face's stress, printed in the part's axes, is turned into the ply's fibre axes, and the strength ratio, the probes, the paths and the low places are read from it as on a shell (15.5). At an interface the two plies' faces meet at one height; their stress tensors' mean, turned into the wall's axes (x its 0 degree direction, y its 90, z its normal), gives tau_xz = x . sigma . z, tau_yz = y . sigma . z and sigma_zz = z . sigma . z. A probe reads them at every interface by the bilinear field through the element's four points, as it reads a face; each wall states its largest of each, and its largest away from supports, loads and free edges. A peak beside them is a singular point: the result marks it `value_known` false, its number being the mesh's. A clamp through the plies and a free edge both concentrate the stresses between plies, which rise as the mesh is refined there. Away is a length of the laminate, never of the mesh, so that a value away from them is one a finer mesh settles on, and the result prints it (`away_means_mm`). From a support or a load, away means beyond 6 decay lengths h / pi sqrt(E1 / G13), the decay of Saint-Venant end effects in an orthotropic strip (Horgan), which leaves e^-6 of a disturbance. From a free edge, it means beyond 2 laminate thicknesses, twice the width of the free-edge layer (Pipes and Pagano). An element is near when any part of it lies within that distance.
+
+The laminated beam gives the check. Under a shear force V on a strip of width b bending about its width, the bending stress per unit moment is sigma_x(z) = (Q-bar(z) (d . [1, 0, 0]))_x z, and equilibrium d tau_xz / dz = - d sigma_x / dx gives
+
+tau_xz(z) = (V / b) integral from -h/2 to z of sigma_x(zeta) d zeta,
+
+which the solid meets at mid-span within 2 % when its bricks are at most 15 times as long as their ply is thick. At 27 times it read 8.5 % high at the mid-plane, so the result's check `bricks through the plies` warns past 15. The displacements and the plies' own stresses still stand there.
+
+The bricks, their holds, their faces and the stresses between plies are computed by `solid_model`, `solid_holds`, `solid_faces`, `between_plies`, `interlaminar` and `element_beside`.
+
+<!-- code: solid_model, solid_holds, solid_faces, between_plies, interlaminar, element_beside -->
+
 ## 16. A part's layup designed for its loads (`part_design.py`)
 
 A part solved as in Section 15 is designed here: which stack of one ply material of the engine's library, at the angles allowed, each region should have so that its lowest strength ratio is at least a target the engineer states (ADR-0173). The method is the fully stressed design loop of aerostructures sizing: solve, take each wall's force and moment resultants, size each region's stack to them by laminate theory, and solve again, because a stiffer region draws more load. The last solve verifies what it solved.

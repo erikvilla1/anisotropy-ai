@@ -98,6 +98,7 @@ CRITERION_WORDS = {"max_stress": "maximum stress", "max_strain": "maximum strain
 HOLDS = ("clamped", "pinned", "held", "symmetry")
 FREEDOMS = ("x", "y", "z", "rx", "ry", "rz")  # a node's six freedoms in the part's axes, as a support names them (ADR-0193)
 AXES = ("x", "y", "z")
+ELEMENTS = ("shell", "solid")  # how a setup has its walls solved (ADR-0200): shells, or each ply a layer of solid bricks
 
 
 def held_freedoms(support: dict) -> tuple[int, ...]:
@@ -317,6 +318,7 @@ class _Setup:
     pieces: list[_Piece]
     refine: list[_Refine]
     paths: list[_Path] = field(default_factory=list)
+    elements: str = "shell"  # how the walls are solved: "shell", or "solid", each ply a layer of bricks (ADR-0200)
 
 
 @dataclass
@@ -443,6 +445,8 @@ def check_part_setup(part_map: dict, setup: dict) -> dict:
         _on_wall(path.id, f"{path.id}'s end", path.wall, path.to_mm, walls, thickness_of, problem)
     _refinements(stated.refine, walls, pieces, problem)
     _criterion(criterion, stated.regions, layups, problem, notes)
+    if stated.elements == "solid":
+        _solid(part_map, stated, problem)
     for body in bodies:
         if body.kind == "block":
             notes.append({"where": body.id, "says": f"{_named(body)} is a block, with no wall to give a layup to: no region covers it, and "
@@ -471,6 +475,7 @@ def check_part_setup(part_map: dict, setup: dict) -> dict:
         "notes": notes,
         "criterion": criterion,
         "criterion_stated": stated.criterion is not None,
+        "elements": stated.elements,
         "regions": answered_regions,
         "walls": answered_walls,
         "mass_g": sum(masses) if masses and missing is None else None,
@@ -815,6 +820,28 @@ def _edges(owner: str, pairs: list[tuple[str, str]], walls: dict[str, _Wall], pi
     return found
 
 
+# ------------------------------------------------------------------------------------------------------------------- solid walls
+
+def _solid(part_map: dict, stated: _Setup, problem) -> None:
+    """What walls solved as solid layers do not take yet (ADR-0200): a wall that is not flat, or one that joins another, and a moment on
+    edges. A hold of turns alone is the supports' own problem."""
+    for entry in part_map.get("walls") or []:
+        ident = entry.get("id")
+        if (entry.get("shape") or {}).get("is") != "flat":
+            problem(ident, f"{ident} is not flat, and walls are solved as solid layers when flat only for now: solve the part as shells")
+        elif entry.get("joins"):
+            problem(ident, f"{ident} joins another wall, and solid walls that join need connections a solve does not make yet: solve the "
+                           "part as shells")
+    for load in stated.loads:
+        if load.kind == "edge moment":
+            problem(load.id, f"{load.id} is a moment on edges, which a wall solved as solid layers does not take yet: put it on as a "
+                             "pair of edge forces, or solve the part as shells")
+    for support in stated.supports:
+        if support.holds == "held" and support.freedoms and all(f >= 3 for f in support.freedoms):
+            problem(support.id, f"{support.id} holds turns alone, and a solid's nodes do not turn: hold its translations too, or solve "
+                                "the part as shells")
+
+
 # ---------------------------------------------------------------------------------------------------------------- the criterion
 
 def _criterion(criterion: str, regions: list[_Region], layups: dict[str, _Layup | None], problem, notes: list[dict]) -> None:
@@ -1066,7 +1093,8 @@ def _drawn_thickness(entry: dict, drawn_as: str, what: str) -> tuple[float | Non
 
 def _read_setup(setup) -> _Setup:
     """The setup, refused unless it is one (see the module)."""
-    top = _object(setup, "The setup", ("schema", "regions", "supports", "loads"), ("criterion", "probes", "materials", "pieces", "refine", "paths"))
+    top = _object(setup, "The setup", ("schema", "regions", "supports", "loads"), ("criterion", "probes", "materials", "pieces", "refine", "paths",
+                                                                                 "elements"))
     if top["schema"] != SCHEMA:
         raise PartSetupRefused(f"This is not a part setup this check reads: its schema is not {SCHEMA}")
     regions = [_read_region(entry, n) for n, entry in enumerate(_list(top["regions"], "The setup's regions", MOST_REGIONS), start=1)]
@@ -1091,8 +1119,11 @@ def _read_setup(setup) -> _Setup:
         if not isinstance(word, str) or word not in known:
             raise PartSetupRefused(f"The setup's criterion is one of {', '.join(name.replace('_', '-') for name in CRITERIA)}")
         criterion = known[word]
+    elements = top.get("elements", ELEMENTS[0])
+    if elements not in ELEMENTS:
+        raise PartSetupRefused(f"The setup's elements is {' or '.join(_quoted(e) for e in ELEMENTS)}")
     return _Setup(regions=regions, supports=supports, loads=loads, criterion=criterion, probes=probes, materials=materials, pieces=pieces, refine=refine,
-                  paths=paths)
+                  paths=paths, elements=elements)
 
 
 def _read_region(entry, n: int) -> _Region:

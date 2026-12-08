@@ -7,7 +7,8 @@
   "ADR-0188",
   "ADR-0189",
   "ADR-0190",
-  "ADR-0198"
+  "ADR-0198",
+  "ADR-0200"
  ],
  "watches": [
   "fea/src/anisotropy_fea/part_reading.py",
@@ -571,6 +572,31 @@
      "\"lowest_strength_ratio\":7.0928",
      "\"times\":1.5,\"ratio\":9.10",
      "\"share\":0.0002}"
+    ]
+   }
+  },
+  {
+   "ask": "Solve the panel with solid elements, one through each ply: where is the shear between the plies largest, and can I trust that number?",
+   "kind": "which",
+   "style": "plain",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "setup": "skin-panel-solid",
+   "route": "plan",
+   "mcp": {
+    "tool": "part_job",
+    "context": "part-job",
+    "started_by": "solve_part",
+    "args": {
+     "kind": "solve",
+     "job_id": "example"
+    },
+    "says": [
+     "\"element\":\"C3D20R\"",
+     "\"tau_xz\":{\"largest\":{\"MPa\":5.75",
+     "\"beside\":\"a free edge\"",
+     "\"value_known\":false",
+     "\"name\":\"bricks through the plies\",\"passed\":false"
     ]
    }
   }

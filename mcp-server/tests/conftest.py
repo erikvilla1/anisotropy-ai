@@ -75,7 +75,8 @@ def parts() -> dict[str, dict]:
     panel, `fixtures/part-answers.json` adds the API's answers to a setup with no load, to a refused design and to an unknown job,
     written by `test_part_tools.py` from a running API, and its mesh study's polls are the API's real study (ADR-0189,
     `part-study-*.json`, written by api/tests/test_part_designs_api.py), as its solve with a probe at its middle is (ADR-0198,
-    `part-probe-*.json` of the setup in `skin-panel-probed.json`)."""
+    `part-probe-*.json` of the setup in `skin-panel-probed.json`), and its solve as solid layers (ADR-0200, `part-solid-*.json` of
+    the setup in `skin-panel-solid.json`)."""
     panel, wing = fixture("skin-panel-surface.json", PART_PAGE), fixture("product-wing.json", PART_PAGE)
     repaired = fixture("part-approve-repair-wing.json", PLANNER)
     recorded = fixture("part-answers.json", FIXTURES)
@@ -85,6 +86,8 @@ def parts() -> dict[str, dict]:
                                "study": [fixture("part-study-running.json", PART_PAGE), fixture("part-study-done.json", PART_PAGE)],
                                "probed": fixture("skin-panel-probed.json", PART_PAGE)["setup"],
                                "probe": [fixture("part-probe-running.json", PART_PAGE), fixture("part-probe-done.json", PART_PAGE)],
+                               "solid_setup": fixture("skin-panel-solid.json", PART_PAGE)["setup"],
+                               "solid": [fixture("part-solid-running.json", PART_PAGE), fixture("part-solid-done.json", PART_PAGE)],
                                "design_asked": PANEL_DESIGN, "recorded": recorded},
         "product-wing": {"read": wing["read"], "setup": repaired["setup"],
                          "check": {"run_id": None, "state": repaired["check"]["state"], "problem": None, "check": repaired["check"]["check"],
@@ -109,7 +112,7 @@ def setup_of(question: dict) -> dict | None:
         return None
     if name.startswith("exam-"):
         return exams()[name]["setup"]
-    return parts()[question["part"]]["probed" if name.endswith("-probed") else "setup"]
+    return parts()[question["part"]]["probed" if name.endswith("-probed") else "solid_setup" if name.endswith("-solid") else "setup"]
 
 
 def part_of(body: dict) -> tuple[str, dict] | None:
@@ -311,7 +314,8 @@ class FakeApi:
         if name == "skin-panel-surface" and body["setup"] == {**part["setup"], "loads": []}:
             return httpx.Response(422, json=part["recorded"]["solve_bare"])
         probed = path == "/v1/part-solves" and "probed" in part and body["setup"] == part["probed"]
-        if body["setup"] != part["setup"] and not probed:
+        solid = path == "/v1/part-solves" and "solid_setup" in part and body["setup"] == part["solid_setup"]
+        if body["setup"] != part["setup"] and not probed and not solid:
             return not_held
         runs = {"/v1/part-solves": ("solves", "solve", None), "/v1/part-designs": ("designs", "design", "design"),
                 "/v1/part-repairs": ("repairs", "repair", "repair")}
@@ -320,6 +324,8 @@ class FakeApi:
             held = "study"
         elif probed:  # the panel solved with a probe at its middle (ADR-0198)
             held = "probe"
+        elif solid:  # the panel solved as solid layers (ADR-0200)
+            held = "solid"
         if asked is not None and stated(body.get(asked)) != stated(part.get(f"{held}_asked")):
             if name == "skin-panel-surface" and asked == "design" and stated(body["design"]) == stated({**PANEL_DESIGN, "most_plies": 99}):
                 return httpx.Response(422, json=part["recorded"]["design_refused"])
