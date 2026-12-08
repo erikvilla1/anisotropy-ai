@@ -36,11 +36,12 @@ Option 3, for wing projects first:
 - The number pattern of the checks is the report's own (`report.WRITTEN`), which reads a number before a full stop and the second number of a range.
 - Question bank `tests/assistant-questions/report.json` (7 questions, waiting until a page asks for a report), graded by `scripts/report_bank.py`, held to the checks with no model by `api/tests/test_report_bank.py`, asked of the real model by `scripts/assistant-live.py --features report`.
 - Not yet: the report as the orchestrator's last stage (slice 4b), coupon and plate records (4c), the page and its PDF (4d).
+- After the bank's first real-model run (2026-12-08, run 48026729865: 1 of 7 held, 3 weak, 3 failed, every first report refused): the model quoted the verdict inside a sentence of its own (The analysis states: “Passes the 34 cases run.”) and the check refused the whole sentence though its reason said a sentence may quote it. A span in quotation marks of at least three words that is word for word in the verdict or a limit now counts as a quote (`report.unquoted`); a lone verdict word in quotation marks does not. Each design rule not met is a limit once, naming the layups it is not met by and how often (the writer had said the spar caps lacked 0° plies, where they lack 90°); the strength ratio's label says the margin is it over the ultimate factor, less one.
 
 ## Why (evidence)
 
 - `api/tests/test_report.py`: the template's report and a careful one pass the checks on the example wing with and without its check; an invented number, a difference of two facts, an equation, a file name, a program, "our engine", "passes", "holds up", "safe" and an empty paragraph are each refused by name; the verdict quoted exactly passes and reworded fails; a report refused twice gives way to the template's with the reasons; the routes write, keep, list and read reports, read the latest check of the same wing only, and refuse another's project and a plate. Run: `cd api && TEST_DATABASE_URL=... uv run pytest -q tests/test_report.py tests/test_report_bank.py`.
-- The real model has not written a report yet: UNVERIFIED until the bank's first run (`--features report`, about $0.15 by the dry run's count).
+- The bank's first real-model run (48026729865, $0.42): 1 of 7 held, 3 weak, 3 failed, every first report refused by the quote rule above. The fix is UNVERIFIED until the bank's next run.
 
 ## Consequences
 

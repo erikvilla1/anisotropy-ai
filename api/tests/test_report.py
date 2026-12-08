@@ -123,6 +123,11 @@ def test_the_record_holds_the_engines_numbers_as_the_wing_page_prints_them(check
     assert checked.limits[0].startswith("The finite element model holds the root fully clamped")
     assert checked.runs == ({"what": "hand calculation", "engine_version": "test"}, {"what": "finite element check", "job": "j", "run": None})
     assert checked.digest != alone.digest and len(checked.digest) == 64
+    # each design rule not met once, with the layups it is not met by, so a reader can tie the count to the rules (the bank's first run)
+    unmet = [r for r in worked["rules"] if r["met"] is False]
+    assert checked.fact("rules_not_met").value == len(unmet)
+    ruled = [line for line in checked.limits if line.startswith("Design rule not met by the ")]
+    assert len(ruled) == len({r["words"] for r in unmet}) and all(r["words"] in " ".join(ruled) for r in unmet)
 
 
 def test_the_theory_on_offer_is_the_wings_and_the_finite_element_models_only_with_a_check(checked, alone):
@@ -216,6 +221,16 @@ def test_the_verdict_may_be_quoted_as_it_is_written_and_a_negative_margin_given_
     assert report.check_report(quoted, checked).ok
     reworded = with_paragraph(good(checked), "results", "It passes all 34 cases that were run.")
     assert not report.check_report(reworded, checked).ok
+    # the report bank's first real-model run (2026-12-08): the verdict quoted inside a sentence of the model's own words was refused
+    # every time, though the reason said a sentence may quote it
+    inside = with_paragraph(good(checked), "results", f"The analysis states: “{checked.verdict[0]}” and “{checked.verdict[1][:42].rstrip()}”.")
+    assert report.check_report(inside, checked).ok, report.check_report(inside, checked).reasons
+    straight = with_paragraph(good(checked), "results", f'By hand the wing reads "{checked.verdict[0].rstrip(".")}", as the verdict says.')
+    assert report.check_report(straight, checked).ok
+    lifted = with_paragraph(good(checked), "results", "So the wing “passes” for the customer.")
+    assert "judges the result in words of its own" in " ".join(report.check_report(lifted, checked).reasons), "a lone word is no quote"
+    misquoted = with_paragraph(good(checked), "results", "The analysis states: “The wing passes every case run.”")
+    assert "judges the result in words of its own" in " ".join(report.check_report(misquoted, checked).reasons)
 
 
 @pytest.mark.parametrize("change, reason", [
