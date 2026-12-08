@@ -100,6 +100,11 @@ export function fieldOptions(fields: Fields): FieldOption[] {
       options.push({ id, label, unit: lab.stress, group: "Ply stress", perPly: true, perFace: faces, signed, elementOnly: true });
     }
   }
+  // each ply's stress in the laminate axes x and y, beside its fibre axes (ADR-0066 amendment 3): read as a drawing's x and y are, with no
+  // turn by the ply's angle to make; element values, no display averages
+  for (const [id, label] of LAMINATE_OPTIONS.slice(0, fields.element.ply.transverse_shear_xy ? 5 : 3)) {
+    options.push({ id, label, unit: lab.stress, group: "Ply stress, laminate axes", perPly: true, perFace: faces, signed: true, elementOnly: true });
+  }
   options.push(
     { id: "E11", label: "Ply strain ε₁", unit: "-", group: "Ply strain", perPly: true, perFace: faces, signed: true, elementOnly: true },
     { id: "E22", label: "Ply strain ε₂", unit: "-", group: "Ply strain", perPly: true, perFace: faces, signed: true, elementOnly: true },
@@ -203,6 +208,14 @@ function pickValues(fields: Fields, choice: FieldChoice): Omit<FieldValues, "ran
         ? nodal(averages.map((plies) => onFace(fields, plies[k] as Faced<(number | null)[]>, face)[i]))
         : element((e.ply.transverse_shear_12 ?? []).map((plies) => onFace(fields, plies[k] as Faced<number[]>, face)[i]));
     }
+    case "SX": case "SY": case "SXY": {
+      const i = LAMINATE_COLUMNS.indexOf(option.id);
+      return element(e.ply.stress_xy.map((plies) => onFace(fields, plies[k], face)[i]));
+    }
+    case "SXZ": case "SYZ": {
+      const i = option.id === "SXZ" ? 0 : 1;
+      return element((e.ply.transverse_shear_xy ?? []).map((plies) => onFace(fields, plies[k] as Faced<number[]>, face)[i]));
+    }
     case "tresca": case "max_principal": case "mid_principal": case "min_principal": case "pressure":
       return element((e.ply.invariants?.[option.id] ?? []).map((plies) => onFace(fields, plies[k], face)));
     case "E11": case "E22": case "E12": {
@@ -231,6 +244,15 @@ export const INVARIANT_OPTIONS: [string, string, boolean][] = [
   ["pressure", "Ply pressure stress", true],
 ];
 
+/** Each ply's stress in the laminate axes x and y (ADR-0066 amendment 3), by the names Ansys gives them: σx σy τxy, and a shell's shear
+ * through the thickness τxz τyz. The fibre axes turn with each ply; these do not, so a ply's τxz is read as a drawing's, with no sign to
+ * work out from the ply's angle. */
+export const LAMINATE_COLUMNS = ["SX", "SY", "SXY", "SXZ", "SYZ"];
+const LAMINATE_OPTIONS: [string, string][] = [
+  ["SX", "Ply stress σx"], ["SY", "Ply stress σy"], ["SXY", "Ply shear stress τxy"],
+  ["SXZ", "Ply transverse shear stress τxz"], ["SYZ", "Ply transverse shear stress τyz"],
+];
+
 /** The columns of the probe table by their CSV names: the stresses in each ply's material axes, the invariants, the strains. The page
  * heads them with the symbols of `PROBE_HEADS` (ADR-0091). */
 export const PROBE_COLUMNS = ["S11", "S22", "S12", "Mises", "Tresca", "Max. Principal", "Mid. Principal", "Min. Principal", "Pressure", "E11", "E22", "E12",
@@ -238,8 +260,12 @@ export const PROBE_COLUMNS = ["S11", "S22", "S12", "Mises", "Tresca", "Max. Prin
 /** The probe's columns that carry the stress unit; the strains are pure numbers. */
 const PROBE_STRESS = new Set(["S11", "S22", "S12", "Mises", "Tresca", "Max. Principal", "Mid. Principal", "Min. Principal", "Pressure", "S13", "S23"]);
 
-export type ProbeRow = { ply: number; angle: number; face: string | null; values: (number | null)[] };
-export type ProbeTable = { element: string; instance: string; label: string; centroid: [number, number]; rows: ProbeRow[]; note: string };
+/** `values` by `PROBE_COLUMNS`, in the ply's fibre axes; `laminate` by `LAMINATE_COLUMNS`, the same ply in the laminate axes (ADR-0066
+ * amendment 3), τxz and τyz null where the result has no shear through the thickness. */
+export type ProbeRow = { ply: number; angle: number; face: string | null; values: (number | null)[]; laminate: (number | null)[] };
+/** `note` says how the fibre-axes columns are read, `laminateNote` the laminate-axes ones. */
+export type ProbeTable = { element: string; instance: string; label: string; centroid: [number, number]; rows: ProbeRow[]; note: string;
+  laminateNote: string };
 
 /** Every ply of one element, as a composite shell's probe shows it (ADR-0066 amendment 2): the element's own number in its
  * instance, the centroid's value (no averaging), each ply in its material axes, S11 S22 S12, Mises, Tresca, the principal stresses, the
@@ -261,26 +287,34 @@ export function probeTable(fields: Fields, element: number): ProbeTable {
       const strain = onFace(fields, e.ply.strain_12[element][k], f);
       const invariant = (name: string): number | null => (e.ply.invariants?.[name] ? onFace(fields, e.ply.invariants[name][element][k], f) : null);
       const through = e.ply.transverse_shear_12 ? onFace(fields, e.ply.transverse_shear_12[element][k] as Faced<number[]>, f) : null;
+      const inPlane = onFace(fields, e.ply.stress_xy[element][k], f);
+      const across = e.ply.transverse_shear_xy ? onFace(fields, e.ply.transverse_shear_xy[element][k] as Faced<number[]>, f) : null;
       rows.push({ ply: k + 1, angle: fields.mesh.angles[k], face: faceName, values: [
         stress[0], stress[1], stress[2], onFace(fields, e.ply.mises[element][k], f),
         invariant("tresca"), invariant("max_principal"), invariant("mid_principal"), invariant("min_principal"), invariant("pressure"),
         strain[0], strain[1], strain[2], through ? through[0] : null, through ? through[1] : null,
-      ] });
+      ], laminate: [inPlane[0], inPlane[1], inPlane[2], across ? across[0] : null, across ? across[1] : null] });
     });
   }
   const note = hasFaces(fields)
     ? `Element centroid, no averaging, fibre axes, bottom and top face of each ply.${e.ply.transverse_shear_12 ? " S13 and S23 from the shear forces by the plies' equilibrium." : ""}`
     : "Element centroid, no averaging, fibre axes; the same through each ply's thickness. S13 and S23 are not modelled (membrane state).";
-  return { element: fields.mesh.element_labels[element], instance, label, centroid: [e.centroids[element][0], e.centroids[element][1]], rows, note };
+  const laminateNote = hasFaces(fields)
+    ? `Element centroid, no averaging, laminate axes x and y, bottom and top face of each ply.${e.ply.transverse_shear_xy ? " τxz and τyz from the shear forces by the plies' equilibrium." : ""}`
+    : "Element centroid, no averaging, laminate axes x and y; the same through each ply's thickness. τxz and τyz are not modelled (membrane state).";
+  return { element: fields.mesh.element_labels[element], instance, label, centroid: [e.centroids[element][0], e.centroids[element][1]], rows, note,
+    laminateNote };
 }
 
-/** The probe table as a CSV, the columns by their common FE names with the units, the numbers as the package wrote them. */
+/** The probe table as a CSV, the columns by their common FE names with the units, the numbers as the package wrote them: the fibre axes'
+ * columns, then the laminate axes' (ADR-0066 amendment 3). */
 export function probeCsv(fields: Fields, table: ProbeTable): string {
   const lab = fields.labels;
   const head = ["Element", "Ply", "Angle (deg)", ...(table.rows.some((r) => r.face) ? ["Face"] : []),
-    ...PROBE_COLUMNS.map((c) => `${c} (${PROBE_STRESS.has(c) ? lab.stress : "-"})`)];
+    ...PROBE_COLUMNS.map((c) => `${c} (${PROBE_STRESS.has(c) ? lab.stress : "-"})`), ...LAMINATE_COLUMNS.map((c) => `${c} (${lab.stress})`)];
   const cell = (v: number | null) => (v === null || v === undefined ? "" : String(v));
-  const lines = table.rows.map((r) => [table.element, String(r.ply), String(r.angle), ...(r.face ? [r.face] : []), ...r.values.map(cell)].join(","));
+  const lines = table.rows.map((r) => [table.element, String(r.ply), String(r.angle), ...(r.face ? [r.face] : []), ...r.values.map(cell),
+    ...r.laminate.map(cell)].join(","));
   return [head.join(","), ...lines].join("\n") + "\n";
 }
 

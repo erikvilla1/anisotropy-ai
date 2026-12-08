@@ -97,6 +97,11 @@ def test_an_element_clamped_in_a_grip_is_left_out_of_the_averages_and_the_ends(s
     assert data["ranges"]["failure_index"]["tsai_hill"]["element"][0] > 0.5  # the clamp's zero is not the legend's low end
     magnitude = np.asarray(data["nodal"]["magnitude"], dtype=float)
     assert data["ranges"]["u_mag"]["nodal"] == [magnitude.min(), magnitude.max()]  # the grips' travel is a result: every node
+    # each ply's stress in the laminate axes (ADR-0066 amendment 3): the ends of the free elements' values, one pair per ply on a membrane
+    # coupon, and no shear through the thickness to end
+    sigma_y = np.asarray(data["element"]["ply"]["stress_xy"], dtype=float)[..., 1]
+    assert data["ranges"]["SY"] == {"element": [[sigma_y[free, k].min(), sigma_y[free, k].max()] for k in range(sigma_y.shape[1])]}
+    assert "SXZ" not in data["ranges"] and "SYZ" not in data["ranges"]
 
 
 def test_the_summary_names_the_extremes(solved, data):
