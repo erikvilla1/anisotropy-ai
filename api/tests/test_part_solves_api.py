@@ -503,7 +503,9 @@ def test_a_surface_part_is_mapped_set_up_and_solved_as_a_job_by_the_real_tools(t
         live.close()
     assert status["state"] == "done", (status["problem"], status["message"])
     result = status["result"]
-    assert result["schema"] == "anisotropy.part-result.v1" and result["state"] == "solved" and result["mesh"]["elements"] == 48
+    # 40 mm wide at 10 mm, the strip is narrower than 21 elements: our shell lays it in 22 rows across, 12 along (ADR-0182 amendment 9)
+    assert result["schema"] == "anisotropy.part-result.v1" and result["state"] == "solved" and result["mesh"]["elements"] == 264
+    assert result["mesh"]["rows_across"] == {wall["id"]: 22}
     # our own shell answers a part with no hole, and CalculiX checks it on the same mesh, the last of its checks (ADR-0182 amendment 4)
     assert result["solver"]["name"] == "our shell" and result["checks"][-1]["name"] == "twin"
     assert [check["passed"] for check in result["checks"]] == [True, True, True, True], result["checks"]

@@ -75,9 +75,10 @@ TOOLS = (*CHANGES, "solve", "design", "repair", "answer", "coupon")  # what a mo
 RUNS = ("solve", "design", "repair")
 REPORTED = (*RUNS, "answer", "coupon")  # the page carries the run (`POST /v1/part-solves`, `/v1/part-designs` or `/v1/part-repairs`) and the answers
 ARGS = ("walls", "edges", "holds", "material", "layup", "value", "unit", "direction", "side", "zero_degrees", "criterion", "question",
-        "target", "most_plies", "angles", "quantities", "at")
+        "target", "most_plies", "angles", "quantities", "at", "distribution")
 # never null in the schema (`part_schema`): empty where a step takes none
-EMPTY_ARGS = {"target": "", "most_plies": "", "angles": [], "quantities": [], "at": []}
+EMPTY_ARGS = {"target": "", "most_plies": "", "angles": [], "quantities": [], "at": [], "distribution": ""}
+DISTRIBUTIONS = ("uniform", "sine")  # how a pressure varies over its walls (`part_setup.DISTRIBUTIONS`)
 MOST_UNIONS = 16  # the structured outputs' limit on parameters of a union type, summed over a schema (anyOf or a list of types)
 MOST_WALLS = 200  # a part planned here: its walls are each shown to the model, and offered by id in its answer's schema
 MOST_PLIES = 500  # a region's plies, as the setup's check reads them (`part_setup.MOST_PLIES`)
@@ -127,7 +128,8 @@ REPAIR_QUANTITIES = ("damage", "at", "steps", "step_length", "plies_per_step", "
                      "patch_layup", "patch_overlap", "cover_layup", "cover_overlap")
 # A ply material the sentence states by its constants (ADR-0171 amendment 4): each value copied with the label that says what it is
 # ("E11 = 20.1 Msi"), the label and the number side by side in the sentence; the name as written. A layup's total thickness likewise.
-MATERIAL_QUANTITIES = ("name", "E1", "E2", "G12", "nu12", "F1t", "F1c", "F2t", "F2c", "F6", "density")
+MATERIAL_QUANTITIES = ("name", "E1", "E2", "G12", "nu12", "G13", "G23", "F1t", "F1c", "F2t", "F2c", "F6", "density")
+MATERIAL_SHEAR = ("G13", "G23")  # the transverse shear moduli, taken when written (ADR-0168 amendment 3), else the solve's rule
 MATERIAL_NEEDS = ("E1", "E2", "G12", "nu12")
 MATERIAL_STRENGTHS = ("F1t", "F1c", "F2t", "F2c", "F6")
 QUANTITIES = (*REPAIR_QUANTITIES, *MATERIAL_QUANTITIES[:-1], "density", "total_thickness")
@@ -139,6 +141,8 @@ MATERIAL_LABELS: dict[str, re.Pattern] = {
     "E2": re.compile(rf"(?<![a-z0-9])e\s*_?\s*[{{(]?\s*(?:22|2|t){_LABEL_END}|\btransverse\s+(?:young'?s\s+)?modul\w*|"
                      r"\bmodul\w*\s+(?:across|perpendicular\s+to|transverse\s+to)\s+the\s+fib\w*"),
     "G12": re.compile(rf"(?<![a-z0-9])g\s*_?\s*[{{(]?\s*(?:12|lt){_LABEL_END}|\b(?:in[\s-]*plane\s+)?shear\s+modul\w*"),
+    "G13": re.compile(rf"(?<![a-z0-9])g\s*_?\s*[{{(]?\s*(?:13|31){_LABEL_END}"),
+    "G23": re.compile(rf"(?<![a-z0-9])g\s*_?\s*[{{(]?\s*(?:23|32){_LABEL_END}"),
     "nu12": re.compile(rf"(?<![a-z0-9])(?:nu|ν)\s*_?\s*[{{(]?\s*(?:12|lt)?{_LABEL_END}|(?<![a-z0-9])v\s*_?\s*[{{(]?\s*(?:12|lt){_LABEL_END}|"
                        r"\b(?:major\s+)?poisson'?s?\s+ratio"),
     "F1t": re.compile(rf"(?<![a-z0-9])(?:f\s*_?\s*[{{(]?\s*1\s*t|x\s*_?\s*[{{(]?\s*t){_LABEL_END}|"
@@ -152,7 +156,7 @@ MATERIAL_LABELS: dict[str, re.Pattern] = {
     "F6": re.compile(rf"(?<![a-z0-9])(?:f\s*_?\s*[{{(]?\s*6|s\s*_?\s*[{{(]?\s*(?:12|lt)?){_LABEL_END}|\b(?:in[\s-]*plane\s+)?shear\s+strength"),
     "density": re.compile(r"\bdensity\b|(?<![a-z])rho(?![a-z])|ρ"),
 }
-MATERIAL_WORDS = {"name": "its name", "E1": "E1", "E2": "E2", "G12": "G12", "nu12": "nu12", "F1t": "F1t", "F1c": "F1c", "F2t": "F2t",
+MATERIAL_WORDS = {"name": "its name", "E1": "E1", "E2": "E2", "G12": "G12", "nu12": "nu12", "G13": "G13", "G23": "G23", "F1t": "F1t", "F1c": "F1c", "F2t": "F2t",
                   "F2c": "F2c", "F6": "F6", "density": "its density", "total_thickness": "the layup's total thickness"}
 # a density's unit, as written: kg/m^3, g/cm^3 (or g/cc) and lb/in^3, to kg/m^3
 DENSITY_UNIT = re.compile(r"\s*(kg\s*/\s*m\s*(?:\^?\s*3|³)|g\s*/\s*(?:cm\s*(?:\^?\s*3|³)|cc)|lbm?\s*/\s*in\s*(?:\^?\s*3|³))(?![a-z0-9])")
@@ -199,6 +203,7 @@ HOLD_NAMED = {
     "simply supported": re.compile(r"\bsimpl[ey][\s-]*support\w*"),
 }
 CRITERION_NAMED = {"max_stress": re.compile(r"\bmax(?:imum)?[\s_-]*stress\b"), "tsai_hill": re.compile(r"\btsai[\s_-]*hill\b")}
+SINE_NAMED = re.compile(r"\bsin(?:e[sd]?|usoid\w*)?\b|\bsin\s*\(")  # a sine, a sinusoidal pressure, sin(pi x / a)
 UP = re.compile(r"\b(?:up|upward|upwards|lift\w*)\b")
 DOWN = re.compile(r"\b(?:down|downward|downwards)\b")
 VERTICAL = re.compile(r"\bvertical(?:ly)?\b")
@@ -283,10 +288,10 @@ AT_WORDS = ("the point's x, y and z in the part's axes, three values each copied
 
 TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = {
     "material": ("State the ply material the sentence gives by its constants rather than by a material listed: its E1, E2, G12 and "
-                 "nu12, and its five strengths and its density when the sentence gives them. A layup step after it names it as its "
+                 "nu12, and its G13 and G23, its five strengths and its density when the sentence gives them. A layup step after it names it as its "
                  "material by \"stated\".",
                  {"quantities": "each value as the sentence writes it, by what it is, copied exactly with the label that says what it is "
-                                "and its unit: E1 (such as \"E11 = 150 GPa\"), E2, G12, nu12, F1t, F1c, F2t, F2c and F6 (the strengths), "
+                                "and its unit: E1 (such as \"E11 = 150 GPa\"), E2, G12, nu12, G13 and G23 (the transverse shear moduli), F1t, F1c, F2t, F2c and F6 (the strengths), "
                                 "density, and name (the material's name as written, without its values); leave out what it does not "
                                 "write, and [] for any other tool"}),
     "layup": ("Give walls one layup: plies of one material, listed from side A to side B as the sentence writes the "
@@ -317,7 +322,9 @@ TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = {
                      "unit": "the unit written beside it", "direction": "the direction it acts along: +x, -x, +y, -y, +z or -z"}),
     "pressure": ("A pressure on walls, pushing on the side named toward the other; it takes the place of the pressure those walls had.",
                  {"walls": "the walls, by id, or [\"all\"]", "value": "the pressure as the sentence writes it, with a minus sign for suction",
-                  "unit": "the unit written beside it", "side": "side_a or side_b, the side it pushes on"}),
+                  "unit": "the unit written beside it", "side": "side_a or side_b, the side it pushes on",
+                  "distribution": "sine when the sentence says the pressure varies as a sine over the walls, the value written at their "
+                                  "middle and nothing on their sides (flat walls in one plane); uniform otherwise"}),
     "criterion": ("The failure criterion of the strength ratios; with none stated the solve takes maximum stress.",
                   {"criterion": "max_stress or tsai_hill, as the sentence names it"}),
     "free": ("Take the supports off edges.", {"edges": "the edge groups, by id", "walls": "the walls whose edges in those groups are "
@@ -935,7 +942,7 @@ def _setup_view(setup: dict[str, Any]) -> dict[str, Any]:
             continue
         if load.get("is") == "pressure":
             loads.append({"id": load.get("id"), "is": "pressure", "walls": list(load.get("on") or []), "pressure_kPa": load.get("pressure_kPa"),
-                          "pushes_on": load.get("pushes_on")})
+                          "pushes_on": load.get("pushes_on"), **({"distribution": "sine"} if load.get("distribution") == "sine" else {})})
         elif load.get("is") == "point force":
             loads.append({"id": load.get("id"), "is": "point force", "walls": [load.get("wall")], "at_mm": load.get("at_mm"),
                           "force_N": load.get("force_N")})
@@ -1015,7 +1022,8 @@ def part_schema(offer: Offer) -> dict[str, Any]:
         "quantities": {"type": "array", "items": {"type": "object", "properties": {"what": {"type": "string", "enum": list(QUANTITIES)},
                                                                                  "text": text},
                                                   "required": ["what", "text"], "additionalProperties": False}},
-        "at": {"type": "array", "items": text}})
+        "at": {"type": "array", "items": text},
+        "distribution": {"type": "string", "enum": ["", *DISTRIBUTIONS]}})
     schema["properties"]["service"] = _nullable({"type": "string", "enum": list(part_services.SERVICE_IDS)})
     schema["required"] = [*schema["required"], "service"]
     return schema
@@ -1507,9 +1515,10 @@ def _labelled(what: str, text: str) -> tuple[Decimal | None, str, str]:
 
 
 def _material(args: dict[str, Any], sentence: str, out: Typed) -> Typed:
-    """A ply material the sentence states by its constants (ADR-0171 amendment 4): E1, E2, G12 and nu12, the five strengths or none,
-    and a density, each copied with the label that says what it is and converted by the server's tables (MPa, kg/m^3); its name as
-    written. A value the sentence does not write is not taken, and nothing is guessed: with no strengths its walls get no strength ratio."""
+    """A ply material the sentence states by its constants (ADR-0171 amendment 4): E1, E2, G12 and nu12, G13 and G23 when written
+    (ADR-0168 amendment 3: each one not written is the solve's rule, and the line says which), the five strengths or none, and a
+    density, each copied with the label that says what it is and converted by the server's tables (MPa, kg/m^3); its name as written.
+    A value the sentence does not write is not taken, and nothing is guessed: with no strengths its walls get no strength ratio."""
     given, reasons = _copied(args.get("quantities"), sentence, MATERIAL_QUANTITIES, "a material step")
     out.reasons += reasons
     missing = [MATERIAL_WORDS[what] for what in MATERIAL_NEEDS if what not in given]
@@ -1523,7 +1532,8 @@ def _material(args: dict[str, Any], sentence: str, out: Typed) -> Typed:
         return out
     material: dict[str, Any] = {"name": given.get("name") or "the stated ply material"}
     words = []
-    for what in (*MATERIAL_NEEDS, *strengths, *(["density"] if "density" in given else [])):
+    shear = [what for what in MATERIAL_SHEAR if what in given]
+    for what in (*MATERIAL_NEEDS, *shear, *strengths, *(["density"] if "density" in given else [])):
         number, unit, reason = _labelled(what, given[what])
         if reason:
             out.reasons.append(reason)
@@ -1553,8 +1563,9 @@ def _material(args: dict[str, Any], sentence: str, out: Typed) -> Typed:
         return out
     out.change = {"action": "material", "material": material}
     strength_words = "" if strengths else "; no strengths, so its plies get no strength ratio"
+    rule = ["E3 = E2", *(["G13 = G12"] if "G13" not in shear else []), *(["G23 = E2 / 3"] if "G23" not in shear else [])]
     out.line = (f"The ply material the sentence states, {material['name']}: {', '.join(words)}{strength_words}. Taken as written, not "
-                f"checked against a library; through the thickness the solve takes E3 = E2, G13 = G12, G23 = E2 / 3 and nu13 = nu23 = 0")
+                f"checked against a library; through the thickness the solve takes {', '.join(rule)} and nu13 = nu23 = 0")
     return out
 
 
@@ -1610,6 +1621,11 @@ def _pressure(args: dict[str, Any], walls: list[str], sentence: str, offer: Offe
     side = args.get("side")
     if side not in SIDES:
         out.reasons.append("a pressure names the side it pushes on: side_a or side_b")
+    distribution = "uniform" if _blank(args.get("distribution")) else args.get("distribution")
+    if distribution not in DISTRIBUTIONS:
+        out.reasons.append("a pressure is uniform or a sine")
+    elif distribution == "sine" and not SINE_NAMED.search(_plain(sentence)):
+        out.reasons.append("the sentence does not say the pressure varies as a sine; a pressure is uniform unless the sentence says so")
     if out.reasons:
         return out
     if kpa < 0:  # suction: the same pressure pushing on the other side
@@ -1619,7 +1635,12 @@ def _pressure(args: dict[str, Any], walls: list[str], sentence: str, offer: Offe
     out.change = {"action": "pressure", "on": list(walls), "pressure_kPa": float(kpa), "pushes_on": side}
     face = _side_words(walls, side, offer)
     face = f" ({face})" if face else ""
-    out.line = f"A pressure of {words} on {_walls_words(walls, sentence, offer)}, pushing on {whose} side {pushed}{face} toward side {other}"
+    where = f"on {_walls_words(walls, sentence, offer)},"
+    if distribution == "sine":
+        out.change["distribution"] = "sine"
+        where = (f"at the middle of {_walls_words(walls, sentence, offer)}, falling as a double half-sine to nothing on "
+                 f"{'its' if len(walls) == 1 else 'their'} sides,")
+    out.line = f"A pressure of {words} {where} pushing on {whose} side {pushed}{face} toward side {other}"
     return out
 
 
@@ -2593,7 +2614,7 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
             loads[:] = _take(loads, partial(_off_pressed_walls, walls), emptied, changed)
             ident = _next_id(setup.get("loads") or [], "L", made_ids)
             loads.append({"id": ident, "is": "pressure", "on": list(change["on"]), "pressure_kPa": change["pressure_kPa"],
-                          "pushes_on": change["pushes_on"]})
+                          "pushes_on": change["pushes_on"], **({"distribution": "sine"} if change.get("distribution") == "sine" else {})})
             made.append(ident)
             made_ids.append(ident)
         elif action == "criterion":

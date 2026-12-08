@@ -23,7 +23,7 @@ from anisotropy_fea.part_files import ABAQUS_FILE, ANSYS_FILE
 from anisotropy_fea.part_job import MOST_ELEMENTS, OUTPUT_KEY, REPORT, STAGES, main, read_request
 from anisotropy_fea.part_map import read_part_map
 from anisotropy_fea.part_shell import SOLVER
-from anisotropy_fea.part_solve import SCHEMA, PartSolveRefused, most_elements_for, solve, too_many_elements
+from anisotropy_fea.part_solve import MESH_CHECK, SCHEMA, PartSolveRefused, most_elements_for, solve, too_many_elements
 
 
 def request(tmp_path, drawn: dict, stated: dict, **more) -> tuple:
@@ -73,12 +73,15 @@ def test_the_job_writes_the_part_result_the_solve_answers_and_its_stages_as_they
     *checks, twin = written["checks"]  # the solve's own answer, and CalculiX's check of it on the same mesh last among its checks
     assert written["schema"] == SCHEMA and untimed({**written, "checks": checks}) == untimed(direct)
     assert twin["name"] == "twin" and twin["passed"] and twin["displacement"] < 0.01 and "CalculiX" not in twin["says"] + twin["not_compared"]
-    assert twin["says"].endswith("no ply stress is compared: every element lies within 2 elements of a support, a force, a joint or a free edge")
+    # the 20 mm strip is laid in 22 rows across (theory Section 20.10), so elements lie more than 2 from its free edges and are compared,
+    # and the mesh check counts it 22 elements across, its depth at the clamp's corner in its rows' length across, not the size's
+    assert "and its ply stresses away from supports, forces, joints and free edges within " in twin["says"]
+    assert written["mesh"]["rows_across"] == {"W1": 22} and next(c for c in checks if c["name"] == MESH_CHECK)["passed"]
     lowest = min(written["walls"], key=lambda wall: wall["lowest_strength_ratio"])
     assert outcome["message"] == outcome["result"] == (
         f"Solved: the lowest strength ratio is {lowest['lowest_strength_ratio']:.4g} (max_stress) on wall W1, ply {lowest['ply']}; the largest "
         f"displacement is {written['displacement']['largest_mm']:.4g} mm on wall W1")
-    assert outcome["summary"] == {"elements": 40, "nodes": written["mesh"]["nodes"], "walls": 1, "element_size_mm": 10.0,
+    assert outcome["summary"] == {"elements": 440, "nodes": written["mesh"]["nodes"], "walls": 1, "element_size_mm": 10.0,
                                   "seconds": written["seconds"], "round_a_hole": 64}
     progress = read(tmp_path / "progress.json")
     assert list(STAGES) == ["check", "mesh", "solve", "read", "settle", "twin"]

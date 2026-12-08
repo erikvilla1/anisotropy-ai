@@ -1172,6 +1172,9 @@ REFUSALS = [
     ("a simple support read as a pin", plan(step("hold", "simply support the end at x = 0", edges=["end-x-low"], holds="pinned")),
      "simply support the end at x = 0",
      "skin-panel-surface", ["step 1: the sentence does not say the edges are pinned; a support is set only as the sentence names it"]),
+    ("a sine the sentence does not say", plan(step("pressure", "press W1 with 2 kPa on side A", walls=["W1"], value="2", unit="kPa",
+                                                   side="side_a", distribution="sine")), "press W1 with 2 kPa on side A", "skin-panel-surface",
+     ["step 1: the sentence does not say the pressure varies as a sine; a pressure is uniform unless the sentence says so"]),
     ("a support of no kind", with_args(plan(PANEL_PLAN["steps"][1]), 1, holds=None), "clamp the end at x = 0", "skin-panel-surface",
      ["step 1: a support is clamped, pinned or simply supported, and this one names none of them"]),
     ("a support on no edge", with_args(plan(PANEL_PLAN["steps"][1]), 1, edges=None), "clamp the end at x = 0", "skin-panel-surface",
@@ -1309,6 +1312,22 @@ def test_a_simple_support_is_its_own_hold_never_a_pin():
     assert out.steps[0]["change"]["holds"] == "simply supported"
     setup, _ = pp.change_part_setup(empty(), pp.changes_of(out.steps))
     assert setup["supports"] == [{"id": "S1", "on": out.steps[0]["change"]["on"], "holds": "simply supported"}]
+
+
+def test_a_sine_pressure_is_set_only_as_the_sentence_says_and_its_line_says_how_it_falls():
+    sentence = "press W1 with 2 kPa at its middle, varying as sin(pi x/a) sin(pi y/b), on side A"
+    out = checked(plan(step("pressure", sentence, walls=["W1"], value="2", unit="kPa", side="side_a", distribution="sine")), sentence)
+    assert out.ok, out.reasons
+    assert out.steps[0]["line"].startswith("A pressure of 2 kPa at the middle of ")
+    assert ", falling as a double half-sine to nothing on its sides, pushing on its side A" in out.steps[0]["line"]
+    assert out.steps[0]["change"]["distribution"] == "sine"
+    setup, _ = pp.change_part_setup(empty(), pp.changes_of(out.steps))
+    assert setup["loads"] == [{"id": "L1", "is": "pressure", "on": ["W1"], "pressure_kPa": 2.0, "pushes_on": "side_a", "distribution": "sine"}]
+    uniform = checked(plan(step("pressure", "press W1 with 2 kPa on side A", walls=["W1"], value="2", unit="kPa", side="side_a")),
+                      "press W1 with 2 kPa on side A")
+    assert uniform.ok and "distribution" not in uniform.steps[0]["change"], "a uniform pressure's change is as it was"
+    assert ", pushing on its side A" in uniform.steps[0]["line"] and "sine" not in uniform.steps[0]["line"]
+    assert pp.part_view("x", offer("skin-panel-surface", setup))["setup"]["loads"][0]["distribution"] == "sine"
 
 
 def test_the_reasons_of_the_refusals_written_by_the_planners_own_words():
@@ -1582,3 +1601,25 @@ def test_a_pull_along_the_panels_shorter_side_makes_that_side_the_coupons_length
 def test_a_coupon_step_on_another_part_beside_other_steps_or_off_the_panels_sides_is_refused_with_its_reason(raw, sentence, name, reason):
     out = checked(raw, sentence, name)
     assert not out.ok and out.steps == [] and out.reasons[0].startswith(reason), out.reasons
+
+
+def test_a_material_that_writes_its_transverse_shear_moduli_states_them_and_the_line_names_only_the_rule_left():
+    """G13 and G23, when the sentence writes them (ADR-0168 amendment 3), are the material's own; the line names the out-of-plane rule
+    only for what the sentence leaves out."""
+    ask = "a ply of E1 = 138 GPa, E2 = 9.0 GPa, G12 = 5.5 GPa, G13 = 5.2 GPa, G23 = 3.2 GPa, nu12 = 0.3"
+    quantities = [{"what": "E1", "text": "E1 = 138 GPa"}, {"what": "E2", "text": "E2 = 9.0 GPa"}, {"what": "G12", "text": "G12 = 5.5 GPa"},
+                  {"what": "G13", "text": "G13 = 5.2 GPa"}, {"what": "G23", "text": "G23 = 3.2 GPa"}, {"what": "nu12", "text": "nu12 = 0.3"}]
+    out = checked(plan(step("material", ask, quantities=quantities), service=None), ask)
+    assert out.ok, out.reasons
+    stated = out.steps[0]["change"]["material"]
+    assert (stated["G13_MPa"], stated["G23_MPa"]) == (pytest.approx(5200.0), pytest.approx(3200.0))
+    assert out.steps[0]["line"].endswith("G13 = 5.2 GPa (5200 MPa), G23 = 3.2 GPa (3200 MPa); no strengths, so its plies get no strength "
+                                         "ratio. Taken as written, not checked against a library; through the thickness the solve takes "
+                                         "E3 = E2 and nu13 = nu23 = 0")
+    only = [q for q in quantities if q["what"] != "G13"]
+    out = checked(plan(step("material", ask, quantities=only), service=None), ask)
+    assert "G13_MPa" not in out.steps[0]["change"]["material"]
+    assert out.steps[0]["line"].endswith("the solve takes E3 = E2, G13 = G12 and nu13 = nu23 = 0")
+    wrong = [*only, {"what": "G13", "text": "G12 = 5.5 GPa"}]
+    out = checked(plan(step("material", ask, quantities=wrong), service=None), ask)
+    assert not out.ok and any("G13" in reason for reason in out.reasons), out.reasons

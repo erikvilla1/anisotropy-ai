@@ -49,6 +49,7 @@ from .part_solve import (
     default_element_size,
     expected_elements,
     most_elements_for,
+    narrow_floor,
     read_setup,
     setup_ready,
     size_within_ceiling,
@@ -595,7 +596,7 @@ def repair_part(step_path: Path | str, part_map: dict, setup: dict, repair: dict
                                         or not math.isfinite(element_size_mm) or element_size_mm <= 0):
         raise PartRepairRefused("The element size must be a positive number of millimetres")
 
-    size_rule = None
+    size_rule, across = None, None
     if most_elements is not None:
         plies_of = {wall: len(region.plies) for region in stated.regions for wall in region.walls}
         plies = [plies_of[wall["id"]] for wall in part_map["walls"]]
@@ -606,10 +607,11 @@ def repair_part(step_path: Path | str, part_map: dict, setup: dict, repair: dict
         expected = expected_elements(part_map, element_size_mm)
         if expected > most:
             raise too_many_elements(expected, most, element_size_mm, about=True, plies=lowered)
+        across = narrow_floor(part_map, element_size_mm, most - expected)  # our shell's rows across narrow walls (ADR-0182 amendment 9)
     elif element_size_mm is None:
         element_size_mm, size_rule = default_element_size(part_map)
     tell("mesh", None)
-    model = build_model(Path(step_path), part_map, stated, float(element_size_mm), size_rule)
+    model = build_model(Path(step_path), part_map, stated, float(element_size_mm), size_rule, across=across)
     tell("solve", None)
     solved = solve(step_path, part_map, setup, most_elements=most_elements, model=model, ccx=ccx, on_stage=lambda step: tell("solve", step))
 

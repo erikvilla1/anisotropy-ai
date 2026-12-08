@@ -12,12 +12,14 @@ flow reads it and solves the same mesh:
   counterclockwise about its normal out of its wall's side A, as `build_model` orders them, so our laminate's z points out of side A as
   the engine's does (`part_setup.engine_plies`). A region's laminate is its plies as the engine takes them, side B first, with A, B
   and D from the engine and H from the plies' equilibrium (`mesh.shear_stiffness_of_plies`) with the out-of-plane rule the part flow
-  writes for CalculiX: G13 = G12, G23 = E2 / 3 (ADR-0090). Each element's x axis is its region's 0 degree direction projected onto its
+  writes for CalculiX: G13 = G12, G23 = E2 / 3 (ADR-0090), or each as the setup's own material states it (`part_solve.out_of_plane`,
+  ADR-0168 amendment 3). Each element's x axis is its region's 0 degree direction projected onto its
   own plane, so a fibre lies where the contract's rule puts it at every element, not at its orientation group's mean normal.
 - Loads, as nodal forces on the corners: an edge force over its edges' whole length, half of each element edge's share to each end;
   a point force on the element that holds its point (`part_solve.place_on_wall`), each corner taking its bilinear shape function
   there; a pressure as the consistent forces over each element's plane (`facet_shell.facet_pressure_loads`), pushing toward side B
-  when it pushes on side A. Each load states the total it put on. The S8R element's edges are straight and its middle nodes halfway,
+  when it pushes on side A; a sine (ADR-0169 amendment 9) at its mean over each element (`element_means`). Each load states the total
+  it put on. The S8R element's edges are straight and its middle nodes halfway,
   so it maps a place (xi, eta) to the point the bilinear element does: a point force's moment is the force's at its point.
 - Supports hold a node's six freedoms when clamped, its three translations when pinned, and when simply supported the two displacements
   and the turning `part_solve.node_hold` gives (ADR-0169 amendment 8), in the global axes only: a hold along other axes is refused. Every support's force
@@ -93,8 +95,10 @@ from .part_solve import (
     build_model,
     held_nodes,
     hole_peaks,
+    out_of_plane,
     read_setup,
     setup_ready,
+    sine_shape,
     small_features,
     solve,
     surface_walls,
@@ -155,19 +159,22 @@ def our_shell(model: PartModel, setup: Setup) -> OurShell:
         raise PartSolveRefused("The part's mesh does not list its corner nodes first, so our shell cannot take it")
     plies = tuple([EnginePly(material=p.lamina, angle_deg=p.angle_deg, thickness_m=p.thickness_m) for p in reversed(region.plies)]
                   for region in setup.regions)
-    sections = tuple(section_of(stack) for stack in plies)
+    moduli = tuple([out_of_plane(p) for p in reversed(region.plies)] for region in setup.regions)
+    sections = tuple(section_of(stack, stated) for stack, stated in zip(plies, moduli, strict=True))
     zero = np.array([region.zero for region in setup.regions])[model.region_of]
     shell = FacetShell(nodes=mesh.nodes[:corners], elements=np.ascontiguousarray(mesh.elements[:, :4]), section_of=model.region_of,
                        sections=sections, reference=zero)
     return OurShell(shell=shell, plies=plies, corners=corners)
 
 
-def section_of(plies: list[EnginePly]) -> Laminate:
-    """A region's laminate: A, B and D from the engine, H from the plies' equilibrium with G13 = G12 and G23 = E2 / 3, the rule the
-    part flow writes for CalculiX (ADR-0090)."""
+def section_of(plies: list[EnginePly], moduli: list[tuple[float, float]] | None = None) -> Laminate:
+    """A region's laminate: A, B and D from the engine, H from the plies' equilibrium with each ply's G13 and G23 (`moduli`, as
+    `part_solve.out_of_plane` gives them: the setup's own material's when it states them, ADR-0168 amendment 3), and without them
+    G13 = G12 and G23 = E2 / 3, the rule the part flow writes for CalculiX (ADR-0090)."""
     A, B, D = abd_matrices(plies)
-    moduli = [ply_shear_moduli((ply.material.G12, ply.material.E2 / 3.0), ply.angle_deg) for ply in plies]
-    return Laminate(A=A, B=B, D=D, H=shear_stiffness_of_plies(plies, moduli))
+    moduli = moduli or [(ply.material.G12, ply.material.E2 / 3.0) for ply in plies]
+    stiffness = [ply_shear_moduli(stated, ply.angle_deg) for ply, stated in zip(plies, moduli, strict=True)]
+    return Laminate(A=A, B=B, D=D, H=shear_stiffness_of_plies(plies, stiffness))
 
 
 def our_loads(model: PartModel, setup: Setup, ours: OurShell) -> OurLoads:
@@ -196,6 +203,10 @@ def our_loads(model: PartModel, setup: Setup, ours: OurShell) -> OurLoads:
             on = np.isin(model.wall_of, list(load.on))
             signed = np.zeros(shell.element_count)
             signed[on] = load.pressure_Pa if load.pushes_on == "side_a" else -load.pressure_Pa  # positive pushes against the normal
+            if load.axes is not None:  # a sine (ADR-0169 amendment 9): each element carries the sine's mean over it
+                chosen = np.flatnonzero(on)
+                shape = sine_shape(model.mesh.nodes[np.unique(model.mesh.elements[on])], load.axes)
+                signed[chosen] *= element_means(model.mesh.nodes[shell.elements[chosen]], shape)
             pressure += signed
             put = facet_pressure_loads(shell, signed)[:, :3]
         if load.kind != "pressure":
@@ -203,6 +214,22 @@ def our_loads(model: PartModel, setup: Setup, ours: OurShell) -> OurLoads:
         nodal += put
         by_load[load.id] = put.sum(axis=0)
     return OurLoads(forces=forces, pressure=pressure, nodal=nodal, by_load=by_load, points=points)
+
+
+def element_means(corners: np.ndarray, shape: Callable[[np.ndarray], np.ndarray]) -> np.ndarray:
+    """The mean of `shape` over each four-node element, `corners` (ne, 4, 3) in m: its value at the bilinear map's 2 x 2 Gauss points,
+    each weighted by the map's area there."""
+    g = 1 / math.sqrt(3)
+    total = np.zeros(corners.shape[0])
+    area = np.zeros(corners.shape[0])
+    for xi in (-g, g):
+        for eta in (-g, g):
+            d_xi = np.array([-(1 - eta), 1 - eta, 1 + eta, -(1 + eta)]) / 4
+            d_eta = np.array([-(1 - xi), -(1 + xi), 1 + xi, 1 - xi]) / 4
+            weight = np.linalg.norm(np.cross(np.einsum("k,ekj->ej", d_xi, corners), np.einsum("k,ekj->ej", d_eta, corners)), axis=1)
+            total += weight * shape(np.einsum("k,ekj->ej", bilinear(xi, eta), corners))
+            area += weight
+    return total / area
 
 
 def bilinear(xi: float, eta: float) -> np.ndarray:
@@ -612,7 +639,8 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
         "schema": SCHEMA,
         "state": "solved",
         "mesh": {"elements": int(shell.element_count), "nodes": int(ours.corners), "element_size_mm": model.element_size_mm,
-                 "element": ELEMENT, "element_size_from": "the request" if model.size_rule is None else model.size_rule},
+                 "element": ELEMENT, "element_size_from": "the request" if model.size_rule is None else model.size_rule,
+                 **({"rows_across": dict(model.laid_across)} if model.laid_across else {})},  # each narrow wall's rows (ADR-0182 amendment 9)
         "displacement": {"largest_mm": _round(size_u[worst] / MM), "at_mm": _mm_point(mesh.nodes[worst]), "wall": str(model.wall_of[first]),
                          "vector_mm": _mm_point(u[worst])},
         "walls": walls_out,

@@ -685,6 +685,23 @@ def test_the_default_element_size_covers_the_part_with_about_two_thousand_elemen
     assert size == 3.0  # four across the 12 mm wall
 
 
+def test_our_shells_narrow_walls_take_their_rows_across_unless_a_ceiling_leaves_no_room_for_them():
+    """`narrow_floor` (ADR-0182 amendment 9): `ACROSS_OURS` rows across each narrow wall of four edges and no hole; where a ceiling leaves
+    room for fewer more elements, the most rows that fit, never fewer than `ACROSS_NARROWEST`; none where even those do not fit. A wall
+    as wide as the rows at the size or wider, or with a hole, or not four-sided, takes none."""
+    web = {"area_mm2": 12000.0, "size_mm": [400.0, 30.0], "edges": [{}] * 4}
+    walls = {"walls": [web, {"area_mm2": 60000.0, "size_mm": [400.0, 150.0], "edges": [{}] * 4}]}
+    assert part_solve.narrow_floor(walls, 7.5) == part_solve.ACROSS_OURS == 21
+    # the web 54 along (400 / 7.5 = 53.3, up, even) by 22 across (21, even), less its 213 at the size; the cover is 20 across at 7.5 mm
+    assert part_solve.narrow_elements(walls, 7.5, 21) == pytest.approx(54 * 22 - 12000 / 7.5**2 + 54 * 22 - 60000 / 7.5**2)
+    assert part_solve.narrow_elements(walls, 7.5, 20) == pytest.approx(54 * 20 - 12000 / 7.5**2)
+    assert part_solve.narrow_floor(walls, 7.5, room=54 * 20 - 12000 / 7.5**2 + 1) == 20
+    assert part_solve.narrow_floor(walls, 7.5, room=10.0) == 4  # no wall is narrower than 4 elements of 7.5 mm: none is laid
+    assert part_solve.narrow_floor(walls, 7.5, room=-1.0) == 0
+    assert part_solve.narrow_elements({"walls": [{**web, "holes": [{}]}]}, 7.5, 21) == 0.0
+    assert part_solve.narrow_elements({"walls": [{**web, "edges": [{}] * 6}]}, 7.5, 21) == 0.0
+
+
 # --- a sheet loaded in its plane (ADR-0169 amendment 5) ----------------------------------------------------------------------------
 
 QUASI = [45, 0, -45, 90, 90, -45, 0, 45]

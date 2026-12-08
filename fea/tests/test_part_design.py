@@ -104,13 +104,14 @@ def test_a_bent_strips_resultants_are_the_beams_moment_and_a_pulled_strips_the_b
     """Taken through each ply's thickness from the stress on its two faces, the resultants of a strip clamped at x = 0 and pushed out of
     side A at its tip by F are M_x = -F (L - x) / b, bending side B into tension, with nothing else beside it away from the clamp; pulled
     along its length by F they are N_x = F / b and no moment, the layup being symmetric. The closed forms hold to half a percent at every
-    point between a tenth and nine tenths of the length (0.22 % and 0.014 % measured at 5 mm on CalculiX's shell, 0.25 % and 0.014 % on
-    ours), the width's own variation. Our four-node shell's own curvature is constant along each element of a strip; recovered across
+    point between a tenth and nine tenths of the length (0.22 % and 0.012 % measured at 5 mm on CalculiX's shell, 0.28 % and 0.024 % on
+    ours, the strip laid in 22 rows across), the width's own variation. Our four-node shell's own curvature is constant along each element of a strip; recovered across
     the elements (theory Section 19.8) it reads the moment at the point, as CalculiX's eight-node shell does."""
     path, mapped = part(parts, "strip")
     force, b, length = 1.0, WIDTH * 1e-3, LENGTH * 1e-3
     bent = resultants(solve(path, mapped, bent_strip(force), element_size_mm=5.0, shell=shell))
-    assert bent.N.shape == bent.M.shape == (160 * 4, 3)  # every element's four in-plane points
+    elements = 880 if shell == "ours" else 160  # our shell lays the 20 mm strip in 22 rows across, 40 along (theory Section 20.10)
+    assert bent.N.shape == bent.M.shape == (elements * 4, 3)  # every element's four in-plane points
     x = bent.place[:, 0]
     inside = (x > 0.1 * length) & (x < 0.9 * length)
     beam = -force * (length - x) / b
@@ -467,7 +468,7 @@ def test_the_job_writes_the_design_and_its_stages_as_they_end(parts, tmp_path): 
     assert written["schema"] == SCHEMA and timeless(written) == timeless(design_part(path, mapped, bent_strip(), wanted(), 5.0,
                                                                                     most_elements=part_design.MOST_ELEMENTS))
     assert outcome["message"] == outcome["result"] == written["says"]
-    assert outcome["summary"] == {"state": "designed", "regions": 1, "solves": 2, "settled": True, "elements": 160, "element_size_mm": 5.0,
+    assert outcome["summary"] == {"state": "designed", "regions": 1, "solves": 2, "settled": True, "elements": 880, "element_size_mm": 5.0,
                                   "mass_before_g": written["mass_g"]["before"], "mass_after_g": written["mass_g"]["after"],
                                   "seconds": written["seconds"]}
     progress = read(tmp_path / "progress.json")
