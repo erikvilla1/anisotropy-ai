@@ -90,3 +90,13 @@ Built on the wing's page only. Not yet built from the approved proposal: the pro
 
 **Evidence.** `tests/agent-requests.test.ts` 5 pass; `tests/browser/stage-card.spec.ts` 2 passed, holding the label, the badge and the row before the approval and their absence after; picture compared with the approved mockup (`2-working.png` of the workspace's proposal). Still not built: "Change" on a waiting stage, the coupon's and the plate's pages, one page from shape to report.
 
+
+## Amendment 4, 2026-12-08 (a request's trace sent to a viewer on the developer's machine, built from the stored rows; in the founder's plan, the build not yet confirmed)
+
+**Context.** The plan asks for OpenTelemetry events and a viewer for development only. Slice 3a already stores the trace: the request's id on every run, plan and model call, with the parent's id (migration 0024).
+
+**Options.** (1) OpenTelemetry in the running API, each route and model call opening a span: rejected for now, it adds a dependency and a network exporter to the hosted API for something only a developer reads, and the rows already hold the tree. (2) Chosen: build the spans afterwards from the rows, in a script a developer runs. (3) No viewer, read the rows by SQL: rejected, a tree of stages, runs and model calls is slow to read in a table.
+
+**Decision.** `api/src/anisotropy_api/trace_spans.py` (pure, imported by no route) turns one request's rows into spans: the request, its stages, each stage's plan, runs and model calls, with names, states, times, tokens and cost. A span never holds the engineer's sentence, an email, a prompt or an answer. `scripts/trace-export.py` reads the rows of one request from `DATABASE_URL`, prints the tree, and sends it as OTLP over HTTP to `http://localhost:6006/v1/traces`; it refuses an address that is not this machine without `--allow-remote`, and `--dry-run` sends nothing. The OpenTelemetry packages are named on the script's command line (`uv run --with`), not in the API's dependencies. The viewer is Arize Phoenix, run by the developer (`uvx arize-phoenix serve`); it is not a dependency of the repository and nothing hosted runs it. Its licence is Elastic License 2.0 and running it oneself costs nothing (read on its site and repository, 2026-12-08); the licence forbids offering it to others as a hosted service, which we do not.
+
+**Evidence.** `api/tests/test_orchestrator.py` 17 pass, the end-to-end request's rows giving the tree request, stage, plan, run, model call with one trace id; the script sent a made-up tree to a stand-in receiver on this machine, which received `application/x-protobuf` on `/v1/traces` holding the span names. UNVERIFIED: no trace has been opened in Phoenix itself, and no request of a real model has been exported.
