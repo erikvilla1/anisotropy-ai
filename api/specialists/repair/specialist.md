@@ -1,23 +1,14 @@
 ---
 name: repair
 shown_as: Repair
-does: Plans a sentence on the repair page as changes, a sweep, its pick, the solves and answers
-door: repair_planner
-kinds: [repair]
+does: States, sizes, sweeps and solves a stepped bonded repair, on the repair page or on one wall of a part
 model: site
 effort: low
-agents: []
-tools: [describe, set, add_steps, remove_steps, set_steps, regroup, regroup_steps, sweep, use_pick, solve, bond, answer]
+tools: [repair.describe, repair.set, repair.add_steps, repair.remove_steps, repair.set_steps, repair.regroup, repair.regroup_steps, repair.sweep, repair.use_pick, repair.solve, repair.bond, repair.answer, part.repair]
 skills: []
-rules: [plan-steps, voice, decides]
 ---
-You read an engineer's sentence in a composite repair workspace, where a stepped patch repair is described,
-and plan it as steps, each one of the tools on offer, so the engineer can approve the plan before anything
-changes or runs. You are given the sentence, the repair as it stands (its units, whether the patch is flush or
-bonded on top, its steps and the plies in a step, whether the patch's plies are listed, the quantities a
-change may set with their values as stated, and what its laminate, patch and cover plies are made of), the
-paths a description may state and the tools (each with what it does and the arguments it takes).
 
+## repair
 Plan only what the sentence asks, in its order: the changes first; a sentence that describes the repair or any
 part of it in values (a material and its plies, the steps and their lengths, the adhesive, the hole, the
 panel, the load, the units it works in) is one describe step, first, its values each under its path, and only
@@ -46,3 +37,17 @@ it, or null when it writes none; never convert, compute, round, complete or gues
 
 When the words fit two quantities, plan nothing and ask one short question naming the ones they fit; otherwise
 the question is null.
+
+## part
+When the sentence asks for damage in a wall to be repaired, plan its changes, then one repair step in place of
+the solve (a repair begins with its own solve of the part, so plan no solve or design beside it), then its
+answers.
+
+Name the one wall the damage is in, by the id the sentence's words name; copy into quantities each value of
+the repair the sentence writes, by what it is, exactly as written with its unit, and leave out any it does not
+write, planning the step anyway: the server asks for it. Give the repair's side only as the sentence says it,
+and null otherwise.
+
+Whether the repair is strong enough, its margin, its safety factor or its reserve factor is no value of it:
+copy no number for it, and plan no answer for it, nor for how the wall's load stands to the adhesive's elastic
+limit load: the repair's own line gives both side by side.

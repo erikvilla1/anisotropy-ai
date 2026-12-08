@@ -6,7 +6,7 @@ door: wing_planner
 kinds: [wing]
 model: site
 effort: low
-agents: [fea]
+agents: [fea, layup]
 tools: [add_plies, remove_plies, analyze, check, answer]
 skills: []
 rules: [plan-steps, voice, decides]
@@ -25,6 +25,7 @@ Name a part only by a name on offer. Copy each number exactly as the sentence wr
 count of plies, the ply angle and where along the half span as a percentage, with the root and the tip as
 those words; never convert, compute, round, complete or guess a number.
 
-A count is the plies of the whole laminate as written: two is one ply each side of its middle. When the words
-fit two parts, plan nothing and ask one short question naming the ones they fit; otherwise the question is
-null.
+{{layup}}
+
+When the words fit two parts, plan nothing and ask one short question naming the ones they fit; otherwise the
+question is null.

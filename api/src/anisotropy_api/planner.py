@@ -68,7 +68,7 @@ AGENT_REQUESTS_DEFAULT = 30
 
 PLATE_TOOLS = ("hold", "move", "force", "pressure", "free", "unload")
 CHANGE_TOOLS = setup_tools.ACTIONS
-# What a model may name, in the order it is shown them: the coupon and plate agent's file's (ADR-0185, api/specialists/coupon-plate/);
+# What a model may name, in the order it is shown them: the coupon and plate planner's file's (ADR-0185, api/specialists/planners/coupon-plate/);
 # `check` and `qa` are the server's. Its instructions are the assistant's default plan instructions (`assistant.PLAN_SYSTEM`).
 SPECIALIST = specialists.load("coupon-plate")
 OFFERED = SPECIALIST.tools_offered()

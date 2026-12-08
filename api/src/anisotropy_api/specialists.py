@@ -3,7 +3,8 @@
 
 There are two kinds of folder, each with a `specialist.md` that opens with a front matter of fixed keys:
 
-- A planner (today's five: `coupon-plate`, `wing`, `repair`, `part`, `first-draft`) is what one call to the model is: the frame of the
+- A planner, `api/specialists/planners/<name>/` (today's five: `coupon-plate`, `wing`, `repair`, `part`, `first-draft`), is what one
+  call to the model is: the frame of the
   instructions (what the model is given, the order of a plan's steps, the cases, the question back), the door of the one tool list it
   shows tools through and the kinds of project it plans for, its tools in the order the model is shown them, the agents it is made of
   and the shared rules it ends with. Its `bank.json` chooses its questions from the banks.
@@ -25,8 +26,8 @@ There are two kinds of folder, each with a `specialist.md` that opens with a fro
       {{fea}}                          a line that is only an agent's name in braces: that agent's words for this planner
       ...
 
-- An agent (by work: `fea`, later `layup`, `cad`, `repair`, `composite`, `optimization`) owns tools of the one tool list by id, across
-  doors, and holds its words for each planner it is part of, under a line `## <planner>`:
+- An agent by work, `api/specialists/<name>/` (`fea`, `layup`, `cad`, `repair`; later `composite`, `optimization`), owns tools of the
+  one tool list by id, across doors, and holds its words for each planner it is part of, under a line `## <planner>`:
 
       ---
       name: fea
@@ -66,6 +67,8 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2] / "specialists"  # api/specialists, beside src/ (the image copies api/ whole, Dockerfile)
 RULES = ROOT / "rules"
+PLANNERS = ROOT / "planners"
+NOT_AGENTS = ("planners", "rules")  # the folders of api/specialists that hold no agent
 FILE = "specialist.md"
 BANK = "bank.json"
 PLANNER_KEYS = ("name", "shown_as", "does", "door", "kinds", "model", "effort", "agents", "tools", "skills", "rules")
@@ -233,12 +236,6 @@ def _front(text: str, where: str, keys: tuple[str, ...]) -> tuple[dict[str, Any]
     return found, "\n".join(lines[end + 1:]).strip("\n")
 
 
-def _is_agent(data: bytes) -> bool:
-    """An agent's file names no door: a planner's always does."""
-    head = data.decode("utf-8").split("\n---", 1)[0]
-    return not re.search(r"^door:", head, re.MULTILINE)
-
-
 @cache
 def rule(name: str) -> str:
     """A shared rule's words as one line (`api/specialists/rules/<name>.md`, plain text with no front matter)."""
@@ -254,11 +251,11 @@ def _skills_present(folder: Path, skills: tuple[str, ...], where: str) -> None:
             raise SpecialistFileError(f"{where} names the skill {s}, and skills/{s}.md is not there")
 
 
-def _read(name: str) -> tuple[Path, bytes, str]:
-    folder = ROOT / name
-    where = f"api/specialists/{name}/{FILE}"
-    if not _NAME.match(name) or not (folder / FILE).is_file():
-        raise SpecialistFileError(f"no agent or planner {name!r}: {where} does not exist")
+def _read(name: str, planner: bool) -> tuple[Path, bytes, str]:
+    folder = (PLANNERS if planner else ROOT) / name
+    where = f"api/specialists/{'planners/' if planner else ''}{name}/{FILE}"
+    if not _NAME.match(name) or name in NOT_AGENTS or not (folder / FILE).is_file():
+        raise SpecialistFileError(f"no {'planner' if planner else 'agent'} {name!r}: {where} does not exist")
     return folder, (folder / FILE).read_bytes(), where
 
 
@@ -266,9 +263,7 @@ def _read(name: str) -> tuple[Path, bytes, str]:
 def agent(name: str) -> Agent:
     """The agent of that folder, its file read and checked: the keys, the model and effort honoured, its skills present, its words
     one section per planner (`## <planner>`), each with text."""
-    folder, data, where = _read(name)
-    if not _is_agent(data):
-        raise SpecialistFileError(f"{where} is a planner's file, not an agent's")
+    folder, data, where = _read(name, planner=False)
     found, body = _front(data.decode("utf-8"), where, AGENT_KEYS)
     if found["name"] != name:
         raise SpecialistFileError(f"{where}: its name is {found['name']!r}, not its folder's")
@@ -307,9 +302,7 @@ def load(name: str) -> Specialist:
     """The planner of that folder, its file read and checked: the keys, the model and effort honoured, its rules and skills present,
     each agent it names read and placed where its line `{{agent}}` is, every agent's words for it placed once and none placed that it
     does not name. Its tools are checked against the one tool list by `tools_offered`."""
-    folder, data, where = _read(name)
-    if _is_agent(data):
-        raise SpecialistFileError(f"{where} is an agent's file, not a planner's")
+    folder, data, where = _read(name, planner=True)
     found, body = _front(data.decode("utf-8"), where, PLANNER_KEYS)
     if found["name"] != name:
         raise SpecialistFileError(f"{where}: its name is {found['name']!r}, not its folder's")
@@ -340,26 +333,22 @@ def load(name: str) -> Specialist:
     unplaced = [a for a, spec in agents.items() if name in spec.words and a not in placed]
     if unplaced:
         raise SpecialistFileError(f"{where}: {', '.join(unplaced)} has words for {name} that are placed nowhere (a line {{{{agent}}}})")
-    parts = [(f"{name}/{FILE}", data), *((f"{a}/{FILE}", agents[a].data) for a in found["agents"]),
+    parts = [(f"planners/{name}/{FILE}", data), *((f"{a}/{FILE}", agents[a].data) for a in found["agents"]),
              *((f"rules/{r}.md", (RULES / f"{r}.md").read_bytes()) for r in found["rules"]),
-             *((f"{name}/skills/{s}.md", (folder / "skills" / f"{s}.md").read_bytes()) for s in found["skills"])]
+             *((f"planners/{name}/skills/{s}.md", (folder / "skills" / f"{s}.md").read_bytes()) for s in found["skills"])]
     return Specialist(name=name, shown_as=found["shown_as"], does=found["does"], door=found["door"], kinds=found["kinds"],
                       model=found["model"], effort=found["effort"], agents=found["agents"], tools=found["tools"],
                       skills=found["skills"], rules=found["rules"], own=_one_line("\n".join(made), where), version=_version(parts))
 
 
-def _folders() -> list[tuple[str, bytes]]:
-    return [(p.name, (p / FILE).read_bytes()) for p in sorted(ROOT.iterdir()) if (p / FILE).is_file()]
-
-
 def names() -> tuple[str, ...]:
-    """Every planner, by folder name in order: a folder of api/specialists whose specialist.md names a door."""
-    return tuple(name for name, data in _folders() if not _is_agent(data))
+    """Every planner, by folder name in order: a folder of api/specialists/planners that holds a specialist.md."""
+    return tuple(sorted(p.name for p in PLANNERS.iterdir() if (p / FILE).is_file()))
 
 
 def agent_names() -> tuple[str, ...]:
-    """Every agent, by folder name in order: a folder of api/specialists whose specialist.md names no door."""
-    return tuple(name for name, data in _folders() if _is_agent(data))
+    """Every agent, by folder name in order: a folder of api/specialists, but planners/ and rules/, that holds a specialist.md."""
+    return tuple(sorted(p.name for p in ROOT.iterdir() if p.name not in NOT_AGENTS and (p / FILE).is_file()))
 
 
 def every() -> tuple[Specialist, ...]:
@@ -368,7 +357,7 @@ def every() -> tuple[Specialist, ...]:
 
 def bank(name: str) -> dict[str, Any]:
     """The planner's `bank.json`: which questions of the banks (tests/assistant-questions/) are its own, by bank, route and page."""
-    path = ROOT / name / BANK
+    path = PLANNERS / name / BANK
     if not path.is_file():
-        raise SpecialistFileError(f"api/specialists/{name}/{BANK} does not exist")
+        raise SpecialistFileError(f"api/specialists/planners/{name}/{BANK} does not exist")
     return json.loads(path.read_text(encoding="utf-8"))

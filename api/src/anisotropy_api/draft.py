@@ -66,7 +66,7 @@ ACTIONS: dict[str, tuple[str, ...]] = {
     "repair": (*SIZE_ACTIONS, "feature", *repair_shape_tools.STEP_ACTIONS),
     "repair_on_top": (*SIZE_ACTIONS, "feature", *repair_shape_tools.STEP_ACTIONS),
 }
-# The first draft is an agent's file (ADR-0185, api/specialists/first-draft/): its instructions and its tools, in the order the model is
+# The first draft is a planner's file (ADR-0185, api/specialists/planners/first-draft/): its instructions and its tools, in the order the model is
 # shown them; each template's tools above are among them (held by the tests).
 SPECIALIST = specialists.load("first-draft")
 TOOLS = SPECIALIST.tools_offered()

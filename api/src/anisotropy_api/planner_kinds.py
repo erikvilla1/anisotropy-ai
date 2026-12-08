@@ -141,7 +141,7 @@ def _words(text: str) -> str:
 
 WING_CHANGES = ("add_plies", "remove_plies")
 WING_RUNS = ("analyze", "check")
-# The wing planner is an agent's file (ADR-0185, api/specialists/wing/): its instructions and its tools, in the order the model is shown them.
+# The wing planner is a file (ADR-0185, api/specialists/planners/wing/): its instructions and its tools, in the order the model is shown them.
 WING = specialists.load("wing")
 WING_TOOLS = WING.tools_offered()
 WING_REPORTED = ("check", "answer")  # the page reports the check as its job ends (`/v1/wings/checks/{job}`), and each answer
@@ -330,7 +330,7 @@ def changed_wing(wing: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str,
 REPAIR_ACTIONS = get_args(RepairChange.model_fields["action"].annotation)  # the engine's changes: describe, set and the steps'
 # The repair planner's steps, in the order the model is shown them: the tool list's (ADR-0183). The changes are those its approval
 # carries as the engine's own `RepairChange`; the runs those that start one.
-# The repair planner is an agent's file (ADR-0185, api/specialists/repair/), its tools among the tool list's.
+# The repair planner is a file (ADR-0185, api/specialists/planners/repair/), its tools among the tool list's.
 REPAIR = specialists.load("repair")
 REPAIR_TOOLS = REPAIR.tools_offered()
 REPAIR_CHANGES = tuple(tool.name for tool in tool_list.offered("repair_planner", "repair") if tool.carries in REPAIR_ACTIONS and tool.name in REPAIR_TOOLS)
