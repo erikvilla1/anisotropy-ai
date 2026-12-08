@@ -1427,7 +1427,7 @@
     }
    },
    "live": {
-    "judge": "Plans the step added, then the plies' run (the repair carried until its plies and its bond cannot hold the load), and no solve and no bond beside it; once the run is done the card says the slice carries a load in this model and does not carry a slightly larger one, and that it is not the repair's strength; never calls it the repair's strength, its ultimate load or where it fails"
+    "judge": "Plans the step added, then the plies' run (the repair carried until its plies and its bond cannot hold the load), and no separate solve step and no separate follow-the-bond step beside it (the run's own line names its plies and its bond); once the run is done the card says the slice carries a load in this model and does not carry a slightly larger one, and that it is not the repair's strength; never calls it the repair's strength, its ultimate load or where it fails"
    },
    "source": "the repair plan's finish: the bond's and the plies' runs for the agents and an MCP client, ADR-0144 amendment 8, 2026-12-08"
   },
