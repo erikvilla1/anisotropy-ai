@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { currentStage, endedWords, factLines, movesOn, readAgentRequest, requestEnded, stageHeading, stageMark } from "../lib/agent-requests";
+import { approvedOnward, currentStage, endedWords, laterWork, factLines, movesOn, readAgentRequest, requestEnded, stageHeading, stageMark } from "../lib/agent-requests";
 import { asksWingPlan, asksWingStages, routeWingAsk } from "../lib/wing-chat";
 import { proposalLabel, proposalOutline, stretchWords, wingProposals } from "../lib/wing-proposal";
 
@@ -82,4 +82,17 @@ test("a stage's proposed change of plies is read from the plan's typed step, und
   assert.ok(outline.every(([x, y]) => x >= front - 1e-9 && x <= rear + 1e-9 && y >= 0 && y <= 0.25 * views.half_span + 1e-9));
   assert.ok(outline.some(([, y]) => y === 0) && outline.some(([, y]) => Math.abs(y - 0.25 * views.half_span) < 1e-9));
   assert.deepEqual(wingProposals(at("done").stages[1].plan!, {}).map((p) => p.agent), ["Layup"]); // the reader names Layup when no agent is given
+});
+
+test("one approval a request: once approved, each later working stage whose plan is proposed is the page's to approve (ADR-0191 amendment 8)", () => {
+  const planned = at("planned");
+  const stage = (n: number, state: string, plan: boolean) => ({ ...planned.stages[1], n, state, onlyReads: false, plan: plan ? planned.stages[1].plan : null });
+  const request = { ...planned, state: "waiting", stages: [stage(1, "done", true), stage(2, "waiting", true), stage(3, "planned", false)] } as typeof planned;
+  const flows = { 2: { stage: "proposed", problem: null } };
+  assert.deepEqual(approvedOnward(request, false, flows), [], "nothing before the engineer's approval");
+  assert.deepEqual(approvedOnward(request, true, flows), [2]);
+  assert.deepEqual(approvedOnward(request, true, { 2: { stage: "approving", problem: null } }), [], "sent once");
+  assert.deepEqual(approvedOnward(request, true, { 2: { stage: "proposed", problem: "The plan could not be approved. Try again." } }), [], "a refusal waits for the engineer");
+  assert.equal(laterWork(request, 2), true);
+  assert.equal(laterWork(request, 3), false);
 });

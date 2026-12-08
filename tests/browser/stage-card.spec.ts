@@ -95,7 +95,7 @@ test.describe("pictured", () => {
     await expect(two.getByTestId("stage-agent")).toHaveText(["Layup", "FEA"]);
     await expect(two.getByTestId("plan-step-under")).toHaveText(["Layup", "FEA", "FEA"]);
     await expect(two.locator("[data-tool=add_plies]")).toContainText("Two 0° plies added to the spar caps from the root to 25 % of the half span");
-    await expect(two.getByTestId("plan-approve")).toHaveText("Approve this stage");
+    await expect(two.getByTestId("plan-approve")).toHaveText("Approve");
     await expect(card.getByTestId("plan-approve")).toHaveCount(1);
     // the change the stage proposes is drawn dashed on the wing and in the tree's rows of the part, under the agent's name; the wing is unchanged
     await expect(page.getByTestId("wing-proposed")).toHaveText("Layup · proposed: +2 × 0° plies in the spar caps, root to 25 % span");
@@ -190,6 +190,64 @@ test("Change on a waiting stage: the next message is planned into the stage, and
   expect(bannedIn(await chat.innerText())).toEqual([]);
   await card.scrollIntoViewIfNeeded();
   await card.screenshot({ path: `${SHOTS}/stage-card-changed.png`, style: ".chat-studio-composer { visibility: hidden !important; }" });
+  expect(errors).toEqual([]);
+});
+
+test("one approval a request: the engineer approves the first working stage, and the next one is approved by the page as its plan arrives (ADR-0191 amendment 8)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  // two working stages, made from the API's own answer: the contract's working stage twice, the second with a plan id of its own
+  const base = CONTRACT.planned.stages[1];
+  const second = "00000000-0000-4000-8000-0000000000b2";
+  const JOB2 = "00000000-0000-4000-8000-0000000000c2";
+  const stageOf = (n: number, state: string, plan: object | null) => ({ ...base, n, id: `00000000-0000-4000-8000-00000000000${n}`, from_result: n === 2, state, plan, facts: null });
+  const at = (state: string, one: [string, boolean], two: [string, boolean]) => ({ ...CONTRACT.planned, state,
+    stages: [stageOf(1, one[0], one[1] ? base.plan : null), stageOf(2, two[0], two[1] ? { ...base.plan, id: second } : null)] });
+  const approved: string[] = [], reported: string[] = [];
+  let closed = 0;
+  const { check } = await play(page, true);
+  check.done = true;
+  await page.route(/\/v1\/projects\/[^/]+\/(requests|plans)(\/.*)?$/, (route: Route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const plan = /\/plans\/([^/]+)(\/approve|\/steps\/(\d+))?$/.exec(path);
+    if (plan) {
+      const [, id, tail, n] = plan;
+      const job = id === second ? JOB2 : CONTRACT.approved.plan.job; // each stage's approval starts a check of its own
+      const runs = CONTRACT.approved.runs.map((r: { answer?: { job_id?: string } }) => (r.answer?.job_id ? { ...r, answer: { ...r.answer, job_id: job } } : r));
+      if (tail === "/approve") { approved.push(id); return json(route, { ...CONTRACT.approved, runs, plan: { ...CONTRACT.approved.plan, id, job } }); }
+      if (n) { reported.push(`${id === second ? 2 : 1}:${n} ${(request.postDataJSON() as { state: string }).state}`); return json(route, { ...CONTRACT.approved.plan, id, job }); }
+      return json(route, { ...base.plan, id });
+    }
+    if (path.endsWith("/requests")) return json(route, at("staged", ["planned", false], ["planned", false]));
+    if (reported.includes("2:3 done")) return json(route, at("done", ["done", true], ["done", true]));
+    if (reported.includes("1:3 done")) { // the first stage closes (working), then the next step plans the second
+      closed += 1;
+      return json(route, closed === 1 ? at("working", ["done", true], ["planned", false]) : at("waiting", ["done", true], ["waiting", true]));
+    }
+    return json(route, at("waiting", ["waiting", true], ["planned", false]));
+  });
+  await page.route(`**/v1/wings/checks/${JOB2}`, (route: Route) => json(route, { ...CONTRACT.approved.runs[0].answer, job_id: JOB2, state: "done", stage: null,
+    stages: ["build", "solve", "modes"], stages_done: ["build", "solve", "modes"], report: CHECK }));
+  await page.goto("/workspace/wing");
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
+  const chat = page.getByTestId("wing-chat");
+  const box = chat.getByLabel("Message the wing assistant");
+  await box.fill(ASK);
+  await box.press("Enter");
+  const card = chat.getByTestId("stage-card").last();
+  await expect(card).toHaveAttribute("data-state", "waiting", { timeout: 15_000 });
+  const one = card.locator("[data-stage='1']");
+  await expect(one.getByTestId("plan-approve")).toHaveText("Approve");
+  await expect(one.getByTestId("stage-once")).toBeVisible(); // said before the tap: it covers the stage to come
+  expect(approved).toEqual([]);
+
+  await one.getByTestId("plan-approve").click();
+  // the second stage is planned, approved by the page with no tap, carried and closed
+  await expect(card).toHaveAttribute("data-state", "done", { timeout: 30_000 });
+  expect(approved).toEqual([base.plan.id, second]);
+  await expect(card.locator("[data-stage='2']")).toHaveAttribute("data-state", "done");
+  await expect(card.getByTestId("plan-approve")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
