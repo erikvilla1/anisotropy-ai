@@ -37,7 +37,7 @@ STATES = ("staged", "working", "waiting", "question", "refused", "unavailable", 
 ENDED = ("question", "refused", "unavailable", "capped", "done", "stopped")  # a request's states once nothing more will happen to it
 STAGE_STATES = ("planned", "waiting", "done", "skipped", "failed")
 KINDS = ("coupon", "plate", "wing")  # the kinds of project a request is taken on today: the kept projects (a repair and a part are the page's)
-PLANNER_OF = {"coupon": "coupon-plate", "plate": "coupon-plate", "wing": "wing", "repair": "repair", "part": "part"}
+PLANNER_OF = {"coupon": "coupon-plate", "plate": "coupon-plate", "wing": "wing", "repair": "repair", "part": "part", "joint": "joint"}
 # The read tools a stage of a read-only agent may run, by kind of project and then by agent: ids of the one tool list (ADR-0183),
 # each of the kind `reads`. A tool is here once the API can run it on the kept project with no input from a model (`main.STAGE_READERS`).
 READS: dict[str, dict[str, str]] = {"wing": {"optimization": "materials.suggest_wing_change"}}
