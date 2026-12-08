@@ -53,8 +53,13 @@ How it is built (`solve_part`):
   as each of the element's eight nodes' shape function there times the force (`place_on_wall`): the forces add up to the force, and
   their moment about any point is the force's at its point, since the element maps its nodes' places the same way. A point of the wall
   lies on the element's mid-surface within half the wall's laminate thickness and `POINT_REACH` of the element size (a curved wall's
-  straight-edged elements stand off the surface drawn); a point farther from every element of its wall is refused. A pressure goes on as the consistent nodal forces of a uniform
-  pressure on each element's mid-surface, pushing toward side B when it pushes on side A. Every load is written to CalculiX as these
+  straight-edged elements stand off the surface drawn); a point farther from every element of its wall is refused. A pressure goes on
+  as the consistent nodal forces of the pressure on each element's mid-surface, pushing toward side B when it pushes on side A: uniform,
+  or a sine, its value at the middle of the walls it presses falling as a double half-sine to nothing on their sides,
+  p = p0 sin(pi s) sin(pi t), with s and t the place's share of the walls' extent along the first wall's length (the map's `along`) and
+  across it in their plane (`sine_shape`). A sine goes on flat walls that lie in one plane, as a plate's load does (ADR-0169 amendment 9).
+  The nodal forces are integrated at each element's three by three Gauss points with the pressure there, so the sine is resolved within
+  each element. Every load is written to CalculiX as these
   nodal forces (`*CLOAD`), so the load solved is the load the answer states: CalculiX's own shell pressure (`*DLOAD` P) put 422.40 N
   on the example wing whose lower skin's 0.5 kPa makes 422.75 N over its mid-surface, and the answer balanced neither (ADR-0169).
 - The ply's out-of-plane constants follow the rule the wing uses (ADR-0090): E3 = E2, G13 = G12, G23 = E2 / 3, nu13 = nu23 = 0.
@@ -183,6 +188,9 @@ SPAN_RANK = 1e-6  # held directions span a dimension when its singular value is 
 # (see the module) is past about 1 % of the deflection: 1.1 % at a tenth on the plate measured
 THICK_FOR_OWN_AXES = 0.1
 AXES_CHECK = "edges held in their own axes"
+DISTRIBUTIONS = ("uniform", "sine")  # how a pressure varies over its walls (see the module)
+SAME_PLANE = 1e-6  # a sine pressure's walls lie in one plane: their normals within this sine of each other
+SAME_PLANE_MM = 1e-3  # and their middles within this of the first wall's plane
 SIDES = ("side_a", "side_b")
 SOLVER_TIMEOUT_S = 600.0
 MESHINGS = ((8, 3, 0), (8, 1, 0), (6, 1, 0), (6, 1, 1))  # Gmsh's Mesh.Algorithm, RecombinationAlgorithm, SubdivisionAlgorithm (`_generate`)
@@ -298,6 +306,8 @@ class Load:
     force_N: np.ndarray | None = None
     pressure_Pa: float | None = None
     pushes_on: str | None = None
+    distribution: str = "uniform"  # a pressure's: "uniform", or "sine" (see the module)
+    axes: np.ndarray | None = None  # a sine pressure's two directions in its walls' plane: the first wall's length and across it
     at_m: np.ndarray | None = None  # a point force's point
 
 
@@ -814,7 +824,12 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
                 raise PartSolveRefused(f"Load {ident}'s pressure must be more than zero; pushes_on says which side it pushes")
             if load.get("pushes_on") not in SIDES:
                 raise PartSolveRefused(f"Load {ident} pushes on side_a or side_b")
-            loads.append(Load(ident, kind, tuple(on), pressure_Pa=pressure * KPA, pushes_on=load["pushes_on"]))
+            distribution = load.get("distribution", "uniform")
+            if distribution not in DISTRIBUTIONS:
+                raise PartSolveRefused(f"Load {ident}'s pressure is uniform or a sine, not {distribution!r}")
+            axes = _sine_axes(ident, [walls[w] for w in on]) if distribution == "sine" else None
+            loads.append(Load(ident, kind, tuple(on), pressure_Pa=pressure * KPA, pushes_on=load["pushes_on"], distribution=distribution,
+                              axes=axes))
         else:
             raise PartSolveRefused(f"Load {ident} is an edge force, a point force or a pressure, not {kind!r}")
     if not loads:
@@ -1410,7 +1425,8 @@ def applied_forces(model: PartModel, setup: Setup) -> Applied:
             before = nodal.sum(axis=0)
             signed = np.zeros(mesh.elements.shape[0])
             signed[on] = -load.pressure_Pa if load.pushes_on == "side_a" else load.pressure_Pa
-            nodal += consistent_pressure(mesh, signed)
+            shape = None if load.axes is None else sine_shape(mesh.nodes[np.unique(mesh.elements[on])], load.axes)
+            nodal += consistent_pressure(mesh, signed, shape)
             by_load[load.id] = nodal.sum(axis=0) - before
     return Applied(nodal, by_load, points)
 
@@ -1463,10 +1479,11 @@ def place_on_wall(model: PartModel, wall: str, point_m: np.ndarray, reach_m: flo
     return best
 
 
-def consistent_pressure(mesh, pressure: np.ndarray) -> np.ndarray:
+def consistent_pressure(mesh, pressure: np.ndarray, shape: Callable[[np.ndarray], np.ndarray] | None = None) -> np.ndarray:
     """The nodal forces of a pressure `pressure` (Pa per element, positive along the element normal) on the eight-node elements: the
     integral of each shape function times the pressure times the normal over the element, by three by three Gauss points, exact for
-    the straight-sided element."""
+    the straight-sided element under a uniform pressure. A `shape` scales the pressure at each Gauss point by its value at the point's
+    place (m), (k, 3) to (k,)."""
     out = np.zeros(mesh.nodes.shape)
     points, weights = GAUSS_3
     for xi, wx in zip(points, weights):
@@ -1476,8 +1493,40 @@ def consistent_pressure(mesh, pressure: np.ndarray) -> np.ndarray:
             X = mesh.nodes[mesh.elements[chosen]]  # (k, 8, 3)
             area_normal = np.cross(np.einsum("a,kai->ki", dxi, X), np.einsum("a,kai->ki", deta, X))
             force = pressure[chosen, None] * area_normal * wx * we
+            if shape is not None:
+                force = force * shape(np.einsum("a,kai->ki", n, X))[:, None]
             np.add.at(out, mesh.elements[chosen], n[None, :, None] * force[:, None, :])
     return out
+
+
+def sine_shape(nodes: np.ndarray, axes: np.ndarray) -> Callable[[np.ndarray], np.ndarray]:
+    """A double half-sine over the extent of `nodes` (m) along the two `axes`: 1 at its middle and 0 on its sides,
+    sin(pi s) sin(pi t), s and t a place's share of the extent along each axis."""
+    along = nodes @ axes.T
+    low, span = along.min(axis=0), np.ptp(along, axis=0)
+
+    def shape(points: np.ndarray) -> np.ndarray:
+        share = np.clip((points @ axes.T - low) / span, 0.0, 1.0)
+        return np.sin(np.pi * share[:, 0]) * np.sin(np.pi * share[:, 1])
+    return shape
+
+
+def _sine_axes(ident: str, walls: list[dict]) -> np.ndarray:
+    """A sine pressure's two directions: the first wall's length (the map's `along`) and across it in its plane; its walls must be flat
+    and lie in that one plane (the setup's check says so first, `part_setup`)."""
+    flat = [w for w in walls if (w.get("shape") or {}).get("is") == "flat" and w.get("normal") and w.get("along") and w.get("centre_mm")]
+    if len(flat) != len(walls):
+        raise PartSolveRefused(f"Load {ident}'s sine pressure goes on flat walls; {_and([w['id'] for w in walls if w not in flat])} "
+                               f"{'is' if len(walls) - len(flat) == 1 else 'are'} not flat")
+    normal, along = (np.asarray(walls[0][key], dtype=float) for key in ("normal", "along"))
+    centre = np.asarray(walls[0]["centre_mm"], dtype=float)
+    for wall in walls[1:]:
+        if (np.linalg.norm(np.cross(normal, np.asarray(wall["normal"], dtype=float))) > SAME_PLANE
+                or abs(float((np.asarray(wall["centre_mm"], dtype=float) - centre) @ normal)) > SAME_PLANE_MM):
+            raise PartSolveRefused(f"Load {ident}'s walls do not lie in one plane: a sine pressure falls to nothing on the sides of one "
+                                   "flat surface")
+    across = np.cross(normal, along)
+    return np.array([along / np.linalg.norm(along), across / np.linalg.norm(across)])
 
 
 # ------------------------------------------------------------------------------------------------------------------------- the deck

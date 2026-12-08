@@ -263,7 +263,8 @@ def solved(model, quality, timings: dict[str, float]) -> tuple[dict, dict]:
     coupon = {"designation": spec.coupon.designation if spec.coupon else None, "title": spec.title, "kind": spec.kind,
               "test": TEST_CODES[spec.kind][1], "layup": layup_text(spec)}
     clock = time.perf_counter()
-    data = field_data(deck, solution, spec.units, criteria=tuple(spec.output.fpf_criteria), quality=quality, coupon=coupon, method=method_inputs(spec))
+    data = field_data(deck, solution, spec.units, criteria=tuple(spec.output.fpf_criteria), quality=quality, coupon=coupon, method=method_inputs(spec),
+                      hole=spec.geometry.hole_diameter)
     timings["fields"] = time.perf_counter() - clock
     return data, coupon
 
