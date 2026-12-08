@@ -506,8 +506,8 @@ class JobAnswer(Contract):
     """A done run's answer in a few values (ADR-0109), as the fea package wrote it: on the gauge section or the whole model, by the
     criterion that governs, whether a ply fails at the applied loading, the factor on that loading at first-ply failure, and the ply.
     `followed` marks a plate solved with nonlinear geometry (ADR-0142): its factor is one over the failure index at the applied loading
-    and no multiple of it. `not_known` marks an open-hole coupon whose laminate's peak beside the hole is past what its mesh is measured
-    for (ADR-0030 amendment 12): no ply fails as read, but whether it holds is not known from that mesh."""
+    and no multiple of it. `not_known` marks an open-hole coupon whose answer is not known from its mesh (ADR-0030 amendments 12 and 13):
+    its hole's rows did not settle the answer within the element limit, or its laminate peaks past what its rows are measured for."""
 
     basis: Literal["gauge", "whole"]
     criterion: str
@@ -2018,12 +2018,17 @@ class RepairPlanRequest(PlanRequest):
 
     @model_validator(mode="after")
     def stated(self) -> Self:
-        if not self.repair:
-            raise ValueError("repair holds the repair's description as the page holds it; the object is empty")
-        size = len(json.dumps(self.repair, ensure_ascii=False).encode("utf-8"))
-        if size > VALUES_LIMIT_BYTES:
-            raise ValueError(f"the repair is {size} bytes; a repair's description is far below {VALUES_LIMIT_BYTES}")
+        repair_stated(self.repair)
         return self
+
+
+def repair_stated(repair: dict[str, Any]) -> None:
+    """A repair's description as a request carries it: not empty, and no bigger than a repair's description can be."""
+    if not repair:
+        raise ValueError("repair holds the repair's description as the page holds it; the object is empty")
+    size = len(json.dumps(repair, ensure_ascii=False).encode("utf-8"))
+    if size > VALUES_LIMIT_BYTES:
+        raise ValueError(f"the repair is {size} bytes; a repair's description is far below {VALUES_LIMIT_BYTES}")
 
 
 class JointPlanRequest(PlanRequest):
@@ -2070,10 +2075,17 @@ class JointApproveOutput(Contract):
 
 
 class RepairApproveRequest(Contract):
-    """A repair's plan approved: the description as the page holds it now, whose digest must be the plan's `base`, and that `base`."""
+    """A repair's plan approved: the description as the page holds it now, whose digest must be the plan's `base`, and that `base`.
+    The description is held to the plan request's rule (not empty, and no bigger than a repair's description), checked before the
+    digest is worked out."""
 
     repair: dict[str, Any]
     base: Annotated[str, Field(min_length=64, max_length=64)]
+
+    @model_validator(mode="after")
+    def stated(self) -> Self:
+        repair_stated(self.repair)
+        return self
 
 
 class RepairApproveOutput(Contract):

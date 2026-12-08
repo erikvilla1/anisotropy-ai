@@ -295,6 +295,8 @@ export const followedJob = (job: MaybeFollowed): boolean =>
  * the report (ADR-0064 amendment 1). */
 const STAGE_STEP: Record<string, RunStepId> = {
   "the setup check": "meshing", "the input": "meshing", "the decks": "meshing", "the attempt": "meshing",
+  // an open-hole coupon's rows round the hole, refined by solving until the answer settles (ADR-0030 amendment 13): its outcome is the mesh
+  "the mesh round the hole": "meshing",
   "our engine": "solving", "the convergence study": "solving", "CalculiX": "solving",
   "the CalculiX record": "post", "the result": "post",
   // a plate with nonlinear geometry (ADR-0142): solved once more with its shape followed, after the linear check of the model
@@ -457,7 +459,43 @@ export function checkLineOf(check: Verification, thick: string | null): string {
  * verify"), only whether a second solver agrees and, where it does not, which values differ and their share of the largest of their kind
  * (the founder, 2026-12-02: "Name the values in the warning"; ADR-0137 amendment 1). */
 export function verificationOf(result: string | null | undefined, beside?: { agree: string; tolerance: number; differs?: string | null; differs_brief?: string | null } | null,
-  brief = false): Verification | null {
+  brief = false, firstMesh: number | null = null): Verification | null {
+  const found = verificationLine(result, beside, brief);
+  // an open-hole coupon whose hole rows were refined until its answer settled (ADR-0030 amendment 13): the second solver solved the study's
+  // first mesh, so the line says so and never reads as a check of the mesh the answer is on
+  if (!found || firstMesh === null || found.note) return found;
+  const where = ` on the first mesh round the hole (${firstMesh} nodes), not the finer one the answer is on`;
+  return { ...found, line: found.line.replace(/^(Checked by a second solver|A second solver differs|Verified against reference solver|Reference solver check)/, `$1${where}`) };
+}
+
+/** What a preview's answer says of itself (ADR-0086): run the analysis to verify it. An open-hole coupon's preview is on the rows round its
+ * hole as built, and the run refines them until the answer settles before it answers (ADR-0030 amendment 13), so its own words say so. */
+type Couponed = { coupon?: { kind?: string | null } | null } | null | undefined;
+export const PREVIEW_NOTE = "preview, run the analysis to verify";
+export const PREVIEW_HOLE_NOTE = "preview on the first mesh round the hole: the run refines it until the answer settles";
+export function previewNote(fields: Couponed): string {
+  return fields?.coupon?.kind === "open_hole_tension" ? PREVIEW_HOLE_NOTE : PREVIEW_NOTE;
+}
+/** The same as a sentence, as the working's note ends: "Preview: run the analysis to verify." */
+export function previewSentence(fields: Couponed): string {
+  return fields?.coupon?.kind === "open_hole_tension" ? "Preview on the first mesh round the hole: the run refines it until the answer settles." : "Preview: run the analysis to verify.";
+}
+
+/** What the preview's banner says after its time: a linear preview of a plate with nonlinear geometry that the run's answer will differ from
+ * (ADR-0142), an open-hole coupon's preview on the first mesh round its hole (ADR-0030 amendment 13), else that the run verifies it. */
+export function previewBanner(fields: Couponed, linear: boolean): string {
+  if (linear) return "Nonlinear geometry is on: Run analysis follows the plate's shape, and its answer will differ from this one.";
+  if (fields?.coupon?.kind === "open_hole_tension") return "This is on the first mesh round the hole: Run analysis refines it until the answer settles, then verifies it and writes the report.";
+  return "Run the analysis to verify it and write the report.";
+}
+
+/** The study's first mesh, where the run refined an open-hole coupon's hole rows past it (ADR-0030 amendment 13): the nodes round the hole
+ * the second solver solved; null otherwise. */
+export const firstMeshOf = (summary: { hole_study?: { first: { nodes: number }; rows: { nodes: number } } | null } | null | undefined): number | null =>
+  summary?.hole_study && summary.hole_study.first.nodes !== summary.hole_study.rows.nodes ? summary.hole_study.first.nodes : null;
+
+function verificationLine(result: string | null | undefined, beside: { agree: string; tolerance: number; differs?: string | null; differs_brief?: string | null } | null | undefined,
+  brief: boolean): Verification | null {
   // nonlinear geometry (ADR-0142): the counts in its result line are of the linear check of the model, not of the answer shown, which one
   // solver gives. Said as it is, and never as a pass.
   if (result?.startsWith("nonlinear geometry")) return { line: FOLLOWED_CHECK, verified: false, note: true };

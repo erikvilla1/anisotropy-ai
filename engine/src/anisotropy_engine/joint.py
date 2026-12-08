@@ -29,6 +29,7 @@ key or an unknown unit system is refused (ADR-0003).
 
 import copy
 import math
+import re
 
 from .repair.step_lap import Adhesive, Step, StepLap, elastic_limit_load, step_lap
 from .units import UNIT_SYSTEMS, to_si, units_of
@@ -353,11 +354,30 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) 
     return out
 
 
+def _as_typed(value: object) -> str:
+    """A number as the engineer wrote it: words kept, a whole number without its point."""
+    if isinstance(value, str):
+        return value.strip()
+    return str(int(value)) if float(value).is_integer() else repr(float(value))
+
+
 def described_words(table: dict, entries: list[dict]) -> list[str]:
     """What a description stated, in words, one part for each row it touched, in the order first stated, each value as the table
-    `describe_joint` made holds it, in its units, so the engineer sees what each number became: "step 1: load-in 0.07 in (7 plies)"."""
+    `describe_joint` made holds it, in its units, so the engineer sees what each number became: "step 1: load-in 0.07 in (7 plies)".
+    A value typed in another unit is shown as typed, with what it is in the joint's units beside it: "the load 3000 lb/in (525.381
+    N/mm)", as a repair's line shows it."""
     system = UNIT_SYSTEMS[table["units"]]
-    said = lambda value, kind: f"“{value}”" if kind is None else f"{value:.6g} {system[kind][1]}"  # noqa: E731
+    plain = lambda unit: re.sub(r"\s+", "", str(unit)).lower()  # noqa: E731
+
+    def said(value: object, kind: str | None, entry: dict | None = None) -> str:
+        if kind is None:
+            return f"“{value}”"
+        held = f"{value:.6g} {system[kind][1]}"
+        unit = (entry or {}).get("unit")
+        if unit is None or not plain(unit) or plain(unit) == plain(system[kind][1]):
+            return held
+        return f"{_as_typed(entry['value'])} {str(unit).strip()} ({held})"
+
     rows: dict[tuple, list[str]] = {}
     for entry in entries:
         name, index, key = stated_path(entry["path"])
@@ -367,18 +387,18 @@ def described_words(table: dict, entries: list[dict]) -> list[str]:
             count = len(table[name])
             rows[(name, "count")] = [f"{count} {name if count != 1 else name[:-1]}"]
         elif name == "applied":
-            rows[("applied",)] = [f"the load {said(table['applied']['load'], 'N')}"]
+            rows[("applied",)] = [f"the load {said(table['applied']['load'], 'N', entry)}"]
         elif name == "stations":
             rows[("stations",)] = [f"each step in {table['stations']['divisions']} equal parts"]
         elif key == "ply_thickness":
-            rows.setdefault((name, index), []).append(f"plies {_value(entry, 'length', table['units'], key):.6g} {system['length'][1]} thick")
+            rows.setdefault((name, index), []).append(f"plies {said(_value(entry, 'length', table['units'], key), 'length', entry)} thick")
         else:
             shown = key if not key.endswith("_plies") else f"{key.removesuffix('_plies')}_thickness"
             row = table["adherends"][index] if name == "adherends" else table[name][0 if index == "all" else index - 1]
             words = {"length": "{} long", "thickness": "{} thick", "load_in_thickness": "load-in {}", "load_out_thickness": "load-out {}",
                      "load_in_modulus": "load-in modulus {}", "load_out_modulus": "load-out modulus {}", "shear_modulus": "shear modulus {}",
                      "shear_strength": "shear strength {}", "modulus": "{}", "name": "{}"}[shown]
-            part = words.format(said(row[shown], _keys(name)[shown])) + (f" ({entry['value']} plies)" if shown != key else "")
+            part = words.format(said(row[shown], _keys(name)[shown], entry if shown == key else None)) + (f" ({entry['value']} plies)" if shown != key else "")
             rows.setdefault((name, index), []).append(part)
     out = []
     for where, parts in rows.items():

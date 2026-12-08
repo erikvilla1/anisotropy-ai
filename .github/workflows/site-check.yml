@@ -3,8 +3,8 @@ name: Site check
 # The site check (ADR-0138): a robot uses anisotropy.dev in a real browser as a customer does, asks the question banks' questions in the
 # chats (tests/assistant-questions) and grades each answer as it is shown: fixed checks first (every number one the engine sent, the time,
 # the product's words), then the small model as judge for the answers that pass them. After each deploy of main it asks the questions the
-# page answers itself, which cost nothing on the site; every four days it asks every question, the model's too, for at most $1 a run
-# and $20 a month. The full run also asks the planner for three plans in turn (ADR-0144), reads each plan card and never approves one. The founder hears of it only when an answer fails: one issue labelled `site-check`, which closes itself when a later run
+# page answers itself, which cost nothing on the site; every four days it asks every question, the model's too, for at most $0.50 a run
+# and $5 a month (ADR-0138 amendment 6). The full run also asks the planner for three plans in turn (ADR-0144), reads each plan card and never approves one. The founder hears of it only when an answer fails: one issue labelled `site-check`, which closes itself when a later run
 # passes.
 #
 # Each job holds only what it needs: `ask` has the Access service token and nothing that can write to the repository; `grade`
@@ -33,8 +33,8 @@ on:
         default: ""
         required: false
       cap:
-        description: "The most this run may spend, in dollars, the site's model and the judge together (never past $20 in a month)"
-        default: "1"
+        description: "The most this run may spend, in dollars, the site's model and the judge together (never past $5 in a month)"
+        default: "0.5"
         required: true
 
 # The actions are pinned to commits (ADR-0114). Each job names what it needs on top.
@@ -109,7 +109,7 @@ jobs:
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
           MODE: ${{ github.event_name == 'schedule' && 'full' || inputs.mode || 'quick' }}
           FEATURES: ${{ inputs.features }}
-          CAP: ${{ inputs.cap || '1' }}
+          CAP: ${{ inputs.cap || '0.5' }}
         run: |
           if [ -z "$CF_ACCESS_CLIENT_ID" ] || [ -z "$CF_ACCESS_CLIENT_SECRET" ]; then
             echo "::error::The site check needs the CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET secrets (docs/walkthroughs/hosted-deploy.md)"

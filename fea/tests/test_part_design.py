@@ -90,17 +90,15 @@ def test_a_bent_strips_resultants_are_the_beams_moment_and_a_pulled_strips_the_b
     """Taken through each ply's thickness from the stress on its two faces, the resultants of a strip clamped at x = 0 and pushed out of
     side A at its tip by F are M_x = -F (L - x) / b, bending side B into tension, with nothing else beside it away from the clamp; pulled
     along its length by F they are N_x = F / b and no moment, the layup being symmetric. The closed forms hold to half a percent at every
-    point between a tenth and nine tenths of the length (0.22 % and 0.014 % measured at 5 mm), the width's own variation. CalculiX's
-    eight-node shell reads the moment at each point; our four-node shell's curvature is constant along each element of a strip
-    (theory Section 20.8), so its moment at a point is the beam's at its element's middle (0.16 % measured)."""
+    point between a tenth and nine tenths of the length (0.22 % and 0.014 % measured at 5 mm on CalculiX's shell, 0.25 % and 0.014 % on
+    ours), the width's own variation. Our four-node shell's own curvature is constant along each element of a strip; recovered across
+    the elements (theory Section 19.8) it reads the moment at the point, as CalculiX's eight-node shell does."""
     path, mapped = part(parts, "strip")
     force, b, length = 1.0, WIDTH * 1e-3, LENGTH * 1e-3
     bent = resultants(solve(path, mapped, bent_strip(force), element_size_mm=5.0, shell=shell))
     assert bent.N.shape == bent.M.shape == (160 * 4, 3)  # every element's four in-plane points
     x = bent.place[:, 0]
     inside = (x > 0.1 * length) & (x < 0.9 * length)
-    if shell == "ours":
-        x = (np.floor(x / 5e-3) + 0.5) * 5e-3  # the middle of the point's element, the strip's elements 5 mm squares from x = 0
     beam = -force * (length - x) / b
     assert bent.M[inside, 0] / beam[inside] == pytest.approx(np.ones(inside.sum()), abs=0.005)
     scale = force * length / b

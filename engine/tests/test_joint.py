@@ -262,4 +262,11 @@ def test_what_a_description_stated_is_said_in_the_tables_units():
     table = describe_joint(joint(), entries)
     assert described_words(table, entries) == [
         "in US (in, Msi, ksi, lb/in)", "the load-out adherend: 15.5 Msi, “titanium strap”", "the load-in adherend: plies 0.01 in thick", "2 steps",
-        "step 1: load-in 0.05 in (5 plies)", "every step: 0.5 in long", "adhesive 1: 0.0045 in thick", "the load 3000 lb/in"]
+        "step 1: load-in 0.05 in (5 plies)", "every step: 12.7 mm (0.5 in) long", "adhesive 1: 0.0045 in thick", "the load 3000 lb/in"]
+    # a value typed in another unit than the joint's is shown as typed, with the joint's value beside it, as a repair's line shows it
+    entries = [said("applied.load", 3000, "lb/in"), said("adherends.load_out.modulus", 55, "GPa"), said("adherends.load_in.modulus", 70000, "MPa"),
+               said("adherends.load_in.ply_thickness", 0.008, "in"), said("steps.count", 2), said("steps.1.load_in_plies", 3)]
+    table = describe_joint(joint(), entries)
+    assert described_words(table, entries) == [
+        "the load 3000 lb/in (525.381 N/mm)", "the load-out adherend: 55 GPa (55000 MPa)", "the load-in adherend: 70000 MPa, plies 0.008 in (0.2032 mm) thick",
+        "2 steps", "step 1: load-in 0.6096 mm (3 plies)"]

@@ -20,13 +20,14 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from anisotropy_engine.repair import RepairChange, RepairSweep, preview_change as preview_repair_change, sweep_repair
+from anisotropy_engine.repair import RepairChange, RepairSweep, preview_change as preview_repair_change, repair_from_dict, sweep_repair
 from anisotropy_engine.repair.changes import STATED_PATHS, Stated
 from anisotropy_engine.wing.changes import PlyChange, change_wing, preview_change
 from anisotropy_api import access
 from anisotropy_api import planner_kinds as kinds
 from anisotropy_api import setup_tools as tools
 from anisotropy_api.assistant import REPAIR_PLAN_SYSTEM, WING_PLAN_SYSTEM
+from anisotropy_api.planner import MAX_QUESTION
 from anisotropy_api.coupon_jobs import CouponJobs
 from anisotropy_api.main import ENQUEUE_HEADER, RUN_ID_HEADER, SOLVER_ABSENT, STALE_WING, app, job_recorder
 from anisotropy_api.records import STALE_REPAIR
@@ -263,9 +264,53 @@ def test_a_repair_described_in_words_is_one_step_the_engine_writes_and_an_answer
     left = preview_repair_change(repair(), change)["repair"]
     assert left["parent"]["layup"] == [0.0] * 6 and left["steps"] == {"count": 3, "length": 10.0}
     view = kinds.repair_view(DESCRIBE_ASK, repair())
-    assert view["repair"]["materials"] == {"parent": {"material": "the library's im7-8552", "plies": 8}, "patch": None,
-                                           "cover": {"material": "the laminate's", "plies": 1}}
+    assert view["repair"]["materials"] == {"parent": {"material": "the library's im7-8552", "plies": 8, "ply_thickness": "0.18288 mm"}, "patch": None,
+                                           "cover": {"material": "the laminate's", "plies": 1, "ply_thickness": "0.18288 mm"}}
     assert {p["path"] for p in view["paths"]} == set(STATED_PATHS) and "glass" not in json.dumps(view["repair"])
+
+
+def test_the_bond_is_followed_only_when_the_sentence_asks_past_the_adhesives_elastic_limit():
+    # ADR-0144 amendment 6: the load where the adhesive's shear reaches its allowable is the hand calculation's own answer, and a finite
+    # element check of it is the solve of the slice; a bond step for it is refused, so the model's second try drops it
+    ask = "steps of 12 mm, a bondline 0.15 mm thick, the load where the adhesive's shear stress reaches its allowable, and a finite element check"
+    stated = [entry("steps.length", "12", "mm"), entry("adhesive.thickness", "0.15", "mm")]
+    describe = repair_step("describe", "steps of 12 mm, a bondline 0.15 mm thick", stated=stated)
+    overreach = kinds.check_repair_plan(plan(describe, repair_step("bond", "the load where the adhesive's shear stress reaches its allowable")),
+                                        ask, repair())
+    assert overreach.reasons == [f"step 2: {kinds.NO_BOND_ASKED}"]
+    checked = kinds.check_repair_plan(plan(describe, repair_step("solve", "a finite element check")), ask, repair())
+    assert checked.ok, checked.reasons
+    assert [step["tool"] for step in checked.steps] == ["describe", "solve"]
+    for asked in ("add a step and follow the bond", "add a step, then tell me where it lets go", "add a step: where does the bond soften?",
+                  "add a step and give me its ultimate load"):
+        assert kinds.PAST_ELASTIC.search(asked), asked
+    assert not kinds.PAST_ELASTIC.search("the joint's elastic strength: the load at which the adhesive's shear stress reaches its allowable")
+    answered = kinds.check_repair_plan(plan(describe, repair_step("answer", "the load where the adhesive's shear stress reaches its allowable",
+                                                                  question="What is the load where the adhesive's shear stress reaches its allowable?")),
+                                       ask, repair())
+    assert answered.ok and [step["tool"] for step in answered.steps] == ["describe", "answer"], "the hand calculation answers it after the change"
+
+
+def test_a_question_back_may_name_a_plys_thickness_the_repair_was_shown_with():
+    # a flush patch's plies are as thick as the laminate's: the model is shown each material's ply thickness in the repair's units, so
+    # the question back that names the rule may write it (ADR-0144 amendment 6); a number the view never showed is still refused
+    materials = kinds.repair_view(REPAIR_ASK, repair())["repair"]["materials"]
+    thickness = materials["parent"]["ply_thickness"]
+    assert thickness.endswith(" mm") and materials["patch"] is None, materials  # the patch is the laminate's plies until said
+    ask = "The patch is aluminium plies 0.2 mm thick, isotropic, E 70 GPa and Poisson's ratio 0.33"
+    asked = f"A flush patch's plies must be as thick as the laminate's, {thickness}: make the plies {thickness} thick, or bond the patch on top?"
+    assert kinds.check_repair_plan(plan(question=asked), ask, repair()).question == asked
+    stray = kinds.check_repair_plan(plan(question="Make the plies 0.25 mm thick, or bond the patch on top?"), ask, repair())
+    assert stray.question is None and stray.reasons == ["the question back writes 0.25, which the sentence does not"]
+    # the model is told the limit the server checks, so a question back that names the rule and both ways forward is not refused for
+    # its length alone (the real-model check of 2026-12-08)
+    assert f"at most {MAX_QUESTION} characters" in REPAIR_PLAN_SYSTEM and len(asked) <= MAX_QUESTION
+    long = kinds.check_repair_plan(plan(question=f"{asked[:-1]}, {'or keep the laminate as it is and say so, ' * 4}or something else?"), ask, repair())
+    assert long.question is None and long.reasons == [f"the question back is longer than {MAX_QUESTION} characters"]
+    unread = {**repair(), "units": "US"}  # the same numbers in inches: a repair the engine refuses shows no thickness rather than a guess
+    with pytest.raises(ValueError):
+        repair_from_dict(unread)
+    assert "ply_thickness" not in kinds.repair_view(REPAIR_ASK, unread)["repair"]["materials"]["parent"]
 
 
 def test_a_description_writes_only_the_sentences_numbers_units_words_and_the_librarys_materials():
@@ -633,6 +678,23 @@ def test_the_founders_repair_example_end_to_end(kinds_api, monkeypatch):
     assert runs[0]["answer"]["rows"] == len(found["rows"]) and runs[0]["answer"]["pick"]["value"] == 4.0, "a sweep's record keeps its pick, not every row"
     assert runs[1]["answer"]["check"]["state"] == "solved" and "lines" not in json.dumps(runs[1]), "a solve's record keeps its headline numbers"
     assert client.post(f"{PLANS}/{body['id']}/approve", json={"repair": repair(), "base": body["base"]}).status_code == 409, "approved once"
+
+
+@needs_test_database
+def test_a_repair_described_in_words_is_planned_and_approved_through_the_route(kinds_api, monkeypatch):
+    """A plan whose step is a description (ADR-0136 amendment 2) is answered by the route and applied by its approval: the plan's step
+    schema did not list `describe`, so the route failed on such a plan with a 500 although the checks had kept it (found 2026-12-07)."""
+    scripted(monkeypatch, DESCRIBE_GOOD)
+    body = a_repair_plan(kinds_api.client, ask=DESCRIBE_ASK).json()
+    assert body["state"] == "proposed" and [s["tool"] for s in body["steps"]] == ["describe", "answer"]
+    assert body["done"] == [body["steps"][0]["line"]], "a description is a change the History says"
+    approved = kinds_api.client.post(f"{PLANS}/{body['id']}/approve", json={"repair": repair(), "base": body["base"]})
+    assert approved.status_code == 200, approved.text
+    done = approved.json()
+    stated = done["repair"]
+    assert (stated["parent"]["E1"], stated["parent"]["ply_thickness"], len(stated["parent"]["layup"])) == (20000.0, 0.2, 6)
+    assert (stated["steps"]["count"], stated["steps"]["length"]) == (3, 10.0) and round(stated["adhesive"]["shear_strength"], 2) == 31.03
+    assert done["plan"]["steps"][0]["state"] == "done" and done["runs"] == []
 
 
 @needs_test_database
