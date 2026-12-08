@@ -96,3 +96,13 @@
 - `cd mcp-server && uv run pytest -q`: 215 passed, 3 skipped; the server's 36 tools, their descriptions and input schemas, listed in process before and after: equal.
 - The first draft's view and schema (both with plates offered and without), `DRAFT_SYSTEM` and the API's routes, dumped before and after: equal but for the skeleton's new `GET /v1/tools`.
 - `npx tsx --test tests/tool-list.test.ts`: passed.
+
+## Amendment 6, 2026-12-08 (the part planner's steps join the list; not yet confirmed by the founder)
+
+**Context.** The part planner (ADR-0171) wrote its fourteen steps' words in `part_planner.TOOL_WORDS`; the split of slice 1 gave them to no group, and the coordinator gave them to the coupon and plate thread as their own change.
+
+**Options.** Leave them in `part_planner.py`: slice 2's agents could not name them by id. A group of their own: the part's MCP tools already sit in `part`, so its planner's steps join them there. Chosen.
+
+**Decision.** `tool_groups/part.py` holds the part planner's steps beside the part agent's seven tools: the setup's ten changes (`material`, `layup`, `hold`, `force`, `point_force`, `pressure`, `criterion`, `free`, `unload`, `probe`), the three runs (`solve`, `design`, `repair`, each with the service its part tool starts) and `answer`, each carried by the step of its name and fitting a part alone. `part_planner.TOOL_WORDS` is made by `tool_list.step_words`; `AT_WORDS` is the group's.
+
+**Evidence.** `tests/fixtures/tool-list/part-planner.json` holds the part planner's `TOOLS` and `TOOL_WORDS` on main 189683c; `api/tests/test_tool_list_part.py` holds today's to them word for word and fails when a word of the list changes (tried). Its view's tools and its schema's tool names are made from those two alone.
