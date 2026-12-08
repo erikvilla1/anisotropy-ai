@@ -352,7 +352,7 @@ class PathLine:
 
 @dataclass(frozen=True)
 class Connection:
-    """Two walls bonded face to face (ADR-0203): `on`, bonded on `base`, its nodes tied to `base`'s elements under them."""
+    """Two walls bonded face to face (ADR-0204): `on`, bonded on `base`, its nodes tied to `base`'s elements under them."""
 
     id: str
     name: str | None
@@ -375,7 +375,7 @@ class Setup:
     # answer to the loads and the factors on them that buckle the part, on our shell (amendment 1)
     modes: int = 6  # the lowest natural modes a frequencies analysis finds, or buckling modes a buckling analysis
     f12_star: float | None = None  # Tsai-Wu's interaction term f12 / sqrt(f11 f22), stated with that criterion (ADR-0198 amendment 3)
-    connections: tuple[Connection, ...] = ()  # walls bonded face to face (ADR-0203)
+    connections: tuple[Connection, ...] = ()  # walls bonded face to face (ADR-0204)
 
 
 @dataclass
@@ -397,7 +397,7 @@ class PartModel:
     layered: bool = False  # whether the elements next to its holes lie in layers along them (`RING_LAYERS`)
     pieces: tuple[Piece, ...] = ()  # the pieces the surfaces were cut for
     refine: tuple[Refine, ...] = ()  # where the mesh was made finer
-    connections: tuple[Connection, ...] = ()  # the walls bonded face to face it was meshed for (ADR-0203)
+    connections: tuple[Connection, ...] = ()  # the walls bonded face to face it was meshed for (ADR-0204)
     ties: tuple = ()  # facet_shell.Tie: each node of a wall bonded on, tied to the element under it (`bonded_ties`)
     bonds: dict = field(default_factory=dict)  # each connection's id: {"overlap_mm2", "tied_nodes", "alike"} (`bonded_ties`)
 
@@ -1170,7 +1170,7 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
         piece_length[piece.id] = length
 
     # Cut every surface where another meets it, so that the mesh shares nodes along each seam, and at each piece's ends; and each pair
-    # of walls bonded face to face where the other's outline falls on it, a copy of each laid on the other (ADR-0203), so that where they
+    # of walls bonded face to face where the other's outline falls on it, a copy of each laid on the other (ADR-0204), so that where they
     # overlap they are meshed alike.
     model.setCurrent("part-solved")
     if len(face_of) > 1 or cuts or setup.connections:
@@ -1291,7 +1291,7 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
 
 
 def bonds_answer(model: PartModel) -> dict:
-    """The answer's `connections` (ADR-0203), none without bonds: each bond's `id`, `name`, `walls` (bonded to, then bonded on),
+    """The answer's `connections` (ADR-0204), none without bonds: each bond's `id`, `name`, `walls` (bonded to, then bonded on),
     `bonded_mm2`, the area bonded, `tied_nodes`, `free_nodes` (over a hole of the wall under it or past its edge), `meshed_alike` (node
     over node) and `says`, a sentence that also says where its stress is not known."""
     if not model.connections:
@@ -1351,7 +1351,7 @@ def _fragment(model, occ, walls: dict[str, dict], face_of: dict[int, str], cuts:
 
 
 def bonded_shift(base: dict, on: dict) -> np.ndarray:
-    """The move, in mm, that lays a wall bonded on onto the plane of the wall under it, along that wall's normal (ADR-0203)."""
+    """The move, in mm, that lays a wall bonded on onto the plane of the wall under it, along that wall's normal (ADR-0204)."""
     normal = np.asarray(base["normal"], dtype=float)
     return -float(np.dot(np.subtract(on["centre_mm"], base["centre_mm"]), normal)) * normal
 
@@ -1359,7 +1359,7 @@ def bonded_shift(base: dict, on: dict) -> np.ndarray:
 def bonded_ties(nodes_m: np.ndarray, corners: np.ndarray, wall_of: np.ndarray, walls: dict[str, dict],
                 connections: tuple[Connection, ...]) -> tuple[tuple, dict]:
     """Each corner node of a wall bonded on, tied to the element of the wall under it that holds the node's foot on that wall's plane
-    (ADR-0203): its bilinear weights there and the offset from the foot to the node (`facet_shell.Tie`). Meshed alike, a node's foot is
+    (ADR-0204): its bilinear weights there and the offset from the foot to the node (`facet_shell.Tie`). Meshed alike, a node's foot is
     a node of the wall under it, its weight 1. A node with no element under it (over a hole of that wall, or past its edge) is not
     tied, and moves as its own wall moves it. Answers the ties and, by connection, the area bonded in mm2 (of the elements tied at every
     corner), the nodes tied, those left free, and whether the tied ones were meshed alike. A wall bonded on with no node over the other
@@ -1990,7 +1990,7 @@ TIE_TOLERANCE = 0.1  # of the gap between bonded walls' planes: their shells' fa
 
 
 def tie_lines(model: PartModel, setup: Setup) -> list[str]:
-    """Each bonded pair as CalculiX ties two shells (ADR-0203): the faces of the wall bonded on that face the wall under it, tied to
+    """Each bonded pair as CalculiX ties two shells (ADR-0204): the faces of the wall bonded on that face the wall under it, tied to
     the faces of the elements under it that face back, which touch them when each is drawn at its mid-surface half the two thicknesses
     apart (`*TIE` between element faces, S2 the face on the side the normal points to, S1 the other; position tolerance `TIE_TOLERANCE` of
     the gap)."""
@@ -2004,7 +2004,7 @@ def tie_lines(model: PartModel, setup: Setup) -> list[str]:
         toward = float((model.mesh.nodes[corners[on]].mean(axis=(0, 1)) - model.mesh.nodes[corners[base]].mean(axis=(0, 1))) @ normal)
         direction = normal * np.sign(toward)
         under = [e for e in base if under_nodes.intersection(corners[e].tolist())]
-        out += [f"** Bond {connection.id}: {connection.on} tied on {connection.base} (ADR-0203)", f"*SURFACE, NAME=UNDER{k}, TYPE=ELEMENT"]
+        out += [f"** Bond {connection.id}: {connection.on} tied on {connection.base} (ADR-0204)", f"*SURFACE, NAME=UNDER{k}, TYPE=ELEMENT"]
         out += [f"{e + 1}, {'S2' if model.normals[e] @ direction > 0 else 'S1'}" for e in under]
         out += [f"*SURFACE, NAME=BONDED{k}, TYPE=ELEMENT"]
         out += [f"{e + 1}, {'S1' if model.normals[e] @ direction > 0 else 'S2'}" for e in on]
@@ -2019,7 +2019,7 @@ def membrane_axis(model: PartModel, setup: Setup) -> int | None:
     either side, in material, angle and thickness, so nothing in the sheet bends it. A part flat in a plane at a slant to the drawing's
     axes is not one yet: CalculiX's plane-stress elements lie in its x-y plane, and the deck only turns the drawing's axes onto it."""
     nodes, normals = model.mesh.nodes, model.normals
-    if setup.connections:  # walls bonded on lie off the sheet's plane, their offset bending it (ADR-0203)
+    if setup.connections:  # walls bonded on lie off the sheet's plane, their offset bending it (ADR-0204)
         return None
     axis = int(np.argmax(np.abs(normals[0])))
     if float((1.0 - np.abs(normals[:, axis])).max()) > FLAT_SHARE:
@@ -2622,7 +2622,7 @@ def singular_places(model: PartModel, setup: Setup, part_map: dict) -> tuple[np.
     """Where a ply's stress has no finite value in the model (ADR-0198 amendment 3), as the standing finds them (`part_standing`'s
     singular point): each point force's point, each end of the held edges (the edges of every support taken together, so two held
     edges that meet at a corner end nowhere there; a symmetry plane's own ends are none), each node of a joint where walls meet at
-    an angle, and each node where a bond ends (ADR-0203: a tied node of the bonded wall's outline or beside one of its nodes left
+    an angle, and each node where a bond ends (ADR-0204: a tied node of the bonded wall's outline or beside one of its nodes left
     free; a rigid tie passes the load across there in a peak an adhesive's give would spread). Answers their places (m) and what each is."""
     mesh = model.mesh
     places, names = [], []

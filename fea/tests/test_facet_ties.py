@@ -1,4 +1,4 @@
-"""Two walls bonded face to face on our shell (ADR-0203; `facet_shell.Tie`, `tie_transform`): each drawn at its own mid-surface, the
+"""Two walls bonded face to face on our shell (ADR-0204; `facet_shell.Tie`, `tie_transform`): each drawn at its own mid-surface, the
 nodes of one tied to the other's elements by a rigid offset. Bonded over their whole length, two strips are one laminate of both
 stacks: pulled, bent or both, the pair moves as the single shell of the combined laminate does, exactly on meshes that match and
 nearer as meshes that do not match are made finer, if the tied wall is no finer than the other; and a rigid motion of the kept nodes

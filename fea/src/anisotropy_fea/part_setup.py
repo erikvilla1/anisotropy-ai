@@ -24,7 +24,7 @@ material. The setup (`anisotropy.part-setup.v1`) is what the engineer, our consu
 - `paths`, optional: straight lines on a wall, each with its id (A1, A2, ...), its `wall`, `from_mm` and `to_mm`, an optional `name`
   and `points` (from 2 to 201, 21 without it), where the solve reads the displacement, each point's lowest strength ratio and the
   force and moment per width at that many points evenly along it, as an Abaqus path or an Ansys path does (ADR-0198 amendment 1);
-- `connections`, optional: walls bonded face to face (ADR-0203), each with its id (J1, J2, ...), `is` "bonded", an optional `name` and
+- `connections`, optional: walls bonded face to face (ADR-0204), each with its id (J1, J2, ...), `is` "bonded", an optional `name` and
   its two `walls`, the wall bonded to first, then the wall bonded on it (a doubler on a skin, a flange on a web): each drawn at its
   mid-surface, flat and parallel, their planes half their layups' thicknesses apart, as an Abaqus tie or an Ansys bonded contact
   joins two shells' faces. The wall bonded on moves with the one under it wherever it lies over it, so it is held through it: a
@@ -157,8 +157,8 @@ MOST_SUPPORTS = 200
 MOST_LOADS = 200
 MOST_PROBES = 200
 MOST_PATHS = 20  # paths a setup may state (ADR-0198 amendment 1)
-MOST_CONNECTIONS = 50  # walls bonded on (ADR-0203)
-BONDED_GAP_SHARE = 0.05  # bonded walls' planes lie half their thicknesses apart within this share of it, as drawn (ADR-0203)
+MOST_CONNECTIONS = 50  # walls bonded on (ADR-0204)
+BONDED_GAP_SHARE = 0.05  # bonded walls' planes lie half their thicknesses apart within this share of it, as drawn (ADR-0204)
 PARALLEL_DEGREES = 1.0  # bonded walls' normals agree within this
 PATH_POINTS = 21  # the points read along a path that states none
 PATH_POINTS_RANGE = (2, 201)  # the fewest and the most points a path may state
@@ -313,7 +313,7 @@ class _Path:
 
 @dataclass
 class _Connection:
-    """Two walls bonded face to face (ADR-0203): `base`, the wall bonded to, and `on`, the wall bonded on it."""
+    """Two walls bonded face to face (ADR-0204): `base`, the wall bonded to, and `on`, the wall bonded on it."""
 
     id: str
     name: str | None
@@ -352,7 +352,7 @@ class _Setup:
     analysis: str = "static"  # what the solve finds: "static", the answer to the loads, "frequencies" or "buckling" (ADR-0202)
     modes: int = 6  # the natural modes a frequencies analysis finds, or the buckling modes a buckling analysis, the lowest first
     f12_star: float | None = None  # Tsai-Wu's interaction term f12 / sqrt(f11 f22), stated with that criterion (ADR-0198 am. 3)
-    connections: list[_Connection] = field(default_factory=list)  # walls bonded face to face (ADR-0203)
+    connections: list[_Connection] = field(default_factory=list)  # walls bonded face to face (ADR-0204)
 
 
 @dataclass
@@ -908,7 +908,7 @@ def _connections_answer(stated: _Setup, walls: dict[str, _Wall], thickness_of: d
 
 
 def _connections(stated: _Setup, walls: dict[str, _Wall], thickness_of: dict[str, float], problem) -> None:
-    """Each bonded pair as the solve ties it (ADR-0203): two walls of the map, drawn as surfaces, flat and parallel, their planes half
+    """Each bonded pair as the solve ties it (ADR-0204): two walls of the map, drawn as surfaces, flat and parallel, their planes half
     their layups' thicknesses apart (`BONDED_GAP_SHARE`); the wall bonded on bonded on once, bonding nothing on itself and held by no
     support, since its nodes move with the wall under it; and the walls solved as shells."""
     if not stated.connections:
@@ -1403,7 +1403,7 @@ def read_path(entry, n: int) -> _Path:
 
 
 def read_connection(entry, n: int) -> _Connection:
-    """Two walls bonded face to face (ADR-0203): {"id": "J1", "is": "bonded", "walls": ["W1", "W2"], "name"?}, the wall bonded to
+    """Two walls bonded face to face (ADR-0204): {"id": "J1", "is": "bonded", "walls": ["W1", "W2"], "name"?}, the wall bonded to
     first, then the wall bonded on it. Whether the map holds them and they lie as bonded walls lie is the check's."""
     ident = _first_id(entry, f"The setup's connection {n}", _CONNECTION_ID, "J1")
     connection = _object(entry, ident, ("id", "is", "walls"), ("name",))

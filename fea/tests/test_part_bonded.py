@@ -1,4 +1,4 @@
-"""Walls bonded face to face in the part flow (ADR-0203): a doubler drawn at its mid-surface over a skin drawn at its own, the two
+"""Walls bonded face to face in the part flow (ADR-0204): a doubler drawn at its mid-surface over a skin drawn at its own, the two
 half their layups' thicknesses apart, stated as a connection {"is": "bonded", "walls": [skin, doubler]}. The solve lays a copy of the
 doubler's outline on the skin, meshes the doubler as the skin is meshed under it, node over node, and ties each of the doubler's
 nodes to the skin's under it by a rigid offset (`part_solve.bonded_ties`, `facet_shell.Tie`).

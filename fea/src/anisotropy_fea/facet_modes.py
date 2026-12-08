@@ -144,7 +144,7 @@ def natural_modes(shell: FacetShell, inertias: Sequence[Inertia], held: Sequence
     """The `count` lowest natural modes of the shell with the dofs in `held` ((node, dof) pairs, dof 0 to 5 in the global axes) held
     at nothing: K phi = omega^2 M phi on the free dofs, solved by shift and invert about zero (ARPACK), so the lowest come first. A shell
     that can move as a rigid body has a zero frequency and is refused, as a static solve refuses it. `ties` bond walls as the static
-    solve bonds them (`facet_shell.Tie`, ADR-0203): K and M are taken on the dofs kept, T' K T and T' M T."""
+    solve bonds them (`facet_shell.Tie`, ADR-0204): K and M are taken on the dofs kept, T' K T and T' M T."""
     if not 1 <= count <= MOST_MODES:
         raise KernelError(f"the number of modes must be 1 to {MOST_MODES}")
     n = shell.node_count
@@ -242,7 +242,7 @@ def buckling_modes(solution: FacetSolution, held: Sequence[tuple[int, int]], cou
     """The `count` lowest buckling load factors of the loads `solution` solved (see the module), the dofs in `held` held at nothing.
     K_G phi = mu K phi is solved for its most negative mu (Lanczos, K factored once), lambda = -1 / mu, so the factors closest to zero
     come first and the ones of the loads reversed (mu > 0) are told apart. A shell free to move as a rigid body is refused. `ties`, the
-    static solve's (ADR-0203), are taken as `natural_modes` takes them."""
+    static solve's (ADR-0204), are taken as `natural_modes` takes them."""
     if not 1 <= count <= MOST_MODES:
         raise KernelError(f"the number of modes must be 1 to {MOST_MODES}")
     shell = solution.shell

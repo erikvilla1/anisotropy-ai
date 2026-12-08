@@ -27,7 +27,7 @@ Loads are nodal forces and moments in the global axes, and pressures and tractio
 Supports hold a node's dofs in the global axes at given values. The reactions are K u - f at the held dofs, moments included, so a
 support's forces and moments come out of the solve itself.
 
-Two walls bonded face to face (ADR-0203) are each drawn at their own mid-surface, apart by half of each laminate's thickness. A node of
+Two walls bonded face to face (ADR-0204) are each drawn at their own mid-surface, apart by half of each laminate's thickness. A node of
 the one (the tied node) lies over a point of the other's element (the tying point, at xi, eta there, with the element's bilinear
 weights w_i on its four nodes), and the offset d from that point to the node joins them rigidly, as the normals of a perfectly bonded
 pair stay one straight line: u_s = sum w_i (u_i + theta_i x d) and theta_s = sum w_i theta_i (`Tie`). The tied node's dofs are
@@ -103,7 +103,7 @@ class FacetShell:
 
 @dataclass(frozen=True)
 class Tie:
-    """A node of one wall held to a point of another's element by a rigid offset (ADR-0203): the tied node, the element's four corner
+    """A node of one wall held to a point of another's element by a rigid offset (ADR-0204): the tied node, the element's four corner
     nodes and their bilinear weights at the point, and the offset d from the point to the node (m)."""
 
     node: int
@@ -113,7 +113,7 @@ class Tie:
 
 
 def tie_transform(node_count: int, ties: Sequence[Tie]) -> tuple[csr_matrix, np.ndarray]:
-    """The map u = T u_kept from the dofs kept to every dof (ADR-0203), and the kept dofs' indices: a kept dof is itself, a tied node's
+    """The map u = T u_kept from the dofs kept to every dof (ADR-0204), and the kept dofs' indices: a kept dof is itself, a tied node's
     translations sum w_i (u_i + theta_i x d) and its rotations sum w_i theta_i. A tied node may not tie another, nor be tied twice."""
     size = DOFS * node_count
     tied = np.array([tie.node for tie in ties], dtype=int)
@@ -153,7 +153,7 @@ def tie_transform(node_count: int, ties: Sequence[Tie]) -> tuple[csr_matrix, np.
 
 
 def tied_space(node_count: int, held_dofs: np.ndarray, ties: Sequence[Tie]) -> tuple[csr_matrix | None, np.ndarray, np.ndarray]:
-    """The space a solve works in (ADR-0203): `tie_transform`'s T (None without ties), the kept dofs, and the held dofs' places among
+    """The space a solve works in (ADR-0204): `tie_transform`'s T (None without ties), the kept dofs, and the held dofs' places among
     them, sorted. A tied node's dofs are not kept, so it cannot be held: the wall it is bonded to is held instead."""
     if not ties:
         return None, np.arange(DOFS * node_count), np.sort(np.asarray(held_dofs, dtype=int))
@@ -449,7 +449,7 @@ def solve_facet(shell: FacetShell, held: dict[tuple[int, int], float], forces: n
         raise KernelError("a held dof is not a dof of the shell")
     load_all = f.ravel()
     T, kept, fixed = tied_space(n, held_dofs, ties)
-    K = (T.T @ K_all @ T).tocsr() if T is not None else K_all  # the tied nodes' dofs eliminated (ADR-0203): T' K T on the dofs kept
+    K = (T.T @ K_all @ T).tocsr() if T is not None else K_all  # the tied nodes' dofs eliminated (ADR-0204): T' K T on the dofs kept
     load = T.T @ load_all if T is not None else load_all
     values = np.array([held[(int(kept[r]) // DOFS, int(kept[r]) % DOFS)] for r in fixed], dtype=float)
     size_kept = kept.size

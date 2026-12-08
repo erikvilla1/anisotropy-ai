@@ -112,7 +112,7 @@ SOLVER = "our shell"
 ELEMENT = "MITC4"
 TWIN_MOVED = 0.01  # the twin check: our displacements within 1 % of CalculiX's largest on the same mesh (0.34 % on the example wing at 30 mm)
 TWIN_STRESS = 0.05  # and the 95th percentile of the ply stresses' difference, away from features, within 5 % of its largest (1.6 % there)
-TWIN_BONDED_MOVED = 0.03  # with walls bonded on (ADR-0203): the second solver ties their faces, not their mid-surfaces by a rigid offset,
+TWIN_BONDED_MOVED = 0.03  # with walls bonded on (ADR-0204): the second solver ties their faces, not their mid-surfaces by a rigid offset,
 # and its pair bends softer: a strip doubled along its length, its tip 2.0 % past ours and 1.9 % past the stack as solid layers
 # (ours 0.7 % short of those, as the one shell of the stack is); a doubler over the middle, 1.6 % (2026-12-08)
 TWIN_REACH = 2  # the elements left out of the stress comparison: within this many of a support, a force, a joint between walls or a free edge
@@ -384,7 +384,7 @@ def shear_shares(model: PartModel, solution: FacetSolution) -> tuple[float | Non
 def near_features(model: PartModel, setup: Setup, reach: int = TWIN_REACH) -> np.ndarray:
     """Which elements lie within `reach` elements of a feature (bool, one per element): a node a support holds or a force (not a
     pressure) is put on, a node where two walls meet, a node on a free edge (`free_edge_nodes`, a hole's edge among them) and the nodes
-    under a bonded wall's free edge, where its bond ends (ADR-0203). There the
+    under a bonded wall's free edge, where its bond ends (ADR-0204). There the
     two shells differ by design: the stress grows with the mesh at a support's corner and a force's point, CalculiX's expanded brick
     and our facets join walls differently, and beside a hole or a free edge CalculiX's expanded shell departs from laminate theory where
     plies lie at an angle (fea/docs/theory.md, Section 20.7)."""
@@ -398,7 +398,7 @@ def near_features(model: PartModel, setup: Setup, reach: int = TWIN_REACH) -> np
     walls = np.unique(model.wall_of, return_inverse=True)[1].ravel()
     pairs = np.unique(np.column_stack([elements.ravel(), np.repeat(walls, 4)]), axis=0)
     feature[np.bincount(pairs[:, 0], minlength=count) > 1] = True
-    for tie in model.ties:  # where a bond ends, the wall under it too (ADR-0203): its outline is a bonded wall's free edge
+    for tie in model.ties:  # where a bond ends, the wall under it too (ADR-0204): its outline is a bonded wall's free edge
         if feature[tie.node]:
             feature[[node for node, weight in zip(tie.masters, tie.weights, strict=True) if weight > 0]] = True
     near = feature[elements].any(axis=1)
@@ -424,7 +424,7 @@ def twin_check(ours: Solved, theirs: Solved, reach: int = TWIN_REACH) -> dict:
     nodes' displacements over CalculiX's largest, and the difference of every ply face's stress at the same Gauss points, its largest
     component over CalculiX's largest stress, away from the features where the two differ by design (`near_features`): its median, 95th
     percentile and largest. It passes when the displacements are within `TWIN_MOVED` (`TWIN_BONDED_MOVED` with walls bonded on,
-    ADR-0203) and the 95th percentile within `TWIN_STRESS`.
+    ADR-0204) and the 95th percentile within `TWIN_STRESS`.
     Its sentences name no tool (ADR-0091): `says` gives the numbers, `not_compared` where the two are not compared and why, in the
     words of the edge plies' warning (ADR-0169 amendment 7), so a difference there is never read as a fault of the answer."""
     model, setup = theirs.model, theirs.setup
