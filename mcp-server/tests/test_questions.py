@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import PANEL_DESIGN, STEP_FILES, Refused, parts
+from conftest import PANEL_DESIGN, STEP_FILES, Refused, parts, setup_of
 from test_server import TOOLS, VALUES
 
 BANKS = Path(__file__).resolve().parents[2] / "tests" / "assistant-questions"
@@ -39,7 +39,8 @@ def on_a_part(call, question: dict, args: dict, folder: Path) -> tuple[list, dic
     path = folder / f"{name}.step"
     path.write_bytes(STEP_FILES[name])
     part = parts()[name]
-    examples = {"step_path": str(path), "part_id": "p1", "setup": part["setup"], "design": PANEL_DESIGN, "repair": part.get("repair_asked")}
+    examples = {"step_path": str(path), "part_id": "p1", "setup": setup_of(question) or part["setup"], "design": PANEL_DESIGN,
+                "repair": part.get("repair_asked")}
     args = {key: examples[key] if value == "example" and key in examples else value for key, value in args.items()}
     if question["mcp"]["tool"] not in ON_A_PART:
         return [], args

@@ -257,6 +257,19 @@ def asked_of(kind: str | None, arguments: dict[str, Any]) -> dict[str, Any]:
     return asked
 
 
+SKILLS_NOTE = (" Each of its skills is the FEA agent's rule for a situation this part is in (ADR-0186): follow it, and say what its Say "
+               "line says, its <...> filled from the answer's own numbers and names; never fill one with a number of your own.")
+
+
+def reading_answer(found: dict) -> dict:
+    """A part's whole model read (ADR-0186): as the API answered it, with a note only when the reading carries skills."""
+    shown = plain(found)
+    skills = (found.get("reading") or {}).get("skills") if isinstance(found.get("reading"), dict) else None
+    return {**shown, "note": "The reading's skills are the FEA agent's rules for situations this part is in (ADR-0186): follow each, "
+                             "and say what its Say line says, its <...> filled from the reading's own numbers and names; never fill "
+                             "one with a number of your own."} if skills else shown
+
+
 def job_answer(found: dict, follow: str, run: dict[str, Any] | None = None) -> dict:
     state = found.get("state")
     stages, done = found.get("stages") or [], found.get("stages_done") or []
@@ -274,7 +287,7 @@ def job_answer(found: dict, follow: str, run: dict[str, Any] | None = None) -> d
     if state == "done" and isinstance((found.get("result") or {}).get("standing"), dict):
         note += (" The result's standing reads its own checks (ADR-0186): open with its opening as written, before any other number. When "
                  "trusted is false, say first that the value is not to be trusted yet and each check that failed or warned, in its words; "
-                 "never say a check passed that the standing says was not run.")
+                 "never say a check passed that the standing says was not run." + SKILLS_NOTE * bool(found["result"]["standing"].get("skills")))
     shown = {**plain(found), **({"stages_left": left} if state in ("queued", "running") else {})}
     return {**({"run": run} if run else {}), **shown, "note": note}
 
@@ -331,6 +344,8 @@ def runner(entry: dict[str, Any], api: Api, parts: Parts, kinds: dict[str, str],
             return said(job_answer(found, follow, started.get(str(arguments.get("job_id")))))
         if entry["kind"] == "checks":
             return said(check_answer(found))
+        if entry["route"] == "/v1/part-readings":
+            return said(reading_answer(found))
         if entry["route"] == "/v1/workspace/theory-sections":
             return said(sections_answer(arguments.get("question", ""), found))
         return said(plain(found))

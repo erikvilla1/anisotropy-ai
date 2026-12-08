@@ -91,7 +91,23 @@ def read_part_model(part_map: dict, setup: dict, element_size_mm: float | None =
     reading = {"schema": SCHEMA, "state": checked["state"], "shape": shape, "regions": regions,
                "supports_and_loads": supports_and_loads, "mesh": mesh, "missing": missing}
     reading["says"] = says(reading)
+    reading["situations"] = situations(reading, setup)
     return reading
+
+
+# The situations a reading or a standing can find a part in, each the name a skill of the FEA agent loads on
+# (`api/specialists/fea/skills/*.md`, its `on`; ADR-0186 amendment 2). Every one has a skill, and a skill names only these.
+SITUATIONS = ("thick-wall", "coarse-at-feature", "free-to-move", "point-force", "peak-at-singular-point", "unsettled")
+
+
+def situations(reading: dict, setup: dict) -> list[str]:
+    """The situations a reading finds the part in, in `SITUATIONS` order: a wall thick for a shell, a feature the mesh is too coarse
+    beside, supports that leave a rigid motion free, a point force."""
+    found = {"thick-wall": any(w["thick_for_a_shell"] for w in reading["shape"]["walls"]),
+             "coarse-at-feature": bool(reading["mesh"]["coarse_beside"]),
+             "free-to-move": not reading["supports_and_loads"]["rigid_body"]["held"],
+             "point-force": any(isinstance(load, dict) and load.get("is") == "point force" for load in setup.get("loads") or [])}
+    return [name for name in SITUATIONS if found.get(name)]
 
 
 def read_request(data: bytes) -> tuple[dict, dict, float | None]:
@@ -570,6 +586,10 @@ def says(reading: dict) -> str:
     out.append(f"Mesh: {mesh['element_size_mm']:g} mm elements everywhere ({mesh['size_from'] if mesh['size_from'] == 'the request' else 'the solve’s own size'}), "
                f"about {mesh['elements_about']:,}" + (f", solved on {mesh['shell']}" if mesh["shell"] else "") + "."
                + (f" Too coarse beside {_and([c['feature'] + ' of ' + c['wall'] for c in mesh['coarse_beside']])}." if mesh["coarse_beside"] else ""))
+    thick = [w for w in shape["walls"] if w["thick_for_a_shell"]]
+    if thick:
+        out.append(f"{_and([w['id'] for w in thick])} {'is' if len(thick) == 1 else 'are'} less than {THICK_SPAN:g} times as wide as "
+                   "thick, where a shell can be off.")
     stops = missing["stops_the_solve"]
     out.append("Nothing stops the solve." if not stops else
                f"Before a solve: {'; '.join(s['says'].rstrip('.') for s in stops[:4])}" + (f"; and {len(stops) - 4} more." if len(stops) > 4 else "."))

@@ -5,7 +5,7 @@ does: Sets supports, loads, the failure criterion and the point a movement is re
 model: site
 effort: low
 tools: [coupon_plate.hold, coupon_plate.move, coupon_plate.force, coupon_plate.pressure, coupon_plate.free, coupon_plate.unload, coupon_plate.run, coupon_plate.answer, wing.analyze, wing.check, wing.answer, part.hold, part.force, part.point_force, part.pressure, part.criterion, part.free, part.unload, part.probe, part.solve, part.answer, part.read_part_model]
-skills: []
+skills: [shell-or-solid, where-mesh-fine, settled, singular-points, enough-support, how-a-load-arrives]
 ---
 ## part
 Give a support's kind, a direction, a criterion or 0 degrees only as the sentence says it; leave zero_degrees

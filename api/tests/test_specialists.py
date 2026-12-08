@@ -96,10 +96,10 @@ def folder(tmp_path, monkeypatch):
     monkeypatch.setattr(specialists, "ROOT", copy)
     monkeypatch.setattr(specialists, "RULES", copy / "rules")
     monkeypatch.setattr(specialists, "PLANNERS", copy / "planners")
-    for cached in (specialists.load, specialists.agent, specialists.rule):
+    for cached in (specialists.load, specialists.agent, specialists.rule, specialists.skill):
         cached.cache_clear()
     yield copy
-    for cached in (specialists.load, specialists.agent, specialists.rule):
+    for cached in (specialists.load, specialists.agent, specialists.rule, specialists.skill):
         cached.cache_clear()
 
 
@@ -264,7 +264,7 @@ def test_every_planner_names_itself_its_version_and_each_agents_for_a_plans_reco
     ("planners/coupon-plate", "rules: [voice, decides]\n---\n", "rules: [voice, decides]\n---\n{{fea}}\n", "has no words for coupon-plate"),
     ("fea", "tools: [coupon_plate.hold,", "tools: [coupon_plate.hold, coupon_plate.shout,", "coupon_plate.shout, which the one tool list does not hold"),
     ("fea", "## part\n", "", "its words come under a line ## <planner>"),
-    ("fea", "skills: []", "skills: []\nrules: [voice]", "rules is not a key of this file"),
+    ("fea", "effort: low\n", "effort: low\nrules: [voice]\n", "rules is not a key of this file"),
 ])
 def test_a_planner_or_an_agent_composed_wrong_is_refused_by_what_is_wrong(folder, where, old, new, reason):
     rewrite(folder, where, old, new)
@@ -276,9 +276,70 @@ def test_a_planner_or_an_agent_composed_wrong_is_refused_by_what_is_wrong(folder
 
 def test_two_agents_may_not_own_one_tool_of_a_planner(folder):
     copy = folder / "fea-twin"
-    copy.mkdir()
+    shutil.copytree(folder / "fea" / "skills", copy / "skills")  # its skills beside it, as the agent it copies has them
     text = (folder / "fea" / specialists.FILE).read_text(encoding="utf-8").replace("name: fea", "name: fea-twin").split("## part")[0]
     (copy / specialists.FILE).write_text(text, encoding="utf-8")
     rewrite(folder, "planners/wing", "agents: [fea, layup]", "agents: [fea, layup, fea-twin]")
     with pytest.raises(SpecialistFileError, match="analyze is owned by fea and by fea-twin"):
         specialists.load("wing").tools_offered()
+
+
+# --- the FEA agent's skills (ADR-0186 amendment 2) ----------------------------------------------------------------------------------
+
+FEA_SKILLS = ("shell-or-solid", "where-mesh-fine", "settled", "singular-points", "enough-support", "how-a-load-arrives")
+SITUATIONS = ("thick-wall", "coarse-at-feature", "free-to-move", "point-force", "peak-at-singular-point", "unsettled")  # the fea package's
+
+
+def test_the_fea_agent_has_its_first_six_skills_each_a_rule_for_a_situation_ending_with_what_to_say():
+    assert specialists.agent("fea").skills == FEA_SKILLS
+    loaded = [specialists.skill("fea", name) for name in FEA_SKILLS]
+    assert {situation for found in loaded for situation in found.on} == set(SITUATIONS)
+    for found in loaded:
+        assert found.loads_when and set(found.on) <= set(SITUATIONS), found.name
+        assert "Say: \"" in found.says and found.says.endswith(("\"", "?\"")), found.name
+        assert len(found.says.split()) <= 110, f"{found.name}: a skill is a short note, {len(found.says.split())} words"
+    # the skills are no planner's words: what a planner gives the model is unchanged by them
+    assert "Say:" not in specialists.load("part").instructions
+
+
+def test_only_the_skills_whose_situation_the_part_is_in_are_loaded_in_the_agents_order():
+    assert specialists.skills_for("fea", []) == []
+    assert specialists.skills_for("fea", ["something-new"]) == []
+    found = specialists.skills_for("fea", ["unsettled", "free-to-move", "peak-at-singular-point"])
+    assert [s["name"] for s in found] == ["settled", "singular-points", "enough-support"]
+    assert found[1] == {"name": "singular-points", "when": specialists.skill("fea", "singular-points").loads_when,
+                        "says": specialists.skill("fea", "singular-points").says}
+
+
+@pytest.mark.parametrize("old, new, reason", [
+    ("on: [point-force]", "on: []", "loads on one situation at least"),
+    ("on: [point-force]", "on: point-force", "is a list"),
+    ("name: how-a-load-arrives", "name: how-loads-arrive", "not its file's"),
+    ("loads_when: a load is a point force\n", "", "lacks loads_when"),
+    ("A force on one point", "A force  on one point", "two spaces"),
+])
+def test_a_skill_the_harness_cannot_read_as_written_is_refused_by_what_is_wrong(folder, old, new, reason):
+    path = folder / "fea" / "skills" / "how-a-load-arrives.md"
+    text = path.read_text(encoding="utf-8")
+    assert old in text
+    path.write_text(text.replace(old, new, 1), encoding="utf-8")
+    with pytest.raises(SpecialistFileError, match=reason):
+        specialists.skills_for("fea", ["point-force"])
+
+
+def test_the_fea_agents_version_follows_its_skills(folder):
+    before = specialists.agent("fea").version
+    path = folder / "fea" / "skills" / "settled.md"
+    path.write_text(path.read_text(encoding="utf-8").replace("the stated mark", "the mark stated"), encoding="utf-8")
+    specialists.agent.cache_clear()
+    assert specialists.agent("fea").version != before
+
+
+def test_each_trap_of_the_fea_exam_carries_the_skills_its_situations_load():
+    """The FEA exam's readings (tests/fixtures/part-page/exam-*.json, ADR-0186 amendment 3) carry the skills the agent's files give
+    for their situations now; write them again with scripts/make-fea-exam-fixtures.py when a skill changes."""
+    exams = sorted((Path(__file__).parents[2] / "tests" / "fixtures" / "part-page").glob("exam-*.json"))
+    assert len(exams) == 4
+    for path in exams:
+        reading = json.loads(path.read_text(encoding="utf-8"))["reading"]["reading"]
+        assert reading["situations"] and reading["skills"] == specialists.skills_for("fea", reading["situations"]), path.name

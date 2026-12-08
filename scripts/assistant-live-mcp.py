@@ -29,7 +29,7 @@ sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "mcp-server" / "tests"), str(R
 from assistant_live_common import AT_ONCE, OverBudget, Spend, Store, key_of, reply, resolve  # noqa: E402
 from anisotropy_api import theory  # noqa: E402  (the standard library only: no API package is installed here)
 from anisotropy_api.theory import find  # noqa: E402
-from conftest import PANEL_DESIGN, STEP_FILES, FakeApi, parts  # noqa: E402
+from conftest import PANEL_DESIGN, STEP_FILES, FakeApi, parts, setup_of  # noqa: E402
 from same_request import plain_args, same_rows  # noqa: E402
 from test_server import VALUES  # noqa: E402
 
@@ -66,7 +66,7 @@ STARTS = {"solve": ("solve_part", "Solve it."), "design": ("design_part_layup", 
 
 
 def part_opening(question: dict[str, Any], path: Path) -> str:
-    setup = parts()[question["part"]]["setup"] if question.get("setup") else None
+    setup = setup_of(question)  # the page's, or an exam's trap (ADR-0186 amendment 3)
     said = f"I am working on a part in Anisotropy's workspace. Its STEP file is {path}: give the part tools this path."
     return said + (f" Its setup, as the workspace keeps it, is {json.dumps(setup)}: give the part tools this as the setup." if setup else "")
 
