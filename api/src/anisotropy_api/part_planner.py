@@ -58,8 +58,7 @@ from typing import Any
 from anisotropy_engine.library import find_dataset, library_material, list_datasets
 from anisotropy_engine.units import INCH, LBF, PSI
 
-from . import part_services, tool_list
-from .assistant import PART_PLAN_SYSTEM
+from . import part_services, specialists, tool_list
 from .planner import (MAX_NOTE, MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, material_reason,
                       plan_with, run_leaves_out, shown, shown_numbers, units_beside)
 from .planner_kinds import COUNT_WORDS, _count, _number, _opened, _schema, _step, repair_digest
@@ -70,7 +69,10 @@ from .tool_groups import part as part_group
 MAP_SCHEMA = "anisotropy.part-map.v1"
 SETUP_SCHEMA = "anisotropy.part-setup.v1"
 CHANGES = ("material", "layup", "hold", "force", "point_force", "pressure", "criterion", "free", "unload", "probe")
-TOOLS = (*CHANGES, "solve", "design", "repair", "answer")  # what a model may name; `check` is the server's, before the run
+# What a model may name, in the order it is shown them: the part agent's file's (ADR-0185, api/specialists/part/); `check` is the
+# server's, before the run.
+SPECIALIST = specialists.load("part")
+TOOLS = SPECIALIST.tools_offered()
 # a plan's one run: the static check's solve, or in its place the layup design, which ends with its own solve, or a repair on one wall,
 # which begins with one (ADR-0176)
 RUNS = ("solve", "design", "repair")
@@ -2679,7 +2681,7 @@ def make_part_plan(assistant: Any, sentence: str, offer: Offer, checker: Checker
     if root is not None and root[0] == "open":
         return Planned("question", question=root_question(offer), writer="template")
     return plan_with(assistant, calls, view=lambda refused: part_view(sentence, offer, refused), schema=part_schema(offer),
-                     check=lambda raw: check_part_plan(raw, sentence, offer, checker), system=PART_PLAN_SYSTEM)
+                     check=lambda raw: check_part_plan(raw, sentence, offer, checker), system=SPECIALIST.instructions)
 
 
 def part_digest(part_map: dict[str, Any], setup: dict[str, Any]) -> str:

@@ -1,0 +1,11 @@
+{
+ "agent": "repair",
+ "about": "Questions the repair planner answers: every question of the banks sent to the repair's plans (route repair-plan).",
+ "questions": {
+  "route": "repair-plan"
+ },
+ "banks": [
+  "repair.json"
+ ],
+ "count": 13
+}

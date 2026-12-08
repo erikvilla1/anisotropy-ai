@@ -25,7 +25,7 @@ import datetime as dt
 from anisotropy_api import access, part_services
 from anisotropy_api.coupon_jobs import PART_DESIGN, PART_REPAIR, PART_SOLVE, Job
 from anisotropy_api import part_planner as pp
-from anisotropy_api.assistant import PART_PLAN_SYSTEM, TemplateAssistant
+from anisotropy_api.assistant import TemplateAssistant
 from anisotropy_api.live import LiveSolver
 from anisotropy_api.main import PART_PLANS, RUN_ID_HEADER, SETUP_BUSY, app
 from anisotropy_api.records import STALE_PART
@@ -113,7 +113,7 @@ def test_the_wing_sentence_end_to_end(parts_api, monkeypatch):
     assert [(s["n"], s["tool"]) for s in body["steps"]] == [(1, "layup"), (2, "hold"), (3, "pressure"), (4, "check"), (5, "solve")]
     assert body["done"] == [s["line"] for s in body["steps"][:3]]
     [request] = model.asked
-    assert request["system"] == PART_PLAN_SYSTEM
+    assert request["system"] == pp.SPECIALIST.instructions
     assert request["output_config"]["format"]["schema"] == pp.part_schema(pp.read_offer(part_map("product-wing"), empty()))
     shown = request["messages"][0]["content"].lower()
     assert [name for name in WING_NAMES if name.lower() in shown] == ["Lower skin"], "only the name the sentence writes"

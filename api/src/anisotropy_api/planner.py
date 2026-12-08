@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from . import setup_tools, tool_list
+from . import setup_tools, specialists, tool_list
 from .proposals import (_NUMBER, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, MAX_QUOTE, UNREAD_REASONS, _plain, _squash, numbers_written,
                         unit_named)
 from .verdict_guard import APPROVAL, FAILS, HOLDS, PLACES_FAILURE, SUPPOSES
@@ -68,7 +68,10 @@ AGENT_REQUESTS_DEFAULT = 30
 
 PLATE_TOOLS = ("hold", "move", "force", "pressure", "free", "unload")
 CHANGE_TOOLS = setup_tools.ACTIONS
-OFFERED = (*PLATE_TOOLS, "row", "layup", "run", "answer")  # what a model may name; `check` and `qa` are the server's
+# What a model may name, in the order it is shown them: the coupon and plate agent's file's (ADR-0185, api/specialists/coupon-plate/);
+# `check` and `qa` are the server's. Its instructions are the assistant's default plan instructions (`assistant.PLAN_SYSTEM`).
+SPECIALIST = specialists.load("coupon-plate")
+OFFERED = SPECIALIST.tools_offered()
 SERVER_TOOLS = ("check", "qa")
 REPORTED = ("run", "qa", "answer")  # the steps the page carries and reports (ADR-0144)
 DOFS = (1, 2, 3, 4, 5, 6)
@@ -124,7 +127,7 @@ def kind_of(content: dict[str, Any]) -> str:
 
 def tool_names(content: dict[str, Any]) -> list[str]:
     """The tools offered for this model: a coupon's supports and loads are its test's grips, so it is offered rows, a run and answers."""
-    return [*PLATE_TOOLS, "row", "layup", "run", "answer"] if is_plate(content) else ["row", "layup", "run", "answer"]
+    return list(SPECIALIST.tools_offered(kind_of(content)))
 
 
 def tools_for(content: dict[str, Any]) -> list[dict[str, Any]]:

@@ -33,8 +33,7 @@ from anisotropy_engine.repair.changes import CHOICES, QUANTITIES, STATED_PATHS, 
 from anisotropy_engine.units import UNIT_SYSTEMS
 from anisotropy_engine.wing.changes import PARTS, PlyChange, change_wing, preview_change as preview_wing_change
 
-from . import setup_tools, tool_list
-from .assistant import REPAIR_PLAN_SYSTEM, WING_PLAN_SYSTEM
+from . import setup_tools, specialists, tool_list
 from .planner import (MAX_STEPS, NONE_SHOWN, Checked, Planned, Shown, _nullable, _question_reason, _quote_reason, _unread, answer_line, asked_back_reason,
                       no_step_reason, own_words, read_cases, said_back, plan_with, shown_numbers, stray_numbers)
 from .proposals import _NUMBER, UNREAD_REASONS, _plain, _squash, numbers_written
@@ -142,7 +141,9 @@ def _words(text: str) -> str:
 
 WING_CHANGES = ("add_plies", "remove_plies")
 WING_RUNS = ("analyze", "check")
-WING_TOOLS = (*WING_CHANGES, *WING_RUNS, "answer")
+# The wing planner is an agent's file (ADR-0185, api/specialists/wing/): its instructions and its tools, in the order the model is shown them.
+WING = specialists.load("wing")
+WING_TOOLS = WING.tools_offered()
 WING_REPORTED = ("check", "answer")  # the page reports the check as its job ends (`/v1/wings/checks/{job}`), and each answer
 WING_ARGS = ("part", "angle", "count", "from", "to", "placement", "question")
 WING_LINES = {"analyze": "Work the wing by hand: every flight case, its margins, mass, deflection and frequencies",
@@ -310,7 +311,7 @@ def check_wing_plan(raw: dict[str, Any], sentence: str, wing: dict[str, Any]) ->
 
 def make_wing_plan(assistant: Any, sentence: str, wing: dict[str, Any], calls: list) -> Planned:
     return plan_with(assistant, calls, view=lambda refused: wing_view(sentence, wing, refused), schema=wing_schema(wing),
-                     check=lambda raw: check_wing_plan(raw, sentence, wing), system=WING_PLAN_SYSTEM)
+                     check=lambda raw: check_wing_plan(raw, sentence, wing), system=WING.instructions)
 
 
 def changed_wing(wing: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -329,9 +330,11 @@ def changed_wing(wing: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str,
 REPAIR_ACTIONS = get_args(RepairChange.model_fields["action"].annotation)  # the engine's changes: describe, set and the steps'
 # The repair planner's steps, in the order the model is shown them: the tool list's (ADR-0183). The changes are those its approval
 # carries as the engine's own `RepairChange`; the runs those that start one.
-REPAIR_TOOLS = tuple(tool.name for tool in tool_list.offered("repair_planner", "repair"))
-REPAIR_CHANGES = tuple(tool.name for tool in tool_list.offered("repair_planner", "repair") if tool.carries in REPAIR_ACTIONS)
-REPAIR_RUNS = tuple(tool.name for tool in tool_list.offered("repair_planner", "repair") if tool.kind == "starts_run")
+# The repair planner is an agent's file (ADR-0185, api/specialists/repair/), its tools among the tool list's.
+REPAIR = specialists.load("repair")
+REPAIR_TOOLS = REPAIR.tools_offered()
+REPAIR_CHANGES = tuple(tool.name for tool in tool_list.offered("repair_planner", "repair") if tool.carries in REPAIR_ACTIONS and tool.name in REPAIR_TOOLS)
+REPAIR_RUNS = tuple(tool.name for tool in tool_list.offered("repair_planner", "repair") if tool.kind == "starts_run" and tool.name in REPAIR_TOOLS)
 REPAIR_REPORTED = ("answer",)  # the server carries the rest at the approval
 REPAIR_ARGS = ("quantity", "value", "unit", "count", "angles", "start", "end", "load", "load_unit", "cut_faces", "question", "stated")
 SET_QUANTITIES = tuple(QUANTITIES)
@@ -822,7 +825,7 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
 def make_repair_plan(assistant: Any, sentence: str, repair: dict[str, Any], calls: list, cases_done: list[str] | None = None) -> Planned:
     """The plan for a sentence on a repair; a sentence of several cases, the next case after `cases_done` (ADR-0144 amendment 7)."""
     return plan_with(assistant, calls, view=lambda refused: repair_view(sentence, repair, refused, cases_done), schema=repair_schema(),
-                     check=lambda raw: check_repair_plan(raw, sentence, repair, cases_done), system=REPAIR_PLAN_SYSTEM)
+                     check=lambda raw: check_repair_plan(raw, sentence, repair, cases_done), system=REPAIR.instructions)
 
 
 # ===================================================================================================== what each kind reports and keeps
