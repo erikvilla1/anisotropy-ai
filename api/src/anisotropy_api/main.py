@@ -59,7 +59,7 @@ from .coupon_jobs import (EVERY_TEST, FEA, FILE_ALIASES, LOCAL_FEA, NEUTRAL_DECK
                           SolverBusy, UnknownCoupon, PART_DESIGN, PART_REPAIR, PART_SOLVE, REPAIR_PLIES, WING, is_part_design, is_part_repair, is_part_solve, is_repair_plies, is_wing, neutral_deck, part_design_command, part_job_command, part_repair_command, repair_bond_command, repair_model_command, repair_plies_command, repair_shape_command, runner_command, studio_command, wing_check_command,
                           wing_shape_command)
 from .records import (ACTORS, EVERYONE, STATUSES, KindChanged, ProjectTaken, QARecordError, add_version, apply_setup, check_ready, list_versions, mark_version_run, claim_pairing_code, connect, count_uploads, delete_upload, fetch_pairing_code,
-                      fetch_qa_checks, model_calls_since, qa_counts, qa_rows, qa_verdict, PlanTaken, STALE_JOINT, STALE_PART, STALE_PLAN, STALE_REPAIR, add_plan, approve_joint_plan, approve_part_plan, approve_plan, approve_repair_plan, edit_plan, fetch_joint_plan, fetch_part_plan, fetch_plan, fetch_repair_plan, fetch_version, owns_plan, plans_since, settle_plan_runs, update_plan, add_request, edit_request, fetch_any_plan, fetch_request, trace_calls,
+                      fetch_qa_checks, model_calls_since, qa_counts, qa_rows, qa_verdict, PlanTaken, STALE_JOINT, STALE_PART, STALE_PLAN, STALE_REPAIR, add_plan, approve_joint_plan, approve_part_plan, approve_plan, approve_repair_plan, edit_plan, fetch_joint_plan, fetch_part_plan, fetch_plan, fetch_repair_plan, fetch_version, owns_plan, plans_since, settle_plan_runs, update_plan, add_request, edit_request, fetch_any_plan, fetch_request, trace_calls, add_report, fetch_report, list_reports,
                       fetch_project, fetch_run, fetch_upload, git_commit, insert_pairing_code, insert_upload, insert_upload_token, latest_done_job, list_projects, list_runs, list_upload_tokens, list_uploads,
                       live_upload_tokens, name_pairing_token, owns_project, project_jobs, record_model_calls, record_run, revoke_upload_token, stop_orphans, update_project, update_upload,
                       upsert_project, use_upload_token)
@@ -87,11 +87,13 @@ from .schemas import (
     JointApproveOutput, JointApproveRequest, JointPlanRequest,
     PartApproveOutput, PartApproveReceipt, PartApproveRequest, PartCheckOutput, PartPlanReceipt, PartPlanRequest, PartStepReport,
     AdvanceReceipt, AgentRequestIn, AgentRequestOutput, StageChangeIn, StageOutput,
+    ReportOutput, ReportReceipt, ReportRequest, ReportRow, ReportSection, ReportSummary, ReportTheory,
 )
 from .records import fetch_projectless_request
 from .schemas import RepairAdvanceIn, RepairStageChangeIn
 from . import planner, planner_kinds, setup_tools, shape_tools, suggestions, wing_shape_tools
 from . import draft, joint_planner, orchestrator, part_planner, part_tools, repair_shape_tools, specialists, tool_list
+from . import report as report_agent
 from .schemas import RepairShapeChangesOutput, RepairShapeChangesRequest
 
 RUN_ID_HEADER = "X-Anisotropy-Run-Id"
@@ -4110,6 +4112,155 @@ def change_a_repair_stage(request_id: uuid.UUID, n: int, problem: RepairStageCha
     _read_repair(repair)
     return _change_stage(request, response, actor, engine, kept, n, problem.change, REPAIR_REQUESTS + "/{request_id}/stages/{n}/change",
                          _plan_repair_stage(request, actor, engine, repair))
+
+
+# ----------------------------------------------------------------------------- a report of a project (ADR-0192)
+
+REPORTS = PROJECTS + "/{project_id}/reports"
+REPORT_KIND = "A report is written of a wing project today."
+UNSOLVABLE_WING = "These values do not give a finite, solvable wing. Check the values and their units."
+
+
+def _wing_check_of(request: Request, engine, row, wing: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """The project's latest finite element check of this same wing (its description as the check was started with, by digest) that
+    ended done: its report as the check's own route answers it, and the run it was read from. (None, None) when there is none or its
+    report cannot be read now: the report then rests on the hand calculation alone, and its limits say so. Never run again here."""
+    jobs = getattr(request.app.state, "coupon_jobs", None)
+    if jobs is None:
+        return None, None
+    try:
+        rows = project_jobs(engine, row.id)
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    digest = wing_digest(wing)
+    for found in rows:
+        inputs = found.inputs or {}
+        described = inputs.get("description")
+        if inputs.get("kind") != WING or found.state != "done" or not isinstance(described, dict) or wing_digest(described) != digest:
+            continue
+        job = jobs.get(found.id)
+        checked = None if job is None else _wing_check_output(jobs, job)
+        if checked is not None and checked.report is not None:
+            return checked.report, {"job": checked.job_id, "run": checked.run_id, "finished_at": checked.finished_at}
+    return None, None
+
+
+def _report_record(request: Request, engine, row) -> report_agent.Record:
+    """What a report of the project may say (`report.Record`): for a wing, its description as the project keeps it, the engine's hand
+    calculation of it, worked here as `/v1/wings/analyze` works it, and its latest finite element check (`_wing_check_of`). 422 for a
+    project of another kind, or a wing the engine refuses, in the engine's words."""
+    content = dict(row.content)
+    wing = content.get("wing")
+    if row.kind not in report_agent.KINDS or not isinstance(wing, dict):
+        raise HTTPException(status_code=422, detail=REPORT_KIND)
+    try:
+        stated, envelope = wing_from_dict(wing)
+        with np.errstate(over="raise", invalid="raise", divide="raise"):
+            hand = wing_report(analyze_wing(stated, envelope), wing["units"], wing["envelope"]["speed_unit"])
+        if not _finite(hand):
+            raise FloatingPointError("Non-finite result")
+    except (np.linalg.LinAlgError, FloatingPointError, OverflowError, ZeroDivisionError) as exc:
+        raise HTTPException(status_code=422, detail=UNSOLVABLE_WING) from exc
+    except (ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc) or exc.__class__.__name__) from exc
+    check, check_run = _wing_check_of(request, engine, row, wing)
+    return report_agent.wing_record(wing, hand, check, engine_version=version("anisotropy-engine"), check_run=check_run)
+
+
+def _report_output(kept) -> ReportOutput:
+    """A kept report as a page shows it: its sections as they were written (`report.shown`), never filled again."""
+    sections = [ReportSection(key=s["key"], heading=s["heading"], verdict=s["verdict"], stated=s.get("stated", []), paragraphs=s["paragraphs"],
+                              theory=[ReportTheory(**t) for t in s["theory"]], rows=[ReportRow(**r) for r in s["rows"]])
+                for s in kept.sections]
+    return ReportOutput(id=str(kept.id), project=str(kept.project_id), kind=kept.kind, title=kept.title, written_at=kept.created_at.isoformat(),
+                        sections=sections, writer=kept.writer, model=kept.model, withheld=kept.withheld, reason=kept.reason,
+                        agent_version=kept.agent_version, record_sha256=kept.record_sha256, runs=list(kept.record.get("runs") or []),
+                        record=dict(kept.record))
+
+
+def _report_summary(body: ReportOutput) -> dict[str, Any]:
+    """A report as its run record keeps it: which report, the digest of its record, who wrote it and whether a model's words were set
+    aside; its words and its record are the report's own row's."""
+    return {"id": body.id, "kind": body.kind, "record_sha256": body.record_sha256, "writer": body.writer, "model": body.model,
+            "withheld": body.withheld, "reason": body.reason, "agent_version": body.agent_version,
+            "sections": [{"key": s.key, "theory": [t.id for t in s.theory], "rows": [r.id for r in s.rows], "paragraphs": len(s.paragraphs)}
+                         for s in body.sections]}
+
+
+def _report_llm(body: ReportOutput) -> tuple[str | None, str | None]:
+    return (body.writer, body.model) if body.model else (None, None)
+
+
+def _write_report(request: Request, actor: str, engine, row, calls: list[ModelCall], report_id: uuid.UUID, asked: str | None) -> ReportOutput:
+    """A report of the project written and kept (the Report agent, `report.write`): the record from the project's runs, the model's
+    words checked, the template's where they fail twice or no model answers. A report whose words show a number the record does not
+    hold is never kept, whoever wrote it: the template's stands in its place, set aside with the numbers."""
+    record = _report_record(request, engine, row)
+    written = report_agent.write(_assistant(request, actor), record, calls, asked)
+    stray = report_agent.numbers_shown(record, written.sections)
+    if stray:
+        written = report_agent.Written(report_agent.template_report(record), "template", None, withheld=True,
+                                       reason=f"Its words wrote {', '.join(stray)}, which the record does not hold.")
+    trace = _trace(request)
+    try:
+        kept = add_report(engine, id=report_id, project_id=row.id, kind=record.kind, user_email=_email(request), actor=actor,
+                          title=record.title, record=record.listed(), record_sha256=record.digest,
+                          sections=report_agent.shown(record, written.sections),
+                          writer=written.writer, model=written.model, withheld=written.withheld, reason=written.reason,
+                          agent_version=specialists.agent(report_agent.AGENT).version,
+                          trace_id=None if trace is None or trace.trace_id == report_id else trace.trace_id,
+                          parent_id=None if trace is None or trace.trace_id == report_id else trace.parent_id,
+                          created_at=dt.datetime.now(dt.timezone.utc))
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    return _report_output(kept)
+
+
+@app.post(REPORTS, response_model=ReportOutput)
+def write_a_report(project_id: uuid.UUID, problem: ReportRequest, actor: Actor, request: Request, response: Response) -> ReportOutput:
+    """A report of how the project's model was analysed (ADR-0192, `report.py`), written by the Report agent from the project's runs:
+    for a wing, the hand calculation of the wing as kept and its latest finite element check. Code makes the record and fills every
+    value, equation and the verdict; the model writes the words of the five sections and chooses, by id, the theory and the rows; the
+    checks refuse a number the record does not hold, an equation, code, a program's name or a verdict in words of its own. One call to
+    the model, one more with the reasons; the template's report, from the record alone, with no model or when both fail. What the
+    engineer asks of the report (`ask`: its reader, its length, what it dwells on) is shown to the model as their words. Nothing in
+    the project changes. Kept as a new report every time. Offered only where the deployment says so (404 otherwise). Recorded as a
+    run, and each call to the model as a row of `model_calls`; a report asked on its own is its calls' trace."""
+    _orchestrator_on(request)
+    engine, row = _requesters_project(request, actor, project_id)
+    calls: list[ModelCall] = []
+    report_id = uuid.uuid4()
+    if _trace(request) is None:
+        request.state.trace = Trace(report_id, report_id)
+    return _deliver(request, response, actor, ReportReceipt(project=str(row.id), report=str(report_id), ask=problem.ask),
+                    lambda: _write_report(request, actor, engine, row, calls, report_id, problem.ask), llm_of=_report_llm, calls=calls,
+                    endpoint=REPORTS, recorded=_report_summary)
+
+
+@app.get(REPORTS, response_model=list[ReportSummary])
+def list_project_reports(project_id: uuid.UUID, actor: Actor, request: Request) -> list[ReportSummary]:
+    """A project's reports, the newest first (ADR-0192)."""
+    _orchestrator_on(request)
+    engine, row = _requesters_project(request, actor, project_id)
+    try:
+        rows = list_reports(engine, row.id)
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    return [ReportSummary(id=str(r.id), title=r.title, written_at=r.created_at.isoformat(), writer=r.writer, withheld=r.withheld) for r in rows]
+
+
+@app.get(REPORTS + "/{report_id}", response_model=ReportOutput)
+def read_a_report(project_id: uuid.UUID, report_id: uuid.UUID, actor: Actor, request: Request) -> ReportOutput:
+    """A report of the project as it was written (ADR-0192): its sections as kept, never worked again."""
+    _orchestrator_on(request)
+    engine, row = _requesters_project(request, actor, project_id)
+    try:
+        kept = fetch_report(engine, row.id, report_id)
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    if kept is None:
+        raise HTTPException(status_code=404, detail=f"No report {report_id} of yours")
+    return _report_output(kept)
 
 
 # ----------------------------------------------------------------------------- a bonded joint's plans (ADR-0184 amendment 2)

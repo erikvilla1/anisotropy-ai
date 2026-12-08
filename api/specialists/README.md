@@ -30,6 +30,7 @@ project it plans for, its tools in the order the model is shown them, the agents
 | `cad/` | the first draft's shape changes: sizes, features, ribs | first-draft |
 | `composite/` | reads only: the material library, a material's values, laminate theory (response, solve, moments for a curvature) | none yet |
 | `optimization/` | reads only: what to try next after a coupon, wing or repair result, a repair sweep's table | none yet |
+| `report/` | reads only: a project's report written from its runs, and a report as it was written | its own call, `write` |
 
 - `specialist.md`: front matter `name`, `shown_as`, `does`, `model`, `effort`, `tools` (ids), `skills`; then its words for each
   planner under a line `## <planner>`.
@@ -37,6 +38,11 @@ project it plans for, its tools in the order the model is shown them, the agents
   the coupon's `row` and the part's `material` stay with their planners).
 - Composite and Optimization are read-only: they own only tools of the kind `reads`, and no planner is made of them yet (the
   orchestrator gives them a stage in slice 3). An agent with no words has no `## <planner>` section.
+- Report (ADR-0192) is read-only too, and part of no planner: it is asked in a call of its own (`specialists.AGENT_CALLS`), whose
+  words are under `## write`. It writes only the words of a report's five sections and chooses theory and rows by id; code makes the
+  record from the project's runs, places every value, equation and the verdict, and refuses words that write anything else
+  (`report.py`). Its `bank.json` names its questions: `tests/assistant-questions/report.json`, graded by `scripts/report_bank.py`; a
+  change to its words runs `scripts/assistant-live.py --features report` before it merges.
 
 ## The orchestrator: `orchestrator/`
 
