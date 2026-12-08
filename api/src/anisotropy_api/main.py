@@ -4,6 +4,7 @@ import datetime as dt
 import hashlib
 import json
 import math
+import re
 import subprocess
 import tempfile
 import time
@@ -92,6 +93,7 @@ from .schemas import (
 from . import planner, planner_kinds, setup_tools, shape_tools, suggestions, wing_shape_tools
 from . import draft, joint_planner, orchestrator, part_planner, part_tools, repair_shape_tools, specialists, tool_list
 from . import report as report_agent
+from . import report_document
 from .schemas import RepairShapeChangesOutput, RepairShapeChangesRequest
 
 RUN_ID_HEADER = "X-Anisotropy-Run-Id"
@@ -4218,6 +4220,32 @@ def read_a_report(project_id: uuid.UUID, report_id: uuid.UUID, actor: Actor, req
     if kept is None:
         raise HTTPException(status_code=404, detail=f"No report {report_id} of yours")
     return _report_output(kept)
+
+
+NO_TYPESETTER = "This server cannot typeset the report's PDF right now. Print the report from its page instead."
+NOT_TYPESET = "The report's PDF could not be typeset. Try again, or print the report from its page."
+
+
+@app.get(REPORTS + "/{report_id}/pdf")
+def a_reports_pdf(project_id: uuid.UUID, report_id: uuid.UUID, actor: Actor, request: Request) -> Response:
+    """A report of the project typeset as an engineering report (ADR-0192 amendment 5): the report as it was kept, laid out by
+    `report_document` and typeset by Tectonic on this machine, once for each report. 503 when this machine has no typesetter."""
+    _orchestrator_on(request)
+    engine, row = _requesters_project(request, actor, project_id)
+    try:
+        kept = fetch_report(engine, row.id, report_id)
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    if kept is None:
+        raise HTTPException(status_code=404, detail=f"No report {report_id} of yours")
+    try:
+        made = report_document.pdf(_report_output(kept).model_dump())
+    except report_document.NotTypeset as exc:
+        print(f"report {report_id}: its PDF was not typeset: {exc}", flush=True)
+        raise HTTPException(status_code=503, detail=NO_TYPESETTER if "no typesetter" in str(exc) else NOT_TYPESET) from exc
+    name = re.sub(r"[^A-Za-z0-9]+", "-", kept.title).strip("-")[:80] or "report"
+    return Response(content=made, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{name}.pdf"', "Cache-Control": "private, max-age=3600"})
 
 
 # ----------------------------------------------------------------------------- a bonded joint's plans (ADR-0184 amendment 2)

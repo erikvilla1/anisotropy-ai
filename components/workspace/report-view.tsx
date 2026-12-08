@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import katex from "katex";
 // KaTeX's stylesheet loads with the components that typeset, not on every page from the root layout (as math-formula.tsx)
 import "katex/dist/katex.min.css";
-import { reportEyebrow, reportFileName, rowValue, writtenLine, type Report } from "@/lib/agent-reports";
+import { fetchReportPdf, reportEyebrow, reportFileName, rowValue, writtenLine, type Report } from "@/lib/agent-reports";
 import { useReports } from "./report-row";
 
 /** One equation of a theory page, typeset. The TeX is the page's own, from the API; a formula KaTeX cannot read shows as its TeX. */
@@ -57,14 +57,33 @@ export function ReportPaper({ report }: { report: Report }) {
   );
 }
 
-/** The report open in the middle of the page, over the model and its card (the workspace proposal, mockup 3): "Back to the model" and
- * "Download PDF", which prints the paper alone through the browser's own print window, the report's title as the file's name. Esc
- * goes back to the model. Nothing while no report is open. */
+/** The report's PDF as the API typesets it: its address on this page once it is here, "typesetting" while it is not, "unavailable" when
+ * the API cannot typeset it (the page then shows the report as HTML and prints that). */
+type Paper = { id: string; url: string } | "typesetting" | "unavailable";
+
+/** The report open in the middle of the page, over the model and its card (the workspace proposal, mockup 3): the report typeset as an
+ * engineering report by the API (ADR-0192 amendment 5), "Back to the model" and "Download PDF", which saves that same PDF under the
+ * report's title. Until the PDF is here, and where the API cannot typeset it, the report shows as the page sets it and Download PDF
+ * prints it through the browser's own print window. Esc goes back to the model. Nothing while no report is open. */
 export function ReportView() {
   const reports = useReports();
   const report = reports?.shown ?? null;
   const close = reports?.close;
+  const apiBaseUrl = reports?.apiBaseUrl ?? "";
   const back = useRef<HTMLButtonElement>(null);
+  const [paper, setPaper] = useState<Paper>("typesetting");
+
+  useEffect(() => {
+    if (!report) return;
+    setPaper("typesetting");
+    const controller = new AbortController();
+    let url = "";
+    fetchReportPdf(apiBaseUrl, report.project, report.id, controller.signal).then((blob) => {
+      url = URL.createObjectURL(blob);
+      setPaper({ id: report.id, url });
+    }).catch(() => { if (!controller.signal.aborted) setPaper("unavailable"); });
+    return () => { controller.abort("closed"); if (url) URL.revokeObjectURL(url); };
+  }, [report, apiBaseUrl]);
 
   useEffect(() => {
     if (!report) return;
@@ -89,15 +108,26 @@ export function ReportView() {
   }, [report, close]);
 
   if (!report || !close) return null;
+  const typeset = typeof paper === "object" && paper.id === report.id ? paper : null;
   return (
-    <section className="cv-report" aria-label="Report" data-testid="report-view">
+    <section className="cv-report" aria-label="Report" data-testid="report-view" data-paper={typeset ? "pdf" : paper === "unavailable" ? "html" : "typesetting"}>
       <div className="cv-report-bar">
         <h2>Report</h2>
+        {!typeset && paper === "typesetting" ? <span className="cv-report-note" data-testid="report-typesetting">Typesetting the PDF…</span> : null}
         <button ref={back} type="button" className="studio-button" onClick={close} data-testid="report-back">Back to the model</button>
-        <button type="button" className="studio-button studio-button-primary" onClick={() => window.print()} data-testid="report-print"
-          title="Opens the print window: choose Save as PDF as the printer">Download PDF</button>
+        {typeset ? (
+          <a className="studio-button studio-button-primary" href={typeset.url} download={`${reportFileName(report.title)}.pdf`} data-testid="report-download">
+            Download PDF</a>
+        ) : (
+          <button type="button" className="studio-button studio-button-primary" onClick={() => window.print()} data-testid="report-print"
+            title="Opens the print window: choose Save as PDF as the printer">Download PDF</button>
+        )}
       </div>
-      <div className="cv-report-scroll"><ReportPaper report={report} /></div>
+      {typeset ? (
+        <iframe className="cv-report-pdf" src={`${typeset.url}#view=FitH`} title={`${report.title}: report`} data-testid="report-pdf" />
+      ) : (
+        <div className="cv-report-scroll"><ReportPaper report={report} /></div>
+      )}
     </section>
   );
 }
