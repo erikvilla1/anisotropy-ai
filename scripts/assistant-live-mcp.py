@@ -63,6 +63,8 @@ OPENINGS = {"setup": SETUP, "wing": WING, "repair": REPAIR, "repair-external": R
 STARTS = {"solve": ("solve_part", "Solve it."), "design": ("design_part_layup", "Design its layup in IM7/8552 for a strength ratio of 12 "
                                                                                   "with at most 16 plies of 0.18288 mm."),
           "repair": ("repair_part_wall", "Repair the 25 mm hole in the lower skin with the repair the workspace keeps.")}
+# A run started by another tool than its kind's own (the bank's `started_by`, as check 1 reads it): a mesh study is followed as a solve.
+STARTED_BY = {"study_part_mesh": "Study its mesh."}
 
 
 def part_opening(question: dict[str, Any], path: Path) -> str:
@@ -77,6 +79,9 @@ async def part_started(session: Any, question: dict[str, Any], path: Path) -> tu
     kind = question["mcp"]["args"]["kind"]
     part = parts()[question["part"]]
     tool, words = STARTS[kind]
+    if question["mcp"].get("started_by"):
+        tool = question["mcp"]["started_by"]
+        words = STARTED_BY[tool]
     given = {"setup": part["setup"], **({"design": PANEL_DESIGN} if kind == "design" else {}), **({"repair": part["repair_asked"]} if kind == "repair" else {})}
     read = await session.call_tool("read_part", {"step_path": str(path)})
     started = await session.call_tool(tool, {"part_id": json.loads(read.content[0].text)["part_id"], **given})
@@ -89,7 +94,8 @@ async def part_started(session: Any, question: dict[str, Any], path: Path) -> tu
     for n, (name, sent, answer) in enumerate(calls, start=1):
         messages += [{"role": "assistant", "content": [{"type": "tool_use", "id": f"toolu_context_{n}", "name": name, "input": sent}]},
                      {"role": "user", "content": [{"type": "tool_result", "tool_use_id": f"toolu_context_{n}", "content": answer.content[0].text}]}]
-    messages.append({"role": "assistant", "content": f"The {kind} has started; its job_id is {job['job_id']}."})
+    begun = "mesh study" if tool == "study_part_mesh" else kind
+    messages.append({"role": "assistant", "content": f"The {begun} has started; its job_id is {job['job_id']}."})
     return held, messages
 
 
