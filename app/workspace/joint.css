@@ -1,0 +1,14 @@
+/* The bonded joint's page (ADR-0184). It takes the wing's stage classes and the repair's drawings (repair.css); what is here is the
+ * joint's own: its side view and what the answer leaves out. */
+
+.joint-svg .joint-load-in { fill: #3d423d; stroke: #a9aea9; stroke-width: 0.8; }
+.joint-svg .joint-load-out { fill: transparent; stroke: #f2f2f2; stroke-width: 1.2; }
+.joint-svg .joint-bondline { stroke: #f2f2f2; stroke-width: 2.5; }
+
+.joint-scope { font-size: 13px; line-height: 1.45; color: #c9cec9; }
+.joint-scope p { margin: 0 0 4px; }
+.joint-scope ul { margin: 0; padding-left: 18px; }
+.joint-canvas .joint-scope { max-width: 1100px; margin: 0 auto; width: 100%; }
+
+.joint-step, .joint-adhesive { margin-bottom: 10px; }
+.joint-own-moduli > summary { cursor: pointer; font-size: 12px; color: #a9aea9; margin: 2px 0 6px; }
