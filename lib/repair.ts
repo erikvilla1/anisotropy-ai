@@ -127,10 +127,11 @@ export const DELAMINATION_PLACES: readonly { id: "none" | "plies" | "groups"; la
   { id: "plies", label: "Between any two plies", detail: "Wherever two of the patch's plies or cover plies lie one on the other, they may soften and part by the law stated below, as the bond does." },
   { id: "groups", label: "Between groups of plies", detail: "Only where one step's plies lie on another's, or the cover plies on the patch: each group stays whole within itself." },
 ];
-/** The law between two plies that may part (ADR-0200): stated in full, since no value for it is guessed. */
+/** The law between two plies that may part (ADR-0200): its strengths and energies stated, its two stiffnesses stated or left to the
+ * repair, which sets them from the plies beside the line (amendment 1). */
 export const DELAMINATION_FIELDS: readonly RepairField[] = [
-  { path: "delamination.peel_stiffness", label: "Stiffness, peel", unit: "stiffness", hint: "How stiffly the two plies hold together before they soften, per unit area: a stress per length. A high value leaves the plies as one until they soften." },
-  { path: "delamination.shear_stiffness", label: "Stiffness, shear", unit: "stiffness" },
+  { path: "delamination.peel_stiffness", label: "Stiffness, peel", unit: "stiffness", optional: true, hint: "How stiffly the two plies hold together before they soften, per unit area: a stress per length. Leave both stiffnesses empty and the repair sets them from the plies beside the line, 50 E3 / t in peel and 50 G13 / t in shear, stiff enough to leave the plies as one until they soften." },
+  { path: "delamination.shear_stiffness", label: "Stiffness, shear", unit: "stiffness", optional: true },
   { path: "delamination.peel_strength", label: "Peel strength", unit: "stress", hint: "The stress pulling the two plies apart at which they begin to soften." },
   { path: "delamination.shear_strength", label: "Shear strength", unit: "stress" },
   { path: "delamination.peel_energy", label: "Fracture energy, peel", unit: "energy", hint: "The energy to part a unit area between the plies by pulling them open. 1 N/mm is 1 kJ/m²." },

@@ -22,11 +22,12 @@ import pytest
 
 from anisotropy_engine.repair import regions as repair_regions
 from anisotropy_engine.repair import interfaces, repair_from_dict, resin_stiffness
+from anisotropy_engine.repair.description import DELAMINATION_PENALTY
 from anisotropy_fea.bond_solver import element_strains
 from anisotropy_fea.calculix import find_ccx
 from anisotropy_fea.repair_bond import (
     FINE_PER_BONDLINE, LET_GO_FALL, PLANE, REPORT, BondRunError, bond_answer, bond_law, bond_report, build_bond_model, elastic_slice, follow_bond,
-    headline, main, run_bond,
+    headline, interface_law, main, run_bond,
 )
 from anisotropy_fea.repair_model import build_slice_model, run_slice_model, slice_answer
 
@@ -492,3 +493,27 @@ def test_held_stiffly_together_the_split_slice_answers_as_the_whole_one():
     model = split.model
     twins = ~split.bond
     assert np.abs(unit_split[2 * model.over[twins]] - unit_split[2 * model.under[twins]]).max() < 1e-6 * np.abs(unit_split).max()
+
+
+def test_left_out_the_stiffness_between_the_plies_is_set_from_them_and_takes_almost_nothing_of_the_slices_stiffness():
+    """ADR-0200 amendment 1: a law that leaves its two stiffnesses out is given fifty times the plies' modulus through their
+    thickness over a ply's thickness, in peel, and their shear modulus through it, in shear (Turon et al., NASA/TM-2005-213547,
+    eq. 13). The slice split along its lines on that law is as stiff as the whole slice within a part in ten thousand, and ten
+    times stiffer moves it less again."""
+    law = {key: value for key, value in PARTING.items() if "stiffness" not in key}
+    repair, _ = repair_from_dict({**table(), "delamination": law})
+    plies = repair.patch_material
+    expected = (DELAMINATION_PENALTY * plies.through.E3 / plies.ply_thickness_m, DELAMINATION_PENALTY * plies.through.G13 / plies.ply_thickness_m)
+    assert repair.delamination_stiffness() == pytest.approx(expected, rel=1e-12)
+    given = interface_law(repair)
+    assert (given.peel_stiffness, given.shear_stiffness) == pytest.approx(expected, rel=1e-12)
+
+    def compliance(built):
+        point = follow_bond(built, steps=1)[0].points[0]
+        return built.end_load @ (point.displacement / point.load)
+
+    whole = compliance(build_bond_model(repair))
+    split = compliance(build_bond_model(repair, delamination=True))
+    stiffer, _ = repair_from_dict({**table(), "delamination": {**law, "peel_stiffness": 10 * expected[0] / 1e9, "shear_stiffness": 10 * expected[1] / 1e9}})
+    split_stiffer = compliance(build_bond_model(stiffer, delamination=True))
+    assert 0 < split / whole - 1 < 1e-4 and 0 < split_stiffer / whole - 1 < (split / whole - 1) / 5

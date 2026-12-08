@@ -158,10 +158,12 @@ def _too_many(elements: int, most: int, at_least: bool = False) -> BondRunError:
 
 
 def interface_law(repair: Repair) -> BondLaw:
-    """The law between the patch's plies where they may part (ADR-0200), as the repair states it."""
+    """The law between the patch's plies where they may part (ADR-0200), as the repair states it; its stiffness, when the
+    repair leaves it out, set from the plies beside the line (amendment 1)."""
     law = repair.delamination
+    peel_stiffness, shear_stiffness = repair.delamination_stiffness()
     try:
-        return BondLaw(peel_stiffness=law.peel_stiffness_pa_m, shear_stiffness=law.shear_stiffness_pa_m, peel_strength=law.peel_strength_pa,
+        return BondLaw(peel_stiffness=peel_stiffness, shear_stiffness=shear_stiffness, peel_strength=law.peel_strength_pa,
                        shear_strength=law.shear_strength_pa, peel_energy=law.peel_energy_j_m2, shear_energy=law.shear_energy_j_m2)
     except BondError as error:  # pragma: no cover - the description has refused what the law would
         raise BondRunError(str(error)) from error

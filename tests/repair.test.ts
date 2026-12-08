@@ -417,9 +417,11 @@ test("the patch's plies may part from each other where the repair says, by a law
   assert.deepEqual(DELAMINATION_PLACES.map((d) => d.id), ["none", "plies", "groups"]);
   const parting = withDelamination(EXAMPLE_REPAIR, "plies");
   assert.equal(delaminationPlace(parting), "plies");
-  assert.deepEqual(parting.delamination, { between: "plies" }); // no value of the law is guessed: the engine asks for the ones left out
+  assert.deepEqual(parting.delamination, { between: "plies" }); // the page fills in nothing of the law: the engine asks for the ones it needs
   assert.deepEqual(Object.keys(parting).slice(Object.keys(parting).indexOf("adhesive")), ["adhesive", "delamination", "panel", "applied"]);
   assert.deepEqual(DELAMINATION_FIELDS.map((f) => f.path.split(".")[1]), ["peel_stiffness", "shear_stiffness", "peel_strength", "shear_strength", "peel_energy", "shear_energy"]);
+  assert.deepEqual(DELAMINATION_FIELDS.filter((f) => f.optional).map((f) => f.path.split(".")[1]), ["peel_stiffness", "shear_stiffness"],
+    "the two stiffnesses may be left empty together, and the repair sets them from the plies beside the line");
   assert.equal(REPAIR_UNIT_LABELS["mm-MPa"].stiffness, "MPa/mm");
   assert.equal(REPAIR_UNIT_LABELS.US.stiffness, "ksi/in");
   let stated = withDelamination(parting, "groups");
