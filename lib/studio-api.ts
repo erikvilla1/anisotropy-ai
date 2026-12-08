@@ -117,7 +117,8 @@ export type PlyExtreme = { value: number; element: number; label: string; xy: nu
 export type ExtremeSet = { S11: { tension: PlyExtreme; compression: PlyExtreme }; S22: { tension: PlyExtreme; compression: PlyExtreme };
   S12: { largest: PlyExtreme }; mises: { largest: PlyExtreme } };
 export type PlyExtremes = { basis: "gauge" | "whole"; plies: ({ ply: number; angle: number } & ExtremeSet)[]; overall: ExtremeSet };
-/** One mesh of an open-hole coupon's hole study: nodes round the hole, rings, the model's elements and the answer's factor on it. */
+/** One mesh of an open-hole coupon's hole study: nodes round the hole, rings, the model's elements and the answer on it (the factor, or
+ * the peak stress at the hole where the study settled that, `HoleStudy.on`). */
 export type HoleMesh = { nodes: number; rings: number; elements: number };
 /** The study of an open-hole coupon's hole rows (ADR-0030 amendment 13), as `fields.hole_summary` writes it: whether the answer settled,
  * the estimated error left (a fraction; null where the series did not move one way with shrinking steps), the rows the answer is on, the
@@ -125,7 +126,10 @@ export type HoleMesh = { nodes: number; rings: number; elements: number };
  * allows, and the series the estimate is made on. The rows the answer is on carry their rings' growth, which the run's files are
  * written with (ADR-0129 amendment 7). */
 export type HoleStudy = { settled: boolean; left: number | null; mark: number; rows: HoleMesh & { growth?: number }; first: HoleMesh; meshes: number;
-  at_the_limit: boolean; most: number; series: (HoleMesh & { factor: number })[] };
+  at_the_limit: boolean; most: number; series: (HoleMesh & { factor: number })[];
+  /** What settled (ADR-0030 amendment 14): the answer's factor, or with no criterion the peak stress at the hole, in the result's stress
+   * unit; absent on a result written before it, which is the factor. */
+  on?: "factor" | "peak" };
 
 export type Fields = {
   units: string; labels: Record<string, string>; coupon: Partial<Preview["coupon"]>; kernel?: string;
@@ -185,6 +189,9 @@ export type Fields = {
     /** A run's study of an open-hole coupon's hole rows, refined until the answer settled or to the finest the element limit allows
      * (ADR-0030 amendment 13); absent on a quick solve and on a run of before it. */
     hole_study?: HoleStudy | null;
+    /** An open-hole coupon's peak stress at its hole (ADR-0030 amendment 14): the laminate's stress along the hole's edge, its plies'
+     * mean through the thickness, read where the strength check reads the edge; null where no point lies on a hole. */
+    hole_edge?: { value: number; element: number; label: string; xy: number[] } | null;
     /** present when the plate was solved with nonlinear geometry (ADR-0142) */
     followed?: Followed | null;
     /** A plate's largest displacement out of its plane against its thickness, `ratio` the one over the other, and whether that is past

@@ -40,7 +40,7 @@ import numpy as np
 
 from anisotropy_engine.failure import CRITERIA
 from anisotropy_engine.laminate import ply_interfaces
-from anisotropy_engine.response import Loads, midplane_response, ply_surfaces
+from anisotropy_engine.response import Loads, midplane_response, ply_surface_arrays, ply_surfaces
 
 from .cases import element_name
 from .mesh import KernelError
@@ -557,15 +557,16 @@ def run_answer(summary: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def hole_summary(study: dict[str, Any]) -> dict[str, Any] | None:
-    """The study of an open-hole coupon's hole rows (`hole_study.settle`, ADR-0030 amendment 13) as the fields carry it: whether the
-    answer settled, the estimated error left (a fraction, or None where the series did not move one way with shrinking steps), the rows
-    the answer is on, the rows the study began on (the second solver's mesh), the series the estimate is made on, how many meshes
-    were solved, and whether the last series is the finest the element limit allows. None where the study did not apply."""
+    """The study of an open-hole coupon's hole rows (`hole_study.settle`, ADR-0030 amendment 13) as the fields carry it: what it settled
+    (`on`: the answer's factor, or with no criterion the peak stress at the hole, amendment 14), whether that settled, the estimated
+    error left (a fraction, or None where the series did not move one way with shrinking steps), the rows the answer is on, the rows
+    the study began on (the second solver's mesh), the series the estimate is made on, how many meshes were solved, and whether the
+    last series is the finest the element limit allows. None where the study did not apply."""
     if not study.get("applies"):
         return None
     found = study.get("estimate") or {}
     first = study["solves"][0]
-    return {"settled": bool(study["settled"]), "left": found.get("left"), "mark": study["mark"], "rows": study["rows"],
+    return {"on": study.get("on", "factor"), "settled": bool(study["settled"]), "left": found.get("left"), "mark": study["mark"], "rows": study["rows"],
             "first": {key: first[key] for key in ("nodes", "rings", "elements")}, "meshes": len(study["solves"]),
             "at_the_limit": bool(study["at_the_limit"]), "most": study["most"],
             "series": [{key: entry[key] for key in ("nodes", "rings", "elements", "factor")} for entry in study["series"]]}
@@ -575,7 +576,8 @@ def hole_not_known(summary: dict[str, Any]) -> bool:
     """Whether the answer beside an open-hole coupon's hole is not known from its mesh. With the run's study of the hole's rows
     (`hole_study`, ADR-0030 amendment 13): when it did not settle, except where a ply fails at the applied loading and every step of the
     series lowered the factor, since a finer mesh then fails it all the same. Without one (a quick solve on the rows as built): when no
-    ply fails and the laminate's peak beside the hole is past the largest those rows are measured for (`HOLE_PEAK_MEASURED`, amendment 12)."""
+    ply fails and the laminate's peak beside the hole is past the largest those rows are measured for (`HOLE_PEAK_MEASURED`, amendment 12).
+    With no criterion the study settles the peak stress at the hole (amendment 14), and no ply fails: what is not known is that stress."""
     verdict = summary.get("verdict") or {}
     fails = bool(verdict.get("fails"))
     study = summary.get("hole_study")
@@ -586,6 +588,36 @@ def hole_not_known(summary: dict[str, Any]) -> bool:
         falling = len(factors) > 1 and all(b < a for a, b in zip(factors, factors[1:]))
         return not (fails and falling)
     return not fails and bool((summary.get("hole_peak") or {}).get("beyond"))
+
+
+def hole_edge_stress(solution: Solution, edges: EdgeStates) -> dict[str, Any] | None:
+    """The peak stress at a coupon's hole (ADR-0030 amendment 14): the laminate's stress along the hole's edge, its largest in magnitude,
+    read at the free-edge points inside the coupon's outline (the hole's; the outline's own sides are left out) from the strain carried
+    there as the strength check reads it (ADR-0085 amendment 2). The laminate's stress is its plies' mean through the thickness, as
+    `recovery.laminate_stress` takes it at a centroid; a free edge carries none across it, so the larger principal stress of that mean
+    is the stress along the edge. SI, with the point it is read at; None where no free-edge point lies inside the outline."""
+    if edges.count == 0:
+        return None
+    mesh = solution.mesh
+    low, high = mesh.xy.min(axis=0), mesh.xy.max(axis=0)
+    tolerance = 1e-6 * float(np.max(high - low))
+    points = np.flatnonzero(np.all((edges.xy > low + tolerance) & (edges.xy < high - tolerance), axis=1))
+    if not points.size:
+        return None
+    section = np.asarray(mesh.element_section)[edges.element[points]]
+    mean = np.zeros((points.size, 3))
+    for s in sorted(set(section.tolist())):
+        members = np.flatnonzero(section == s)
+        plies = mesh.sections[s].plies
+        curvature = edges.curvature[points[members]] if edges.curvature is not None else np.zeros((members.size, 3))
+        stress_xy = ply_surface_arrays(plies, edges.strain[points[members]], curvature)[1]  # (n, plies, faces, 3)
+        thickness = np.array([float(ply.thickness_m) for ply in plies])
+        mean[members] = np.einsum("k,nkc->nc", thickness, stress_xy.mean(axis=2)) / thickness.sum()
+    middle, radius = (mean[:, 0] + mean[:, 1]) / 2.0, np.hypot((mean[:, 0] - mean[:, 1]) / 2.0, mean[:, 2])
+    along = np.where(np.abs(middle + radius) >= np.abs(middle - radius), middle + radius, middle - radius)
+    i = int(np.argmax(np.abs(along)))
+    point = int(points[i])
+    return {"value": float(along[i]), "point": point, "element": int(edges.element[point]), "xy": edges.xy[point].copy()}
 
 
 def ply_extremes(stress_12: np.ndarray, mises: np.ndarray, elements: np.ndarray, angles: np.ndarray, shell: bool,
@@ -940,6 +972,11 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
         # an open-hole coupon: its laminate's peak beside the hole, and whether the default hole mesh is measured for one so sharp
         peak = hole_peak(mesh.sections[0].plies)
         summary["hole_peak"] = {"peak": round(peak, 4), "measured_to": HOLE_PEAK_MEASURED, "beyond": bool(peak > HOLE_PEAK_MEASURED)}
+    if method is not None and method.hole_diameter:  # the peak stress at the hole, read at its edge (ADR-0030 amendment 14)
+        edge = hole_edge_stress(solution, edges)
+        summary["hole_edge"] = None if edge is None else {
+            "value": float(stress(edge["value"])), "element": edge["element"], "label": element_name(mesh.element_keys[edge["element"]]),
+            "xy": length(edge["xy"]).tolist()}
     inside = reading["elements"] if reading else []
     summary["ply_extremes"] = ply_extremes(stress_12, mises, np.asarray(inside if inside else range(ne), dtype=int), angles, shell,
                                            lambda e: element_name(mesh.element_keys[e]), lambda e: length(centroids[e]).tolist(), stress)
