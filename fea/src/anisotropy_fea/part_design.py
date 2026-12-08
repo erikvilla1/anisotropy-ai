@@ -10,7 +10,7 @@ each wall carries:
    the element's own material axes, x along its 0 degree direction as the solve oriented it and z out of side A (`resultants`). A
    ply's stress varies linearly through it, so the integrals are exact from the stress on its two faces, which the solve reads. On our
    shell the places it reads at an edge are taken too, a free edge's corners, a hole's sides and a clamped edge's sides, so a layup
-   is sized where the answer reads its lowest ratio (ADR-0173 amendment 3).
+   is sized where the answer reads its lowest ratio (ADR-0173 amendment 1).
 3. For each region to design, every stack of the family (`candidate_stacks`: symmetric, balanced, the angles allowed, the engine's
    design rules met, at most the plies allowed, stacked by one rule, `half_stack`) is given those resultants, and its lowest strength
    ratio over the region's every point is the engine's (`stack_ratios`: the ABD matrix inverted once per stack, every point's plies
@@ -236,7 +236,7 @@ def resultants(solved: Solved, edges: bool = False) -> Resultants:
 
     exactly. z is the height along the normal out of side A from the mid-surface, the engine's z for the plies listed side B first.
     With `edges`, the places our shell reads at an edge (`Solved.edges`) follow the Gauss points, each its own row, `point` -1 less
-    its index: the answer's lowest ratio is read there as well (ADR-0182 amendments 3, 8 and 14; ADR-0173 amendment 3)."""
+    its index: the answer's lowest ratio is read there as well (ADR-0182 amendments 3, 8 and 14; ADR-0173 amendment 1)."""
     parts = [_resultants_of(solved.points, solved, 0)]
     if edges and solved.edges is not None and solved.edges.element.size:
         parts.append(_resultants_of(solved.edges, solved, -1))
@@ -679,6 +679,7 @@ def _answer(wanted: Design, stated, start: dict, start_check: dict, last: tuple[
             "wall": None if lowest is None else lowest["id"], "ply": None if lowest is None else lowest["ply"],
             "angle_degrees": None if lowest is None else lowest["angle_degrees"], "mode": None if lowest is None else lowest["mode"],
             "at_mm": None if lowest is None else lowest["at_mm"], "meets_target": meets, "short": why,
+            "not_known": None if lowest is None else lowest.get("not_known"),
         })
     state = "fell short" if short else "designed"
     mass_before, mass_after = start_check["mass_g"], final_check["mass_g"]
@@ -693,6 +694,11 @@ def _answer(wanted: Design, stated, start: dict, start_check: dict, last: tuple[
     unknown = list(holes.get("walls") or []) if holes else []
     if unknown:  # as a part's own solve says it (`part_job.headline`): its ratio there can read high
         says += f"; the stress at the holes of wall{'s' if len(unknown) > 1 else ''} {', '.join(unknown)} is not known from this mesh"
+    for region in regions:  # a lowest beside a point where the model's stress has no finite value (ADR-0182 amendment 14, ADR-0173
+        # amendment 1): sized and verified on the same reading, but the reading falls as the mesh is refined
+        if region["designed"] and region["not_known"]:
+            says += (f"; the lowest strength ratio of {region['id']}, on {region['wall']}, is not known from this model: it lies beside a "
+                     f"{region['not_known']['is']}, where the stress has no finite value")
     return {
         "schema": SCHEMA,
         "state": state,

@@ -144,6 +144,38 @@ def test_the_solved_layups_ratio_on_its_own_resultants_is_the_solves_own_at_ever
     assert ratio == pytest.approx(lowest[loads.element * 4 + loads.point], rel=1e-5)
 
 
+@needs_gmsh
+@needs_ccx
+def test_our_shells_edge_readings_join_the_resultants_and_carry_the_roots_moment_and_the_answers_ratio(parts):  # noqa: F811  the fixture, by name
+    """On our shell the places the answer reads at an edge (`Solved.edges`: a free edge's corners, a hole's sides, a clamped side) are
+    rows of the resultants too, after the Gauss points (ADR-0173 amendment 1). At the clamped root of the strip pushed at its tip they
+    carry the beam's moment there, -F L / b, where the Gauss points read it a fifth of an element in; laminate theory on each row gives
+    the solved layup the solve's own lowest ratio there; and the lowest of every row is the answer's lowest, which a Gauss point alone
+    reads higher."""
+    path, mapped = part(parts, "strip")
+    force, b, length = 1.0, WIDTH * 1e-3, LENGTH * 1e-3
+    solved = solve(path, mapped, bent_strip(force), element_size_mm=5.0, shell="ours")
+    gauss, every = resultants(solved), resultants(solved, edges=True)
+    count = gauss.element.size
+    assert np.array_equal(every.element[:count], gauss.element) and np.array_equal(every.M[:count], gauss.M)
+    edge = every.point < 0
+    assert edge[count:].all() and not edge[:count].any() and edge.sum() > 0
+    assert sorted(-1 - every.point[edge]) == list(range(int(edge.sum())))  # each place read at an edge, once
+    x = every.place[:, 0]
+    root = edge & (x < 1e-9)
+    assert root.sum() >= 18  # the root's sides across the strip's width, but beside its corners, where the clamp ends at a free edge
+    beam = every.M[root, 0] / (-force * length / b)
+    # the beam's moment on the width's mean, to 1 % (0.4 % measured); the clamp holds the plate's curvature across, so a little more
+    # is carried in the middle and less beside the free edges (2.1 % and -3.1 % measured)
+    assert beam.mean() == pytest.approx(1.0, abs=0.01) and beam.min() > 0.95 and beam.max() < 1.03
+    assert gauss.place[:, 0].min() > 0.0  # the Gauss points lie inside the root
+    ratio, _, _ = stack_ratios(engine_plies([(lamina(), a, PLY_MM) for a in CROSS_PLY]), "max_stress", every.loads)
+    assert ratio == pytest.approx(every.lowest, rel=1e-5)
+    (wall,) = solved.answer["walls"]
+    assert every.lowest.min() == pytest.approx(wall["lowest_strength_ratio"], rel=1e-4)
+    assert gauss.lowest.min() > 1.005 * wall["lowest_strength_ratio"]  # 1.3 % higher measured, a fifth of an element in
+
+
 # --- the ratio of a stack ------------------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("criterion", ["max_stress", "tsai_hill"])
@@ -278,7 +310,7 @@ def test_a_clamped_strip_is_designed_to_the_hand_sizing_at_its_root_moment(parts
     assert answer["solves"] == 2 and answer["settled"] and [r["round"] for r in answer["rounds"]] == [1, 2]
     assert [r["regions"][0]["changed"] for r in answer["rounds"]] == [True, False]
     # The ratio the sizing gave the chosen stack on the verifying solve's resultants is the solve's own: sized where the answer reads,
-    # at the clamped root itself (ADR-0182 amendment 14, ADR-0173 amendment 3); at the Gauss points alone it read 6.6 % higher there
+    # at the clamped root itself (ADR-0182 amendment 14, ADR-0173 amendment 1); at the Gauss points alone it read 6.6 % higher there
     # (2.1645 against 2.0309), where the clamp holds the stack's bending and twist across
     last = answer["rounds"][-1]["regions"][0]
     assert last["chosen_ratio"] == pytest.approx(region["lowest_strength_ratio"], rel=1e-5)
@@ -308,6 +340,25 @@ def test_the_designed_setup_is_ready_and_solves_to_the_answers_own_part_result(p
     again = solve(path, mapped, designed, element_size_mm=5.0).answer
     for key in ("walls", "displacement", "supports", "loads", "mesh"):
         assert again[key] == answer["part_result"][key]
+
+
+@needs_gmsh
+def test_a_designs_lowest_beside_a_point_force_is_said_not_known_from_this_model(parts):  # noqa: F811  the fixture, by name
+    """The strip pinned at one end, simply supported at the other and pushed at its middle by a point force, its plies at 0 and 90 degrees: the moment peaks under the
+    force, where the plate's
+    stress has no finite value (ADR-0182 amendment 14). The design sizes and verifies on the answer's own reading there, and says, as the
+    solve does, that the region's lowest strength ratio is not known from this model, beside a point force (ADR-0173 amendment 1)."""
+    path, mapped = part(parts, "strip")
+    ends = [*clamped(("W1", "E4"), holds="pinned"), {**clamped(("W1", "E2"), holds="simply supported")[0], "id": "S2"}]
+    stated = setup(["W1"], CROSS_PLY, ends,
+                   [{"id": "L1", "is": "point force", "wall": "W1", "at_mm": [LENGTH / 2, WIDTH / 2, 0.0], "force_N": [0.0, 0.0, 4 * FORCE]}])
+    answer = design_part(path, mapped, stated, wanted(angles_degrees=[0, 90]), element_size_mm=5.0)
+    (region,) = answer["regions"]
+    assert region["not_known"] == {"is": "point force", "walls": []}
+    assert region["at_mm"][0] == pytest.approx(LENGTH / 2, abs=5.0)
+    assert answer["rounds"][-1]["regions"][0]["chosen_ratio"] == pytest.approx(region["lowest_strength_ratio"], rel=1e-5)
+    assert answer["says"].endswith("; the lowest strength ratio of R1, on W1, is not known from this model: it lies beside a point force, "
+                                   "where the stress has no finite value")
 
 
 @needs_gmsh
