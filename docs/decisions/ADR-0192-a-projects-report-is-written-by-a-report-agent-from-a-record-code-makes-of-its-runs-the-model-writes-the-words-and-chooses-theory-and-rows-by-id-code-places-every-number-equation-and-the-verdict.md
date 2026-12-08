@@ -56,3 +56,14 @@ Option 3, for wing projects first:
 
 - The bank's real-model run sets aside more than one report in seven, or the judge finds the words weak on most questions: the checks are too strict or the record too thin.
 - An engineer edits most of a report's words before sending it: the words do not serve the customer, and the record or the instructions must change.
+
+## Amendment 1, 2026-12-08 (the report as a request's last stage)
+
+**Context.** The workspace proposal the founder accepted makes the report the last stage of a request (ADR-0191). The orchestrator offers a read-only agent's stage through `orchestrator.READS`, and a read runs at once with no approval; until now no read called the model.
+
+**Options.** (a) Code adds a Report stage after every request that runs the model: every such request would pay for a report nobody asked for. (b) The orchestrator lists the Report agent only when the sentence asks for a report, always as the last stage and alone (chosen). (c) No stage: the report only from the page's Report row; a sentence such as "add two plies, check it and write the report" would then need two acts.
+
+**Decision.** (b). `READS["wing"]["report"] = "report.write_report"`; `orchestrator.LAST` makes the check refuse a list whose Report stage is not the last; the orchestrator's words say when to list it. The stage runs the reports route as its own run of the stage, with the stage's quotes as what the engineer asked of the report; the report's row names the request and the stage. A read that calls the model (`orchestrator.CALLS_MODEL`) is capped by the request's calls and cost before it runs, as a plan is. The stage keeps which report, who wrote it and the verdict, never its words; the stage card says "The report is written." with the verdict's first sentence. Three questions join the orchestrator's bank.
+
+**Evidence.** `api/tests/test_report.py` (the report stage last and alone; a request whose one stage is the report ends done, the report a run of the stage under the request's trace; past the cost cap nothing is written), `api/tests/test_orchestrator_bank.py` (the three questions' plainest lists pass the checks), `tests/agent-requests.test.ts`. The real model has not listed a Report stage yet: UNVERIFIED until the orchestrator bank's run.
+

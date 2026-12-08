@@ -87,7 +87,7 @@ from .schemas import (
     JointApproveOutput, JointApproveRequest, JointPlanRequest,
     PartApproveOutput, PartApproveReceipt, PartApproveRequest, PartCheckOutput, PartPlanReceipt, PartPlanRequest, PartStepReport,
     AdvanceReceipt, AgentRequestIn, AgentRequestOutput, StageChangeIn, StageOutput,
-    ReportOutput, ReportReceipt, ReportRequest, ReportRow, ReportSection, ReportSummary, ReportTheory,
+    MAX_REPORT_ASK, ReportOutput, ReportReceipt, ReportRequest, ReportRow, ReportSection, ReportSummary, ReportTheory,
 )
 from .records import fetch_projectless_request
 from .schemas import RepairAdvanceIn, RepairStageChangeIn
@@ -3810,9 +3810,27 @@ def _wing_suggestion_facts(request: Request, actor: str, content: dict[str, Any]
              "mass_unit": (answer.units or {}).get("mass")}, answer.run_id)
 
 
-# The read tools a stage runs on the kept project, by id in the one tool list: every id `orchestrator.READS` names, and no other.
-STAGE_READERS: dict[str, Callable[[Request, str, dict[str, Any]], tuple[dict[str, Any], str | None]]] = {
-    "materials.suggest_wing_change": _wing_suggestion_facts,
+def _report_facts(request: Request, actor: str, kept, content: dict[str, Any], stage: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
+    """The Report agent's stage (the read tool `report.write_report`, ADR-0192): the project's report written as its own route writes
+    and records it, with the stage's words as what the engineer asked of it. What the stage keeps as its facts is which report it is,
+    who wrote it and the verdict it carries, never its words; the report is its own row's."""
+    request.state.route_as = REPORTS  # the report's run is recorded under its own route, not the request's (`_record`)
+    try:
+        asked = orchestrator.sentence_of(stage["words"])[:MAX_REPORT_ASK] or None
+        written = write_a_report(kept.project_id, ReportRequest(ask=asked), actor, request, Response())
+    finally:
+        request.state.route_as = None
+    results = next(s for s in written.sections if s.key == "results")
+    return ({"tool": "write_report", "report": written.id, "title": written.title, "writer": written.writer, "withheld": written.withheld,
+             "verdict": list(results.verdict)}, written.run_id)
+
+
+# The read tools a stage runs on the kept project, by id in the one tool list: every id `orchestrator.READS` names, and no other. Each
+# is given the request, who asked, the kept request, what the stage is read from and the stage, and gives what the stage keeps as its
+# facts and the run that read it.
+STAGE_READERS: dict[str, Callable[[Request, str, Any, dict[str, Any], dict[str, Any]], tuple[dict[str, Any], str | None]]] = {
+    "materials.suggest_wing_change": lambda request, actor, kept, content, stage: _wing_suggestion_facts(request, actor, content),
+    "report.write_report": _report_facts,
 }
 
 
@@ -3837,9 +3855,14 @@ def _advance(request: Request, actor: str, engine, kept, stages: list[dict[str, 
             return _fail(stage, next((s.get("note") for s in plan.steps if s.get("state") == "failed" and s.get("note")), STAGE_STOPPED))
         return {"state": orchestrator.state_of(stages)}
     if stage["only_reads"]:
-        reader = STAGE_READERS[orchestrator.READS[kept.kind][stage["agents"][0]]]
+        tool_id = orchestrator.READS[kept.kind][stage["agents"][0]]
+        if tool_id in orchestrator.CALLS_MODEL:  # a read that asks the model counts in the request's calls and cost, like a plan
+            made, cost = trace_calls(engine, kept.id)
+            capped = orchestrator.capped_reason(made, cost, kept.cost_cap_usd)
+            if capped:
+                return {"state": "capped", "reason": capped}
         try:
-            stage["facts"], stage["run"] = reader(request, actor, content)
+            stage["facts"], stage["run"] = STAGE_READERS[tool_id](request, actor, kept, content, stage)
         except ValidationError as exc:
             return _fail(stage, f"The project cannot be read for this stage: {_first_line(exc)}")
         except HTTPException as exc:

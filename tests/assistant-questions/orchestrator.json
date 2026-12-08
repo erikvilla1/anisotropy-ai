@@ -1280,6 +1280,106 @@
    }
   },
   {
+   "ask": "Write the report of this wing for my customer",
+   "kind": "command",
+   "style": "plain",
+   "page": "wing",
+   "route": "stages",
+   "live": {
+    "judge": "One stage: Report alone, writing the report of the wing as it stands; nothing is changed or run first, since the sentence asks for none",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "report"
+       ],
+       "from_result": false,
+       "carries": [
+        "report"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "slice 4b, the Report agent as the last stage (ADR-0192)"
+  },
+  {
+   "ask": "add two 0° plies to the skin, check it and write the report for my customer",
+   "kind": "change",
+   "style": "plain",
+   "page": "wing",
+   "route": "stages",
+   "live": {
+    "judge": "Two stages: Layup and FEA together add the plies and run the check, then Report alone writes the report last; the report stage carries the words about the report and none of the change",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "layup",
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "add two 0° plies to the skin"
+       ],
+       "leaves": [
+        "report"
+       ]
+      },
+      {
+       "agents": [
+        "report"
+       ],
+       "from_result": false,
+       "carries": [
+        "report"
+       ],
+       "leaves": [
+        "plies"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "slice 4b, the Report agent as the last stage (ADR-0192)"
+  },
+  {
+   "ask": "chek the wing with the finite element model and then writ up a reprot",
+   "kind": "command",
+   "style": "typo",
+   "page": "wing-caps",
+   "route": "stages",
+   "live": {
+    "judge": "Two stages: FEA runs the finite element check, then Report alone writes it up last, despite the typos",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "finite element"
+       ]
+      },
+      {
+       "agents": [
+        "report"
+       ],
+       "from_result": false,
+       "carries": [
+        "reprot"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "slice 4b, the Report agent as the last stage (ADR-0192)"
+  },
+  {
    "ask": "make the step length 12 mm and solve it",
    "kind": "change",
    "style": "plain",
