@@ -62,7 +62,7 @@ test("the API's own answers of a design job, of the public panel by the real too
   assert.equal(done.state, "done");
   assert.ok(done.result, "the API's done answer carries its design");
   assert.equal(done.result!.state, "designed");
-  assert.deepEqual(done.result!.regions.map((r) => r.chosen.stack), ["[45/-45/0/90/0]s"]);
+  assert.deepEqual(done.result!.regions.map((r) => r.chosen.stack), ["[45/-45/0/0/90/0]s"]);
 });
 
 test("the design's stages are said in plain words as its job names them: the check, the mesh, then each round's solve and sizing", () => {

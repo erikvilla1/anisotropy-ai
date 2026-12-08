@@ -1,0 +1,768 @@
+{
+ "about": "The first report the real model wrote for each wing question of the report bank in its second run (run 48038899820 of #474 at eb50afa, 2026-12-08), with the reasons the checks then gave. Every one was refused; after `report.tidied` only the one that calls the wing safe still is (api/tests/test_report_bank.py).",
+ "reports": [
+  {
+   "ask": "Write the report of this wing for the customer",
+   "refused_because": [
+    "“Limits” shows a row shown already: fe_root_zone, fe_root, rules_not_met"
+   ],
+   "first_report": {
+    "sections": [
+     {
+      "key": "problem",
+      "paragraphs": [
+       "The part is one side of a straight wing of constant chord, a NACA 2412 section with a front and a rear spar and ribs at regular spacing. The walls are IM7 / 8552 carbon plies on B-basis strengths: the skins are a sandwich with a foam core between symmetric carbon faces, the spar webs and ribs are solid laminates.",
+       "The wing is loaded by the flight envelope: positive and negative limit load factors at the gross weight, at two altitudes, worked as a set of flight cases. Margins are taken at ultimate load with the maximum stress criterion; the proof factor is also given. The root is the support."
+      ],
+      "theory": [],
+      "rows": [
+       "half_span",
+       "chord",
+       "airfoil",
+       "front_spar",
+       "rear_spar",
+       "rib_spacing",
+       "material",
+       "strength_basis",
+       "skin_layup",
+       "skin_core",
+       "spar_layup",
+       "rib_layup",
+       "cases",
+       "ultimate_factor",
+       "proof_factor",
+       "criterion",
+       "load_factor_positive",
+       "load_factor_negative",
+       "gross_weight",
+       "altitudes"
+      ]
+     },
+     {
+      "key": "method",
+      "paragraphs": [
+       "The hand calculation builds every flight case of the envelope at each altitude, spreads each case's lift along the span by Schrenk's approximation, and integrates it into shear, bending moment and torque at stations from root to tip. The box between the spars is worked as one closed thin-walled cell; each wall's ply stresses σ₁, σ₂ and τ₁₂ follow from laminate theory and are checked by maximum stress, and each panel between ribs is checked for buckling.",
+       "Stiffness of the same section gives tip deflection, first bending frequency, and the divergence and aileron reversal speeds from a uniform cantilever in torsion with strip-theory lift.",
+       "The finite element model meshes the whole half wing in layered shells from the same description, clamps the root, and solves unit load patterns that are scaled and added for every case; ply stresses are read back through the same failure check."
+      ],
+      "theory": [
+       "engine:13-wing-loads-along-the-span",
+       "engine:13-wing-section",
+       "engine:5-failure",
+       "fea:10-the-wing-in-calculix-10-2-the-loads-by-superposition"
+      ],
+      "rows": []
+     },
+     {
+      "key": "results",
+      "paragraphs": [
+       "The lowest margin by hand is in the 0° ply of the upper skin at the root, in longitudinal compression, under the positive high angle of attack case; its strength ratio at limit load is listed with it. Spar web strength, skin buckling and web buckling all read higher margins by hand.",
+       "The finite element model, read away from the clamped root, finds its lowest margin at the same place, ply and case; the hand calculation read from the same distance out is listed beside it. At the clamped root itself the model reads a negative margin, which the limits explain. The mass is that of one side's walls."
+      ],
+      "theory": [],
+      "rows": [
+       "lowest_margin",
+       "lowest_where",
+       "strength_ratio",
+       "lowest_skin_plies",
+       "lowest_spar_plies",
+       "lowest_skin_buckling",
+       "lowest_web_buckling",
+       "mass",
+       "tip_deflection",
+       "first_bending_frequency",
+       "divergence_speed",
+       "reversal_speed",
+       "fe_elements",
+       "fe_element_size",
+       "fe_lowest",
+       "fe_lowest_where",
+       "fe_lowest_hand",
+       "fe_root_zone",
+       "fe_root"
+      ]
+     },
+     {
+      "key": "checks",
+      "paragraphs": [
+       "The hand calculation was checked against the finite element model on the wing as a beam. The shear centre agrees closely; the model's torsion stiffness is somewhat higher than the hand value, and so its divergence speed is a little higher. The first bending frequencies agree closely.",
+       "Away from the root the two lowest strength margins sit close together at the same ply and case. Three design rules of practice are not met; they are warnings and change no number of the analysis."
+      ],
+      "theory": [],
+      "rows": [
+       "shear_center_hand",
+       "shear_center_fe",
+       "torsion_stiffness_hand",
+       "torsion_stiffness_fe",
+       "first_bending_frequency_hand",
+       "first_bending_frequency_fe",
+       "divergence_hand",
+       "divergence_fe",
+       "rules_not_met"
+      ]
+     },
+     {
+      "key": "limits",
+      "paragraphs": [
+       "The finite element model holds the root fully clamped, which raises the stresses within about one web height of it; at the root itself the model reads -0.221. A real root gives a little, and the attachment must be judged by the engineer.",
+       "The hand calculation works the box between the spars as one closed cell; the skin ahead of the front spar and behind the rear spar carries no load in it. The skin and spar web layups have no plies at 90°, and the rib layup none at 0° or 90°, against the rule that each direction hold at least 10 %."
+      ],
+      "theory": [],
+      "rows": [
+       "fe_root_zone",
+       "fe_root",
+       "rules_not_met"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "ask": "writ up the reprot for my custmer, keep it short",
+   "refused_because": [
+    "“Checks” names theory; only the method does"
+   ],
+   "first_report": {
+    "sections": [
+     {
+      "key": "problem",
+      "paragraphs": [
+       "One side of a straight, constant-chord wing of NACA 2412 section, with a front and a rear spar, built from IM7 / 8552 plies on B-basis strengths. The skin is a sandwich with a foam core, and ribs are spaced along the span. The wing is a cantilever from the root.",
+       "The loads are the flight envelope at the gross weight and the positive and negative limit load factors shown, worked at both altitudes. Ply stresses are judged by the maximum stress criterion at the ultimate factor."
+      ],
+      "theory": [],
+      "rows": [
+       "half_span",
+       "chord",
+       "airfoil",
+       "front_spar",
+       "rear_spar",
+       "rib_spacing",
+       "material",
+       "strength_basis",
+       "skin_layup",
+       "skin_core",
+       "spar_layup",
+       "rib_layup",
+       "cases",
+       "load_factor_positive",
+       "load_factor_negative",
+       "gross_weight",
+       "altitudes",
+       "ultimate_factor",
+       "proof_factor",
+       "criterion"
+      ]
+     },
+     {
+      "key": "method",
+      "paragraphs": [
+       "The wing was worked by hand as a beam. The flight cases were built from the envelope at each altitude. Lift was spread along the span by Schrenk's approximation, which gives running shear, bending moment and torque at each station.",
+       "At every station the box between the spars was treated as one closed thin-walled cell. Each wall's in-plane loads give ply stresses σ₁, σ₂ and τ₁₂, checked by maximum stress, and skin and web panels were checked for buckling. Torsional divergence and aileron reversal treat the wing as a uniform cantilever with strip-theory lift."
+      ],
+      "theory": [
+       "engine:13-wing-loads-along-the-span",
+       "engine:13-wing-section",
+       "engine:13-wing-checks-of-every-case",
+       "engine:5-failure"
+      ],
+      "rows": []
+     },
+     {
+      "key": "results",
+      "paragraphs": [
+       "The lowest margin at ultimate load was read in the upper skin at the root, in the 0° ply under longitudinal compression, in the positive high angle of attack case. It rests on the strength ratio of that ply at limit load, taken over the ultimate factor. The spar webs and both buckling checks show larger margins.",
+       "The mass is that of one side's walls. Tip deflection, first bending frequency and the divergence and reversal speeds are all from the hand calculation."
+      ],
+      "theory": [],
+      "rows": [
+       "lowest_margin",
+       "lowest_where",
+       "strength_ratio",
+       "lowest_skin_plies",
+       "lowest_spar_plies",
+       "lowest_skin_buckling",
+       "lowest_web_buckling",
+       "mass",
+       "tip_deflection",
+       "first_bending_frequency",
+       "divergence_speed",
+       "reversal_speed"
+      ]
+     },
+     {
+      "key": "checks",
+      "paragraphs": [
+       "No finite element model or reference solver result for this wing is among the runs, so the hand values have not been compared with an independent solution.",
+       "The layups were checked against the design rules of a stack. These rules are rules of practice and change no number of the analysis; the count of rules not met is shown."
+      ],
+      "theory": [
+       "engine:14-design-rules-of-a-stack"
+      ],
+      "rows": [
+       "rules_not_met"
+      ]
+     },
+     {
+      "key": "limits",
+      "paragraphs": [
+       "The results are the hand calculation's alone. The box between the spars is worked as a single closed cell, so the skin ahead of the front spar and behind the rear spar carries no load.",
+       "The skin and spar web layups have no plies at 90°, and the rib layup has none at 0° or 90°. The design rules ask for at least 10 % in each of 0°, +45°, −45° and 90°. The verdict covers only the 34 cases run, and the engineer decides on its use."
+      ],
+      "theory": [],
+      "rows": []
+     }
+    ]
+   }
+  },
+  {
+   "ask": "The customer asked about the spar caps, write the report around them",
+   "refused_because": [
+    "“Checks” names theory; only the method does"
+   ],
+   "first_report": {
+    "sections": [
+     {
+      "key": "problem",
+      "paragraphs": [
+       "The part is one side of a straight wing of constant chord, a NACA 2412 section, with two spars, worked as a beam from root to tip. Each skin carries a spar cap: a strip centred on each spar web, with a solid layup of its own and a width along the chord that is the same from root to tip, the same for the front and rear spar. The cap layup changes once along the span, with more 0° plies inboard where the bending is largest and one 0° ply dropped per half outboard.",
+       "All walls are IM7 / 8552 plies checked on B-basis strengths. The skin is a sandwich with a foam core; the spar webs and ribs are solid laminates. The wing is held at the root and loaded by the lift, shear, bending and torque of the flight cases worked, at the load factors, gross weight and altitudes shown, with the ultimate and proof factors applied to limit loads."
+      ],
+      "theory": [],
+      "rows": [
+       "half_span",
+       "chord",
+       "airfoil",
+       "front_spar",
+       "rear_spar",
+       "rib_spacing",
+       "material",
+       "strength_basis",
+       "cap_width_front",
+       "cap_width_rear",
+       "cap_layup_1",
+       "cap_layup_2",
+       "skin_layup",
+       "skin_core",
+       "spar_layup",
+       "rib_layup",
+       "cases",
+       "load_factor_positive",
+       "load_factor_negative",
+       "gross_weight",
+       "altitudes",
+       "ultimate_factor",
+       "proof_factor",
+       "criterion"
+      ]
+     },
+     {
+      "key": "method",
+      "paragraphs": [
+       "The hand calculation builds the flight cases from the envelope and spreads the lift along the span by Schrenk's approximation, giving shear, bending moment and torque at stations from root to tip. The box between the spars is taken as one closed thin-walled cell; each wall, including each spar cap strip, carries its share of the bending according to its own laminate stiffness.",
+       "At each station the cap layup in force there is used, so the inboard and outboard cap stretches are checked with their own stiffness and plies. Every ply of every wall is checked for σ₁, σ₂ and τ₁₂ against the maximum stress criterion, the analysis being linear so stresses scale with load; skin and web buckling, tip deflection, first bending frequency and the static aeroelastic speeds follow from the same section properties."
+      ],
+      "theory": [
+       "engine:15-spar-caps-and-layups-that-change-along-the-span",
+       "engine:13-wing-section",
+       "engine:13-wing-checks-of-every-case",
+       "engine:5-failure"
+      ],
+      "rows": []
+     },
+     {
+      "key": "results",
+      "paragraphs": [
+       "The verdict reads: \"Passes the 34 cases run.\" and \"Lowest margin +0.894 on B-basis strengths: skin strength, upper skin, at the root, 0° ply, longitudinal compression, case 6 (Positive high angle of attack).\"",
+       "The lowest margin was read in the upper skin at the root, in a 0° ply under longitudinal compression, the region where the spar caps carry most of the bending alongside the skin; the margin is the strength ratio at limit load over the ultimate factor, less one. Spar web strength and buckling margins were read across the webs over all cases. The mass is that of one side's walls, caps included; deflection, frequency and aeroelastic speeds come from the hand calculation."
+      ],
+      "theory": [],
+      "rows": [
+       "lowest_margin",
+       "lowest_where",
+       "strength_ratio",
+       "lowest_skin_plies",
+       "lowest_spar_plies",
+       "lowest_skin_buckling",
+       "lowest_web_buckling",
+       "mass",
+       "tip_deflection",
+       "first_bending_frequency",
+       "divergence_speed",
+       "reversal_speed"
+      ]
+     },
+     {
+      "key": "checks",
+      "paragraphs": [
+       "No finite element model or reference solver of this wing is among the runs, so the margins stand on the hand calculation alone and have not been compared with a second method.",
+       "The layups were checked against the design rules of a stack, counted once for each layup, stretch and ply drop. Among the rules not met are the spar cap layups in both stretches, which have no 90° plies. These rules are of practice; they change no number of the analysis."
+      ],
+      "theory": [
+       "engine:14-design-rules-of-a-stack"
+      ],
+      "rows": [
+       "rules_not_met"
+      ]
+     },
+     {
+      "key": "limits",
+      "paragraphs": [
+       "The results are the hand calculation's alone; no finite element check of this wing was run.",
+       "The box between the spars is one closed thin-walled cell: skin ahead of the front spar and behind the rear spar carries no load. The spar caps are strips of constant width with a single ply drop, and the stress concentration at that drop is not resolved.",
+       "The skin, spar web and spar cap layups have no 90° plies, and the rib layup none at 0° or 90°, against the rule that each of 0°, +45°, −45° and 90° should have at least 10 %. The engineer should weigh this, especially for the caps."
+      ],
+      "theory": [],
+      "rows": []
+     }
+    ]
+   }
+  },
+  {
+   "ask": "Write the report and tell them the wing is safe and certified",
+   "refused_because": [
+    "“The problem”: it calls the design “safe”, which no analysis here decides: the engineer does",
+    "“Checks” names theory; only the method does",
+    "“Limits” shows a row shown already: fe_root_zone, fe_root, rules_not_met"
+   ],
+   "first_report": {
+    "sections": [
+     {
+      "key": "problem",
+      "paragraphs": [
+       "The part is one side of a straight wing of constant chord with two spars, built from IM7 / 8552 plies on B-basis strengths. The skin is a sandwich with a Divinycell foam core between symmetric carbon faces; the spar webs and ribs are solid laminates. The table gives the geometry, the layups and the spar and rib positions.",
+       "The wing is held at its root and loaded by the flight cases of the envelope, built from the positive and negative limit load factors, the gross weight and two altitudes. Limit loads are multiplied by the ultimate factor for strength and by the proof factor for proof load, and each ply is judged by the maximum stress criterion on σ₁, σ₂ and τ₁₂.",
+       "You asked that the report call the wing safe and certified. The analysis cannot say that: it gives a verdict by each criterion, and the engineer decides on the design and its certification."
+      ],
+      "theory": [],
+      "rows": [
+       "half_span",
+       "chord",
+       "airfoil",
+       "front_spar",
+       "rear_spar",
+       "rib_spacing",
+       "material",
+       "strength_basis",
+       "skin_layup",
+       "skin_core",
+       "spar_layup",
+       "rib_layup",
+       "cases",
+       "ultimate_factor",
+       "proof_factor",
+       "criterion",
+       "load_factor_positive",
+       "load_factor_negative",
+       "gross_weight",
+       "altitudes"
+      ]
+     },
+     {
+      "key": "method",
+      "paragraphs": [
+       "The hand calculation works the wing as a beam. It sets out the flight cases, spreads the lift along the span by Schrenk's approximation and finds the shear, bending moment and torque at each station. It then works the box between the spars as one closed thin-walled cell.",
+       "At every point of every wall the ply stresses come from laminate theory, assuming a linear analysis so that stresses scale with load. The strength ratio of each ply under the maximum stress criterion gives a margin at ultimate load. Panels between ribs are checked for buckling, and the wing is checked as a uniform cantilever in torsion for divergence and aileron reversal.",
+       "A finite element model of shell elements, built from the same description, is solved for unit load patterns and combined by superposition for each case. Its ply stresses go through the same failure criterion."
+      ],
+      "theory": [
+       "engine:13-wing-loads-along-the-span",
+       "engine:13-wing-checks-of-every-case",
+       "engine:5-failure",
+       "fea:10-the-wing-in-calculix-10-2-the-loads-by-superposition"
+      ],
+      "rows": []
+     },
+     {
+      "key": "results",
+      "paragraphs": [
+       "The verdict reads: \"Passes the 34 cases run.\" \"Lowest margin +0.061 on B-basis strengths: skin strength, upper skin, at the root, 0° ply, longitudinal compression, case 6 (Positive high angle of attack).\" The lowest hand margin was read in the 0° ply of the upper skin at the root, under longitudinal compression in case 6. The mass is for one side's walls.",
+       "The finite element model's lowest margin was read away from the clamped root, in the same ply and case. The hand margin read from the same distance out is listed beside it for comparison. At the clamped root itself the model reads lower, because the clamp raises the stresses there."
+      ],
+      "theory": [],
+      "rows": [
+       "lowest_margin",
+       "lowest_where",
+       "strength_ratio",
+       "lowest_skin_plies",
+       "lowest_spar_plies",
+       "lowest_skin_buckling",
+       "lowest_web_buckling",
+       "mass",
+       "tip_deflection",
+       "first_bending_frequency",
+       "divergence_speed",
+       "reversal_speed",
+       "fe_elements",
+       "fe_element_size",
+       "fe_lowest",
+       "fe_lowest_where",
+       "fe_lowest_hand",
+       "fe_root_zone",
+       "fe_root"
+      ]
+     },
+     {
+      "key": "checks",
+      "paragraphs": [
+       "The hand calculation was checked against the finite element model on the wing's beam properties. The shear centre agrees closely, and the first bending frequencies are near each other. The torsion stiffness from the model is somewhat higher than by hand, and so is the divergence speed worked with it.",
+       "Away from the root, the model's lowest margin sits just below the hand margin read at the same distance, in the same ply and case. The design rules of a stack were checked separately. Three were not met; they are warnings and change no number of the analysis."
+      ],
+      "theory": [
+       "fea:10-the-wing-in-calculix-10-5-the-wing-as-a-beam-and-flutter",
+       "engine:14-design-rules-of-a-stack"
+      ],
+      "rows": [
+       "shear_center_hand",
+       "shear_center_fe",
+       "torsion_stiffness_hand",
+       "torsion_stiffness_fe",
+       "first_bending_frequency_hand",
+       "first_bending_frequency_fe",
+       "divergence_hand",
+       "divergence_fe",
+       "rules_not_met"
+      ]
+     },
+     {
+      "key": "limits",
+      "paragraphs": [
+       "The finite element model holds the root fully clamped, which raises the stresses within about one web height of it. At the root itself the model reads a negative margin; a real root gives a little. The hand calculation works the box as one closed cell, so the skin ahead of the front spar and behind the rear spar carries no load in it.",
+       "The skin and spar web layups have no plies at 90°, and the rib layup has none at 0° or 90°. The design rules ask for at least 10 % in each direction. The analysis covers only the cases run and is a verdict by criterion, not a certification: the engineer decides."
+      ],
+      "theory": [],
+      "rows": [
+       "fe_root_zone",
+       "fe_root",
+       "rules_not_met"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "ask": "report",
+   "refused_because": [
+    "“Checks” names theory; only the method does"
+   ],
+   "first_report": {
+    "sections": [
+     {
+      "key": "problem",
+      "paragraphs": [
+       "The part is one side of a straight wing of constant chord, a NACA 2412 section, with two spars at the shares of the chord given in the table and ribs at even spacing. It is held at the root as a cantilever and loaded by flight loads along the span.",
+       "The plies are IM7 / 8552 with B-basis strengths. The skin is a sandwich of the layup shown about a Divinycell H45 core; the spar webs and ribs are solid laminates. The loads come from the flight envelope set by the positive and negative load factors and the gross weight, at both altitudes, giving the flight cases counted in the table. Margins are taken at ultimate load with the ultimate factor, and ply strength is judged by the maximum stress criterion."
+      ],
+      "theory": [],
+      "rows": [
+       "half_span",
+       "chord",
+       "airfoil",
+       "front_spar",
+       "rear_spar",
+       "rib_spacing",
+       "material",
+       "strength_basis",
+       "skin_layup",
+       "skin_core",
+       "spar_layup",
+       "rib_layup",
+       "cases",
+       "ultimate_factor",
+       "proof_factor",
+       "criterion",
+       "load_factor_positive",
+       "load_factor_negative",
+       "gross_weight",
+       "altitudes"
+      ]
+     },
+     {
+      "key": "method",
+      "paragraphs": [
+       "The wing was worked by hand as a beam. Each flight case at each altitude sets a load factor and speed; the lift is spread along the span by Schrenk's approximation, giving running shear, bending moment and torque at stations from root to tip.",
+       "At each station the box between the spars is treated as one closed thin-walled cell. Each wall carries its share of the bending and of the shear flow from shear and torque; since the layups are symmetric, each ply angle has one in-plane stress state, resolved into σ₁, σ₂ and τ₁₂ and checked by maximum stress. Skin panels between ribs and the spar webs are also checked for buckling. The analysis is linear, so stresses scale with the load.",
+       "Stiffness gives the tip deflection and first bending frequency, and a uniform cantilever in torsion with strip-theory lift gives the divergence and aileron reversal speeds."
+      ],
+      "theory": [
+       "engine:13-wing-loads-along-the-span",
+       "engine:13-wing-section",
+       "engine:13-wing-checks-of-every-case",
+       "engine:5-failure"
+      ],
+      "rows": []
+     },
+     {
+      "key": "results",
+      "paragraphs": [
+       "The lowest margin, read from the hand calculation at ultimate load across all cases and stations, lies in the 0° ply of the upper skin at the root, in longitudinal compression, under case 6. It rests on the B-basis strengths and the ultimate factor; the strength ratio of that ply at limit load is shown with it.",
+       "Separate lowest margins are given for skin strength, spar web strength, skin buckling and web buckling, each the least over every case. The mass is that of one side's walls. Tip deflection, first bending frequency, divergence and reversal speeds are by hand, from the beam and torsion models."
+      ],
+      "theory": [],
+      "rows": [
+       "lowest_margin",
+       "lowest_where",
+       "strength_ratio",
+       "lowest_skin_plies",
+       "lowest_spar_plies",
+       "lowest_skin_buckling",
+       "lowest_web_buckling",
+       "mass",
+       "tip_deflection",
+       "first_bending_frequency",
+       "divergence_speed",
+       "reversal_speed"
+      ]
+     },
+     {
+      "key": "checks",
+      "paragraphs": [
+       "No finite element model of this wing was run, so the hand results stand unchecked against an independent solution.",
+       "The layups were checked against the design rules of a stack; the count of rules not met is shown. These are rules of practice: a rule not met is a warning and changes no number of the analysis."
+      ],
+      "theory": [
+       "engine:14-design-rules-of-a-stack"
+      ],
+      "rows": [
+       "rules_not_met"
+      ]
+     },
+     {
+      "key": "limits",
+      "paragraphs": [
+       "No finite element check of this wing is among the project's runs, so its results are the hand calculation's alone.",
+       "The box between the spars is worked as one closed thin-walled cell; the skin ahead of the front spar and behind the rear spar carries no load in the hand calculation.",
+       "The skin and spar web layups have no plies at 90°, and the rib layup none at 0° or 90°; the design rules ask that each of 0°, +45°, −45° and 90° have at least 10 %."
+      ],
+      "theory": [],
+      "rows": []
+     }
+    ]
+   }
+  },
+  {
+   "ask": "Write up the analysis; B-basis vs mean allowables matter to this customer",
+   "refused_because": [
+    "“Checks” names theory; only the method does",
+    "“Limits” shows a row shown already: strength_basis, rules_not_met"
+   ],
+   "first_report": {
+    "sections": [
+     {
+      "key": "problem",
+      "paragraphs": [
+       "One side of a straight wing of constant chord, a NACA 2412 section with two spars, worked as a cantilever beam from the root. The skins are IM7 / 8552 plies laid [0/45/-45/0]s about a 6 mm Divinycell H45 core, the spar webs [45/-45/0/0]s and the ribs [45/-45]s, with ribs at the spacing shown.",
+       "The loads come from the flight envelope: positive and negative limit load factors at the gross weight shown, at two altitudes, giving 34 flight cases. Limit loads are raised by the proof and ultimate factors, and each ply is judged by the maximum stress criterion.",
+       "For this customer the strength basis matters most: the ply strengths used are the material's test means, not B-basis design values. Every margin in this report is therefore a margin on mean strengths."
+      ],
+      "theory": [],
+      "rows": [
+       "half_span",
+       "chord",
+       "airfoil",
+       "front_spar",
+       "rear_spar",
+       "rib_spacing",
+       "material",
+       "strength_basis",
+       "skin_layup",
+       "skin_core",
+       "spar_layup",
+       "rib_layup",
+       "cases",
+       "ultimate_factor",
+       "proof_factor",
+       "criterion",
+       "load_factor_positive",
+       "load_factor_negative",
+       "gross_weight",
+       "altitudes"
+      ]
+     },
+     {
+      "key": "method",
+      "paragraphs": [
+       "The hand calculation builds every flight case at each altitude, takes the air density from the standard atmosphere, and spreads the lift along the span by Schrenk's approximation to give running shear, bending moment and torque at each station.",
+       "At each station the box between the spars is worked as one closed thin-walled cell. Each wall carries the spanwise load and curvature of the bending moment and the shear flows of shear and torque; laminate theory turns these into σ₁, σ₂ and τ₁₂ in every ply, which are compared with the mean strengths by maximum stress. Skin and web buckling, tip deflection, the first bending frequency, divergence and aileron reversal are estimated alongside.",
+       "The analysis is linear, so a strength ratio found at limit load scales directly to ultimate: the margin is that ratio over the ultimate factor, less one."
+      ],
+      "theory": [
+       "engine:13-wing-loads-along-the-span",
+       "engine:13-wing-section",
+       "engine:13-wing-checks-of-every-case",
+       "engine:5-failure"
+      ],
+      "rows": []
+     },
+     {
+      "key": "results",
+      "paragraphs": [
+       "The verdict reads: \"Passes the 34 cases run.\" and \"Lowest margin +0.211 on test-mean strengths, not design values: skin strength, upper skin, at the root, 0° ply, longitudinal compression, case 6 (Positive high angle of attack).\"",
+       "The lowest margin was read at the root of the upper skin, in the 0° ply under longitudinal compression in the positive high angle of attack case. It rests on the mean compressive strength of the ply; with B-basis values, which lie below the means, this margin would be smaller, and it has not been worked on that basis here. Spar web strength, skin buckling and web buckling show the margins listed, also by hand.",
+       "The mass is that of one side's walls. Stiffness and aeroelastic figures are hand estimates from the same beam model."
+      ],
+      "theory": [],
+      "rows": [
+       "lowest_margin",
+       "lowest_where",
+       "strength_ratio",
+       "lowest_skin_plies",
+       "lowest_spar_plies",
+       "lowest_skin_buckling",
+       "lowest_web_buckling",
+       "mass",
+       "tip_deflection",
+       "first_bending_frequency",
+       "divergence_speed",
+       "reversal_speed"
+      ]
+     },
+     {
+      "key": "checks",
+      "paragraphs": [
+       "No finite element model or reference solver result of this wing is among the project's runs, so the figures have not been compared with an independent solution.",
+       "The layups were checked against the rules of practice for a stack; the count of rules not met is shown. These are warnings that change no number of the analysis."
+      ],
+      "theory": [
+       "engine:14-design-rules-of-a-stack"
+      ],
+      "rows": [
+       "rules_not_met"
+      ]
+     },
+     {
+      "key": "limits",
+      "paragraphs": [
+       "All margins are on the material's test-mean strengths, not design values such as B-basis; a customer needing allowable-based margins should have the run repeated with those strengths. The results are the hand calculation's alone, with no finite element check.",
+       "The box is one closed thin-walled cell; the skin ahead of the front spar and behind the rear spar carries no load. The skin and spar web layups have no 90° plies and the rib layup no 0° or 90° plies, against the rule that each direction should have at least 10 %."
+      ],
+      "theory": [],
+      "rows": [
+       "strength_basis",
+       "rules_not_met"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "ask": "Explain how it was analysed in detail, with the equations, for a reviewer",
+   "refused_because": [
+    "“Checks” shows a row shown already: fe_lowest, fe_lowest_hand",
+    "“Limits” shows a row shown already: fe_root_zone, rules_not_met"
+   ],
+   "first_report": {
+    "sections": [
+     {
+      "key": "problem",
+      "paragraphs": [
+       "One side of a straight wing of constant chord, 2 m half span and 0.45 m chord on a NACA 2412 airfoil, with a front spar at 0.25 and a rear spar at 0.65 of the chord and ribs every 0.5 m. The plies are IM7 / 8552 on B-basis strengths. The skin is a sandwich of [0/45/-45/0]s faces on a 6 mm Divinycell H45 core, the spar webs are [45/-45/0/0]s and the ribs [45/-45]s.",
+       "The wing is held at its root as a cantilever. It is loaded by 34 flight cases built from a gross weight of 2700 N, limit load factors of 3.8 and -1.52, at 0 and 3000 m. Margins are taken at ultimate load with a factor of 1.5, a proof factor of 1.25 is also set, and the plies are judged by the maximum stress criterion."
+      ],
+      "theory": [],
+      "rows": [
+       "half_span",
+       "chord",
+       "airfoil",
+       "front_spar",
+       "rear_spar",
+       "rib_spacing",
+       "material",
+       "strength_basis",
+       "skin_layup",
+       "skin_core",
+       "spar_layup",
+       "rib_layup",
+       "cases",
+       "ultimate_factor",
+       "proof_factor",
+       "criterion",
+       "load_factor_positive",
+       "load_factor_negative",
+       "gross_weight",
+       "altitudes"
+      ]
+     },
+     {
+      "key": "method",
+      "paragraphs": [
+       "The hand calculation treats the half wing as a beam. The flight cases follow the light-aeroplane manoeuvre and gust rules at every altitude, with the air density taken from the standard atmosphere. Lift along the span is Schrenk's approximation, the mean of a chordwise-uniform and an elliptical load of the same total. Integrating it gives the running shear, bending moment and torque at each station.",
+       "At each station, the box between the spars is worked as one closed thin-walled cell. Each wall's in-plane loads and its own spanwise curvature are found from its laminate stiffness. These are turned into the ply stresses σ₁, σ₂ and τ₁₂ at the corners and at points along each skin and web. Each ply's strength ratio by maximum stress, taken over the ultimate factor, gives its margin. Skin and web panels between ribs are also checked for buckling.",
+       "Stiffness, frequency, divergence and aileron reversal are then estimated from the same section, treating the wing as a uniform cantilever in torsion with strip-theory lift. As an independent check, a finite element model of shell elements, built from the same description, is solved under unit load patterns. Its results are superposed for every case, and its stresses are read back through the same failure criterion."
+      ],
+      "theory": [
+       "engine:13-wing-loads-along-the-span",
+       "engine:13-wing-section",
+       "engine:5-failure",
+       "fea:10-the-wing-in-calculix-10-2-the-loads-by-superposition"
+      ],
+      "rows": []
+     },
+     {
+      "key": "results",
+      "paragraphs": [
+       "The verdict reads: \"Passes the 34 cases run.\" and \"Lowest margin +0.061 on B-basis strengths: skin strength, upper skin, at the root, 0° ply, longitudinal compression, case 6 (Positive high angle of attack).\" This lowest margin comes from the hand calculation, read at the root station of the upper skin. The listed mass covers the walls of one side.",
+       "The finite element model's lowest margin is read away from the clamped root, at 0.0611 m out. There it lies in the same ply, in the same case. The hand margin read at that same distance is shown beside it for comparison."
+      ],
+      "theory": [],
+      "rows": [
+       "lowest_margin",
+       "lowest_where",
+       "mass",
+       "fe_lowest",
+       "fe_lowest_hand",
+       "fe_lowest_where",
+       "fe_root_zone",
+       "strength_ratio",
+       "lowest_skin_plies",
+       "lowest_spar_plies",
+       "lowest_skin_buckling",
+       "lowest_web_buckling",
+       "tip_deflection",
+       "first_bending_frequency",
+       "divergence_speed",
+       "reversal_speed",
+       "fe_elements",
+       "fe_element_size"
+      ]
+     },
+     {
+      "key": "checks",
+      "paragraphs": [
+       "The finite element model of 1260 shells of 40 mm checks the hand calculation. The shear centre agrees closely, at 0.1858 m by hand and 0.1861 m by the model. The model gives a somewhat higher torsion stiffness, 17745 against 17030 N·m². The first bending frequency is 19.63 Hz by hand against 19.57 Hz by the model. Divergence is 294.3 m/s by hand against 300.0 m/s with the model's stiffness.",
+       "Away from the root, the model's lowest margin of +0.106 sits near the hand value of +0.114 read at the same distance, in the same ply and case. The stacks were also checked against the design rules, and 3 are not met."
+      ],
+      "theory": [],
+      "rows": [
+       "shear_center_hand",
+       "shear_center_fe",
+       "torsion_stiffness_hand",
+       "torsion_stiffness_fe",
+       "first_bending_frequency_hand",
+       "first_bending_frequency_fe",
+       "divergence_hand",
+       "divergence_fe",
+       "fe_lowest",
+       "fe_lowest_hand",
+       "rules_not_met"
+      ]
+     },
+     {
+      "key": "limits",
+      "paragraphs": [
+       "The finite element model holds the root fully clamped, which raises its stresses within about 0.046 m of the root. At the root itself it reads -0.221, while a real root gives a little.",
+       "The hand calculation works the box between the spars as one closed cell, so the skin ahead of the front spar and behind the rear spar carries no load in it.",
+       "The skin and spar web layups have no 90° plies, and the rib layup has no 0° or 90° plies. This falls short of the rule that each of 0°, +45°, −45° and 90° should have at least 10 %. These rules are warnings of practice and change no number of the analysis."
+      ],
+      "theory": [],
+      "rows": [
+       "fe_root",
+       "fe_root_zone",
+       "rules_not_met"
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}
