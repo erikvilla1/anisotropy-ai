@@ -313,7 +313,13 @@ test("a laminate thick for a shell is said in one line, with the check that sett
   // the second solver's warning on a thick shell adds it; a verified line, a note and a thin shell's warning stay as they are
   const warn = verificationOf("22 of 53 recorded values agree with the second solver") ?? { line: "", verified: true };
   assert.equal(warn.verified, false);
-  assert.equal(checkLineOf(warn, line), `${warn.line} ${BOTH_SHELLS}`);
+  assert.equal(checkLineOf(warn, line), `${warn.line}. ${BOTH_SHELLS}`);
+  // the product's brief warning names the values that differ and ends with no full stop: one goes before the sentence that follows
+  const brief = verificationOf("7 of 53 recorded values agree with the second solver", { agree: "7 of 53", tolerance: 0.03,
+    differs_brief: "the deflection at node 8321, at most 28 % of the largest deflection compared" }, true) ?? { line: "", verified: true };
+  assert.equal(checkLineOf(brief, line), "A second solver differs on the deflection at node 8321, at most 28 % of the largest deflection compared. "
+    + BOTH_SHELLS);
+  assert.equal(checkLineOf({ ...brief, line: `${brief.line}.` }, line), checkLineOf(brief, line)); // never two
   assert.equal(checkLineOf(warn, null), warn.line);
   const verified = verificationOf("53 of 53 recorded values agree with the second solver") ?? { line: "", verified: false };
   assert.equal(verified.verified, true);

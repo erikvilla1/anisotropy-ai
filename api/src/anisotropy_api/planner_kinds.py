@@ -892,7 +892,8 @@ def make_repair_plan(assistant: Any, sentence: str, repair: dict[str, Any], call
 
 # ===================================================================================================== what each kind reports and keeps
 
-REPORTED = {"wing": WING_REPORTED, "repair": REPAIR_REPORTED}  # a coupon's and a plate's are `planner.REPORTED`
+# a coupon's and a plate's are `planner.REPORTED`; a joint's, its answers (`joint_planner.JOINT_REPORTED`, which imports this module)
+REPORTED = {"wing": WING_REPORTED, "repair": REPAIR_REPORTED, "joint": ("answer",)}
 
 
 def run_summary(tool: str, answer: dict[str, Any]) -> dict[str, Any]:

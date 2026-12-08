@@ -40,6 +40,12 @@ REACHED_BY = {
     "/v1/workspace/repair-plans/{plan_id}": lambda q: q["route"] == "repair-plan",
     "/v1/workspace/repair-plans/{plan_id}/approve": lambda q: q["route"] == "repair-plan",
     "/v1/workspace/repair-plans/{plan_id}/steps/{n}": lambda q: q["route"] == "repair-plan",
+    # a bonded joint's plan (ADR-0184 amendment 2): on the joint's page, with a model reading, a sentence that states or changes the joint
+    # is planned with the joint the page holds; its card reads the plan again (after a 409), approves it and reports each answer step
+    "/v1/workspace/joint-plans": lambda q: q["route"] == "joint-plan",
+    "/v1/workspace/joint-plans/{plan_id}": lambda q: q["route"] == "joint-plan",
+    "/v1/workspace/joint-plans/{plan_id}/approve": lambda q: q["route"] == "joint-plan",
+    "/v1/workspace/joint-plans/{plan_id}/steps/{n}": lambda q: q["route"] == "joint-plan",
     # a first draft of a part from one sentence (ADR-0163): the start box, with a model reading, sends a part a template makes and more
     "/v1/workspace/drafts": lambda q: q["route"] == "draft",
     # one change to try after a result (ADR-0152): the card after each run, asked for in the chat, or the MCP server's tool

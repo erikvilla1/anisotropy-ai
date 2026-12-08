@@ -217,7 +217,7 @@ def test_a_panels_layup_is_designed_as_a_job_and_a_design_the_reader_refuses_is_
     assert refused["problem"] == "The design's most_plies is a whole number from 2 to 64, the thickest stack a region may have."
     assert fake.calls[-1][2]["design"] == PANEL_DESIGN and started["started"] is True and started["kind"] == "design"
     done = followed(call, "design", started["job_id"])[-1]
-    assert done["state"] == "done" and [r["chosen"]["stack"] for r in done["result"]["regions"]] == ["[45/-45/0/90/0]s"]
+    assert done["state"] == "done" and [r["chosen"]["stack"] for r in done["result"]["regions"]] == ["[45/-45/0/0/90/0]s"]
 
 
 def test_a_wings_wall_is_repaired_as_a_job_followed_to_its_end(call, fake, tmp_path):

@@ -29,6 +29,7 @@ from part_library import skin_panel_surface, stiffened_skin_surfaces, tube_surfa
 from test_part_solve import (  # noqa: E402  the part flow's own parts, setups and closed forms
     CROSS_PLY,
     LENGTH,
+    MATERIAL,
     PLY_MM,
     SIDE,
     STUDIO,
@@ -37,8 +38,11 @@ from test_part_solve import (  # noqa: E402  the part flow's own parts, setups a
     clamped_wing,
     engine_laminate,
     lamina,
+    lekhnitskii_lowest,
     needs_ccx,
     needs_gmsh,
+    open_hole,  # noqa: F401  the fixture, by name
+    open_hole_plate,
     part,
     plate_closed_forms,
     pulled,
@@ -57,16 +61,19 @@ from anisotropy_fea.mesher import gmsh_available
 from anisotropy_fea.part_design import resultants
 from anisotropy_fea.part_map import read_part_map
 from anisotropy_fea.facet_shell import DOFS, FacetShell, facet_ply_faces, facet_strength_ratios, solve_facet
+from anisotropy_fea import part_hole_study, part_shell
 from anisotropy_fea.part_shell import (
     ELEMENT,
+    PEAK_MEASURED,
     SOLVER,
     edge_faces,
     free_edge_nodes,
+    hole_of,
     second_solver_check,
     section_of,
     solve_on_our_shell,
 )
-from anisotropy_fea.part_solve import MESH_CHECK, SCHEMA, SHELL, PartSolveRefused, answering_shell, solve
+from anisotropy_fea.part_solve import HOLE_CHECK, MESH_CHECK, ROUND_A_HOLE, SCHEMA, SHELL, PartSolveRefused, answering_shell, solve
 
 
 @pytest.fixture(scope="module")
@@ -84,10 +91,11 @@ def parts(tmp_path_factory) -> dict[str, tuple[Path, dict]]:
 
 def ours_balanced(answer: dict) -> None:
     """The part flow's answer, solved on our shell: the supports' forces and moments balance the loads' to roundoff, and the mesh check
-    beside small features comes last."""
+    beside small features comes next, then the stress at holes for a part with a hole."""
     assert answer["schema"] == SCHEMA and answer["state"] == "solved"
     assert answer["solver"]["name"] == SOLVER and answer["mesh"]["element"] == ELEMENT
-    assert [check["name"] for check in answer["checks"]] == ["equilibrium", "moment equilibrium", MESH_CHECK]
+    names = [check["name"] for check in answer["checks"]]
+    assert names in (["equilibrium", "moment equilibrium", MESH_CHECK], ["equilibrium", "moment equilibrium", MESH_CHECK, HOLE_CHECK])
     for check in answer["checks"][:2]:
         assert check["passed"], check["says"]
 
@@ -415,7 +423,7 @@ def test_a_panels_lowest_ratio_beside_its_hole_is_read_at_the_hole_and_named(tmp
     ours_balanced(solved.answer)
     (wall,) = solved.answer["walls"]
     assert wall["at_free_edge"] and wall["at_hole_edge"] == "H2"
-    assert np.linalg.norm(np.array(wall["at_mm"][:2]) - [150.0, 40.0]) == pytest.approx(8.0, abs=1e-3)
+    assert np.linalg.norm(np.array(wall["at_mm"][:2]) - [150.0, 40.0]) == pytest.approx(8.0, rel=0.005)  # a side's middle, inside the arc
     assert wall["lowest_strength_ratio"] < solved.points.ratio[np.isfinite(solved.points.ratio)].min()
 
 @needs_gmsh
@@ -490,14 +498,14 @@ def test_the_studio_tools_part_solve_solves_on_our_shell_and_needs_no_calculix(p
 
 
 @needs_gmsh
-def test_the_switch_answers_a_part_with_no_hole_from_our_shell_and_one_with_a_hole_from_calculix(parts, tmp_path):
-    """The switch (`part_solve.SHELL`, ADR-0182 amendment 4): our shell answers every part whose map has no hole, and CalculiX a part
-    with a hole, until our rings round a hole are refined until the answer settles (theory Section 20.7); a solve may name its shell."""
+def test_the_switch_answers_every_part_from_our_shell_a_part_with_a_hole_too(parts, tmp_path):
+    """The switch (`part_solve.SHELL`, ADR-0182 amendment 4): our shell answers every part, and since amendment 8 a part with a hole
+    too, its rings round a hole refined until the answer settles (`part_hole_study`); a solve may name its shell."""
     assert SHELL == "ours"
     for name in ("strip", "plate", "tee", "tube"):
         assert answering_shell(parts[name][1]) == "ours", name
     panel = read_part_map(Drawn(tmp_path).write(skin_panel_surface, "panel.step"))
-    assert [hole["id"] for hole in panel["walls"][0]["holes"]] == ["H1", "H2"] and answering_shell(panel) == "calculix"
+    assert [hole["id"] for hole in panel["walls"][0]["holes"]] == ["H1", "H2"] and answering_shell(panel) == "ours"
     path, mapped = part(parts, "strip")
     with pytest.raises(ValueError, match="No shell 'abaqus'"):
         solve(path, mapped, setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), pulled((0, 0, 1), ("W1", "E2"))), shell="abaqus")
@@ -544,3 +552,86 @@ def test_the_studio_tools_twin_solves_one_mesh_on_both_and_writes_the_twin_check
     assert check["elements_away"] == 256 and "CalculiX" not in check["says"] + check["not_compared"]
     assert twin["theirs"]["solver"]["name"] == "CalculiX"
     assert [twin["theirs"]["mesh"][key] for key in ("elements", "element_size_mm")] == [answer["mesh"][key] for key in ("elements", "element_size_mm")]
+
+
+# --- a hole's edge on our shell (ADR-0182 amendment 8) -----------------------------------------------------------------------------
+
+ANGLED = [0, 45, 0, -45, -45, 0, 45, 0]  # [0/45/0/-45]s: Lekhnitskii's peak 3.502 pulled along its 0 plies, 3.6354 at 24 degrees
+
+
+def with_plies(stated: dict, angles) -> dict:
+    changed = copy.deepcopy(stated)
+    changed["regions"][0]["plies"] = [{"material": MATERIAL, "angle_degrees": float(a), "thickness_mm": PLY_MM} for a in angles]
+    return changed
+
+
+def corners_at_holes(monkeypatch, *args, **kwargs) -> tuple:
+    """A solve on our shell, and the lowest ratio its corners' own strain (`edge_faces`) reads at its holes' nodes."""
+    kept = {}
+    reading = part_shell.read_our_answer
+
+    def spy(*given):
+        kept["given"] = given
+        return reading(*given)
+
+    monkeypatch.setattr(part_shell, "read_our_answer", spy)
+    solved = solve(*args, shell="ours", **kwargs)
+    model, setup_, _, ours, _, _, solution, _ = kept["given"]
+    faces, node = edge_faces(solution, ours.plies, np.zeros(0, dtype=np.int64))
+    on = np.array([hole is not None for hole in hole_of(model, ours.shell.nodes, node, faces.element)], dtype=bool)
+    return solved, float(facet_strength_ratios(faces, solution, ours.plies, setup_.criterion)[on].min())
+
+
+@needs_gmsh
+def test_our_shell_reads_a_holes_edge_from_the_sides_along_it_and_its_rings_settle_on_lekhnitskiis_closed_form(open_hole, monkeypatch):  # noqa: F811
+    """ADR-0182 amendment 8. [0/45/0/-45]s on the open-hole plate of our own, pulled in its plane at 100 MPa: at 64 elements round the
+    hole the corners' own strain reads the lowest ratio 4.1 % above Lekhnitskii's closed form, and closes on it at first order as the
+    ring is refined; the sides along the hole, each read from its own stretch with no force across the edge, read it 1.0 % above. The
+    study refines the ring until the answer settles, at 144 round, within 0.5 % of the closed form."""
+    path, mapped, quasi = open_hole
+    stated = with_plies(quasi, ANGLED)
+    reference = lekhnitskii_lowest(ANGLED, 100e6)
+    one, corners = corners_at_holes(monkeypatch, path, mapped, stated)
+    (wall,) = one.answer["walls"]
+    assert one.answer["mesh"]["element"] == ELEMENT and [hole["elements"] for hole in one.model.holes] == [ROUND_A_HOLE]
+    assert wall["at_hole_edge"] == "H1"
+    assert corners / reference > 1.03
+    assert 1.0 < wall["lowest_strength_ratio"] / reference < 1.015
+    monkeypatch.undo()
+    solved = part_hole_study.settle(path, mapped, stated, most_elements=30_000)
+    check = solved.answer["checks"][-1]
+    assert check["name"] == HOLE_CHECK and check["settled"], check["says"]
+    assert solved.answer["walls"][0]["lowest_strength_ratio"] / reference == pytest.approx(1.0, abs=0.005)
+    assert check["series"][-1]["round"] == solved.model.round_a_hole and solved.answer["mesh"]["element"] == ELEMENT
+
+
+@needs_gmsh
+def test_a_holed_plate_bent_by_a_pressure_is_read_at_its_hole_from_the_sides_and_the_corners_read_it_far_high(tmp_path, monkeypatch):
+    """ADR-0182 amendment 8. The open-hole plate pinned at both ends under a pressure, its hole at mid-span where the moment is largest:
+    at 64 round the corners' own strain and curvature read [0/90]2s's lowest ratio at the hole 24 % above the refined answer, the
+    sides along it 4.9 %, and at 216 round the two agree within 0.5 %: the sides close at second order, the corners at first."""
+    path = Drawn(tmp_path).write(open_hole_plate, "open-hole.step")
+    mapped = read_part_map(path)
+    edges = sorted(mapped["walls"][0]["edges"], key=lambda edge: edge["centre_mm"][0])
+    stated = setup(["W1"], CROSS_PLY, clamped(("W1", edges[0]["id"]), ("W1", edges[-1]["id"]), holds="pinned"),
+                   [{"id": "L1", "is": "pressure", "on": ["W1"], "pressure_kPa": 1.0, "pushes_on": "side_a"}])
+    coarse, coarse_corners = corners_at_holes(monkeypatch, path, mapped, stated)
+    fine, fine_corners = corners_at_holes(monkeypatch, path, mapped, stated, round_a_hole=216)
+    sides = [solved.answer["walls"][0]["lowest_strength_ratio"] for solved in (coarse, fine)]
+    assert coarse.answer["walls"][0]["at_hole_edge"] == fine.answer["walls"][0]["at_hole_edge"] == "H1"
+    assert coarse_corners / sides[1] > 1.15 and sides[0] / sides[1] < 1.07
+    assert fine_corners / sides[1] - 1.0 > 0.01 and abs(sides[1] / fine_corners - 1.0) < 0.05
+
+
+@needs_gmsh
+def test_one_mesh_of_our_shell_is_trusted_at_a_hole_only_for_a_laminate_within_the_peak_it_is_measured_for(open_hole):  # noqa: F811  the fixture
+    """ADR-0182 amendment 8. One mesh of our shell, 64 round, reads a hole's edge within 1 % for a laminate whose sharpest peak is
+    within 3.4538 (`PEAK_MEASURED`): the quasi-isotropic plate's check passes; [0/45/0/-45]s, 3.6354 pulled 24 degrees off its 0 plies,
+    is past it, so its strength ratio is not known from this mesh. The study replaces the check with its own."""
+    path, mapped, quasi = open_hole
+    assert PEAK_MEASURED == 3.4538
+    checks = {name: {c["name"]: c for c in solve(path, mapped, stated, shell="ours").answer["checks"]}[HOLE_CHECK]
+              for name, stated in (("quasi", quasi), ("angled", with_plies(quasi, ANGLED)))}
+    assert checks["quasi"]["passed"] and checks["quasi"]["measured_to"] == PEAK_MEASURED
+    assert not checks["angled"]["passed"] and checks["angled"]["walls"] == ["W1"]
+    assert "past the 3.454 that 64 elements round a hole are measured to read within 1 %" in checks["angled"]["says"]
