@@ -62,6 +62,28 @@
       }
     },
     {
+      "ask": "check the setup before I run anything",
+      "kind": "command",
+      "style": "plain",
+      "page": "part",
+      "part": "skin-panel-surface",
+      "setup": "skin-panel-surface",
+      "route": "plan",
+      "mcp": {
+        "tool": "check_part_setup",
+        "context": "part",
+        "args": {
+          "part_id": "example",
+          "setup": "example"
+        },
+        "says": [
+          "\"state\":\"ready\"",
+          "\"problems\":[]",
+          "\"thickness_mm\":1.46304"
+        ]
+      }
+    },
+    {
       "ask": "can I trust the stress right under the point load?",
       "kind": "yes-no",
       "style": "loose",
@@ -79,28 +101,6 @@
         "says": [
           "\"name\":\"how-a-load-arrives\"",
           "the stress right under it is the mesh's"
-        ]
-      }
-    },
-    {
-      "ask": "will the solve's mesh catch the stress at the 10 mm hole?",
-      "kind": "yes-no",
-      "style": "loose",
-      "page": "part",
-      "part": "skin-panel-surface",
-      "setup": "exam-panel-pinned",
-      "route": "plan",
-      "mcp": {
-        "tool": "read_part_model",
-        "context": "part",
-        "args": {
-          "part_id": "example",
-          "setup": "example"
-        },
-        "says": [
-          "\"coarse-at-feature\"",
-          "\"name\":\"where-mesh-fine\"",
-          "\"needed\":64"
         ]
       }
     }
