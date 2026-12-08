@@ -548,7 +548,7 @@ def test_a_block_the_part_holds_is_noted_and_left_out_of_the_mass_without_stoppi
      "S1's symmetry plane's normal is x, y or z"),
     ("supports.0", {"id": "S1", "on": [{"wall": "W1", "edge": "E4"}], "holds": "clamped", "freedoms": ["x"]},
      'S1 has "freedoms", which it does not take: it takes id, on, holds, moves_mm'),
-    ("loads.0.is", "moment", "L1 is an edge force, a point force, a pressure or an acceleration"),
+    ("loads.0.is", "moment", "L1 is an edge force, a point force, a pressure, an acceleration or an edge moment"),
     ("loads.0.pressure_kPa", 3.0, 'L1 has "pressure_kPa", which it does not take: it takes id, is, on, force_N'),
     ("loads.1.pushes_on", "top", "L2 pushes_on side_a or side_b"),
     ("criterion", "von-mises", "The setup's criterion is one of max-stress, max-strain, tsai-hill, tsai-wu"),

@@ -152,6 +152,9 @@ def abaqus_file(model: PartModel, setup: Setup, applied, title: str = "A part's 
         out += ["*Boundary"] + [f"{name}, {d}, {d}, {number(value)}" for name, d, value in moved]
     lines = [f"{n + 1}, {d + 1}, {number(float(applied.nodal[n, d]))}" for n in range(applied.nodal.shape[0]) for d in range(3)
              if applied.nodal[n, d] != 0.0]
+    if applied.couples is not None:  # an edge moment's couples, N mm (ADR-0193 amendment 3)
+        lines += [f"{n + 1}, {d + 4}, {number(float(applied.couples[n, d] / MM))}" for n in range(applied.couples.shape[0]) for d in range(3)
+                  if applied.couples[n, d] != 0.0]
     if lines:
         out += _abaqus_comment("Every load as the nodal forces CalculiX was given, N.")
         out += ["*Cload", *lines]
@@ -261,6 +264,9 @@ def ansys_file(model: PartModel, setup: Setup, applied, title: str = "A part's s
     labels = ("FX", "FY", "FZ")
     lines = [f"F,{n + 1},{labels[d]},{number(float(applied.nodal[n, d]))}" for n in range(applied.nodal.shape[0]) for d in range(3)
              if applied.nodal[n, d] != 0.0]
+    if applied.couples is not None:  # an edge moment's couples, N mm (ADR-0193 amendment 3)
+        lines += [f"F,{n + 1},{('MX', 'MY', 'MZ')[d]},{number(float(applied.couples[n, d] / MM))}" for n in range(applied.couples.shape[0])
+                  for d in range(3) if applied.couples[n, d] != 0.0]
     if lines:
         out += _comment("Every load as the nodal forces CalculiX was given, N.")
         out += lines

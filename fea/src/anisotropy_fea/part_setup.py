@@ -113,7 +113,8 @@ def held_freedoms(support: dict) -> tuple[int, ...]:
         return tuple(sorted({k, *(3 + j for j in range(3) if j != k)}))
     return ()
 EDGE_FORCE, POINT_FORCE, PRESSURE, ACCELERATION = "edge force", "point force", "pressure", "acceleration"
-LOAD_KINDS = (EDGE_FORCE, POINT_FORCE, PRESSURE, ACCELERATION)
+EDGE_MOMENT = "edge moment"
+LOAD_KINDS = (EDGE_FORCE, POINT_FORCE, PRESSURE, ACCELERATION, EDGE_MOMENT)
 SIDES = ("side_a", "side_b")
 # A ply's angle, from -90 to 90 degrees: a fibre at 135 degrees is the fibre at -45, and is asked for so.
 ANGLE_DEGREES = 90.0
@@ -127,6 +128,7 @@ STANDING_DEGREES = 10.0
 POINT_ROUNDING_MM = 1e-3  # a point typed to a micrometre, as a drawing gives one, may lie this far off a wall's plane and be on it
 UNIT_LENGTH = 1e-3  # the setup's unit vectors may be off by this much from 1, the map's being rounded to 9 decimals
 LARGEST_ACCELERATION_M_S2 = 1e5  # ten thousand g: past any part's service load, so past it an acceleration is a typing error
+LARGEST_MOMENT_N_MM = 1e12  # a thousand meganewton metres: past it a moment is a typing error
 LARGEST_FORCE_N = 1e9  # about the weight of a hundred thousand tonnes: past it a force is a typing error
 LARGEST_PRESSURE_KPA = 1e7  # 10 GPa, past the strength of any ply
 MOST_REGIONS = 500
@@ -237,6 +239,7 @@ class _Load:
     pushes_on: str | None
     at_mm: tuple[float, float, float] | None = None  # a point force's point
     acceleration_m_s2: tuple[float, float, float] | None = None  # an acceleration's, of its walls' own mass
+    moment_N_mm: tuple[float, float, float] | None = None  # an edge moment's total, about the part's axes (ADR-0193 am. 3)
 
 
 @dataclass
@@ -657,10 +660,17 @@ def _loads(loads: list[_Load], walls: dict[str, _Wall], pieces: dict[str, _Piece
                 problem(load.id, f"{load.id}'s force is zero: state it in newtons along x, y and z")
             elif max(abs(v) for v in force) > LARGEST_FORCE_N:
                 problem(load.id, f"{load.id}'s force is past {LARGEST_FORCE_N:g} N along an axis, the most a part is loaded with here")
+        if load.kind == EDGE_MOMENT:
+            moment = load.moment_N_mm
+            assert moment is not None
+            if math.hypot(*moment) == 0:
+                problem(load.id, f"{load.id}'s moment is zero: state it in N mm about x, y and z")
+            elif max(abs(v) for v in moment) > LARGEST_MOMENT_N_MM:
+                problem(load.id, f"{load.id}'s moment is past {LARGEST_MOMENT_N_MM:g} N mm about an axis, the most a part is loaded with here")
         if load.kind == POINT_FORCE:
             assert load.at_mm is not None
             _on_wall(load.id, f"{load.id}'s point", load.walls[0], load.at_mm, walls, thickness_of, problem)
-        elif load.kind == EDGE_FORCE:
+        elif load.kind in (EDGE_FORCE, EDGE_MOMENT):
             if not load.edges:
                 problem(load.id, f"{load.id} acts on no edge: list the edges it is spread over")
             found = _edges(load.id, load.edges, walls, pieces, problem)
@@ -1109,7 +1119,7 @@ def _read_support(entry, n: int) -> _Support:
 def _read_load(entry, n: int) -> _Load:
     ident = _first_id(entry, f"The setup's load {n}", _LOAD_ID, "L1")
     if not isinstance(entry.get("is"), str) or entry["is"] not in LOAD_KINDS:
-        raise PartSetupRefused(f"{ident} is an {EDGE_FORCE}, a {POINT_FORCE}, a {PRESSURE} or an {ACCELERATION}")
+        raise PartSetupRefused(f"{ident} is an {EDGE_FORCE}, a {POINT_FORCE}, a {PRESSURE}, an {ACCELERATION} or an {EDGE_MOMENT}")
     if entry["is"] == POINT_FORCE:
         load = _object(entry, ident, ("id", "is", "wall", "at_mm", "force_N"))
         return _Load(id=ident, kind=POINT_FORCE, edges=[], walls=[_id(load["wall"], _WALL_ID, f"{ident}'s wall", "W1")],
@@ -1119,6 +1129,10 @@ def _read_load(entry, n: int) -> _Load:
         load = _object(entry, ident, ("id", "is", "on", "force_N"))
         return _Load(id=ident, kind=EDGE_FORCE, edges=_pairs(load["on"], ident), walls=[], force_N=_vector(load["force_N"], f"{ident}'s force_N"),
                      pressure_kPa=None, pushes_on=None)
+    if entry["is"] == EDGE_MOMENT:
+        load = _object(entry, ident, ("id", "is", "on", "moment_N_mm"))
+        return _Load(id=ident, kind=EDGE_MOMENT, edges=_pairs(load["on"], ident), walls=[], force_N=None, pressure_kPa=None, pushes_on=None,
+                     moment_N_mm=_vector(load["moment_N_mm"], f"{ident}'s moment_N_mm"))
     if entry["is"] == ACCELERATION:
         load = _object(entry, ident, ("id", "is", "on", "acceleration_m_s2"))
         walls = [_id(w, _WALL_ID, f"{ident}'s wall {k}", "W1") for k, w in enumerate(_list(load["on"], f"{ident}'s on", MOST_LISTED), start=1)]

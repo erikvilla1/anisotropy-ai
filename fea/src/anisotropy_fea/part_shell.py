@@ -46,7 +46,7 @@ from __future__ import annotations
 import math
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -138,6 +138,7 @@ class OurLoads:
     nodal: np.ndarray  # (corners, 3) N: every load as nodal forces, the pressures' consistent ones included
     by_load: dict[str, np.ndarray]  # load id -> the force it put on, N
     points: dict[str, Placed]  # a point force's id -> where it went on
+    moments: dict[str, np.ndarray] = field(default_factory=dict)  # an edge moment's id -> its total couple, N m (ADR-0193 am. 3)
 
 
 def our_shell(model: PartModel, setup: Setup) -> OurShell:
@@ -172,6 +173,7 @@ def our_loads(model: PartModel, setup: Setup, ours: OurShell) -> OurLoads:
     nodal = np.zeros((ours.corners, 3))
     by_load: dict[str, np.ndarray] = {}
     points: dict[str, Placed] = {}
+    moments: dict[str, np.ndarray] = {}
     for load in setup.loads:
         put = np.zeros((ours.corners, 3))
         if load.kind == "point force":
@@ -186,6 +188,15 @@ def our_loads(model: PartModel, setup: Setup, ours: OurShell) -> OurLoads:
             share = load.force_N[None, :] * (lengths / lengths.sum())[:, None]
             for column in (0, 1):
                 np.add.at(put, segments[:, column], share / 2)
+        elif load.kind == "edge moment":  # half of each segment's share of the couple to each of its ends (ADR-0193 amendment 3)
+            segments = np.vstack([model.edge_lines[pair] for pair in load.on])[:, [0, 2]]
+            if (segments >= ours.corners).any():
+                raise PartSolveRefused("The part's mesh does not end its edges' segments at corner nodes, so our shell cannot load them")
+            lengths = np.linalg.norm(shell.nodes[segments[:, 1]] - shell.nodes[segments[:, 0]], axis=1)
+            share = load.moment_Nm[None, :] * (lengths / lengths.sum())[:, None]
+            for column in (0, 1):
+                np.add.at(forces[:, 3:], segments[:, column], share / 2)
+            moments[load.id] = load.moment_Nm.copy()
         elif load.kind == "acceleration":  # each element's mass times the acceleration, a quarter to each corner (ADR-0193 am. 1)
             traction = acceleration_traction(model, setup, load)
             X = shell.nodes[shell.elements]
@@ -201,7 +212,7 @@ def our_loads(model: PartModel, setup: Setup, ours: OurShell) -> OurLoads:
             forces[:, :3] += put
         nodal += put
         by_load[load.id] = put.sum(axis=0)
-    return OurLoads(forces=forces, pressure=pressure, nodal=nodal, by_load=by_load, points=points)
+    return OurLoads(forces=forces, pressure=pressure, nodal=nodal, by_load=by_load, points=points, moments=moments)
 
 
 def bilinear(xi: float, eta: float) -> np.ndarray:
@@ -325,7 +336,12 @@ def solve_model(model: PartModel, stated: Setup, part_map: dict, stage: Callable
     nodal = np.zeros(model.mesh.nodes.shape)
     nodal[: ours.corners] = loads.nodal
     share, wall_shares = shear_shares(model, solution)
-    return Solved(model, stated, Applied(nodal, loads.by_load, loads.points), displacements, points, answer, share, wall_shares)
+    couples = None
+    if loads.moments:  # an edge moment's couples, for the input files (ADR-0193 amendment 3)
+        couples = np.zeros(model.mesh.nodes.shape)
+        couples[: ours.corners] = loads.forces[:, 3:]
+    return Solved(model, stated, Applied(nodal, loads.by_load, loads.points, couples, loads.moments), displacements, points, answer, share,
+                  wall_shares)
 
 
 def shear_shares(model: PartModel, solution: FacetSolution) -> tuple[float | None, dict[str, float | None]]:
@@ -544,7 +560,8 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
             f"{_and(unrated)} {'states' if len(unrated) == 1 else 'state'} no strengths, so {'its plies have' if len(unrated) == 1 else 'their plies have'} "
             "no strength ratio",
         "supports": supports_out,
-        "loads": [{"id": load_id, "force_N": [_round(v) for v in force], **_where(loads.points.get(load_id))}
+        "loads": [{"id": load_id, "force_N": [_round(v) for v in force], **_where(loads.points.get(load_id)),
+                   **({"moment_N_mm": [_round(v / MM) for v in loads.moments[load_id]]} if load_id in loads.moments else {})}
                   for load_id, force in loads.by_load.items()],
         "probes": [{"id": probe.id, "name": probe.name, "wall": probe.wall, **_where(probes[probe.id]),
                     "displacement_mm": _mm_point(bilinear(probes[probe.id].xi, probes[probe.id].eta)
@@ -563,7 +580,9 @@ def our_reactions(model: PartModel, setup: Setup, ours: OurShell, loads: OurLoad
     centre = model.centre
     force_sum, force_scale = loads.nodal.sum(axis=0), float(np.abs(loads.nodal).sum())
     turning = np.cross(nodes - centre, loads.nodal)
-    moment_sum, moment_scale = turning.sum(axis=0), float(np.abs(turning).sum())
+    couples = loads.forces[:, 3:]  # an edge moment's (ADR-0193 amendment 3)
+    moment_sum = turning.sum(axis=0) + couples.sum(axis=0)
+    moment_scale = float(np.abs(turning).sum()) + float(np.abs(couples).sum())
     out = []
     for support in setup.supports:
         mine = owned[support.id]

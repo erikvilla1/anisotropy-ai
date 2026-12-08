@@ -928,6 +928,8 @@ An acceleration $`\mathbf{a}`$ of the part's own mass, gravity among them, loads
 
 <!-- code: acceleration_traction, consistent_traction -->
 
+An edge moment $`\mathbf{M}`$, a couple in the part's axes, is spread over its edges' length as an edge force is, onto the nodes' rotations: $`\mathbf{m}_a = \mathbf{m}_b = \tfrac{1}{6}\,\frac{\ell}{L}\,\mathbf{M}`$ and $`\mathbf{m}_m = \tfrac{4}{6}\,\frac{\ell}{L}\,\mathbf{M}`$ (ADR-0193 amendment 3). It adds no force, and its moment is the same about any point, so the supports' moments balance the loads' moments with it added. A cantilever strip bent by a moment on its tip bends into a circle of curvature $`d_{11} M / b`$ over its width $`b`$.
+
 A point force $`\mathbf{F}`$ at a point $`\mathbf{p}`$ of a wall goes on the element of that wall whose mid-surface comes nearest the point. Its place $`(\xi, \eta)`$ in the element is found by Gauss-Newton steps on the element's map, kept within $`[-1, 1]^2`$,
 
 ```math

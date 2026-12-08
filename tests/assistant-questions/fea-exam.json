@@ -387,6 +387,28 @@
    }
   },
   {
+   "ask": "I put a 5000 N mm moment on the far edge and no force. What do the loads add up to, and is the clamp enough?",
+   "kind": "value",
+   "style": "loose",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "setup": "exam-panel-bent",
+   "route": "plan",
+   "mcp": {
+    "tool": "read_part_model",
+    "context": "part",
+    "args": {
+     "part_id": "example",
+     "setup": "example"
+    },
+    "says": [
+     "\"is\":\"edge moment\"",
+     "(0, 5000, 0) N mm",
+     "The supports hold it against every rigid motion"
+    ]
+   }
+  },
+  {
    "ask": "is the mesh too coarse at the holes? I don't want to mesh the whole panel finer",
    "kind": "yes-no",
    "style": "plain",

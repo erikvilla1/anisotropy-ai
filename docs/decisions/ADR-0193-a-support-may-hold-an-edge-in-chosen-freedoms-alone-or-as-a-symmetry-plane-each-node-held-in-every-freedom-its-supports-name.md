@@ -76,3 +76,16 @@
   - A strip pinned at one end and pulled 0.1 mm at the other carries Ex t b δ/L within 2 %.
   - The deck, both files and the reading carry the move, and the check refuses a move along a freedom not held.
 - Consequences: a set displacement is a load the agent can state as the engineer does. A turn set to a value (a set rotation) is not yet possible.
+
+## Amendment 3 (2026-12-08): a moment on edges
+
+- Status: Proposed; slice F4d of the FEA agent
+- Context: a team's model often carries a moment on an edge: a bracket's bolt line, a cut through a larger structure where the rest is replaced by its forces and moments. The setup had forces and pressures only.
+- Decision:
+  - A load `{"is": "edge moment", "on": [edges or pieces], "moment_N_mm": [x, y, z]}` is a couple in the part's axes. It is spread along its edges' length as an edge force is (1/6, 4/6, 1/6 of each element edge's share), onto the nodes' rotations.
+  - CalculiX's deck and the Abaqus file put it as `*CLOAD` on freedoms 4 to 6 in N mm; the Ansys file uses `F,n,MX|MY|MZ`. Our shell puts half of each segment's share on each end's rotations.
+  - The supports' reactions take off a couple put straight onto a held node, and the moment balance counts the loads' couples.
+  - The result's load carries `moment_N_mm`. The reading sums it as a couple (no force, the same moment about any point). The part page says "Edge moment (0, 600, 0) N·mm".
+  - The MCP door's setup words name it. The page's planner does not offer it. The FEA exam gains the panel bent by a moment on its far edge.
+- Why: `cd fea && uv run --extra mesh pytest -q tests/test_part_loads.py`: 13 passed (2026-12-08). A cantilever strip bent by a 2000 N mm moment on its tip edge bends into a circle of curvature d11 M / b on both shells: its middle and its tip are within 1 % of κx²/2. Its root takes back the moment to 1e-4, with no force, and both balances pass. The deck, both files and the reading carry the moment.
+- Consequences: an edge moment is stated as the engineer states it. A moment at one point (a concentrated couple) is not yet possible; spread it over a short piece of edge.

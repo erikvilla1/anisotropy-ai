@@ -314,13 +314,14 @@ class Support:
 @dataclass(frozen=True)
 class Load:
     id: str
-    kind: str  # "edge force", "point force", "pressure" or "acceleration"
+    kind: str  # "edge force", "point force", "pressure", "acceleration" or "edge moment"
     on: tuple  # (wall, edge) pairs for an edge force, wall ids for a pressure or an acceleration, the one wall of a point force
     force_N: np.ndarray | None = None
     pressure_Pa: float | None = None
     pushes_on: str | None = None
     at_m: np.ndarray | None = None  # a point force's point
     acceleration: np.ndarray | None = None  # an acceleration's, m/s^2, of its walls' own mass
+    moment_Nm: np.ndarray | None = None  # an edge moment's total, N m about the part's axes (ADR-0193 amendment 3)
 
 
 @dataclass(frozen=True)
@@ -502,7 +503,7 @@ def _same_mesh(model: PartModel, setup: Setup) -> None:
         if not np.allclose(projected / np.linalg.norm(projected), group.reference, atol=1e-12):
             raise ValueError("The mesh was made for another 0 degree direction")
     named = {pair for support in setup.supports for pair in support.on}
-    named |= {pair for load in setup.loads if load.kind == "edge force" for pair in load.on}
+    named |= {pair for load in setup.loads if load.kind in ("edge force", "edge moment") for pair in load.on}
     if not named <= set(model.edge_lines):
         raise ValueError("The mesh was made for supports and loads on other edges")
     cut = {piece.id: piece for piece in model.pieces}
@@ -853,6 +854,14 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
             if not np.linalg.norm(force) > 0:
                 raise PartSolveRefused(f"Load {ident}'s force is zero")
             loads.append(Load(ident, kind, pairs, force_N=force))
+        elif kind == "edge moment":
+            pairs = tuple(edge(item, f"Load {ident}") for item in on)
+            if len(set(pairs)) != len(pairs):
+                raise PartSolveRefused(f"Load {ident} names an edge twice")
+            moment = _point_m(load.get("moment_N_mm"), f"Load {ident}'s moment_N_mm")
+            if not np.linalg.norm(moment) > 0:
+                raise PartSolveRefused(f"Load {ident}'s moment is zero")
+            loads.append(Load(ident, kind, pairs, moment_Nm=moment))
         elif kind == "acceleration":
             for wall in on:
                 if not isinstance(wall, str) or wall not in walls:
@@ -879,7 +888,7 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
                 raise PartSolveRefused(f"Load {ident} pushes on side_a or side_b")
             loads.append(Load(ident, kind, tuple(on), pressure_Pa=pressure * KPA, pushes_on=load["pushes_on"]))
         else:
-            raise PartSolveRefused(f"Load {ident} is an edge force, a point force, a pressure or an acceleration, not {kind!r}")
+            raise PartSolveRefused(f"Load {ident} is an edge force, a point force, a pressure, an acceleration or an edge moment, not {kind!r}")
     if not loads:
         if not any(support.moves_m is not None for support in supports):
             raise PartSolveRefused("The setup puts no load on the part")
@@ -1051,7 +1060,7 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
 
     # The pieces a support or a load names: where each box's faces cross its edge or hole, on the drawn model's curves (ADR-0187).
     wanted = {pair for support in setup.supports for pair in support.on}
-    wanted |= {pair for load in setup.loads if load.kind == "edge force" for pair in load.on}
+    wanted |= {pair for load in setup.loads if load.kind in ("edge force", "edge moment") for pair in load.on}
     refined_pieces = {item.piece for item in setup.refine if item.piece is not None}
     used_pieces = tuple(piece for piece in setup.pieces if (piece.wall, piece.id) in wanted or piece.id in refined_pieces)
     piece_length, cuts = {}, []
@@ -1530,6 +1539,8 @@ class Applied:
     nodal: np.ndarray  # (n, 3) N: every load as nodal forces, the pressure's consistent ones included; the deck's *CLOAD
     by_load: dict[str, np.ndarray]  # load id -> its total force, N
     points: dict[str, Placed] = field(default_factory=dict)  # a point force's id -> where it went on
+    couples: np.ndarray | None = None  # (n, 3) N m: every edge moment as nodal couples about the part's axes, or None (ADR-0193 am. 3)
+    moments: dict[str, np.ndarray] = field(default_factory=dict)  # an edge moment's id -> its total couple, N m
 
 
 def applied_forces(model: PartModel, setup: Setup) -> Applied:
@@ -1537,11 +1548,13 @@ def applied_forces(model: PartModel, setup: Setup) -> Applied:
     4/6 and 1/6 of each element edge's share); a point force as each node of the element that holds its point getting its shape
     function there times the force (`place_on_wall`); a pressure as its consistent forces over each element (three by three Gauss
     points of the eight shape functions), on the side `pushes_on` names; an acceleration as the consistent forces of its walls' mass
-    per area times it (`acceleration_traction`, `consistent_traction`)."""
+    per area times it (`acceleration_traction`, `consistent_traction`); an edge moment as couples on the nodes' rotations, spread over
+    its edges as an edge force is."""
     mesh = model.mesh
     nodal = np.zeros(mesh.nodes.shape)
     by_load = {}
     points = {}
+    couples, moments = None, {}
     for load in setup.loads:
         if load.kind == "point force":
             placed = _placed(model, setup, load.on[0], load.at_m, f"Load {load.id}'s point")
@@ -1555,6 +1568,16 @@ def applied_forces(model: PartModel, setup: Setup) -> Applied:
             for column, part in ((0, 1 / 6), (1, 4 / 6), (2, 1 / 6)):
                 np.add.at(nodal, segments[:, column], part * share)
             by_load[load.id] = load.force_N.copy()
+        elif load.kind == "edge moment":  # spread per unit length as an edge force is, onto the rotations (ADR-0193 amendment 3)
+            segments = np.vstack([model.edge_lines[pair] for pair in load.on])
+            lengths = np.linalg.norm(mesh.nodes[segments[:, 2]] - mesh.nodes[segments[:, 0]], axis=1)
+            share = load.moment_Nm[None, :] * (lengths / lengths.sum())[:, None]
+            if couples is None:
+                couples = np.zeros(mesh.nodes.shape)
+            for column, part in ((0, 1 / 6), (1, 4 / 6), (2, 1 / 6)):
+                np.add.at(couples, segments[:, column], part * share)
+            by_load[load.id] = np.zeros(3)
+            moments[load.id] = load.moment_Nm.copy()
         elif load.kind == "acceleration":
             traction = acceleration_traction(model, setup, load)
             nodal_now = consistent_traction(mesh, traction)
@@ -1568,7 +1591,7 @@ def applied_forces(model: PartModel, setup: Setup) -> Applied:
             signed[on] = -load.pressure_Pa if load.pushes_on == "side_a" else load.pressure_Pa
             nodal += consistent_pressure(mesh, signed)
             by_load[load.id] = nodal.sum(axis=0) - before
-    return Applied(nodal, by_load, points)
+    return Applied(nodal, by_load, points, couples, moments)
 
 
 def probe_places(model: PartModel, setup: Setup) -> dict[str, Placed]:
@@ -1808,6 +1831,9 @@ def write_deck(model: PartModel, setup: Setup, applied: Applied, plane: bool = T
         out += ["*BOUNDARY"] + [f"{name}, {d}, {d}, {_num(value)}" for name, d, value in moved]
     nodal = applied.nodal
     lines = [f"{n + 1}, {d + 1}, {_num(nodal[n, d])}" for n in range(nodal.shape[0]) for d in range(3) if nodal[n, d] != 0.0]
+    if applied.couples is not None:  # an edge moment's couples on the rotations, N mm (ADR-0193 amendment 3)
+        lines += [f"{n + 1}, {d + 4}, {_num(applied.couples[n, d] / MM)}" for n in range(nodal.shape[0]) for d in range(3)
+                  if applied.couples[n, d] != 0.0]
     if lines:
         out += ["*CLOAD"] + lines
     out += ["*NODE PRINT, NSET=NALL", "U"]
@@ -2231,7 +2257,8 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
             "no strength ratio",
         "edge_plies": edge_plies(model, setup, part_map) if axis is None else None,
         "supports": supports_out,
-        "loads": [{"id": load_id, "force_N": [_round(v) for v in force], **_where(applied.points.get(load_id))}
+        "loads": [{"id": load_id, "force_N": [_round(v) for v in force], **_where(applied.points.get(load_id)),
+                   **({"moment_N_mm": [_round(v / MM) for v in applied.moments[load_id]]} if load_id in applied.moments else {})}
                   for load_id, force in applied.by_load.items()],
         "probes": [{"id": probe.id, "name": probe.name, "wall": probe.wall, **_where(probed[probe.id]),
                     "displacement_mm": _mm_point(probed[probe.id].shape @ u[mesh.elements[probed[probe.id].element]])}
@@ -2459,7 +2486,9 @@ def support_reactions(model: PartModel, setup: Setup, applied: Applied, printed,
     centre = model.centre
     force_sum, force_scale = applied.nodal.sum(axis=0), float(np.abs(applied.nodal).sum())
     turning = np.cross(mesh.nodes - centre, applied.nodal)
-    moment_sum, moment_scale = turning.sum(axis=0), float(np.abs(turning).sum())
+    applied_couples = applied.couples if applied.couples is not None else np.zeros(mesh.nodes.shape)  # an edge moment's (am. 3)
+    moment_sum = turning.sum(axis=0) + applied_couples.sum(axis=0)
+    moment_scale = float(np.abs(turning).sum()) + float(np.abs(applied_couples).sum())
     out, apart, curved = [], 0.0, False
     printed_sum = applied.nodal.sum(axis=0)
     for k, support in enumerate(setup.supports, start=1):
@@ -2472,7 +2501,7 @@ def support_reactions(model: PartModel, setup: Setup, applied: Applied, printed,
         rf = dict(zip((block.ids[:, 0] - 1).tolist(), values))
         reaction = np.array([expanded[n][0] - applied.nodal[n] for n in mine])  # the force the elements need at the support's nodes,
         # less the loads put straight onto them, which never pass through the elements
-        couples = np.array([expanded[n][1] for n in mine])
+        couples = np.array([expanded[n][1] - applied_couples[n] for n in mine])
         printed_sum = printed_sum + sum(rf[n] - applied.nodal[n] for n in mine)
         for n in mine:
             gap = float(np.abs(expanded[n][0] - rf[n]).max()) / max(expanded[n][2], 1e-300)
