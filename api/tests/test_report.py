@@ -249,9 +249,7 @@ def test_the_verdict_may_be_quoted_as_it_is_written_and_a_negative_margin_given_
     (lambda raw: raw["sections"].pop(), "a report has problem, method, results, checks, limits"),
     (lambda raw: raw["sections"][1].update(theory=[]), "the method rests on 0 theory sections"),
     (lambda raw: raw["sections"][1].update(theory=["engine:1-unknown"]), "names theory not on offer: engine:1-unknown"),
-    (lambda raw: raw["sections"][3].update(theory=["engine:5-failure"]), "“Checks” names theory; only the method does"),
     (lambda raw: raw["sections"][2]["rows"].remove("fe_lowest_hand"), "the results leave out fe_lowest_hand"),
-    (lambda raw: raw["sections"][3]["rows"].append("mass"), "shows a row shown already: mass"),
     (lambda raw: raw["sections"][3]["rows"].append("weight"), "shows rows the record does not hold: weight"),
     (lambda raw: raw["sections"][0]["paragraphs"].extend(["A.", "B.", "C."]), "“The problem” has 4 paragraphs"),
     (lambda raw: raw["sections"][0]["paragraphs"].append("x " * 400), "longer than 600 characters"),
@@ -263,10 +261,28 @@ def test_a_report_shaped_wrong_is_refused_by_what_is_wrong(checked, change, reas
     assert not made.ok and any(reason in r for r in made.reasons), made.reasons
 
 
-def test_a_report_is_shown_with_the_verdict_the_equations_and_the_values_as_the_record_holds_them(checked):
+def test_a_row_shown_twice_and_theory_outside_the_method_are_taken_out_not_refused(checked):
+    """The bank's second real-model run (2026-12-08): every first report was refused for one of these, which code can settle itself."""
+    raw = good(checked)
+    raw["sections"][0]["rows"] += ["lowest_margin", "half_span"]  # a key result shown in the problem too, and a row twice in one table
+    raw["sections"][3].update(theory=["engine:5-failure"], rows=[*raw["sections"][3]["rows"], "mass", "fe_root"])
+    raw["sections"][4].update(theory=["engine:13-wing-section"], rows=["fe_root", "half_span", "rules_not_met"])
+    made = report.check_report(raw, checked)
+    assert made.ok, made.reasons
+    problem, method, results, checks, limits = made.sections
+    assert problem["rows"].count("half_span") == 1 and "lowest_margin" not in problem["rows"] and "lowest_margin" in results["rows"]
+    assert "mass" not in checks["rows"] and checks["theory"] == [] and limits["theory"] == [] and method["theory"] == list(TEMPLATE_THEORY)
+    assert "fe_root" in checks["rows"] and limits["rows"] == ["rules_not_met"], "shown where its part is, else where first shown"
+    raw["sections"][3]["rows"].append("weight")
+    assert "shows rows the record does not hold: weight" in " ".join(report.check_report(raw, checked).reasons)
+
+
+def test_a_report_is_shown_with_the_verdict_the_limits_the_equations_and_the_values_as_the_record_holds_them(checked):
     shown = report.shown(checked, report.check_report(good(checked), checked).sections)
     assert [s["heading"] for s in shown] == [heading for _, heading in report.SECTIONS]
     assert shown[2]["verdict"] == list(checked.verdict) and all(s["verdict"] == [] for s in shown if s["key"] != "results")
+    assert shown[4]["stated"] == list(checked.limits) and all(s["stated"] == [] for s in shown if s["key"] != "limits")
+    assert report.shown(checked, report.template_report(checked))[4]["stated"] == list(checked.limits), "the template's too"
     failure = next(t for t in shown[1]["theory"] if t["id"] == "engine:5-failure")
     assert failure["equations"] == report.equations(report.section("engine:5-failure")) and failure["cited"] == "Laminate theory, 5. Failure"
     assert shown[2]["rows"][0] == {"id": "lowest_margin", "label": "Lowest margin at ultimate load, by hand", "value": "+0.061", "unit": ""}
@@ -337,7 +353,7 @@ def test_with_no_model_the_templates_report_is_kept_listed_and_read_as_it_was_wr
     assert (body["writer"], body["model"], body["withheld"], body["kind"], body["project"]) == ("template", None, False, "wing", pid)
     assert asked.headers[RUN_ID_HEADER] == body["run_id"]
     assert [s["key"] for s in body["sections"]] == list(report.KEYS)
-    assert body["sections"][2]["verdict"][0].startswith("Passes the ") and body["sections"][4]["paragraphs"][0].startswith("No finite element check")
+    assert body["sections"][2]["verdict"][0].startswith("Passes the ") and body["sections"][4]["stated"][0].startswith("No finite element check")
     assert body["agent_version"] == specialists.agent("report").version and len(body["record_sha256"]) == 64
     assert body["runs"] == [{"what": "hand calculation", "engine_version": body["runs"][0]["engine_version"]}]
     listed = client.get(f"/v1/projects/{pid}/reports").json()

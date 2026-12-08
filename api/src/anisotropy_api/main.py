@@ -4127,7 +4127,7 @@ def _report_record(request: Request, engine, row) -> report_agent.Record:
 
 def _report_output(kept) -> ReportOutput:
     """A kept report as a page shows it: its sections as they were written (`report.shown`), never filled again."""
-    sections = [ReportSection(key=s["key"], heading=s["heading"], verdict=s["verdict"], paragraphs=s["paragraphs"],
+    sections = [ReportSection(key=s["key"], heading=s["heading"], verdict=s["verdict"], stated=s.get("stated", []), paragraphs=s["paragraphs"],
                               theory=[ReportTheory(**t) for t in s["theory"]], rows=[ReportRow(**r) for r in s["rows"]])
                 for s in kept.sections]
     return ReportOutput(id=str(kept.id), project=str(kept.project_id), kind=kept.kind, title=kept.title, written_at=kept.created_at.isoformat(),
