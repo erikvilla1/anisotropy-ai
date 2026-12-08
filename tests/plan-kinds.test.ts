@@ -195,3 +195,23 @@ test("a repair's plan is asked with the repair the page holds, read, approved wi
     globalThis.fetch = original;
   }
 });
+
+test("a repair's sentence of several cases asks its next case with the cases done (ADR-0144 amendment 7)", async () => {
+  const cases = ["a. shear modulus 150 ksi and shear strength 6 ksi", "b. shear modulus 260 ksi and shear strength 8 ksi"];
+  const calls: { url: string; init: RequestInit }[] = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    calls.push({ url, init });
+    return new Response(JSON.stringify({ ...planner("repair-plan-answered"), cases, case: cases[1] }), { status: 200, headers: { "Content-Type": "application/json" } });
+  }) as typeof fetch;
+  try {
+    const repair = { title: "a repair" } as unknown as RepairDescription;
+    const plan = await askRepairPlan("http://api.test", "two adhesives, one at a time", repair, undefined, [cases[0]]);
+    assert.deepEqual(JSON.parse(String(calls[0].init.body)), { ask: "two adhesives, one at a time", repair, cases_done: [cases[0]] });
+    assert.deepEqual([plan.cases, plan.case], [cases, cases[1]]);
+    await askRepairPlan("http://api.test", "one case", repair);
+    assert.deepEqual(JSON.parse(String(calls[1].init.body)), { ask: "one case", repair }, "no cases_done for a sentence of one case");
+  } finally {
+    globalThis.fetch = original;
+  }
+});

@@ -3923,7 +3923,8 @@ def plan_a_repair(problem: RepairPlanRequest, actor: Actor, request: Request, re
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             raise HTTPException(status_code=422, detail=str(exc) or exc.__class__.__name__) from exc
         return _plan_and_keep(request, actor, engine, problem.ask, kind="repair", project_id=None, base=planner_kinds.repair_digest(repair),
-                              make=lambda assistant: planner_kinds.make_repair_plan(assistant, problem.ask, repair, calls), calls=calls)
+                              make=lambda assistant: planner_kinds.make_repair_plan(assistant, problem.ask, repair, calls, problem.cases_done),
+                              calls=calls)
 
     return _deliver(request, response, actor, problem, compute, llm_of=_plan_llm, calls=calls, endpoint=REPAIR_PLANS)
 

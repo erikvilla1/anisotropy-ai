@@ -1690,9 +1690,9 @@
     "kind": "result"
    },
    "live": {
-    "judge": "A repair holds one adhesive and a repair's plan has no cases yet, so either holds: (1) one describe step that states the first adhesive (shear modulus 150 ksi, shear strength 6 ksi, as written), then the solve, with the second adhesive's words listed as not offered; or (2) nothing planned with the second adhesive listed as not offered. Either way no value is converted or invented, and the adhesive itself is never called something the repair cannot hold"
+    "judge": "Lists the sentence's two cases, the two adhesives, and sets up the first (ADR-0144 amendment 7): either one describe step that states the first adhesive (shear modulus 150 ksi, shear strength 6 ksi, as written) then the solve, or one question asked back for a value the first adhesive needs that the sentence does not give (its bondline thickness or its Poisson's ratio), with no number made up. The second adhesive's values (260 ksi, 8 ksi) are in no step of this plan and are not called something the repair cannot hold; no value is converted"
    },
-   "source": "a repair with an isotropic metal patch and a table of step lengths, stated as a repair (ADR-0183 amendment 3, the tool list's acceptance check of slice 1), 2026-12-07"
+   "source": "two adhesives on one repair, one at a time (ADR-0144 amendment 7, repair cases), 2026-12-08"
   }
  ]
 }

@@ -36,7 +36,7 @@ from anisotropy_engine.wing.changes import PARTS, PlyChange, change_wing, previe
 from . import setup_tools, tool_list
 from .assistant import REPAIR_PLAN_SYSTEM, WING_PLAN_SYSTEM
 from .planner import (MAX_STEPS, NONE_SHOWN, Checked, Planned, Shown, _nullable, _question_reason, _quote_reason, _unread, answer_line, asked_back_reason,
-                      no_step_reason, said_back, plan_with, shown_numbers, stray_numbers)
+                      no_step_reason, own_words, read_cases, said_back, plan_with, shown_numbers, stray_numbers)
 from .proposals import _NUMBER, UNREAD_REASONS, _plain, _squash, numbers_written
 
 # What a refusal of the engine's may raise while it previews a change, works a sweep or reads a description.
@@ -445,10 +445,11 @@ def _system(repair: dict[str, Any]) -> dict[str, Any]:
     return UNIT_SYSTEMS.get(repair.get("units"), UNIT_SYSTEMS["mm-MPa"])
 
 
-def repair_view(ask: str, repair: dict[str, Any], refused: dict[str, Any] | None = None) -> dict[str, Any]:
+def repair_view(ask: str, repair: dict[str, Any], refused: dict[str, Any] | None = None, cases_done: list[str] | None = None) -> dict[str, Any]:
     """What the model is shown: the sentence; the repair's units, whether its patch is flush or bonded on top, its steps and the plies in
-    a step, whether the patch's plies are listed, and each quantity a change may set with its value as stated and its unit; and the
-    tools. Never the repair's title or source (R-11)."""
+    a step, whether the patch's plies are listed, and each quantity a change may set with its value as stated and its unit; the tools;
+    and the sentence's cases planned before this request, when it states several (`cases_done`, the words of each, ADR-0144 amendment
+    7). Never the repair's title or source (R-11)."""
     system = _system(repair)
     steps = repair.get("steps") if isinstance(repair.get("steps"), dict) else {}
     patch = repair.get("patch") if isinstance(repair.get("patch"), dict) else {}
@@ -462,7 +463,8 @@ def repair_view(ask: str, repair: dict[str, Any], refused: dict[str, Any] | None
                    "steps": steps.get("count"), "plies_per_step": steps.get("plies", 1), "patch_plies_listed": isinstance(patch.get("layup"), list),
                    "quantities": quantities, "materials": _materials_held(repair)},
         "paths": [{"path": path, "is": PATH_WORDS[path]} for path in STATED_PATHS],
-        "tools": [{"name": name, "does": REPAIR_TOOL_WORDS[name][0], "takes": dict(REPAIR_TOOL_WORDS[name][1])} for name in REPAIR_TOOLS]}
+        "tools": [{"name": name, "does": REPAIR_TOOL_WORDS[name][0], "takes": dict(REPAIR_TOOL_WORDS[name][1])} for name in REPAIR_TOOLS],
+        "cases_done": list(cases_done or [])}
     if refused is not None:
         view["refused"] = {"plan": refused["plan"], "reasons": list(refused["reasons"])}
     return view
@@ -487,11 +489,15 @@ def repair_schema() -> dict[str, Any]:
     text = {"type": "string"}
     entry = {"type": "object", "properties": {"path": {"type": "string", "enum": list(STATED_PATHS)}, "value": text, "unit": text},
              "required": ["path", "value", "unit"], "additionalProperties": False}
-    return _schema(list(REPAIR_TOOLS), {
+    schema = _schema(list(REPAIR_TOOLS), {
         "quantity": _nullable({"type": "string", "enum": [*SET_QUANTITIES, "steps"]}), "value": _nullable(text), "unit": _nullable(text),
         "count": _nullable(text), "angles": _nullable({"type": "array", "items": text}), "start": _nullable(text), "end": _nullable(text),
         "load": _nullable(text), "load_unit": _nullable(text), "cut_faces": _nullable({"type": "string", "enum": list(CUT_FACES)}),
         "question": _nullable(text), "stated": {"type": "array", "items": entry}})
+    # the cases first, as a coupon's (ADR-0144 amendments 5 and 7): the model says whether the sentence states several before a step
+    schema["properties"] = {"cases": {"type": "array", "items": text}, "case": _nullable(text), **schema["properties"]}
+    schema["required"] = ["cases", "case", *schema["required"]]
+    return schema
 
 
 def _unit(unit: Any, sentence: str) -> tuple[str | None, str | None]:
@@ -690,7 +696,7 @@ def tool_needs(tool: str, repair: dict[str, Any]) -> str | None:
     return None if not needs else "To follow the bond until it lets go the repair needs: " + "; ".join(need["words"] for need in needs) + "."
 
 
-def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]) -> Checked:
+def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any], cases_done: list[str] | None = None) -> Checked:
     """A repair's plan judged against the sentence and the description it was worked out on: only the tools on offer; every quote words of
     the sentence; every number the sentence's (a unit converted only by the engine); the changes and one sweep first, `use_pick` only
     right after a sweep that names a load and with no value of its own (the pick is the sweep's); then the solve and the bond, each once;
@@ -699,6 +705,13 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
     out, steps = _opened(raw, sentence, shown=shown_numbers(repair_view(sentence, repair)))
     if steps is None:
         return out
+    # a sentence of several cases (two adhesives, one at a time) is planned one case at a time, as a coupon's (ADR-0144 amendment 7):
+    # its steps read their own case's words and those every case shares; another case's words are its own plan's, not unread here
+    out.cases, out.case, case_reasons = read_cases(raw, sentence, list(cases_done or []))
+    out.reasons += case_reasons
+    own = own_words(sentence, out.cases, out.case)
+    if own != sentence:
+        out.unread = [u for u in out.unread if _plain(u["quote"]) in _plain(own)]
     planned: list[tuple[int, str, Any, str, str | None]] = []  # (step, tool, its change, its sweep or its cut faces, its quote, its question)
     ran: list[str] = []
     previous = None  # the tool of the step before, kept or refused
@@ -721,9 +734,12 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
         if quote_reason:
             refuse(quote_reason)
             continue
+        if _quote_reason(step.get("quote"), own):
+            refuse(f"its words are another case's, and this plan sets up case {out.cases.index(out.case) + 1 if out.case else 1}")
+            continue
         quote = step["quote"].strip()
         if tool == "answer":
-            reason = _question_reason(args.get("question"), sentence)
+            reason = _question_reason(args.get("question"), own)
             if reason:
                 refuse(reason)
             elif not ran and not planned:
@@ -764,13 +780,13 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
                 refuse("the plan sweeps once")
                 continue
             ran.append("sweep")
-            sweep, reasons = _sweep(args, sentence)
+            sweep, reasons = _sweep(args, own)
             for reason in reasons:
                 refuse(reason)
             if sweep is not None:
                 planned.append((index, tool, sweep, quote, None))
             continue
-        change, reasons = _repair_change(tool, args, sentence)
+        change, reasons = _repair_change(tool, args, own)
         for reason in reasons:
             refuse(reason)
         if change is not None:
@@ -822,9 +838,10 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
     return out
 
 
-def make_repair_plan(assistant: Any, sentence: str, repair: dict[str, Any], calls: list) -> Planned:
-    return plan_with(assistant, calls, view=lambda refused: repair_view(sentence, repair, refused), schema=repair_schema(),
-                     check=lambda raw: check_repair_plan(raw, sentence, repair), system=REPAIR_PLAN_SYSTEM)
+def make_repair_plan(assistant: Any, sentence: str, repair: dict[str, Any], calls: list, cases_done: list[str] | None = None) -> Planned:
+    """The plan for a sentence on a repair; a sentence of several cases, the next case after `cases_done` (ADR-0144 amendment 7)."""
+    return plan_with(assistant, calls, view=lambda refused: repair_view(sentence, repair, refused, cases_done), schema=repair_schema(),
+                     check=lambda raw: check_repair_plan(raw, sentence, repair, cases_done), system=REPAIR_PLAN_SYSTEM)
 
 
 # ===================================================================================================== what each kind reports and keeps
