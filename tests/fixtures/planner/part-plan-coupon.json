@@ -1,0 +1,46 @@
+{
+ "id": "5d1f2c3a-7777-4888-9999-000000000001",
+ "kind": "part",
+ "project": null,
+ "ask": "Pull the panel along its length to 50 MPa and give me the stress concentration factor at the hole",
+ "state": "proposed",
+ "steps": [
+  {
+   "n": 1,
+   "role": "Setup",
+   "tool": "coupon",
+   "line": "Open the panel as an open-hole tension coupon on the FEA page: 300 mm long along the pull, 60 mm wide, with its 10 mm hole at the centre. The coupon's assistant reads the rest of your message there",
+   "quote": "Pull the panel along its length",
+   "regions": [
+    "W1"
+   ],
+   "change": {
+    "action": "coupon",
+    "test": "open-hole tension",
+    "length_mm": 300.0,
+    "width_mm": 60.0,
+    "hole_diameter_mm": 10.0,
+    "says": "An open-hole tension coupon 300 mm long and 60 mm wide, with a 10 mm diameter hole at its centre, pulled along its length, with no tabs and no test standard"
+   },
+   "question": null,
+   "state": "planned",
+   "note": null
+  }
+ ],
+ "done": [],
+ "base": "74f4b7ff82f4bc7d0ca1ab0aea3a95f34b0d06598592e23c6bd3a4b99cc7cb58",
+ "question": null,
+ "unread": [],
+ "reason": null,
+ "writer": "anthropic",
+ "model": "the-model",
+ "job": null,
+ "version": null,
+ "requests_left": 29,
+ "created_at": "2026-11-26T09:00:00+00:00",
+ "approved_at": null,
+ "withheld": false,
+ "run_id": "5d1f2c3a-7777-4888-9999-000000000002",
+ "cases": [],
+ "case": null
+}
