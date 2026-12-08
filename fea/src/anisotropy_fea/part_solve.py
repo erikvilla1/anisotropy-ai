@@ -128,7 +128,7 @@ from .calculix import TWIN_MEMORY_FIT, CalculixError, parse_dat, run_calculix
 from .part_map import SCHEMA as MAP_SCHEMA
 from .part_map import TOUCH_MM
 from .part_setup import PartSetupRefused, check_part_setup
-from .mesh_quality import mesh_quality
+from .part_mesh_quality import mesh_quality
 from .plate_step import HEADER, NOT_READ, PlateStepRefused, _plain, _refuse_numbers
 from .wing_model import (
     ANGLE_STEP_DEG,

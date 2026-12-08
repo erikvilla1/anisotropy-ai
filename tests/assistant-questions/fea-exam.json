@@ -19,7 +19,7 @@
   "api/specialists/fea/skills/how-a-load-arrives.md",
   "scripts/make-fea-exam-fixtures.py",
   "fea/src/anisotropy_fea/part_mesh_study.py",
-  "fea/src/anisotropy_fea/mesh_quality.py"
+  "fea/src/anisotropy_fea/part_mesh_quality.py"
  ],
  "questions": [
   {

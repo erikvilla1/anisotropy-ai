@@ -11,7 +11,7 @@ import pytest
 
 
 from anisotropy_fea.calculix import find_ccx
-from anisotropy_fea.mesh_quality import ASPECT_RATIO_MOST, CORNER_ANGLE_LEAST, CORNER_ANGLE_MOST, measures, mesh_quality
+from anisotropy_fea.part_mesh_quality import ASPECT_RATIO_MOST, CORNER_ANGLE_LEAST, CORNER_ANGLE_MOST, measures, mesh_quality
 from anisotropy_fea.mesher import gmsh_available
 
 
