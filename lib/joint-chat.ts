@@ -11,7 +11,7 @@ export type JointRoute = (typeof JOINT_ROUTES)[number];
 /** What a question of the result asks: where the shear stress is largest, the elastic limit load, each adherend's force, or the answer whole. */
 export type JointQuestion = "peak" | "limit" | "forces" | "outside" | "whole";
 export type JointAsk = { route: JointRoute; text: string; asks?: JointQuestion };
-export type JointSaid = { kind: "answer" | "help"; heading: string; lines: string[]; asks?: JointQuestion };
+export type JointSaid = { kind: "answer" | "help" | "opened"; heading: string; lines: string[]; asks?: JointQuestion };
 
 const PEAK = /\b(?:peak|largest|highest|maximum|max|biggest|greatest)\b.*\b(?:shear|stress|tau)\b|\b(?:shear|stress|tau)\b.*\b(?:peak|largest|highest|maximum|max)\b|\bwhere\b.*\b(?:shear|stress|tau)\b/i;
 const LIMIT = /\belastic\b|\blimit\s+load\b|\bhow\s+much\s+(?:load|force)\b|\bwhat\s+load\b/i;
@@ -101,6 +101,11 @@ export function jointAnswer(asks: JointQuestion | undefined, report: JointReport
   return { kind: "answer", heading: jointHeadline(report), asks: "whole",
     lines: report.adhesives.map((a, i) => `${adhesiveName(a, i)}: ${adhesiveLine(a, report)}`) };
 }
+
+/** What the chat says under words that only asked for a bonded joint, carried from the page that opened this one (ADR-0124
+ * amendment 1): the page they opened is the answer. */
+export const JOINT_OPENED: JointSaid = { kind: "opened", heading: "Bonded joint",
+  lines: ["Say what to change in the joint shown here, or ask about it."] };
 
 /** What the chat says to a message it cannot read here: where a model reads, a sentence is planned; with none, the tree is where the
  * joint changes. */

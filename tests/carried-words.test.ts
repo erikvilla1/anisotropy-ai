@@ -42,6 +42,8 @@ const SENTENCES: { text: string; read: boolean }[] = [
   { text: "a bonded patch repair of a carbon skin, 4 steps of 12 mm, pulled at 300 N/mm", read: true },
   { text: "a scarf repair of a cracked carbon skin with a glass patch, find the bond shear", read: true },
   { text: "set up a patch repair", read: false },
+  { text: "two carbon adherends bonded in a stepped lap joint, 3 steps, pulled at 180 N/mm", read: true },
+  { text: "set up a bonded joint", read: false },
   { text: "Set up a step patch repair", read: false },
   { text: "ABD matrix of [0/45/-45/90]s", read: true },
   { text: "draw a part in CAD", read: true },
@@ -65,6 +67,12 @@ test("a sentence of a patch repair opened from the start box reaches the repair'
   const text = "a bonded patch repair of a carbon skin, 4 steps of 12 mm, pulled at 300 N/mm";
   assert.deepEqual(landings(text), [{ page: "repair", setUp: text, prompt: text }]);
   assert.deepEqual(landings("set up a patch repair"), [{ page: "repair", setUp: "set up a patch repair", prompt: "" }]); // heads the talk
+});
+
+test("a bonded joint opened from the start box takes its words to the joint's chat, through the FEA start (ADR-0184)", () => {
+  const text = "two carbon adherends bonded in a stepped lap joint, 3 steps, pulled at 180 N/mm";
+  assert.deepEqual(landings(text), [{ page: "joint", setUp: text, prompt: text }]);
+  assert.deepEqual(landings("set up a bonded joint"), [{ page: "joint", setUp: "set up a bonded joint", prompt: "" }]); // heads the talk
 });
 
 test("a wing opened from the start box takes its words to the wing's chat", () => {

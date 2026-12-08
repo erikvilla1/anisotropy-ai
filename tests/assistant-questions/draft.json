@@ -5,7 +5,8 @@
   "ADR-0163",
   "ADR-0144",
   "ADR-0149",
-  "ADR-0124"
+  "ADR-0124",
+  "ADR-0184"
  ],
  "watches": [
   "lib/draft.ts",
@@ -359,6 +360,19 @@
    "route": "workspace-pick",
    "answer": {
     "heading": "Which section should take this?"
+   }
+  },
+  {
+   "ask": "a titanium strap bonded to a carbon panel with a 3-step lap joint, 250 N/mm",
+   "kind": "change",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "workspace-open",
+   "answer": {
+    "heading": "Opens FEA",
+    "never": [
+     "A first draft"
+    ]
    }
   }
  ]
