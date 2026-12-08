@@ -40,7 +40,11 @@ KINDS = ("coupon", "plate", "wing", "repair")  # what a request is taken on toda
 PLANNER_OF = {"coupon": "coupon-plate", "plate": "coupon-plate", "wing": "wing", "repair": "repair", "part": "part", "joint": "joint"}
 # The read tools a stage of a read-only agent may run, by kind of project and then by agent: ids of the one tool list (ADR-0183),
 # each of the kind `reads`. A tool is here once the API can run it on the kept project with no input from a model (`main.STAGE_READERS`).
-READS: dict[str, dict[str, str]] = {"wing": {"optimization": "materials.suggest_wing_change"}}
+READS: dict[str, dict[str, str]] = {"wing": {"optimization": "materials.suggest_wing_change", "report": "report.write_report"}}
+# The read-only agents whose stage is the request's last (ADR-0192): a report tells what the stages before it did, so none comes after.
+LAST: frozenset[str] = frozenset({"report"})
+# The read tools that call the model, so a stage that runs one counts in the request's calls and cost, and is capped before it runs.
+CALLS_MODEL: frozenset[str] = frozenset({"report.write_report"})
 ACTIONS = ("go", "skip", "stop")
 CAPPED_CALLS = "this request reached the most steps of thinking one request may take"
 CAPPED_COST = "this request reached its cost limit"
@@ -197,6 +201,9 @@ def check_stages(raw: dict[str, Any], sentence: str, kind: str) -> Checked:
             found.reasons.append("stage 1 waits on a result, and no stage is before it")
         if from_result and reads:
             found.reasons.append(f"stage {n} only reads the project as it stands: it waits on no result")
+        last = [a for a in agents if a in LAST]
+        if last and n != len(listed):
+            found.reasons.append(f"stage {n} is {last[0]}'s, which comes last: it tells what the stages before it did")
         if not reads and not from_result and not words:
             found.reasons.append(f"stage {n} carries no words of the sentence and waits on no result, so it has nothing to do")
         if not reads and not from_result and before_works and not before_reads:
