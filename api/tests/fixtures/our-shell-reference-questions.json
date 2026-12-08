@@ -10,6 +10,7 @@
   {"question": "why has the displacement not settled?", "subject": "our-shell", "section": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-11-the-displacement-as-the-whole-mesh-is-refined"},
   {"question": "why is the displacement not known to better than how the corners are modelled?", "subject": "our-shell", "section": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-11-the-displacement-as-the-whole-mesh-is-refined"},
   {"question": "why does a joint between two walls hold the same at every mesh?", "subject": "our-shell", "section": "fea:19-our-shell-on-walls-in-space-19-3-the-drilling-rotation"},
+  {"question": "how firmly are rotations joined inside a curved wall?", "subject": "our-shell", "section": "fea:19-our-shell-on-walls-in-space-19-3-the-drilling-rotation"},
   {"question": "why does how the corners are built make a closed box's twist uncertain?", "subject": "our-shell", "section": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-11-the-displacement-as-the-whole-mesh-is-refined"},
   {"question": "why may the displacement read large where a wall curves tightly for its thickness?", "subject": "our-shell", "section": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-12-walls-that-curve-tightly-for-their-thickness"},
   {"question": "why is the lowest strength ratio at the root not known from this model?", "subject": "our-shell", "section": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-13-the-stress-at-a-clamped-edge"}
