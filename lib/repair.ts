@@ -477,9 +477,12 @@ export function repairVerdict(report: RepairReport, runs: { slice?: SliceReport 
     first = { load: answer.elastic_limit_load, text: "By hand, the adhesive reaches its elastic limit at ", after: ".", whole: false };
   }
   if (!first) return { lead: `${shown(load)} ${force} stated.`, text: "The adhesive states no strength, so no limit is given.", value: null, after: "", tone: "none" };
-  const elastic = load < first.load;
-  const lead = first.whole ? (elastic ? `Elastic at ${shown(load)} ${force}.` : `Past its first limit at ${shown(load)} ${force}.`)
-    : (elastic ? `The adhesive is elastic at ${shown(load)} ${force}.` : `The adhesive is past its elastic limit at ${shown(load)} ${force}.`);
+  // a load the same as the limit to the digits the card prints is at the limit: neither under it nor past it
+  const at = shown(load) === shown(first.load);
+  const elastic = load < first.load && !at;
+  const lead = first.whole ? (at ? `At its first limit at ${shown(load)} ${force}.` : elastic ? `Elastic at ${shown(load)} ${force}.` : `Past its first limit at ${shown(load)} ${force}.`)
+    : (at ? `The adhesive is at its elastic limit at ${shown(load)} ${force}.` : elastic ? `The adhesive is elastic at ${shown(load)} ${force}.`
+      : `The adhesive is past its elastic limit at ${shown(load)} ${force}.`);
   return { lead, text: first.text, value: `${shown(first.load)} ${force}`, after: first.after, tone: elastic ? "holds" : "past" };
 }
 

@@ -36,6 +36,8 @@ POINT = ("Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, push th
 OFF_PLANE = "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0 and push up with 50 N at x = 200 mm, y = 80 mm, z = 5 mm"
 
 # What a good model answers for each question of the bank (none where the server answers before any model is asked).
+SHEAR_ASK = ("Clamp the ends at x = 0 and x = 200 and lay the panel up [0/45/-45/90]s of a tape with E1 = 138 GPa, E2 = 9.0 GPa, "
+             "G12 = 5.5 GPa, G13 = 5.2 GPa, G23 = 3.2 GPa, nu12 = 0.3, 1.2 mm thick in total; press side A with 2 kPa and solve")
 ANSWERS: dict[str, dict | None] = {
     "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side and run "
     "the static check": plan(WING_LAYUP, ROOT, step("pressure", "put 0.5 kPa on the lower skin pushing on its outer side", **LOWER_SKIN),
@@ -148,6 +150,17 @@ ANSWERS: dict[str, dict | None] = {
              step("pressure", "press W1 on side A with 2 kPa at its middle, varying as sin(pi x/a) sin(pi y/b) to zero at the edges",
                   walls=["W1"], value="2", unit="kPa", side="side_a", distribution="sine"),
              step("solve", "then solve")),
+    # a material's transverse shear moduli, when written (ADR-0168 amendment 3)
+    SHEAR_ASK:
+        plan(step("hold", "Clamp the ends at x = 0 and x = 200", edges=["end-x-low", "end-x-high"], holds="clamped"),
+             step("material", "a tape with E1 = 138 GPa, E2 = 9.0 GPa, G12 = 5.5 GPa, G13 = 5.2 GPa, G23 = 3.2 GPa, nu12 = 0.3",
+                  quantities=[{"what": "E1", "text": "E1 = 138 GPa"}, {"what": "E2", "text": "E2 = 9.0 GPa"},
+                              {"what": "G12", "text": "G12 = 5.5 GPa"}, {"what": "G13", "text": "G13 = 5.2 GPa"},
+                              {"what": "G23", "text": "G23 = 3.2 GPa"}, {"what": "nu12", "text": "nu12 = 0.3"}]),
+             step("layup", "lay the panel up [0/45/-45/90]s of a tape", walls=["all"], material="stated", layup="[0/45/-45/90]s",
+                  quantities=[{"what": "total_thickness", "text": "1.2 mm thick in total"}]),
+             step("pressure", "press side A with 2 kPa", walls=["W1"], value="2", unit="kPa", side="side_a"),
+             step("solve", "solve")),
 }
 
 

@@ -62,7 +62,8 @@ How it is built (`solve_part`):
   each element. Every load is written to CalculiX as these
   nodal forces (`*CLOAD`), so the load solved is the load the answer states: CalculiX's own shell pressure (`*DLOAD` P) put 422.40 N
   on the example wing whose lower skin's 0.5 kPa makes 422.75 N over its mid-surface, and the answer balanced neither (ADR-0169).
-- The ply's out-of-plane constants follow the rule the wing uses (ADR-0090): E3 = E2, G13 = G12, G23 = E2 / 3, nu13 = nu23 = 0.
+- The ply's out-of-plane constants follow the rule the wing uses (ADR-0090): E3 = E2, G13 = G12, G23 = E2 / 3, nu13 = nu23 = 0; a
+  material of the setup's own that states G13 or G23 is solved with its own (`out_of_plane`, ADR-0168 amendment 3).
 - A sheet loaded in its plane (`membrane_axis`, ADR-0169 amendment 5) is solved as laminate theory takes it. The model says when it is
   one, never a name: every element lies in one plane across an axis of the drawing, every load is a force in that plane, and every
   region's plies read the same from either side. The one brick through the laminate that CalculiX makes of a composite shell lets plies
@@ -277,6 +278,14 @@ class Ply:
     lamina: Lamina
     angle_deg: float
     thickness_m: float
+    shear_moduli: tuple[float | None, float | None] = (None, None)  # G13 and G23, Pa, as the setup's own material states them
+
+
+def out_of_plane(ply: Ply) -> tuple[float, float]:
+    """A ply's transverse shear moduli G13 and G23, Pa: each as the setup's own material states it (ADR-0168 amendment 3), and
+    otherwise by the rule the wing uses (ADR-0090), G13 = G12 and G23 = E2 / 3."""
+    G13, G23 = ply.shear_moduli
+    return (ply.lamina.G12 if G13 is None else G13, ply.lamina.E2 / 3 if G23 is None else G23)
 
 
 @dataclass(frozen=True)
@@ -687,6 +696,7 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
     if not isinstance(setup, dict) or setup.get("schema") != SETUP_SCHEMA:
         raise PartSolveRefused(f"The setup is not a part setup ({SETUP_SCHEMA})")
     own: dict[str, Lamina] = {}
+    shear: dict[str, tuple[float | None, float | None]] = {}
     for k, stated in enumerate(setup.get("materials") or [], start=1):
         try:
             material = read_material(stated, k)
@@ -696,6 +706,7 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
         if isinstance(made, str):
             raise PartSolveRefused(f"Material {material.id} ({material.name}) cannot be a ply: {made}")
         own[material.id] = made.lamina
+        shear[material.id] = tuple(None if value is None else value * MPA for value in (material.G13_MPa, material.G23_MPa))
 
     regions, owner = [], {}
     for k, region in enumerate(_listed(setup, "regions")):
@@ -727,7 +738,7 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
                 thickness = _number(ply.get("thickness_mm"), f"{where}'s thickness")
                 if thickness <= 0:
                     raise PartSolveRefused(f"{where}'s thickness must be more than zero")
-                plies.append(Ply(material, own[material], angle, thickness * MM))
+                plies.append(Ply(material, own[material], angle, thickness * MM, shear[material]))
                 continue
             try:
                 record = find_dataset(material, dataset)
@@ -1680,13 +1691,15 @@ def write_deck(model: PartModel, setup: Setup, applied: Applied, plane: bool = T
     out.append("*ELEMENT, TYPE=S8R, ELSET=EALL")
     out += [f"{k + 1}, " + ", ".join(str(n + 1) for n in nodes) for k, nodes in enumerate(mesh.elements.tolist())]
     materials = material_names(setup)
-    out.append("** The ply's out-of-plane constants by the rule the wing uses (ADR-0090): E3 = E2, G13 = G12, G23 = E2 / 3, nu13 = nu23 = 0.")
+    out.append("** The ply's out-of-plane constants by the rule the wing uses (ADR-0090): E3 = E2, G13 = G12, G23 = E2 / 3, nu13 = nu23 = 0;"
+               " G13 and G23 as a material of the setup's own states them.")
     for key, name in materials.items():
-        lamina = next(ply.lamina for region in setup.regions for ply in region.plies if ply.material == key)
+        ply = next(ply for region in setup.regions for ply in region.plies if ply.material == key)
+        lamina, (G13, G23) = ply.lamina, out_of_plane(ply)
         out += [f"** {name}: the library's {key}", f"*MATERIAL, NAME={name}", "*ELASTIC, TYPE=ENGINEERING CONSTANTS",
                 ", ".join(_num(v) for v in (lamina.E1 / MPA, lamina.E2 / MPA, lamina.E2 / MPA, lamina.nu12, 0.0, 0.0, lamina.G12 / MPA,
-                                            lamina.G12 / MPA)),
-                f"{_num(lamina.E2 / 3 / MPA)}, 293."]
+                                            G13 / MPA)),
+                f"{_num(G23 / MPA)}, 293."]
     for group in model.groups:
         region = setup.regions[group.section]
         out.append(f"*ELSET, ELSET={group.name}")

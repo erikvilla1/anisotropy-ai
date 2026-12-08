@@ -104,7 +104,9 @@ export function setupRows(setup: PartSetup, check: PartCheck | null): SetupRows 
     loads: setup.loads.map((l) => ({ id: l.id, is: loadWords(l), on: l.on ? edgeList(l.on) : `${l.wall ?? "–"} at ${at(l.at_mm)}` })),
     probes: (setup.probes ?? []).map((p) => ({ id: p.id, on: `${p.wall} at ${at(p.at_mm)}` })),
     materials: (setup.materials ?? []).map((m) => ({ id: m.id, name: m.name,
-      constants: `E1 ${shown(m.E1_MPa, 4)} MPa, E2 ${shown(m.E2_MPa, 4)} MPa, G12 ${shown(m.G12_MPa, 4)} MPa, nu12 ${shown(m.nu12, 3)}; `
+      constants: `E1 ${shown(m.E1_MPa, 4)} MPa, E2 ${shown(m.E2_MPa, 4)} MPa, G12 ${shown(m.G12_MPa, 4)} MPa, nu12 ${shown(m.nu12, 3)}`
+        + (typeof m.G13_MPa === "number" ? `, G13 ${shown(m.G13_MPa, 4)} MPa` : "")
+        + (typeof m.G23_MPa === "number" ? `, G23 ${shown(m.G23_MPa, 4)} MPa` : "") + "; "
         + (m.strengths_MPa ? "strengths stated" : "no strengths, so no strength ratio") })),
     criterion: setup.criterion ? capital(criterionWords(setup.criterion))
       : check?.criterion ? `${capital(criterionWords(check.criterion))} (none stated)` : "None stated yet",
