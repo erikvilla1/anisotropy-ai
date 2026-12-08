@@ -132,7 +132,7 @@ from anisotropy_engine.rotation import stress_transformation
 from .calculix import TWIN_MEMORY_FIT, CalculixError, parse_dat, run_calculix
 from .part_map import SCHEMA as MAP_SCHEMA
 from .part_map import TOUCH_MM
-from .part_setup import FREEDOMS, HOLDS, TSAI_WU_NEEDS, PartSetupRefused, check_part_setup, held_freedoms
+from .part_setup import FREEDOMS, HOLDS, TSAI_WU_NEEDS, Adhesive, PartSetupRefused, check_part_setup, held_freedoms
 from .part_mesh_quality import mesh_quality
 from .plate_step import HEADER, NOT_READ, PlateStepRefused, _plain, _refuse_numbers
 from .wing_model import (
@@ -352,12 +352,14 @@ class PathLine:
 
 @dataclass(frozen=True)
 class Connection:
-    """Two walls bonded face to face (ADR-0204): `on`, bonded on `base`, its nodes tied to `base`'s elements under them."""
+    """Two walls bonded face to face (ADR-0204): `on`, bonded on `base`, its nodes tied to `base`'s elements under them, or glued to
+    them through `adhesive` where one is stated (amendment 1)."""
 
     id: str
     name: str | None
     base: str
     on: str
+    adhesive: Adhesive | None = None
 
 
 @dataclass(frozen=True)
@@ -398,8 +400,10 @@ class PartModel:
     pieces: tuple[Piece, ...] = ()  # the pieces the surfaces were cut for
     refine: tuple[Refine, ...] = ()  # where the mesh was made finer
     connections: tuple[Connection, ...] = ()  # the walls bonded face to face it was meshed for (ADR-0204)
-    ties: tuple = ()  # facet_shell.Tie: each node of a wall bonded on, tied to the element under it (`bonded_ties`)
+    ties: tuple = ()  # facet_shell.Tie: each node of a wall bonded on rigidly, tied to the element under it (`bonded_ties`)
     bonds: dict = field(default_factory=dict)  # each connection's id: {"overlap_mm2", "tied_nodes", "alike"} (`bonded_ties`)
+    glued: tuple = ()  # facet_shell.Glued: each node of a wall bonded on through an adhesive, glued to the element under it
+    # (`adhesive_layers`, ADR-0204 amendment 1); its connection's bonds entry holds its "layer", the slice of them that are its
 
 
 # ------------------------------------------------------------------------------------------------------------------------- the solve
@@ -1003,7 +1007,7 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
             raise PartSolveRefused(str(refused)) from None
         if read.base not in walls or read.on not in walls:
             raise PartSolveRefused(f"Connection {read.id} names a wall the map does not hold")
-        connections.append(Connection(id=read.id, name=read.name, base=read.base, on=read.on))
+        connections.append(Connection(id=read.id, name=read.name, base=read.base, on=read.on, adhesive=read.adhesive))
     return Setup(tuple(regions), tuple(supports), tuple(loads), criterion, tuple(probes), tuple(pieces.values()), tuple(refine),
                  tuple(paths), elements, analysis, int(modes), f12_star, tuple(connections))
 
@@ -1284,10 +1288,13 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
     normals /= np.linalg.norm(normals, axis=1)[:, None]
     groups, group_of = orientation_groups(normals, region_of, wall_of, setup.regions)
     ties, bonds = bonded_ties(mesh.nodes, mesh.elements[:, :4], wall_of, walls, setup.connections)
+    thickness_of = {wall: region.thickness_m for region in setup.regions for wall in region.walls}
+    ties, glued = adhesive_layers(mesh.nodes, mesh.elements[:, :4], wall_of, ties, bonds, setup.connections, thickness_of)
     return PartModel(mesh=mesh, wall_of=wall_of, region_of=region_of, group_of=group_of, groups=groups, normals=normals,
                      edge_lines=edge_lines, element_size_mm=float(element_size_mm), size_rule=size_rule,
                      centre=mesh.nodes.mean(axis=0), holes=holes, round_a_hole=int(round_a_hole), layered=bool(layered),
-                     pieces=used_pieces, refine=setup.refine, connections=setup.connections, ties=ties, bonds=bonds)
+                     pieces=used_pieces, refine=setup.refine, connections=setup.connections, ties=ties, bonds=bonds,
+                     glued=glued)
 
 
 def bonds_answer(model: PartModel) -> dict:
@@ -1302,13 +1309,20 @@ def bonds_answer(model: PartModel) -> dict:
         laid = "node over node" if bond["alike"] else "on its elements, the two meshed apart"
         free = (f" Its {bond['free_nodes']} nodes past {connection.base}'s edges or over its holes are not bonded."
                 if bond.get("free_nodes") else "")
+        glue = connection.adhesive
+        if glue is None:
+            says = (f"{connection.on} is bonded on {connection.base} over {bond['overlap_mm2']:,.0f} mm2, rigidly: its {bond['tied_nodes']} "
+                    f"nodes over it move with {connection.base}'s under them, {laid}, as a tie of two shells does.{free} Where the bond "
+                    "ends the stress is not known from one mesh: a rigid bond passes the load across there in a peak an adhesive's give "
+                    "would spread")
+        else:
+            says = (f"{connection.on} is bonded on {connection.base} over {bond['overlap_mm2']:,.0f} mm2 through {glue.name or 'its adhesive'}, "
+                    f"{glue.thickness_mm:g} mm thick: its {bond['tied_nodes']} nodes over it are held to {connection.base}'s under them, "
+                    f"{laid}, by the layer's stiffness in shear and in peel, as a cohesive layer of two shells does.{free}")
         out.append({"id": connection.id, "name": connection.name, "is": "bonded", "walls": [connection.base, connection.on],
                     "bonded_mm2": _round(bond["overlap_mm2"]), "tied_nodes": bond["tied_nodes"], "free_nodes": bond["free_nodes"],
-                    "meshed_alike": bond["alike"],
-                    "says": f"{connection.on} is bonded on {connection.base} over {bond['overlap_mm2']:,.0f} mm2, rigidly: its "
-                            f"{bond['tied_nodes']} nodes over it move with {connection.base}'s under them, {laid}, as a tie of two "
-                            f"shells does.{free} Where the bond ends the stress is not known from one mesh: a rigid bond passes the load across "
-                            "there in a peak an adhesive's give would spread"})
+                    "meshed_alike": bond["alike"], **({"through": "adhesive"} if glue is not None else {"through": "rigid tie"}),
+                    "says": says})
     return {"connections": out}
 
 
@@ -1408,8 +1422,46 @@ def bonded_ties(nodes_m: np.ndarray, corners: np.ndarray, wall_of: np.ndarray, w
         X_on = nodes_m[corners[over]]
         area = float(np.linalg.norm(np.cross(X_on[:, 2] - X_on[:, 0], X_on[:, 3] - X_on[:, 1]), axis=1).sum() / 2) if over else 0.0
         bonds[connection.id] = {"overlap_mm2": area / MM**2, "tied_nodes": len(tied), "alike": alike == len(tied),
-                                "free_nodes": int(len(nodes) - len(tied))}
+                                "free_nodes": int(len(nodes) - len(tied)), "ties": (first, len(ties))}
     return tuple(ties), bonds
+
+
+def adhesive_layers(nodes_m: np.ndarray, corners: np.ndarray, wall_of: np.ndarray, ties: tuple, bonds: dict,
+                    connections: tuple[Connection, ...], thickness_of: dict[str, float]) -> tuple[tuple, tuple]:
+    """The ties of each pair bonded through an adhesive (ADR-0204 amendment 1) as `facet_shell.Glued`: the same node over the same
+    element, its normal from the wall under it toward the node, the levers from each mid-surface to the layer's middle (half the
+    wall's thickness and half the layer's), the node's share of the area bonded (a fourth of each of its wall's elements bonded all
+    round) and the layer's stiffness per area. Answers the rigid ties left and the glued nodes, and puts each connection's slice of
+    them in its bonds entry as "layer"."""
+    from .facet_shell import Glued
+
+    layered = [c for c in connections if c.adhesive is not None]
+    if not layered:
+        return ties, ()
+    glue_slices = {c.id: bonds[c.id]["ties"] for c in layered}
+    rigid = tuple(tie for k, tie in enumerate(ties) if not any(a <= k < b for a, b in glue_slices.values()))
+    glued = []
+    for connection in layered:
+        wall = connection.on
+        mine = ties[slice(*glue_slices[connection.id])]
+        tied = {tie.node for tie in mine}
+        share = np.zeros(nodes_m.shape[0])
+        for e in np.flatnonzero(wall_of == wall):
+            if tied.issuperset(corners[e].tolist()):
+                X = nodes_m[corners[e]]
+                share[corners[e]] += np.linalg.norm(np.cross(X[2] - X[0], X[3] - X[1])) / 8
+        shear, peel = connection.adhesive.stiffness_pa_m()
+        layer = connection.adhesive.thickness_mm * MM
+        first = len(glued)
+        for tie in mine:
+            if share[tie.node] <= 0.0:  # a node bonded by no element of its own, at a corner of a hole's outline: nothing to hold
+                continue
+            offset = np.asarray(tie.offset, dtype=float)
+            glued.append(Glued(tie.node, tie.masters, tie.weights, tuple(offset / np.linalg.norm(offset)),
+                               (thickness_of[connection.base] + layer) / 2, (thickness_of[wall] + layer) / 2, float(share[tie.node]),
+                               shear, peel))
+        bonds[connection.id]["layer"] = (first, len(glued))
+    return rigid, tuple(glued)
 
 
 def _inverse_bilinear(corners: np.ndarray, point: np.ndarray) -> tuple[float, float]:
@@ -1986,6 +2038,7 @@ def held_sets(hold: np.ndarray) -> list[tuple[str, np.ndarray, list[tuple[int, i
     return out
 
 
+ADHESIVE_BRICK = "C3D20"  # the twin's brick through an adhesive layer (ADR-0204 amendment 1)
 TIE_TOLERANCE = 0.1  # of the gap between bonded walls' planes: their shells' faces meet within it, as the check lets them be drawn
 
 
@@ -1996,7 +2049,8 @@ def tie_lines(model: PartModel, setup: Setup) -> list[str]:
     the gap)."""
     out: list[str] = []
     corners = model.mesh.elements[:, :4]
-    under_nodes = {node for tie in model.ties for node, weight in zip(tie.masters, tie.weights, strict=True) if weight > 0}
+    under_nodes = {node for tie in (*model.ties, *model.glued) for node, weight in zip(tie.masters, tie.weights, strict=True) if weight > 0}
+    next_node, next_element = model.mesh.nodes.shape[0] + 1, model.mesh.elements.shape[0] + 1
     for k, connection in enumerate(setup.connections, start=1):
         base = np.flatnonzero(model.wall_of == connection.base)
         on = np.flatnonzero(model.wall_of == connection.on)
@@ -2004,12 +2058,71 @@ def tie_lines(model: PartModel, setup: Setup) -> list[str]:
         toward = float((model.mesh.nodes[corners[on]].mean(axis=(0, 1)) - model.mesh.nodes[corners[base]].mean(axis=(0, 1))) @ normal)
         direction = normal * np.sign(toward)
         under = [e for e in base if under_nodes.intersection(corners[e].tolist())]
-        out += [f"** Bond {connection.id}: {connection.on} tied on {connection.base} (ADR-0204)", f"*SURFACE, NAME=UNDER{k}, TYPE=ELEMENT"]
+        out += [f"** Bond {connection.id}: {connection.on} {'tied' if connection.adhesive is None else 'glued'} on {connection.base} (ADR-0204)",
+                f"*SURFACE, NAME=UNDER{k}, TYPE=ELEMENT"]
         out += [f"{e + 1}, {'S2' if model.normals[e] @ direction > 0 else 'S1'}" for e in under]
         out += [f"*SURFACE, NAME=BONDED{k}, TYPE=ELEMENT"]
         out += [f"{e + 1}, {'S1' if model.normals[e] @ direction > 0 else 'S2'}" for e in on]
-        out += [f"*TIE, NAME=BOND{k}, POSITION TOLERANCE={_num(TIE_TOLERANCE * abs(toward) / MM)}", f"BONDED{k}, UNDER{k}"]
+        if connection.adhesive is None:
+            out += [f"*TIE, NAME=BOND{k}, POSITION TOLERANCE={_num(TIE_TOLERANCE * abs(toward) / MM)}", f"BONDED{k}, UNDER{k}"]
+            continue
+        lines, next_node, next_element = adhesive_brick_lines(model, connection, k, on, direction, next_node, next_element)
+        out += lines
     return out
+
+
+def adhesive_brick_lines(model: PartModel, connection: Connection, k: int, on: np.ndarray, direction: np.ndarray, next_node: int,
+                         next_element: int) -> tuple[list[str], int, int]:
+    """An adhesive layer as CalculiX solves it for the twin (ADR-0204 amendment 1): one twenty-node brick (`ADHESIVE_BRICK`) through
+    the layer's thickness under each element of the wall bonded on that the layer holds all round, between the two walls' faces, its
+    isotropic adhesive of modulus 2 G (1 + nu), and its two faces' nodes tied to the faces of the two walls' shells (`*TIE`, the
+    bricks' nodes the slaves; one node a line, as CalculiX reads a node surface). The brick's faces are quadratic as the shells' are:
+    eight-node bricks tied to them hold the layer too stiff where the shells curve between their nodes, and come to ours only on a
+    mesh four times finer (fea/tests/test_part_glued.py). The layer's mass is left out, as our shell leaves it out (a density of almost
+    nothing, which a frequency step needs)."""
+    glue = connection.adhesive
+    layer = model.glued[slice(*model.bonds[connection.id]["layer"])]
+    elements = model.mesh.elements
+    t = glue.thickness_mm * MM
+    n = np.asarray(layer[0].normal, dtype=float)
+    own = layer[0].own_half
+    glued = {g.node for g in layer}
+    places: dict[tuple[int, str], int] = {}
+    rows: list[str] = []
+
+    def node(mesh_node: int, where: str) -> int:
+        nonlocal next_node
+        if (mesh_node, where) not in places:
+            lever = {"top": own - t / 2, "middle": own, "bottom": own + t / 2}[where]
+            places[(mesh_node, where)] = next_node
+            rows.append(f"{next_node}, " + ", ".join(_num(v / MM) for v in model.mesh.nodes[mesh_node] - n * lever))
+            next_node += 1
+        return places[(mesh_node, where)]
+
+    bricks = []
+    for e in on:
+        corners, middles = elements[e, :4].tolist(), elements[e, 4:8].tolist()  # middles: of sides 1-2, 2-3, 3-4, 4-1
+        if not glued.issuperset(corners):
+            continue
+        if model.normals[e] @ direction < 0:  # counterclockwise seen from the bonded wall, so the bottom face's nodes come first
+            corners, middles = corners[::-1], [middles[2], middles[1], middles[0], middles[3]]
+        labels = ([node(c, "bottom") for c in corners] + [node(c, "top") for c in corners] + [node(m, "bottom") for m in middles]
+                  + [node(m, "top") for m in middles] + [node(c, "middle") for c in corners])
+        bricks.append(f"{next_element}, " + ", ".join(str(v) for v in labels[:15]) + ",")
+        bricks.append(", ".join(str(v) for v in labels[15:]))
+        next_element += 1
+    top = sorted(label for (_, where), label in places.items() if where == "top")
+    bottom = sorted(label for (_, where), label in places.items() if where == "bottom")
+    E = 2 * glue.shear_modulus_mpa * (1 + glue.poisson_ratio)
+    tolerance = _num(TIE_TOLERANCE * t / MM)
+    lines = ["*NODE", *rows, f"*ELEMENT, TYPE={ADHESIVE_BRICK}, ELSET=GLUE{k}", *bricks,
+             f"*MATERIAL, NAME=ADHESIVE{k}", "*ELASTIC", f"{_num(E)}, {_num(glue.poisson_ratio)}", "*DENSITY", "1e-15",
+             f"*SOLID SECTION, ELSET=GLUE{k}, MATERIAL=ADHESIVE{k}",
+             f"*SURFACE, NAME=GLUETOP{k}, TYPE=NODE", *(str(v) for v in top),
+             f"*SURFACE, NAME=GLUEBOTTOM{k}, TYPE=NODE", *(str(v) for v in bottom),
+             f"*TIE, NAME=GLUEON{k}, POSITION TOLERANCE={tolerance}", f"GLUETOP{k}, BONDED{k}",
+             f"*TIE, NAME=GLUEUNDER{k}, POSITION TOLERANCE={tolerance}", f"GLUEBOTTOM{k}, UNDER{k}"]
+    return lines, next_node, next_element
 
 
 def membrane_axis(model: PartModel, setup: Setup) -> int | None:
@@ -2651,6 +2764,8 @@ def singular_places(model: PartModel, setup: Setup, part_map: dict) -> tuple[np.
     tied = np.zeros(mesh.nodes.shape[0], dtype=bool)
     tied[[tie.node for tie in model.ties]] = True
     for connection in setup.connections:  # the tied nodes on the bonded wall's outline or beside a node left free
+        if connection.adhesive is not None:  # an adhesive's give spreads the load over a length (ADR-0204 amendment 1): no peak
+            continue
         own = corners[model.wall_of == connection.on]
         sides = np.sort(np.stack([own, np.roll(own, -1, axis=1)], axis=2).reshape(-1, 2), axis=1)
         unique, count = np.unique(sides, axis=0, return_counts=True)

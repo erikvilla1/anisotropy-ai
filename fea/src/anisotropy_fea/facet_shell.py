@@ -152,6 +152,82 @@ def tie_transform(node_count: int, ties: Sequence[Tie]) -> tuple[csr_matrix, np.
     return T, kept
 
 
+@dataclass(frozen=True)
+class Glued:
+    """A node of a wall bonded on another through an adhesive layer (F5b): the node, the element under it (its four corner nodes and
+    their bilinear weights at the node's foot), the unit normal from the wall under it toward the node, the levers from each wall's
+    mid-surface to the layer's middle (half the wall's thickness and half the layer's, m), the node's share of the bonded area (m^2)
+    and the layer's stiffness per area across it in shear, G / t, and in peel, E / t (Pa/m). The layer is springs between its two
+    faces: it passes a stress proportional to their move apart, shear along them and peel across. Each face is carried to the
+    layer's middle with its wall's turn, so the two points are one point before the load and a rigid motion moves them apart by
+    nothing; the layer's shear strain is their move apart over t, its own turn included."""
+
+    node: int
+    masters: tuple[int, int, int, int]
+    weights: tuple[float, float, float, float]
+    normal: tuple[float, float, float]
+    under_half: float
+    own_half: float
+    area: float
+    shear: float
+    peel: float
+
+
+def _skew(r: np.ndarray) -> np.ndarray:
+    """The matrix of r x: skew(r) a = r x a."""
+    return np.array([[0.0, -r[2], r[1]], [r[2], 0.0, -r[0]], [-r[1], r[0], 0.0]])
+
+
+def glue_rows(glued: Glued) -> tuple[np.ndarray, np.ndarray]:
+    """The move apart of a glued node's two faces, delta = B q (3 by 30), and the dofs of q: the node's six, then each corner's six.
+    A point at a lever r from a mid-surface node moves as u + theta x r = u - skew(r) theta, so delta is the layer's middle carried
+    from the bonded wall (lever -own_half along the normal) less the same point carried from the wall under it (lever under_half)."""
+    n = np.asarray(glued.normal, dtype=float)
+    B = np.zeros((3, 30))
+    B[:, 0:3] = np.eye(3)
+    B[:, 3:6] = -_skew(-glued.own_half * n)
+    lever = -_skew(glued.under_half * n)
+    for k, weight in enumerate(glued.weights):
+        B[:, 6 + 6 * k: 9 + 6 * k] = -weight * np.eye(3)
+        B[:, 9 + 6 * k: 12 + 6 * k] = -weight * lever
+    dofs = np.concatenate([DOFS * glued.node + np.arange(DOFS)] + [DOFS * m + np.arange(DOFS) for m in glued.masters])
+    return B, dofs
+
+
+def glue_stiffness(glued: Glued) -> np.ndarray:
+    """The layer's stiffness per area at a node in the global axes: G / t along the faces, E / t across them (3 by 3, Pa/m)."""
+    n = np.asarray(glued.normal, dtype=float)
+    across = np.outer(n, n)
+    return glued.shear * (np.eye(3) - across) + glued.peel * across
+
+
+def assemble_glue(node_count: int, glued: Sequence[Glued]) -> csr_matrix:
+    """The adhesive layer's stiffness (6 n by 6 n): each glued node's B' (area k) B, the springs between its face and the face under
+    it."""
+    size = DOFS * node_count
+    rows, cols, values = [], [], []
+    for one in glued:
+        B, dofs = glue_rows(one)
+        K = one.area * B.T @ glue_stiffness(one) @ B
+        rows.append(np.repeat(dofs, dofs.size))
+        cols.append(np.tile(dofs, dofs.size))
+        values.append(K.ravel())
+    if not glued:
+        return csr_matrix((size, size))
+    return coo_matrix((np.concatenate(values), (np.concatenate(rows), np.concatenate(cols))), shape=(size, size)).tocsr()
+
+
+def glue_stresses(displacement: np.ndarray, glued: Sequence[Glued]) -> np.ndarray:
+    """The layer's stress at each glued node (k, 3) in the global axes, Pa: its stiffness per area times the faces' move apart. Its
+    part along the normal is the peel, the rest the shear."""
+    q = displacement.ravel()
+    out = np.zeros((len(glued), 3))
+    for k, one in enumerate(glued):
+        B, dofs = glue_rows(one)
+        out[k] = glue_stiffness(one) @ (B @ q[dofs])
+    return out
+
+
 def tied_space(node_count: int, held_dofs: np.ndarray, ties: Sequence[Tie]) -> tuple[csr_matrix | None, np.ndarray, np.ndarray]:
     """The space a solve works in (ADR-0204): `tie_transform`'s T (None without ties), the kept dofs, and the held dofs' places among
     them, sorted. A tied node's dofs are not kept, so it cannot be held: the wall it is bonded to is held instead."""
@@ -426,12 +502,12 @@ def facet_states(shell: FacetShell, displacement: np.ndarray, points=((0.0, 0.0)
 
 
 def solve_facet(shell: FacetShell, held: dict[tuple[int, int], float], forces: np.ndarray | None = None, pressure: np.ndarray | None = None,
-                traction: np.ndarray | None = None, ties: Sequence[Tie] = ()) -> FacetSolution:
+                traction: np.ndarray | None = None, ties: Sequence[Tie] = (), glued: Sequence[Glued] = ()) -> FacetSolution:
     """Every node's displacements and rotations and the reactions, and every element's strains and section forces at its centroid.
     `held` maps (node, dof) to the value it is held at, dof 0 to 5 in the global axes (u_x, u_y, u_z, theta_x, theta_y, theta_z);
     `forces` (n, 6) are nodal forces (N) and moments (N m) in the global axes; `pressure` (ne,) and `traction` (ne, 3) are as
     `facet_pressure_loads` and `facet_traction_loads` take them; `ties` bond nodes of one wall to another's elements (`Tie`), and a
-    tied node may not be held. A shell that can move as a rigid body is refused."""
+    tied node may not be held; `glued` bond them through an adhesive layer (`Glued`). A shell that can move as a rigid body is refused."""
     n = shell.node_count
     f = np.zeros((n, DOFS)) if forces is None else np.array(forces, dtype=float).reshape(n, DOFS)
     if pressure is not None:
@@ -443,6 +519,8 @@ def solve_facet(shell: FacetShell, held: dict[tuple[int, int], float], forces: n
     if not attached.all():
         raise KernelError(f"node {int(np.flatnonzero(~attached)[0])} belongs to no element")
     K_all = assemble_facet(shell)
+    if glued:
+        K_all = K_all + assemble_glue(n, glued)
     size = DOFS * n
     held_dofs = np.array(sorted(DOFS * node + dof for node, dof in held), dtype=int)
     if held_dofs.size and (held_dofs.min() < 0 or held_dofs.max() >= size or any(not 0 <= dof < DOFS for _, dof in held)):
