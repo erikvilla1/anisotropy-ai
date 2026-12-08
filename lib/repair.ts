@@ -535,7 +535,9 @@ export type PliesReport = {
   onset: { load: number; what: string; crack?: "bond" | "fibre" | "matrix" | "weft" | "shear" | "shear_yield" | "shear_softening" | "delamination"; place?: PliesPlace | null };
   load: { held: number; not_held: number | null; spread: number | null; why: string; end_movement: number;
     /** With a gauge (ADR-0196): the strain it reads at the largest load held, and that load over the laminate's thickness. */
-    gauge_strain?: number; nominal_stress?: number };
+    gauge_strain?: number; nominal_stress?: number;
+    /** With a gauge, read with the plies' own laws (ADR-0141 amendment 3): the chord modulus between two strains, as a test reads it. */
+    chord?: { from: number; to: number; modulus: number; modulus_unit: string } };
   ended: string;
   at_held: { bond: { softening: number; parted: number; length: number }; elements: number;
     plies: { crack: PliesCrack; elements: number; through: number; worst: PliesPlace }[];
@@ -545,6 +547,12 @@ export type PliesReport = {
     delamination_parted?: number; delamination_softening?: number }[];
   order?: PliesEvent[];
   checks: { equilibrium: number };
+  /** The same panel without its repair, carried alike (ADR-0141 amendment 3): its loads, first softening, the load at which its fibres
+   * first break (null when only at the load it does not hold), its gauge's chord modulus, and the repair's load and modulus as shares. */
+  unrepaired?: { held: number; not_held: number | null; why: string; ended: string; onset: { load: number; what: string }; fibres_break: number | null;
+    share: number; modulus?: number; modulus_share?: number };
+  /** Why the panel without its repair was not carried, when it was not. */
+  unrepaired_not_carried?: string;
 };
 /** A ply run as the analysis service has it (ADR-0141 amendment 1): a job, queued or running with its stage, then done with its
  * report, refused with the reason, or stopped with what to do. `finer` is how many steps finer than its own mesh it was made on. */
@@ -807,7 +815,7 @@ export function pliesModelWords(report: PliesReport): string {
  * the load moves on a finer mesh when a second run was made (`finer`, for the same repair). The load is never called the repair's
  * strength, and a run whose time came first says so. */
 export function pliesWords(report: PliesReport, finer: PliesReport | null = null): { headline: string; short: string; card: string; bracket: string;
-  softens: string; failed: string[]; gives: string; mesh: string; gauge: string } {
+  softens: string; failed: string[]; gives: string; mesh: string; gauge: string; panel: string } {
   const force = unitText(report.units.force), length = unitText(report.units.length);
   const load = report.load, at = report.at_held, onset = report.onset;
   const open = load.not_held === null;
@@ -855,6 +863,7 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
   const gives = (cracked || parted) && none(at.bond.parted) ? "What gives is the plies: no part of the bond has parted at that load."
     : !cracked && !parted && !none(at.bond.parted) ? "What gives is the bond: no ply has begun to fail at that load."
       : cracked || parted ? "The bond and the plies have both begun to fail at that load." : "";
+  const panel = unrepairedWords(report);
   let mesh = "This is one mesh. Carry it on a finer one to see how far the load moves with the mesh.";
   if (finer) {
     const moved = Math.abs(finer.load.held - load.held) / load.held;
@@ -863,12 +872,31 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
       + (moved > 0.02 ? " That is more than 2 %: read the load with it in mind." : "");
   }
   return {
-    headline, bracket, softens, failed, gives, mesh, gauge,
+    headline, bracket, softens, failed, gives, mesh, gauge, panel,
     short: `${open || cutOff ? bracket : `It does not carry ${shown(load.not_held as number)} ${force}.${cut}`} ${CARRIES_IS_NOT_THE_STRENGTH}`,
     card: open ? `it carries at least ${shown(load.held)} ${force} in this model; the run's time came before a load it cannot hold was found. Not the repair's strength.`
       : cutOff ? `it carries at least ${shown(load.held)} ${force} in this model; at ${shown(load.not_held as number)} ${force} the run could not tell. Not the repair's strength.`
       : `it carries ${shown(load.held)} ${force} in this model and not ${shown(load.not_held as number)} ${force}. Not the repair's strength.`,
   };
+}
+
+/** The same panel without its repair, carried alike (ADR-0141 amendment 3), in the page's words: what it carries in this model, the share
+ * of it the repair carries, and with a gauge the two chord moduli; or why it was not carried. Empty for a run made before it was. */
+export function unrepairedWords(report: PliesReport): string {
+  if (report.unrepaired_not_carried) return `The panel without its repair was not carried: ${report.unrepaired_not_carried}`;
+  const p = report.unrepaired;
+  if (!p) return "";
+  const force = unitText(report.units.force);
+  const least = p.not_held === null || p.why === "solves";
+  const carries = least ? `at least ${shown(p.held)} ${force}` : `${shown(p.held)} ${force} and not ${shown(p.not_held as number)} ${force}`;
+  const chord = report.load.chord;
+  const moduli = p.modulus !== undefined && chord && p.modulus_share !== undefined
+    ? ` Its gauge reads a modulus of ${shown(p.modulus, 4)} ${unitText(chord.modulus_unit)} from ${shown(100 * chord.from, 2)} to ${shown(100 * chord.to, 2)} % strain; `
+      + `the repaired strip's reads ${shown(chord.modulus, 4)} ${unitText(chord.modulus_unit)}, ${shown(100 * p.modulus_share, 3)} % of it.`
+    : "";
+  const flat = report.model.hold === "ends" ? ", held flat (a symmetric strip with nothing bonded on stays flat under its pull)," : ",";
+  return `The same panel without its repair, with the same plies${flat} carries ${carries} in this model: the repair carries `
+    + `${least ? "at most " : ""}${shown(100 * p.share, 3)} % of it.${moduli}`;
 }
 
 /** How a run that found no load at which the bond lets go ended, in the page's words (the run's own `ended`). */

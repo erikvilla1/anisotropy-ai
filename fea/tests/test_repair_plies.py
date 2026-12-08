@@ -561,3 +561,67 @@ def test_a_ply_whose_shear_softens_early_softens_first_and_the_slice_carries_les
     assert any(line.startswith(f"{rows['shear_softening']['elements']} of the ") and "softened in shear, the worst in" in line for line in what_failed(yielding))
     assert yielding.load < angled.load and yielding.equilibrium_error < 1e-3
     json.dumps(plies_report(yielding, "mm-MPa"))
+
+
+def _laminate(repair):
+    """The repair's laminate as the laminate solver takes it, each ply's strain limits its strengths over its moduli."""
+    from anisotropy_engine.lamina import strain_limits_from_strengths
+    from anisotropy_engine.laminate import Ply
+
+    material = repair.parent_material.lamina
+    material = material.model_copy(update={"strain_limits": strain_limits_from_strengths(material)})
+    return [Ply(material=material, angle_deg=angle, thickness_m=repair.ply_thickness_m) for angle in repair.parent_angles]
+
+
+def _gripped(**changes) -> dict:
+    case = small(**changes)
+    case["patch"], case["panel"] = {"shape": "strip"}, {**case["panel"], "width": 26.0, "held": "ends", "gauge": 25.0}
+    return case
+
+
+@pytest.mark.parametrize("case", [SMALL, _gripped()], ids=["held flat", "gripped, with a gauge"])
+def test_the_panel_without_its_repair_first_cracks_and_reads_its_gauge_as_laminate_theory_does(case) -> None:
+    """The panel with no repair, carried as the repair is: its first softening is the first ply failure the laminate solver
+    gives (maximum strain, each limit a strength over its modulus, as the run's cracks begin), and its gauge's chord modulus is
+    laminate theory's, both within a part in a million, so the product gives one answer for one coupon. Its fibres break only
+    across the middle, and the strip comes apart there."""
+    from anisotropy_engine.failure import first_ply_failure
+    from anisotropy_engine.response import Loads, midplane_response
+
+    repair, _ = repair_from_dict(case)
+    panel = run_plies(repair, unrepaired=True)
+    plies = _laminate(repair)
+    assert panel.unrepaired and len(panel.built.model.weight) == 0 and panel.built.built.hold == "bottom"
+    assert panel.onset == pytest.approx(first_ply_failure(plies, Loads(Nx=1.0), "max_strain").strength_ratio, rel=1e-6)
+    assert panel.onset_words.startswith("a crack along the fibres of the laminate, ply 2 at 90 degrees")
+    strain, _ = midplane_response(plies, Loads(Nx=1.0))
+    if repair.gauge_length_m is None:
+        assert panel.chord is None
+    else:
+        assert panel.chord["modulus"] == pytest.approx(1 / (repair.thickness_m * strain[0]), rel=1e-6)
+    breaks = panel.built.plies.breaks
+    assert breaks.any() and (panel.built.built.mesh.cell[breaks, 0] == 0).all()
+    assert panel.why == "parted" and panel.equilibrium_error < 1e-3
+
+
+def test_an_unsymmetric_laminate_gripped_at_its_ends_is_not_carried_without_its_repair() -> None:
+    """Held flat, the panel without its repair is what a symmetric strip pulled at its ends is; an unsymmetric one would bend."""
+    repair, _ = repair_from_dict(_gripped(parent={"layup": [0, 90, 0, 90]}))
+    with pytest.raises(BondRunError, match="not symmetric"):
+        build_plies_model(repair, unrepaired=True)
+
+
+def test_the_report_gives_the_repairs_load_and_modulus_as_shares_of_the_panels_without_it(tmp_path) -> None:
+    """With --unrepaired the command carries the panel without its repair first, then the repair, and the report and its line
+    give the repair's load and gauge modulus as shares of the panel's, in the file's units."""
+    path = tmp_path / "strip.json"
+    path.write_text(json.dumps(_gripped()), encoding="utf-8")
+    assert main([str(path), "--out", str(tmp_path), "--unrepaired", "--seconds", "600"]) == 0
+    report = json.loads((tmp_path / "repair-plies.json").read_text(encoding="utf-8"))
+    panel, load = report["unrepaired"], report["load"]
+    assert panel["share"] == pytest.approx(load["held"] / panel["held"]) and 0 < panel["share"] < 1
+    assert panel["held"] < panel["not_held"] and panel["onset"]["what"].startswith("a crack along the fibres of the laminate")
+    assert panel["modulus_share"] == pytest.approx(load["chord"]["modulus"] / panel["modulus"]) and load["chord"]["modulus_unit"] == "MPa"
+    assert 50e3 < panel["modulus"] < 150e3  # MPa
+    assert report["headline"].endswith(f"in this model; the repair carries {panel['share']:.1%} of it.")
+    assert f"The same panel without its repair carries {panel['held']:.4g} N/mm and not {panel['not_held']:.4g}" in report["headline"]

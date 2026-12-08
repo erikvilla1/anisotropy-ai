@@ -109,6 +109,9 @@ class PlyDamage:
     shear_onset: np.ndarray | float = 0.0  # S (Pa), where its shear damage begins
     shear_rate: np.ndarray | float = 0.0  # alpha, of d12 = min(alpha ln(r), dmax)
     shear_most: np.ndarray | float = 0.0  # dmax
+    # which elements' fibres (a woven ply's warp and weft) may break: all, unless a strip pulled evenly is to break across one
+    # section (`repair_plies`, the panel without its repair)
+    breaks: np.ndarray | bool = True
     _b: list = field(init=False, repr=False, default_factory=list)
 
     def setup(self, nodes: np.ndarray, elements: np.ndarray) -> None:
@@ -126,6 +129,7 @@ class PlyDamage:
             setattr(self, name, np.broadcast_to(np.asarray(getattr(self, name), dtype=float), (m,)).copy())
         self.damages = np.broadcast_to(np.asarray(self.damages, dtype=bool), (m,)).copy()
         self.woven = np.broadcast_to(np.asarray(self.woven, dtype=bool), (m,)).copy()
+        self.breaks = np.broadcast_to(np.asarray(self.breaks, dtype=bool), (m,)).copy()
         for name in names[1:-1]:
             if np.any(~(getattr(self, name)[self.damages] > 0)):
                 raise BondError(f"A ply's {name.replace('_', ' ')} must be a positive number")
@@ -153,7 +157,8 @@ class PlyDamage:
         length = self.band * (along.max(axis=1) - along.min(axis=1))
         c, s = np.abs(np.cos(np.radians(self.angle_deg))), np.abs(np.sin(np.radians(self.angle_deg)))
         self.fibre_follows, self.matrix_follows = self.damages & (c >= ACROSS), self.damages & (s >= ACROSS)
-        self.weft_follows = self.matrix_follows & self.woven  # a weft break's plane is a matrix crack's
+        self.weft_follows = self.matrix_follows & self.woven & self.breaks  # a weft break's plane is a matrix crack's
+        self.fibre_follows = self.fibre_follows & self.breaks
         self.fibre_band, self.matrix_band = np.where(self.fibre_follows, length * c, 1.0), np.where(self.matrix_follows, length * s, 1.0)
         # the strain at which a crack's stress reaches zero, over the strain at onset: above 1 or the band cannot soften
         self._more_ft = 2 * self.fibre_tension_energy * self._e1 / (self.fibre_tension**2 * self.fibre_band)

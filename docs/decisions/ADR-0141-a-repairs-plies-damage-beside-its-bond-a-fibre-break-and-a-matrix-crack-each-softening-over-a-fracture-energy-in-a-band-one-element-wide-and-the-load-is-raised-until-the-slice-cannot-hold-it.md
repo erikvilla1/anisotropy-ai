@@ -1,6 +1,6 @@
 # ADR-0141: A repair's plies damage beside its bond: a fibre break and a matrix crack, each softening over a fracture energy in a band one element wide, and the load is raised until the slice cannot hold it
 
-- Status: Proposed; built 2026-11-24; the panel's end moves as one, the run is a job of the page on one mesh at a time, and the page, the report and the chat since amendment 1; the order in which it fails since amendment 2 (proposed)
+- Status: Proposed; built 2026-11-24; the panel's end moves as one, the run is a job of the page on one mesh at a time, and the page, the report and the chat since amendment 1; the order in which it fails since amendment 2 (proposed); the panel without its repair carried alike since amendment 3 (proposed)
 - Date: 2026-11-24
 - Decided by: Founder, 2026-11-24 ("ok start it", the plan's seventh slice, read as damage in the plies of the same plane slice as the sixth, with the three-dimensional model left for later) ; Founder, 2026-11-24 (chose "Softens over a fracture energy" on the card asking how a ply loses its stiffness once it reaches a strength) ; Founder, 2026-11-25 (chose "Run the chat check, then merge" on the card asking whether to merge the ply damage pull request; the choice named confirming amendment 1) | Drafted by: Claude Code
 - Related: [ADR-0140](ADR-0140-a-repairs-bond-is-followed-to-failure-in-a-plane-solver-of-our-own-a-traction-separation-law-across-the-bondline-the-path-followed-by-the-energy-the-bond-spends-checked-against-exact-fracture-answers-and-moose.md), [ADR-0132](ADR-0132-a-repairs-slice-is-solved-in-calculix-as-a-plane-of-eight-node-elements-held-flat-with-the-laminates-far-field-width-strain-and-its-bondline-and-plies-are-read-back-as-means-by-the-engine.md), [ADR-0131](ADR-0131-a-stepped-patch-repair-is-one-description-of-a-few-numbers-in-the-engine-its-slice-is-a-set-of-rectangles-and-the-hand-calculation-the-mesh-and-the-step-file-are-all-made-from-them.md), [ADR-0067](ADR-0067-we-build-on-open-source-solvers-our-kernel-stays-the-fast-path-for-flat-linear-laminates-and-new-physics-comes-from-calculix-under-our-composite-layer.md), [ADR-0003](ADR-0003-reject-invalid-input.md), `fea/src/anisotropy_fea/ply_damage.py`, `fea/src/anisotropy_fea/repair_plies.py`
@@ -176,3 +176,26 @@ UNVERIFIED, and said so wherever it is used: no comparison with a test of a repa
 - `tests/repair.test.ts` holds the page's words.
 
 **How we will know it was wrong.** A test whose order is known, with the model's loads otherwise right, fails in another order than the one given. Or a first lies far from its bracket when found by solving again: then option 1 is built for it.
+
+## Amendment 3, 2026-12-08 (the panel without its repair, carried alike; proposed)
+
+**Context.** A repair is judged against the panel it mends: an engineer asks what share of the undamaged panel's load and stiffness the repair gives back, and a test of repaired coupons tests undamaged ones beside them. The run gave the repair's load alone. The share could only come from another feature's answer, on another model with other laws, so the two loads were not comparable.
+
+**Options.**
+1. Leave the undamaged panel to the laminate solver or the coupon page. Rejected: a linear first-ply answer is not what the run carries, which follows each ply's cracks and shear law until it cannot hold the load, and the share would compare two models.
+2. Carry the same panel with no repair in the same run: the laminate's plies whole, with the repair's plies' laws, loads and reading. Chosen.
+3. Carry it as an analysis of its own the engineer starts. Rejected for now: another control for what every repair asks, and the run is short (a slice of the laminate alone; about 30 s on the example, against minutes for the repair).
+
+**Decision.**
+- `unrepaired_regions` (engine) gives the laminate's plies whole from the middle to the panel's end. `build_bond_model` and `build_plies_model` take `unrepaired`: the slice of those rectangles, no bond and no pairs.
+- A strip pulled evenly breaks across one section: its fibres (a woven ply's warp and weft) may break only in the middle column, where the half slice's band lies by symmetry (`PlyDamage.breaks`). Its cracks along the fibres and its shear may grow anywhere.
+- It is held flat on its back face, a gripped strip too: a symmetric laminate with nothing bonded on does not bend under its pull, and the stiffening by the pull would hold the strip together after its fibres have broken through (seen: a broken [0/90]s strip held 1e7 N/m). An unsymmetric laminate gripped at its ends is refused for this run, and the repair is still carried.
+- A gripped strip's gauge is read in both runs with the plies' own laws (`gauge_chord`): the load at which it reads each of ADR-0196's two strains, held from no damage; the chord modulus from them.
+- The command's `--unrepaired` carries the panel first and gives the repair's run what is left of `--seconds`; the page's job always asks for it. The report gains `unrepaired` (its loads, first softening, the load at which its fibres first break, its gauge modulus, and the repair's load and modulus as shares) and `load.chord`; the headline adds the share; the page adds one line. A panel that cannot be carried is said in `unrepaired_not_carried`, and the repair's run goes on.
+
+**Evidence.**
+- `fea/tests/test_repair_plies.py::test_the_panel_without_its_repair_first_cracks_and_reads_its_gauge_as_laminate_theory_does` (held flat, and gripped with a gauge): on a [0/90]s strip the first softening equals the laminate solver's first ply failure by maximum strain (limits from the strengths) and the gauge's chord modulus equals laminate theory's, both within 1e-6 (measured 3e-14 and 8e-14); its fibres break only in the middle column and the strip parts. `::test_an_unsymmetric_laminate_gripped_at_its_ends_is_not_carried_without_its_repair`; `::test_the_report_gives_the_repairs_load_and_modulus_as_shares_of_the_panels_without_it` (the command and the report).
+- `engine/tests/test_patch_repair.py::test_the_panel_without_its_repair_is_the_laminates_plies_whole_from_the_middle_to_the_panels_end` (flush and external); `api/tests/test_repair_plies_api.py` (the job asks for it); `tests/repair.test.ts` (the page's line).
+- The flush example, held flat: the panel without its repair first cracks at 623.7 N/mm, its 0° fibres first break at 1,441 N/mm, and it holds 1,617 and not 1,624 N/mm (3,328 elements, 19 s); a mesh a fifth finer holds 1,651 (2.1 % higher), the first fibre break unchanged. The repair carries about 73 % of it. Without the middle-column rule the fibres broke a little along the whole strip at once and it held 1,688.
+
+**How we will know it was wrong.** Undamaged coupons tested beside repaired ones break well outside the scatter of the load this run gives for the panel while the repaired ones fall within theirs; or the panel's load moves with the mesh by more than the repair's does.

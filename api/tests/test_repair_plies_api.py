@@ -36,6 +36,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("repair")
 for option in ("--out", "--result", "--progress", "--seconds", "--most", "--finer"):
     parser.add_argument(option, required=True)
+parser.add_argument("--unrepaired", action="store_true")
 args = parser.parse_args()
 repair = json.loads(pathlib.Path(args.repair).read_text(encoding="utf-8"))
 title, out, result, progress = repair["title"], pathlib.Path(args.out), pathlib.Path(args.result), pathlib.Path(args.progress)
@@ -56,7 +57,7 @@ if title.startswith("REFUSE"):
 headline = "The slice carries 1208 N/mm in this model and not 1213; the first softening is at 184.4 N/mm (the bond)."
 report = out / "repair-plies.json"
 report.write_text(json.dumps({"units": {"system": "mm-MPa", "length": "mm", "force": "N/mm", "stress": "MPa"}, "ended": "closed",
-                              "model": {"elements": 6322, "given": [args.seconds, args.most, args.finer]},
+                              "model": {"elements": 6322, "given": [args.seconds, args.most, args.finer, args.unrepaired]},
                               "onset": {"load": 184.4, "what": "the bond"}, "load": {"held": 1207.5, "not_held": 1212.8}, "headline": headline}))
 progress.write_text(json.dumps({"stage": None, "done": stages, "stages": stages, "outputs": {}}))
 result.write_text(json.dumps({"status": "done", "message": headline, "coupon": None, "attempt": None, "outputs": {"repair_plies": str(report)}}))
@@ -122,8 +123,10 @@ def test_a_run_goes_on_in_the_background_and_its_report_comes_back_with_its_stat
     assert status["state"] == "done" and status["stages_done"] == ["build", "soften", "raise", "close"] and status["message"] is None
     assert status["headline"] == HEADLINE and "headline" not in status["report"]
     assert status["report"]["load"] == {"held": 1207.5, "not_held": 1212.8}
-    # the run is given less time than the queue's limit, a limit on its elements, and the mesh asked for
-    assert status["report"]["model"]["given"] == [REPAIR_PLIES_OPTIONS[1], REPAIR_PLIES_OPTIONS[3], "0"] == ["540", "40000", "0"]
+    # the run is given less time than the queue's limit, a limit on its elements, and the mesh asked for, and carries the panel
+    # without its repair too (ADR-0141 amendment 3)
+    assert status["report"]["model"]["given"] == [REPAIR_PLIES_OPTIONS[1], REPAIR_PLIES_OPTIONS[3], "0", True] == ["540", "40000", "0", True]
+    assert REPAIR_PLIES_OPTIONS[4] == "--unrepaired"
     jobs, _ = here
     description = json.loads((jobs.root / first["job_id"] / "repair.json").read_text(encoding="utf-8"))
     assert description == example(), "the tool reads the description the engine read"

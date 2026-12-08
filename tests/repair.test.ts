@@ -282,6 +282,18 @@ test("the repair carried until it cannot hold the load, in the page's words: wha
   ]);
   assert.equal(words.gives, "What gives is the plies: no part of the bond has parted at that load.");
   assert.equal(words.mesh, "This is one mesh. Carry it on a finer one to see how far the load moves with the mesh.");
+  assert.equal(words.panel, "", "a run made before the panel without its repair was carried says nothing of it");
+  // the same panel without its repair, carried alike (ADR-0141 amendment 3): the share of it the repair carries, and the two moduli
+  const panel = { held: 1650, not_held: 1657, why: "parted", ended: "closed", onset: { load: 624, what: "a crack" }, fibres_break: 1441, share: 1185 / 1650 };
+  const withPanel = pliesWords({ ...report, unrepaired: panel }).panel;
+  assert.equal(withPanel, "The same panel without its repair, with the same plies, carries 1,650 N/mm and not 1,657 N/mm in this model: the repair carries 71.8 % of it.");
+  const gripped = { ...report, model: { ...report.model, hold: "ends" as const }, load: { ...report.load, chord: { from: 0.001, to: 0.003, modulus: 42000, modulus_unit: "MPa" } },
+    unrepaired: { ...panel, not_held: null, modulus: 48000, modulus_share: 0.875 } };
+  assert.equal(pliesWords(gripped).panel, "The same panel without its repair, with the same plies, held flat (a symmetric strip with nothing bonded on stays flat under its pull), "
+    + "carries at least 1,650 N/mm in this model: the repair carries at most 71.8 % of it. Its gauge reads a modulus of 48,000 MPa from 0.1 to 0.3 % strain; "
+    + "the repaired strip's reads 42,000 MPa, 87.5 % of it.");
+  assert.equal(pliesWords({ ...report, unrepaired_not_carried: "this laminate is not symmetric" }).panel, "The panel without its repair was not carried: this laminate is not symmetric");
+  for (const text of [withPanel, pliesWords(gripped).panel]) assert.doesNotMatch(text, /\bstrength\b|failure load|ultimate|efficiency/i);
   assert.match(pliesModelWords(report), /^Carried as 6,322 eight-node plane elements held flat, none longer than 0\.361 mm \(a crack can soften in an element up to 0\.903 mm\), with the bond as 489 pairs of points, through 16 loads held and 1,071 solves, in 260 s\. /);
   assert.doesNotMatch(pliesModelWords(report), /anisotropy_fea|solver|moose|calculix/i); // the page names no tool (ADR-0091)
   for (const text of [words.headline, words.bracket, words.short, words.card, words.softens, words.gives, words.mesh, ...words.failed]) {
