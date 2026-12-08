@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from . import setup_tools
+from . import setup_tools, tool_list
 from .proposals import (_NUMBER, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, MAX_QUOTE, UNREAD_REASONS, _plain, _squash, numbers_written,
                         unit_named)
 from .verdict_guard import APPROVAL, FAILS, HOLDS, PLACES_FAILURE, SUPPOSES
@@ -106,35 +106,9 @@ SINE_WORDS = re.compile(r"\bsin(?:e|es|usoid|usoidal|usoidally)?\b", re.IGNORECA
 # What a model may write into a refusal's reason, which the engineer reads on the card: a short name or a unit, else nothing of its own.
 _PLAIN_WORD = re.compile(r"^[\w ./%°µ+\-]{1,32}$")
 
-# What each tool does and takes, in the words the model is shown.
-TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = {
-    "hold": ("Hold a region of the plate in the directions given; it takes the place of the hold the region had.",
-             {"region": "the region, by name", "dofs": "the directions held, each once: 1, 2, 3 along x, y, z and 4, 5, 6 about them; "
-                                                       "clamped, fixed or built-in is all six; pinned is 1, 2 and 3"}),
-    "move": ("Move a region by a set amount along one direction, or turn it about one.",
-             {"region": "the region, by name", "dof": "the direction: 1, 2, 3 along x, y, z, or 4, 5, 6 about them",
-              "value": "the amount as the sentence writes it", "unit": "the unit written beside it, or null"}),
-    "force": ("A force on a region, the total over it; it takes the place of the region's force along that direction.",
-              {"region": "the region, by name", "sense": "tension or compression on a straight edge, which takes its direction from the "
-                                                         "edge; null when a direction is given",
-               "dof": "the direction, 1, 2 or 3 (x, y, z), with the value signed; null when a sense is given",
-               "value": "the force as the sentence writes it", "unit": "the unit written beside it, or null"}),
-    "pressure": ("A pressure on an area, positive pressing down on the plate; it takes the place of the area's pressure.",
-                 {"region": "the area, by name", "value": "the pressure as the sentence writes it, with a minus sign for suction",
-                  "unit": "the unit written beside it, or null",
-                  "distribution": "sine when the sentence gives the pressure as a sine over the area, its value at the area's middle "
-                                  "falling as a double half-sine to nothing on its sides; null for a uniform pressure"}),
-    "free": ("Remove every hold and set move on a region.", {"region": "the region, by name"}),
-    "unload": ("Remove every load on a region.", {"region": "the region, by name"}),
-    "row": ("Set a row of the form, by its key: a size, the material, a ply's angle, the element size.",
-            {"key": "the row's key, from those listed", "value": "the value as the sentence writes it, or a choice of the row's",
-             "unit": "the unit written beside it, or null"}),
-    "layup": ("Set the whole layup at once, bottom ply first: every ply's angle and whether it is mirrored about the mid-plane.",
-              {"value": "the layup exactly as the sentence writes it, brackets and all, such as [45/0/-45/90]s or [±45/0₂]s"}),
-    "run": ("Run the analysis of the model as it then stands, after every change before it.", {}),
-    "answer": ("Answer a question about the result of the run, from the result's own checks and values, after the run.",
-               {"question": "the engineer's question about the result, in one short sentence"}),
-}
+# What each tool does and takes, in the words the model is shown: the one tool list's (ADR-0183, `tool_groups/coupon_plate.py`), in the
+# order the planner offers them, so the planner shows exactly what the list defines.
+TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = tool_list.step_words("planner", OFFERED, "plate")
 
 
 # ----------------------------------------------------------------------------------------------- what the model is offered and shown

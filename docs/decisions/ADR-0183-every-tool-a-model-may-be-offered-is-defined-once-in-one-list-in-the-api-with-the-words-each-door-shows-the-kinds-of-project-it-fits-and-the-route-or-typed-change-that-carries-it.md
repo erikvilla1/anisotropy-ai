@@ -45,3 +45,13 @@
 - A tool's words in a planner's view or the MCP server differ from the list's, or a test passes while a door offers a tool the list does not hold.
 - A group's move changes a planner's view, its schema or an MCP tool without a bank run that shows it.
 - `words_for` and `takes_for` still hold most of the list's words by the end of slice 2.
+
+## Amendment 1, 2026-12-08 (the coupon's and the plate's tools join the list)
+
+**Context.** The coupon and plate planner wrote its ten steps' words in `planner.TOOL_WORDS`, and the MCP server its eleven coupon and plate tools by hand in `server.py`. The amendments of this record are numbered by group, as the four groups agreed: 1 coupon and plate, 2 wing, 3 repair, 4 materials and laminates, 5 the MCP server's tools generated from the list.
+
+**Options.** The MCP server's tools generated from the list now: it would change every coupon tool's description (a docstring's line breaks) and the schemas' shape, which a client's model reads, so it waits for amendment 5. The planner's words kept in `planner.py` with a test against the list: a second definition. Rejected for the words held once in `tool_groups/coupon_plate.py`.
+
+**Decision.** `tool_groups/coupon_plate.py` holds the planner's ten steps (`hold`, `move`, `force`, `pressure`, `free`, `unload` on a plate; `row`, `layup`, `run`, `answer` on both), each carried by the change of `setup_tools.ACTIONS` of its name or by the run or the answer, and the MCP server's eleven tools (`describe_coupon_form`, `check_setup`, `read_plate`, `preview_plate_change`, `read_shape`, `preview_shape_change`, `solve_coupon`, `result_values`, `result_extreme`, `explain_result`, `show_working`) with their routes and inputs. `planner.TOOL_WORDS` is made by `tool_list.step_words`; the server reads every argument's description, the plate's and the shape's setup and each field of a plate change and a shape change from the list. A tool's docstring stays in the server until amendment 5, held equal to the list's words with the whitespace made single spaces.
+
+**Evidence.** What the planner showed and the MCP server listed on main 189683c is fixed in `tests/fixtures/tool-list/coupon-plate-planner.json` and `coupon-plate-mcp.json`; `api/tests/test_tool_list_coupon_plate.py` and `mcp-server/tests/test_tool_list_coupon_plate.py` hold today's to them word for word and fail when one word of the list changes (tried). The move found one gap, held by a test as it stands: the MCP server's plate change offers every change of `setup_tools.ACTIONS` but `layup`, which the planner offers; closing it changes what a client's model reads and is its own change.
