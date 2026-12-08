@@ -242,3 +242,16 @@ def test_a_standing_names_the_situations_its_checks_found_for_the_skills_that_lo
     assert sharp["situations"] == ["coarse-at-feature", "point-force", "peak-at-singular-point", "unsettled"]
     pinned = setup(supports=[held("pinned", ("W1", "E4"))], loads=[pull((1000, 0, 0), ("W1", "E2"))], plies=32, t=0.5)
     assert part_standing(result(), PLATE, pinned)["situations"] == ["thick-wall", "free-to-move"]
+
+
+def test_a_governing_value_at_an_end_of_a_clamped_piece_of_an_edge_warns_where_the_clamp_stops():
+    """ADR-0187. A clamp on the middle 40 mm of the x = 0 edge stops at (0, 20) and (0, 60): the stress rises there as a mesh is refined,
+    as at a clamped edge's corner; the corner of the edge the clamp does not reach is no singular point."""
+    stated = copy.deepcopy(CANTILEVER)
+    stated["pieces"] = [{"id": "C1", "wall": "W1", "edge": "E4", "within_mm": [[-1, 20, -1], [1, 60, 1]]}]
+    stated["supports"] = [{"id": "S1", "on": [{"piece": "C1"}], "holds": "clamped"}]
+    for at, warns in (((1.0, 21.0, 1.5), True), ((1.0, 2.0, 1.5), False)):
+        check = next(c for c in part_standing(result(walls=[("W1", 3.2, at)]), PLATE, stated)["checks"] if c["name"] == "singular point")
+        assert (check["verdict"] == "warn") is warns, check
+        if warns:
+            assert "an end of the clamped piece W1 C1" in check["says"]

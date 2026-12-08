@@ -31,6 +31,12 @@ edge's; a curved wall: its length's direction, for an edge as long as the wall),
 its middle only. A held curved edge is read as its chord, which holds less than the edge does, so where an edge's direction was found
 from the wall's middle or not at all the answer says the motion "may" be free (`certain` false): the solve settles it.
 
+Pieces (ADR-0187). A support or an edge force may act on a named piece of an edge or a hole, the part of it inside a box
+(`supports_and_loads.pieces`). A straight edge's piece is its held line clipped to the box: its ends, middle and length are exact. A
+round hole's piece is the points of its circle (`HOLE_POINTS` round it, in its wall's plane) that lie in the box, its length the
+circle's arcs between them whose middles lie in the box; a piece of a curved edge is the edge's points that lie in the box, its length not known, and a hole that
+is not round gives no points, so what holds it "may" leave the part free.
+
 The loads' sums. An edge force acts at the middle of its edges (each edge's middle weighted by its length, as the solve spreads it); a
 point force at its point; a pressure on a flat wall is the pressure times the wall's area in the map, at the wall's middle, along its
 normal, pushing from the side named toward the other. A pressure on a curved wall is not summed here (the map gives no normal to
@@ -75,6 +81,7 @@ SAME_THICKNESS = 0.01  # two walls joined at thicknesses that differ by this sha
 AXES = "xyz"
 ALIGNED = math.cos(math.radians(1.0))  # a direction this close to x, y or z is said as that axis
 ANGLES_LISTED = 24  # a layup's angles listed in its reading; past them, how many more
+HOLE_POINTS = 72  # points round a round hole a piece of it is read at: 5 degrees apart
 
 
 def read_part_model(part_map: dict, setup: dict, element_size_mm: float | None = None) -> dict:
@@ -323,6 +330,114 @@ def edge_points(wall: dict, edge: dict) -> tuple[list[np.ndarray], bool]:
     return [centre - direction * length / 2, centre, centre + direction * length / 2], straight
 
 
+def pieces_of(setup: dict) -> dict[str, dict]:
+    """The setup's pieces by id, as stated (ADR-0187)."""
+    return {p["id"]: p for p in setup.get("pieces") or [] if isinstance(p, dict) and isinstance(p.get("id"), str)}
+
+
+def _box(value: Any) -> tuple[np.ndarray, np.ndarray] | None:
+    if not isinstance(value, list) or len(value) != 2:
+        return None
+    low, high = _vector(value[0]), _vector(value[1])
+    return None if low is None or high is None else (low, high)
+
+
+def _in_box(point: np.ndarray, box: tuple[np.ndarray, np.ndarray], tolerance: float = 1e-6) -> bool:
+    return bool(np.all(point >= box[0] - tolerance) and np.all(point <= box[1] + tolerance))
+
+
+def _clip(a: np.ndarray, b: np.ndarray, box: tuple[np.ndarray, np.ndarray]) -> tuple[np.ndarray, np.ndarray] | None:
+    """The part of the segment from a to b inside the box (Liang and Barsky's clipping), or None when none of it is."""
+    t0, t1, d = 0.0, 1.0, b - a
+    for k in range(3):
+        for p, q in ((-d[k], a[k] - box[0][k]), (d[k], box[1][k] - a[k])):
+            if abs(p) < 1e-12:
+                if q < -1e-6:
+                    return None
+                continue
+            t = q / p
+            if p < 0:
+                t0 = max(t0, t)
+            else:
+                t1 = min(t1, t)
+    return None if t0 > t1 else (a + t0 * d, a + t1 * d)
+
+
+def hole_points(wall: dict, hole: dict, offset: float = 0.0) -> list[np.ndarray]:
+    """`HOLE_POINTS` points round a round hole of a flat wall, in the wall's plane, `offset` of a step past the first; none for a hole of
+    another shape or a curved wall."""
+    normal, centre = _vector(wall.get("normal")), _vector(hole.get("centre_mm"))
+    if hole.get("is") != "round" or normal is None or centre is None or not hole.get("diameter_mm"):
+        return []
+    normal = normal / np.linalg.norm(normal)
+    u = np.cross(normal, [1.0, 0.0, 0.0] if abs(normal[0]) < 0.9 else [0.0, 1.0, 0.0])
+    u /= np.linalg.norm(u)
+    v = np.cross(normal, u)
+    radius = float(hole["diameter_mm"]) / 2
+    step = 2 * math.pi / HOLE_POINTS
+    return [centre + radius * (math.cos(a) * u + math.sin(a) * v) for a in (np.arange(HOLE_POINTS) + offset) * step]
+
+
+def held_line(walls: dict[str, dict], pieces: dict[str, dict], item: Any) -> dict | None:
+    """Where an item of a support's or an edge force's `on` lies, as {wall, name, points, known, length_mm, centre, ends}: an edge's
+    (`edge_points`), or a piece's (see the module); None for one the map or the setup does not hold. `known` is whether the points
+    hold all the edge or piece holds (a straight line, or a round hole's circle); `ends` the two ends of a piece of a straight edge,
+    where a support stops short of its edge's corners."""
+    if not isinstance(item, dict):
+        return None
+    if "piece" not in item:
+        edge = _edge(walls, item.get("wall"), item.get("edge"))
+        if edge is None:
+            return None
+        points, straight = edge_points(walls[item["wall"]], edge)
+        return {"wall": item["wall"], "name": f"{item['wall']} {item['edge']}", "points": points, "known": straight,
+                "length_mm": float(edge.get("length_mm") or 0.0), "centre": _vector(edge.get("centre_mm")), "ends": None}
+    piece = pieces.get(item["piece"])
+    wall = walls.get(piece.get("wall")) if piece else None
+    if wall is None:
+        return None
+    box = _box(piece.get("within_mm"))
+    found = {"wall": wall["id"], "name": f"{wall['id']} {piece['id']}"}
+    if piece.get("edge") is not None:
+        edge = _edge(walls, wall["id"], piece["edge"])
+        if edge is None:
+            return None
+        points, straight = edge_points(wall, edge)
+        if box is None:
+            return {**found, "points": points, "known": straight, "length_mm": float(edge.get("length_mm") or 0.0),
+                    "centre": _vector(edge.get("centre_mm")), "ends": None}
+        if straight and len(points) == 3:
+            clipped = _clip(points[0], points[2], box)
+            if clipped is None:
+                return {**found, "points": [], "known": True, "length_mm": 0.0, "centre": None, "ends": None}
+            a, b = clipped
+            return {**found, "points": [a, (a + b) / 2, b], "known": True, "length_mm": float(np.linalg.norm(b - a)),
+                    "centre": (a + b) / 2, "ends": (a, b)}
+        inside = [p for p in points if _in_box(p, box)]
+        return {**found, "points": inside, "known": False, "length_mm": None,
+                "centre": np.mean(inside, axis=0) if inside else None, "ends": None}
+    hole = next((h for h in wall.get("holes") or [] if h.get("id") == piece.get("hole")), None)
+    if hole is None:
+        return None
+    points = hole_points(wall, hole)
+    if not points:
+        return {**found, "points": [], "known": False, "length_mm": None, "centre": _vector(hole.get("centre_mm")), "ends": None}
+    inside = [p for p in points if box is None or _in_box(p, box)]
+    arcs = sum(1 for p in hole_points(wall, hole, 0.5) if box is None or _in_box(p, box))  # each step's middle: its arc is in the box
+    return {**found, "points": inside, "known": True, "length_mm": math.pi * float(hole["diameter_mm"]) * arcs / len(points),
+            "centre": np.mean(inside, axis=0) if inside else None, "ends": None}
+
+
+def _piece_words(piece: dict, line: dict | None) -> dict:
+    """A piece as the reading lists it: what it is cut from, its box, its length and ends where they are known."""
+    of = f"edge {piece.get('edge')}" if piece.get("edge") is not None else f"hole {piece.get('hole')}"
+    box = _box(piece.get("within_mm"))
+    return {"id": piece.get("id"), "name": piece.get("name"), "wall": piece.get("wall"), "of": of,
+            "within_mm": None if box is None else [[_at(v) for v in corner] for corner in box],
+            "length_mm": None if line is None or line["length_mm"] is None else _r(line["length_mm"], 6),
+            "ends_mm": None if line is None or line["ends"] is None else [[_at(v) for v in end] for end in line["ends"]]}
+
+
 def _cross_matrix(p: np.ndarray) -> np.ndarray:
     return np.array([[0.0, -p[2], p[1]], [p[2], 0.0, -p[0]], [-p[1], p[0], 0.0]])
 
@@ -389,22 +504,23 @@ def _supports_and_loads(part_map: dict, setup: dict, walls: dict[str, dict]) -> 
         scale = 1.0
     supports, held, certain = [], [], True
     touched: set[str] = set()
+    pieces = pieces_of(setup)
     for support in setup.get("supports") or []:
         if not isinstance(support, dict):
             continue
         on = [p for p in support.get("on") or [] if isinstance(p, dict)]
-        length = 0.0
+        length, names = 0.0, []
         for pair in on:
-            edge = _edge(walls, pair.get("wall"), pair.get("edge"))
-            if edge is None:
+            line = held_line(walls, pieces, pair)
+            names.append(line["name"] if line else str(pair["piece"]) if "piece" in pair else f"{pair.get('wall')} {pair.get('edge')}")
+            if line is None:
                 continue
-            touched.add(pair["wall"])
-            length += float(edge.get("length_mm") or 0.0)
-            points, straight = edge_points(walls[pair["wall"]], edge)
-            certain = certain and straight
-            held.extend((p, 6 if support.get("holds") == "clamped" else 3) for p in points)
-        supports.append({"id": support.get("id"), "holds": support.get("holds"), "edges": [f"{p.get('wall')} {p.get('edge')}" for p in on],
-                         "length_mm": _r(length, 6)})
+            touched.add(line["wall"])
+            length = None if length is None or line["length_mm"] is None else length + line["length_mm"]
+            certain = certain and line["known"]
+            held.extend((p, 6 if support.get("holds") == "clamped" else 3) for p in line["points"])
+        supports.append({"id": support.get("id"), "holds": support.get("holds"), "edges": names,
+                         "length_mm": None if length is None else _r(length, 6)})
     loads, total_f, total_m, unsummed = [], np.zeros(3), np.zeros(3), []
     for load in setup.get("loads") or []:
         if not isinstance(load, dict):
@@ -414,13 +530,15 @@ def _supports_and_loads(part_map: dict, setup: dict, walls: dict[str, dict]) -> 
         if kind == "edge force":
             weighted, length = np.zeros(3), 0.0
             for pair in load.get("on") or []:
-                edge = _edge(walls, pair.get("wall"), pair.get("edge")) if isinstance(pair, dict) else None
-                centre = _vector(edge.get("centre_mm")) if edge else None
-                if centre is None:
+                line = held_line(walls, pieces, pair)
+                if line is None or line["centre"] is None:
                     continue
-                on_walls.append(pair["wall"])
-                weighted += centre * float(edge["length_mm"])
-                length += float(edge["length_mm"])
+                on_walls.append(line["wall"])
+                if length is None or line["length_mm"] is None:
+                    length = None
+                    continue
+                weighted += line["centre"] * line["length_mm"]
+                length += line["length_mm"]
             force = _vector(load.get("force_N"))
             at = weighted / length if length else None
         elif kind == "point force":
@@ -468,7 +586,9 @@ def _supports_and_loads(part_map: dict, setup: dict, walls: dict[str, dict]) -> 
         pushed = bool(size > 0 and np.max(np.abs(work)) > 1e-6 * size)
     rigid = {"held": not free, "free": free, "free_words": [_words_of_motion(m) for m in free],
              "certain": certain or not free, "loads_push_it": pushed}
-    return {"supports": supports, "loads": loads, "total_force_N": [_at(v) for v in total_f],
+    return {"supports": supports, "loads": loads, "pieces": [_piece_words(p, held_line(walls, pieces, {"piece": p["id"]}))
+                                                             for p in pieces.values()],
+            "total_force_N": [_at(v) for v in total_f],
             "total_moment_Nmm": [_at(v) for v in total_m], "moment_about_mm": [_at(v) for v in origin],
             "not_summed": unsummed, "rigid_body": rigid,
             "walls_untouched": [w for w in walls if w not in touched]}
@@ -566,6 +686,14 @@ def says(reading: dict) -> str:
                                           for r in laid) + ".")
     if regions["walls_without_layup"]:
         out.append(f"No layup yet on {_and(regions['walls_without_layup'])}.")
+    if sl["pieces"]:
+        out.append("Pieces: " + "; ".join(f"{p['id']} is {'the part' if p['within_mm'] else 'all'} of {p['of']} of {p['wall']}"
+                                          + (f" between ({', '.join(f'{v:g}' for v in p['ends_mm'][0])}) and "
+                                             f"({', '.join(f'{v:g}' for v in p['ends_mm'][1])}) mm" if p["ends_mm"] else
+                                             f" within x {p['within_mm'][0][0]:g} to {p['within_mm'][1][0]:g}, y {p['within_mm'][0][1]:g} to "
+                                             f"{p['within_mm'][1][1]:g}, z {p['within_mm'][0][2]:g} to {p['within_mm'][1][2]:g} mm" if p["within_mm"] else "")
+                                          + (f", {p['length_mm']:.4g} mm long" if p["length_mm"] is not None else "")
+                                          for p in sl["pieces"]) + ".")
     if sl["supports"]:
         out.append("Held: " + "; ".join(f"{s['id']} {s['holds']} on {_and(s['edges'])}" for s in sl["supports"]) + ".")
     else:
