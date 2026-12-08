@@ -377,8 +377,26 @@ def wing_record(wing: dict[str, Any], report: dict[str, Any], check: dict[str, A
                 hand["margin_ultimate"], key=True)
         if zone is not None:
             add("fe_root_zone", "results", "Distance from the root both are read from", _sig(zone, 3), zone, length)
-        if root.get("margin_ultimate") is not None:
+        # since the wing check reports its settle check (ADR-0117 amendment 2): the root's own margin has no finite value in the model,
+        # and the lowest past the root zone is said settled only at the one settle rule's mark, as the wing page says it (`feWords`)
+        settle = check.get("settle") if isinstance(check.get("settle"), dict) else None
+        unknown = settle is not None or bool(root.get("not_known"))
+        if unknown:
+            add("fe_root", "results", "Lowest margin by the model at the clamped root itself", "not known from this model")
+        elif root.get("margin_ultimate") is not None:
             add("fe_root", "results", "Lowest margin by the model at the clamped root itself", _margin(root["margin_ultimate"]), root["margin_ultimate"])
+        if settle is not None:
+            sizes, margins = settle.get("element_sizes") or [], settle.get("margins") or []
+            if settle.get("settled"):
+                said = "settled"
+            elif settle.get("left") is None or settle.get("left_margin") is None:
+                said = f"not settled: the meshes move it both ways, by up to {_sig(max(margins) - min(margins), 2)}" if margins else "not settled"
+            else:
+                said = f"not settled: about {_sig(100 * settle['left'], 2)} % may remain, {_sig(settle['left_margin'], 2)} in margin"
+            add("fe_settled", "results", "Whether the model's lowest margin has settled as the mesh is refined", said, key=True)
+            if sizes and len(sizes) == len(margins):
+                add("fe_meshes", "results", "Element sizes of the meshes compared", ", ".join(_sig(x, 3) for x in sizes), None, thickness)
+                add("fe_mesh_margins", "results", "The model's lowest margin on each mesh, coarsest first", ", ".join(_margin(m) for m in margins))
         beam = check.get("beam") or {}
         for name, label, unit, decimals in (("shear_center", "Shear centre from the leading edge", length, 4),
                                             ("torsion_stiffness", "Torsion stiffness", units.get("stiffness", "N*m^2"), 0),
@@ -392,7 +410,16 @@ def wing_record(wing: dict[str, Any], report: dict[str, Any], check: dict[str, A
             add("divergence_hand", "checks", "Divergence speed, by hand", _fixed(divergence["hand"], 1), divergence["hand"], units.get("speed", "m/s"))
             add("divergence_fe", "checks", "Divergence speed, with the finite element model's stiffness", _fixed(divergence["fe"], 1), divergence["fe"],
                 units.get("speed", "m/s"))
-        if zone is not None and root.get("margin_ultimate") is not None:
+        if zone is not None and unknown:
+            roots = settle.get("root_margins") if settle else None
+            limits.append(f"Closer to the root than {_sig(zone, 3)} {length}, the finite element model has no settled value: it holds the root "
+                          "fully clamped, where the stress has no finite value, so the root's own margin is not known from this model"
+                          + (f". Its lowest there falls as the mesh is refined ({', '.join(_margin(m) for m in roots)})" if roots else "")
+                          + "; a real root gives a little.")
+            if fe.get("on_line"):
+                limits.append(f"The model's lowest margin is on the line {_sig(zone, 3)} {length} out, one web height from the root, which "
+                              "governs: the stresses rise toward the clamp.")
+        elif zone is not None and root.get("margin_ultimate") is not None:
             limits.append(f"The finite element model holds the root fully clamped, which raises the stresses within about one web height of it "
                           f"({_sig(zone, 3)} {length}); at the root itself the model reads {_margin(root['margin_ultimate'])}. A real root gives a little.")
         runs.append({"what": "finite element check", **(check_run or {})})
