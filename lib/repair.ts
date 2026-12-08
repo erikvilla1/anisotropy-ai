@@ -89,6 +89,15 @@ export const ADHESIVE_FIELDS: readonly RepairField[] = [
     hint: "To follow the bond until it lets go: the energy to part a unit area of the bond by pulling it open. 1 N/mm is 1 kJ/m²." },
   { path: "adhesive.shear_energy", label: "Fracture energy, shear", unit: "energy", optional: true, hint: "The energy to part a unit area of the bond by sliding it." },
 ];
+/** How the panel is held under its load (ADR-0192): flat on its back face, as on its structure, or, for a strip, gripped at its two ends
+ * as in a test machine and free to bend between them, the panel's length then being its free length between the grips. */
+export const PANEL_HOLDS: readonly { id: "flat" | "ends"; label: string; detail: string }[] = [
+  { id: "flat", label: "Held flat on its back face", detail: "As a panel on its structure nearly is: it does not bend." },
+  { id: "ends", label: "Gripped at its ends, free to bend", detail: "A strip in a test machine. The panel's length is its free length between the grips; a patch on one side bends it, and its pull straightens it again." },
+];
+export function panelHeld(repair: RepairDescription): "flat" | "ends" {
+  return valueAt(repair, "panel.held") === "ends" ? "ends" : "flat";
+}
 export const PANEL_FIELDS: readonly RepairField[] = [
   { path: "panel.length", label: "Panel length", unit: "length", hint: "Along the load." },
   { path: "panel.width", label: "Panel width", unit: "length" },
@@ -326,6 +335,10 @@ export type SliceReport = {
   model: { solver: string; element: string; elements: number; nodes: number; equations: number | null; seconds: number; element_size: number; fine_size: number;
     hold: string; cut_faces: "open" | "bonded"; width?: "far_field" | "free" };
   checks: { equilibrium: number; far_field: number };
+  /** A strip gripped at its ends (ADR-0192): how far the repair's middle moves through the thickness, towards the patch's side positive,
+   * and, when the second solve was run beside ours, how far it is from ours on the two peaks and the deflection, each a fraction. */
+  deflection?: number;
+  twin?: { peak_shear: number; peak_peel: number; deflection: number; solver: string; seconds: number };
   bond: { peak_shear: SlicePeak; peak_peel: SlicePeak; mean_over: number;
     lines: { name: string; step: number | null; r: number[]; shear: number[]; peel: number[] }[];
     cut_faces: { name: string; step: number | null; normal: number; shear: number }[] };
@@ -348,7 +361,7 @@ export type BondRunState = { load: number; end_movement: number; spent: number; 
 export type BondReport = {
   units: { length: string; stress: string; force: string; energy: string; stiffness: string };
   model: { solver: string; element: string; elements: number; nodes: number; pairs: number; bond_length: number; element_size: number; fine_size: number;
-    seconds: number; states: number; solves: number; steps_cut: number; width?: "far_field" | "free" };
+    seconds: number; states: number; solves: number; steps_cut: number; width?: "far_field" | "free"; hold?: "ends" };
   law: { peel_stiffness: number; shear_stiffness: number; peel_strength: number; shear_strength: number; peel_energy: number; shear_energy: number;
     onset_opening: number; onset_slip: number; final_opening: number; final_slip: number };
   checks: { far_field: number; equilibrium: number };
@@ -371,7 +384,7 @@ export type PliesCrack = "fibre_tension" | "fibre_compression" | "matrix";
 export type PliesReport = {
   units: { system: string; length: string; force: string; stress: string };
   model: { elements: number; pairs: number; element_size: number; fine_size: number; bond_length: number; longest_element: number; solves: number; seconds: number;
-    width?: "far_field" | "free" };
+    width?: "far_field" | "free"; hold?: "ends" };
   onset: { load: number; what: string; crack?: "bond" | "fibre" | "matrix"; place?: PliesPlace | null };
   load: { held: number; not_held: number | null; spread: number | null; why: string; end_movement: number };
   ended: string;
@@ -574,6 +587,12 @@ export function plyName(place: PliesPlace): string {
   return `${part} ply ${place.ply} (${place.angle < 0 ? "−" : ""}${shown(Math.abs(place.angle))}°)`;
 }
 
+/** How the slice is held, when the run says: a strip gripped at its ends and free to bend between them, stiffened by its own pull
+ * (ADR-0192), or held flat on its back face, as every slice was before. */
+function heldWords(hold: string | undefined): string {
+  return hold === "ends" ? "gripped at their ends and free to bend, stiffened by the pull" : "held flat";
+}
+
 /** How the slice strains across the width, when the run says: a strip's every station free across it (ADR-0132 amendment 3), or nothing
  * for the far field's strain, which every slice used before. */
 function acrossWords(width: "far_field" | "free" | undefined): string {
@@ -583,7 +602,7 @@ function acrossWords(width: "far_field" | "free" | undefined): string {
 /** The model of a ply run in one line: what was carried and how its check came out. No tool is named (ADR-0091). */
 export function pliesModelWords(report: PliesReport): string {
   const m = report.model, length = unitText(report.units.length);
-  return `Carried as ${m.elements.toLocaleString("en-US")} eight-node plane elements held flat${acrossWords(m.width)}, none longer than ${shown(m.element_size, 3)} ${length} `
+  return `Carried as ${m.elements.toLocaleString("en-US")} eight-node plane elements ${heldWords(m.hold)}${acrossWords(m.width)}, none longer than ${shown(m.element_size, 3)} ${length} `
     + `(a crack can soften in an element up to ${shown(m.longest_element, 3)} ${length}), with the bond as ${m.pairs.toLocaleString("en-US")} pairs of points, `
     + `through ${report.levels.length} loads held and ${m.solves.toLocaleString("en-US")} solves, in ${shown(m.seconds, 3)} s. `
     + `At the largest load held the forces along the load add up to the load within ${report.checks.equilibrium.toExponential(1)} of it.`;
@@ -648,7 +667,7 @@ const ENDED_WORDS: Record<string, string> = {
 /** The model of a followed bond in one line: what was followed and how its two checks came out. No tool is named (ADR-0091). */
 export function bondModelWords(report: BondReport): string {
   const m = report.model, length = unitText(report.units.length);
-  return `Followed as ${m.elements.toLocaleString("en-US")} eight-node plane elements held flat${acrossWords(m.width)}, with the bond as ${m.pairs.toLocaleString("en-US")} pairs of points `
+  return `Followed as ${m.elements.toLocaleString("en-US")} eight-node plane elements ${heldWords(m.hold)}${acrossWords(m.width)}, with the bond as ${m.pairs.toLocaleString("en-US")} pairs of points `
     + `along its ${shown(m.bond_length)} ${length}, through ${m.states} states of growing damage, in ${shown(m.seconds, 2)} s. `
     + `The forces along the load add up to the load within ${report.checks.equilibrium.toExponential(1)} of it; far from the repair the strain is the laminate theory's within ${report.checks.far_field.toExponential(1)}.`;
 }
@@ -708,9 +727,14 @@ export function needsWords(needs: readonly SolveNeed[]): string {
  * solver's own name, which the report holds as `model.solver`, is not said. */
 export function modelWords(report: SliceReport): string {
   const m = report.model, length = unitText(report.units.length);
-  return `Solved as ${m.elements.toLocaleString("en-US")} eight-node plane elements held flat${acrossWords(m.width)}${m.equations ? `, ${m.equations.toLocaleString("en-US")} equations` : ""}, `
+  const gripped = m.hold === "ends" && report.deflection !== undefined
+    ? ` Gripped, the strip bends: its middle moves ${shown(Math.abs(report.deflection), 3)} ${length} ${report.deflection < 0 ? "away from" : "towards"} the patch's side.`
+      + (report.twin ? ` A second solve that follows the strip as it turns is within ${(100 * Math.max(report.twin.peak_shear, report.twin.peak_peel, report.twin.deflection)).toFixed(1)} % of this one on the largest stresses and the bend.` : "")
+    : "";
+  return `Solved as ${m.elements.toLocaleString("en-US")} eight-node plane elements ${heldWords(m.hold)}${acrossWords(m.width)}${m.equations ? `, ${m.equations.toLocaleString("en-US")} equations` : ""}, `
     + `elements ${shown(m.fine_size, 3)} to ${shown(m.element_size, 3)} ${length} long, in ${shown(m.seconds, 2)} s. `
-    + `The forces along the load add up to the load within ${report.checks.equilibrium.toExponential(1)} of it; far from the repair the strain is the laminate theory's within ${report.checks.far_field.toExponential(1)}.`;
+    + `The forces along the load add up to the load within ${report.checks.equilibrium.toExponential(1)} of it; far from the repair the strain is the laminate theory's within ${report.checks.far_field.toExponential(1)}.`
+    + gripped;
 }
 
 /** The solved slice beside the hand calculation, as the lines the page lists: the bondline's two peaks, each a mean over a square of
@@ -735,7 +759,7 @@ export function sliceWords(report: SliceReport): { shear: string; peel: string; 
 /** What the analysis is not, said on the page and in the report (ADR-0130, ADR-0132): the same list wherever a number is read. */
 export const LIMITS: readonly string[] = [
   "The hand calculation treats the patch and the laminate as bars joined by an adhesive in shear. It leaves out the peel stress, bending, and shear through the plies' thickness.",
-  "The solved slice is one plane through the repair's middle, along the load, held flat. Beside a round repair it does not hold the panel, which carries load round it; a strip cut straight across the panel has no panel beside it, and each of its stations is free across the width. A panel free to bend would add bending.",
+  "The solved slice is one plane through the repair's middle, along the load, held flat on its back face, or, for a strip gripped at its ends, free to bend between the grips and stiffened by its own pull. Beside a round repair it does not hold the panel, which carries load round it; a strip cut straight across the panel has no panel beside it, and each of its stations is free across the width, alike through the thickness, so a narrow strip's curl across its width as it bends is left out.",
   "Both are elastic. The load at the adhesive's elastic limit is where the adhesive starts to yield, not where the repair fails.",
   "A followed bond is the same slice with the adhesive as a line that softens and parts while every ply stays elastic. The plies are not checked for damage, so the load at which the bond lets go is not the repair's strength, and it follows the bond's strengths and fracture energies as stated.",
   "A repair carried until it cannot hold the load is the same slice once more, with each ply able to break across its fibres and crack along them as well as the bond softening. Plies parting from each other and crushing across the fibres are not followed, cracks along the fibres go on multiplying where a real laminate's stop, and the load follows the strengths and fracture energies as stated: the load it carries in this model is not the repair's strength.",

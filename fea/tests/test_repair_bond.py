@@ -252,13 +252,14 @@ def test_with_the_bond_whole_the_patch_carries_what_it_carries_in_calculixs_slic
 
 def test_the_example_repairs_bond_softens_over_a_third_of_its_length_and_then_lets_go(example):
     """The mesh study behind the numbers is in ADR-0140: over eight meshes the load at which the bond lets go stays within
-    0.3 % and the load of first softening settles within 0.5 % from a quarter of the bondline's thickness beside each edge."""
+    0.3 % and the load of first softening settles within 0.5 % from a quarter of the bondline's thickness beside each edge
+    (0.6 % since each pair's slip takes its bondline's turn, amendment 5, which moved it from 182.8 N/mm)."""
     answer = example
     assert answer.ended == "let_go" and answer.let_go is not None
-    assert answer.onset.load / PER_MM == pytest.approx(182.8, abs=1.5)
+    assert answer.onset.load / PER_MM == pytest.approx(209.0, abs=1.5)
     stretch = answer.stretch_of(answer.onset_pair)
     # the first point to soften is the outer end of the second step's ledge, in shear, the bond pressed together there
-    assert stretch.name == "Adhesive on the ledge of step 2" and answer.built.pair_r_m[answer.onset_pair] / MM == pytest.approx(37.4, abs=0.05)
+    assert stretch.name == "Adhesive on the ledge of step 2" and answer.built.pair_r_m[answer.onset_pair] / MM == pytest.approx(37.35, abs=0.05)
     assert abs(answer.onset.shear_pa[answer.onset_pair]) == pytest.approx(30e6, rel=1e-6) and answer.onset.peel_pa[answer.onset_pair] < 0
     assert answer.let_go.load / PER_MM == pytest.approx(1330.0, abs=7.0)
     assert answer.let_go.load > 7 * answer.onset.load  # first softening is far below the load the bond takes
@@ -304,7 +305,7 @@ def test_the_report_is_in_the_files_units_and_says_what_the_load_is_not(example)
     assert curve["damaged_length"][-1] == pytest.approx(report["last"]["damaged_length"])
     assert report["ended"] == "let_go" and report["last"]["most_damaged"]["damage"] > 0.9
     line = headline(report)
-    assert line.startswith("The bond first softens at 182.8") and "in this model it lets go at 13" in line
+    assert line.startswith("The bond first softens at 209 N/mm") and "in this model it lets go at 13" in line
     assert line.endswith("Not the repair's strength: the plies are not checked for damage")
     inch = bond_report(example, "psi")
     assert inch["let_go"]["load"] == pytest.approx(report["let_go"]["load"] / 0.175126835, rel=1e-6) and inch["units"]["energy"] == "lb/in"
@@ -341,7 +342,7 @@ def test_the_external_examples_run_the_pages_tests_draw_is_what_the_solver_gives
     report = bond_report(answer, "mm-MPa")
     same_run(kept_run("external"), report)
     assert report["onset"]["part"] == "Adhesive under the patch" and report["onset"]["r"] == pytest.approx(52.5)
-    assert report["onset"]["load"] == pytest.approx(160.3, abs=1.5) and report["let_go"]["load"] == pytest.approx(866.1, abs=5.0)
+    assert report["onset"]["load"] == pytest.approx(170.7, abs=1.5) and report["let_go"]["load"] == pytest.approx(866.9, abs=5.0)
     coarse = run_bond(repair, fine_m=0.1 * MM)
     assert coarse.let_go.load == pytest.approx(answer.let_go.load, rel=0.005) and coarse.onset.load == pytest.approx(answer.onset.load, rel=0.04)
 
@@ -355,7 +356,7 @@ def test_a_path_that_ends_before_the_load_falls_says_so():
     assert "lets go" not in line.split(";")[0] and "the largest load reached is" in line and "the run's limit of steps came first" in line
 
 
-@pytest.mark.parametrize("path, softens_at, lets_go", [(STRIP, 162.5, 602.5), (THROUGH, 47.7, 306.3)], ids=["external", "through"])
+@pytest.mark.parametrize("path, softens_at, lets_go", [(STRIP, 204.7, 602.7), (THROUGH, 50.0, 312.2)], ids=["external", "through"])
 def test_the_other_kinds_of_repair_are_followed_too(path, softens_at, lets_go):
     """A strip patch bonded on top over a hole, whose bond parts first at the hole's edge, and a flush patch through every
     ply. The loads are this model's own, kept so that a change to it shows."""
@@ -377,7 +378,7 @@ def test_the_command_follows_a_repair_file_and_keeps_the_report(tmp_path, capsys
     assert "in this model it lets go at 13" in printed and "Not the repair's strength" in printed
     assert "Adhesive on the ledge of step 2" in printed and "When the run stops" in printed
     report = json.loads((tmp_path / "out" / REPORT).read_text(encoding="utf-8"))
-    assert report["headline"].startswith("The bond first softens at") and report["let_go"]["load"] == pytest.approx(1340.0, abs=10.0)
+    assert report["headline"].startswith("The bond first softens at") and report["let_go"]["load"] == pytest.approx(1326.0, abs=10.0)
 
 
 def test_the_command_refuses_a_repair_without_the_bonds_numbers(tmp_path, capsys):

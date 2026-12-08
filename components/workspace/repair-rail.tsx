@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import {
   ADHESIVE_FIELDS, type MaterialTable, bondNeedsWords, bondWords, COVER_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_PATCH_FIELDS, EXTERNAL_REPAIR, FLUSH_PATCH_FIELD, kindOf, layupText,
-  materialMode, needsWords, PANEL_FIELDS, PART_WORDS, pliesFinerLine, pliesLine, pliesNeedsWords, REPAIR_KINDS, REPAIR_MATERIALS, REPAIR_UNIT_LABELS, REPAIR_UNIT_WORDS, repairFileName, repairToml, shown,
+  materialMode, needsWords, PANEL_FIELDS, PANEL_HOLDS, panelHeld, PART_WORDS, pliesFinerLine, pliesLine, pliesNeedsWords, REPAIR_KINDS, REPAIR_MATERIALS, REPAIR_UNIT_LABELS, REPAIR_UNIT_WORDS, repairFileName, repairToml, shown,
   STRENGTH_FIELDS, TYPED_MATERIAL_FIELDS, stepLengths, unitsOf, unitText, valueAt, withLaminateMaterial, withLibraryMaterial, withTypedMaterial,
   type RegionKind, type RepairField, type RepairKind, type RepairShape, type RepairUnitKind, type RepairValue,
 } from "@/lib/repair";
@@ -350,6 +350,23 @@ function OutputPanel() {
   );
 }
 
+/** How the panel is held under its load (ADR-0192): offered for a strip, the only repair a slice can follow as it bends, and kept in view
+ * while a repair says it is gripped, so that a strip made round again can be held flat again. */
+function PanelHeld() {
+  const { repair, setValue } = useRepair();
+  const held = panelHeld(repair);
+  if (valueAt(repair, "patch.shape") !== "strip" && held === "flat") return null;
+  return (
+    <div className="studio-field wing-field">
+      <label htmlFor="repair-panel-held">How the panel is held</label>
+      <select id="repair-panel-held" value={held} onChange={(e) => setValue("panel.held", e.target.value === "ends" ? "ends" : undefined)} data-testid="repair-panel-held">
+        {PANEL_HOLDS.map((h) => <option key={h.id} value={h.id}>{h.label}</option>)}
+      </select>
+      <span className="studio-hint">{PANEL_HOLDS.find((h) => h.id === held)?.detail}</span>
+    </div>
+  );
+}
+
 /** The model tree of the repair's page (ADR-0135): the repair file's tables as steps, in the order a repair is described. */
 export function RepairRail() {
   const { repair } = useRepair();
@@ -389,6 +406,7 @@ export function RepairRail() {
       <StepPanel id="repair-loads" step={next + 1} title="Load" note={valueAt(repair, "applied.load") !== undefined ? `${textOf(valueAt(repair, "applied.load"))} ${units.load}` : "No load"}>
         <Fields fields={PANEL_FIELDS.filter((f) => f.path === "applied.load")} />
         <p className="studio-hint">The load is tension along the panel&apos;s length, per unit of its width, far from the repair.</p>
+        <PanelHeld />
       </StepPanel>
       <SolvePanel />
       <OutputPanel />

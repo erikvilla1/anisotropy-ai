@@ -37,7 +37,7 @@ from anisotropy_engine.repair.repair_file import ply_needs, repair_from_dict
 from anisotropy_engine.repair.solid import ply_compliance
 from anisotropy_engine.units import UNIT_SYSTEMS
 
-from .bond_solver import BondError, BondModel
+from .bond_solver import BondError, BondModel, point_gradients
 from .ply_damage import Held, Holder, PlyDamage
 from .repair_bond import BondRunError, RepairBondModel, build_bond_model, check_far_field, unit_system
 from .repair_model import MOST_ELEMENTS, across
@@ -174,7 +174,7 @@ def build_plies_model(repair: Repair, *, element_size_m: float | None = None, fi
                       energy[:, 2], energy[:, 3], np.ones(count, dtype=bool), built.width)
     try:
         model = BondModel(old.nodes, old.elements, old.stiffness, old.under, old.over, old.weight, old.law, old.fixed, built.end_load,
-                          plies=plies)
+                          plies=plies, tied=old.tied, stiffening=old.stiffening, turn=old.turn)
     except BondError as error:
         raise BondRunError(str(error)) from error
     return RepairPliesModel(built, model, plies, size, tuple(kind), angle, ply)
@@ -246,6 +246,9 @@ def _forces_along(built: RepairPliesModel, held: Held) -> np.ndarray:
     pulled = plies.pulled(own, held.damage.plies, (np.ones(len(own), dtype=bool),) * 2)
     stress = plies.stress(own, held.damage.plies, pulled)
     slice_stress = plies.in_slice_axes(stress)[:, 0]
+    if built.built.flat is not None:  # a gripped strip: the stress turned with the element (ADR-0192, `repair_grips.along_load`)
+        for gradient, flat in zip(point_gradients(built.model.nodes, built.model.elements, held.displacement), built.built.flat):
+            slice_stress = slice_stress + held.load * (flat[:, 0] * gradient[:, 0, 0] + flat[:, 2] * gradient[:, 0, 1]) / 4
     height = np.diff(mesh.z_lines_m)[mesh.cell[:, 1]]
     return np.bincount(mesh.cell[:, 0], weights=slice_stress * height, minlength=len(mesh.r_lines_m) - 1)
 
@@ -375,7 +378,7 @@ def plies_report(answer: PliesAnswer, units: str, study: list[PliesAnswer] | Non
         "model": {"elements": len(built.model.elements), "pairs": len(built.model.weight), "element_size": answer.built.element_size_m * length,
                   "fine_size": built.built.fine_m * length, "bond_length": float(built.model.weight.sum()) * length,
                   "longest_element": longest_element(repair) * length, "solves": answer.solves, "seconds": answer.seconds,
-                  "width": across(repair)},
+                  "width": across(repair)} | ({"hold": "ends"} if built.built.hold == "ends" else {}),
         "onset": {"load": answer.onset * force, "what": answer.onset_words, "crack": answer.onset_crack,
                   "place": None if answer.onset_place is None else {**answer.onset_place, "r": answer.onset_place["r"] * length}},
         "load": {"held": state.load * force, "not_held": None if answer.not_held is None else answer.not_held * force, "spread": answer.spread,

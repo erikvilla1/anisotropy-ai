@@ -32,9 +32,12 @@ import scipy.sparse.linalg as spla
 from anisotropy_engine.repair import FarField, Repair, RepairError, adhesive_stiffness, bond_needs, far_field, repair_from_dict
 from anisotropy_engine.units import UNIT_SYSTEMS
 
-from .bond_solver import FACTOR, BondError, BondLaw, BondModel, Path, element_strains, follow, solid_stiffness, stress_load
+from .bond_solver import (
+    FACTOR, BondError, BondLaw, BondModel, Path, bondline_turn, element_strains, follow, point_gradients, point_stresses, solid_stiffness, stress_load,
+    stress_stiffness,
+)
 from .repair_model import (
-    HOLDS, MOST_ELEMENTS, SliceModel, SliceResults, _eight_node, _stress_in_slice_axes, _without_cut_faces, across, held_nodes,
+    HOLDS, MOST_ELEMENTS, SliceModel, SliceResults, _eight_node, _stress_in_slice_axes, _without_cut_faces, across, grip_nodes, held_nodes,
     region_stiffness, width_strains,
 )
 from .repair_shape import MM, REFUSED, SliceMesh, read_repair_file, slice_mesh
@@ -80,6 +83,8 @@ class RepairBondModel:
     solid: tuple[np.ndarray, ...]
     end_load: np.ndarray
     width: np.ndarray  # each element's strain across the width under the unit load (`repair_model.width_strains`)
+    hold: str = "bottom"  # "ends": a strip gripped at its ends, free to bend, stiffened by its pull (ADR-0192)
+    flat: list[np.ndarray] | None = None  # then: the held-flat stress at each integration point under the unit load
 
     @property
     def bond_length_m(self) -> float:
@@ -127,16 +132,23 @@ def _too_many(elements: int, most: int, at_least: bool = False) -> BondRunError:
                         "Its elements are an eighth of a step long over half the panel's length: lengthen the steps or shorten the panel")
 
 
-def build_bond_model(repair: Repair, *, element_size_m: float | None = None, fine_m: float | None = None, hold: str = "bottom",
+def build_bond_model(repair: Repair, *, element_size_m: float | None = None, fine_m: float | None = None, hold: str | None = None,
                      units: str = "SI", most_elements: int | None = None) -> RepairBondModel:
     """The model of a repair's slice with its bond as pairs. `element_size_m` is the longest element along the slice and
     `fine_m` the length of the elements beside every step's end, cut and edge (a quarter of the bondline's thickness unless
     said), as in `build_slice_model`. With `hold="everywhere"` no node moves through the thickness: not a repair, the stepped
     lap's own assumptions, used to check the model against the lap's closed form. `units` is the system a refusal states its
     numbers in. With `most_elements`, a slice with more elements than that is refused, one far larger before it is meshed, as
-    `build_slice_model` refuses it."""
+    `build_slice_model` refuses it. A strip gripped at its ends (the description's `panel_held`, ADR-0192) is held as the
+    elastic solve holds it (`repair_grips`): the grip's edge held through the thickness and moving along the load as one, the
+    unit load one force on it, the bottom face free, and the solids stiffened by the held-flat stress of the unit load times
+    the load factor."""
+    own = "ends" if repair.panel_held == "ends" else "bottom"
+    hold = own if hold is None else hold
     if hold not in HOLDS:
         raise BondRunError(f"hold must be one of {', '.join(HOLDS)}, got {hold!r}")
+    if (hold == "ends") != (own == "ends"):
+        raise BondRunError("A strip gripped at its ends is solved gripped, and a panel held flat is solved held: the hold must be the repair's own")
     needs = bond_needs(repair)
     if needs:
         raise BondRunError("To follow the bond until it lets go the repair needs " + "; ".join(need["words"] for need in needs))
@@ -168,6 +180,7 @@ def build_bond_model(repair: Repair, *, element_size_m: float | None = None, fin
     bondline = repair.adhesive.thickness_m
     weight: dict[tuple[int, int], float] = {}
     owner: dict[tuple[int, int], int] = {}
+    edges = []  # each flat bond's two faces, for the slip its turn gives (ADR-0192)
     found = []
     for index, part in enumerate(whole.regions):
         inside = []
@@ -189,6 +202,7 @@ def build_bond_model(repair: Repair, *, element_size_m: float | None = None, fin
                 key = (int(under), int(over))
                 weight[key] = weight.get(key, 0.0) + share * size
                 owner.setdefault(key, index)
+            edges.append((under_nodes[[0, 4, 1]], over_nodes[[3, 6, 2]]))
     if not weight:
         raise BondRunError("No part of the repair's bondline lies flat between the patch and the laminate, so there is no bond to follow: "
                            "check the patch's plies, the steps and the overlap")
@@ -213,13 +227,29 @@ def build_bond_model(repair: Repair, *, element_size_m: float | None = None, fin
     unit = end - width_forces(mesh, nodes, elements, solid, width)
     middle, bottom = held_nodes(nodes)
     fixed = np.concatenate([2 * middle, 2 * (np.arange(len(nodes)) if hold == "everywhere" else bottom) + 1])
+    pair_weight = np.array([weight[key] for key in pairs])
+    turn = bondline_turn(nodes, under, over, pair_weight, [(renumber[low], renumber[high]) for low, high in edges])
     try:
-        model = BondModel(nodes, elements, stiffness, under, over, np.array([weight[key] for key in pairs]), law, fixed, unit)
+        model = BondModel(nodes, elements, stiffness, under, over, pair_weight, law, fixed, unit, turn=turn)
+        flat = None
+        if hold == "ends":  # the held-flat stress of the unit load, then the grips (ADR-0192)
+            across = np.array([solid[index][PLANE, 1] for index in mesh.region]) * width[:, None]
+            free = np.setdiff1d(np.arange(model.size), fixed)
+            bond = model.bond_forces(np.zeros(model.size), np.zeros(len(pair_weight)))[1]
+            moved = np.zeros(model.size)
+            moved[free] = spla.splu((model.matrix + bond)[free][:, free].tocsc(), **FACTOR).solve(unit[free])
+            flat = point_stresses(nodes, elements, stiffness, moved, across)
+            grip = grip_nodes(nodes)
+            end = np.zeros(model.size)
+            end[2 * grip[0]] = 1.0
+            unit = end - width_forces(mesh, nodes, elements, solid, width)
+            model = BondModel(nodes, elements, stiffness, under, over, pair_weight, law, np.concatenate([2 * middle, 2 * grip + 1]), unit,
+                              tied=2 * grip, stiffening=stress_stiffness(nodes, elements, flat), turn=turn)
     except BondError as error:
         raise BondRunError(str(error)) from error
     owners = np.array([owner[key] for key in pairs])
     stretches = tuple(BondStretch(part.name, part.step, np.flatnonzero(owners == index)) for index, part in found)
-    return RepairBondModel(repair, mesh, model, far, law, stretches, nodes[under, 0].copy(), tuple(solid), end, width)
+    return RepairBondModel(repair, mesh, model, far, law, stretches, nodes[under, 0].copy(), tuple(solid), end, width, hold, flat)
 
 
 def end_forces(mesh: SliceMesh, nodes: np.ndarray, elements: np.ndarray, far: FarField) -> np.ndarray:
@@ -246,7 +276,12 @@ def width_forces(mesh: SliceMesh, nodes: np.ndarray, elements: np.ndarray, solid
 def elastic_slice(model: SliceModel) -> SliceResults:
     """The slice CalculiX solves (ADR-0132), solved by this package's own plane elements: the same nodes, elements,
     stiffnesses, holds and load. It is how the elements, the load and the holds of the bond's model are held to CalculiX's
-    (`fea/tests/test_repair_bond.py`); the product's elastic answer stays CalculiX's."""
+    (`fea/tests/test_repair_bond.py`); the product's elastic answer stays CalculiX's. A strip gripped at its ends is the
+    product's own answer (`repair_grips`, ADR-0192), solved at the model's load."""
+    if model.hold == "ends":
+        from .repair_grips import gripped_slice
+
+        return gripped_slice(model).results(model.load_n_per_m)[1]
     started = time.perf_counter()
     nodes, elements, mesh = model.nodes_m, model.elements, model.mesh
     solid = list(model.stiffness)
@@ -351,6 +386,9 @@ def _force_along(built: RepairBondModel, load: float, displacement: np.ndarray) 
     for index, matrix in enumerate(built.solid):
         rows = mesh.region == index
         stress[rows] = strain[rows] @ matrix[0, PLANE] + matrix[0, 1] * built.width[rows] * load
+    if built.flat is not None:  # a gripped strip: the stress turned with the element (ADR-0192, `repair_grips.along_load`)
+        for gradient, flat in zip(point_gradients(model.nodes, model.elements, displacement), built.flat):
+            stress += load * (flat[:, 0] * gradient[:, 0, 0] + flat[:, 2] * gradient[:, 0, 1]) / 4
     height = np.diff(mesh.z_lines_m)[mesh.cell[:, 1]]
     return np.bincount(mesh.cell[:, 0], weights=stress * height, minlength=len(mesh.r_lines_m) - 1)
 
@@ -366,6 +404,12 @@ def far_field_error(built: RepairBondModel, displacement: np.ndarray, load: floa
     there = (mesh.cell[:, 0] == midway) & (kinds == "parent")
     strain = element_strains(model.nodes, model.elements, displacement)[there, 0]
     far = built.far.strain_x * load
+    if built.hold == "ends":  # a gripped strip bends: its section there is a stretch and a curvature (`repair_model.laminate_strain`)
+        layer = mesh.cell[there, 1]
+        middle = (mesh.z_lines_m[layer] + mesh.z_lines_m[layer + 1]) / 2
+        weight = np.sqrt(np.diff(mesh.z_lines_m)[layer])
+        line = np.linalg.lstsq(np.column_stack([np.ones_like(middle), middle]) * weight[:, None], strain * weight, rcond=None)[0]
+        return float(np.max(np.abs(strain - line[0] - line[1] * middle))) / abs(far)
     return float(np.max(np.abs(strain - far))) / abs(far)
 
 
@@ -385,12 +429,13 @@ def bond_answer(built: RepairBondModel, path: Path, seconds: float = 0.0) -> Bon
     plies' forces do not add up to the load at every station of the last state read."""
     model = built.model
     first = path.points[0]
-    scale = path.onset_load / first.load  # the first state is elastic, a little under the onset: the onset's is it, scaled
-    onset = _state(built, path.onset_load, scale * first.displacement, first.damage, 0.0)
-    opening, slip = model.jumps(scale * first.displacement)
+    # the first state is elastic, a little under the onset: the onset's is it, scaled, unless the solids stiffen with the load
+    at_onset = path.onset if path.onset is not None else path.onset_load / first.load * first.displacement
+    onset = _state(built, path.onset_load, at_onset, first.damage, 0.0)
+    opening, slip = model.jumps(at_onset)
     onset_pair = int(np.argmax(np.where(first.damage > 0, 0.0, built.law.index(opening, slip))))
 
-    far_error = check_far_field(built, scale * first.displacement, path.onset_load)
+    far_error = check_far_field(built, at_onset, path.onset_load)
 
     fell = path.first_peak(LET_GO_FALL)
     read = fell if fell is not None else path.peak
@@ -460,7 +505,7 @@ def bond_report(answer: BondAnswer, units: str) -> dict:
                   "elements": int(len(model.elements)), "nodes": int(len(model.nodes)), "pairs": int(len(model.weight)),
                   "bond_length": built.bond_length_m / length, "element_size": float(np.max(np.diff(built.mesh.r_lines_m))) / length,
                   "fine_size": built.fine_m / length, "seconds": round(answer.seconds, 2), "states": len(path.points), "solves": path.solves,
-                  "steps_cut": path.cuts, "width": across(built.repair)},
+                  "steps_cut": path.cuts, "width": across(built.repair)} | ({"hold": "ends"} if built.hold == "ends" else {}),
         "law": {"peel_stiffness": law.peel_stiffness / (stress / length), "shear_stiffness": law.shear_stiffness / (stress / length),
                 "peel_strength": law.peel_strength / stress, "shear_strength": law.shear_strength / stress,
                 "peel_energy": law.peel_energy / force, "shear_energy": law.shear_energy / force,

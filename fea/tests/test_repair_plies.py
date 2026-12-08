@@ -313,7 +313,7 @@ def test_with_the_plies_kept_whole_the_bonds_own_load_lies_in_the_bracket() -> N
     plies = PlyDamage(compliance, angles, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
                       np.zeros(len(built.model.elements), dtype=bool), built.width)
     whole = BondModel(built.model.nodes, built.model.elements, built.model.stiffness, built.model.under, built.model.over,
-                      built.model.weight, built.model.law, built.model.fixed, built.end_load, plies=plies)
+                      built.model.weight, built.model.law, built.model.fixed, built.end_load, plies=plies, turn=built.model.turn)
     held, failed, holder = largest_load(whole, within=0.004)
     assert holder.onset_load == pytest.approx(bond.onset.load, rel=1e-6)
     assert bond.let_go is not None

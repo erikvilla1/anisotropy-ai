@@ -572,7 +572,7 @@ With the bottom face alone held, the answer differs from the lap's where the lap
 
 ### 11.5 What the slice is not
 
-The slice is the strip through the repair's middle, of unit width. It does not hold the laminate beside a hole narrower than the panel, which carries load past the hole, nor the load that flows around a round repair; both need the panel in three dimensions. It is elastic: past the adhesive's elastic limit and past the first ply's strength it says nothing. The laminate's bottom face is held flat, as a panel on its structure nearly is; a one-sided patch on a panel free to bend also bends the panel, which needs a large-deflection solution and is not solved. The strain across the width is the far field's everywhere, and the laminate is kept from shearing in its plane, so a laminate that is not balanced is stiffer here than free.
+The slice is the strip through the repair's middle, of unit width. It does not hold the laminate beside a hole narrower than the panel, which carries load past the hole, nor the load that flows around a round repair; both need the panel in three dimensions. It is elastic: past the adhesive's elastic limit and past the first ply's strength it says nothing. The laminate's bottom face is held flat, as a panel on its structure nearly is; a strip gripped at its ends and free to bend is the slice of Section 11.7. A round repair on a panel free to bend is not solved: its panel bends in three dimensions. The strain across the width is the far field's everywhere, and the laminate is kept from shearing in its plane, so a laminate that is not balanced is stiffer here than free.
 
 ### 11.6 The same slice in Abaqus and in Ansys
 
@@ -592,6 +592,58 @@ and the three shear moduli are the three shear terms themselves. They are comput
 **Reading back.** What Abaqus printed and the table the Ansys file wrote are turned into the same element means CalculiX gives, computed by `read_abaqus` and `read_ansys`; each goes through the refusal of Section 11.3 (the program's stress is the engine's stiffness times the program's own strain) and then through the reading of Section 11.2, unchanged. Abaqus prints four or five figures and Mechanical APDL keeps an element table to seven, so the refusals are set to those figures: $`10^{-3}`$ of the largest stress for Abaqus, $`10^{-5}`$ for Ansys, and Ansys's elastic strain across the width must be the slice's own (the far field's, or a strip station's) within $`10^{-6}`$ of it. Every reported number of the two answers, side by side with CalculiX's, and the largest gap in any element's stress and at any station of a bond, are computed by `compare_answers`.
 
 <!-- code: abaqus_file, engineering_constants, ansys_file, read_abaqus, read_ansys, compare_answers -->
+
+### 11.7 A strip gripped at its ends (`repair_grips.py`)
+
+A coupon in a test machine is a strip gripped at its two ends and pulled (ADR-0192). A patch on one side, or a flush repair's cover plies, moves the strip's neutral axis off the line the grips pull along, so the load bends it, and the pull straightens it again. A repair that states `[panel] held = "ends"` (a strip only) is solved so, the panel's length being its free length between the grips.
+
+**Supports and load.** The middle is a plane of symmetry, as before. The bottom face is free. The panel's end is the grip's edge: its nodes (computed by `grip_nodes`) are held from moving through the thickness and move along the load as one, so the grip holds the end straight and square; the load $`N`$ per unit width is one force on that movement, and each ply at the end takes its share by its stiffness.
+
+**The pull's stiffening.** A solid that carries a stress $`\mathbf{S}^0`$ and turns carries its stress round with it. To first order in the turn this adds to the solids' matrix the initial-stress (geometric) matrix, for each movement alike,
+
+```math
+\mathbf{K}_\sigma = \sum_e \sum_{p} w_p \, \mathbf{G}_p^{\mathsf T} \begin{bmatrix} S^0_{xx} & S^0_{xz} \\ S^0_{xz} & S^0_{zz} \end{bmatrix} \mathbf{G}_p ,
+```
+
+with $`\mathbf{G}_p`$ the shape functions' derivatives along $`x`$ and $`z`$ at integration point $`p`$ and $`w_p`$ its area weight, computed by `stress_stiffness`; the displacement's gradient and the stress at every integration point are computed by `point_gradients` and `point_stresses`. $`\mathbf{S}^0`$ is the stress of the slice held flat (Section 11.1) under a load $`N_0`$, the stress the pull leaves before the strip bends, computed by `flat_stress`. It grows with the load, so the gripped strip under $`N`$ solves
+
+```math
+\left(\mathbf{K} + \frac{N}{N_0}\,\mathbf{K}_\sigma\right)\mathbf{u} = \frac{N}{N_0}\,\mathbf{f}_0 ,
+```
+
+with $`\mathbf{f}_0`$ the load on the grip less the width strain's forces, on the movements left free and the grip's as one; the matrices are computed by `gripped_slice`. The answer does not grow in proportion to the load.
+
+**What is read.** The answer is read as in Section 11.2, from each element's strains and the engine's stiffness. The force a cut across the slice carries along the load is the stress along the load plus the stress turned with the element, the stiffening's own share,
+
+```math
+P_{x}(r) = \sum \left( \sigma_x + \frac{N}{N_0}\left( S^0_{xx}\,\frac{\partial u_x}{\partial x} + S^0_{xz}\,\frac{\partial u_x}{\partial z} \right) \right) \Delta z ,
+```
+
+computed by `along_load`; the forces then add up to the load at every station. Midway between the repair and the grip a bent strip's strain is not the far field's: there the strain along the load must lie on one straight line through the thickness, a stretch and a curvature fitted to the plies' strains weighed by their heights, within 1 % of the far-field strain, so that the section is plane as laminate theory's is, computed by `laminate_strain`. The deflection reported is the middle's movement through the thickness on the bottom face.
+
+**The limit loads.** Each of the three loads of Section 11.2 is where its stress reaches its strength, $`v(N) = 1`$ with $`v`$ the strength over the stress (for a ply, its lowest strength ratio). Each is found by solving again: from the load at which the stress would reach the strength if it grew with the load, each next load moves $`\ln N`$ by $`-\ln v`$ over the slope of $`\ln v`$ against $`\ln N`$ between the last two solves (1 at first), until $`|\ln v| < 10^{-5}`$, computed by `gripped_limits`. The whole answer is computed by `gripped_answer`.
+
+**The twin.** CalculiX solves the same mesh following the strip's turns (`*STEP, NLGEOM`, the grip's nodes tied by `*EQUATION`, one `*CLOAD`). It prints the stress in the turned element, Cauchy's $`\boldsymbol{\sigma}`$, and the Lagrange strain $`\mathbf{E}`$. With $`\mathbf{F} = \mathbf{I} + \nabla\mathbf{u}`$ from the printed movements at each integration point and $`J = \det\mathbf{F}`$, the stress in the element's axes before it turned is
+
+```math
+\mathbf{S} = J\,\mathbf{F}^{-1}\boldsymbol{\sigma}\,\mathbf{F}^{-\mathsf T} ,
+```
+
+which a solid answers by $`\mathbf{S} = \mathbf{C}\,\mathbf{E}`$, held within $`10^{-3}`$ of the largest product of a stiffness and a strain; the force along the load on a cut is the first row of $`\mathbf{F}\mathbf{S}`$. Across the width nothing turns. How far the twin's largest shear, largest peel and deflection are from ours is computed by `twin_differences`. On the example repair made a strip 26 mm wide and gripped, at 100 N/mm, the two are 0.11 %, 0.17 % and 0.12 % apart.
+
+**The bond and the plies.** The bond followed to failure (Section 12) and the plies carried to failure (Section 13) hold the strip the same way: the grip's movements tied, the stiffening per unit of load factor from the held-flat stress of the unit load, added at each state's load factor. The energy that leads the path is worked out as for a stiffness that does not change with the load: with the stiffening it is the size of a step, no longer exactly the energy the bond spends; every state reached is in equilibrium.
+
+**A bond's slip as its bondline turns.** The bond's pairs (Section 12.2) stand a bondline's thickness $`t`$ apart, the laminate's node under the patch's. The adhesive's shear strain is $`\gamma = \partial u_x/\partial z + \partial u_z/\partial x`$, so a bondline that turns by $`\theta`$ without straining moves its two faces apart along it by $`-\theta t`$ and strains nothing. A pair's slip is therefore taken as
+
+```math
+s = u_x^{\text{over}} - u_x^{\text{under}} + t\,\frac{\partial \bar u_z}{\partial x} ,
+```
+
+with $`\bar u_z`$ the mean of the two faces' movements across the bondline, its slope from the quadratic edge each face's three nodes make, weighed over the edges a pair stands for as its weight is (computed by `bondline_turn`). The pair's forces are the slip's row times its traction, and its stiffness the law's slopes between the rows of the opening and of this slip. A gripped strip turns as it bends: without the slope its bond slid as it turned, and the bond's model bent the example strip at 100 N/mm 0.0513 mm against the slice's 0.0975 mm; with it, 0.0967 mm. What is left is not traced; pairs carry no stress along the bondline, which the slice's solid adhesive does. A slice held flat turns little, but the ends of its ledges do: there the slope moves the bond's first softening (on the example, from 182.8 to 209.0 N/mm), and the load at which it lets go hardly (1,330.5 to 1,320.8 N/mm).
+
+**What it leaves out.** The width strain is each station's own and the same through the thickness: a narrow strip's curl across its width as it bends is not modelled. The stiffening is linear in the turn: past small turns the twin measures what it leaves out. A strip pressed between its grips may buckle and is not solved.
+
+<!-- code: grip_nodes, stress_stiffness, point_gradients, point_stresses, flat_stress, gripped_slice, along_load, laminate_strain, gripped_limits, gripped_answer, twin_differences, bondline_turn -->
 
 ## 12. A repair's bond followed to failure (`repair_bond.py`)
 

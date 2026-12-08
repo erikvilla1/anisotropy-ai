@@ -5,7 +5,7 @@ import {
   ADHESIVE_FIELDS, answerWords, bondModelWords, bondNeedsWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, DAMAGE_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_REPAIR, inSentence, kindOf, layupText, LET_GO_IS_NOT_THE_STRENGTH, LIMITS, materialMode, modelWords, needsWords, NOT_THE_STRENGTH, peakPlace, PLIES_NO_ANSWER, pliesFinerLine, pliesLine,
   pliesModelWords, pliesNeedsWords, pliesProgress, pliesWords, plyBefore, plyName,
   REPAIR_MATERIALS, REPAIR_UNIT_LABELS, repairFileName, repairVerdict, repairToml, sameRepair, sentence, sliceWords, statedGroups, stepLengths, twoAnswersDiffer, unitsOf, valueAt, withKind, withKindKept, withLaminateMaterial, withLibraryMaterial,
-  withTypedMaterial, withValue, WHY_TWO_ANSWERS, type RepairAnswer, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve,
+  withTypedMaterial, withValue, WHY_TWO_ANSWERS, PANEL_HOLDS, panelHeld, type RepairAnswer, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve,
 } from "../lib/repair";
 
 // The repair page's own words and its repair file (ADR-0135). Every number comes from the engine or the solver, in the answers
@@ -116,15 +116,15 @@ test("the project card's verdict: elastic at the load or not, and the first limi
   assert.equal(line(repairVerdict(report, { slice: agree })), "Elastic at 100 N/mm. The adhesive reaches its elastic limit in shear first, at 259.8 N/mm on the linear slice.",
     "within 1 %, one answer");
   assert.equal(slice.first?.load, slice.elastic_limit_load, "the slice's first limit is its adhesive's");
-  assert.deepEqual(repairVerdict(report, { slice, bond }), { lead: "Elastic at 100 N/mm.", text: "The bond starts to soften first, at ", value: "182.8 N/mm", after: ".", tone: "holds" });
-  assert.equal(line(repairVerdict(report, { bond })), "Elastic at 100 N/mm. The bond starts to soften first, at 182.8 N/mm.");
+  assert.deepEqual(repairVerdict(report, { slice, bond }), { lead: "Elastic at 100 N/mm.", text: "The bond starts to soften first, at ", value: "209 N/mm", after: ".", tone: "holds" });
+  assert.equal(line(repairVerdict(report, { bond })), "Elastic at 100 N/mm. The bond starts to soften first, at 209 N/mm.");
   assert.ok(PLIES.state === "done" && PLIES.report);
-  assert.equal(line(repairVerdict(report, { slice, bond, plies: PLIES.report })), "Elastic at 100 N/mm. The bond starts to soften first, at 183.1 N/mm.");
+  assert.equal(line(repairVerdict(report, { slice, bond, plies: PLIES.report })), "Elastic at 100 N/mm. The bond starts to soften first, at 208 N/mm.");
   // a ply of the slice at its strength before the bond's onset comes first, since the bond's run leaves the plies' damage out
   const early = { ...slice, first_ply: slice.first_ply ? { ...slice.first_ply, load: 150 } : null };
   assert.equal(line(repairVerdict(report, { slice: early, bond })), "Elastic at 100 N/mm. Laminate ply 6 (−45°) reaches its strength first, at 150 N/mm on the solved slice.");
-  const heavy = { ...report, lap: { ...report.lap, load: 200 } };
-  assert.equal(repairVerdict(heavy, { bond }).lead, "Past its first limit at 200 N/mm.");
+  const heavy = { ...report, lap: { ...report.lap, load: 220 } };
+  assert.equal(repairVerdict(heavy, { bond }).lead, "Past its first limit at 220 N/mm.");
   assert.equal(repairVerdict(heavy, { bond }).tone, "past");
   assert.equal(repairVerdict({ ...report, lap: { ...report.lap, load: 300 } }).lead, "The adhesive is past its elastic limit at 300 N/mm.");
   assert.equal(line(repairVerdict({ ...report, lap: { ends_at_the_middle: report.lap.ends_at_the_middle, steps: report.lap.steps } })), "No load stated yet. State a load per unit width to work the bondline.");
@@ -223,30 +223,30 @@ test("two descriptions are the same repair value for value, and the limits are s
 
 test("the bond followed until it lets go, in the page's words: the load in this model, where it first softens, never a strength (ADR-0140)", () => {
   const words = bondWords(BOND.report);
-  assert.equal(words.headline, "The bond lets go at 1,330 N/mm in this model");
-  assert.equal(words.short, `It first softens at 182.8 N/mm. ${LET_GO_IS_NOT_THE_STRENGTH}`);
-  assert.equal(words.card, "it first softens at 182.8 N/mm and lets go at 1,330 N/mm in this model. Not the repair's strength.");
-  assert.equal(words.softens, "The bond first softens at 182.8 N/mm, 37.38 mm from the middle (the adhesive on the ledge of step 2): the shear stress there is 30 MPa, with the bond pressed together by 14.05 MPa.");
-  assert.equal(words.letsGo, "In this model the bond lets go at 1,330 N/mm: the load grows no further, and falls as the bond parts. The panel's end has then moved 2.255 mm.");
-  assert.equal(words.extent, "At that load 18.65 mm of the bond's 62.1 mm is softening and none has parted.");
-  assert.equal(words.after, "The run went on until the load had fallen to 1,162 N/mm; by then 1.589 mm had parted, first 35.25 mm from the middle (the adhesive on the ledge of step 2).");
+  assert.equal(words.headline, "The bond lets go at 1,321 N/mm in this model");
+  assert.equal(words.short, `It first softens at 209 N/mm. ${LET_GO_IS_NOT_THE_STRENGTH}`);
+  assert.equal(words.card, "it first softens at 209 N/mm and lets go at 1,321 N/mm in this model. Not the repair's strength.");
+  assert.equal(words.softens, "The bond first softens at 209 N/mm, 37.35 mm from the middle (the adhesive on the ledge of step 2): the shear stress there is 30 MPa, with the bond pressed together by 12.17 MPa.");
+  assert.equal(words.letsGo, "In this model the bond lets go at 1,321 N/mm: the load grows no further, and falls as the bond parts. The panel's end has then moved 2.24 mm.");
+  assert.equal(words.extent, "At that load 18.48 mm of the bond's 62.1 mm is softening and none has parted.");
+  assert.equal(words.after, "The run went on until the load had fallen to 1,159 N/mm; by then 1.323 mm had parted, first 35.5 mm from the middle (the adhesive on the ledge of step 2).");
   assert.equal(words.law, "The bond starts to soften at 30 MPa in shear and 40 MPa in peel, and has parted once 2 N/mm in shear or 0.5 N/mm in peel is spent on it.");
-  assert.match(bondModelWords(BOND.report), /^Followed as 3,045 eight-node plane elements held flat, with the bond as 319 pairs of points along its 62\.1 mm, through 46 states of growing damage, in 10 s\. /);
+  assert.match(bondModelWords(BOND.report), /^Followed as 3,045 eight-node plane elements held flat, with the bond as 319 pairs of points along its 62\.1 mm, through 43 states of growing damage, in 10 s\. /);
   assert.doesNotMatch(bondModelWords(BOND.report), /anisotropy_fea|solver|moose|calculix/i); // the page names no tool (ADR-0091)
   for (const text of Object.values(words)) assert.doesNotMatch(text.replace(LET_GO_IS_NOT_THE_STRENGTH, ""), /strength of the repair|the repair fails|failure load|margin|passes|carries the load/i);
   // the patch bonded on top: softens first at the patch's edge
   const onTop = bondWords(EXTERNAL_BOND.report);
-  assert.equal(onTop.headline, "The bond lets go at 866.1 N/mm in this model");
-  assert.match(onTop.softens, /^The bond first softens at 160\.3 N\/mm, 52\.5 mm from the middle \(the adhesive under the patch\): the shear stress there is /);
+  assert.equal(onTop.headline, "The bond lets go at 866.9 N/mm in this model");
+  assert.match(onTop.softens, /^The bond first softens at 170\.7 N\/mm, 52\.5 mm from the middle \(the adhesive under the patch\): the shear stress there is /);
   // a run that ended before the load fell names no such load
   const held = bondWords({ ...BOND.report, let_go: null, ended: "stalled" });
   assert.equal(held.headline, "No load at which the bond lets go was found");
-  assert.equal(held.short, "The path could not be followed further. The largest load reached is 1,330 N/mm.");
+  assert.equal(held.short, "The path could not be followed further. The largest load reached is 1,321 N/mm.");
   assert.equal(held.extent, "");
-  assert.equal(held.card, "no load at which it lets go was found. The path could not be followed further. The largest load reached is 1,330 N/mm.");
+  assert.equal(held.card, "no load at which it lets go was found. The path could not be followed further. The largest load reached is 1,321 N/mm.");
   // a run cut short by its time says so, and what makes a model it finishes (ADR-0140 amendment 4)
   assert.equal(bondWords({ ...BOND.report, let_go: null, ended: "time" }).short,
-    "The run reached the time it is given before the load fell; a shorter panel, longer steps or fewer plies make a model it finishes. The largest load reached is 1,330 N/mm.");
+    "The run reached the time it is given before the load fell; a shorter panel, longer steps or fewer plies make a model it finishes. The largest load reached is 1,321 N/mm.");
   // the path's states: the load, the panel's end and the bond past its strength, one of each a state, the last three never falling
   const curve = BOND.report.curve;
   assert.deepEqual([curve.end_movement.length, curve.damaged_length.length, curve.parted_length.length], [curve.load.length, curve.load.length, curve.load.length]);
@@ -270,19 +270,19 @@ test("the bond followed until it lets go, in the page's words: the load in this 
 
 test("the repair carried until it cannot hold the load, in the page's words: what it carries in this model and what it does not, what had failed, never a strength (ADR-0141)", () => {
   const report = PLIES.report!, words = pliesWords(report);
-  assert.equal(words.headline, "The slice carries 1,188 N/mm in this model");
-  assert.equal(words.bracket, "It holds 1,188 N/mm and does not hold 1,194 N/mm.");
-  assert.equal(words.short, `It does not carry 1,194 N/mm. ${CARRIES_IS_NOT_THE_STRENGTH}`);
-  assert.equal(words.card, "it carries 1,188 N/mm in this model and not 1,194 N/mm. Not the repair's strength.");
-  assert.equal(words.softens, "The first softening is at 183.1 N/mm: the bond.");
+  assert.equal(words.headline, "The slice carries 1,185 N/mm in this model");
+  assert.equal(words.bracket, "It holds 1,185 N/mm and does not hold 1,190 N/mm.");
+  assert.equal(words.short, `It does not carry 1,190 N/mm. ${CARRIES_IS_NOT_THE_STRENGTH}`);
+  assert.equal(words.card, "it carries 1,185 N/mm in this model and not 1,190 N/mm. Not the repair's strength.");
+  assert.equal(words.softens, "The first softening is at 208 N/mm: the bond.");
   assert.deepEqual(words.failed, [
-    "16.05 mm of the bond's 62.1 mm is past its strength and still carrying, and none has parted.",
-    "15 of the 6,322 elements of ply are broken across the fibres, 0 of them through; the worst is in laminate ply 2 (0°), 35.53 mm from the middle.",
-    "4,579 of the 6,322 elements of ply are cracked along the fibres, 42 of them through; the worst is in laminate ply 4 (90°), 13.69 mm from the middle.",
+    "15.71 mm of the bond's 62.1 mm is past its strength and still carrying, and none has parted.",
+    "13 of the 6,322 elements of ply are broken across the fibres, 0 of them through; the worst is in laminate ply 2 (0°), 36.21 mm from the middle.",
+    "4,571 of the 6,322 elements of ply are cracked along the fibres, 42 of them through; the worst is in laminate ply 4 (90°), 13.69 mm from the middle.",
   ]);
   assert.equal(words.gives, "What gives is the plies: no part of the bond has parted at that load.");
   assert.equal(words.mesh, "This is one mesh. Carry it on a finer one to see how far the load moves with the mesh.");
-  assert.match(pliesModelWords(report), /^Carried as 6,322 eight-node plane elements held flat, none longer than 0\.361 mm \(a crack can soften in an element up to 0\.903 mm\), with the bond as 489 pairs of points, through 16 loads held and 883 solves, in 260 s\. /);
+  assert.match(pliesModelWords(report), /^Carried as 6,322 eight-node plane elements held flat, none longer than 0\.361 mm \(a crack can soften in an element up to 0\.903 mm\), with the bond as 489 pairs of points, through 16 loads held and 1,071 solves, in 260 s\. /);
   assert.doesNotMatch(pliesModelWords(report), /anisotropy_fea|solver|moose|calculix/i); // the page names no tool (ADR-0091)
   for (const text of [words.headline, words.bracket, words.short, words.card, words.softens, words.gives, words.mesh, ...words.failed]) {
     assert.doesNotMatch(text.replace(CARRIES_IS_NOT_THE_STRENGTH, "").replace("Not the repair's strength.", ""), /strength of the repair|the repair fails|failure load|margin|passes|ultimate|\bstrength\b(?! and still)/i);
@@ -302,8 +302,8 @@ test("the repair carried until it cannot hold the load, in the page's words: wha
   // a second run on a finer mesh says how far the load moved, and flags a move above 2 %
   const finer = PLIES_FINER.report!;
   assert.equal(PLIES_FINER.finer, 1);
-  assert.equal(pliesWords(report, finer).mesh, "On a mesh a fifth finer (7,458 elements against 6,322) it carries 1,198 N/mm: the load moves 0.79 % between the two meshes.");
-  assert.match(pliesWords(report, { ...finer, load: { ...finer.load, held: 1100 } }).mesh, /it carries 1,100 N\/mm: the load moves 7\.4 % between the two meshes\. That is more than 2 %: read the load with it in mind\.$/);
+  assert.equal(pliesWords(report, finer).mesh, "On a mesh a fifth finer (7,458 elements against 6,322) it carries 1,193 N/mm: the load moves 0.74 % between the two meshes.");
+  assert.match(pliesWords(report, { ...finer, load: { ...finer.load, held: 1100 } }).mesh, /it carries 1,100 N\/mm: the load moves 7\.2 % between the two meshes\. That is more than 2 %: read the load with it in mind\.$/);
   // what first softens is named by its ply when it is a ply
   const place = { kind: "parent" as const, ply: 4, angle: 90, r: 51.2 };
   assert.equal(plyName({ kind: "patch", ply: 3, angle: -45, r: 1 }), "Patch ply 3 (−45°)");
@@ -312,17 +312,17 @@ test("the repair carried until it cannot hold the load, in the page's words: wha
   // what gives is read from the counts: the bond alone, both, or nothing yet
   const bondOnly = pliesWords({ ...report, at_held: { ...report.at_held, bond: { ...report.at_held.bond, parted: 2.5 }, plies: [] } });
   assert.equal(bondOnly.gives, "What gives is the bond: no ply has begun to fail at that load.");
-  assert.deepEqual(bondOnly.failed, ["16.05 mm of the bond's 62.1 mm is past its strength and still carrying, and 2.5 mm has parted."]);
+  assert.deepEqual(bondOnly.failed, ["15.71 mm of the bond's 62.1 mm is past its strength and still carrying, and 2.5 mm has parted."]);
   assert.equal(pliesWords({ ...report, at_held: { ...report.at_held, bond: { ...report.at_held.bond, parted: 2.5 } } }).gives, "The bond and the plies have both begun to fail at that load.");
   const nothing = pliesWords({ ...report, at_held: { ...report.at_held, bond: { ...report.at_held.bond, softening: 0, parted: 0 }, plies: [] } });
   assert.deepEqual([nothing.failed, nothing.gives], [["Nothing had failed yet at that load: the slice came apart within one step of it."], ""]);
   // a run whose time came first: the load it holds is a floor and is said as one, and a search cut short says so beside its two loads
   const open = pliesWords({ ...report, load: { ...report.load, not_held: null, spread: null }, ended: "time" });
-  assert.equal(open.headline, "The slice carries at least 1,188 N/mm in this model");
+  assert.equal(open.headline, "The slice carries at least 1,185 N/mm in this model");
   assert.equal(open.bracket, "The run reached the time it is given before it found a load the slice cannot hold: it holds this load, and how much more this run does not say. A shorter panel makes a model it finishes.");
-  assert.equal(open.card, "it carries at least 1,188 N/mm in this model; the run's time came before a load it cannot hold was found. Not the repair's strength.");
-  assert.equal(pliesWords({ ...report, ended: "time" }).bracket, "It holds 1,188 N/mm and does not hold 1,194 N/mm. The run reached the time it is given before the two were brought nearer.");
-  assert.equal(pliesWords({ ...report, ended: "levels" }).short, `It does not carry 1,194 N/mm. The run reached its limit of loads tried before the two were brought nearer. ${CARRIES_IS_NOT_THE_STRENGTH}`);
+  assert.equal(open.card, "it carries at least 1,185 N/mm in this model; the run's time came before a load it cannot hold was found. Not the repair's strength.");
+  assert.equal(pliesWords({ ...report, ended: "time" }).bracket, "It holds 1,185 N/mm and does not hold 1,190 N/mm. The run reached the time it is given before the two were brought nearer.");
+  assert.equal(pliesWords({ ...report, ended: "levels" }).short, `It does not carry 1,190 N/mm. The run reached its limit of loads tried before the two were brought nearer. ${CARRIES_IS_NOT_THE_STRENGTH}`);
 });
 
 test("a ply run is a job: one line while it is under way, when it ends without an answer, when the repair has changed, and when it is done (ADR-0141 amendment 1)", () => {
@@ -338,7 +338,7 @@ test("a ply run is a job: one line while it is under way, when it ends without a
   assert.equal(pliesProgress({ ...running, stage: null }), "Carrying the repair…");
   assert.equal(pliesProgress(PLIES), "");
   assert.deepEqual(pliesLine(running, false), { alert: false, text: "Carrying the repair: raising the load…" });
-  assert.deepEqual(pliesLine(PLIES, false), { alert: false, text: `The slice carries 1,188 N/mm in this model. It does not carry 1,194 N/mm. ${CARRIES_IS_NOT_THE_STRENGTH}` });
+  assert.deepEqual(pliesLine(PLIES, false), { alert: false, text: `The slice carries 1,185 N/mm in this model. It does not carry 1,190 N/mm. ${CARRIES_IS_NOT_THE_STRENGTH}` });
   assert.deepEqual(pliesLine(PLIES, true), { alert: false, text: "The repair was carried as it was; it has changed since." });
   // refused or stopped: the service's own sentence, and one of the page's when it gave none
   const refused: RepairPliesJob = { ...queued, state: "refused", message: "The slice would have 52,000 elements, more than the 40,000 a run is given: a shorter panel makes a model it carries" };
@@ -351,7 +351,7 @@ test("a ply run is a job: one line while it is under way, when it ends without a
   assert.deepEqual(pliesFinerLine(PLIES, { ...running, finer: 1, stage: null }), { alert: false, text: "On the finer mesh: carrying the repair…" });
   assert.deepEqual(pliesFinerLine(PLIES, { ...refused, finer: 1 }), { alert: true, text: `The run on the finer mesh ended without an answer. ${refused.message}` });
   assert.deepEqual(pliesFinerLine(PLIES, { ...queued, state: "stopped", finer: 1 }), { alert: true, text: "The run on the finer mesh ended without an answer. Start it again." });
-  assert.deepEqual(pliesFinerLine(PLIES, PLIES_FINER), { alert: false, text: "On a mesh a fifth finer (7,458 elements against 6,322) it carries 1,198 N/mm: the load moves 0.79 % between the two meshes." });
+  assert.deepEqual(pliesFinerLine(PLIES, PLIES_FINER), { alert: false, text: "On a mesh a fifth finer (7,458 elements against 6,322) it carries 1,193 N/mm: the load moves 0.74 % between the two meshes." });
   // what a run still needs, in the page's words for its fields: the example needs nothing, the patch on top states no fracture energies
   assert.deepEqual(ANSWER.ply_needs, []);
   assert.equal(pliesNeedsWords([]), "");
@@ -363,4 +363,20 @@ test("a ply run is a job: one line while it is under way, when it ends without a
     { path: "cover.fibre_tension_energy", words: "x" }]),
     "To carry the repair until it cannot hold the load, it still needs the laminate ply's five strengths; the patch ply's five strengths; the cover ply's five strengths; the cover ply's four fracture energies.");
   assert.deepEqual(ENERGY_FIELDS.map((f) => f.key), ["fibre_tension_energy", "fibre_compression_energy", "matrix_tension_energy", "matrix_shear_energy"]);
+});
+
+test("a strip gripped at its ends says so, how far it bends and how near the solve that follows its turns is; a panel held flat says neither", () => {
+  assert.deepEqual(PANEL_HOLDS.map((h) => h.id), ["flat", "ends"]);
+  assert.equal(panelHeld(EXAMPLE_REPAIR), "flat");
+  assert.equal(panelHeld(withValue(EXAMPLE_REPAIR, "panel.held", "ends")), "ends");
+  const report = SOLVE.report;
+  const gripped = { ...report, model: { ...report.model, hold: "ends" as const }, deflection: -0.0975,
+    twin: { peak_shear: 0.0011, peak_peel: 0.0017, deflection: 0.0012, solver: "CalculiX", seconds: 15 } };
+  const words = modelWords(gripped);
+  assert.match(words, /^Solved as 6,344 eight-node plane elements gripped at their ends and free to bend, stiffened by the pull, /);
+  assert.match(words, / Gripped, the strip bends: its middle moves 0\.0975 mm away from the patch's side\. A second solve that follows the strip as it turns is within 0\.2 % of this one on the largest stresses and the bend\.$/);
+  assert.doesNotMatch(words, /calculix/i); // the page names no tool (ADR-0091), the twin's included
+  assert.doesNotMatch(modelWords(report), /Gripped|bends/);
+  assert.match(modelWords({ ...gripped, twin: undefined }), /the patch's side\.$/);
+  assert.match(bondModelWords({ ...BOND.report, model: { ...BOND.report.model, hold: "ends" } }), /^Followed as 3,045 eight-node plane elements gripped at their ends and free to bend, stiffened by the pull, /);
 });

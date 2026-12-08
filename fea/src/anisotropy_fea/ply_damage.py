@@ -251,7 +251,7 @@ class Holder:
         # equations, and takes the sum of their loads. A load shared out among them by the whole model's stiffness would
         # otherwise stay on a ply after it has broken, with nothing left to hold it.
         self.moving = np.setdiff1d(np.arange(model.size), model.fixed)
-        tied = np.zeros(0, dtype=int) if tied is None else np.setdiff1d(np.asarray(tied, dtype=int), model.fixed)
+        tied = model.tied if tied is None else np.setdiff1d(np.asarray(tied, dtype=int), model.fixed)
         self.free = np.setdiff1d(self.moving, tied[1:])
         self.solves = 0
         # What the turns share. An element's stiffness matrix is its nine stiffnesses, each times a matrix of the element's
@@ -278,6 +278,21 @@ class Holder:
         self._indices = (places % size).astype(np.int32)
         self._indptr = np.searchsorted(places // size, np.arange(size + 1)).astype(np.int32)
         self._size, self._entries = size, len(places)
+        # the solids stiffened by the stress the load leaves in them, per unit of load (ADR-0192), in the same rows
+        # the bondline's turn in each pair's slip (ADR-0192): its terms in the shear's matrix, in the same rows
+        self._turn = None
+        if model.turn is not None and len(model.weight):
+            moving = np.flatnonzero(position >= 0)
+            keep = sp.csr_matrix((np.ones(len(moving)), (moving, position[moving])), shape=(model.size, size))
+            pairs, both = np.arange(len(model.weight)), np.ones(len(model.weight))
+            slip = sp.csr_matrix((np.concatenate([both, -both]), (np.concatenate([pairs, pairs]), np.concatenate([ox, ux]))), shape=model.turn.shape)
+            self._turn = (slip @ keep).tocsr(), (model.turn @ keep).tocsr()
+        self._turning = None
+        if model.stiffening is not None:
+            turning = model.stiffening.tocoo()
+            rows, cols = position[turning.row], position[turning.col]
+            inside = (rows >= 0) & (cols >= 0)
+            self._turning = sp.csc_matrix((turning.data[inside], (rows[inside], cols[inside])), shape=(size, size))
         self._open = np.zeros(len(model.weight), dtype=bool)
         whole = self.begin()
         self._pulled = (np.ones(len(model.elements), dtype=bool), np.ones(len(model.elements), dtype=bool))
@@ -293,6 +308,15 @@ class Holder:
         if not near > 0:
             raise BondError("The load stresses neither the bond nor a ply")
         self.onset_load = 1.0 / near
+        if self._turning is not None:  # stiffened, the answer does not grow with the load: the onset is found by solving again at it
+            for _ in range(30):
+                now = 1.0 / self._near(self._answer(whole, self.onset_load), 1.0, whole)
+                settled = abs(now - self.onset_load) <= 1e-9 * abs(self.onset_load)
+                self.onset_load = now
+                if settled:
+                    break
+            else:
+                raise BondError("The load at which the slice first softens did not settle")
         self.unit = unit
 
     def begin(self) -> Damage:
@@ -302,9 +326,9 @@ class Holder:
         opening = self.model.jumps(displacement)[0] if len(self.model.weight) else np.zeros(0)
         return opening > 0, self.plies.pulled(self.plies.own_strain(displacement, factor), damage.plies, self._pulled)
 
-    def _answer(self, damage: Damage) -> np.ndarray:
+    def _answer(self, damage: Damage, level: float = 0.0) -> np.ndarray:
         """The displacements under the unit load of the model with this damage, each crack and pair the way it was last
-        found (open or pressed)."""
+        found (open or pressed); a model stiffened by its load (ADR-0192) is stiffened as at the load `level`."""
         model, plies = self.model, self.plies
         full = plies.stiffness(damage.plies, self._pulled)
         plane = [0, 2, 4]
@@ -318,6 +342,12 @@ class Holder:
             values.append(np.concatenate([shear, shear, -shear, -shear, peel, peel, -peel, -peel])[self._bond_in])
         data = np.bincount(self._slot, weights=np.concatenate(values), minlength=self._entries)
         matrix = sp.csc_matrix((data, self._indices, self._indptr), shape=(self._size, self._size))
+        if self._turn is not None:
+            slip, turn = self._turn
+            shear = sp.diags(shear)
+            matrix = (matrix + turn.T @ shear @ (slip + turn) + slip.T @ shear @ turn).tocsc()
+        if self._turning is not None and level:
+            matrix = (matrix + level * self._turning).tocsc()
         answer = np.zeros(model.size)
         solved = spla.splu(matrix, **FACTOR).solve(np.bincount(self._position, weights=load[self.moving], minlength=self._size))
         answer[self.moving] = solved[self._position]
@@ -347,7 +377,7 @@ class Holder:
         model, plies = self.model, self.plies
         unit = model.unit_load
         for turn in range(solves):
-            answer = load * self._answer(damage)
+            answer = load * self._answer(damage, load)
             movement = float(unit @ answer)
             if until is not None and time.perf_counter() > until:
                 return Held(load, False, damage, answer, movement, turn + 1, "time")

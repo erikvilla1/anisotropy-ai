@@ -39,7 +39,7 @@ import scipy.sparse.linalg as spla
 
 from anisotropy_engine.repair import far_field
 
-from .bond_solver import FACTOR, element_strains, point_gradients, solid_stiffness, stress_stiffness
+from .bond_solver import FACTOR, element_strains, point_gradients, point_stresses, solid_stiffness, stress_stiffness
 from .repair_bond import end_forces, width_forces
 from .repair_model import (
     SliceAnswer, SliceModel, SliceModelError, SliceResults, _stress_in_slice_axes, grip_nodes, held_nodes, slice_answer,
@@ -116,11 +116,7 @@ def flat_stress(model: SliceModel) -> list[np.ndarray]:
     free = np.setdiff1d(np.arange(2 * len(nodes)), np.concatenate([2 * middle, 2 * bottom + 1]))
     moved = np.zeros(2 * len(nodes))
     moved[free] = spla.splu(solid_stiffness(nodes, elements, plane)[free][:, free].tocsc(), **FACTOR).solve(load[free])
-    found = []
-    for gradient in point_gradients(nodes, elements, moved):
-        strain = np.column_stack([gradient[:, 0, 0], gradient[:, 1, 1], gradient[:, 0, 1] + gradient[:, 1, 0]])
-        found.append(np.einsum("ekl,el->ek", plane, strain) + across)
-    return found
+    return point_stresses(nodes, elements, plane, moved, across)
 
 
 def gripped_slice(model: SliceModel) -> GrippedSlice:
