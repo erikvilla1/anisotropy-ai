@@ -141,16 +141,16 @@ export function kindOnly(text: string): boolean {
 }
 
 /** The pages a message can open, each with an assistant that reads what is left for it. */
-export type CarryTarget = WorkTarget | "repair";
+export type CarryTarget = WorkTarget | "repair" | "joint";
 
 /** What a message that opens a page leaves for that page's assistant (ADR-0124 amendment 1): every word goes with it. FEA's own assistant
  * and CAD's read it whole (`prompt`); the chat of a kind of work shows it at the head of its talk (`setUp`) and reads it too when it says
- * more than the kind: a coupon's rows its own patterns read (`reads`), a laminate's numbers, a wing's or a repair's anything besides
- * its name. The start box and the FEA start both carry by this, so no route of theirs opens a page without the words. */
+ * more than the kind: a coupon's rows its own patterns read (`reads`), a laminate's numbers, a wing's, a repair's or a bonded joint's
+ * anything besides its name. The start box and the FEA start both carry by this, so no route of theirs opens a page without the words. */
 export function carriedTo(target: CarryTarget, text: string, reads?: (text: string) => boolean): { setUp: string; prompt: string } {
   const said = text.trim();
   if (target === "fea" || target === "cad") return { setUp: "", prompt: said };
-  const more = target === "wing" || target === "repair" ? (t: string) => !kindOnly(t) || (reads?.(t) ?? false) : reads;
+  const more = target === "wing" || target === "repair" || target === "joint" ? (t: string) => !kindOnly(t) || (reads?.(t) ?? false) : reads;
   return { setUp: said, prompt: saysMore(said, more) ? said : "" };
 }
 

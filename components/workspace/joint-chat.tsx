@@ -5,7 +5,7 @@ import { ArrowUp, MessagesSquare } from "lucide-react";
 import { takeHandoff } from "@/lib/handoff";
 import { MAX_MESSAGE, approveJointPlan, askJointPlan, assistantInfo, noPlanner, readJointPlan, reportJointPlanStep, StudioError, type AssistantInfo,
   type Plan } from "@/lib/studio-api";
-import { jointAnswer, jointHelp, jointQuestion, routeJointAsk, type JointSaid } from "@/lib/joint-chat";
+import { JOINT_OPENED, jointAnswer, jointHelp, jointQuestion, routeJointAsk, type JointSaid } from "@/lib/joint-chat";
 import { kindReports, kindViews, newKindFlow, readyToAnswer, refusalLines, waitingWords, type KindFlow } from "@/lib/plan-kinds";
 import { keepUnits } from "@/lib/number-format";
 import { PlanAnswerBlock, PlanFrame, PlanWaiting } from "@/components/studio/plan-card";
@@ -47,12 +47,17 @@ export function JointChat() {
     return () => { current = false; };
   }, [apiBaseUrl]);
 
-  // a sentence carried from the start (ADR-0184 amendment 3) is sent once, as typed here, when the page knows whether a model reads here
+  // a sentence carried from the start (ADR-0184 amendment 3) is sent once, as typed here, when the page knows whether a model reads here;
+  // words that only asked for a bonded joint head the talk, answered by the page they opened (ADR-0124 amendment 1)
   const carried = useRef(false);
   useEffect(() => {
     if (carried.current || !modelKnown) return;
     carried.current = true;
-    const { prompt } = takeHandoff(tabStorage());
+    const { prompt, setUp } = takeHandoff(tabStorage());
+    if (setUp && setUp !== prompt) {
+      const asked = nextId(), opened = nextId();
+      setEntries((list) => [...list, { id: asked, role: "user", text: setUp }, { id: opened, role: "assistant", said: JOINT_OPENED }]);
+    }
     if (prompt) send(prompt);
   }, [modelKnown]); // eslint-disable-line react-hooks/exhaustive-deps
 

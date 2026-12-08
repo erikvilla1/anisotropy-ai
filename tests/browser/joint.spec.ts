@@ -178,5 +178,15 @@ test("a joint stated at the FEA start opens the joint's page, and its sentence i
   await expect(page).toHaveURL(/\/workspace\/joint\/?$/);
   await expect(page.getByTestId("joint-headline")).toBeVisible();
   expect(asked).toHaveLength(1);
+
+  // words that only ask for a joint head its talk, answered by the page they opened, and nothing is asked (ADR-0124 amendment 1)
+  await page.goto("/workspace/fea");
+  await page.getByLabel("Message the FEA assistant").fill("set up a bonded joint");
+  await page.getByLabel("Message the FEA assistant").press("Enter");
+  await expect(page).toHaveURL(/\/workspace\/joint\/?$/);
+  await expect(page.getByTestId("joint-chat").locator(".chat-user").first()).toHaveText("set up a bonded joint");
+  await expect(page.getByTestId("joint-chat-answer").first()).toHaveAttribute("data-kind", "opened");
+  await expect(page.getByTestId("joint-chat-answer").first()).toContainText("Bonded joint");
+  expect(asked).toHaveLength(1);
   expect(errors).toEqual([]);
 });
