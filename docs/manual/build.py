@@ -12,7 +12,9 @@ the generated files.
 """
 
 import importlib
+import importlib.util
 import inspect
+import os
 import re
 import shutil
 import subprocess
@@ -621,9 +623,17 @@ def build_date() -> str:
 
 
 def test_summary(tests_dir: str, what: str) -> str:
-    """Run a package's tests; the manual is not built when they fail."""
-    tests = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", tests_dir],
-                           cwd=ROOT, capture_output=True, text=True)
+    """Run a package's tests; the manual is not built when they fail. On a pull request CI sets ANISOTROPY_MANUAL_TESTS_RUN_BY to the job
+    that already runs the same tests (the fea job runs the engine's and the finite element tests), and the manual says so instead of running
+    them a second time: on 2026-12-08 that second run was 26 of the manual job's 33 minutes (ADR-0114 amendment 7). On main and on a laptop
+    the tests run here, on every core when pytest-xdist is installed."""
+    ran_by = os.environ.get("ANISOTROPY_MANUAL_TESTS_RUN_BY", "").strip()
+    if ran_by:
+        return f"not run in this build: the {ran_by} ran them"
+    cores = ["-n", "auto", "--dist", "loadfile"] if importlib.util.find_spec("xdist") else []
+    one_thread = {name: "1" for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")} if cores else {}
+    tests = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *cores, tests_dir],
+                           cwd=ROOT, capture_output=True, text=True, env={**os.environ, **one_thread})
     summary = tests.stdout.strip().splitlines()[-1] if tests.stdout.strip() else "no output"
     if tests.returncode != 0:
         raise SystemExit(f"{what} tests fail, so the manual is not built:\n" + tests.stdout[-2000:])
