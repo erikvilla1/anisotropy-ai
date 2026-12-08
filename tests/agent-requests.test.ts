@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { currentStage, endedWords, factLines, movesOn, readAgentRequest, requestEnded, stageHeading, stageMark } from "../lib/agent-requests";
 import { asksWingPlan, asksWingStages, routeWingAsk } from "../lib/wing-chat";
+import { proposalLabel, proposalOutline, stretchWords, wingProposals } from "../lib/wing-proposal";
 
 // A request worked as stages (ADR-0191) as the page reads it, from the API's own answers (tests/fixtures/orchestrator/wing-request.json,
 // written by api/tests/test_orchestrator.py), and which sentences the wing's chat sends to the stages.
@@ -64,4 +65,21 @@ test("the wing's chat sends a sentence to the stages only where the API works th
   // one thing asked stays with the page: a question, a change alone, a run alone, a suggestion alone
   for (const ask of ["what's the lightest change that gets the lowest margin up?", "add two 0 plies to the caps root to 30 %", "run the FE check",
     "suggest a change", "what governs right now?", "is the wing ok?"]) assert.ok(!asksWingStages(ask), ask);
+});
+
+test("a stage's proposed change of plies is read from the plan's typed step, under its agent, and outlined between the spars", () => {
+  const two = at("planned").stages[1];
+  const [proposal, ...rest] = wingProposals(two.plan!, two.stepAgents);
+  assert.equal(rest.length, 0); // the check and the answer propose nothing
+  assert.deepEqual(proposal, { agent: "Layup", part: "spar_caps", start: 0, end: 0.25, change: "+2 × 0° plies", where: "the spar caps, root to 25 % span" });
+  assert.equal(proposalLabel(proposal), "Layup · proposed: +2 × 0° plies in the spar caps, root to 25 % span");
+  assert.equal(stretchWords(0, 1), "the whole span");
+  assert.equal(stretchWords(0.4, 1), "40 % to tip");
+  const views = JSON.parse(readFileSync("tests/fixtures/wing/caps-answer.json", "utf8")).views;
+  const outline = proposalOutline(views, proposal);
+  const [front, rear] = views.spars;
+  assert.deepEqual(outline[0], outline[outline.length - 1]); // closed
+  assert.ok(outline.every(([x, y]) => x >= front - 1e-9 && x <= rear + 1e-9 && y >= 0 && y <= 0.25 * views.half_span + 1e-9));
+  assert.ok(outline.some(([, y]) => y === 0) && outline.some(([, y]) => Math.abs(y - 0.25 * views.half_span) < 1e-9));
+  assert.deepEqual(wingProposals(at("done").stages[1].plan!, {}).map((p) => p.agent), ["Layup"]); // the reader names Layup when no agent is given
 });

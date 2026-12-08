@@ -22,6 +22,7 @@ import { useModelMarks } from "./model-mark";
 import { OPENING, useWing } from "./wing-context";
 import { WingPlanCard } from "./wing-plan";
 import { StageCard } from "./stage-card";
+import { wingProposals, type WingProposal } from "@/lib/wing-proposal";
 import { advanceRequest, askRequest, currentStage, movesOn, noStages, readRequest, type AgentRequest } from "@/lib/agent-requests";
 import { showPanel } from "./panels/step-panel";
 
@@ -69,7 +70,7 @@ function planCheck(check: WingFeCheck | null, plan: Plan): WingFeCheck | null {
  * step 5) and shown on the plan's card, approved once; one change alone stays with the patterns and the Apply tap. What the patterns
  * cannot read is said plainly, with examples. */
 export function WingChat() {
-  const { apiBaseUrl, project, kept, wing, answer, stale, problem, replace, versions, adoptPlan } = useWing();
+  const { apiBaseUrl, project, kept, wing, answer, stale, problem, replace, versions, adoptPlan, setProposals } = useWing();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
   const [model, setModel] = useState<AssistantInfo | null>(null);
@@ -101,6 +102,21 @@ export function WingChat() {
   const updateStageFlow = useCallback((id: number, n: number, change: (flow: KindFlow) => KindFlow) =>
     setEntries((list) => list.map((e) => (e.id === id && e.role === "request" && e.flows[n] ? { ...e, flows: { ...e.flows, [n]: change(e.flows[n]) } } : e))), []);
   const nextId = () => { next.current += 1; return next.current; };
+
+  // what a stage's plan proposes and nobody has approved is drawn dashed on the model and the tree (ADR-0191 amendment 3), until the
+  // stage is approved, set aside or the chat is left
+  useEffect(() => {
+    const open: WingProposal[] = [];
+    for (const e of entries) {
+      if (e.role !== "request") continue;
+      for (const stage of e.request.stages) {
+        const flow = e.flows[stage.n];
+        if (flow && (flow.stage === "proposed" || flow.stage === "approving")) open.push(...wingProposals(flow.plan, stage.stepAgents));
+      }
+    }
+    setProposals(open);
+  }, [entries, setProposals]);
+  useEffect(() => () => setProposals([]), [setProposals]);
 
   useEffect(() => {
     if (!apiBaseUrl) return;

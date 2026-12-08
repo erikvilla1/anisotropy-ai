@@ -80,3 +80,13 @@
 
 Built on the wing's page only. Not yet built from the approved proposal: the proposed change drawn dashed on the model and on the tree's row with the agent's name, "Change" on a waiting stage (the card has the plan's Edit), the coupon's and the plate's pages, and one page from shape to report. Evidence: `npx tsx --test tests/agent-requests.test.ts` 4 pass; `BROWSER_CHANNEL=chromium npx playwright test tests/browser/stage-card.spec.ts` 2 passed (the request end to end against the API's own answers, `tests/fixtures/orchestrator/wing-request.json`, written by `api/tests/test_orchestrator.py`; and no request asked where `stages` is false); `tests/browser/plan-kinds.spec.ts` 5 passed unchanged. No real model has driven the card: UNVERIFIED.
 
+## Amendment 3, 2026-12-08 (a stage's proposed change drawn dashed on the wing and in the model tree, with the agent's name; the look confirmed by the founder with the workspace's proposal)
+
+**Context.** Amendment 2 left out the proposal's "proposed changes drawn dashed on the model and on the tree's row, with the agent's name".
+
+**Options.** (1) Preview the change by working a copy of the wing and colouring it: rejected for now, it shows a result before the approval and costs a run. (2) Chosen: read the change from the plan's own typed step (`change`: part, angle, count, stretch) and draw only where and what: nothing is computed.
+
+**Decision.** `lib/wing-proposal.ts` reads a waiting stage's steps that add or remove plies; the wing's context holds them while the stage's plan is proposed or being approved. The 3D wing outlines the box between the spars over the stretch, dashed, with "Layup · proposed: +2 × 0° plies in the spar caps, root to 25 % span"; the tree's Layup step shows "Layup · 1 change" and a dashed row in the part's fields, "Proposed, not applied". They go once the stage is approved or set aside. The outline is the box between the spars for every part, a spar cap's own strip is not drawn.
+
+**Evidence.** `tests/agent-requests.test.ts` 5 pass; `tests/browser/stage-card.spec.ts` 2 passed, holding the label, the badge and the row before the approval and their absence after; picture compared with the approved mockup (`2-working.png` of the workspace's proposal). Still not built: "Change" on a waiting stage, the coupon's and the plate's pages, one page from shape to report.
+

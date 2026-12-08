@@ -97,8 +97,15 @@ test.describe("pictured", () => {
     await expect(two.locator("[data-tool=add_plies]")).toContainText("Two 0° plies added to the spar caps from the root to 25 % of the half span");
     await expect(two.getByTestId("plan-approve")).toHaveText("Approve this stage");
     await expect(card.getByTestId("plan-approve")).toHaveCount(1);
+    // the change the stage proposes is drawn dashed on the wing and in the tree's rows of the part, under the agent's name; the wing is unchanged
+    await expect(page.getByTestId("wing-proposed")).toHaveText("Layup · proposed: +2 × 0° plies in the spar caps, root to 25 % span");
+    await expect(page.getByTestId("wing-model")).toHaveAttribute("data-proposed", "1");
+    await expect(page.getByTestId("wing-proposed-badge")).toHaveText("Layup · 1 change");
+    await expect(page.getByTestId("wing-proposed-spar_caps")).toContainText("Proposed, not applied");
+    await expect(page.getByTestId("wing-proposed-spar_caps")).toContainText("+2 × 0° plies");
     await card.scrollIntoViewIfNeeded();
     await card.screenshot({ path: `${SHOTS}/stage-card-waiting.png`, style: ".chat-studio-composer { visibility: hidden !important; }" });
+    await page.getByTestId("wing-proposed-spar_caps").scrollIntoViewIfNeeded();
     await page.screenshot({ path: `${SHOTS}/stage-card-page.png` });
 
     // one approval for the stage, through the plan's own route; its steps tick off under their agents
@@ -107,6 +114,8 @@ test.describe("pictured", () => {
     expect(sent.approved).toEqual([{ base: CONTRACT.planned.stages[1].plan.base }]);
     await expect(two.locator("[data-tool=check]")).toHaveAttribute("data-state", "running");
     await expect(card).toHaveAttribute("data-state", "waiting");
+    await expect(page.getByTestId("wing-proposed")).toHaveCount(0); // approved: no longer a proposal
+    await expect(page.getByTestId("wing-proposed-badge")).toHaveCount(0);
 
     // the check ends, the answer is given, both are reported, and the page asks the request to close the stage: done
     check.done = true;
