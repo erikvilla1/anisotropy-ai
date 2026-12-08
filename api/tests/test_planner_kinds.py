@@ -226,7 +226,11 @@ def test_a_repair_number_or_unit_not_in_the_sentence_and_a_solve_that_needs_a_va
         "step 1: the sentence writes 300 N/mm, and the step gives it with no unit"]
     loose = repair()
     loose["adhesive"].pop("poisson")
-    assert kinds.check_repair_plan(REPAIR_GOOD, REPAIR_ASK, loose).reasons == [
+    asked = kinds.check_repair_plan(REPAIR_GOOD, REPAIR_ASK, loose)  # a value the sentence does not name either: asked back, the steps
+    assert asked.ok and asked.question == (  # read kept beside the question (ADR-0144 amendment 7, as built)
+        "The solve of the slice needs: the adhesive's Poisson's ratio, which the sentence does not give. What is it?")
+    assert [step["tool"] for step in asked.steps] == [step["tool"] for step in REPAIR_GOOD["steps"][:2]]
+    assert kinds.check_repair_plan(REPAIR_GOOD, REPAIR_ASK + " with a Poisson's ratio of 0.3", loose).reasons == [
         "step 3: The solve of the slice needs: the adhesive's Poisson's ratio."]
     after = plan(*REPAIR_GOOD["steps"], repair_step("sweep", "find the smallest repair", quantity="bondline"))
     assert kinds.check_repair_plan(after, REPAIR_ASK, repair()).reasons == [
