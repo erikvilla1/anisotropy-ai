@@ -101,6 +101,8 @@ What is read back:
 
 - Probes. A setup's probes are points of walls, placed as a point force is; each one's displacement is its element's nodal
   displacements times the shape functions there, and the answer states where it was read and how far the stated point lies from it.
+  Each also reads the laminate through its thickness there (`probe_reading`, ADR-0198): every ply's stress on both faces, its strength
+  ratio, the lowest, and the force and moment resultants, on either shell.
 
 Units: the map, the setup and the result are in millimetres, newtons, kilopascals and degrees; the model is built in SI (metres,
 pascals, ADR-0002) and the deck written in millimetres, newtons and megapascals. A refusal (`PartSolveRefused`) is a plain sentence that
@@ -123,6 +125,7 @@ import numpy as np
 
 from anisotropy_engine.failure import scaled_strength_ratios
 from anisotropy_engine.lamina import Lamina
+from anisotropy_engine.rotation import stress_transformation
 
 from .calculix import TWIN_MEMORY_FIT, CalculixError, parse_dat, run_calculix
 from .part_map import SCHEMA as MAP_SCHEMA
@@ -2182,6 +2185,7 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
     if peaks is not None:
         checks.append(peaks)
     probed = probe_places(model, setup) if probes is None else probes
+    read = Points(element, ply, places, heights, local, ratio, under)
     nodes = mesh.elements.shape[0]
     answer = {
         "schema": SCHEMA,
@@ -2202,11 +2206,70 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
         "loads": [{"id": load_id, "force_N": [_round(v) for v in force], **_where(applied.points.get(load_id))}
                   for load_id, force in applied.by_load.items()],
         "probes": [{"id": probe.id, "name": probe.name, "wall": probe.wall, **_where(probed[probe.id]),
-                    "displacement_mm": _mm_point(probed[probe.id].shape @ u[mesh.elements[probed[probe.id].element]])}
+                    "displacement_mm": _mm_point(probed[probe.id].shape @ u[mesh.elements[probed[probe.id].element]]),
+                    **probe_reading(model, setup, read, probed[probe.id])}
                    for probe in setup.probes],
         "checks": checks,
     }
-    return answer, u, Points(element, ply, places, heights, local, ratio, under)
+    return answer, u, read
+
+
+PROBE_POINTS = ((-1, -1), (1, -1), (-1, 1), (1, 1))  # the corners of the square of an element's 2 by 2 in-plane points, xi counted first
+PROBE_READ_FROM = ("its element's four in-plane integration points, taken to the probe's place by the bilinear field through them")
+
+
+def probe_reading(model: PartModel, setup: Setup, points: Points, placed: Placed) -> dict:
+    """What a probe reads through the laminate at its place (ADR-0198, slice F8a of the FEA agent), as an Abaqus probe of a section
+    point or an Ansys path through the layers does: every ply's stress in its fibre axes on both its faces, its strength ratio and mode
+    there, the point's lowest, and the laminate's force and moment resultants. Each value is taken from the four in-plane points of the
+    element that holds the probe (`Points.point`, xi counted first, at xi, eta = +-1/sqrt 3 on both shells) by the bilinear field
+    through them, evaluated at the probe's place: the stress at the points themselves where the probe stands on one, and on a field
+    that varies linearly across the element, its value anywhere. A strength ratio is the criterion's on the stress so found, never a
+    blend of the points' ratios. The resultants are part_design's, from the faces: N = sum of t (sigma_b + sigma_t) / 2 and M = sum of
+    t / 6 [sigma_b (2 z_b + z_t) + sigma_t (z_b + 2 z_t)], each face's stress turned from its ply's fibre axes into the wall's 0 and
+    90 degree directions, z the height along the normal out of side A; N in N/mm and M in N mm/mm."""
+    rows = np.flatnonzero(points.element == placed.element)
+    region = setup.regions[int(model.region_of[placed.element])]
+    root3 = math.sqrt(3.0)
+    weights = np.array([(1 + s * placed.xi * root3) * (1 + t * placed.eta * root3) / 4 for s, t in PROBE_POINTS])
+    plies_out, lowest = [], None
+    N, M = np.zeros(3), np.zeros(3)
+    for k, ply in enumerate(region.plies):
+        faces = np.zeros((2, 3))  # the face toward side B, then toward side A: the lower height first
+        heights = np.zeros(2)
+        for p in range(4):
+            under = rows[(points.ply[rows] == k) & (points.point[rows] == p)]
+            if under.size != 2:
+                raise PartSolveRefused("The solve did not give both faces of every ply under every point, so a probe cannot be read there")
+            under = under[np.argsort(points.height[under])]
+            faces += weights[p] * points.stress_12[under]
+            heights += weights[p] * points.height[under]
+        if ply.lamina.strengths is not None and np.abs(faces).max() > 0:
+            ratios, modes = scaled_strength_ratios(setup.criterion, ply.lamina, faces, None)
+        else:
+            ratios, modes = np.full(2, np.inf), [None, None]
+        back = stress_transformation(-float(ply.angle_deg))  # [sigma_x, sigma_y, tau_xy] = T(-theta) [sigma1, sigma2, tau12]
+        (z_b, z_t), (s_b, s_t) = heights, faces @ back.T
+        t = z_t - z_b
+        N += t * (s_b + s_t) / 2
+        M += t / 6 * (s_b * (2 * z_b + z_t) + s_t * (z_b + 2 * z_t))
+        out = []
+        for face, side in ((1, "toward side A"), (0, "toward side B")):
+            ratio = float(ratios[face])
+            entry = {"face": side, "height_mm": round(float(heights[face]) / MM, 6) + 0.0,
+                     "stress_MPa": [_round(v / MPA) for v in faces[face]],
+                     "strength_ratio": _round(ratio) if math.isfinite(ratio) else None,
+                     "mode": modes[face] if math.isfinite(ratio) else None}
+            out.append(entry)
+            if math.isfinite(ratio) and (lowest is None or ratio < lowest[0]):
+                lowest = (ratio, k + 1, side)
+        plies_out.append({"ply": k + 1, "angle_degrees": ply.angle_deg, "material": ply.material, "faces": out})
+    return {"plies": plies_out,
+            "lowest_strength_ratio": None if lowest is None else _round(lowest[0]),
+            "lowest_at": None if lowest is None else {"ply": lowest[1], "face": lowest[2]},
+            "resultants": {"N_N_per_mm": [round(float(v) * MM, 6) + 0.0 for v in N], "M_N_mm_per_mm": [round(float(v), 6) + 0.0 for v in M],
+                           "axes": "the wall's 0 and 90 degree directions"},
+            "read_from": PROBE_READ_FROM}
 
 
 def _to_segments(points: np.ndarray, a: np.ndarray, b: np.ndarray) -> np.ndarray:

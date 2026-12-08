@@ -950,6 +950,23 @@ Each face's stress is turned into the ply's axes, $`\sigma_1 = \mathbf{e}_1 \cdo
 
 <!-- code: ply_faces, read_answer -->
 
+A probe reads the laminate through its thickness at its place (ADR-0198). Its element's four in-plane points lie at $`\xi, \eta = \pm 1/\sqrt{3}`$ on both shells, so every ply face's stress at the probe's place is the bilinear field through them,
+
+```math
+\boldsymbol{\sigma}(\xi, \eta) = \sum_{p=1}^{4} \tfrac{1}{4}\,(1 + s_p \sqrt{3}\,\xi)(1 + t_p \sqrt{3}\,\eta)\,\boldsymbol{\sigma}_p ,
+```
+
+$`s_p, t_p = \pm 1`$ the point's signs: the value at a point where the probe stands on one, and exact on a stress that varies linearly across the element. The strength ratio there is the criterion's on that stress, never a blend of the points' ratios. The laminate's force and moment per width follow from the faces, each face's stress turned from its ply's fibre axes into the wall's 0 and 90 degree directions, the stress linear through a ply between its faces at $`z_b`$ and $`z_t`$, $`t = z_t - z_b`$:
+
+```math
+\mathbf{N} = \sum_k t_k\,\frac{\boldsymbol{\sigma}_b + \boldsymbol{\sigma}_t}{2}, \qquad
+\mathbf{M} = \sum_k \frac{t_k}{6}\left[\boldsymbol{\sigma}_b (2 z_b + z_t) + \boldsymbol{\sigma}_t (z_b + 2 z_t)\right] .
+```
+
+A cantilever strip under a force on its tip reads $`M_x = F(L - x)/b`$ at the probe and every ply's stress as laminate theory gives it under that moment, on both shells; probes across the skin panel's middle sum to its pull within 1 % (`test_part_probes.py`). The reading is computed by `probe_reading`.
+
+<!-- code: probe_reading -->
+
 ### 15.6 The supports' reactions
 
 CalculiX expands each S8R shell into a twenty-node brick through the laminate's thickness along each node's normal (the mean of the elements' normals at the node; elements whose normals differ by 20 degrees or more get their own, a knot), holds a clamped node's turning through the brick's nodes above and below it, and prints no reaction moment for a composite shell's node. The forces each element puts on the brick nodes at a support are therefore worked out from its printed stresses, by the brick's own reduced integration, two by two points in the plane and two through each layer:
