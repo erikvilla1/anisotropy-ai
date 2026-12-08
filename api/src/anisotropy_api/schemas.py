@@ -2018,19 +2018,31 @@ class RepairPlanRequest(PlanRequest):
 
     @model_validator(mode="after")
     def stated(self) -> Self:
-        if not self.repair:
-            raise ValueError("repair holds the repair's description as the page holds it; the object is empty")
-        size = len(json.dumps(self.repair, ensure_ascii=False).encode("utf-8"))
-        if size > VALUES_LIMIT_BYTES:
-            raise ValueError(f"the repair is {size} bytes; a repair's description is far below {VALUES_LIMIT_BYTES}")
+        repair_stated(self.repair)
         return self
 
 
+def repair_stated(repair: dict[str, Any]) -> None:
+    """A repair's description as a request carries it: not empty, and no bigger than a repair's description can be."""
+    if not repair:
+        raise ValueError("repair holds the repair's description as the page holds it; the object is empty")
+    size = len(json.dumps(repair, ensure_ascii=False).encode("utf-8"))
+    if size > VALUES_LIMIT_BYTES:
+        raise ValueError(f"the repair is {size} bytes; a repair's description is far below {VALUES_LIMIT_BYTES}")
+
+
 class RepairApproveRequest(Contract):
-    """A repair's plan approved: the description as the page holds it now, whose digest must be the plan's `base`, and that `base`."""
+    """A repair's plan approved: the description as the page holds it now, whose digest must be the plan's `base`, and that `base`.
+    The description is held to the plan request's rule (not empty, and no bigger than a repair's description), checked before the
+    digest is worked out."""
 
     repair: dict[str, Any]
     base: Annotated[str, Field(min_length=64, max_length=64)]
+
+    @model_validator(mode="after")
+    def stated(self) -> Self:
+        repair_stated(self.repair)
+        return self
 
 
 class RepairApproveOutput(Contract):
