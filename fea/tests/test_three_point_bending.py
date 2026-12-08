@@ -14,6 +14,7 @@ from anisotropy_fea.explain import explanation, flexure_sentence, numbers_in
 from anisotropy_fea.femodel import build_model
 from anisotropy_fea.fields import field_data
 from anisotropy_fea.intake import FORM_VERSION, IntakeError, build_specs, check_form, designation_for, read_values
+from anisotropy_fea.preview import preview_data
 from anisotropy_fea.spec import parse_spec, to_si
 from anisotropy_fea.tension_input import complete_tension
 
@@ -102,6 +103,19 @@ def test_a_force_on_the_nose_is_spread_across_the_width_and_the_supports_answer_
     assert model.support_sets == ("Support-Left", "Support-Right"), "the supports alone carry a reaction to compare"
     travel, _ = spec_from(tmp_path, control="displacement", value=1.0)
     assert "Nose" in build_model(travel).support_sets, "a nose moved by a set travel is held, and its reaction compared"
+
+
+@pytest.mark.parametrize("control, value, unit", [("force", FORCE, "N"), ("displacement", 1.0, "mm")])
+def test_the_preview_names_the_nose_as_what_is_loaded(tmp_path, control, value, unit):
+    """The page lists what is applied from the preview (ADR-0110): a pushed nose is the loading nose, never a grip the strip does not have."""
+    spec, _ = spec_from(tmp_path, control=control, value=value)
+    model = build_model(spec)
+    preview = preview_data(model)
+    assert [load["set"] for load in preview["loads"]] == ["Nose"] and preview["loaded"]["set"] == "Nose"
+    loaded = preview["loaded"]
+    assert (loaded["control"], loaded["direction"], loaded["unit"]) == (control, "-z", unit)
+    assert loaded["value"] == pytest.approx(-value), "the whole force, or the set travel, down onto the strip"
+    assert loaded["nodes"] == len(model.node_sets["Nose"])
 
 
 # --------------------------------------------------------------------------------------------- the readings on the centre line

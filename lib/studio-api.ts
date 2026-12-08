@@ -125,11 +125,16 @@ export type HoleMesh = { nodes: number; rings: number; elements: number };
  * rows it began on (the second solver's mesh), how many meshes were solved, whether the last series is the finest the element limit
  * allows, and the series the estimate is made on. The rows the answer is on carry their rings' growth, which the run's files are
  * written with (ADR-0129 amendment 7). */
-export type HoleStudy = { settled: boolean; left: number | null; mark: number; rows: HoleMesh & { growth?: number }; first: HoleMesh; meshes: number;
+export type HoleStudy = { settled: boolean; left: number | null; mark: number; rows: HoleMesh & { growth?: number; ring?: number }; first: HoleMesh; meshes: number;
   at_the_limit: boolean; most: number; series: (HoleMesh & { factor: number })[];
   /** What settled (ADR-0030 amendment 14): the answer's factor, or with no criterion the peak stress at the hole, in the result's stress
    * unit; absent on a result written before it, which is the factor. */
-  on?: "factor" | "peak" };
+  on?: "factor" | "peak";
+  /** The refined ring round the hole (ADR-0030 amendment 15), in hole radii: as built and as used, the wider ring of the last check
+   * (null where the ring reached the plate's sides or no check was made), how far the answer moved there (a fraction, signed; null
+   * where it was not solved), whether that held, and how many checks were made. Absent on a result solved before it. */
+  ring?: HoleRing };
+export type HoleRing = { built: number; used: number; checked: number | null; moved: number | null; held: boolean | null; checks: number };
 
 export type Fields = {
   units: string; labels: Record<string, string>; coupon: Partial<Preview["coupon"]>; kernel?: string;
@@ -1584,7 +1589,7 @@ export type PartRegion = { id: string; name?: string | null; walls: string[]; pl
 export type PartEdgeRef = { wall: string; edge: string };
 export type PartSupport = { id: string; on: PartEdgeRef[]; holds: string };
 /** A load: an edge force or a pressure acts `on` edges or walls, a point force on one `wall` at its point `at_mm` (ADR-0168 amendment 1). */
-export type PartLoad = { id: string; is: string; on?: (string | PartEdgeRef)[]; wall?: string; at_mm?: number[]; pressure_kPa?: number; pushes_on?: string;
+export type PartLoad = { id: string; is: string; on?: (string | PartEdgeRef)[]; wall?: string; at_mm?: number[]; pressure_kPa?: number; pushes_on?: string; distribution?: "uniform" | "sine";
   force_N?: number[] } & Record<string, unknown>;
 /** A point of a wall where the solve reads the displacement (ADR-0168 amendment 1). */
 export type PartProbe = { id: string; wall: string; at_mm: number[]; name?: string | null };
@@ -1592,7 +1597,7 @@ export type PartProbe = { id: string; wall: string; at_mm: number[]; name?: stri
  * names some, and the criterion when one is stated. */
 /** A ply material the setup states by its constants, in MPa (ADR-0168 amendment 2); a ply names it by its id. */
 export type PartMaterial = { id: string; name: string; E1_MPa: number; E2_MPa: number; G12_MPa: number; nu12: number;
-  strengths_MPa?: Record<string, number> | null; density_kg_m3?: number | null; source?: string | null };
+  G13_MPa?: number | null; G23_MPa?: number | null; strengths_MPa?: Record<string, number> | null; density_kg_m3?: number | null; source?: string | null };
 export type PartSetup = { schema: string; regions: PartRegion[]; supports: PartSupport[]; loads: PartLoad[]; probes?: PartProbe[];
   materials?: PartMaterial[]; criterion?: string } & Record<string, unknown>;
 export const EMPTY_PART_SETUP: PartSetup = { schema: "anisotropy.part-setup.v1", regions: [], supports: [], loads: [] };

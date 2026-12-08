@@ -23,7 +23,8 @@ model's assumptions.
 - Abaqus: S8R, a flat input file (no parts or assembly), in mm, N and MPa. Each orientation group of the solve is an element set with
   its own `*Orientation`: 1 along the region's 0 degree direction projected onto the group's plane, 3 the normal out of side A, and its
   `*Shell Section, composite` lists the plies from side B up, as CalculiX's deck does, each with its angle about that normal. A ply's
-  material is `*Elastic, type=LAMINA` with the out-of-plane rule of the solve: G13 = G12, G23 = E2 / 3. Nodes held in their own axes
+  material is `*Elastic, type=LAMINA` with the out-of-plane rule of the solve: G13 = G12, G23 = E2 / 3, or as the setup's own material
+  states them. Nodes held in their own axes
   (a simply supported edge along no axis of the drawing, `part_solve.held_groups`) take a `*Transform`. The step prints every node's
   displacement and each support's reaction with its total (`*Node Print`, in the global axes), and keeps the standard field output with
   the shells' section forces.
@@ -50,7 +51,9 @@ from pathlib import Path
 import numpy as np
 
 from .abaqus_dat import AbaqusDatError, parse_abaqus_dat
-from .part_solve import MM, MPA, PartModel, PartSolveRefused, Setup, Solved, applied_forces, held_groups, held_nodes, probe_places, runs
+from .part_solve import (
+    MM, MPA, PartModel, PartSolveRefused, Setup, Solved, applied_forces, held_groups, held_nodes, out_of_plane, probe_places, runs,
+)
 from .write_abaqus import number
 from .write_ansys import _block, _comment, _real, ascii_text
 
@@ -107,6 +110,11 @@ def _laminae(setup: Setup) -> dict[str, object]:
     return {ply.material: ply.lamina for region in setup.regions for ply in region.plies}
 
 
+def _shear_moduli(setup: Setup) -> dict[str, tuple[float, float]]:
+    """Each ply material's G13 and G23, Pa, as the solve takes them (`part_solve.out_of_plane`, ADR-0168 amendment 3)."""
+    return {ply.material: out_of_plane(ply) for region in setup.regions for ply in region.plies}
+
+
 def _what(key: str) -> str:
     return f"the setup's own material {key}" if re.fullmatch(r"M\d+", key) else f"the library's {key}"
 
@@ -124,11 +132,14 @@ def abaqus_file(model: PartModel, setup: Setup, applied, title: str = "A part's 
     out += [f"{k + 1}, {number(x / MM)}, {number(y / MM)}, {number(z / MM)}" for k, (x, y, z) in enumerate(mesh.nodes)]
     out.append("*Element, type=S8R, elset=EALL")
     out += [f"{k + 1}, " + ", ".join(str(n + 1) for n in nodes) for k, nodes in enumerate(mesh.elements.tolist())]
-    out += _abaqus_comment("Ply materials, with the out-of-plane rule of the solve: G13 = G12, G23 = E2 / 3.")
+    out += _abaqus_comment("Ply materials, with the out-of-plane rule of the solve: G13 = G12, G23 = E2 / 3, or as the setup's own material "
+                           "states them.")
+    shear = _shear_moduli(setup)
     for key, lamina in _laminae(setup).items():
+        G13, G23 = shear[key]
         out += _abaqus_comment(f"{names[key]}: {_what(key)}")
         out += [f"*Material, name={names[key]}", "*Elastic, type=LAMINA",
-                ", ".join(number(v) for v in (lamina.E1 / MPA, lamina.E2 / MPA, lamina.nu12, lamina.G12 / MPA, lamina.G12 / MPA, lamina.E2 / 3 / MPA))]
+                ", ".join(number(v) for v in (lamina.E1 / MPA, lamina.E2 / MPA, lamina.nu12, lamina.G12 / MPA, G13 / MPA, G23 / MPA))]
     for group in model.groups:
         region = setup.regions[group.section]
         side = np.cross(group.normal, group.reference)
@@ -222,12 +233,14 @@ def ansys_file(model: PartModel, setup: Setup, applied, title: str = "A part's s
         out.append(f"LOCAL,{FIRST_SYSTEM + k},0,0.,0.,0.,{number(a)},{number(b)},{number(c)}")
     out.append("CSYS,0")
     out += _comment("Ply materials: x the fibre, z the thickness, with the out-of-plane rule of the solve: EZ = EY, PRYZ = PRXZ = 0, GXZ = GXY, "
-                    "GYZ = EY / 3.")
+                    "GYZ = EY / 3, or GXZ and GYZ as the setup's own material states them.")
+    shear = _shear_moduli(setup)
     for key, lamina in laminae.items():
         n = numbers[key]
+        G13, G23 = shear[key]
         out += _comment(f"Material {n}: {names[key]}, {_what(key)}")
         for label, value in (("EX", lamina.E1 / MPA), ("EY", lamina.E2 / MPA), ("EZ", lamina.E2 / MPA), ("PRXY", lamina.nu12), ("PRYZ", 0.0),
-                             ("PRXZ", 0.0), ("GXY", lamina.G12 / MPA), ("GYZ", lamina.E2 / 3 / MPA), ("GXZ", lamina.G12 / MPA)):
+                             ("PRXZ", 0.0), ("GXY", lamina.G12 / MPA), ("GYZ", G23 / MPA), ("GXZ", G13 / MPA)):
             out.append(f"MP,{label},{n},{number(value)}")
     for k, region in enumerate(setup.regions, start=1):
         out += _comment(f"Section {k}: region {region.id}, every ply from the bottom face (side B) up: thickness, material, angle, integration points.")

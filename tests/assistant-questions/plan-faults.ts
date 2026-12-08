@@ -97,8 +97,10 @@ export function contractFaults(plan: PlanSeen): string[] {
     if (s.state !== "planned") out.push(`step ${s.tool} is ${s.state} before the approval`);
   }
   // a repair's sweep, solve of its slice and bond followed are each a run, in the order the repair's own planner checks
-  // (`planner_kinds.py`, ADR-0144 build step 5): its plan has no server check or QA step, so only the roles and states above hold here
-  if (plan.kind === "repair") return out;
+  // (`planner_kinds.py`, ADR-0144 build step 5): its plan has no server check or QA step, so only the roles and states above hold here;
+  // a bonded joint's plan describes the joint, then answers: the page works it by hand once the plan is approved (ADR-0184 amendment 2),
+  // with no run step
+  if (plan.kind === "repair" || plan.kind === "joint") return out;
   // a part's solve is its run (ADR-0171, ADR-0172), or its layup design in the solve's place, which ends with its own solve (ADR-0174), or
   // a repair on one of its walls, which starts with one (slice 6): the server's check before it and the page's answers after it, with no
   // QA step, since the part-result carries its own checks that it balances

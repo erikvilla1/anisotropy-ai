@@ -32,7 +32,7 @@ import { ASKED_KINDS } from "../../lib/workspaces";
 import { hasWork, newProject } from "../../lib/project-store";
 import { routeWingAsk, wingAnswer, workingAgain, WING_ROUTES, type WingAsk, type WingSaid } from "../../lib/wing-chat";
 import { repairAnswer, REPAIR_ROUTES, routeRepairAsk, type RepairAsk, type RepairHeld, type RepairSaid } from "../../lib/repair-chat";
-import { jointAnswer, jointHelp, JOINT_ROUTES, routeJointAsk, type JointAsk } from "../../lib/joint-chat";
+import { jointAnswer, jointHelp, jointPlaceAnswer, JOINT_ROUTES, routeJointAsk, withPlaceAsked, type JointAsk } from "../../lib/joint-chat";
 import type { JointReport, JointTable } from "../../lib/joint";
 import { readRepairSuggestion, repairSuggestionLines, type RepairSuggestion } from "../../lib/repair-suggestion";
 import { readWingSuggestion, wingSuggestionLines, type WingSuggestion } from "../../lib/wing-suggestion";
@@ -244,6 +244,17 @@ const REPAIR_HELD: Record<string, RepairHeld> = {
 };
 /** The bonded joint's page (ADR-0184): the engine's answer to the example joint, as the page holds it when a message is answered. */
 const JOINT_HELD: { joint: JointTable; report: JointReport } = JSON.parse(readFileSync("tests/fixtures/joint/example-answer.json", "utf8"));
+/** The engine's answers to the example with a place asked for (amendment 4, `scripts/joint-fixtures.py`): a question at one of these
+ * places is answered from it, as the page answers from the engine's reply; at another place the page's words wait for the engine. */
+const JOINT_PLACED: { joint: JointTable; report: JointReport }[] = ["example-at", "example-at-x"]
+  .map((name) => JSON.parse(readFileSync(`tests/fixtures/joint/${name}.json`, "utf8")));
+function jointAtPlace(text: string): Said {
+  const asked = JSON.stringify(withPlaceAsked(JOINT_HELD.joint, text)?.stations?.at);
+  const reply = JOINT_PLACED.find((p) => JSON.stringify(p.joint.stations?.at) === asked);
+  if (!reply) return said("place", "Worked out by hand at that place", []);
+  const shown = jointPlaceAnswer(reply.report, text);
+  return said(shown.kind, shown.heading, shown.lines, { asks: shown.asks });
+}
 /** The CAD page (ADR-0149): the part's shape as the API read it for each setup (tests/fixtures/cad), and whether plates are offered. */
 const cadShape = (name: string): ShapeMap => readShapeMap(JSON.parse(readFileSync(`tests/fixtures/cad/${name}.json`, "utf8")).read);
 const CAD_HELD: Record<string, { shape: ShapeMap | null; plates: boolean }> = {
@@ -585,7 +596,8 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
     if (question.page === "joint") { // the joint's chat (joint-chat.tsx, ADR-0184 amendment 2): with a model a sentence is the API's plan
       const routed = routeJointAsk(text, modelReads);
       const shown = routed.route === "joint-plan" ? said("plan", "Planned with the joint on the page")
-        : routed.route === "joint-answer" ? jointAnswer(routed.asks, JOINT_HELD.report, text) : jointHelp();
+        : routed.route === "joint-answer" ? jointAnswer(routed.asks, JOINT_HELD.report, text)
+          : routed.route === "joint-place" ? jointAtPlace(text) : jointHelp();
       last = { route: routed.route, said: said(shown.kind, shown.heading, shown.lines, { asks: (shown as { asks?: string }).asks }), routed };
       continue;
     }

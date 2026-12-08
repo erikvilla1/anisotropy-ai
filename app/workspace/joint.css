@@ -12,3 +12,9 @@
 
 .joint-step, .joint-adhesive { margin-bottom: 10px; }
 .joint-own-moduli > summary { cursor: pointer; font-size: 12px; color: #a9aea9; margin: 2px 0 6px; }
+
+/* A grouped table under Details (ADR-0184 amendment 5) fits its column: its heads wrap, and only its numbers keep to one line. */
+.repair-scroll > .studio-table.joint-fit { width: 100%; }
+.studio-table.joint-fit thead th { white-space: normal; vertical-align: bottom; }
+.studio-table.joint-fit thead th[scope="colgroup"] { text-align: left; border-bottom: 1px solid #424242; }
+.studio-table.joint-fit td { white-space: nowrap; }

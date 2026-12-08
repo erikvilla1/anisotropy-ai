@@ -254,6 +254,7 @@ def test_the_setup_sentences_follow_the_checklist():
     ready = setup_sentences({"items": [item for item in checklist["items"] if item["state"] in ("pass", "warn")]})
     assert ready[0] == "The setup is ready to solve, with 1 warning."
     assert numbers_in("ply 3 (-45 degrees) at element 16, 2.1e+03 MPa, f12") == ["3", "-45", "16", "2.1e+03"]
+    assert numbers_in("The factor is 1.031.") == ["1.031"]  # a full stop after a number ends the sentence, not the number
 
 
 def test_the_gauge_sections_first_ply_failure_sits_away_from_the_tabs(data):
