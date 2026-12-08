@@ -66,7 +66,6 @@ from .part_solve import (
     SOLVER_TIMEOUT_S,
     Applied,
     PartModel,
-    PROBE_POINTS,
     PartSolveRefused,
     Placed,
     Points,
@@ -98,8 +97,9 @@ from .wing_model import _angle_name, _num, _rows, fibre_axes, serendipity
 ELEMENT = "C3D20R"
 DECAYS = 6.0  # an edge's disturbance has died to e^-6 of itself, a quarter of a percent, this many decay lengths away (`away_lengths`)
 FREE_EDGE_THICKNESSES = 2.0  # and a free edge's layer of stresses between plies, about one laminate thick, twice over
-BRICK_LONGEST = 15.0  # a brick's in-plane size over its ply's thickness, at most, for its stresses between plies: a cantilever's
-# shear between plies read 0.5 % off the laminated beam's at 13.7 and 8.5 % at 27 (tests/test_part_solid.py)
+BRICK_LONGEST = 15.0  # a brick's in-plane size over its ply's thickness, at most, for its stresses between plies: read at element
+# middles, a clamped cantilever's shear between plies 18 mm from the clamp was within 3 % of bricks 6.8 long at 13.7 and 5 % off at 27
+# (at mid-span within 1.2 % up to 55; tests/test_part_solid.py)
 SLANT = 1e-6  # a turn's line moves along one of the part's axes when within this of it (`_across`)
 SOLID = "solid"
 G = 1 / math.sqrt(3)
@@ -569,7 +569,12 @@ def interlaminar(model: PartModel, setup: Setup, points: Points, tensor: np.ndar
         if not mine.size:
             continue
         axes = wall_axes(model, int(np.flatnonzero(model.wall_of == wall)[0]))
-        values = _between((tensor[first[mine]] + tensor[second[mine]]) / 2, axes)
+        # Each element's interface read at its middle, the mean of its four in-plane points (`_middles`).
+        key = points.element[first[mine]] * 10_000 + points.ply[first[mine]]
+        _, one, group = np.unique(key, return_index=True, return_inverse=True)
+        values = _middles(_between((tensor[first[mine]] + tensor[second[mine]]) / 2, axes), group, one.size)
+        place = _middles(points.place[first[mine]], group, one.size)
+        mine = mine[one]
         where = beside[points.element[first[mine]]]
         entry = {}
         for j, name in enumerate(names):
@@ -581,7 +586,7 @@ def interlaminar(model: PartModel, setup: Setup, points: Points, tensor: np.ndar
                     continue
                 k = int(chosen[np.argmax(size[chosen])])
                 row = first[mine[k]]
-                entry[name][label] = {"MPa": _round(values[k, j] / MPA), "at_mm": _mm_point(points.place[row]),
+                entry[name][label] = {"MPa": _round(values[k, j] / MPA), "at_mm": _mm_point(place[k]),
                                       "between_plies": [int(points.ply[row]) + 1, int(points.ply[row]) + 2],
                                       **({"beside": where[k] or None} if label == "largest" else {})}
                 if label == "largest" and where[k]:  # a singular point: the number is the mesh's, not the part's
@@ -595,6 +600,16 @@ def interlaminar(model: PartModel, setup: Setup, points: Points, tensor: np.ndar
         entry["axes"] = "x the wall's 0 degree direction, y its 90, z the normal out of side A"
         out[str(wall)] = entry
     return out
+
+
+def _middles(values: np.ndarray, group: np.ndarray, groups: int) -> np.ndarray:
+    """The mean of each group's rows: an element's four in-plane points at one interface, its value at its middle. A reduced-
+    integration brick's stresses between plies swing linearly across it by a spurious amount where they change along the wall, near
+    a support or a load (measured on a clamped strip with bricks 13.7 plies long: up to 2.5 times the beam's shear at one point and
+    half of it at the next); the mean of the four cancels the swing and settles on the finer mesh's value."""
+    out = np.zeros((groups,) + values.shape[1:])
+    np.add.at(out, group, values)
+    return out / np.bincount(group, minlength=groups).reshape((groups,) + (1,) * (values.ndim - 1))
 
 
 def wall_axes(model: PartModel, element: int) -> np.ndarray:
@@ -614,12 +629,12 @@ def _between(tensor: np.ndarray, axes: np.ndarray) -> np.ndarray:
 
 def between_plies(model: PartModel, setup: Setup, points: Points, tensor: np.ndarray, placed: Placed) -> list[dict]:
     """The stresses between plies at a probe (ADR-0201), as an analyst reads interlaminar shear and peel through the thickness: at each
-    interface, from side A, tau_xz, tau_yz and sigma_zz in the wall's axes (`wall_axes`), the mean of the two plies' faces there, each
-    taken at the probe's place by the bilinear field through the element's four in-plane points, as `probe_reading` takes a face."""
+    interface, from side A, tau_xz, tau_yz and sigma_zz in the wall's axes (`wall_axes`), the mean of the two plies' faces there, read
+    at the middle of the element the probe lies in: the mean of its four in-plane points (`_middles` says why not the bilinear field
+    `probe_reading` takes a face's stress by)."""
     rows = np.flatnonzero(points.element == placed.element)
     region = setup.regions[int(model.region_of[placed.element])]
-    root3 = math.sqrt(3.0)
-    weights = np.array([(1 + s * placed.xi * root3) * (1 + t * placed.eta * root3) / 4 for s, t in PROBE_POINTS])
+    weights = np.full(4, 0.25)
     axes = wall_axes(model, placed.element)
     out = []
     for k in range(len(region.plies) - 1):  # between ply k + 1 and ply k + 2, counted from side A

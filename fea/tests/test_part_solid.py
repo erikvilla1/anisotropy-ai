@@ -110,8 +110,11 @@ def test_the_shear_between_the_plies_at_mid_span_is_the_laminated_beams(strip):
     assert between["tau_xz"]["largest"]["beside"] == "support S1"  # the clamp through the plies: a singular point
     assert between["tau_xz"]["largest"]["value_known"] is False and "no finite value" in between["tau_xz"]["largest"]["why"]
     away = between["tau_xz"]["largest_away"]
-    assert "beside" not in away and abs(away["MPa"]) >= 0.98 * abs(beam_shear([0.0], force)[0])
-    assert away["between_plies"] == [4, 5]  # the middle carries the most
+    # read at element middles, the largest away from the clamp is the beam's own mid-plane shear: the bricks' spurious swing near the
+    # clamp (up to 2.5 times it at one in-plane point by the bilinear field) cancels in the mean of an element's four points
+    assert "beside" not in away and abs(away["MPa"]) == pytest.approx(abs(beam_shear([0.0], force)[0]), rel=0.02)
+    # the middle three interfaces carry nearly the same (the beam's differ by 0.5 %, the 90 degree plies there carrying little bending)
+    assert away["between_plies"] in ([3, 4], [4, 5], [5, 6])
     # away is a length of the laminate, never of the mesh: six decay lengths h / pi sqrt(E1 / G12) from the clamp, two thicknesses
     # from a free edge
     from anisotropy_engine.library import library_material

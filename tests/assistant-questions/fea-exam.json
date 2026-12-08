@@ -593,7 +593,7 @@
     },
     "says": [
      "\"element\":\"C3D20R\"",
-     "\"tau_xz\":{\"largest\":{\"MPa\":5.75",
+     "\"tau_xz\":{\"largest\":{\"MPa\":-3.48",
      "\"beside\":\"a free edge\"",
      "\"value_known\":false",
      "\"name\":\"bricks through the plies\",\"passed\":false"

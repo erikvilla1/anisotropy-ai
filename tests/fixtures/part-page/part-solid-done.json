@@ -19,7 +19,7 @@
   "study",
   "twin"
  ],
- "message": "Solved: the lowest strength ratio is 5.967 (max_stress) on wall W1, ply 8; the largest displacement is 0.04913 mm on wall W1",
+ "message": "Solved: the lowest strength ratio is 5.966 (max_stress) on wall W1, ply 8; the largest displacement is 0.04913 mm on wall W1",
  "run_id": null,
  "result": {
   "schema": "anisotropy.part-result.v1",
@@ -32,17 +32,17 @@
    "plies_through": "one brick through each ply",
    "in_plane_elements": 4360,
    "element_size_from": "the part's 15720.4 mm2 over about 2000 elements, and at least 4 across its narrowest wall (80 mm), to two figures",
-   "digest": "f8da94ee5ee6b88d",
+   "digest": "5faa999b734f3841",
    "quality": {
     "elements": 4360,
     "corner_angle_degrees": {
-     "least": 48.62,
+     "least": 48.65,
      "least_wall": "W1",
      "most": 134.7,
      "most_wall": "W1"
     },
     "aspect_ratio": {
-     "most": 2.581,
+     "most": 2.578,
      "wall": "W1",
      "at_mm": [
       42.58,
@@ -79,12 +79,12 @@
    {
     "id": "W1",
     "name": "Skin panel",
-    "lowest_strength_ratio": 5.96733,
+    "lowest_strength_ratio": 5.96591,
     "ply": 8,
     "angle_degrees": 0.0,
     "at_mm": [
-     151.737066,
-     32.122773,
+     151.737064,
+     32.122843,
      -0.73152
     ],
     "criterion": "max_stress",
@@ -92,46 +92,46 @@
     "region": "R1",
     "hot_spots": [
      {
-      "lowest_strength_ratio": 5.96733,
+      "lowest_strength_ratio": 5.96591,
       "ply": 8,
       "angle_degrees": 0.0,
       "mode": "in-plane shear",
       "at_mm": [
-       151.737066,
-       32.122773,
+       151.737064,
+       32.122843,
        -0.73152
       ]
      },
      {
-      "lowest_strength_ratio": 5.96762,
+      "lowest_strength_ratio": 5.96839,
       "ply": 8,
       "angle_degrees": 0.0,
       "mode": "in-plane shear",
       "at_mm": [
        151.737178,
-       47.877225,
+       47.877261,
        -0.73152
       ]
      },
      {
-      "lowest_strength_ratio": 6.54335,
+      "lowest_strength_ratio": 6.54234,
       "ply": 8,
       "angle_degrees": 0.0,
       "mode": "in-plane shear",
       "at_mm": [
-       48.914031,
-       35.076833,
+       48.914034,
+       35.076867,
        -0.73152
       ]
      },
      {
-      "lowest_strength_ratio": 6.54422,
+      "lowest_strength_ratio": 6.54374,
       "ply": 8,
       "angle_degrees": 0.0,
       "mode": "in-plane shear",
       "at_mm": [
-       48.914084,
-       44.923208,
+       48.91409,
+       44.923195,
        -0.73152
       ]
      },
@@ -170,17 +170,17 @@
      "within_of_lowest": [
       {
        "times": 1.1,
-       "ratio": 6.56406,
+       "ratio": 6.5625,
        "share": 0.0002
       },
       {
        "times": 1.5,
-       "ratio": 8.95099,
+       "ratio": 8.94886,
        "share": 0.0145
       },
       {
        "times": 2.0,
-       "ratio": 11.9347,
+       "ratio": 11.9318,
        "share": 0.0153
       }
      ],
@@ -189,10 +189,10 @@
     "interlaminar": {
      "tau_xz": {
       "largest": {
-       "MPa": 5.75521,
+       "MPa": -3.48767,
        "at_mm": [
-        152.500688,
-        32.331207,
+        47.818725,
+        44.61181,
         0.18288
        ],
        "between_plies": [
@@ -204,10 +204,10 @@
        "why": "it lies beside a free edge, where the stresses between plies have no finite value in this model: the number grows as the mesh is refined there; read largest_away, or a probe a short distance off"
       },
       "largest_away": {
-       "MPa": 0.264531,
+       "MPa": 0.249414,
        "at_mm": [
-        141.868922,
-        48.476671,
+        142.024808,
+        48.801216,
         0.54864
        ],
        "between_plies": [
@@ -218,39 +218,39 @@
      },
      "tau_yz": {
       "largest": {
-       "MPa": -1.85109,
+       "MPa": 1.17462,
        "at_mm": [
-        47.531762,
-        44.395873,
-        0.18288
+        46.960947,
+        35.902526,
+        0.54864
        ],
        "between_plies": [
-        3,
-        4
+        1,
+        2
        ],
        "beside": "a free edge",
        "value_known": false,
        "why": "it lies beside a free edge, where the stresses between plies have no finite value in this model: the number grows as the mesh is refined there; read largest_away, or a probe a short distance off"
       },
       "largest_away": {
-       "MPa": 0.122019,
+       "MPa": -0.0873739,
        "at_mm": [
-        181.813196,
-        23.94903,
-        0.18288
+        57.387312,
+        35.571105,
+        0.54864
        ],
        "between_plies": [
-        3,
-        4
+        1,
+        2
        ]
       }
      },
      "sigma_zz": {
       "largest": {
-       "MPa": 1.06589,
+       "MPa": 0.513806,
        "at_mm": [
-        47.28649,
-        35.751027,
+        46.960947,
+        35.902526,
         0.0
        ],
        "between_plies": [
@@ -262,10 +262,10 @@
        "why": "it lies beside a free edge, where the stresses between plies have no finite value in this model: the number grows as the mesh is refined there; read largest_away, or a probe a short distance off"
       },
       "largest_away": {
-       "MPa": 0.169526,
+       "MPa": 0.0147544,
        "at_mm": [
-        182.39434,
-        22.637157,
+        172.988746,
+        32.821674,
         0.0
        ],
        "between_plies": [
@@ -289,13 +289,13 @@
     "holds": "clamped",
     "force_N": [
      -2000.0,
-     -1.0568e-09,
-     1.6668e-11
+     1.74808e-08,
+     1.11067e-11
     ],
     "moment_N_mm": [
-     3.81064e-10,
-     -1.0365e-13,
-     0.0002696
+     -2.89044e-10,
+     -1.04083e-13,
+     0.0004756
     ],
     "about_mm": [
      0.0,
@@ -342,7 +342,7 @@
         "stress_MPa": [
          22.7352,
          0.401663,
-         0.0022988
+         0.00229875
         ],
         "strength_ratio": 109.991,
         "mode": "longitudinal tension"
@@ -353,7 +353,7 @@
         "stress_MPa": [
          22.7407,
          0.401,
-         0.00241462
+         0.00241456
         ],
         "strength_ratio": 109.964,
         "mode": "longitudinal tension"
@@ -371,7 +371,7 @@
         "stress_MPa": [
          0.308287,
          1.28434,
-         -0.00241619
+         -0.00241614
         ],
         "strength_ratio": 49.8717,
         "mode": "transverse tension"
@@ -382,7 +382,7 @@
         "stress_MPa": [
          0.302806,
          1.28461,
-         -0.00232924
+         -0.00232919
         ],
         "strength_ratio": 49.8614,
         "mode": "transverse tension"
@@ -400,7 +400,7 @@
         "stress_MPa": [
          22.747,
          0.400799,
-         0.00232771
+         0.00232765
         ],
         "strength_ratio": 109.934,
         "mode": "longitudinal tension"
@@ -411,7 +411,7 @@
         "stress_MPa": [
          22.7508,
          0.400329,
-         0.00231307
+         0.00231302
         ],
         "strength_ratio": 109.915,
         "mode": "longitudinal tension"
@@ -429,7 +429,7 @@
         "stress_MPa": [
          0.293415,
          1.28466,
-         -0.00231458
+         -0.00231452
         ],
         "strength_ratio": 49.8593,
         "mode": "transverse tension"
@@ -440,7 +440,7 @@
         "stress_MPa": [
          0.286639,
          1.28517,
-         -0.00255796
+         -0.0025579
         ],
         "strength_ratio": 49.8396,
         "mode": "transverse tension"
@@ -458,7 +458,7 @@
         "stress_MPa": [
          0.286639,
          1.28517,
-         -0.00255796
+         -0.0025579
         ],
         "strength_ratio": 49.8396,
         "mode": "transverse tension"
@@ -469,7 +469,7 @@
         "stress_MPa": [
          0.293415,
          1.28466,
-         -0.00231458
+         -0.00231452
         ],
         "strength_ratio": 49.8593,
         "mode": "transverse tension"
@@ -487,7 +487,7 @@
         "stress_MPa": [
          22.7508,
          0.400329,
-         0.00231307
+         0.00231302
         ],
         "strength_ratio": 109.915,
         "mode": "longitudinal tension"
@@ -498,7 +498,7 @@
         "stress_MPa": [
          22.747,
          0.400799,
-         0.00232771
+         0.00232765
         ],
         "strength_ratio": 109.934,
         "mode": "longitudinal tension"
@@ -516,7 +516,7 @@
         "stress_MPa": [
          0.302806,
          1.28461,
-         -0.00232924
+         -0.00232919
         ],
         "strength_ratio": 49.8614,
         "mode": "transverse tension"
@@ -527,7 +527,7 @@
         "stress_MPa": [
          0.308287,
          1.28434,
-         -0.00241619
+         -0.00241614
         ],
         "strength_ratio": 49.8717,
         "mode": "transverse tension"
@@ -545,7 +545,7 @@
         "stress_MPa": [
          22.7407,
          0.401,
-         0.00241462
+         0.00241456
         ],
         "strength_ratio": 109.964,
         "mode": "longitudinal tension"
@@ -556,7 +556,7 @@
         "stress_MPa": [
          22.7352,
          0.401663,
-         0.0022988
+         0.00229875
         ],
         "strength_ratio": 109.991,
         "mode": "longitudinal tension"
@@ -590,9 +590,9 @@
        2
       ],
       "height_mm": 0.54864,
-      "tau_xz_MPa": -0.00933664,
-      "tau_yz_MPa": -4.41555e-05,
-      "sigma_zz_MPa": 4.54997e-05
+      "tau_xz_MPa": -0.0109749,
+      "tau_yz_MPa": 0.000197942,
+      "sigma_zz_MPa": 0.00012991
      },
      {
       "between_plies": [
@@ -600,9 +600,9 @@
        3
       ],
       "height_mm": 0.36576,
-      "tau_xz_MPa": 0.000389128,
-      "tau_yz_MPa": 0.000283006,
-      "sigma_zz_MPa": 0.000165794
+      "tau_xz_MPa": -2.67641e-05,
+      "tau_yz_MPa": 6.84422e-06,
+      "sigma_zz_MPa": 0.000129363
      },
      {
       "between_plies": [
@@ -610,9 +610,9 @@
        4
       ],
       "height_mm": 0.18288,
-      "tau_xz_MPa": -0.00960078,
-      "tau_yz_MPa": -0.000210462,
-      "sigma_zz_MPa": 0.000205038
+      "tau_xz_MPa": -0.0109517,
+      "tau_yz_MPa": 0.000176553,
+      "sigma_zz_MPa": 0.000176709
      },
      {
       "between_plies": [
@@ -622,7 +622,7 @@
       "height_mm": 0.0,
       "tau_xz_MPa": 0.0,
       "tau_yz_MPa": 0.0,
-      "sigma_zz_MPa": 0.000183226
+      "sigma_zz_MPa": 0.000313736
      },
      {
       "between_plies": [
@@ -630,9 +630,9 @@
        6
       ],
       "height_mm": -0.18288,
-      "tau_xz_MPa": 0.00960078,
-      "tau_yz_MPa": 0.000210462,
-      "sigma_zz_MPa": 0.000205038
+      "tau_xz_MPa": 0.0109517,
+      "tau_yz_MPa": -0.000176553,
+      "sigma_zz_MPa": 0.000176709
      },
      {
       "between_plies": [
@@ -640,9 +640,9 @@
        7
       ],
       "height_mm": -0.36576,
-      "tau_xz_MPa": -0.000389128,
-      "tau_yz_MPa": -0.000283006,
-      "sigma_zz_MPa": 0.000165794
+      "tau_xz_MPa": 2.67641e-05,
+      "tau_yz_MPa": -6.84422e-06,
+      "sigma_zz_MPa": 0.000129363
      },
      {
       "between_plies": [
@@ -650,9 +650,9 @@
        8
       ],
       "height_mm": -0.54864,
-      "tau_xz_MPa": 0.00933664,
-      "tau_yz_MPa": 4.41555e-05,
-      "sigma_zz_MPa": 4.54997e-05
+      "tau_xz_MPa": 0.0109749,
+      "tau_yz_MPa": -0.000197942,
+      "sigma_zz_MPa": 0.00012991
      }
     ]
    }
@@ -661,12 +661,12 @@
    {
     "name": "equilibrium",
     "passed": true,
-    "says": "the supports' reactions balance the applied loads to 2.8e-09 of the forces added up (CalculiX prints seven digits, so up to 1e-06 is roundoff)"
+    "says": "the supports' reactions balance the applied loads to 2.7e-09 of the forces added up (CalculiX prints seven digits, so up to 1e-06 is roundoff)"
    },
    {
     "name": "moment equilibrium",
     "passed": true,
-    "says": "the supports' moments balance the loads' moments about the part's middle to 2.0e-09 of the moments added up"
+    "says": "the supports' moments balance the loads' moments about the part's middle to 3.4e-09 of the moments added up"
    },
    {
     "name": "mesh at small features",
@@ -685,19 +685,19 @@
   "solver": {
    "name": "CalculiX",
    "version": "2.21",
-   "seconds": 321.0
+   "seconds": 319.047
   },
-  "seconds": 325.593,
+  "seconds": 324.185,
   "standing": {
    "schema": "anisotropy.part-standing.v1",
    "trusted": true,
    "governing": {
     "wall": "W1",
-    "ratio": 5.96733,
+    "ratio": 5.96591,
     "ply": 8,
     "at_mm": [
-     151.737066,
-     32.122773,
+     151.737064,
+     32.122843,
      -0.73152
     ],
     "criterion": "max_stress",
