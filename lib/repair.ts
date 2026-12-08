@@ -469,7 +469,10 @@ export function repairVerdict(report: RepairReport, runs: { slice?: SliceReport 
     const f = slice.first;
     const text = f.what === "ply" && slice.first_ply ? plyFirst(slice.first_ply.name)
       : f.what === "peel" ? "The adhesive reaches its peel strength first, at " : "The adhesive reaches its elastic limit in shear first, at ";
-    first = { load: f.load, text, after: " on the linear slice.", whole: true };
+    // the hand calculation's own limit beside the slice's when the two differ, so the card never names one answer as if it were the only one
+    const hand = slice.hand.elastic_limit_load;
+    const byHand = f.what === "adhesive" && hand !== null && slice.units.force === report.units.force && apart(hand, f.load) ? `; by hand, ${shown(hand)} ${force}` : "";
+    first = { load: f.load, text, after: ` on the linear slice${byHand}.`, whole: true };
   } else if (answer.elastic_limit_load !== undefined) {
     first = { load: answer.elastic_limit_load, text: "By hand, the adhesive reaches its elastic limit at ", after: ".", whole: false };
   }
@@ -478,6 +481,33 @@ export function repairVerdict(report: RepairReport, runs: { slice?: SliceReport 
   const lead = first.whole ? (elastic ? `Elastic at ${shown(load)} ${force}.` : `Past its first limit at ${shown(load)} ${force}.`)
     : (elastic ? `The adhesive is elastic at ${shown(load)} ${force}.` : `The adhesive is past its elastic limit at ${shown(load)} ${force}.`);
   return { lead, text: first.text, value: `${shown(first.load)} ${force}`, after: first.after, tone: elastic ? "holds" : "past" };
+}
+
+/** Whether two answers for one quantity differ by more than 1 % of the first: the page then says so. */
+function apart(a: number, b: number): boolean {
+  return Math.abs(a - b) > 0.01 * Math.abs(a);
+}
+
+/** Why the hand calculation and the solved slice of one repair give answers of their own (ADR-0135 amendment 1). */
+export const WHY_TWO_ANSWERS = "They are two models of one repair: the hand calculation treats the patch and the laminate as bars joined by an adhesive "
+  + "in shear, while the slice solves the cut through the repair as a solid, with the plies' shear through their thickness, the peel stress "
+  + "and the free ends of each bondline, so its peaks and its limit are its own.";
+
+/** When the solved slice and the hand calculation of the same repair differ by more than 1 % in the adhesive's largest shear or its elastic
+ * limit in shear, what the page says (ADR-0135 amendment 1): both values, by how much the limit differs, and why the two differ; null when
+ * they agree. It words the slice's report (which carries the hand calculation's values) and computes only the difference. */
+export function twoAnswersDiffer(slice: SliceReport): string | null {
+  const stress = unitText(slice.units.stress), force = unitText(slice.units.force);
+  const handShear = Math.abs(slice.hand.peak_shear), sliceShear = Math.abs(slice.bond.peak_shear.value);
+  const handLimit = slice.hand.elastic_limit_load, sliceLimit = slice.elastic_limit_load;
+  const limits = handLimit !== null && sliceLimit !== null && apart(handLimit, sliceLimit);
+  if (!apart(handShear, sliceShear) && !limits) return null;
+  const parts = [`the adhesive's largest shear is ${shown(handShear)} ${stress} by hand and ${shown(sliceShear)} ${stress} on the slice`];
+  if (limits) {
+    const by = Math.round((100 * (sliceLimit - handLimit)) / handLimit);
+    parts.push(`its elastic limit in shear ${shown(handLimit)} ${force} by hand and ${shown(sliceLimit)} ${force} on the slice, ${Math.abs(by)} % ${by > 0 ? "higher" : "lower"}`);
+  }
+  return `The two answers differ here: ${parts.join("; ")}. ${WHY_TWO_ANSWERS}`;
 }
 
 /** The sentence that stands beside the load at which a followed bond lets go (ADR-0140): it is not a strength either. */

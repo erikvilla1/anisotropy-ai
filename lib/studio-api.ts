@@ -1568,7 +1568,9 @@ export type PartResult = {
   checks: PartResultCheck[];
 };
 /** A check on a part's answer: its name, whether it passed and what it says. The mesh check (`mesh at small features`, ADR-0169
- * amendment 3) also lists each small feature the mesh is too coarse beside and the walls whose strength ratio that leaves untrusted. */
+ * amendment 3) also lists each small feature the mesh is too coarse beside and the walls whose strength ratio that leaves untrusted,
+ * and the check of the stress at the holes its series (below). The second solver's (`twin`, ADR-0182 amendment 4) says where the two are not compared and why (`not_compared`), or, when it could not
+ * run (`run` false), why not (`why`). */
 export type PartResultCheck = { name: string; passed: boolean; says: string; walls?: string[];
   features?: { wall: string; feature: string; elements: number; needed: number; beside_lowest: boolean | null }[];
   /** The stress at the part's holes (`stress at holes`, ADR-0169 amendment 6): on one mesh, each holed wall's laminate peak against
@@ -1578,9 +1580,10 @@ export type PartResultCheck = { name: string; passed: boolean; says: string; wal
   peaks?: { wall: string; peak: number; along_degrees: number }[]; measured_to?: number | null;
   series?: { round: number; elements_round: number; elements: number; ratio: number; wall: string; seconds: number }[];
   estimate?: { ratio: number | null; order: number | null; left: number | null; monotone: boolean } | null;
-  settled?: boolean; at_the_limit?: boolean; swung?: boolean; capped?: boolean; fails_all_the_same?: boolean; mark?: number };
+  settled?: boolean; at_the_limit?: boolean; swung?: boolean; capped?: boolean; fails_all_the_same?: boolean; mark?: number;
+  run?: boolean; why?: string; not_compared?: string };
 export const PART_SOLVE_STATES = ["queued", "running", "done", "failed", "stopped"] as const;
-/** A part's solve as it stands (ADR-0170): its stage while it runs (check, mesh, solve, read), its result once done, why it was
+/** A part's solve as it stands (ADR-0170): its stage while it runs (check, mesh, solve, read, then settle, the study of a flat sheet's holes, or twin, the second solver's check), its result once done, why it was
  * refused once failed (`problem`, one sentence), or what to do after a stop (`message`). */
 export type PartSolve = { job_id: string; state: (typeof PART_SOLVE_STATES)[number]; stage: string | null; stages_done: string[]; stages: string[];
   message: string | null; result: PartResult | null; problem: string | null };

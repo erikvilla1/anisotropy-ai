@@ -136,6 +136,8 @@ test("a question back is said under the start box and answered there; a refusal 
   await expect(said).toContainText("the aileron must lie between the root and the tip");
   await said.getByTestId("workspace-draft-as-before").click();
   await expect(page).toHaveURL(/\/workspace\/wing\/?$/); // as the start box opens a wing without a draft (ADR-0124)
+  // with its words: the sentence and the answer to the question, for the wing's chat to read (ADR-0124 amendment 1)
+  await expect(page.getByTestId("wing-chat").locator(".chat-user").first()).toHaveText("a 2 m wing, check it at 3 g. tip to tip");
 });
 
 test("with no model reading, the start box opens the work as before and asks for no draft (ADR-0163, ADR-0124)", async ({ page }) => {
@@ -144,6 +146,7 @@ test("with no model reading, the start box opens the work as before and asks for
   await startWith(page, SENTENCE);
   await expect(page).toHaveURL(/\/workspace\/wing\/?$/);
   expect(scenario.asked).toEqual([]);
+  await expect(page.getByTestId("wing-chat").locator(".chat-user").first()).toHaveText(SENTENCE); // the words came with it (ADR-0124 amendment 1)
 });
 
 test("a coupon and its test in one sentence: the CAD page starts the coupon template, shows the draft's sizes over it, and Apply sends it to FEA with the words (ADR-0163)", async ({ page }) => {

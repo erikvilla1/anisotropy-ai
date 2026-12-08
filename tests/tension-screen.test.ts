@@ -77,6 +77,10 @@ test("an own material sends its constants and no library id; a library material 
   assert.deepEqual([own.own_name, own.own_E1, own.ply_thickness], ["X840", 80000, 0.2]);
   assert.equal(tensionValues({ ...reference, own_E1: "80000" }).own_E1, undefined);
   assert.ok(tensionMissing({ ...reference, library: "", own_name: "X840" }).includes("Own material: E1 (MPa)"));
+  // the constants alone are enough: the package names the material and writes its source, under How we built it (ADR-0090 amendment 3)
+  const constants = { ...reference, library: "", own_E1: "80000", own_E2: "80000", own_G12: "5100", own_nu12: "0.06", ply_thickness: "0.2" };
+  assert.deepEqual(tensionMissing(constants), []);
+  assert.equal(tensionValues(constants).own_name, undefined);
 });
 
 test("a library material whose record gives no ply thickness asks for it, and sends it", () => {

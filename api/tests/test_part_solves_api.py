@@ -504,9 +504,12 @@ def test_a_surface_part_is_mapped_set_up_and_solved_as_a_job_by_the_real_tools(t
     assert status["state"] == "done", (status["problem"], status["message"])
     result = status["result"]
     assert result["schema"] == "anisotropy.part-result.v1" and result["state"] == "solved" and result["mesh"]["elements"] == 48
+    # our own shell answers a part with no hole, and CalculiX checks it on the same mesh, the last of its checks (ADR-0182 amendment 4)
+    assert result["solver"]["name"] == "our shell" and result["checks"][-1]["name"] == "twin"
     assert [check["passed"] for check in result["checks"]] == [True, True, True, True], result["checks"]
     assert result["supports"][0]["force_N"] == pytest.approx([-1000, 0, 0], abs=1e-3)
-    assert status["stages_done"] == ["check", "mesh", "solve", "read"] and status["message"].startswith("Solved: the lowest strength ratio is ")
+    assert status["stages_done"] == ["check", "mesh", "solve", "read", "twin"]
+    assert status["message"].startswith("Solved: the lowest strength ratio is ")
     job = app.state.coupon_jobs.get(uuid.UUID(status["job_id"]))
     assert not (job.folder / PART_INPUT).exists()
     abaqus = client.get(f"{SOLVES}/{status['job_id']}/model", params={"program": "abaqus"})  # the model solved, for Abaqus and Ansys (ADR-0180)

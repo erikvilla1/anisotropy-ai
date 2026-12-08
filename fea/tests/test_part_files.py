@@ -38,7 +38,7 @@ def tee_setup() -> dict:
 @pytest.fixture(scope="module")
 def tee(parts):  # noqa: F811  the fixture, by name
     path, mapped = part(parts, "tee")
-    return solve(path, mapped, tee_setup(), element_size_mm=SIZE)
+    return solve(path, mapped, tee_setup(), element_size_mm=SIZE, shell="calculix")  # the files state CalculiX's model (ADR-0182 am. 4)
 
 
 def block(text: str, opening: str) -> list[str]:
@@ -197,7 +197,7 @@ def test_the_command_writes_both_files_reads_a_run_back_and_refuses_files_of_ano
     (folder / "request.json").write_text(json.dumps({"step": "part.step", "part_map": mapped, "setup": tee_setup(), "element_size_mm": SIZE}),
                                          encoding="utf-8")
     assert main([str(folder / "request.json"), "--out", str(tmp_path / "files")]) == 0
-    direct = solve(path, mapped, tee_setup(), element_size_mm=SIZE)
+    direct = solve(path, mapped, tee_setup(), element_size_mm=SIZE, shell="calculix")
     assert (tmp_path / "files" / ABAQUS_FILE).read_text(encoding="ascii") == abaqus_file(direct.model, direct.setup, direct.applied)
     assert (tmp_path / "files" / ANSYS_FILE).read_text(encoding="ascii") == ansys_file(direct.model, direct.setup, direct.applied)
     (tmp_path / "u.txt").write_text(ansys_table(direct.displacements), encoding="ascii")

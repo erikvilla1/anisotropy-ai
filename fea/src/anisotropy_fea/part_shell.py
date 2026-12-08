@@ -1,9 +1,11 @@
-"""A part's walls solved on our own shell (ADR-0182, slices 3 and 4): the mesh the part flow makes (`part_solve.build_model`), solved by our
+"""A part's walls solved on our own shell (ADR-0182, slices 3 to 5): the mesh the part flow makes (`part_solve.build_model`), solved by our
 shell on walls in space (`facet_shell`) instead of CalculiX's composite S8R shell, and answered in the same part-result
 (`anisotropy.part-result.v1`). Theory: `fea/docs/theory.md`, Section 20.
 
-The part flow still answers from CalculiX: this is the switch's other side, run beside it until the switch (ADR-0182, slice 5). It
-reads the part as the part flow reads it and solves the same mesh:
+Since the switch (amendment 4, `part_solve.SHELL`) the part flow answers from this shell (`solve_model`, through `part_solve.solve`),
+except a part with a hole, which CalculiX answers until our rings round a hole are refined until the answer settles; CalculiX's shell
+is the twin that checks our answer on the same mesh (`second_solver_check`, run by `part_job`). It reads the part as the part flow
+reads it and solves the same mesh:
 
 - The model. `build_model` meshes the part in four-node quadrilaterals and promotes them to S8R by adding a node at the middle of every
   edge (`wing_model.quadratic`), which keeps the corner nodes first. Our shell takes the corners alone: the same elements, each listed
@@ -21,18 +23,21 @@ reads the part as the part flow reads it and solves the same mesh:
   and moment come out of the solve, K u - f at its held freedoms, moments included: there is no expanded brick to integrate and no
   printed reaction to compare with, and the reactions balance the loads to roundoff.
 - Every ply's faces at each element's four Gauss points (`facet_shell.facet_ply_faces`), stressed by the engine's laminate theory of
-  the point's strain and curvature, and their strength ratios (`facet_shell.facet_strength_ratios`), given in the part flow's form
+  the point's strain and curvature, the curvature recovered across the elements of one wall and one laminate
+  (`facet_shell.recovered_curvature`, amendment 5) so a moment that changes along a wall is read at the point, and their strength ratios (`facet_shell.facet_strength_ratios`), given in the part flow's form
   (`part_solve.Points`): plies counted from side A, the faces of a ply bottom (side B's) then top. The middle nodes' displacements are
   their edges' means, as the bilinear element moves, so everything that reads a solve of the part flow reads this one.
 - The stress at the free edges, a hole's among them, read at the edge itself (`edge_faces`, amendment 3): the Gauss points lie a
   fifth of an element inside, where an edge's peak reads low. A wall's lowest ratio is the lower of the two readings, and the answer
   says when it lies at a free edge and names the hole.
 - The twin check (`twin_check`, amendment 3): our shell beside CalculiX on one mesh, displacements and ply stresses away from the
-  features where the two differ by design.
+  features where the two differ by design, in words that name no tool; a twin CalculiX cannot solve here is said with why
+  (`twin_not_run`, amendment 4).
 
 The answer is the part flow's, with `solver.name` "our shell" and the mesh's element "MITC4"; its checks are the balance of forces and
 of moments, to `BALANCE` of the forces and moments added up, and the mesh beside small features (`part_solve.small_features`).
-A solve's element ceiling is not set here: it is CalculiX's, and ours takes less memory (slice 5 states it).
+A solve's element ceiling is CalculiX's (`part_solve.most_elements_for`), so the mesh does not change with the switch and the twin
+can solve it: ours takes less memory, and none more for more plies (`part_solve.SHELL`, theory Section 20.8).
 """
 
 from __future__ import annotations
@@ -50,6 +55,7 @@ from anisotropy_engine.laminate import Ply as EnginePly
 from anisotropy_engine.laminate import abd_matrices
 
 from . import __version__
+from .calculix import CalculixError
 from .facet_shell import (
     DOFS,
     FacetShell,
@@ -59,6 +65,7 @@ from .facet_shell import (
     facet_ply_faces,
     facet_pressure_loads,
     facet_strength_ratios,
+    recovered_curvature,
     solve_facet,
 )
 from .mesh import KernelError, ply_shear_moduli, shear_stiffness_of_plies
@@ -83,6 +90,7 @@ from .part_solve import (
     read_setup,
     setup_ready,
     small_features,
+    solve,
     surface_walls,
 )
 
@@ -92,6 +100,11 @@ ELEMENT = "MITC4"
 TWIN_MOVED = 0.01  # the twin check: our displacements within 1 % of CalculiX's largest on the same mesh (0.34 % on the example wing at 30 mm)
 TWIN_STRESS = 0.05  # and the 95th percentile of the ply stresses' difference, away from features, within 5 % of its largest (1.6 % there)
 TWIN_REACH = 2  # the elements left out of the stress comparison: within this many of a support, a force, a joint between walls or a free edge
+# where the twin check does not compare the two shells, and why, in the words of the edge plies' warning (ADR-0169 amendment 7)
+NOT_COMPARED = ("this answer and the second solver's are not compared within two elements of a support, a force, a joint between walls or "
+                "a free edge: at the first three "
+                "both solvers' stresses change with the mesh, and beside a free edge the second solver's shell model lets plies at an angle "
+                "move against each other through the thickness, so its ply stress there can differ from laminate theory by a tenth or more")
 BALANCE = 1e-9  # our solve keeps every digit: the reactions balance the loads to this share of the forces (and moments) added up
 
 
@@ -186,9 +199,10 @@ def free_edge_nodes(elements: np.ndarray) -> np.ndarray:
     return np.unique(unique[counts == 1])
 
 
-def edge_faces(solution: FacetSolution, plies, acted: np.ndarray) -> tuple[PlyFaces, np.ndarray]:
-    """Every ply face's stress at the shell's free edges (`free_edge_nodes`): the element's own strain and curvature at its corners on
-    a free edge (`facet_ply_faces` at the corners, the membrane's incompatible modes included), and the elements that meet at a node, of
+def edge_faces(solution: FacetSolution, plies, acted: np.ndarray, corner_curvature: np.ndarray | None = None) -> tuple[PlyFaces, np.ndarray]:
+    """Every ply face's stress at the shell's free edges (`free_edge_nodes`): the element's own strain at its corners on a free edge
+    (`facet_ply_faces` at the corners, the membrane's incompatible modes included) and the curvature recovered there,
+    `corner_curvature` when given and else `recovered_curvature` with the whole shell one wall, and the elements that meet at a node, of
     one laminate, averaged there, as a solver's nodal stress is. A free edge is where a wall's stress peaks (a hole's edge, the edge of a
     web bent in its plane) and the Gauss points lie a fifth of an element inside it (ADR-0182 amendment 3). An element with a node in
     `acted` (held, or a force put on it) is not read so: at a support's corner or a force's point the stress grows as the mesh is
@@ -203,7 +217,8 @@ def edge_faces(solution: FacetSolution, plies, acted: np.ndarray) -> tuple[PlyFa
     if not chosen.size:
         return (PlyFaces(*(np.zeros(0, dtype=np.int64) for _ in range(4)), np.zeros(0), np.zeros((0, 3)), np.zeros((0, 3))),
                 np.zeros(0, dtype=np.int64))
-    faces = facet_ply_faces(solution, plies, points=CORNERS, elements=chosen)
+    corner_curvature = recovered_curvature(solution) if corner_curvature is None else corner_curvature
+    faces = facet_ply_faces(solution, plies, points=CORNERS, elements=chosen, corner_curvature=corner_curvature)
     element = faces.element
     node = shell.elements[element, faces.point]
     on = free[node]
@@ -262,6 +277,12 @@ def solve_on_our_shell(step_path: Path | str, part_map: dict, setup: dict, eleme
     stage("mesh")
     if model is None:
         model = build_model(Path(step_path), part_map, stated, element_size_mm)
+    return solve_model(model, stated, part_map, stage, began)
+
+
+def solve_model(model: PartModel, stated: Setup, part_map: dict, stage: Callable[[str], None], began: float) -> Solved:
+    """A part flow's model, meshed and checked, solved on our shell: the stages `solve` and `read` of `solve_on_our_shell`, and of
+    `part_solve.solve` when our shell answers the part (ADR-0182 amendment 4). `began` is when the solve began (`time.perf_counter`)."""
     ours = our_shell(model, stated)
     loads = our_loads(model, stated, ours)
     owned, held = our_holds(model, stated, ours)
@@ -320,7 +341,9 @@ def twin_check(ours: Solved, theirs: Solved, reach: int = TWIN_REACH) -> dict:
     """Our shell's solve beside CalculiX's of the same mesh and setup (the twin, ADR-0182 amendment 3): the largest difference of the
     nodes' displacements over CalculiX's largest, and the difference of every ply face's stress at the same Gauss points, its largest
     component over CalculiX's largest stress, away from the features where the two differ by design (`near_features`): its median, 95th
-    percentile and largest. It passes when the displacements are within `TWIN_MOVED` and the 95th percentile within `TWIN_STRESS`."""
+    percentile and largest. It passes when the displacements are within `TWIN_MOVED` and the 95th percentile within `TWIN_STRESS`.
+    Its sentences name no tool (ADR-0091): `says` gives the numbers, `not_compared` where the two are not compared and why, in the
+    words of the edge plies' warning (ADR-0169 amendment 7), so a difference there is never read as a fault of the answer."""
     model, setup = theirs.model, theirs.setup
     if ours.model.mesh.elements.shape != model.mesh.elements.shape or not (ours.model.mesh.elements == model.mesh.elements).all():
         raise PartSolveRefused("The two solves are not of the same mesh, so they cannot be compared face by face")
@@ -336,9 +359,38 @@ def twin_check(ours: Solved, theirs: Solved, reach: int = TWIN_REACH) -> dict:
     return {"name": "twin", "passed": bool(passed), "displacement": round(moved, 6), "stress_median": round(median, 6),
             "stress_95th": round(high, 6), "stress_largest": round(most, 6), "faces": int(apart.size),
             "elements_away": int(np.unique(ours.points.element[mine][away]).size),
-            "says": (f"on the same mesh our shell's displacements are within {100 * moved:.2f} % of CalculiX's largest, and its ply stresses "
-                     f"away from supports, forces, joints and free edges within {100 * high:.2f} % of CalculiX's largest stress at 95 % of "
-                     f"{apart.size} faces (median {100 * median:.2f} %, largest {100 * most:.2f} %)")}
+            "says": (f"on the same mesh this answer's displacements are within {100 * moved:.2f} % of a second solver's largest, and its ply "
+                     f"stresses away from supports, forces, joints and free edges within {100 * high:.2f} % of the second solver's largest "
+                     f"stress at 95 % of {apart.size} faces (median {100 * median:.2f} %, largest {100 * most:.2f} %)" if apart.size else
+                     f"on the same mesh this answer's displacements are within {100 * moved:.2f} % of a second solver's largest; no ply "
+                     f"stress is compared: every element lies within {reach} elements of a support, a force, a joint or a free edge"),
+            "not_compared": NOT_COMPARED}
+
+
+def twin_not_run(why: str) -> dict:
+    """The twin check of an answer CalculiX could not solve again here: said with why, never as a pass (ADR-0182 amendment 4)."""
+    return {"name": "twin", "passed": False, "run": False, "why": why, "says": f"a second solver could not check this answer: {why}"}
+
+
+def second_solver_check(ours: Solved, step_path: Path | str, part_map: dict, setup: dict, most_elements: int | None = None,
+                        ccx: str | None = None) -> dict:
+    """The twin of a part our shell answers (ADR-0182 amendment 4): CalculiX's composite shell solves the answer's own mesh and setup
+    (`part_solve.solve`, the model given, so nothing is meshed again) and `twin_check` compares the two. When CalculiX cannot solve it
+    here, `twin_not_run` says why in words that name no tool or folder; the answer stands either way."""
+    try:
+        theirs = solve(step_path, part_map, setup, model=ours.model, most_elements=most_elements, ccx=ccx, shell="calculix")
+    except CalculixError:  # `part_solve.solver_refusal` keeps only a solver that is not there as this error
+        return twin_not_run("it is not installed where this ran")
+    except PartSolveRefused as error:
+        said = str(error)
+        if "did not finish" in said:
+            return twin_not_run("it did not finish within its time on this mesh")
+        if "ordering the equations" in said:
+            return twin_not_run("its equation solver stopped on this mesh")
+        if "elements" in said:
+            return twin_not_run("the mesh has more elements than it takes here")
+        return twin_not_run("it could not solve this mesh as the part is held")
+    return twin_check(ours, theirs)
 
 
 def solve_refusal(exc: KernelError) -> PartSolveRefused:
@@ -366,7 +418,10 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
         raise PartSolveRefused("The part moves without bound under the loads: the supports leave it free to move one way or turn about an "
                                "edge, so add a support or clamp one")
 
-    faces = facet_ply_faces(solution, ours.plies)
+    # The curvature at the points recovered across the elements of one wall and one laminate (theory Section 19.8).
+    walls = np.unique(model.wall_of, return_inverse=True)[1].ravel()
+    corner_curvature = recovered_curvature(solution, walls)
+    faces = facet_ply_faces(solution, ours.plies, corner_curvature=corner_curvature)
     ratio = facet_strength_ratios(faces, solution, ours.plies, setup.criterion)
     counts = np.array([len(stack) for stack in ours.plies])[model.region_of[faces.element]]
     ply = counts - 1 - faces.ply  # counted from side A, as the setup lists them
@@ -375,7 +430,7 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
 
     # The stress at the free edges, a hole's among them, read at the edge itself (ADR-0182 amendment 3).
     acted = np.concatenate([*owned.values(), np.flatnonzero(np.abs(loads.forces).sum(axis=1) > 0)]).astype(np.int64)
-    edge, edge_node = edge_faces(solution, ours.plies, acted)
+    edge, edge_node = edge_faces(solution, ours.plies, acted, corner_curvature)
     edge_ratio = facet_strength_ratios(edge, solution, ours.plies, setup.criterion)
     edge_hole = hole_of(model, shell.nodes, edge_node, edge.element)
 
