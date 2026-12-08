@@ -509,7 +509,8 @@ def test_a_surface_part_is_mapped_set_up_and_solved_as_a_job_by_the_real_tools(t
     assert result["mesh"]["rows_across"] == {wall["id"]: 48} and result["checks"][-2]["name"] == "displacement"
     # our own shell answers a part with no hole, and CalculiX checks it on the same mesh, the last of its checks (ADR-0182 amendment 4)
     assert result["solver"]["name"] == "our shell" and result["checks"][-1]["name"] == "twin"
-    assert [check["passed"] for check in result["checks"]] == [True, True, True, True, True], result["checks"]
+    # every check passes, the curved walls' estimate among them (ADR-0182 amendment 12): a flat strip lets nothing go
+    assert [check["passed"] for check in result["checks"]] == [True] * 6 and "curved walls" in [c["name"] for c in result["checks"]], result["checks"]
     assert result["supports"][0]["force_N"] == pytest.approx([-1000, 0, 0], abs=1e-3)
     assert status["stages_done"] == ["check", "mesh", "solve", "read", "refine", "twin"]
     assert status["message"].startswith("Solved: the lowest strength ratio is ")
