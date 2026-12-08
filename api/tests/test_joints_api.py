@@ -4,6 +4,7 @@ table by the engine's rules, passes the answer on unchanged, refuses what the en
 rather than every station."""
 
 import json
+from pathlib import Path
 import tomllib
 
 import pytest
@@ -150,3 +151,15 @@ def test_a_joint_is_recorded_by_its_table_and_headline_never_its_stations(record
     refused = recording.post(ENDPOINT, json={"joint": stated(applied={"load": 0})})
     run = recording.get(f"/v1/runs/{refused.headers['X-Anisotropy-Run-Id']}").json()
     assert run["status"] == "rejected" and run["error"].startswith("The load must not be zero")
+
+
+def test_the_pages_fixtures_are_what_the_api_answers_today():
+    # tests/fixtures/joint/ is written by scripts/joint-fixtures.py from the page's example (lib/joint-example.json); the page's browser
+    # tests draw from it, so it must stay the API's own answer
+    root = Path(__file__).resolve().parents[2]
+    example = json.loads((root / "lib" / "joint-example.json").read_text(encoding="utf-8"))
+    for name, joint in (("example-answer", example), ("example-limit", {k: v for k, v in example.items() if k != "applied"})):
+        stored = json.loads((root / "tests" / "fixtures" / "joint" / f"{name}.json").read_text(encoding="utf-8"))
+        body = client.post(ENDPOINT, json={"joint": joint}).json()
+        assert stored["joint"] == body["joint"] == joint and stored["run_id"] is None
+        assert close(stored["report"], body["report"]), f"{name}: run scripts/joint-fixtures.py again"

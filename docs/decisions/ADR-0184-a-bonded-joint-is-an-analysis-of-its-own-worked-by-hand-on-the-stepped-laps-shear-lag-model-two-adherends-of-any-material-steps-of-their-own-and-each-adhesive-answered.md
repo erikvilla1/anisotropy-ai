@@ -1,6 +1,6 @@
 # ADR-0184: A bonded joint is an analysis of its own, worked by hand on the stepped lap's shear-lag model: two adherends of any material, steps of their own, and each adhesive answered
 
-- Status: Proposed
+- Status: Proposed; its page under FEA since amendment 1
 - Date: 2026-12-08
 - Decided by: Founder, 2026-12-08 ("Offer bonded joints directly", his choice on the card asking whether a customer who states a bonded joint is offered one directly or only through the repair). The table's form, its words, the answer's contents, the slices and what is left for later are the drafter's | Drafted by: Claude Code
 - Related: [ADR-0002](ADR-0002-si-units-inside-the-engine.md), [ADR-0003](ADR-0003-reject-invalid-input.md), [ADR-0026](ADR-0026-run-record-contents-and-startup-policy.md), [ADR-0130](ADR-0130-a-bonded-repairs-hand-calculation-is-the-stepped-lap-as-a-shear-lag-model-in-the-engine-the-patchs-force-at-every-step-boundary-the-adhesives-elastic-limit-and-the-long-overlap-strength-of-a-yielding-adhesive.md), [ADR-0131](ADR-0131-a-stepped-patch-repair-is-one-description-of-a-few-numbers-in-the-engine-its-slice-is-a-set-of-rectangles-and-the-hand-calculation-the-mesh-and-the-step-file-are-all-made-from-them.md), [ADR-0135](ADR-0135-a-stepped-patch-repair-is-worked-on-a-page-of-its-own-under-fea-by-hand-on-every-change-and-as-a-solved-slice-on-request-and-its-report-is-a-page-laid-out-for-paper.md), [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md), `engine/src/anisotropy_engine/joint.py`, `engine/tests/test_joint.py`, `api/tests/test_joints_api.py`, `engine/docs/theory.md` Section 16
@@ -45,3 +45,21 @@
 - Customers state joints this table cannot hold (a single lap with its offset, a tapered scarf, an adherend whose modulus changes within a step): the refusals in the run records of `/v1/joints/analyze` show it.
 - A joint whose adherends are thin beside the adhesive's stiffness is governed by peel, so the elastic limit load misleads: a solved slice or a peel check would differ from it by more than the page admits.
 - Customers read the elastic limit load as the joint's strength: questions in the chat after slice 4 show it.
+
+## Amendment 1, 2026-12-08 (the joint's page)
+
+**Context.** Slice 2: a customer needs a page to state a joint and read its answer, and the record asks the page to say what the answer leaves out before any number.
+
+**Options.**
+- The joint as a second kind on the repair's page. Rejected: the repair's tree, drawings and chat are a repair's (damage, patch, cover, one adhesive), and every one would need a joint's branch.
+- A page of its own under FEA, `/workspace/joint`, in layout D like the repair's and the wing's. Chosen.
+- A chat on it now. Not now: the planner that reads a joint is slice 3; until then the right column says what the answer is and gives it in words, and the page is reached by its pick in the FEA start's model tree.
+
+**Decision.**
+- `/workspace/joint`, "FEA · Bonded joint" (`JOINT_HREF`, a kind of `FEA_KINDS`). The model tree states the table: units; the two adherends, each a name and a modulus; the steps, each a length and both thicknesses, with a step's own moduli folded under it, added and taken out; the adhesives, each a name, a shear modulus, a bondline thickness and a shear strength, added and taken out; the load, optional; the places reported, optional. Every change is worked by hand after the typing settles, as the repair's page is (`joint-context.tsx`). One joint, kept in this browser with its name.
+- What the answer is and what it leaves out (`JOINT_IS`, `JOINT_LEAVES_OUT`) stand at the top of the stage and first in the right column, before any number, and the card says the elastic limit load is not the joint's strength (`NOT_A_STRENGTH`).
+- The stage draws the joint from its side to scale along the load, and each adhesive's shear stress along it from the answer's `curve`, under the load or at each adhesive's own elastic limit; the card gives the headline and a line for each adhesive; Details holds the shear stress at the places reported and each adherend's force at every step boundary.
+- The FEA start's tree offers "Bonded joint"; its chat's chips and the kinds a model may offer are unchanged (`SAID_KINDS`, `ASKED_KINDS` leave the joint out) until slice 3 reads a joint in words.
+- The page's tests draw from the engine's answers to its example (`lib/joint-example.json`), written by `scripts/joint-fixtures.py` and checked against the API by `api/tests/test_joints_api.py`.
+
+**Evidence.** `npx tsx --test tests/joint.test.ts`: 5 passed (the table's paths, steps and adhesives added and taken out, a kept joint read back, the headline's words). `BROWSER_CHANNEL=chromium npx playwright test --config playwright.studio.config.ts tests/browser/joint.spec.ts tests/browser/workspace.spec.ts tests/browser/repair.spec.ts`: 43 passed (2026-12-08): the joint picked at the FEA start opens on the example with what it leaves out above the drawing; a change, a step and an adhesive are sent and worked; with no load each adhesive is shown at its limit; a refusal is shown in the engine's words beside the last answer. `npm test`: every website test passes.
