@@ -34,7 +34,7 @@ from the wall's middle or not at all the answer says the motion "may" be free (`
 Pieces (ADR-0187). A support or an edge force may act on a named piece of an edge or a hole, the part of it inside a box
 (`supports_and_loads.pieces`). A straight edge's piece is its held line clipped to the box: its ends, middle and length are exact. A
 round hole's piece is the points of its circle (`HOLE_POINTS` round it, in its wall's plane) that lie in the box, its length the
-circle's share they stand for; a piece of a curved edge is the edge's points that lie in the box, its length not known, and a hole that
+circle's arcs between them whose middles lie in the box; a piece of a curved edge is the edge's points that lie in the box, its length not known, and a hole that
 is not round gives no points, so what holds it "may" leave the part free.
 
 The loads' sums. An edge force acts at the middle of its edges (each edge's middle weighted by its length, as the solve spreads it); a
@@ -363,8 +363,9 @@ def _clip(a: np.ndarray, b: np.ndarray, box: tuple[np.ndarray, np.ndarray]) -> t
     return None if t0 > t1 else (a + t0 * d, a + t1 * d)
 
 
-def hole_points(wall: dict, hole: dict) -> list[np.ndarray]:
-    """`HOLE_POINTS` points round a round hole of a flat wall, in the wall's plane; none for a hole of another shape or a curved wall."""
+def hole_points(wall: dict, hole: dict, offset: float = 0.0) -> list[np.ndarray]:
+    """`HOLE_POINTS` points round a round hole of a flat wall, in the wall's plane, `offset` of a step past the first; none for a hole of
+    another shape or a curved wall."""
     normal, centre = _vector(wall.get("normal")), _vector(hole.get("centre_mm"))
     if hole.get("is") != "round" or normal is None or centre is None or not hole.get("diameter_mm"):
         return []
@@ -373,7 +374,8 @@ def hole_points(wall: dict, hole: dict) -> list[np.ndarray]:
     u /= np.linalg.norm(u)
     v = np.cross(normal, u)
     radius = float(hole["diameter_mm"]) / 2
-    return [centre + radius * (math.cos(a) * u + math.sin(a) * v) for a in np.linspace(0, 2 * math.pi, HOLE_POINTS, endpoint=False)]
+    step = 2 * math.pi / HOLE_POINTS
+    return [centre + radius * (math.cos(a) * u + math.sin(a) * v) for a in (np.arange(HOLE_POINTS) + offset) * step]
 
 
 def held_line(walls: dict[str, dict], pieces: dict[str, dict], item: Any) -> dict | None:
@@ -421,7 +423,8 @@ def held_line(walls: dict[str, dict], pieces: dict[str, dict], item: Any) -> dic
     if not points:
         return {**found, "points": [], "known": False, "length_mm": None, "centre": _vector(hole.get("centre_mm")), "ends": None}
     inside = [p for p in points if box is None or _in_box(p, box)]
-    return {**found, "points": inside, "known": True, "length_mm": math.pi * float(hole["diameter_mm"]) * len(inside) / len(points),
+    arcs = sum(1 for p in hole_points(wall, hole, 0.5) if box is None or _in_box(p, box))  # each step's middle: its arc is in the box
+    return {**found, "points": inside, "known": True, "length_mm": math.pi * float(hole["diameter_mm"]) * arcs / len(points),
             "centre": np.mean(inside, axis=0) if inside else None, "ends": None}
 
 
