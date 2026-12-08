@@ -2,5 +2,6 @@
   {"question": "how does a second solver check the answer?", "subject": "our-shell", "section": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-6-the-twin-check"},
   {"question": "how is the stress at a free edge read?", "subject": "our-shell", "section": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-5-the-stress-at-a-free-edge"},
   {"question": "why does the stress at the root change with the mesh?", "subject": "our-shell", "section": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-8-the-switch"},
-  {"question": "how is the moment at a clamped root read?", "subject": "our-shell", "section": "fea:19-our-shell-on-walls-in-space-19-8-the-curvature-recovered-at-the-nodes"}
+  {"question": "how is the moment at a clamped root read?", "subject": "our-shell", "section": "fea:19-our-shell-on-walls-in-space-19-8-the-curvature-recovered-at-the-nodes"},
+  {"question": "why was the mesh round a hole refined several times?", "subject": "our-shell", "section": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-9-a-hole-s-rings-on-our-shell"}
 ]

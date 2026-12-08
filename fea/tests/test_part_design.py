@@ -22,7 +22,20 @@ import sys
 
 import numpy as np
 import pytest
-from test_part_solve import CROSS_PLY, LENGTH, PLY_MM, WIDTH, clamped, needs_ccx, needs_gmsh, part, parts, pulled, setup  # noqa: F401
+from test_part_solve import (  # noqa: F401  the fixtures, by name
+    CROSS_PLY,
+    LENGTH,
+    PLY_MM,
+    WIDTH,
+    clamped,
+    needs_ccx,
+    needs_gmsh,
+    open_hole,
+    part,
+    parts,
+    pulled,
+    setup,
+)
 
 from anisotropy_engine.failure import first_ply_failure
 from anisotropy_engine.laminate import Ply
@@ -49,7 +62,8 @@ from anisotropy_fea.part_design import (
     stack_words,
 )
 from anisotropy_fea.part_setup import check_part_setup, engine_plies
-from anisotropy_fea.part_solve import PartSolveRefused, solve
+from anisotropy_fea.part_hole_study import SETTLE_STAGE
+from anisotropy_fea.part_solve import HOLE_CHECK, ROUND_A_HOLE, PartSolveRefused, solve
 
 MATERIAL = "im7-8552"
 TARGET = 1.5
@@ -288,6 +302,28 @@ def test_the_designed_setup_is_ready_and_solves_to_the_answers_own_part_result(p
     again = solve(path, mapped, designed, element_size_mm=5.0).answer
     for key in ("walls", "displacement", "supports", "loads", "mesh"):
         assert again[key] == answer["part_result"][key]
+
+
+@needs_gmsh
+def test_a_parts_verifying_solve_is_refined_round_its_holes_until_it_settles_and_without_the_time_says_so(open_hole):  # noqa: F811
+    """ADR-0182 amendment 8. The plate of our own with a hole, pulled at 100 MPa, designed to a strength ratio of 4: its verifying
+    solve is refined round the hole as a part's own solve is, and the design is judged on the finest mesh's ratio, the study's check
+    in place of the one mesh's (here its series ends within 0.2 % but not settled by the study's rule: the design says the stress at
+    the hole is not known). With no time left for the study the one mesh's check stands, and the design says the same when it fails."""
+    path, mapped, quasi = open_hole
+    stages = []
+    answer = design_part(path, mapped, quasi, wanted(target_strength_ratio=4.0, most_plies=16),
+                         on_stage=lambda stage, _step: stages.append(stage) if stage not in stages else None)
+    result = answer["part_result"]
+    check = {c["name"]: c for c in result["checks"]}[HOLE_CHECK]
+    assert stages[-1] == SETTLE_STAGE and [entry["round"] for entry in check["series"]][:2] == [ROUND_A_HOLE, 96]
+    assert result["walls"][0]["lowest_strength_ratio"] == pytest.approx(check["series"][-1]["ratio"], rel=1e-4)
+    assert answer["regions"][0]["lowest_strength_ratio"] == result["walls"][0]["lowest_strength_ratio"]
+    assert answer["says"].endswith("; the stress at the holes of wall W1 is not known from this mesh") == (not check["passed"])
+    hurried = design_part(path, mapped, quasi, wanted(target_strength_ratio=4.0, most_plies=16), budget_s=0.0)
+    one = {c["name"]: c for c in hurried["part_result"]["checks"]}[HOLE_CHECK]
+    assert "series" not in one
+    assert hurried["says"].endswith("; the stress at the holes of wall W1 is not known from this mesh") == (not one["passed"])
 
 
 @needs_gmsh

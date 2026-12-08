@@ -131,7 +131,8 @@ export function planTouches(plan: Plan): { walls: Set<string>; edges: Set<string
   return { walls, edges };
 }
 
-/** The solve's stages in plain words, as the job names them; `settle`, the study of a flat sheet's holes (ADR-0169 amendment 6). */
+/** The solve's stages in plain words, as the job names them; `settle`, the study of a part's holes (ADR-0169 amendment 6, ADR-0182
+ * amendment 8). */
 const STAGE_WORDS: Record<string, string> = { check: "Checking the setup", mesh: "Meshing the walls", solve: "Solving", read: "Reading the result",
   settle: "Refining the mesh round the holes until the answer settles", twin: "Checking with a second solver" };
 
@@ -192,8 +193,8 @@ export const TWIN_CHECK = "twin";
  * never read as a fault of the answer. */
 export type SecondSolver = { line: string; verified: boolean; apart: string | null };
 
-/** The second solver's check of a part's answer, or null for an answer with none: one CalculiX gave (a part with a hole), or one made
- * before the switch. */
+/** The second solver's check of a part's answer, or null for an answer with none: one CalculiX gave (a part with a hole before
+ * ADR-0182 amendment 8), or one made before the switch. */
 export function secondSolver(result: PartResult): SecondSolver | null {
   const check = result.checks.find((c) => c.name === TWIN_CHECK);
   if (!check) return null;
