@@ -248,6 +248,11 @@ def test_a_joint_changed_since_its_plan_is_409_and_an_unreadable_one_422(joints_
     refused = client.post(JOINT_PLANS, json={"ask": WHOLE_ASK, "joint": unread})
     assert refused.status_code == 422 and len(model.asked) == 1 and RUN_ID_HEADER in refused.headers
     assert client.post(JOINT_PLANS, json={"ask": WHOLE_ASK, "joint": {}}).status_code == 422
+    huge = held()
+    huge["notes"] = "x" * 200_001  # refused by its size before it is digested, on approval as on asking
+    assert client.post(JOINT_PLANS, json={"ask": WHOLE_ASK, "joint": huge}).status_code == 422
+    assert client.post(f"{JOINT_PLANS}/{body['id']}/approve", json={"joint": huge, "base": body["base"]}).status_code == 422
+    assert client.post(f"{JOINT_PLANS}/{body['id']}/approve", json={"joint": {}, "base": body["base"]}).status_code == 422
 
 
 @needs_test_database

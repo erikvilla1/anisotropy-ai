@@ -2034,12 +2034,17 @@ class JointPlanRequest(PlanRequest):
 
     @model_validator(mode="after")
     def stated(self) -> Self:
-        if not self.joint:
-            raise ValueError("joint holds the joint's table as the page holds it; the object is empty")
-        size = len(json.dumps(self.joint, ensure_ascii=False).encode("utf-8"))
-        if size > VALUES_LIMIT_BYTES:
-            raise ValueError(f"the joint is {size} bytes; a joint's table is far below {VALUES_LIMIT_BYTES}")
+        _joint_held(self.joint)
         return self
+
+
+def _joint_held(joint: dict[str, Any]) -> None:
+    """A joint's table as the page sends it: not empty, and refused by its size before it is digested or read."""
+    if not joint:
+        raise ValueError("joint holds the joint's table as the page holds it; the object is empty")
+    size = len(json.dumps(joint, ensure_ascii=False).encode("utf-8"))
+    if size > VALUES_LIMIT_BYTES:
+        raise ValueError(f"the joint is {size} bytes; a joint's table is far below {VALUES_LIMIT_BYTES}")
 
 
 class JointApproveRequest(Contract):
@@ -2047,6 +2052,11 @@ class JointApproveRequest(Contract):
 
     joint: dict[str, Any]
     base: Annotated[str, Field(min_length=64, max_length=64)]
+
+    @model_validator(mode="after")
+    def stated(self) -> Self:
+        _joint_held(self.joint)
+        return self
 
 
 class JointApproveOutput(Contract):
