@@ -45,3 +45,24 @@
 - A tool's words in a planner's view or the MCP server differ from the list's, or a test passes while a door offers a tool the list does not hold.
 - A group's move changes a planner's view, its schema or an MCP tool without a bank run that shows it.
 - `words_for` and `takes_for` still hold most of the list's words by the end of slice 2.
+
+## Amendment 4, 2026-12-07 (the materials group: the library, laminate theory, the suggestions and the first draft's steps; not yet confirmed by the founder)
+
+**Context.** Group D of slice 1 (the plan's build brief): the material library's routes, laminate theory's, the first draft's tools (`draft.TOOL_WORDS`) and the suggestions after a result. Three of them are the MCP server's hand-written tools (`list_materials`, `material_values`, `suggest_change`); the first draft shows its seven shape steps and the repair's five step changes to its model; the three laminate routes and the wing's and repair's suggestions are called by pages alone (the calculator, the chat's laminate mode, the wing's and repair's pages).
+
+**Options.**
+- Laminate theory and the two page-only suggestions: left out until an agent needs them, rejected (slice 2's Composite and Optimization agents name their tools by id); listed as MCP tools, rejected (new tools for outside models, a change of behaviour, and their inputs are lists and numbers the generated tools do not type yet); listed with no door, calling their route: chosen.
+- Their inputs: the request models' JSON schemas, rejected (their docstrings name the API, the engine and ADR numbers, words a model is never shown); written in the product's words, with a test that holds the keys and the required ones to the request model: chosen.
+- `material_values`' docstring says "the engine": reworded, rejected (a word a client's model reads would change); kept where it stands with its allowance (`tests/fixtures/tool-list/allowed-words/materials.json`) until the tool is generated: chosen.
+- The draft's `set`, `scale`, `add` and `feature`: the coupon's and plate's shape tools' records with the draft's own words, rejected (a draft's step is carried by its template's own shape route, coupon, plate, wing or repair, and words for one door); records of this group shown by the draft alone: chosen. The repair's five step changes are the repair group's records, with the draft's words as `words_for["draft"]`.
+
+**Decision.**
+- `tool_groups/materials.py` holds 15 tools: `list_materials` and `material_values` (MCP, by hand, every kind of project); `laminate_response`, `solve_laminate` and `laminate_moments_for_curvature` (no door, every kind, their routes' bodies sent key by key as given); `suggest_change` (MCP, by hand, coupon and plate); `suggest_wing_change` and `suggest_repair_change` (no door; the wing or the repair sent as its file's object); and the first draft's `set`, `scale`, `add`, `feature`, `add_rib`, `remove_rib` and `move_rib` (door `draft`, kind `changes`, carried as the shape change of that action, fitting the kinds whose templates take them).
+- Every word is the word its door showed on main 189683c. The MCP server keeps its three docstrings this slice; `mcp-server/tests/test_tool_group_materials.py` holds each description (line breaks aside) and argument description to the list's entry.
+- `draft.py` reads its tools' words from the list once the repair group's step records are in it (a second change); until then `api/tests/test_tool_group_materials.py` holds the list's draft words equal to `draft.TOOL_WORDS` and to the draft's tools and schema as main showed them (`tests/fixtures/tool-list/materials-draft-before.json`).
+
+**Evidence.**
+- `cd api && uv run pytest -q tests/test_tool_group_materials.py tests/test_tool_list.py`: 20 passed; with `test_draft.py`, `test_suggestions.py`, `test_part_tools.py`, `test_library_api.py`, `test_laminate_problems.py`, `test_curvature_api.py`, `test_planner.py` and `test_planner_kinds.py`: 184 passed, 42 skipped (the database's and the model's), 2026-12-07.
+- `cd mcp-server && uv run pytest -q`: 215 passed, 3 skipped; the server's 36 tools, their descriptions and input schemas, listed in process before and after: equal.
+- The first draft's view and schema (both with plates offered and without), `DRAFT_SYSTEM` and the API's routes, dumped before and after: equal but for the skeleton's new `GET /v1/tools`.
+- `npx tsx --test tests/tool-list.test.ts`: passed.
