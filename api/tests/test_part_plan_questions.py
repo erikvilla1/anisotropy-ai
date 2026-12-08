@@ -141,6 +141,13 @@ ANSWERS: dict[str, dict | None] = {
              step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
              step("force", "2 kN along x on the other end", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
              step("solve", "solve")),
+    # a sine pressure (ADR-0169 amendment 9): the shape is the sentence's word, the value at the middle its number
+    "Lay up IM7/8552 [0/90]2s on all walls, simply support every edge and press W1 on side A with 2 kPa at its middle, varying as "
+    "sin(pi x/a) sin(pi y/b) to zero at the edges, then solve":
+        plan(PANEL_LAYUP, step("hold", "simply support every edge", edges=["free-W1"], holds="simply supported"),
+             step("pressure", "press W1 on side A with 2 kPa at its middle, varying as sin(pi x/a) sin(pi y/b) to zero at the edges",
+                  walls=["W1"], value="2", unit="kPa", side="side_a", distribution="sine"),
+             step("solve", "then solve")),
 }
 
 
