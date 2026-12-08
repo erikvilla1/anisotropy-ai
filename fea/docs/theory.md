@@ -963,6 +963,10 @@ A path (ADR-0198 amendment 1) is a straight line on a wall read the same way at 
 
 <!-- code: path_places, path_reading -->
 
+Each wall's answer also names its places of low ratio and how much of it is highly stressed (ADR-0198 amendment 2): its lowest, then the lowest of its elements' own lowest ratios (every ply face under their four points) at least three element sizes from every place already named, up to five; and the share of its area, each element's $`A_e = \tfrac{1}{2}\lVert (\mathbf{x}_3 - \mathbf{x}_1) \times (\mathbf{x}_4 - \mathbf{x}_2) \rVert`$, whose lowest ratio is below 1, 1.5, 2 and 3, and within 1.1, 1.5 and 2 times the wall's lowest. A small share within 1.5 times its lowest marks a local peak, a hole's or a corner's; a large one a broadly stressed wall (`test_part_hot_spots.py`). They are computed by `wall_hot_spots`.
+
+<!-- code: wall_hot_spots -->
+
 ### 15.6 The supports' reactions
 
 CalculiX expands each S8R shell into a twenty-node brick through the laminate's thickness along each node's normal (the mean of the elements' normals at the node; elements whose normals differ by 20 degrees or more get their own, a knot), holds a clamped node's turning through the brick's nodes above and below it, and prints no reaction moment for a composite shell's node. The forces each element puts on the brick nodes at a support are therefore worked out from its printed stresses, by the brick's own reduced integration, two by two points in the plane and two through each layer:

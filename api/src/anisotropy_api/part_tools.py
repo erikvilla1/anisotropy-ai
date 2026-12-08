@@ -141,7 +141,8 @@ TOOLS: tuple[PartTool, ...] = (
         words="Start the static check of a part that read_part read, with a setup that checks ready: one linear static solve of its "
               "walls under the loads stated, a run of minutes that answers a job_id to follow with part_job, and once done the largest "
               "displacement, at each probe the displacement and every ply's stress through the thickness, along each path the "
-              "values at its points, each wall's lowest strength ratio and the supports' reactions.",
+              "values at its points, each wall's lowest strength ratio with its other low places and how much of its area is highly "
+              "stressed, and the supports' reactions.",
         kind="starts_run", service="static_check", method="POST", route="/v1/part-solves",
         input=_input(part_id=PART, setup=SETUP),
         body={"file_base64": {"held": "file", "by": "part_id"}, "part_map": {"held": "map", "by": "part_id"}, "setup": {"from": "setup"}},
