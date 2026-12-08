@@ -26,6 +26,13 @@ rotation makes it vanish, so the element keeps exactly its six rigid motions.
 Loads are nodal forces and moments in the global axes, and pressures and tractions on elements as their consistent nodal forces.
 Supports hold a node's dofs in the global axes at given values. The reactions are K u - f at the held dofs, moments included, so a
 support's forces and moments come out of the solve itself.
+
+Two walls bonded face to face (ADR-0203) are each drawn at their own mid-surface, apart by half of each laminate's thickness. A node of
+the one (the tied node) lies over a point of the other's element (the tying point, at xi, eta there, with the element's bilinear
+weights w_i on its four nodes), and the offset d from that point to the node joins them rigidly, as the normals of a perfectly bonded
+pair stay one straight line: u_s = sum w_i (u_i + theta_i x d) and theta_s = sum w_i theta_i (`Tie`). The tied node's dofs are
+eliminated: u = T u_kept, and the solve is of T' K T u_kept = T' f, so the bond carries exactly what it must and no penalty is
+chosen. The reactions are T' (K u - f) at the held dofs.
 """
 
 from __future__ import annotations
@@ -92,6 +99,60 @@ class FacetShell:
     @property
     def element_count(self) -> int:
         return int(self.elements.shape[0])
+
+
+@dataclass(frozen=True)
+class Tie:
+    """A node of one wall held to a point of another's element by a rigid offset (ADR-0203): the tied node, the element's four corner
+    nodes and their bilinear weights at the point, and the offset d from the point to the node (m)."""
+
+    node: int
+    masters: tuple[int, int, int, int]
+    weights: tuple[float, float, float, float]
+    offset: tuple[float, float, float]
+    rotations: bool = True  # False: the node's translations follow the point, its rotations stay its own
+
+
+def tie_transform(node_count: int, ties: Sequence[Tie]) -> tuple[csr_matrix, np.ndarray]:
+    """The map u = T u_kept from the dofs kept to every dof (ADR-0203), and the kept dofs' indices: a kept dof is itself, a tied node's
+    translations sum w_i (u_i + theta_i x d) and its rotations sum w_i theta_i. A tied node may not tie another, nor be tied twice."""
+    size = DOFS * node_count
+    tied = np.array([tie.node for tie in ties], dtype=int)
+    found, counts = np.unique(tied, return_counts=True)
+    if (counts > 1).any():
+        raise KernelError(f"node {int(found[counts > 1][0])} is tied twice")
+    is_tied = np.zeros(node_count, dtype=bool)
+    is_tied[tied] = True
+    for tie in ties:
+        if is_tied[list(tie.masters)].any():
+            raise KernelError(f"node {tie.node} is tied to a node that is itself tied: a wall bonded on is bonded on to one wall")
+    is_kept = np.ones(size, dtype=bool)
+    for tie in ties:
+        is_kept[DOFS * tie.node:DOFS * tie.node + (DOFS if tie.rotations else 3)] = False
+    kept = np.flatnonzero(is_kept)
+    column = np.full(size, -1, dtype=int)
+    column[kept] = np.arange(kept.size)
+    rows, cols, values = list(kept), list(column[kept]), [1.0] * kept.size
+    for tie in ties:
+        dx, dy, dz = tie.offset
+        cross = {0: ((4, dz), (5, -dy)), 1: ((5, dx), (3, -dz)), 2: ((3, dy), (4, -dx))}  # (theta x d) by component: (dof, factor)
+        for master, weight in zip(tie.masters, tie.weights, strict=True):
+            if weight == 0.0:
+                continue
+            for a in range(3):
+                rows.append(DOFS * tie.node + a)
+                cols.append(column[DOFS * master + a])
+                values.append(weight)
+                for dof, factor in cross[a]:
+                    rows.append(DOFS * tie.node + a)
+                    cols.append(column[DOFS * master + dof])
+                    values.append(weight * factor)
+            for a in range(3, 6) if tie.rotations else ():
+                rows.append(DOFS * tie.node + a)
+                cols.append(column[DOFS * master + a])
+                values.append(weight)
+    T = coo_matrix((values, (rows, cols)), shape=(size, kept.size)).tocsr()
+    return T, kept
 
 
 @dataclass(frozen=True)
@@ -353,11 +414,12 @@ def facet_states(shell: FacetShell, displacement: np.ndarray, points=((0.0, 0.0)
 
 
 def solve_facet(shell: FacetShell, held: dict[tuple[int, int], float], forces: np.ndarray | None = None, pressure: np.ndarray | None = None,
-                traction: np.ndarray | None = None) -> FacetSolution:
+                traction: np.ndarray | None = None, ties: Sequence[Tie] = ()) -> FacetSolution:
     """Every node's displacements and rotations and the reactions, and every element's strains and section forces at its centroid.
     `held` maps (node, dof) to the value it is held at, dof 0 to 5 in the global axes (u_x, u_y, u_z, theta_x, theta_y, theta_z);
     `forces` (n, 6) are nodal forces (N) and moments (N m) in the global axes; `pressure` (ne,) and `traction` (ne, 3) are as
-    `facet_pressure_loads` and `facet_traction_loads` take them. A shell that can move as a rigid body is refused."""
+    `facet_pressure_loads` and `facet_traction_loads` take them; `ties` bond nodes of one wall to another's elements (`Tie`), and a
+    tied node may not be held. A shell that can move as a rigid body is refused."""
     n = shell.node_count
     f = np.zeros((n, DOFS)) if forces is None else np.array(forces, dtype=float).reshape(n, DOFS)
     if pressure is not None:
@@ -368,22 +430,40 @@ def solve_facet(shell: FacetShell, held: dict[tuple[int, int], float], forces: n
     attached[shell.elements.ravel()] = True
     if not attached.all():
         raise KernelError(f"node {int(np.flatnonzero(~attached)[0])} belongs to no element")
-    K = assemble_facet(shell)
+    K_all = assemble_facet(shell)
     size = DOFS * n
-    u = np.zeros(size)
-    fixed = np.array(sorted(DOFS * node + dof for node, dof in held), dtype=int)
-    if fixed.size and (fixed.min() < 0 or fixed.max() >= size or any(not 0 <= dof < DOFS for _, dof in held)):
+    held_dofs = np.array(sorted(DOFS * node + dof for node, dof in held), dtype=int)
+    if held_dofs.size and (held_dofs.min() < 0 or held_dofs.max() >= size or any(not 0 <= dof < DOFS for _, dof in held)):
         raise KernelError("a held dof is not a dof of the shell")
-    values = np.array([held[(int(r) // DOFS, int(r) % DOFS)] for r in fixed], dtype=float)
+    load_all = f.ravel()
+    if ties:  # the tied nodes' dofs eliminated (ADR-0203): the solve is of T' K T on the dofs kept
+        T, kept = tie_transform(n, ties)
+        position = np.full(size, -1, dtype=int)
+        position[kept] = np.arange(kept.size)
+        if held_dofs.size and (position[held_dofs] < 0).any():
+            raise KernelError(f"node {int(held_dofs[position[held_dofs] < 0][0]) // DOFS} is tied to another wall and held: hold the wall "
+                              "it is bonded to instead")
+        K = (T.T @ K_all @ T).tocsr()
+        load = T.T @ load_all
+        fixed = position[held_dofs]
+        values = np.array([held[(int(r) // DOFS, int(r) % DOFS)] for r in held_dofs], dtype=float)
+        order = np.argsort(fixed)
+        fixed, values = fixed[order], values[order]
+        size_kept = kept.size
+    else:
+        T, K, load, size_kept = None, K_all, load_all, size
+        fixed = held_dofs
+        values = np.array([held[(int(r) // DOFS, int(r) % DOFS)] for r in fixed], dtype=float)
+    u = np.zeros(size_kept)
     u[fixed] = values
-    free = np.setdiff1d(np.arange(size), fixed)
-    load = f.ravel()
+    free = np.setdiff1d(np.arange(size_kept), fixed)
     if free.size:
         K_ff = K[free][:, free].tocsc()
         rhs = load[free] - (K[free][:, fixed] @ values if fixed.size else 0.0)
         diagonal = K_ff.diagonal()
         if (diagonal <= 0.0).any():
-            node, dof = divmod(int(free[np.flatnonzero(diagonal <= 0.0)[0]]), DOFS)
+            at = int(free[np.flatnonzero(diagonal <= 0.0)[0]])
+            node, dof = divmod(int(kept[at]) if T is not None else at, DOFS)
             raise KernelError(f"node {node} dof {dof + 1} has no stiffness; a wall can move as a rigid body. Hold it somewhere")
         # Translations (N/m) and rotations (N m) differ by the square of a length, so each dof is scaled by its own stiffness before the
         # factors are taken: their pivots then measure how near the free part is to a rigid motion, whatever the units.
@@ -403,7 +483,11 @@ def solve_facet(shell: FacetShell, held: dict[tuple[int, int], float], forces: n
         u[free] = u_free
     residual = K @ u - load
     reaction = np.zeros(size)
-    reaction[fixed] = residual[fixed]
+    if T is not None:
+        reaction[kept[fixed]] = residual[fixed]  # T' (K u - f): the held node's share of what it carries for the nodes tied to it
+        u = T @ u
+    else:
+        reaction[fixed] = residual[fixed]
     displacement = u.reshape(n, DOFS)
     frames = element_frames(shell)
     strain, curvature, shear = (state[:, 0] for state in facet_states(shell, displacement, frames=frames))
