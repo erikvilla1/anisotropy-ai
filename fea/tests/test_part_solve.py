@@ -1177,3 +1177,41 @@ def test_an_edge_force_on_a_piece_of_a_strips_end_is_spread_over_that_piece_alon
     assert support["moment_N_mm"][2] == pytest.approx(-1000 * (10 - 7.3 / 2), rel=1e-6)
     loaded = solved.model.mesh.nodes[solved.model.edge_lines[("W1", "C1")].ravel()] * 1e3
     assert loaded[:, 1].max() == pytest.approx(7.3, abs=1e-5)
+
+
+# --- the mesh made finer along a hole, an edge or a piece (ADR-0188) -----------------------------------------------------------------
+
+@needs_gmsh
+@needs_ccx
+def test_a_hole_made_finer_than_its_ring_is_ringed_at_that_size_an_edge_made_finer_keeps_its_size_and_the_rest_keeps_the_solves(tmp_path):
+    """ADR-0188 amendment 1. The skin panel at its own 2.8 mm has each hole ringed with 64 elements (ADR-0169 amendment 6). Its 10 mm
+    hole made finer at 0.3 mm is ringed with about 105 elements of that size; its 16 mm hole made finer at 2 mm, coarser than its ring, keeps
+    its 64; its pulled edge made finer at 1 mm has elements of about 1 mm along it; the elements between the holes keep the solve's size,
+    so the mesh holds fewer than three times as many elements; and the mesh check still passes."""
+    path = Drawn(tmp_path).write(skin_panel_surface, "panel.step")
+    mapped = read_part_map(path)
+    edges = sorted(mapped["walls"][0]["edges"], key=lambda edge: edge["centre_mm"][0])
+    stated = setup(["W1"], CROSS_PLY, clamped(("W1", edges[0]["id"])), pulled((2000, 0, 0), ("W1", edges[-1]["id"])))
+    ringed = solve(path, mapped, stated)
+    refine = [{"id": "F1", "wall": "W1", "hole": "H1", "size_mm": 0.3}, {"id": "F2", "wall": "W1", "hole": "H2", "size_mm": 2.0},
+              {"id": "F3", "wall": "W1", "edge": edges[-1]["id"], "size_mm": 1.0}]
+    finer = solve(path, mapped, {**stated, "refine": refine})
+    balanced(finer.answer)
+    assert mesh_check(ringed.answer)["passed"] and mesh_check(finer.answer)["passed"]
+    assert {h["hole"]: h["elements"] for h in ringed.model.holes} == {"H1": 64, "H2": 64}
+    round_hole = {h["hole"]: h["elements"] for h in finer.model.holes}
+    assert round_hole["H2"] == 64 and round_hole["H1"] == pytest.approx(math.pi * 10 / 0.3, abs=2)  # 104.7: Gmsh rounds its own way
+    assert finer.answer["mesh"]["element_size_mm"] == ringed.answer["mesh"]["element_size_mm"] == 2.8
+    assert finer.answer["mesh"]["refined"] == [{"id": "F1", "on": "hole H1 of W1", "size_mm": 0.3},
+                                               {"id": "F2", "on": "hole H2 of W1", "size_mm": 2.0},
+                                               {"id": "F3", "on": f"edge {edges[-1]['id']} of W1", "size_mm": 1.0}]
+    assert "refined" not in ringed.answer["mesh"]
+    assert len(ringed.model.mesh.elements) < len(finer.model.mesh.elements) < 3 * len(ringed.model.mesh.elements)
+    corners = finer.model.mesh.nodes[finer.model.mesh.elements[:, :4]] * 1e3
+    middles, sides = corners.mean(axis=1), np.linalg.norm(corners - np.roll(corners, 1, axis=1), axis=2).mean(axis=1)
+    far = np.linalg.norm(middles[:, :2] - [100, 40], axis=1) < 10  # between the holes, more than 40 mm from either
+    assert np.median(sides[far]) == pytest.approx(2.8, rel=0.15)
+    along = middles[:, 0] > 199.0  # the first row along the pulled edge at x = 200
+    assert np.median(sides[along]) == pytest.approx(1.0, rel=0.2)
+    with pytest.raises(ValueError, match="The mesh was made finer in other places"):
+        solve(path, mapped, stated, model=finer.model)

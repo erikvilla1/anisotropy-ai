@@ -251,3 +251,23 @@ def test_a_piece_pinned_along_a_line_leaves_the_turn_about_it_free_and_a_box_cle
     assert pinned["free"] == [{"is": "turn", "about": "+y", "through_mm": [0.0, 40.0, 0.0]}]
     clear = read_part_model(part("skin-panel-surface"), bolted(box=((5.0, 20.0, -1.0), (10.0, 60.0, 1.0))))
     assert clear["supports_and_loads"]["pieces"][0]["length_mm"] == 0.0 and not clear["supports_and_loads"]["rigid_body"]["held"]
+
+
+def test_a_hole_made_finer_than_its_ring_is_ringed_at_that_size_and_an_edge_made_finer_is_said_where_it_is_finer():
+    """ADR-0188 amendment 1. At the solve's own 2.8 mm each hole is ringed with 64 elements (ADR-0169 amendment 6); made finer at 0.3
+    mm, the 10 mm hole is ringed with 105, a hole made coarser than its ring keeps it, and an edge made finer at 1 mm is said finer; the
+    count grows by the rings and the band along the edge, not by the whole panel at the finer size."""
+    panel = part("skin-panel-surface")
+    stated = setup(supports=[held("clamped", ("W1", "E4"))], loads=[pull((1000, 0, 0), ("W1", "E2"))])
+    one_size = read_part_model(panel, stated)["mesh"]
+    stated["refine"] = [{"id": "F1", "wall": "W1", "hole": "H1", "size_mm": 0.3}, {"id": "F2", "wall": "W1", "hole": "H2", "size_mm": 2.0},
+                        {"id": "F3", "wall": "W1", "edge": "E2", "size_mm": 1.0}]
+    reading = read_part_model(panel, stated)
+    mesh = reading["mesh"]
+    assert [(r["hole"], r["elements"]) for r in one_size["rings"]] == [("H1", 64), ("H2", 64)] and one_size["refined"] == []
+    assert [(r["hole"], r["elements"], r["size_mm"]) for r in mesh["rings"]] == [("H1", 105, 0.3), ("H2", 64, 0.785)]
+    assert mesh["coarse_beside"] == [] and mesh["element_size_mm"] == 2.8 and not mesh["one_size_everywhere"]
+    assert [r["id"] for r in mesh["refined"]] == ["F1", "F2", "F3"] and mesh["refined"][2]["on"] == "edge E2 of W1"
+    assert one_size["elements_about"] < mesh["elements_about"] < 3 * one_size["elements_about"]
+    assert ("Mesh: 2.8 mm elements (the solve’s own size), in rings round each hole (105 round hole H1 of W1 and 64 round hole H2 of "
+            "W1), finer along hole H1 of W1 (0.3 mm), hole H2 of W1 (2 mm) and edge E2 of W1 (1 mm), about ") in reading["says"]

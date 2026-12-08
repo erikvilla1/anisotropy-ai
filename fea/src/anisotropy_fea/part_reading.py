@@ -67,8 +67,9 @@ from .part_solve import (
     TURN_A_CURVE_DEG,
     answering_shell,
     default_element_size,
-    expected_elements,
+    refined_count,
     ring_edge,
+    ring_elements,
 )
 
 SCHEMA = "anisotropy.part-reading.v1"
@@ -95,7 +96,7 @@ def read_part_model(part_map: dict, setup: dict, element_size_mm: float | None =
     shape = _shape(part_map, walls, thickness)
     regions = _regions(setup, checked, walls)
     supports_and_loads = _supports_and_loads(part_map, setup, walls)
-    mesh = _mesh(part_map, walls, element_size_mm)
+    mesh = _mesh(part_map, walls, element_size_mm, setup)
     missing = _missing(checked, shape, supports_and_loads, mesh)
     reading = {"schema": SCHEMA, "state": checked["state"], "shape": shape, "regions": regions,
                "supports_and_loads": supports_and_loads, "mesh": mesh, "missing": missing}
@@ -598,11 +599,41 @@ def _supports_and_loads(part_map: dict, setup: dict, walls: dict[str, dict]) -> 
 
 # ===================================================================================================== the mesh
 
-def _mesh(part_map: dict, walls: dict[str, dict], element_size_mm: float | None) -> dict:
+def _refined(setup: dict, size: float, walls: dict[str, dict]) -> list[dict]:
+    """The places the setup makes the mesh finer (ADR-0188), each with its id, where, its size, the wall and hole it is on, and its
+    length (a piece's as `held_line` reads it, 0 where it is not known)."""
+    pieces = pieces_of(setup)
+    out = []
+    for item in setup.get("refine") or []:
+        if not isinstance(item, dict) or not isinstance(item.get("size_mm"), (int, float)):
+            continue
+        piece = pieces.get(item.get("piece")) if item.get("piece") is not None else None
+        wall = piece.get("wall") if piece else item.get("wall")
+        hole = piece.get("hole") if piece else item.get("hole")
+        on = (f"piece {item['piece']}" if item.get("piece") is not None else
+              f"edge {item.get('edge')} of {wall}" if item.get("edge") is not None else f"hole {hole} of {wall}")
+        if piece:
+            line = held_line(walls, pieces, {"piece": item["piece"]})
+            length = (line or {}).get("length_mm") or 0.0
+        elif hole is not None:
+            found = next((h for h in (walls.get(wall) or {}).get("holes") or [] if h.get("id") == hole), {})
+            length = (math.pi * float(found.get("diameter_mm") or 0.0) if found.get("is") == "round"
+                      else 2.0 * sum(float(v) for v in found.get("size_mm") or []))
+        else:
+            edge = _edge(walls, wall, item.get("edge")) or {}
+            length = float(edge.get("length_mm") or 0.0)
+        out.append({"id": item.get("id"), "on": on, "wall": wall, "hole": hole, "size_mm": min(float(item["size_mm"]), size),
+                    "length_mm": length, "whole_hole": piece is None and item.get("edge") is None and hole is not None})
+    return out
+
+
+def _mesh(part_map: dict, walls: dict[str, dict], element_size_mm: float | None, setup: dict | None = None) -> dict:
     if element_size_mm is None:
         size, rule = default_element_size(part_map)
     else:
         size, rule = float(element_size_mm), "the request"
+    refined = _refined(setup or {}, size, walls)
+    finer = {(r["wall"], r["hole"]): r["size_mm"] for r in refined if r["whole_hole"]}  # a whole hole made finer is ringed at that size
     surfaces = all(wall.get("drawn_as") == "mid-surface" for wall in walls.values())
     coarse, rings = [], []
     for wall_id, wall in walls.items():
@@ -613,11 +644,12 @@ def _mesh(part_map: dict, walls: dict[str, dict], element_size_mm: float | None)
             perimeter = math.pi * across if hole.get("is") == "round" else 2.0 * sum(float(v) for v in hole.get("size_mm") or [])
             longest = math.pi * across / ROUND_A_HOLE
             needed = math.ceil(round(perimeter / longest, 6))
-            edge = ring_edge(hole)  # the solve rings a hole of a surface with elements this long (ADR-0169 amendment 6)
+            edge = min(ring_edge(hole), finer.get((wall_id, hole["id"]), math.inf))  # the solve's ring round it (ADR-0169 am. 6)
             ringed = surfaces and edge < size
             if ringed:
                 rings.append({"wall": wall_id, "hole": hole["id"], "elements": math.ceil(round(perimeter / edge, 6)), "size_mm": _r(edge)})
-            elements = perimeter / (edge if ringed else size)
+            there = min([edge if ringed else size, *(r["size_mm"] for r in refined if r["wall"] == wall_id and r["hole"] == hole["id"])])
+            elements = perimeter / there
             if elements < needed:
                 coarse.append({"wall": wall_id, "feature": f"hole {hole['id']}", "elements": _r(elements), "needed": needed,
                                "size_there_mm": _r(longest)})
@@ -633,8 +665,12 @@ def _mesh(part_map: dict, walls: dict[str, dict], element_size_mm: float | None)
             coarse.append({"wall": wall_id, "feature": "width", "elements": _r(narrowest / size), "needed": FEWEST_ACROSS,
                            "size_there_mm": _r(narrowest / FEWEST_ACROSS)})
     shell = answering_shell(part_map) if surfaces else None
-    return {"element_size_mm": size, "size_from": rule, "elements_about": expected_elements(part_map, size),
-            "one_size_everywhere": not rings, "rings": rings, "shell": {"ours": "our own shell (MITC4)", "calculix": "CalculiX (S8R)"}.get(shell) if shell else None,
+    area = sum(float(wall["area_mm2"]) for wall in part_map["walls"])
+    places = [([], r["size_mm"], r["length_mm"]) for r in refined if not r["whole_hole"]]
+    about = math.ceil(refined_count(area, size, places) + ring_elements(part_map, size, ROUND_A_HOLE, finer))
+    return {"element_size_mm": size, "size_from": rule, "elements_about": about, "one_size_everywhere": not rings and not refined,
+            "rings": rings, "refined": [{k: r[k] for k in ("id", "on", "size_mm")} for r in refined],
+            "shell": {"ours": "our own shell (MITC4)", "calculix": "CalculiX (S8R)"}.get(shell) if shell else None,
             "solved_here": surfaces, "coarse_beside": coarse}
 
 
@@ -720,8 +756,9 @@ def says(reading: dict) -> str:
     counts = sorted({r["elements"] for r in mesh["rings"]})
     rings = ("" if not counts else f", in rings of {counts[0]} elements round each hole" if len(counts) == 1 else
              ", in rings round each hole (" + _and([f"{r['elements']} round hole {r['hole']} of {r['wall']}" for r in mesh["rings"]]) + ")")
-    out.append(f"Mesh: {mesh['element_size_mm']:g} mm elements{' everywhere' if not rings else ''} "
-               f"({mesh['size_from'] if mesh['size_from'] == 'the request' else 'the solve’s own size'}){rings}, "
+    finer = (", finer along " + _and([f"{r['on']} ({r['size_mm']:g} mm)" for r in mesh["refined"]])) if mesh["refined"] else ""
+    out.append(f"Mesh: {mesh['element_size_mm']:g} mm elements{' everywhere' if not rings and not finer else ''} "
+               f"({mesh['size_from'] if mesh['size_from'] == 'the request' else 'the solve’s own size'}){rings}{finer}, "
                f"about {mesh['elements_about']:,}" + (f", solved on {mesh['shell']}" if mesh["shell"] else "") + "."
                + (f" Too coarse beside {_and([c['feature'] + ' of ' + c['wall'] for c in mesh['coarse_beside']])}." if mesh["coarse_beside"] else ""))
     thick = [w for w in shape["walls"] if w["thick_for_a_shell"]]

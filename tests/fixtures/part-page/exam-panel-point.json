@@ -7141,6 +7141,7 @@
       "size_mm": 0.785
      }
     ],
+    "refined": [],
     "shell": "CalculiX (S8R)",
     "solved_here": true,
     "coarse_beside": []
