@@ -392,18 +392,60 @@ export function partVerdict(result: PartResult, map: PartMap): CardVerdict {
     : { lead: "A ply fails.", text: "Lowest strength ratio ", value: ratioText(r), after: `, on ${where}: below 1, a ply fails under the loads stated.`, tone: "past" };
 }
 
+/** Where the part fails first, marked on its 3D view once solved (ADR-0172 amendment 7), as the wing's view marks its lowest margin: the
+ * lowest strength ratio's wall and point, and its words beside the mark. Null when no wall has a ratio or the result gives no point. */
+export function partSpot(result: PartResult): { wall: string; at: [number, number, number]; words: string } | null {
+  const lowest = wallsByRatio(result)[0];
+  if (!lowest || lowest.lowest_strength_ratio === null || !lowest.at_mm || lowest.at_mm.length !== 3) return null;
+  // short, so it stays beside its mark: the wall by its id, which the model tree and the answer name in full
+  return { wall: lowest.id, at: [lowest.at_mm[0], lowest.at_mm[1], lowest.at_mm[2]],
+           words: `Fails first: ${lowest.id}, ply ${lowest.ply} (${angle(lowest.angle_degrees ?? 0)}°), ratio ${ratioText(lowest.lowest_strength_ratio)}` };
+}
+
 /** What a strength ratio is not: said beside every answer that gives one. */
 export const FIRST_PLY = "The strength ratio is the factor on the loads at which the first ply reaches its strength by the criterion: it is not the part's ultimate strength.";
 
+/** Questions of a result, as the part's answer reads them (ADR-0172 amendment 7). A question of yes or no opens with its verb ("does it
+ * hold?"); a question of where opens with its word ("where does it fail first?") and is never answered Yes or No. */
+const ASKS_VERDICT = /^\s*(?:does|do|did|will|would|is|are|can|could|should)\b[^?]*\b(?:holds?|fails?|safe|survives?|breaks?|ok|okay|pass(?:es)?)\b/;
+const ASKS_STRESS = /\b(?:max(?:imum)?|largest|highest|peak|biggest|greatest|most)\b[^?]*\bstress(?:es)?\b|\bstress(?:es)?\b[^?]*\b(?:max(?:imum)?|largest|highest|peak|biggest)\b|\bvon\s*mis+es\b/;
+const ASKS_CRITERION = /\bcriteri(?:on|a)\b|\bfailure\s+index\b|\btsai|\bhill\b|\bhashin\b|\bmax(?:imum)?[\s-]+st(?:ress|rain)\s+criteri/;
+const ASKS_LOAD = /\bmargins?\b|\breserve\b|\bsafety\s+factor\b|\bfactor\s+of\s+safety\b|\b(?:what|which|at\s+what)\s+load\b|\bload\b[^?]*\bfails?\b|\bfails?\b[^?]*\bload\b|\bfailure\s+load\b/;
+const ASKS_WHERE = /\b(?:where|which\s+ply|what\s+ply|which\s+wall|first\s+ply|fails?\s+first|first\s+to\s+fail|frist|weak(?:est)?|critical|governs?|governing)\b|\bfails?\b/;
+const ASKS_RATIO = /strength|ratio|lowest|most loaded/;
+/** A criterion named in a question, by the result's own ids. */
+function criterionAsked(q: string): string | null {
+  if (/\btsai[\s-]*wu\b/.test(q)) return "tsai_wu";
+  if (/\btsai[\s-]*hill\b/.test(q)) return "tsai_hill";
+  if (/\bhashin\b/.test(q)) return "hashin";
+  if (/\bmax(?:imum)?[\s-]+strain\b/.test(q)) return "max_strain";
+  if (/\bmax(?:imum)?[\s-]+stress\s+criteri/.test(q)) return "max_stress";
+  return null;
+}
+/** Why a criterion asked is not the result's, and what to ask instead. */
+function criterionNot(asked: string, solved: string): string {
+  if (asked === "tsai_wu") return `Tsai-Wu needs the interaction term f12*, measured or assumed, which a part's setup cannot state yet; this result is by ${criterionWords(solved)}.`;
+  if (asked === "hashin") return `Hashin is not offered on a part; this result is by ${criterionWords(solved)}.`;
+  return `This result is by ${criterionWords(solved)}: ask to solve it by ${criterionWords(asked)} to read that criterion.`;
+}
+
 /** An answer step given from the result (ADR-0172), the way a repair's are given from its own: the question read for what it asks of
- * the result, and the numbers the result holds. A question the result does not answer says so, with what can be asked. */
+ * the result, and the numbers the result holds. Where it fails first, by which criterion and at what factor on the loads is answered
+ * with the wall, the ply, its angle, the mode and the point the lowest ratio is at, and the point is marked on the part (amendment 7).
+ * A question the result does not answer says so, with what can be asked. */
 export function partPlanAnswer(question: string, result: PartResult, map: PartMap): PlanAnswer {
   const q = question.toLowerCase();
   const words = resultWords(result, map);
   const lowest = words.lowest;
   const where = lowest ? wallName(map.walls.find((w) => w.id === lowest.id), lowest.id) : "";
   const edge = lowest ? holeEdge(lowest) : "";
-  const ratioLine = lowest ? `${where}: ${ratioText(lowest.lowest_strength_ratio)}, ply ${lowest.ply} at ${angle(lowest.angle_degrees ?? 0)}°, ${lowest.mode ?? "mode not given"}, by ${criterionWords(lowest.criterion)}${edge ? `, read ${edge}` : ""}.` : "";
+  const point = lowest?.at_mm ? at(lowest.at_mm) : "";
+  const plyNamed = lowest ? `ply ${lowest.ply} (${angle(lowest.angle_degrees ?? 0)}°)` : "";
+  const criterion = criterionWords(lowest?.criterion);
+  const ratioLine = lowest ? `${where}: ${ratioText(lowest.lowest_strength_ratio)}, ply ${lowest.ply} at ${angle(lowest.angle_degrees ?? 0)}°, ${lowest.mode ?? "mode not given"}, by ${criterion}${edge ? `, read ${edge}` : ""}.` : "";
+  // the place the lowest ratio is at, in one line, and the mark on the part that goes with it
+  const placeLine = lowest ? `${capital(lowest.mode ?? "mode not given")} by ${criterion}, ${edge || (point ? `at ${point}` : "at a point the result does not give")}${point ? "; marked on the part" : ""}.` : "";
+  const mark = lowest?.at_mm ? { wall: lowest.id, at_mm: lowest.at_mm } : null;
   const more = words.walls.filter((w) => !w.lowest).map((w) => `${w.name ? `${w.id} (${w.name})` : w.id}: ${w.ratio}, ${w.ply.toLowerCase()}, ${w.mode}`);
   const coarse = words.mesh;
   const holes = holesUnknown(words.holes) ? words.holes : null;
@@ -414,24 +456,50 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
   const checked = standing
     ? [...(standing.trusted ? [standing.held ?? ""].filter(Boolean) : standing.against), ...(holes ? [holes.line] : []), ...(words.edges ? [words.edges.line] : [])]
     : said;
+  const r = lowest?.lowest_strength_ratio ?? 0;
   if (/\b(trust|trusted|checks?|checked|sure|reliable|confident|accurate|believe)\b/.test(q) && standing) {
     const heading = standing.trusted ? "Yes: every check of its own that ran holds."
       : `Not yet: ${standing.against.length === 1 ? "one of its own checks stands" : `${standing.against.length} of its own checks stand`} against it.`;
     return { state: "done", heading, more: [...(standing.trusted ? [] : standing.against), ...[standing.held, standing.notChecked].filter((l): l is string => !!l)],
       note: null };
   }
-  if (/\b(holds?|fails?|safe|survives?|breaks?|ok)\b/.test(q) && lowest) {
-    const r = lowest.lowest_strength_ratio ?? 0;
+  // a criterion the result is not by: said so, with the governing one's answer below it
+  const asked = criterionAsked(q);
+  if (asked && lowest && asked !== lowest.criterion) {
+    return { state: "done", heading: `Not by ${criterionWords(asked)}: this result is by ${criterion}`, more: [criterionNot(asked, lowest.criterion), ratioLine, ...checked],
+      note: FIRST_PLY, mark };
+  }
+  if (ASKS_VERDICT.test(q) && lowest) {
     const heading = holes ? `Not known from this mesh: the lowest strength ratio is ${ratioText(r)}, on ${where}, but the stress at the holes of ${wallList(holes.walls)} is not known from it.`
       : r < 1 ? `No: the lowest strength ratio is ${ratioText(r)}, on ${where}, below 1.`
       : coarse ? `Not known from this mesh: the lowest strength ratio is ${ratioText(r)}, on ${where}, but the strength ratio of ${wallList(coarse.walls)} can read high.`
       : standing && !standing.trusted ? `Not known yet: the lowest strength ratio is ${ratioText(r)}, on ${where}, but its own checks do not stand behind it yet.`
       : `Yes: the lowest strength ratio is ${ratioText(r)}, on ${where}.`;
-    return { state: "done", heading, more: [...checked, ratioLine, ...more], note: FIRST_PLY };
+    return { state: "done", heading, more: [...checked, ratioLine, ...more], note: FIRST_PLY, mark };
   }
-  if (/(strength|ratio|weak|critical|lowest|most loaded|reserve|margin)/.test(q) && lowest) {
-    return { state: "done", heading: `${where} has the lowest strength ratio, ${ratioText(lowest.lowest_strength_ratio)}.`,
-      more: [...checked, ratioLine, ...more], note: FIRST_PLY };
+  // the largest stress: not kept in a part's result but at the points read, so said so, with where a ply's stress is nearest its strength
+  if (ASKS_STRESS.test(q)) {
+    return { state: "failed", heading: "The largest stress is not in this result yet",
+      more: [...(lowest ? [`A ply's stress is nearest its strength on ${where}, ${plyNamed}: strength ratio ${ratioText(r)}; ${placeLine.charAt(0).toLowerCase()}${placeLine.slice(1)}`] : []),
+        "Ask where it fails first, or the strength ratio there."], note: null, mark };
+  }
+  if (ASKS_CRITERION.test(q) && lowest) {
+    return { state: "done", heading: `${capital(criterion)}: strength ratio ${ratioText(r)}, on ${lowest.id}`,
+      more: [...checked, `${where}, ${plyNamed}: ${placeLine.charAt(0).toLowerCase()}${placeLine.slice(1)}`, ...more], note: FIRST_PLY, mark };
+  }
+  if (ASKS_LOAD.test(q) && lowest) {
+    const margin = /\bmargins?\b|\bsafety\b/.test(q) ? ["No margin of safety is worked out here: no factor of safety is stated."] : [];
+    return { state: "done", heading: `First ply failure at ${ratioText(r)} × every applied load`,
+      more: [...checked, ...(r < 1 ? ["Below 1: a ply fails at the loads stated."] : []), `${where}, ${plyNamed}: ${placeLine.charAt(0).toLowerCase()}${placeLine.slice(1)}`, ...margin, "Static, linear: the loads at failure are the loads stated times the strength ratio."],
+      note: FIRST_PLY, mark };
+  }
+  if (ASKS_RATIO.test(q) && !/\b(?:where|fails?|frist|ply)\b/.test(q) && lowest) {
+    return { state: "done", heading: `${where} has the lowest strength ratio, ${ratioText(r)}.`,
+      more: [...checked, ratioLine, ...more], note: FIRST_PLY, mark };
+  }
+  if (ASKS_WHERE.test(q) && lowest) {
+    return { state: "done", heading: `${where} fails first: ${plyNamed}`,
+      more: [...checked, `Strength ratio ${ratioText(r)}${r < 1 ? ", below 1: it fails at the loads stated" : ""}. ${placeLine}`, ...more], note: FIRST_PLY, mark };
   }
   if (/(displac|deflect|move|tip|bend|sag|twist|point)/.test(q)) {
     const largest = `The largest displacement is ${words.displacement}.`;
@@ -445,7 +513,7 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
       more: words.supports.map((s) => `${s.id} moment: ${s.moment}`).concat(words.balance.line), note: null };
   }
   return { state: "failed", heading: "This is not answered from the result yet",
-    more: [`Ask which wall has the lowest strength ratio, whether it holds, the largest displacement, how far a point read moves, the supports' reactions${standing ? ", or whether its checks hold" : ""}.`], note: null };
+    more: [`Ask which wall has the lowest strength ratio, where it fails first, by which criterion, at what load, whether it holds, the largest displacement, how far a point read moves, the supports' reactions${standing ? ", or whether its checks hold" : ""}.`], note: null };
 }
 
 /** The example part the page offers before a file is brought (ADR-0172 amendment 4): a C-channel of our own drawing, 400 mm long, a
