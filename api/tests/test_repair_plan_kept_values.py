@@ -102,6 +102,8 @@ def test_a_ply_thickness_given_as_the_laminates_is_the_laminates_as_the_repair_h
     assert checked.ok, checked.reasons
     thickness = [s for s in checked.steps[0]["change"]["stated"] if s["path"] == "patch.ply_thickness"]
     assert thickness == [{"path": "patch.ply_thickness", "value": float(laminate[0]), "text": None, "unit": "mm"}]
+    # the number the engine writes is said to be the repair's own, not one worked out
+    assert checked.steps[0]["line"].endswith(f"(The patch's ply thickness is the laminate's, {laminate[0]} mm as the repair holds it.)")
 
 
 def test_words_that_name_no_other_table_are_still_refused():
@@ -119,3 +121,4 @@ def test_the_route_answers_a_question_back_with_the_steps_read_and_asks_the_mode
     assert body["state"] == "question" and body["question"].endswith("which the sentence does not give. What is it?"), body
     assert [step["tool"] for step in body["steps"]] == ["describe"]
     assert len(model.asked) == 1  # a question asked back is no refusal: the model is not asked again
+

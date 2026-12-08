@@ -573,6 +573,23 @@ def ply_thicknesses(repair: dict[str, Any]) -> dict[str, tuple[Decimal, str]]:
     return held
 
 
+def named_tables(entries: Any, plies: dict[str, tuple[Decimal, str]]) -> list[str]:
+    """The words that say where each ply thickness given as another table's comes from ("the patch's ply thickness is the laminate's,
+    as the repair holds it"), for the step's line: the number the engine writes is the repair's own, not one worked out."""
+    said = []
+    for entry in entries if isinstance(entries, list) else []:
+        if not isinstance(entry, dict) or not isinstance(entry.get("path"), str) or entry["path"] not in STATED_PATHS:
+            continue
+        unit = str(entry.get("unit") or "").strip() or None
+        kept = _named_table(entry["path"], str(entry.get("value") or "").strip(), unit, plies)
+        if kept is not None:
+            table = entry["path"].partition(".")[0]
+            other = next(o for o, words in TABLE_NAMED.items() if o != table and words.search(str(entry["value"]).lower()))
+            value = setup_tools._written(Decimal(str(kept["value"])))
+            said.append(f"{path_said(entry['path'])} is {TABLE_PATH_WORDS[other]}, {value} {kept['unit']} as the repair holds it")
+    return said
+
+
 def _named_table(path: str, written: str, unit: str | None, plies: dict[str, tuple[Decimal, str]]) -> dict[str, Any] | None:
     """A ply thickness given as another table's, in words and with no number ("the laminate's"): that table's as the repair holds it,
     a value of the repair's own and no number made up. None for anything else."""
@@ -799,6 +816,7 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
     if own != sentence:
         out.unread = [u for u in out.unread if _plain(u["quote"]) in _plain(own)]
     planned: list[tuple[int, str, Any, str, str | None]] = []  # (step, tool, its change, its sweep or its cut faces, its quote, its question)
+    said: dict[int, list[str]] = {}  # where a description's value given in words comes from, by step
     ran: list[str] = []
     previous = None  # the tool of the step before, kept or refused
     for index, step in enumerate(steps, start=1):
@@ -872,10 +890,12 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
             if sweep is not None:
                 planned.append((index, tool, sweep, quote, None))
             continue
-        change, reasons = _repair_change(tool, args, own, held_values(repair), ply_thicknesses(repair))
+        plies = ply_thicknesses(repair)
+        change, reasons = _repair_change(tool, args, own, held_values(repair), plies)
         for reason in reasons:
             refuse(reason)
         if change is not None:
+            said[index] = named_tables(args.get("stated"), plies) if tool == "describe" else []
             planned.append((index, tool, change, quote, None))
 
     if len(planned) > MAX_STEPS:
@@ -890,7 +910,8 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
             if tool in REPAIR_CHANGES:
                 preview = preview_repair_change(data, typed)  # the engine's change, read and worked by hand before and after
                 role = "Setup" if typed.quantity == "load" or typed.action == "describe" else "Geometry"
-                kept.append(_step(0, role, tool, preview["words"], quote=quote, change=typed.model_dump(mode="json")))
+                words = preview["words"] + "".join(f" ({note[:1].upper()}{note[1:]}.)" for note in said.get(index, []))
+                kept.append(_step(0, role, tool, words, quote=quote, change=typed.model_dump(mode="json")))
                 data = preview["repair"]
             elif tool == "sweep":
                 found = sweep_repair(data, typed)  # worked by hand at every value, in milliseconds
