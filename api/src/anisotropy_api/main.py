@@ -59,7 +59,7 @@ from .coupon_jobs import (EVERY_TEST, FEA, FILE_ALIASES, LOCAL_FEA, NEUTRAL_DECK
                           SolverBusy, UnknownCoupon, PART_DESIGN, PART_REPAIR, PART_SOLVE, REPAIR_PLIES, WING, is_part_design, is_part_repair, is_part_solve, is_repair_plies, is_wing, neutral_deck, part_design_command, part_job_command, part_repair_command, repair_bond_command, repair_model_command, repair_plies_command, repair_shape_command, runner_command, studio_command, wing_check_command,
                           wing_shape_command)
 from .records import (ACTORS, EVERYONE, STATUSES, KindChanged, ProjectTaken, QARecordError, add_version, apply_setup, check_ready, list_versions, mark_version_run, claim_pairing_code, connect, count_uploads, delete_upload, fetch_pairing_code,
-                      fetch_qa_checks, model_calls_since, qa_counts, qa_rows, qa_verdict, PlanTaken, STALE_JOINT, STALE_PART, STALE_PLAN, STALE_REPAIR, add_plan, approve_joint_plan, approve_part_plan, approve_plan, approve_repair_plan, edit_plan, fetch_joint_plan, fetch_part_plan, fetch_plan, fetch_repair_plan, fetch_version, owns_plan, plans_since, settle_plan_runs, update_plan, add_request, edit_request, fetch_any_plan, fetch_projectless_request, fetch_request, trace_calls,
+                      fetch_qa_checks, model_calls_since, qa_counts, qa_rows, qa_verdict, PlanTaken, STALE_JOINT, STALE_PART, STALE_PLAN, STALE_REPAIR, add_plan, approve_joint_plan, approve_part_plan, approve_plan, approve_repair_plan, edit_plan, fetch_joint_plan, fetch_part_plan, fetch_plan, fetch_repair_plan, fetch_version, owns_plan, plans_since, settle_plan_runs, update_plan, add_request, edit_request, fetch_any_plan, fetch_request, trace_calls,
                       fetch_project, fetch_run, fetch_upload, git_commit, insert_pairing_code, insert_upload, insert_upload_token, latest_done_job, list_projects, list_runs, list_upload_tokens, list_uploads,
                       live_upload_tokens, name_pairing_token, owns_project, project_jobs, record_model_calls, record_run, revoke_upload_token, stop_orphans, update_project, update_upload,
                       upsert_project, use_upload_token)
@@ -86,8 +86,10 @@ from .schemas import (
     ApproveOutput, ApproveRequest, PlanOutput, PlanRequest, PlanRun, RepairApproveOutput, RepairApproveRequest, RepairPlanRequest, StepReport,
     JointApproveOutput, JointApproveRequest, JointPlanRequest,
     PartApproveOutput, PartApproveReceipt, PartApproveRequest, PartCheckOutput, PartPlanReceipt, PartPlanRequest, PartStepReport,
-    AdvanceReceipt, AgentRequestIn, AgentRequestOutput, RepairAdvanceIn, RepairStageChangeIn, StageChangeIn, StageOutput,
+    AdvanceReceipt, AgentRequestIn, AgentRequestOutput, StageChangeIn, StageOutput,
 )
+from .records import fetch_projectless_request
+from .schemas import RepairAdvanceIn, RepairStageChangeIn
 from . import planner, planner_kinds, setup_tools, shape_tools, suggestions, wing_shape_tools
 from . import draft, joint_planner, orchestrator, part_planner, part_tools, repair_shape_tools, specialists, tool_list
 from .schemas import RepairShapeChangesOutput, RepairShapeChangesRequest

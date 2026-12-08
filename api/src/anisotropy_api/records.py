@@ -292,7 +292,7 @@ class AgentRequestRow(Base):
     __tablename__ = "agent_requests"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    # none for a repair's request (migration 0025): a repair is no kept project, and the request is then the asker's (`owns_plan`)
+    # none for a repair's request (migration 0026): a repair is no kept project, and the request is then the asker's (`owns_plan`)
     project_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"))
     kind: Mapped[str] = mapped_column(String(8), nullable=False)
     user_email: Mapped[str | None] = mapped_column(String(320))

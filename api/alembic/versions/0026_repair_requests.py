@@ -3,16 +3,16 @@
 A repair is no kept project: its description comes with each call. So a request worked as stages may go with no project
 (`agent_requests.project_id` empty), and is then the asker's, as a repair's plan is. The kinds a request is taken on gain `repair`.
 
-Revision ID: 0025
-Revises: 0024
+Revision ID: 0026
+Revises: 0025
 Create Date: 2026-12-08
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0025"
-down_revision = "0024"
+revision = "0026"
+down_revision = "0025"
 branch_labels = None
 depends_on = None
 
