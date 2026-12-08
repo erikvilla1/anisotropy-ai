@@ -314,6 +314,7 @@ def test_the_mcp_servers_stand_in_holds_the_apis_own_answers(checked):
     assert checked.post("/v1/workspace/shape", json={"content": held["setup"]}).json() == held["read"]
     for changes, answer in (("changes", "preview"), ("failing_changes", "failing"), ("refused_changes", "refused")):
         assert checked.post("/v1/workspace/shape-changes", json={"content": held["setup"], "changes": held[changes]}).json() == held[answer], changes
+    assert checked.post("/v1/workspace/shape", json={"content": held["bending"]["setup"]}).json() == held["bending"]["read"]
 
 
 def test_without_the_check_a_preview_says_unchecked_and_names_no_folder(tmp_path, monkeypatch, capsys):
