@@ -311,7 +311,7 @@ def test_with_the_plies_kept_whole_the_bonds_own_load_lies_in_the_bracket() -> N
     compliance = np.array([ply_compliance(material.lamina, material.through) for material in materials])
     angles = np.array([built.mesh.regions[index].angle_deg for index in built.mesh.region], dtype=float)
     plies = PlyDamage(compliance, angles, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
-                      np.zeros(len(built.model.elements), dtype=bool), built.far.strain_width)
+                      np.zeros(len(built.model.elements), dtype=bool), built.width)
     whole = BondModel(built.model.nodes, built.model.elements, built.model.stiffness, built.model.under, built.model.over,
                       built.model.weight, built.model.law, built.model.fixed, built.end_load, plies=plies)
     held, failed, holder = largest_load(whole, within=0.004)

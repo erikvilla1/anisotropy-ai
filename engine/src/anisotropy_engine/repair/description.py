@@ -12,6 +12,10 @@ of the laminate around it.
     cover       plies over the patch, and how far they reach past the widest cut
     adhesive    its shear modulus, the thickness of the bondline, and its shear strength when the elastic limit is wanted
     panel       the length (along the load) and the width of the laminate drawn around the repair
+    shape       "round", or "strip" (ADR-0131 amendment 4): every cut runs straight across the panel's whole width, so each
+                step is a band stepped along the load only, the deepest as long along the load as the damage's diameter,
+                and the patch and the cover plies are bands too. A strip is as wide as its panel, however narrow: a coupon
+                cut across by its repair.
 
 Steps and groups are counted from the top face down: step 1 is the widest cut, and group 1 the patch plies that fill it. The
 load runs along x, the repair's middle is at x = 0 and z is 0 at the bottom face. SI throughout: m, Pa.
@@ -37,9 +41,9 @@ material of their own, typed or from the library, with a ply thickness of their 
 of the patch's material.
 
 What this description cannot state yet: a flush patch whose plies are thicker or thinner than the laminate's, a scarf (a
-taper with no ledges), a flush repair that is not round, a curved laminate, a backing under a cut that goes through every
-ply, an external patch laid shortest ply first (its longer plies joggle down over the shorter), a patch on both faces, and
-damage left in place under an external patch.
+taper with no ledges), a flush repair that is neither round nor a strip, a round repair wider than its panel, a curved
+laminate, a backing under a cut that goes through every ply, an external patch laid shortest ply first (its longer plies
+joggle down over the shorter), a patch on both faces, and damage left in place under an external patch.
 """
 
 from __future__ import annotations
@@ -169,7 +173,8 @@ class RepairMaterial:
 class Repair:
     """A stepped patch repair. Angles are in degrees from x, the load's direction; a list of the laminate's or the patch's
     plies starts at the lowest ply. `kind` is "flush" (a stepped cut filled level) or "external" (a stepped patch bonded on
-    top over a hole); `patch_overlap_m` and `patch_shape` belong to the external kind."""
+    top over a hole); `patch_overlap_m` belongs to the external kind. `patch_shape` is "round" or "strip": a strip runs across
+    the panel's whole width, a flush one cut straight across it (ADR-0131 amendment 4), an external one bonded over a round hole."""
 
     parent_material: RepairMaterial
     parent_angles: tuple[float, ...]
@@ -213,9 +218,8 @@ class Repair:
         if self.kind == "external":
             self._external(set_)
             return
-        if self.patch_shape != "round" or self.patch_overlap_m not in (0, 0.0):
-            raise RepairError("A flush repair is round and its deepest cut has the damage's diameter: a strip and a patch overlap "
-                              "belong to an external repair")
+        if self.patch_overlap_m not in (0, 0.0):
+            raise RepairError("A flush repair's deepest cut has the damage's diameter: a patch overlap belongs to an external repair")
         set_("patch_overlap_m", 0.0)
         if self.plies_removed > len(self.parent_angles):
             raise RepairError(f"{self.steps} steps of {self.plies_per_step} plies remove {self.plies_removed} plies, and the laminate has "
@@ -247,7 +251,10 @@ class Repair:
         if self.through and self.steps == 1 and not self.cover_angles:
             raise RepairError("One step through every ply leaves no ledge to bond to: give more steps, or cover plies")
         reach = 2 * self.cover_radius_m
-        if reach >= min(self.panel_length_m, self.panel_width_m):
+        if self.patch_shape == "strip" and reach >= self.panel_length_m:
+            raise RepairError(f"The repair is {reach:g} m long along the load, so the panel must be longer than that (it is "
+                              f"{self.panel_length_m:g} m long); a strip runs across the panel's whole width, whatever its width")
+        if self.patch_shape == "round" and reach >= min(self.panel_length_m, self.panel_width_m):
             raise RepairError(f"The repair is {reach:g} m across, so the panel must be longer and wider than that "
                               f"(it is {self.panel_length_m:g} m by {self.panel_width_m:g} m)")
 

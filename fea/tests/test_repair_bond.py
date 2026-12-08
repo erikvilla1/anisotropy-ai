@@ -18,6 +18,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from anisotropy_engine.repair import regions as repair_regions
 from anisotropy_engine.repair import repair_from_dict
 from anisotropy_fea.bond_solver import element_strains
 from anisotropy_fea.calculix import find_ccx
@@ -234,7 +235,7 @@ def test_with_the_bond_whole_the_patch_carries_what_it_carries_in_calculixs_slic
     stress = np.empty(len(strain))
     for index, matrix in enumerate(built.solid):
         rows = mesh.region == index
-        stress[rows] = strain[rows] @ matrix[0, PLANE] + matrix[0, 1] * built.far.strain_width * load
+        stress[rows] = strain[rows] @ matrix[0, PLANE] + matrix[0, 1] * built.width[rows] * load
     kinds = np.array([part.kind for part in mesh.regions])[mesh.region]
     rows = np.isin(kinds, ("patch", "cover"))
     height = np.diff(mesh.z_lines_m)[mesh.cell[:, 1]]
@@ -384,3 +385,24 @@ def test_the_command_refuses_a_repair_without_the_bonds_numbers(tmp_path, capsys
     source.write_text(json.dumps(table(**{"adhesive.peel_energy": None})), encoding="utf-8")
     assert main([str(source)]) == 2
     assert capsys.readouterr().out.strip() == "refused: To follow the bond until it lets go the repair needs the bond's fracture energy in peel"
+
+
+def test_a_strips_bond_model_strains_across_the_width_as_the_elastic_solve_does_station_by_station():
+    """ADR-0132 amendment 3: the bond's model takes each station's width strain from its stack with the adhesive in it, as
+    the elastic solve's model does; the two meshes differ, the stretches between the rectangles' edges do not."""
+    data = table()
+    data["patch"], data["panel"] = {"shape": "strip"}, {**data["panel"], "width": 26.0}
+    repair, load = repair_from_dict(data)
+    built, model = build_bond_model(repair), build_slice_model(repair, load)
+
+    def by_station(mesh, width) -> dict[float, float]:  # each column's middle, and its width strain under a load of 1 N/m
+        centre = (mesh.r_lines_m[mesh.cell[:, 0]] + mesh.r_lines_m[mesh.cell[:, 0] + 1]) / 2
+        return dict(zip(centre.tolist(), width.tolist()))
+
+    bond, solved = by_station(built.mesh, built.width), by_station(model.mesh, model.width / load)
+    edges = sorted({edge for part in repair_regions(repair) for edge in (part.r0, part.r1)})
+    for low, high in zip(edges[:-1], edges[1:]):  # one width strain for each stretch, the same in both models
+        ours = {value for r, value in bond.items() if low < r < high}
+        theirs = {value for r, value in solved.items() if low < r < high}
+        assert len(ours) == 1 and len(theirs) == 1 and next(iter(ours)) == pytest.approx(next(iter(theirs)), rel=1e-9), (low, high)
+    assert built.width.min() < built.far.strain_width * 1.01 < built.width.max(), "the stretches are not all the far field's"
