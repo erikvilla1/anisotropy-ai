@@ -1136,6 +1136,24 @@ Not covered: peel stresses and the bending of an eccentric load path; the variat
 
 Checks: `engine/tests/test_step_lap.py`. The cases of `engine/validation/repair_cases/` are worked without the engine in `engine/validation/closed_forms.py` by another route, the general solution of every step with its two constants from one linear system, and agree within $`10^{-9}`$; the yielding double lap is worked there zone by zone. One step equals Volkersen's formula; the shear stress integrates to the load and is the slope of the force; a uniform step cut in five gives the same answer; matching adherends give the same stresses from both ends; a step two metres long neither overflows nor loads its middle, and its elastic limit is the long overlap's; and the yielding bond's equation, marched inward by Runge-Kutta from the governing end, holds at 0.999 of the strength and fails at 1.001.
 
+### 16.1 A bonded joint's plies (`joint.py`, ADR-0184 amendment 6)
+
+A bonded joint of plies checks each step's plies of each adherend at both of the step's ends. There the adherend carries the force per unit width $`N`$ the shear-lag model gives at that boundary: the load-out adherend $`N_i`$ and the load-in one $`T - N_i`$. The step's plies are held flat, as the lap holds them, so the mid-plane strain comes from the extension matrix alone and there is no curvature:
+
+```math
+\boldsymbol{\varepsilon}^0 = \mathbf{A}^{-1}\,[N,\ 0,\ 0]^{\mathsf T}, \qquad \boldsymbol{\kappa} = \mathbf{0}
+```
+
+Each ply $`k`$ at angle $`\theta_k`$ then carries $`\boldsymbol{\sigma}_k = \bar{\mathbf{Q}}_k\,\boldsymbol{\varepsilon}^0`$, turned into its fibre axes by $`\mathbf{T}(\theta_k)`$ (sections 2 and 3). Its strength ratio $`R_k`$ is the chosen criterion's (section 5): maximum stress unless stated, Tsai-Wu with its $`f_{12}^*`$. The model is linear, so the ply reaches its strength at $`R_k\,|T|`$; with no load stated the check is worked on one unit of load and $`R_k`$ is that load. The first ply is the least $`R_k`$ over every step, adherend, end and ply.
+
+With plies and no modulus, each step's modulus along the load is its plies' own, $`E_x = 1/(h\,a_{11})`$ with $`\mathbf{a} = \mathbf{A}^{-1}`$ and $`h`$ the step's thickness.
+
+Not covered: the bending from the load path's offset and the stresses through the plies' thickness at the bondline's ends, which load the plies there most. A step whose layup is not symmetric is held flat by the lap, not left free to curve.
+
+<!-- code: _plies_check, _ply_stresses, _modulus_along -->
+
+Checks: `engine/tests/test_joint.py`, where each step's plies' stresses are worked again in the test by a flat laminate written from the library's values, without the engine's laminate code.
+
 ## 17. Stepped patch repair (`repair/`)
 
 A repair stated by a few numbers, the slice through it, and the stepped lap it makes (ADR-0131). The description is `repair/description.py`, the slice `repair/section.py` and the lap `repair/patch_lap.py`. A round piece of damage is cut out of a flat laminate from its top face in $`n`$ steps. The deepest step has the damage's diameter $`d`$, and each step above it is cut wider by the step length $`L`$ all round, which leaves a ledge to bond to. Steps are counted from the top face, step 1 the widest, and step $`j`$ is cut at the radius computed by `Repair.cut_radius_m`:
