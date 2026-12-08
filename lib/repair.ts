@@ -202,6 +202,16 @@ export const WOVEN_ENERGY_FIELDS: readonly { key: string; label: string }[] = [
   { key: "weft_tension_energy", label: "Weft break, pulled" }, { key: "weft_compression_energy", label: "Weft break, pressed" },
   { key: "matrix_shear_energy", label: "Crack in shear" },
 ];
+/** How a ply's shear yields and softens before any crack (ADR-0203), as a fabric's resin does: all six or none, for a library material or
+ * one typed in full. The effective shear stress yields at the yield stress and hardens as yield + C e^n, e the plastic shear strain so
+ * far; the shear damage begins at the onset and grows as min(rate ln(r), largest), r the largest effective stress over the onset. Only
+ * the run that carries the repair until its plies cannot hold the load uses it. */
+export const SHEAR_FIELDS: readonly { key: string; label: string; unit?: RepairUnitKind }[] = [
+  { key: "shear_yield", label: "Shear yield stress", unit: "stress" }, { key: "shear_hardening", label: "Hardening coefficient C", unit: "stress" },
+  { key: "shear_hardening_power", label: "Hardening power n" }, { key: "shear_damage_onset", label: "Shear damage onset S", unit: "stress" },
+  { key: "shear_damage_rate", label: "Shear damage rate α" }, { key: "shear_damage_most", label: "Largest shear damage" },
+];
+const SHEAR_KEYS = SHEAR_FIELDS.map((f) => f.key);
 /** A ply's constants through the thickness, all five: a woven ply states them, a unidirectional one may give ν23 alone. */
 export const THROUGH_FIELDS: readonly { key: string; label: string; unit?: RepairUnitKind }[] = [
   { key: "E3", label: "E3, through the thickness", unit: "modulus" }, { key: "G13", label: "G13", unit: "modulus" }, { key: "G23", label: "G23", unit: "modulus" },
@@ -273,7 +283,7 @@ export function withWeave(repair: RepairDescription, table: MaterialTable, weave
  * material's. */
 export function withLaminateMaterial(repair: RepairDescription, table: "patch" | "cover" = "patch"): RepairDescription {
   const kept = Object.fromEntries(Object.entries(tableOf(repair, table)).filter(([key]) => !TYPED_KEYS.includes(key) && !LIBRARY_KEYS.includes(key)
-    && !["E3", "G13", "G23", "nu13", "nu23"].includes(key) && !EVERY_ENERGY_KEY.includes(key)));
+    && !["E3", "G13", "G23", "nu13", "nu23"].includes(key) && !EVERY_ENERGY_KEY.includes(key) && !SHEAR_KEYS.includes(key)));
   const out: RepairDescription = { ...repair, [table]: kept };
   if (table === "patch" && Object.keys(kept).length === 0) delete out.patch;
   return out;
@@ -380,13 +390,14 @@ function materialRows(repair: RepairDescription, table: MaterialTable, units: Re
   const energies = (woven ? WOVEN_ENERGY_FIELDS : ENERGY_FIELDS).filter((f) => f.key in stated)
     .map((f): [string, string] => [`Energy of a ${lowerFirst(f.label)}`, statedText(stated[f.key], units.energy)]);
   const weave: [string, string][] = woven ? [["Weave", "Woven fabric"]] : [];
+  const shear = SHEAR_FIELDS.filter((f) => f.key in stated).map((f): [string, string] => [f.label, statedText(stated[f.key], f.unit ? units[f.unit] : "")]);
   if (mode === "library") {
     const found = REPAIR_MATERIALS.find((m) => m.id === stated.library);
-    return [["Ply material", found?.name ?? String(stated.library)], ...weave, ...through, ...energies];
+    return [["Ply material", found?.name ?? String(stated.library)], ...weave, ...through, ...energies, ...shear];
   }
   const typed = TYPED_MATERIAL_FIELDS.filter((f) => f.key in stated).map((f): [string, string] => [f.label, statedText(stated[f.key], f.unit ? units[f.unit] : "")]);
   const strengths = STRENGTH_FIELDS.filter((f) => f.key in stated).map((f): [string, string] => [f.label, statedText(stated[f.key], units.stress)]);
-  return [...typed, ...weave, ...through, ...strengths, ...energies];
+  return [...typed, ...weave, ...through, ...strengths, ...energies, ...shear];
 }
 
 /** What the description states, grouped as the page's steps are, for the report: every value as it was typed, with its unit. A value
@@ -503,7 +514,9 @@ export type BondReport = {
 export type RepairBond = { run_id: string | null; headline: string; report: BondReport };
 /** Where an element of a ply is: the kind of part, the ply's number in it and its angle, and its distance from the repair's middle. */
 export type PliesPlace = { kind: RegionKind; ply: number; angle: number; r: number };
-export type PliesCrack = "fibre_tension" | "fibre_compression" | "matrix" | "weft_tension" | "weft_compression" | "shear";
+export type PliesCrack = "fibre_tension" | "fibre_compression" | "matrix" | "weft_tension" | "weft_compression" | "shear" | "shear_yield" | "shear_softening";
+/** A ply's shear yielding and softening (ADR-0203): no crack, so none goes through, and the plies do not give by it. */
+const BENDING: readonly PliesCrack[] = ["shear_yield", "shear_softening"];
 /** One step of the order in which a repair fails as its load is raised (ADR-0141 amendment 2): what first happened, and where, at the
  * load held at which it was first seen; it began after `after`, the load held before (null: the first softening, found at its own
  * load). A ply's place is its element's; the bond's is the pair's stretch and its distance from the middle. */
@@ -518,7 +531,7 @@ export type PliesReport = {
     width?: "far_field" | "free"; hold?: "ends"; gauge?: RunGauge; strip_width?: number;
     /** Where the patch's plies may part (ADR-0200): the length along which two of them lie one on the other, all such lengths together. */
     interface_length?: number };
-  onset: { load: number; what: string; crack?: "bond" | "fibre" | "matrix" | "weft" | "shear" | "delamination"; place?: PliesPlace | null };
+  onset: { load: number; what: string; crack?: "bond" | "fibre" | "matrix" | "weft" | "shear" | "shear_yield" | "shear_softening" | "delamination"; place?: PliesPlace | null };
   load: { held: number; not_held: number | null; spread: number | null; why: string; end_movement: number;
     /** With a gauge (ADR-0196): the strain it reads at the largest load held, and that load over the laminate's thickness. */
     gauge_strain?: number; nominal_stress?: number };
@@ -723,10 +736,13 @@ export function pliesFinerLine(job: RepairPliesJob, finer: RepairPliesJob): { al
 const CRACK_WORDS: Record<PliesCrack, string> = {
   fibre_tension: "broken across the fibres", fibre_compression: "crushed along the fibres", matrix: "cracked along the fibres",
   weft_tension: "broken across the weft", weft_compression: "crushed along the weft", shear: "cracked in shear",
+  shear_yield: "yielded in shear", shear_softening: "softened in shear",
 };
-/** What a ply's first softening is, by the crack the run names (a woven ply's weft and its crack in shear, ADR-0197). */
-const ONSET_WORDS: Record<"fibre" | "matrix" | "weft" | "shear", string> = {
+/** What a ply's first softening is, by the crack the run names (a woven ply's weft and its crack in shear, ADR-0197; a ply's shear
+ * yielding and softening, ADR-0203). */
+const ONSET_WORDS: Record<"fibre" | "matrix" | "weft" | "shear" | "shear_yield" | "shear_softening", string> = {
   fibre: "a break across the fibres", matrix: "a crack along the fibres", weft: "a break across the weft", shear: "a crack in shear",
+  shear_yield: "the shear yielding", shear_softening: "the shear softening",
 };
 /** A ply by its part, its number and its angle, as the slice names its plies: "Laminate ply 4 (90°)". */
 export function plyName(place: PliesPlace): string {
@@ -739,6 +755,7 @@ const EVENT_WORDS: Record<PliesEvent["what"], string> = {
   delamination_softens: "the patch's plies first soften between two of them", delamination_parts: "the patch's plies first part from each other",
   fibre_tension: "is the first to break across its fibres", fibre_compression: "is the first to be crushed along its fibres",
   weft_tension: "is the first to break across its weft", weft_compression: "is the first to be crushed along its weft", shear: "is the first to crack in shear",
+  shear_yield: "is the first to yield in shear", shear_softening: "is the first to soften in shear",
 };
 const NOT_HELD_WORDS: Record<string, string> = { parted: "the slice comes apart under it" };
 /** A load whose hold ran out of turns with its damage still growing (ADR-0200): nothing is known of it, so the load held is a least. */
@@ -828,13 +845,15 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
       + ` and ${shown(between.softening)} ${length} is past its strength and still holding.`);
   }
   for (const row of at.plies) {
-    failed.push(`${row.elements.toLocaleString("en-US")} of the ${at.elements.toLocaleString("en-US")} elements of ply are ${CRACK_WORDS[row.crack]}, `
-      + `${row.through.toLocaleString("en-US")} of them through; the worst is in ${inSentence(plyName(row.worst))}, ${shown(row.worst.r)} ${length} from the middle.`);
+    const through = BENDING.includes(row.crack) ? "" : `, ${row.through.toLocaleString("en-US")} of them through`;
+    failed.push(`${row.elements.toLocaleString("en-US")} of the ${at.elements.toLocaleString("en-US")} elements of ply are ${CRACK_WORDS[row.crack]}`
+      + `${through}; the worst is in ${inSentence(plyName(row.worst))}, ${shown(row.worst.r)} ${length} from the middle.`);
   }
   if (!failed.length) failed.push("Nothing had failed yet at that load: the slice came apart within one step of it.");
-  const gives = (at.plies.length || parted) && none(at.bond.parted) ? "What gives is the plies: no part of the bond has parted at that load."
-    : !at.plies.length && !parted && !none(at.bond.parted) ? "What gives is the bond: no ply has begun to fail at that load."
-      : at.plies.length || parted ? "The bond and the plies have both begun to fail at that load." : "";
+  const cracked = at.plies.filter((row) => !BENDING.includes(row.crack)).length;  // a ply that only yields or softens in shear has not given
+  const gives = (cracked || parted) && none(at.bond.parted) ? "What gives is the plies: no part of the bond has parted at that load."
+    : !cracked && !parted && !none(at.bond.parted) ? "What gives is the bond: no ply has begun to fail at that load."
+      : cracked || parted ? "The bond and the plies have both begun to fail at that load." : "";
   let mesh = "This is one mesh. Carry it on a finer one to see how far the load moves with the mesh.";
   if (finer) {
     const moved = Math.abs(finer.load.held - load.held) / load.held;

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import {
-  ADHESIVE_FIELDS, type MaterialTable, bondNeedsWords, bondWords, COVER_FIELDS, ENERGY_FIELDS, isWoven, THROUGH_FIELDS, WEAVES, withWeave, WOVEN_ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_PATCH_FIELDS, EXTERNAL_REPAIR, FLUSH_PATCH_FIELD, kindOf, layupText,
+  ADHESIVE_FIELDS, type MaterialTable, bondNeedsWords, bondWords, COVER_FIELDS, ENERGY_FIELDS, isWoven, SHEAR_FIELDS, THROUGH_FIELDS, WEAVES, withWeave, WOVEN_ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_PATCH_FIELDS, EXTERNAL_REPAIR, FLUSH_PATCH_FIELD, kindOf, layupText,
   DELAMINATION_FIELDS, DELAMINATION_PLACES, delaminationPlace, withDelamination, materialMode, needsWords, POCKET_FIELDS, POCKET_FILLS, pocketFill, withPocket, GAUGE_FACES, GAUGE_FIELD, PANEL_FIELDS, PANEL_HOLDS, panelGauge, panelHeld, PART_WORDS, pliesFinerLine, pliesLine, pliesNeedsWords, REPAIR_KINDS, REPAIR_MATERIALS, REPAIR_UNIT_LABELS, REPAIR_UNIT_WORDS, repairFileName, repairToml, shown,
   STRENGTH_FIELDS, TYPED_MATERIAL_FIELDS, stepLengths, unitsOf, unitText, valueAt, withLaminateMaterial, withLibraryMaterial, withTypedMaterial,
   type RegionKind, type RepairField, type RepairKind, type RepairShape, type RepairUnitKind, type RepairValue,
@@ -190,6 +190,13 @@ function MaterialFields({ table }: { table: MaterialTable }) {
           <legend>Ply fracture energies, {units.energy}</legend>
           <p className="studio-hint">{woven ? "All five or none" : "All four or none"}: the energy to part a unit area of each crack a ply can hold. With them, and the ply&apos;s strengths, the repair can be carried until its plies and its bond cannot hold the load.</p>
           <div className="wing-grid">{(woven ? WOVEN_ENERGY_FIELDS : ENERGY_FIELDS).map((f) => <RepairNumber key={f.key} field={field(f.key, f.label, "energy", true)} />)}</div>
+        </fieldset>
+      ) : null}
+      {mode !== "laminate" ? (
+        <fieldset className="wing-fieldset" data-testid={`repair-${table}-shear`}>
+          <legend>How its shear yields and softens</legend>
+          <p className="studio-hint">All six or none, as a fabric&apos;s resin is measured: its effective shear stress yields at the yield stress and hardens as yield + C e<sup>n</sup>, and its shear damage begins at S and grows as α ln(stress / S) up to the largest. Stresses in {units.stress}. Only the run that carries the repair until its plies cannot hold the load uses it; without them the ply&apos;s shear stays straight.</p>
+          <div className="wing-grid">{SHEAR_FIELDS.map((f) => <RepairNumber key={f.key} field={field(f.key, f.label, f.unit, true)} />)}</div>
         </fieldset>
       ) : null}
     </>

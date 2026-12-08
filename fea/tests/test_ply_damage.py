@@ -257,3 +257,84 @@ def test_a_lap_on_two_laws_holds_until_its_stronger_half_runs_at_the_load_its_en
     away = left & (nodes[under, 0] < length / 2 - 5e-3)  # the left half but for its last few millimetres, where the crack waits
     assert between and all((state.damage.bond[away] >= 1).all() and not (state.damage.bond[~left] >= 1).any() for state in between)
     assert not any((state.damage.bond >= 1).any() for state in held if state.load < 0.95 * weak)
+
+
+# A ply whose shear yields and softens (ADR-0203), round numbers: yield 40 MPa, C 1000 MPa, n 0.5, onset 30 MPa, alpha 0.3, dmax 0.6
+BEND = dict(shear_yield=40e6, shear_hardening=1000e6, shear_power=0.5, shear_onset=30e6, shear_rate=0.3, shear_most=0.6)
+
+
+def shear_curve(effective: np.ndarray, bend=BEND) -> tuple[np.ndarray, np.ndarray]:
+    """The law of a ply whose shear yields, worked by hand from its effective stress s on a rising path: the engineering
+    shear strain, s / G and twice the plastic strain e that the yield stress y0 + C e^n = s asks; and the shear carried,
+    (1 - d12) s with d12 = min(alpha ln(s / S), dmax) past S."""
+    plastic = np.where(effective > bend["shear_yield"], ((effective - bend["shear_yield"]) / bend["shear_hardening"]) ** (1 / bend["shear_power"]), 0.0)
+    strain = effective / G + 2 * plastic
+    softened = np.where(effective > bend["shear_onset"], np.minimum(bend["shear_rate"] * np.log(np.maximum(effective, bend["shear_onset"]) / bend["shear_onset"]), bend["shear_most"]), 0.0)
+    return strain, (1 - softened) * effective
+
+
+def bending_bar(count: int = 8, length: float = 8e-3, thickness: float = 1e-3, angle: float = 45.0, bend=BEND) -> BondModel:
+    """A bar of one ply whose shear yields, pulled along its length and held at one end, strong enough elsewhere that nothing
+    cracks on the way."""
+    nodes, elements, ids = rectangle(np.linspace(0, length, count + 1), np.linspace(0, thickness, 2))
+    many = len(elements)
+    turn = strain_turn(angle)[0]
+    plane = [0, 2, 4]
+    stiffness = np.repeat((turn.T @ np.linalg.inv(ply_axes_compliance()) @ turn)[np.ix_(plane, plane)][None], many, axis=0)
+    plies = PlyDamage(np.repeat(ply_axes_compliance()[None], many, axis=0), angle, F1T, F1C, 500e6, 500e6, G1T, G1C, 1e5, 1e5,
+                      np.ones(many, dtype=bool), **bend)
+    left, right = ids[0, :], ids[-1, :]
+    left, right = left[left >= 0], right[right >= 0]
+    fixed = np.concatenate([2 * left, [2 * left[0] + 1]])
+    balance = stress_load(nodes, elements, np.tile([1.0, 0, 0], (many, 1)))
+    load = np.zeros(2 * len(nodes))
+    load[2 * right] = balance[2 * right]
+    return BondModel(nodes, elements, stiffness, [], [], [], None, fixed, load, plies=plies)
+
+
+def test_a_ply_whose_shear_yields_follows_its_law_worked_by_hand() -> None:
+    """Sheared along a rising path, the ply's shear stress is the law's at every strain: elastic to the yield stress, then
+    hardening as y0 + C e^n on the effective stress, and carrying (1 - d12) of it once past S."""
+    plies = bending_bar(angle=0.0).plies
+    effective = np.linspace(1e6, 250e6, 600)
+    strain, carried = shear_curve(effective)
+    damage, got = plies.begin(), []
+    assert len(damage) == 8
+    for one in strain:
+        own = np.zeros((len(plies.angle_deg), 6))
+        own[:, 5] = one
+        damage = plies.damage(own, damage)
+        got.append(plies.stress(own, damage, (np.ones(len(own), dtype=bool),) * 2)[0, 5])
+    np.testing.assert_allclose(got, carried, rtol=2e-6)
+    assert damage[7][0] == pytest.approx(BEND["shear_most"])  # the shear damage stops at dmax
+    assert damage[5][0] == pytest.approx(2 * ((250e6 - 40e6) / 1000e6) ** 2, rel=1e-9)  # gp is twice the tensor's plastic strain
+
+
+def test_a_ply_whose_shear_yields_is_held_at_the_strain_its_law_gives() -> None:
+    """A 45 degree bar held across its width (no width strain), pulled by P: its fibres and across them each carry E e / 2
+    at its strain e along it, and its shear strain is -e, so P = (E1 + E2) e / 4 + tau(e) with tau the law's. Held load by
+    load, the bar's strain is that, worked by hand, within a part in ten thousand."""
+    model = bending_bar()
+    effective = np.linspace(0.0, 75e6, 3000)
+    strain, carried = shear_curve(effective)
+    pulled = (E1 + E2) * strain / 4 + carried
+    holder = Holder(model, tolerance=1e-6)
+    assert holder.onset_load == pytest.approx((E1 + E2) * (30e6 / G) / 4 + 30e6, rel=1e-9)  # the shear damage begins first, at S
+    damage = holder.begin()
+    for load in np.linspace(5e6, 0.98 * pulled[-1], 12):
+        held = holder.hold(load, damage, solves=2000)
+        assert held.held, held.why
+        damage = held.damage
+        assert held.movement / (8e-3 * 1e-3) == pytest.approx(float(np.interp(load, pulled, strain)), rel=1e-4)
+
+
+def test_a_model_whose_plies_do_not_yield_has_five_damages_as_before() -> None:
+    plies = bar()[0].plies
+    assert len(plies.begin()) == 5 and not plies.bends.any()
+
+
+def test_a_ply_whose_shear_yields_needs_every_number_of_its_law() -> None:
+    with pytest.raises(BondError, match="shear rate"):
+        bending_bar(bend=BEND | {"shear_rate": 0.0})
+    with pytest.raises(BondError, match="at most 1"):
+        bending_bar(bend=BEND | {"shear_most": 1.5})

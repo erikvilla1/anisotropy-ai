@@ -164,6 +164,30 @@ class PlyEnergies:
                 object.__setattr__(self, name, _positive(getattr(self, name), name.replace("_", " ")))
 
 
+@dataclass(frozen=True)
+class PlyShear:
+    """How a ply's shear yields and softens before any crack (ADR-0203), as a fabric's resin does, in the form of Johnson's
+    fabric model: its effective shear stress yields at `yield_pa` and hardens as yield + `hardening_pa` e^`power`, e the
+    plastic shear strain so far (the tensor's, half the engineering shear's); its shear damage begins where the effective
+    stress reaches `onset_pa` and grows as min(`rate` ln(r), `most`), r the largest effective stress so far over the onset.
+    Only following the plies as they damage uses it; the hand calculation and the elastic solve keep the ply linear."""
+
+    yield_pa: float
+    hardening_pa: float
+    power: float
+    onset_pa: float
+    rate: float
+    most: float
+
+    def __post_init__(self) -> None:
+        words = {"yield_pa": "The shear yield stress", "hardening_pa": "The shear hardening coefficient", "power": "The shear hardening power",
+                 "onset_pa": "The stress at which shear damage begins", "rate": "The shear damage rate", "most": "The largest shear damage"}
+        for name, said in words.items():
+            object.__setattr__(self, name, _positive(getattr(self, name), said))
+        if self.most > 1:
+            raise RepairError(f"The largest shear damage is at most 1, got {self.most!r}")
+
+
 def tape_through_thickness(lamina: Lamina, nu23: float) -> ThroughThickness:
     """The through-thickness constants of a unidirectional ply from one number. Such a ply is the same in every direction
     across its fibres, so E3 = E2, G13 = G12 and nu13 = nu12, and the shear modulus across the fibres follows from E2 and
@@ -178,7 +202,8 @@ class RepairMaterial:
     """A ply material of a repair: its name, its in-plane constants and its cured ply thickness; and, when the slice is to be
     solved, its constants through the thickness, and when the plies are to be followed as they damage, its fracture
     energies. `weave` says how its fibres run (`WEAVES`): a woven ply's F2t and F2c are its weft's strengths, and it is
-    followed as it damages with its weft's energies in place of a matrix crack pulled open (ADR-0197)."""
+    followed as it damages with its weft's energies in place of a matrix crack pulled open (ADR-0197). `shear`, when stated,
+    says how its shear yields and softens as it is followed (ADR-0203)."""
 
     name: str
     lamina: Lamina
@@ -186,6 +211,7 @@ class RepairMaterial:
     through: ThroughThickness | None = None
     energies: PlyEnergies | None = None  # for following the plies as they damage (ADR-0141)
     weave: str = "tape"
+    shear: PlyShear | None = None  # how its shear yields and softens, for following the plies as they damage (ADR-0203)
 
     @property
     def woven(self) -> bool:
@@ -199,6 +225,8 @@ class RepairMaterial:
         object.__setattr__(self, "ply_thickness_m", _positive(self.ply_thickness_m, f"The ply thickness of {self.name!r}"))
         if self.weave not in WEAVES:
             raise RepairError(f"A ply's weave is one of {', '.join(WEAVES)}, got {self.weave!r}")
+        if self.shear is not None and not isinstance(self.shear, PlyShear):
+            raise RepairError(f"How the shear of {self.name!r} yields and softens must be its six numbers")
         if self.energies is not None and not isinstance(self.energies, PlyEnergies):
             raise RepairError(f"The fracture energies of {self.name!r} must be the fibre's in tension and compression and the matrix "
                               "crack's in tension and shear")

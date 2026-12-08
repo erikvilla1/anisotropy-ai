@@ -515,3 +515,49 @@ def test_a_load_whose_hold_ran_out_of_turns_is_no_finding_so_the_load_held_is_a_
     assert line.startswith(f"The slice carries at least {report['load']['held']:.4g} N/mm in this model: at {report['load']['not_held']:.4g} its damage")
     assert "turns ran out" in line and " and not " not in line
     assert " and not " in headline(plies_report(answer, "mm-MPa"))
+
+
+# ---------------------------------------------------------------- a ply whose shear yields and softens (ADR-0203)
+
+ANGLED = small(parent={"layup": [0, 45, 45, 0]})
+NEVER = {"shear_yield": 1e5, "shear_hardening": 1e3, "shear_hardening_power": 0.5, "shear_damage_onset": 1e5, "shear_damage_rate": 0.3,
+         "shear_damage_most": 0.6}
+SOFT = {"shear_yield": 30.0, "shear_hardening": 800.0, "shear_hardening_power": 0.5, "shear_damage_onset": 20.0, "shear_damage_rate": 0.3,
+        "shear_damage_most": 0.6}
+
+
+@pytest.fixture(scope="module")
+def angled():
+    return run_plies(repair_from_dict(ANGLED)[0])
+
+
+def test_a_shear_law_that_is_never_reached_gives_the_run_without_it(angled) -> None:
+    """Stated far above any shear the slice reaches, the plies' shear stays linear: the same loads within a tenth of a percent
+    and the same order as the run whose plies state no shear law. Only the state the run keeps is larger."""
+    never = run_plies(repair_from_dict(small(parent={"layup": [0, 45, 45, 0], **NEVER}))[0])
+    assert len(never.built.plies.begin()) == 8 and len(angled.built.plies.begin()) == 5
+    assert never.load == pytest.approx(angled.load, rel=1e-3) and never.not_held == pytest.approx(angled.not_held, rel=1e-3)
+    assert [(event["what"], pytest.approx(event["load"], rel=1e-3)) for event in failure_order(never)] == [
+        (event["what"], event["load"]) for event in failure_order(angled)]
+    assert not never.held.shear_yield.any() and not never.held.shear_softening.any()
+
+
+@pytest.fixture(scope="module")
+def yielding():
+    return run_plies(repair_from_dict(small(parent={"layup": [0, 45, 45, 0], **SOFT}))[0])
+
+
+def test_a_ply_whose_shear_softens_early_softens_first_and_the_slice_carries_less(yielding, angled) -> None:
+    """A low shear law in the 45 degree plies: the first softening is their shear's, at the load and place the run says, the
+    order has their shear yielding later, what had failed counts them, and the slice carries less than with linear plies."""
+    assert yielding.onset_event == "shear_softening" and yielding.onset_crack == "shear_softening"
+    assert yielding.onset_words.startswith("the shear softening of ") and yielding.onset_place["angle"] == 45.0
+    assert yielding.onset < angled.onset
+    order = _check_order(yielding)
+    whats = [event["what"] for event in order]
+    assert whats[0] == "shear_softening" and "shear_yield" in whats[1:]
+    rows = {row["crack"]: row for row in failed_table(yielding)["plies"]}
+    assert rows["shear_yield"]["elements"] > 0 and rows["shear_softening"]["elements"] >= rows["shear_yield"]["elements"]
+    assert any(line.startswith(f"{rows['shear_softening']['elements']} of the ") and "softened in shear, the worst in" in line for line in what_failed(yielding))
+    assert yielding.load < angled.load and yielding.equilibrium_error < 1e-3
+    json.dumps(plies_report(yielding, "mm-MPa"))

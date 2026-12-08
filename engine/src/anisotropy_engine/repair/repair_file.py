@@ -46,6 +46,12 @@ ply's `F2t` and `F2c` are its weft's strengths, it states all five of its consta
 as it damages its fracture energies are five: `fibre_tension_energy` and `fibre_compression_energy` (its warp's),
 `weft_tension_energy` and `weft_compression_energy`, and `matrix_shear_energy` (a crack slid between the two).
 
+A material may say how its shear yields and softens before any crack (ADR-0203), as a fabric's resin does, for following the
+plies as they damage: all of `shear_yield`, `shear_hardening` (stresses), `shear_hardening_power`, `shear_damage_onset` (a
+stress), `shear_damage_rate` and `shear_damage_most` (at most 1), or none. The effective shear stress yields at shear_yield and
+hardens as shear_yield + shear_hardening e^power, e the plastic shear strain so far; the shear damage begins at
+shear_damage_onset and grows as min(rate ln(r), most), r the largest effective stress so far over the onset.
+
 A patch bonded on top over a hole (ADR-0131 amendment 1) says so and states its patch in full:
 
     kind = "external"                # "flush", the stepped cut above, unless said
@@ -66,7 +72,7 @@ import re
 from ..lamina import Lamina, Strengths
 from ..library import library_material
 from ..units import UNIT_SYSTEMS
-from .description import DELAMINATION_PLACES, PATCH_SHAPES, POCKET_FILLS, REPAIR_KINDS, WEAVES, Delamination, PlyEnergies, PocketResin, Repair, RepairError, RepairMaterial, ThroughThickness, tape_through_thickness
+from .description import DELAMINATION_PLACES, PATCH_SHAPES, POCKET_FILLS, REPAIR_KINDS, WEAVES, Delamination, PlyEnergies, PlyShear, PocketResin, Repair, RepairError, RepairMaterial, ThroughThickness, tape_through_thickness
 from .lap_file import lap_report
 from .patch_lap import lap_steps, repair_lap
 from .section import areas, bond_lengths, check_regions, interfaces, regions, volumes
@@ -82,6 +88,8 @@ ENERGIES = ("fibre_tension_energy", "fibre_compression_energy", "matrix_tension_
 # a woven ply's (ADR-0197): its warp's and its weft's breaks, each pulled and crushed, and a crack slid between them
 WOVEN_ENERGIES = ("fibre_tension_energy", "fibre_compression_energy", "weft_tension_energy", "weft_compression_energy", "matrix_shear_energy")
 EVERY_ENERGY = tuple(dict.fromkeys(ENERGIES + WOVEN_ENERGIES))
+# how a ply's shear yields and softens, for following the plies as they damage (ADR-0203): three stresses and three numbers
+SHEAR_LAW = ("shear_yield", "shear_hardening", "shear_hardening_power", "shear_damage_onset", "shear_damage_rate", "shear_damage_most")
 
 
 def _keys(table: object, where: str, required: set[str], optional: set[str] = frozenset()) -> dict:
@@ -141,6 +149,21 @@ def _energies(table: dict, where: str, si, woven: bool = False) -> PlyEnergies |
         raise RepairError(f"[{where}]: {error}") from error
 
 
+def _shear(table: dict, where: str, si) -> PlyShear | None:
+    """How a ply's shear yields and softens when the table states it (ADR-0203): all six numbers or none."""
+    stated = [key for key in SHEAR_LAW if key in table]
+    if not stated:
+        return None
+    if len(stated) != len(SHEAR_LAW):
+        raise RepairError(f"[{where}]: give all of {', '.join(SHEAR_LAW)} for a ply whose shear yields, or none; the table gives "
+                          f"{', '.join(stated)}")
+    try:
+        return PlyShear(si(table["shear_yield"], "stress"), si(table["shear_hardening"], "stress"), table["shear_hardening_power"],
+                        si(table["shear_damage_onset"], "stress"), table["shear_damage_rate"], table["shear_damage_most"])
+    except RepairError as error:
+        raise RepairError(f"[{where}]: {error}") from error
+
+
 def _weave(table: dict, where: str, record=None) -> str:
     """How a material's fibres run: as its library record says, or as the table states it (a tape unless said, ADR-0197)."""
     stated = table.get("weave")
@@ -179,7 +202,8 @@ def _material(table: dict, where: str, si) -> RepairMaterial:
         name, thickness, weave = table["name"], si(table["ply_thickness"], "length"), _weave(table, where)
     woven = weave == "woven"
     try:
-        return RepairMaterial(name, lamina, thickness, _through(table, where, lamina, si, woven), _energies(table, where, si, woven), weave)
+        return RepairMaterial(name, lamina, thickness, _through(table, where, lamina, si, woven), _energies(table, where, si, woven), weave,
+                              _shear(table, where, si))
     except RepairError as error:
         raise error if str(error).startswith(f"[{where}]") else RepairError(f"[{where}]: {error}") from error
 
@@ -187,8 +211,8 @@ def _material(table: dict, where: str, si) -> RepairMaterial:
 def _material_keys(table: object, where: str, also: set[str], optional: set[str] = frozenset()) -> dict:
     """The keys of a table that names a material: by the library, or typed in full, never half of each."""
     if isinstance(table, dict) and "library" in table:
-        return _keys(table, where, {"library"} | also, {"dataset", "ply_thickness", "weave"} | set(THROUGH) | set(EVERY_ENERGY) | optional)
-    return _keys(table, where, set(TYPED_MATERIAL) | also, {"weave"} | set(THROUGH) | set(STRENGTHS) | set(EVERY_ENERGY) | optional)
+        return _keys(table, where, {"library"} | also, {"dataset", "ply_thickness", "weave"} | set(THROUGH) | set(EVERY_ENERGY) | set(SHEAR_LAW) | optional)
+    return _keys(table, where, set(TYPED_MATERIAL) | also, {"weave"} | set(THROUGH) | set(STRENGTHS) | set(EVERY_ENERGY) | set(SHEAR_LAW) | optional)
 
 
 def repair_from_dict(data: dict) -> tuple[Repair, float | None]:

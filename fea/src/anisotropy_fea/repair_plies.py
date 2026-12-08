@@ -59,9 +59,12 @@ STAGES = ("build", "soften", "raise", "close")  # a job's steps: the model, the 
 OUTPUT_KEY = "repair_plies"  # the key a job's outcome lists the report under
 # a ply's damages as the report names them: a woven ply's warp is its fibre, its weft breaks the same two ways, and its crack
 # between the two slides only, "shear" (ADR-0197); "matrix" is a unidirectional ply's crack along its fibres
-CRACKS = ("fibre_tension", "fibre_compression", "matrix", "weft_tension", "weft_compression", "shear")
+# a ply whose shear yields and softens (ADR-0203): "shear_yield" where it has yielded, "shear_softening" where its shear damage has begun
+CRACKS = ("fibre_tension", "fibre_compression", "matrix", "weft_tension", "weft_compression", "shear", "shear_yield", "shear_softening")
 CRACK_WORDS = {"fibre_tension": "broken across the fibres", "fibre_compression": "crushed along the fibres", "matrix": "cracked along the fibres",
-               "weft_tension": "broken across the weft", "weft_compression": "crushed along the weft", "shear": "cracked in shear"}
+               "weft_tension": "broken across the weft", "weft_compression": "crushed along the weft", "shear": "cracked in shear",
+               "shear_yield": "yielded in shear", "shear_softening": "softened in shear"}
+BENDS = ("shear_yield", "shear_softening")  # a ply's shear yielding and softening (ADR-0203): no crack, and none through
 PART_WORDS = {"parent": "the laminate", "patch": "the patch", "cover": "a cover ply"}
 
 
@@ -166,6 +169,7 @@ def build_plies_model(repair: Repair, *, element_size_m: float | None = None, fi
     count = len(old.elements)
     compliance, angle, strength, energy = np.empty((count, 6, 6)), np.empty(count), np.empty((count, 4)), np.empty((count, 4))
     woven, weft = np.zeros(count, dtype=bool), np.ones((count, 4))  # a woven ply's weft: its two strengths and two energies
+    bend = np.zeros((count, 6))  # how a ply's shear yields and softens (ADR-0203): zero where it stays linear
     damages = np.ones(count, dtype=bool)
     kind, ply = [], np.empty(count, dtype=int)
     for element in range(count):
@@ -188,10 +192,15 @@ def build_plies_model(repair: Repair, *, element_size_m: float | None = None, fi
         energy[element] = fibre_t, fibre_c, matrix_s if matrix_t is None else matrix_t, matrix_s
         if material.woven:
             woven[element], weft[element] = True, (strengths.F2t, strengths.F2c, weft_t, weft_c)
+        if material.shear is not None:
+            law = material.shear
+            bend[element] = law.yield_pa, law.hardening_pa, law.power, law.onset_pa, law.rate, law.most
         kind.append(part.kind)
     plies = PlyDamage(compliance, angle, strength[:, 0], strength[:, 1], strength[:, 2], strength[:, 3], energy[:, 0], energy[:, 1],
                       energy[:, 2], energy[:, 3], damages, built.width, woven=woven, weft_tension=weft[:, 0],
-                      weft_compression=weft[:, 1], weft_tension_energy=weft[:, 2], weft_compression_energy=weft[:, 3])
+                      weft_compression=weft[:, 1], weft_tension_energy=weft[:, 2], weft_compression_energy=weft[:, 3],
+                      **({} if not bend[:, 0].any() else dict(zip(("shear_yield", "shear_hardening", "shear_power", "shear_onset", "shear_rate",
+                                                                  "shear_most"), bend.T))))
     try:
         model = BondModel(old.nodes, old.elements, old.stiffness, old.under, old.over, old.weight, old.law, old.fixed, built.end_load,
                           plies=plies, tied=old.tied, stiffening=old.stiffening, turn=old.turn)
@@ -218,10 +227,12 @@ class PliesState:
     weft_compression: np.ndarray | None = None
     plies_softening_m: float = 0.0  # where the patch's plies may part (ADR-0200): the length softening, and the length parted
     plies_parted_m: float = 0.0
+    shear_yield: np.ndarray | None = None  # a ply whose shear yields (ADR-0203): its plastic shear strain so far, and its shear damage
+    shear_softening: np.ndarray | None = None
 
     def crack(self, name: str, woven: np.ndarray) -> np.ndarray:
         """Every element's damage of one of `CRACKS`; `woven` says which elements are of a woven ply, whose crack between
-        warp and weft is "shear" and not "matrix"."""
+        warp and weft is "shear" and not "matrix". A ply's shear yielding is its plastic shear strain so far (ADR-0203)."""
         if name in ("matrix", "shear"):
             return np.where(woven if name == "shear" else ~woven, self.matrix, 0.0)
         found = getattr(self, name)
@@ -270,10 +281,12 @@ def _state(built: RepairPliesModel, held: Held) -> PliesState:
     weight, damage, own = built.model.weight, held.damage.bond, built.built.bond
     softening, parted = (damage > 0) & (damage < 1), damage >= 1
     fibre_t, fibre_c, matrix, weft_t, weft_c = built.plies.five(held.damage.plies)
+    bent = len(held.damage.plies) == 8  # a ply whose shear yields (ADR-0203)
     return PliesState(float(held.load), float(built.built.end_load @ held.displacement),
                       float(weight[softening & own].sum()), float(weight[parted & own].sum()),
                       fibre_t.copy(), fibre_c.copy(), matrix.copy(), built.built.gauge_strain(held.displacement), damage.copy(),
-                      weft_t.copy(), weft_c.copy(), float(weight[softening & ~own].sum()), float(weight[parted & ~own].sum()))
+                      weft_t.copy(), weft_c.copy(), float(weight[softening & ~own].sum()), float(weight[parted & ~own].sum()),
+                      held.damage.plies[6].copy() if bent else None, held.damage.plies[7].copy() if bent else None)
 
 
 def _forces_along(built: RepairPliesModel, held: Held) -> np.ndarray:
@@ -334,7 +347,7 @@ def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: fl
         way = max(each, key=lambda name: float(each[name].max()))
         element = int(np.argmax(each[way]))
         event = "shear" if way == "matrix" and plies.woven[element] else way
-        crack = {"fibre_tension": "fibre", "fibre_compression": "fibre"}.get(event, event.split("_")[0])
+        crack = {"fibre_tension": "fibre", "fibre_compression": "fibre", "shear_yield": "shear_yield", "shear_softening": "shear_softening"}.get(event, event.split("_")[0])
         place = built.place(element)
         onset_words = ONSET_WORDS[crack] + built.where(element, units)
     else:
@@ -376,7 +389,7 @@ def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: fl
 
 # the firsts the order follows: a woven ply's weft breaks and its crack in shear too (ADR-0197), and the patch's plies softening
 # and parting from each other where the repair says they may (ADR-0200)
-EVENTS = ("bond_softens", "delamination_softens", "matrix", "shear", "bond_parts", "delamination_parts", "fibre_tension", "fibre_compression",
+EVENTS = ("bond_softens", "delamination_softens", "shear_softening", "shear_yield", "matrix", "shear", "bond_parts", "delamination_parts", "fibre_tension", "fibre_compression",
           "weft_tension", "weft_compression")
 PAIR_EVENTS = {"bond_softens": (True, False), "bond_parts": (True, True), "delamination_softens": (False, False), "delamination_parts": (False, True)}
 
@@ -423,7 +436,7 @@ def failure_order(answer: PliesAnswer) -> list[dict]:
 
 
 ONSET_WORDS = {"fibre": "a break across the fibres of ", "matrix": "a crack along the fibres of ", "weft": "a break across the weft of ",
-               "shear": "a crack in shear of "}
+               "shear": "a crack in shear of ", "shear_yield": "the shear yielding of ", "shear_softening": "the shear softening of "}
 # a length where the patch's plies may part (ADR-0200), in the customer's words
 PARTED_WORDS = {"parted": "of the patch's plies has parted between two of them", "softening": "between the patch's plies is past its strength and still holding"}
 
@@ -462,8 +475,8 @@ def what_failed(answer: PliesAnswer, units: str = "mm-MPa") -> list[str]:
     for row in table["plies"]:
         at = row["worst"]
         where = f"{PART_WORDS[at['kind']]}, ply {at['ply']} at {at['angle']:g} degrees, {at['r'] / scale:.3g} {label} from the middle"
-        words.append(f"{row['elements']} of the {table['elements']} elements of ply are {CRACK_WORDS[row['crack']]} ({row['through']} of them "
-                     f"through), the worst in {where}")
+        through = "" if row["crack"] in BENDS else f" ({row['through']} of them through)"  # a ply's shear yields, it has no crack through (ADR-0203)
+        words.append(f"{row['elements']} of the {table['elements']} elements of ply are {CRACK_WORDS[row['crack']]}{through}, the worst in {where}")
     return words or ["nothing had failed yet: the slice came apart within one step of the load"]
 
 

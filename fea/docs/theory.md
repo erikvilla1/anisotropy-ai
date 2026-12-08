@@ -827,9 +827,35 @@ A law stiff enough leaves the two sides as one until they soften: on a small rep
 
 A crack held at one load spreads from pair to pair over turns, and a crack between plies may run a long way before it stops. A hold cut off before it stops reads a load the slice holds as one it does not: on the example repair with lines between every two plies and a law made up for it, holds of 400 turns gave at least 1,067 N/mm where holds of 1,200 found 1,122 N/mm held and 1,127 not, the slice coming apart. So the repair's run holds each load for one turn a pair, and never fewer than 400: the example's 1,477 pairs give 1,477 turns, and its run then holds 1,122 N/mm and not 1,127, the slice coming apart, in 1,362 solves; without lines the example's run is unchanged, solve for solve. A hold that still runs out of turns with its damage growing is no finding about its load: the run then says the slice carries at least the load held.
 
-### 13.6 What the run leaves out
+### 13.6 A ply whose shear yields and softens
 
-A pocket's resin (ADR-0199) stays elastic: it is not a ply, no strength of it is stated, and the plies' counts leave it out. The laminate's own plies never part from each other, so a laminate that splits between its plies at a ledge is not seen, and the patch's plies part only where the repair says they may. A ply crushing across its fibres is not followed ($`F_{2c}`$ is unused). Nothing saturates matrix cracking, so where the panel's far field itself cracks the number of cracked elements grows with the mesh; the mesh study is what says whether a load may be read, and a repair whose load does not settle has none to report. The strain across the width stays the undamaged laminate's. What the slice leaves out it still leaves out: the cut faces carry nothing, the slice is held flat, no load flows round the repair, and fatigue, heat, moisture and cure stress are absent. The load carried is "the load the repair carries in this model", never its strength: no test of a repair has been compared.
+A fabric's resin carries its in-plane shear on a curve, not a line: it yields, hardens and softens long before any crack runs, and a ply kept linear there carries more than it can. A ply may say so (ADR-0203), in the form of Johnson's model of fabrics (Johnson, 2001) that Abaqus offers as its ply fabric material. The ply's effective shear stress is the undamaged one,
+
+```math
+\tilde\tau = G_{12}\,(\gamma_{12} - \gamma_p)
+```
+
+with $`\gamma_p`$ the plastic part of the engineering shear strain. It yields where $`|\tilde\tau|`$ reaches
+
+```math
+\sigma_y = \sigma_{y0} + C\,\bar\varepsilon_p^{\,n}
+```
+
+with $`\bar\varepsilon_p`$ the plastic strain so far as the tensor's shear, half of $`|\gamma_p|`$ summed; on yielding $`\gamma_p`$ grows until $`|\tilde\tau|`$ is on $`\sigma_y`$ again, the one $`\Delta\bar\varepsilon_p`$ with $`|\tilde\tau_{trial}| - 2 G_{12} \Delta\bar\varepsilon_p = \sigma_{y0} + C (\bar\varepsilon_p + \Delta\bar\varepsilon_p)^n`$, found by halving since the left side falls and the right rises as it grows. Its shear damage begins where $`|\tilde\tau|`$ reaches $`S`$ and grows as
+
+```math
+d_{12} = \min\big(\alpha \ln r,\ d_{max}\big), \qquad r = \max_{\text{so far}} \frac{|\tilde\tau|}{S}
+```
+
+and the shear the ply carries is $`(1 - d_{12})\,\tilde\tau`$, times what any crack leaves of it. Its six numbers are stated, none derived. The plastic strain enters the solve as a strain of its own, as the width strain does: each turn solves the slice with the stiffness the damage leaves and the stress $`G_{12}(1 - d_{12})\gamma_p`$ taken out of each element, and each element then takes the plastic strain and the shear damage of the strains found. Neither falls. A matrix crack, or a woven ply's crack in shear, slides by the elastic part $`\gamma_{12} - \gamma_p`$ with the stiffness $`(1 - d_{12})G_{12}`$, so it begins where the shear the ply carries reaches $`F_6`$. A load is held until neither the damage nor the plastic strain grows: the effective stress within the tolerance of the stress at which it would yield further, and of $`S e^{d_{12}/\alpha}`$ while $`d_{12}`$ is below its largest. The first softening may be the ply's shear softening or yielding, and the order follows both; what had failed counts the elements that have yielded and softened, none of them "through". A ply that states no such law is followed as before, with five damages an element; with it, every element carries eight. The law and its state are computed by `PlyDamage.shear_state` and `PlyDamage.plastic_stress`.
+
+<!-- code: PlyDamage.shear_state, PlyDamage.plastic_stress -->
+
+Sheared along a rising path, a ply follows its law worked by hand from the effective stress, $`\gamma = \tilde\tau/G + 2((\tilde\tau - \sigma_{y0})/C)^{1/n}`$ and $`(1 - d_{12})\tilde\tau`$, within two parts in a million; a 45° bar pulled and held across its width, whose fibres and the direction across them each carry $`E\varepsilon/2`$ and whose shear strain is the strain along it, is held at the strain $`P = (E_1 + E_2)\varepsilon/4 + \tau(\varepsilon)`$ gives, within a part in ten thousand (`tests/test_ply_damage.py`). A law stated far above any shear the slice reaches gives the run without it, the same loads within a tenth of a percent and the same order (`tests/test_repair_plies.py`).
+
+### 13.7 What the run leaves out
+
+A pocket's resin (ADR-0199) stays elastic: it is not a ply, no strength of it is stated, and the plies' counts leave it out. The laminate's own plies never part from each other, so a laminate that splits between its plies at a ledge is not seen, and the patch's plies part only where the repair says they may. A ply crushing across its fibres is not followed ($`F_{2c}`$ is unused). A ply's shear yields and softens only where its repair says, and only in the run that follows the plies: the hand calculation, the elastic solve and the bond run keep it linear, and no ply's shear unloads along any line but its own. Nothing saturates matrix cracking, so where the panel's far field itself cracks the number of cracked elements grows with the mesh; the mesh study is what says whether a load may be read, and a repair whose load does not settle has none to report. The strain across the width stays the undamaged laminate's. What the slice leaves out it still leaves out: the cut faces carry nothing, the slice is held flat, no load flows round the repair, and fatigue, heat, moisture and cure stress are absent. The load carried is "the load the repair carries in this model", never its strength: no test of a repair has been compared.
 
 ## 14. A plate followed as its shape changes (`large_displacement.py`)
 

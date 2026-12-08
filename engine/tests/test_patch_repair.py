@@ -1033,3 +1033,35 @@ def test_a_file_states_where_the_plies_may_part_and_the_law_between_them_in_its_
             repair_from_dict({**case, "delamination": {**table, **change}})
     with pytest.raises(RepairError, match=r"\[delamination\] is missing: shear_energy"):
         repair_from_dict({**case, "delamination": {key: value for key, value in table.items() if key != "shear_energy"}})
+
+
+# How a ply's shear yields and softens (ADR-0203), round numbers in the example's units.
+SHEARS = {"shear_yield": 40.0, "shear_hardening": 1000.0, "shear_hardening_power": 0.5, "shear_damage_onset": 30.0, "shear_damage_rate": 0.3,
+          "shear_damage_most": 0.6}
+
+
+def test_a_ply_may_state_how_its_shear_yields_and_softens_in_the_files_units():
+    """All six numbers, on a library material or one typed in full; the stresses in the file's units, the rest as numbers.
+    Without them the ply stays linear, as before."""
+    data = load(EXAMPLE)
+    repair, _ = repair_from_dict({**data, "parent": {**data["parent"], **SHEARS}})
+    law = repair.parent_material.shear
+    assert (law.yield_pa, law.hardening_pa, law.power, law.onset_pa, law.rate, law.most) == (
+        pytest.approx(40e6), pytest.approx(1000e6), 0.5, pytest.approx(30e6), 0.3, 0.6)
+    assert repair.patch_material.shear == law  # the patch is the laminate's own ply unless said
+    assert repair_from_dict(data)[0].parent_material.shear is None
+    typed = repair_from_dict(woven_example(**SHEARS))[0].parent_material
+    assert typed.woven and typed.shear.onset_pa == pytest.approx(30e6)
+
+
+@pytest.mark.parametrize(("change", "refusal"), [
+    ({"shear_damage_rate": None}, r"give all of shear_yield, .*shear_damage_most for a ply whose shear yields, or none"),
+    ({"shear_damage_most": 1.2}, r"The largest shear damage is at most 1"),
+    ({"shear_hardening_power": 0.0}, r"The shear hardening power must be a positive"),
+    ({"shear_yield": -5.0}, r"The shear yield stress must be a positive"),
+])
+def test_a_shear_law_short_of_a_number_or_out_of_its_range_is_refused(change, refusal):
+    data = load(EXAMPLE)
+    parent = {key: value for key, value in {**data["parent"], **SHEARS, **change}.items() if value is not None}
+    with pytest.raises(RepairError, match=refusal):
+        repair_from_dict({**data, "parent": parent})
