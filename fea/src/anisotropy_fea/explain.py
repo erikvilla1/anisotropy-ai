@@ -382,7 +382,7 @@ def ring_sentence(facts: dict[str, Any]) -> str | None:
         return f"a refined ring round the hole of {number(checked)} radii, to check the one of {number(used)}, would pass the element limit"
     if checked is None:
         widened = f"its refined ring widened from {number(built)} to {number(used)} hole radii, " if built != used else ""
-        return f"{widened}the refined ring round the hole reaches the plate's sides"
+        return f"{widened}the refined ring round the hole reaches the plate's sides, so no wider ring could check it"
     if not facts["hole_ring_held"]:
         return f"a refined ring round the hole of {number(checked)} radii, not {number(used)}, still moved it {number(moved)} %"
     if built != used:

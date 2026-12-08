@@ -226,7 +226,8 @@ def test_the_explanation_says_how_the_ring_was_checked():
         "a refined ring round the hole of 16 radii, not 8, still moved it 0.7 %")
     assert ring_sentence(facts(hole_ring_held=None, hole_ring_moved=None)) == (
         "a refined ring round the hole of 4 radii, to check the one of 2, would pass the element limit")
-    assert ring_sentence(facts(hole_ring_checked=None, hole_ring_moved=None)) == "the refined ring round the hole reaches the plate's sides"
+    assert ring_sentence(facts(hole_ring_checked=None, hole_ring_moved=None)) == (
+        "the refined ring round the hole reaches the plate's sides, so no wider ring could check it")
 
 
 # ------------------------------------------------------------------------------------------------------------- the series
@@ -375,6 +376,46 @@ def test_on_elements_large_against_the_hole_the_ring_check_finds_the_error_the_r
     summary["hole_study"] = hole_summary(study)
     said = " ".join(result_sentences(fact_sheet(summary, {}, "mm-N-MPa", LABELS)))
     assert "; its refined ring widened from 2 to 4 hole radii, since a wider ring moved it, and one of 8 radii moved it 0.0" in said
+
+
+@needs_gmsh
+def test_on_the_products_own_elements_the_ring_check_holds_and_leaves_the_ring_and_the_answer_as_they_were(tmp_path):
+    """The check that must not fire (ADR-0030 amendment 15): the same coupon on the product's 2 mm elements. The series settles on 144
+    nodes and 27 rings as it did before the check; the check on 4 radii moves R 0.15 %, inside the mark, so the ring stays as built, no
+    series begins again, and the answer is the series' own, 0.31 % from the ring of 6 radii at the largest rows (R 3.4833)."""
+    spec = spec_of({**coupon_values(90.0), "element_size": 2.0}, tmp_path)
+    study = hs.settle(spec)
+    assert study["settled"] and study["ring"] == {"built": 2.0, "used": 2.0} and study["rows"]["ring"] == 2.0
+    assert [(e["nodes"], e["rings"]) for e in study["solves"]] == [(64, 12), (96, 18), (144, 27)]  # the series as before; the check is kept apart
+    (check,) = study["ring_checks"]
+    assert check["held"] and check["wider"] == 4.0 and abs(check["move"]) < hs.SETTLED
+    last = study["series"][-1]["factor"]
+    assert check["answer"] == last and abs(last - 3.48331) / 3.48331 < hs.SETTLED
+    summary = summary_of(hs.on_rows(spec, study["rows"]), tmp_path)
+    summary["hole_study"] = hole_summary(study)
+    said = " ".join(result_sentences(fact_sheet(summary, {}, "mm-N-MPa", LABELS)))
+    assert "; a refined ring round the hole of 4 radii, not 2, moved it 0.1545 %." in said  # the sheet keeps four figures
+
+
+@needs_gmsh
+def test_a_ring_that_reaches_a_narrow_strips_sides_is_not_checked_and_the_run_says_so_as_a_limit(tmp_path):
+    """A 16 mm strip with the 5 mm hole on 2 mm elements: the ringed square of 2 radii can widen only to 2.4 radii (a row of elements
+    inside each side), under a quarter more, so there is nothing beyond it to check (ADR-0030 amendment 15). The answer settles on its
+    rows, the ring is left as built, and the explanation and the QA check say that no wider ring could check it."""
+    from anisotropy_fea.qa import hole_check
+    spec = spec_of({**coupon_values(90.0), "width": 16.0, "element_size": 2.0}, tmp_path)
+    assert hs.widest_ring(spec) == pytest.approx(2.4)
+    study = hs.settle(spec)
+    assert study["settled"] and study["ring"] == {"built": 2.0, "used": 2.0}
+    assert study["ring_checks"] == [{"ring": 2.0, "wider": None, "held": True, "why": "the ring reaches the plate's side"}]
+    assert [(e["nodes"], e["rings"]) for e in study["solves"]] == [(64, 12), (96, 18), (144, 27), (216, 40)]  # no solve for a check
+    summary = summary_of(hs.on_rows(spec, study["rows"]), tmp_path)
+    summary["hole_study"] = hole_summary(study)
+    assert summary["hole_study"]["ring"] == {"built": 2.0, "used": 2.0, "checked": None, "moved": None, "held": True, "checks": 1}
+    said = " ".join(result_sentences(fact_sheet(summary, {}, "mm-N-MPa", LABELS)))
+    assert "; the refined ring round the hole reaches the plate's sides, so no wider ring could check it." in said
+    qa = hole_check(study)
+    assert qa["verdict"] == "pass" and qa["message"].endswith("Its refined ring reaches the plate's sides, so no wider ring could check it.")
 
 
 @needs_gmsh

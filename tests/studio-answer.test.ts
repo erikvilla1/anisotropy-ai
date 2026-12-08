@@ -219,7 +219,7 @@ test("an open-hole run says how it checked the refined ring round its hole, and 
   const kept = answerStat(studied(true, { built: 2, used: 2, checked: 4, moved: 0.0015, held: true, checks: 1 }), print)!;
   assert.match(kept.hole!, /within an estimated 0\.27 %; a refined ring round it of 4 radii, not 2, moved it 0\.15 %\.$/);
   const wide = answerStat(studied(true, { built: 2, used: 2, checked: null, moved: null, held: true, checks: 1 }), print)!;
-  assert.match(wide.hole!, /; the refined ring round it reaches the plate's sides\.$/);
+  assert.match(wide.hole!, /; the refined ring round it reaches the plate's sides, so no wider ring could check it\.$/);
   const moved = answerStat(studied(false, { built: 2, used: 16, checked: 32, moved: -0.011, held: false, checks: 3 }), print)!;
   assert.equal(moved.verdict, "Not known yet");
   assert.equal(moved.notKnown, "The mesh round the hole was refined until the answer settled (7 meshes, from 64 to 216 nodes round it), but a refined ring round it "

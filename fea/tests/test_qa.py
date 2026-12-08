@@ -110,7 +110,7 @@ def test_the_check_of_the_hole_says_how_its_ring_was_checked_and_warns_where_a_w
     unchecked = hole_check(ringed([{"ring": 2.0, "wider": 4.0, "held": None, "why": "the wider ring passes 40,000 elements"}], settled=False))
     assert unchecked["verdict"] == "warn" and "would pass the element limit (40,000 elements)" in unchecked["message"]
     plate = hole_check(ringed([{"ring": 5.0, "wider": None, "held": True, "why": "the ring reaches the plate's side"}], 5.0))
-    assert plate["message"].endswith("Its refined ring reaches the plate's sides.")
+    assert plate["message"].endswith("Its refined ring reaches the plate's sides, so no wider ring could check it.")
 
 
 def test_an_open_hole_coupons_rows_are_a_check_and_the_second_solver_says_it_compared_the_first_mesh():

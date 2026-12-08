@@ -151,7 +151,7 @@ export function holeRingWords(ring: HoleRing | undefined, print: (value: number)
   const moved = ring.moved === null ? "" : print(100 * Math.abs(ring.moved));
   if (ring.held === null) return `a refined ring round it of ${print(ring.checked ?? 0)} radii, to check the one of ${print(ring.used)}, would pass the element limit`;
   const widened = ring.built !== ring.used ? `its refined ring widened from ${print(ring.built)} to ${print(ring.used)} hole radii` : null;
-  if (ring.checked === null) return `${widened ? `${widened}, ` : ""}the refined ring round it reaches the plate's sides`;
+  if (ring.checked === null) return `${widened ? `${widened}, ` : ""}the refined ring round it reaches the plate's sides, so no wider ring could check it`;
   if (!ring.held) return `a refined ring round it of ${print(ring.checked)} radii, not ${print(ring.used)}, still moved it ${moved} %`;
   return widened ? `${widened}, since a wider ring moved it, and one of ${print(ring.checked)} radii moved it ${moved} %`
     : `a refined ring round it of ${print(ring.checked)} radii, not ${print(ring.used)}, moved it ${moved} %`;

@@ -207,7 +207,7 @@ def hole_check(hole: dict[str, Any] | None) -> dict[str, Any] | None:
                          f"but a refined ring of {last['wider']:g} hole radii, not {last['ring']:g}, still moved it {100 * abs(last['move']):.2g} %, past "
                          f"{100 * hole['mark']:g} %.{widened} An engineer should look at it before it is used.", evidence, basis)
         ring = (f" A refined ring of {last['wider']:g} hole radii, not {last['ring']:g}, moved it {100 * abs(last['move']):.2g} %." if last.get("wider")
-                else " Its refined ring reaches the plate's sides.")
+                else " Its refined ring reaches the plate's sides, so no wider ring could check it.")
     else:
         widened = ring = ""
     if hole["settled"]:
