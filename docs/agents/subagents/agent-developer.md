@@ -40,6 +40,7 @@ These are the product's agents, which run for customers. They are not the develo
 8. **The guards stay on.** The cost cap, the stage limit, the daily cap of model calls and the answer checks stay in force. A file from outside is read with none of the service's keys.
 9. **A customer's data does not improve the shared product.** Nothing of a customer's part or question goes into a bank, a prompt or a fixture.
 10. **Tests before the pull request**: the `api` and `mcp-server` suites and `npm test`, with their output.
+11. **The engineer asks and is told.** A kind of analysis is finished when a question in plain words gets one short answer with the value, the ply, the place on the part and the criterion, and the place marked on the model. The questions every kind answers: where it fails first and in which ply; by which criterion and its value there; where the largest stress is and how large; the margin and the load that fails it. A kind that cannot answer one of them has a gap to build, and its bank holds these questions. The engineer never searches a result to find what they asked for.
 
 ## How your work leaves
 

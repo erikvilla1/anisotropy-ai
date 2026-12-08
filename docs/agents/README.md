@@ -112,7 +112,20 @@ There are three ways, and the file is the same for each.
 
 They change through pull requests, like code. An agent may draft a new or changed one, and a person reviews and merges it. When the founder gives a rule that changes how a role works, the role's file changes in the same piece of work, so the file and the practice do not drift apart.
 
-A new role is added when a kind of work has its own rules and keeps recurring; a new loop when work passes between roles in a fixed order. Add the row to the tables above; `tests/agent-files.test.ts` fails if a file and its row do not match.
+### When to add what
+
+The work gives the signal. Nothing here is written by an agent unseen: a session proposes the new file in a pull request and a person merges it.
+
+| Add a | When | Who notices | Where it goes |
+| --- | --- | --- | --- |
+| Tool for the product's AI | The product's AI cannot do something a customer or a benchmark asks | The benchmark runner or the answer checker, through `loops/benchmark-to-general-fix.md` | The one tool list in the API, built by `agent-developer` |
+| Agent of the product | A field has its own tools and its own words, and the orchestrator needs to give it a stage | `agent-developer` | `api/specialists/` (ADR-0185) |
+| Skill | The same procedure of several steps is explained or done by hand a third time, or a mistake repeats because the procedure was never written | Any session, at the end of a piece of work | `skills/<name>/SKILL.md` |
+| Role | A kind of work keeps recurring, has its own rules, and should not share a session with another role (the examiner and the one who fixes, for example) or needs another model or effort | The founder, or whoever starts the sessions | `subagents/<name>.md` and its rows above |
+| Loop | Work passes between the same roles in the same order more than once | Whoever sees the hand-offs repeat | `loops/<name>.md` and its row above |
+| Plugin | A set of skills and roles must be shared across several repositories or teams | Not needed while there is one repository | Outside this folder |
+
+Add the row to the tables above; `tests/agent-files.test.ts` fails if a file and its row do not match.
 
 ## What does not live here
 

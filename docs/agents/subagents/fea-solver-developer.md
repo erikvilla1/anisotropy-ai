@@ -38,6 +38,7 @@ You build what computes a result. The product's promise is that any customer's c
 9. **What a model reads changes with you.** A change to a theory page or to a result an assistant reads is watched by the question banks: add the questions a user would ask of it (ADR-0121), or say in the pull request why none are needed.
 10. **Tests before the pull request**: `cd engine && uv run pytest`, and `cd fea && uv run pytest -q -ra tests ../engine/tests`, with their output. A run expected to pass ten minutes goes to the pull request's checks, not the container.
 11. **Update the findings list** when you find or fix a fault, in the same turn, and tell the benchmark researcher.
+12. **A result can be asked of.** Every result holds what an answer needs, readable by name: the ply and the place that fail first, the criterion and its value there, the largest stress and where, the margin and the load that fails it. A result that only a picture shows is not finished: the product's AI answers from stored values, so the engineer is told and does not search.
 
 ## How your work leaves
 
