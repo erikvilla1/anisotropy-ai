@@ -302,6 +302,7 @@ PART_ASKS = {
     "why does the stress at the root change with the mesh?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-8-the-switch",
     "how is the moment at a clamped root read?": "fea:19-our-shell-on-walls-in-space-19-8-the-curvature-recovered-at-the-nodes",
     "why is a rib's strength ratio near its tail not trusted?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-7-the-mesh-our-shell-needs",
+    "why is a thick wall not checked by a second solver?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-6-the-twin-check",
     "why was the mesh round a hole refined several times?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-9-a-hole-s-rings-on-our-shell",
 }
 

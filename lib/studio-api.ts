@@ -3,6 +3,7 @@
  * the browser draws what the fea package wrote and computes nothing (ADR-0001).
  */
 import type { RepairAnswer, RepairBond, RepairDescription, RepairPliesJob, RepairShape, RepairSolve } from "./repair";
+import type { JointAnswer, JointTable } from "./joint";
 import type { RepairChange, RepairChangePreview, RepairSweep, RepairSweepAnswer } from "./repair-chat";
 import type { WingAnswer, WingDescription, WingFeCheck, WingShape } from "./wing";
 import type { PartRepair, PartRepairAsk, PartRepairJob } from "./part-repair";
@@ -935,6 +936,16 @@ export async function analyzeRepair(apiBaseUrl: string, request: { repair: Repai
     throw unreadable("the repair calculation: not a repair's answer");
   }
   return payload as unknown as RepairAnswer;
+}
+
+/** A bonded joint worked by hand (ADR-0184): the engine reads the table by its own rules and answers each adhesive under the load and at
+ * its elastic limit load, in milliseconds. A table it refuses is refused in its words. */
+export async function analyzeJoint(apiBaseUrl: string, request: { joint: JointTable } | { toml: string }, signal?: AbortSignal): Promise<JointAnswer> {
+  const payload = await call(`${base(apiBaseUrl)}/v1/joints/analyze`, { method: "POST", headers, body: JSON.stringify(request), signal }, "the joint calculation");
+  if (!isObject(payload) || !isObject(payload.joint) || !isObject(payload.report) || !Array.isArray(payload.report.adhesives) || !isObject(payload.report.units)) {
+    throw unreadable("the joint calculation: not a joint's answer");
+  }
+  return payload as unknown as JointAnswer;
 }
 
 /** A repair's slice solved in CalculiX (ADR-0132, ADR-0135): a few seconds, waited for. The engine reads the description first, so a

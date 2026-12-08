@@ -350,6 +350,8 @@ class Solved:
     displacements: np.ndarray
     points: Points
     answer: dict
+    shear_share: float | None = None  # our shell's: the energy stored in shear through the thickness over that in bending, the part's
+    wall_shear_shares: dict[str, float | None] = field(default_factory=dict)  # and each wall's (`part_shell.shear_shares`)
 
 
 def answering_shell(part_map: dict) -> str:
