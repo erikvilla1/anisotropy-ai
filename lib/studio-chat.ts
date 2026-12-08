@@ -83,7 +83,9 @@ export function missingIn(step: ChatStep, form: StudioForm, simple = false): str
     case "test": return need(["test", ...((standardOf(form)?.variant_words.length ?? 0) > 0 ? ["specimen"] : [])]);
     case "material":
       if (isIsotropic(form)) return need(["thickness", "own_name", "own_E", "own_nu", "own_source"]); // a plastic: one material, no plies (ADR-0075)
-      return filled(form, "library") ? [] : need(["own_name", "own_E1", "own_E2", "own_G12", "own_nu12", "own_source"]);
+      if (filled(form, "library")) return [];
+      // the tension screen's package names and sources an own material given by its constants alone (ADR-0090 amendment 3); the full form asks
+      return need(simple ? ["own_E1", "own_E2", "own_G12", "own_nu12"] : ["own_name", "own_E1", "own_E2", "own_G12", "own_nu12", "own_source"]);
     case "shear": return isIsotropic(form) ? [] : need(["G13", "G23"]);
     case "layup": return isIsotropic(form) ? [] : [...need(["ply_1", "symmetric"]), ...(libraryThickness(form) === null ? need(["ply_thickness"]) : [])];
     case "geometry": {
