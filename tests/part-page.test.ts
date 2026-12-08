@@ -207,6 +207,28 @@ test("a ratio read at a hole's edge says so, and a part solved as one layer in i
   for (const line of [words.basis, words.walls[0].where, lowest.more[0]]) assert.deepEqual(bannedIn(line), [], line);
 });
 
+test("a wall solved as shells with plies at an angle says beside its holes and free edges each ply's stress can differ, and the verdict stands (ADR-0169 amendment 7)", () => {
+  // The skin panel quasi-isotropic, clamped at both ends and pressed, so solved as shells: its answer from the solve itself
+  // (fea/tests/part_library.py), its lowest ratio away from where the sentence speaks of.
+  const pressed = JSON.parse(readFileSync("tests/fixtures/part-page/skin-panel-edge-plies.json", "utf8")).pressed;
+  const map = mapOf(PANEL);
+  const before = resultOf(PANEL);
+  assert.equal(resultWords(before, map).edges, null, "a result solved before the sentence says nothing of it");
+  const result: PartResult = { ...before, mesh: pressed.mesh, walls: pressed.walls, checks: pressed.checks, edge_plies: pressed.edge_plies };
+  const words = resultWords(result, map);
+  assert.equal(words.edges?.line, "W1 has plies at angles other than 0 and 90 degrees, and beside its holes and free edges each ply's stress "
+    + "comes from a shell model that lets those plies move against each other through the thickness: it can differ from laminate theory by a tenth or more.");
+  assert.deepEqual(words.edges?.walls, ["W1"]);
+  assert.equal(partVerdict(result, map).lead, "Holds.", "it names no direction, so the verdict is left as it is");
+  const lowest = partPlanAnswer("Which wall has the lowest strength ratio?", result, map);
+  assert.equal(lowest.more[0], words.edges?.line, "said first, before the ratio");
+  const holds = partPlanAnswer("Does it hold?", result, map);
+  assert.match(holds.heading ?? "", /^Yes: the lowest strength ratio is 6\.74, on W1/);
+  assert.equal(holds.more[0], words.edges?.line);
+  assert.doesNotMatch(words.edges?.line ?? "", /\b(low|high|safe|unsafe|conservative)\b/i, "no direction");
+  assert.deepEqual(bannedIn(words.edges?.line ?? ""), [], "no tool named");
+});
+
 test("the setup is listed read-only: each region's walls and layup, each support, each load, the criterion as checked", () => {
   const approval = planner("part-approve");
   const rows = setupRows(approval.setup as PartSetup, approval.check.check);
