@@ -1,8 +1,8 @@
 # ADR-0047: A read-only subagent peer-reviews each generated document before it is sent, defined in the docs vault beside the skills
 
-- Status: Proposed; the development roles are subagent files too, with the loops between them beside them, since amendment 2
+- Status: Proposed; the development roles are subagent files too, with the loops between them beside them, since amendment 2; the developer roles carry the rule that an engineer asks and is told, since amendment 3
 - Date: 2026-10-25
-- Decided by: Founder, 2026-10-25 ("ok let's do it", on the plan "a read-only peer-review subagent for the coupon package PDF") and 2026-12-08 ("we should definilty have a good docuemntation structure for the agents, loops, skills, instructions", on amendment 2) | Drafted by: Claude Code
+- Decided by: Founder, 2026-10-25 ("ok let's do it", on the plan "a read-only peer-review subagent for the coupon package PDF") and 2026-12-08 ("we should definilty have a good docuemntation structure for the agents, loops, skills, instructions", on amendment 2) and 2026-12-08 ("it needs to solve the question ... in our software it is fast, easy and accurate it just tells you what you want", on amendment 3) | Drafted by: Claude Code
 - Related: `docs/agents/subagents/document-reviewer.md`, `scripts/link-agent-dirs.ps1`, [ADR-0023](ADR-0023-agent-skills-in-the-docs-vault.md), [ADR-0041](ADR-0041-one-document-per-coupon-in-chapters.md), [ADR-0043](ADR-0043-coupon-audit-scored-by-a-fixed-rubric-delivered-as-one-package-folder.md), [ADR-0001](ADR-0001-deterministic-engine.md), [ADR-0039](ADR-0039-case-pages-attempt-history-and-one-index.md)
 - Area: process
 
@@ -89,3 +89,23 @@ Option 1.
 - Whether the roles work better from these files than from briefs: no evidence yet.
 
 **How we will know it was wrong.** A session given a role still has to be told its rules in its brief. A role's file and what its sessions do drift apart within a month. A fix written for one benchmark reaches `main` past the roles and the test.
+
+## Amendment 3, 2026-12-08 (the developer roles carry the rule that an engineer asks and is told; the map says when to add what; asked for by the founder)
+
+**Context.** The same day as amendment 2 the founder asked two things of the roles. First, how anyone knows when to add a tool, an agent, a skill, a role, a loop or a plugin, and who decides. Second, on the product: in other analysis programs he has to work the result tools to find where a ply fails, what a criterion's value is or where the largest stress is, and of ours he said "it needs to solve the question ... in our software it is fast, easy and accurate it just tells you what you want". No role's file said that an analysis is unfinished while the engineer still has to search its result.
+
+**Options.**
+
+1. Leave both as things said in a conversation. Rejected: the next session does not have the conversation.
+2. Put the rule in `AGENTS.md` for everyone. Rejected for now: it binds the two roles that build what answers, and a rule every session reads but two can act on is noise for the rest.
+3. Put the rule in the two developer roles that build what an answer is made of, and the "when to add what" table in the map. Chosen.
+
+**Decision.** Option 3.
+
+- `docs/agents/subagents/agent-developer.md` rule 11, "The engineer asks and is told": a kind of analysis is finished when a question in plain words gets one short answer with the value, the ply, the place on the part and the criterion, and the place marked on the model. It names the questions every kind answers: where it fails first and in which ply; by which criterion and its value there; where the largest stress is and how large; the margin and the load that fails it. A kind that cannot answer one has a gap to build, and its bank holds these questions.
+- `docs/agents/subagents/fea-solver-developer.md` rule 12, "A result can be asked of": every result holds those values readable by name, so the product's AI answers from stored values. A result that only a picture shows is not finished.
+- `docs/agents/README.md`, "When to add what": one row each for a tool, an agent of the product, a skill, a role, a loop and a plugin, with when, who notices and where it goes. A session proposes the file in a pull request and a person merges it; no agent adds one unseen.
+
+**Evidence.** `npx tsx --test tests/agent-files.test.ts`: 6 pass, 0 fail, with the two rules and the table in place (2026-12-08). No evidence yet that the rule changes what is built: the first work under it, the fixed set of questions for every kind of analysis, started the same day and has reported nothing.
+
+**How we will know it was wrong.** A kind of analysis ships and its bank holds none of the four questions. Or the questions are in the banks and an engineer still opens a result view to find the ply that fails. Then the rule is words without a check, and it becomes a test that every kind's bank holds them.
