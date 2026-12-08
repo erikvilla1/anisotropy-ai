@@ -42,13 +42,17 @@ from anisotropy_engine.repair import far_field
 from .bond_solver import FACTOR, element_strains, point_gradients, point_stresses, solid_stiffness, stress_stiffness
 from .repair_bond import end_forces, width_forces
 from .repair_model import (
-    SliceAnswer, SliceModel, SliceModelError, SliceResults, _stress_in_slice_axes, grip_nodes, held_nodes, slice_answer,
+    SliceAnswer, SliceModel, SliceModelError, SliceResults, _stress_in_slice_axes, element_kinds, gauge_row, grip_nodes, held_nodes,
+    slice_answer,
 )
 
 PLANE = [0, 2, 4]  # of a stiffness's six rows (xx, yy, zz, yz, xz, xy): along the load, through the thickness, the shear between
 LIMIT_TOLERANCE = 1e-5  # of the strength: how near a stress must come to it for its load to be found
 LIMIT_SOLVES = 12  # the most solves the search for one load may take
 SOLVER = "anisotropy_fea.bond_solver, stiffened by the pull"
+# The gauge's strains its chord modulus is taken between (ADR-0196): the range ASTM D3039 sets for a tensile chord modulus,
+# 1,000 to 3,000 microstrain (UNVERIFIED against the standard's own text, which this container could not reach).
+GAUGE_CHORD = (0.001, 0.003)
 
 
 @dataclass
@@ -147,14 +151,18 @@ def gripped_slice(model: SliceModel) -> GrippedSlice:
 
 
 def _found(gripped: GrippedSlice, value, start: float, criterion: str) -> float | None:
-    """The load at which value(answer) reaches 1, from a first guess: each next guess moves the load's logarithm by the
-    logarithm still missing over the slope of the last two guesses (1 at first, as if the stresses grew with the load).
-    value returns None where nothing reaches the strength."""
+    """The load at which value(answer) reaches 1, from a first guess (`_reached`); value returns None where nothing reaches the
+    strength."""
+    return _reached(lambda load: value(slice_answer(*gripped.results(load), criterion)), start)
+
+
+def _reached(value, start: float) -> float | None:
+    """The load at which value(load) reaches 1, from a first guess: each next guess moves the load's logarithm by the
+    logarithm still missing over the slope of the last two guesses (1 at first, as if the stresses grew with the load)."""
     loads, logs = [], []
     load = float(start)
     for _ in range(LIMIT_SOLVES):
-        model, results = gripped.results(load)
-        now = value(slice_answer(model, results, criterion))
+        now = value(load)
         if now is None or not now > 0:
             return None
         if abs(math.log(now)) < LIMIT_TOLERANCE:
@@ -165,7 +173,7 @@ def _found(gripped: GrippedSlice, value, start: float, criterion: str) -> float 
         if not slope > 0.05:
             slope = 1.0
         load = math.exp(loads[-1] + logs[-1] / slope)
-    raise RuntimeError(f"The load at which a stress of the gripped strip reaches its strength was not found in {LIMIT_SOLVES} solves")
+    raise RuntimeError(f"The load at which the gripped strip reaches what was asked was not found in {LIMIT_SOLVES} solves")
 
 
 def gripped_limits(gripped: GrippedSlice, answer: SliceAnswer) -> dict:
@@ -195,22 +203,52 @@ def gripped_limits(gripped: GrippedSlice, answer: SliceAnswer) -> dict:
     return found
 
 
+def gauge_reading(gripped: GrippedSlice, displacement: np.ndarray) -> dict:
+    """A gripped strip's gauge as its test reads it (ADR-0196), in SI: the strain over the gauge's length under the model's load,
+    and the chord modulus, the change of the load over the laminate's thickness between the loads at which the gauge reads the
+    two strains of `GAUGE_CHORD` over the change of strain, each load found by solving again (the strain does not grow in
+    proportion to the load)."""
+    model = gripped.model
+    repair = model.repair
+    row = gauge_row(model.nodes_m, model.elements, element_kinds(model.mesh), repair.gauge_length_m, repair.gauge_face)
+    strain = float(row @ displacement.reshape(-1)) / repair.gauge_length_m
+    if not strain > 0:
+        raise SliceModelError(f"The gauge on the {repair.gauge_face} face shortens under the pull ({strain:.3g}): a chord modulus is read "
+                              "where the gauge stretches")
+    loads = []
+    for target in GAUGE_CHORD:
+        def value(load: float, target: float = target) -> float:
+            return target / (float(row @ gripped.displacement(load)) / repair.gauge_length_m)
+
+        loads.append(_reached(value, gripped.load * target / strain))
+    thickness = repair.thickness_m
+    return {"length": repair.gauge_length_m, "face": repair.gauge_face, "strain": strain, "from": GAUGE_CHORD[0], "to": GAUGE_CHORD[1],
+            "modulus": (loads[1] - loads[0]) / thickness / (GAUGE_CHORD[1] - GAUGE_CHORD[0]), "thickness": thickness, "loads": loads}
+
+
 def gripped_answer(model: SliceModel, criterion: str = "max_stress") -> tuple[SliceAnswer, GrippedSlice]:
     """A gripped strip's slice solved by our own elements under the model's load, read as the elastic solve's answer is
-    (`slice_answer`), with the three limit loads found by solving again."""
+    (`slice_answer`), with the three limit loads found by solving again and, when the strip states a gauge, its reading."""
     started = time.perf_counter()
     gripped = gripped_slice(model)
     at, results = gripped.results(gripped.load)
     answer = slice_answer(at, results, criterion)
     limits = gripped_limits(gripped, answer)
-    return replace(answer, results=replace(answer.results, seconds=time.perf_counter() - started), found_limits=limits), gripped
+    gauge = None if model.repair.gauge_length_m is None else gauge_reading(gripped, results.displacement)
+    return replace(answer, results=replace(answer.results, seconds=time.perf_counter() - started), found_limits=limits, gauge=gauge), gripped
 
 
 def twin_differences(ours: SliceAnswer, twin: SliceAnswer) -> dict:
     """How far CalculiX's large-rotation solve is from ours, each as a fraction of ours: the largest bondline shear, the
-    largest peel stress and the deflection at the repair's middle."""
+    largest peel stress and the deflection at the repair's middle, and, when the strip states a gauge, the strain it reads
+    (ADR-0196), read from CalculiX's printed movements by the same row."""
     def apart(a: float, b: float) -> float:
         return abs(b - a) / abs(a) if a else (0.0 if b == a else math.inf)
 
-    return {"peak_shear": apart(ours.peak_shear.value_pa, twin.peak_shear.value_pa), "peak_peel": apart(ours.peak_peel.value_pa, twin.peak_peel.value_pa),
-            "deflection": apart(ours.deflection_m, twin.deflection_m)}
+    found = {"peak_shear": apart(ours.peak_shear.value_pa, twin.peak_shear.value_pa), "peak_peel": apart(ours.peak_peel.value_pa, twin.peak_peel.value_pa),
+             "deflection": apart(ours.deflection_m, twin.deflection_m)}
+    if ours.gauge is not None and twin.results.displacement is not None:
+        model, repair = twin.model, twin.model.repair
+        row = gauge_row(model.nodes_m, model.elements, element_kinds(model.mesh), repair.gauge_length_m, repair.gauge_face)
+        found["gauge"] = apart(ours.gauge["strain"], float(row @ twin.results.displacement.reshape(-1)) / repair.gauge_length_m)
+    return found

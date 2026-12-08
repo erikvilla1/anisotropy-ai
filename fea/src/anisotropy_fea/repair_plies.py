@@ -39,8 +39,8 @@ from anisotropy_engine.units import UNIT_SYSTEMS
 
 from .bond_solver import BondError, BondModel, point_gradients
 from .ply_damage import Held, Holder, PlyDamage
-from .repair_bond import BondRunError, RepairBondModel, build_bond_model, check_far_field, unit_system
-from .repair_model import MOST_ELEMENTS, across
+from .repair_bond import BondRunError, RepairBondModel, build_bond_model, check_far_field, gauge_words, unit_system
+from .repair_model import MOST_ELEMENTS, across, strip_width
 from .repair_shape import MM, REFUSED, ShapeError, read_repair_file
 
 REPORT = "repair-plies.json"
@@ -192,6 +192,7 @@ class PliesState:
     fibre_tension: np.ndarray
     fibre_compression: np.ndarray
     matrix: np.ndarray
+    gauge_strain: float | None = None  # what a gripped strip's gauge reads (ADR-0196)
 
 
 @dataclass(frozen=True)
@@ -235,7 +236,7 @@ def _state(built: RepairPliesModel, held: Held) -> PliesState:
     fibre_t, fibre_c, matrix = held.damage.plies
     return PliesState(float(held.load), float(built.built.end_load @ held.displacement),
                       float(weight[(bond > 0) & (bond < 1)].sum()), float(weight[bond >= 1].sum()),
-                      fibre_t.copy(), fibre_c.copy(), matrix.copy())
+                      fibre_t.copy(), fibre_c.copy(), matrix.copy(), built.built.gauge_strain(held.displacement))
 
 
 def _forces_along(built: RepairPliesModel, held: Held) -> np.ndarray:
@@ -378,18 +379,22 @@ def plies_report(answer: PliesAnswer, units: str, study: list[PliesAnswer] | Non
         "model": {"elements": len(built.model.elements), "pairs": len(built.model.weight), "element_size": answer.built.element_size_m * length,
                   "fine_size": built.built.fine_m * length, "bond_length": float(built.model.weight.sum()) * length,
                   "longest_element": longest_element(repair) * length, "solves": answer.solves, "seconds": answer.seconds,
-                  "width": across(repair)} | ({"hold": "ends"} if built.built.hold == "ends" else {}),
+                  "width": across(repair)} | ({"hold": "ends"} if built.built.hold == "ends" else {}) | gauge_words(repair, units)
+                 | strip_width(repair, units),
         "onset": {"load": answer.onset * force, "what": answer.onset_words, "crack": answer.onset_crack,
                   "place": None if answer.onset_place is None else {**answer.onset_place, "r": answer.onset_place["r"] * length}},
         "load": {"held": state.load * force, "not_held": None if answer.not_held is None else answer.not_held * force, "spread": answer.spread,
-                 "why": answer.why, "end_movement": state.end_movement_m * length},
+                 "why": answer.why, "end_movement": state.end_movement_m * length}
+                | ({} if state.gauge_strain is None else {"gauge_strain": state.gauge_strain,
+                                                           "nominal_stress": state.load / repair.thickness_m / system["stress"][0]}),
         "ended": answer.ended,
         "failed": what_failed(answer, units),
         "at_held": {"bond": {key: value * length for key, value in table["bond"].items()}, "elements": table["elements"],
                     "plies": [{**row, "worst": {**row["worst"], "r": row["worst"]["r"] * length}} for row in table["plies"]]},
         "levels": [{"load": one.load * force, "end_movement": one.end_movement_m * length, "bond_parted": one.parted_m * length,
                     "bond_softening": one.softening_m * length, "matrix_cracked": int((one.matrix > 0).sum()),
-                    "fibre_broken": int((one.fibre_tension > 0).sum())} for one in answer.levels],
+                    "fibre_broken": int((one.fibre_tension > 0).sum())} | ({} if one.gauge_strain is None else {"gauge_strain": one.gauge_strain})
+                   for one in answer.levels],
         "checks": {"equilibrium": answer.equilibrium_error},
     }
     if study:

@@ -645,6 +645,22 @@ with $`\bar u_z`$ the mean of the two faces' movements across the bondline, its 
 
 <!-- code: grip_nodes, stress_stiffness, point_gradients, point_stresses, flat_stress, gripped_slice, along_load, laminate_strain, gripped_limits, gripped_answer, twin_differences, bondline_turn -->
 
+**A gripped strip read as its test reads it.** A coupon's test reads the strain over a gauge on one of its faces, an extensometer's or a strain gauge's, and gives the load over the laminate's cross-section against it (ADR-0196). A gripped strip may state a gauge of length $`L_g`$, centred on the repair, on its back face (the laminate's bottom) or its front (the highest solid there that is not adhesive). The middle is a plane of symmetry, so the gauge's two ends move apart by twice the movement along the load at $`r = L_g/2`$ on that face, read on the element's edge there by its three nodes' quadratic shapes $`N(\xi) = (\xi(\xi-1)/2,\ 1-\xi^2,\ \xi(\xi+1)/2)`$:
+
+```math
+\varepsilon_g = \frac{2}{L_g} \sum_{i=1}^{3} N_i(\xi)\, u_{x,i} ,
+```
+
+one row times the movements (computed by `gauge_row`). The modulus a test reads is a chord between two of the gauge's strains, $`\varepsilon_1 = 0.1\,\%`$ and $`\varepsilon_2 = 0.3\,\%`$ (the range ASTM D3039 gives a tensile chord modulus, UNVERIFIED against the standard's own text), the load per unit width $`N`$ over the laminate's thickness $`h`$:
+
+```math
+E_{\text{chord}} = \frac{(N_2 - N_1)/h}{\varepsilon_2 - \varepsilon_1} ,
+```
+
+each $`N_k`$ the load at which the gauge reads $`\varepsilon_k`$, found by solving again as a limit load is, since the pull straightens the strip and the strain does not grow in proportion to the load (computed by `gauge_reading`). On the example made a strip 26 mm wide, its 50 mm gauge reads 0.1117 % on the back face and 0.1042 % on the front under 100 N/mm, chord moduli 63,150 and 63,700 MPa; CalculiX's large-rotation solve reads the same strain from its own movements within 0.07 % on either face. The bond's and the plies' runs read the same row on their own movements at every state they hold (`RepairBondModel.gauge_strain`), within 0.6 % of the slice's while the bond is whole (its adhesive pairs against the slice's solids), so their load against the gauge's strain is the curve a test draws.
+
+<!-- code: gauge_row, gauge_reading -->
+
 ## 12. A repair's bond followed to failure (`repair_bond.py`)
 
 The slice of Section 11 is elastic, and stops where the adhesive first reaches a strength. Here the same slice is solved with a bond that softens and parts, along its whole load path, by a plane solver of this package (`bond_solver.py`; ADR-0140). The answer is the load at which the bond first softens and the load at which it lets go in this model. Every ply stays elastic, so neither is the repair's strength.

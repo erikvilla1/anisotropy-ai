@@ -61,6 +61,9 @@ PATCH_SHAPES = ("round", "strip")
 # between them, as a coupon is in a test machine. Only a strip may be gripped: a round repair's panel would bend in
 # three dimensions, which the slice through its middle cannot follow.
 PANEL_HOLDS = ("flat", "ends")
+# The face a gauge on a gripped strip reads (ADR-0196): the laminate's back face, or the front, the repair's own side, where
+# it reads whatever lies on top there (the laminate, the patch or a cover ply).
+GAUGE_FACES = ("back", "front")
 
 
 class RepairError(ValueError):
@@ -180,7 +183,8 @@ class Repair:
     top over a hole); `patch_overlap_m` belongs to the external kind. `patch_shape` is "round" or "strip": a strip runs across
     the panel's whole width, a flush one cut straight across it (ADR-0131 amendment 4), an external one bonded over a round hole.
     `panel_held` is "flat" (held flat on its back face) or "ends" (gripped at its two ends, free to bend between them, ADR-0195):
-    the panel's length is then its length free between the grips."""
+    the panel's length is then its length free between the grips. A gripped strip may state a gauge (ADR-0196), as its test
+    reads it: `gauge_length_m` long, centred on the repair, on the `gauge_face` ("back" or "front")."""
 
     parent_material: RepairMaterial
     parent_angles: tuple[float, ...]
@@ -201,6 +205,8 @@ class Repair:
     step_lengths_m: tuple[float, ...] = field(default=())  # one for each ledge, from the widest step inward, when they differ
     cover_material: RepairMaterial | None = None  # the cover plies' own material; the patch's unless said
     panel_held: str = "flat"
+    gauge_length_m: float | None = None
+    gauge_face: str = "back"
 
     def __post_init__(self) -> None:
         set_ = lambda name, value: object.__setattr__(self, name, value)  # noqa: E731
@@ -227,6 +233,7 @@ class Repair:
         if self.panel_held == "ends" and self.patch_shape != "strip":
             raise RepairError("Only a strip can be gripped at its ends and free to bend: a round repair's panel bends in three dimensions, "
                               "which the slice through its middle cannot follow. Make the repair a strip, or hold the panel flat")
+        self._gauge(set_)
         if self.kind == "external":
             self._external(set_)
             return
@@ -269,6 +276,20 @@ class Repair:
         if self.patch_shape == "round" and reach >= min(self.panel_length_m, self.panel_width_m):
             raise RepairError(f"The repair is {reach:g} m across, so the panel must be longer and wider than that "
                               f"(it is {self.panel_length_m:g} m by {self.panel_width_m:g} m)")
+
+    def _gauge(self, set_) -> None:
+        """A gauge reads a strip gripped at its ends, as a coupon's test reads it (ADR-0196): centred on the repair, shorter than the
+        length free between the grips, on one of the two faces."""
+        if self.gauge_face not in GAUGE_FACES:
+            raise RepairError(f"The gauge is on one of the faces {', '.join(GAUGE_FACES)}, got {self.gauge_face!r}")
+        if self.gauge_length_m is None:
+            return
+        set_("gauge_length_m", _positive(self.gauge_length_m, "The gauge's length"))
+        if self.panel_held != "ends":
+            raise RepairError("A gauge reads a strip gripped at its ends, as its test does: grip the strip at its ends, or leave the gauge out")
+        if self.gauge_length_m >= self.panel_length_m:
+            raise RepairError(f"The gauge must be shorter than the length free between the grips: it is {self.gauge_length_m:g} m long, "
+                              f"and the panel {self.panel_length_m:g} m")
 
     def _step_lengths(self, set_) -> None:
         """The ledges' own lengths, when they are listed: one for each ledge, the steps less one, from the widest step inward,

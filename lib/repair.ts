@@ -98,6 +98,17 @@ export const PANEL_HOLDS: readonly { id: "flat" | "ends"; label: string; detail:
 export function panelHeld(repair: RepairDescription): "flat" | "ends" {
   return valueAt(repair, "panel.held") === "ends" ? "ends" : "flat";
 }
+/** A gauge on a strip gripped at its ends (ADR-0196), centred on the repair, as the strip's test reads it: its length and the face it
+ * reads, the back (the laminate's own face) unless said. */
+export const GAUGE_FIELD: RepairField = { path: "panel.gauge", label: "Gauge length", unit: "length", optional: true,
+  hint: "An extensometer's or a strain gauge's length, centred on the repair. With it the solve reads the strain over it and the modulus a test reads." };
+export const GAUGE_FACES: readonly { id: "back" | "front"; label: string }[] = [
+  { id: "back", label: "On the back face, the laminate's own" }, { id: "front", label: "On the front face, the repair's side" },
+];
+export function panelGauge(repair: RepairDescription): { length: number | null; face: "back" | "front" } {
+  const length = valueAt(repair, "panel.gauge");
+  return { length: typeof length === "number" ? length : null, face: valueAt(repair, "panel.gauge_face") === "front" ? "front" : "back" };
+}
 export const PANEL_FIELDS: readonly RepairField[] = [
   { path: "panel.length", label: "Panel length", unit: "length", hint: "Along the load." },
   { path: "panel.width", label: "Panel width", unit: "length" },
@@ -290,7 +301,8 @@ export function statedGroups(repair: RepairDescription): { title: string; rows: 
       ...(kind === "external" && typeof valueAt(repair, "patch.shape") === "string" ? [["Shape", String(valueAt(repair, "patch.shape"))] as [string, string]] : [])] },
     ...(kind === "flush" && valueAt(repair, "cover.layup") !== undefined ? [{ title: "Cover plies", rows: [...materialRows(repair, "cover", units), ...rows(COVER_FIELDS)] }] : []),
     { title: "Adhesive", rows: rows(ADHESIVE_FIELDS) },
-    { title: "Panel and load", rows: rows(PANEL_FIELDS) },
+    { title: "Panel and load", rows: [...rows(PANEL_FIELDS), ...rows([GAUGE_FIELD]),
+      ...(panelGauge(repair).length !== null ? [["Gauge on", `the ${panelGauge(repair).face} face`] as [string, string]] : [])] },
   ];
   return groups.filter((g) => g.rows.length > 0);
 }
@@ -333,12 +345,16 @@ export type SlicePly = { name: string; kind: RegionKind; angle: number; strength
 export type SliceReport = {
   units: { length: string; stress: string; force: string }; load: number;
   model: { solver: string; element: string; elements: number; nodes: number; equations: number | null; seconds: number; element_size: number; fine_size: number;
-    hold: string; cut_faces: "open" | "bonded"; width?: "far_field" | "free" };
+    hold: string; cut_faces: "open" | "bonded"; width?: "far_field" | "free"; strip_width?: number };
   checks: { equilibrium: number; far_field: number };
   /** A strip gripped at its ends (ADR-0195): how far the repair's middle moves through the thickness, towards the patch's side positive,
    * and, when the second solve was run beside ours, how far it is from ours on the two peaks and the deflection, each a fraction. */
   deflection?: number;
-  twin?: { peak_shear: number; peak_peel: number; deflection: number; solver: string; seconds: number };
+  twin?: { peak_shear: number; peak_peel: number; deflection: number; gauge?: number; solver: string; seconds: number };
+  /** A gripped strip's gauge (ADR-0196): the strain it reads under this load, and the chord modulus between two of its strains, the
+   * load over the laminate's thickness, with the two loads it is found at. */
+  gauge?: { length: number; face: "back" | "front"; strain: number; modulus: number; modulus_unit: string; from: number; to: number; thickness: number;
+    loads: number[] };
   bond: { peak_shear: SlicePeak; peak_peel: SlicePeak; mean_over: number;
     lines: { name: string; step: number | null; r: number[]; shear: number[]; peel: number[] }[];
     cut_faces: { name: string; step: number | null; normal: number; shear: number }[] };
@@ -355,13 +371,16 @@ export type BondRunLine = { name: string; step: number | null; r: number[]; shea
   length: number; softening_length: number; parted_length: number };
 /** A state of a followed bond: the load per unit width, how far the panel's end has moved, the energy spent in the bond, and how much
  * of the bond is softening and has parted (`damaged_length` is the two together: the bond past its strength). */
-export type BondRunState = { load: number; end_movement: number; spent: number; softening_length: number; parted_length: number; damaged_length: number };
+export type BondRunState = { load: number; end_movement: number; spent: number; softening_length: number; parted_length: number; damaged_length: number;
+  gauge_strain?: number };
+/** A gripped strip's gauge as a run states it (ADR-0196): its length and face, and the laminate's thickness a load is read over as a stress. */
+export type RunGauge = { length: number; face: "back" | "front"; thickness: number };
 /** A repair's bond followed until it lets go (ADR-0140), as `bond_report` gives it in the file's units. `let_go` is null when the run
  * ended before the load fell, and `ended` then says how ("gone", "steps", "stalled" or "time"). */
 export type BondReport = {
   units: { length: string; stress: string; force: string; energy: string; stiffness: string };
   model: { solver: string; element: string; elements: number; nodes: number; pairs: number; bond_length: number; element_size: number; fine_size: number;
-    seconds: number; states: number; solves: number; steps_cut: number; width?: "far_field" | "free"; hold?: "ends" };
+    seconds: number; states: number; solves: number; steps_cut: number; width?: "far_field" | "free"; hold?: "ends"; gauge?: RunGauge; strip_width?: number };
   law: { peel_stiffness: number; shear_stiffness: number; peel_strength: number; shear_strength: number; peel_energy: number; shear_energy: number;
     onset_opening: number; onset_slip: number; final_opening: number; final_slip: number };
   checks: { far_field: number; equilibrium: number };
@@ -372,7 +391,7 @@ export type BondReport = {
   ended: string;
   /** Every settled state of the path, from no load: the load, the movement of the panel's end, the length of bond past its strength and
    * the length parted. */
-  curve: { end_movement: number[]; load: number[]; damaged_length: number[]; parted_length: number[] };
+  curve: { end_movement: number[]; load: number[]; damaged_length: number[]; parted_length: number[]; gauge_strain?: number[] };
 };
 export type RepairBond = { run_id: string | null; headline: string; report: BondReport };
 /** Where an element of a ply is: the kind of part, the ply's number in it and its angle, and its distance from the repair's middle. */
@@ -384,13 +403,15 @@ export type PliesCrack = "fibre_tension" | "fibre_compression" | "matrix";
 export type PliesReport = {
   units: { system: string; length: string; force: string; stress: string };
   model: { elements: number; pairs: number; element_size: number; fine_size: number; bond_length: number; longest_element: number; solves: number; seconds: number;
-    width?: "far_field" | "free"; hold?: "ends" };
+    width?: "far_field" | "free"; hold?: "ends"; gauge?: RunGauge; strip_width?: number };
   onset: { load: number; what: string; crack?: "bond" | "fibre" | "matrix"; place?: PliesPlace | null };
-  load: { held: number; not_held: number | null; spread: number | null; why: string; end_movement: number };
+  load: { held: number; not_held: number | null; spread: number | null; why: string; end_movement: number;
+    /** With a gauge (ADR-0196): the strain it reads at the largest load held, and that load over the laminate's thickness. */
+    gauge_strain?: number; nominal_stress?: number };
   ended: string;
   at_held: { bond: { softening: number; parted: number; length: number }; elements: number;
     plies: { crack: PliesCrack; elements: number; through: number; worst: PliesPlace }[] };
-  levels: { load: number; end_movement: number; bond_parted: number; bond_softening: number; matrix_cracked: number; fibre_broken: number }[];
+  levels: { load: number; end_movement: number; bond_parted: number; bond_softening: number; matrix_cracked: number; fibre_broken: number; gauge_strain?: number }[];
   checks: { equilibrium: number };
 };
 /** A ply run as the analysis service has it (ADR-0141 amendment 1): a job, queued or running with its stage, then done with its
@@ -613,7 +634,7 @@ export function pliesModelWords(report: PliesReport): string {
  * the load moves on a finer mesh when a second run was made (`finer`, for the same repair). The load is never called the repair's
  * strength, and a run whose time came first says so. */
 export function pliesWords(report: PliesReport, finer: PliesReport | null = null): { headline: string; short: string; card: string; bracket: string;
-  softens: string; failed: string[]; gives: string; mesh: string } {
+  softens: string; failed: string[]; gives: string; mesh: string; gauge: string } {
   const force = unitText(report.units.force), length = unitText(report.units.length);
   const load = report.load, at = report.at_held, onset = report.onset;
   const open = load.not_held === null;
@@ -622,7 +643,13 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
     : report.ended === "levels" ? " The run reached its limit of loads tried before the two were brought nearer." : "";
   const bracket = open
     ? "The run reached the time it is given before it found a load the slice cannot hold: it holds this load, and how much more this run does not say. A shorter panel makes a model it finishes."
-    : `It holds ${shown(load.held)} ${force} and does not hold ${shown(load.not_held as number)} ${force}.${cut}`;
+    : `It holds ${shown(load.held)} ${force}${overStrip(load.held, report.model.strip_width, report.units)} and does not hold ${shown(load.not_held as number)} ${force}`
+      + `${overStrip(load.not_held as number, report.model.strip_width, report.units)}.${cut}`;
+  const g = report.model.gauge;
+  const gauge = g && load.gauge_strain !== undefined && load.nominal_stress !== undefined
+    ? `At the largest load held its ${shown(g.length)} ${length} gauge on the ${g.face} face reads ${shown(100 * load.gauge_strain, 4)} % strain, and the load over the `
+      + `laminate's ${shown(g.thickness, 4)} ${length} thickness is ${shown(load.nominal_stress)} ${unitText(report.units.stress)}.`
+    : "";
   const what = onset.crack === "matrix" && onset.place ? `a crack along the fibres in ${inSentence(plyName(onset.place))}, ${shown(onset.place.r)} ${length} from the middle`
     : onset.crack === "fibre" && onset.place ? `a break across the fibres in ${inSentence(plyName(onset.place))}, ${shown(onset.place.r)} ${length} from the middle`
       : "the bond";
@@ -649,7 +676,7 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
       + (moved > 0.02 ? " That is more than 2 %: read the load with it in mind." : "");
   }
   return {
-    headline, bracket, softens, failed, gives, mesh,
+    headline, bracket, softens, failed, gives, mesh, gauge,
     short: `${open ? bracket : `It does not carry ${shown(load.not_held as number)} ${force}.${cut}`} ${CARRIES_IS_NOT_THE_STRENGTH}`,
     card: open ? `it carries at least ${shown(load.held)} ${force} in this model; the run's time came before a load it cannot hold was found. Not the repair's strength.`
       : `it carries ${shown(load.held)} ${force} in this model and not ${shown(load.not_held as number)} ${force}. Not the repair's strength.`,
@@ -700,7 +727,9 @@ export function bondWords(report: BondReport): { headline: string; short: string
     short: `It first softens at ${shown(onset.load)} ${force}. ${LET_GO_IS_NOT_THE_STRENGTH}`,
     card: `it first softens at ${shown(onset.load)} ${force} and lets go at ${shown(fell.load)} ${force} in this model. Not the repair's strength.`,
     softens, onsetStress,
-    letsGo: `In this model the bond lets go at ${shown(fell.load)} ${force}: the load grows no further, and falls as the bond parts. The panel's end has then moved ${shown(fell.end_movement)} ${length}.`,
+    letsGo: `In this model the bond lets go at ${shown(fell.load)} ${force}${overStrip(fell.load, report.model.strip_width, u)}: the load grows no further, and falls as the bond parts. `
+      + `The panel's end has then moved ${shown(fell.end_movement)} ${length}`
+      + (report.model.gauge && fell.gauge_strain !== undefined ? `, and its ${shown(report.model.gauge.length)} ${length} gauge on the ${report.model.gauge.face} face reads ${shown(100 * fell.gauge_strain, 4)} % strain.` : "."),
     extent: `At that load ${shown(fell.softening_length)} ${length} of the bond's ${shown(report.model.bond_length)} ${length} is softening and ${parted}.`,
     after: none(last.parted_length) ? "" : `The run went on until the load had fallen to ${shown(last.load)} ${force}; by then ${shown(last.parted_length)} ${length} had parted, `
       + `first ${shown(last.most_damaged.r)} ${length} from the middle (${inSentence(last.most_damaged.part)}).`,
@@ -729,7 +758,7 @@ export function modelWords(report: SliceReport): string {
   const m = report.model, length = unitText(report.units.length);
   const gripped = m.hold === "ends" && report.deflection !== undefined
     ? ` Gripped, the strip bends: its middle moves ${shown(Math.abs(report.deflection), 3)} ${length} ${report.deflection < 0 ? "away from" : "towards"} the patch's side.`
-      + (report.twin ? ` A second solve that follows the strip as it turns is within ${(100 * Math.max(report.twin.peak_shear, report.twin.peak_peel, report.twin.deflection)).toFixed(1)} % of this one on the largest stresses and the bend.` : "")
+      + (report.twin ? ` A second solve that follows the strip as it turns is within ${(100 * Math.max(report.twin.peak_shear, report.twin.peak_peel, report.twin.deflection, report.twin.gauge ?? 0)).toFixed(1)} % of this one on the largest stresses and the bend${report.twin.gauge !== undefined ? ", and on the gauge's strain" : ""}.` : "")
     : "";
   return `Solved as ${m.elements.toLocaleString("en-US")} eight-node plane elements ${heldWords(m.hold)}${acrossWords(m.width)}${m.equations ? `, ${m.equations.toLocaleString("en-US")} equations` : ""}, `
     + `elements ${shown(m.fine_size, 3)} to ${shown(m.element_size, 3)} ${length} long, in ${shown(m.seconds, 2)} s. `
@@ -739,7 +768,7 @@ export function modelWords(report: SliceReport): string {
 
 /** The solved slice beside the hand calculation, as the lines the page lists: the bondline's two peaks, each a mean over a square of
  * adhesive (ADR-0132), the three limit loads there are, and what comes first. */
-export function sliceWords(report: SliceReport): { shear: string; peel: string; limit: string; ply: string; first: string } {
+export function sliceWords(report: SliceReport): { shear: string; peel: string; limit: string; ply: string; first: string; gauge: string } {
   const u = report.units, stress = unitText(u.stress), force = unitText(u.force), length = unitText(u.length);
   const bond = report.bond;
   const where = (peak: SlicePeak) => `${shown(peak.r)} ${length} from the middle (${inSentence(peak.part)})`;
@@ -752,8 +781,29 @@ export function sliceWords(report: SliceReport): { shear: string; peel: string; 
     ply: report.first_ply === null ? "No ply is checked: the materials state no strengths."
       : `First ply by ${CRITERION_WORDS[report.criterion] ?? report.criterion}: ${inSentence(report.first_ply.name)}, ${report.first_ply.mode ?? ""}, at ${shown(report.first_ply.load)} ${force}`
         + (report.first_ply.r !== null ? `, ${shown(report.first_ply.r)} ${length} from the middle.` : "."),
-    first: report.first === null ? "" : `First, ${FIRST_WORDS[report.first.what]}, at ${shown(report.first.load)} ${force}.`,
+    first: report.first === null ? "" : `First, ${FIRST_WORDS[report.first.what]}, at ${shown(report.first.load)} ${force}${overStrip(report.first.load, report.model.strip_width, u)}.`,
+    gauge: gaugeWords(report),
   };
+}
+
+/** A load per unit width on a strip as the force over the strip's whole width (ADR-0196), as a test machine reads it, in brackets; empty
+ * for a round repair. N/mm times mm is N, shown in kN from a thousand on; lb/in times in is lb. */
+export function overStrip(load: number, width: number | undefined, units: { force: string; length: string }): string {
+  if (width === undefined) return "";
+  const force = unitText(units.force).split("/")[0], total = load * width;
+  const shownForce = force === "N" && Math.abs(total) >= 1000 ? `${shown(total / 1000)} kN` : `${shown(total)} ${force}`;
+  return ` (${shownForce} over the strip's ${shown(width)} ${unitText(units.length)} width)`;
+}
+
+/** A gripped strip's gauge in words (ADR-0196): the strain it reads under the solved load and the chord modulus a test reads, the load
+ * over the laminate's thickness between two of its strains; empty when the strip states no gauge. */
+export function gaugeWords(report: SliceReport): string {
+  const g = report.gauge;
+  if (!g) return "";
+  const length = unitText(report.units.length), percent = (value: number) => `${shown(100 * value, 2)} %`;
+  return `Its ${shown(g.length)} ${length} gauge on the ${g.face} face reads ${shown(100 * g.strain, 4)} % strain under this load. From ${percent(g.from)} to `
+    + `${percent(g.to)} strain, the load over the laminate's ${shown(g.thickness, 4)} ${length} thickness gives a modulus of ${shown(g.modulus, 4)} ${unitText(g.modulus_unit)}, `
+    + `as a test reads it (the gauge reads ${percent(g.from)} at ${shown(g.loads[0])} and ${percent(g.to)} at ${shown(g.loads[1])} ${unitText(report.units.force)}).`;
 }
 
 /** What the analysis is not, said on the page and in the report (ADR-0130, ADR-0132): the same list wherever a number is read. */

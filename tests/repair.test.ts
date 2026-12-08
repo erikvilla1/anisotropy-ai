@@ -5,7 +5,7 @@ import {
   ADHESIVE_FIELDS, answerWords, bondModelWords, bondNeedsWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, DAMAGE_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_REPAIR, inSentence, kindOf, layupText, LET_GO_IS_NOT_THE_STRENGTH, LIMITS, materialMode, modelWords, needsWords, NOT_THE_STRENGTH, peakPlace, PLIES_NO_ANSWER, pliesFinerLine, pliesLine,
   pliesModelWords, pliesNeedsWords, pliesProgress, pliesWords, plyBefore, plyName,
   REPAIR_MATERIALS, REPAIR_UNIT_LABELS, repairFileName, repairVerdict, repairToml, sameRepair, sentence, sliceWords, statedGroups, stepLengths, twoAnswersDiffer, unitsOf, valueAt, withKind, withKindKept, withLaminateMaterial, withLibraryMaterial,
-  withTypedMaterial, withValue, WHY_TWO_ANSWERS, PANEL_HOLDS, panelHeld, type RepairAnswer, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve,
+  withTypedMaterial, withValue, WHY_TWO_ANSWERS, PANEL_HOLDS, panelHeld, GAUGE_FACES, GAUGE_FIELD, gaugeWords, overStrip, panelGauge, type RepairAnswer, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve,
 } from "../lib/repair";
 
 // The repair page's own words and its repair file (ADR-0135). Every number comes from the engine or the solver, in the answers
@@ -379,4 +379,39 @@ test("a strip gripped at its ends says so, how far it bends and how near the sol
   assert.doesNotMatch(modelWords(report), /Gripped|bends/);
   assert.match(modelWords({ ...gripped, twin: undefined }), /the patch's side\.$/);
   assert.match(bondModelWords({ ...BOND.report, model: { ...BOND.report.model, hold: "ends" } }), /^Followed as 3,045 eight-node plane elements gripped at their ends and free to bend, stiffened by the pull, /);
+});
+
+test("a gripped strip's gauge is stated on the load's step and read as its test reads it: its strain, the chord modulus and the force over the strip", () => {
+  // ADR-0196. The numbers are the solver's for the example made a strip 26 mm wide, gripped, under 100 N/mm, its 50 mm gauge on the back
+  // face (fea/tests/test_repair_gauge.py builds the same strip).
+  const strip = withValue(withValue(EXAMPLE_REPAIR, "panel.held", "ends"), "panel.gauge", 50);
+  assert.deepEqual(panelGauge(EXAMPLE_REPAIR), { length: null, face: "back" });
+  assert.deepEqual(panelGauge(strip), { length: 50, face: "back" });
+  assert.deepEqual(panelGauge(withValue(strip, "panel.gauge_face", "front")), { length: 50, face: "front" });
+  assert.equal(GAUGE_FIELD.path, "panel.gauge");
+  assert.deepEqual(GAUGE_FACES.map((f) => f.id), ["back", "front"]);
+  const panel = statedGroups(strip).find((g) => g.title === "Panel and load")!;
+  assert.deepEqual(panel.rows.slice(-2), [["Gauge length", "50 mm"], ["Gauge on", "the back face"]]);
+  const report = { ...SOLVE.report, model: { ...SOLVE.report.model, hold: "ends" as const, strip_width: 26 }, deflection: -0.0975,
+    gauge: { length: 50, face: "back" as const, strain: 0.0011169052425254583, modulus: 63148.42990163087, modulus_unit: "MPa", from: 0.001, to: 0.003,
+      thickness: 1.46304, loads: [89.26347553105063, 274.0408332976147] },
+    twin: { peak_shear: 0.0011, peak_peel: 0.0017, deflection: 0.0012, gauge: 0.0007, solver: "CalculiX", seconds: 15 } };
+  assert.equal(gaugeWords(report), "Its 50 mm gauge on the back face reads 0.1117 % strain under this load. From 0.1 % to 0.3 % strain, the load over the laminate's "
+    + "1.463 mm thickness gives a modulus of 63,150 MPa, as a test reads it (the gauge reads 0.1 % at 89.26 and 0.3 % at 274 N/mm).");
+  assert.equal(sliceWords(report).gauge, gaugeWords(report));
+  assert.equal(gaugeWords(SOLVE.report), "");
+  assert.match(modelWords(report), /within 0\.2 % of this one on the largest stresses and the bend, and on the gauge's strain\.$/);
+  assert.equal(sliceWords(report).first, "First, the adhesive reaches its elastic limit in shear, at 259.8 N/mm (6.754 kN over the strip's 26 mm width).");
+  assert.equal(overStrip(1185, 26, { force: "N/mm", length: "mm" }), " (30.81 kN over the strip's 26 mm width)");
+  assert.equal(overStrip(20, 26, { force: "N/mm", length: "mm" }), " (520 N over the strip's 26 mm width)");
+  assert.equal(overStrip(6000, 1.5, { force: "lb/in", length: "in" }), " (9,000 lb over the strip's 1.5 in width)");
+  assert.equal(overStrip(1185, undefined, { force: "N/mm", length: "mm" }), "");
+  const plies = PLIES.report!;
+  const gauged = { ...plies, model: { ...plies.model, hold: "ends" as const, strip_width: 26, gauge: { length: 50, face: "back" as const, thickness: 1.46304 } },
+    load: { ...plies.load, gauge_strain: 0.0091, nominal_stress: plies.load.held / 1.46304 },
+    levels: plies.levels.map((level, i) => ({ ...level, gauge_strain: 0.001 * (i + 1) })) };
+  const words = pliesWords(gauged);
+  assert.equal(words.bracket, "It holds 1,185 N/mm (30.8 kN over the strip's 26 mm width) and does not hold 1,190 N/mm (30.94 kN over the strip's 26 mm width).");
+  assert.equal(words.gauge, "At the largest load held its 50 mm gauge on the back face reads 0.91 % strain, and the load over the laminate's 1.463 mm thickness is 809.8 MPa.");
+  assert.equal(pliesWords(plies).gauge, "");
 });

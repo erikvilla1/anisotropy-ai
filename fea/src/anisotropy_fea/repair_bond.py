@@ -37,8 +37,8 @@ from .bond_solver import (
     stress_stiffness,
 )
 from .repair_model import (
-    HOLDS, MOST_ELEMENTS, SliceModel, SliceResults, _eight_node, _stress_in_slice_axes, _without_cut_faces, across, grip_nodes, held_nodes,
-    region_stiffness, width_strains,
+    HOLDS, MOST_ELEMENTS, SliceModel, SliceModelError, SliceResults, _eight_node, _stress_in_slice_axes, _without_cut_faces, across,
+    element_kinds, gauge_row, grip_nodes, held_nodes, region_stiffness, strip_width, width_strains,
 )
 from .repair_shape import MM, REFUSED, SliceMesh, read_repair_file, slice_mesh
 from .wing_shape import ShapeError
@@ -85,6 +85,11 @@ class RepairBondModel:
     width: np.ndarray  # each element's strain across the width under the unit load (`repair_model.width_strains`)
     hold: str = "bottom"  # "ends": a strip gripped at its ends, free to bend, stiffened by its pull (ADR-0195)
     flat: list[np.ndarray] | None = None  # then: the held-flat stress at each integration point under the unit load
+    gauge: np.ndarray | None = None  # a gripped strip's gauge (ADR-0196): times the displacements, how far its two ends move apart
+
+    def gauge_strain(self, displacement: np.ndarray) -> float | None:
+        """The strain the strip's gauge reads under these displacements; None when it states no gauge."""
+        return None if self.gauge is None else float(self.gauge @ displacement) / self.repair.gauge_length_m
 
     @property
     def bond_length_m(self) -> float:
@@ -249,7 +254,13 @@ def build_bond_model(repair: Repair, *, element_size_m: float | None = None, fin
         raise BondRunError(str(error)) from error
     owners = np.array([owner[key] for key in pairs])
     stretches = tuple(BondStretch(part.name, part.step, np.flatnonzero(owners == index)) for index, part in found)
-    return RepairBondModel(repair, mesh, model, far, law, stretches, nodes[under, 0].copy(), tuple(solid), end, width, hold, flat)
+    gauge = None
+    if repair.gauge_length_m is not None:
+        try:
+            gauge = gauge_row(nodes, elements, element_kinds(mesh), repair.gauge_length_m, repair.gauge_face)
+        except SliceModelError as error:
+            raise BondRunError(str(error)) from error
+    return RepairBondModel(repair, mesh, model, far, law, stretches, nodes[under, 0].copy(), tuple(solid), end, width, hold, flat, gauge)
 
 
 def end_forces(mesh: SliceMesh, nodes: np.ndarray, elements: np.ndarray, far: FarField) -> np.ndarray:
@@ -333,6 +344,7 @@ class BondState:
     damage: np.ndarray
     shear_pa: np.ndarray
     peel_pa: np.ndarray
+    gauge_strain: float | None = None  # what a gripped strip's gauge reads (ADR-0196)
 
 
 @dataclass(frozen=True)
@@ -358,6 +370,7 @@ class BondAnswer:
     end_movements_m: np.ndarray
     far_field_error: float
     equilibrium_error: float
+    gauge_strains: np.ndarray | None = None  # a gripped strip's gauge at every state, from no load (ADR-0196)
 
     def stretch_of(self, pair: int) -> BondStretch:
         return next(stretch for stretch in self.built.stretches if pair in stretch.pairs)
@@ -374,7 +387,7 @@ class BondAnswer:
 def _state(built: RepairBondModel, load: float, displacement: np.ndarray, damage: np.ndarray, spent: float) -> BondState:
     opening, slip = built.model.jumps(displacement)
     peel, shear, _ = built.law.traction(opening, slip, damage)
-    return BondState(float(load), float(built.end_load @ displacement), float(spent), damage.copy(), -shear, peel)
+    return BondState(float(load), float(built.end_load @ displacement), float(spent), damage.copy(), -shear, peel, built.gauge_strain(displacement))
 
 
 def _force_along(built: RepairBondModel, load: float, displacement: np.ndarray) -> np.ndarray:
@@ -448,8 +461,9 @@ def bond_answer(built: RepairBondModel, path: Path, seconds: float = 0.0) -> Bon
 
     loads = np.concatenate([[0.0], path.loads])
     movements = np.concatenate([[0.0], [float(built.end_load @ point.displacement) for point in path.points]])
+    gauges = None if built.gauge is None else np.array([0.0] + [built.gauge_strain(point.displacement) for point in path.points])
     return BondAnswer(built, path, float(seconds), onset, onset_pair, None if fell is None else state(fell), state(path.peak),
-                      state(path.points[-1]), "let_go" if fell is not None else path.ended, loads, movements, far_error, equilibrium)
+                      state(path.points[-1]), "let_go" if fell is not None else path.ended, loads, movements, far_error, equilibrium, gauges)
 
 
 def run_bond(repair: Repair, *, element_size_m: float | None = None, fine_m: float | None = None, steps: int = 1500,
@@ -486,6 +500,8 @@ def bond_report(answer: BondAnswer, units: str) -> dict:
         out = {"load": found.load / force, "end_movement": found.end_movement_m / length, "spent": found.spent / force,
                "softening_length": answer.softening_m(found) / length, "parted_length": answer.parted_m(found) / length,
                "damaged_length": float(model.weight[found.damage > 0].sum()) / length}
+        if found.gauge_strain is not None:
+            out["gauge_strain"] = found.gauge_strain
         if lines:
             out["lines"] = []
             for stretch in built.stretches:
@@ -505,7 +521,8 @@ def bond_report(answer: BondAnswer, units: str) -> dict:
                   "elements": int(len(model.elements)), "nodes": int(len(model.nodes)), "pairs": int(len(model.weight)),
                   "bond_length": built.bond_length_m / length, "element_size": float(np.max(np.diff(built.mesh.r_lines_m))) / length,
                   "fine_size": built.fine_m / length, "seconds": round(answer.seconds, 2), "states": len(path.points), "solves": path.solves,
-                  "steps_cut": path.cuts, "width": across(built.repair)} | ({"hold": "ends"} if built.hold == "ends" else {}),
+                  "steps_cut": path.cuts, "width": across(built.repair)} | ({"hold": "ends"} if built.hold == "ends" else {})
+                 | gauge_words(built.repair, units) | strip_width(built.repair, units),
         "law": {"peel_stiffness": law.peel_stiffness / (stress / length), "shear_stiffness": law.shear_stiffness / (stress / length),
                 "peel_strength": law.peel_strength / stress, "shear_strength": law.shear_strength / stress,
                 "peel_energy": law.peel_energy / force, "shear_energy": law.shear_energy / force,
@@ -521,8 +538,18 @@ def bond_report(answer: BondAnswer, units: str) -> dict:
         "ended": answer.ended,
         "curve": {"end_movement": (answer.end_movements_m / length).tolist(), "load": (answer.loads / force).tolist(),
                   "damaged_length": [0.0] + [float(model.weight[point.damage > 0].sum()) / length for point in path.points],
-                  "parted_length": [0.0] + [float(model.weight[point.damage >= 1].sum()) / length for point in path.points]},
+                  "parted_length": [0.0] + [float(model.weight[point.damage >= 1].sum()) / length for point in path.points]}
+                 | ({} if answer.gauge_strains is None else {"gauge_strain": answer.gauge_strains.tolist()}),
     }
+
+
+def gauge_words(repair: Repair, units: str) -> dict:
+    """A gripped strip's gauge as a run's model states it (ADR-0196): its length and face, and the laminate's thickness a load is
+    divided by to read it as a stress, in the system's unit; nothing when the strip states none."""
+    if repair.gauge_length_m is None:
+        return {}
+    length = unit_system(units)["length"][0]
+    return {"gauge": {"length": repair.gauge_length_m / length, "face": repair.gauge_face, "thickness": repair.thickness_m / length}}
 
 
 ENDED_WORDS = {"gone": "the whole bond parted and the load never fell",

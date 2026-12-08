@@ -101,6 +101,7 @@ export function SliceResults({ slice, stale }: { slice: SliceReport; stale: bool
       <ul className="repair-lines" data-testid="repair-slice-lines">
         <li>{words.shear}</li><li>{words.peel}</li><li>{words.limit}</li><li>{words.ply}</li>
         {words.first ? <li><strong>{words.first}</strong></li> : null}
+        {words.gauge ? <li data-testid="repair-slice-gauge">{words.gauge}</li> : null}
       </ul>
       <p className="studio-hint">Each largest stress is the mean over a square of adhesive {shown(slice.bond.mean_over, 3)} {length} on a side, the bondline&apos;s thickness.</p>
       <div className="repair-scroll">
@@ -177,7 +178,7 @@ export function BondResults({ bond, stale, slice = null }: { bond: BondReport; s
  * wherever it is read. */
 export function PliesResults({ plies, finer = null, stale }: { plies: PliesReport; finer?: PliesReport | null; stale: boolean }) {
   const force = unitText(plies.units.force), length = unitText(plies.units.length);
-  const words = pliesWords(plies, stale ? null : finer);
+  const words = pliesWords(plies, stale ? null : finer), gauged = plies.levels.some((level) => level.gauge_strain !== undefined);
   return (
     <div className="repair-slice-results" data-testid="repair-plies-results" data-stale={stale ? "true" : "false"}>
       {stale ? <p className="studio-alert" role="status" data-testid="repair-plies-stale">This is the repair as it was when it was carried. It has changed since: carry it again.</p> : null}
@@ -189,15 +190,16 @@ export function PliesResults({ plies, finer = null, stale }: { plies: PliesRepor
           <ul>{words.failed.map((line) => <li key={line}>{line}</li>)}</ul>
         </li>
         {words.gives ? <li>{words.gives}</li> : null}
+        {words.gauge ? <li data-testid="repair-plies-gauge">{words.gauge}</li> : null}
         <li data-testid="repair-plies-mesh">{words.mesh}</li>
       </ul>
       <p className="studio-hint" data-testid="repair-plies-not">{CARRIES_IS_NOT_THE_STRENGTH}</p>
       <div className="repair-scroll">
         <table className="studio-table" data-testid="repair-plies-table">
-          <thead><tr><th>Load held, {force}</th><th>The panel&apos;s end moved, {length}</th><th>Bond past its strength, {length}</th><th>Bond parted, {length}</th>
+          <thead><tr><th>Load held, {force}</th><th>The panel&apos;s end moved, {length}</th>{gauged ? <th>Gauge strain, %</th> : null}<th>Bond past its strength, {length}</th><th>Bond parted, {length}</th>
             <th>Elements cracked along the fibres</th><th>Elements broken across the fibres</th></tr></thead>
           <tbody>{plies.levels.map((level) => (
-            <tr key={level.load}><th scope="row">{shown(level.load)}</th><td>{shown(level.end_movement)}</td><td>{shown(settled(level.bond_softening, plies.model.bond_length))}</td>
+            <tr key={level.load}><th scope="row">{shown(level.load)}</th><td>{shown(level.end_movement)}</td>{gauged ? <td>{shown(100 * (level.gauge_strain ?? NaN), 4)}</td> : null}<td>{shown(settled(level.bond_softening, plies.model.bond_length))}</td>
               <td>{shown(settled(level.bond_parted, plies.model.bond_length))}</td><td>{level.matrix_cracked.toLocaleString("en-US")}</td><td>{level.fibre_broken.toLocaleString("en-US")}</td></tr>
           ))}</tbody>
         </table>

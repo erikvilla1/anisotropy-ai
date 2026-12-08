@@ -30,7 +30,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
 from ..units import UNIT_SYSTEMS, to_si
-from .description import PANEL_HOLDS, PATCH_SHAPES, REPAIR_KINDS, RepairError
+from .description import GAUGE_FACES, PANEL_HOLDS, PATCH_SHAPES, REPAIR_KINDS, RepairError
 from .repair_file import ENERGIES, STRENGTHS, THROUGH
 
 # What a change may set: the table and key of the repair file, the kind of quantity (units.py) and its name in a sentence.
@@ -60,12 +60,13 @@ STATED_PATHS: dict[str, str] = {
     **{f"{table}.{key}": kind for table in MATERIAL_TABLES for key, kind in (MATERIAL_STATED | PLACED_STATED).items()},
     "damage.diameter": "length", "steps.count": "count", "steps.plies": "count", "steps.length": "length",
     "cover.overlap": "length", "patch.overlap": "length", "patch.shape": "choice", "panel.held": "choice",
+    "panel.gauge": "length", "panel.gauge_face": "choice",
     "adhesive.shear_modulus": "stress", "adhesive.thickness": "length", "adhesive.shear_strength": "stress", "adhesive.poisson": "ratio",
     "adhesive.peel_strength": "stress", "panel.length": "length", "panel.width": "length", "applied.load": "N",
 }
 StatedPath = Literal[tuple(STATED_PATHS)]  # type: ignore[valid-type]
 REPEATED = ("steps.length", *(f"{table}.layup" for table in MATERIAL_TABLES))  # a list: a value stated once for each of its items
-CHOICES = {"units": tuple(UNIT_SYSTEMS), "kind": REPAIR_KINDS, "patch.shape": PATCH_SHAPES, "panel.held": PANEL_HOLDS,
+CHOICES = {"units": tuple(UNIT_SYSTEMS), "kind": REPAIR_KINDS, "patch.shape": PATCH_SHAPES, "panel.held": PANEL_HOLDS, "panel.gauge_face": GAUGE_FACES,
            **{f"{table}.isotropic": ("in its plane", "in every direction") for table in MATERIAL_TABLES}}
 # The kind of every number a repair file may hold, so a change of units converts what it keeps (None: a ratio or a count).
 MATERIAL_KINDS = {**{key: "modulus" for key in ("E1", "E2", "G12", "E3", "G13", "G23")}, "ply_thickness": "length",
@@ -75,7 +76,7 @@ FILE_KINDS: dict[str, dict[str, str]] = {
     "damage": {"diameter": "length"}, "steps": {"length": "length"},
     "adhesive": {"shear_modulus": "stress", "thickness": "length", "shear_strength": "stress", "peel_strength": "stress", "peel_energy": "N",
                  "shear_energy": "N"},
-    "panel": {"length": "length", "width": "length"}, "applied": {"load": "N"},
+    "panel": {"length": "length", "width": "length", "gauge": "length"}, "applied": {"load": "N"},
 }
 FILE_KINDS["cover"] |= {"overlap": "length"}
 FILE_KINDS["patch"] |= {"overlap": "length"}
@@ -423,7 +424,7 @@ def describe_repair(data: dict, stated: tuple[Stated, ...]) -> dict:
         if "steps.length" in by:
             lengths = [in_file_units(changed, entry.value, entry.unit, "length") for entry in by["steps.length"]]
             steps["length"] = lengths[0] if len(lengths) == 1 else lengths
-    for path in ("damage.diameter", "cover.overlap", "patch.overlap", "panel.length", "panel.width", "applied.load"):
+    for path in ("damage.diameter", "cover.overlap", "patch.overlap", "panel.length", "panel.width", "panel.gauge", "applied.load"):
         if path in one:
             table, key = path.split(".")
             value = number(path)
@@ -434,6 +435,8 @@ def describe_repair(data: dict, stated: tuple[Stated, ...]) -> dict:
         changed.setdefault("patch", {})["shape"] = one["patch.shape"].text
     if "panel.held" in one:
         changed.setdefault("panel", {})["held"] = one["panel.held"].text
+    if "panel.gauge_face" in one:
+        changed.setdefault("panel", {})["gauge_face"] = one["panel.gauge_face"].text
     adhesive = {path.split(".", 1)[1]: entry for path, entry in one.items() if path.startswith("adhesive.")}
     if adhesive:
         table = {} if "shear_modulus" in adhesive else dict(changed.get("adhesive") or {})
@@ -521,6 +524,10 @@ def describe_words(data: dict, changed: dict, stated: tuple[Stated, ...]) -> str
         lines.append(f"The {'repair' if flush else 'patch'} {'round' if changed['patch']['shape'] == 'round' else ('a strip cut straight across the panel' if flush else 'a strip across the panel')}")
     if "panel.held" in paths:
         lines.append("The panel " + ("gripped at its ends, free to bend between them" if changed["panel"]["held"] == "ends" else "held flat on its back face"))
+    if "panel.gauge" in paths or "panel.gauge_face" in paths:
+        panel = changed["panel"]
+        gauge = f"A gauge {value('panel.gauge', panel['gauge'], length)} long" if "gauge" in panel else "The gauge"
+        lines.append(f"{gauge} on the {panel.get('gauge_face', 'back')} face, centred on the repair")
     if named("adhesive"):
         stated_here, stress = changed.get("adhesive", {}), system["stress"][1]
         parts = [f"{words} {shown(stated_here[key]) if key == 'poisson' else value(f'adhesive.{key}', stated_here[key], length if key == 'thickness' else stress)}"

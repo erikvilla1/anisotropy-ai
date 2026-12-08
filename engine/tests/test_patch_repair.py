@@ -425,6 +425,29 @@ def test_a_strip_is_gripped_at_its_ends_and_free_to_bend_and_a_round_repair_is_n
         repair_from_dict({**strip, "panel": {**strip["panel"], "held": "clamped"}})
 
 
+def test_a_gripped_strip_states_a_gauge_shorter_than_its_free_length_on_one_of_its_faces():
+    """ADR-0196: `[panel] gauge` and `gauge_face` state a gauge centred on the repair, as a coupon's test reads it: only on a strip
+    gripped at its ends, shorter than the length free between the grips, on the back face unless said."""
+    case = load(WITH_COVER)
+    case.pop("expected")
+    gripped = {**case, "patch": {"shape": "strip"}, "panel": {**case["panel"], "width": 25.0, "held": "ends"}}
+    repair = repair_from_dict({**gripped, "panel": {**gripped["panel"], "gauge": 50.0}})[0]
+    assert repair.gauge_length_m == pytest.approx(0.05) and repair.gauge_face == "back"
+    assert repair_report(repair, "mm-MPa")["gauge"] == {"length": pytest.approx(50.0), "face": "back"}
+    front = repair_from_dict({**gripped, "panel": {**gripped["panel"], "gauge": 50.0, "gauge_face": "front"}})[0]
+    assert front.gauge_face == "front" and repair_report(repair_from_dict(gripped)[0], "mm-MPa")["gauge"] is None
+    with pytest.raises(RepairError, match="A gauge reads a strip gripped at its ends"):
+        repair_from_dict({**gripped, "panel": {**gripped["panel"], "held": "flat", "gauge": 50.0}})
+    with pytest.raises(RepairError, match="The gauge must be shorter than the length free between the grips"):
+        repair_from_dict({**gripped, "panel": {**gripped["panel"], "gauge": gripped["panel"]["length"]}})
+    with pytest.raises(RepairError, match="gauge_face says which face a gauge reads, and no gauge length is stated"):
+        repair_from_dict({**gripped, "panel": {**gripped["panel"], "gauge_face": "front"}})
+    with pytest.raises(RepairError, match="The gauge is on one of the faces back, front, got 'side'"):
+        repair_from_dict({**gripped, "panel": {**gripped["panel"], "gauge": 50.0, "gauge_face": "side"}})
+    with pytest.raises(RepairError, match="The gauge's length must be"):
+        repair_from_dict({**gripped, "panel": {**gripped["panel"], "gauge": -5.0}})
+
+
 @pytest.mark.parametrize("change, words", [
     (lambda case: case.update(units="cgs"), "units must be one of"),
     (lambda case: case.pop("damage"), r"needs \[damage\]"),

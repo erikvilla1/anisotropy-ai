@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import {
   ADHESIVE_FIELDS, type MaterialTable, bondNeedsWords, bondWords, COVER_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_PATCH_FIELDS, EXTERNAL_REPAIR, FLUSH_PATCH_FIELD, kindOf, layupText,
-  materialMode, needsWords, PANEL_FIELDS, PANEL_HOLDS, panelHeld, PART_WORDS, pliesFinerLine, pliesLine, pliesNeedsWords, REPAIR_KINDS, REPAIR_MATERIALS, REPAIR_UNIT_LABELS, REPAIR_UNIT_WORDS, repairFileName, repairToml, shown,
+  materialMode, needsWords, GAUGE_FACES, GAUGE_FIELD, PANEL_FIELDS, PANEL_HOLDS, panelGauge, panelHeld, PART_WORDS, pliesFinerLine, pliesLine, pliesNeedsWords, REPAIR_KINDS, REPAIR_MATERIALS, REPAIR_UNIT_LABELS, REPAIR_UNIT_WORDS, repairFileName, repairToml, shown,
   STRENGTH_FIELDS, TYPED_MATERIAL_FIELDS, stepLengths, unitsOf, unitText, valueAt, withLaminateMaterial, withLibraryMaterial, withTypedMaterial,
   type RegionKind, type RepairField, type RepairKind, type RepairShape, type RepairUnitKind, type RepairValue,
 } from "@/lib/repair";
@@ -359,11 +359,36 @@ function PanelHeld() {
   return (
     <div className="studio-field wing-field">
       <label htmlFor="repair-panel-held">How the panel is held</label>
-      <select id="repair-panel-held" value={held} onChange={(e) => setValue("panel.held", e.target.value === "ends" ? "ends" : undefined)} data-testid="repair-panel-held">
+      <select id="repair-panel-held" value={held} onChange={(e) => {
+        const ends = e.target.value === "ends";
+        setValue("panel.held", ends ? "ends" : undefined);
+        if (!ends) { setValue("panel.gauge", undefined); setValue("panel.gauge_face", undefined); } // a gauge reads a gripped strip only
+      }} data-testid="repair-panel-held">
         {PANEL_HOLDS.map((h) => <option key={h.id} value={h.id}>{h.label}</option>)}
       </select>
       <span className="studio-hint">{PANEL_HOLDS.find((h) => h.id === held)?.detail}</span>
+      {held === "ends" ? <PanelGauge /> : null}
     </div>
+  );
+}
+
+/** A gripped strip's gauge (ADR-0196): its length, centred on the repair, and the face it reads, offered once a length is stated. */
+function PanelGauge() {
+  const { repair, setValue } = useRepair();
+  const gauge = panelGauge(repair);
+  return (
+    <>
+      <RepairNumber field={GAUGE_FIELD} />
+      {gauge.length !== null ? (
+        <div className="studio-field wing-field">
+          <label htmlFor="repair-panel-gauge-face">Gauge face</label>
+          <select id="repair-panel-gauge-face" value={gauge.face} onChange={(e) => setValue("panel.gauge_face", e.target.value === "front" ? "front" : undefined)}
+            data-testid="repair-panel-gauge-face">
+            {GAUGE_FACES.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+          </select>
+        </div>
+      ) : null}
+    </>
   );
 }
 

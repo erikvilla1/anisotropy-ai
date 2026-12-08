@@ -163,7 +163,7 @@ export function RepairReport({ apiBaseUrl }: { apiBaseUrl: string }) {
                 <PliesResults plies={carried} finer={carriedFiner} stale={false} />
                 <figure className="repair-report-figure">
                   <HeldCurve plies={carried} />
-                  <figcaption>Every load per unit width the slice held, against how far the panel&apos;s end had moved. The dashed line is the smallest load found that it does not hold.</figcaption>
+                  <figcaption>Every load per unit width the slice held, against {carried.model.gauge ? "the strain its gauge read, as a test draws it" : <>how far the panel&apos;s end had moved</>}. The dashed line is the smallest load found that it does not hold.</figcaption>
                 </figure>
               </section>
             ) : null}
