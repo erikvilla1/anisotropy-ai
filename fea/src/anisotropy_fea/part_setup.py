@@ -98,6 +98,8 @@ CHECK_SCHEMA = "anisotropy.part-setup-check.v1"
 MAP_SCHEMA = "anisotropy.part-map.v1"  # the map this reads (`part_map.SCHEMA`); a later map is refused until this reads it
 # The engine's own default (`failure.first_ply_failure`) and the example wing's choice (engine/examples/example-wing.toml).
 DEFAULT_CRITERION = "max_stress"
+TSAI_WU_NEEDS = ("Tsai-Wu needs the interaction term f12*, measured or assumed: state it as the setup's f12_star, a number strictly "
+                 "between -1 and 1 (-0.5 is the value most often assumed when none is measured), or choose max-stress or tsai-hill")
 CRITERION_WORDS = {"max_stress": "maximum stress", "max_strain": "maximum strain", "tsai_hill": "Tsai-Hill", "tsai_wu": "Tsai-Wu"}
 HOLDS = ("clamped", "pinned", "held", "symmetry")
 FREEDOMS = ("x", "y", "z", "rx", "ry", "rz")  # a node's six freedoms in the part's axes, as a support names them (ADR-0193)
@@ -329,6 +331,7 @@ class _Setup:
     elements: str = "shell"  # how the walls are solved: "shell", or "solid", each ply a layer of bricks (ADR-0201)
     analysis: str = "static"  # what the solve finds: "static", the answer to the loads, "frequencies" or "buckling" (ADR-0202)
     modes: int = 6  # the natural modes a frequencies analysis finds, or the buckling modes a buckling analysis, the lowest first
+    f12_star: float | None = None  # Tsai-Wu's interaction term f12 / sqrt(f11 f22), stated with that criterion (ADR-0198 am. 3)
 
 
 @dataclass
@@ -406,7 +409,7 @@ def check_part_setup(part_map: dict, setup: dict) -> dict:
       `supports`, `loads`, `criterion` or `walls` for the setup as a whole; `says` is a plain sentence;
     - `notes`: what the solve leaves out without being stopped by it (a block, faces no wall explains), in the same form;
     - `criterion`: the engine's name of the failure criterion (`max_stress`, `max_strain`, `tsai_hill`, `tsai_wu`), and
-      `criterion_stated`: whether the setup stated it, or it is the engine's default;
+      `criterion_stated`: whether the setup stated it, or it is the engine's default; `f12_star` with Tsai-Wu, its interaction term;
     - `regions`: each region's `id`, `name`, the `walls` it gives its layup, its count of `plies`, `thickness_mm`, `symmetric`,
       `balanced`, the in-plane engineering constants `Ex_MPa`, `Ey_MPa`, `Gxy_MPa`, `nu_xy`, `nu_yx` (x along its 0 degree direction,
       y 90 degrees from it about the normal out of side A), `areal_mass_kg_per_m2` with `areal_mass_missing` (why it is null), and
@@ -459,7 +462,7 @@ def check_part_setup(part_map: dict, setup: dict) -> dict:
         _on_wall(path.id, f"{path.id}'s start", path.wall, path.from_mm, walls, thickness_of, problem)
         _on_wall(path.id, f"{path.id}'s end", path.wall, path.to_mm, walls, thickness_of, problem)
     _refinements(stated.refine, walls, pieces, problem)
-    _criterion(criterion, stated.regions, layups, problem, notes)
+    _criterion(criterion, stated.regions, layups, problem, notes, stated.f12_star)
     if stated.elements == "solid":
         _solid(part_map, stated, problem)
     for body in bodies:
@@ -490,6 +493,7 @@ def check_part_setup(part_map: dict, setup: dict) -> dict:
         "notes": notes,
         "criterion": criterion,
         "criterion_stated": stated.criterion is not None,
+        **({"f12_star": stated.f12_star} if stated.f12_star is not None else {}),
         "elements": stated.elements,
         "analysis": stated.analysis,
         **({"modes": stated.modes} if stated.analysis != "static" else {}),
@@ -883,15 +887,16 @@ def _frequencies(stated: _Setup, region_of: dict[str, str], mass_of: dict[str, t
 
 # ---------------------------------------------------------------------------------------------------------------- the criterion
 
-def _criterion(criterion: str, regions: list[_Region], layups: dict[str, _Layup | None], problem, notes: list[dict]) -> None:
+def _criterion(criterion: str, regions: list[_Region], layups: dict[str, _Layup | None], problem, notes: list[dict],
+               f12_star: float | None = None) -> None:
     """The criterion must be one the engine can work for these plies (`failure.check_criterion`): Tsai-Wu needs an interaction term
-    f12* and maximum strain each ply's strain limits, which a setup has no place for yet. The others need each ply's strengths: a region
+    f12*, the setup's `f12_star` (ADR-0198 amendment 3), and maximum strain each ply's strain limits, which a setup has no place for
+    yet. The others need each ply's strengths: a region
     whose plies' material states none is solved all the same, its walls given displacements and no strength ratio, and a note says so
     (ADR-0168 amendment 2)."""
     word = CRITERION_WORDS[criterion]
-    if criterion == "tsai_wu":
-        problem("criterion", "Tsai-Wu needs the interaction term f12*, measured or assumed, and a setup has no place to state it yet: "
-                             "choose max-stress or tsai-hill")
+    if criterion == "tsai_wu" and f12_star is None:
+        problem("criterion", TSAI_WU_NEEDS)
         return
     refused_by_strain = False
     for region in regions:
@@ -899,7 +904,7 @@ def _criterion(criterion: str, regions: list[_Region], layups: dict[str, _Layup 
         if layup is None:
             continue
         try:
-            check_criterion(layup.plies, criterion, None)
+            check_criterion(layup.plies, criterion, f12_star)
         except ValueError:
             if criterion == "max_strain":
                 refused_by_strain = True
@@ -1133,7 +1138,7 @@ def _drawn_thickness(entry: dict, drawn_as: str, what: str) -> tuple[float | Non
 def _read_setup(setup) -> _Setup:
     """The setup, refused unless it is one (see the module)."""
     top = _object(setup, "The setup", ("schema", "regions", "supports", "loads"), ("criterion", "probes", "materials", "pieces", "refine", "paths",
-                                                                                 "elements", "analysis", "modes"))
+                                                                                 "elements", "analysis", "modes", "f12_star"))
     if top["schema"] != SCHEMA:
         raise PartSetupRefused(f"This is not a part setup this check reads: its schema is not {SCHEMA}")
     regions = [_read_region(entry, n) for n, entry in enumerate(_list(top["regions"], "The setup's regions", MOST_REGIONS), start=1)]
@@ -1170,8 +1175,16 @@ def _read_setup(setup) -> _Setup:
                                "\"buckling\" with them")
     if isinstance(modes, bool) or not isinstance(modes, int) or not 1 <= modes <= MOST_MODES:
         raise PartSetupRefused(f"The setup's modes is a whole number from 1 to {MOST_MODES}")
+    f12_star = None
+    if "f12_star" in top:
+        f12_star = _number(top["f12_star"], "The setup's f12_star")
+        if not -1.0 < f12_star < 1.0:
+            raise PartSetupRefused("The setup's f12_star is a number strictly between -1 and 1: Tsai-Wu's interaction term f12 / "
+                                   "sqrt(f11 f22), -0.5 the value most often assumed when none is measured")
+        if criterion != "tsai_wu":
+            raise PartSetupRefused("The setup's f12_star is Tsai-Wu's interaction term: state \"criterion\": \"tsai-wu\" with it")
     return _Setup(regions=regions, supports=supports, loads=loads, criterion=criterion, probes=probes, materials=materials, pieces=pieces, refine=refine,
-                  paths=paths, elements=elements, analysis=analysis, modes=modes)
+                  paths=paths, elements=elements, analysis=analysis, modes=modes, f12_star=f12_star)
 
 
 def _read_region(entry, n: int) -> _Region:

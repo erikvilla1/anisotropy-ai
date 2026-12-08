@@ -82,8 +82,9 @@ What is read back:
   and the wing model: R is the factor every load may be multiplied by before the criterion is reached, so R below 1 fails and 1 is first-ply
   failure. A wall's governing point is therefore its lowest R, `lowest_strength_ratio`. The criterion is the setup's, in the engine's
   names with a hyphen or an underscore (`max-stress` or `max_stress`, `tsai-hill`, ...), and the result names it as the engine and
-  slice 2's check do (`max_stress`); without one it is maximum stress, the engine's default (`failure.first_ply_failure`) and the example wing's. Tsai-Wu is refused, as slice 2
-  refuses it: it needs the interaction term f12*, which a setup has no place to state yet. Maximum strain needs strain limits, which
+  slice 2's check do (`max_stress`); without one it is maximum stress, the engine's default (`failure.first_ply_failure`) and the example wing's.
+  Tsai-Wu takes the interaction term f12* from the setup's `f12_star` and is refused without it, as slice 2 refuses it (ADR-0198
+  amendment 3). Maximum strain needs strain limits, which
   the library does not state. A ply whose material states no strengths has no strength ratio: its walls are answered with none, and
   `strength_ratios_missing` says why (ADR-0169 amendment 4).
 - A ply's material is the library's, or one the setup states by its constants (`materials`, ADR-0168 amendment 2), made into the
@@ -131,7 +132,7 @@ from anisotropy_engine.rotation import stress_transformation
 from .calculix import TWIN_MEMORY_FIT, CalculixError, parse_dat, run_calculix
 from .part_map import SCHEMA as MAP_SCHEMA
 from .part_map import TOUCH_MM
-from .part_setup import FREEDOMS, HOLDS, PartSetupRefused, check_part_setup, held_freedoms
+from .part_setup import FREEDOMS, HOLDS, TSAI_WU_NEEDS, PartSetupRefused, check_part_setup, held_freedoms
 from .part_mesh_quality import mesh_quality
 from .plate_step import HEADER, NOT_READ, PlateStepRefused, _plain, _refuse_numbers
 from .wing_model import (
@@ -363,6 +364,7 @@ class Setup:
     analysis: str = "static"  # "static"; "frequencies", the natural modes on our shell (`part_modes`, ADR-0202); or "buckling", the
     # answer to the loads and the factors on them that buckle the part, on our shell (amendment 1)
     modes: int = 6  # the lowest natural modes a frequencies analysis finds, or buckling modes a buckling analysis
+    f12_star: float | None = None  # Tsai-Wu's interaction term f12 / sqrt(f11 f22), stated with that criterion (ADR-0198 amendment 3)
 
 
 @dataclass
@@ -955,9 +957,15 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
     criterion = DEFAULT_CRITERION if criterion is None else criterion.replace("-", "_") if isinstance(criterion, str) else criterion
     if criterion not in CRITERIA:
         raise PartSolveRefused(f"The setup's criterion is one of {', '.join(name.replace('_', '-') for name in CRITERIA)}")
-    if criterion == "tsai_wu":  # as slice 2's check (part_setup._criterion) says it
-        raise PartSolveRefused("Tsai-Wu needs the interaction term f12*, measured or assumed, and a setup has no place to state it yet: "
-                               "choose max-stress or tsai-hill")
+    f12_star = setup.get("f12_star")
+    if f12_star is not None:
+        f12_star = _number(f12_star, "the setup's f12_star")
+        if not -1.0 < f12_star < 1.0:
+            raise PartSolveRefused("The setup's f12_star is a number strictly between -1 and 1")
+        if criterion != "tsai_wu":
+            raise PartSolveRefused("The setup's f12_star is Tsai-Wu's interaction term: state \"criterion\": \"tsai-wu\" with it")
+    if criterion == "tsai_wu" and f12_star is None:  # as slice 2's check (part_setup._criterion) says it
+        raise PartSolveRefused(TSAI_WU_NEEDS)
     for region in regions:
         for n, ply in enumerate(region.plies, start=1):
             if criterion == "max_strain" and ply.lamina.strain_limits is None:
@@ -971,7 +979,7 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
         raise PartSolveRefused("The setup's analysis is \"static\", \"frequencies\" or \"buckling\"")
     modes = setup.get("modes", 4 if analysis == "buckling" else 6)
     return Setup(tuple(regions), tuple(supports), tuple(loads), criterion, tuple(probes), tuple(pieces.values()), tuple(refine),
-                 tuple(paths), elements, analysis, int(modes))
+                 tuple(paths), elements, analysis, int(modes), f12_star)
 
 
 def _point_m(value, what: str, unit: float = MM) -> np.ndarray:
@@ -2225,7 +2233,7 @@ def _ratios(model: PartModel, setup: Setup, element: np.ndarray, ply: np.ndarray
     for key, lamina in {p.material: p.lamina for region in setup.regions for p in region.plies}.items():
         chosen = material_of == key
         if chosen.any() and lamina.strengths is not None:  # a ply with no strengths has no ratio (ADR-0169 amendment 4)
-            ratio[chosen], _ = scaled_strength_ratios(setup.criterion, lamina, local[chosen], None, with_modes=False)
+            ratio[chosen], _ = scaled_strength_ratios(setup.criterion, lamina, local[chosen], setup.f12_star, with_modes=False)
     return ratio, material_of
 
 
@@ -2262,7 +2270,7 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
     ratio, material_of = _ratios(model, setup, element, ply, local)
     # The stress at a hole's edge, taken there from the points beside it, read with them (ADR-0169 amendment 5).
     acted = np.nonzero((held_nodes(model, setup)[1] > 0) | (np.abs(applied.nodal).sum(axis=1) > 0))[0]  # held or loaded nodes
-    e_element, e_ply, e_places, _, e_local, e_hole = hole_edge_faces(model, element, ply, heights, local, under, corners_of, acted)
+    e_element, e_ply, e_places, e_heights, e_local, e_hole = hole_edge_faces(model, element, ply, heights, local, under, corners_of, acted)
     e_ratio, e_material = _ratios(model, setup, e_element, e_ply, e_local)
     laminae = {p.material: p.lamina for region in setup.regions for p in region.plies}
     engine_criterion = setup.criterion
@@ -2284,7 +2292,7 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
                               None if rows_hole is None else str(rows_hole[k]))
         if lowest is not None:
             value, k_ply, place, k_local, k_material, hole = lowest
-            _, modes = scaled_strength_ratios(engine_criterion, laminae[k_material], k_local, None)
+            _, modes = scaled_strength_ratios(engine_criterion, laminae[k_material], k_local, setup.f12_star)
             entry.update({"lowest_strength_ratio": _round(value), "ply": int(k_ply) + 1,
                           "angle_degrees": region.plies[int(k_ply)].angle_deg, "at_mm": _mm_point(place), "mode": modes[0]})
             if hole is not None:
@@ -2304,6 +2312,9 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
         supports_out, checks = support_reactions(model, setup, applied, printed, printed_element, printed_point, stresses.values[:, :6],
                                                  forces, list(PLANE_COLUMNS[axis]))
     wall_hot_spots(model, setup, Points(element, ply, places, heights, local, ratio, under), walls_out)
+    wall_stresses(model, setup, part_map, [(Points(element, ply, places, heights, local, ratio, under), None),
+                                           (Points(e_element, e_ply, e_places, e_heights, e_local, e_ratio,
+                                                   np.zeros(e_element.size, dtype=np.int64)), e_hole)], walls_out)
     checks.append(small_features(model, part_map, walls_out))
     if axis is not None:
         checks.append(plane_check(u, axis))
@@ -2324,6 +2335,7 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
         "displacement": {"largest_mm": _round(size_u[worst] / MM), "at_mm": _mm_point(mesh.nodes[worst]), "wall": str(model.wall_of[first]),
                          "vector_mm": _mm_point(u[worst])},
         "walls": walls_out,
+        "first_ply_failure": first_ply_failure(setup, walls_out),
         "strength_ratios_missing": None if not unrated else
             f"{_and(unrated)} {'states' if len(unrated) == 1 else 'state'} no strengths, so {'its plies have' if len(unrated) == 1 else 'their plies have'} "
             "no strength ratio",
@@ -2386,7 +2398,7 @@ def wall_hot_spots(model: PartModel, setup: Setup, points: Points, walls_out: li
                     continue
                 region = region_of[int(model.region_of[points.element[row]])]
                 ply = region.plies[int(points.ply[row])]
-                _, modes = scaled_strength_ratios(setup.criterion, ply.lamina, points.stress_12[row:row + 1], None)
+                _, modes = scaled_strength_ratios(setup.criterion, ply.lamina, points.stress_12[row:row + 1], setup.f12_star)
                 spots.append({"lowest_strength_ratio": _round(points.ratio[row]), "ply": int(points.ply[row]) + 1,
                               "angle_degrees": ply.angle_deg, "mode": modes[0], "at_mm": _mm_point(place)})
                 taken.append(place)
@@ -2399,6 +2411,175 @@ def wall_hot_spots(model: PartModel, setup: Setup, points: Points, walls_out: li
             "within_of_lowest": [] if lowest is None else
                 [{"times": times, "ratio": _round(times * lowest), "share": _share(areas, element_lowest <= times * lowest)} for times in OF_LOWEST],
             "read_from": "each element's lowest ratio over every ply face under its four in-plane points, its area its corners'"}
+
+
+LARGEST_STRESSES = (("sigma1_tension", 0, 1), ("sigma1_compression", 0, -1), ("sigma2_tension", 1, 1), ("sigma2_compression", 1, -1),
+                    ("tau12", 2, 0))  # (name, component of [sigma1, sigma2, tau12], sign: 1 the largest above zero, -1 below, 0 by size)
+SINGULAR_REACH = 1.5  # element sizes: a face this near a point force, a held edge's end or a joint at an angle has no finite value
+# (the standing's NEAR_ELEMENTS, part_standing)
+CORNER_JOINS = ("corner", "tee", "crossing")  # the map's joins at an angle (part_standing.CORNER_JOINS)
+ZERO_SHARE = 1e-6  # a stress under this share of the wall's largest is the solve's rounding, not a stress: a key has none
+CRITERION_WORDS = {"max_stress": "maximum stress", "max_strain": "maximum strain", "tsai_hill": "Tsai-Hill", "tsai_wu": "Tsai-Wu"}
+
+
+def singular_places(model: PartModel, setup: Setup, part_map: dict) -> tuple[np.ndarray, list[str]]:
+    """Where a ply's stress has no finite value in the model (ADR-0198 amendment 3), as the standing finds them (`part_standing`'s
+    singular point): each point force's point, each end of the held edges (the edges of every support taken together, so two held
+    edges that meet at a corner end nowhere there; a symmetry plane's own ends are none) and each node of a joint where walls meet at
+    an angle. Answers their places (m) and
+    what each is."""
+    mesh = model.mesh
+    places, names = [], []
+    for load in setup.loads:
+        if load.kind == "point force" and load.at_m is not None:
+            places.append(np.asarray(load.at_m, dtype=float))
+            names.append(f"the point force {load.id}")
+    segments = [(support, model.edge_lines[pair]) for support in setup.supports for pair in support.on if pair in model.edge_lines]
+    if segments:
+        ends = np.concatenate([np.concatenate([lines[:, 0], lines[:, -1]]) for _, lines in segments])
+        node, count = np.unique(ends, return_counts=True)
+        for end in node[count == 1].tolist():
+            owner = next(support for support, lines in segments if end in lines[:, 0] or end in lines[:, -1])
+            if owner.holds == "symmetry":  # a symmetry plane cuts the part and holds nothing a real part is held by
+                continue
+            places.append(mesh.nodes[end])
+            names.append(f"an end of support {owner.id}'s edges")
+    corners = mesh.elements[:, :4]
+    for join in part_map.get("wall_joins") or []:
+        if join.get("is") not in CORNER_JOINS:
+            continue
+        a, b = join.get("wall"), join.get("with")
+        shared = np.intersect1d(corners[model.wall_of == a], corners[model.wall_of == b])
+        places.extend(mesh.nodes[shared])
+        names.extend([f"the joint where {a} meets {b}"] * shared.size)
+    return (np.asarray(places, dtype=float).reshape(-1, 3), names)
+
+
+def _toward(points: Points) -> np.ndarray:
+    """Each face's side within its ply: True toward side A (the higher of the ply's two faces along the normal out of side A), from
+    the mean height of the rows of its element and ply, which hold both faces alike."""
+    if not points.element.size:
+        return np.zeros(0, dtype=bool)
+    key = points.element.astype(np.int64) * 10_000 + points.ply.astype(np.int64)
+    _, group = np.unique(key, return_inverse=True)
+    group = group.ravel()
+    middle = np.bincount(group, weights=points.height) / np.bincount(group)
+    return points.height > middle[group]
+
+
+def wall_stresses(model: PartModel, setup: Setup, part_map: dict, read: list[tuple[Points, np.ndarray | None]],
+                  walls_out: list[dict]) -> None:
+    """Each wall's largest ply stresses and the ply face at its lowest strength ratio (ADR-0198 amendment 3), what an analyst reads off
+    an envelope plot of S11, S22 and S12 and a probe at the critical point: `largest_stress`, the largest tension and compression along
+    and across the fibres and the largest in-plane shear by size (its sign kept), each with its value (MPa), ply, angle, face, place, the
+    hole whose edge it is read at, and whether the value is known: a face within `SINGULAR_REACH` element sizes of a singular place
+    (`singular_places`) has none, the number being the mesh's, so `value_known` is false and `why` says what to read instead; a key is
+    None where no face of the wall has a stress of that sign above `ZERO_SHARE` of the wall's largest. And `lowest_face`, the face at
+    the wall's lowest ratio: its ply, angle, face, height, [sigma1, sigma2, tau12] (MPa), ratio, mode and whether its value is known.
+    `read` holds every face read on the part, each with the hole its row is read at (None for faces inside the elements), the faces at
+    holes' and free edges' among them. Added to each entry."""
+    places, names = singular_places(model, setup, part_map)
+    reach = SINGULAR_REACH * model.element_size_mm * MM
+    toward = [_toward(points) for points, _ in read]
+    walls_largest = {}
+    for points, _ in read:
+        for wall, size in zip(model.wall_of[points.element].tolist(), np.abs(points.stress_12).max(axis=1).tolist(), strict=True):
+            walls_largest[wall] = max(walls_largest.get(wall, 0.0), size)
+
+    def face_of(j: int, k: int) -> str:
+        return "toward side A" if toward[j][k] else "toward side B"
+
+    def known(place: np.ndarray) -> dict:
+        if places.size:
+            distance = np.linalg.norm(places - place, axis=1)
+            near = int(np.argmin(distance))
+            if distance[near] <= reach:
+                return {"value_known": False,
+                        "why": (f"it lies at {names[near]}, where a ply's stress has no finite value in this model: the number grows as "
+                                "the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area")}
+        return {"value_known": True}
+
+    for entry in walls_out:
+        region = setup.regions[int(model.region_of[np.flatnonzero(model.wall_of == entry["id"])[0]])]
+        mine = [np.flatnonzero(model.wall_of[points.element] == entry["id"]) for points, _ in read]
+        largest = {}
+        for name, component, sign in LARGEST_STRESSES:
+            best = None  # (size, source, row)
+            for j, (points, _) in enumerate(read):
+                rows = mine[j]
+                if not rows.size:
+                    continue
+                values = points.stress_12[rows, component] * (sign if sign else 1.0)
+                size = values if sign else np.abs(values)
+                k = int(np.argmax(size))
+                if size[k] > ZERO_SHARE * walls_largest[entry["id"]] and (best is None or size[k] > best[0]):
+                    best = (float(size[k]), j, int(rows[k]))
+            if best is None:
+                largest[name] = None
+                continue
+            _, j, k = best
+            points, hole = read[j]
+            ply = int(points.ply[k])
+            out = {"MPa": _round(points.stress_12[k, component] / MPA), "ply": ply + 1, "angle_degrees": region.plies[ply].angle_deg,
+                   "face": face_of(j, k), "at_mm": _mm_point(points.place[k]),
+                   "at_hole_edge": None if hole is None or hole[k] is None else str(hole[k]), **known(points.place[k])}
+            largest[name] = out
+        entry["largest_stress"] = largest
+        lowest = None  # (ratio, source, row)
+        for j, (points, _) in enumerate(read):
+            rows = mine[j][np.isfinite(points.ratio[mine[j]])]
+            if rows.size:
+                k = int(rows[np.argmin(points.ratio[rows])])
+                if lowest is None or points.ratio[k] < lowest[0]:
+                    lowest = (float(points.ratio[k]), j, k)
+        if lowest is None:
+            entry["lowest_face"] = None
+            continue
+        value, j, k = lowest
+        points = read[j][0]
+        ply = region.plies[int(points.ply[k])]
+        _, modes = scaled_strength_ratios(setup.criterion, ply.lamina, points.stress_12[k:k + 1], setup.f12_star)
+        entry["lowest_face"] = {"ply": int(points.ply[k]) + 1, "angle_degrees": ply.angle_deg, "face": face_of(j, k),
+                                "height_mm": round(float(points.height[k]) / MM, 6) + 0.0,
+                                "stress_MPa": [_round(v / MPA) for v in points.stress_12[k]], "strength_ratio": _round(value),
+                                "mode": modes[0], **known(points.place[k])}
+
+
+def first_ply_failure(setup: Setup, walls_out: list[dict]) -> dict | None:
+    """The loads at which the part's first ply fails (ADR-0198 amendment 3): every load, and every support's movement, times the part's
+    lowest strength ratio R, the factor they may all be multiplied by before the criterion is reached somewhere. A linear static answer
+    scales with its loads, so this is the load an analyst finds by raising them together until the lowest ratio is 1. The first ply to
+    fail is the onset of damage, not the part's failure; where the lowest ratio lies at a singular point its value, and so these
+    loads, are the mesh's (`value_known` false, as its `lowest_face` says). None where no wall has a ratio, or the answer is not a
+    static one."""
+    rated = [w for w in walls_out if w.get("lowest_strength_ratio") is not None]
+    if setup.analysis != "static" or not rated:
+        return None
+    wall = min(rated, key=lambda w: w["lowest_strength_ratio"])
+    ratio = wall["lowest_strength_ratio"]
+    face = wall.get("lowest_face") or {}
+    loads = []
+    for load in setup.loads:
+        row = {"id": load.id, "is": load.kind}
+        if load.force_N is not None:
+            row["force_N"] = [_round(v * ratio) for v in load.force_N]
+        if load.pressure_Pa is not None:
+            row["pressure_kPa"] = _round(load.pressure_Pa / KPA * ratio)
+        if load.acceleration is not None:
+            row["acceleration_m_s2"] = [_round(v * ratio) for v in load.acceleration]
+        if load.moment_Nm is not None:
+            row["moment_N_mm"] = [_round(v / MM * ratio) for v in load.moment_Nm]
+        loads.append(row)
+    caveat = "" if face.get("value_known", True) else (". Its lowest ratio lies at a singular point, so this load is the mesh's, not "
+                                                       "the part's")
+    moved = [{"id": s.id, "moves_mm": [_round(v / MM * ratio) for v in s.moves_m]} for s in setup.supports if s.moves_m is not None]
+    return {"ratio": ratio, "wall": wall["id"], "ply": wall["ply"], "angle_degrees": wall["angle_degrees"], "mode": wall["mode"],
+            "loads": loads, "supports_moved": moved, "value_known": face.get("value_known", True),
+            **({"why": face["why"].replace("it lies", "the lowest strength ratio lies", 1)} if "why" in face else {}),
+            "says": (f"Every load{' and support movement' if moved else ''} times {ratio:g} first fails ply {wall['ply']} "
+                     f"({wall['angle_degrees']:g} degrees) of wall {wall['id']} by {CRITERION_WORDS[setup.criterion]}"
+                     f"{' (' + wall['mode'] + ')' if wall.get('mode') else ''}: the answer is linear, so its stresses scale with the "
+                     "loads together; this is where damage begins, not the part's failure" + caveat)}
 
 
 def path_places(model: PartModel, setup: Setup) -> dict[str, list[Placed | None]]:
@@ -2490,7 +2671,7 @@ def probe_reading(model: PartModel, setup: Setup, points: Points, placed: Placed
             faces += weights[p] * points.stress_12[under]
             heights += weights[p] * points.height[under]
         if ply.lamina.strengths is not None and np.abs(faces).max() > 0:
-            ratios, modes = scaled_strength_ratios(setup.criterion, ply.lamina, faces, None)
+            ratios, modes = scaled_strength_ratios(setup.criterion, ply.lamina, faces, setup.f12_star)
         else:
             ratios, modes = np.full(2, np.inf), [None, None]
         back = stress_transformation(-float(ply.angle_deg))  # [sigma_x, sigma_y, tau_xy] = T(-theta) [sigma1, sigma2, tau12]

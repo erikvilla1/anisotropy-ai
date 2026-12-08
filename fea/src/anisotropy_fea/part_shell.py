@@ -94,7 +94,9 @@ from .part_solve import (
     path_places,
     path_reading,
     probe_reading,
+    first_ply_failure,
     wall_hot_spots,
+    wall_stresses,
     read_setup,
     refined_mesh,
     setup_ready,
@@ -511,7 +513,7 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
     walls = np.unique(model.wall_of, return_inverse=True)[1].ravel()
     corner_curvature = recovered_curvature(solution, walls)
     faces = facet_ply_faces(solution, ours.plies, corner_curvature=corner_curvature)
-    ratio = facet_strength_ratios(faces, solution, ours.plies, setup.criterion)
+    ratio = facet_strength_ratios(faces, solution, ours.plies, setup.criterion, setup.f12_star)
     counts = np.array([len(stack) for stack in ours.plies])[model.region_of[faces.element]]
     ply = counts - 1 - faces.ply  # counted from side A, as the setup lists them
     points = Points(element=faces.element, ply=ply, place=faces.place, height=faces.height, stress_12=faces.stress_12, ratio=ratio,
@@ -520,7 +522,7 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
     # The stress at the free edges, a hole's among them, read at the edge itself (ADR-0182 amendment 3).
     acted = np.concatenate([*owned.values(), np.flatnonzero(np.abs(loads.forces).sum(axis=1) > 0)]).astype(np.int64)
     edge, edge_node = edge_faces(solution, ours.plies, acted, corner_curvature)
-    edge_ratio = facet_strength_ratios(edge, solution, ours.plies, setup.criterion)
+    edge_ratio = facet_strength_ratios(edge, solution, ours.plies, setup.criterion, setup.f12_star)
     edge_hole = hole_of(model, shell.nodes, edge_node, edge.element)
 
     walls_out = []
@@ -542,7 +544,7 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
             engine_ply = int(rows.ply[k])
             side_a = len(ours.plies[region_index]) - 1 - engine_ply  # counted from side A, as the setup lists them
             lamina = ours.plies[region_index][engine_ply].material
-            _, modes = scaled_strength_ratios(setup.criterion, lamina, rows.stress_12[k:k + 1], None)
+            _, modes = scaled_strength_ratios(setup.criterion, lamina, rows.stress_12[k:k + 1], setup.f12_star)
             entry.update({"lowest_strength_ratio": _round(value), "ply": side_a + 1,
                           "angle_degrees": region.plies[side_a].angle_deg, "at_mm": _mm_point(rows.place[k]), "mode": modes[0]})
             if edge_lowest:
@@ -557,6 +559,11 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
     first = int(np.flatnonzero((mesh.elements == worst).any(axis=1))[0])
     supports_out, checks = our_reactions(model, setup, ours, loads, owned, solution)
     wall_hot_spots(model, setup, points, walls_out)
+    edge_counts = np.array([len(stack) for stack in ours.plies])[model.region_of[edge.element]] if edge.element.size else np.zeros(0, int)
+    wall_stresses(model, setup, part_map, [(points, None),
+                                           (Points(element=edge.element, ply=edge_counts - 1 - edge.ply, place=edge.place,
+                                                   height=edge.height, stress_12=edge.stress_12, ratio=edge_ratio, point=edge.point),
+                                            np.asarray(edge_hole, dtype=object))], walls_out)
     checks.append(small_features(model, part_map, walls_out))
     answer = {
         "schema": SCHEMA,
@@ -568,6 +575,7 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
         "displacement": {"largest_mm": _round(size_u[worst] / MM), "at_mm": _mm_point(mesh.nodes[worst]), "wall": str(model.wall_of[first]),
                          "vector_mm": _mm_point(u[worst])},
         "walls": walls_out,
+        "first_ply_failure": first_ply_failure(setup, walls_out),
         "strength_ratios_missing": None if not unrated else
             f"{_and(unrated)} {'states' if len(unrated) == 1 else 'state'} no strengths, so {'its plies have' if len(unrated) == 1 else 'their plies have'} "
             "no strength ratio",

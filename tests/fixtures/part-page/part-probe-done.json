@@ -31,7 +31,7 @@
    "element_size_mm": 2.8,
    "element": "CPS8R",
    "element_size_from": "the part's 15720.4 mm2 over about 2000 elements, and at least 4 across its narrowest wall (80 mm), to two figures",
-   "digest": "beb43e06a351bdb1",
+   "digest": "b5679f567fca6aa7",
    "quality": {
     "elements": 15900,
     "corner_angle_degrees": {
@@ -78,12 +78,12 @@
    {
     "id": "W1",
     "name": "Skin panel",
-    "lowest_strength_ratio": 6.07124,
+    "lowest_strength_ratio": 6.07123,
     "ply": 2,
     "angle_degrees": 90.0,
     "at_mm": [
      150.077901,
-     47.999621,
+     32.000379,
      0.36576
     ],
     "criterion": "max_stress",
@@ -92,41 +92,41 @@
     "at_hole_edge": "H2",
     "hot_spots": [
      {
-      "lowest_strength_ratio": 6.07124,
+      "lowest_strength_ratio": 6.07123,
       "ply": 2,
       "angle_degrees": 90.0,
       "mode": "transverse tension",
       "at_mm": [
        150.077901,
-       47.999621,
+       32.000379,
        0.36576
       ],
       "at_hole_edge": "H2"
      },
      {
-      "lowest_strength_ratio": 6.25338,
+      "lowest_strength_ratio": 6.25341,
       "ply": 7,
       "angle_degrees": 90.0,
       "mode": "transverse tension",
       "at_mm": [
-       150.045002,
-       31.984283,
+       150.045005,
+       48.01572,
        -0.54864
       ]
      },
      {
-      "lowest_strength_ratio": 7.09282,
+      "lowest_strength_ratio": 7.09287,
       "ply": 7,
       "angle_degrees": 90.0,
       "mode": "transverse tension",
       "at_mm": [
        49.971685,
-       34.990178,
+       34.990176,
        -0.54864
       ]
      },
      {
-      "lowest_strength_ratio": 7.09286,
+      "lowest_strength_ratio": 7.09287,
       "ply": 7,
       "angle_degrees": 90.0,
       "mode": "transverse tension",
@@ -171,12 +171,12 @@
      "within_of_lowest": [
       {
        "times": 1.1,
-       "ratio": 6.67836,
+       "ratio": 6.67835,
        "share": 0.0
       },
       {
        "times": 1.5,
-       "ratio": 9.10686,
+       "ratio": 9.10684,
        "share": 0.0002
       },
       {
@@ -186,9 +186,111 @@
       }
      ],
      "read_from": "each element's lowest ratio over every ply face under its four in-plane points, its area its corners'"
+    },
+    "largest_stress": {
+     "sigma1_tension": {
+      "MPa": 188.459,
+      "ply": 1,
+      "angle_degrees": 0.0,
+      "face": "toward side B",
+      "at_mm": [
+       150.077901,
+       32.000379,
+       0.54864
+      ],
+      "at_hole_edge": "H2",
+      "value_known": true
+     },
+     "sigma1_compression": {
+      "MPa": -44.0975,
+      "ply": 2,
+      "angle_degrees": 90.0,
+      "face": "toward side B",
+      "at_mm": [
+       158.0,
+       40.0,
+       0.36576
+      ],
+      "at_hole_edge": "H2",
+      "value_known": true
+     },
+     "sigma2_tension": {
+      "MPa": 10.5501,
+      "ply": 2,
+      "angle_degrees": 90.0,
+      "face": "toward side B",
+      "at_mm": [
+       150.077901,
+       32.000379,
+       0.36576
+      ],
+      "at_hole_edge": "H2",
+      "value_known": true
+     },
+     "sigma2_compression": {
+      "MPa": -2.46861,
+      "ply": 1,
+      "angle_degrees": 0.0,
+      "face": "toward side B",
+      "at_mm": [
+       158.0,
+       40.0,
+       0.54864
+      ],
+      "at_hole_edge": "H2",
+      "value_known": true
+     },
+     "tau12": {
+      "MPa": -11.8734,
+      "ply": 1,
+      "angle_degrees": 0.0,
+      "face": "toward side B",
+      "at_mm": [
+       151.780034,
+       47.799454,
+       0.54864
+      ],
+      "at_hole_edge": "H2",
+      "value_known": true
+     }
+    },
+    "lowest_face": {
+     "ply": 2,
+     "angle_degrees": 90.0,
+     "face": "toward side B",
+     "height_mm": 0.36576,
+     "stress_MPa": [
+      -2.95001,
+      10.5501,
+      -0.956511
+     ],
+     "strength_ratio": 6.07123,
+     "mode": "transverse tension",
+     "value_known": true
     }
    }
   ],
+  "first_ply_failure": {
+   "ratio": 6.07123,
+   "wall": "W1",
+   "ply": 2,
+   "angle_degrees": 90.0,
+   "mode": "transverse tension",
+   "loads": [
+    {
+     "id": "L1",
+     "is": "edge force",
+     "force_N": [
+      12142.5,
+      0.0,
+      0.0
+     ]
+    }
+   ],
+   "supports_moved": [],
+   "value_known": true,
+   "says": "Every load times 6.07123 first fails ply 2 (90 degrees) of wall W1 by maximum stress (transverse tension): the answer is linear, so its stresses scale with the loads together; this is where damage begins, not the part's failure"
+  },
   "strength_ratios_missing": null,
   "edge_plies": null,
   "supports": [
@@ -824,9 +926,9 @@
       "round": 64,
       "elements_round": 64,
       "elements": 4360,
-      "ratio": 6.23107,
+      "ratio": 6.2322,
       "wall": "W1",
-      "seconds": 2.7
+      "seconds": 2.68
      },
      {
       "round": 96,
@@ -834,7 +936,7 @@
       "elements": 6016,
       "ratio": 6.16933,
       "wall": "W1",
-      "seconds": 3.72
+      "seconds": 3.92
      },
      {
       "round": 144,
@@ -842,7 +944,7 @@
       "elements": 8290,
       "ratio": 6.12029,
       "wall": "W1",
-      "seconds": 5.27
+      "seconds": 5.4
      },
      {
       "round": 216,
@@ -850,24 +952,24 @@
       "elements": 11442,
       "ratio": 6.08673,
       "wall": "W1",
-      "seconds": 7.91
+      "seconds": 7.82
      },
      {
       "round": 324,
       "elements_round": 322,
       "elements": 15900,
-      "ratio": 6.07124,
+      "ratio": 6.07123,
       "wall": "W1",
-      "seconds": 11.54
+      "seconds": 11.59
      }
     ],
     "solves": null,
     "estimate": {
-     "ratio": 0.46156138259833046,
-     "order": 1.9067984191724392,
+     "ratio": 0.46185935637665315,
+     "order": 1.9052067421488164,
      "order_used": 2.0,
      "safety": 1.25,
-     "left": 0.002551373360301978,
+     "left": 0.002553024675395314,
      "monotone": true
     },
     "settled": true,
@@ -879,25 +981,25 @@
     "swung": false,
     "capped": false,
     "fails_all_the_same": false,
-    "seconds": 28.4
+    "seconds": 28.7
    }
   ],
   "solver": {
    "name": "CalculiX",
    "version": "2.21",
-   "seconds": 7.575
+   "seconds": 7.616
   },
-  "seconds": 11.536,
+  "seconds": 11.59,
   "standing": {
    "schema": "anisotropy.part-standing.v1",
    "trusted": true,
    "governing": {
     "wall": "W1",
-    "ratio": 6.07124,
+    "ratio": 6.07123,
     "ply": 2,
     "at_mm": [
      150.077901,
-     47.999621,
+     32.000379,
      0.36576
     ],
     "criterion": "max_stress",

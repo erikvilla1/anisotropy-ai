@@ -106,7 +106,8 @@ SETUP = {"type": "object", "description": (
     "\"buckling\" with \"modes\": 1 to 20 (4 when left out) only when the engineer asks whether or at what load the part "
     "buckles (the loads as for a static solve; shells only), and "
     "\"criterion\": max_stress, max_strain, "
-    "tsai_hill or tsai_wu only when the engineer names one (maximum stress without it)}. Every wall is in one region; a setup that "
+    "tsai_hill or tsai_wu only when the engineer names one (maximum stress without it), with \"f12_star\": Tsai-Wu's interaction term, "
+    "a number strictly between -1 and 1, only with tsai_wu and as the engineer states it (ask for it when they do not)}. Every wall is in one region; a setup that "
     "check_part_setup or a run answered is passed back as it came")}
 DESIGN = {"type": "object", "description": (
     "The design, each value as the engineer stated it, never chosen for them: {\"target_strength_ratio\": the lowest strength ratio every "
@@ -156,8 +157,11 @@ TOOLS: tuple[PartTool, ...] = (
         words="Start the static check of a part that read_part read, with a setup that checks ready: one linear static solve of its "
               "walls under the loads stated, a run of minutes that answers a job_id to follow with part_job, and once done the largest "
               "displacement, at each probe the displacement and every ply's stress through the thickness, along each path the "
-              "values at its points, each wall's lowest strength ratio with its other low places and how much of its area is highly "
-              "stressed, and the supports' reactions; a setup solved as solid layers adds, at each probe, the shear and peel between "
+              "values at its points, each wall's lowest strength ratio with the ply face there (its stresses along and across the "
+              "fibres and in shear), its other low places and how much of its area is highly stressed, each wall's largest ply "
+              "stresses (tension and compression along and across the fibres, and in-plane shear, each with its ply and place, and "
+              "value_known false where it lies at a point force, a held edge's end or a joint, a singular point), the loads at first "
+              "ply failure (every load times the lowest strength ratio), and the supports' reactions; a setup solved as solid layers adds, at each probe, the shear and peel between "
               "every two plies, and for each wall its largest stresses between plies, beside a support, a load or a free edge (a "
               "singular point) and away from them; a setup with \"analysis\": \"frequencies\" answers instead the lowest natural "
               "frequencies with the supports held and no load, each mode's frequency in Hz, where it moves most (across the wall or in "
