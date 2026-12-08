@@ -12,6 +12,11 @@
     uv run python tools/studio_tool.py model <values.json> --program step --out <dir>  # the model's shape as a STEP file for a CAD program
     uv run python tools/studio_tool.py step <panel.step> --values <values.json> --out <dir>  # a flat panel read from a STEP file into a plate's size rows
     uv run python tools/studio_tool.py wing-shape <wing.json> --out <dir>   # a wing's shape built from its description, nothing meshed or written
+    uv run python tools/studio_tool.py part-setup <request.json> --out <dir> # a part's setup checked against its part map (ADR-0168)
+    uv run python tools/studio_tool.py part-solve <request.json> --out <dir>  # a part's surfaces solved as the part flow does: part-result.json
+    uv run python tools/studio_tool.py part-solve <request.json> --out <dir> --shell calculix  # the same mesh solved in CalculiX (ADR-0169)
+    uv run python tools/studio_tool.py part-solve <request.json> --out <dir> --shell twin  # both on one mesh: our answer, twin.json
+    uv run python tools/studio_tool.py place <fields.json> --place <JSON> --quantity <name>  # a stored result read at a place: JSON on stdout
 
 `check` judges a values file the way `tools/run_coupon.py` will (`checks.setup_checklist`) and exits 0 whatever it finds: the
 checklist says. `coupons` reads each coupon's spec and case page. `values` is the inverse of the form's reading
@@ -44,7 +49,21 @@ takes nothing else with it, and with `--limit-s` it ends itself after that time 
 judges a wing's shape changed in CAD (ADR-0150): the engine reads the wing file (JSON, as the API holds it), the fea package builds its
 parts in Gmsh's OpenCASCADE with no mesh and no file, and wing-shape.json says `built` (the part table, and what the finite element
 check still needs, `waiting_on`), `refused` (the reason, the engine's or the shape's) or `unavailable` (no Gmsh here); `serve` answers
-it for a request {"wing": <path>, "out": <folder>}. Nothing here computes a result: the modules named do.
+it for a request {"wing": <path>, "out": <folder>}. `part-setup` checks a part's setup against its part map (ADR-0168): the
+request is JSON, {"part_map", "setup"} and optionally a layup design asked for on it, "design", which is read by the design's own
+reader (ADR-0174), or a repair on one wall, "repair", read by the repair's own reader once the setup is ready (ADR-0176), and
+part-setup.json says `ready` or `incomplete` with the check (`part_setup`) and the design or the repair read or refused, or
+`refused` with the sentence that says why; like `part-map` it is asked for as a process of its own, with `--limit-s`, and never of
+`serve`. `part-solve` solves a part's surfaces as the part flow does (ADR-0169) from a request {"step": <the STEP file's name, in the
+request's own folder>, "part_map": <the map>, "setup": <the setup>}, and writes part-result.json: `solved` with the part-result,
+`refused` with the reason, or `unavailable` without Gmsh or CalculiX; it is asked for as a process of its own, as `step` is. The part
+flow answers from our own shell, a part with a hole from CalculiX's (`part_solve.answering_shell`, ADR-0182 amendment 4); `--shell
+calculix` or `--shell ours` solves the same mesh on the one named. With `--shell twin` both solve one mesh: part-result.json is our
+shell's answer with the twin check among its checks, as the job writes it, and twin.json holds the check and CalculiX's answer
+(`part_shell.twin_check`, amendments 3 and 4). `place`
+reads a stored result's fields file (a run's, as the job wrote it) at a place named in words (ADR-0181, `places.answer`) and prints
+{"answers": [...]} or {"refused": reason}; nothing is solved again, and a file or place that cannot be read exits 1 with the reason.
+Nothing here computes a result: the modules named do.
 """
 
 from __future__ import annotations
@@ -77,6 +96,7 @@ from anisotropy_fea.forms import text_of
 from anisotropy_fea.intake import FIELDS, IntakeError, read_input, values_of_spec
 from anisotropy_fea.kernel import solve_deck
 from anisotropy_fea.mesh import KernelError
+from anisotropy_fea.places import answer as place_answer, read_fields
 from anisotropy_fea.preview import preview_data, shape_data
 from anisotropy_fea.spec import PLATE_KINDS, TEST_CODES, SpecError, layup_text, load_spec
 from anisotropy_fea.test_quantities import method_inputs
@@ -559,6 +579,152 @@ def fixtures(values_path: Path, out: Path, root: Path) -> None:
     print(f"written checklist.json, preview.json, fields.json, explanation.json in {out}")
 
 
+def part_map_read(step_path: Path, out: Path) -> str:
+    """Any part read from a STEP file into a part map (ADR-0167): part-map.json, always. Returns `read` (the map: its bodies, walls,
+    holes, edges and joins; surfaces as walls drawn at their mid-surface, and their seams; and beside it, never in it, the drawing the
+    page draws the part with, amendment 3), `refused` (the file is not a STEP file, states no unit read here, holds a number that cannot
+    be a size, or neither a solid nor a surface: the reason says which) or `unavailable` (no Gmsh here). Nothing is kept or changed: the
+    map is the page's and the agent's to show and to ask about."""
+    from anisotropy_fea.mesher import gmsh_available
+    from anisotropy_fea.part_map import PartMapRefused, read_part
+    from anisotropy_fea.wing_shape import ShapeError
+
+    def answer(state: str, **data) -> str:
+        write_json(out / "part-map.json", {"state": state, **data})
+        print(f"{state}: {data.get('problem') or 'a part map'}")
+        return state
+
+    if gmsh_available() is None:
+        return answer("unavailable", problem="Gmsh is not available; from fea/ run `uv sync --extra mesh` (on Linux the wheel also needs libGLU: apt install libglu1-mesa)")
+    try:
+        mapped, drawing = read_part(step_path)
+    except PartMapRefused as exc:
+        return answer("refused", problem=str(exc))
+    except ShapeError as exc:
+        return answer("unavailable", problem=str(exc))
+    return answer("read", map=mapped, drawing=drawing)
+
+
+def part_setup_check(request_path: Path, out: Path) -> str:
+    """A part's setup checked against its part map (ADR-0168): part-setup.json, always. The request is JSON, {"part_map": the map as
+    `part-map` answered it, "setup": the setup, `anisotropy.part-setup.v1`, and optionally "design", a layup design asked for on it, or
+    "repair", a repair on one wall}. Returns `ready` or `incomplete` with the check (its problems, each region's thickness, in-plane
+    constants and mass per area from the engine, each wall's mass; `part_setup.check_part_setup`) or `refused` (the request, the map or
+    the setup is not one: the sentence says which). With a design, the answer also holds `design`, read by the design's own reader and
+    its family of stacks (`part_design.read_design`, `candidate_stacks`, ADR-0174): `read` with what it was read as, or `refused` with the
+    sentence that says which value and why. With a repair and a ready setup, it holds `repair`, read by the repair's own reader
+    (`part_repair.read_repair`, ADR-0175, ADR-0176) alike, or `unavailable` where the fea package has no repair. Nothing is kept or
+    changed."""
+    from anisotropy_fea.part_setup import PartSetupRefused, check_part_setup, read_request_with_run
+
+    def answer(state: str, **data) -> str:
+        write_json(out / "part-setup.json", {"state": state, **data})
+        check = data.get("check")
+        asked = data.get("design") or data.get("repair")
+        said = data.get("problem") or _count_of(len(check["problems"]), "problem")
+        print(f"{state}: {said}" + (f"; the {'design' if 'design' in data else 'repair'} {asked['state']}" if asked else ""))
+        return state
+
+    try:
+        part_map, setup, design, repair = read_request_with_run(request_path.read_bytes())
+        checked = check_part_setup(part_map, setup)
+    except PartSetupRefused as exc:
+        return answer("refused", problem=str(exc))
+    if design is not None:
+        return answer(checked["state"], check=checked, design=_design_read(design, setup))
+    if repair is not None and checked["state"] == "ready":  # the repair's reader reads the setup's regions: only one the check reads
+        return answer(checked["state"], check=checked, repair=_repair_read(repair, setup, part_map))
+    return answer(checked["state"], check=checked)
+
+
+def _design_read(design, setup: dict) -> dict:
+    """A layup design asked for on a setup the check has read (ADR-0174), as the design's job will read it (ADR-0173): `read` with the
+    target, the material as named, the angles and regions and whether each was stated, the most plies and how many stacks the family
+    holds; or `refused` with the design's own sentence."""
+    from anisotropy_fea.part_design import PartDesignRefused, candidate_stacks, read_design
+
+    try:
+        wanted = read_design(design, setup)
+        stacks = candidate_stacks(wanted)
+    except PartDesignRefused as exc:
+        return {"state": "refused", "problem": str(exc)}
+    return {"state": "read", "target_strength_ratio": wanted.target, "material": wanted.material_id, "dataset": wanted.dataset,
+            "named": wanted.material_words, "ply_thickness_mm": wanted.ply_thickness_mm, "most_plies": wanted.most_plies,
+            "angles_degrees": list(wanted.angles), "angles_stated": wanted.angles_stated, "regions": list(wanted.regions),
+            "regions_stated": wanted.regions_stated, "stacks": len(stacks)}
+
+
+def _repair_read(repair, setup: dict, part_map: dict) -> dict:
+    """A repair on one wall asked for on a ready setup (ADR-0176), as the repair's job will read it (ADR-0175): `read` with what it was
+    read as (`RepairAsked.said`), `refused` with the repair's own sentence, or `unavailable` where the fea package holds no repair (the
+    API answers that 503, as a deploy's fault)."""
+    try:
+        from anisotropy_fea.part_repair import PartRepairRefused, read_repair
+    except ModuleNotFoundError as exc:
+        if exc.name != "anisotropy_fea.part_repair":
+            raise
+        return {"state": "unavailable", "problem": "The fea package here works no repair on a part"}
+    try:
+        asked = read_repair(repair, setup, part_map)
+    except PartRepairRefused as exc:
+        return {"state": "refused", "problem": str(exc)}
+    return {"state": "read", **asked.said()}
+
+
+def _count_of(n: int, one: str) -> str:
+    return f"{n} {one}" if n == 1 else f"{n} {one}s"
+
+
+def part_solve(request_path: Path, out: Path, shell: str | None = None) -> str:
+    """A part's surfaces solved under a setup as the part flow solves them (ADR-0169, ADR-0182 amendment 4): part-result.json, always. The request is JSON, {"step": the STEP
+    file's name, a file in the request's own folder (any other path is refused, so a request reaches no other file), "part_map": the file's part map as `part-map` wrote it under "map",
+    "setup": the setup (`anisotropy.part-setup.v1`), and optionally "element_size_mm"}. Returns `solved` (the part-result,
+    `anisotropy.part-result.v1`: the largest displacement, each wall's lowest strength ratio, each support's reaction, the checks),
+    `refused` (the request, the setup or the part cannot be solved as they stand: the reason says why) or `unavailable` (no Gmsh or no
+    CalculiX here). Nothing is kept or changed. `shell` None solves on the shell that answers the part (`part_solve.answering_shell`):
+    our own, on one mesh (a job refines a hole's rings, `part_hole_study`); "calculix" or "ours" on the one named (`part_shell.solve_on_our_shell` needs no CalculiX);
+    "twin" on both, answers ours with the twin check among its checks and writes twin.json, the check and CalculiX's answer
+    (`part_shell.twin_check`, amendments 3 and 4)."""
+    from anisotropy_fea.calculix import CalculixError
+    from anisotropy_fea.mesher import gmsh_available
+    from anisotropy_fea.part_job import read_request
+    from anisotropy_fea.part_solve import SCHEMA, PartSolveRefused, solve
+    from anisotropy_fea.wing_shape import ShapeError
+
+    def answer(state: str, **data) -> str:
+        write_json(out / "part-result.json", {"schema": SCHEMA, "state": state, **data})
+        print(f"{state}: {data.get('problem') or 'a part solved'}")
+        return state
+
+    try:  # the request read as a job reads it (ADR-0170): its STEP file by its name alone, in the request's own folder
+        step, part_map, setup, size = read_request(request_path)
+    except PartSolveRefused as exc:
+        return answer("refused", problem=str(exc))
+    if gmsh_available() is None:
+        return answer("unavailable", problem="Gmsh is not available; from fea/ run `uv sync --extra mesh` (on Linux the wheel also needs libGLU: apt install libglu1-mesa)")
+    try:
+        if shell == "ours":
+            from anisotropy_fea.part_shell import solve_on_our_shell
+
+            result = solve_on_our_shell(step, part_map, setup, size).answer
+        elif shell == "twin":
+            from anisotropy_fea.part_shell import solve_on_our_shell, twin_check
+
+            theirs = solve(step, part_map, setup, size, shell="calculix")
+            ours = solve_on_our_shell(step, part_map, setup, model=theirs.model)
+            check = twin_check(ours, theirs)
+            write_json(out / "twin.json", {"check": check, "theirs": theirs.answer})
+            result = dict(ours.answer, checks=[*ours.answer["checks"], check])
+        else:
+            result = solve(step, part_map, setup, size, shell=shell).answer
+    except PartSolveRefused as exc:
+        return answer("refused", problem=str(exc))
+    except (ShapeError, CalculixError) as exc:
+        return answer("unavailable", problem=str(exc))
+    result.pop("schema", None)
+    return answer(result.pop("state"), **result)
+
+
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -597,12 +763,41 @@ def main() -> None:
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--limit-s", type=float, help="end this process after this many seconds, or this much processor time, whatever else "
                    "becomes of the process that started it (the API passes a little more than its own time allowed)")
+    p = commands.add_parser("part-map", help="any part read from a STEP file into a part map: bodies, walls, holes, edges, joins; nothing is changed")
+    p.add_argument("file", type=Path)
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--limit-s", type=float, help="end this process after this many seconds, or this much processor time (as for step)")
+    p = commands.add_parser("part-setup", help="a part's setup checked against its part map (JSON: part_map and setup); nothing is changed")
+    p.add_argument("request", type=Path)
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--limit-s", type=float, help="end this process after this many seconds, or this much processor time (as for step)")
+    p = commands.add_parser("part-solve", help="a part's surfaces solved as the part flow does from a request {step, part_map, setup}: part-result.json")
+    p.add_argument("request", type=Path)
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--shell", choices=("calculix", "ours", "twin"), default=None,
+                   help="the solver of the part's walls: left out, the part flow's (our own shell, CalculiX's for a part with a hole; "
+                        "ADR-0182 amendment 4); CalculiX's composite shell; our own shell; or both on one mesh with the twin check (twin.json)")
+    p.add_argument("--limit-s", type=float, help="end this process after this many seconds, or this much processor time (as for step)")
     p = commands.add_parser("wing-shape", help="a wing's shape built from its description (JSON), nothing meshed or written: wing-shape.json")
     p.add_argument("wing", type=Path)
     p.add_argument("--out", type=Path, required=True)
+    p = commands.add_parser("place", help="a stored result's value at a place named in words (ADR-0181), as JSON; nothing is solved")
+    p.add_argument("fields", type=Path, help="the result's fields file, as a run wrote it (or gzipped)")
+    p.add_argument("--place", required=True, help="the place, as JSON (anisotropy_fea.places.value_at)")
+    p.add_argument("--quantity", required=True, help="the quantity's name, e.g. U2, laminate_sigma_y, S11 or tangential")
     args = parser.parse_args()
     with enabled.every_test(args.every_test):
         answer_command(args)
+
+
+def read_place(fields: Path, place: str, quantity: str) -> dict:
+    """`place`: the result at `fields` read at `place` (JSON) for `quantity` (ADR-0181); a file or a place that cannot be read stops the
+    tool with the reason."""
+    try:
+        found, asked = read_fields(str(fields)), json.loads(place)
+    except (OSError, ValueError) as exc:
+        sys.exit(f"studio_tool: the result or the place cannot be read: {exc}")
+    return place_answer(found, asked, quantity)
 
 
 def answer_command(args: argparse.Namespace) -> None:
@@ -624,8 +819,19 @@ def answer_command(args: argparse.Namespace) -> None:
         elif args.command == "step":
             hold_to(args.limit_s)
             step_read(args.file, args.values, args.out, args.root)
+        elif args.command == "part-map":
+            hold_to(args.limit_s)
+            part_map_read(args.file, args.out)
+        elif args.command == "part-setup":
+            hold_to(args.limit_s)
+            part_setup_check(args.request, args.out)
+        elif args.command == "part-solve":
+            hold_to(args.limit_s)
+            part_solve(args.request, args.out, args.shell)
         elif args.command == "wing-shape":
             wing_shape(args.wing, args.out)
+        elif args.command == "place":
+            print(json.dumps(read_place(args.fields, args.place, args.quantity), ensure_ascii=False))
         elif args.command == "tow":
             answer = tow_answer(args.values)
             write_json(args.out / "tow.json", answer)

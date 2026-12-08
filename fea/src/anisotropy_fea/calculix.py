@@ -80,17 +80,19 @@ def solver_environment(threads: int) -> dict[str, str]:
 
 MACHINE_MEMORY_VARIABLE = "ANISOTROPY_SOLVER_MEMORY_GIB"  # the memory of the machine a run solves on, in GiB; unset, no bound (ADR-0064 amendment 5)
 # Peak resident memory, measured 2026-12-02 in a cloud container (CalculiX 2.21) on a 360 by 120 mm plate with a 6 mm hole of 4, 8, 16,
-# 24 and 32 plies, meshed at 2.5, 1.75 and 1.25 mm (9,872, 18,442 and 36,288 elements; 32 plies at the first two): fourteen runs.
+# 24 and 32 plies, meshed at 2.5, 1.75 and 1.25 mm (9,872, 18,442 and 36,288 elements; 32 plies at the first two): fourteen runs; and
+# 2026-12-04 at 40 plies on the first two meshes (5.21 and 9.58 GiB; the 32-ply run on the first measured again, 3.75 GiB against 3.76).
 # CalculiX as the product runs it (`solver_environment`: two threads for the assembly, one for SPOOLES), 1.43 to 10.47 GiB: every run
-# within 2.4 % of the fit, and a 10-ply open hole of 39,952 elements left out of it, 7.44 GiB measured, 7.26 by the fit. CalculiX
-# solves a composite shell as one brick through its plies, so its equations follow the elements and the plies add integration points.
-TWIN_MEMORY_FIT = (0.14567, 0.0015716, 0.00019414, 0.041188)  # MiB per element: a + b plies + c plies^2, times (elements / 20,000)^d
+# within 2.7 % of the fit (fitted for the smallest largest miss), and a 10-ply open hole of 39,952 elements left out of it, 7.44 GiB
+# measured, 7.17 by the fit. CalculiX solves a composite shell as one brick through its plies, so its equations follow the elements
+# and the plies add integration points.
+TWIN_MEMORY_FIT = (0.14936, 0.00076457, 0.00022407, 0.033641)  # MiB per element: a + b plies + c plies^2, times (elements / 20,000)^d
 # Our engine beside it (examples/build_model.py, the whole Python process), 0.26 to 2.24 GiB: within 4.5 %; the open hole 1.28 measured
-# and by the fit.
+# and by the fit; at 40 plies 1.04 and 1.84 measured, 1.03 and 1.84 by the fit.
 ENGINE_MEMORY_FIT = (0.10808, 0.0081739, 0.0021971)  # GiB, then MiB per element and MiB per element and ply
 BESIDE_GIB = 0.5  # the API's process and the run's own beside the two solvers (the API measured at 0.12 GiB after two runs)
-TWIN_MARGIN = 1.05  # on CalculiX's estimate: twice the fit's largest miss
-FITTED_PLIES = 32  # the most plies measured, and the most the coupon form holds (16 ply rows, mirrored)
+TWIN_MARGIN = 1.06  # on CalculiX's estimate: twice the fit's largest miss (2.7 %), rounded up
+FITTED_PLIES = 40  # the most plies measured, and the most the coupon form holds (20 ply rows, mirrored; ADR-0064 amendment 6)
 
 
 def twin_memory_gib(elements: int, plies: int) -> float:

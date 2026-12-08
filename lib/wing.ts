@@ -551,13 +551,15 @@ export function feWhereWords(where: FeWhere, units: Record<string, string>): str
   return parts.join(", ");
 }
 
-/** The check in a few lines, from its report: the lowest margin by the model and by the hand calculation, where the model's is, and
- * what the model says at the root itself, where its clamp raises the stresses. Every number is the report's. */
+/** The check in a few lines, from its report: the lowest margin by the model and by the hand calculation away from the clamped root, where
+ * the model's is, and what the model says at the root itself, where its clamp raises the stresses. Every number is the report's. */
 export function feWords(report: WingFeReport): { headline: string; where: string; root: string } {
   const fe = report.lowest, hand = report.lowest_hand, root = report.lowest_root;
   const length = unitText(report.units.length);
   return {
-    headline: `Lowest margin ${marginText(fe.margin_ultimate)} by the finite element model, ${marginText(hand.margin_ultimate)} by the hand calculation`
+    // the place comes first: the hand calculation's lowest here is not the page's, which is read at the root itself
+    headline: `Away from the clamped root (from ${shown(report.root_zone, 3)} ${length} out): lowest margin ${marginText(fe.margin_ultimate)} by the finite `
+      + `element model, ${marginText(hand.margin_ultimate)} by the hand calculation`
       + `${report.strength_basis ? `, on ${strengthWords({ strength_basis: report.strength_basis } as WingMaterialShown)}` : ""}.`,
     where: `The model's: ${FE_CHECK_WORDS[fe.check] ?? fe.check}, ${feWhereWords(fe, report.units)}, case ${fe.case} (${fe.label}). `
       + `Both are read from ${shown(report.root_zone, 3)} ${length} out, one web height from the root.`,

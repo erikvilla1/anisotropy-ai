@@ -54,6 +54,13 @@ def check(raw, sentence):
 
 # ------------------------------------------------------------------------------------------------- what the model is shown
 
+def test_a_problem_stated_whole_is_seen_and_drafted_whole():
+    from test_planner import whole
+    long = whole(WING)
+    assert draft.draft_view(long, OFFERED, every=True)["sentence"] == long
+    assert check(WING_GOOD, long).steps == check(WING_GOOD, WING).steps != []
+
+
 def test_the_model_sees_each_template_as_the_cad_page_starts_it_and_every_tool():
     view = draft.draft_view(WING, OFFERED, every=True)
     assert view["sentence"] == WING

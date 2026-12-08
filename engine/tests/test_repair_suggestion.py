@@ -95,3 +95,9 @@ def test_the_repair_given_is_never_changed():
     given = copy.deepcopy(FLUSH)
     suggest(given)
     assert given == FLUSH
+
+
+def test_steps_of_their_own_lengths_are_offered_no_longer_step_and_no_new_step():
+    own = with_(FLUSH, "steps", "length", [FLUSH["steps"]["length"] + k for k in range(FLUSH["steps"]["count"] - 1)])
+    assert [rule for rule, *_ in offers(own)] == ["longer cover overlap", "thicker bondline"]  # no one step length, and no length for a new ledge
+    assert suggest(own)["state"] == "found"  # it still answers, from the changes it can work

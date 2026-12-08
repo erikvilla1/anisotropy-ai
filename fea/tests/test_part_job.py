@@ -1,0 +1,305 @@
+"""A part's solve as a job (ADR-0170): `python -m anisotropy_fea.part_job` run as the API's job runs it, on the strip the solve's own tests
+draw (`test_part_solve.py`). Its part-result is the one `part_solve.solve` answers for the same request; its progress names the stages as
+they end; a refusal is the solve's own sentence; a part larger than a hosted job takes, fewer elements for a thicker laminate, is refused
+before it is meshed, or before CalculiX once its mesh is counted, and a default size past it is made larger to stay within it; and a
+stop names no folder of the machine. The tests that mesh skip when Gmsh is missing and the one that
+solves when CalculiX is.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+
+import pytest
+from part_library import skin_panel_surface
+from test_part_solve import CROSS_PLY, clamped, clamped_wing, needs_ccx, needs_gmsh, part, parts, pulled, setup  # noqa: F401  parts is the fixture
+from test_plate_step import Drawn
+
+from anisotropy_fea import part_job, part_shell, part_solve
+from anisotropy_fea.calculix import CalculixError
+from anisotropy_fea.part_files import ABAQUS_FILE, ANSYS_FILE
+from anisotropy_fea.part_job import MOST_ELEMENTS, OUTPUT_KEY, REPORT, STAGES, main, read_request
+from anisotropy_fea.part_map import read_part_map
+from anisotropy_fea.part_shell import SOLVER
+from anisotropy_fea.part_solve import MESH_CHECK, SCHEMA, PartSolveRefused, most_elements_for, solve, too_many_elements
+
+
+def request(tmp_path, drawn: dict, stated: dict, **more) -> tuple:
+    """The job's folder as the API leaves it: the strip's STEP file as `part.step` and request.json beside it."""
+    path, mapped = part(drawn, "strip")
+    folder = tmp_path / "input"
+    folder.mkdir(exist_ok=True)
+    (folder / "part.step").write_bytes(path.read_bytes())
+    (folder / "request.json").write_text(json.dumps({"step": "part.step", "part_map": mapped, "setup": stated, **more}), encoding="utf-8")
+    return folder / "request.json", path, mapped
+
+
+def arguments(tmp_path, file) -> list[str]:
+    return [str(file), "--out", str(tmp_path / "model"), "--result", str(tmp_path / "outcome.json"), "--progress", str(tmp_path / "progress.json")]
+
+
+def read(path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def bent_strip() -> dict:
+    return setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), pulled((0, 0, 1), ("W1", "E2")))
+
+
+def untimed(answer: dict) -> dict:
+    """A part-result without the seconds it took, which no two runs share."""
+    return {**{key: value for key, value in answer.items() if key != "seconds"}, "solver": {**answer["solver"], "seconds": None}}
+
+
+@needs_gmsh
+@needs_ccx
+def test_the_job_writes_the_part_result_the_solve_answers_and_its_stages_as_they_end(parts, tmp_path):  # noqa: F811  the fixture, by name
+    file, path, mapped = request(tmp_path, parts, bent_strip(), element_size_mm=10.0)
+    done = subprocess.run([sys.executable, "-m", "anisotropy_fea.part_job", *arguments(tmp_path, file)], capture_output=True, text=True,
+                          timeout=300)
+    assert done.returncode == 0, done.stdout + done.stderr
+    outcome = read(tmp_path / "outcome.json")
+    assert outcome["status"] == "done" and outcome["coupon"] is None and outcome["attempt"] is None and outcome["documents"] is None
+    assert outcome["outputs"] == {OUTPUT_KEY: str((tmp_path / "model" / REPORT).resolve()),  # with the model as Abaqus and Ansys files (ADR-0180)
+                                  "abaqus_model": str((tmp_path / "model" / ABAQUS_FILE).resolve()),
+                                  "ansys_model": str((tmp_path / "model" / ANSYS_FILE).resolve())}
+    assert (tmp_path / "model" / ABAQUS_FILE).read_text(encoding="ascii").startswith("*Heading")
+    assert (tmp_path / "model" / ANSYS_FILE).read_text(encoding="ascii").count("SECDATA,") == len(CROSS_PLY)
+    written = read(tmp_path / "model" / REPORT)
+    direct = solve(path, mapped, bent_strip(), element_size_mm=10.0).answer
+    assert direct["solver"]["name"] == SOLVER  # our shell answers a part with no hole (ADR-0182 amendment 4)
+    *checks, twin = written["checks"]  # the solve's own answer, and CalculiX's check of it on the same mesh last among its checks
+    assert written["schema"] == SCHEMA and untimed({**written, "checks": checks}) == untimed(direct)
+    assert twin["name"] == "twin" and twin["passed"] and twin["displacement"] < 0.01 and "CalculiX" not in twin["says"] + twin["not_compared"]
+    # the 20 mm strip is laid in 22 rows across (theory Section 20.10), so elements lie more than 2 from its free edges and are compared,
+    # and the mesh check counts it 22 elements across, its depth at the clamp's corner in its rows' length across, not the size's
+    assert "and its ply stresses away from supports, forces, joints and free edges within " in twin["says"]
+    assert written["mesh"]["rows_across"] == {"W1": 22} and next(c for c in checks if c["name"] == MESH_CHECK)["passed"]
+    lowest = min(written["walls"], key=lambda wall: wall["lowest_strength_ratio"])
+    assert outcome["message"] == outcome["result"] == (
+        f"Solved: the lowest strength ratio is {lowest['lowest_strength_ratio']:.4g} (max_stress) on wall W1, ply {lowest['ply']}; the largest "
+        f"displacement is {written['displacement']['largest_mm']:.4g} mm on wall W1")
+    assert outcome["summary"] == {"elements": 440, "nodes": written["mesh"]["nodes"], "walls": 1, "element_size_mm": 10.0,
+                                  "seconds": written["seconds"], "round_a_hole": 64}
+    progress = read(tmp_path / "progress.json")
+    assert list(STAGES) == ["check", "mesh", "solve", "read", "settle", "twin"]
+    assert progress["stage"] is None and progress["done"] == ["check", "mesh", "solve", "read", "twin"], "a part our shell answers is not refined"
+    assert set(progress["timings"]) == {"check_s", "mesh_s", "solve_s", "read_s", "twin_s"}
+
+
+@needs_gmsh
+@needs_ccx
+def test_a_part_with_a_hole_is_answered_by_our_shell_its_rings_refined_and_then_checked_by_the_twin_on_that_mesh(tmp_path):
+    """A part with a hole is answered by our shell since its rings round a hole are refined until the answer settles (ADR-0182
+    amendment 8): the skin panel drilled 10 and 16 mm, clamped at one end and pulled at the other, is solved by our shell, its rings
+    refined (the `settle` stage), and CalculiX then solves the mesh the answer settled on as its twin (the `twin` stage)."""
+    folder = tmp_path / "input"
+    folder.mkdir()
+    step = Drawn(folder).write(skin_panel_surface, "part.step")
+    mapped = read_part_map(step)
+    stated = setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), pulled((1000, 0, 0), ("W1", "E2")))
+    (folder / "request.json").write_text(json.dumps({"step": "part.step", "part_map": mapped, "setup": stated, "element_size_mm": 8.0}),
+                                         encoding="utf-8")
+    assert main(arguments(tmp_path, folder / "request.json")) == 0
+    written = read(tmp_path / "model" / REPORT)
+    assert written["solver"]["name"] == SOLVER and written["mesh"]["element"] == part_shell.ELEMENT
+    checks = {check["name"]: check for check in written["checks"]}
+    study, twin = checks[part_solve.HOLE_CHECK], checks["twin"]
+    assert len(study["series"]) >= 3 and study["series"][0]["round"] == part_solve.ROUND_A_HOLE, study["says"]
+    assert twin["passed"], twin["says"]
+    assert read(tmp_path / "progress.json")["done"] == ["check", "mesh", "solve", "read", "settle", "twin"]
+    assert read(tmp_path / "outcome.json")["summary"]["round_a_hole"] == study["series"][-1]["round"], "the twin solved the settled mesh"
+
+
+@needs_gmsh
+def test_a_refusal_is_the_solves_own_sentence_and_no_part_result_is_written(parts, tmp_path):  # noqa: F811  the fixture, by name
+    stated = bent_strip()
+    stated["supports"][0]["on"] = [{"wall": "W1", "edge": "E9"}]
+    file, _, _ = request(tmp_path, parts, stated)
+    assert main(arguments(tmp_path, file)) == 2
+    outcome = read(tmp_path / "outcome.json")
+    assert outcome["status"] == "refused" and outcome["outputs"] == {} and outcome["result"] is None and outcome["summary"] is None
+    assert outcome["message"] == "The setup is not ready to solve: S1 names edge E9 of W1, which has no such edge: its edges are E1, E2, E3 and E4"
+    assert not (tmp_path / "model" / REPORT).exists()
+    assert read(tmp_path / "progress.json")["done"] == ["check"]
+
+
+@needs_gmsh
+def test_a_part_larger_than_a_hosted_job_takes_is_refused_before_it_is_meshed(parts, tmp_path):  # noqa: F811  the fixture, by name
+    """The strip's 4000 mm2 at 0.3 mm would take 44,445 elements, past the job's 30,000 for its 8 plies: refused at the check, never
+    meshed, in the words the solve uses for a model too large; at 5 mm, with a ceiling of 100, the same."""
+    file, _, _ = request(tmp_path, parts, bent_strip(), element_size_mm=0.3)
+    assert MOST_ELEMENTS == 30_000
+    assert main(arguments(tmp_path, file)) == 2
+    outcome = read(tmp_path / "outcome.json")
+    assert outcome["status"] == "refused" and outcome["message"] == (
+        "At 0.3 mm the part's surfaces would take about 44,445 elements, and a solve here takes at most 30,000: give a larger element size")
+    assert read(tmp_path / "progress.json")["done"] == ["check"], "refused before the mesh"
+    file, _, _ = request(tmp_path, parts, bent_strip(), element_size_mm=5.0)
+    assert main([*arguments(tmp_path, file), "--most", "100"]) == 2
+    assert read(tmp_path / "outcome.json")["message"] == (
+        "At 5 mm the part's surfaces would take about 160 elements, and a solve here takes at most 100: give a larger element size")
+
+
+@needs_gmsh
+def test_a_thicker_laminate_takes_fewer_elements_and_is_told_so(parts, tmp_path):  # noqa: F811  the fixture, by name
+    """The ceiling is stated for 8 plies; 32 take 12,993, as many as CalculiX's estimated memory allows at 30,000 of 8. The strip at
+    0.5 mm, about 16,000 elements, is within the ceiling with its 8 plies and past it with 32, refused at the check in words that name
+    its plies."""
+    thick = setup(["W1"], CROSS_PLY * 4, clamped(("W1", "E4")), pulled((0, 0, 1), ("W1", "E2")))
+    file, _, _ = request(tmp_path, parts, thick, element_size_mm=0.5)
+    assert main(arguments(tmp_path, file)) == 2
+    assert read(tmp_path / "outcome.json")["message"] == (
+        "At 0.5 mm the part's surfaces would take about 16,000 elements, and a solve here takes at most 12,993 elements of 32 plies: give "
+        "a larger element size")
+    assert read(tmp_path / "progress.json")["done"] == ["check"], "refused before the mesh"
+
+
+def test_the_ceiling_is_stated_for_eight_plies_and_lowered_for_more_as_calculixs_memory_grows():
+    """CalculiX's memory an element grows as a + b plies + c plies^2 (`calculix.TWIN_MEMORY_FIT`), which the part solves measured for
+    ADR-0170 follow: the most for thicker laminates keeps the estimate at the ceiling's, and a part of two layups weighs each by its area."""
+    assert most_elements_for(30_000, [2]) == most_elements_for(30_000, [8]) == most_elements_for(30_000, [4, 8], [1, 3]) == 30_000
+    assert [most_elements_for(30_000, [plies]) for plies in (16, 32, 64)] == [23_460, 12_993, 4_853]
+    assert most_elements_for(30_000, [8, 16], [2000.0, 2000.0]) == 26_323  # between 8 plies' and 16's
+    assert str(too_many_elements(27_000, 26_323, 1.2, about=True, plies=[8, 16])) == (
+        "At 1.2 mm the part's surfaces would take about 27,000 elements, and a solve here takes at most 26,323 elements of layups of 8 to "
+        "16 plies: give a larger element size")
+
+
+@needs_gmsh
+def test_a_mesh_that_holds_more_than_the_ceiling_is_refused_before_calculix(parts):  # noqa: F811  the fixture, by name
+    """At 6 mm the strip's area holds 112 elements, and the mesh, whole elements across its 20 mm and along its 200 mm, holds 136."""
+    path, mapped = part(parts, "strip")
+    stages = []
+    with pytest.raises(PartSolveRefused) as caught:
+        solve(path, mapped, bent_strip(), element_size_mm=6.0, most_elements=120, on_stage=stages.append)
+    assert str(caught.value) == "At 6 mm the part's surfaces take 136 elements, and a solve here takes at most 120: give a larger element size"
+    assert stages == ["check", "mesh"], "CalculiX never started"
+
+
+class Meshed(Exception):
+    """Raised where the solve would put on its loads and start its shell, ours or CalculiX's, once its mesh has passed the ceiling."""
+
+
+def meshed_models(monkeypatch) -> list:
+    """The models the solve meshes and passes to its shell, which then stop it: a test of the mesh and its ceiling without a solve. The
+    shell is ours (`part_shell.solve_model`) or, for a part with a hole, CalculiX's, which starts with its loads."""
+    models = []
+
+    def stop(model, *_):
+        models.append(model)
+        raise Meshed
+
+    monkeypatch.setattr(part_solve, "applied_forces", stop)
+    monkeypatch.setattr(part_shell, "solve_model", stop)
+    return models
+
+
+@needs_gmsh
+def test_the_wings_default_size_is_made_larger_to_stay_within_the_jobs_ceiling_and_says_so(tmp_path, monkeypatch):
+    """The product's wing at its rule's size, 7.4 mm (4 across its narrowest wall), would take about 35,347 elements, past the job's
+    30,000. With no size asked for, the size is made larger, to 8.5 mm, a tenth under the ceiling by its area; its mesh holds 28,464
+    and passes the ceiling, and the sentence says so. Asked for 7.4 mm, the solve refuses it as before. The solve is stopped where
+    CalculiX would start: a mesh of 28,464 takes minutes to solve, and the strip's test below solves a grown size."""
+    step = tmp_path / "wing.step"
+    mapped, stated = clamped_wing(step)
+    models, stages = meshed_models(monkeypatch), []
+    with pytest.raises(Meshed):
+        solve(step, mapped, stated, most_elements=MOST_ELEMENTS, on_stage=stages.append)
+    (model,) = models
+    assert stages == ["check", "mesh"] and model.element_size_mm == 8.5 and model.mesh.elements.shape[0] == 28_464 <= MOST_ELEMENTS
+    assert model.size_rule == (
+        "the part's 1.93556e+06 mm2 over about 2000 elements, and at least 4 across its narrowest wall (29.7068 mm), to two figures, gave "
+        "7.4 mm and about 35,347 elements; the size was made larger to stay within the 30,000 elements a solve here takes, to 8.5 mm, so "
+        "the narrowest wall is 3.5 elements across")
+    with pytest.raises(PartSolveRefused) as caught:
+        solve(step, mapped, stated, element_size_mm=7.4, most_elements=MOST_ELEMENTS)
+    assert str(caught.value) == ("At 7.4 mm the part's surfaces would take about 35,347 elements, and a solve here takes at most 30,000: "
+                                 "give a larger element size")
+
+
+@needs_gmsh
+@needs_ccx
+def test_a_default_size_made_larger_for_the_ceiling_is_solved_and_its_result_says_why(parts, tmp_path):  # noqa: F811  the fixture
+    """The strip's rule gives 1.4 mm, about 2,041 elements. Under a ceiling of 1,000 and with no size asked for, the job makes it 2.1 mm
+    and solves it, and the part-result says where its size came from."""
+    file, _, _ = request(tmp_path, parts, bent_strip())
+    assert main([*arguments(tmp_path, file), "--most", "1000"]) == 0
+    mesh = read(tmp_path / "model" / REPORT)["mesh"]
+    assert mesh["element_size_mm"] == 2.1 and mesh["elements"] <= 1000
+    assert mesh["element_size_from"] == (
+        "the part's 4000 mm2 over about 2000 elements, and at least 4 across its narrowest wall (20 mm), to two figures, gave 1.4 mm and "
+        "about 2,041 elements; the size was made larger to stay within the 1,000 elements a solve here takes, to 2.1 mm, so the narrowest "
+        "wall is 9.5 elements across")
+
+
+@needs_gmsh
+def test_without_a_ceiling_or_within_it_the_default_size_is_the_rules(parts, monkeypatch):  # noqa: F811  the fixture, by name
+    """The studio tool's solve, run locally, has no ceiling: the strip keeps its rule's 1.4 mm and its sentence, as it does under a
+    ceiling its count is within. A size grown for a thicker laminate's lower ceiling names its plies."""
+    path, mapped = part(parts, "strip")
+    rule = "the part's 4000 mm2 over about 2000 elements, and at least 4 across its narrowest wall (20 mm), to two figures"
+    models = meshed_models(monkeypatch)
+    for most in (None, MOST_ELEMENTS):
+        with pytest.raises(Meshed):
+            solve(path, mapped, bent_strip(), most_elements=most)
+    assert [(model.element_size_mm, model.size_rule) for model in models] == [(1.4, rule), (1.4, rule)]
+    assert part_solve.size_within_ceiling(mapped, 1_500, [32]) == (1.8, (
+        f"{rule}, gave 1.4 mm and about 2,041 elements; the size was made larger to stay within the 1,500 elements of 32 plies a solve here "
+        "takes, to 1.8 mm, so the narrowest wall is 11 elements across"))
+
+
+def test_a_part_whose_grown_size_leaves_its_narrowest_wall_under_two_elements_across_is_refused(parts):  # noqa: F811  the fixture
+    """A size made larger for the ceiling is never so large that the narrowest wall has fewer than two elements across, which could not
+    bend it: the strip, 20 mm wide, held to 30 elements would need 13 mm elements, so it is refused in words that say why."""
+    _, mapped = part(parts, "strip")
+    assert part_solve.size_within_ceiling(mapped, 50)[0] == 9.4  # 20 mm across 9.4 mm elements: two across, kept
+    with pytest.raises(PartSolveRefused, match=r"too large to solve here: within the 30 elements a solve here takes, the element size "
+                       r"would be 13 mm, and its narrowest wall \(20 mm\) would be fewer than 2 elements across"):
+        part_solve.size_within_ceiling(mapped, 30)
+
+
+def test_the_request_names_its_step_file_by_its_name_alone_in_its_own_folder(tmp_path):
+    (tmp_path / "part.step").write_text("ISO-10303-21;", encoding="utf-8")
+    file = tmp_path / "request.json"
+    for named, said in (("part.step", None), ("../part.step", "by the file's name alone"), (str(tmp_path / "part.step"), "by the file's name alone"),
+                        ("other.step", "is not there")):
+        file.write_text(json.dumps({"step": named, "part_map": {}, "setup": {}, "element_size_mm": 4}), encoding="utf-8")
+        if said is None:
+            assert read_request(file) == (tmp_path / "part.step", {}, {}, 4)
+        else:
+            with pytest.raises(PartSolveRefused, match=said):
+                read_request(file)
+    file.write_text("not json", encoding="utf-8")
+    with pytest.raises(PartSolveRefused, match="The request is not a JSON file"):
+        read_request(file)
+
+
+@pytest.mark.parametrize("fault, said", [
+    (CalculixError("CalculiX not found: set ANISOTROPY_CCX; looked in /srv/jobs/1234/model"), "CalculiX is not installed where this job ran"),
+    (RuntimeError("could not open /srv/jobs/1234/input/part.step"), "the solve stopped on a fault of its own (RuntimeError)"),
+])
+def test_a_run_this_machine_cannot_finish_stops_in_words_that_name_no_folder(tmp_path, monkeypatch, fault, said):
+    (tmp_path / "part.step").write_text("ISO-10303-21;", encoding="utf-8")
+    file = tmp_path / "request.json"
+    file.write_text(json.dumps({"step": "part.step", "part_map": {}, "setup": {}}), encoding="utf-8")
+
+    def stops(*_args, **_kwargs):
+        raise fault
+
+    monkeypatch.setattr(part_job, "settle", stops)
+    assert main(arguments(tmp_path, file)) == 2
+    outcome = read(tmp_path / "outcome.json")
+    assert outcome["status"] == "stopped" and said in outcome["message"] and "/" not in outcome["message"]
+
+
+def test_the_headline_of_a_solve_with_no_strength_ratio_says_why():
+    """A part whose plies state no strengths is solved for its displacements (ADR-0169 amendment 4): the headline says why no ratio."""
+    from anisotropy_fea.part_job import headline
+    answer = {"walls": [{"id": "W1", "lowest_strength_ratio": None}], "displacement": {"largest_mm": 1.5, "wall": "W1"},
+              "strength_ratios_missing": "M1 states no strengths, so its plies have no strength ratio"}
+    assert headline(answer) == ("Solved: the largest displacement is 1.5 mm on wall W1; M1 states no strengths, so its plies have no "
+                                "strength ratio")
+    assert headline({**answer, "strength_ratios_missing": None}).endswith("; no ply is stressed")

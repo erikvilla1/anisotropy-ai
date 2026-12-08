@@ -3,8 +3,10 @@
  * the browser draws what the fea package wrote and computes nothing (ADR-0001).
  */
 import type { RepairAnswer, RepairBond, RepairDescription, RepairPliesJob, RepairShape, RepairSolve } from "./repair";
+import type { JointAnswer, JointReport, JointTable } from "./joint";
 import type { RepairChange, RepairChangePreview, RepairSweep, RepairSweepAnswer } from "./repair-chat";
 import type { WingAnswer, WingDescription, WingFeCheck, WingShape } from "./wing";
+import type { PartRepair, PartRepairAsk, PartRepairJob } from "./part-repair";
 import type { PlyChange, WingChangePreview } from "./wing-chat";
 import type { Checklist, StudioValues } from "./studio-form";
 import { readQARecord, type QARecord } from "./qa";
@@ -16,6 +18,9 @@ import { ANALYSIS_UNAVAILABLE, ANSWER_UNREADABLE, customerText, DOWNLOAD_LABELS,
 
 export const ACTOR = "studio";
 export const POLL_MS = 2000;
+/** The most characters of one message to the assistant, as the API takes it (`MAX_MESSAGE` in `api/src/anisotropy_api/schemas.py`, ADR-0144
+ * amendment 4): a problem stated whole, with its geometry, materials and load, fits in one message. */
+export const MAX_MESSAGE = 6000;
 /** `queued` with the hosted tier's job queue (ADR-0056 amendment 3): filed, waiting for a free solver; the message says what for. */
 export type JobState = "queued" | "running" | "done" | "stopped" | "refused";
 /** Still going: queued for a solver or running; the page keeps polling. */
@@ -51,7 +56,9 @@ export type Preview = {
    * nothing is drawn for a missing list, and the setup stays blocked (ADR-0101 amendment 1). Absent on a model the setup built. */
   shape?: ("supports" | "loads")[];
   /** `range` on an imported model's pressure stated element by element (ADR-0105): its least and its greatest; `value` is then the largest in magnitude. */
-  loads?: { set: string; through: string | null; control: string; dof: number; direction: string; value: number; unit: string; nodes: number; range?: [number, number] }[];
+  loads?: { set: string; through: string | null; control: string; dof: number; direction: string; value: number; unit: string; nodes: number; range?: [number, number];
+    /** A pressure spread over its area other than uniformly (ADR-0054 amendment 2): "sine", the value at the area's middle. */
+    distribution?: string }[];
   regions?: { edges: string[]; areas: string[] } | null;
   plies: { index: number; angle: number; thickness: number; z_bottom: number; z_top: number; material: string }[];
   material: { name: string; source: string; rights: string; E1: number; E2: number; G12: number; nu12: number; G13: number; G23: number;
@@ -110,11 +117,28 @@ export type PlyExtreme = { value: number; element: number; label: string; xy: nu
 export type ExtremeSet = { S11: { tension: PlyExtreme; compression: PlyExtreme }; S22: { tension: PlyExtreme; compression: PlyExtreme };
   S12: { largest: PlyExtreme }; mises: { largest: PlyExtreme } };
 export type PlyExtremes = { basis: "gauge" | "whole"; plies: ({ ply: number; angle: number } & ExtremeSet)[]; overall: ExtremeSet };
+/** One mesh of an open-hole coupon's hole study: nodes round the hole, rings, the model's elements and the answer on it (the factor, or
+ * the peak stress at the hole where the study settled that, `HoleStudy.on`). */
+export type HoleMesh = { nodes: number; rings: number; elements: number };
+/** The study of an open-hole coupon's hole rows (ADR-0030 amendment 13), as `fields.hole_summary` writes it: whether the answer settled,
+ * the estimated error left (a fraction; null where the series did not move one way with shrinking steps), the rows the answer is on, the
+ * rows it began on (the second solver's mesh), how many meshes were solved, whether the last series is the finest the element limit
+ * allows, and the series the estimate is made on. The rows the answer is on carry their rings' growth, which the run's files are
+ * written with (ADR-0129 amendment 7). */
+export type HoleStudy = { settled: boolean; left: number | null; mark: number; rows: HoleMesh & { growth?: number }; first: HoleMesh; meshes: number;
+  at_the_limit: boolean; most: number; series: (HoleMesh & { factor: number })[];
+  /** What settled (ADR-0030 amendment 14): the answer's factor, or with no criterion the peak stress at the hole, in the result's stress
+   * unit; absent on a result written before it, which is the factor. */
+  on?: "factor" | "peak" };
+
 export type Fields = {
   units: string; labels: Record<string, string>; coupon: Partial<Preview["coupon"]>; kernel?: string;
   mesh: { nodes: number[][]; quads: number[][]; node_labels: string[]; element_labels: string[]; node_sets: Record<string, number[]>;
     element_sets: Record<string, number[]>; node_count: number; element_count: number; plies: number; angles: number[];
     faces?: string[] | null; translations?: number;
+    /** Each ply's thickness from the bottom face, in the result's length unit (ADR-0181): where a height through the laminate falls;
+     * null for a model of several sections, absent on a result solved before it. */
+    ply_thickness?: number[] | null;
     /** The elements the gauge section is read at (ADR-0108), null for a model without one; absent on a result solved before it. */
     gauge_elements?: number[] | null;
     /** The elements clamped inside a grip (ADR-0063 amendment 4): their strain and stress are the clamp's, drawn as the grip, not by value;
@@ -126,7 +150,9 @@ export type Fields = {
     touching_held?: number[]; at_held_corners?: number[] };
   nodal: { displacement: number[][]; magnitude: number[]; reaction: number[][]; rotation?: number[][]; moment_reaction?: number[][];
     averages: { strain: (number | null)[][]; section_force: (number | null)[][]; laminate_stress?: (number | null)[][]; ply_stress_12: Faced<(number | null)[]>[][]; ply_mises: Faced<number | null>[][];
-      failure_index: Record<string, (number | null)[]>; curvature?: (number | null)[][]; moment?: (number | null)[][]; shear_force?: (number | null)[][] };
+      failure_index: Record<string, (number | null)[]>; curvature?: (number | null)[][]; moment?: (number | null)[][]; shear_force?: (number | null)[][];
+      /** Each ply's S13 and S23 on its two faces, a shell's alone (ADR-0053 amendment 2); absent from a job solved before them. */
+      ply_transverse_shear_12?: (number | null)[][][][] };
     averages_note: string };
   element: { strain: number[][]; section_force: number[][]; centroids: number[][];
     /** The stress of the whole laminate, the section force over its thickness, in the model's axes x, y and xy (ADR-0111 amendment 7);
@@ -137,6 +163,10 @@ export type Fields = {
       stress_12: Faced<number[]>[][]; stress_xy: Faced<number[]>[][]; strain_12: Faced<number[]>[][]; mises: Faced<number>[][];
       /** Tresca, the three principal stresses and the pressure of each ply (ADR-0066 amendment 2); absent from a job solved before them. */
       invariants?: Record<string, Faced<number>[][]>;
+      /** A shell's shear stress through the thickness on both faces of every ply (ADR-0053 amendment 2), from the shear forces by the
+       * plies' equilibrium: [S13, S23] in the ply's fibre axes, and [τxz, τyz] in the model's axes; absent from a membrane solve and from a
+       * job solved before them. */
+      transverse_shear_12?: number[][][][]; transverse_shear_xy?: number[][][][];
     };
     failure: Record<string, { ratio: Faced<number | null>[][]; index: Faced<number>[][]; mode: Faced<number>[][]; worst_ply: number[]; worst_face?: string[];
       element_index: number[] }>; modes: string[] };
@@ -153,12 +183,24 @@ export type Fields = {
     gauge_centre?: { element: number; label: string; xy: number[]; basis: string } | null;
     /** The answer (ADR-0085): its basis, earliest criterion and verdict, and the largest ply stresses on that basis; absent on older jobs. */
     verdict?: Verdict | null; ply_extremes?: PlyExtremes;
+    /** An open-hole coupon's laminate peak beside the hole over the far stress (Lekhnitskii's, along the pull), the largest its hole mesh is
+     * measured for, and whether it is past that, where the answer is not known from this mesh (ADR-0030 amendment 12); absent otherwise. */
+    hole_peak?: { peak: number; measured_to: number; beyond: boolean } | null;
+    /** A run's study of an open-hole coupon's hole rows, refined until the answer settled or to the finest the element limit allows
+     * (ADR-0030 amendment 13); absent on a quick solve and on a run of before it. */
+    hole_study?: HoleStudy | null;
+    /** An open-hole coupon's peak stress at its hole (ADR-0030 amendment 14): the laminate's stress along the hole's edge, its plies'
+     * mean through the thickness, read where the strength check reads the edge; null where no point lies on a hole. */
+    hole_edge?: { value: number; element: number; label: string; xy: number[] } | null;
     /** present when the plate was solved with nonlinear geometry (ADR-0142) */
     followed?: Followed | null;
     /** A plate's largest displacement out of its plane against its thickness, `ratio` the one over the other, and whether that is past
      * where a linear solve holds (about half the thickness); absent on a model solved in
      * its plane and on a result solved before it (ADR-0142). */
     deflection?: { value: number; thickness: number; ratio: number; past_linear: boolean } | null;
+    /** A shell's transverse shear energy over its bending energy, and whether that is above the share past which the laminate is thick for
+     *  a shell (ADR-0053 amendment 5); null for a shell that barely bends, absent on a membrane's result and on one solved before it. */
+    shell_thickness?: ShellThickness | null;
     /** The working behind the answer (ADR-0103); absent on a result solved before it, and where no criterion is worked. */
     working?: Working | null;
     /** CalculiX's numbers beside ours, from the comparison record and its `.frd` block (ADR-0030 amendment 6); absent on a job solved before it. */
@@ -176,17 +218,25 @@ export type Fields = {
 /** Each ply's peaks; `touches_held` and `at_held_corner` on a plate without grips (ADR-0108 amendments 5 and 6), as on `FirstPlyFailure`. */
 export type PlyPeak = { ply: number; angle: number } & Record<"S11" | "S22" | "S12", { value: number; element: number; label: string; xy: number[]; face: string | null; touches_grip: boolean;
   touches_held?: boolean; at_held_corner?: boolean }>;
-/** One mesh of the convergence study: its size, the solve's seconds, and ADR-0066's quantities on it (ADR-0068). */
-export type ConvergenceMesh = { factor: number; nx: number; ny: number; elements: number; nodes: number; solve_s: number; reaction: number; reaction_set: string;
-  gauge_element: number; gauge_xy: number[]; gauge_strain: number[]; plies: { ply: number; angle: number; stress_12: number[] }[];
-  peaks: { ply: number; angle: number; s1: number; element: number; touches_grip: boolean }[]; fpf: Record<string, number>; fpf_gauge: Record<string, number> };
+/** One mesh of the convergence study: its size, the solve's seconds, and ADR-0066's quantities on it (ADR-0068). An open-hole coupon's
+ * mesh (amendment 1) has its label ("own mesh", "mesh coarser by 1.5"), its hole's nodes and rings, and the hole's own values as the answer reads them. */
+export type ConvergenceMesh = { factor: number; label?: string; nx: number; ny: number; elements: number; nodes: number; solve_s: number; reaction: number; reaction_set: string;
+  gauge_element: number; gauge_probe?: string | null; gauge_xy: number[]; gauge_strain: number[]; plies: { ply: number; angle: number; stress_12: number[] }[];
+  peaks: { ply: number; angle: number; s1: number; element: number; touches_grip: boolean }[]; fpf: Record<string, number>; fpf_gauge: Record<string, number>;
+  hole_nodes?: number; rings?: number; element_size?: number;
+  hole?: { kt: number; edge: { angle: number; value: number }[]; across: { radii: number; value: number }[] } };
 /** The study: `studied` false with the reason when it does not cover the coupon; else the meshes, each quantity's change from the previous mesh
  * (null for the first; a fraction of the finer value, of a triple's largest component) and whether each group settled (last change under `settled_below`). */
 export type Convergence = { studied: boolean; reason?: string; units: string | null; factors: number[]; cap: number; settled_below: number; meshes: ConvergenceMesh[];
-  left_out: { factor: number; elements: number; reason: string }[]; kernel?: string; note?: string;
+  left_out: { factor: number; label?: string; elements: number; reason: string }[]; kernel?: string; note?: string;
+  /** "finer": refinements of the coupon's mesh; "coarser": an open-hole coupon's own mesh and two coarser before it (ADR-0068 amendment 1). */
+  steps?: "finer" | "coarser";
   changes?: { reaction: (number | null)[]; gauge_strain: ((number | null)[] | null)[]; plies: { ply: number; stress_12: ((number | null)[] | null)[] }[];
-    peaks: { ply: number; s1: (number | null)[] }[]; fpf: Record<string, (number | null)[]>; fpf_gauge: Record<string, (number | null)[]> };
-  settled?: Record<"reaction" | "gauge_strain" | "plies" | "peaks" | "fpf" | "fpf_gauge", boolean> };
+    peaks: { ply: number; s1: (number | null)[] }[]; fpf: Record<string, (number | null)[]>; fpf_gauge: Record<string, (number | null)[]>;
+    hole?: { kt: (number | null)[]; edge: ((number | null)[] | null)[]; across?: ((number | null)[] | null)[] } };
+  settled?: Record<"reaction" | "gauge_strain" | "plies" | "peaks" | "fpf" | "fpf_gauge", boolean> & Partial<Record<HoleGroup, boolean>> };
+/** An open-hole coupon's own groups in the mesh study (ADR-0068 amendment 1). */
+export type HoleGroup = "hole_kt" | "hole_edge" | "hole_across";
 /** A test standard's quantities from the solved coupon (ADR-0072), every number in the stated units, written by the package. */
 export type TestMethod = {
   designation: string | null; width: number; thickness: number; area: number; force: number; stress: number;
@@ -209,6 +259,7 @@ export type CltCheck = { Ny: number; width: number; strain: number[]; plies: { p
 export type FrdPly = { ply: number; angle: number; fibre: number; nodes: number; s1_max?: number; s1_max_node?: number; s1_max_xyz?: number[]; s2_max?: number; s2_max_node?: number;
   s1_max_abs?: number; s1_max_abs_node?: number; s1_max_abs_xyz?: number[]; s2_max_abs?: number; s2_max_abs_node?: number; s2_max_abs_xyz?: number[];
   t12_max_abs?: number; t12_max_abs_node?: number; gauge_s1_max?: number; gauge_s1_max_node?: number };
+export type ShellThickness = { shear_share: number; limit: number; thick: boolean };
 export type CalculixBeside = {
   record: string; units: string; tolerance: number; agree: string;
   /** The values that differ, in one sentence: each quantity and where, the two solvers' furthest-apart values and that difference against
@@ -219,7 +270,9 @@ export type CalculixBeside = {
   differs_brief?: string | null;
   reaction: { calculix: number; ours: number; difference: string; agrees: boolean } | null;
   gauge_element: string | null;
-  gauge: { ply: number; ours: (number | null)[]; calculix: (number | null)[]; agrees: (boolean | null)[] }[];
+  /** Each ply's σ₁ / σ₂ / τ₁₂ at `gauge_element`, ours and the reference solver's; a shell's ply twice, its bottom face then its top (`face`),
+   *  absent on a membrane's and on a run written before it. */
+  gauge: { ply: number; face?: string | null; ours: (number | null)[]; calculix: (number | null)[]; agrees: (boolean | null)[] }[];
   /** The gauge element's mean strain [eps_x, eps_y, gamma_xy], ours and CalculiX's (ADR-0066); absent on a record without the strain group. */
   gauge_strain?: { ours: (number | null)[]; calculix: (number | null)[]; agrees: (boolean | null)[] };
   /** CalculiX's strain at the strain measurement and its chord modulus, beside ours on the same twin (ADR-0072); absent without one. */
@@ -893,6 +946,16 @@ export async function analyzeRepair(apiBaseUrl: string, request: { repair: Repai
   return payload as unknown as RepairAnswer;
 }
 
+/** A bonded joint worked by hand (ADR-0184): the engine reads the table by its own rules and answers each adhesive under the load and at
+ * its elastic limit load, in milliseconds. A table it refuses is refused in its words. */
+export async function analyzeJoint(apiBaseUrl: string, request: { joint: JointTable } | { toml: string }, signal?: AbortSignal): Promise<JointAnswer> {
+  const payload = await call(`${base(apiBaseUrl)}/v1/joints/analyze`, { method: "POST", headers, body: JSON.stringify(request), signal }, "the joint calculation");
+  if (!isObject(payload) || !isObject(payload.joint) || !isObject(payload.report) || !Array.isArray(payload.report.adhesives) || !isObject(payload.report.units)) {
+    throw unreadable("the joint calculation: not a joint's answer");
+  }
+  return payload as unknown as JointAnswer;
+}
+
 /** A repair's slice solved in CalculiX (ADR-0132, ADR-0135): a few seconds, waited for. The engine reads the description first, so a
  * repair the calculation refuses is refused here in the same words; a solve that lacks a value, or that the solver's checks refuse,
  * says so. */
@@ -1007,24 +1070,35 @@ export function readRepairSweep(payload: unknown): RepairSweepAnswer {
 /** A section of our pages as the search hands it: its id, the page, its title and its text. */
 export type ReferenceSection = { id: string; document: string; title: string; text: string };
 
-/** The sections of the wing's theory and the reference pages a question's words find, best first (ADR-0127): words cut from our own
- * pages and ranked, no model and no number. */
-export async function wingReferences(apiBaseUrl: string, question: string, signal?: AbortSignal): Promise<ReferenceSection[]> {
-  const body = JSON.stringify({ question: question.slice(0, 2000), about: "wing", limit: 2 });
+/** The sections of our pages a question's words find among those of one subject, best first: words cut from our own pages and ranked,
+ * no model and no number. */
+async function references(apiBaseUrl: string, question: string, about: "wing" | "repair" | "part", limit: number, signal?: AbortSignal): Promise<ReferenceSection[]> {
+  const body = JSON.stringify({ question: question.slice(0, 2000), about, limit });
   const payload = await call(`${base(apiBaseUrl)}/v1/workspace/theory-sections`, { method: "POST", headers, body, signal }, "the reference pages");
+  return readReferences(payload);
+}
+
+/** The sections as `/v1/workspace/theory-sections` answers them, each checked. */
+export function readReferences(payload: unknown): ReferenceSection[] {
   if (!isObject(payload) || !Array.isArray(payload.sections)) throw unreadable("the reference pages: not a list of sections");
   return payload.sections.filter((s): s is ReferenceSection => isObject(s) && typeof s.id === "string" && typeof s.title === "string" && typeof s.text === "string"
     && typeof s.document === "string");
 }
 
-/** The sections of the repair's theory and the page "Bonded repairs" a question's words find, best first (ADR-0136): words cut from
- * our own pages and ranked, no model and no number. */
+/** The sections of the wing's theory and the reference pages a question's words find, best first (ADR-0127). */
+export async function wingReferences(apiBaseUrl: string, question: string, signal?: AbortSignal): Promise<ReferenceSection[]> {
+  return references(apiBaseUrl, question, "wing", 2, signal);
+}
+
+/** The sections of the repair's theory and the page "Bonded repairs" a question's words find, best first (ADR-0136). */
 export async function repairReferences(apiBaseUrl: string, question: string, signal?: AbortSignal): Promise<ReferenceSection[]> {
-  const body = JSON.stringify({ question: question.slice(0, 2000), about: "repair", limit: 3 });
-  const payload = await call(`${base(apiBaseUrl)}/v1/workspace/theory-sections`, { method: "POST", headers, body, signal }, "the reference pages");
-  if (!isObject(payload) || !Array.isArray(payload.sections)) throw unreadable("the reference pages: not a list of sections");
-  return payload.sections.filter((s): s is ReferenceSection => isObject(s) && typeof s.id === "string" && typeof s.title === "string" && typeof s.text === "string"
-    && typeof s.document === "string");
+  return references(apiBaseUrl, question, "repair", 3, signal);
+}
+
+/** The sections of a part's theory, the page "Thin-walled parts" and the wing's and the repair's reference pages a question's words
+ * find, best first (ADR-0127 amendment 1): three, since a section that names a tool of ours is not shown and the next one is. */
+export async function partReferences(apiBaseUrl: string, question: string, signal?: AbortSignal): Promise<ReferenceSection[]> {
+  return references(apiBaseUrl, question, "part", 3, signal);
 }
 
 /** The check's answer as the page reads it: a state it knows, its stage, and once done a report with its lowest margins and cases. */
@@ -1054,8 +1128,12 @@ export async function getWingFeCheck(apiBaseUrl: string, jobId: string, signal?:
 
 /** A row a message may fill: a coupon's number names the unit it is stated in, a laminate's the dimension of its units; a pure number neither. */
 export type OfferedRow = {
-  key: string; label: string; kind: "number" | "choice" | "notation" | "angle";
+  key: string; label: string; kind: "number" | "numbers" | "choice" | "notation" | "angle";
   unit?: string; dimension?: string; choices?: { value: string; label: string }[];
+  /** What the row takes beyond one value of its kind, said to the model; the card shows the label alone (ADR-0088 amendment 4). */
+  takes?: string;
+  /** An amount whose direction the test sets: a minus sign read from the words is dropped (ADR-0088 amendment 5). */
+  positive?: true;
 };
 /** A plate's own regions offered to a message, and the place clicked (ADR-0101): `here` names the regions the clicked element belongs to. */
 export type PlateOffer = {
@@ -1125,12 +1203,17 @@ export async function proposeRows(apiBase: string, request: ProposalRequest, sig
 
 /** What a message may name of the results (ADR-0100): the probe table's quantities, the plies with their angles, whether the model has a
  * gauge section, and whether an element is clicked. No value of a result goes with it. */
-export type ResultOffer = { message: string; quantities: string[]; plies: { ply: number; angle: number }[]; gauge: boolean; picked: boolean };
+export type ResultOffer = { message: string; quantities: string[]; plies: { ply: number; angle: number }[]; gauge: boolean; picked: boolean;
+  /** The model has one hole, so a value may be asked on its edge, out from it, or its concentration factor (ADR-0181 amendment 1). */
+  hole?: boolean };
 /** What a message asks of the results, as the API's guard kept it: names from the offer and whole numbers, never a value. */
 export type ResultRequest = {
   /** `failure` asks which ply fails first or whether the coupon fails (ADR-0100 amendment 1): it names no quantity and no place. */
-  kind: "values" | "extreme" | "failure"; quantities: string[]; plies: number[]; element: number | null; here: boolean;
+  kind: "values" | "extreme" | "failure" | "place"; quantities: string[]; plies: number[]; element: number | null; here: boolean;
   sense: "largest" | "smallest" | "magnitude" | null; region: "default" | "gauge" | "whole";
+  /** `place` (ADR-0181 amendment 1): the place and quantity in the fea package's own words, which the API's reader answers
+   * (`readPlace`); null for the other kinds. */
+  place?: Record<string, unknown> | null; quantity?: string | null;
 };
 export type ResultReading = { run_id: string | null; writer: string; model: string | null; request: ResultRequest | null; question: string | null; dropped: string[]; reason: string | null };
 
@@ -1141,9 +1224,10 @@ export function readResultReading(payload: unknown): ResultReading {
   const r = payload.request;
   if (r !== null) {
     const whole = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v);
-    if (!isObject(r) || (r.kind !== "values" && r.kind !== "extreme" && r.kind !== "failure") || !Array.isArray(r.quantities) || !r.quantities.every(isText) || !Array.isArray(r.plies) || !r.plies.every(whole)
+    if (!isObject(r) || !["values", "extreme", "failure", "place"].includes(r.kind as string) || !Array.isArray(r.quantities) || !r.quantities.every(isText) || !Array.isArray(r.plies) || !r.plies.every(whole)
       || !(r.element === null || whole(r.element)) || typeof r.here !== "boolean" || !(r.sense === null || ["largest", "smallest", "magnitude"].includes(r.sense as string))
-      || !["default", "gauge", "whole"].includes(r.region as string)) throw bad();
+      || !["default", "gauge", "whole"].includes(r.region as string)
+      || (r.kind === "place" && (!isObject(r.place) || !isText(r.quantity)))) throw bad();
   }
   return payload as unknown as ResultReading;
 }
@@ -1153,6 +1237,31 @@ export function readResultReading(payload: unknown): ResultReading {
 export async function readResultRequest(apiBase: string, offer: ResultOffer, signal?: AbortSignal): Promise<ResultReading> {
   const payload = await call(`${base(apiBase)}/v1/workspace/result-questions`, { method: "POST", headers, body: JSON.stringify(offer), signal }, "the reading of the question");
   return readResultReading(payload);
+}
+
+/** One value read at a place of a stored result (ADR-0181): the quantity in words, the value (null at an interface of two plies, whose two
+ * faces are `values`), its unit, the place in words, the elements it was read from, how it was read, and the frame x and y are in. */
+export type PlaceAnswer = { quantity: string; words: string; value: number | null; unit: string; place: string;
+  elements: { element: string; centroid: number[]; centroid_from_point?: number | null }[]; method: string; frame: string;
+  off?: number | null; ply?: string | null; axes?: string | null; values?: Record<string, unknown>[] | null };
+/** A run's result read at a place: the answers in the place's order, or why the result cannot answer it. */
+export type PlaceReading = { job_id: string; quantity: string; answers: PlaceAnswer[]; refused: string | null };
+
+export function readPlaceReading(payload: unknown): PlaceReading {
+  const answer = (a: unknown) => isObject(a) && isText(a.quantity) && isText(a.words) && (a.value === null || finite(a.value)) && isText(a.unit)
+    && isText(a.place) && isText(a.method) && isText(a.frame) && Array.isArray(a.elements)
+    && a.elements.every((e) => isObject(e) && isText(e.element) && Array.isArray(e.centroid));
+  if (!isObject(payload) || !isText(payload.job_id) || !isText(payload.quantity) || !Array.isArray(payload.answers) || !payload.answers.every(answer)
+    || !isTextOrNull(payload.refused ?? null)) throw unreadable("the value at the place");
+  return { ...(payload as unknown as PlaceReading), refused: (payload.refused as string | null | undefined) ?? null };
+}
+
+/** A run's stored result read at a place named in words (ADR-0181): the fea package's reader, asked through the API, so the chat, the
+ * planner and the MCP server give the same digits. Nothing is solved again. */
+export async function readPlace(apiBase: string, jobId: string, place: Record<string, unknown>, quantity: string, signal?: AbortSignal): Promise<PlaceReading> {
+  const payload = await call(`${base(apiBase)}/v1/coupon-jobs/${encodeURIComponent(jobId)}/at`, { method: "POST", headers,
+    body: JSON.stringify({ place, quantity }), signal }, "the value at the place", JOB_GONE);
+  return readPlaceReading(payload);
 }
 
 /** A section of our theory pages, as an answer names it (ADR-0102). */
@@ -1245,10 +1354,15 @@ export type PlanRole = (typeof PLAN_ROLES)[number];
  * `{cut_faces}`, which name no action (ADR-0144, step 5). */
 export type PlanChange = { action?: string } & Record<string, unknown>;
 export type PlanStep = { n: number; role: PlanRole; tool: string; line: string; quote: string | null; regions: string[]; change: PlanChange | null;
-  question: string | null; state: StepState; note: string | null };
-/** What a plan plans on: a coupon's or a plate's setup, a wing project, the repair the page holds (ADR-0144, step 5), or a first draft of a
- * part from one sentence, made on the CAD page only once applied there (ADR-0163). */
-export const PLAN_KINDS = ["coupon", "plate", "wing", "repair", "draft"] as const;
+  question: string | null; state: StepState; note: string | null;
+  /** a part's design step's request (ADR-0173), held as the server wrote it and sent back with the design as it is */
+  design?: PartDesignAsk | null;
+  /** a part's repair step's request (slice 6, ADR-0172 amendment 3), held as the server wrote it and sent back with the repair as it is */
+  repair?: PartRepairAsk | null };
+/** What a plan plans on: a coupon's or a plate's setup, a wing project, the repair the page holds (ADR-0144, step 5), a first draft of a
+ * part from one sentence, made on the CAD page only once applied there (ADR-0163), or any part read from a STEP file, with its map and
+ * setup as the part's page holds them (ADR-0171, ADR-0172). */
+export const PLAN_KINDS = ["coupon", "plate", "wing", "repair", "draft", "part", "joint"] as const;
 export type PlanKind = (typeof PLAN_KINDS)[number];
 export type Plan = {
   id: string;
@@ -1264,6 +1378,9 @@ export type Plan = {
   question: string | null; unread: UnreadPart[]; reason: string | null; writer: string; model: string | null; job: string | null;
   /** the version the approval kept, as the server writes it; read with `readServerVersions` */
   version: unknown; requests_left: number | null; created_at: string; approved_at: string | null;
+  /** a sentence of several cases, planned one case at a time (ADR-0144 amendment 5): the words of each, in the sentence's order, and the
+   * one this plan sets up; [] and null for a sentence of one case */
+  cases: string[]; case: string | null;
 };
 /** A run an approval carried (ADR-0144, step 5): the step's number, its tool, and what that tool's own route answers. On a wing:
  * `analyze` (as `/v1/wings/analyze`) and `check` (as `/v1/wings/checks`, queued). On a repair: `sweep` (as `/v1/repairs/sweeps`),
@@ -1274,7 +1391,7 @@ export type PlanRun = { n: number; tool: string; answer: unknown };
 export type PlanApproval = { plan: Plan; project: ProjectRecord; version: unknown; job: JobStatus | null; check: Checklist | null; runs: PlanRun[] };
 
 const wholeNumber = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v);
-const SOLVER_TOOLS = new Set(["check", "run", "analyze", "sweep", "solve", "bond"]);
+const SOLVER_TOOLS = new Set(["check", "run", "analyze", "sweep", "solve", "bond", "design", "repair"]);
 
 function readPlanStep(value: unknown): PlanStep | null {
   if (!isObject(value) || !wholeNumber(value.n) || !isText(value.tool) || !isText(value.line)) return null;
@@ -1283,14 +1400,15 @@ function readPlanStep(value: unknown): PlanStep | null {
   const change = isObject(value.change) ? value.change as PlanChange : null;
   return { n: value.n, role, tool: value.tool, line: value.line, quote: isText(value.quote) ? value.quote : null,
     regions: Array.isArray(value.regions) ? value.regions.filter(isText) : [], change, question: isText(value.question) ? value.question : null,
-    state: (STEP_STATES as readonly unknown[]).includes(value.state) ? value.state as StepState : "planned", note: isText(value.note) ? value.note : null };
+    state: (STEP_STATES as readonly unknown[]).includes(value.state) ? value.state as StepState : "planned", note: isText(value.note) ? value.note : null,
+    ...(isObject(value.design) ? { design: value.design } : {}), ...(value.tool === "repair" && isObject(value.repair) ? { repair: value.repair } : {}) };
 }
 
-/** A plan as the API answers it, checked: its id, sentence and state are needed, and its project unless it plans on a repair or is a
- * draft; a step the page cannot read is left out. */
+/** A plan as the API answers it, checked: its id, sentence and state are needed, and its project unless it plans on a repair, a part or
+ * a bonded joint or is a draft; a step the page cannot read is left out. */
 export function readPlanOutput(payload: unknown): Plan {
   const kind = isObject(payload) && (PLAN_KINDS as readonly unknown[]).includes(payload.kind) ? payload.kind as PlanKind : null;
-  const projectless = kind === "repair" || kind === "draft";
+  const projectless = kind === "repair" || kind === "draft" || kind === "part" || kind === "joint";
   if (!isObject(payload) || !isText(payload.id) || !(isText(payload.project) || (projectless && payload.project === null)) || !isText(payload.ask)
     || !(PLAN_STATES as readonly unknown[]).includes(payload.state)) throw unreadable("the plan");
   const steps = (Array.isArray(payload.steps) ? payload.steps : []).map(readPlanStep).filter((s): s is PlanStep => s !== null).sort((a, b) => a.n - b.n);
@@ -1303,6 +1421,7 @@ export function readPlanOutput(payload: unknown): Plan {
     reason: textOr(payload.reason), writer: isText(payload.writer) ? payload.writer : "", model: textOr(payload.model), job: textOr(payload.job),
     version: payload.version ?? null, requests_left: wholeNumber(payload.requests_left) ? payload.requests_left : null,
     created_at: isText(payload.created_at) ? payload.created_at : "", approved_at: textOr(payload.approved_at),
+    cases: Array.isArray(payload.cases) ? payload.cases.filter(isText) : [], case: textOr(payload.case),
   };
 }
 
@@ -1335,10 +1454,12 @@ export function readRepairPlanApproval(payload: unknown): RepairPlanApproval {
 
 const plansOf = (apiBase: string, project: string) => `${base(apiBase)}${PROJECTS}/${encodeURIComponent(project)}/plans`;
 
-/** The engineer's sentence planned on the project's setup as the server holds it. A 404, or a 503 that says the API keeps no projects,
- * means there is no planner here (`noPlanner`): the page reads the sentence as before. */
-export async function askPlan(apiBase: string, project: string, ask: string, signal?: AbortSignal): Promise<Plan> {
-  return readPlanOutput(await call(plansOf(apiBase, project), { method: "POST", headers, body: JSON.stringify({ ask }), signal }, "the plan"));
+/** The engineer's sentence planned on the project's setup as the server holds it; a sentence of several cases, its next case after
+ * `casesDone` (the words of each case planned before, ADR-0144 amendment 5). A 404, or a 503 that says the API keeps no projects, means
+ * there is no planner here (`noPlanner`): the page reads the sentence as before. */
+export async function askPlan(apiBase: string, project: string, ask: string, signal?: AbortSignal, casesDone: readonly string[] = []): Promise<Plan> {
+  const body = casesDone.length ? { ask, cases_done: casesDone } : { ask };
+  return readPlanOutput(await call(plansOf(apiBase, project), { method: "POST", headers, body: JSON.stringify(body), signal }, "the plan"));
 }
 
 /** A plan as it stands, its steps' states with it. */
@@ -1402,4 +1523,409 @@ export async function reportRepairPlanStep(apiBase: string, plan: string, n: num
   const payload = await call(`${repairPlanOf(apiBase, plan)}/steps/${n}`, { method: "POST", headers, body: JSON.stringify({ state, note }), signal },
     "reporting the plan's step");
   try { return readPlanOutput(payload); } catch { return null; }
+}
+
+/** A bonded joint's plans (ADR-0184 amendment 2): a sentence on the joint's page planned with the table the page holds, approved once with
+ * that table, the server making the description with the engine and working the joint it leaves; the page answers each answer step. */
+const JOINT_PLANS = "/v1/workspace/joint-plans";
+const jointPlanOf = (apiBase: string, plan: string) => `${base(apiBase)}${JOINT_PLANS}/${encodeURIComponent(plan)}`;
+export type JointPlanApproval = { plan: Plan; joint: JointTable; report: JointReport };
+
+export function readJointPlanApproval(payload: unknown): JointPlanApproval {
+  if (!isObject(payload) || !isObject(payload.joint) || !isObject(payload.report) || !Array.isArray(payload.report.adhesives)) throw unreadable("the plan's approval");
+  return { plan: readPlanOutput(payload.plan), joint: payload.joint as JointTable, report: payload.report as unknown as JointReport };
+}
+
+export async function askJointPlan(apiBase: string, ask: string, joint: JointTable, signal?: AbortSignal): Promise<Plan> {
+  return readPlanOutput(await call(`${base(apiBase)}${JOINT_PLANS}`, { method: "POST", headers, body: JSON.stringify({ ask, joint }), signal }, "the plan"));
+}
+
+export async function readJointPlan(apiBase: string, plan: string, signal?: AbortSignal): Promise<Plan> {
+  return readPlanOutput(await call(jointPlanOf(apiBase, plan), { method: "GET", headers, signal }, "reading the plan"));
+}
+
+/** A joint's plan approved with the joint the page holds and the plan's `base`: a 409 when the joint changed since, or the plan was
+ * approved already. */
+export async function approveJointPlan(apiBase: string, plan: string, joint: JointTable, digest: string | null, signal?: AbortSignal): Promise<JointPlanApproval> {
+  const payload = await call(`${jointPlanOf(apiBase, plan)}/approve`, { method: "POST", headers, body: JSON.stringify({ joint, base: digest }), signal },
+    "approving the plan");
+  return readJointPlanApproval(payload);
+}
+
+/** A joint plan's answer step reported, with its line; the plan as it then stands, when the server sends one. */
+export async function reportJointPlanStep(apiBase: string, plan: string, n: number, state: StepState, note: string | null, signal?: AbortSignal): Promise<Plan | null> {
+  const payload = await call(`${jointPlanOf(apiBase, plan)}/steps/${n}`, { method: "POST", headers, body: JSON.stringify({ state, note }), signal },
+    "reporting the plan's step");
+  try { return readPlanOutput(payload); } catch { return null; }
+}
+
+/** Any part brought in as a STEP file (ADR-0167 to ADR-0172): read into its map with a light drawing beside it, planned from a sentence
+ * with its map and the setup the page holds, and solved as a job. Nothing of the part is kept by the service: the page holds the file,
+ * the map and the setup, and sends them with each request. The map and the result are the fea package's answers, read here as they are;
+ * the page words them and computes nothing (ADR-0001). */
+export type PartRole = { is: string; why?: string; name_agrees?: boolean | null };
+export type PartEdge = { id: string; length_mm: number; centre_mm: number[]; face?: number; facing?: number[]; curves?: number[]; meets?: string[] };
+export type PartWall = {
+  id: string; body: string; name: string | null; drawn_as: string; thickness_mm: number | null; shape: { is: string };
+  area_mm2: number; size_mm: number[]; centre_mm: number[]; role: PartRole; edges: PartEdge[];
+} & Record<string, unknown>;
+export type PartKindRead = { is: string; says: string; why?: string[]; open?: string[] };
+export type PartMap = { schema: string; name: string | null; walls: PartWall[]; kind: PartKindRead } & Record<string, unknown>;
+/** The drawing answered beside the map (ADR-0167 amendment 3): each wall's side A as x, y, z after each other in mm and three indices a
+ * triangle; each edge as a line of points. `complete` is false when the cap left walls undrawn. */
+export type PartDrawing = {
+  walls: { id: string; positions: number[]; triangles: number[] }[];
+  edges: { wall: string; edge: string; points: number[] }[];
+  triangles: number; size_mm: number; complete: boolean;
+};
+export type PartRead = { state: "read"; map: PartMap; drawing: PartDrawing | null } | { state: "refused"; problem: string };
+export type PartPly = { material: string; angle_degrees: number; thickness_mm: number };
+export type PartRegion = { id: string; name?: string | null; walls: string[]; plies: PartPly[]; zero_degrees?: number[] };
+export type PartEdgeRef = { wall: string; edge: string };
+export type PartSupport = { id: string; on: PartEdgeRef[]; holds: string };
+/** A load: an edge force or a pressure acts `on` edges or walls, a point force on one `wall` at its point `at_mm` (ADR-0168 amendment 1). */
+export type PartLoad = { id: string; is: string; on?: (string | PartEdgeRef)[]; wall?: string; at_mm?: number[]; pressure_kPa?: number; pushes_on?: string;
+  force_N?: number[] } & Record<string, unknown>;
+/** A point of a wall where the solve reads the displacement (ADR-0168 amendment 1). */
+export type PartProbe = { id: string; wall: string; at_mm: number[]; name?: string | null };
+/** A part's setup (`anisotropy.part-setup.v1`, ADR-0168): its regions with their plies, its supports and loads, the points read when it
+ * names some, and the criterion when one is stated. */
+/** A ply material the setup states by its constants, in MPa (ADR-0168 amendment 2); a ply names it by its id. */
+export type PartMaterial = { id: string; name: string; E1_MPa: number; E2_MPa: number; G12_MPa: number; nu12: number;
+  strengths_MPa?: Record<string, number> | null; density_kg_m3?: number | null; source?: string | null };
+export type PartSetup = { schema: string; regions: PartRegion[]; supports: PartSupport[]; loads: PartLoad[]; probes?: PartProbe[];
+  materials?: PartMaterial[]; criterion?: string } & Record<string, unknown>;
+export const EMPTY_PART_SETUP: PartSetup = { schema: "anisotropy.part-setup.v1", regions: [], supports: [], loads: [] };
+/** The setup's check (`anisotropy.part-setup-check.v1`): `ready`, or `incomplete` with its problems, each a sentence. */
+export type PartCheck = { state: string; problems: { where?: string; says: string }[]; notes: { where?: string; says: string }[]; criterion: string | null;
+  criterion_stated: boolean } & Record<string, unknown>;
+/** A wall's lowest strength ratio, with `at_hole_edge` naming the hole when it was read at that hole's edge (ADR-0169 amendment 5). */
+export type PartResultWall = { id: string; name: string | null; lowest_strength_ratio: number | null; ply: number | null; angle_degrees: number | null;
+  at_mm: number[] | null; criterion: string; mode: string | null; region: string; at_hole_edge?: string | null };
+/** A point read in a part solved (ADR-0169 amendment 2): where on its wall's mesh it was read, how far the point stated lies from there,
+ * and its displacement. */
+export type PartResultProbe = { id: string; name: string | null; wall: string; at_mm: number[]; off_mm: number; displacement_mm: number[] };
+/** A part solved (`anisotropy.part-result.v1`, ADR-0169): the mesh, the largest displacement and where, each point read, each wall's lowest
+ * strength ratio with its ply, angle and mode, each support's force and moment, each load as applied, and the checks that it balances. */
+export type PartResult = {
+  schema: string; state: string;
+  /** `digest` names the mesh the answer came from (ADR-0169 amendment 6): a repeat on another mesh can read a part in 100,000 apart.
+   * `rows_across`, on our shell, each narrow wall laid in rows across its narrowest span and its rows (ADR-0182 amendment 9). */
+  mesh: { elements: number; nodes: number; element_size_mm: number; element: string; element_size_from: string; digest?: string;
+    rows_across?: Record<string, number> };
+  displacement: { largest_mm: number; at_mm: number[]; wall: string; vector_mm: number[] };
+  walls: PartResultWall[];
+  /** Why some plies have no strength ratio: their material states no strengths (ADR-0169 amendment 4); null when every ply has one. */
+  strength_ratios_missing?: string | null;
+  /** The walls of a part solved as shells beside whose holes and free edges each ply's stress can differ from laminate theory: those
+   * with a ply at other than 0 and 90 degrees (ADR-0169 amendment 7). Null when no wall is one, or the part was solved as one layer. */
+  edge_plies?: { walls: string[]; holes: string[]; free_edges: string[]; says: string } | null;
+  supports: { id: string; holds: string; force_N: number[]; moment_N_mm: number[]; about_mm: number[] }[];
+  loads: { id: string; force_N: number[]; at_mm?: number[]; off_mm?: number }[];
+  probes?: PartResultProbe[];
+  checks: PartResultCheck[];
+};
+/** A check on a part's answer: its name, whether it passed and what it says. The mesh check (`mesh at small features`, ADR-0169
+ * amendment 3) also lists each small feature the mesh is too coarse beside and the walls whose strength ratio that leaves untrusted,
+ * and the check of the stress at the holes its series (below). The second solver's (`twin`, ADR-0182 amendment 4) says where the two are not compared and why (`not_compared`), or, when it could not
+ * run (`run` false), why not (`why`). */
+export type PartResultCheck = { name: string; passed: boolean; says: string; walls?: string[];
+  features?: { wall: string; feature: string; elements: number; needed: number; beside_lowest: boolean | null }[];
+  /** The stress at the part's holes (`stress at holes`, ADR-0169 amendment 6): on one mesh, each holed wall's laminate peak against
+   * the sharpest its elements round a hole are measured for; after the study that refines a flat sheet's rings, the series it solved
+   * (each count round a hole, the elements, the lowest ratio of the walls with a hole), the estimate of the error left in the last and
+   * whether it settled, or stopped where the answer swung up and down (`swung`) or at the most meshes it solves (`capped`). Either way `fails_all_the_same` says a ply fails however the stress at the holes is read. */
+  peaks?: { wall: string; peak: number; along_degrees: number }[]; measured_to?: number | null;
+  series?: { round: number; elements_round: number; elements: number; ratio: number; wall: string; seconds: number }[];
+  estimate?: { ratio: number | null; order: number | null; left: number | null; monotone: boolean } | null;
+  settled?: boolean; at_the_limit?: boolean; swung?: boolean; capped?: boolean; fails_all_the_same?: boolean; mark?: number;
+  run?: boolean; why?: string; not_compared?: string };
+export const PART_SOLVE_STATES = ["queued", "running", "done", "failed", "stopped"] as const;
+/** A part's solve as it stands (ADR-0170): its stage while it runs (check, mesh, solve, read, then settle, the study of a flat sheet's holes, or twin, the second solver's check), its result once done, why it was
+ * refused once failed (`problem`, one sentence), or what to do after a stop (`message`). */
+export type PartSolve = { job_id: string; state: (typeof PART_SOLVE_STATES)[number]; stage: string | null; stages_done: string[]; stages: string[];
+  message: string | null; result: PartResult | null; problem: string | null };
+/** What a part's design step asks for (ADR-0173's request `design`: the target, the material, the ply, the most plies, the angles and the
+ * regions), as the server wrote it. The page reads none of it: it sends it back with the design as it is. */
+export type PartDesignAsk = Record<string, unknown>;
+/** A region as the design answers it (`anisotropy.part-design.v1`, ADR-0173): its walls; the layup it started with, its plies from side A,
+ * their count and the walls' mass; the one chosen, its angles from side A and the stack in the design's words (null when the region was
+ * not designed); and, from the verifying solve, its lowest strength ratio with the wall, ply, angle and mode, and whether it meets the
+ * target. */
+export type PartDesignRegion = {
+  id: string; walls: string[]; designed: boolean;
+  start: { plies: PartPly[]; count: number; thickness_mm: number | null; mass_g: number | null };
+  chosen: { angles_degrees: number[]; stack: string | null; count: number; thickness_mm: number | null; mass_g: number | null };
+  lowest_strength_ratio: number | null; wall: string | null; ply: number | null; angle_degrees: number | null; mode: string | null;
+  meets_target: boolean | null;
+};
+/** One region of one round of the design: the plies solved, the solve's lowest strength ratio and laminate theory's on that solve's
+ * resultants, the stack the sizing chose, whether it meets the target there, and whether it changed. */
+export type PartDesignRoundRegion = { id: string; solved_plies: number; lowest_strength_ratio: number | null; on_resultants: number | null;
+  chosen_stack: string | null; chosen_plies: number; chosen_meets_target: boolean | null; changed: boolean };
+/** A part's layup designed (`anisotropy.part-design.v1`, ADR-0173): `designed` when every designed region reaches the target in the
+ * verifying solve, `fell short` otherwise; the target and the most plies it was designed to; each region; the regions that fall short;
+ * the rounds; whether the layups settled and why the loop stopped; the walls' mass before and after; the designed setup; and the
+ * the designed setup's check's state and the verifying solve's part-result. Only these fields are read. */
+export type PartDesign = {
+  state: "designed" | "fell short"; target_strength_ratio: number; most_plies: number; criterion: string | null;
+  regions: PartDesignRegion[]; short: { where: string; says: string }[]; rounds: { round: number; regions: PartDesignRoundRegion[] }[];
+  settled: boolean; stopped: string | null; mass_g: { before: number | null; after: number | null; missing: unknown };
+  setup: PartSetup; setup_check: string | null; part_result: PartResult;
+};
+/** A part's design as it stands (`/v1/part-designs`, ADR-0173): a job as a part's solve is, its stages the design's (check, mesh, solve 1,
+ * size 1, ... solve 4), its result the design once done. */
+export type PartDesignJob = Omit<PartSolve, "result"> & { result: PartDesign | null };
+/** A part's plan approved: the plan as it then stands, the setup its changes leave (the page's from then on) and that setup's check. */
+export type PartPlanApproval = { plan: Plan; setup: PartSetup; check: PartCheck | null };
+
+const numbers = (v: unknown): v is number[] => Array.isArray(v) && v.every((x) => typeof x === "number");
+
+/** A part map and its drawing as `/v1/part-maps` answers them, checked for what the page reads: the walls with their ids and roles, the
+ * part's kind, and each drawn wall's numbers. A drawing the page cannot read is left out, and the part is listed without it. */
+export function readPartRead(payload: unknown): PartRead {
+  if (!isObject(payload)) throw unreadable("the part's map");
+  if (payload.state === "refused") return { state: "refused", problem: isText(payload.problem) ? payload.problem : "This file could not be read." };
+  const map = payload.map;
+  if (payload.state !== "read" || !isObject(map) || !Array.isArray(map.walls) || !isObject(map.kind) || !isText(map.kind.says)
+    || !map.walls.every((w) => isObject(w) && isText(w.id) && isObject(w.role) && isText(w.role.is) && Array.isArray(w.edges))) throw unreadable("the part's map");
+  const d = payload.drawing;
+  const drawing = isObject(d) && Array.isArray(d.walls) && Array.isArray(d.edges)
+    && d.walls.every((w) => isObject(w) && isText(w.id) && numbers(w.positions) && numbers(w.triangles))
+    && d.edges.every((e) => isObject(e) && isText(e.wall) && isText(e.edge) && numbers(e.points)) ? d as unknown as PartDrawing : null;
+  return { state: "read", map: map as unknown as PartMap, drawing };
+}
+
+const partResult = (r: unknown): PartResult | null =>
+  isObject(r) && isObject(r.displacement) && Array.isArray(r.walls) && Array.isArray(r.supports) && Array.isArray(r.checks) ? r as unknown as PartResult : null;
+
+/** A part's job as its route answers it, a solve's or a design's alike: its id and state are needed; its result is read when it is done. */
+function readPartJob<T>(payload: unknown, what: string, result: (r: unknown) => T | null): Omit<PartSolve, "result"> & { result: T | null } {
+  if (!isObject(payload) || !isText(payload.job_id) || !(PART_SOLVE_STATES as readonly unknown[]).includes(payload.state)) throw unreadable(what);
+  const texts = (v: unknown) => (Array.isArray(v) ? v.filter(isText) : []);
+  return { job_id: payload.job_id, state: payload.state as PartSolve["state"], stage: isText(payload.stage) ? payload.stage : null,
+    stages_done: texts(payload.stages_done), stages: texts(payload.stages), message: isText(payload.message) ? payload.message : null,
+    result: payload.state === "done" ? result(payload.result) : null, problem: isText(payload.problem) ? payload.problem : null };
+}
+
+/** A part's solve as `/v1/part-solves` answers it, checked: its id and state are needed; a result is read when the solve is done. */
+export function readPartSolve(payload: unknown): PartSolve {
+  return readPartJob(payload, "the part's solve", partResult);
+}
+
+const numberOrNull = (v: unknown): number | null => (finite(v) ? v : null);
+
+/** A part's design (`anisotropy.part-design.v1`) checked for the fields the page reads, or null when it cannot be read: its state, target
+ * and most plies; each region with its walls, start and choice; the rounds; the masses; the designed setup and the verifying solve. */
+export function readPartDesign(d: unknown): PartDesign | null {
+  if (!isObject(d) || (d.state !== "designed" && d.state !== "fell short") || !finite(d.target_strength_ratio) || !Array.isArray(d.regions)
+    || !Array.isArray(d.rounds) || !isObject(d.mass_g) || !isObject(d.setup) || !Array.isArray(d.setup.regions)) return null;
+  const part = partResult(d.part_result);
+  if (!part) return null;
+  const regions: PartDesignRegion[] = [];
+  for (const r of d.regions) {
+    if (!isObject(r) || !isText(r.id) || !Array.isArray(r.walls) || !isObject(r.start) || !isObject(r.chosen) || !Array.isArray(r.start.plies)
+      || !numbers(r.chosen.angles_degrees)) return null;
+    regions.push({
+      id: r.id, walls: r.walls.filter(isText), designed: r.designed === true,
+      start: { plies: r.start.plies as PartPly[], count: wholeNumber(r.start.count) ? r.start.count : r.start.plies.length,
+        thickness_mm: numberOrNull(r.start.thickness_mm), mass_g: numberOrNull(r.start.mass_g) },
+      chosen: { angles_degrees: r.chosen.angles_degrees, stack: isText(r.chosen.stack) ? r.chosen.stack : null,
+        count: wholeNumber(r.chosen.count) ? r.chosen.count : r.chosen.angles_degrees.length, thickness_mm: numberOrNull(r.chosen.thickness_mm),
+        mass_g: numberOrNull(r.chosen.mass_g) },
+      lowest_strength_ratio: numberOrNull(r.lowest_strength_ratio), wall: isText(r.wall) ? r.wall : null, ply: wholeNumber(r.ply) ? r.ply : null,
+      angle_degrees: numberOrNull(r.angle_degrees), mode: isText(r.mode) ? r.mode : null,
+      meets_target: typeof r.meets_target === "boolean" ? r.meets_target : null,
+    });
+  }
+  const rounds = d.rounds.filter(isObject).map((round) => ({
+    round: wholeNumber(round.round) ? round.round : 0,
+    regions: (Array.isArray(round.regions) ? round.regions : []).filter((e): e is Record<string, unknown> => isObject(e) && isText(e.id)).map((e) => ({
+      id: e.id as string, solved_plies: wholeNumber(e.solved_plies) ? e.solved_plies : 0, lowest_strength_ratio: numberOrNull(e.lowest_strength_ratio),
+      on_resultants: numberOrNull(e.on_resultants), chosen_stack: isText(e.chosen_stack) ? e.chosen_stack : null,
+      chosen_plies: wholeNumber(e.chosen_plies) ? e.chosen_plies : 0, chosen_meets_target: typeof e.chosen_meets_target === "boolean" ? e.chosen_meets_target : null,
+      changed: e.changed === true,
+    })),
+  }));
+  const short = (Array.isArray(d.short) ? d.short : []).filter((s): s is { where: string; says: string } => isObject(s) && isText(s.where) && isText(s.says));
+  return {
+    state: d.state, target_strength_ratio: d.target_strength_ratio, most_plies: wholeNumber(d.most_plies) ? d.most_plies : 0,
+    criterion: isText(d.criterion) ? d.criterion : null, regions, short, rounds, settled: d.settled === true, stopped: isText(d.stopped) ? d.stopped : null,
+    mass_g: { before: numberOrNull(d.mass_g.before), after: numberOrNull(d.mass_g.after), missing: d.mass_g.missing ?? null },
+    setup: d.setup as unknown as PartSetup, setup_check: isText(d.setup_check) ? d.setup_check : null, part_result: part,
+  };
+}
+
+/** A part's design as `/v1/part-designs` answers it, checked as a solve's job is; the design is read when it is done. */
+export function readPartDesignJob(payload: unknown): PartDesignJob {
+  return readPartJob(payload, "the part's design", readPartDesign);
+}
+
+const texts = (v: unknown): string[] => (Array.isArray(v) ? v.filter(isText) : []);
+const numbersOr = (v: unknown): number[] | null => (numbers(v) ? v : null);
+
+/** A part's repair (`anisotropy.part-repair.v1`, slice 6) checked for the fields the page reads, or null when it cannot be read: whether
+ * the adhesive stays elastic; the wall; the site found on it; the load at the repair with its sense and direction; the repair as cut; its
+ * repair file (the engine's table, with its parent); the hand calculation with the engine's report; and the part solved as it is set up. */
+export function readPartRepair(d: unknown): PartRepair | null {
+  if (!isObject(d) || !isText(d.state) || !(typeof d.elastic === "boolean" || d.elastic === null) || !isObject(d.wall) || !isText(d.wall.id)
+    || !isObject(d.site) || !vector3(d.site.at_mm) || !isObject(d.load) || !finite(d.load.running_N_per_mm) || !finite(d.load.direction_degrees)
+    || !isObject(d.repair) || (d.repair.kind !== "flush" && d.repair.kind !== "external") || !finite(d.repair.width_mm) || !wholeNumber(d.repair.steps)
+    || !finite(d.repair.step_length_mm) || !finite(d.repair.damage_diameter_mm) || !isObject(d.repair_file) || !isObject(d.repair_file.parent)
+    || !isObject(d.hand) || !finite(d.hand.largest_shear_MPa) || !isObject(d.hand.report) || !isObject(d.hand.report.lap)) return null;
+  const part = partResult(d.part_result);
+  if (!part) return null;
+  type Read = Record<string, unknown>;
+  const site = d.site as Read & { at_mm: number[] }, load = d.load as Read & { running_N_per_mm: number; direction_degrees: number };
+  const repair = d.repair as Read & { kind: "flush" | "external"; width_mm: number; steps: number; step_length_mm: number; damage_diameter_mm: number };
+  const hand = d.hand as Read & { largest_shear_MPa: number };
+  const line = isObject(site.edge) ? site.edge : null;
+  const edge = line && (line.is === "edge" || line.is === "hole" || line.is === "joint")
+    ? { is: line.is as "edge" | "hole" | "joint", edge: isText(line.edge) ? line.edge : null, meets: texts(line.meets), names: texts(line.names), at_mm: vector3(line.at_mm) ? line.at_mm : null }
+    : null;
+  return {
+    state: d.state, says: isText(d.says) ? d.says : null, elastic: d.elastic,
+    wall: { id: d.wall.id, name: isText(d.wall.name) ? d.wall.name : null, region: isText(d.wall.region) ? d.wall.region : null },
+    site: { asked_mm: vector3(site.asked_mm) ? site.asked_mm : null, lowest_strength_ratio: site.lowest_strength_ratio === true,
+      strength_ratio: numberOrNull(site.strength_ratio), at_mm: site.at_mm, off_by_mm: numberOrNull(site.off_by_mm), within_mm: numberOrNull(site.within_mm),
+      edge_mm: numberOrNull(site.edge_mm), edge },
+    load: { running_N_per_mm: load.running_N_per_mm, sense: load.sense === "compression" || (load.sense !== "tension" && load.running_N_per_mm < 0) ? "compression" : "tension",
+      direction_degrees: load.direction_degrees, at_mm: vector3(load.at_mm) ? load.at_mm : null, across_N_per_mm: numberOrNull(load.across_N_per_mm),
+      N_N_per_mm: vector3(load.N_N_per_mm) ? load.N_N_per_mm : null, M_N: vector3(load.M_N) ? load.M_N : null,
+      points: wholeNumber(load.points) ? load.points : null, reach_mm: numberOrNull(load.reach_mm) },
+    repair: { kind: repair.kind, cut_from: repair.cut_from === "side_b" ? "side_b" : "side_a", damage_diameter_mm: repair.damage_diameter_mm, steps: repair.steps,
+      step_length_mm: repair.step_length_mm, plies_per_step: wholeNumber(repair.plies_per_step) ? repair.plies_per_step : 1, width_mm: repair.width_mm,
+      wall_stack_degrees: numbersOr(repair.wall_stack_degrees) ?? [], stack_in_load_axes_degrees: numbersOr(repair.stack_in_load_axes_degrees) ?? [],
+      patch_in_load_axes_degrees: numbersOr(repair.patch_in_load_axes_degrees) ?? [], cover_in_load_axes_degrees: numbersOr(repair.cover_in_load_axes_degrees) ?? [] },
+    repair_file: d.repair_file as RepairDescription,
+    hand: { largest_shear_MPa: hand.largest_shear_MPa, at: isText(hand.at) ? hand.at : null, elastic_limit_load_N_per_mm: numberOrNull(hand.elastic_limit_load_N_per_mm),
+      report: hand.report as unknown as PartRepair["hand"]["report"] },
+    basis: isText(d.basis) ? d.basis : null, not_the_strength: isText(d.not_the_strength) ? d.not_the_strength : null,
+    setup: isObject(d.setup) && Array.isArray(d.setup.regions) ? d.setup as unknown as PartSetup : null, setup_check: isText(d.setup_check) ? d.setup_check : null,
+    part_result: part, seconds: numberOrNull(d.seconds),
+  };
+}
+
+/** A part's repair as `/v1/part-repairs` answers it, checked as a solve's job is; the repair is read when it is done. */
+export function readPartRepairJob(payload: unknown): PartRepairJob {
+  return readPartJob(payload, "the part's repair", readPartRepair);
+}
+
+/** A part read from its STEP file (ADR-0167): the map and its drawing, or the refusal's sentence. The file's name is not sent. */
+export async function readPartFile(apiBase: string, file: Blob, signal?: AbortSignal): Promise<PartRead> {
+  if (file.size > MAX_STEP_BYTES) throw new StudioError(`This file is larger than ${MAX_STEP_BYTES / 1e6} MB, the largest CAD file read.`);
+  if (!file.size) throw new StudioError("This file is empty.");
+  const body = JSON.stringify({ file_base64: base64Of(new Uint8Array(await file.arrayBuffer())) });
+  return readPartRead(await call(`${base(apiBase)}/v1/part-maps`, { method: "POST", headers, body, signal }, "reading the file"));
+}
+
+const PART_PLANS = "/v1/part-plans";
+const partPlanOf = (apiBase: string, plan: string) => `${base(apiBase)}${PART_PLANS}/${encodeURIComponent(plan)}`;
+
+/** The engineer's sentence planned on the part the page holds (ADR-0171): a part is not a kept project, so its map and setup go with it. */
+export async function askPartPlan(apiBase: string, ask: string, partMap: PartMap, setup: PartSetup, signal?: AbortSignal): Promise<Plan> {
+  return readPlanOutput(await call(`${base(apiBase)}${PART_PLANS}`, { method: "POST", headers, body: JSON.stringify({ ask, part_map: partMap, setup }), signal },
+    "the plan"));
+}
+
+/** A part's plan as it stands, its steps' states with it. */
+export async function readPartPlan(apiBase: string, plan: string, signal?: AbortSignal): Promise<Plan> {
+  return readPlanOutput(await call(partPlanOf(apiBase, plan), { method: "GET", headers, signal }, "reading the plan"));
+}
+
+/** A part's plan approved with the map and the setup the page holds and the plan's `base`: the server makes the changes and checks the
+ * setup they leave; the solve and the answers are the page's to carry. A 409 when the part or its setup changed since, or the plan was
+ * approved already. */
+export async function approvePartPlan(apiBase: string, plan: string, partMap: PartMap, setup: PartSetup, digest: string | null,
+  signal?: AbortSignal): Promise<PartPlanApproval> {
+  const payload = await call(`${partPlanOf(apiBase, plan)}/approve`, { method: "POST", headers, body: JSON.stringify({ part_map: partMap, setup, base: digest }), signal },
+    "approving the plan");
+  if (!isObject(payload) || !isObject(payload.setup) || !Array.isArray(payload.setup.regions)) throw unreadable("the plan's approval");
+  const checked = isObject(payload.check) && isObject(payload.check.check) ? payload.check.check as PartCheck : null;
+  return { plan: readPlanOutput(payload.plan), setup: payload.setup as unknown as PartSetup, check: checked };
+}
+
+/** A step the page carries on a part's plan reported: the solve with the part-solve job it was carried by, or an answer with its line. */
+export async function reportPartPlanStep(apiBase: string, plan: string, n: number, state: StepState, note: string | null, job: string | null = null,
+  signal?: AbortSignal): Promise<Plan | null> {
+  const payload = await call(`${partPlanOf(apiBase, plan)}/steps/${n}`, { method: "POST", headers, body: JSON.stringify({ state, note, ...(job ? { job } : {}) }), signal },
+    "reporting the plan's step");
+  try { return readPlanOutput(payload); } catch { return null; }
+}
+
+/** A part's solve started (ADR-0170) with the file, its map and the setup the page holds; the job as it then stands. A setup that is not
+ * ready is refused (422) with the check's sentence. */
+export async function startPartSolve(apiBase: string, file: Blob, partMap: PartMap, setup: PartSetup, signal?: AbortSignal): Promise<PartSolve> {
+  const body = JSON.stringify({ file_base64: base64Of(new Uint8Array(await file.arrayBuffer())), part_map: partMap, setup });
+  const response = await send(`${base(apiBase)}/v1/part-solves`, { method: "POST", headers, body, signal });
+  const text = await response.text();
+  if (response.status === 422) {
+    let detail: unknown = null;
+    try { detail = (JSON.parse(text) as { detail?: unknown }).detail; } catch { /* read below as any refusal */ }
+    if (isObject(detail) && isText(detail.problem)) throw new StudioError(customerText(detail.problem) ?? "The setup is not ready to solve.", 422);
+  }
+  return readPartSolve(answered(response, text, "starting the solve"));
+}
+
+/** A part's layup designed (ADR-0173) on the file, its map and the setup the approval left, as the plan's design step asks (`design`,
+ * sent as the server wrote it); the job as it then stands. A design that cannot start is refused (422) with the check's or the design's
+ * sentence. */
+export async function startPartDesign(apiBase: string, file: Blob, partMap: PartMap, setup: PartSetup, design: PartDesignAsk,
+  signal?: AbortSignal): Promise<PartDesignJob> {
+  const body = JSON.stringify({ file_base64: base64Of(new Uint8Array(await file.arrayBuffer())), part_map: partMap, setup, design });
+  const response = await send(`${base(apiBase)}/v1/part-designs`, { method: "POST", headers, body, signal });
+  const text = await response.text();
+  if (response.status === 422) {
+    let detail: unknown = null;
+    try { detail = (JSON.parse(text) as { detail?: unknown }).detail; } catch { /* read below as any refusal */ }
+    const said = isObject(detail) ? [detail.problem, detail.reason].find(isText) : undefined;
+    if (said !== undefined) throw new StudioError(customerText(said) ?? "The layup cannot be designed on this setup.", 422);
+  }
+  return readPartDesignJob(answered(response, text, "starting the design"));
+}
+
+/** A part's design as it stands now. */
+export async function readPartDesignState(apiBase: string, job: string, signal?: AbortSignal): Promise<PartDesignJob> {
+  return readPartDesignJob(await call(`${base(apiBase)}/v1/part-designs/${encodeURIComponent(job)}`, { method: "GET", headers, signal }, "reading the design",
+    "This design is no longer kept. Start it again."));
+}
+
+/** A part's repair (slice 6, ADR-0172 amendment 3) on the file, its map and the setup the approval left, as the plan's repair step asks
+ * (`repair`, sent as the server wrote it): the part solved, the load found at the repair, the repair worked by hand; the job as it then
+ * stands. A setup not ready, or a repair the fea package's reader refuses, is refused (422) with its sentence. */
+export async function startPartRepair(apiBase: string, file: Blob, partMap: PartMap, setup: PartSetup, repair: PartRepairAsk,
+  signal?: AbortSignal): Promise<PartRepairJob> {
+  const body = JSON.stringify({ file_base64: base64Of(new Uint8Array(await file.arrayBuffer())), part_map: partMap, setup, repair });
+  const response = await send(`${base(apiBase)}/v1/part-repairs`, { method: "POST", headers, body, signal });
+  const text = await response.text();
+  if (response.status === 422) {
+    let detail: unknown = null;
+    try { detail = (JSON.parse(text) as { detail?: unknown }).detail; } catch { /* read below as any refusal */ }
+    const said = isObject(detail) ? [detail.problem, detail.reason].find(isText) : isText(detail) ? detail : undefined;
+    if (said !== undefined) throw new StudioError(customerText(said) ?? "The repair cannot be worked on this setup.", 422);
+  }
+  return readPartRepairJob(answered(response, text, "starting the repair"));
+}
+
+/** A part's repair as it stands now. */
+export async function readPartRepairState(apiBase: string, job: string, signal?: AbortSignal): Promise<PartRepairJob> {
+  return readPartRepairJob(await call(`${base(apiBase)}/v1/part-repairs/${encodeURIComponent(job)}`, { method: "GET", headers, signal }, "reading the repair",
+    "This repair is no longer kept. Start it again."));
+}
+
+/** A done part solve's model as a file for the engineer's own program (ADR-0180): the Abaqus or the Ansys input file of the mesh, plies,
+ * supports and loads the solve took, as its job wrote them beside the part-result. Saved under the part's own name when the page has it. */
+export async function partModelFile(apiBase: string, job: string, program: ModelProgram, partName?: string | null, signal?: AbortSignal): Promise<{ name: string; text: string }> {
+  const response = await send(`${base(apiBase)}/v1/part-solves/${encodeURIComponent(job)}/model?program=${program}`, { method: "GET", headers, signal });
+  const text = await response.text();
+  if (!response.ok) answered(response, text, "the model file", "This solve kept no model file. Solve the part again to get one.");
+  if (!text) throw unreadable("the model file: empty");
+  const stem = (partName ?? "").replace(/\.(step|stp)$/i, "").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[-.]+|[-.]+$/g, "");
+  return { name: `${stem || "part"}${MODEL_FILE_ENDINGS[program]}`, text };
+}
+
+/** A part's solve as it stands now. */
+export async function readPartSolveJob(apiBase: string, job: string, signal?: AbortSignal): Promise<PartSolve> {
+  return readPartSolve(await call(`${base(apiBase)}/v1/part-solves/${encodeURIComponent(job)}`, { method: "GET", headers, signal }, "reading the solve",
+    "This solve is no longer kept. Start it again."));
 }

@@ -46,7 +46,7 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
-from anisotropy_fea import __version__, enabled, paths
+from anisotropy_fea import __version__, enabled, hole_study, paths
 from anisotropy_fea.standards.conformance import conformance
 from anisotropy_fea.test_quantities import STRAIN_PROBES
 from anisotropy_fea.attempts import AttemptError, attempt_number, attempts, start_attempt
@@ -74,6 +74,9 @@ INPUT_SUFFIXES = (".xlsx", VALUES_SUFFIX)
 STAGES = ("the setup check", "the input", "the decks", "the attempt", "our engine", "CalculiX", "the CalculiX record", "the result",
           "the mesh study", "the drawings", "the package", "the outputs")
 FOLLOWED_STAGE = "the followed solve"
+# an open-hole coupon's hole rows refined until its answer settles, by our engine alone, before the decks are written (ADR-0030 amendment 13)
+HOLE_STAGE = "the mesh round the hole"
+HOLE_STUDY = "hole-study.json"  # the attempt's run/hole-study.json: every solve of that study, its estimate and the rows the run uses
 # a plate with its shape followed (ADR-0142): CalculiX solves it once more after the linear check, and no study or report is made of it
 FOLLOWED_STAGES = (*STAGES[:STAGES.index("the result")], FOLLOWED_STAGE, "the result", "the outputs")
 FOLLOWED = "followed"  # the attempt's run/followed/: a plate solved with its shape followed (ADR-0142)
@@ -375,6 +378,35 @@ def package(name: str, pdf: bool, theory: bool, attempt: str | None = None, stud
     return folder
 
 
+def settle_hole(spec: Path, progress: Progress) -> dict | None:
+    """An open-hole coupon's hole rows refined until its answer settles (ADR-0030 amendment 13), by our engine alone, before the decks:
+    the main spec then states the rows the answer settled on, or the finest the element limit allows when it did not, so the answer,
+    the fields and the files for Abaqus and Ansys are on that mesh. The twin keeps the rows as built: it checks that CalculiX and our
+    engine solve one model alike (on the study's first mesh), not the mesh. None for any other coupon."""
+    loaded = load_spec(spec)
+    if loaded.kind != "open_hole_tension" or not hole_study.applies(loaded) or follows_shape(loaded):
+        return None
+    at = progress.stages.index("the decks")
+    progress.stages = (*progress.stages[:at], HOLE_STAGE, *progress.stages[at:])
+    progress.start(HOLE_STAGE)
+    study = hole_study.settle(loaded)
+    # with no criterion the study settles the peak stress at the hole, in the spec's stress units (amendment 14)
+    what, reading = ("the peak stress at the hole", "peak stress") if study.get("on") == "peak" else ("the answer", "factor")
+    for entry in study["solves"]:
+        print(f"  {entry['nodes']} nodes round the hole, {entry['rings']} rings, {entry['elements']:,} elements: {reading} {entry['factor']:.6g} "
+              f"({entry['seconds']:.1f} s)", flush=True)
+    if study.get("applies"):
+        found = study["estimate"] or {}
+        left = found.get("left")
+        print(f"{what} {'settled' if study['settled'] else 'did not settle'} on {study['rows']['nodes']} nodes and {study['rows']['rings']} rings"
+              + ("" if left is None else f": the error left estimated at {left:.3%}"), flush=True)
+        if study["rows"]["nodes"] != loaded.mesh.hole.circumferential or study["rows"]["rings"] != loaded.mesh.hole.radial_layers:
+            write_whole(spec, hole_study.with_rows(spec.read_text(encoding="utf-8"), study["rows"]))
+    else:
+        print(f"the hole's rows are not refined: {study['why']}", flush=True)
+    return study
+
+
 def write_whole(path: Path, text: str) -> None:
     """A file a reader may open while the run goes on (the fields the page shows), written whole: to a neighbour, then moved into
     place, so nobody reads half of it."""
@@ -474,14 +506,17 @@ def mesh_study(name: str, out: Path, spec: Path, progress: Progress) -> Path | N
     return study
 
 
-def write_qa(path: Path, checklist, record: Path | None, study: Path | None, not_run: str | None = None) -> Path | None:
+def write_qa(path: Path, checklist, record: Path | None, study: Path | None, not_run: str | None = None, fields: Path | None = None,
+             hole: dict | None = None) -> Path | None:
     """The run's quality checks and its verdict (ADR-0137), from the setup checklist, the CalculiX record and the mesh study the run
-    made, or why the second solver's check was not run (ADR-0064 amendment 4); returns the file, or None when it could not be written.
-    A reading beside the result, never a reason to stop the run."""
+    made, or why the second solver's check was not run (ADR-0064 amendment 4), a shell's thickness from its fields (ADR-0053 amendment
+    5), and an open-hole coupon's study of the rows round its hole (ADR-0030 amendment 13); returns the file, or None when it could not
+    be written. A reading beside the result, never a reason to stop the run."""
     try:
         data = json.loads(study.read_text(encoding="utf-8")) if study is not None else None
+        summary = json.loads(fields.read_text(encoding="utf-8")).get("summary", {}) if fields is not None and fields.is_file() else {}
         written = qa_record(run_checks(None if checklist is None else checklist.as_dict(), record, data if isinstance(data, dict) else None,
-                                       not_run))
+                                       not_run, thickness=summary.get("shell_thickness"), hole=hole))
         path.write_text(json.dumps(written, indent=1, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8", newline="\n")
         print(f"written    {rel(path)} (the quality checks: {written['verdict']})")
         return path
@@ -534,6 +569,7 @@ def run(source: str, run_by: str, machine: str | None = None, replace: bool = Fa
         loaded = load_spec(spec)
         model = build_model(loaded)
         quality = element_quality(model.mesh.xy, model.mesh.corners)
+    hole = settle_hole(spec, progress)  # before the decks, so every file of the run is on the rows it settled on (ADR-0030 amendment 13)
     progress.start("the decks")
     for path in (spec, twin):
         for line in regenerate(path, ccx=True):
@@ -546,6 +582,11 @@ def run(source: str, run_by: str, machine: str | None = None, replace: bool = Fa
     progress.attempt = attempt
     print(f"attempt folder: {rel(attempt)}")
     progress.made(**write_studio(out / STUDIO, checklist, model, quality))
+    hole_path = None
+    if hole is not None:
+        hole_path = out / HOLE_STUDY
+        hole_path.write_text(json.dumps(hole, indent=1) + "\n", encoding="utf-8", newline="\n")
+        progress.made(hole_study=hole_path)
     rows = rows_of_run(spec, out / STUDIO / "values.json")
     if rows is not None:
         progress.made(values=rows)
@@ -558,7 +599,8 @@ def run(source: str, run_by: str, machine: str | None = None, replace: bool = Fa
     if twin_spec.loading is not None and twin_spec.loading.rigid_grip:  # ADR-0030 amendment 7
         notes += "; the coupon states a force: CalculiX's top grip is moved by the travel our kernel finds for it, and its reaction is what it carries there"
     steps = [
-        ("our engine", [str(paths.FEA / "examples/build_model.py"), str(spec), "--out", str(out / "kernel"), "--drawings", "without"],
+        ("our engine", [str(paths.FEA / "examples/build_model.py"), str(spec), "--out", str(out / "kernel"), "--drawings", "without",
+                        *(["--hole-study", str(hole_path)] if hole_path is not None else [])],
          {"kernel_summary": out / "kernel" / "summary.txt", "fields": out / "kernel" / f"{name}-fields.json",
           "explanation": out / "kernel" / f"{name}-explanation.json"}),
         ("CalculiX", [str(paths.FEA / "examples/run_calculix.py"), str(twin), "--out", str(out / "calculix")],
@@ -593,6 +635,9 @@ def run(source: str, run_by: str, machine: str | None = None, replace: bool = Fa
     ] + [(key, {"checklist": "the setup check of this attempt's input", "preview": "the model the studio showed before the run",
                 "values": "the rows of this run, as the studio edits them"}[key], path)
          for key, path in progress.outputs.items() if key in SETUP_KEYS]
+    if hole_path is not None:  # the study of the hole's rows the answer is on (ADR-0030 amendment 13)
+        answer.append(("hole_study", "our engine: the mesh round the hole, refined until " + ("the peak stress at the hole" if hole.get("on") == "peak"
+                       else "the answer") + " settled", hole_path))
     # why the second solver's check was not run: it alone failed (ADR-0064 amendment 4), or it would need more memory than this machine
     # gives it and is not started (amendment 5); a followed plate's answer is CalculiX's own, and its own limits judge it (ADR-0142)
     over = None if followed else twin_too_large(model.mesh.element_count, len(full_angles(load_spec(spec))))
@@ -644,7 +689,7 @@ def run(source: str, run_by: str, machine: str | None = None, replace: bool = Fa
         study = mesh_study(name, out, spec, progress)
         if study is not None:
             answer.append(("convergence", "our engine: the mesh convergence study", study))
-        qa = write_qa(out / "qa.json", checklist, record, study, not_run)  # the checks describe the linear answer, as the study does (ADR-0137)
+        qa = write_qa(out / "qa.json", checklist, record, study, not_run, fields=out / "kernel" / f"{name}-fields.json", hole=hole)  # the linear answer's checks, as the study's (ADR-0137)
         if qa is not None:
             answer.append(("qa", "the run's quality checks and its verdict", qa))
             progress.made(qa=qa)
@@ -708,11 +753,12 @@ def answer_of_run(fields: Path) -> dict | None:
 
 
 def outcome_line(folder: Path) -> str:
-    """The result's one line, from the CalculiX record: how many recorded values agree, and our reaction against CalculiX's."""
+    """The result's one line, from the CalculiX record: how many recorded values agree, and our reaction against the second solver's.
+    The job's message and result carry it to the API's clients, so the solver is not named (ADR-0091)."""
     rows, _ = record_summary(folder)
     reaction = reaction_difference(rows)  # the moving grip's, or under a force the held grip's (ADR-0030 amendment 7)
-    return f"{sum(r.agrees for r in rows)} of {len(rows)} recorded values agree with CalculiX" + (
-        f"; our reaction {reaction} from CalculiX's" if reaction else "")
+    return f"{sum(r.agrees for r in rows)} of {len(rows)} recorded values agree with the second solver" + (
+        f"; our reaction {reaction} from the second solver's" if reaction else "")
 
 
 def documents_of(name: str, out: Path, spec: Path, pdf: bool, theory: bool, progress: Progress,

@@ -519,6 +519,90 @@ test.describe("the planner (ADR-0144)", () => {
     });
   });
 
+  test("a sentence of several cases is planned one case at a time: once a case has run, the next is planned with the cases done (ADR-0144 amendment 5)", async ({ page }) => {
+    const browserErrors: string[] = [];
+    page.on("pageerror", (error) => browserErrors.push(error.message));
+    const store: Record<string, Record<string, unknown>> = {};
+    const versions: Record<string, Kept[]> = {};
+    await quietApi(page, store, [], versions);
+    const planner = (name: string) => JSON.parse(readFileSync(`tests/fixtures/planner/${name}.json`, "utf8"));
+    const stored = (name: string, dir = "studio") => JSON.parse(readFileSync(`tests/fixtures/${dir}/${name}.json`, "utf8"));
+    const proposed = planner("plan-proposed"), running = planner("approve-running");
+    const JOB = running.job.job_id as string;
+    const cases = ["a. [45/0/-45/90]s", "b. [0/90]2s"];
+    const asked: unknown[] = [];
+    const reported: { n: number; state: string }[] = [];
+    let polls = 0;
+    await page.route(API, async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+      if (path === "/v1/coupon-tests") return json({ all: false, plates: true, ansys_model: false });
+      if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in" });
+      if (path === "/v1/wake") return json({ waking: false }, 202);
+      if (path === "/v1/coupon-jobs/live") return;
+      if (path === "/v1/coupon-jobs/check") {
+        return json({ run_id: "run-4", state: "ready", designation: "NOM-PLT-L1", checklist: stored("checklist", "studio-plate"), preview: stored("preview", "studio-plate") });
+      }
+      const plans = /^\/v1\/projects\/([^/]+)\/plans(?:\/([^/]+))?(\/approve|\/steps\/(\d+))?$/.exec(path);
+      if (plans) {
+        const [, id, planId, tail, n] = plans;
+        if (!planId) { // the first case, then the second once the first has run, each its own plan
+          asked.push(request.postDataJSON());
+          return json({ ...proposed, id: asked.length === 1 ? proposed.id : "5d1f2c3a-7777-4888-9999-0000000000b2", project: id, cases, case: cases[asked.length - 1] });
+        }
+        if (tail === "/approve") {
+          const kept = store[id] as { content: { form: Record<string, string> } };
+          store[id] = { ...kept, content: { form: kept.content.form, plate: running.project.content.plate }, updated_at: new Date().toISOString() };
+          return json({ ...running, plan: { ...running.plan, project: id, ask: (asked[0] as { ask: string }).ask, cases, case: cases[0] }, project: store[id] });
+        }
+        if (n) { reported.push({ n: Number(n), state: (request.postDataJSON() as { state: string }).state }); return json({ ...running.plan, project: id }); }
+        return json({ ...proposed, project: id, cases, case: cases[0] });
+      }
+      if (path === `/v1/coupon-jobs/${JOB}`) {
+        polls += 1;
+        return json({ ...stored(polls < 2 ? "job-running" : "job-done"), job_id: JOB });
+      }
+      if (path === `/v1/coupon-jobs/${JOB}/files/fields`) return json(stored("fields", "studio-plate"));
+      if (path === `/v1/coupon-jobs/${JOB}/files/explanation`) return json(stored("explanation", "studio-plate"));
+      if (path === "/v1/workspace/result-answers") {
+        const answerStep = (proposed.steps as { n: number; tool: string }[]).find((s) => s.tool === "answer")!.n;
+        while (!reported.some((r) => r.n === answerStep && r.state === "running")) await new Promise((done) => setTimeout(done, 20));
+        return json({ run_id: "run-a", writer: "anthropic", model: "claude-stand-in", prose: ["Yes, it holds at 2 kN."], sources: [], covered: false,
+          withheld: false, reason: null });
+      }
+      return route.fallback();
+    });
+
+    await page.goto("/workspace/fea?for=coupon");
+    await page.getByTestId("panel-test").locator("summary").click();
+    await page.getByTestId("tension-screen").getByRole("radio", { name: "Plate", exact: true }).check();
+    await page.getByLabel("Material", { exact: true }).selectOption("im7-8552");
+    await page.getByTestId("panel-geometry").evaluate((panel) => { (panel as HTMLDetailsElement).open = true; });
+    await page.locator("#studio-length").fill("100");
+    await page.locator("#studio-width").fill("100");
+    const message = page.getByLabel("Message the coupon assistant", { exact: true });
+    const sentence = "for each layup, a. [45/0/-45/90]s and b. [0/90]2s: clamp the bottom edge, pull the top edge with 2 kN and tell me if it holds";
+    await message.fill(sentence);
+    await message.press("Enter");
+    const first = page.getByTestId("plan-card").first();
+    await expect(first).toHaveAttribute("data-state", "proposed", { timeout: 15_000 });
+    await expect(first.getByTestId("plan-case")).toHaveText(`Case 1 of 2: ${cases[0]}`);
+    expect(asked).toEqual([{ ask: sentence }]);
+    await first.getByTestId("plan-approve").click();
+    await expect(first.getByTestId("plan-heading")).toHaveText("Plan done · 6 of 6 steps", { timeout: 30_000 });
+    await expect(first.getByTestId("plan-next-case")).toHaveText("Case 2 of 2 is planned next, below.");
+    // the next case, asked once, with the case done, and shown for its own approval: nothing of it is applied yet
+    await expect(page.getByTestId("plan-card")).toHaveCount(2, { timeout: 15_000 });
+    const second = page.getByTestId("plan-card").nth(1);
+    await expect(second).toHaveAttribute("data-state", "proposed");
+    await expect(second.getByTestId("plan-case")).toHaveText(`Case 2 of 2: ${cases[1]}`);
+    expect(asked).toEqual([{ ask: sentence }, { ask: sentence, cases_done: [cases[0]] }]);
+    await page.waitForTimeout(500);
+    expect(asked).toHaveLength(2); // asked once
+    expect(browserErrors).toEqual([]);
+  });
+
   test("a model changed since the plan applies nothing and offers to plan again; a question back is answered and planned again (ADR-0144)", async ({ page }) => {
     const store: Record<string, Record<string, unknown>> = {};
     await quietApi(page, store);

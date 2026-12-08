@@ -30,9 +30,11 @@
 # are worded for both kinds of grip, a coupling to a reference point and a direct constraint on a node set, and C7 says where the team's
 # failure indices come from. A draft until the founder confirms it. Without a team model, section B and row C5 are N/A and not required
 # (anisotropy_fea.audit.score), so the verdict can be reached from the Abaqus run of our deck. The rubric's words go to the team unchanged,
-# so no item names a decision record. Changing an item or a tolerance raises the version again.
+# so no item names a decision record. Version 0.6, 2026-12-03: row D3's note no longer says that no closed form for an orthotropic hole
+# exists (one does, as a tool and a regression test); the row is unchanged, still not built in the audit and not required. A draft
+# until the founder confirms it. Changing an item or a tolerance raises the version again.
 
-version = "0.5"
+version = "0.6"
 status = "draft"
 
 [[section]]
@@ -275,7 +277,7 @@ section = "D"
 check = "Stress at the hole against a closed form"
 acceptance = "The stress concentration at the hole edge agrees with the closed form for the laminate"
 method = "auto"
-required = false  # no closed form for an orthotropic hole is built yet; the isotropic Kirsch check is (fea/checks/open-hole-isotropic-kirsch)
+required = false  # not built in the audit: Lekhnitskii's closed form for an orthotropic hole is a tool and a regression test (fea/tools/lekhnitskii_hole.py, fea/tests/test_lekhnitskii_hole.py) and the isotropic Kirsch check is a case (fea/checks/open-hole-isotropic-kirsch), but no audit function reads a coupon's hole against them yet
 tolerance = { relative = 0.02 }
 applies_to = ["OHT"]
 

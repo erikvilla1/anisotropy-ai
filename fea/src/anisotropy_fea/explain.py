@@ -96,6 +96,19 @@ def fact_sheet(summary: dict[str, Any], coupon: dict[str, Any], units: str, labe
         facts[f"max_{name}_element"] = m["label"].rsplit(".", 1)[-1]
         facts[f"max_{name}_face"] = m.get("face")
     # the answer is given on the verdict's basis (ADR-0085): the gauge section when the coupon has one, the whole model otherwise
+    peak, study = summary.get("hole_peak"), summary.get("hole_study")
+    if study:  # an open-hole coupon's hole rows refined until its answer settled, or the finest the limit allows (ADR-0030 amendment 13)
+        facts.update({"hole_settled": bool(study["settled"]), "hole_left": None if study["left"] is None else printed(100.0 * float(study["left"])),
+                      "hole_meshes": int(study["meshes"]), "hole_first_nodes": int(study["first"]["nodes"]), "hole_nodes": int(study["rows"]["nodes"]),
+                      "hole_series": [printed(float(entry["factor"])) for entry in study["series"]], "hole_on": study.get("on", "factor")})
+    elif peak:  # a quick solve: the laminate's peak beside the hole against the largest its rows are measured for (ADR-0030 amendment 12)
+        facts.update({"hole_peak": printed(float(peak["peak"])), "hole_peak_measured": printed(float(peak["measured_to"])),
+                      "hole_peak_beyond": bool(peak["beyond"])})
+    if summary.get("hole_edge"):  # the peak stress at the hole, read at its edge (ADR-0030 amendment 14)
+        facts["hole_edge"] = printed(float(summary["hole_edge"]["value"]))
+    from .fields import hole_not_known  # noqa: E402  (fields imports this module's printing through working.py)
+
+    facts["hole_not_known"] = hole_not_known(summary)
     verdict = summary.get("verdict")
     gauge = bool(verdict and verdict["basis"] == "gauge")
     table = summary.get("fpf_gauge", {}) if gauge else summary["fpf"]
@@ -132,6 +145,11 @@ def fact_sheet(summary: dict[str, Any], coupon: dict[str, Any], units: str, labe
     if deflection and facts["test"] == "plate" and not summary.get("followed") and deflection["past_linear"]:
         # a linear plate that leaves its plane by more than about half its thickness: said, with the switch that follows its shape (ADR-0142)
         facts.update(deflection_ratio=printed(float(deflection["ratio"])), deflection_thickness=printed(float(deflection["thickness"])))
+    thickness = summary.get("shell_thickness")
+    if thickness and thickness["thick"] and not summary.get("followed"):  # thick for a shell's first-order theory (ADR-0053 amendment 5)
+        share = float(thickness["shear_share"])
+        facts.update({"shear_share_times": printed(share)} if share >= 1.0 else {"shear_share_percent": printed(100.0 * share)},
+                     shear_share_limit_percent=printed(100.0 * float(thickness["limit"])))
     followed = summary.get("followed")
     if followed:  # the shape followed as the load rose (ADR-0142): what a linear solve of the same plate gives, and how far the two are apart
         linear = abs(float(followed["linear"]["largest"]))
@@ -159,6 +177,25 @@ def fact_sheet(summary: dict[str, Any], coupon: dict[str, Any], units: str, labe
                 facts.update({key: printed(float(e["value"])), f"{key}_ply": int(e["ply"]), f"{key}_angle": printed(float(e["angle"])),
                               f"{key}_element": e["label"].rsplit(".", 1)[-1], f"{key}_x": printed(float(e["xy"][0])), f"{key}_y": printed(float(e["xy"][1])),
                               f"{key}_face": e.get("face")})
+    flexure = summary.get("flexure")
+    if flexure:  # a bending coupon read on its centre line (ADR-0089 amendment 10): what a flexure test reports, at the loading nose
+        facts.update(flex_place=flexure["place"], flex_x=printed(float(flexure["x"])), flex_y=printed(float(flexure["y"])),
+                     flex_deflection=printed(float(flexure["deflection"])))
+        for side in ("bottom", "top"):
+            face = flexure[side]
+            facts.update({f"flex_{side}_ply": int(face["ply"]), f"flex_{side}_angle": printed(float(face["angle"])),
+                          **{f"flex_{side}_{name}": printed(float(face[name])) for name in ("S11", "S22", "S12")}})
+        shear = flexure.get("shear")
+        if shear:  # the shear between the plies halfway along each shear span: the largest, and each interface while they are few
+            top = shear["largest"]
+            facts.update(flex_shear_place=shear["place"], flex_shear_y_left=printed(float(shear["y"][0])), flex_shear_y_right=printed(float(shear["y"][1])),
+                         flex_shear_max_below=int(top["below"]), flex_shear_max_above=int(top["above"]), flex_shear_max_z=printed(float(top["z"])),
+                         flex_shear_max_y=printed(float(top["y"])), flex_shear_max=printed(float(top["value"])), flex_shear_count=len(shear["interfaces"]))
+            if len(shear["interfaces"]) <= SHEAR_LISTED:
+                for face in shear["interfaces"]:
+                    k = int(face["below"])
+                    facts.update({f"flex_shear_{k}_below": k, f"flex_shear_{k}_above": int(face["above"]), f"flex_shear_{k}_z": printed(float(face["z"])),
+                                  f"flex_shear_{k}_left": printed(float(face["values"][0])), f"flex_shear_{k}_right": printed(float(face["values"][1]))})
     method = summary.get("test_method")
     if method:  # the quantities of the test standard, as the standard computes them from a test (ADR-0072)
         u = method["units"]
@@ -199,25 +236,36 @@ def result_sentences(facts: dict[str, Any]) -> list[str]:
     test = facts["test"]
     named = ", ".join(word for word in (test[:1].upper() + test[1:], facts["layup"]) if word)
     context = [f"{named + ', under' if named else 'Under'} a {facts['control']} of {number(facts['applied'])} {facts['applied_unit']} "
-               f"{facts['applied_direction']}: {facts['reaction_set']} carries {number(facts['reaction'])} {facts['force_unit']}, {facts['sense']}.",
+               f"{facts['applied_direction']}: {facts['reaction_set']} {'carry' if facts['reaction_set'] == 'the supports' else 'carries'} "
+               f"{number(facts['reaction'])} {facts['force_unit']}, {facts['sense']}.",
                f"The largest displacement is {number(facts['max_displacement'])} {facts['length_unit']} at node {facts['max_displacement_node']} "
                f"({number(facts['max_displacement_x'])}, {number(facts['max_displacement_y'])} {facts['length_unit']}), mostly "
                f"{AXIS_WORDS.get(facts['max_displacement_axis'], facts['max_displacement_axis'])}.",
                ply_stress_sentence(facts)]
+    if "flex_deflection" in facts:
+        context.insert(2, flexure_sentence(facts))
     if "deflection_ratio" in facts:
         context.insert(2, f"That is {number(facts['deflection_ratio'])} times the plate's thickness of {number(facts['deflection_thickness'])} "
                           f"{facts['length_unit']}. Past about half the thickness a linear solve overstates the deflection: nonlinear geometry, in "
                           "the Analysis step, follows the shape as the load rises.")
+    if "shear_share_percent" in facts or "shear_share_times" in facts:
+        share = f"{number(facts['shear_share_percent'])} %" if "shear_share_percent" in facts else f"{number(facts['shear_share_times'])} times"
+        context.append(f"The laminate is thick for a shell: the shear through its thickness stores {share} as much "
+                       f"energy as its bending, above {number(facts['shear_share_limit_percent'])} %. A shell keeps each ply's in-plane stress "
+                       "straight through its thickness, so on a laminate this thick its stresses can be off by several percent; a model with "
+                       "each ply as a solid is the check.")
     if facts.get("followed"):
         context = followed_sentences(facts) + context
     if facts["isotropic"]:
         return ["The material is isotropic: its yield and failure are not modelled yet, so no failure is reported.", *context, *method_sentences(facts)]
     if not facts["criteria"]:
-        return ["No failure criterion was asked for, so first-ply failure is not reported.", *context, *method_sentences(facts)]
+        return ["No failure criterion was asked for, so first-ply failure is not reported.", *hole_sentences(facts), *context,
+                *method_sentences(facts)]
     out: list[str] = []
     ordered = sorted(facts["criteria"], key=lambda c: facts[f"{c}_factor"])
     L = facts["length_unit"]
     loads = "every applied load" if facts.get("every_load") else "the applied loading"
+    holds = "reads as holding" if facts.get("hole_not_known") else "holds"
     for criterion in ordered:
         name = CRITERION.get(criterion, criterion)
         factor, ply, angle = facts[f"{criterion}_factor"], facts[f"{criterion}_ply"], facts[f"{criterion}_angle"]
@@ -245,20 +293,21 @@ def result_sentences(facts: dict[str, Any]) -> list[str]:
                 text = (f"By the {name} criterion the laminate fails at the applied loading, in {facts['basis']}: {who}, at {where}, by {mode}, has a "
                         f"failure index of {index}.")
             else:
-                text = (f"By the {name} criterion the laminate holds at the applied loading, in {facts['basis']}: the failure index is {index}, largest "
+                text = (f"By the {name} criterion the laminate {holds} at the applied loading, in {facts['basis']}: the failure index is {index}, largest "
                         f"in {who}, at {where}, by {mode}.")
         elif facts[f"{criterion}_fails"]:
             text = (f"By the {name} criterion the laminate fails at the applied loading, in {facts['basis']}: {who} fails first, at {where}, by {mode}, "
                     f"at {number(factor)} of {loads} ({at}failure index {number(facts[f'{criterion}_index'])}); the stresses shown are those of a "
                     "linear model past that point.")
         else:
-            text = (f"By the {name} criterion the laminate holds at the applied loading, in {facts['basis']}: the first ply to fail would be {who}, at "
+            text = (f"By the {name} criterion the laminate {holds} at the applied loading, in {facts['basis']}: the first ply to fail would be {who}, at "
                     f"{where}, by {mode}, at {number(factor)} times {loads} ({at}failure index {number(facts[f'{criterion}_index'])}).")
         if facts[f"{criterion}_touches_grip"]:
             text += " That element touches a gripped tab, where the stress is not expected to settle as the mesh is refined: read it as first damage at the grip."
         if facts.get(f"{criterion}_touches_held"):
             text += " " + held_sentence(bool(facts.get(f"{criterion}_at_held_corner")), "That element")
         out.append(text)
+    out.extend(hole_sentences(facts))
     if len(ordered) > 1:
         out.append(f"The earliest of the criteria is {CRITERION.get(ordered[0], ordered[0])}.")
     if "outside_criterion" in facts:
@@ -277,6 +326,39 @@ def result_sentences(facts: dict[str, Any]) -> list[str]:
     return out + context + method_sentences(facts)
 
 
+def hole_sentences(facts: dict[str, Any]) -> list[str]:
+    """What an open-hole coupon's result says of its hole: how the run's study of the hole's rows ended (ADR-0030 amendment 13), on the
+    answer's factor, or with no criterion on the peak stress at the hole, which it then gives (amendment 14); on a quick solve, the
+    laminate's peak against the largest the rows as built are measured for (amendment 12). Empty for any other coupon."""
+    if "hole_settled" not in facts:
+        if not facts.get("hole_peak_beyond") or not facts["criteria"]:
+            return []
+        return [f"Beside the hole this laminate's stress peaks at {number(facts['hole_peak'])} times the far stress, past the "
+                f"{number(facts['hole_peak_measured'])} the mesh round the hole is measured for: a peak this sharp is read low there, so the "
+                "factor can read high and whether the laminate holds is not known from this mesh; where a ply fails at the applied loading "
+                "it fails all the same."]
+    meshes = f"{facts['hole_meshes']} meshes, from {facts['hole_first_nodes']} to {facts['hole_nodes']} nodes round the hole"
+    if facts.get("hole_on") == "peak":
+        S = facts["stress_unit"]
+        out = [f"The peak stress at the hole is {number(facts['hole_edge'])} {S}: the laminate's stress along the hole's edge, its plies' "
+               "mean through the thickness."] if "hole_edge" in facts else []
+        if facts["hole_settled"]:
+            out.append(f"With no failure criterion, the mesh round the hole was refined until the peak stress at the hole settled: {meshes}, the "
+                       f"error left estimated at {number(facts['hole_left'])} %. It is a stress, not a strength.")
+        else:
+            out.append(f"With no failure criterion, the mesh round the hole was refined to the finest the element limit allows, {meshes}, and the "
+                       f"peak stress at the hole did not settle (on the last meshes {', '.join(number(v) for v in facts['hole_series'])} {S}): "
+                       "it is not known from this mesh, and the stresses beside the hole read low.")
+        return out
+    if facts["hole_settled"]:
+        return [f"The mesh round the hole was refined until the answer settled: {meshes}, the error left estimated at "
+                f"{number(facts['hole_left'])} %."]
+    return [f"The mesh round the hole was refined to the finest the element limit allows, {meshes}, and the answer did not settle "
+            f"(the factor on the last meshes {', '.join(number(v) for v in facts['hole_series'])}): "
+            + ("whether the laminate holds is not known from this mesh." if facts["hole_not_known"] else
+               "a ply fails at the applied loading, and each finer mesh lowered the factor, so it fails all the same.")]
+
+
 def followed_sentences(facts: dict[str, Any]) -> list[str]:
     """What a followed plate's result says of how it was solved (ADR-0142): by which solver and in how many levels, that its answer does not
     scale with the load, and what a linear solve of the same plate gives beside it. The page shows these sentences, so the solver is the
@@ -289,6 +371,36 @@ def followed_sentences(facts: dict[str, Any]) -> list[str]:
         out.append(f"A linear solve of the same plate gives a largest displacement of {number(facts['followed_linear_displacement'])} "
                    f"{facts['length_unit']}: following the shape makes it {number(facts['followed_change_percent'])} % {facts['followed_change']}.")
     return out
+
+
+SHEAR_LISTED = 12  # a bending coupon's sentence lists the shear at each interface up to this many interfaces; past it, the largest alone
+
+
+def flexure_sentence(facts: dict[str, Any]) -> str:
+    """A bending coupon on its centre line (ADR-0089 amendment 10): the deflection and the two outer faces' stresses, each in its ply's fibre
+    axes, read on the line itself rather than at an element's centre, as a flexure test reports them; then the shear stress between the
+    plies halfway along each shear span, the largest and, while there are few, each interface's."""
+    S, L = facts["stress_unit"], facts["length_unit"]
+
+    def face(side: str, words: str) -> str:
+        return (f"the {words} face (ply {facts[f'flex_{side}_ply']}, {number(facts[f'flex_{side}_angle'])} degrees) carries sigma_1 = "
+                f"{number(facts[f'flex_{side}_S11'])} {S} along the fibres, sigma_2 = {number(facts[f'flex_{side}_S22'])} {S} across them and "
+                f"tau_12 = {number(facts[f'flex_{side}_S12'])} {S}")
+
+    said = (f"On the coupon's centre line {facts['flex_place']} ({number(facts['flex_x'])} {L} across, {number(facts['flex_y'])} {L} along), the "
+            f"deflection is {number(facts['flex_deflection'])} {L}; {face('bottom', 'bottom')}; {face('top', 'top')}.")
+    if "flex_shear_max" not in facts:
+        return said
+    said += (f" {facts['flex_shear_place'][:1].upper() + facts['flex_shear_place'][1:]} ({number(facts['flex_shear_y_left'])} and "
+             f"{number(facts['flex_shear_y_right'])} {L} along), the shear stress between the plies in the length-thickness plane is largest "
+             f"between plies {facts['flex_shear_max_below']} and {facts['flex_shear_max_above']} (z = {number(facts['flex_shear_max_z'])} {L}), "
+             f"{number(facts['flex_shear_max'])} {S} at {number(facts['flex_shear_max_y'])} {L}")
+    listed = [k for k in range(1, int(facts["flex_shear_count"]) + 1) if f"flex_shear_{k}_left" in facts]
+    if not listed:
+        return said + "."
+    each = "; ".join(f"between plies {facts[f'flex_shear_{k}_below']} and {facts[f'flex_shear_{k}_above']} (z = {number(facts[f'flex_shear_{k}_z'])} "
+                     f"{L}), {number(facts[f'flex_shear_{k}_left'])} and {number(facts[f'flex_shear_{k}_right'])} {S}" for k in listed)
+    return said + f". At each interface, at the two places in turn: {each}."
 
 
 def ply_stress_sentence(facts: dict[str, Any]) -> str:

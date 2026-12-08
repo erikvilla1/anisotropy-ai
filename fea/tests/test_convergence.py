@@ -1,5 +1,6 @@
 """The mesh convergence study (ADR-0068): the refinements keep the tab lines on node rows, the gauge values settle while the clamped-edge
-peaks grow, a coupon the study does not cover gets a reason and not an error, and the tool writes the file a run reports."""
+peaks grow, a coupon the study does not cover gets a reason and not an error, and the tool writes the file a run reports. An open-hole
+coupon's O-grid steps down from its own mesh and follows the hole's own values (amendment 1)."""
 
 from __future__ import annotations
 
@@ -9,13 +10,18 @@ import sys
 import pytest
 
 from anisotropy_fea import paths
-from anisotropy_fea.convergence import CAP, SETTLED, ConvergenceError, changes_of, convergence_study, refined, relative_change, settled_of
-from anisotropy_fea.spec import load_spec, mesh_counts, node_lines, row_coordinates
+from anisotropy_fea.convergence import (CAP, HOLE_ANGLES, HOLE_FACTORS, HOLE_RADII, SETTLED, ConvergenceError, changes_of, coarser_hole_grid,
+                                        convergence_study, refined, relative_change, settled_of)
+from anisotropy_fea.mesher import gmsh_available
+from anisotropy_fea.spec import element_estimate, load_spec, mesh_counts, node_lines, row_coordinates
 
 sys.path.insert(0, str(paths.FEA / "tools"))
 import convergence_study as tool  # noqa: E402
 
 PUBLIC = paths.FEA / "checks" / "unnotched-im7-8552" / "unnotched-im7-8552-nodal.toml"
+OPEN_HOLE = paths.FEA / "checks" / "open-hole-im7-8552" / "open-hole-im7-8552.toml"
+needs_gmsh = pytest.mark.skipif(gmsh_available() is None,
+                                reason="Gmsh is not available: from fea/ run `uv sync --extra mesh` (on Linux also apt install libglu1-mesa)")
 
 
 @pytest.fixture(scope="module")
@@ -43,7 +49,7 @@ def test_a_refinement_splits_every_element_and_keeps_the_tab_lines_on_node_rows(
     with pytest.raises(ConvergenceError, match="whole number"):
         refined(spec, 0)
     gmsh = spec.model_copy(update={"mesh": spec.mesh.model_copy(update={"mesher": "gmsh"})})
-    with pytest.raises(ConvergenceError, match="structured mesh only"):
+    with pytest.raises(ConvergenceError, match="structured mesh or an open-hole coupon's O-grid"):
         refined(gmsh, 2)
 
 
@@ -111,11 +117,11 @@ def test_a_change_is_read_against_the_triples_largest_component():
 def test_a_coupon_the_study_does_not_cover_gets_a_reason_not_an_error(spec):
     bending = spec.model_copy(update={"kind": "three_point_bending"})
     out = convergence_study(bending, factors=(1, 2))
-    assert out["studied"] is False and "bending" in out["reason"] and out["meshes"] == []
+    assert out["studied"] is False and "one mesh" in out["reason"] and "later step" not in out["reason"] and out["meshes"] == []  # plain words, no roadmap
     gmsh = spec.model_copy(update={"mesh": spec.mesh.model_copy(update={"mesher": "gmsh"})})
-    assert convergence_study(gmsh, factors=(1, 2))["reason"].startswith("the study refines a structured mesh only")
+    assert convergence_study(gmsh, factors=(1, 2))["reason"].startswith("the study refines a structured mesh or an open-hole coupon's O-grid")
     capped = convergence_study(spec, factors=(1, 2), cap=2000)
-    assert capped["studied"] is False and capped["left_out"] == [{"factor": 2, "elements": 5000, "reason": "5000 elements is past the study's cap of 2000"}]
+    assert capped["studied"] is False and capped["left_out"] == [{"factor": 2, "label": "2x", "elements": 5000, "reason": "5000 elements is past the study's cap of 2000"}]
     assert len(capped["meshes"]) == 1 and "fewer than two meshes" in capped["reason"]
     with pytest.raises(ConvergenceError, match="rising order"):
         convergence_study(spec, factors=(2, 1))
@@ -131,3 +137,64 @@ def test_the_tool_prints_the_table_and_writes_the_file(tmp_path, capsys):
     assert written["studied"] and written["units"] == "mm-MPa" and len(written["meshes"]) == 2
     assert tool.main([str(tmp_path / "missing.toml")]) == 2
     assert "spec refused" in capsys.readouterr().err
+
+
+# ------------------------------------------------------------------------------------------------- an open-hole coupon (amendment 1)
+
+@pytest.fixture(scope="module")
+def hole_spec():
+    return load_spec(OPEN_HOLE)
+
+
+def test_an_open_hole_grid_steps_down_from_its_own_mesh_with_its_grading_kept(hole_spec):
+    h = hole_spec.mesh.hole  # 32 nodes, 6 rings growing 1.2, element size 2 mm
+    assert refined(hole_spec, 1.0) is hole_spec
+    coarse = coarser_hole_grid(hole_spec, 1 / 1.5)
+    assert (coarse.mesh.hole.circumferential, coarse.mesh.hole.radial_layers) == (20, 4)
+    assert coarse.mesh.element_size == pytest.approx(hole_spec.mesh.element_size * 1.5)
+    assert coarse.mesh.hole.growth ** 4 == pytest.approx(h.growth ** 6, rel=1e-6)  # the ringed square is graded as before
+    assert coarse.mesh.hole.ring_ratio == h.ring_ratio
+    tiny = coarser_hole_grid(hole_spec, 0.01)
+    assert (tiny.mesh.hole.circumferential, tiny.mesh.hole.radial_layers) == (8, 1)  # never fewer than the spec allows
+    with pytest.raises(ConvergenceError, match="step down"):
+        refined(hole_spec, 2)
+
+
+@needs_gmsh
+def test_an_open_hole_coupon_is_studied_on_its_own_mesh_and_two_coarser_with_the_holes_values(hole_spec):
+    out = convergence_study(hole_spec)
+    assert out["studied"] and out["steps"] == "coarser" and out["factors"] == list(HOLE_FACTORS) and out["left_out"] == []
+    meshes = out["meshes"]
+    assert [m["label"] for m in meshes] == ["mesh coarser by 2.25", "mesh coarser by 1.5", "own mesh"]
+    assert meshes[-1]["elements"] == element_estimate(hole_spec) and meshes[0]["elements"] < meshes[1]["elements"] < meshes[2]["elements"]
+    assert [(m["hole_nodes"], m["rings"]) for m in meshes] == [(16, 3), (20, 4), (32, 6)] and meshes[-1]["element_size"] == 2.0
+    # the strain and ply stresses are read at the far-field probe, not on the hole's edge, so they settle
+    assert {m["gauge_probe"] for m in meshes} == {"far"} and out["settled"]["gauge_strain"] and out["settled"]["plies"]
+    hole = meshes[-1]["hole"]
+    assert [p["angle"] for p in hole["edge"]] == list(HOLE_ANGLES) and [p["radii"] for p in hole["across"]] == list(HOLE_RADII)
+    assert 2.9 < hole["kt"] < 3.1  # quasi-isotropic, d/w = 1/6: a gross-section factor about 3.09 (Heywood's finite-width formula)
+    assert hole["edge"][-1]["value"] == pytest.approx(max(p["value"] for p in hole["edge"]))  # the edge peaks across the load
+    # 32 nodes are too few: the factor still moves by more than 1 %, and the study says so
+    change = out["changes"]["hole"]["kt"][-1]
+    assert abs(change) > SETTLED and change == pytest.approx((hole["kt"] - meshes[1]["hole"]["kt"]) / hole["kt"])
+    assert {k: v for k, v in out["settled"].items() if k.startswith("hole")} == {"hole_kt": False, "hole_edge": False, "hole_across": False}
+
+
+@needs_gmsh
+def test_a_finer_hole_settles_the_concentration_and_a_wider_ring_the_stress_across(hole_spec):
+    h = hole_spec.mesh.hole
+    fine = hole_spec.model_copy(update={"mesh": hole_spec.mesh.model_copy(update={"hole": h.model_copy(update={
+        "circumferential": 192, "radial_layers": 48, "ring_ratio": 4.0, "growth": h.growth ** (6 / 48)})})})
+    out = convergence_study(fine)
+    assert out["studied"] and all(out["settled"][key] for key in ("hole_kt", "hole_edge", "hole_across"))
+    assert out["meshes"][-1]["hole"]["kt"] == pytest.approx(3.09, abs=0.02)
+
+
+def test_the_holes_sets_change_against_their_largest_value():
+    base = {"reaction": 1.0, "gauge_strain": [1.0, 0, 0], "plies": [], "peaks": [], "fpf": {}, "fpf_gauge": {}}
+    meshes = [{**base, "hole": {"kt": 3.0, "edge": [{"angle": 0, "value": -100.0}, {"angle": 90, "value": 300.0}], "across": []}},
+              {**base, "hole": {"kt": 3.03, "edge": [{"angle": 0, "value": -99.0}, {"angle": 90, "value": 303.0}], "across": []}}]
+    changes = changes_of(meshes)
+    assert changes["hole"]["kt"][1] == pytest.approx(0.03 / 3.03)
+    assert changes["hole"]["edge"][1] == pytest.approx([1.0 / 303.0, 3.0 / 303.0]) and "across" not in changes["hole"]
+    assert settled_of(changes)["hole_kt"] is True and settled_of(changes)["hole_edge"] is True and "hole_across" not in settled_of(changes)

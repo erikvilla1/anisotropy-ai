@@ -1,5 +1,6 @@
 import type { Fields, ResultOffer, ResultRequest } from "./studio-api";
-import { DEFAULT_CHOICE, PROBE_COLUMNS, probeTable, valuesFor } from "./studio-fields";
+import { DEFAULT_CHOICE, fieldOptions, hasFaces, PROBE_COLUMNS, probeTable, valuesFor } from "./studio-fields";
+import { hasHole } from "./place-answer";
 
 /** Which end of a quantity an extreme question asks for (ADR-0100): the largest value with its sign (the most tensile), the smallest (the
  * most compressive), or the largest magnitude. */
@@ -45,9 +46,12 @@ export const RESULT_COLUMNS: Record<string, { symbol: string; words: string; str
   E11: { symbol: "ε₁", words: "strain along the fibres", stress: false, field: "E11" },
   E22: { symbol: "ε₂", words: "strain across the fibres", stress: false, field: "E22" },
   E12: { symbol: "γ₁₂", words: "engineering shear strain", stress: false, field: "E12" },
+  // a shell's shear stress through the thickness (ADR-0053 amendment 2), on the planes between the plies, in the ply's fibre axes
+  S13: { symbol: "τ₁₃", words: "shear stress through the thickness, along the fibres", stress: true, field: "S13" },
+  S23: { symbol: "τ₂₃", words: "shear stress through the thickness, across the fibres", stress: true, field: "S23" },
 };
 
-const SUBSCRIPTS: Record<string, string> = { "₁": "1", "₂": "2" };
+const SUBSCRIPTS: Record<string, string> = { "₁": "1", "₂": "2", "₃": "3" };
 const ELEMENT = /\b(?:element|elem|el)\b\.?\s*(?:#|no\.?|number)?\s*(\d{1,9})\b/;
 const PICKED = /\b(?:here|this (?:element|spot|place|point|one)|that element|(?:the )?(?:picked|selected|clicked|highlighted) (?:element|one))\b/;
 const PLY = /\b(?:ply|layer|lamina)\b\.?\s*(?:#|no\.?|number)?\s*(\d{1,4})\b/;
@@ -59,7 +63,10 @@ const STRAIN_WORD = /\bstrains?\b(?!\s+(?:gau?ge|device|length))/;
 const CODES: [string, RegExp][] = [
   ["S11", /\bs11\b|\bsigma[\s_-]?11?(?!\s?2)\b|σ\s?11?(?!\s?2)/],
   ["S22", /\bs22\b|\bsigma[\s_-]?22?\b|σ\s?22?/],
-  ["S12", /\bs12\b|\bsigma[\s_-]?12\b|σ\s?12|\btau(?:[\s_-]?12)?\b|τ/],
+  // tau or τ alone is the in-plane shear; with 13, 23, xz or yz it is the shear through the thickness
+  ["S12", /\bs12\b|\bsigma[\s_-]?12\b|σ\s?12|\btau(?:[\s_-]?12)?\b(?![\s_-]?(?:13|23|xz|yz)\b)|τ(?![\s_]?(?:13|23|xz|yz)\b)/],
+  ["S13", /\bs13\b|\bsigma[\s_-]?13\b|σ\s?13|\btau[\s_-]?13\b|τ[\s_]?13\b|\btshr[\s_-]?13\b/],
+  ["S23", /\bs23\b|\bsigma[\s_-]?23\b|σ\s?23|\btau[\s_-]?23\b|τ[\s_]?23\b|\btshr[\s_-]?23\b/],
   ["Mises", /\b(?:von\s+)?mis+es\b/], // "von misses" is typed often
   ["Tresca", /\btresca\b/],
   ["E11", /\be11\b|\bepsilon[\s_-]?11?(?!\s?2)\b|ε\s?11?(?!\s?2)/],
@@ -70,6 +77,10 @@ const CODES: [string, RegExp][] = [
 const ALONG = /\balong the fib(?:re|er)s?\b|\bin the fib(?:re|er)s?\b|\bfib(?:re|er)[\s-]?(?:direction|stress|strain)\b|\blongitudinal\b/;
 const ACROSS = /\bacross the fib(?:re|er)s?\b|\bperpendicular to the fib(?:re|er)s?\b|\btransverse\b/;
 const SHEAR = /\bshear\b/;
+/** The shear stress through the thickness in words ("interlaminar shear", "transverse shear stress"): S13 and S23, not the ply's
+ * in-plane shear, and "transverse" here is not "across the fibres". The model's own axes (τxz, τyz) are the ply's on a 0° or 90° ply, so
+ * they are read as the same two. */
+const THROUGH = /\b(?:(?:transverse|interlaminar|inter-laminar|out[- ]of[- ]plane)\s+shear|shear\s+through\s+(?:the\s+)?thickness)(?:\s+stress(?:es)?)?\b|\btau[\s_-]?(?:xz|yz)\b|τ[\s_]?(?:xz|yz)\b/g;
 const EXTREME_WORDS: [Sense, RegExp][] = [
   ["smallest", /\b(?:min(?:imum)?|lowest|smallest|least|most compressive|most negative)\b/],
   ["largest", /\b(?:max(?:imum)?|highest|most tensile|most positive)\b/],
@@ -80,16 +91,19 @@ const CRITERION = /\b(?:max(?:imum)?[\s-]+(?:stress|strain))\s+(?:criterion|crit
 const GAUGE = /\bgau?ge\b/;
 const WHOLE = /\b(?:whole|entire|anywhere|everywhere|overall|including the (?:grips?|tabs?)|at the (?:grips?|tabs?))\b/;
 /** A quantity with no sign to speak of: its extreme is its largest magnitude, whatever word asks for it. */
-const UNSIGNED = new Set(["S12", "E12", "Mises", "Tresca"]);
+const UNSIGNED = new Set(["S12", "E12", "Mises", "Tresca", "S13", "S23"]);
 // a message that opens by setting something ("make ply 5 ...", "apply a stress of ...") states the setup, whatever it goes on to name
 const SETTING = /^\s*(?:make|set|change|use|apply|add|put|pull|push|load|hold|fix)\b/;
 
-const lowered = (message: string) => message.toLowerCase().replace(/[₁₂]/g, (c) => SUBSCRIPTS[c]);
+const lowered = (message: string) => message.toLowerCase().replace(/[₁₂₃]/g, (c) => SUBSCRIPTS[c]);
 
 /** The quantities a message names, in the probe table's order: a component by its code or symbol, a direction beside "stress" or
  * "strain", or the plain word, which is the ply's own three components. Empty when it names none. */
-function columnsOf(text: string): string[] {
+function columnsOf(message: string): string[] {
+  const through = message.match(THROUGH) !== null;
+  const text = message.replace(THROUGH, " ");
   const columns = new Set(CODES.filter(([, pattern]) => pattern.test(text)).map(([name]) => name));
+  if (through) { columns.add("S13"); columns.add("S23"); }
   if (/\bprincipal\b/.test(text)) for (const name of ["Max. Principal", "Mid. Principal", "Min. Principal"]) columns.add(name);
   const directions = [ALONG.test(text), ACROSS.test(text), SHEAR.test(text)];
   const inWords = (codes: [string, string, string]) => {
@@ -215,14 +229,16 @@ export function elementWhere(answer: Pick<ElementFacts, "where" | "plate">, sets
 /** What a message may name of these results, for a model to read a loose question against (ADR-0100): the quantities, the plies and
  * their angles, whether there is a gauge section, whether an element is clicked. No value of the results is in it. */
 export function resultOffer(fields: Fields, message: string, picked: number | null): ResultOffer {
-  return { message, quantities: [...PROBE_COLUMNS], plies: fields.mesh.angles.map((angle, i) => ({ ply: i + 1, angle })), gauge: gaugeSection(fields) !== null,
-    picked: picked !== null && picked >= 0 && picked < fields.mesh.element_labels.length };
+  // S13 and S23 are a shell's alone, and only results solved since they were written hold them (ADR-0053 amendment 2)
+  const quantities = PROBE_COLUMNS.filter((c) => (c !== "S13" && c !== "S23") || !!fields.element.ply.transverse_shear_12);
+  return { message, quantities, plies: fields.mesh.angles.map((angle, i) => ({ ply: i + 1, angle })), gauge: gaugeSection(fields) !== null,
+    picked: picked !== null && picked >= 0 && picked < fields.mesh.element_labels.length, hole: hasHole(fields) };
 }
 
 /** A model's reading, as the API's guard kept it, as the typed question the page runs; null when it names nothing the probe table holds.
  * The page judges the place again when it answers: an element or a ply the model does not hold is refused there. */
 export function questionFrom(request: ResultRequest): ResultQuestion | null {
-  if (request.kind === "failure") return null; // the package's own answer, not a value of the probe table (lib/result-failure.ts)
+  if (request.kind === "failure" || request.kind === "place") return null; // the package's own answer, not a value of the probe table (lib/result-failure.ts)
   const columns = PROBE_COLUMNS.filter((c) => request.quantities.includes(c));
   if (!columns.length) return null;
   const plies = request.plies.length ? request.plies : null;
@@ -289,6 +305,9 @@ export function answerResultQuestion(fields: Fields, question: ResultQuestion, p
     return { kind: "refused", text: `This laminate has ${count} ${count === 1 ? "ply" : "plies"}, counted from the bottom face; there is no ply ${unknown}.` };
   }
   const asked = question.plies ? [...new Set(question.plies)].sort((a, b) => a - b) : null;
+  // a question of the shear through the thickness alone, of results that hold none, says why rather than show a column of blanks
+  const missing = throughMissing(fields);
+  if (missing && question.columns.length && question.columns.every((c) => THROUGH_COLUMNS.has(c))) return { kind: "refused", text: missing };
   if (question.kind === "extreme") return extremesOf(fields, question, asked);
   let element: number;
   let place: ResultValues["place"] = "named";
@@ -308,6 +327,16 @@ export function answerResultQuestion(fields: Fields, question: ResultQuestion, p
   const rows = table.rows.filter((r) => asked === null || asked.includes(r.ply))
     .map((r) => ({ ply: r.ply, angle: r.angle, face: r.face, values: at.map((i) => r.values[i] ?? null) }));
   return { kind: "values", element, label: table.label, instance: table.instance, centroid: table.centroid, sets: setsOf(fields, element), columns: question.columns, rows, note: table.note, place };
+}
+
+const THROUGH_COLUMNS = new Set(["S13", "S23"]);
+/** Why these results hold no shear stress through the thickness (ADR-0053 amendment 2), or null when they hold it: a membrane's plies carry
+ * in-plane stress alone, and a shell solved before the stress was written does not have it. */
+export function throughMissing(fields: Fields): string | null {
+  if (fields.element.ply.transverse_shear_12) return null;
+  return hasFaces(fields)
+    ? "These results were solved before the shear stress through the thickness was written. Run the analysis again to read τ₁₃ and τ₂₃."
+    : "This is a membrane result: its plies carry in-plane stress only, so the shear stress through the thickness (τ₁₃, τ₂₃) is not modelled.";
 }
 
 /** The mesh index of the element with this number, as the model labels it; a number the model does not hold, or holds in two parts, is
@@ -385,7 +414,8 @@ function extremesOf(fields: Fields, question: Extract<ResultQuestion, { kind: "e
   else [members, region] = [fields.mesh.element_labels.map((_, i) => i), "the whole model"];
   const faces = fields.mesh.faces?.length ? fields.mesh.faces : [null];
   const plies = asked ?? fields.mesh.angles.map((_, i) => i + 1);
-  const blocks = question.columns.map((column) => {
+  const holds = new Set(fieldOptions(fields).map((o) => o.id)); // a column these results do not hold has no extreme, not the first field's
+  const blocks = question.columns.filter((column) => holds.has(RESULT_COLUMNS[column].field)).map((column) => {
     const sense: Sense = UNSIGNED.has(column) ? "magnitude" : question.sense;
     const score = (v: number) => (sense === "largest" ? v : sense === "smallest" ? -v : Math.abs(v));
     const rows: ExtremeRow[] = [];

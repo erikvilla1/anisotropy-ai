@@ -103,7 +103,7 @@ def test_a_filled_form_goes_to_its_package_in_one_command(tool, tmp_path, capsys
     page = (folder / "README.md").read_text(encoding="utf-8")
     row = next(line for line in page.splitlines() if line.startswith("| 02 |"))
     assert "run_coupon.py" in row and "run by A. Engineer" in row and "package written" in row
-    count = re.search(r"(\d+) of (\d+) recorded values agree with CalculiX", row)
+    count = re.search(r"(\d+) of (\d+) recorded values agree with the second solver", row)
     assert count and count[1] == count[2]  # the gauge probes only: every recorded value agrees
     assert NO_RECORD_YET not in page  # the result block now reads the record
 
@@ -260,11 +260,12 @@ def test_a_gated_run_waits_once_the_coupon_is_named_and_before_its_attempt(tool,
             return {}
 
     def held_progress(what: str) -> dict:
+        """The progress that says the run is held, as read: a second read could catch the next write halfway and come back {}."""
         deadline = time.monotonic() + 60
-        while not read_progress().get("held"):
+        while not (now := read_progress()).get("held"):
             assert time.monotonic() < deadline and worker.is_alive(), f"the run never held {what}"
             time.sleep(0.05)
-        return read_progress()
+        return now
 
     first = held_progress("before the naming")  # the first hold: nothing named, nothing written (ADR-0056 amendment 6)
     assert first["coupon"] is None and first["stage"] == "the setup check" and first["attempt"] is None and not paths.LOCAL.exists()
@@ -422,7 +423,7 @@ def test_a_second_solver_that_fails_leaves_the_result_standing_with_its_check_op
     monkeypatch.setattr(tool, "script", script)
     monkeypatch.setattr(tool, "package", package)
     monkeypatch.setattr(tool, "outcome_line", lambda folder: pytest.fail("the result line read a record"))
-    monkeypatch.setattr(tool, "write_qa", lambda path, checklist, record, study, not_run=None: seen.update(qa=not_run))
+    monkeypatch.setattr(tool, "write_qa", lambda path, checklist, record, study, not_run=None, fields=None, hole=None: seen.update(qa=not_run))
     record = paths.verification(DESIGNATION) / f"{DESIGNATION}-calculix.toml"
     record.parent.mkdir(parents=True)
     record.write_text("an earlier attempt's record", encoding="utf-8")
@@ -485,7 +486,7 @@ def test_a_twin_past_its_machines_memory_is_not_started_and_the_result_stands(to
     assert outcome.result == (f"{tool.NOT_RUN}: this model needs about 0.2 GB of memory for it, more than the 0.1 GB its machine has left "
                               "for it, so it was not started")
     assert not {"record", "prepomax_results", "calculix_console"} & set(outcome.outputs)
-    assert tool.too_large_why(float("inf"), 0.0) == "its memory has not been measured on more than 32 plies, so it was not started"
+    assert tool.too_large_why(float("inf"), 0.0) == "its memory has not been measured on more than 40 plies, so it was not started"
 
 
 def test_a_plate_followed_by_calculix_still_stops_when_calculix_fails(tool, tmp_path, monkeypatch):
@@ -551,7 +552,7 @@ def test_every_gripped_coupon_runs_under_a_force(tool, tmp_path, kind):
     path = tmp_path / "values.json"
     path.write_text(json.dumps(values), encoding="utf-8")
     outcome = tool.run(str(path), "A. Engineer", pdf=False, theory=False)
-    count = re.search(r"(\d+) of (\d+) recorded values agree with CalculiX; our reaction ([+-]\d+\.\d+) % from CalculiX's", outcome.result)
+    count = re.search(r"(\d+) of (\d+) recorded values agree with the second solver; our reaction ([+-]\d+\.\d+) % from the second solver's", outcome.result)
     assert count and abs(float(count[3])) < 3.0, outcome.result
     name, out = outcome.coupon, outcome.attempt / "run"
     _, rows, _ = record_rows(paths.verification(name) / f"{name}-calculix.toml")
@@ -569,6 +570,54 @@ def test_every_gripped_coupon_runs_under_a_force(tool, tmp_path, kind):
     reaction = summary["calculix"]["reaction"]  # the force the coupon carries, in the load's sense: ours is the force stated, CalculiX's what it carries there
     assert reaction["agrees"] and reaction["ours"] == pytest.approx(force, rel=1e-6) and reaction["calculix"] == pytest.approx(force, rel=0.03)
     assert all(all(ply["agrees"]) for ply in summary["calculix"]["gauge"])
+    if kind == "open-hole tension":  # its hole's rows refined until the answer settled, before the decks (ADR-0030 amendment 13)
+        study = json.loads((out / tool.HOLE_STUDY).read_text(encoding="utf-8"))
+        assert study["applies"] and study["solves"][0]["nodes"] == twin_spec.mesh.hole.circumferential  # the twin keeps the rows as built
+        hole = tool.load_spec(paths.ours(name) / f"{name}.toml").mesh.hole
+        assert (hole.circumferential, hole.radial_layers) == (study["rows"]["nodes"], study["rows"]["rings"])  # the answer's mesh is the study's
+        assert summary["hole_study"]["settled"] == study["settled"] and summary["hole_study"]["meshes"] == len(study["solves"])
+        assert summary["verdict"]["factor"] == pytest.approx(study["series"][-1]["factor"], rel=1e-9)
+        qa = json.loads((out / "qa.json").read_text(encoding="utf-8"))
+        assert qa["checks"][-1]["check"] == "FEA-HOLE-SETTLED" and qa["checks"][-1]["verdict"] == ("pass" if study["settled"] else "warn")
+        if len(study["solves"]) > 1:
+            assert "It compared the first mesh round the hole" in next(c for c in qa["checks"] if c["check"] == "FEA-SECOND-SOLVER")["message"]
+        # the model file the page offers beside this answer (ADR-0129 amendment 7): the rows as typed, with the three the study ended on
+        # put in, give the run's own Abaqus deck, every keyword and data line of it
+        rows = summary["hole_study"]["rows"]
+        assert (rows["nodes"], rows["rings"]) != (study["solves"][0]["nodes"], study["solves"][0]["rings"])  # the study refined the rows
+        settled = tmp_path / "settled-values.json"
+        settled.write_text(json.dumps({**values, "hole_circumferential": rows["nodes"], "hole_radial": rows["rings"],
+                                       "hole_growth": rows["growth"]}), encoding="utf-8")
+        made = importlib.util.spec_from_file_location("studio_tool_for_settled_rows", TOOLS / "studio_tool.py")
+        studio = importlib.util.module_from_spec(made)
+        made.loader.exec_module(studio)
+        assert studio.model_file(settled, "abaqus", tmp_path / "download", tmp_path / "root") == "written"
+        lines = lambda path: [line for line in path.read_text(encoding="utf-8").splitlines() if not line.startswith("**")]  # noqa: E731
+        assert lines(next((tmp_path / "download").glob("*.inp"))) == lines(paths.ours(name) / "decks" / f"{name}-abaqus.inp")
+
+
+@needs_ccx
+def test_the_twins_stiff_normal_holds_beside_a_hole_whose_elements_are_a_twentieth_of_the_laminates_thickness(tool, tmp_path):
+    """The twin's stiff normal (ADR-0030 amendment 11) is a penalty: on a part's shells, elements far thinner than the laminate parted
+    its plies again and left CalculiX's balances past their mark (ADR-0169 amendment 5). The coupon's twin is sound where its elements
+    are thinnest against its laminate: an open hole of 32 plies, [45/0/-45/90]4s, 5.85 mm thick, whose 64 elements round its 6 mm hole
+    are 0.29 mm long, a twentieth of the thickness. Every recorded value agrees, our reaction is within 0.1 % of CalculiX's, and
+    CalculiX's two grips carry one force within a part in a million (2026-12-05: 201 of 201, +0.02 %, 0; 8 and 16 plies the same)."""
+    pytest.importorskip("gmsh")
+    from test_intake import OHT_FILL
+
+    from anisotropy_fea.calculix import parse_dat
+
+    path = tmp_path / "values.json"
+    path.write_text(json.dumps({"form_version": "0.9", **OHT_FILL, "angles": [45, 0, -45, 90] * 4}), encoding="utf-8")
+    outcome = tool.run(str(path), "A. Engineer", pdf=False, theory=False)
+    count = re.search(r"(\d+) of (\d+) recorded values agree with the second solver; our reaction ([+-]\d+\.\d+) % from the second solver's", outcome.result)
+    assert count and count[1] == count[2] and abs(float(count[3])) < 0.1, outcome.result
+    name, out = outcome.coupon, outcome.attempt / "run"
+    assert "** Stiff normal (ADR-0030 amendment 11):" in (out / "calculix" / f"{name}-nodal-ccx.inp").read_text(encoding="utf-8")
+    printed = parse_dat((out / "calculix" / f"{name}-nodal-ccx.dat").read_text(encoding="utf-8"))
+    top, bottom = printed.total_force("Grip-Top"), printed.total_force("Grip-Bottom")
+    assert top[1] > 0 and abs(top[1] + bottom[1]) <= 1e-6 * top[1], (top, bottom)
 
 
 # --- a plate with nonlinear geometry (ADR-0142, step 2) -------------------------------------------------
@@ -613,3 +662,19 @@ def test_a_plate_with_nonlinear_geometry_is_solved_once_more_with_its_shape_foll
     assert "[analysis]" in spec and "large_displacement = true" in spec
     row = next(line for line in (paths.LOCAL / name / "README.md").read_text(encoding="utf-8").splitlines() if line.startswith("| 02 |"))
     assert "with its shape followed" in row and "nonlinear geometry" in row
+
+
+def test_the_runs_checks_say_a_shell_thick_for_its_theory_from_the_fields_it_wrote(tool, tmp_path):
+    """ADR-0053 amendment 5: the quality checks read the linear answer's fields; a shell above the limit gets its warning row, a result
+    whose fields say nothing of it (a membrane's, or no fields at all) gets none."""
+    fields = tmp_path / "fields.json"
+    fields.write_text(json.dumps({"summary": {"shell_thickness": {"shear_share": 0.6549, "limit": 0.05, "thick": True}}}), encoding="utf-8")
+    study = tmp_path / "study.json"
+    study.write_text(json.dumps({"studied": False, "reason": "a stand-in"}), encoding="utf-8")
+    written = json.loads(tool.write_qa(tmp_path / "qa.json", None, None, study, fields=fields).read_text(encoding="utf-8"))
+    (row,) = [c for c in written["checks"] if c["check"] == "PHYS-SHELL-THICKNESS"]
+    assert row["verdict"] == "warn" and written["verdict"] == "needs engineer"
+    fields.write_text(json.dumps({"summary": {}}), encoding="utf-8")
+    for given in (fields, tmp_path / "no-such-fields.json", None):
+        written = json.loads(tool.write_qa(tmp_path / "qa.json", None, None, study, fields=given).read_text(encoding="utf-8"))
+        assert not any(c["check"] == "PHYS-SHELL-THICKNESS" for c in written["checks"]), given

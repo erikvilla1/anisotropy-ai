@@ -5,9 +5,9 @@ import { X } from "lucide-react";
 import { explainJob, sameResults, StudioError, type Convergence, type ExplainAnswer, type Explanation, type CalculixBeside, type Extreme, type Fields, type FirstPlyFailure, type JobStatus,
   type Preview } from "@/lib/studio-api";
 import { DEFAULT_CHOICE, elementReadout, fieldOptions, PROBE_COLUMNS, probeCsv, probeTable, valuesFor, type FieldChoice, type ProbeTable } from "@/lib/studio-fields";
-import { answerOf, answerStat, BASIS_WORDS, CRITERION_NAMES, extremeRows, heldOf, modeWords, outsideWhere, peaksNote, peakWhere, percentOf, type AnswerRow } from "@/lib/studio-answer";
+import { answerOf, answerStat, BASIS_WORDS, holeEdgeStat, CRITERION_NAMES, extremeRows, heldOf, modeWords, outsideWhere, peaksNote, peakWhere, percentOf, type AnswerRow } from "@/lib/studio-answer";
 import { FollowedPanel } from "./followed-panel";
-import { customerText, downloadable, setWords, shownSentence } from "@/lib/studio-copy";
+import { customerText, downloadable, previewBanner, setWords, shownSentence } from "@/lib/studio-copy";
 import { useAllTests, type FieldView, type Place } from "./project-context";
 import { formatNumber } from "@/lib/number-format";
 import { DEFAULT_PALETTE, isPalette, legendGradient, legendTicks, overlayColors, PALETTES, percentChange, printed, scaleFor, settled, type Palette, type Scale } from "@/lib/studio-colors";
@@ -99,7 +99,7 @@ export function SummaryPanel({ fields, onShow }: { fields: Fields; onShow: (elem
       </dl>
       {s.ply_peaks ? (
         <>
-          <ValidationTable s={s} cx={cx} lab={lab} />
+          <ValidationTable s={s} cx={cx} lab={lab} plate={fields.coupon.kind === "plate"} />
           <PeaksTable s={s} cx={cx} lab={lab} criterion={s.earliest ?? ""} onShow={onShow} />
         </>
       ) : <OlderPeaks fields={fields} onShow={onShow} />}
@@ -177,11 +177,15 @@ const three = (v: (number | null | undefined)[] | undefined, marks?: (boolean | 
   v ? settled(v).map((x, i) => `${x === null || x === undefined ? DASH : printed(x)}${marks && marks[i] === false ? " ✕" : ""}`).join(" / ") : DASH;
 
 /** The validation table (ADR-0066): one row per quantity, one column per source, every cell the same quantity read the same way: the
- *  reaction, the gauge-centre strain and every ply's σ₁ / σ₂ / τ₁₂ in its fibre axes at the gauge-centre element. */
-function ValidationTable({ s, cx, lab }: { s: Fields["summary"]; cx: CalculixBeside | null; lab: Fields["labels"] }) {
+ *  reaction, the gauge-centre strain and every ply's σ₁ / σ₂ / τ₁₂ in its fibre axes at the gauge-centre element. A shell's plies have
+ *  two faces each, so its rows are each ply's bottom and top face; a plate has no gauge section, so its rows are read at the element the
+ *  reference solver was compared at, and the strain row, which a plate's comparison does not hold, is left out. */
+function ValidationTable({ s, cx, lab, plate }: { s: Fields["summary"]; cx: CalculixBeside | null; lab: Fields["labels"]; plate: boolean }) {
   const clt = s.clt ?? null;
   const gaugeElement = cx?.gauge_element?.split(".").pop();
-  const plies = Math.max(clt?.plies.length ?? 0, cx?.gauge.length ?? 0);
+  const faces = (cx?.gauge ?? []).some((g) => g.face);
+  const plies = faces ? cx?.gauge.length ?? 0 : Math.max(clt?.plies.length ?? 0, cx?.gauge.length ?? 0);
+  const strain = clt?.strain || cx?.gauge_strain;
   if (!clt && !cx) return null;
   return (
     <>
@@ -194,21 +198,22 @@ function ValidationTable({ s, cx, lab }: { s: Fields["summary"]; cx: CalculixBes
           <tbody>
             <tr data-row="reaction"><th scope="row">Reaction ({lab.force})</th><td>input</td><td>{printed(Math.abs(s.reaction.value))}</td>
               <td>{cx?.reaction ? `${printed(Math.abs(cx.reaction.calculix))} (${cx.reaction.difference})` : DASH}</td></tr>
-            <tr data-row="strain"><th scope="row">Gauge εx / εy / γxy</th><td>{three(clt?.strain)}</td><td>{three(cx?.gauge_strain?.ours)}</td>
-              <td>{three(cx?.gauge_strain?.calculix, cx?.gauge_strain?.agrees)}</td></tr>
-            <tr className="studio-table-group"><th scope="colgroup" colSpan={4}>Ply stress σ₁ / σ₂ / τ₁₂ ({lab.stress}), gauge centre</th></tr>
+            {strain || !plate ? (
+              <tr data-row="strain"><th scope="row">Gauge εx / εy / γxy</th><td>{three(clt?.strain)}</td><td>{three(cx?.gauge_strain?.ours)}</td>
+                <td>{three(cx?.gauge_strain?.calculix, cx?.gauge_strain?.agrees)}</td></tr>) : null}
+            <tr className="studio-table-group"><th scope="colgroup" colSpan={4}>Ply stress σ₁ / σ₂ / τ₁₂ ({lab.stress}), {plate ? (gaugeElement ? `element ${gaugeElement}` : "compared element") : "gauge centre"}</th></tr>
             {Array.from({ length: plies }, (_, k) => {
-              const c = clt?.plies[k], g = cx?.gauge[k];
-              const angle = c?.angle ?? (g ? s.ply_peaks?.[k]?.angle : undefined);
+              const g = cx?.gauge[k], ply = faces && g ? g.ply : k + 1, c = clt?.plies[ply - 1];
+              const angle = c?.angle ?? (g ? s.ply_peaks?.[ply - 1]?.angle : undefined);
               return (
-                <tr key={k} data-ply={k + 1}><th scope="row">Ply {k + 1}{angle !== undefined ? ` · ${angle}°` : ""}</th>
+                <tr key={k} data-ply={ply} data-face={faces && g?.face ? g.face : undefined}><th scope="row">Ply {ply}{angle !== undefined ? ` · ${angle}°` : ""}{faces && g?.face ? `, ${g.face} face` : ""}</th>
                   <td>{three(c?.stress_12)}</td><td>{three(g?.ours)}</td><td>{three(g?.calculix, g?.agrees)}</td></tr>
               );
             })}
           </tbody>
         </table>
       </div>
-      <p className="studio-muted">Fibre axes; plies from the bottom face; angles from the load axis.{clt ? ` Laminate theory: Ny = reaction / width = ${printed(clt.Ny)} ${lab.force}/${lab.length}.` : ""}
+      <p className="studio-muted">Fibre axes; plies from the bottom face; angles from the {plate ? "plate's length axis" : "load axis"}.{clt ? ` Laminate theory: Ny = reaction / width = ${printed(clt.Ny)} ${lab.force}/${lab.length}.` : ""}
         {gaugeElement ? ` FEA at the centroid of element ${gaugeElement}; reference solver at its integration-point mean.` : ""}
         {cx ? ` ✕ marks a value outside ${printed(100 * cx.tolerance)} %.` : " The reference solver runs with the full analysis."}</p>
     </>
@@ -239,10 +244,12 @@ function PeaksTable({ s, cx, lab, criterion, onShow }: { s: Fields["summary"]; c
                 <tr key={p.ply} data-ply={p.ply}>
                   <th scope="row">{p.ply} · {p.angle}°</th>
                   <td><span className="studio-num">{three([p.S11.value, p.S22.value, p.S12.value])}</span> at element {p.S11.label.split(".").pop()}{p.S11.face ? `, ${p.S11.face} face` : ""}{peakWhere(p.S11)}
+                    {elsewhere(p.S11.label, [["σ₂", p.S22.label], ["τ₁₂", p.S12.label]], "element")}
                     {" "}<button type="button" className="studio-text-button" onClick={() => onShow(p.S11.element, p.ply, criterion, p.S11.face)}>Show</button></td>
                   {/* one definition in both columns, each component at its largest magnitude with its sign (ADR-0066); a record written
                       before the reference solver's side had it shows a dash, never a different quantity in the same row */}
-                  <td>{f && typeof f.s1_max_abs === "number" ? <><span className="studio-num">{three([f.s1_max_abs, f.s2_max_abs, f.t12_max_abs])}</span> at node {f.s1_max_abs_node}{xyz(f.s1_max_abs_xyz)}</> : DASH}</td>
+                  <td>{f && typeof f.s1_max_abs === "number" ? <><span className="studio-num">{three([f.s1_max_abs, f.s2_max_abs, f.t12_max_abs])}</span> at node {f.s1_max_abs_node}{xyz(f.s1_max_abs_xyz)}
+                    {elsewhere(String(f.s1_max_abs_node), [["σ₂", f.s2_max_abs_node === undefined ? undefined : String(f.s2_max_abs_node)], ["τ₁₂", f.t12_max_abs_node === undefined ? undefined : String(f.t12_max_abs_node)]], "node")}</> : DASH}</td>
                 </tr>
               );
             })}
@@ -250,16 +257,27 @@ function PeaksTable({ s, cx, lab, criterion, onShow }: { s: Fields["summary"]; c
         </table>
       </div>
       <p className="studio-muted">{note ? `${note} ` : ""}
-        The reference solver reports values extrapolated to corner nodes, so its peaks sit above the element centroids.</p>
+        Each component is its own largest value, read where it is largest; a shear stress as large at mirrored places, such as a plate&apos;s
+        corners, can show either sign there. The reference solver reports values extrapolated to corner nodes, so its peaks sit above the
+        element centroids.</p>
     </details>
   );
+}
+
+/** Where the other components of a peak row are largest, when that is not where σ₁ is: each column reads every component at its own
+ *  largest magnitude, so a τ₁₂ beside a σ₁ can sit at another element (a plate's corner) and the two solvers can pick mirrored ones. */
+function elsewhere(first: string, others: [string, string | undefined][], what: "element" | "node"): string {
+  const name = (label: string) => label.split(".").pop();
+  const moved = others.filter(([, label]) => label !== undefined && name(label) !== name(first));
+  return moved.length ? `; ${moved.map(([symbol, label]) => `${symbol} at ${what} ${name(label as string)}`).join(", ")}` : "";
 }
 
 /** The largest |change| of a triple's components, the one its row reports (the components are read against the triple's largest value). */
 const worst = (changes: (number | null)[] | null | undefined): number | null =>
   changes ? changes.reduce<number | null>((acc, c) => (c === null ? acc : acc === null || Math.abs(c) > Math.abs(acc) ? c : acc), null) : null;
 
-/** The mesh convergence study (ADR-0068): the kernel on the coupon's mesh and on refinements that split every element along both axes; one
+/** The mesh convergence study (ADR-0068): the kernel on the coupon's mesh and on refinements that split every element along both axes (an
+ *  open-hole coupon: its own mesh and two coarser, with the hole's own values, amendment 1); one
  *  column per mesh, each cell the value and its change from the previous mesh, and a last column saying whether the quantity has settled
  *  (its last change under the study's threshold). The peaks and the failure factors keep ADR-0066's label: not validation values. */
 function ConvergenceTable({ study, lab }: { study: Convergence; lab: Fields["labels"] }) {
@@ -279,23 +297,31 @@ function ConvergenceTable({ study, lab }: { study: Convergence; lab: Fields["lab
   const tripleCells = (values: number[][], steps: ((number | null)[] | null)[]) =>
     cells(values.map((v) => three(v)), steps.map((c) => worst(c)));
   const gaugeElements = Array.from(new Set(meshes.map((m) => m.gauge_element)));
-  const settledNames = Object.entries({ reaction: "the reaction", gauge_strain: "the gauge strain", plies: "the gauge ply stresses" })
-    .filter(([key]) => settled[key as keyof typeof settled]).map(([, name]) => name);
+  // an open-hole coupon (ADR-0068 amendment 1): its own mesh is the last column, the strain and ply stresses are the far field's, and the
+  // hole's own values follow, each set's change read against its largest value
+  const coarser = study.steps === "coarser", hole = changes.hole;
+  const holeNames = { hole_kt: "the concentration factor", hole_edge: "the stress around the hole's edge", hole_across: "the stress across the width" };
+  const settledNames = Object.entries({ reaction: "the reaction", gauge_strain: coarser ? "the far-field strain" : "the gauge strain",
+    plies: coarser ? "the far-field ply stresses" : "the gauge ply stresses", ...holeNames })
+    .filter(([key]) => settled[key as keyof typeof settled] === true).map(([, name]) => name);
   const movingNames = Object.entries({ peaks: "the grip peaks", fpf: "the whole-model R", fpf_gauge: "the gauge-section R" })
     .filter(([key]) => !settled[key as keyof typeof settled]).map(([, name]) => name);
+  const movingHole = coarser ? Object.entries({ fpf: "the whole-model R", fpf_gauge: "the gauge-section R", ...holeNames })
+    .filter(([key]) => settled[key as keyof typeof settled] === false).map(([, name]) => name) : [];
+  const heading = (m: (typeof meshes)[number]) => (m.label ? capitalise(m.label) : `${m.factor}× mesh`);
   return (
     <details className="studio-details" data-testid="convergence">
       <summary><h4>Mesh convergence</h4></summary>
       <div className="studio-table-scroll">
         <table className="studio-table studio-table-num studio-table-sticky" data-testid="convergence-table">
           <thead>
-            <tr><th scope="col">Quantity</th>{meshes.map((m) => <th key={m.factor} scope="col">{m.factor}× mesh<br /><span className="studio-muted">{m.elements.toLocaleString("en-US")} elements</span></th>)}
+            <tr><th scope="col">Quantity</th>{meshes.map((m) => <th key={m.factor} scope="col">{heading(m)}<br /><span className="studio-muted">{m.elements.toLocaleString("en-US")} elements</span></th>)}
               <th scope="col">Last step<br /><span className="studio-muted">settled &lt; {printed(100 * below)} %</span></th></tr>
           </thead>
           <tbody>
             <tr data-row="reaction"><th scope="row">Reaction ({lab.force})</th>{cells(meshes.map((m) => m.reaction), changes.reaction)}</tr>
-            <tr data-row="strain"><th scope="row">Gauge εx / εy / γxy</th>{tripleCells(meshes.map((m) => m.gauge_strain), changes.gauge_strain)}</tr>
-            <tr className="studio-table-group"><th scope="colgroup" colSpan={meshes.length + 2}>Gauge ply stress σ₁ / σ₂ / τ₁₂ ({lab.stress})</th></tr>
+            <tr data-row="strain"><th scope="row">{coarser ? "Far-field" : "Gauge"} εx / εy / γxy</th>{tripleCells(meshes.map((m) => m.gauge_strain), changes.gauge_strain)}</tr>
+            <tr className="studio-table-group"><th scope="colgroup" colSpan={meshes.length + 2}>{coarser ? "Far-field" : "Gauge"} ply stress σ₁ / σ₂ / τ₁₂ ({lab.stress})</th></tr>
             {meshes[0].plies.map((p, k) => (
               <tr key={`gauge-${p.ply}`} data-ply={p.ply} data-row="gauge">
                 <th scope="row">Ply {p.ply} · {p.angle}°</th>
@@ -322,14 +348,40 @@ function ConvergenceTable({ study, lab }: { study: Convergence; lab: Fields["lab
                 {cells(meshes.map((m) => m.fpf_gauge[criterion]), changes.fpf_gauge[criterion])}
               </tr>
             ))}
+            {hole && meshes.every((m) => m.hole) ? (
+              <>
+                <tr className="studio-table-group"><th scope="colgroup" colSpan={meshes.length + 2}>Around the hole ({lab.stress}; a change is against the set&apos;s largest value)</th></tr>
+                <tr data-row="hole-kt"><th scope="row">Stress concentration factor Kt</th>{cells(meshes.map((m) => m.hole!.kt), hole.kt)}</tr>
+                {meshes[0].hole!.edge.map((p, i) => (
+                  <tr key={`edge-${p.angle}`} data-row="hole-edge" data-angle={p.angle}>
+                    <th scope="row">Edge, {printed(p.angle)}° from the load</th>
+                    {cells(meshes.map((m) => m.hole!.edge[i].value), hole.edge.map((c) => (c ? c[i] : null)))}
+                  </tr>
+                ))}
+                {meshes[0].hole!.across.map((p, i) => (
+                  <tr key={`across-${p.radii}`} data-row="hole-across" data-radii={p.radii}>
+                    <th scope="row">Along the load, {printed(p.radii)} radii across</th>
+                    {cells(meshes.map((m) => m.hole!.across[i].value), (hole.across ?? []).map((c) => (c ? c[i] : null)))}
+                  </tr>
+                ))}
+              </>
+            ) : null}
           </tbody>
         </table>
       </div>
       <p className="studio-muted" data-testid="convergence-words">
-        Each refinement splits every element in both directions; percentages are the change from the previous mesh, read at element {gaugeElements.join(", then ")}.
+        {coarser
+          ? <>The last column is the coupon&apos;s own mesh; each before it has about two thirds of the nodes around the hole and of its rings, with elements 1.5 times larger. Percentages are the change from the previous mesh; the strain and ply stresses are read at element {gaugeElements.join(", then ")}, in the far field.</>
+          : <>Each refinement splits every element in both directions; percentages are the change from the previous mesh, read at element {gaugeElements.join(", then ")}.</>}
         {settledNames.length ? <> {capitalise(listed(settledNames))} changed by less than {printed(100 * below)} %.</> : null}
-        {movingNames.length ? <> {capitalise(listed(movingNames))} keep changing: they sit at a grip&apos;s free edge, where stress is singular.</> : null}
-        {study.left_out.length ? <> {study.left_out.map((o) => `The ${o.factor}× mesh (${o.elements.toLocaleString("en-US")} elements) is over the ${study.cap.toLocaleString("en-US")}-element limit.`).join(" ")}</> : null}
+        {coarser
+          ? <>
+              {settled.peaks ? null : <> The grip peaks keep changing: they sit at a grip&apos;s free edge, where stress is singular.</>}
+              {movingHole.length ? <> {capitalise(listed(movingHole))} still changed by {printed(100 * below)} % or more on the last step: a finer mesh around the hole would move {movingHole.length === 1 ? "it" : "them"} further.</> : null}
+            </>
+          : movingNames.length ? <> {capitalise(listed(movingNames))} keep changing: they sit at a grip&apos;s free edge, where stress is singular.</> : null}
+        {study.left_out.length ? <> {study.left_out.map((o) => o.label?.startsWith("mesh coarser") ? `The ${o.label} was left out: ${customerText(o.reason)}.`
+          : `The ${o.factor}× mesh (${o.elements.toLocaleString("en-US")} elements) is over the ${study.cap.toLocaleString("en-US")}-element limit.`).join(" ")}</> : null}
       </p>
     </details>
   );
@@ -356,7 +408,7 @@ function OlderPeaks({ fields, onShow }: { fields: Fields; onShow: (element: numb
               <thead><tr><th scope="col">Ply</th><th scope="col">σ₁ ({lab.stress})</th><th scope="col">σ₂ ({lab.stress})</th><th scope="col">τ₁₂ ({lab.stress})</th></tr></thead>
               <tbody>
                 {cx.gauge.map((g) => (
-                  <tr key={g.ply} data-ply={g.ply}><th scope="row">{g.ply} · {fields.mesh.angles[g.ply - 1]}°</th>
+                  <tr key={`${g.ply}${g.face ?? ""}`} data-ply={g.ply}><th scope="row">{g.ply} · {fields.mesh.angles[g.ply - 1]}°{g.face ? `, ${g.face} face` : ""}</th>
                     {[0, 1, 2].map((i) => <td key={i}>{g.ours[i] === null ? "–" : printed(g.ours[i] as number)} / {g.calculix[i] === null ? "–" : printed(g.calculix[i] as number)}{g.agrees[i] === false ? " ✕" : ""}</td>)}
                   </tr>
                 ))}
@@ -576,7 +628,7 @@ function criticalElement(fields: Fields): number | null {
 }
 
 /** The probe table's headings (ADR-0091): groups with the unit on the first row, the symbols on the second, in the order of
- * `PROBE_COLUMNS` (σ₁ σ₂ τ₁₂, Mises, Tresca, the three principal stresses, the pressure, ε₁ ε₂ γ₁₂). */
+ * `PROBE_COLUMNS` (σ₁ σ₂ τ₁₂, Mises, Tresca, the three principal stresses, the pressure, ε₁ ε₂ γ₁₂, and a shell's τ₁₃ τ₂₃). */
 const PROBE_GROUPS: { title: string; span: number; heads: string[] }[] = [
   { title: "Stress, fibre axes", span: 3, heads: ["σ₁", "σ₂", "τ₁₂"] },
   { title: "Mises", span: 1, heads: [""] },
@@ -584,6 +636,7 @@ const PROBE_GROUPS: { title: string; span: number; heads: string[] }[] = [
   { title: "Principal stress", span: 3, heads: ["max", "mid", "min"] },
   { title: "Pressure", span: 1, heads: [""] },
   { title: "Strain, fibre axes", span: 3, heads: ["ε₁", "ε₂", "γ₁₂"] },
+  { title: "Shear through the thickness", span: 2, heads: ["τ₁₃", "τ₂₃"] }, // a shell's alone (ADR-0053 amendment 2)
 ];
 
 /** Every ply of the picked element (ADR-0066 amendment 2): the element's number, the centroid, no averaging, each ply in its fibre axes;
@@ -591,6 +644,9 @@ const PROBE_GROUPS: { title: string; span: number; heads: string[] }[] = [
 function ProbePanel({ fields, table }: { fields: import("@/lib/studio-api").Fields; table: ProbeTable }) {
   const lab = fields.labels;
   const faces = table.rows.some((r) => r.face);
+  // a membrane solve, or a shell solved before them, has no shear through the thickness: its group and columns are left out
+  const groups = fields.element.ply.transverse_shear_12 ? PROBE_GROUPS : PROBE_GROUPS.slice(0, -1);
+  const shown = groups.reduce((sum, g) => sum + g.span, 0);
   const href = `data:text/csv;charset=utf-8,${encodeURIComponent(probeCsv(fields, table))}`;
   return (
     <details className="studio-probe" data-testid="probe" open>
@@ -601,15 +657,15 @@ function ProbePanel({ fields, table }: { fields: import("@/lib/studio-api").Fiel
           <thead>
             <tr>
               <th scope="col" rowSpan={2}>Ply</th>{faces ? <th scope="col" rowSpan={2}>Face</th> : null}
-              {PROBE_GROUPS.map((g) => (g.span === 1
+              {groups.map((g) => (g.span === 1
                 ? <th key={g.title} scope="col" rowSpan={2}>{g.title}<br /><span className="studio-muted">{lab.stress}</span></th>
                 : <th key={g.title} scope="colgroup" colSpan={g.span} className="studio-table-group-head">{g.title}{g.title.startsWith("Strain") ? "" : ` (${lab.stress})`}</th>))}
             </tr>
-            <tr>{PROBE_GROUPS.filter((g) => g.span > 1).flatMap((g) => g.heads.map((h) => <th key={`${g.title}-${h}`} scope="col">{h}</th>))}</tr>
+            <tr>{groups.filter((g) => g.span > 1).flatMap((g) => g.heads.map((h) => <th key={`${g.title}-${h}`} scope="col">{h}</th>))}</tr>
           </thead>
           <tbody>{table.rows.map((r) => (
             <tr key={`${r.ply}-${r.face ?? ""}`} data-ply={r.ply}><th scope="row">{r.ply} · {r.angle}°</th>{faces ? <td className="studio-text-cell">{r.face}</td> : null}
-              {r.values.map((v, i) => <td key={PROBE_COLUMNS[i]}>{v === null || v === undefined ? "–" : printed(v)}</td>)}</tr>
+              {r.values.slice(0, shown).map((v, i) => <td key={PROBE_COLUMNS[i]}>{v === null || v === undefined ? "–" : printed(v)}</td>)}</tr>
           ))}</tbody>
         </table>
       </div>
@@ -630,10 +686,16 @@ function AnswerShort({ fields, onShow, details, onDetails }: {
   const s = fields.summary, lab = fields.labels;
   const more = <DetailsToggle open={details} onToggle={onDetails} />;
   if (!a || !stat) {
+    const hole = holeEdgeStat(fields, printed); // with no criterion, the peak stress at an open hole the run settled (ADR-0030 amendment 14)
     return (
       <div className="cv-answer-short" data-testid="answer-short">
         <h3 className="cv-verdict">Reaction {printed(Math.abs(s.reaction.value))} {lab.force}</h3>
         <p className="cv-answer-line">Largest displacement {printed(s.max_displacement.value)} {lab.length}{s.followed ? ` with nonlinear geometry, ${printed(Math.abs(s.followed.linear.largest))} ${lab.length} linear` : ""}.</p>
+        {hole ? (
+          <p className={hole.notKnown ? "cv-answer-note studio-alert" : "cv-answer-note"} data-testid="answer-short-hole" data-not-known={hole.notKnown}>
+            Peak stress at the hole {hole.value} {hole.unit}, along its edge.{hole.line ? ` ${hole.line}` : ""}
+          </p>
+        ) : null}
         <p className="cv-answer-labels">No failure criterion chosen</p>
         <div className="cv-answer-actions">{more}</div>
       </div>
@@ -889,7 +951,7 @@ export function ResultsView({ fields, explanation, job, apiBase, preview, live =
       {live ? (
         <p className="studio-live-banner" data-testid="live-banner">
           <strong>{linearPreview ? "Linear preview" : "Preview"}</strong> ({live.seconds < 10 ? live.seconds.toFixed(1) : Math.round(live.seconds)} s).{" "}
-          {linearPreview ? "Nonlinear geometry is on: Run analysis follows the plate's shape, and its answer will differ from this one." : "Run the analysis to verify it and write the report."}{updating ? " Updating…" : ""}
+          {previewBanner(fields, linearPreview)}{updating ? " Updating…" : ""}
         </p>
       ) : updating ? <p className="studio-live-banner" data-testid="live-banner">Updating…</p> : null}
       <div className="studio-scene-block" onPointerDown={(e) => { pointer.current = { x: e.clientX, y: e.clientY, t: Date.now() }; }}>

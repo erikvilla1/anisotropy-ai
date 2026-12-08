@@ -56,8 +56,26 @@ def test_the_laminate_stiffness_by_hand_equals_the_engine(tool):
     lamina = Lamina(E1=m["E1"] * 1e6, E2=m["E2"] * 1e6, G12=m["G12"] * 1e6, nu12=m["nu12"])
     _, _, D_engine = abd_matrices([Ply(material=lamina, angle_deg=angle, thickness_m=0.18288e-3) for angle in (0.0, 45.0, -45.0, 90.0)])
     assert D == pytest.approx(D_engine * 1e3, rel=1e-12)  # N m to N mm
-    assert H[0, 1] == pytest.approx(0.0, abs=1e-9)  # the +45 and -45 plies cancel the coupling term
-    assert H[0, 0] == pytest.approx(5.0 / 6.0 * 0.18288 * 2.0 * (m["G13"] + m["G23"]))  # 0: G13; 90: G23; each 45: (G13 + G23) / 2
+    assert H is None  # unsymmetric: the hand rule of the plies' shear stiffness is for a specially orthotropic stack only
+
+
+def test_the_cross_plys_shear_stiffness_by_hand_equals_the_kernels(tool):
+    """The tool's H of the [0/90]s plate, by hand for a specially orthotropic stack, is the kernel's general rule (ADR-0053 amendment 3),
+    written separately in `anisotropy_fea.mesh`; one material in four plies is 5/6 G h."""
+    from anisotropy_engine.lamina import Lamina
+    from anisotropy_engine.laminate import Ply
+    from anisotropy_fea.mesh import ply_shear_moduli, shear_stiffness_of_plies
+
+    m = tool.IM7
+    lamina = Lamina(E1=m["E1"] * 1e6, E2=m["E2"] * 1e6, G12=m["G12"] * 1e6, nu12=m["nu12"])
+    angles = [0.0, 90.0, 90.0, 0.0]
+    _, H, _ = tool.laminate_section(angles, 0.18288, m)
+    kernel = shear_stiffness_of_plies([Ply(material=lamina, angle_deg=a, thickness_m=0.18288e-3) for a in angles],
+                                      [ply_shear_moduli((m["G13"] * 1e6, m["G23"] * 1e6), a) for a in angles])
+    assert H == pytest.approx(kernel / 1e3, rel=1e-12, abs=1e-9 * H.max())  # N/m to N/mm
+    one = {**m, "E2": m["E1"], "G12": m["E1"] / 2.6, "nu12": 0.3, "G13": m["E1"] / 2.6, "G23": m["E1"] / 2.6}
+    _, H1, _ = tool.laminate_section(angles, 0.18288, one)
+    assert H1 == pytest.approx(5.0 / 6.0 * one["G13"] * 4 * 0.18288 * np.eye(2), rel=1e-12, abs=1e-9)
 
 
 def test_the_timoshenko_strip_has_the_bending_and_shear_parts(tool):

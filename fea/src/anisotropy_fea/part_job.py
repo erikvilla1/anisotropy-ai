@@ -1,0 +1,175 @@
+"""A part's solve as a job (ADR-0170): the solve of ADR-0169 (`part_solve.solve`), run in a process of its own the way a wing's check
+is (ADR-0119), so the API can start it, follow its stage and read its answer when it ends.
+
+    python -m anisotropy_fea.part_job request.json --out DIR --result outcome.json --progress progress.json [--most N]
+
+`request.json` is {"step": the STEP file's name, a file in the request's own folder, "part_map": the file's part map, "setup": the setup
+(`anisotropy.part-setup.v1`), and optionally "element_size_mm"}, as the studio tool's `part-solve` takes it: the file is named by its
+name alone, so a request reaches no other file. The job writes DIR/part-result.json, the part-result (`anisotropy.part-result.v1`),
+with the model it solved beside it as an Abaqus and an Ansys input file (`part_files`, ADR-0180: `abaqus_model` and `ansys_model` among
+the outputs; left out, with the cause on the console, if a file cannot be written), and like the wing's check its progress after every
+stage (`STAGES`: the map and the setup checked, the mesh, the solve, the answer read, and the second solver's check) and its outcome at
+the end: `done` with the files, `refused` with the solve's own sentence
+(`part_solve.PartSolveRefused`, which never states a path or the kernel's words, a CalculiX failure included), or `stopped` when this
+machine could not solve the part (no Gmsh, no CalculiX, a fault of ours), in words that name no folder; the cause goes to the console.
+
+The part is answered by the shell `part_solve.answering_shell` names (ADR-0182 amendment 4): our own (`part_shell`), a part with a hole
+too (amendment 8). When ours answers, CalculiX solves the same mesh as its twin once the answer is written
+(`part_shell.second_solver_check`, the stage `twin`), and the answer's checks gain the twin check: passed, failed, or not run with
+why. The answer stands whatever the twin does, and a job that stops during the twin leaves the answer written.
+
+A part whose surfaces would take more than `MOST_ELEMENTS` elements at the element size, fewer for laminates of more than 8 plies
+(`part_solve.most_elements_for`), is refused before it is meshed, in the solve's own words (give a larger element size), and one whose
+mesh holds more is refused before it is solved. A part with a hole is then solved again with its holes' rings refined until its
+answer settles (`part_hole_study.settle`, ADR-0169 amendment 6, ADR-0182 amendment 8: the `settle` stage), within the same ceiling,
+and its twin solves the mesh the answer settled on. Nothing here computes a result: `part_solve`, `part_shell` and the study do.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import time
+import traceback
+from pathlib import Path
+
+from .calculix import CalculixError
+from .part_files import write_files
+from .part_hole_study import SETTLE_STAGE, settle
+from .part_shell import SOLVER, second_solver_check, twin_not_run
+from .part_solve import HOLE_CHECK, MESH_CHECK, PartSolveRefused
+from .wing_shape import ShapeError
+
+STAGES = ("check", "mesh", "solve", "read", SETTLE_STAGE, "twin")  # what `part_solve.solve` tells as it goes (`on_stage`), then the
+# study of a part's holes (`part_hole_study.settle`, ADR-0182 amendment 8), which a part with no hole never reaches, then the second
+# solver's check of a part our shell answers
+REPORT = "part-result.json"
+OUTPUT_KEY = "part_result"  # the key the outcome lists the part-result under, as a wing's check lists its report
+# The most elements a part's solve takes as a hosted job, for laminates of 8 plies or fewer; thicker ones take fewer
+# (`part_solve.most_elements_for`: 23,460 of 16 plies, 12,993 of 32, 4,853 of 64; ADR-0064 amendment 6). A solver container has
+# 8 GiB (standard-3, ANISOTROPY_SOLVER_MEMORY_GIB in wrangler.jsonc), holds the API's own process beside the job, and runs one job, which the queue stops
+# after 12 minutes (worker/solver-queue.ts, JOB_TIMEOUT_MS). Measured on a 200 mm square plate, pinned, under a pressure (ADR-0170):
+# 8 plies took 4.5 GiB and 108 s at 25,600 elements, 6.4 GiB and 163 s at 35,344, 7.2 GiB and 180 s at 40,000; 32 plies 9.8 GiB at
+# 25,600. The memory runs out long before the time. 30,000 of 8 plies come to about 5.4 GiB, leaving 2.6 GiB; 35,000 would leave 1.6,
+# and less once the API's process is counted. A first choice, to be revised from the hosted jobs' peak memory (jobs.peak_memory_bytes).
+MOST_ELEMENTS = 30_000
+
+
+def read_request(path: Path) -> tuple[Path, dict, dict, object]:
+    """The request's STEP file, part map, setup and element size (None when it names none). Refused, in a plain sentence, when the request
+    is not JSON or lacks one of the three, or names its STEP file by anything but its name in the request's own folder, or that file is
+    not there. The map, the setup and the size are the solve's to judge."""
+    try:
+        request = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        raise PartSolveRefused("The request is not a JSON file") from None
+    if not isinstance(request, dict) or not {"step", "part_map", "setup"} <= set(request) or not isinstance(request["step"], str):
+        raise PartSolveRefused("The request names the STEP file (step), its part map (part_map) and the setup (setup)")
+    if Path(request["step"]).name != request["step"] or request["step"] in ("", ".", ".."):
+        raise PartSolveRefused("The request names its STEP file by the file's name alone, in the request's own folder")
+    step = path.parent / request["step"]
+    if not step.is_file():
+        raise PartSolveRefused("The request's STEP file is not there")
+    return step, request["part_map"], request["setup"], request.get("element_size_mm")
+
+
+def headline(answer: dict) -> str:
+    """The part-result in one line, for the outcome and the run record: the lowest strength ratio and its wall, and the largest
+    displacement; and, when the mesh is too coarse beside a small feature, the walls whose ratio can read high (ADR-0169
+    amendment 3); and the walls whose stress at the holes is not known from this mesh, past those the mesh check named (ADR-0169
+    amendment 6)."""
+    rated = [wall for wall in answer["walls"] if wall.get("lowest_strength_ratio") is not None]
+    displaced = f"the largest displacement is {answer['displacement']['largest_mm']:.4g} mm on wall {answer['displacement']['wall']}"
+    if not rated:
+        missing = answer.get("strength_ratios_missing")
+        return f"Solved: {displaced}; {missing}" if missing else f"Solved: {displaced}; no ply is stressed"
+    lowest = min(rated, key=lambda wall: wall["lowest_strength_ratio"])
+    coarse = next((check for check in answer.get("checks") or [] if check.get("name") == MESH_CHECK and not check.get("passed")), None)
+    walls = coarse.get("walls") or [] if coarse else []
+    holes = next((check for check in answer.get("checks") or [] if check.get("name") == HOLE_CHECK and not check.get("passed")), None)
+    unsettled = [wall for wall in (holes.get("walls") or [] if holes else []) if wall not in walls]  # a wall named once
+    return (f"Solved: the lowest strength ratio is {lowest['lowest_strength_ratio']:.4g} ({lowest['criterion']}) on wall {lowest['id']}, "
+            f"ply {lowest['ply']}; {displaced}"
+            + (f"; the mesh is too coarse beside a small feature, so the strength ratio of wall{'s' if len(walls) > 1 else ''} "
+               f"{', '.join(walls)} can read high" if coarse else "")
+            + (f"; the stress at the holes of wall{'s' if len(unsettled) > 1 else ''} {', '.join(unsettled)} is not known from this mesh"
+               if unsettled else ""))
+
+
+def _write(path: Path, payload: dict) -> None:
+    """A JSON file written whole: to a neighbour first, then moved into place, so a reader never sees half of it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    draft = path.with_name(path.name + ".draft")
+    draft.write_text(json.dumps(payload, indent=1), encoding="utf-8")
+    draft.replace(path)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m anisotropy_fea.part_job",
+                                     description="Solve a part's surfaces from its STEP file, part map and setup, as a job (ADR-0170, ADR-0182).")
+    parser.add_argument("request", type=Path, help="request.json: {step, part_map, setup, element_size_mm?}, the STEP file beside it")
+    parser.add_argument("--out", type=Path, required=True, help="folder for part-result.json")
+    parser.add_argument("--result", type=Path, required=True, help="the outcome, written at the end")
+    parser.add_argument("--progress", type=Path, required=True, help="the stage, rewritten after every step")
+    parser.add_argument("--most", type=int, default=MOST_ELEMENTS, help=f"refuse a part of more elements than this, fewer past 8 plies (default {MOST_ELEMENTS:,})")
+    args = parser.parse_args(argv)
+    began = time.monotonic()
+    done: list[str] = []
+    timings: dict[str, float] = {}
+    clock: dict = {"stage": None, "at": began}
+
+    def progress(stage: str | None) -> None:
+        now = time.monotonic()
+        if clock["stage"] is not None:
+            done.append(clock["stage"])
+            timings[f"{clock['stage']}_s"] = round(now - clock["at"], 1)
+        clock.update(stage=stage, at=now)
+        _write(args.progress, {"stage": stage, "done": list(done), "stages": list(STAGES), "outputs": {}, "coupon": None, "attempt": None,
+                               "timings": dict(timings)})
+
+    def end(status: str, message: str, outputs: dict | None = None, summary: dict | None = None) -> int:
+        progress(None)
+        _write(args.result, {"status": status, "message": message, "result": message if status == "done" else None, "coupon": None,
+                             "attempt": None, "outputs": outputs or {}, "documents": None, "seconds": round(time.monotonic() - began, 1),
+                             "summary": summary})
+        print(f"{status}: {message}", flush=True)
+        return 0 if status == "done" else 2
+
+    progress(None)
+    try:
+        step, part_map, setup, size = read_request(args.request)
+        solved = settle(step, part_map, setup, size, most_elements=args.most, on_stage=progress)
+    except PartSolveRefused as error:  # the solve's own sentence: what the request, the setup or the part does not allow
+        return end("refused", str(error))
+    except CalculixError as error:  # `solver_refusal` keeps only a solver that is not there as this error
+        print(f"CalculiX could not be run: {error}", flush=True)
+        return end("stopped", "The part could not be solved here: CalculiX is not installed where this job ran")
+    except ShapeError as error:  # Gmsh not installed (a refusal is a PartSolveRefused, caught above)
+        print(f"Gmsh could not be run: {error}", flush=True)
+        return end("stopped", "The part could not be meshed here: Gmsh is not installed where this job ran")
+    except Exception as error:  # a fault of ours or the machine's: the cause goes to the console, the outcome names no folder
+        traceback.print_exc()
+        return end("stopped", f"The part could not be solved: the solve stopped on a fault of its own ({type(error).__name__})")
+    answer = solved.answer
+    report = args.out / REPORT
+    _write(report, answer)
+    if answer["solver"]["name"] == SOLVER:  # our shell answered: CalculiX checks it on the same mesh (ADR-0182 amendment 4)
+        progress("twin")
+        try:
+            answer["checks"].append(second_solver_check(solved, step, part_map, setup, args.most))
+        except Exception:  # a fault of the twin's own: the answer stands, and the check says it was not run
+            traceback.print_exc()
+            answer["checks"].append(twin_not_run("it stopped on a fault of its own"))
+        _write(report, answer)
+    outputs = {OUTPUT_KEY: str(report.resolve())}
+    try:  # the model as an Abaqus and an Ansys file (ADR-0180): a solve whose files cannot be written is still a solve
+        outputs.update({key: str(path.resolve()) for key, path in write_files(solved, args.out).items()})
+    except Exception:
+        traceback.print_exc()
+    summary = {"elements": answer["mesh"]["elements"], "nodes": answer["mesh"]["nodes"], "walls": len(answer["walls"]),
+               "element_size_mm": answer["mesh"]["element_size_mm"], "seconds": answer["seconds"], "round_a_hole": solved.model.round_a_hole}
+    return end("done", headline(answer), outputs, summary)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { formatNumber, inProse, MINUS, superscript } from "../lib/number-format";
+import { formatNumber, inProse, keepUnits, MINUS, superscript } from "../lib/number-format";
 import { printed } from "../lib/studio-colors";
 import { shown } from "../components/studio/laminate-results";
 import { formatted, shortened } from "../components/abd-matrix";
@@ -53,4 +53,12 @@ test("a sentence from the API reads its numbers in the page's form, its digits a
   assert.equal(inProse("The stack [0/45/-45/90/90/-45/45/0] of 8 plies"), "The stack [0/45/-45/90/90/-45/45/0] of 8 plies"); // a layup as written
   assert.equal(inProse("element Coupon-1.1068 in ply 3 (-45°)"), `element Coupon-1.1068 in ply 3 (${MINUS}45°)`);
   assert.equal(inProse("Tsai-Hill R = 3.434"), "Tsai-Hill R = 3.434");
+});
+
+test("a number stays on one line with its unit in a narrow column, and with nothing else (seen in the wing's chat, 2026-12-03)", () => {
+  const kept = (text: string) => keepUnits(text).replace(/ /g, "~");
+  assert.equal(kept("Add 2 0° plies to the skin from the root to 50 % span"), "Add 2 0° plies to the skin from the root to 50~% span");
+  assert.equal(kept("Lowest margin +0.485 → +0.761 · 0.207 kg added, one side"), "Lowest margin +0.485 → +0.761 · 0.207~kg added, one side");
+  assert.equal(kept("250 by 25 mm, 56 mm tabs, a rib at 1.2 m, 100 N/mm, 10 m/s"), "250 by 25~mm, 56~mm tabs, a rib at 1.2~m, 100~N/mm, 10~m/s");
+  assert.equal(kept("Fails 4 of the 34 cases run, case 6 (Positive high angle of attack), 2 0° plies"), "Fails 4 of the 34 cases run, case 6 (Positive high angle of attack), 2 0° plies");
 });

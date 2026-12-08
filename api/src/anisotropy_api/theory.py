@@ -1,8 +1,9 @@
 """Our own theory pages as sections that can be found by a question's words (ADR-0102, proposed). The two documents the manual prints,
 `engine/docs/theory.md` (the laminate engine) and `fea/docs/theory.md` (the finite element kernel), and the page of reasons in words
 that rests on them, `engine/docs/reasons.md`, are split at their headings; a question is matched to sections by the words they share,
-each word weighted by how few sections hold it. Nothing here calls a model, and nothing is computed about a result: the sections are the
-documents' own text, cut and ranked.
+each word weighted by how few sections hold it. Nothing here calls a language model, and nothing is computed about a result: the
+sections are the documents' own text, cut and ranked. In the subjects `MEANING_SUBJECTS` the sections the words found are ranked again
+with their meaning, read by a small embedding model in this process (`fused`, `meaning.py`, ADR-0178).
 
 The ranking is BM25 over words (k1 = 1.5, b = 0.75), with a section's title counted three times. It is the same for the same question
 and documents, so a test can pin which section a question finds.
@@ -16,6 +17,13 @@ asked by in a line `<!-- also: taper, run-out, drop-off -->` under its heading; 
 The repair's sections (a `##` heading that names a file of the repair, as `repair/` or `repair_model.py`) are kept out of the default
 search the same way, as the subject "repair" (ADR-0102 amendments 5 and 6). The repair's chat searches them with the page "Bonded
 repairs", which is of the subject "repair-references" (ADR-0136): `repair_sections()`.
+
+The sections of any part read from a STEP file (a `##` heading that names a file of the part agent, as `part_solve.py`) are kept out of
+the default search the same way, as the subject "part" (ADR-0102 amendment 7). The sections of our own shell for a part's walls (a
+`##` heading that names `facet_shell.py` or `part_shell.py`, ADR-0182) are the subject "our-shell": a part's answer comes from that
+shell since the switch (ADR-0182 amendment 4), so the part's chat searches them, and a coupon's does not. The part's chat searches
+both with the page "Thin-walled parts", which is of the subject "part-references", and with the wing's and the repair's reference
+pages, since a part's walls are laminates and a repair may be cut into one (ADR-0127 amendment 1): `part_sections()`.
 """
 
 from __future__ import annotations
@@ -25,6 +33,11 @@ import re
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+
+try:  # the meaning ranking (ADR-0178): absent when this file is loaded alone by its path, as the MCP server's tests load it
+    from . import meaning
+except ImportError:
+    meaning = None
 
 REPO = Path(__file__).resolve().parents[3]
 SOURCES: dict[str, tuple[str, Path]] = {  # by id: the name an engineer reads, and the file
@@ -37,11 +50,14 @@ SOURCES: dict[str, tuple[str, Path]] = {  # by id: the name an engineer reads, a
     "allowables": ("Allowables and design values", REPO / "engine" / "docs" / "references" / "allowables.md"),
     # the repair's reference in our own words (ADR-0136): searched only with the repair's theory, by the repair's chat
     "repairs": ("Bonded repairs", REPO / "engine" / "docs" / "references" / "bonded-repairs.md"),
+    # the part's reference in our own words (ADR-0127 amendment 1): searched only with the part's theory and the other references
+    "parts": ("Thin-walled parts", REPO / "engine" / "docs" / "references" / "thin-walled-parts.md"),
 }
 # a page whose every section is of one subject
-SUBJECT_OF = {"rules": "references", "tests": "references", "allowables": "references", "repairs": "repair-references"}
+SUBJECT_OF = {"rules": "references", "tests": "references", "allowables": "references", "repairs": "repair-references", "parts": "part-references"}
 WING_SUBJECTS = ("wing", "references")  # what the wing's chat searches
 REPAIR_SUBJECTS = ("repair", "repair-references")  # what the repair's chat searches
+PART_SUBJECTS = ("part", "our-shell", "part-references", "references", "repair-references")  # what the part's chat searches
 HEADING = re.compile(r"^(#{2,3})\s+(.*?)\s*$")
 MARKER = re.compile(r"^<!-- code: .*? -->\n?", re.MULTILINE)  # the line that pairs an equation with its function: the code's, not a reader's
 ALSO = re.compile(r"^<!-- also: (.*?) -->\n?", re.MULTILINE)  # the other words a section is asked by: counted as its title's, never shown
@@ -53,8 +69,12 @@ also only one two both here ply plies value values""".split())
 # two spellings or forms of one word, so a question in one finds a page in the other
 SAME = {"max": "maximum", "min": "minimum", "tied": "tie", "fiber": "fibre", "sigma": "σ", "tau": "τ", "epsilon": "ε", "meshe": "mesh"}
 K1, B, TITLE_WEIGHT = 1.5, 0.75, 3
-# a heading that names a file of the wing (`wing/`, `wing_model.py`) or of the repair (`repair/`, `repair/step_lap.py`, `repair_model.py`) gives its subject
-SUBJECT_FILES = (("wing", re.compile(r"\(`wing[/_][^`]*`\)\s*$")), ("repair", re.compile(r"\(`repair[/_][^`]*`\)\s*$")))
+# a heading that names a file of the wing (`wing/`, `wing_model.py`), of the repair (`repair/`, `repair/step_lap.py`, `repair_model.py`) or of
+# the part agent (`part_solve.py`) gives its subject; one that names our own shell for a part's walls (`facet_shell.py`, ADR-0182) gives
+# "our-shell", which the part's chat searches since a part's answer comes from that shell (ADR-0182 amendment 4)
+SUBJECT_FILES = (("wing", re.compile(r"\(`wing[/_][^`]*`\)\s*$")), ("repair", re.compile(r"\(`repair[/_][^`]*`\)\s*$")),
+                 ("our-shell", re.compile(r"\(`(?:facet_shell|part_shell)\.py`\)\s*$")),
+                 ("part", re.compile(r"\(`part[/_][^`]*`\)\s*$")))
 MAX_SECTION_CHARS = 6000  # what one section may hand a model; a longer one is cut at a paragraph
 
 
@@ -155,9 +175,16 @@ def repair_sections() -> tuple[Section, ...]:
     return tuple(section for section in sections() if section.subject in REPAIR_SUBJECTS)
 
 
+def part_sections() -> tuple[Section, ...]:
+    """What the part's chat searches: the part's theory, the page "Thin-walled parts", the wing's three reference pages and the page
+    "Bonded repairs" (ADR-0127 amendment 1)."""
+    return tuple(section for section in sections() if section.subject in PART_SUBJECTS)
+
+
 def find(question: str, among: tuple[Section, ...] | None = None, limit: int = 2) -> list[tuple[Section, float]]:
     """The sections a question's words find, best first, each with its score; none when no word of the question is in any section. The
-    sections searched are `among`, by default every section but the wing's and the references'."""
+    sections searched are `among`, by default every section but the wing's and the references'. Where the subjects searched take it,
+    the order and the score are the words' and the meaning's together (`fused`)."""
     among = of_subject() if among is None else among
     asked = set(words_of(question))
     if not asked or not among:
@@ -177,4 +204,29 @@ def find(question: str, among: tuple[Section, ...] | None = None, limit: int = 2
         if score > 0:
             scored.append((section, round(score, 6)))
     scored.sort(key=lambda pair: (-pair[1], pair[0].id))
-    return scored[:limit]
+    return fused(question, scored, among)[:limit]
+
+
+# Words and meaning together (ADR-0178, proposed). Where every section searched is of these subjects (the wing's search and the part's),
+# the sections the words found are ranked again by a weighted reciprocal rank fusion: each scores WORDS_WEIGHT / (FUSION_K + its rank by
+# words) + 1 / (FUSION_K + its rank by meaning among every section searched), ties by its rank by words. Both constants were fixed before
+# the scored questions were ranked with them. A section the words did not find is never added, so a section found still shares a word
+# with the question. The coupon's search stays words alone, as by meaning two of its questions left the first three, and so does the
+# repair's, as by meaning a question its test pins to the theory found the repair's page first (ADR-0178). Without the model, words
+# alone everywhere.
+MEANING_SUBJECTS = frozenset({"wing", "references", "part", "part-references", "repair-references"})
+FUSION_K = 60
+WORDS_WEIGHT = 2
+
+
+def fused(question: str, scored: list[tuple[Section, float]], among: tuple[Section, ...]) -> list[tuple[Section, float]]:
+    """The words' ranking, ranked again with the sections' meaning where the subjects searched take it; else as it was."""
+    if not scored or meaning is None or not {section.subject for section in among} <= MEANING_SUBJECTS:
+        return scored
+    by_meaning = meaning.ranked(question, among)
+    if by_meaning is None:
+        return scored
+    meant = {section.id: rank for rank, section in enumerate(by_meaning, 1)}
+    worded = {section.id: rank for rank, (section, _) in enumerate(scored, 1)}
+    score = {id_: round(WORDS_WEIGHT / (FUSION_K + rank) + 1 / (FUSION_K + meant[id_]), 9) for id_, rank in worded.items()}
+    return sorted(((section, score[section.id]) for section, _ in scored), key=lambda pair: (-pair[1], worded[pair[0].id]))

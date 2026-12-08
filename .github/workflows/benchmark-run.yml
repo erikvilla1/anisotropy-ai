@@ -1,0 +1,164 @@
+name: Benchmark run
+
+# A benchmark's frozen problem statement given to the product's own AI with the real model (ADR-0179), started by hand from the
+# Actions tab or by a runner with `gh api`: the page and the API of one commit (the live one unless another is named) are built here
+# with CalculiX, Gmsh and a database, and scripts/benchmark-run/run.ts types the statement into the chat in a real browser, approves
+# each plan exactly as proposed and waits for every solve. Nothing is judged: no reference value is in the repository. The transcript,
+# every request the page made of the API with its answer, the model's calls and the API's log are written to the log ENCRYPTED to
+# scripts/benchmark-run/transcript-recipient.pem, whose private half only the benchmark runners hold, so the founder's rule that
+# benchmark documentation stays internal holds in a public repository; in the clear are counts, times and the model's cost only.
+# It needs the repository secret ANTHROPIC_API_KEY_QUESTION_CHECKER (or ANTHROPIC_API_KEY), the Assistant check's key.
+on:
+  workflow_dispatch:
+    inputs:
+      statement:
+        description: "The statement's folder under tests/benchmark-statements, such as B03-pagano-cross-ply-plate"
+        required: true
+      replies:
+        description: "The runner's answers to the AI's questions back, a JSON list of strings sent after the statement in order"
+        default: "[]"
+        required: false
+      commit:
+        description: "The commit whose page and API are built (empty: the live one, the newest that Deploy put live)"
+        default: ""
+        required: false
+      calls:
+        description: "The most calls to the model the run may make; past it the API answers the usual way, as the site does past its cap"
+        default: "80"
+        required: true
+      minutes:
+        description: "The most time the conversation may take, solves included"
+        default: "240"
+        required: true
+
+permissions:
+  contents: read
+  actions: read # to find the commit Deploy put live
+
+concurrency:
+  group: benchmark-run-${{ inputs.statement }}
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: anisotropy
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: anisotropy_benchmark
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U anisotropy -d anisotropy_benchmark" --health-interval 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://anisotropy:ci-only@127.0.0.1:5432/anisotropy_benchmark
+      # The runner's own Google Chrome, so nothing is installed from Ubuntu's mirror (as the worker-run job of Tests).
+      BROWSER_CHANNEL: chrome
+      STATEMENT: ${{ inputs.statement }}
+      REPLIES: ${{ inputs.replies }}
+      CALLS: ${{ inputs.calls }}
+      MINUTES: ${{ inputs.minutes }}
+    steps:
+      - name: The commit to build, and the inputs read before anything runs
+        id: commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASKED: ${{ inputs.commit }}
+        run: |
+          [[ "$STATEMENT" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$ ]] || { echo "::error::statement is a folder name of tests/benchmark-statements"; exit 2; }
+          [[ "$CALLS" =~ ^[1-9][0-9]{0,3}$ ]] || { echo "::error::calls is a whole number from 1 to 9999"; exit 2; }
+          [[ "$MINUTES" =~ ^[1-9][0-9]{0,2}$ ]] && [ "$MINUTES" -le 300 ] || { echo "::error::minutes is a whole number up to 300"; exit 2; }
+          python3 -c 'import json, os; r = json.loads(os.environ["REPLIES"] or "[]"); assert isinstance(r, list) and all(isinstance(x, str) for x in r)' \
+            || { echo "::error::replies is a JSON list of strings"; exit 2; }
+          if [ -n "$ASKED" ]; then
+            [[ "$ASKED" =~ ^[0-9a-f]{7,40}$ ]] || { echo "::error::commit is a commit's hash, short or whole"; exit 2; }
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$ASKED" --jq '.sha') || { echo "::error::no commit $ASKED in this repository"; exit 2; }
+          else
+            # the newest Deploy whose deploy job ran: a Deploy of an older merge ends well with that job skipped
+            for run in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy.yml/runs?branch=main&status=success&per_page=30" --jq '.workflow_runs[] | "\(.id):\(.head_sha)"'); do
+              ran=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/${run%%:*}/jobs" --jq '[.jobs[] | select(.name == "deploy" and .conclusion == "success")] | length')
+              if [ "$ran" = 1 ]; then sha=${run#*:}; break; fi
+            done
+          fi
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no commit to build: name one, or let a Deploy run of main end well first"; exit 2; }
+          # only a commit of main is built with the model's key in the API's environment, never a fork's pull request head
+          on=$(gh api "repos/$GITHUB_REPOSITORY/compare/$sha...main" --jq '.status') || on=""
+          [ "$on" = ahead ] || [ "$on" = identical ] || { echo "::error::commit $sha is not on main"; exit 2; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "The page and the API of $sha; the statements and the runner of $GITHUB_SHA."
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.commit.outputs.sha }}
+      - name: The statements, the runner and its key of this workflow's own commit, over the commit built (a statement written after the live commit can run on it)
+        run: |
+          git fetch --depth 1 origin "$GITHUB_SHA"
+          git checkout FETCH_HEAD -- tests/benchmark-statements scripts/benchmark-run
+          test -f "tests/benchmark-statements/$STATEMENT/statement.md" || { echo "::error::no tests/benchmark-statements/$STATEMENT/statement.md"; exit 2; }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - id: image
+        run: echo "name=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/apt-debs
+          key: apt-${{ steps.image.outputs.name }}-calculix-ccx-libglu1-mesa-2
+      - name: CalculiX and the library Gmsh needs (ccx -v exits with code 201, so its line needs the fallback)
+        run: scripts/ci-apt-install.sh ~/apt-debs calculix-ccx libglu1-mesa && (ccx -v || true)
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/anisotropy/embedding
+          key: embedding-${{ hashFiles('api/embedding-model.json') }}
+      - name: The reference search's embedding model, where the commit built has one (ADR-0178)
+        run: |
+          if [ -f scripts/fetch-embedding-model.py ]; then
+            python3 scripts/fetch-embedding-model.py && echo "ANISOTROPY_EMBEDDING_REQUIRED=1" >> "$GITHUB_ENV"
+          fi
+      - run: npm ci
+      - run: uv sync --project api --locked && uv sync --project fea --locked --extra mesh
+      - name: The database's tables
+        run: (cd api && uv run alembic upgrade head)
+      - name: The site, built to call the API here
+        run: npm run build
+        env:
+          NEXT_PUBLIC_ANISOTROPY_API_URL: http://127.0.0.1:8000
+      - name: The API with the real model, and the site
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY_QUESTION_CHECKER || secrets.ANTHROPIC_API_KEY }}
+          ANISOTROPY_ASSISTANT_PROVIDER: anthropic
+          ANISOTROPY_ASSISTANT_MODEL: claude-opus-5-5 # the site's
+          ANISOTROPY_MODEL_CALLS_PER_USER_PER_DAY: ${{ inputs.calls }}
+          ANISOTROPY_GIT_COMMIT: ${{ steps.commit.outputs.sha }}
+        run: |
+          [ -n "$ANTHROPIC_API_KEY" ] || { echo "::error::no model key: the founder sets ANTHROPIC_API_KEY_QUESTION_CHECKER"; exit 2; }
+          nohup uv run --project api uvicorn anisotropy_api.main:app --host 127.0.0.1 --port 8000 > api.log 2>&1 &
+          nohup npm run preview > preview.log 2>&1 &
+          for i in $(seq 120); do curl -sf http://127.0.0.1:8000/openapi.json > /dev/null && curl -sf http://127.0.0.1:3001/ > /dev/null && break; sleep 2; done
+          curl -sf http://127.0.0.1:8000/v1/workspace/assistant
+      - name: The statement through the product's AI
+        run: |
+          npx tsx scripts/benchmark-run/run.ts --statement "tests/benchmark-statements/$STATEMENT" --out benchmark-out \
+            --commit "${{ steps.commit.outputs.sha }}" --minutes "$MINUTES"
+      - name: The model's calls and their cost (the cost alone in the clear)
+        if: always()
+        run: |
+          mkdir -p benchmark-out
+          psql "postgresql://anisotropy:ci-only@127.0.0.1:5432/anisotropy_benchmark" -c "\copy (select called_at, feature, model, effort, input_tokens, output_tokens, thinking_tokens, cache_read_tokens, cache_write_tokens, stop_reason, seconds, cost_usd from model_calls order by called_at) to 'benchmark-out/model-calls.csv' csv header" || true
+          psql "postgresql://anisotropy:ci-only@127.0.0.1:5432/anisotropy_benchmark" -At -c "select 'Model calls: ' || count(*) || ', cost \$' || coalesce(round(sum(cost_usd), 2), 0) from model_calls" || true
+          cp api.log preview.log benchmark-out/ 2>/dev/null || true
+      - name: The run, encrypted to the runners' key (copy from BEGIN CMS to END CMS; scripts/benchmark-run/README.md says how to read it)
+        if: always()
+        run: |
+          tar czf - -C benchmark-out . | openssl cms -encrypt -binary -aes-256-cbc -outform PEM scripts/benchmark-run/transcript-recipient.pem > benchmark-run.pem
+          echo "Benchmark $STATEMENT on ${{ steps.commit.outputs.sha }}, run $GITHUB_RUN_ID:"
+          cat benchmark-run.pem
+          { echo "## Benchmark $STATEMENT on ${{ steps.commit.outputs.sha }}"; echo; echo '```'; cat benchmark-out/summary.json 2>/dev/null || echo "no summary"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: benchmark-run
+          path: benchmark-run.pem
+          retention-days: 90

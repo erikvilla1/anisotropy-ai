@@ -7,14 +7,19 @@ import { wingApplicable, wingJudgedWords, type WingShapePreview } from "@/lib/ca
 import { routeWingCadAsk, wingCadAnswer, wingCadExamples, type WingCadSaid } from "@/lib/cad-wing-chat";
 import { takeDraft, type Draft } from "@/lib/draft";
 import { putHandoff, takeHandoff } from "@/lib/handoff";
-import { saysMore } from "@/lib/work-intent";
+import { readWingAsk } from "@/lib/wing-chat";
+import { besidesFea, saysMore } from "@/lib/work-intent";
 import { WING_HREF } from "@/lib/workspaces";
+import { MAX_MESSAGE } from "@/lib/studio-api";
 import { tabStorage } from "@/components/studio/project-context";
 import { goTo } from "./go-to";
 import { useWingCad } from "./cad-wing-context";
 import { DraftLines, DraftNext, toFea, useDraft } from "./draft-card";
 
 type Entry = { id: number; role: "user"; text: string } | { id: number; role: "assistant"; title?: string; body: ReactNode; testid?: string };
+
+/** What the wing's FEA chat reads by its own patterns: a question or a change it answers, so it is worth carrying there. */
+const wingReads = (text: string): boolean => readWingAsk(text).route !== "wing-unread";
 
 function firstSentence(words: string): [string, string] {
   const split = /^(.+?)\.\s+(.+)$/.exec(words);
@@ -96,8 +101,9 @@ export function WingCadChat() {
       case "wing-cad-apply": applyNow(); return;
       case "wing-cad-ignore": { latest.current.discard(); const said = wingCadAnswer(ask, shape); reply(said.heading, <p>{said.lines.join(" ")}</p>, "cad-reply-action"); return; }
       case "wing-cad-section":
-        if (ask.target === "fea") { // the same wing, given its plies and loads there; a message that asks for more is carried to its assistant
-          if (saysMore(text)) putHandoff(tabStorage(), { prompt: text });
+        if (ask.target === "fea") { // the same wing, given its plies and loads there; what a message asks besides is carried to its assistant
+          const rest = besidesFea(text); // "send it to FEA and check its margins" carries "check its margins", which has no number to tell it by
+          if (saysMore(rest, wingReads)) putHandoff(tabStorage(), { prompt: rest });
           router.push(WING_HREF);
           return;
         }
@@ -144,7 +150,7 @@ export function WingCadChat() {
         ))}
       </div>
       <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
-        <textarea aria-label="Message the CAD assistant" rows={2} maxLength={2000} value={input} onChange={(e) => setInput(e.target.value)}
+        <textarea aria-label="Message the CAD assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
           placeholder="Change the wing, e.g. “move the front spar to 22 %”"
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
         <div className="composer-footer">

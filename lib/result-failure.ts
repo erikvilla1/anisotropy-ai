@@ -3,7 +3,7 @@
  * `failure` (ADR-0100 amendment 1); either way the answer is the package's own first-ply failure (ADR-0085), picked and put in words. No
  * model writes a word of it and the page computes nothing (ADR-0051). */
 import { criterionNamed } from "./result-working";
-import { answerOf, CRITERION_NAMES, modeWords, percentOf, type Answer, type AnswerRow } from "./studio-answer";
+import { answerOf, CRITERION_NAMES, holePeakWords, holeStudyWords, modeWords, percentOf, type Answer, type AnswerRow } from "./studio-answer";
 import type { Fields } from "./studio-api";
 
 const FAILS = "(?:fail(?:s|ed|ing|ure|ures)?|break(?:s|ing)?|broke|breakage|give(?:s)? (?:out|way)|go(?:es)? first)";
@@ -63,9 +63,11 @@ const ASKS_HOLDS = /^\s*(?:does|do|did|will|would|is|are|can|could)\s+(?:it|this
  * "Is it safe?" is answered with the verdict and no Yes (ADR-0139). Null for any other question. */
 export function failureVerdict(text: string, found: FailureAnswer): string | null {
   const fails = found.row.fails, noun = found.answer.noun;
-  if (DECIDES.test(text)) return fails ? "It fails at the applied load" : `The ${noun} holds at the applied load`; // no Yes: see decidesNote
-  if (ASKS_FAILS.test(text)) return fails ? "Yes, it fails" : `No, the ${noun} holds`;
-  if (ASKS_HOLDS.test(text)) return fails ? "No, it fails" : `Yes, the ${noun} holds`;
+  // the answer beside a hole not known from its mesh (ADR-0030 amendments 12 and 13): neither Yes nor No
+  const unknown = found.answer.notKnown;
+  if (DECIDES.test(text)) return unknown ? "Whether it holds is not known from this mesh" : fails ? "It fails at the applied load" : `The ${noun} holds at the applied load`; // no Yes: see decidesNote
+  if (ASKS_FAILS.test(text)) return unknown ? "Not known from this mesh" : fails ? "Yes, it fails" : `No, the ${noun} holds`;
+  if (ASKS_HOLDS.test(text)) return unknown ? "Not known from this mesh" : fails ? "No, it fails" : `Yes, the ${noun} holds`;
   return null;
 }
 
@@ -151,6 +153,8 @@ export type FailureLines = {
   confirmed: string | null;
   /** What it rests on, as short labels: the criterion, the mode, the element, where it is read, the plies tied. */
   facts: string[];
+  /** Why whether it holds is not known from this mesh (`holeStudyWords` or `holePeakWords`, ADR-0030 amendments 12 and 13); null otherwise. */
+  notKnown: string | null;
 };
 
 /** The answer in three short lines. Every number is the package's, printed by `print`; nothing is computed here. */
@@ -161,6 +165,7 @@ export function failureLines(found: FailureAnswer, print: (value: number) => str
   const facts = [row.name, modeWords(row.mode).replace(/^the /, ""), `element ${row.label.split(".").pop()}`, answer.basisWords.replace(/^the /, "")];
   if (row.tied.length) facts.push(`tied with ${row.tied.length > 1 ? "plies" : "ply"} ${row.tied.join(", ")}`);
   const now = appliedLoading(answer, print);
+  const unknown = answer.notKnown; // the answer beside the hole is not known from its mesh (ADR-0030 amendments 12 and 13)
   const state = row.fails ? `${plyWords(row)} has already failed: it fails first` : `no ply has failed. ${plyWords(row).replace(/^p/, "P")} fails first`;
   if (answer.followed) {
     // nonlinear geometry (ADR-0142): the answer does not scale, so the load at failure is the share the solve itself passed, or none
@@ -168,13 +173,13 @@ export function failureLines(found: FailureAnswer, print: (value: number) => str
       ? `At about ${percentOf(row.fraction)} of the applied load${at ? ` (${at})` : ""}, between the load levels at ${percentOf(row.between[0])} and ${percentOf(row.between[1])}. The ${answer.noun} fails.`
       : `Its failure index is ${print(row.index)} at the applied load. The ${answer.noun} ${row.fails ? "fails" : "holds"}. With nonlinear geometry the answer does not scale with the load, so no load at failure is given: raise the load to find it.`;
     return { headline: row.fails ? `${plyWords(row).replace(/^p/, "P")} fails first` : `No ply fails: ${plyWords(row)} is the closest`, loading: reached,
-      applied: now ? `Applied: ${now}.` : null, confirmed: null, facts: [...facts, "nonlinear geometry"] };
+      applied: now ? `Applied: ${now}.` : null, confirmed: null, facts: [...facts, "nonlinear geometry"], notKnown: null };
   }
   return {
     headline: `${plyWords(row).replace(/^p/, "P")} fails first`,
-    loading: `At ${print(row.factor)} × ${times}${at ? ` (${at})` : ""}. The ${answer.noun} ${row.fails ? "fails" : "holds"}.`,
+    loading: `At ${print(row.factor)} × ${times}${at ? ` (${at})` : ""}. The ${answer.noun} ${unknown ? `reads as ${row.fails ? "failing" : "holding"}, but whether it holds is not known from this mesh` : row.fails ? "fails" : "holds"}.`,
     applied: now ? `Applied: ${now}.` : null,
     confirmed: now && at ? `At the applied ${now} ${state} at ${print(row.factor)} × that: ${at}.` : null,
-    facts,
+    facts, notKnown: !unknown ? null : answer.holeStudy ? holeStudyWords(answer.holeStudy, true, print) : answer.holePeak ? holePeakWords(answer.holePeak, print) : null,
   };
 }

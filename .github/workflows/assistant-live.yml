@@ -6,6 +6,9 @@ name: Assistant check
 # the questions, instructions or models that changed; the rest goes in one batch at half price, or with "fast" all at once at full
 # price, for a report in minutes rather than when the batch ends. It needs the repository secret
 # ANTHROPIC_API_KEY_QUESTION_CHECKER (or ANTHROPIC_API_KEY), which only the founder sets: a key of its own, with its own spend limit.
+# Since 2026-12-07 (the founder: "massively reduce how much is being spent", ADR-0121 amendment 16) a run spends at most $1, $0.50 unless
+# raised, and asks the MCP client only when told to: it is started only for a pull request that changes what a model is shown (its
+# instructions, tools, schema or the plan's steps), on the banks that watch the change.
 on:
   workflow_dispatch:
     inputs:
@@ -14,9 +17,13 @@ on:
         default: ""
         required: false
       budget:
-        description: "The most this run may spend, in dollars"
-        default: "3"
+        description: "The most this run may spend, in dollars (at most 1, founder 2026-12-07)"
+        default: "0.5"
         required: true
+      mcp:
+        description: "Also ask the MCP client's questions: only for a change to the MCP server's tools or instructions (they cost the most)"
+        type: boolean
+        default: false
       fast:
         description: "Fast: send everything at once at full price (done in minutes, about twice the cost) instead of a half-price batch"
         type: boolean
@@ -37,6 +44,9 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 240 # a batch usually ends in minutes; this is the most it may take
+    env:
+      # The reference search ranks by meaning too (ADR-0178): without the model the check would ask of the words' ranking alone.
+      ANISOTROPY_EMBEDDING_REQUIRED: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -46,6 +56,12 @@ jobs:
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
       - run: npm ci
       - run: uv sync --project api --locked && uv sync --project mcp-server --locked
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/anisotropy/embedding
+          key: embedding-${{ hashFiles('api/embedding-model.json') }}
+      - name: The embedding model by its pinned revision and checksums, from the cache when it holds them (ADR-0178)
+        run: python3 scripts/fetch-embedding-model.py
       - name: The answers the last runs kept
         env:
           GH_TOKEN: ${{ github.token }}
@@ -60,14 +76,18 @@ jobs:
           FEATURES: ${{ inputs.features }}
           BUDGET: ${{ inputs.budget }}
           FAST: ${{ inputs.fast }}
+          MCP: ${{ inputs.mcp }}
           MODEL: ${{ inputs.model }}
         run: |
+          # the founder's ceiling, 2026-12-07: a run spends at most a dollar; a bigger re-ask is split by bank
+          [[ "$BUDGET" =~ ^[0-9]*\.?[0-9]+$ ]] && awk -v b="$BUDGET" 'BEGIN { exit !(b > 0 && b <= 1) }' \
+            || { echo "::error::The budget is a number of dollars above 0 and at most 1"; exit 2; }
           if [ -n "$MODEL" ]; then
             # a model id, nothing else: the input reaches the API's settings and the report
             [[ "$MODEL" =~ ^claude-[a-z0-9-]{1,60}$ ]] || { echo "::error::The model input is not a model id such as claude-sonnet-5-5"; exit 2; }
             export ANISOTROPY_ASSISTANT_MODEL="$MODEL"
           fi
-          uv run --project api python scripts/assistant-live.py --store assistant-live --features "$FEATURES" --budget "$BUDGET" $([ "$FAST" = "true" ] && echo --now)
+          uv run --project api python scripts/assistant-live.py --store assistant-live --features "$FEATURES" --budget "$BUDGET" $([ "$FAST" = "true" ] && echo --now) $([ "$MCP" = "true" ] || echo --no-mcp)
       - name: The report, on the run's page
         if: always()
         run: if [ -f assistant-live/report.md ]; then cat assistant-live/report.md >> "$GITHUB_STEP_SUMMARY"; fi

@@ -22,7 +22,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import results
+from . import part_tools, results
 from .api import Api, ApiRefused
 
 REPO = Path(__file__).resolve().parents[3]
@@ -38,7 +38,7 @@ PREVIEW = ("A preview of the rows as they stand: no mesh convergence study, no c
 # An aside of the package's sentences about another program's viewer, which the workspace page cuts too (lib/studio-copy.ts, ADR-0091).
 VIEWER_ASIDE = re.compile(r";\s*these are element centroids[^.;]*?,?\s*not the [^.;]*?a viewer such as PrePoMax shows\.")
 
-INSTRUCTIONS = """Anisotropy analyses composite test coupons. These tools ask its analysis; you never compute.
+INSTRUCTIONS = """Anisotropy analyses composite test coupons and parts. These tools ask its analysis; you never compute.
 
 Rules:
 1. Lead with the answer in one short line: the value with its unit, the ply that fails first, or yes or no. Then at most three short lines of basis: the place (element, gauge section), the ply and its angle, the criterion, and that it is a preview. Give more only when the engineer asks for it.
@@ -50,7 +50,7 @@ Rules:
 7. Which ply fails first is the gauge section's answer, the test's: the criterion, the ply and its angle, the factor on the applied loading and the load at that factor, as the tool gives them. A factor above 1 means the laminate holds at the applied loading. A criterion the tool reports reached earlier at a gripped tab's edge is no failure of the coupon, since a value at a clamped edge grows as the mesh is refined; say it in one line, apart, after the answer.
 8. For a value at a place use result_values; for where a quantity is largest use result_extreme; for a formula, a derivation or a proof use show_working and show its formulas as written, with their symbols and notes. When the engineer names one quantity and no criterion (the stress, the strain, the failure index, the load at failure), pass it as step and show that step alone, saying in a few words that the whole working is there if wanted. Lead with what was asked (the formula, or the step named), then give the tool's basis_line as it is written: it names the criterion, the ply and the place, and which criterion fails first when it is another. Say each symbol's meaning in words the first time it appears, from the tool's `what` and step titles. The Tsai-Hill working's FI is its sum, not the failure index the results show: that index is the working's last line, 1/R (the square root of the sum); when asked for the failure index, give 1/R.
 9. For why, use explain_result and answer in one to three sentences only from its facts and theory sections. Name the section you rest on. If the sections do not hold the reason, say that they do not; never fill the gap from general knowledge without saying it is not from Anisotropy's pages.
-10. These tools read and solve a coupon. They do not change its shape beyond the form's rows, and they start no full run and write no report.
+10. The coupon's tools read and solve a coupon. They do not change its shape beyond the form's rows, and they start no full run and write no report.
 11. A question that leaves out the ply or the quantity means every ply and the stresses along the fibres, across them and in shear; ask back only for what has no such default, once, with the choices named. For an element that is not in the model, say the range in one line and give the values at the element where first ply failure is read, saying so. For the working of a criterion the result does not have, say in one line which it has and show the working of the one that fails first.
 
 A wing: the wing tools read a wing file on this machine by its full path, or `example` for Anisotropy's example wing, and the API works it by hand in under a second.
@@ -83,7 +83,17 @@ A repair's shape, as CAD makes it: its sizes are numbers of its repair file, and
 28. A change of a repair's shape is previewed with preview_repair_shape_change, every change or none, never applied: set a size, scale it by a factor ("20 % longer" is 1.2), add a signed amount to it ("5 mm bigger" is 5 with mm), add, remove or regroup steps, or turn a feature on or off. Never work out a new size yourself: pass the factor or the amount as the engineer said it, with the unit they wrote. New plies' angles and a cover's overlap are the engineer's: when one is missing, ask. Report the lines of what changed as written, then what judged says: fail means the repair cannot be made as changed, with the engine's reason; incomplete that nothing is wrong with the shape and the repair waits on what waiting_on names; pass that it can be made. The load and the bondline's numbers come from preview_repair_change and repair_results, never from this tool.
 
 29. suggest_change gives the setup's lowest margin and one change to try next, both from preview solves of the analysis; it needs no result first. It needs only the layup, the material and the load: pass a setup the workspace handed over as it came; else every row the engineer stated and no other (the plies as ply_1, ply_2, ... rows, symmetric, the library material, any size or constant they gave, such as G13 and G23, control and value: a force in N, 20 kN is 20000), a size they did not state left blank for the standard to choose. A suggestion needs no name, date or source of the sizes: do not read describe_coupon_form for it, and ask only for the layup, the material or the load when one is missing. Lead with the change's title, then R before and after as the tool gives them (four significant figures at most), then in one line the ply, angle, criterion and place of the lowest margin and the change's reason. Never suggest a change of your own or say what a change would do to R: only a change this tool previewed has a number. With state none, give the tool's reason in one line. When the lowest margin touches a held edge (touches_held), say so in that line: a value at a held edge grows as the mesh is refined. A factor in outside, at a gripped tab's edge, is no failure of the coupon: one line apart, as in rule 7. Nothing is applied: the engineer applies it on the workspace page.
-30. An answer about a shape (rules 23 to 28) is short. Its first line is the change, or the size asked for, and what it comes to in words: the part can be drawn, the wing built, the repair made, or not, with the reason; never the words judged, governs or pass alone. Then at most three lines of the sizes and numbers that moved most, as the tool wrote them; a margin with its case and the strengths' basis. Then one line of basis: which part (the coupon as set up, the example wing, the example repair), the units, and for a change that it is a preview and nothing is applied. A size left blank is the standard's or the software's choice, as the tool says: name which, and that giving a value sets another. A coupon whose sizes are blank is the standard's size where the standard gives them. Say only what the tool returned: a number or a reason it did not give is not yours to add."""
+30. An answer about a shape (rules 23 to 28) is short. Its first line is the change, or the size asked for, and what it comes to in words: the part can be drawn, the wing built, the repair made, or not, with the reason; never the words judged, governs or pass alone. Then at most three lines of the sizes and numbers that moved most, as the tool wrote them; a margin with its case and the strengths' basis. Then one line of basis: which part (the coupon as set up, the example wing, the example repair), the units, and for a change that it is a preview and nothing is applied. A size left blank is the standard's or the software's choice, as the tool says: name which, and that giving a value sets another. A coupon whose sizes are blank is the standard's size where the standard gives them. Say only what the tool returned: a number or a reason it did not give is not yours to add.
+
+A part read from a STEP file: the part tools read it by its full path on this machine, check a setup stated on its map, and start its runs, each a job of minutes on the analysis.
+31. Read a part with read_part before anything else on it, and pass the part_id it returns to the other part tools; never paste its map. Say what the part is from the map's kind and what is open, in a line or two. Walls, edges and holes are named by the map's ids, an edge by its wall and its own id; to the engineer say them in words (the lower skin, the end at y = 0), the id beside.
+32. A part's setup holds only what the engineer stated: each region's layup (plies listed from side A, a library material), the supports, the loads with their sides, and the criterion when named. Never choose a layup, a support, a load, a target or a repair's value for them: ask once for every one missing. Check a setup with check_part_setup before any run, and say each problem it lists where it is.
+33. solve_part, design_part_layup and repair_part_wall each start a run of minutes, and only when the engineer asks for that run: say in one line that it has started, then follow it with part_job by its kind and job_id until it is done, failed or stopped. Nothing of the engineer's is changed.
+34. A part's numbers come from part_job's result as written, with their units: each wall's lowest strength ratio with its ply, angle, criterion and mode, the largest displacement and where, the supports' reactions; a design's layups and masses; a repair's load at the repair and its adhesive's elastic limit load. Whenever you give a part's strength ratio, say in one line what it is not, from the result's own note: it is the factor on the stated loads at which the first ply fails by the criterion, from a static, linear solve; not the part's ultimate strength, and silent on buckling, fatigue and damage. A repair's answer is never its strength: rule 17 holds for it.
+35. For why, how, a rule or a method about a part, use search_part_references and answer from its sections, naming the section. A value is never taken from a section.
+36. A part map's unit_checked false means the sizes were read in the unit the file states (file_unit) and not checked against the shape, as they are for a file of one body: whenever you answer from such a part's map or its check, say so, and that the engineer should confirm the unit. Then the first sentence never says nothing is open or missing: a ready setup of such a part leads "Ready, with one thing to confirm:" and the unit.
+37. A wall's area_mm2 and mass_g in check_part_setup's answer are of the wall as drawn, net of its holes (the holes are already left out): say so if you name them, and never say the holes are not taken off.
+38. While a part's run is queued or running, say which run it is (its kind, the part, and the wall or target asked, from part_job's run or the conversation), the stage reached and the stages left, and that asking again in about half a minute follows it. A tool is called only when the engineer asks: never promise to check later or to report back."""
 
 PLATE_SETUP = ("The model as the workspace keeps it: {\"form\": the coupon form's rows by key, each as text, with \"test\": \"plate\" "
                "(\"length\": \"250\", \"ply_1\": \"45\", ...), \"plate\": {\"supports\": [...], \"loads\": [...], \"regions\": [...]}}; "
@@ -98,13 +108,16 @@ class PlateChange(BaseModel):
     action: Literal["hold", "move", "force", "pressure", "free", "unload", "row"] = Field(description=(
         "hold: the region holds dofs, in place of its hold. move: the region moved along dof 1-3 or turned about dof 4-6 by value. force: "
         "value, the total over the region, along dof 1-3 signed, or with sense tension or compression on a straight edge. pressure: value "
-        "on an area, positive pressing down. free: the region's holds removed. unload: its loads removed. row: the form's row key set to value"))
+        "on an area, positive pressing down, uniform or with distribution sine. free: the region's holds removed. unload: its loads removed. row: the form's row key set to value"))
     region: str | None = Field(default=None, max_length=80, description="A region read_plate names: Edge-Bottom, Edge-Top, Edge-Left, Edge-Right, Face, ...")
     dofs: list[int] | None = Field(default=None, max_length=6, description="For hold: the directions held, each once: 1 to 3 along x, y, z; 4 to 6 about them")
     dof: int | None = Field(default=None, ge=1, le=6, description="For move (1-6) or a signed force (1-3): the direction")
     sense: Literal["tension", "compression"] | None = Field(default=None, description="For a force on a straight edge, instead of dof")
     value: float | str | None = Field(default=None, description="The value as the engineer wrote it; blank for a row clears it")
     unit: str | None = Field(default=None, max_length=20, description="The unit the engineer wrote (kN, MPa, mm, degrees, ...); leave out for the model's own. Never convert")
+    distribution: Literal["uniform", "sine"] | None = Field(default=None, description=(
+        "For pressure: sine when the engineer gives it as a sine over the area, the value at the area's middle falling as a double "
+        "half-sine to nothing on its sides; leave out for a uniform pressure"))
     key: str | None = Field(default=None, max_length=40, description="For row: the row's key, as describe_coupon_form names it")
 
 
@@ -185,7 +198,8 @@ class WingShapeChange(BaseModel):
 
 
 Step = Literal["strain", "stress", "criterion", "loading"]  # the steps of the fea package's working, in order (ADR-0103)
-Quantity = Literal["S11", "S22", "S12", "Mises", "Tresca", "Max. Principal", "Mid. Principal", "Min. Principal", "Pressure", "E11", "E22", "E12"]
+Quantity = Literal["S11", "S22", "S12", "Mises", "Tresca", "Max. Principal", "Mid. Principal", "Min. Principal", "Pressure", "E11", "E22", "E12",
+                   "S13", "S23"]
 READS = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 ASKS = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False)  # a run record is written when the API keeps records
 
@@ -220,6 +234,12 @@ def form_definition(path: Path = FORM) -> dict:
         raise ToolError(f"The coupon form's definition could not be read at {path}: {exc}. This server runs from a checkout of the repository.") from exc
 
 
+def ply_rows(definition: dict) -> int:
+    """How many ply rows the form holds (ply_1, ply_2, ...): the most angles a setup lists."""
+    return sum(1 for section in definition["sections"] for field in section["fields"]
+               if field["key"].startswith("ply_") and field["key"][4:].isdigit())
+
+
 def plies_as_rows(form: dict[str, Any]) -> dict[str, Any]:
     """A setup's form with an `angles` list, the plies as describe_coupon_form and check_setup name them, written as the workspace keeps
     them: one ply_1, ply_2, ... row each, the angle as text. A form with ply rows already, or no list, is kept as it came."""
@@ -228,15 +248,16 @@ def plies_as_rows(form: dict[str, Any]) -> dict[str, Any]:
         return form
     if any(key.startswith("ply_") and key != "ply_thickness" for key in form):
         raise ToolError("setup's form gives the plies twice: as an angles list and as ply_1, ply_2, ... rows. Give them once, as the rows.")
-    if not 1 <= len(angles) <= 16 or not all(isinstance(angle, (int, float)) and not isinstance(angle, bool) for angle in angles):
-        raise ToolError("setup's angles is the plies' fibre angles in degrees, bottom ply first: one to sixteen numbers.")
+    most = ply_rows(form_definition())
+    if not 1 <= len(angles) <= most or not all(isinstance(angle, (int, float)) and not isinstance(angle, bool) for angle in angles):
+        raise ToolError(f"setup's angles is the plies' fibre angles in degrees, bottom ply first: one to {most} numbers.")
     rows = {key: value for key, value in form.items() if key != "angles"}
     rows.update({f"ply_{i}": str(int(angle)) if float(angle).is_integer() else str(angle) for i, angle in enumerate(angles, start=1)})
     return rows
 
 
 def form_rows(definition: dict) -> list[dict]:
-    """The form's rows as a setup names them: each section's rows with their help, the sixteen ply rows as one `angles` list."""
+    """The form's rows as a setup names them: each section's rows with their help, the ply rows as one `angles` list."""
     sections = []
     for section in definition["sections"]:
         rows = []
@@ -245,7 +266,7 @@ def form_rows(definition: dict) -> list[dict]:
                 if field["key"] == "ply_1":
                     rows.append({"key": "angles", "kind": "list of angles in degrees", "required": True,
                                  "help": "the fibre angle of each ply, bottom ply first, counted from the coupon's length axis, the direction it is "
-                                         "pulled: 0 = fibres along the pull. With symmetric = yes, list the lower half only. At most 16 entries."})
+                                         f"pulled: 0 = fibres along the pull. With symmetric = yes, list the lower half only. At most {ply_rows(definition)} entries."})
                 continue
             row = {"key": field["key"], "label": field["label"], "kind": field["kind"], "required": bool(field.get("required")), "help": field.get("help") or ""}
             if field.get("default") is not None:
@@ -656,9 +677,12 @@ def results_of(report: dict, wing: dict | None = None) -> dict:
                     "buckling check's R is its buckling load over its load at limit load. `working` writes each relation with the numbers put in. Mass is one side of the wing, the box alone (no ribs). The finite element check is started from the wing page."}
 
 
-def build(api: Api, form_path: Path = FORM) -> MCPServer:
-    """The server with its tools, asking `api`. The results it holds live as long as it does."""
-    server = MCPServer("anisotropy", title="Anisotropy", instructions=INSTRUCTIONS, version="0.1.0")
+def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) -> MCPServer:
+    """The server with its tools, asking `api`: the part agent's from the shared list (`part_tools`, ADR-0177), then the coupon's, the
+    plate's, the wing's and the repair's below. The results and the parts it holds live as long as it does."""
+    parts = part_tools.Parts()
+    server = MCPServer("anisotropy", title="Anisotropy", instructions=INSTRUCTIONS, version="0.1.0",
+                       tools=part_tools.registered(api, parts, tools_path))
     held = Results()
 
     def ask(call, *args):

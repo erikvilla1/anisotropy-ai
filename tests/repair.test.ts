@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs";
 import {
   ADHESIVE_FIELDS, answerWords, bondModelWords, bondNeedsWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, DAMAGE_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_REPAIR, inSentence, kindOf, layupText, LET_GO_IS_NOT_THE_STRENGTH, LIMITS, materialMode, modelWords, needsWords, NOT_THE_STRENGTH, peakPlace, PLIES_NO_ANSWER, pliesFinerLine, pliesLine,
   pliesModelWords, pliesNeedsWords, pliesProgress, pliesWords, plyBefore, plyName,
-  REPAIR_MATERIALS, REPAIR_UNIT_LABELS, repairFileName, repairVerdict, repairToml, sameRepair, sentence, sliceWords, statedGroups, unitsOf, valueAt, withKind, withKindKept, withLaminateMaterial, withLibraryMaterial,
-  withTypedMaterial, withValue, type RepairAnswer, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve,
+  REPAIR_MATERIALS, REPAIR_UNIT_LABELS, repairFileName, repairVerdict, repairToml, sameRepair, sentence, sliceWords, statedGroups, stepLengths, twoAnswersDiffer, unitsOf, valueAt, withKind, withKindKept, withLaminateMaterial, withLibraryMaterial,
+  withTypedMaterial, withValue, WHY_TWO_ANSWERS, type RepairAnswer, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve,
 } from "../lib/repair";
 
 // The repair page's own words and its repair file (ADR-0135). Every number comes from the engine or the solver, in the answers
@@ -78,11 +78,43 @@ test("a ply material is the library's, typed in full, or the laminate's own; cha
   assert.ok(REPAIR_MATERIALS.some((m) => m.id === "im7-8552" && m.strengths));
 });
 
+test("cover plies are the patch's material unless they name their own, and steps may each have their own length (ADR-0131 amendment 3)", () => {
+  assert.equal(materialMode(EXAMPLE_REPAIR, "cover"), "laminate"); // the patch's, said as the material under it
+  const sheet = withTypedMaterial(EXAMPLE_REPAIR, "cover");
+  assert.equal(materialMode(sheet, "cover"), "typed");
+  assert.deepEqual(valueAt(sheet, "cover.layup"), valueAt(EXAMPLE_REPAIR, "cover.layup"));
+  const typed = withValue(withValue(sheet, "cover.E1", 70000), "cover.ply_thickness", 0.1);
+  assert.deepEqual(withLaminateMaterial(typed, "cover"), EXAMPLE_REPAIR); // back to the patch's: the cover keeps its plies and overlap
+  assert.equal(stepLengths(EXAMPLE_REPAIR), 12.5);
+  const ledged = withValue(EXAMPLE_REPAIR, "steps.length", [15, 11, 13]);
+  assert.deepEqual(stepLengths(ledged), [15, 11, 13]);
+  const groups = statedGroups(withValue(typed, "steps.length", [15, 11, 13]));
+  const rows = Object.fromEntries(groups.flatMap((g) => g.rows.map(([label, value]) => [`${g.title}: ${label}`, value])));
+  assert.equal(rows["Damage and steps: Step length"], "15, 11, 13 mm");
+  assert.equal(rows["Cover plies: E1, along the fibres"], "70000 MPa");
+  assert.equal(statedGroups(EXAMPLE_REPAIR).find((g) => g.title === "Cover plies")?.rows[0].join(": "), "Ply material: The patch's");
+});
+
+test("when the solved slice and the hand calculation differ, the page says both, by how much and why (ADR-0135 amendment 1)", () => {
+  const slice = SOLVE.report;
+  assert.equal(twoAnswersDiffer(slice), "The two answers differ here: the adhesive's largest shear is 12.65 MPa by hand and 11.55 MPa on the slice; "
+    + "its elastic limit in shear 237.1 N/mm by hand and 259.8 N/mm on the slice, 10 % higher. " + WHY_TWO_ANSWERS);
+  assert.ok(WHY_TWO_ANSWERS.includes("bars joined by an adhesive in shear") && WHY_TWO_ANSWERS.includes("peel stress"));
+  const same = { ...slice, hand: { peak_shear: slice.bond.peak_shear.value * 1.005, elastic_limit_load: (slice.elastic_limit_load ?? 0) * 0.995 } };
+  assert.equal(twoAnswersDiffer(same), null, "within 1 % in both, nothing is said");
+  const noLimit = { ...slice, hand: { ...slice.hand, elastic_limit_load: null } };
+  assert.equal(twoAnswersDiffer(noLimit), "The two answers differ here: the adhesive's largest shear is 12.65 MPa by hand and 11.55 MPa on the slice. " + WHY_TWO_ANSWERS);
+});
+
 test("the project card's verdict: elastic at the load or not, and the first limit of the most complete model run so far (results plan, slice 2)", () => {
   const line = (v: ReturnType<typeof repairVerdict>) => `${v.lead} ${v.text}${v.value ?? ""}${v.after}`;
   const report = ANSWER.report, slice = SOLVE.report, bond = BOND.report;
   assert.equal(line(repairVerdict(report)), "The adhesive is elastic at 100 N/mm. By hand, the adhesive reaches its elastic limit at 237.1 N/mm.");
-  assert.equal(line(repairVerdict(report, { slice })), "Elastic at 100 N/mm. The adhesive reaches its elastic limit in shear first, at 259.8 N/mm on the linear slice.");
+  assert.equal(line(repairVerdict(report, { slice })),
+    "Elastic at 100 N/mm. The adhesive reaches its elastic limit in shear first, at 259.8 N/mm on the linear slice; by hand, 237.1 N/mm.");
+  const agree = { ...slice, hand: { ...slice.hand, elastic_limit_load: 259.0 } };
+  assert.equal(line(repairVerdict(report, { slice: agree })), "Elastic at 100 N/mm. The adhesive reaches its elastic limit in shear first, at 259.8 N/mm on the linear slice.",
+    "within 1 %, one answer");
   assert.equal(slice.first?.load, slice.elastic_limit_load, "the slice's first limit is its adhesive's");
   assert.deepEqual(repairVerdict(report, { slice, bond }), { lead: "Elastic at 100 N/mm.", text: "The bond starts to soften first, at ", value: "182.8 N/mm", after: ".", tone: "holds" });
   assert.equal(line(repairVerdict(report, { bond })), "Elastic at 100 N/mm. The bond starts to soften first, at 182.8 N/mm.");
@@ -326,5 +358,9 @@ test("a ply run is a job: one line while it is under way, when it ends without a
   assert.equal(pliesNeedsWords(EXTERNAL.ply_needs!), "To carry the repair until it cannot hold the load, it still needs the laminate ply's four fracture energies.");
   assert.equal(pliesNeedsWords([{ path: "patch.F1t", words: "the patch ply's strengths" }, { path: "patch.fibre_tension_energy", words: "x" }, { path: "adhesive.peel_energy", words: "the bond's fracture energy in peel" }]),
     "To carry the repair until it cannot hold the load, it still needs the patch ply's five strengths; the patch ply's four fracture energies; the bond's fracture energy in peel.");
+  // cover plies of their own material are named as the cover's, never as the laminate's a second time
+  assert.equal(pliesNeedsWords([{ path: "parent.F1t", words: "x" }, { path: "patch.F1t", words: "x" }, { path: "cover.F1t", words: "the cover ply's strengths" },
+    { path: "cover.fibre_tension_energy", words: "x" }]),
+    "To carry the repair until it cannot hold the load, it still needs the laminate ply's five strengths; the patch ply's five strengths; the cover ply's five strengths; the cover ply's four fracture energies.");
   assert.deepEqual(ENERGY_FIELDS.map((f) => f.key), ["fibre_tension_energy", "fibre_compression_energy", "matrix_tension_energy", "matrix_shear_energy"]);
 });

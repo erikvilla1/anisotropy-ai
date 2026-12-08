@@ -4,8 +4,8 @@
 
 /** The roles a step may take, as the card shows them. */
 export const PLAN_ROLES = ["Geometry", "Setup", "Solver", "QA", "Report"] as const;
-/** A plan's steps at most, the server's check and qa among them. */
-export const MAX_PLAN_STEPS = 12;
+/** A plan's steps at most, the server's check and qa among them (`planner.MAX_STEPS`, ADR-0144 amendment 5). */
+export const MAX_PLAN_STEPS = 24;
 /** What a plan may be before anyone approves it; the robot and the real-model run never do. */
 export const UNAPPROVED = ["proposed", "question", "refused", "capped", "unavailable"] as const;
 /** The steps the server adds around the run, and the steps that change nothing. */
@@ -18,7 +18,7 @@ export type PlanWant = {
   state: string | string[];
   /** Its steps' tools in order, the server's check, run and qa among them. */
   tools?: string[];
-  /** Tools it holds somewhere, and tools it never holds. */
+  /** Tools it holds somewhere (a proposed plan, or a question that keeps the steps read), and tools it never holds. */
   has?: string[];
   never?: string[];
   /** Rows its changes set, by key, the value as written, and rows it never sets (the API's answer holds them; the card does not). A row
@@ -29,28 +29,41 @@ export type PlanWant = {
   regions?: string[];
   /** Words its reason or its question holds, each as written, case aside. */
   says?: string[];
+  /** The layup its layup step sets, as written, spaces aside (ADR-0144 amendment 5). */
+  layup?: string;
+  /** A sentence of several cases (ADR-0144 amendment 5): how many it lists, and which of them, from 1, this plan sets up. */
+  cases?: number;
+  case?: number;
 };
 
 /** A plan as it was seen: the API's answer, or the card on the page. */
 export type PlanSeen = {
+  /** what it plans on, where the answer names it: on a part (ADR-0171) its solve is its run */
+  kind?: string | null;
   state: string;
   steps: { tool: string; role: string; state: string; line?: string; change?: Record<string, unknown> | null; regions?: string[] }[];
   question?: string | null;
   reason?: string | null;
   /** What the sentence asked that no step takes, which the card lists beside a proposed or a refused plan (the API's answer holds it). */
   unread?: { quote: string; reason: string }[];
+  /** the sentence's cases, when it states several, and the one this plan sets up (ADR-0144 amendment 5) */
+  cases?: string[];
+  case?: string | null;
 };
 
 /** What the API answers for a plan, as the card's own words would read it. */
 export function planSeen(answer: Record<string, unknown>): PlanSeen {
   const steps = Array.isArray(answer.steps) ? (answer.steps as Record<string, unknown>[]) : [];
   return {
+    kind: typeof answer.kind === "string" ? answer.kind : null,
     state: String(answer.state),
     steps: steps.map((s) => ({ tool: String(s.tool), role: String(s.role), state: String(s.state), line: typeof s.line === "string" ? s.line : undefined,
       change: (s.change ?? null) as Record<string, unknown> | null, regions: Array.isArray(s.regions) ? (s.regions as string[]) : undefined })),
     question: typeof answer.question === "string" ? answer.question : null,
     reason: typeof answer.reason === "string" ? answer.reason : null,
     unread: Array.isArray(answer.unread) ? (answer.unread as { quote: string; reason: string }[]) : [],
+    cases: Array.isArray(answer.cases) ? answer.cases.filter((c): c is string => typeof c === "string") : [],
+    case: typeof answer.case === "string" ? answer.case : null,
   };
 }
 
@@ -64,16 +77,18 @@ export function planHeading(plan: PlanSeen): string {
 }
 
 /** What the contract says of any plan seen before approval: the order of its steps, its roles and states, and a reason or a question
- * where it has no steps. */
+ * where it has no steps. A part's question asked back on a setup not ready keeps the steps read (ADR-0171 amendment 1): they keep the
+ * order and the states of a proposed plan's. */
 export function contractFaults(plan: PlanSeen): string[] {
   const out: string[] = [];
   const tools = plan.steps.map((s) => s.tool);
   if (!(UNAPPROVED as readonly string[]).includes(plan.state)) out.push(`the plan is ${plan.state}, though nobody approved it`);
+  const read = plan.state === "question" && plan.kind === "part" && plan.steps.length > 0;
   if (plan.state !== "proposed") {
-    if (plan.steps.length) out.push(`the ${plan.state} plan shows ${plan.steps.length} steps`);
+    if (plan.steps.length && !read) out.push(`the ${plan.state} plan shows ${plan.steps.length} steps`);
     if (plan.state === "question" && !/\?\s*$/.test(plan.question ?? "")) out.push("the question back is no question");
     if (plan.state === "refused" && !(plan.reason ?? "").trim()) out.push("a refused plan gives no reason");
-    return out;
+    if (!read) return out;
   }
   if (!plan.steps.length) out.push("a proposed plan with no step");
   if (plan.steps.length > MAX_PLAN_STEPS) out.push(`${plan.steps.length} steps; a plan has at most ${MAX_PLAN_STEPS}`);
@@ -81,13 +96,24 @@ export function contractFaults(plan: PlanSeen): string[] {
     if (!(PLAN_ROLES as readonly string[]).includes(s.role)) out.push(`step ${s.tool} has the role ${s.role}`);
     if (s.state !== "planned") out.push(`step ${s.tool} is ${s.state} before the approval`);
   }
-  const runs = tools.filter((t) => t === "run").length;
+  // a repair's sweep, solve of its slice and bond followed are each a run, in the order the repair's own planner checks
+  // (`planner_kinds.py`, ADR-0144 build step 5): its plan has no server check or QA step, so only the roles and states above hold here
+  if (plan.kind === "repair") return out;
+  // a part's solve is its run (ADR-0171, ADR-0172), or its layup design in the solve's place, which ends with its own solve (ADR-0174), or
+  // a repair on one of its walls, which starts with one (slice 6): the server's check before it and the page's answers after it, with no
+  // QA step, since the part-result carries its own checks that it balances
+  const part = plan.kind === "part";
+  const isRun = (t: string) => (part ? t === "solve" || t === "design" || t === "repair" : t === "run");
+  const runs = tools.filter(isRun).length;
   if (runs > 1) out.push(`${runs} runs; a plan runs once`);
-  const run = tools.indexOf("run");
-  if (run >= 0 && (tools[run - 1] !== "check" || tools[run + 1] !== "qa")) out.push("the run is not between the setup check and the result's checks");
+  const run = tools.findIndex(isRun);
+  if (part) {
+    if (run >= 0 && tools[run - 1] !== "check") out.push(`the ${tools[run]} does not follow the setup check`);
+    for (const t of ["run", "qa"]) if (tools.includes(t)) out.push(`a ${t} step on a part, whose solve is its run`);
+  } else if (run >= 0 && (tools[run - 1] !== "check" || tools[run + 1] !== "qa")) out.push("the run is not between the setup check and the result's checks");
   if (run < 0 && tools.some((t) => SERVER.has(t))) out.push("a check or a QA step with no run");
   tools.forEach((t, i) => {
-    if (!READS.has(t) && run >= 0 && i > run) out.push(`the change ${t} comes after the run`);
+    if (!READS.has(t) && !isRun(t) && run >= 0 && i > run) out.push(`the change ${t} comes after the run`);
     if (t === "answer" && (run < 0 || i < run)) out.push("an answer before any run");
   });
   return out;
@@ -109,7 +135,8 @@ export function planFaults(want: PlanWant | undefined, plan: PlanSeen | null, he
   if (!states.includes(plan.state)) out.push(`the plan is ${plan.state}, expected ${states.join(" or ")}`);
   const tools = plan.steps.map((s) => s.tool);
   if (want.tools && plan.state === "proposed" && tools.join(" ") !== want.tools.join(" ")) out.push(`steps ${tools.join(", ")}, expected ${want.tools.join(", ")}`);
-  for (const t of want.has ?? []) if (plan.state === "proposed" && !tools.includes(t)) out.push(`no ${t} step`);
+  // a question with the steps read holds them too (a part's, asked on a setup not ready); one with none is held to nothing here
+  for (const t of want.has ?? []) if ((plan.state === "proposed" || (plan.state === "question" && plan.steps.length)) && !tools.includes(t)) out.push(`no ${t} step`);
   for (const t of want.never ?? []) if (tools.includes(t)) out.push(`a ${t} step`);
   if (want.rows && plan.state === "proposed" && plan.steps.some((s) => s.change !== undefined)) {
     const rows = Object.fromEntries(plan.steps.filter((s) => s.change?.action === "row").map((s) => [String(s.change!.key), String(s.change!.value)]));
@@ -129,6 +156,17 @@ export function planFaults(want: PlanWant | undefined, plan: PlanSeen | null, he
   }
   const words = `${plan.reason ?? ""}\n${plan.question ?? ""}`.toLowerCase();
   for (const w of want.says ?? []) if (!words.includes(w.toLowerCase())) out.push(`does not say “${w}”`);
+  if (want.layup !== undefined && plan.state === "proposed") {
+    const squash = (t: string) => t.replace(/\s+/g, "").toLowerCase();
+    const laid = plan.steps.filter((s) => s.change?.action === "layup").map((s) => String(s.change!.value));
+    if (!laid.some((l) => squash(l) === squash(want.layup!))) out.push(`sets the layup ${laid.join(", ") || "in no layup step"}, expected ${want.layup}`);
+  }
+  if (want.cases !== undefined && plan.state === "proposed") {
+    const listed = plan.cases ?? [];
+    if (listed.length !== want.cases) out.push(`lists ${listed.length} cases, expected ${want.cases}`);
+    const at = plan.case ? listed.indexOf(plan.case) + 1 : 0;
+    if (want.case !== undefined && at !== want.case) out.push(`plans case ${at || "none"}, expected case ${want.case}`);
+  }
   return out;
 }
 

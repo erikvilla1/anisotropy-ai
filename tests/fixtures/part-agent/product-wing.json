@@ -1,0 +1,1494 @@
+{
+ "schema": "anisotropy.part-map.v1",
+ "name": "Example straight wing",
+ "bodies": [
+  {
+   "id": "B1",
+   "name": "Upper skin",
+   "volume_mm3": null,
+   "area_mm2": 865176.683838,
+   "centre_mm": [
+    212.147326,
+    1000.0,
+    21.894649
+   ],
+   "box_mm": [
+    [
+     3.73152,
+     0.0,
+     0.0
+    ],
+    [
+     426.477928,
+     2000.0,
+     31.886862
+    ]
+   ],
+   "walls": [
+    "W1"
+   ],
+   "faces": 1,
+   "faces_not_read": [],
+   "is": "surfaces"
+  },
+  {
+   "id": "B2",
+   "name": "Lower skin",
+   "volume_mm3": null,
+   "area_mm2": 852275.577733,
+   "centre_mm": [
+    213.823692,
+    1000.0,
+    -9.325498
+   ],
+   "box_mm": [
+    [
+     3.73152,
+     0.0,
+     -15.32182
+    ],
+    [
+     426.477928,
+     2000.0,
+     1.499375
+    ]
+   ],
+   "walls": [
+    "W2"
+   ],
+   "faces": 1,
+   "faces_not_read": [],
+   "is": "surfaces"
+  },
+  {
+   "id": "B3",
+   "name": "Front spar",
+   "volume_mm3": null,
+   "area_mm2": 92039.700735,
+   "centre_mm": [
+    112.5,
+    1000.0,
+    7.752575
+   ],
+   "box_mm": [
+    [
+     112.5,
+     0.0,
+     -15.25735
+    ],
+    [
+     112.5,
+     2000.0,
+     30.762501
+    ]
+   ],
+   "walls": [
+    "W3"
+   ],
+   "faces": 1,
+   "faces_not_read": [],
+   "is": "surfaces"
+  },
+  {
+   "id": "B4",
+   "name": "Rear spar",
+   "volume_mm3": null,
+   "area_mm2": 59413.613919,
+   "centre_mm": [
+    292.5,
+    1000.0,
+    7.473451
+   ],
+   "box_mm": [
+    [
+     292.5,
+     0.0,
+     -7.379952
+    ],
+    [
+     292.5,
+     2000.0,
+     22.326855
+    ]
+   ],
+   "walls": [
+    "W4"
+   ],
+   "faces": 1,
+   "faces_not_read": [],
+   "is": "surfaces"
+  },
+  {
+   "id": "B5",
+   "name": "Rib 1",
+   "volume_mm3": null,
+   "area_mm2": 13331.878462,
+   "centre_mm": [
+    181.833566,
+    0.0,
+    7.212774
+   ],
+   "box_mm": [
+    [
+     3.704628,
+     0.0,
+     -15.345454
+    ],
+    [
+     426.477928,
+     0.0,
+     31.921307
+    ]
+   ],
+   "walls": [
+    "W5"
+   ],
+   "faces": 1,
+   "faces_not_read": [],
+   "is": "surfaces"
+  },
+  {
+   "id": "B6",
+   "name": "Rib 2",
+   "volume_mm3": null,
+   "area_mm2": 13331.878462,
+   "centre_mm": [
+    181.833566,
+    500.0,
+    7.212774
+   ],
+   "box_mm": [
+    [
+     3.704628,
+     500.0,
+     -15.345454
+    ],
+    [
+     426.477928,
+     500.0,
+     31.921307
+    ]
+   ],
+   "walls": [
+    "W6"
+   ],
+   "faces": 1,
+   "faces_not_read": [],
+   "is": "surfaces"
+  },
+  {
+   "id": "B7",
+   "name": "Rib 3",
+   "volume_mm3": null,
+   "area_mm2": 13331.878462,
+   "centre_mm": [
+    181.833566,
+    1000.0,
+    7.212774
+   ],
+   "box_mm": [
+    [
+     3.704628,
+     1000.0,
+     -15.345454
+    ],
+    [
+     426.477928,
+     1000.0,
+     31.921307
+    ]
+   ],
+   "walls": [
+    "W7"
+   ],
+   "faces": 1,
+   "faces_not_read": [],
+   "is": "surfaces"
+  },
+  {
+   "id": "B8",
+   "name": "Rib 4",
+   "volume_mm3": null,
+   "area_mm2": 13331.878462,
+   "centre_mm": [
+    181.833566,
+    1500.0,
+    7.212774
+   ],
+   "box_mm": [
+    [
+     3.704628,
+     1500.0,
+     -15.345454
+    ],
+    [
+     426.477928,
+     1500.0,
+     31.921307
+    ]
+   ],
+   "walls": [
+    "W8"
+   ],
+   "faces": 1,
+   "faces_not_read": [],
+   "is": "surfaces"
+  },
+  {
+   "id": "B9",
+   "name": "Rib 5",
+   "volume_mm3": null,
+   "area_mm2": 13331.878462,
+   "centre_mm": [
+    181.833566,
+    2000.0,
+    7.212774
+   ],
+   "box_mm": [
+    [
+     3.704628,
+     2000.0,
+     -15.345454
+    ],
+    [
+     426.477928,
+     2000.0,
+     31.921307
+    ]
+   ],
+   "walls": [
+    "W9"
+   ],
+   "faces": 1,
+   "faces_not_read": [],
+   "is": "surfaces"
+  }
+ ],
+ "walls": [
+  {
+   "id": "W1",
+   "body": "B1",
+   "name": "Upper skin",
+   "drawn_as": "mid-surface",
+   "thickness_mm": null,
+   "thickness_range_mm": null,
+   "constant_thickness": null,
+   "shape": {
+    "is": "curved one way",
+    "radius_mm": [
+     172.290557,
+     1873.215875
+    ]
+   },
+   "area_mm2": 865176.683838,
+   "size_mm": [
+    2000.0,
+    422.682456
+   ],
+   "along": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "centre_mm": [
+    212.147326,
+    1000.0,
+    21.894649
+   ],
+   "normal": null,
+   "side_a": {
+    "faces": [
+     1
+    ],
+    "is": "outer",
+    "along_normal": false
+   },
+   "side_b": {
+    "faces": [
+     1
+    ],
+    "along_normal": true
+   },
+   "edges": [
+    {
+     "id": "E1",
+     "curves": [
+      1
+     ],
+     "length_mm": 2000.0,
+     "centre_mm": [
+      3.73152,
+      1000.0,
+      0.0
+     ],
+     "meets": [
+      "W2"
+     ]
+    },
+    {
+     "id": "E2",
+     "curves": [
+      2
+     ],
+     "length_mm": 432.728972,
+     "centre_mm": [
+      212.079736,
+      2000.0,
+      21.888197
+     ],
+     "meets": [
+      "W9"
+     ]
+    },
+    {
+     "id": "E3",
+     "curves": [
+      3
+     ],
+     "length_mm": 2000.0,
+     "centre_mm": [
+      426.477928,
+      1000.0,
+      1.499375
+     ],
+     "meets": [
+      "W2"
+     ]
+    },
+    {
+     "id": "E4",
+     "curves": [
+      4
+     ],
+     "length_mm": 432.728972,
+     "centre_mm": [
+      212.079736,
+      0.0,
+      21.888197
+     ],
+     "meets": [
+      "W5"
+     ]
+    }
+   ],
+   "holes": [],
+   "joins": [
+    "W2",
+    "W3",
+    "W4",
+    "W5",
+    "W6",
+    "W7",
+    "W8",
+    "W9"
+   ],
+   "role": {
+    "is": "skin",
+    "why": "curved, along the span, meeting the other skins round the section",
+    "name_agrees": true
+   }
+  },
+  {
+   "id": "W2",
+   "body": "B2",
+   "name": "Lower skin",
+   "drawn_as": "mid-surface",
+   "thickness_mm": null,
+   "thickness_range_mm": null,
+   "constant_thickness": null,
+   "shape": {
+    "is": "curved one way",
+    "radius_mm": [
+     210.123843,
+     19171.412052
+    ]
+   },
+   "area_mm2": 852275.577733,
+   "size_mm": [
+    2000.0,
+    422.708874
+   ],
+   "along": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "centre_mm": [
+    213.823692,
+    1000.0,
+    -9.325498
+   ],
+   "normal": null,
+   "side_a": {
+    "faces": [
+     2
+    ],
+    "is": "outer",
+    "along_normal": true
+   },
+   "side_b": {
+    "faces": [
+     2
+    ],
+    "along_normal": false
+   },
+   "edges": [
+    {
+     "id": "E1",
+     "curves": [
+      5
+     ],
+     "length_mm": 2000.0,
+     "centre_mm": [
+      3.73152,
+      1000.0,
+      0.0
+     ],
+     "meets": [
+      "W1"
+     ]
+    },
+    {
+     "id": "E2",
+     "curves": [
+      6
+     ],
+     "length_mm": 427.045992,
+     "centre_mm": [
+      213.378436,
+      2000.0,
+      -9.307385
+     ],
+     "meets": [
+      "W9"
+     ]
+    },
+    {
+     "id": "E3",
+     "curves": [
+      7
+     ],
+     "length_mm": 2000.0,
+     "centre_mm": [
+      426.477928,
+      1000.0,
+      1.499375
+     ],
+     "meets": [
+      "W1"
+     ]
+    },
+    {
+     "id": "E4",
+     "curves": [
+      8
+     ],
+     "length_mm": 427.045992,
+     "centre_mm": [
+      213.378436,
+      0.0,
+      -9.307385
+     ],
+     "meets": [
+      "W5"
+     ]
+    }
+   ],
+   "holes": [],
+   "joins": [
+    "W1",
+    "W3",
+    "W4",
+    "W5",
+    "W6",
+    "W7",
+    "W8",
+    "W9"
+   ],
+   "role": {
+    "is": "skin",
+    "why": "curved, along the span, meeting the other skins round the section",
+    "name_agrees": true
+   }
+  },
+  {
+   "id": "W3",
+   "body": "B3",
+   "name": "Front spar",
+   "drawn_as": "mid-surface",
+   "thickness_mm": null,
+   "thickness_range_mm": null,
+   "constant_thickness": null,
+   "shape": {
+    "is": "flat"
+   },
+   "area_mm2": 92039.700735,
+   "size_mm": [
+    2000.0,
+    46.01985
+   ],
+   "along": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "centre_mm": [
+    112.5,
+    1000.0,
+    7.752575
+   ],
+   "normal": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "side_a": {
+    "faces": [
+     3
+    ],
+    "is": "upward",
+    "along_normal": true
+   },
+   "side_b": {
+    "faces": [
+     3
+    ],
+    "along_normal": false
+   },
+   "edges": [
+    {
+     "id": "E1",
+     "curves": [
+      9
+     ],
+     "length_mm": 2000.0,
+     "centre_mm": [
+      112.5,
+      1000.0,
+      -15.25735
+     ],
+     "meets": [
+      "W2"
+     ]
+    },
+    {
+     "id": "E2",
+     "curves": [
+      10
+     ],
+     "length_mm": 46.01985,
+     "centre_mm": [
+      112.5,
+      2000.0,
+      7.752575
+     ],
+     "meets": [
+      "W9"
+     ]
+    },
+    {
+     "id": "E3",
+     "curves": [
+      11
+     ],
+     "length_mm": 2000.0,
+     "centre_mm": [
+      112.5,
+      1000.0,
+      30.762501
+     ],
+     "meets": [
+      "W1"
+     ]
+    },
+    {
+     "id": "E4",
+     "curves": [
+      12
+     ],
+     "length_mm": 46.01985,
+     "centre_mm": [
+      112.5,
+      0.0,
+      7.752575
+     ],
+     "meets": [
+      "W5"
+     ]
+    }
+   ],
+   "holes": [],
+   "joins": [
+    "W1",
+    "W2",
+    "W5",
+    "W6",
+    "W7",
+    "W8",
+    "W9"
+   ],
+   "role": {
+    "is": "spar",
+    "why": "flat, along the span, standing between the skins",
+    "name_agrees": true
+   }
+  },
+  {
+   "id": "W4",
+   "body": "B4",
+   "name": "Rear spar",
+   "drawn_as": "mid-surface",
+   "thickness_mm": null,
+   "thickness_range_mm": null,
+   "constant_thickness": null,
+   "shape": {
+    "is": "flat"
+   },
+   "area_mm2": 59413.613919,
+   "size_mm": [
+    2000.0,
+    29.706807
+   ],
+   "along": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "centre_mm": [
+    292.5,
+    1000.0,
+    7.473451
+   ],
+   "normal": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "side_a": {
+    "faces": [
+     4
+    ],
+    "is": "upward",
+    "along_normal": true
+   },
+   "side_b": {
+    "faces": [
+     4
+    ],
+    "along_normal": false
+   },
+   "edges": [
+    {
+     "id": "E1",
+     "curves": [
+      13
+     ],
+     "length_mm": 2000.0,
+     "centre_mm": [
+      292.5,
+      1000.0,
+      -7.379952
+     ],
+     "meets": [
+      "W2"
+     ]
+    },
+    {
+     "id": "E2",
+     "curves": [
+      14
+     ],
+     "length_mm": 29.706807,
+     "centre_mm": [
+      292.5,
+      2000.0,
+      7.473451
+     ],
+     "meets": [
+      "W9"
+     ]
+    },
+    {
+     "id": "E3",
+     "curves": [
+      15
+     ],
+     "length_mm": 2000.0,
+     "centre_mm": [
+      292.5,
+      1000.0,
+      22.326855
+     ],
+     "meets": [
+      "W1"
+     ]
+    },
+    {
+     "id": "E4",
+     "curves": [
+      16
+     ],
+     "length_mm": 29.706807,
+     "centre_mm": [
+      292.5,
+      0.0,
+      7.473451
+     ],
+     "meets": [
+      "W5"
+     ]
+    }
+   ],
+   "holes": [],
+   "joins": [
+    "W1",
+    "W2",
+    "W5",
+    "W6",
+    "W7",
+    "W8",
+    "W9"
+   ],
+   "role": {
+    "is": "spar",
+    "why": "flat, along the span, standing between the skins",
+    "name_agrees": true
+   }
+  },
+  {
+   "id": "W5",
+   "body": "B5",
+   "name": "Rib 1",
+   "drawn_as": "mid-surface",
+   "thickness_mm": null,
+   "thickness_range_mm": null,
+   "constant_thickness": null,
+   "shape": {
+    "is": "flat"
+   },
+   "area_mm2": 13331.878462,
+   "size_mm": [
+    422.748965,
+    47.053454
+   ],
+   "along": [
+    0.999995926,
+    0.0,
+    0.002854342
+   ],
+   "centre_mm": [
+    181.833566,
+    0.0,
+    7.212774
+   ],
+   "normal": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "side_a": {
+    "faces": [
+     5
+    ],
+    "is": "upward",
+    "along_normal": true
+   },
+   "side_b": {
+    "faces": [
+     5
+    ],
+    "along_normal": false
+   },
+   "edges": [
+    {
+     "id": "E1",
+     "curves": [
+      17
+     ],
+     "length_mm": 432.728972,
+     "centre_mm": [
+      212.079736,
+      0.0,
+      21.888197
+     ],
+     "meets": [
+      "W1"
+     ]
+    },
+    {
+     "id": "E2",
+     "curves": [
+      18
+     ],
+     "length_mm": 427.045992,
+     "centre_mm": [
+      213.378436,
+      0.0,
+      -9.307385
+     ],
+     "meets": [
+      "W2"
+     ]
+    }
+   ],
+   "holes": [],
+   "joins": [
+    "W1",
+    "W2",
+    "W3",
+    "W4"
+   ],
+   "role": {
+    "is": "rib",
+    "why": "flat, across the span, closing the section between the skins",
+    "name_agrees": true
+   }
+  },
+  {
+   "id": "W6",
+   "body": "B6",
+   "name": "Rib 2",
+   "drawn_as": "mid-surface",
+   "thickness_mm": null,
+   "thickness_range_mm": null,
+   "constant_thickness": null,
+   "shape": {
+    "is": "flat"
+   },
+   "area_mm2": 13331.878462,
+   "size_mm": [
+    422.748965,
+    47.053454
+   ],
+   "along": [
+    0.999995926,
+    0.0,
+    0.002854342
+   ],
+   "centre_mm": [
+    181.833566,
+    500.0,
+    7.212774
+   ],
+   "normal": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "side_a": {
+    "faces": [
+     6
+    ],
+    "is": "upward",
+    "along_normal": true
+   },
+   "side_b": {
+    "faces": [
+     6
+    ],
+    "along_normal": false
+   },
+   "edges": [
+    {
+     "id": "E1",
+     "curves": [
+      19
+     ],
+     "length_mm": 432.728972,
+     "centre_mm": [
+      212.079736,
+      500.0,
+      21.888197
+     ],
+     "meets": [
+      "W1"
+     ]
+    },
+    {
+     "id": "E2",
+     "curves": [
+      20
+     ],
+     "length_mm": 427.045992,
+     "centre_mm": [
+      213.378436,
+      500.0,
+      -9.307385
+     ],
+     "meets": [
+      "W2"
+     ]
+    }
+   ],
+   "holes": [],
+   "joins": [
+    "W1",
+    "W2",
+    "W3",
+    "W4"
+   ],
+   "role": {
+    "is": "rib",
+    "why": "flat, across the span, closing the section between the skins",
+    "name_agrees": true
+   }
+  },
+  {
+   "id": "W7",
+   "body": "B7",
+   "name": "Rib 3",
+   "drawn_as": "mid-surface",
+   "thickness_mm": null,
+   "thickness_range_mm": null,
+   "constant_thickness": null,
+   "shape": {
+    "is": "flat"
+   },
+   "area_mm2": 13331.878462,
+   "size_mm": [
+    422.748965,
+    47.053454
+   ],
+   "along": [
+    0.999995926,
+    0.0,
+    0.002854342
+   ],
+   "centre_mm": [
+    181.833566,
+    1000.0,
+    7.212774
+   ],
+   "normal": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "side_a": {
+    "faces": [
+     7
+    ],
+    "is": "upward",
+    "along_normal": true
+   },
+   "side_b": {
+    "faces": [
+     7
+    ],
+    "along_normal": false
+   },
+   "edges": [
+    {
+     "id": "E1",
+     "curves": [
+      21
+     ],
+     "length_mm": 432.728972,
+     "centre_mm": [
+      212.079736,
+      1000.0,
+      21.888197
+     ],
+     "meets": [
+      "W1"
+     ]
+    },
+    {
+     "id": "E2",
+     "curves": [
+      22
+     ],
+     "length_mm": 427.045992,
+     "centre_mm": [
+      213.378436,
+      1000.0,
+      -9.307385
+     ],
+     "meets": [
+      "W2"
+     ]
+    }
+   ],
+   "holes": [],
+   "joins": [
+    "W1",
+    "W2",
+    "W3",
+    "W4"
+   ],
+   "role": {
+    "is": "rib",
+    "why": "flat, across the span, closing the section between the skins",
+    "name_agrees": true
+   }
+  },
+  {
+   "id": "W8",
+   "body": "B8",
+   "name": "Rib 4",
+   "drawn_as": "mid-surface",
+   "thickness_mm": null,
+   "thickness_range_mm": null,
+   "constant_thickness": null,
+   "shape": {
+    "is": "flat"
+   },
+   "area_mm2": 13331.878462,
+   "size_mm": [
+    422.748965,
+    47.053454
+   ],
+   "along": [
+    0.999995926,
+    0.0,
+    0.002854342
+   ],
+   "centre_mm": [
+    181.833566,
+    1500.0,
+    7.212774
+   ],
+   "normal": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "side_a": {
+    "faces": [
+     8
+    ],
+    "is": "upward",
+    "along_normal": true
+   },
+   "side_b": {
+    "faces": [
+     8
+    ],
+    "along_normal": false
+   },
+   "edges": [
+    {
+     "id": "E1",
+     "curves": [
+      23
+     ],
+     "length_mm": 432.728972,
+     "centre_mm": [
+      212.079736,
+      1500.0,
+      21.888197
+     ],
+     "meets": [
+      "W1"
+     ]
+    },
+    {
+     "id": "E2",
+     "curves": [
+      24
+     ],
+     "length_mm": 427.045992,
+     "centre_mm": [
+      213.378436,
+      1500.0,
+      -9.307385
+     ],
+     "meets": [
+      "W2"
+     ]
+    }
+   ],
+   "holes": [],
+   "joins": [
+    "W1",
+    "W2",
+    "W3",
+    "W4"
+   ],
+   "role": {
+    "is": "rib",
+    "why": "flat, across the span, closing the section between the skins",
+    "name_agrees": true
+   }
+  },
+  {
+   "id": "W9",
+   "body": "B9",
+   "name": "Rib 5",
+   "drawn_as": "mid-surface",
+   "thickness_mm": null,
+   "thickness_range_mm": null,
+   "constant_thickness": null,
+   "shape": {
+    "is": "flat"
+   },
+   "area_mm2": 13331.878462,
+   "size_mm": [
+    422.748965,
+    47.053454
+   ],
+   "along": [
+    0.999995926,
+    0.0,
+    0.002854342
+   ],
+   "centre_mm": [
+    181.833566,
+    2000.0,
+    7.212774
+   ],
+   "normal": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "side_a": {
+    "faces": [
+     9
+    ],
+    "is": "upward",
+    "along_normal": true
+   },
+   "side_b": {
+    "faces": [
+     9
+    ],
+    "along_normal": false
+   },
+   "edges": [
+    {
+     "id": "E1",
+     "curves": [
+      25
+     ],
+     "length_mm": 432.728972,
+     "centre_mm": [
+      212.079736,
+      2000.0,
+      21.888197
+     ],
+     "meets": [
+      "W1"
+     ]
+    },
+    {
+     "id": "E2",
+     "curves": [
+      26
+     ],
+     "length_mm": 427.045992,
+     "centre_mm": [
+      213.378436,
+      2000.0,
+      -9.307385
+     ],
+     "meets": [
+      "W2"
+     ]
+    }
+   ],
+   "holes": [],
+   "joins": [
+    "W1",
+    "W2",
+    "W3",
+    "W4"
+   ],
+   "role": {
+    "is": "rib",
+    "why": "flat, across the span, closing the section between the skins",
+    "name_agrees": true
+   }
+  }
+ ],
+ "wall_joins": [
+  {
+   "wall": "W1",
+   "with": "W2",
+   "angle_degrees": 0.0,
+   "is": "smooth",
+   "length_mm": 2000.0,
+   "stitched": false,
+   "stem": null
+  },
+  {
+   "wall": "W1",
+   "with": "W2",
+   "angle_degrees": 164.941,
+   "is": "corner",
+   "length_mm": 2000.0,
+   "stitched": false,
+   "stem": null
+  },
+  {
+   "wall": "W1",
+   "with": "W3",
+   "angle_degrees": 86.396,
+   "is": "tee",
+   "length_mm": 2000.0,
+   "stitched": false,
+   "stem": "W3"
+  },
+  {
+   "wall": "W1",
+   "with": "W4",
+   "angle_degrees": 83.383,
+   "is": "tee",
+   "length_mm": 2000.0,
+   "stitched": false,
+   "stem": "W4"
+  },
+  {
+   "wall": "W1",
+   "with": "W5",
+   "angle_degrees": 90.0,
+   "is": "corner",
+   "length_mm": 432.728972,
+   "stitched": false,
+   "stem": null
+  },
+  {
+   "wall": "W1",
+   "with": "W6",
+   "angle_degrees": 90.0,
+   "is": "tee",
+   "length_mm": 432.728972,
+   "stitched": false,
+   "stem": "W6"
+  },
+  {
+   "wall": "W1",
+   "with": "W7",
+   "angle_degrees": 90.0,
+   "is": "tee",
+   "length_mm": 432.728972,
+   "stitched": false,
+   "stem": "W7"
+  },
+  {
+   "wall": "W1",
+   "with": "W8",
+   "angle_degrees": 90.0,
+   "is": "tee",
+   "length_mm": 432.728972,
+   "stitched": false,
+   "stem": "W8"
+  },
+  {
+   "wall": "W1",
+   "with": "W9",
+   "angle_degrees": 90.0,
+   "is": "corner",
+   "length_mm": 432.728972,
+   "stitched": false,
+   "stem": null
+  },
+  {
+   "wall": "W2",
+   "with": "W3",
+   "angle_degrees": 89.42,
+   "is": "tee",
+   "length_mm": 2000.0,
+   "stitched": false,
+   "stem": "W3"
+  },
+  {
+   "wall": "W2",
+   "with": "W4",
+   "angle_degrees": 86.432,
+   "is": "tee",
+   "length_mm": 2000.0,
+   "stitched": false,
+   "stem": "W4"
+  },
+  {
+   "wall": "W2",
+   "with": "W5",
+   "angle_degrees": 90.0,
+   "is": "corner",
+   "length_mm": 427.045992,
+   "stitched": false,
+   "stem": null
+  },
+  {
+   "wall": "W2",
+   "with": "W6",
+   "angle_degrees": 90.0,
+   "is": "tee",
+   "length_mm": 427.045992,
+   "stitched": false,
+   "stem": "W6"
+  },
+  {
+   "wall": "W2",
+   "with": "W7",
+   "angle_degrees": 90.0,
+   "is": "tee",
+   "length_mm": 427.045992,
+   "stitched": false,
+   "stem": "W7"
+  },
+  {
+   "wall": "W2",
+   "with": "W8",
+   "angle_degrees": 90.0,
+   "is": "tee",
+   "length_mm": 427.045992,
+   "stitched": false,
+   "stem": "W8"
+  },
+  {
+   "wall": "W2",
+   "with": "W9",
+   "angle_degrees": 90.0,
+   "is": "corner",
+   "length_mm": 427.045992,
+   "stitched": false,
+   "stem": null
+  },
+  {
+   "wall": "W3",
+   "with": "W5",
+   "angle_degrees": 90.0,
+   "is": "tee",
+   "length_mm": 46.01985,
+   "stitched": false,
+   "stem": "W3"
+  },
+  {
+   "wall": "W3",
+   "with": "W6",
+   "angle_degrees": 90.0,
+   "is": "crossing",
+   "length_mm": 46.01985,
+   "stitched": false,
+   "stem": null
+  },
+  {
+   "wall": "W3",
+   "with": "W7",
+   "angle_degrees": 90.0,
+   "is": "crossing",
+   "length_mm": 46.01985,
+   "stitched": false,
+   "stem": null
+  },
+  {
+   "wall": "W3",
+   "with": "W8",
+   "angle_degrees": 90.0,
+   "is": "crossing",
+   "length_mm": 46.01985,
+   "stitched": false,
+   "stem": null
+  },
+  {
+   "wall": "W3",
+   "with": "W9",
+   "angle_degrees": 90.0,
+   "is": "tee",
+   "length_mm": 46.01985,
+   "stitched": false,
+   "stem": "W3"
+  },
+  {
+   "wall": "W4",
+   "with": "W5",
+   "angle_degrees": 90.0,
+   "is": "tee",
+   "length_mm": 29.706807,
+   "stitched": false,
+   "stem": "W4"
+  },
+  {
+   "wall": "W4",
+   "with": "W6",
+   "angle_degrees": 90.0,
+   "is": "crossing",
+   "length_mm": 29.706807,
+   "stitched": false,
+   "stem": null
+  },
+  {
+   "wall": "W4",
+   "with": "W7",
+   "angle_degrees": 90.0,
+   "is": "crossing",
+   "length_mm": 29.706807,
+   "stitched": false,
+   "stem": null
+  },
+  {
+   "wall": "W4",
+   "with": "W8",
+   "angle_degrees": 90.0,
+   "is": "crossing",
+   "length_mm": 29.706807,
+   "stitched": false,
+   "stem": null
+  },
+  {
+   "wall": "W4",
+   "with": "W9",
+   "angle_degrees": 90.0,
+   "is": "tee",
+   "length_mm": 29.706807,
+   "stitched": false,
+   "stem": "W4"
+  }
+ ],
+ "body_joins": [],
+ "limits": {
+  "slender": 5.0,
+  "taper_degrees": 10.0,
+  "smooth_degrees": 1.0
+ },
+ "axes": [
+  {
+   "direction": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "size_mm": 2000.0
+  },
+  {
+   "direction": [
+    0.999999675,
+    0.0,
+    0.000806211
+   ],
+   "size_mm": 422.747479
+  },
+  {
+   "direction": [
+    -0.000806211,
+    0.0,
+    0.999999675
+   ],
+   "size_mm": 47.158295
+  }
+ ],
+ "kind": {
+  "is": "wing",
+  "says": "a wing 2000 mm long along y: 2 skins meeting at a rounded edge and a sharp edge (164.9 degrees), 2 spars along the span and 5 ribs across it",
+  "why": [
+   "W1 and W2 curved and running along the length",
+   "W3 and W4 flat along the length between two skins",
+   "W5, W6, W7, W8 and W9 flat across the length against the skins"
+  ],
+  "open": [
+   "which end is the root is not in the shape: W5 \"Rib 1\" at one end or W9 \"Rib 5\" at the other?",
+   "the material and layup of W1, W2, W3, W4, W5, W6, W7, W8 and W9 (a surface carries none)"
+  ],
+  "span_mm": 2000.0,
+  "span_axis": [
+   0.0,
+   1.0,
+   0.0
+  ]
+ },
+ "file_unit": "millimetres",
+ "unit_checked": false,
+ "names_read": true
+}

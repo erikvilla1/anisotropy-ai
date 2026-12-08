@@ -1,0 +1,412 @@
+"""A bonded joint stated by the engineer and worked by hand (ADR-0184): two adherends bonded along a stepped lap, solved on the
+stepped lap's shear-lag model of ADR-0130 for each adhesive stated, one at a time.
+
+    units = "mm-MPa"                 # or "SI", "US", "psi": the systems of units.py
+    [adherends.load_in]   modulus, name (optional)    # the adherend the load comes in through; it ends at the joint's far end
+    [adherends.load_out]  modulus, name (optional)    # the adherend the load leaves through; its tip is at the joint's start
+    [[steps]]   length, load_in_thickness, load_out_thickness, load_in_modulus (optional), load_out_modulus (optional)
+    [[adhesives]]  shear_modulus, thickness, shear_strength (optional), name (optional)
+    [applied]   load (optional)      # per unit width, tension positive
+    [stations]  divisions (optional) # equal parts of every step whose ends are reported; 1, the steps' ends alone, when not stated
+
+x runs along the joint from its start, where the load-out adherend's tip is and the load-in adherend carries the whole load, to
+its far end, where the load-in adherend ends and the load-out adherend carries it all. The steps are listed from x = 0. In the
+lap's own terms (`step_lap`), the load-out adherend is the outer one and the load-in adherend the inner one. A modulus is the
+adherend's along the load: an isotropic metal's Young's modulus, or a laminate's in-plane modulus as a whole. A step's own
+modulus, where it is stated, replaces the adherend's in that step.
+
+Each adhesive is answered under the load stated, and at its own elastic limit load when its shear strength is stated: the model
+is linear, so the shear stress and the forces at that load are those under any load scaled by the same factor. The answer
+gives, for each, the largest shear stress and its place, the shear stress at the stations (both ends of every step and the
+points that divide each step into `divisions` equal parts), each adherend's force at every step boundary, and the shear stress at
+24 equal parts of every step to draw it by.
+
+The model is elastic: the adhesive only shears, uniformly through its thickness, and the adherends only stretch. Not covered:
+peel and the bending from the load path's offset, a yielding adhesive, the stress concentration at the bondline's ends through
+its thickness, residual stresses, and any change across the width (ADR-0130). Nothing is guessed: a missing value, an unknown
+key or an unknown unit system is refused (ADR-0003).
+"""
+
+import copy
+import math
+import re
+
+from .repair.step_lap import Adhesive, Step, StepLap, elastic_limit_load, step_lap
+from .units import UNIT_SYSTEMS, to_si, units_of
+
+ADHEREND_KEYS = {"modulus": "modulus", "name": None}
+STEP_KEYS = {"length": "length", "load_in_thickness": "length", "load_out_thickness": "length", "load_in_modulus": "modulus",
+             "load_out_modulus": "modulus"}
+STEP_REQUIRED = {"length", "load_in_thickness", "load_out_thickness"}
+ADHESIVE_KEYS = {"shear_modulus": "stress", "thickness": "length", "shear_strength": "stress", "name": None}
+TOP_KEYS = {"units", "adherends", "steps", "adhesives", "applied", "stations"}
+MAX_STEPS = 50
+MAX_ADHESIVES = 8
+MAX_DIVISIONS = 20
+CURVE_PARTS = 24  # the drawing's points: each step cut into this many equal parts, whatever stations are asked for
+
+
+def _table(data: object, name: str, keys: set[str], required: set[str]) -> dict:
+    if not isinstance(data, dict):
+        raise ValueError(f"{name} must be a table of values")
+    unknown = sorted(set(data) - keys)
+    if unknown:
+        raise ValueError(f"{name} has values this calculation does not read: {', '.join(unknown)}")
+    missing = sorted(required - set(data))
+    if missing:
+        raise ValueError(f"{name} is missing: {', '.join(missing)}")
+    return data
+
+
+def _number(value: object, name: str, positive: bool = True) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or (positive and value <= 0):
+        raise ValueError(f"{name} must be a {'positive, ' if positive else ''}finite number, got {value!r}")
+    return float(value)
+
+
+def _name(value: object, name: str) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip() or len(value) > 80:
+        raise ValueError(f"{name}'s name must be words of at most 80 characters")
+    return value.strip()
+
+
+class Joint:
+    """A joint as its table states it, in SI: its adherends' names, its steps, its adhesives with their names, the load (N/m, or
+    None) and the stations' divisions."""
+
+    def __init__(self, data: dict):
+        _table(data, "The joint", TOP_KEYS, {"units", "adherends", "steps", "adhesives"})
+        if data["units"] not in UNIT_SYSTEMS:
+            raise ValueError(f"units must be one of {', '.join(UNIT_SYSTEMS)}, got {data['units']!r}")
+        self.units = data["units"]
+        system = UNIT_SYSTEMS[self.units]
+        si = lambda value, quantity, name, positive=True: _number(value, name, positive) * system[quantity][0]  # noqa: E731
+
+        adherends = _table(data["adherends"], "The adherends", {"load_in", "load_out"}, {"load_in", "load_out"})
+        load_in = _table(adherends["load_in"], "The adherend the load comes in through", set(ADHEREND_KEYS), {"modulus"})
+        load_out = _table(adherends["load_out"], "The adherend the load leaves through", set(ADHEREND_KEYS), {"modulus"})
+        self.names = {"load_in": _name(load_in.get("name"), "The load-in adherend"), "load_out": _name(load_out.get("name"), "The load-out adherend")}
+        moduli = {"load_in": si(load_in["modulus"], "modulus", "The load-in adherend's modulus"),
+                  "load_out": si(load_out["modulus"], "modulus", "The load-out adherend's modulus")}
+
+        rows = data["steps"]
+        if not isinstance(rows, list) or not rows:
+            raise ValueError("A joint needs at least one step")
+        if len(rows) > MAX_STEPS:
+            raise ValueError(f"A joint has at most {MAX_STEPS} steps, got {len(rows)}")
+        self.steps: list[Step] = []
+        for number, row in enumerate(rows, 1):
+            stated = _table(row, f"Step {number}", set(STEP_KEYS), STEP_REQUIRED)
+            value = {key: si(stated[key], quantity, f"Step {number}'s {key.replace('_', ' ')}") for key, quantity in STEP_KEYS.items() if key in stated}
+            self.steps.append(Step(value["length"], value["load_out_thickness"], value.get("load_out_modulus", moduli["load_out"]),
+                                   value["load_in_thickness"], value.get("load_in_modulus", moduli["load_in"])))
+
+        given = data["adhesives"]
+        if not isinstance(given, list) or not given:
+            raise ValueError("A joint needs at least one adhesive")
+        if len(given) > MAX_ADHESIVES:
+            raise ValueError(f"A joint is worked for at most {MAX_ADHESIVES} adhesives, got {len(given)}")
+        self.adhesives: list[tuple[str | None, Adhesive]] = []
+        for number, row in enumerate(given, 1):
+            stated = _table(row, f"Adhesive {number}", set(ADHESIVE_KEYS), {"shear_modulus", "thickness"})
+            strength = stated.get("shear_strength")
+            self.adhesives.append((_name(stated.get("name"), f"Adhesive {number}"), Adhesive(
+                si(stated["shear_modulus"], "stress", f"Adhesive {number}'s shear modulus"), si(stated["thickness"], "length", f"Adhesive {number}'s thickness"),
+                None if strength is None else si(strength, "stress", f"Adhesive {number}'s shear strength"))))
+
+        applied = data.get("applied")
+        self.load_n_per_m = None if applied is None else si(_table(applied, "The applied load", {"load"}, {"load"})["load"], "N", "The load", False)
+        if self.load_n_per_m == 0:
+            raise ValueError("The load must not be zero: state a load, or leave it out and state each adhesive's shear strength")
+        if self.load_n_per_m is None and any(adhesive.shear_strength_pa is None for _, adhesive in self.adhesives):
+            raise ValueError("State the load, or each adhesive's shear strength so that the joint is answered at its elastic limit")
+
+        stations = data.get("stations")
+        self.divisions = 1
+        if stations is not None:
+            divisions = _table(stations, "The stations", {"divisions"}, {"divisions"})["divisions"]
+            if isinstance(divisions, bool) or not isinstance(divisions, int) or not 1 <= divisions <= MAX_DIVISIONS:
+                raise ValueError(f"The stations' divisions must be a whole number from 1 to {MAX_DIVISIONS}, got {divisions!r}")
+            self.divisions = divisions
+
+
+def _along(lap: StepLap, scale: float, divisions: int, length: float, stress: float) -> list[dict]:
+    """The shear stress at both ends of every step and the points dividing each into `divisions` equal parts, a boundary between two
+    steps listed once (where the shear is continuous, ADR-0130)."""
+    places = []
+    for k, part in enumerate(lap.steps):
+        for i in range(0 if k == 0 else 1, divisions + 1):
+            x = -part.length_m / 2 + part.length_m * i / divisions
+            places.append({"x": float(lap.starts[k] + part.length_m * i / divisions) / length, "step": k + 1, "fraction": i / divisions,
+                           "shear": lap.shear(k, x) * scale / stress})
+    return places
+
+
+def _state(lap: StepLap, scale: float, divisions: int, system: dict) -> dict:
+    """The joint under the lap's load times `scale`, in a unit system: the load, the largest shear stress and its place, the shear
+    stress at the stations, each adherend's force at every step boundary, and the shear stress at `CURVE_PARTS` equal parts of every
+    step (`curve`), for drawing it; the stations are the places reported."""
+    force, stress, length = system["N"][0], system["stress"][0], system["length"][0]
+    starts = lap.starts
+    value, step, end = lap.peak_shear
+    stations = _along(lap, scale, divisions, length, stress)
+    curve = [{"x": place["x"], "shear": place["shear"]} for place in _along(lap, scale, CURVE_PARTS, length, stress)]
+    load = lap.load_n_per_m * scale
+    boundaries = [{"x": float(starts[k]) / length, "load_in_force": (load - float(out) * scale) / force, "load_out_force": float(out) * scale / force}
+                  for k, out in enumerate(lap.forces)]
+    return {"load": load / force, "peak_shear": {"value": value * scale / stress, "step": step + 1, "end": end,
+                                                 "x": float(starts[step] + (0 if end == "start" else lap.steps[step].length_m)) / length},
+            "stations": stations, "boundaries": boundaries, "curve": curve}
+
+
+def joint_report(joint: Joint) -> dict:
+    """The joint's answer in its own units: its length and steps, and for each adhesive in the order stated, its name, the state
+    under the load stated (`at_load`, None with no load), its elastic limit load (None with no shear strength) and the state at
+    that load (`at_limit`)."""
+    system = UNIT_SYSTEMS[joint.units]
+    length = system["length"][0]
+    unit = joint.load_n_per_m if joint.load_n_per_m is not None else system["N"][0]  # with no load stated: solved at one unit of load
+    answers = []
+    for name, adhesive in joint.adhesives:
+        lap = step_lap(joint.steps, adhesive, unit)
+        limit = elastic_limit_load(lap) if adhesive.shear_strength_pa is not None else None
+        answers.append({
+            "name": name,
+            "at_load": None if joint.load_n_per_m is None else _state(lap, 1.0, joint.divisions, system),
+            "elastic_limit_load": None if limit is None else limit / system["N"][0],
+            "at_limit": None if limit is None else _state(lap, limit / abs(unit), joint.divisions, system),
+        })
+    return {
+        "units": {"force": system["N"][1], "stress": system["stress"][1], "length": system["length"][1], "modulus": system["modulus"][1]},
+        "adherends": joint.names,
+        "length": sum(step.length_m for step in joint.steps) / length,
+        "divisions": joint.divisions,
+        "adhesives": answers,
+    }
+
+
+def joint_from_dict(data: dict) -> Joint:
+    """The joint a table states, read by the rules above; a ValueError in the engine's words when it cannot be read."""
+    return Joint(data)
+
+
+# ----------------------------------------------------------------------------------------------- a joint stated in values (ADR-0184 amendment 2)
+
+# What each table's values are: the quantity a number is converted as, None for words.
+_GROUPS = {"adherends": ADHEREND_KEYS, "steps": STEP_KEYS, "adhesives": ADHESIVE_KEYS}
+# What a description may state that the table does not keep: an adherend's ply thickness, and a step's thickness as a number of those
+# plies, which the description multiplies out here, so a thickness given in plies is never worked out by whoever reads the sentence.
+_PLIES = {"adherends": {"ply_thickness": "length"}, "steps": {"load_in_plies": "count", "load_out_plies": "count"}}
+_WHOLE = {"adherends": {"modulus"}, "steps": STEP_REQUIRED, "adhesives": {"shear_modulus", "thickness"}}  # a row stated whole
+
+
+def stated_path(path: object) -> tuple[str, object, str] | None:
+    """A path a description states, read: ("units", None, "units"), ("applied", None, "load"), ("stations", None, "divisions"),
+    ("adherends", "load_in" or "load_out", key), ("steps" or "adhesives", n from 1 or "all", key), or ("steps" or "adhesives", None,
+    "count"); None for any other."""
+    if not isinstance(path, str):
+        return None
+    parts = path.split(".")
+    if parts == ["units"]:
+        return "units", None, "units"
+    if parts in (["applied", "load"], ["stations", "divisions"]):
+        return parts[0], None, parts[1]
+    if len(parts) == 3 and parts[0] == "adherends" and parts[1] in ("load_in", "load_out") and parts[2] in _keys("adherends"):
+        return "adherends", parts[1], parts[2]
+    if parts[0] in ("steps", "adhesives"):
+        if parts[1:] == ["count"]:
+            return parts[0], None, "count"
+        if len(parts) == 3 and parts[2] in _keys(parts[0]) and (parts[1] == "all" or (parts[1].isdigit() and 1 <= int(parts[1]) <= MAX_STEPS)):
+            return parts[0], "all" if parts[1] == "all" else int(parts[1]), parts[2]
+    return None
+
+
+def _keys(table: str) -> dict:
+    """The values a description may state in a table's rows, with what each is."""
+    return {**_GROUPS[table], **_PLIES.get(table, {})}
+
+
+def _where(table: str, index: object, key: str) -> str:
+    """A value's place in words: "The load-in adherend's modulus", "Step 2's load-in thickness", "Every adhesive's thickness"."""
+    words = key.replace("_", " ").replace("load in", "load-in").replace("load out", "load-out")
+    if table == "adherends":
+        return f"The {str(index).replace('_', '-')} adherend's {words}"
+    noun = "step" if table == "steps" else "adhesive"
+    return f"{f'Every {noun}' if index == 'all' else f'{noun.capitalize()} {index}'}'s {words}"
+
+
+def _tidy(value: float) -> float:
+    """A converted value without the last bits of the conversion: 0.5 in is 12.7 mm, not 12.699999999999998."""
+    return float(f"{value:.12g}")
+
+
+def _in_units(data: dict, units: str) -> dict:
+    """The joint's table in another unit system: every number it keeps converted, so it states the same joint."""
+    old, new = UNIT_SYSTEMS[data["units"]], UNIT_SYSTEMS[units]
+    out = copy.deepcopy(data)
+    out["units"] = units
+
+    def convert(row: dict, kinds: dict) -> None:
+        for key, kind in kinds.items():
+            value = row.get(key)
+            if kind is not None and isinstance(value, (int, float)) and not isinstance(value, bool):
+                row[key] = _tidy(value * old[kind][0] / new[kind][0])
+
+    for row in (out.get("adherends") or {}).values():
+        if isinstance(row, dict):
+            convert(row, ADHEREND_KEYS)
+    for table in ("steps", "adhesives"):
+        for row in out.get(table) or []:
+            if isinstance(row, dict):
+                convert(row, _GROUPS[table])
+    if isinstance(out.get("applied"), dict):
+        convert(out["applied"], {"load": "N"})
+    return out
+
+
+def _value(entry: dict, kind: str | None, units: str, where: str) -> object:
+    """An entry's value as the table states it: a number in the table's units (converted from the unit it carries), a whole number,
+    or words."""
+    value, unit = entry.get("value"), entry.get("unit")
+    if kind is None:
+        if unit is not None or not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{where} is words, with no unit")
+        return value.strip()
+    if kind == "count":
+        if unit is not None or isinstance(value, bool) or not isinstance(value, (int, float)) or value != int(value) or value < 1:
+            raise ValueError(f"{where} is a whole number of 1 or more, with no unit")
+        return int(value)
+    number = _number(value, where, positive=kind != "N")
+    if unit is None:
+        return number
+    if unit not in units_of(kind):
+        raise ValueError(f"{where} is in {unit!r}, which is not one of its units: {', '.join(units_of(kind))}")
+    return _tidy(to_si(number, unit, kind) / UNIT_SYSTEMS[units][kind][0])
+
+
+def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) -> dict:
+    """The joint a description gives (ADR-0184 amendment 2), as a new table read by the rules above: each entry a path (`stated_path`),
+    a value and the unit it was written in (None: the table's own). `whole` starts from no joint, keeping only the units, for a
+    sentence that states a joint of its own; otherwise what is not stated is kept. The units come first and every value kept is
+    converted to them; then the counts, which cut a table or add empty rows to it; then the values, each converted from its own unit.
+    A step's thickness may be stated as a number of plies, with the adherend's ply thickness: it is multiplied out here, and the
+    table keeps the thickness. A row stated whole (an adherend's modulus, a step's length and both thicknesses, an adhesive's shear modulus and thickness) replaces
+    the row it falls on, so nothing of the row before is left beside it; a value on its own changes its row. A step or adhesive past the
+    last adds a row. The table is read as `joint_from_dict` reads it, so a value still missing is refused in words."""
+    if not isinstance(entries, list) or not entries:
+        raise ValueError("A description states at least one value")
+    held = data if isinstance(data, dict) and data.get("units") in UNIT_SYSTEMS else {"units": "mm-MPa"}
+    read = []
+    for n, entry in enumerate(entries, 1):
+        found = stated_path(entry.get("path")) if isinstance(entry, dict) else None
+        if found is None:
+            raise ValueError(f"Value {n}'s path {entry.get('path') if isinstance(entry, dict) else entry!r} is not one a joint states")
+        read.append((found, entry))
+    units = held["units"]
+    for (table, _, _), entry in read:
+        if table == "units":
+            if entry.get("value") not in UNIT_SYSTEMS or entry.get("unit") is not None:
+                raise ValueError(f"units must be one of {', '.join(UNIT_SYSTEMS)}, got {entry.get('value')!r}")
+            units = entry["value"]
+    if whole:
+        out = {"units": units, "adherends": {}, "steps": [], "adhesives": []}
+    else:
+        out = _in_units({**held, "adherends": held.get("adherends") or {}, "steps": held.get("steps") or [], "adhesives": held.get("adhesives") or []}, units)
+    for (table, _, key), entry in read:
+        if key == "count":
+            count = _value(entry, "count", units, f"The number of {table}")
+            limit = MAX_STEPS if table == "steps" else MAX_ADHESIVES
+            if count > limit:
+                raise ValueError(f"A joint has at most {limit} {table}, got {count}")
+            rows = out[table]
+            out[table] = rows[:count] + [{} for _ in range(count - len(rows))]
+    ply = {index: _value(entry, "length", units, _where(table, index, key)) for (table, index, key), entry in read if key == "ply_thickness"}
+    stated: dict[tuple[str, object], dict] = {}
+    for (table, index, key), entry in read:
+        if table == "units" or key in ("count", "ply_thickness"):
+            continue
+        if table in ("applied", "stations"):
+            kind = "N" if table == "applied" else "count"
+            out[table] = {key: _value(entry, kind, units, "The load" if table == "applied" else "The stations' divisions")}
+            continue
+        value = _value(entry, _keys(table)[key], units, _where(table, index, key))
+        if key.endswith("_plies"):
+            side = key.removesuffix("_plies")
+            if side not in ply:
+                raise ValueError(f"{_where(table, index, key)} are counted in plies, so the {side.replace('_', '-')} adherend's ply thickness "
+                                 "is stated with them")
+            key, value = f"{side}_thickness", _tidy(value * ply[side])
+        stated.setdefault((table, index), {})[key] = value
+    for (table, index), values in stated.items():
+        if table == "adherends":
+            row = out["adherends"].get(index) if isinstance(out["adherends"].get(index), dict) else {}
+            out["adherends"][index] = values if _WHOLE[table] <= set(values) else {**row, **values}
+            continue
+        rows = out[table]
+        targets = range(1, len(rows) + 1) if index == "all" else [index]
+        for k in targets:
+            while len(rows) < k:
+                rows.append({})
+            rows[k - 1] = dict(values) if _WHOLE[table] <= set(values) and index != "all" else {**rows[k - 1], **values}
+    Joint(out)  # read as any table is read: what is missing or unknown is refused in words
+    return out
+
+
+def _as_typed(value: object) -> str:
+    """A number as the engineer wrote it: words kept, a whole number without its point."""
+    if isinstance(value, str):
+        return value.strip()
+    return str(int(value)) if float(value).is_integer() else repr(float(value))
+
+
+def described_words(table: dict, entries: list[dict]) -> list[str]:
+    """What a description stated, in words, one part for each row it touched, in the order first stated, each value as the table
+    `describe_joint` made holds it, in its units, so the engineer sees what each number became: "step 1: load-in 0.07 in (7 plies)".
+    A value typed in another unit is shown as typed, with what it is in the joint's units beside it: "the load 3000 lb/in (525.381
+    N/mm)", as a repair's line shows it."""
+    system = UNIT_SYSTEMS[table["units"]]
+    plain = lambda unit: re.sub(r"\s+", "", str(unit)).lower()  # noqa: E731
+
+    def said(value: object, kind: str | None, entry: dict | None = None) -> str:
+        if kind is None:
+            return f"“{value}”"
+        held = f"{value:.6g} {system[kind][1]}"
+        unit = (entry or {}).get("unit")
+        if unit is None or not plain(unit) or plain(unit) == plain(system[kind][1]):
+            return held
+        return f"{_as_typed(entry['value'])} {str(unit).strip()} ({held})"
+
+    rows: dict[tuple, list[str]] = {}
+    for entry in entries:
+        name, index, key = stated_path(entry["path"])
+        if name == "units":
+            rows[("units",)] = [f"in {entry['value']} ({', '.join(dict.fromkeys(system[kind][1] for kind in ('length', 'modulus', 'stress', 'N')))})"]
+        elif key == "count":
+            count = len(table[name])
+            rows[(name, "count")] = [f"{count} {name if count != 1 else name[:-1]}"]
+        elif name == "applied":
+            rows[("applied",)] = [f"the load {said(table['applied']['load'], 'N', entry)}"]
+        elif name == "stations":
+            rows[("stations",)] = [f"each step in {table['stations']['divisions']} equal parts"]
+        elif key == "ply_thickness":
+            rows.setdefault((name, index), []).append(f"plies {said(_value(entry, 'length', table['units'], key), 'length', entry)} thick")
+        else:
+            shown = key if not key.endswith("_plies") else f"{key.removesuffix('_plies')}_thickness"
+            row = table["adherends"][index] if name == "adherends" else table[name][0 if index == "all" else index - 1]
+            words = {"length": "{} long", "thickness": "{} thick", "load_in_thickness": "load-in {}", "load_out_thickness": "load-out {}",
+                     "load_in_modulus": "load-in modulus {}", "load_out_modulus": "load-out modulus {}", "shear_modulus": "shear modulus {}",
+                     "shear_strength": "shear strength {}", "modulus": "{}", "name": "{}"}[shown]
+            part = words.format(said(row[shown], _keys(name)[shown], entry if shown == key else None)) + (f" ({entry['value']} plies)" if shown != key else "")
+            rows.setdefault((name, index), []).append(part)
+    out = []
+    for where, parts in rows.items():
+        if len(where) == 1 or where[1] == "count":
+            out.append(parts[0])
+            continue
+        name, index = where
+        whose = f"the {index.replace('_', '-')} adherend" if name == "adherends" else \
+            f"{'every ' + name[:-1] if index == 'all' else name[:-1] + ' ' + str(index)}"
+        out.append(f"{whose}: {', '.join(parts)}")
+    return out

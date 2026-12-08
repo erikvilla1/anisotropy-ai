@@ -11,8 +11,8 @@ from openpyxl import load_workbook
 from anisotropy_fea import paths
 from anisotropy_fea.forms import labelled
 from anisotropy_fea.case_pages import read_case
-from anisotropy_fea.intake import (DEFINITIONS, FIELDS, FORM_VERSION, GLOSSARY, HOWTO, INPUT, LIBRARY, LIBRARY_HELP, RECORD, IntakeError, build_specs,
-                                   check_form, convert, designation_for, fill_form, library_records, read_form, render_toml, spec_data,
+from anisotropy_fea.intake import (DEFINITIONS, FIELDS, FORM_VERSION, GLOSSARY, HOWTO, INPUT, LIBRARY, LIBRARY_HELP, PLIES, RECORD, IntakeError,
+                                   build_specs, check_form, convert, designation_for, fill_form, library_records, read_form, render_toml, spec_data,
                                    write_blank_form)
 from anisotropy_fea.femodel import build_model
 from anisotropy_fea.spec import CouponSpec, coupon_card, load_spec, node_lines, parse_spec, row_coordinates, spec_material, to_si
@@ -90,7 +90,7 @@ def test_the_blank_form_has_its_sheets_rows_lists_and_record(blank):
 def test_every_row_says_what_it_means(blank):
     sheet = load_workbook(blank)[INPUT]
     rows = {sheet.cell(r, 1).value: r for r in range(1, sheet.max_row + 1)}
-    later_plies = {f"Ply {i}" for i in range(3, 17)}  # one ply per row: the first two rows say how, the rest stay quiet
+    later_plies = {f"Ply {i}" for i in range(3, PLIES + 1)}  # one ply per row: the first two rows say how, the rest stay quiet
     for f in FIELDS.values():
         if f.label not in later_plies:
             assert sheet.cell(rows[f.label], 3).value, f"the row {f.label!r} has no explanation beside it"
@@ -308,6 +308,46 @@ def test_a_code_is_reused_proposed_or_refused_by_what_the_machine_already_has(bl
         name(layup_code="L1", angles=[0, 90])
     with pytest.raises(IntakeError, match="Layup code: this stacking sequence already has the code L1; use it"):
         name(layup_code="L3")
+
+
+def test_twenty_ply_rows_take_a_40_ply_stack_and_a_0_9_form_of_sixteen_still_reads(blank, tmp_path):
+    """Form 0.10 holds 20 ply rows: 40 plies mirrored (ADR-0046 amendment 11). A 0.9 form has sixteen and reads as it is, its four
+    new rows blank; the current version without them is refused by name."""
+    half = [45, -45, 0, 0, 0, 0, 45, -45, 90, 90, 45, -45, 0, 0, 0, 0, 45, -45, 0, 0]  # a published 40-ply wing skin's half
+    spec = parse_spec(specs_of(blank, tmp_path / "forty", PUBLIC_FILL, layup_code=None, angles=half)[0])
+    assert len(half) == PLIES == 20 and len(spec.layup.angles) == 20 and spec.layup.symmetric
+    path = filled(blank, tmp_path / "old", PUBLIC_FILL)
+    book = load_workbook(path)
+    sheet, record = book[INPUT], book[RECORD]
+    for r in range(1, sheet.max_row + 1):  # a 0.9 form has no rows past Ply 16
+        if sheet.cell(r, 1).value in {FIELDS[f"ply_{i}"].label for i in range(17, PLIES + 1)}:
+            sheet.cell(r, 1).value = None
+    row = next(r for r in range(1, record.max_row + 1) if record.cell(r, 1).value == "Form version")
+    record.cell(row, 2, "0.9")
+    book.save(path)
+    assert parse_spec(build_specs(check_form(read_form(path)), designation_for(check_form(read_form(path)), tmp_path / "none"),
+                                  "filled.xlsx")[0]).layup.angles == [45, 0, -45, 90]
+    record.cell(row, 2, FORM_VERSION)
+    book.save(path)
+    with pytest.raises(IntakeError, match="rows missing from the form: Ply 17"):
+        read_form(path)
+
+
+def test_own_constants_typed_past_nine_figures_are_the_same_material_when_typed_again(blank, tmp_path):
+    """The spec keeps a typed number to nine significant figures (`toml_value`). Constants typed to more figures, converted from psi
+    say, are the same material when they are typed again: their code is kept, or found when none is given, never refused as another
+    material's (found by a benchmark on 2026-12-04, where a coupon's finer mesh was refused under its own code)."""
+    many = dict(own_constants(), own_E1=129345.64681983845, own_E2=10824.768950274327, own_G12=5653.700980398055, own_nu12=0.3123456789)
+    root = tmp_path / "root"
+    main, _ = specs_of(blank, tmp_path / "seed", PUBLIC_FILL, material_code="X29", **many)
+    seeded = parse_spec(main).coupon.designation
+    (root / seeded / "ours").mkdir(parents=True)
+    (root / seeded / "ours" / f"{seeded}.toml").write_text(main, encoding="utf-8", newline="\n")
+    name = lambda **changes: parse_spec(specs_of(blank, tmp_path / "a", PUBLIC_FILL, root, **changes)[0]).coupon.designation  # noqa: E731
+    assert name(material_code="X29", **many) == seeded == "X29-UNT-L1"
+    assert name(material_code=None, **many) == seeded
+    with pytest.raises(IntakeError, match="Material code: X29 already names another material on this machine"):
+        name(material_code="X29", **dict(many, own_E1=129345.7))  # a tenth of a megapascal apart is another material
 
 
 # --------------------------------------------------------------------------------------------- filing a form

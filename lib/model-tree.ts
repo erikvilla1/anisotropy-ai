@@ -6,7 +6,7 @@
  */
 import { formatNumber } from "./number-format";
 import { fieldByKey, fieldByLabel, PLY_KEYS, unitLabels, unitsOf, type Checklist, type StudioForm } from "./studio-form";
-import { LOAD_KEYS, MESH_KEYS, OWN_MATERIAL_KEYS, SIZE_KEYS, sizeKeysOf, type BuiltLine } from "./tension-screen";
+import { isThreePoint, LOAD_KEYS, MESH_KEYS, OWN_MATERIAL_KEYS, SIZE_KEYS, sizeKeysOf, SUPPORT_KEYS, type BuiltLine } from "./tension-screen";
 import type { ChatStep } from "./studio-chat";
 import type { PanelState } from "./workspace-panels";
 import type { PlateLists } from "./studio-plate";
@@ -18,12 +18,13 @@ export type Tab = { id: TabId; title: string; keys: string[]; items: string[]; b
 export const MODEL_TREE: readonly Tab[] = [
   { id: "test", title: "Test", keys: ["standard"], items: ["standard", "identity", "units"], built: ["test", "units", "standard"] },
   { id: "geometry", title: "Geometry", keys: SIZE_KEYS, items: ["geometry"], built: ["width", "length", "tab_length", "strain_device", "strain_length"] },
-  { id: "material", title: "Material", keys: ["library", ...OWN_MATERIAL_KEYS], items: ["material", "criterion"], built: ["G13", "G23", "criteria"] },
+  { id: "material", title: "Material", keys: ["library", ...OWN_MATERIAL_KEYS], items: ["material", "criterion"], built: ["own_name", "own_source", "G13", "G23", "criteria"] },
   { id: "layup", title: "Layup", keys: [...PLY_KEYS, "symmetric"], items: ["laminate"], built: [] },
   { id: "step", title: "Analysis step", keys: [], items: [], built: [] },
   // a tension coupon's boundary conditions are its test's: listed and drawn, changed by no row (a blank form's grip row is the Excel form's,
-  // and the package chooses clamped grips for the screen, ADR-0090)
-  { id: "conditions", title: "Boundary conditions", keys: [], items: ["constraints"], built: ["grips"] },
+  // and the package chooses clamped grips for the screen, ADR-0090); a three-point bending coupon's supports stand where its span and
+  // overhang say (ADR-0089 amendment 10)
+  { id: "conditions", title: "Boundary conditions", keys: SUPPORT_KEYS, items: ["constraints"], built: ["grips", "overhang"] },
   { id: "loads", title: "Loads", keys: LOAD_KEYS, items: ["load"], built: ["control", "value"] },
   { id: "mesh", title: "Mesh", keys: MESH_KEYS, items: ["mesh", "probes"], built: ["element_size"] },
   { id: "run", title: "Solve", keys: ["filled_by"], items: ["solver", "document"], built: [] },
@@ -95,6 +96,10 @@ export function sizeLine(form: StudioForm, inUse: Record<string, string>): strin
   const n = (text: string) => formatNumber(Number(text), { zeros: false });
   const mm = unitLabels(unitsOf(form)).length;
   const hole = form.test === "open-hole tension" ? valueOf(form, inUse, "hole_diameter") : "";
+  if (isThreePoint(form)) { // a bending strip has no tabs: its supports stand a span apart (ADR-0089 amendment 10)
+    const span = valueOf(form, inUse, "span");
+    return `${n(length)} × ${n(width)} ${mm}${span ? `, span ${n(span)} ${mm}` : ""}`;
+  }
   return `${n(length)} × ${n(width)} ${mm}${tabs ? `, ${n(tabs)} ${mm} tabs` : ""}${hole ? `, ${n(hole)} ${mm} hole` : ""}`;
 }
 
@@ -114,13 +119,14 @@ export function fromCadRows(form: StudioForm, inUse: Record<string, string>): Ca
   });
 }
 
-/** The loading in one line, "1 mm pull" or "10000 N pull"; null while it is neither given nor chosen. */
+/** The loading in one line, "1 mm pull" or "10000 N pull", and a bending coupon's "100 N push at the nose"; null while it is neither given
+ * nor chosen. */
 export function loadLine(form: StudioForm, inUse: Record<string, string>, chosenControl: string | null): string | null {
   const value = valueOf(form, inUse, "value");
   if (!value) return null;
   const control = given(form, "control") || chosenControl || "displacement";
   const lab = unitLabels(unitsOf(form));
-  return `${formatNumber(Number(value), { zeros: false })} ${control === "force" ? lab.force : lab.length} pull`;
+  return `${formatNumber(Number(value), { zeros: false })} ${control === "force" ? lab.force : lab.length} ${isThreePoint(form) ? "push at the nose" : "pull"}`;
 }
 
 /** The element size in one line, "2 mm elements", with the count once a model is built. */

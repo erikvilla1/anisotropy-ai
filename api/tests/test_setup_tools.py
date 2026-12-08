@@ -71,6 +71,23 @@ def test_a_coupons_value_takes_its_unit_by_the_loading_type():
     assert not inches.ok and "US units" in inches.refused[0]["reason"]
 
 
+def test_the_ply_thickness_row_takes_one_thickness_or_one_per_ply_row():
+    """Plies that differ in thickness are given one per ply row, bottom first (ADR-0046 amendment 10): each converted to the model's unit
+    as a lone number is, and written as the form's check reads them; a word or a thickness of 0 is refused by its own text."""
+    each = tools.change_setup(PLATE, [{"action": "row", "key": "ply_thickness", "value": "0.1, 0.1; 0.1 / 0.4"}])
+    assert each.ok and each.content["form"]["ply_thickness"] == "0.1, 0.1, 0.1, 0.4"
+    assert each.done == ["Ply thickness (mm): blank → 0.1, 0.1, 0.1, 0.4"]
+    metres = tools.change_setup(with_form(PLATE, units="m-Pa"), [{"action": "row", "key": "ply_thickness", "value": "0.1, 0.4", "unit": "mm"}])
+    assert metres.ok and metres.content["form"]["ply_thickness"] == "0.0001, 0.0004"
+    one = tools.change_setup(PLATE, [{"action": "row", "key": "ply_thickness", "value": "0.127"}])
+    assert one.ok and one.content["form"]["ply_thickness"] == "0.127"
+    assert tools.change_setup(PLATE, [{"action": "row", "key": "ply_thickness", "value": "0.1, thick"}]).refused == [
+        {"change": 1, "reason": "'thick' is not a number: give one thickness per ply row, bottom first, split by commas"}]
+    assert "greater than 0" in tools.change_setup(PLATE, [{"action": "row", "key": "ply_thickness", "value": "0.1, 0"}]).refused[0]["reason"]
+    inches = tools.change_setup(PLATE, [{"action": "row", "key": "ply_thickness", "value": "0.005, 0.01", "unit": "in"}])
+    assert not inches.ok and "US units" in inches.refused[0]["reason"]
+
+
 def test_a_coupons_values_are_not_a_plates():
     with pytest.raises(ValueError, match="a plate's values"):
         tools.plate_values(COUPON)
@@ -120,6 +137,11 @@ def test_a_coupon_is_read_as_held_by_its_test():
     assert not setup["is_plate"] and "regions" not in setup
     assert "held and loaded by its test's grips" in setup["note"]
     assert "hole_diameter" not in setup["size"]  # an unnotched coupon has no hole row
+    # an own material is read as one by its constants alone, which the package names (ADR-0090 amendment 3), and by its name alone
+    own = {"library": "", "own_E1": "80000", "own_E2": "80000", "own_G12": "5100", "own_nu12": "0.06"}
+    assert tools.read_setup(with_form(COUPON, **own))["material"] == "own material"
+    assert tools.read_setup(with_form(COUPON, library="", own_name="PREPREG-01"))["material"] == "own material"
+    assert tools.read_setup(with_form(COUPON, library=""))["material"] is None
 
 
 # ------------------------------------------------------------------------------------------- changes: every one or none
@@ -156,6 +178,7 @@ def test_one_refused_change_makes_none():
     ({"action": "force", "region": "Edge-Top", "sense": "tension", "value": "ten"}, "ten is not a number"),
     ({"action": "move", "region": "Edge-Top", "dof": 2, "value": "1", "unit": "in"}, "in belongs to US units"),
     ({"action": "move", "region": "Edge-Top", "dof": 6, "value": "1", "unit": "mm"}, "mm is not an angle's unit"),
+    ({"action": "pressure", "region": "Face", "value": "1", "distribution": "triangle"}, "a pressure is spread uniform or sine over its area"),
     ({"action": "free", "region": "Edge-Top"}, "nothing is held on Edge-Top"),
     ({"action": "unload", "region": "Edge-Top"}, "no load is on Edge-Top"),
     ({"action": "turn", "region": "Edge-Top"}, "the action must be one of"),
@@ -187,6 +210,20 @@ def test_units_of_the_models_own_system_are_converted_exactly():
     in_psi = tools.change_setup(with_form(PLATE, units="in-psi", length="10", width="1"),
                                 [{"action": "force", "region": "Edge-Top", "sense": "compression", "value": "2", "unit": "kip"}])
     assert in_psi.done == ["Edge-Top: force of -2000 lbf along y (compression)"]
+
+
+def test_a_sine_pressure_is_kept_read_and_sent_with_its_distribution_and_a_uniform_one_as_before():
+    """A pressure spread as a double half-sine over its area (ADR-0054 amendment 2): the list entry and the values carry `distribution`,
+    the lines say where the value is; a uniform pressure, given so or not, is written as it always was."""
+    sine = tools.change_setup(PLATE, [{"action": "pressure", "region": "Face", "value": "1", "unit": "kPa", "distribution": "sine"}])
+    assert sine.ok, sine.refused
+    assert sine.content["plate"]["loads"] == [{"region": "Face", "kind": "pressure", "pressure": "0.001", "distribution": "sine"}]
+    line = "Face: pressure of 0.001 MPa at its middle, falling as a double half-sine to nothing on its sides, pressing down on the plate"
+    assert sine.done == [line] and tools.read_setup(sine.content)["loaded"] == [line]
+    assert tools.plate_lists_values(tools.lists_of(sine.content))["loads"] == [{"region": "Face", "pressure": 0.001, "distribution": "sine"}]
+    uniform = tools.change_setup(sine.content, [{"action": "pressure", "region": "Face", "value": "2", "distribution": "uniform"}])
+    assert uniform.content["plate"]["loads"] == [{"region": "Face", "kind": "pressure", "pressure": "2"}]  # in the place of the sine
+    assert tools.plate_lists_values(tools.lists_of(uniform.content))["loads"] == [{"region": "Face", "pressure": 2}]
 
 
 def test_a_coupon_takes_rows_but_no_supports_or_loads():

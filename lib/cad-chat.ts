@@ -5,7 +5,7 @@
  * turned on without the sizes it needs is asked about. Pure, so the question banks (`tests/assistant-questions/cad-page.json`) try the
  * very reading the page makes. */
 import { OTHERS_LINES, PRIVATE_TITLES, privateAsked, type PrivateTopic } from "./chat-private";
-import { readIntent, readRepair } from "./work-intent";
+import { readIntent, readJoint, readRepair } from "./work-intent";
 import { classWords, drawable, judgedWords, sendHeld, shownSize, type FeatureId, type ShapeChange, type ShapeMap } from "./cad-shape";
 import { ENABLED } from "./enabled-tests";
 
@@ -25,7 +25,7 @@ export type CadAsk =
   | { route: "cad-change"; changes: ShapeChange[] } // typed changes, previewed over the part
   | { route: "cad-ask"; question: string } // a change that needs a size the message did not give
   | { route: "cad-refused"; reason: string } // a change the template cannot make
-  | { route: "cad-section"; target: "fea" | "laminate" | "wing" | "repair" } // another section or page, opened with the message
+  | { route: "cad-section"; target: "fea" | "laminate" | "wing" | "repair" | "joint" } // another section or page, opened with the message
   | { route: "cad-unread"; part: string | null; blank?: boolean }; // nothing here reads it; `blank` when no part is started yet
 
 // ------------------------------------------------------------------------------------------------------------- the words
@@ -160,12 +160,16 @@ function readFeature(clause: string, shape: ShapeMap): Read {
   if (!feature) {
     // a coupon's tab length is the length its grips hold: "tabs 60 mm long" sets it, and a relative change of it is a size change
     if (id === "tabs" && !off && sizesNamed(clause, shape).includes("tab_length")) return null;
+    // and so does a length said of its tabs alone, "56 mm tabs" or "tabs of 56 mm", as the FEA chat reads it; a thickness or a bevel is
+    // of bonded tabs, which this coupon has not (refused below). Before, "56 mm tabs" was refused as bonded tabs.
+    const length = id === "tabs" && !off ? gripLength(clause, shape) : null;
+    if (length) return { changes: [{ action: "set", size: "tab_length", value: length.value, ...(length.unit ? { unit: length.unit } : {}) }] };
     // an open-hole coupon is its own test (ADR-0089 amendment 9): chosen under Test in FEA, where its hole is then set here
     if (id === "hole") return { refused: shape.template === "plate" ? "A plate takes one hole, at its centre."
       : ENABLED.tests.includes("open-hole tension") && (!shape.test || shape.test === "unnotched tension") // a coupon started here is a tension coupon
         ? "This tension coupon has no hole. For one with a centre hole, choose Open-hole tension under Test in FEA, then give its hole here."
         : "A hole isn't offered on this coupon. A flat plate can have one at its centre." };
-    if (id === "tabs") return { refused: "Bonded tabs aren't offered on this coupon. Its ends are held by the grips over the tab length, which you can change." };
+    if (id === "tabs") return { refused: `Bonded tabs aren't offered on this coupon. Its ends are held by the grips over the tab length, which you can change, for example: “56 ${shape.units.length} tabs”.` };
     return { refused: `A dog-bone outline isn't offered on this ${templateName(shape)}.` };
   }
   if (id === "hole" && !feature.on && !off && RELATIVE.test(clause)) { // "make the hole 2 mm bigger" with no hole: nothing to make bigger
@@ -183,6 +187,14 @@ function readFeature(clause: string, shape: ShapeMap): Read {
   if (missing.length) return { ask: featureQuestion(id, shape) };
   const sizes = Object.fromEntries(feature.needs.map((key) => [key, given.sizes[key]]));
   return { changes: [{ action: "feature", feature: id, on: true, sizes, ...unitPart }] };
+}
+
+/** The length a clause gives a coupon's tabs with no other size of them ("56 mm tabs", "add 56 mm tabs", "tabs of 56 mm"), on a coupon whose
+ * ends the grips hold over its tab length; null where the clause gives none, or a change by an amount, a thickness or a bevel. */
+function gripLength(clause: string, shape: ShapeMap): { value: string; unit?: string } | null {
+  if (!shape.sizes.some((s) => s.key === "tab_length") || RELATIVE.test(clause) || THICKNESS.test(clause) || /\b(?:bevel|taper|angle)/.test(clause)) return null;
+  const m = clause.match(new RegExp(String.raw`${NUM}${UNIT_OPT}\s*tabs?\b`)) ?? clause.match(new RegExp(String.raw`\btabs?\s*(?:of|at|=|:|,)?\s*${NUM}${UNIT_OPT}`));
+  return m ? { value: m[1], ...(m[2] ? { unit: unitOf(m[2]) } : {}) } : null;
 }
 
 /** What to ask for a feature turned on without the sizes it needs, with an example of the words that give them. */
@@ -290,6 +302,8 @@ export function routeCadAsk(message: string, shape: ShapeMap | null, opts: { bla
   const text = plainCad(message);
   // a patch repair is shaped on its own CAD page (ADR-0157): its words first, since a repair sits in a panel
   if (readRepair(message) === "start") return { route: "cad-section", target: "repair" };
+  // a bonded joint has no shape to make here: its own FEA page reads the sentence (ADR-0184 amendment 3)
+  if (readJoint(message) === "start") return { route: "cad-section", target: "joint" };
   if (opts.blank) {
     if (/\b(flat )?(plates?|panels?)\b/.test(text) && opts.plates) return { route: "cad-template", template: "plate" };
     if (/\b(coupons?|specimens?|d3039|tension)\b/.test(text)) return { route: "cad-template", template: "coupon" };
@@ -381,10 +395,12 @@ export function cadAnswer(ask: CadAsk, shape: ShapeMap | null): CadSaid {
     case "cad-ignore": return said("action", "Put away", ["Nothing changed."], { action: "ignore" });
     case "cad-template": return said("action", ask.template === "plate" ? "Started a flat plate" : "Started a coupon",
       [`Give it a length and a width under Sizes, or tell me, e.g. ${cadExamples(null)[1]}.`], { template: ask.template });
-    case "cad-section": return said("redirect", ask.target === "laminate" ? "Opens Laminate" : ask.target === "wing" ? "Opens the wing in CAD" : ask.target === "repair" ? "Opens the patch repair in CAD" : "Opens FEA",
+    case "cad-section": return said("redirect", ask.target === "laminate" ? "Opens Laminate" : ask.target === "wing" ? "Opens the wing in CAD" : ask.target === "repair" ? "Opens the patch repair in CAD"
+      : ask.target === "joint" ? "Opens Bonded joint" : "Opens FEA",
       ask.target === "fea" ? ["Supports, loads, plies, the mesh and the run are set in FEA, on this same part."]
         : ask.target === "wing" ? ["A wing is a project of its own: its span, chord, airfoil, spars and ribs are shaped there."]
-          : ask.target === "repair" ? ["A patch repair is kept on its own: its panel, hole, steps, overlap and bondline are shaped there."] : [], { target: ask.target });
+          : ask.target === "repair" ? ["A patch repair is kept on its own: its panel, hole, steps, overlap and bondline are shaped there."]
+            : ask.target === "joint" ? ["A bonded joint is worked on its own page under FEA: its two parts, steps and adhesives are stated there."] : [], { target: ask.target });
     case "cad-sizes": {
       if (!shape) return said("ask", "The part isn't read yet", ["Try again in a moment."]);
       const keys = ask.keys.length ? ask.keys : shape.sizes.filter((s) => !s.feature || shape.features.find((f) => f.id === s.feature)?.on).map((s) => s.key);

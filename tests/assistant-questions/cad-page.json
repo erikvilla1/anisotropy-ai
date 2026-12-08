@@ -4,7 +4,8 @@
   "records": [
     "ADR-0154",
     "ADR-0149",
-    "ADR-0148"
+    "ADR-0148",
+    "ADR-0184"
   ],
   "watches": [
     "lib/cad-chat.ts",
@@ -92,6 +93,38 @@
             "size": "tab_length",
             "value": "56"
           }
+        ]
+      }
+    },
+    {
+      "ask": "56 mm tabs",
+      "kind": "change",
+      "style": "terse",
+      "page": "cad",
+      "route": "cad-change",
+      "source": "the live run of the whole flow, 2026-12-03: the reply to “Tab length (mm): required” under a first draft, refused as bonded tabs before",
+      "answer": {
+        "kind": "change",
+        "change": [
+          {
+            "action": "set",
+            "size": "tab_length",
+            "value": "56",
+            "unit": "mm"
+          }
+        ]
+      }
+    },
+    {
+      "ask": "tabs 1.5 mm thick",
+      "kind": "change",
+      "style": "plain",
+      "page": "cad",
+      "route": "cad-refused",
+      "answer": {
+        "heading": "Bonded tabs aren't offered on this coupon",
+        "says": [
+          "which you can change, for example: “56 mm tabs”."
         ]
       }
     },
@@ -614,6 +647,19 @@
         "says": [
           "Tab thickness: 1.5 mm",
           "Tab bevel angle: 7°"
+        ]
+      }
+    },
+    {
+      "ask": "a carbon panel bonded to a steel strap with a stepped lap joint",
+      "kind": "command",
+      "style": "jargon",
+      "page": "cad",
+      "route": "cad-section",
+      "answer": {
+        "heading": "Opens Bonded joint",
+        "never": [
+          "Started a flat plate"
         ]
       }
     }

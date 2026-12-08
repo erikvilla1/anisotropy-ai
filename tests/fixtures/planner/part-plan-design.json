@@ -1,0 +1,65 @@
+{
+ "id": "5d1f2c3a-7777-4888-9999-000000000001",
+ "kind": "part",
+ "project": null,
+ "ask": "design the skins and spars to a strength ratio of at least 1.5 with at most 32 plies",
+ "state": "proposed",
+ "steps": [
+  {
+   "n": 1,
+   "role": "Solver",
+   "tool": "check",
+   "line": "Check the setup before the design",
+   "quote": null,
+   "regions": [],
+   "change": null,
+   "question": null,
+   "state": "planned",
+   "note": null
+  },
+  {
+   "n": 2,
+   "role": "Solver",
+   "tool": "design",
+   "line": "Design the layup of W1 to W4 to a lowest strength ratio of 1.5: IM7 / 8552, the layup's material now, plies of 0.18288 mm (the library's ply) at 0, ±45 and 90 (all four, as the sentence names no angle), at most 32 plies, symmetric and balanced; solved again until it settles, and the last solve checks it. Checked by the maximum stress criterion at the first ply to fail, not the part's ultimate strength. Static and linear only: no buckling, large displacement or mesh study; a region made thinner is not checked for buckling",
+   "quote": "design the skins and spars to a strength ratio of at least 1.5 with at most 32 plies",
+   "regions": [
+    "W1",
+    "W2",
+    "W3",
+    "W4"
+   ],
+   "change": null,
+   "question": null,
+   "state": "planned",
+   "note": null,
+   "design": {
+    "target_strength_ratio": 1.5,
+    "material": "im7-8552",
+    "dataset": null,
+    "ply_thickness_mm": 0.18288,
+    "most_plies": 32,
+    "angles_degrees": null,
+    "regions": [
+     "R1"
+    ]
+   }
+  }
+ ],
+ "done": [],
+ "base": "772e404fe2f18193a19cd2de867492158f8f28446ac65420b6abe52404b6a21b",
+ "question": null,
+ "unread": [],
+ "reason": null,
+ "writer": "anthropic",
+ "model": "the-model",
+ "job": null,
+ "version": null,
+ "requests_left": 29,
+ "created_at": "2026-11-26T09:00:00+00:00",
+ "approved_at": null,
+ "withheld": false,
+ "run_id": "5d1f2c3a-7777-4888-9999-000000000002",
+ "cases": [],
+ "case": null
+}

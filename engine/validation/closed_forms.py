@@ -462,34 +462,39 @@ def ductile_double_lap(case: dict) -> float:
 def stepped_patch_repair(case: dict) -> dict:
     """A stepped patch repair of a laminate of 0 and 90 degree plies, from its description (ADR-0131), without the engine.
 
-    Sizes: step j of n (1 at the top) is cut at R_j = d / 2 + (n - j) L. With t a ply's thickness, g the thickness of one
+    Sizes: step j of n (1 at the top) is cut at R_j = d / 2 + (n - j) L, or, with the ledges' own lengths L_1 ... L_(n-1)
+    listed from the widest step inward (ADR-0131 amendment 3), at R_j = d / 2 + L_j + ... + L_(n-1). With t a ply's thickness, g the thickness of one
     step's plies, eta the bondline and h the laminate's thickness, the half slice (out to half the panel's length) holds
     - laminate: its rectangle less the cavity, sum of R_j g;
     - patch: each group, out to R_j - eta, sum of (R_j - eta) g;
     - adhesive: the patch is raised by eta, so the layer from h to h + eta holds the top of the patch out to R_1 - eta, and
       under cover plies adhesive from there to the cover's edge. The adhesive is the cavity and that layer, less the patch,
       less the space of one bondline left empty under the deepest group of a cut through every ply;
-    - cover: its plies out to R_1 plus the overlap.
+    - cover: its plies out to R_1 plus the overlap, each of its own thickness tc when the cover states a material of its own.
     In the panel a part of the repair is its rectangle swept about the middle, and a laminate ply the panel less a disc.
 
     Stiffness: a stack of n0 plies at 0 and n90 at 90 has A11 = (n0 Q11 + n90 Q22) t, A22 = (n0 Q22 + n90 Q11) t and
     A12 = (n0 + n90) Q12 t, and no coupling of stretching with shear. Bonded into one section with another stack and pulled
     along x, both contract as the section does, by nu = A12 / A22 of the section, so a stack's E t is A11 - nu A12 of its
-    own. The lap is then `stepped_lap` on these steps: the cover's overlap, each ledge, and the floor to the repair's
+    own. Over a ledge the outer stack is the patch's plies and the cover's, each in its own material when the cover has
+    one. The lap is then `stepped_lap` on these steps: the cover's overlap, each ledge, and the floor to the repair's
     middle, where the lap ends at a plane of symmetry."""
     if case["units"] != "mm-MPa":
         raise ValueError("a patch repair case is stated in mm, MPa and N/mm, so nothing is converted")
     parent, steps, adhesive = case["parent"], case["steps"], case["adhesive"]
     t, layup = parent["ply_thickness"], parent["layup"]
-    n, per, length, eta = steps["count"], steps.get("plies", 1), steps["length"], adhesive["thickness"]
+    n, per, eta = steps["count"], steps.get("plies", 1), adhesive["thickness"]
+    ledges = list(steps["length"]) if isinstance(steps["length"], list) else [steps["length"]] * (n - 1)  # from the widest step inward
     cover = case.get("cover", {"layup": [], "overlap": 0.0})
+    own = "E1" in cover  # the cover plies' own typed material
+    tc = cover["ply_thickness"] if own else t
     removed = n * per
     through = removed == len(layup)
     patch = case.get("patch", {}).get("layup", layup[len(layup) - removed:])  # deepest first
-    if any(angle not in (0, 90) for angle in layup + patch + cover["layup"]) or "library" in parent or set(case.get("patch", {})) - {"layup"}:
-        raise ValueError("this closed form takes one typed material in plies at 0 and 90 degrees")
+    if any(angle not in (0, 90) for angle in layup + patch + cover["layup"]) or "library" in parent or "library" in cover or set(case.get("patch", {})) - {"layup"}:
+        raise ValueError("this closed form takes typed materials in plies at 0 and 90 degrees, the patch's the laminate's")
     g, h, edge = per * t, len(layup) * t, case["panel"]["length"] / 2
-    radius = [case["damage"]["diameter"] / 2 + (n - j) * length for j in range(1, n + 1)]  # step 1 first
+    radius = [case["damage"]["diameter"] / 2 + sum(ledges[j - 1:]) for j in range(1, n + 1)]  # step 1 first
     reach = radius[0] + cover["overlap"]
     cavity = sum(r * g for r in radius)
     patch_area = sum((r - eta) * g for r in radius)
@@ -501,28 +506,30 @@ def stepped_patch_repair(case: dict) -> dict:
     patch_volume = sum(ring(0.0, r - eta, g) for r in radius)
     answer = {
         "cut_radii": radius,
-        "areas": [edge * h - cavity, cavity + proud + above - patch_area - empty, patch_area, reach * len(cover["layup"]) * t],
+        "areas": [edge * h - cavity, cavity + proud + above - patch_area - empty, patch_area, reach * len(cover["layup"]) * tc],
         "volumes": [panel * h - sum(ring(0.0, r, g) for r in radius),
                     sum(ring(0.0, r, g) for r in radius) + ring(0.0, radius[0] - eta, eta) - patch_volume
                     + (ring(radius[0] - eta, reach, eta) if cover["layup"] else 0.0) - (ring(0.0, radius[-1] - eta, eta) if through else 0.0),
-                    patch_volume, ring(0.0, reach, len(cover["layup"]) * t)],
-        "bond_on_laminate": [(n - 1) * length + (0.0 if through else radius[-1]) + cover["overlap"], n * g],
+                    patch_volume, ring(0.0, reach, len(cover["layup"]) * tc)],
+        "bond_on_laminate": [sum(ledges) + (0.0 if through else radius[-1]) + cover["overlap"], n * g],
     }
 
     q = q_on_axis(parent["E1"], parent["E2"], parent["G12"], parent["nu12"])
+    qc = q_on_axis(cover["E1"], cover["E2"], cover["G12"], cover["nu12"]) if own else q
 
-    def stretching(angles: list) -> tuple[float, float, float]:
+    def stretching(angles: list, q=q, t=t) -> np.ndarray:
         zeros, nineties = angles.count(0), angles.count(90)
-        return (zeros * q[0, 0] + nineties * q[1, 1]) * t, (zeros + nineties) * q[0, 1] * t, (zeros * q[1, 1] + nineties * q[0, 0]) * t
+        return np.array([(zeros * q[0, 0] + nineties * q[1, 1]) * t, (zeros + nineties) * q[0, 1] * t, (zeros * q[1, 1] + nineties * q[0, 0]) * t])
 
     rows = []
-    stretches = ([(cover["overlap"], 0)] if cover["layup"] else []) + [(length, j) for j in range(1, n)] + ([] if through else [(radius[-1], n)])
+    stretches = ([(cover["overlap"], 0)] if cover["layup"] else []) + [(ledges[j - 1], j) for j in range(1, n)] + ([] if through else [(radius[-1], n)])
     for stretch, groups in stretches:
-        over = patch[(n - groups) * per:] + cover["layup"]
+        mine = patch[(n - groups) * per:]
         under = layup[:len(layup) - groups * per]
-        (a11o, a12o, a22o), (a11i, a12i, a22i) = stretching(over), stretching(under)
+        (a11o, a12o, a22o), (a11i, a12i, a22i) = stretching(mine) + stretching(cover["layup"], qc, tc), stretching(under)
         nu = (a12o + a12i) / (a22o + a22i)
-        rows.append({"length": stretch, "outer_thickness": len(over) * t, "outer_modulus": (a11o - nu * a12o) / (len(over) * t),
+        thick = len(mine) * t + len(cover["layup"]) * tc
+        rows.append({"length": stretch, "outer_thickness": thick, "outer_modulus": (a11o - nu * a12o) / thick,
                      "inner_thickness": len(under) * t, "inner_modulus": (a11i - nu * a12i) / (len(under) * t)})
     lap = stepped_lap({"units": case["units"], "adhesive": adhesive, "steps": rows, "applied": case["applied"], "symmetric_end": not through})
     answer["step_stiffnesses"] = [[row["outer_modulus"] * row["outer_thickness"], row["inner_modulus"] * row["inner_thickness"]] for row in rows]
@@ -666,6 +673,7 @@ LAP_CASES = {
 PATCH_REPAIR_CASES = {
     "constructed-cross-ply-patch-with-a-cover-ply": stepped_patch_repair,
     "constructed-cross-ply-patch-through-every-ply": stepped_patch_repair,
+    "constructed-cross-ply-patch-of-unequal-steps-under-a-thinner-sheet": stepped_patch_repair,
     "constructed-external-strip-patch-of-another-material": external_patch_repair,
     "constructed-external-round-patch-of-the-laminates-ply": external_patch_repair,
 }

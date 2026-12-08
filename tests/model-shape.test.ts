@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { modelFileAnswer } from "../lib/model-file";
-import { modelDownloadsOffered, readShapeParts, savedLine, shapePartLines, STEP_FILE, STEP_FILE_NOTE, STEP_FILE_NOTE_ALONE, STEP_FILE_NOTE_ONE_MATERIAL, stepFileNote, type ShapeParts } from "../lib/model-shape";
-import { MODEL_FILE_LABELS, modelFile, StudioError } from "../lib/studio-api";
+import { modelDownloadsOffered, readShapeParts, savedLine, settledLine, shapePartLines, STEP_FILE, STEP_FILE_NOTE, STEP_FILE_NOTE_ALONE, STEP_FILE_NOTE_ONE_MATERIAL, stepFileNote, withSettledRows, type ShapeParts } from "../lib/model-shape";
+import { MODEL_FILE_LABELS, modelFile, StudioError, type HoleStudy } from "../lib/studio-api";
 import { ANALYSIS_UNAVAILABLE, bannedIn } from "../lib/studio-copy";
 
 /** The part table as the API sends it in `X-Anisotropy-Model-Parts`: JSON in ASCII, so the cubed sign travels escaped. These are the
@@ -61,6 +61,16 @@ test("each solid has one line: its name, its layup as the coupon writes it, its 
   assert.deepEqual(shapePartLines(table([{ ply_thickness: 0.0072, thickness: 0.0288 }], "in")), ["Laminate: [0/90]s, 4 plies of 0.0072 in, 0.0288 in thick, IM7-8552."]);
 });
 
+test("a laminate whose plies differ lists each ply's thickness from the bottom (ADR-0046 amendment 10)", () => {
+  const raw = JSON.stringify({ title: "T", units: { length: "mm", volume: "mm³", step: "mm" }, parts: [
+    { name: "Laminate", kind: "laminate", layup: "[0/90/0]", plies: 3, ply_thickness: null, ply_thicknesses: [0.2, 0.6, 0.2], thickness: 1,
+      material: "IM7-8552", volume: 1, in_model: true }] });
+  const read = readShapeParts(raw)!;
+  assert.deepEqual(read.parts[0].ply_thicknesses, [0.2, 0.6, 0.2]);
+  assert.deepEqual(shapePartLines(read), ["Laminate: [0/90/0], 3 plies of 0.2/0.6/0.2 mm from the bottom, 1 mm thick, IM7-8552."]);
+  assert.equal(readShapeParts(raw.replace("[0.2,0.6,0.2]", "[0.2,-1,0.2]"))!.parts[0].ply_thicknesses, undefined); // a list that is not sizes is left out
+});
+
 test("what the page says of a STEP file states where the layup is and stays in the product's words (ADR-0146, ADR-0091)", () => {
   assert.match(STEP_FILE_NOTE, /one solid at its thickness, in millimetres/);
   assert.match(STEP_FILE_NOTE, /holds no plies, so the layup is listed here and in the file's first lines/);
@@ -117,4 +127,39 @@ test("the page asks for the shape as it asks for the other files, and reads the 
   } finally {
     globalThis.fetch = original;
   }
+});
+
+/** A run's hole study as the fields' summary writes it (ADR-0030 amendment 13): it began on the default rows and settled on finer ones. */
+const STUDY: HoleStudy = {
+  settled: true, left: 0.004890842, mark: 0.005, meshes: 7, at_the_limit: true, most: 40000,
+  first: { nodes: 64, rings: 12, elements: 14228 }, rows: { nodes: 256, rings: 49, elements: 39252, growth: 1.0225762 },
+  series: [{ nodes: 176, rings: 32, elements: 26820, factor: 1.0988834 }, { nodes: 256, rings: 49, elements: 39252, factor: 1.0936318 }],
+};
+const OHT = { form_version: "0.10", test: "open-hole tension", width: 36, length: 300, hole_diameter: 6, element_size: 2 };
+
+test("beside a run's answer a solver's file is on the rows round the hole the answer settled on, so it is the mesh the answer came from (ADR-0129 amendment 7)", () => {
+  // the rows left to the default: the run began on the default rows and its files are on the settled ones
+  const settled = withSettledRows(OHT, STUDY);
+  assert.deepEqual(settled.values, { ...OHT, hole_circumferential: 256, hole_radial: 49, hole_growth: 1.0225762 });
+  assert.deepEqual(settled.rows, STUDY.rows);
+  assert.equal(settledLine(STUDY.rows), "Its mesh round the hole is the one the answer settled on: 256 nodes round it, 49 rings.");
+  assert.deepEqual(bannedIn(settledLine(STUDY.rows)), []);
+  // the rows typed as the run began on them: the same, and every other row is left as it was
+  const typed = { ...OHT, hole_circumferential: 64, hole_radial: 12, hole_ring: 2 };
+  assert.deepEqual(withSettledRows(typed, STUDY).values, { ...typed, hole_circumferential: 256, hole_radial: 49, hole_growth: 1.0225762 });
+});
+
+test("a file is the model as it stands wherever the answer shown is not a run's settled one (ADR-0129 amendment 7)", () => {
+  // a live answer, or no answer: the page passes no study
+  assert.deepEqual(withSettledRows(OHT, null), { values: OHT, rows: null });
+  assert.deepEqual(withSettledRows(OHT, undefined), { values: OHT, rows: null });
+  // rows changed since the run: the file is the model as it now stands
+  const changed = { ...OHT, hole_circumferential: 96, hole_radial: 12 };
+  assert.deepEqual(withSettledRows(changed, STUDY), { values: changed, rows: null });
+  assert.deepEqual(withSettledRows({ ...OHT, hole_radial: 18 }, STUDY), { values: { ...OHT, hole_radial: 18 }, rows: null });
+  // a run that settled where it began, and a study written without the rings' growth: nothing to put in
+  const atOnce = { ...STUDY, rows: { ...STUDY.first, growth: 1.0954451 } };
+  assert.deepEqual(withSettledRows(OHT, atOnce), { values: OHT, rows: null });
+  const noGrowth = { ...STUDY, rows: { nodes: 256, rings: 49, elements: 39252 } };
+  assert.deepEqual(withSettledRows(OHT, noGrowth), { values: OHT, rows: null });
 });

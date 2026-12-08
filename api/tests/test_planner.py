@@ -23,10 +23,12 @@ from anisotropy_api.coupon_jobs import CouponJobs, JobBusy
 from anisotropy_api.main import ENQUEUE_HEADER, RUN_ID_HEADER, app, job_recorder
 from anisotropy_api.model_costs import FEATURES
 from anisotropy_api.records import PLAN_STATES, PLANS_UNCOUNTED, AgentPlanRow, ModelCallRow
+from anisotropy_api.schemas import MAX_MESSAGE, PlanRequest
 from anisotropy_api.settings import (ACCESS_AUDIENCE_VARIABLE, ACCESS_TEAM_DOMAIN_VARIABLE, AGENT_REQUESTS_PER_DAY_VARIABLE, DATABASE_VARIABLE,
                                      RECORDING_VARIABLE, AccessSettings, load_settings)
 
 from access_tokens import AUDIENCE, EMAIL, TEAM, key_for, service_token, token
+from schema_limits import assert_within_limits
 from conftest import TEST_URL, needs_test_database
 from memory_store import MemoryStore
 from test_model_costs import answer
@@ -48,6 +50,12 @@ COUPON = {"form": {"test": "unnotched tension", "units": "mm-MPa", "length": "25
                    "ply_2": "90", "symmetric": "yes", "control": "displacement", "value": "1", "filled_by": ""},
           "plate": {"supports": [], "loads": [], "regions": []}}
 ASK = PROPOSED["ask"]  # "clamp the bottom edge, pull the top edge with 2 kN and tell me if it holds"
+
+
+def whole(ask: str) -> str:
+    """`ask` as the start of a problem stated whole, `MAX_MESSAGE` characters long, its last words a mark that the model saw them."""
+    said = ask + "." + " The rest of the message restates the problem in other words, as an engineer stating it whole might." * 80
+    return said[:MAX_MESSAGE - len(" THE END")] + " THE END"
 
 
 def args(**given):
@@ -81,7 +89,8 @@ def with_args(raw: dict, n: int, **changed) -> dict:
 def test_the_model_sees_the_sentence_the_setup_the_rows_and_the_tools_and_no_name_note_or_email():
     view = planner.plan_view(ASK, PLATE)
     assert view["sentence"] == ASK and view["setup"]["regions"][0]["name"] == "Edge-Bottom" and "digest" not in view["setup"]
-    assert [tool["name"] for tool in view["tools"]] == ["hold", "move", "force", "pressure", "free", "unload", "row", "run", "answer"]
+    assert [tool["name"] for tool in view["tools"]] == ["hold", "move", "force", "pressure", "free", "unload", "row", "layup", "run", "answer"]
+    assert view["cases_done"] == []
     keys = [row["key"] for row in view["rows"]]
     assert "width" in keys and "library" in keys and "ply_1" in keys
     assert not {"filled_by", "notes", "date", "test", "units", "name_part", "own_name", "own_source"} & set(keys)
@@ -89,7 +98,13 @@ def test_the_model_sees_the_sentence_the_setup_the_rows_and_the_tools_and_no_nam
     assert "A. Engineer" not in shown and "north site" not in shown and "@" not in shown
     assert "check" not in [tool["name"] for tool in view["tools"]] and "qa" not in [tool["name"] for tool in view["tools"]]
     coupon = planner.plan_view("set the width to 20 mm and run it", COUPON)
-    assert [tool["name"] for tool in coupon["tools"]] == ["row", "run", "answer"]  # a coupon is held and loaded by its test's grips
+    assert [tool["name"] for tool in coupon["tools"]] == ["row", "layup", "run", "answer"]  # a coupon is held and loaded by its test's grips
+
+
+def test_the_schemas_stay_within_what_the_api_compiles_so_no_request_is_refused_for_them():
+    """At most 16 parameters of a union type and 24 optional ones over a schema, or the API refuses every request (`schema_limits`)."""
+    for content in (PLATE, COUPON):
+        assert_within_limits(planner.plan_schema(content))
 
 
 def test_the_schema_names_only_the_tools_regions_and_rows_on_offer():
@@ -99,7 +114,7 @@ def test_the_schema_names_only_the_tools_regions_and_rows_on_offer():
     regions = item["properties"]["args"]["properties"]["region"]["anyOf"][0]["enum"]
     assert regions == ["Edge-Bottom", "Edge-Top", "Edge-Left", "Edge-Right", "Face"]
     assert item["properties"]["args"]["required"] == list(planner.ARGS) and item["properties"]["args"]["additionalProperties"] is False
-    assert schema["required"] == ["steps", "question", "unread"] and schema["additionalProperties"] is False
+    assert schema["required"] == ["cases", "case", "steps", "question", "unread"] and schema["additionalProperties"] is False
     assert "minimum" not in json.dumps(schema) and "maxItems" not in json.dumps(schema)  # structured outputs take neither
     assert planner.plan_schema(COUPON)["properties"]["steps"]["items"]["properties"]["args"]["properties"]["region"] == {"type": "null"}
 
@@ -144,12 +159,11 @@ def test_too_many_steps_are_refused():
     sentence = "hold the bottom edge and the top edge and the left edge and the right edge, free them, run it"
     holds = [step("hold", "hold the bottom edge", region=r, dofs=[1, 2, 3]) for r in ("Edge-Bottom", "Edge-Top", "Edge-Left", "Edge-Right")]
     frees = [step("free", "free them", region=r) for r in ("Edge-Bottom", "Edge-Top", "Edge-Left", "Edge-Right")]
-    ten = plan(*holds, *frees, step("run", "run it"))  # 9 steps, 11 with the check and the QA: kept
-    assert planner.check_plan(ten, sentence, PLATE).reasons == []
-    eleven = plan(*holds, *frees, step("unload", "free them", region="Face"), step("unload", "free them", region="Edge-Top"),
-                  step("run", "run it"))  # 11 steps, 13 with the check and the QA
-    assert planner.check_plan(eleven, sentence, PLATE).reasons == [
-        "the plan has 13 steps with the checks the software adds; a plan has at most 12"]
+    most = plan(*holds, *frees, *holds, *frees, *holds, frees[0], step("run", "run it"))  # 22 steps, 24 with the check and the QA: kept
+    assert planner.check_plan(most, sentence, PLATE).reasons == []
+    more = plan(*holds, *frees, *holds, *frees, *holds, *frees[:2], step("run", "run it"))  # 23 steps, 25 with the check and the QA
+    assert planner.check_plan(more, sentence, PLATE).reasons == [
+        "the plan has 25 steps with the checks the software adds; a plan has at most 24"]
 
 
 def test_the_order_of_a_plan_is_changes_one_run_and_answers():
@@ -169,6 +183,24 @@ def test_the_order_of_a_plan_is_changes_one_run_and_answers():
 def test_a_change_the_tools_refuse_makes_no_plan():
     refused = planner.check_plan(plan(step("free", "clamp the bottom edge", region="Edge-Top"), step("run", "tell me if it holds")), ASK, PLATE)
     assert not refused.ok and refused.reasons[0].startswith("step 1: ") and refused.steps == []
+
+
+def test_a_pressure_is_spread_as_a_sine_only_when_the_sentence_says_so():
+    """A pressure given as a sine over the area is the pressure tool's `distribution` (ADR-0054 amendment 2); the model may not suppose
+    one the sentence does not give."""
+    sentence = "press the face with 1 kPa as p0 sin(pi x / a) sin(pi y / b) and run it"
+    raw = plan(step("pressure", "press the face with 1 kPa", region="Face", value="1", unit="kPa", distribution="sine"), step("run", "run it"))
+    checked = planner.check_plan(raw, sentence, PLATE)
+    assert checked.ok, checked.reasons
+    assert checked.steps[0]["change"] == {"action": "pressure", "region": "Face", "value": "1", "unit": "kPa", "distribution": "sine"}
+    assert checked.steps[0]["line"] == ("Face: pressure of 0.001 MPa at its middle, falling as a double half-sine to nothing on its sides, "
+                                        "pressing down on the plate")
+    plain = "press the face with 1 kPa and run it"
+    assert planner.check_plan(raw, plain, PLATE).reasons == [
+        "step 1: the sentence does not give the pressure as a sine; a pressure is spread that way only when the sentence says so"]
+    assert planner.check_plan(with_args(raw, 1, distribution=None), plain, PLATE).ok
+    assert planner.plan_schema(PLATE)["properties"]["steps"]["items"]["properties"]["args"]["properties"]["distribution"] == {
+        "anyOf": [{"type": "string", "enum": ["uniform", "sine"]}, {"type": "null"}]}
 
 
 def test_a_coupons_size_is_the_geometrys_and_its_material_the_setups():
@@ -230,6 +262,16 @@ def test_a_plan_that_fails_twice_is_refused_with_the_reasons():
     assert made.reason == "step 2: 2000 is not a number the sentence writes; a value is copied as written and the tools convert it"
     gone = planner.make_plan(FakeWriter(bad, None), ASK, PLATE, [])
     assert gone.state == "refused" and "2000" in gone.reason
+
+
+def test_a_problem_stated_whole_is_one_request_and_the_model_sees_all_of_it_on_both_tries():
+    long = whole(ASK)
+    assert len(long) == MAX_MESSAGE and PlanRequest(ask=long).ask == long
+    with pytest.raises(ValueError, match="at most 6000 characters"):
+        PlanRequest(ask=long + "x")
+    writer = FakeWriter(with_args(GOOD, 2, value="2000", unit="N"), GOOD)
+    made = planner.make_plan(writer, long, PLATE, [])
+    assert made.state == "proposed" and [view["sentence"] for view in writer.views] == [long, long]
 
 
 def test_no_model_is_unavailable_and_the_cap_on_calls_says_so():
@@ -441,7 +483,7 @@ def test_an_unknown_region_or_too_many_steps_is_refused_and_a_fixed_plan_is_kept
     scripted(monkeypatch, nowhere, GOOD)
     kept = a_plan(planning.client, project(planning.client)).json()
     assert kept["state"] == "proposed" and kept["steps"] == PROPOSED["steps"]
-    long = plan(*[step("hold", "clamp the bottom edge", region="Edge-Bottom", dofs=[1, 2, 3])] * 10, step("run", "tell me if it holds"))
+    long = plan(*[step("hold", "clamp the bottom edge", region="Edge-Bottom", dofs=[1, 2, 3])] * 22, step("run", "tell me if it holds"))
     scripted(monkeypatch, long, nowhere)
     refused = a_plan(planning.client, project(planning.client)).json()
     assert refused["state"] == "refused" and "Edge-Middle is not a region of this model" in refused["reason"]
@@ -495,7 +537,7 @@ def test_only_a_models_project_is_planned(planning):
     pid = project(planning.client, {"form": {"title": "a laminate"}}, kind="laminate")
     refused = planning.client.post(f"/v1/projects/{pid}/plans", json={"ask": ASK})
     assert refused.status_code == 422 and "no model to plan on" in refused.json()["detail"] and RUN_ID_HEADER in refused.headers
-    for ask in ("", "   ", "x" * 1001):
+    for ask in ("", "   ", "x" * (MAX_MESSAGE + 1)):
         assert planning.client.post(f"/v1/projects/{pid}/plans", json={"ask": ask}).status_code == 422
 
 

@@ -1,0 +1,188 @@
+"""The part agent's question bank (`tests/assistant-questions/part-agent.json`, ADR-0121, ADR-0171) through the planner, with a model
+scripted to answer each question as a good one would. The real-model run asks the bank of the same planner with a real model (its
+`part-plans` reader, ADR-0121 amendment 12); here each question's plan, as the model below writes it, goes through
+`part_planner.make_part_plan` on the part the question names and the setup it says the page holds, with the setup's own check, and must
+come out as the bank's `live.plan` says: its state, its steps' tools in order, the tools it holds and never holds, the walls its steps
+draw and the words of its question or its reason. A question of rules or theory (route `part-reference`, ADR-0127 amendment 1) is answered
+from our pages and never planned: its sections are pinned by `test_theory.py` and `test_assistant_questions.py`. Nothing here calls a model."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from anisotropy_api import part_planner as pp
+from anisotropy_api.main import app
+
+from part_check import PAGES, checker, empty, page_setup, part_map
+from test_part_planner import MATERIAL_ASK, MATERIAL_PLAN, REPAIR_VALUES, plan, step
+from test_planner import scripted
+
+BANK = Path(__file__).resolve().parents[2] / "tests" / "assistant-questions" / "part-agent.json"
+QUESTIONS = json.loads(BANK.read_text(encoding="utf-8"))["questions"]
+PLANNED = [q for q in QUESTIONS if q["route"] == "plan"]
+
+WING_LAYUP = step("layup", "Put IM7/8552 [45/-45/0/90]s on every wall", walls=["all"], material="im7-8552", layup="[45/-45/0/90]s")
+ROOT = step("hold", "clamp the root at y = 0", edges=["end-y-low"], holds="clamped")
+LOWER_SKIN = dict(walls=["W2"], value="0.5", unit="kPa", side="side_a")
+PANEL_LAYUP = step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s")
+HOLE = "repair a 25 mm hole in the lower skin at x = 200 mm, y = 250 mm, z = -10 mm"
+ADHESIVE = "bonded with an adhesive of shear modulus 1000 MPa, 0.1 mm thick, with a shear strength of 30 MPa"
+FLUSH = f"{HOLE} with a flush repair of 4 steps 12.5 mm long"
+POINT = ("Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, push the corner at x = 200 mm, y = 80 mm, z = 0 up with 50 N, tell "
+         "me how far the point (200, 0, 0) mm moves and solve")
+OFF_PLANE = "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0 and push up with 50 N at x = 200 mm, y = 80 mm, z = 5 mm"
+
+# What a good model answers for each question of the bank (none where the server answers before any model is asked).
+ANSWERS: dict[str, dict | None] = {
+    "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side and run "
+    "the static check": plan(WING_LAYUP, ROOT, step("pressure", "put 0.5 kPa on the lower skin pushing on its outer side", **LOWER_SKIN),
+                             step("solve", "run the static check")),
+    "Put IM7/8552 [45/-45/0/90]s on evry wall, clamp the root at y = 0 and run the static chek":
+        plan(step("layup", "Put IM7/8552 [45/-45/0/90]s on evry wall", walls=["all"], material="im7-8552", layup="[45/-45/0/90]s"), ROOT,
+             step("solve", "run the static chek")),
+    "clamp the root and solve": None,
+    "make the skins a bit thicker": plan(question="What layup should the skins have?",
+                                         unread=[{"quote": "make the skins a bit thicker", "reason": "no_value"}]),
+    "can you design the layup for this wing?": plan(step("design", "design the layup for this wing", walls=["all"]), service="layup_design"),
+    "can it repair a dent in the upper skin": plan(step("repair", "can it repair a dent in the upper skin", walls=["W1"]), service="repair"),
+    "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin on its outer side, solve and tell "
+    "me which wall has the lowest strength ratio": plan(WING_LAYUP, ROOT, step("pressure", "put 0.5 kPa on the lower skin on its outer side",
+                                                                               **LOWER_SKIN),
+                                                        step("solve", "solve"),
+                                                        step("answer", "tell me which wall has the lowest strength ratio",
+                                                             question="Which wall has the lowest strength ratio?")),
+    "clamp the root at y = 0 and push the tip up with 1 kN": plan(ROOT, step("force", "push the tip up with 1 kN", edges=["end-y-high"], value="1",
+                                                                             unit="kN", direction="+z"), service=None),
+    "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0 and pull the end at x = 200 with 450 lbf, then solve":
+        plan(PANEL_LAYUP, step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("force", "pull the end at x = 200 with 450 lbf", edges=["end-x-high"], value="450", unit="lbf", direction="+x"),
+             step("solve", "then solve")),
+    "Encastre the end at x = 0 and apply 2 kN along +x at the end at x = 200":
+        plan(step("hold", "Encastre the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("force", "apply 2 kN along +x at the end at x = 200", edges=["end-x-high"], value="2", unit="kN", direction="+x"), service=None),
+    "put 3 psi on W1 pushing on side A": plan(step("pressure", "put 3 psi on W1 pushing on side A", walls=["W1"], value="3", unit="psi",
+                                                   side="side_a"), service=None),
+    # a point force and points read (ADR-0171 amendment 3): each coordinate copied as the sentence writes it, with its unit
+    POINT: plan(PANEL_LAYUP, step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+                step("point_force", "push the corner at x = 200 mm, y = 80 mm, z = 0 up with 50 N", walls=["W1"], at=["200 mm", "80 mm", "0"],
+                     value="50", unit="N", direction="+z"),
+                step("probe", "tell me how far the point (200, 0, 0) mm moves", walls=["W1"], at=["200 mm", "0 mm", "0 mm"]),
+                step("solve", "solve")),
+    "how far does the point (7.874, 1.5, 0) in move": plan(step("probe", "how far does the point (7.874, 1.5, 0) in move", walls=["W1"],
+                                                                at=["7.874 in", "1.5 in", "0 in"]),
+                                                           step("solve", "how far does the point (7.874, 1.5, 0) in move")),
+    OFF_PLANE: plan(PANEL_LAYUP, step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+                    step("point_force", "push up with 50 N at x = 200 mm, y = 80 mm, z = 5 mm", walls=["W1"], at=["200 mm", "80 mm", "5 mm"],
+                         value="50", unit="N", direction="+z")),
+    # a ply material stated by its constants (ADR-0171 amendment 4): each value copied with its label, the layup of it after
+    MATERIAL_ASK: MATERIAL_PLAN,
+    "use a tape with E1 = 150 GPa and E2 = 9 GPa on all the walls": plan(
+        question="What are the tape's G12 and nu12, and what layup and thickness should the walls have?",
+        unread=[{"quote": "use a tape with E1 = 150 GPa and E2 = 9 GPa on all the walls", "reason": "no_value"}]),
+    "use Tsai-Hill": plan(step("criterion", "use Tsai-Hill", criterion="tsai_hill"), service=None),
+    "what's the weather tomorrow": plan(service=None, unread=[{"quote": "what's the weather tomorrow", "reason": "not_offered"}]),
+    "use Tsai-Hill and solve it again": plan(step("criterion", "use Tsai-Hill", criterion="tsai_hill"), step("solve", "solve it again")),
+    "lay up the upper skin with IM7/8552 [0/90]2s": plan(step("layup", "lay up the upper skin with IM7/8552 [0/90]2s", walls=["W1"],
+                                                           material="im7-8552", layup="[0/90]2s"), service=None),
+    "solve it": plan(step("solve", "solve it")),
+    "design the skins and spars to a strength ratio of at least 1.5 with at most 32 plies":
+        plan(step("design", "design the skins and spars to a strength ratio of at least 1.5 with at most 32 plies", walls=["W1", "W2", "W3", "W4"],
+                  target="1.5", most_plies="32"), service="layup_design"),
+    "desing the layup for a safety factor of 1.5, max 24 plies":
+        plan(step("design", "desing the layup for a safety factor of 1.5, max 24 plies", most_plies="24"), service="layup_design"),
+    "design the skins to a strength ratio of 2 with at most 32 plies":
+        plan(step("design", "design the skins to a strength ratio of 2 with at most 32 plies", walls=["W1", "W2"], target="2", most_plies="32"),
+             service="layup_design"),
+    "make it as light as possible": plan(step("design", "make it as light as possible"), service="layup_design"),
+    "design the layup to a strength ratio of 12 with no more than 16 plies, only 0 and 45 degree plies, and tell me which layup it chose":
+        plan(step("design", "design the layup to a strength ratio of 12 with no more than 16 plies, only 0 and 45 degree plies", target="12",
+                  most_plies="16", angles=["0", "45"]),
+             step("answer", "tell me which layup it chose", question="Which layup did it choose?"), service="layup_design"),
+    # the repair (ADR-0176): a good model copies each value the sentence writes, by what it is, and plans an answer for no verdict
+    f"Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side, and {FLUSH}, "
+    f"{ADHESIVE}": plan(WING_LAYUP, ROOT, step("pressure", "put 0.5 kPa on the lower skin pushing on its outer side", **LOWER_SKIN),
+                        step("repair", f"{FLUSH}, {ADHESIVE}", walls=["W2"], quantities=REPAIR_VALUES), service="repair"),
+    FLUSH: plan(step("repair", FLUSH, walls=["W2"], quantities=[v for v in REPAIR_VALUES if v["what"] in ("damage", "at", "steps", "step_length")]),
+                service="repair"),
+    f"{HOLE} with 4 steps 12.5 mm long, {ADHESIVE}; is the repair strong enough, and what is its margin?":
+        plan(step("repair", f"{HOLE} with 4 steps 12.5 mm long, {ADHESIVE}", walls=["W2"], quantities=REPAIR_VALUES),
+             step("answer", "is the repair strong enough", question="Is the repair strong enough?"), service="repair"),
+    f"{FLUSH.replace('lower skin', 'lower skin from the inside')}, {ADHESIVE}":
+        plan(step("repair", f"{FLUSH.replace('lower skin', 'lower skin from the inside')}, {ADHESIVE}", walls=["W2"], side="side_b",
+                  quantities=REPAIR_VALUES), service="repair"),
+    f"repair a 25 mm hole at the lower skin's weakest place with a flush repair of 4 steps 12.5 mm long, {ADHESIVE}":
+        plan(step("repair", f"repair a 25 mm hole at the lower skin's weakest place with a flush repair of 4 steps 12.5 mm long, {ADHESIVE}",
+                  walls=["W2"], quantities=[{"what": "at", "text": "the lower skin's weakest place"}]), service="repair"),
+    "IM7/8552 [45/-45/0/90]s on every wall, clamp the end at x = 0, 200 N in -z on the other end, solve":
+        plan(step("layup", "IM7/8552 [45/-45/0/90]s on every wall", walls=["all"], material="im7-8552", layup="[45/-45/0/90]s"),
+             step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("force", "200 N in -z on the other end", edges=["end-x-high"], value="200", unit="N", direction="-z"),
+             step("solve", "solve")),
+    # a question back names the end by where the file puts it (ADR-0171 amendment 2): 200 here is the sentence's too, mm the file's
+    "clamp the end at x = 0 and put 200 N down on the end at x = 200":
+        plan(question="Which way is down for the 200 N on the end at x = 200 mm: -y or -z?", service=None),
+    # a simple support is its own hold, never a pin (ADR-0169 amendment 8)
+    "Lay up IM7/8552 [0/90]2s on all walls, simply support the ends at x = 0 and x = 200, press the panel with 2 kPa on its side A and solve":
+        plan(PANEL_LAYUP, step("hold", "simply support the ends at x = 0 and x = 200", edges=["end-x-low", "end-x-high"], holds="simply supported"),
+             step("pressure", "press the panel with 2 kPa on its side A", walls=["W1"], value="2", unit="kPa", side="side_a"),
+             step("solve", "solve")),
+    "simple supports on all 4 edges": plan(step("hold", "simple supports on all 4 edges", edges=["free-W1"], holds="simply supported"),
+                                           service=None),
+    # a panel with one round hole (ADR-0171 amendment 6): its hole asked of, it is opened as the open-hole coupon, the rest left to the
+    # coupon's assistant; a static check that asks nothing of the hole is planned on the part as before
+    "Pull this panel along its length to 50 MPa and give me the stress concentration factor at the hole":
+        plan(step("coupon", "Pull this panel along its length"), service=None),
+    "whats the peak hoop stress round the hole if i pull it 20 kN along x": plan(step("coupon", "pull it 20 kN along x", direction="+x"), service=None),
+    "IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, 2 kN along x on the other end, solve":
+        plan(step("layup", "IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("force", "2 kN along x on the other end", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
+             step("solve", "solve")),
+}
+
+
+def test_every_question_of_the_bank_has_its_answer_here_and_names_a_part_of_the_fixtures():
+    assert [q["ask"] for q in PLANNED] == list(ANSWERS)
+    assert all(q["page"] == "part" and (q["live"]["plan"] and q["live"]["judge"]) for q in PLANNED)
+    for q in QUESTIONS:  # every other question is answered from our pages, with the sections it finds, and goes to no planner
+        if q["route"] != "plan":
+            assert q["route"] == "part-reference" and q["answer"]["kind"] == "reference" and q["sections"] and "live" not in q, q["ask"]
+    assert {q["part"] for q in QUESTIONS} == {"product-wing", "skin-panel-surface", "open-hole-panel-surface"}
+    for q in QUESTIONS:  # a setup named is one a plan's approval left on that same part
+        if "setup" in q:
+            page = json.loads((PAGES / f"{q['setup']}.json").read_text(encoding="utf-8"))
+            assert page["read"]["map"] == part_map(q["part"]), q["ask"]
+
+
+@pytest.mark.parametrize("question", PLANNED, ids=[q["ask"][:60] for q in PLANNED])
+def test_each_question_is_planned_as_its_bank_says(question, monkeypatch):
+    answer = ANSWERS[question["ask"]]
+    monkeypatch.setattr(app.state, "assistant", None, raising=False)  # the app has not started here: `scripted` sets it
+    model = scripted(monkeypatch, *([answer, answer] if answer is not None else []))
+    offer = pp.read_offer(part_map(question["part"]), page_setup(question["setup"]) if "setup" in question else empty())
+    made = pp.make_part_plan(app.state.assistant, question["ask"], offer, checker, [])
+    want = question["live"]["plan"]
+    states = want["state"] if isinstance(want["state"], list) else [want["state"]]
+    assert made.state in states, (made.state, made.reason, made.question)
+    tools = [s["tool"] for s in made.steps]
+    if "tools" in want and made.state == "proposed":
+        assert tools == want["tools"]
+    for tool in want.get("has", []):
+        assert tool in tools
+    for tool in want.get("never", []):
+        assert tool not in tools
+    drawn = {wall for s in made.steps for wall in s.get("regions") or []}
+    assert set(want.get("regions", [])) <= drawn
+    words = f"{made.reason or ''}\n{made.question or ''}".lower()
+    assert [w for w in want.get("says", []) if w.lower() not in words] == []
+    if answer is None:
+        assert model.asked == [], "the server answers before any model is asked"
+    elif made.state == "refused" and want.get("says"):
+        # a point the sentence writes off its wall is the sentence's own: asked once more with the check's words, a good model writes it
+        # again, and the plan is refused in those words
+        assert len(model.asked) == 2, "refused in the setup check's words after the one more try"
+    if made.state == "proposed":
+        assert all(s["state"] == "planned" for s in made.steps) and len(made.steps) <= 12

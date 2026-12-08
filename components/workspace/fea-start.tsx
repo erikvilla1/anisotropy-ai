@@ -1,17 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowUp, Boxes, MessagesSquare, Plus } from "lucide-react";
 import { putHandoff, takeHandoff } from "@/lib/handoff";
 import { MODEL_TREE } from "@/lib/model-tree";
-import { answerGeneral, StudioError, type GeneralAnswer } from "@/lib/studio-api";
+import { MAX_MESSAGE, answerGeneral, StudioError, type GeneralAnswer } from "@/lib/studio-api";
 import { generalLines } from "@/lib/result-why";
 import { applyMessage } from "@/lib/studio-chat";
 import { blankForm } from "@/lib/studio-form";
-import { readRepair, routeStart, saysMore, TARGET_TITLES, type WorkTarget } from "@/lib/work-intent";
+import { carriedTo, readJoint, readRepair, routeStart, TARGET_TITLES, type WorkTarget } from "@/lib/work-intent";
 import { privateAnswerOnStart } from "@/lib/chat-private";
-import { ASKED_KINDS, FEA_KINDS, feaKind, REPAIR_HREF, type FeaKind } from "@/lib/workspaces";
+import { ASKED_KINDS, FEA_KINDS, feaKind, JOINT_HREF, PART_ENTRY, PART_HREF, REPAIR_HREF, SAID_KINDS, type FeaKind } from "@/lib/workspaces";
 import { tabStorage, useProject } from "@/components/studio/project-context";
 import { goTo } from "./go-to";
 
@@ -21,14 +22,17 @@ const couponReads = (text: string): boolean => applyMessage({ ...blankForm(), da
 /** Sets the open FEA project up for a kind of work in place (ADR-0124): its name and history stay, the kind's own chat takes over with
  * the message that set it up at its head, and the message itself when it says more than the kind. A wing is a project of its own kind
  * (ADR-0122): it opens on its own page under FEA, this blank project left as it was (ADR-0118 amendment 1). A patch repair opens on
- * its own page too, with the repair this browser holds or the example (ADR-0135). */
+ * its own page too, with the repair this browser holds or the example (ADR-0135), and a bonded joint with its sentence (ADR-0184). */
 function useSetUp() {
   const { setAnalysis } = useProject();
   const router = useRouter();
   return useCallback((kind: FeaKind["id"], said: string) => {
-    if (kind === "wing") { goTo("wing", {}, router.push); return; }
-    if (kind === "repair") { router.push(REPAIR_HREF); return; }
-    putHandoff(tabStorage(), { setUp: said, prompt: saysMore(said, couponReads) ? said : "" });
+    // the message goes with it to the page it opens, whichever kind (ADR-0124 amendment 1); a bonded joint has its own page (ADR-0184),
+    // whose assistant plans the sentence when it says more than the kind
+    if (kind === "wing") { goTo("wing", carriedTo("wing", said), router.push); return; }
+    if (kind === "repair") { putHandoff(tabStorage(), carriedTo("repair", said)); router.push(REPAIR_HREF); return; }
+    if (kind === "joint") { putHandoff(tabStorage(), carriedTo("joint", said)); router.push(JOINT_HREF); return; }
+    putHandoff(tabStorage(), carriedTo("coupon", said, couponReads));
     setAnalysis(kind);
   }, [setAnalysis, router]);
 }
@@ -54,9 +58,11 @@ export function FeaStartRail() {
             </button>
           ))}
         </div>
-        {imports && apiBaseUrl ? (
-          <div className="studio-buttons"><button type="button" className="studio-text-button" onClick={imported.show} data-testid="import-open">Import a model</button></div>
-        ) : null}
+        <div className="studio-buttons">
+          {imports && apiBaseUrl ? <button type="button" className="studio-text-button" onClick={imported.show} data-testid="import-open">Import a model</button> : null}
+          {/* any part as a STEP file, on the part's page (ADR-0172) */}
+          <Link href={PART_HREF} className="studio-text-button" data-testid="part-open">{PART_ENTRY}</Link>
+        </div>
       </fieldset>
       <p className="ws-tree-caption">Model tree</p>
       <ol className="ws-tree-blank" data-testid="fea-start-tree" aria-label="Model tree, empty">
@@ -115,13 +121,14 @@ export function FeaStartChat() {
         <div className="chat-chips">{offer("coupon")}{offer("wing")}</div></> });
   }
 
-  /** The repair's page, offered under an answer to a question that names a patch repair: it has no chat to answer it yet (ADR-0135). */
-  const offerRepair = () => (
-    <button type="button" key="repair" data-testid="fea-start-offer" data-target="repair" onClick={() => setUp("repair", feaKind("repair").title)}><Plus size={14} /> Open {feaKind("repair").title}</button>
+  /** A page of its own, offered under an answer to a question that names a patch repair or a bonded joint: the model reading the question
+   * is not taught either (ADR-0135, ADR-0184). */
+  const offerPage = (kind: "repair" | "joint") => (
+    <button type="button" key={kind} data-testid="fea-start-offer" data-target={kind} onClick={() => setUp(kind, feaKind(kind).title)}><Plus size={14} /> Open {feaKind(kind).title}</button>
   );
 
   async function ask(text: string, named: WorkTarget | null) {
-    const repair = readRepair(text) === "about";
+    const page = readRepair(text) === "about" ? "repair" : readJoint(text) === "about" ? "joint" : null;
     if (!apiBaseUrl) {
       add({ role: "assistant", title: "Answers are not available on this page", testId: "fea-start-answer",
         body: <><p>Questions are answered by the analysis service, which this page cannot reach. You can still set up a model.</p>
@@ -146,7 +153,7 @@ export function FeaStartChat() {
         {prose.length ? prose.map((line, i) => <p key={i}>{line}</p>)
           : sources.length ? <p>Our theory pages hold this. Read:</p> : <p>Our theory pages do not cover that yet.</p>}
         {sources.length ? <ul className="chat-understood" data-testid="fea-start-sources">{sources.map((s) => <li key={s}>{s}</li>)}</ul> : null}
-        {offered || repair ? <div className="chat-chips">{offered ? offer(offered) : null}{repair ? offerRepair() : null}</div> : null}
+        {offered || page ? <div className="chat-chips">{offered ? offer(offered) : null}{page ? offerPage(page) : null}</div> : null}
       </div>
     ) });
   }
@@ -166,7 +173,7 @@ export function FeaStartChat() {
       }
       case "set-up": setUp(routed.kind, text); return;
       case "not-here": notHereYet(); return;
-      case "open": goTo(routed.target, { prompt: saysMore(text) ? text : "" }, router.push); return; // nothing here is work yet: it opens at once
+      case "open": goTo(routed.target, carriedTo(routed.target, text), router.push); return; // nothing here is work yet: it opens at once
       case "general": void ask(text, routed.named); return;
     }
   }
@@ -179,7 +186,7 @@ export function FeaStartChat() {
     add({ role: "assistant", title: "What do you want to analyse?", testId: "fea-start-intro", body: (
       <><p>Ask anything about finite element analysis of composites, or tell me what to set up, e.g. “I want to test some coupons”.</p>
         <div className="chat-chips">
-          {FEA_KINDS.map((kind) => <button type="button" key={kind.id} data-testid="fea-start-chip" onClick={() => send(`Set up a ${feaKind(kind.id).title.toLowerCase()}`)}><Plus size={14} /> {kind.title}</button>)}
+          {SAID_KINDS.map((kind) => <button type="button" key={kind.id} data-testid="fea-start-chip" onClick={() => send(`Set up a ${feaKind(kind.id).title.toLowerCase()}`)}><Plus size={14} /> {kind.title}</button>)}
           {QUESTIONS.map((q) => <button type="button" key={q} onClick={() => send(q)}>{q}</button>)}
         </div></>
     ) });
@@ -204,7 +211,7 @@ export function FeaStartChat() {
         {asking ? <div className="chat-assistant"><span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span><div><p className="chat-typing" data-testid="fea-start-reading">Reading your question…</p></div></div> : null}
       </div>
       <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
-        <textarea aria-label="Message the FEA assistant" rows={2} maxLength={2000} value={input} onChange={(e) => setInput(e.target.value)}
+        <textarea aria-label="Message the FEA assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
           placeholder="Ask about FEA, or say what to analyse, e.g. “I want to test some coupons”"
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
         <div className="composer-footer">

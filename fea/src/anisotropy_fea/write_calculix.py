@@ -60,7 +60,7 @@ def grip_travel(model: FEModel, reference_set: str, dof: int) -> float:
 
 def tied_grips(model: FEModel) -> tuple[TiedGrip, ...]:
     """The model's couplings as CalculiX can take them: a reference point held in every dof but the one its force acts along. CalculiX
-    expands a composite shell into one brick per ply, holds or moves a shell node through all of them, and ties one (*EQUATION,
+    expands a composite shell into one brick through all its plies, holds or moves a shell node through it, and ties one (*EQUATION,
     *RIGID BODY) by its two faces alone, which leaves the plies between free to lag at the tab line (seen on CalculiX 2.21, 2026-11-17).
     So the grip is written held node by node and moved by the travel our kernel finds for the force: the same grip a displacement
     states, and CalculiX's reaction says what it carries there. A reference point that is moved, turned or free in a second dof is
@@ -214,7 +214,11 @@ def write_calculix(model: FEModel, units: str | None = None, el_print_coord: boo
     if model.pressures:
         out.append("** A CalculiX shell pressure is positive along the element normal (fea/checks/calculix-conventions.toml). The spec's pressure is positive against it, pressing on the top face, so it is written here with the opposite sign.")
         out.append("*DLOAD")
-        out += [f"{pressure.elset}, P, {number(-stress(pressure.value))}" for pressure in model.pressures]
+        for pressure in model.pressures:
+            if pressure.varies:  # each element its own value: the distribution's mean over it (ADR-0054 amendment 2)
+                out += [f"{e + 1}, P, {number(-stress(v))}" for e, v in zip(pressure.elements, pressure.values)]
+            else:
+                out.append(f"{pressure.elset}, P, {number(-stress(pressure.value))}")
     requests = spec.output.calculix
     if requests.node_print:
         for grip in model.support_sets:

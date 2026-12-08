@@ -1,6 +1,6 @@
 # ADR-0067: We build on open-source solvers instead of replacing them: our kernel stays the fast path for flat linear laminates, new physics comes from CalculiX, and our composite layer reads either solver's results
 
-- Status: Accepted
+- Status: Accepted; a part's walls solved on our own shell set in space, the new element type its decision 1 asks a record for, by [ADR-0182](ADR-0182-a-parts-walls-are-solved-on-our-own-shell-set-in-each-elements-axes-six-freedoms-a-node-the-drilling-rotation-tied-by-a-penalty-so-curved-and-joined-walls-keep-laminate-theory.md) (proposed)
 - Date: 2026-11-09
 - Decided by: Founder, 2026-11-09 ("I thought using opensource models was the plan to grow our platform it is not somethin we are trying to replace but more build upon"; then, on the recommendation below, "yes please write it up") | Drafted by: Claude Code
 - Related: ADR-0001 (the engine computes every number), ADR-0029 (our own membrane kernel; option 2 was CalculiX), ADR-0030 (CalculiX as the reference solver, amendment 5 on the SPOOLES bound), ADR-0053 (the flat MITC4 shell), ADR-0062 (a solver-independent project), ADR-0066 (results compared in the ply axes; amendment 1, no Abaqus column), risks R-17 and R-19

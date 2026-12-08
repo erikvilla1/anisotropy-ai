@@ -1,0 +1,271 @@
+{
+ "schema": "anisotropy.part-tool-list.v1",
+ "about": "The part agent's tools, each defined once. `input` is what a model gives; `body` makes the route's JSON body from it, key by key: from (an argument as given), file (the file at an argument's path, read on the caller's machine and sent as base64), held (what the caller keeps under the part_id read_part answered: the part's map, or its file sent as base64), value (a fixed value). A {name} in a route is the argument of that name.",
+ "tools": [
+  {
+   "name": "read_part",
+   "words": "Read a part from its STEP file on this machine into its part map (its bodies, its thin walls with their thickness, shape, size, edges and holes, how the walls join, and what could not be read), and keep it under a part_id that the other part tools take in place of the file and the map.",
+   "kind": "reads",
+   "service": null,
+   "method": "POST",
+   "route": "/v1/part-maps",
+   "input": {
+    "type": "object",
+    "properties": {
+     "step_path": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096,
+      "description": "The part's STEP file (.step or .stp) on this machine, by its full path. It is read here and sent to be read; its contents are never returned"
+     }
+    },
+    "required": [
+     "step_path"
+    ]
+   },
+   "body": {
+    "file_base64": {
+     "file": "step_path",
+     "suffixes": [
+      ".step",
+      ".stp"
+     ],
+     "most_bytes": 5000000
+    }
+   }
+  },
+  {
+   "name": "check_part_setup",
+   "words": "Check a setup stated on a part that read_part read, without solving it: ready, or incomplete with every problem named where it is, with each region's thickness, in-plane stiffness and mass per area and each wall's mass.",
+   "kind": "checks",
+   "service": null,
+   "method": "POST",
+   "route": "/v1/part-setups",
+   "input": {
+    "type": "object",
+    "properties": {
+     "part_id": {
+      "type": "string",
+      "pattern": "^p[1-9][0-9]{0,5}$",
+      "description": "The part_id read_part returned for the part, such as p1"
+     },
+     "setup": {
+      "type": "object",
+      "description": "The setup stated on the part's map, with the ids read_part's map gives (walls W1, W2, ...; an edge by its wall and its own id), and only what the engineer stated: {\"schema\": \"anisotropy.part-setup.v1\", \"regions\": [{\"id\": \"R1\", \"walls\": [\"W1\", ...], \"plies\": [{\"material\": a library material's id such as im7-8552, or the id of one of the setup's own materials, \"angle_degrees\": from -90 to 90, \"thickness_mm\": the ply's thickness}, ... listed from side A to side B], \"zero_degrees\": [x, y, z], the direction 0 degrees points along, in the part's axes}], \"materials\": [{\"id\": \"M1\", \"name\": ..., \"E1_MPa\": ..., \"E2_MPa\": ..., \"G12_MPa\": ..., \"nu12\": ..., \"strengths_MPa\": {\"F1t\", \"F1c\", \"F2t\", \"F2c\", \"F6\"} or left out, \"density_kg_m3\": optional, \"source\": optional}] only for a ply material the engineer states by its constants (without strengths the solve gives displacements and no strength ratio), \"supports\": [{\"id\": \"S1\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E4\"}], \"holds\": \"clamped\", \"pinned\" or \"simply supported\"}], \"loads\": [{\"id\": \"L1\", \"is\": \"edge force\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E2\"}], \"force_N\": [x, y, z], the total in newtons spread along the edges} or {\"id\": \"L2\", \"is\": \"point force\", \"wall\": \"W1\", \"at_mm\": [x, y, z], a point of that wall, \"force_N\": [x, y, z]} or {\"id\": \"L3\", \"is\": \"pressure\", \"on\": [\"W2\"], \"pressure_kPa\": the pressure in kilopascals, \"pushes_on\": \"side_a\" or \"side_b\"}], \"probes\": [{\"id\": \"P1\", \"wall\": \"W2\", \"at_mm\": [x, y, z], \"name\": optional}] only when the engineer asks how far points move, and \"criterion\": max_stress, max_strain, tsai_hill or tsai_wu only when the engineer names one (maximum stress without it)}. Every wall is in one region; a setup that check_part_setup or a run answered is passed back as it came"
+     }
+    },
+    "required": [
+     "part_id",
+     "setup"
+    ]
+   },
+   "body": {
+    "part_map": {
+     "held": "map",
+     "by": "part_id"
+    },
+    "setup": {
+     "from": "setup"
+    }
+   }
+  },
+  {
+   "name": "solve_part",
+   "words": "Start the static check of a part that read_part read, with a setup that checks ready: one linear static solve of its walls under the loads stated, a run of minutes that answers a job_id to follow with part_job, and once done the largest displacement, the displacement at each probe, each wall's lowest strength ratio and the supports' reactions.",
+   "kind": "starts_run",
+   "service": "static_check",
+   "method": "POST",
+   "route": "/v1/part-solves",
+   "input": {
+    "type": "object",
+    "properties": {
+     "part_id": {
+      "type": "string",
+      "pattern": "^p[1-9][0-9]{0,5}$",
+      "description": "The part_id read_part returned for the part, such as p1"
+     },
+     "setup": {
+      "type": "object",
+      "description": "The setup stated on the part's map, with the ids read_part's map gives (walls W1, W2, ...; an edge by its wall and its own id), and only what the engineer stated: {\"schema\": \"anisotropy.part-setup.v1\", \"regions\": [{\"id\": \"R1\", \"walls\": [\"W1\", ...], \"plies\": [{\"material\": a library material's id such as im7-8552, or the id of one of the setup's own materials, \"angle_degrees\": from -90 to 90, \"thickness_mm\": the ply's thickness}, ... listed from side A to side B], \"zero_degrees\": [x, y, z], the direction 0 degrees points along, in the part's axes}], \"materials\": [{\"id\": \"M1\", \"name\": ..., \"E1_MPa\": ..., \"E2_MPa\": ..., \"G12_MPa\": ..., \"nu12\": ..., \"strengths_MPa\": {\"F1t\", \"F1c\", \"F2t\", \"F2c\", \"F6\"} or left out, \"density_kg_m3\": optional, \"source\": optional}] only for a ply material the engineer states by its constants (without strengths the solve gives displacements and no strength ratio), \"supports\": [{\"id\": \"S1\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E4\"}], \"holds\": \"clamped\", \"pinned\" or \"simply supported\"}], \"loads\": [{\"id\": \"L1\", \"is\": \"edge force\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E2\"}], \"force_N\": [x, y, z], the total in newtons spread along the edges} or {\"id\": \"L2\", \"is\": \"point force\", \"wall\": \"W1\", \"at_mm\": [x, y, z], a point of that wall, \"force_N\": [x, y, z]} or {\"id\": \"L3\", \"is\": \"pressure\", \"on\": [\"W2\"], \"pressure_kPa\": the pressure in kilopascals, \"pushes_on\": \"side_a\" or \"side_b\"}], \"probes\": [{\"id\": \"P1\", \"wall\": \"W2\", \"at_mm\": [x, y, z], \"name\": optional}] only when the engineer asks how far points move, and \"criterion\": max_stress, max_strain, tsai_hill or tsai_wu only when the engineer names one (maximum stress without it)}. Every wall is in one region; a setup that check_part_setup or a run answered is passed back as it came"
+     }
+    },
+    "required": [
+     "part_id",
+     "setup"
+    ]
+   },
+   "body": {
+    "file_base64": {
+     "held": "file",
+     "by": "part_id"
+    },
+    "part_map": {
+     "held": "map",
+     "by": "part_id"
+    },
+    "setup": {
+     "from": "setup"
+    }
+   }
+  },
+  {
+   "name": "design_part_layup",
+   "words": "Start a layup design of a part that read_part read, with a setup that checks ready: the lightest symmetric, balanced stack for each region that reaches the strength ratio stated within the most plies stated, solved again until it settles and checked by a last solve, a run of minutes that answers a job_id to follow with part_job.",
+   "kind": "starts_run",
+   "service": "layup_design",
+   "method": "POST",
+   "route": "/v1/part-designs",
+   "input": {
+    "type": "object",
+    "properties": {
+     "part_id": {
+      "type": "string",
+      "pattern": "^p[1-9][0-9]{0,5}$",
+      "description": "The part_id read_part returned for the part, such as p1"
+     },
+     "setup": {
+      "type": "object",
+      "description": "The setup stated on the part's map, with the ids read_part's map gives (walls W1, W2, ...; an edge by its wall and its own id), and only what the engineer stated: {\"schema\": \"anisotropy.part-setup.v1\", \"regions\": [{\"id\": \"R1\", \"walls\": [\"W1\", ...], \"plies\": [{\"material\": a library material's id such as im7-8552, or the id of one of the setup's own materials, \"angle_degrees\": from -90 to 90, \"thickness_mm\": the ply's thickness}, ... listed from side A to side B], \"zero_degrees\": [x, y, z], the direction 0 degrees points along, in the part's axes}], \"materials\": [{\"id\": \"M1\", \"name\": ..., \"E1_MPa\": ..., \"E2_MPa\": ..., \"G12_MPa\": ..., \"nu12\": ..., \"strengths_MPa\": {\"F1t\", \"F1c\", \"F2t\", \"F2c\", \"F6\"} or left out, \"density_kg_m3\": optional, \"source\": optional}] only for a ply material the engineer states by its constants (without strengths the solve gives displacements and no strength ratio), \"supports\": [{\"id\": \"S1\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E4\"}], \"holds\": \"clamped\", \"pinned\" or \"simply supported\"}], \"loads\": [{\"id\": \"L1\", \"is\": \"edge force\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E2\"}], \"force_N\": [x, y, z], the total in newtons spread along the edges} or {\"id\": \"L2\", \"is\": \"point force\", \"wall\": \"W1\", \"at_mm\": [x, y, z], a point of that wall, \"force_N\": [x, y, z]} or {\"id\": \"L3\", \"is\": \"pressure\", \"on\": [\"W2\"], \"pressure_kPa\": the pressure in kilopascals, \"pushes_on\": \"side_a\" or \"side_b\"}], \"probes\": [{\"id\": \"P1\", \"wall\": \"W2\", \"at_mm\": [x, y, z], \"name\": optional}] only when the engineer asks how far points move, and \"criterion\": max_stress, max_strain, tsai_hill or tsai_wu only when the engineer names one (maximum stress without it)}. Every wall is in one region; a setup that check_part_setup or a run answered is passed back as it came"
+     },
+     "design": {
+      "type": "object",
+      "description": "The design, each value as the engineer stated it, never chosen for them: {\"target_strength_ratio\": the lowest strength ratio every region must reach, from 1 to 100 (a safety factor or a margin is not one: ask), \"most_plies\": the most plies a region may have, a whole number from 2 to 64, \"material\": a library ply material's id such as im7-8552, \"ply_thickness_mm\": its ply's thickness, more than 0 and at most 2, \"angles_degrees\": the angles allowed of 0, 45, -45 and 90 (45 and -45 together), or null for all four, \"regions\": the ids of the setup's regions to design, or null for every region, \"dataset\": null for the library's own}"
+     }
+    },
+    "required": [
+     "part_id",
+     "setup",
+     "design"
+    ]
+   },
+   "body": {
+    "file_base64": {
+     "held": "file",
+     "by": "part_id"
+    },
+    "part_map": {
+     "held": "map",
+     "by": "part_id"
+    },
+    "setup": {
+     "from": "setup"
+    },
+    "design": {
+     "from": "design"
+    }
+   }
+  },
+  {
+   "name": "repair_part_wall",
+   "words": "Start a stepped repair of damage in one wall of a part that read_part read, with a setup that checks ready: one solve of the part finds the wall's largest in-plane load at the repair, and the repair is worked by hand there, giving the load at which its adhesive leaves its elastic range beside that load and never the repair's strength, a run of minutes that answers a job_id to follow with part_job.",
+   "kind": "starts_run",
+   "service": "repair",
+   "method": "POST",
+   "route": "/v1/part-repairs",
+   "input": {
+    "type": "object",
+    "properties": {
+     "part_id": {
+      "type": "string",
+      "pattern": "^p[1-9][0-9]{0,5}$",
+      "description": "The part_id read_part returned for the part, such as p1"
+     },
+     "setup": {
+      "type": "object",
+      "description": "The setup stated on the part's map, with the ids read_part's map gives (walls W1, W2, ...; an edge by its wall and its own id), and only what the engineer stated: {\"schema\": \"anisotropy.part-setup.v1\", \"regions\": [{\"id\": \"R1\", \"walls\": [\"W1\", ...], \"plies\": [{\"material\": a library material's id such as im7-8552, or the id of one of the setup's own materials, \"angle_degrees\": from -90 to 90, \"thickness_mm\": the ply's thickness}, ... listed from side A to side B], \"zero_degrees\": [x, y, z], the direction 0 degrees points along, in the part's axes}], \"materials\": [{\"id\": \"M1\", \"name\": ..., \"E1_MPa\": ..., \"E2_MPa\": ..., \"G12_MPa\": ..., \"nu12\": ..., \"strengths_MPa\": {\"F1t\", \"F1c\", \"F2t\", \"F2c\", \"F6\"} or left out, \"density_kg_m3\": optional, \"source\": optional}] only for a ply material the engineer states by its constants (without strengths the solve gives displacements and no strength ratio), \"supports\": [{\"id\": \"S1\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E4\"}], \"holds\": \"clamped\", \"pinned\" or \"simply supported\"}], \"loads\": [{\"id\": \"L1\", \"is\": \"edge force\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E2\"}], \"force_N\": [x, y, z], the total in newtons spread along the edges} or {\"id\": \"L2\", \"is\": \"point force\", \"wall\": \"W1\", \"at_mm\": [x, y, z], a point of that wall, \"force_N\": [x, y, z]} or {\"id\": \"L3\", \"is\": \"pressure\", \"on\": [\"W2\"], \"pressure_kPa\": the pressure in kilopascals, \"pushes_on\": \"side_a\" or \"side_b\"}], \"probes\": [{\"id\": \"P1\", \"wall\": \"W2\", \"at_mm\": [x, y, z], \"name\": optional}] only when the engineer asks how far points move, and \"criterion\": max_stress, max_strain, tsai_hill or tsai_wu only when the engineer names one (maximum stress without it)}. Every wall is in one region; a setup that check_part_setup or a run answered is passed back as it came"
+     },
+     "repair": {
+      "type": "object",
+      "description": "The repair, each value as the engineer stated it, never chosen for them: {\"wall\": the damaged wall's id, \"at\": {\"point_mm\": [x, y, z]} in the part's axes or {\"lowest_strength_ratio\": true} for the wall's weakest place, \"damage_diameter_mm\": the hole cut out, \"kind\": \"flush\" (stepped into the wall) or \"external\" (a patch bonded on top), \"cut_from\": \"side_a\" or \"side_b\", the side cut from or bonded on, \"steps\": a whole number, \"step_length_mm\": each step's length, \"plies_per_step\": a whole number, 1 when not stated, \"cover\": null or, flush only, {\"angles_degrees\": [...], \"overlap_mm\": ...}, \"patch\": null or, external only, {\"angles_degrees\": [...], \"overlap_mm\": ..., \"shape\": \"round\" or \"strip\"}, \"adhesive\": {\"shear_modulus_MPa\": ..., \"thickness_mm\": ..., \"shear_strength_MPa\": ...}}"
+     }
+    },
+    "required": [
+     "part_id",
+     "setup",
+     "repair"
+    ]
+   },
+   "body": {
+    "file_base64": {
+     "held": "file",
+     "by": "part_id"
+    },
+    "part_map": {
+     "held": "map",
+     "by": "part_id"
+    },
+    "setup": {
+     "from": "setup"
+    },
+    "repair": {
+     "from": "repair"
+    }
+   }
+  },
+  {
+   "name": "part_job",
+   "words": "Follow a run that solve_part, design_part_layup or repair_part_wall started, by its kind and its job_id: queued or running with its stage, then done with its result, failed with the reason, or stopped with what to do.",
+   "kind": "polls",
+   "service": null,
+   "method": "GET",
+   "route": "/v1/part-{kind}s/{job_id}",
+   "input": {
+    "type": "object",
+    "properties": {
+     "kind": {
+      "type": "string",
+      "enum": [
+       "solve",
+       "design",
+       "repair"
+      ],
+      "description": "solve for solve_part's run, design for design_part_layup's, repair for repair_part_wall's"
+     },
+     "job_id": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The job_id the run's start answered"
+     }
+    },
+    "required": [
+     "kind",
+     "job_id"
+    ]
+   },
+   "body": {}
+  },
+  {
+   "name": "search_part_references",
+   "words": "Find the sections of Anisotropy's own pages that a question about a part's model, rules or methods finds, each with its text and its sources (the part's theory, design rules, test methods, allowables and bonded repairs); a section explains and never gives a number about the part.",
+   "kind": "reads",
+   "service": null,
+   "method": "POST",
+   "route": "/v1/workspace/theory-sections",
+   "input": {
+    "type": "object",
+    "properties": {
+     "question": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000,
+      "description": "The engineer's question, in their words"
+     }
+    },
+    "required": [
+     "question"
+    ]
+   },
+   "body": {
+    "question": {
+     "from": "question"
+    },
+    "about": {
+     "value": "part"
+    },
+    "limit": {
+     "value": 3
+    }
+   }
+  }
+ ]
+}

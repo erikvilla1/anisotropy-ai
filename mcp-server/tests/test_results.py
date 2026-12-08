@@ -31,7 +31,7 @@ def test_with_nothing_named_every_ply_and_every_quantity_the_result_holds_comes_
     found = results.values_at(FIELDS, 1)
     assert [row["ply"] for row in found["rows"]] == list(range(1, 9)) and list(found["rows"][0]["values"]) == list(results.COLUMNS)
     assert found["rows"][0]["values"]["Tresca"] == FIELDS["element"]["ply"]["invariants"]["tresca"][0][0]
-    assert results.offer(FIELDS)["quantities"] == list(results.COLUMNS) and results.offer(FIELDS)["element_numbers"] == [1, 250]
+    assert results.offer(FIELDS)["quantities"] == list(results.COLUMNS[:-2]) and results.offer(FIELDS)["element_numbers"] == [1, 250]  # a membrane: no S13, S23
     assert results.offer(FIELDS)["gauge_section"] is True and results.offer(FIELDS)["plies"][3] == {"ply": 4, "angle": 90.0}
 
 
@@ -192,3 +192,23 @@ def test_a_question_about_the_gauge_section_of_a_plate_held_by_its_supports_is_r
     with pytest.raises(results.NotInResult) as refused:
         results.extremes(BENDING, ["S22"], "largest", "gauge")
     assert str(refused.value) == "This model has no gauge section between grips. Ask for the whole model, or name an element."
+
+
+def test_a_shells_shear_through_the_thickness_is_read_as_s13_and_s23_where_the_result_holds_it():
+    """A shell's S13 and S23 on both faces of every ply (ADR-0053 amendment 2), picked out as written; a result solved before them, or a
+    membrane's, does not offer them, reads none beside another quantity, and asked for them alone says why."""
+    import copy
+    shell = copy.deepcopy(BENDING)
+    assert "S13" not in results.offer(shell)["quantities"]
+    plies = len(shell["mesh"]["angles"])
+    shell["element"]["ply"]["transverse_shear_12"] = [[[[0.0, 0.0], [e + 0.5, -(k + 0.25)]] for k in range(plies)]
+                                                      for e in range(len(shell["mesh"]["element_labels"]))]
+    assert results.offer(shell)["quantities"][-2:] == ["S13", "S23"]
+    number = int(results.number_of(shell["mesh"]["element_labels"][2]))
+    rows = results.values_at(shell, number, [1], ["S13", "S23"])["rows"]
+    assert [(r["face"], r["values"]) for r in rows] == [("bottom", {"S13": 0.0, "S23": 0.0}), ("top", {"S13": 2.5, "S23": -0.25})]
+    assert results.values_at(FIELDS, 183, [4], ["S11", "S13"])["rows"][0]["values"]["S13"] is None
+    with pytest.raises(results.NotInResult, match="membrane result"):
+        results.values_at(FIELDS, 183, [4], ["S13"])
+    with pytest.raises(results.NotInResult, match="Run the analysis again"):
+        results.extremes(BENDING, ["S13", "S23"])

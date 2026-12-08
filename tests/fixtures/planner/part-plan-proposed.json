@@ -1,0 +1,199 @@
+{
+ "id": "5d1f2c3a-7777-4888-9999-000000000001",
+ "kind": "part",
+ "project": null,
+ "ask": "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side and run the static check",
+ "state": "proposed",
+ "steps": [
+  {
+   "n": 1,
+   "role": "Setup",
+   "tool": "layup",
+   "line": "Lay up all 9 walls (W1 to W9) with IM7 / 8552 [45/-45/0/90]s: 8 plies of 0.18288 mm (the library's ply) from side A, 0 degrees along the span (y); W5 to W9 stand across it, so each takes its own length",
+   "quote": "Put IM7/8552 [45/-45/0/90]s on every wall",
+   "regions": [
+    "W1",
+    "W2",
+    "W3",
+    "W4",
+    "W5",
+    "W6",
+    "W7",
+    "W8",
+    "W9"
+   ],
+   "change": {
+    "action": "layup",
+    "material": "im7-8552",
+    "thickness_mm": 0.18288,
+    "angles": [
+     45.0,
+     -45.0,
+     0.0,
+     90.0,
+     90.0,
+     0.0,
+     -45.0,
+     45.0
+    ],
+    "regions": [
+     {
+      "walls": [
+       "W1",
+       "W2",
+       "W3",
+       "W4"
+      ],
+      "zero_degrees": [
+       0.0,
+       1.0,
+       0.0
+      ]
+     },
+     {
+      "walls": [
+       "W5",
+       "W6",
+       "W7",
+       "W8",
+       "W9"
+      ],
+      "zero_degrees": [
+       0.999996,
+       0.0,
+       0.002854
+      ]
+     }
+    ],
+    "effect": {
+     "made": [
+      "R1",
+      "R2"
+     ],
+     "emptied": [],
+     "changed": []
+    }
+   },
+   "question": null,
+   "state": "planned",
+   "note": null
+  },
+  {
+   "n": 2,
+   "role": "Setup",
+   "tool": "hold",
+   "line": "Clamp the end at y = 0 mm, an end of the span: 4 edges of W1 to W4",
+   "quote": "clamp the root at y = 0",
+   "regions": [
+    "W1",
+    "W2",
+    "W3",
+    "W4"
+   ],
+   "change": {
+    "action": "hold",
+    "on": [
+     {
+      "wall": "W1",
+      "edge": "E4"
+     },
+     {
+      "wall": "W2",
+      "edge": "E4"
+     },
+     {
+      "wall": "W3",
+      "edge": "E4"
+     },
+     {
+      "wall": "W4",
+      "edge": "E4"
+     }
+    ],
+    "holds": "clamped",
+    "effect": {
+     "made": [
+      "S1"
+     ],
+     "emptied": [],
+     "changed": []
+    }
+   },
+   "question": null,
+   "state": "planned",
+   "note": null
+  },
+  {
+   "n": 3,
+   "role": "Setup",
+   "tool": "pressure",
+   "line": "A pressure of 0.5 kPa on the lower skin (W2), pushing on its side A (the outer side) toward side B",
+   "quote": "put 0.5 kPa on the lower skin pushing on its outer side",
+   "regions": [
+    "W2"
+   ],
+   "change": {
+    "action": "pressure",
+    "on": [
+     "W2"
+    ],
+    "pressure_kPa": 0.5,
+    "pushes_on": "side_a",
+    "effect": {
+     "made": [
+      "L1"
+     ],
+     "emptied": [],
+     "changed": []
+    }
+   },
+   "question": null,
+   "state": "planned",
+   "note": null
+  },
+  {
+   "n": 4,
+   "role": "Solver",
+   "tool": "check",
+   "line": "Check the setup before the solve",
+   "quote": null,
+   "regions": [],
+   "change": null,
+   "question": null,
+   "state": "planned",
+   "note": null
+  },
+  {
+   "n": 5,
+   "role": "Solver",
+   "tool": "solve",
+   "line": "Solve the part: the largest displacement, each wall's lowest strength ratio and the supports' reactions. Checked by the maximum stress criterion at the first ply to fail, not the part's ultimate strength. Static and linear only: no buckling, large displacement or mesh study",
+   "quote": "run the static check",
+   "regions": [],
+   "change": null,
+   "question": null,
+   "state": "planned",
+   "note": null
+  }
+ ],
+ "done": [
+  "Lay up all 9 walls (W1 to W9) with IM7 / 8552 [45/-45/0/90]s: 8 plies of 0.18288 mm (the library's ply) from side A, 0 degrees along the span (y); W5 to W9 stand across it, so each takes its own length",
+  "Clamp the end at y = 0 mm, an end of the span: 4 edges of W1 to W4",
+  "A pressure of 0.5 kPa on the lower skin (W2), pushing on its side A (the outer side) toward side B"
+ ],
+ "base": "dab50b441225d358bda92ba75bf577bb8269269b9fc869f546ef48569cec82c9",
+ "question": null,
+ "unread": [],
+ "reason": null,
+ "writer": "anthropic",
+ "model": "the-model",
+ "job": null,
+ "version": null,
+ "requests_left": 29,
+ "created_at": "2026-11-26T09:00:00+00:00",
+ "approved_at": null,
+ "withheld": false,
+ "run_id": "5d1f2c3a-7777-4888-9999-000000000002",
+ "cases": [],
+ "case": null
+}

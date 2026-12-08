@@ -26,11 +26,22 @@ test("the coupon's result: the reference solver agrees, the mesh study settled b
   assert.match(qaNote(qa), /^Pass with a warning\. Mesh study: /);
 });
 
+test("an open-hole coupon's mesh study names the far field and the hole's own values, and says which still move (ADR-0068 amendment 1)", () => {
+  const study = coupon.summary.convergence!;
+  const holed = (hole: Record<string, boolean>) => withSummary(coupon, { convergence: { ...study, steps: "coarser",
+    settled: { ...study.settled!, fpf: true, fpf_gauge: true, ...hole } } });
+  const settled = readQa(done, holed({ hole_kt: true, hole_edge: true, hole_across: true })).checks.find((c) => c.id === "mesh")!;
+  assert.deepEqual([settled.verdict, settled.line], ["pass", "Mesh study: the reaction, the far-field strain, the far-field ply stresses, the hole's concentration factor, "
+    + "the stress around the hole's edge and the stress across the width beside the hole changed by less than 1 %"]);
+  const moving = readQa(done, holed({ hole_kt: true, hole_edge: true, hole_across: false })).checks.find((c) => c.id === "mesh")!;
+  assert.deepEqual([moving.verdict, moving.line], ["warning", "Mesh study: the stress across the width beside the hole still moving by 1 % or more"]);
+});
+
 test("the plate's result: no second solver and no mesh study yet are warnings, the forces balance, and no answer means no place to read", () => {
   const qa = readQa({ result: null }, plate);
   assert.deepEqual(qa.checks.map((c) => [c.id, c.verdict]), [["reference", "warning"], ["mesh", "warning"], ["equilibrium", "pass"]]);
   assert.equal(qa.checks[0].line, "Reference solver: no second solver checked this result");
-  assert.equal(qa.checks[1].line, "Mesh study: not studied, the study covers gripped in-plane coupons; plate is a later step");
+  assert.equal(qa.checks[1].line, "Mesh study: not studied, these values come from one mesh; the automatic mesh study refines gripped in-plane coupons only");
   assert.match(qa.checks[2].line, /^Equilibrium: reaction 100 N, out of balance by /);
   assert.equal(qa.headline, "Pass with 2 warnings");
 });

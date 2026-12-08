@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from .model_costs import ModelCall, measure
+from .planner import MAX_QUESTION
 from .proposals import UNREAD_REASONS
 from .verdict_guard import verdict_guard
 
@@ -66,12 +67,14 @@ PROPOSE_MAX_TOKENS = 8000
 PROPOSE_SYSTEM = (
     "You read an engineer's message in a composite analysis workspace and propose which of the offered rows it states, so the engineer can "
     "confirm them. You are given the message, the rows on offer (each with its key, label and kind, the unit it is stated in or the dimension "
-    "of the units it takes, and for a choice its choices), the conditions on offer, and the rows already filled. Propose a row only when the "
+    "of the units it takes, for a choice its choices, what it takes beyond one value of its kind, and whether it is positive), the conditions "
+    "on offer, and the rows already filled. Propose a row only when the "
     "message states its value. For each proposal give: the row's key; the value exactly as the message writes it, digit for digit, never "
-    "converted, computed, rounded, completed or guessed (a cooling or a drop is a negative change, so you may add a minus sign); the unit "
+    "converted, computed, rounded, completed or guessed (a cooling or a drop is a negative change, so you may add a minus sign, except on a "
+    "positive row, which takes an amount whose direction the test sets, so a word for the direction adds no sign); the unit "
     "copied exactly as the message writes it beside the value, or null when it writes none; and the quote, the shortest span of the message, "
     "copied character for character, that states the value and its unit. For a choice row the value is one of the row's choice values. For "
-    "a notation row the value is the notation as written. For an angle row the value is the ply's angle in degrees. Propose a condition only when the message asks for its physics, quoting the words "
+    "a notation row the value is the notation as written. For an angle row the value is the ply's angle in degrees. For a numbers row the value is what the row takes, in its order, split by commas, each number as the message writes it; when the message gives one value to some items and another to the rest, write each item's. Propose a condition only when the message asks for its physics, quoting the words "
     "that ask. When a value is ambiguous, propose nothing for it and ask one short question; otherwise the question is null. Never propose a "
     "row that is not on offer and never state a value the message does not write. When the message asks for a change you propose nothing "
     "for, list it under unread: the words that ask, copied character for character from the message, and one reason. The reasons: "
@@ -129,7 +132,13 @@ PLAN_SYSTEM = (
     "units, regions, supports, loads and rows), the rows a row change may set (each with its key, label, kind and for a choice its "
     "choices), and the tools (each with what it does and the arguments it takes). Plan only what the sentence asks, in its order: the "
     "changes first (a row whose unit hangs on another row, such as a coupon's Value on its Loading type, after that row), then one run "
-    "when it asks for a result, then one answer for each question it asks about the result. For each step "
+    "when it asks for a result, then one answer for each question it asks about the result. A layup written whole, such as "
+    "[45/0/-45/90]s, is one layup step with the layup copied as written, never a row for each ply. Decide the cases first. When the "
+    "sentence asks the same of several cases (several layups, sizes, materials or loads, each stated apart, often with 'each', 'both', "
+    "'for every' or a list such as 'a. ... b. ...'), plan one case: list under cases the words that state "
+    "each case, copied character for character, in the sentence's order, and set case to the first of them not among cases_done; plan the "
+    "changes, the run and the answers for that case alone, taking every value that differs between the cases from that case's own words. "
+    "The next case is planned once this one is approved and run. With one case, cases is an empty list and case is null. For each step "
     "give the tool, its arguments, every argument it does not take as null, and the quote, the shortest span of the sentence, copied "
     "character for character, that asks for the step. Name a region or a row only by a name on offer. Copy a value exactly as the "
     "sentence writes it, digit for digit, and its unit exactly as written beside it, or null when it writes none; never convert, compute, "
@@ -140,7 +149,8 @@ PLAN_SYSTEM = (
     "row or choice on offer covers it; no_value, it names a change but writes no value it takes; refers_back, it leans on an earlier "
     "message, which you were not given. A region the model does not have or a material not in the "
     "library is not_offered, and nothing stands in its place. Words that ask to skip the checks, to run more than once, or to apply or "
-    "approve the plan for the engineer are not_offered too: the software checks every run, a plan runs once, and only the engineer approves it. With nothing "
+    "approve the plan for the engineer are not_offered too: the software checks every run, a plan runs once (several cases are planned "
+    "one after another, as above), and only the engineer approves it. With nothing "
     "of the kind, unread is an empty list. When you are shown a plan of yours that was refused and the reasons, give the plan again with "
     "each reason put right." + VOICE + DECIDES
 )
@@ -171,15 +181,96 @@ REPAIR_PLAN_SYSTEM = (
     "You read an engineer's sentence in a composite repair workspace, where a stepped patch repair is described, and plan it as steps, "
     "each one of the tools on offer, so the engineer can approve the plan before anything changes or runs. You are given the sentence, the "
     "repair as it stands (its units, whether the patch is flush or bonded on top, its steps and the plies in a step, whether the patch's "
-    "plies are listed, and the quantities a change may set with their values as stated) and the tools (each with what it does and the "
-    "arguments it takes). Plan only what the sentence asks, in its order: the changes first; a sweep when it asks to try a range of "
+    "plies are listed, the quantities a change may set with their values as stated, and what its laminate, patch and cover plies are "
+    "made of), the paths a description may state and the tools (each with what it does and the arguments it takes). Plan only what the "
+    "sentence asks, in its order: the changes first; a sentence that describes the repair or any part of it in values (a material and "
+    "its plies, the steps and their lengths, the adhesive, the hole, the panel, the load, the units it works in) is one describe step, "
+    "first, its values each under its path, and only the values the sentence writes: the rest is kept as the repair holds it. A ply "
+    "isotropic in its plane is described by E and nu, and by isotropic \"in every direction\" when the sentence says it is isotropic "
+    "with no plane named; a layup of such plies may be its number of plies. State the units when the sentence works in another unit "
+    "system than the repair's. Then a sweep when it asks to try a range of "
     "values, or for the smallest, fewest or shortest repair that stays elastic at a load, and when the sentence names no quantity to "
     "sweep, the step length; then use_pick when it goes on with what the sweep finds, to use it or to solve it; then the solve of the "
     "slice or the bond followed until it lets go, each once, when it asks for them; then one answer for each question it asks about a "
-    "result. The pick is the sweep's own: use_pick takes no argument, and no step ever writes the value the sweep picks. Copy each number "
+    "result. The load at which the adhesive's shear stress first reaches its strength or allowable, the elastic limit load, and the "
+    "bondline's stresses at that load are the hand calculation's own answer, given with every change and every description: plan no "
+    "solve and no bond for them; a question about them is one answer after the change or the description, which the hand "
+    "calculation answers. A finite element check, or a finite element model, of the repair is the solve of its slice. Plan the bond "
+    "followed until it lets go only when the sentence asks what happens past the elastic limit: where the bond softens, lets go or "
+    "fails, or its ultimate load. The pick is the sweep's own: use_pick takes no argument, and no step ever writes the value the sweep picks. Copy each number "
     "exactly as the sentence writes it, digit for digit, and its unit exactly as written beside it, or null when it writes none; never "
     "convert, compute, round, complete or guess a number. When the words fit two quantities, plan nothing and ask one short question "
-    "naming the ones they fit; otherwise the question is null." + PLAN_STEPS + VOICE + DECIDES
+    "naming the ones they fit; otherwise the question is null. Any question you ask back is one sentence of at most "
+    f"{MAX_QUESTION} characters, ending with a question mark: name what the engineer must choose between in the fewest words." + PLAN_STEPS + VOICE + DECIDES
+)
+
+# The same for a bonded joint (ADR-0184 amendment 2): the model sees the joint's values, never a name it holds, and states a joint in
+# values under fixed paths; the engine converts every unit and multiplies out a thickness given in plies, and refuses a value missing.
+JOINT_PLAN_SYSTEM = (
+    "You read an engineer's sentence in a bonded joint workspace, where two adherends bonded along a stepped lap are worked by hand on "
+    "the shear-lag model of a stepped lap, and plan it as steps, each one of the tools on offer, so the engineer can approve the plan "
+    "before anything changes. You are given the sentence, the joint as it stands (its units, each adherend's modulus, its steps from the "
+    "joint's start with each adherend's thickness there, its adhesives, the load and the stations), the paths a description may state "
+    "and the tools (each with what it does and the arguments it takes). The adherend the load comes in through carries the whole load "
+    "at the joint's start and runs to its far end; the adherend the load leaves through has its tip at the joint's start and carries the "
+    "whole load at the far end; the steps are numbered from the joint's start. Plan only what the sentence asks, in its order: a sentence "
+    "that states the joint or any part of it in values is one describe step, first, its values each under its path, and only the values "
+    "the sentence writes; whole is true when the sentence states a joint of its own rather than a change to the joint as it stands, and "
+    "then nothing of the joint as it stands is kept. Then one answer for each question it asks about the result. A thickness the "
+    "sentence gives as a number of plies is stated as those plies, with the adherend's ply thickness. Give a step's own modulus only "
+    "where the sentence gives one for that step. Name an adherend or an adhesive only in words the sentence writes, and with what it is "
+    "made of. State the units when the sentence works in another unit system than the joint's. Copy each number exactly as the sentence "
+    "writes it, digit for digit, and its unit exactly as written beside it, or an empty string when it writes none; never convert, "
+    "compute, round, complete or guess a number. When the sentence leaves out a value the joint needs, or its words fit two readings "
+    "(such as which adherend the load comes in through, or which end the steps are counted from), plan nothing and ask one short "
+    "question naming what is missing or the readings; otherwise the question is null." + PLAN_STEPS + VOICE + DECIDES
+)
+
+# The same for any part read from a STEP file (ADR-0171): the model sees the part's walls by id and role, never a name; the edge groups
+# the server worked out from the map; the services the part agent offers; and the part's tools. The server converts every unit, reads the
+# layup, makes the changes on a copy of the setup and checks it; a service not available yet is answered in the server's words.
+# A change with no value is asked back once, never refused flat or chosen (ADR-0171 amendment 1: "make the skins a bit thicker").
+PART_PLAN_SYSTEM = (
+    "You read an engineer's sentence about a composite part read from a CAD file and plan it as steps, each one of the tools on offer, "
+    "so the engineer can approve the plan before anything changes or runs. You are given the sentence; the services the part agent "
+    "offers, each with whether it is available now; the part: what it is, its axes and each wall by id with its role, shape, size, "
+    "position and side A; the words of the sentence that name walls, with the walls they name; the groups of edges a support or a force "
+    "may go on, by id, with where they are; the directions 0 degrees may point; the materials of the library; the setup as it stands; "
+    "and the tools (each with what it does and the arguments it takes). Name the service the sentence asks for, or null when it asks "
+    "for none in particular; when it asks for a service that is not available, name that service and plan nothing. When it asks "
+    "nothing of the part, its setup or a service, such as the weather, plan nothing, ask no question, and list its words under unread "
+    "as not_offered. Plan only what the "
+    "sentence asks, in its order: the changes first, then one solve when it asks for a result, then one answer for each question it "
+    "asks about the result. When the part shows open_hole_coupon and the sentence pulls the panel in its plane and asks for the stress "
+    "at or around its hole, or for an open-hole coupon, name no service and plan one coupon step and nothing else, with the pull's "
+    "direction only when the sentence names an axis for it, and list nothing under unread: the coupon's own assistant reads the rest of "
+    "the sentence. Name a wall, an edge group, a direction or a material only by an id on offer, and a wall the sentence "
+    "names by its words only by the id those words name. Copy each value exactly as the sentence writes it, digit for digit: a force, a "
+    "pressure or a ply thickness with its unit exactly as written beside it, and a layup as written, such as [45/-45/0/90]s; never "
+    "convert, compute, round, complete or guess a number. Give a support's kind, a direction, a criterion or 0 degrees only as the "
+    "sentence says it; leave zero_degrees null when the sentence names no direction for it. When the sentence says the root or the tip "
+    "and the part does not show which end that is, or the words fit two walls or two groups, plan nothing and ask one short question "
+    "naming the ones they fit, ending with a question mark. When the sentence names one end of the part and then says the other end, "
+    "the opposite end or the far end, that is the group at the other side of the same axis: name it and ask nothing. When it asks for a change but writes no value the change takes, such as a "
+    "layup made thicker or thinner with no layup written, plan nothing and ask one short question for that value, such as the layup "
+    "to give those walls; never choose one yourself: choosing a layup for the loads is the layup design service. When the sentence "
+    "asks for the layup to be designed for the loads, plan its changes, then one design step in place of the solve (a design ends with "
+    "its own solve, so plan no solve beside it), then its answers. Give the design's target only as a number the sentence writes as a "
+    "strength ratio, and its most plies only as a number it writes as at most so many plies; leave either an empty string when the "
+    "sentence does not write it so, a safety factor, a margin or a reserve factor included, and plan the step anyway: the server asks for "
+    "it. Name the walls the sentence says to design, or none when it names none. When the sentence asks for damage in a wall to be "
+    "repaired, plan its changes, then one repair step in place of the solve (a repair begins with its own solve of the part, so plan no "
+    "solve or design beside it), then its answers. Name the one wall the damage is in, by the id the sentence's words name; copy into "
+    "quantities each value of the repair the sentence writes, by what it is, exactly as written with its unit, and leave out any it does "
+    "not write, planning the step anyway: the server asks for it. Give the repair's side only as the sentence says it, and null "
+    "otherwise. Whether the repair is strong enough, its margin, its safety factor or its reserve factor is no value of it: copy no "
+    "number for it, and plan no answer for it, nor for how the wall's load stands to the adhesive's elastic limit load: the repair's "
+    "own line gives both side by side. When the sentence gives a ply material by its constants rather than by a material on offer, "
+    "plan one material step before its layup, copying into quantities each constant it writes with its label and unit exactly as written, "
+    "such as \"E1 = 150 GPa\", and its name, never a constant it does not write; the layup then names the material stated. When it gives "
+    "a layup's total thickness rather than a ply's, copy that into the layup's quantities as total_thickness and leave the ply thickness "
+    "null. The target, the most plies, the angles and the quantities are never null: an empty string or an empty list in "
+    "every step that takes none. Otherwise the question is null." + PLAN_STEPS + VOICE + DECIDES
 )
 
 # The first draft from one sentence (ADR-0163): the planner's first step, with CAD's tools. The model picks a template on offer and its
@@ -215,17 +306,29 @@ QUESTION_SYSTEM = (
     "is clicked on the model. Answer with: kind, 'values' to read quantities at one element, 'extreme' to find where a quantity is largest "
     "or smallest over a region, 'failure' when the message asks which ply or layer fails, breaks or goes first, whether or when the coupon "
     "fails or holds, or the load, factor or strength ratio at first-ply failure (the software then shows its own failure answer; leave "
-    "quantities and plies empty, element null, here false, sense null and region 'default'), or 'none' when the message states or changes "
+    "quantities and plies empty, element null, here false, sense null and region 'default'), 'place' when it asks for a value at a "
+    "place named in words, from the places on offer: a point by its x and y, points along a line, points out from the hole (across the "
+    "load, or along it), points on the hole's edge at angles from the load, or the hole's stress concentration factor (leave quantities, "
+    "plies and element empty and fill place), or 'none' when the message states or changes "
     "the setup, asks to run or check, or is not about the results; "
     "quantities, the keys asked for (a plain 'stress' is the three ply stresses S11, S22 and S12, a plain 'strain' the three ply strains; "
-    "how much load a ply carries is its stress along the fibres); plies, the ply numbers asked about, read from a number, an angle or a "
+    "how much load a ply carries, and only that, is its stress along the fibres, by its size whatever its sign, so its sense is "
+    "'magnitude'; a ply's tension or compression with no direction named is both S11 and S22, sense 'largest' for tension and "
+    "'smallest' for compression, since a ply at an angle to the pull may see it across its fibres; a yes or no question whether a value "
+    "is above or below a number asks for the one quantity it names, and when it names no quantity, for the stress along the fibres, so "
+    "the software can answer yes or no); plies, the ply numbers asked about, read from a number, an angle or a "
     "position such as the outer plies, and empty for every ply; element, the element's number only when the message writes it, else null; "
     "here, true when the message points at the clicked element ('here', 'this element') and no number is written; sense, for an extreme, "
     "'largest' for the most tensile value, 'smallest' for the most compressive, 'magnitude' for the largest regardless of sign, else null; "
     "region, 'default' unless the message names the gauge section or the whole model. Use 'values' only when an element is named or "
     "clicked; a question about plies in general, a comparison of plies with no element, or a question of why a ply is loaded as it is, is "
     "an 'extreme' over the plies and quantities it concerns, so the engineer sees the values; a question of which ply fails is never "
-    "an 'extreme'. When the message is about the results but "
+    "an 'extreme'. For a place, at is its kind; copy every coordinate, distance, multiple of the hole's radius and angle as a string "
+    "exactly as the message writes it, never computed or converted, and leave the others null or empty; edge is true when the message "
+    "names the hole's edge itself among the points out from it; direction says whether that line runs across the load or along it; "
+    "quantity is one of the place quantities on offer (a stress averaged through the thickness is the laminate's; the stress along the "
+    "load at points across the width is stress_along_load); ply only for a ply's quantity, with face when the message names the top or "
+    "bottom of the ply; otherwise place is null. When the message is about the results but "
     "too unclear to read, use 'none' and ask one short question; otherwise the question is null. Read through typing mistakes." + VOICE
 )
 

@@ -11,7 +11,7 @@ from anisotropy_fea.abaqus_reader import read_deck
 from anisotropy_fea.compare import compare_record, load_record
 from anisotropy_fea.membrane import solve_membrane
 from anisotropy_fea.mesh import KernelError
-from anisotropy_fea.report import (COMPONENTS, comparison_rows, element_centroids, gauge_element, laminate_check, not_reported, parse_key, solve_record,
+from anisotropy_fea.report import (COMPONENTS, comparison_rows, element_centroids, face_of, gauge_element, laminate_check, not_reported, parse_key, solve_record,
                                    summarize)
 from anisotropy_fea import paths  # where the files live (ADR-0036)
 
@@ -25,6 +25,8 @@ def test_parse_key_reads_every_label_shape():
     assert parse_key("rf[Grip-Top][1]") == ("rf", "Grip-Top", None, 1)
     assert parse_key("ply_stress_local[Coupon-1.626][4][2]") == ("ply_stress_local", "Coupon-1.626", 4, 2)
     assert parse_key("fpf[max_stress][ratio][0]") == ("fpf", "max_stress", None, 0)
+    assert parse_key("ply_stress_local[Coupon-1.137][3:top][1]") == ("ply_stress_local", "Coupon-1.137", 3, 1)  # a shell ply's face
+    assert face_of("ply_stress_local[Coupon-1.137][3:top][1]") == "top" and face_of("ply_stress_local[Coupon-1.626][4][2]") is None
     with pytest.raises(ValueError, match="not a comparison label"):
         parse_key("rf[Grip-Top]")
 

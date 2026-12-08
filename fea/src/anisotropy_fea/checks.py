@@ -30,7 +30,7 @@ from .calculix import FITTED_PLIES, ccx_version, elements_within, find_ccx, mach
 from .case_pages import read_case
 from .femodel import BoundaryDefinition, FEModel, build_model, laminate_section
 from .followed_plate import LEVELS as FOLLOWED_LEVELS, why_not as why_not_followed
-from .intake import (FIELDS, FOLLOWED_LABEL, STRENGTH_KEYS, FormInput, IntakeError, Values, check_form, designation_for, form_rows_of,
+from .intake import (FIELDS, FOLLOWED_LABEL, PLIES, STRENGTH_KEYS, FormInput, IntakeError, Values, check_form, designation_for, form_rows_of,
                      HOLE_ELEMENT_RADII, has_hole_mesh, hole_mesh_change, hole_rows, mesh_change, size_named, size_named_down, size_that_fits, spec_from_values, stated_elements, too_many_stated)
 from .mesher import MeshError, gmsh_available
 from .model import PLAUSIBLE_ISOTROPIC_MODULUS_PA, PLAUSIBLE_MODULUS_PA, is_symmetric_layup
@@ -67,7 +67,7 @@ ITEM_OF_KEY = {  # which item a form row belongs to
                                    "tab_material", "narrow_width", "narrow_length", "radius", "outer_radius")},
     **{key: "standard" for key in ("standard", "specimen", "strain_device", "strain_length")},
     **{key: "mesh" for key in ("hole_circumferential", "hole_radial", "hole_ring", "hole_growth", "element_size", "mesh_nx", "mesh_partitions", "mesh_seeds")},
-    **{key: "laminate" for key in ("symmetric", "ply_thickness", "material_kind", "thickness", *(f"ply_{i}" for i in range(1, 17)))},
+    **{key: "laminate" for key in ("symmetric", "ply_thickness", "material_kind", "thickness", *(f"ply_{i}" for i in range(1, PLIES + 1)))},
     **{key: "material" for key in ("library", "own_name", "own_E1", "own_E2", "own_G12", "own_nu12", "own_F1t", "own_F1c", "own_F2t", "own_F2c",
                                    "own_F6", "own_source", "G13", "G23", "own_E", "own_nu")},
     **{key: "criterion" for key in ("criteria", "f12_star")},
@@ -495,7 +495,9 @@ def _judged(form: FormInput, root: Path | str | None, ccx: Callable[[], Path | N
             notes.note("laminate", "pass", f"no plies: one isotropic material, {thickness:g} {lab['length']} thick, in a homogeneous shell section; "
                        "the membrane model applies")
         else:
-            notes.note("laminate", "pass", f"{len(angles)} plies {layup_text(spec)}, {thickness:g} {lab['length']} thick; {kernel_words}")
+            each = [length(p.thickness_m) for p in plies]
+            differ = "" if len(set(each)) == 1 else f" ({'/'.join(f'{t:g}' for t in each)} {lab['length']}, bottom first)"  # ADR-0046 amendment 10
+            notes.note("laminate", "pass", f"{len(angles)} plies {layup_text(spec)}, {thickness:g} {lab['length']} thick{differ}; {kernel_words}")
         sets = model.node_sets
         held = [b for b in model.boundaries if b.value == 0.0]
         if model.plate:
@@ -525,6 +527,7 @@ def _judged(form: FormInput, root: Path | str | None, ccx: Callable[[], Path | N
             for ld in spec.loads:
                 if ld.pressure is not None:
                     loads.append(f"a pressure of {from_si(ld.pressure, 'stress', units):g} {lab['stress']} on {ld.region}"
+                                 + (" at its middle, falling as a double half-sine to nothing on its sides" if ld.distribution == "sine" else "")
                                  + (" against the normal (pushing toward -z)" if ld.pressure > 0 else " along the normal (pushing toward +z)"))
                 else:
                     loads.append(f"{from_si(ld.total, 'force', units):g} {lab['force']} along {DOF_WORDS[ld.dof]} spread over {ld.region}")
@@ -541,10 +544,16 @@ def _judged(form: FormInput, root: Path | str | None, ccx: Callable[[], Path | N
             else:
                 notes.note("constraints", "pass", f"both support lines held along z ({supports[0].size} and {supports[1].size} nodes); the centre node of each "
                            "pins the in-plane motion without restraining the coupon's stretch or contraction; no rigid-body motion is left")
-            amount = from_si(loading.value, "length", units)
             noses = ", ".join(model.nose_sets)
-            notes.note("load", "pass", f"the loading nose{'s' if len(model.nose_sets) > 1 else ''} ({noses}) moved {abs(amount):g} {lab['length']} "
-                       f"{'down onto' if amount < 0 else 'up from'} the coupon along z; the supports carry the reaction")
+            nose = f"the loading nose{'s' if len(model.nose_sets) > 1 else ''} ({noses})"
+            if loading.control == "displacement":
+                amount = from_si(loading.value, "length", units)
+                notes.note("load", "pass", f"{nose} moved {abs(amount):g} {lab['length']} {'down onto' if amount < 0 else 'up from'} the coupon along z; "
+                           "the supports carry the reaction")
+            else:  # a force on the nose line(s), spread evenly across the width (ADR-0089 amendment 10)
+                amount = from_si(loading.value, "force", units)
+                notes.note("load", "pass", f"{nose} pushed {'down onto' if amount < 0 else 'up from'} the coupon by {abs(amount):g} {lab['force']} in all, "
+                           "spread evenly across the width; the supports carry the reaction")
         else:
             # constraints: both grips present, the held one removing every in-plane rigid-body motion
             bottom, top = sets.get("Grip-Bottom"), sets.get("Grip-Top")

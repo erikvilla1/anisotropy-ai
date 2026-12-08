@@ -4,9 +4,11 @@ import base64
 import binascii
 import hashlib
 import json
+import uuid
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Discriminator, Field, FiniteFloat, PositiveFloat, PrivateAttr, Tag, model_validator
+from pydantic import (BaseModel, ConfigDict, Discriminator, Field, FiniteFloat, PositiveFloat, PrivateAttr, SerializerFunctionWrapHandler, Tag,
+                      field_validator, model_serializer, model_validator)
 
 from anisotropy_engine.lamina import Lamina
 from anisotropy_engine.library import LibraryMaterial, library_material
@@ -16,6 +18,12 @@ from anisotropy_engine.units import UNIT_SYSTEMS
 from anisotropy_engine.repair import RepairChange, RepairSweep
 from anisotropy_engine.wing.changes import PlyChange
 from anisotropy_engine.wing.shape_changes import MAX_SHAPE_CHANGES as MAX_WING_SHAPE_CHANGES, WingShapeChange
+
+
+# The most characters of what an engineer types to the model in one message: a sentence for the planner (ADR-0144 amendment 4), a message
+# read into rows, a question of a result or of the FEA section. A problem stated whole, with its geometry, materials and load, runs to a few
+# thousand; the model's answer is capped by each call's own output limit and the calls by the day's caps per person (ADR-0139).
+MAX_MESSAGE = 6000
 
 
 class Contract(BaseModel):
@@ -498,7 +506,8 @@ class JobAnswer(Contract):
     """A done run's answer in a few values (ADR-0109), as the fea package wrote it: on the gauge section or the whole model, by the
     criterion that governs, whether a ply fails at the applied loading, the factor on that loading at first-ply failure, and the ply.
     `followed` marks a plate solved with nonlinear geometry (ADR-0142): its factor is one over the failure index at the applied loading
-    and no multiple of it."""
+    and no multiple of it. `not_known` marks an open-hole coupon whose answer is not known from its mesh (ADR-0030 amendments 12 and 13):
+    its hole's rows did not settle the answer within the element limit, or its laminate peaks past what its rows are measured for."""
 
     basis: Literal["gauge", "whole"]
     criterion: str
@@ -508,6 +517,7 @@ class JobAnswer(Contract):
     angle: float
     face: str | None = None
     followed: bool = False
+    not_known: bool = False
 
 
 class QACheckOutput(Contract):
@@ -744,6 +754,77 @@ class ExplainResponse(Contract):
     facts: dict[str, Any]
 
 
+# The kinds of place a stored result is read at (ADR-0181), as `anisotropy_fea.places.value_at` takes them, and the keys beside them.
+PLACE_KINDS = ("point", "line", "from_hole", "hole_edge", "concentration")
+PLACE_KEYS = frozenset({*PLACE_KINDS, "through", "at", "radii", "angles_deg"})
+MAX_PLACE_CHARACTERS = 4000  # a place written out as JSON: a few points, a list of distances or angles
+MAX_PLACE_POINTS = 64  # distances along a line, radii out from a hole or angles on its edge, in one request
+
+
+class PlaceRequest(Contract):
+    """A place on a coupon job's result and the quantity to read there (ADR-0181), as `anisotropy_fea.places.value_at` takes them. The
+    place is one of a point (`point`: [x, y], "centre", {"node": label}, {"element": label} or {"middle_of": set}), points along a line
+    (`line` with `at`), points out from a hole (`from_hole` with `radii`), its edge (`hole_edge` with `angles_deg`) or the concentration
+    factor at it (`concentration`), with a height through the laminate (`through`) where the quantity is a ply's. The fea package reads
+    the rest and refuses, in words, what the result cannot answer."""
+
+    place: dict[str, Any]
+    quantity: Annotated[str, Field(min_length=1, max_length=40, pattern=r"^[A-Za-z0-9_]+$")]
+
+    @field_validator("place")
+    @classmethod
+    def _one_kind(cls, place: dict[str, Any]) -> dict[str, Any]:
+        kinds = [key for key in PLACE_KINDS if key in place]
+        if len(kinds) != 1:
+            raise ValueError(f"a place is one of {', '.join(PLACE_KINDS)}; this one names {', '.join(kinds) or 'none'}")
+        if unknown := sorted(set(place) - PLACE_KEYS):
+            raise ValueError(f"a place has no key {', '.join(map(repr, unknown))}; its keys are {', '.join(sorted(PLACE_KEYS))}")
+        if len(json.dumps(place)) > MAX_PLACE_CHARACTERS:
+            raise ValueError(f"a place is at most {MAX_PLACE_CHARACTERS} characters written out")
+        for key in ("at", "radii", "angles_deg"):
+            if key in place and (not isinstance(place[key], list) or len(place[key]) > MAX_PLACE_POINTS):
+                raise ValueError(f"{key} is a list of at most {MAX_PLACE_POINTS} numbers")
+        return place
+
+
+class PlaceElement(Contract):
+    """An element a value was read from: its label, its centroid, and how far that lies from the point asked for."""
+
+    element: str
+    centroid: list[float]
+    centroid_from_point: float | None = None
+
+
+class PlaceAnswer(Contract):
+    """One value read at a place (ADR-0181): the quantity and its words, the value (None at an interface of two plies, whose two faces
+    are `values`), its unit, the place in words, the elements it was read from, how far off the model a point lies (`off`), the ply
+    and face, the axes, the method in words, the elements' or faces' own values when the value is their mean, and the frame x and y
+    are in."""
+
+    quantity: str
+    words: str
+    value: float | None
+    unit: str
+    place: str
+    elements: list[PlaceElement]
+    method: str
+    frame: str
+    off: float | None = None
+    ply: str | None = None
+    axes: str | None = None
+    values: list[float] | None = None
+
+
+class PlaceResponse(Contract):
+    """A coupon job's result read at a place (ADR-0181): the answers in the order the place lists its points, or the reason the result
+    cannot answer (`refused`) with no answers. Nothing is solved again."""
+
+    job_id: str
+    quantity: str
+    answers: list[PlaceAnswer]
+    refused: str | None = None
+
+
 class Quantity(Contract):
     """A value with the unit it was typed in (ADR-0060). The engine converts it with its unit table; the browser never does."""
 
@@ -876,26 +957,34 @@ class OfferedChoice(Contract):
 
 
 class OfferedRow(Contract):
-    """A row the page offers a message to fill (ADR-0088): a number, a choice, a notation or a ply's angle. A coupon's number names the unit
-    it is stated in, and a value written in another unit of the same system is converted to it; a laminate's number names the dimension of
-    its units, and the value keeps the unit written (the engine converts, ADR-0060). A pure number names neither. An angle is in degrees,
-    from -90 to 90 (ADR-0121 amendment 5)."""
+    """A row the page offers a message to fill (ADR-0088): a number, a list of numbers, a choice, a notation or a ply's angle. A coupon's
+    number names the unit it is stated in, and a value written in another unit of the same system is converted to it; a laminate's number
+    names the dimension of its units, and the value keeps the unit written (the engine converts, ADR-0060). A pure number names neither. A
+    list of numbers (`numbers`, a ply thickness per ply row) is a coupon's number item by item (amendment 4). An angle is in degrees, from
+    -90 to 90 (ADR-0121 amendment 5). `takes` says to the model what the row takes beyond one value of its kind; the card shows the label
+    alone (amendment 4). A `positive` row takes an amount whose direction the test sets, a coupon's force or travel (amendment 5)."""
 
     key: Key
     label: ShortText
-    kind: Literal["number", "choice", "notation", "angle"]
+    kind: Literal["number", "numbers", "choice", "notation", "angle"]
     unit: CouponUnit | None = None
     dimension: Dimension | None = None
     choices: Annotated[list[OfferedChoice], Field(min_length=1, max_length=120)] | None = None
+    takes: ShortText | None = None
+    positive: Literal[True] | None = None
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
+        if self.positive and self.kind not in ("number", "numbers"):
+            raise ValueError(f"{self.key}: only a number or a list of numbers takes a positive amount")
         if self.kind == "choice" and not self.choices:
             raise ValueError(f"{self.key}: a choice row lists its choices")
         if self.kind != "choice" and self.choices is not None:
             raise ValueError(f"{self.key}: only a choice row lists choices")
-        if self.kind != "number" and (self.unit or self.dimension):
-            raise ValueError(f"{self.key}: only a number carries a unit")
+        if self.kind not in ("number", "numbers") and (self.unit or self.dimension):
+            raise ValueError(f"{self.key}: only a number or a list of numbers carries a unit")
+        if self.kind == "numbers" and self.dimension:
+            raise ValueError(f"{self.key}: a list of numbers is a coupon's, stated in its row's unit")
         if self.unit and self.dimension:
             raise ValueError(f"{self.key}: a row names its unit (a coupon) or its dimension (a laminate), not both")
         return self
@@ -950,7 +1039,7 @@ class ProposalRequest(Contract):
     and the place clicked (ADR-0101)."""
 
     product: Literal["coupon", "laminate"]
-    message: Annotated[str, Field(min_length=1, max_length=2000)]
+    message: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
     rows: Annotated[list[OfferedRow], Field(min_length=1, max_length=200)]
     conditions: Annotated[list[OfferedCondition], Field(max_length=20)] = []
     form: Annotated[dict[str, Annotated[str, Field(max_length=400)]], Field(max_length=400)] = {}
@@ -1037,7 +1126,8 @@ class ProposalResponse(Contract):
     loads: list[LoadProposal] = []
 
 
-ResultQuantity = Literal["S11", "S22", "S12", "Mises", "Tresca", "Max. Principal", "Mid. Principal", "Min. Principal", "Pressure", "E11", "E22", "E12"]
+ResultQuantity = Literal["S11", "S22", "S12", "Mises", "Tresca", "Max. Principal", "Mid. Principal", "Min. Principal", "Pressure", "E11", "E22", "E12",
+                         "S13", "S23"]
 
 
 class OfferedPly(Contract):
@@ -1050,11 +1140,12 @@ class ResultQuestionRequest(Contract):
     table, the plies from the bottom face with their angles, whether the model has a gauge section, and whether an element is clicked.
     The model sees these and never a result, a file, a name or a note (R-11)."""
 
-    message: Annotated[str, Field(min_length=1, max_length=2000)]
-    quantities: Annotated[list[ResultQuantity], Field(min_length=1, max_length=12)]
+    message: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
+    quantities: Annotated[list[ResultQuantity], Field(min_length=1, max_length=14)]
     plies: Annotated[list[OfferedPly], Field(min_length=1, max_length=200)]
     gauge: bool
     picked: bool
+    hole: bool = False  # the model has one hole, so a value may be asked on its edge, out from it, or its concentration (ADR-0181 amendment 1)
 
     @model_validator(mode="after")
     def _in_order(self) -> Self:
@@ -1069,15 +1160,19 @@ class ResultRequest(Contract):
     """What a message asks of the results, as the guard kept it: names from the offer and whole numbers, no value of a result. `values`
     reads the quantities at an element (its number, or the clicked one when `here`); `extreme` finds where they are largest, smallest or
     largest in magnitude over a region. Empty `plies` is every ply. `failure` (ADR-0100 amendment 1) asks which ply fails first or whether
-    the coupon fails: it names nothing, and the page answers with the first-ply failure the package wrote."""
+    the coupon fails: it names nothing, and the page answers with the first-ply failure the package wrote. `place` (ADR-0181 amendment 1)
+    asks for a value at a place named in words: `place` and `quantity` are the fea package's own (`anisotropy_fea.places`), which the page
+    sends to `POST /v1/coupon-jobs/{job_id}/at`."""
 
-    kind: Literal["values", "extreme", "failure"]
+    kind: Literal["values", "extreme", "failure", "place"]
     quantities: list[ResultQuantity]
     plies: list[int]
     element: int | None
     here: bool
     sense: Literal["largest", "smallest", "magnitude"] | None
     region: Literal["default", "gauge", "whole"]
+    place: dict[str, Any] | None = None
+    quantity: str | None = None
 
 
 class ResultQuestionResponse(Contract):
@@ -1103,7 +1198,7 @@ class ResultAnswerRequest(Contract):
     numbers our engine computed for it (a job's `explanation.json`, or a live solve's). The model sees the sheet without a name, a note,
     a date or a record name (R-11), beside the theory sections the question finds."""
 
-    question: Annotated[str, Field(min_length=1, max_length=2000)]
+    question: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
     facts: Annotated[dict[str, FactValue], Field(min_length=1, max_length=400)]
 
     @model_validator(mode="after")
@@ -1133,7 +1228,7 @@ class GeneralQuestionRequest(Contract):
     """A question asked in the FEA section before anything is set up (ADR-0124): the question, and the kinds of work the page offers to
     set up, which the model may name. No result, no rows and no name go with it."""
 
-    question: Annotated[str, Field(min_length=1, max_length=2000)]
+    question: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
     kinds: Annotated[list[Literal["coupon", "wing"]], Field(max_length=4)] = []
 
 
@@ -1176,8 +1271,9 @@ class TheorySectionsRequest(Contract):
     limit: Annotated[int, Field(ge=1, le=5)] = 3
     # what the question is about: a coupon's result searches the theory pages as before; a wing searches the wing's theory and the three
     # reference pages of design rules, test methods and allowables (ADR-0127, ADR-0128); a repair searches the repair's theory and the page
-    # "Bonded repairs" (ADR-0136)
-    about: Literal["coupon", "wing", "repair"] = "coupon"
+    # "Bonded repairs" (ADR-0136); a part read from a STEP file its own theory, the page "Thin-walled parts" and the reference pages of the
+    # wing and the repair (ADR-0127 amendment 1)
+    about: Literal["coupon", "wing", "repair", "part"] = "coupon"
 
 
 class TheorySection(Contract):
@@ -1320,6 +1416,7 @@ class SetupChange(Contract):
     sense: Literal["tension", "compression"] | None = None
     value: int | float | Annotated[str, Field(max_length=40)] | None = None
     unit: Annotated[str, Field(max_length=20)] | None = None
+    distribution: Literal["uniform", "sine"] | None = None
     key: Annotated[str, Field(max_length=40)] | None = None
 
     def as_dict(self) -> dict[str, Any]:
@@ -1508,6 +1605,184 @@ class ImportedShapeReceipt(Contract):
     setup_sha256: str
 
 
+class PartMapRequest(Contract):
+    """Any part as a STEP file, read into a part map (ADR-0167): the file as base64, and nothing else. Its name is not sent."""
+
+    file_base64: Annotated[str, Field(min_length=1, max_length=STEP_BASE64_LIMIT)]
+    _file: bytes = PrivateAttr(default=b"")
+
+    @model_validator(mode="after")
+    def a_file(self) -> Self:
+        try:
+            self._file = base64.b64decode(self.file_base64, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise ValueError(f"file_base64 is not base64: {exc}") from None
+        return self
+
+    def file_bytes(self) -> bytes:
+        """The file as sent, decoded once. Its size is the route's to refuse (413), not a field's (422)."""
+        return self._file
+
+
+class PartMapReceipt(Contract):
+    """What the run record keeps of a STEP file read into a part map (ADR-0167): its size and digest, never the file or its name. The
+    record's answer holds the counts of what was read, or the sentence a refusal gave."""
+
+    bytes: int
+    sha256: str
+
+
+class PartMapResponse(Contract):
+    """A part read from a STEP file (ADR-0167). `state` is `read`, with `map` the part map (`anisotropy.part-map.v1`: bodies, walls
+    with their thickness, shape, size, edges and holes, joins between walls, bodies that touch, what was not read) and beside it
+    `drawing`, what the page draws the part with (amendment 3: each wall's side A as `positions` in mm and `triangles`, each edge as a
+    line of `points`; never sent back with the map), or `refused`, with `problem` saying what the file holds. Nothing is kept or
+    changed."""
+
+    run_id: str | None
+    state: Literal["read", "refused"]
+    problem: str | None = None
+    map: dict[str, Any] | None = None
+    drawing: dict[str, Any] | None = None
+    seconds: float
+
+
+PART_SETUP_LIMIT_BYTES = FORM_LIMIT_BYTES  # a part's setup with its part map, as sent (ADR-0168): a map of 4000 walls is a few megabytes
+
+
+class PartSetupRequest(Contract):
+    """A part's setup checked against its part map (ADR-0168): `part_map`, the map as `/v1/part-maps` answered it
+    (`anisotropy.part-map.v1`), and `setup`, what is stated on it (`anisotropy.part-setup.v1`: regions with their layups, supports,
+    loads, the criterion). The fea package reads both, and refuses either when it is not one; here each is an object."""
+
+    part_map: dict[str, Any]
+    setup: dict[str, Any]
+
+
+class PartSetupReceipt(Contract):
+    """What the run record keeps of a part's setup checked (ADR-0168): the size and SHA-256 of the request as the checker read it, never
+    the map or the setup. The record's answer holds the state and the counts of regions, walls and problems, or a refusal's sentence."""
+
+    bytes: int
+    sha256: str
+
+
+class PartSetupResponse(Contract):
+    """A part's setup checked against its part map (ADR-0168). `state` is `ready` (nothing stops the solve) or `incomplete`, with
+    `check` the fea package's answer (`anisotropy.part-setup-check.v1`: the problems, each with where it is and what it says, what the
+    solve leaves out, the criterion, each region's thickness, in-plane engineering constants and mass per area from the engine, each
+    wall's mass and the walls' together), or `refused`, with `problem` saying why the map or the setup is not one. Nothing is kept."""
+
+    run_id: str | None
+    state: Literal["ready", "incomplete", "refused"]
+    problem: str | None = None
+    check: dict[str, Any] | None = None
+    seconds: float
+
+
+PART_SOLVE_BODY_LIMIT = STEP_BASE64_LIMIT + PART_SETUP_LIMIT_BYTES + VALUES_LIMIT_BYTES  # a part's solve as sent (ADR-0170): the file as
+# base64, the map with its setup, and the JSON around them
+
+
+class PartSolveRequest(Contract):
+    """A part's solve started as a job (ADR-0170): the STEP file as base64, its part map as `/v1/part-maps` answered it and the setup
+    (`anisotropy.part-setup.v1`), as `/v1/part-setups` takes them, and optionally the element size in millimetres (without it, the solve's
+    own: about 2000 elements over the part). The file's name is not sent: nothing here uses it."""
+
+    file_base64: Annotated[str, Field(min_length=1, max_length=STEP_BASE64_LIMIT)]
+    part_map: dict[str, Any]
+    setup: dict[str, Any]
+    element_size_mm: Annotated[float, Field(gt=0)] | None = None
+    _file: bytes = PrivateAttr(default=b"")
+
+    @model_validator(mode="after")
+    def a_file(self) -> Self:
+        try:
+            self._file = base64.b64decode(self.file_base64, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise ValueError(f"file_base64 is not base64: {exc}") from None
+        return self
+
+    def file_bytes(self) -> bytes:
+        """The file as sent, decoded once. Its size is the route's to refuse (413), not a field's (422)."""
+        return self._file
+
+
+class PartSolveReceipt(Contract):
+    """What a part's solve keeps of its request (ADR-0170), in its job's row and its run record: the STEP file's size and SHA-256, the
+    SHA-256 of its map and setup as the setup's check read them (the `/v1/part-setups` record's own digest), and the element size asked
+    for, never the file, its name, the map or the setup. The record of a solve that ran adds the counts of walls and regions."""
+
+    bytes: int
+    sha256: str
+    setup_sha256: str
+    element_size_mm: float | None
+
+
+class PartSolveOutput(Contract):
+    """A part's solve as it stands (ADR-0170): `queued` until a solver takes it, `running` with its stage (check, mesh, solve, read),
+    then `done` with `result`, the part-result (`anisotropy.part-result.v1`: the mesh, the largest displacement, each wall's lowest
+    strength ratio, each support's reaction, each load as applied, the checks that it balances), `failed` with `problem`, the sentence
+    that says why the solve refused the part, or `stopped` when it did not finish, with what to do. `message` is shown as it is: the
+    queue's words, the result in one line, the refusal, or what to do after a stop; the causes of a stop stay in the log."""
+
+    job_id: str
+    state: Literal["queued", "running", "done", "failed", "stopped"]
+    started_at: str
+    finished_at: str | None = None
+    stage: str | None = None
+    stages_done: list[str] = []
+    stages: list[str] = []
+    message: str | None = None
+    run_id: str | None = None
+    result: dict[str, Any] | None = None
+    problem: str | None = None
+
+
+class PartDesignRequest(PartSolveRequest):
+    """A part's layup design started as a job (ADR-0174): a part's solve's request and `design`, the design ADR-0173 reads
+    (`target_strength_ratio`, `material`, `dataset`, `ply_thickness_mm`, `most_plies`, `angles_degrees`, `regions`), judged by the fea
+    package's own reader before any job starts, never here."""
+
+    design: dict[str, Any]
+
+
+class PartDesignReceipt(PartSolveReceipt):
+    """What a part's layup design keeps of its request (ADR-0174), as a part's solve keeps its own, and the SHA-256 of the design as
+    sent: never the file, the map, the setup or the design."""
+
+    design_sha256: str
+
+
+class PartDesignOutput(PartSolveOutput):
+    """A part's layup design as it stands (ADR-0174), in a part's solve's fields: `queued`, `running` with its stage (check, mesh,
+    solve 1, size 1, ... solve 4: `stages` lists the most a design runs), `done` with `result`, the design (`anisotropy.part-design.v1`,
+    ADR-0173: `designed`, or `fell short` with why, each region's layup chosen and the verifying solve's part-result), `failed` with
+    `problem`, the design's or the solve's own sentence, or `stopped` with what to do."""
+
+
+class PartRepairRequest(PartSolveRequest):
+    """A repair on a wall of a part started as a job (ADR-0176): a part's solve's request and `repair`, the repair ADR-0175 reads (`wall`,
+    `at`, `damage_diameter_mm`, `kind`, `cut_from`, `steps`, `step_length_mm`, `plies_per_step`, `cover`, `patch`, `adhesive`), judged by
+    the fea package's own reader (`part_repair.read_repair`) before any job starts, never here."""
+
+    repair: dict[str, Any]
+
+
+class PartRepairReceipt(PartSolveReceipt):
+    """What a repair on a wall of a part keeps of its request (ADR-0176), as a part's solve keeps its own, and the SHA-256 of the repair
+    as sent: never the file, the map, the setup or the repair."""
+
+    repair_sha256: str
+
+
+class PartRepairOutput(PartSolveOutput):
+    """A repair on a wall of a part as it stands (ADR-0176), in a part's solve's fields: `queued`, `running` with its stage (check, mesh,
+    solve, site, repair), `done` with `result`, the repair (`anisotropy.part-repair.v1`, ADR-0175: the wall's load at the repair, the
+    repair cut from the wall's own layup along it, and its hand working: the adhesive's elastic limit load beside that load, never the
+    repair's strength), `failed` with `problem`, the repair's or the solve's own sentence, or `stopped` with what to do."""
+
+
 class ImportedShapeResponse(Contract):
     """A flat panel read from a STEP file, as the fea package answered it, and what it would change (ADR-0147). `state` is `read` or
     `refused`; a refusal's `problem` says what the file holds, and `check` carries the plate's own check's words when it is the sizes
@@ -1596,7 +1871,10 @@ ShapeChangesOutput.model_rebuild()
 class PlanRequest(Contract):
     """An engineer's sentence for the planner (ADR-0144): one call to the model reads it into a plan of typed tool steps."""
 
-    ask: Annotated[str, Field(min_length=1, max_length=1000)]
+    ask: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
+    # a sentence of several cases is planned one case at a time: the words of each case planned before, as their plans gave them
+    # (ADR-0144 amendment 5); empty for the first
+    cases_done: Annotated[list[Annotated[str, Field(min_length=1, max_length=400)]], Field(max_length=8)] = []
 
     @model_validator(mode="after")
     def words(self) -> Self:
@@ -1612,14 +1890,20 @@ class PlanStep(Contract):
     ADR-0136) or a run's own request (a repair's `sweep` its `RepairSweep`, a `solve` its cut faces), the question an `answer` answers, and
     its state with a note once it has one. A coupon's `check` is the server's setup check; a wing's is its finite element check. A first
     draft's steps (ADR-0163) are its `template`, its typed shape changes (`set`, `scale`, `add`, `feature`, the rib and step actions) and
-    the words it carries to FEA (`fea`)."""
+    the words it carries to FEA (`fea`). A part's steps (ADR-0171) are its setup's changes (`layup`, `hold`, `force`, `pressure`,
+    `criterion`, `free`, `unload`), each with the change `part_planner.change_part_setup` makes and the walls it draws, the server's
+    `check` of the setup, the `solve` and the answers; or, in place of the solve, the `design` of the layup (ADR-0174), whose step alone
+    carries `design`, the design ADR-0173 reads, as the page sends it to `POST /v1/part-designs`, or a `repair` on one wall (ADR-0176),
+    whose step alone carries `repair`, the repair ADR-0175 reads, as the page sends it to `POST /v1/part-repairs`. No other step has either
+    key. A part that is one flat panel with one round hole may be opened as the open-hole coupon instead (`coupon`, ADR-0171 amendment 6):
+    the plan's only step, carried by the page to the FEA page with the engineer's words."""
 
     n: int
     role: Literal["Geometry", "Setup", "Solver", "QA", "Report"]
     tool: Literal["hold", "move", "force", "pressure", "free", "unload", "row", "check", "run", "qa", "answer",
-                  "add_plies", "remove_plies", "analyze",
-                  "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps", "sweep", "use_pick", "solve", "bond",
-                  "template", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib", "fea"]
+                  "add_plies", "remove_plies", "analyze", "layup", "criterion",
+                  "describe", "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps", "sweep", "use_pick", "solve", "bond",
+                  "template", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib", "fea", "design", "repair", "coupon"]
     line: str
     quote: str | None
     regions: list[str]
@@ -1627,27 +1911,40 @@ class PlanStep(Contract):
     question: str | None
     state: Literal["planned", "running", "done", "failed", "skipped"]
     note: str | None
+    design: dict[str, Any] | None = None
+    repair: dict[str, Any] | None = None
+
+    @model_serializer(mode="wrap")
+    def _design_only_where_it_is(self, handler: SerializerFunctionWrapHandler):
+        """Every step but a part's design or repair is written as before, with no `design` or `repair` key, so no other kind's contract
+        changes."""
+        out = handler(self)
+        for key in ("design", "repair"):
+            if out.get(key) is None:
+                out.pop(key, None)
+        return out
 
 
 PlanState = Literal["proposed", "question", "refused", "unavailable", "capped", "approved", "running", "done", "stopped"]
 # The tools whose steps change the model, the wing or the repair: their lines are a plan's `done`. A run's `change` is its own request.
-CHANGING_TOOLS = frozenset({"hold", "move", "force", "pressure", "free", "unload", "row", "add_plies", "remove_plies", "set", "add_steps",
+CHANGING_TOOLS = frozenset({"hold", "move", "force", "pressure", "free", "unload", "row", "add_plies", "remove_plies", "describe", "set", "add_steps",
                             "remove_steps", "set_steps", "regroup", "regroup_steps", "use_pick", "scale", "add", "feature", "add_rib",
-                            "remove_rib", "move_rib"})
+                            "remove_rib", "move_rib", "layup", "criterion"})
 
 
 class PlanOutput(Contract):
     """A plan as the page reads it (`plan-proposed.json`, `plan-question.json`, `wing-plan-proposed.json`, `repair-plan-proposed.json`):
-    what it plans on (`kind`: a coupon, a plate, a wing, a repair, or a first `draft` of a part from one sentence, ADR-0163) and its
-    project (null for a repair, which the page holds, and for a draft, made on the CAD page only once applied), its steps
-    and the preview's lines (`done`), the digest of the setup or the repair's description it was worked out on (`base`), the question
-    asked back or why there is no plan (`reason`), the words not read, who wrote it, the job and version its approval made (a wing's
-    check is its job; a wing's versions are the browser's), and how many planned requests the person has left today, every kind together
-    (null when none are counted: a service token, or a server that keeps no count). `withheld` is true when the model's plans failed the
+    what it plans on (`kind`: a coupon, a plate, a wing, a repair, a first `draft` of a part from one sentence, ADR-0163, or a `part`
+    read from a STEP file, ADR-0171) and its project (null for a repair and a part, which the page holds, and for a draft, made on the
+    CAD page only once applied), its steps and the preview's lines (`done`), the digest of the setup, the repair's description or the
+    part's map and setup it was worked out on (`base`), the question asked back or why there is no plan (`reason`), the words not read,
+    who wrote it, the job and version its approval made (a wing's check is its job, a part's solve its part-solve job; a wing's versions
+    are the browser's), and how many planned requests the person has left today, every kind together (null when none are counted: a
+    service token, or a server that keeps no count). `withheld` is true when the model's plans failed the
     checks (`refused`), as the guards' weekly view reads it (ADR-0139); `run_id` names the run record of the request that answered with it."""
 
     id: str
-    kind: Literal["coupon", "plate", "wing", "repair", "draft"]
+    kind: Literal["coupon", "plate", "wing", "repair", "draft", "part", "joint"]
     project: str | None
     ask: str
     state: PlanState
@@ -1666,6 +1963,9 @@ class PlanOutput(Contract):
     approved_at: str | None
     withheld: bool = False
     run_id: str | None = None
+    # a sentence of several cases (ADR-0144 amendment 5): the words of each, in order, and the one this plan sets up; [] and null for one
+    cases: list[str] = []
+    case: str | None = None
 
     @classmethod
     def of(cls, row, version=None, requests_left: int | None = None) -> "PlanOutput":
@@ -1676,7 +1976,7 @@ class PlanOutput(Contract):
                    unread=[UnreadPart(**part) for part in row.unread], reason=row.reason, writer=row.writer, model=row.model, job=row.job_id,
                    version=None if version is None else ModelVersionOutput.of(version), requests_left=requests_left,
                    created_at=row.created_at.isoformat(), approved_at=None if row.approved_at is None else row.approved_at.isoformat(),
-                   withheld=row.state == "refused")
+                   withheld=row.state == "refused", cases=list(getattr(row, "cases", None) or []), case=getattr(row, "case_words", None))
 
 
 class ApproveRequest(Contract):
@@ -1719,19 +2019,74 @@ class RepairPlanRequest(PlanRequest):
 
     @model_validator(mode="after")
     def stated(self) -> Self:
-        if not self.repair:
-            raise ValueError("repair holds the repair's description as the page holds it; the object is empty")
-        size = len(json.dumps(self.repair, ensure_ascii=False).encode("utf-8"))
-        if size > VALUES_LIMIT_BYTES:
-            raise ValueError(f"the repair is {size} bytes; a repair's description is far below {VALUES_LIMIT_BYTES}")
+        repair_stated(self.repair)
         return self
 
 
+def repair_stated(repair: dict[str, Any]) -> None:
+    """A repair's description as a request carries it: not empty, and no bigger than a repair's description can be."""
+    if not repair:
+        raise ValueError("repair holds the repair's description as the page holds it; the object is empty")
+    size = len(json.dumps(repair, ensure_ascii=False).encode("utf-8"))
+    if size > VALUES_LIMIT_BYTES:
+        raise ValueError(f"the repair is {size} bytes; a repair's description is far below {VALUES_LIMIT_BYTES}")
+
+
+class JointPlanRequest(PlanRequest):
+    """An engineer's sentence on a bonded joint (ADR-0184 amendment 2) with the joint's table as the page holds it: a joint is not a kept
+    project, so the table comes with the sentence."""
+
+    joint: dict[str, Any]
+
+    @model_validator(mode="after")
+    def stated(self) -> Self:
+        _joint_held(self.joint)
+        return self
+
+
+def _joint_held(joint: dict[str, Any]) -> None:
+    """A joint's table as the page sends it: not empty, and refused by its size before it is digested or read."""
+    if not joint:
+        raise ValueError("joint holds the joint's table as the page holds it; the object is empty")
+    size = len(json.dumps(joint, ensure_ascii=False).encode("utf-8"))
+    if size > VALUES_LIMIT_BYTES:
+        raise ValueError(f"the joint is {size} bytes; a joint's table is far below {VALUES_LIMIT_BYTES}")
+
+
+class JointApproveRequest(Contract):
+    """A joint's plan approved: the table as the page holds it now, whose digest must be the plan's `base`, and that `base`."""
+
+    joint: dict[str, Any]
+    base: Annotated[str, Field(min_length=64, max_length=64)]
+
+    @model_validator(mode="after")
+    def stated(self) -> Self:
+        _joint_held(self.joint)
+        return self
+
+
+class JointApproveOutput(Contract):
+    """What a joint's approval did (`joint-approve.json`): the plan as it then stands, the joint's table its description leaves, which the
+    page takes as the joint it holds, and that joint worked by hand (`joint_report`, as `/v1/joints/analyze` answers it)."""
+
+    plan: PlanOutput
+    joint: dict[str, Any]
+    report: dict[str, Any]
+    run_id: str | None = None
+
+
 class RepairApproveRequest(Contract):
-    """A repair's plan approved: the description as the page holds it now, whose digest must be the plan's `base`, and that `base`."""
+    """A repair's plan approved: the description as the page holds it now, whose digest must be the plan's `base`, and that `base`.
+    The description is held to the plan request's rule (not empty, and no bigger than a repair's description), checked before the
+    digest is worked out."""
 
     repair: dict[str, Any]
     base: Annotated[str, Field(min_length=64, max_length=64)]
+
+    @model_validator(mode="after")
+    def stated(self) -> Self:
+        repair_stated(self.repair)
+        return self
 
 
 class RepairApproveOutput(Contract):
@@ -1749,6 +2104,69 @@ class StepReport(Contract):
 
     state: Literal["running", "done", "failed", "skipped"]
     note: Annotated[str, Field(max_length=400)] | None = None
+
+
+class PartPlanRequest(PlanRequest):
+    """An engineer's sentence on a part read from a STEP file (ADR-0171), with its part map as `/v1/part-maps` answered it and its setup
+    as the page holds it (`anisotropy.part-setup.v1`, ADR-0168): a part is not a kept project, so both come with the sentence, and the
+    request is read with `PART_SETUP_LIMIT_BYTES` before it is parsed."""
+
+    part_map: dict[str, Any]
+    setup: dict[str, Any]
+
+
+class PartPlanReceipt(Contract):
+    """What the run record keeps of a part's plan asked for (ADR-0171): the sentence, and the size and SHA-256 of the map and the setup
+    as the checker reads them; never the map or the setup, whose names are the customer's."""
+
+    ask: str
+    bytes: int
+    sha256: str
+
+
+class PartApproveRequest(Contract):
+    """A part's plan approved: the map and the setup as the page holds them now, whose digest must be the plan's `base`, and that
+    `base`."""
+
+    part_map: dict[str, Any]
+    setup: dict[str, Any]
+    base: Annotated[str, Field(min_length=64, max_length=64)]
+
+
+class PartApproveReceipt(Contract):
+    """What the run record keeps of a part's approval asked for: the `base` sent, and the size and SHA-256 of the map and the setup."""
+
+    base: str
+    bytes: int
+    sha256: str
+
+
+class PartCheckOutput(Contract):
+    """The setup's check of a part's setup as an approval leaves it (`anisotropy.part-setup-check.v1`, ADR-0168): `ready`, or
+    `incomplete` with its problems. It is worked on the map with no name in it (R-11), so a wall's or a body's name is null in it."""
+
+    state: Literal["ready", "incomplete"]
+    check: dict[str, Any]
+
+
+class PartApproveOutput(Contract):
+    """What a part's approval did (`part-approve.json`): the plan as it then stands (its changes done; its check done, or the plan
+    stopped there with the check's problems; its solve and answers the page's to carry), the setup its changes leave, which the page
+    takes as the part's setup, and that setup's check."""
+
+    plan: PlanOutput
+    setup: dict[str, Any]
+    check: PartCheckOutput
+    run_id: str | None = None
+
+
+class PartStepReport(StepReport):
+    """A step of a part's plan reported as the page carries it (ADR-0171): the solve, with the part-solve job the page started for it
+    (`POST /v1/part-solves`) and how it ended, or in its place the design or the repair with its own job (ADR-0174, ADR-0176), and the
+    answers. Only the run names a job, by its id: a UUID as JSON writes one, a string (`strict=False` for this field alone, as the route's
+    body is read as Python, where a strict UUID is no string)."""
+
+    job: Annotated[uuid.UUID, Field(strict=False)] | None = None
 
 
 class CouponValuesOutput(Contract):
@@ -2046,6 +2464,31 @@ class RepairAnswer(Contract):
     needs: list[dict[str, str]]
     bond_needs: list[dict[str, str]] = []
     ply_needs: list[dict[str, str]] = []
+
+
+class JointRequest(Contract):
+    """A bonded joint to work by hand (ADR-0184): its table as a JSON object, or its TOML text, in its own units. The engine reads it with
+    its own rules (`anisotropy_engine.joint`) and refuses anything unknown or missing."""
+
+    joint: dict[str, Any] | None = None
+    toml: Annotated[str, Field(min_length=1, max_length=200_000)] | None = None
+
+    @model_validator(mode="after")
+    def exactly_one_form(self) -> Self:
+        if (self.joint is None) == (self.toml is None):
+            raise ValueError("Give exactly one of joint (a JSON object) or toml (the joint's table as text)")
+        return self
+
+
+class JointAnswer(Contract):
+    """A bonded joint worked by hand (ADR-0184): the table as the engine read it and `joint_report` in its units: for each adhesive, the
+    joint under the load stated and at the adhesive's elastic limit load, with the shear stress at the stations and each adherend's
+    force at every step boundary."""
+
+    run_id: str | None = None
+    engine_version: str
+    joint: dict[str, Any]
+    report: dict[str, Any]
 
 
 class RepairSolveAnswer(Contract):

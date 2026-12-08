@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { positive, sketchOf } from "../lib/studio-sketch";
+import { plyThicknesses, positive, sketchOf } from "../lib/studio-sketch";
 import { blankForm, exampleForm } from "../lib/studio-form";
 
 test("the sketch draws only typed positive numbers, and nothing without a width and a length", () => {
@@ -30,6 +30,20 @@ test("the tension example sketches its tabs and its thickness from the plies, an
   const thin = sketchOf({ ...example, library: "", ply_thickness: "" })!;
   assert.equal(thin.toScale, false);
   assert.equal(thin.thickness, 0.02 * 250);
+});
+
+test("plies that differ in thickness are drawn at their sum, one per ply row, mirrored when symmetric (ADR-0046 amendment 10)", () => {
+  assert.deepEqual(plyThicknesses("0.1, 0.2; 0.3 / 0.4"), [0.1, 0.2, 0.3, 0.4]);
+  assert.deepEqual(plyThicknesses("0.127"), [0.127]);
+  assert.equal(plyThicknesses("0.1, thin"), null);
+  assert.equal(plyThicknesses(""), null);
+  const example = { ...exampleForm("2026-11-06"), library: "", ply_thickness: "0.1, 0.2, 0.3, 0.4" };
+  const each = sketchOf(example)!;
+  assert.ok(each.toScale);
+  assert.ok(Math.abs(each.thickness - 2.0) < 1e-12); // [45/0/-45/90]s: (0.1 + 0.2 + 0.3 + 0.4) twice
+  const one = sketchOf({ ...example, ply_thickness: "0.25" })!;
+  assert.ok(Math.abs(one.thickness - 2.0) < 1e-12); // eight plies of 0.25
+  assert.equal(sketchOf({ ...example, ply_thickness: "0.1, 0.2" })!.toScale, false); // two for four rows: the form's check refuses it
 });
 
 test("a bending coupon sketches its supports and noses from the span and overhang, a plate its drawn boxes", () => {

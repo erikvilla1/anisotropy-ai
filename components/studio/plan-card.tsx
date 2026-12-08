@@ -2,8 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, Circle, CircleAlert, LoaderCircle, Minus, X } from "lucide-react";
-import { answerResult, reportPlanStep, type Plan, type StepState } from "@/lib/studio-api";
-import { answerDue, planCount, planDrawing, stepsToReport, stepViews, type StepView } from "@/lib/plan-steps";
+import { answerResult, readPlace, readResultRequest, reportPlanStep, type Plan, type StepState } from "@/lib/studio-api";
+import { asksPlace, placeShown, placeStepAnswer } from "@/lib/place-answer";
+import { resultOffer } from "@/lib/result-question";
+import { answerDue, planCase, planCount, planDrawing, stepsToReport, stepViews, type StepView } from "@/lib/plan-steps";
 import { qaNote, qaReady, readQa, type QaReading } from "@/lib/plan-qa";
 import { factsOf, readAt, whyLines } from "@/lib/result-why";
 import { answerStat, statHeading } from "@/lib/studio-answer";
@@ -52,7 +54,7 @@ function StateMark({ state }: { state: StepState }) {
 /** A plan made from the engineer's sentence (ADR-0144): its steps under their roles, one plain line each, the regions it holds and loads
  * drawn dashed on the model, and one approval. Once approved, each step ticks off as the run goes; the page carries the QA (the result's
  * own checks, `lib/plan-qa.ts`) and the answer (the step's question, answered in words from the result's fact sheet), and reports each. */
-export function PlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual }: {
+export function PlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual, onRun }: {
   flow: PlanFlow;
   onFlow: (update: (flow: PlanFlow) => PlanFlow) => void;
   onApprove: () => void;
@@ -61,6 +63,8 @@ export function PlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual
   onPlanAgain: () => void;
   /** the message read as before, by the page's own readers and a model's reading of the setup */
   onUsual: () => void;
+  /** every step ended with its run solved: a sentence of several cases plans its next case then (ADR-0144 amendment 5) */
+  onRun?: () => void;
 }) {
   const { apiBaseUrl, run, project } = useProject();
   const { plan, stage } = flow;
@@ -101,13 +105,33 @@ export function PlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual
     const fallback = () => (stat ? { state: "done" as const, heading: statHeading(stat), more: [], note: stat.facts }
       : { state: "failed" as const, heading: "No answer to read in this result", more: [], note: null });
     const question = answerStep.question ?? plan.ask;
-    (facts && apiBaseUrl ? answerResult(apiBaseUrl, question, facts) : Promise.reject(new Error("no fact sheet")))
+    const inWords = () => (facts && apiBaseUrl ? answerResult(apiBaseUrl, question, facts) : Promise.reject(new Error("no fact sheet")))
       .then((answer) => {
         const lines = whyLines(answer, false, readAt(facts));
         given(lines.prose.length ? { state: "done", heading: lines.heading, more: lines.more, note: lines.note } : fallback());
       })
       .catch(() => given(fallback()));
-  }, [answerStep, results, run.explanation, apiBaseUrl, plan.ask, onFlow]);
+    // a question of a value at a place ("the stress concentration factor at the hole") is read as a place and answered by the API's reader
+    // from the run's stored result (ADR-0181 amendment 1); anything else, or a place not read, is answered in words as before
+    const runId = flow.job;
+    if (!apiBaseUrl || !runId || !asksPlace(question)) { void inWords(); return; }
+    readResultRequest(apiBaseUrl, resultOffer(results, question, null))
+      .then(async (reading) => {
+        const r = reading.request;
+        if (r?.kind !== "place" || !r.place || !r.quantity) return inWords();
+        given(placeStepAnswer(placeShown(await readPlace(apiBaseUrl, runId, r.place, r.quantity))));
+      })
+      .catch(() => inWords());
+  }, [answerStep, results, run.explanation, apiBaseUrl, plan.ask, flow.job, onFlow]);
+
+  // a plan of one case of several: once every step has ended with its run solved, the next case is planned, once (ADR-0144 amendment 5)
+  const ranAll = stage === "approved" && planCount(views).ended && views.some((v) => v.tool === "run" && v.state === "done");
+  const told = useRef(false);
+  useEffect(() => {
+    if (!ranAll || told.current || !onRun) return;
+    told.current = true;
+    onRun();
+  }, [ranAll, onRun]);
 
   // each step the page carries is reported to the plan as it starts and ends; a report that does not go through is not tried again
   const sent = useRef(new Set<string>());
@@ -172,7 +196,8 @@ export function PlanAnswerBlock({ answer, n, children }: { answer: PlanAnswerSho
   );
 }
 
-/** The card a plan is shown on (ADR-0144), the same on every page that plans: a question back; a refused or capped plan with its reason
+/** The card a plan is shown on (ADR-0144), the same on every page that plans: a question back, under the steps read when the server asked
+ * it on what they leave (ADR-0172 amendment 1); a refused or capped plan with its reason
  * and the ways on; or the steps under their roles, one plain line each, ticking off as they run, with Approve and Edit before the
  * approval and Plan again once the setup changed under it. Each page passes the steps as they stand (`views`) and, under them, what its
  * runs show (`children`); `waiting` is shown while the approval runs. */
@@ -195,13 +220,22 @@ export function PlanFrame({ plan, stage, views, problem, blocked = [], reasons, 
   /** the sentence back in the message box */
   onEdit: () => void;
   onPlanAgain: () => void;
-  /** the message read as before; the card is set aside */
-  onUsual: () => void;
+  /** the message read as before; the card is set aside. A page with no other reading (a part's, ADR-0172) gives none */
+  onUsual?: () => void;
 }) {
   if (plan.state === "question") {
+    // the steps read, when the server asked back on the setup they leave (a part's, ADR-0172 amendment 1): what was understood stays in
+    // view above the question, the server's own check aside; nothing here is approved, and the answer plans the whole sentence again
+    const read = plan.steps.filter((s) => s.tool !== "check").map((s) => s.line);
     return (
       <div className="plan-card" data-testid="plan-card" data-state="question">
         <h4>One question first</h4>
+        {read.length ? (
+          <>
+            <p className="chat-note">Read from your message:</p>
+            <ul className="plan-reasons" data-testid="plan-read">{read.map((line, i) => <li key={i}>{line}</li>)}</ul>
+          </>
+        ) : null}
         <p className="proposal-question" data-testid="plan-question">{customerText(plan.question) ?? "Which region do you mean?"}</p>
         <p className="chat-note">Answer here, and the plan is made again with your answer.</p>
       </div>
@@ -219,7 +253,7 @@ export function PlanFrame({ plan, stage, views, problem, blocked = [], reasons, 
         <UnreadList lines={unreadLines(plan.unread)} />
         {stage === "edited" ? null : (
           <div className="chat-chips">
-            <button type="button" data-testid="plan-usual" onClick={onUsual}>Read it the usual way</button>
+            {onUsual ? <button type="button" data-testid="plan-usual" onClick={onUsual}>Read it the usual way</button> : null}
             <button type="button" data-testid="plan-edit" onClick={onEdit}>Edit the message</button>
           </div>
         )}
@@ -232,9 +266,12 @@ export function PlanFrame({ plan, stage, views, problem, blocked = [], reasons, 
     : `Plan · ${plan.steps.length} ${plan.steps.length === 1 ? "step" : "steps"}`;
   const aside = stage === "proposed" ? "Nothing changes until you approve" : stage === "approving" ? "Approving…" : stage === "approved" ? "Approved by you"
     : stage === "stale" ? "Not applied" : "Put back in the message box";
+  const of = planCase(plan);
   return (
     <div className="plan-card" data-testid="plan-card" data-state={stage} data-plan-state={plan.state}>
       <div className="plan-head"><h4 data-testid="plan-heading">{heading}</h4><span className="plan-aside">{aside}</span></div>
+      {/* a sentence of several cases is planned one case at a time: which one this is, in the engineer's own words (ADR-0144 amendment 5) */}
+      {of ? <p className="chat-note" data-testid="plan-case">Case {of.n} of {of.of}: {of.words}</p> : null}
       <ol className="plan-steps" data-testid="plan-steps">
         {views.map((v: StepView) => (
           <li key={v.n} data-step={v.n} data-tool={v.tool} data-role={v.role} data-state={v.state}>
@@ -251,6 +288,7 @@ export function PlanFrame({ plan, stage, views, problem, blocked = [], reasons, 
       {problem ? <p className="chat-problem" data-testid="plan-problem">{problem}</p> : null}
       {stage === "approving" ? waiting : null}
       {children}
+      {of?.next && stage === "approved" && count.ended ? <p className="chat-note" data-testid="plan-next-case">Case {of.n + 1} of {of.of} is planned next, below.</p> : null}
       {stage === "proposed" || stage === "approving" ? (
         <div className="chat-actions">
           <button type="button" className="chat-primary" data-testid="plan-approve" disabled={stage === "approving"} onClick={onApprove}>

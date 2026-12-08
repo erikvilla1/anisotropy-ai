@@ -242,6 +242,7 @@
 .ws-tiles-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .ws-tile[data-planned="true"] h3::after { content: "Being built"; font-family: var(--font); font-size: 10.5px; letter-spacing: .4px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; margin-left: auto; }
 .ws-start-box { display: grid; gap: 10px; margin: 6px 0 22px; }
+.ws-start-part { margin: 0; }
 .ws-start-box form { display: flex; gap: 8px; align-items: flex-end; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 10px 12px; }
 .ws-start-box form:focus-within { border-color: #565656; }
 .ws-start-box textarea { flex: 1; min-width: 0; resize: none; background: transparent; border: 0; color: var(--text); font: inherit; font-size: 15px; line-height: 1.5; }

@@ -6,7 +6,7 @@
  * the day's planned requests, the start box opens the work as before (ADR-0124). Pure: `tests/draft.test.ts` runs it in Node. */
 
 import type { Plan } from "./studio-api";
-import { asksToStart, readIntent, readRepair, sectionOf, type WorkTarget } from "./work-intent";
+import { asksToStart, readIntent, readJoint, readRepair, sectionOf, type WorkTarget } from "./work-intent";
 
 /** The templates a draft starts from, as the API names them, and the CAD page each is made on. */
 export const DRAFT_TEMPLATES = ["coupon", "plate", "wing", "repair", "repair_on_top"] as const;
@@ -62,11 +62,13 @@ const REPAIR_WORDS = /\b(patch(es)?|repairs?)\b/i;
 const SAYS_MORE = /\d|\[|\b(check|analy[sz]e|analysis|run|solve|pull(ed)?|push(ed)?|load(ed|s)?|stress(es)?|strain|fail(s|ure)?|holds?|carbon|glass|im7|as4|t300|layup|plies|skin|bond(ed)?)\b/i;
 
 /** The CAD page a sentence's part is drafted on, or null when the sentence is no part a template makes, or only names one: a patch repair,
- * a wing, the unnotched tension coupon, or a flat plate where plates are offered, said as a request with more than the part's name. */
+ * a wing, the unnotched tension coupon, or a flat plate where plates are offered, said as a request with more than the part's name. A
+ * bonded joint is no template's: its panel is not a plate to draft. */
 export function draftPart(text: string, plates: boolean): DraftPage | null {
   const said = text.trim();
   if (!said || !SAYS_MORE.test(said) || !asksToStart(said)) return null;
   if (readRepair(said) === "start" || REPAIR_WORDS.test(said)) return "repair"; // "a patch bonded on top over a hole" too, which FEA does not read as a repair yet
+  if (readJoint(said)) return null; // a bonded joint has no CAD template: its own page reads the sentence (ADR-0184 amendment 3)
   const intent = readIntent(said);
   if (intent?.target === "wing") return "wing";
   if (intent?.target === "coupon") return OTHER_TEST.test(said) ? null : "coupon";
@@ -87,6 +89,7 @@ export function routeWorkspace(text: string, opts: { modelReads: boolean; plates
   const page = opts.modelReads ? draftPart(text, opts.plates) : null;
   if (page) return { route: "draft", page };
   if (readRepair(text)) return { route: "workspace-open", target: "fea" }; // the FEA assistant opens the repair's page, or answers about it (ADR-0135)
+  if (readJoint(text)) return { route: "workspace-open", target: "fea" }; // and the bonded joint's, with the sentence (ADR-0184 amendment 3)
   const intent = readIntent(text);
   if (intent?.start) return { route: "workspace-open", target: intent.target };
   if (intent && sectionOf(intent.target) === "fea") return { route: "workspace-open", target: "fea" };

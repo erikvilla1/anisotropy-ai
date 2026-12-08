@@ -6,7 +6,8 @@ The run's verdict follows from its rows alone: "blocked" when a check blocks, "n
 check passes, "unchecked" when there are none.
 
 This first step writes the checks a run already makes into the record, and changes no run: the setup checklist (ADR-0051), the second
-solver's comparison (ADR-0030) and the mesh study (ADR-0068). A run reaches its result only past the setup check, so of these only a
+solver's comparison (ADR-0030), the mesh study (ADR-0068) and, for an open-hole coupon, the study of the rows round its hole (ADR-0030
+amendment 13). A run reaches its result only past the setup check, so of these only a
 setup item can block, and a run it blocks is refused before its result; the comparison and the study warn. Every number here is read
 from what the run computed; nothing is computed again.
 """
@@ -18,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from .case_pages import reaction_row, record_rows
+from .explain import number
 from .report import differing, differing_words
 
 LAYERS = ("data", "physics", "fea", "output", "software")
@@ -43,8 +45,14 @@ SETUP = {  # the checklist's items (checks.ITEMS) as checks: layer, id, the reco
 }
 SECOND_SOLVER = ("fea", "FEA-SECOND-SOLVER", "ADR-0030")
 MESH_STUDY = ("fea", "FEA-MESH-CONVERGED", "ADR-0068")
+HOLE_STUDY = ("fea", "FEA-HOLE-SETTLED", "ADR-0030")  # amendment 13: the rows round an open-hole coupon's hole, refined until the answer settles
+HOLE_WATCH = ("fea", "FEA-HOLE-WATCH", "ADR-0030")  # amendment 13: the estimate from three meshes against the step a fourth made
+SHELL_THICKNESS = ("physics", "PHYS-SHELL-THICKNESS", "ADR-0053 amendment 5")
 MESH_WORDS = {"reaction": "the reaction", "gauge_strain": "the strain in the gauge section", "plies": "the plies' shear stress",
-              "peaks": "the peak fibre stresses", "fpf": "the first-ply failure load", "fpf_gauge": "the first-ply failure load in the gauge section"}
+              "peaks": "the peak fibre stresses", "fpf": "the first-ply failure load", "fpf_gauge": "the first-ply failure load in the gauge section",
+              # an open-hole coupon's own values (ADR-0068 amendment 1)
+              "hole_kt": "the stress concentration factor at the hole", "hole_edge": "the stress around the hole's edge",
+              "hole_across": "the stress across the width beside the hole"}
 
 
 class QAError(ValueError):
@@ -97,9 +105,29 @@ def setup_checks(checklist: dict[str, Any] | None) -> list[dict[str, Any]]:
     return out
 
 
-def second_solver_check(record: Path | None, not_run: str | None = None) -> dict[str, Any]:
+def second_solver_check(record: Path | None, not_run: str | None = None, hole: dict[str, Any] | None = None) -> dict[str, Any]:
     """Whether every value compared with the second solver agrees within the record's tolerance: pass, or warn with how many do not.
-    `not_run`, why the second solver did not finish: a warning that says so, whatever record is on disk (ADR-0064 amendment 4)."""
+    `not_run`, why the second solver did not finish: a warning that says so, whatever record is on disk (ADR-0064 amendment 4). `hole`, the
+    study of an open-hole coupon's rows (ADR-0030 amendment 13): where the answer is on finer rows than the first, the check says that
+    the second solver compared the first mesh, which shows that the two solve one model alike, not that the answer's mesh is fine enough."""
+    checked = second_solver_words(record, not_run)
+    first, rows = first_and_answer_rows(hole)
+    if first is None or (first["nodes"], first["rings"]) == (rows["nodes"], rows["rings"]):
+        return checked
+    words = (f" It compared the first mesh round the hole ({first['nodes']} nodes, {first['rings']} rings), not the finer one the answer is on "
+             f"({rows['nodes']} nodes, {rows['rings']} rings); the study of the hole's rows judges that mesh.")
+    return {**checked, "message": checked["message"] + words,
+            "evidence": {**checked["evidence"], "mesh": {"compared": {"nodes": first["nodes"], "rings": first["rings"]},
+                                                         "answer": {"nodes": rows["nodes"], "rings": rows["rings"]}}}}
+
+
+def first_and_answer_rows(hole: dict[str, Any] | None) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    if not hole or not hole.get("applies") or not hole.get("solves"):
+        return None, {}
+    return hole["solves"][0], hole["rows"]
+
+
+def second_solver_words(record: Path | None, not_run: str | None = None) -> dict[str, Any]:
     layer, check_id, basis = SECOND_SOLVER
     label = "Second solver agrees"
     if not_run is not None:
@@ -150,11 +178,88 @@ def mesh_check(study: dict[str, Any] | None) -> dict[str, Any]:
                  evidence, basis)
 
 
+def hole_check(hole: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Whether the answer settled as the rows round an open-hole coupon's hole were refined (ADR-0030 amendment 13), or with no criterion
+    the peak stress at the hole (amendment 14): pass when it did, warn when it did not within the element limit. None for a run with no
+    such study."""
+    if not hole or not hole.get("applies"):
+        return None
+    layer, check_id, basis = HOLE_STUDY
+    solves, rows, found = hole["solves"], hole["rows"], hole.get("estimate") or {}
+    left = found.get("left")
+    on = hole.get("on", "factor")
+    what = "the peak stress at the hole" if on == "peak" else "the answer"
+    evidence = {"on": on, "settled": bool(hole["settled"]), "left": left, "mark": hole["mark"], "at_the_limit": bool(hole["at_the_limit"]),
+                "most": hole["most"], "meshes": len(solves), "rows": {"nodes": rows["nodes"], "rings": rows["rings"], "elements": rows["elements"]},
+                "series": [{"nodes": e["nodes"], "rings": e["rings"], "elements": e["elements"], "factor": e["factor"]} for e in hole["series"]]}
+    meshes = f"{len(solves)} meshes, from {solves[0]['nodes']} to {rows['nodes']} nodes round the hole"
+    if hole["settled"]:
+        return check(layer, check_id, "pass", "Mesh round the hole settled", f"The mesh round the hole was refined until {what} settled: {meshes}, "
+                     f"the error left estimated at {100 * left:.2g} %, under {100 * hole['mark']:g} %.", evidence, basis)
+    return check(layer, check_id, "warn", "Mesh round the hole settled", f"The mesh round the hole was refined to the finest the element limit "
+                 f"allows ({hole['most']:,} elements), {meshes}, and {what} did not settle within {100 * hole['mark']:g} %. "
+                 "An engineer should look at it before it is used.", evidence, basis)
+
+
+def watch_check(hole: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The settle rule watched on this run (ADR-0030 amendment 13): where the series refined from the rows as built had four meshes or
+    more, each estimate three meshes in a row made of the error left in the third, against the step the next mesh made. Pass when every
+    estimate covered its step; warn when one fell under it, since the rule's factor of safety stands on the amendment's cases and is
+    checked on each laminate it is used on. None for a run with fewer than four meshes in that series."""
+    if not hole or not hole.get("applies") or not hole.get("watch"):
+        return None
+    layer, check_id, basis = HOLE_WATCH
+    windows = hole["watch"]
+    # the windows by the nodes round the hole of each mesh, so the evidence stays a check's few values however long the series
+    evidence = {"windows": [{"nodes": [m["nodes"] for m in w["meshes"]] + [w["next"]["nodes"]], "estimate": w["estimate"], "step": w["step"],
+                             "one_way": w["one_way"], "covered": w["covered"]} for w in windows],
+                "safety": hole.get("safety"), "covered": all(w["covered"] is not False for w in windows)}
+    made = [w for w in windows if w["estimate"] is not None]
+    pairs = "; ".join(f"{100 * w['estimate']:.2g} % against {100 * w['step']:.2g} % (from {w['meshes'][0]['nodes']} nodes round the hole)" for w in made)
+    if not made:
+        return check(layer, check_id, "pass", "Mesh estimate against a further mesh", "The study refined the mesh round the hole "
+                     f"{len(windows) + 3} times from the rows as built, but no three meshes in a row moved one way, so none made an estimate "
+                     "to compare with the next.", evidence, basis)
+    if evidence["covered"]:
+        return check(layer, check_id, "pass", "Mesh estimate against a further mesh", "Each estimate three meshes in a row made of the "
+                     f"error left covered the step the next mesh made: {pairs}.", evidence, basis)
+    return check(layer, check_id, "warn", "Mesh estimate against a further mesh", "An estimate three meshes in a row made of the error "
+                 f"left fell under the step the next mesh made: {pairs}. The rule's factor of safety fell short on this laminate; an "
+                 "engineer should look at the answer before it is used.", evidence, basis)
+
+
+def share_words(share: float) -> str:
+    """A share as the checks and the explanation say it, by the site's one number rule: in percent below one ("18.72 %", "5 %"), else as
+    a multiple ("2.456 times")."""
+    return f"{number(share)} times" if share >= 1.0 else f"{number(100 * share)} %"
+
+
+def shell_thickness_check(thickness: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Whether the laminate is thin enough for the shell's first-order theory (ADR-0053 amendment 5), from the share of the energy its
+    result stores in transverse shear against bending (`fields.summary["shell_thickness"]`): pass below the limit, warn above it.
+    None for a result that is not a shell's, or a shell that barely bends: no row."""
+    if not thickness:
+        return None
+    layer, check_id, basis = SHELL_THICKNESS
+    label = "Thin enough for a shell"
+    share, limit = float(thickness["shear_share"]), float(thickness["limit"])
+    evidence = {"shear_share": share, "limit": limit}
+    said = f"The shear through the laminate's thickness stores {share_words(share)} as much energy as its bending"
+    if share <= limit:
+        return check(layer, check_id, "pass", label, f"{said}, below {share_words(limit)}.", evidence, basis)
+    return check(layer, check_id, "warn", label, f"{said}, above {share_words(limit)}: the laminate is thick for a shell, which keeps each "
+                 "ply's in-plane stress straight through its thickness, so its stresses can be off by several percent. The second solver "
+                 "is a shell model too, so where the two differ neither is the three-dimensional answer; a model with each ply as a solid "
+                 "is the check.", evidence, basis)
+
+
 def run_checks(checklist: dict[str, Any] | None, record: Path | None, study: dict[str, Any] | None,
-               not_run: str | None = None) -> list[dict[str, Any]]:
+               not_run: str | None = None, thickness: dict[str, Any] | None = None, hole: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Every check of a run that reached its result, in the record's order: the setup, the second solver (`not_run`, why it did not
-    finish), the mesh."""
-    return [*setup_checks(checklist), second_solver_check(record, not_run), mesh_check(study)]
+    finish), the mesh, for an open-hole coupon the rows round its hole (`hole`, its study) and the study's rule watched, and a shell's
+    thickness (`thickness`, the fields' `shell_thickness`; no row without one)."""
+    found = [c for c in (hole_check(hole), watch_check(hole), shell_thickness_check(thickness)) if c is not None]
+    return [*setup_checks(checklist), second_solver_check(record, not_run, hole), mesh_check(study), *found]
 
 
 def run_verdict(checks: list[dict[str, Any]]) -> str:

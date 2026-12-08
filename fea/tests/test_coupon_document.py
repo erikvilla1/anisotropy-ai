@@ -421,7 +421,7 @@ def test_the_team_comparison_joins_the_document_and_the_package(coupon, tmp_path
     assert result("C2") is None  # the fixture reports no S12: the row waits for the team, as rows C1, C4 and C7 do
     # the fixture deck types the constants to two decimals in MPa, our library carries more digits: a real difference, sized for the auditor
     assert result("B5") == "Fail" and "Largest relative difference" in form["Rubric"].cell(rows["B5"], RUBRIC_COLUMNS.index("Difference") + 1).value
-    assert r"Audit} (rubric 0.5" in tex
+    assert r"Audit} (rubric 0.6" in tex
     assert coupon.build_document(src, pdf=False, theory=False)[1] == package  # a second build replaces the package it wrote
 
 
@@ -682,10 +682,10 @@ def test_the_report_of_a_plate_gives_the_pages_answer_and_its_held_edge_sentence
 
 
 def test_the_report_of_a_plate_whose_first_failure_touches_no_held_node_says_nothing_of_a_held_edge(coupon, tmp_path):
-    """The same square on 25 mm elements fails first at its middle (5.2905), on the page and in the report: nothing to say of an edge."""
+    """The same square on 25 mm elements fails first at its middle (5.2878), on the page and in the report: nothing to say of an edge."""
     page, text, summary, cover = plate_chapter(coupon, tmp_path, length=200, width=200, element_size=25, loads=[{"region": "Face", "pressure": 0.03}],
                                                supports=[{"region": f"Edge-{side}", "dofs": [1, 2, 3, 4, 5, 6]} for side in ("Bottom", "Top", "Left", "Right")])
-    assert page["verdict"]["factor"] == pytest.approx(5.2905, abs=5e-5) and summary["fpf"][1] == pytest.approx(page["verdict"]["factor"], rel=1e-12)
+    assert page["verdict"]["factor"] == pytest.approx(5.2878, abs=5e-5) and summary["fpf"][1] == pytest.approx(page["verdict"]["factor"], rel=1e-12)
     assert summary["fpf_held"] is None and not page["fpf"][page["earliest"]]["touches_held"]
     section = text[text.index(r"\section{First-ply failure}"):]
     assert "The answer is read over the whole model. " in section and "held edge" not in section and "mesh is refined" not in section

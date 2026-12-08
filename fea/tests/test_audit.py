@@ -67,7 +67,7 @@ def test_the_committed_rubric_reads():
     assert [s.id for s in rubric.sections] == ["A", "B", "C", "D"] and all(s.meaning for s in rubric.sections)  # E, documentation, is deferred
     assert not any("ADR" in item.acceptance or "ADR" in item.check for item in rubric.items)  # the rubric's words go to the team unchanged
     assert len({item.id for item in rubric.items}) == len(rubric.items)
-    assert rubric.version == "0.5" and rubric.status == "draft", "after the package audit, until the founder confirms it (ADR-0043 amendment 8)"
+    assert rubric.version == "0.6" and rubric.status == "draft", "row D3's note on the orthotropic closed form, until the founder confirms it (ADR-0043 amendment 9)"
     c8 = next(item for item in rubric.items if item.id == "C8")  # every other output a ply shows, judged by the team's engineer
     assert c8.method == "auditor" and c8.required and c8.applies_to == ("UNT",) and c8.tolerance is None and "within 1 %" in c8.acceptance and "compare_every_output" in c8.needs
     assert [item.id for item in rubric.items if item.section == "A"] == ["A1", "A2"]  # the files-identified row left in 0.3: the Record sheet names them
@@ -263,7 +263,7 @@ def test_the_form_locks_our_results_and_opens_the_auditors_cells(grips, tmp_path
     record = book[RECORD]
     assert record.sheet_state == "hidden"  # for our tools; the auditor never sees it
     kept = {record.cell(r, 1).value: record.cell(r, 2).value for r in range(1, record.max_row + 1)}
-    assert kept["Rubric"] == "version 0.5 (draft)" and len(kept["Our results digest"]) == 64 and record.protection.sheet
+    assert kept["Rubric"] == "version 0.6 (draft)" and len(kept["Our results digest"]) == 64 and record.protection.sheet
     sheet = book[RUBRIC_SHEET]
     assert [c.value for c in sheet[1]] == list(RUBRIC_COLUMNS)
     result, observation, cause = (RUBRIC_COLUMNS.index(name) + 1 for name in ("Result", "Observation", "Cause"))
@@ -357,7 +357,7 @@ def test_the_form_computes_the_rule_counts_the_rows_and_shows_the_numbers_behind
     assert [c.value for c in values[1]][:6] == ["Team element", "Our element", "x (mm)", "y (mm)", "Layer (1 = bottom)", "Quantity"]
     assert values.cell(2, 7).number_format == "0.00" and values.cell(2, 3).number_format == "0.000"
     kept = {book[RECORD].cell(r, 1).value: book[RECORD].cell(r, 2).value for r in range(1, book[RECORD].max_row + 1)}
-    assert kept["Team deck SHA-256"] == "0" * 64 and kept["Engine"] == "anisotropy-fea 0.1.0, commit abc1234" and kept["Rubric"] == "version 0.5 (draft)"
+    assert kept["Team deck SHA-256"] == "0" * 64 and kept["Engine"] == "anisotropy-fea 0.1.0, commit abc1234" and kept["Rubric"] == "version 0.6 (draft)"
     assert book[RECORD].sheet_state == "hidden" and not any("ADR" in str(c.value) for row in results.iter_rows() for c in row if c.value is not None)
     assert read_form  # a form with these sheets reads back: test_a_form_with_the_numbers_behind_it_reads_back
 

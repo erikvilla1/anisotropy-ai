@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { takeHandoff } from "@/lib/handoff";
 import { tabStorage } from "@/components/studio/project-context";
 import { ArrowUp, CircleAlert, MessagesSquare } from "lucide-react";
-import { approvePlan, askPlan, assistantInfo, noPlanner, previewWingChange, putProject, readPlan, StudioError, suggestWingChange, wingReferences, type AssistantInfo,
+import { MAX_MESSAGE, approvePlan, askPlan, assistantInfo, noPlanner, previewWingChange, putProject, readPlan, StudioError, suggestWingChange, wingReferences, type AssistantInfo,
   type Plan, type ReferenceSection } from "@/lib/studio-api";
 import { NO_WING_RESULT, suggestionPreview, wingSuggestionLines, type WingSuggestion } from "@/lib/wing-suggestion";
 import { previewBasis, previewRows, previewWarnings, readWingAsk, routeWingAsk, subjectAnswer, wingAnswer, withSubject, workingAgain, type WingAsk, type WingChangePreview,
@@ -16,6 +16,7 @@ import { wingKey } from "@/lib/wing-versions";
 import { bannedIn, sectionProse as prose } from "@/lib/studio-copy";
 import type { WingDescription, WingFeCheck } from "@/lib/wing";
 import { AnswerSteps, AnswerTaps, ChatSubject, Figured } from "./answer-steps";
+import { keepUnits } from "@/lib/number-format";
 import { AnswerWorking } from "./answer-working";
 import { useModelMarks } from "./model-mark";
 import { OPENING, useWing } from "./wing-context";
@@ -43,6 +44,9 @@ type Entry =
   /** a plan that could not be made, in the page's words */
   | { id: number; role: "problem"; title: string; text: string };
 
+/** The answer to words that only asked for a wing: the page they opened is it. */
+const OPENED: WingSaid = { kind: "opened", heading: "Wing analysis", lines: ["Say what to change in the wing shown here, or ask about it."], data: {} };
+
 /** Asks whose answer the reference pages explain, beside the wing's own facts. */
 const EXPLAINED = new Set(["reference", "rule-limit", "rules", "strengths"]);
 
@@ -60,7 +64,7 @@ function planCheck(check: WingFeCheck | null, plan: Plan): WingFeCheck | null {
  * step 5) and shown on the plan's card, approved once; one change alone stays with the patterns and the Apply tap. What the patterns
  * cannot read is said plainly, with examples. */
 export function WingChat() {
-  const { apiBaseUrl, project, kept, wing, answer, replace, versions, adoptPlan } = useWing();
+  const { apiBaseUrl, project, kept, wing, answer, stale, problem, replace, versions, adoptPlan } = useWing();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
   const [model, setModel] = useState<AssistantInfo | null>(null);
@@ -76,10 +80,12 @@ export function WingChat() {
   // about from the model is answered here and becomes the subject of the questions after it
   const marks = useModelMarks<WingMark, WingSubject>();
   const subject = marks.subject;
-  // a message just sent is brought to the top of the column, so its answer is read from its first line, as the repair's chat does
+  // a message just sent is brought to the top of the column, so its answer is read from its first line, as the repair's chat does: again
+  // when its answer arrives, since a short column cannot bring the message up until the answer below it has grown it
   const newest = useRef<HTMLDivElement>(null);
   const asked = entries.filter((e) => e.role === "user").length;
-  useEffect(() => { if (asked) newest.current?.scrollIntoView({ block: "start", behavior: "auto" }); }, [asked]);
+  const arrived = entries.filter((e) => e.role !== "user" && !(e.role === "assistant" && e.waiting)).length;
+  useEffect(() => { if (asked) newest.current?.scrollIntoView({ block: "start", behavior: "auto" }); }, [asked, arrived]);
   const lastAsked = [...entries].reverse().find((e) => e.role === "user")?.id;
   const update = (id: number, change: Partial<Extract<Entry, { role: "assistant" }>>) =>
     setEntries((list) => list.map((e) => (e.id === id && e.role === "assistant" ? { ...e, ...change } : e)));
@@ -95,14 +101,19 @@ export function WingChat() {
   }, [apiBaseUrl]);
 
   // a message carried from another page (a first draft applied on the CAD page, ADR-0163, or "send it to FEA" with more said) is sent
-  // once, as typed here, when the page knows whether a model reads here and has opened its wing
+  // once, as typed here, when the page knows whether a model reads here, has opened its wing and has the engine's answer to it (or its
+  // refusal): asked earlier, "check its margins" was answered "the wing is being worked" while the first answer was on its way
   const carried = useRef(false);
   useEffect(() => {
-    if (carried.current || !modelKnown || project.id === OPENING.id) return;
+    if (carried.current || !modelKnown || project.id === OPENING.id || (stale && !problem)) return;
     carried.current = true;
-    const { prompt } = takeHandoff(tabStorage());
+    const { prompt, setUp } = takeHandoff(tabStorage());
+    if (setUp && setUp !== prompt) { // words that only asked for a wing (ADR-0124 amendment 1) head the talk, answered by the page they opened
+      const asked = nextId(), answered = nextId();
+      setEntries((list) => [...list, { id: asked, role: "user", text: setUp }, { id: answered, role: "assistant", message: setUp, said: OPENED }]);
+    }
     if (prompt) send(prompt);
-  }, [modelKnown, project.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [modelKnown, project.id, stale, problem]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // a part asked about from the model: its own numbers, as the model gives them, answered here
   useEffect(() => {
@@ -285,7 +296,7 @@ export function WingChat() {
       <div className="chat-foot">
         <ChatSubject subject={subject} whole="the whole wing" onClear={() => marks.setSubject(null)} />
         <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
-          <textarea ref={composer} aria-label="Message the wing assistant" rows={2} maxLength={2000} value={input} onChange={(e) => setInput(e.target.value)}
+          <textarea ref={composer} aria-label="Message the wing assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
             placeholder="Ask about the wing, or one change, e.g. “add 2 0° plies to the spar caps from the root to 40% span”"
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
           <div className="composer-footer">
@@ -305,7 +316,7 @@ function Answer({ entry, stale, onApply, onDismiss, onShow, onSuggest }: {
   if (said.kind === "suggestion") return <Suggested entry={entry} stale={stale} onApply={onApply} onDismiss={onDismiss} />;
   if (said.kind === "preview") {
     if (entry.problem) return <><h4>Not previewed</h4><p className="chat-problem" role="alert">{entry.problem}</p></>;
-    if (!preview) return <><h4>{said.heading}</h4><p>{said.lines[0]}</p><p className="chat-typing">Working the wing as it is and as changed…</p></>;
+    if (!preview) return <><h4>{said.heading}</h4><p>{keepUnits(said.lines[0])}</p><p className="chat-typing">Working the wing as it is and as changed…</p></>;
     return <Preview preview={preview} outcome={entry.outcome} stale={stale} onApply={onApply} onDismiss={onDismiss} />;
   }
   // a section is shown only in the product's own words (ADR-0091): one that names a tool of ours is left out, and its equations and tables
@@ -318,7 +329,7 @@ function Answer({ entry, stale, onApply, onDismiss, onShow, onSuggest }: {
       <AnswerSteps steps={said.steps} />
       <h4 data-testid="wing-chat-heading"><Figured heading={heading} large={!reference && !!said.mark} /></h4>
       {reference && first ? <p>{prose(first.text)[0]}</p> : null}
-      {said.kind === "working" ? null : said.lines.map((line) => <p key={line} className={reference ? "chat-note" : undefined}>{line}</p>)}
+      {said.kind === "working" ? null : said.lines.map((line) => <p key={line} className={reference ? "chat-note" : undefined}>{keepUnits(line)}</p>)}
       <AnswerWorking working={said.working} open={said.kind === "working"} />
       {reference && !first && !entry.waiting ? <p className="chat-note">Ask about a design rule, a test method or an allowable, for example “what ply drop ratio should I use?”.</p> : null}
       {first ? (
@@ -338,18 +349,18 @@ function Answer({ entry, stale, onApply, onDismiss, onShow, onSuggest }: {
  * the pick and why, then the change's preview card with Apply, and what else was tried under Details. */
 function Suggested({ entry, stale, onApply, onDismiss }: { entry: Extract<Entry, { role: "assistant" }>; stale: boolean; onApply(): void; onDismiss(): void }) {
   if (entry.problem) return <><h4>No suggestion right now</h4><p className="chat-problem" role="alert">{entry.problem}</p></>;
-  if (entry.waiting || !entry.suggestion) return <><h4>{entry.said.heading}</h4>{entry.said.lines.map((l) => <p key={l}>{l}</p>)}
+  if (entry.waiting || !entry.suggestion) return <><h4>{entry.said.heading}</h4>{entry.said.lines.map((l) => <p key={l}>{keepUnits(l)}</p>)}
     {entry.waiting ? <p className="chat-typing">Working each change on a copy of the wing…</p> : null}</>;
   const lines = wingSuggestionLines(entry.suggestion);
   return (
     <div className="chat-suggestion" data-testid="wing-suggestion" data-state={entry.suggestion.state}>
-      <h4 data-testid="wing-chat-heading">{lines.heading}</h4>
-      {lines.line ? <p><strong data-testid="wing-suggestion-margins">{lines.line}</strong></p> : null}
-      {lines.basis ? <p className="chat-note" data-testid="wing-suggestion-basis">{lines.basis}</p> : null}
-      {lines.why ? <p>{lines.why}</p> : null}
+      <h4 data-testid="wing-chat-heading">{keepUnits(lines.heading)}</h4>
+      {lines.line ? <p><strong data-testid="wing-suggestion-margins">{keepUnits(lines.line)}</strong></p> : null}
+      {lines.basis ? <p className="chat-note" data-testid="wing-suggestion-basis">{keepUnits(lines.basis)}</p> : null}
+      {lines.why ? <p>{keepUnits(lines.why)}</p> : null}
       {entry.preview ? <Preview preview={entry.preview} outcome={entry.outcome} stale={stale} onApply={onApply} onDismiss={onDismiss} /> : null}
       {lines.details.length ? (
-        <details className="chat-details"><summary>Details</summary>{lines.details.map((d) => <p key={d}>{d}</p>)}</details>
+        <details className="chat-details"><summary>Details</summary>{lines.details.map((d) => <p key={d}>{keepUnits(d)}</p>)}</details>
       ) : null}
     </div>
   );
@@ -361,7 +372,7 @@ function Preview({ preview, outcome, stale, onApply, onDismiss }: { preview: Win
   return (
     <div data-testid="wing-preview">
       <h4>Preview: {outcome === "applied" ? "applied" : outcome === "dismissed" ? "not applied" : "not applied yet"}</h4>
-      <p data-testid="wing-preview-words">{preview.words}</p>
+      <p data-testid="wing-preview-words">{keepUnits(preview.words)}</p>
       <p className="chat-note" data-testid="wing-preview-basis">{previewBasis(preview)}</p>
       <div className="studio-table-scroll">
         <table className="studio-table studio-table-num studio-table-compact" data-testid="wing-preview-table">
@@ -373,7 +384,7 @@ function Preview({ preview, outcome, stale, onApply, onDismiss }: { preview: Win
         </table>
       </div>
       {warnings.length ? (
-        <ul className="chat-issues chat-warnings" data-testid="wing-preview-warnings">{warnings.map((w) => <li key={w}><CircleAlert size={14} /> <span>{w}</span></li>)}</ul>
+        <ul className="chat-issues chat-warnings" data-testid="wing-preview-warnings">{warnings.map((w) => <li key={w}><CircleAlert size={14} /> <span>{keepUnits(w)}</span></li>)}</ul>
       ) : <p className="chat-note">The changed part meets every design rule.</p>}
       {outcome ? null : stale ? <p className="chat-note">The wing changed after this preview: ask again to preview the change on it.</p> : (
         <div className="chat-actions">

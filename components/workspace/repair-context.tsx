@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { analyzeRepair, followRepairBond, getRepairPlies, solveRepair, startRepairPlies, StudioError } from "@/lib/studio-api";
-import { EXAMPLE_REPAIR, kindOf, pliesProgress, sameRepair, withKindKept, withValue, type RepairAnswer, type RepairKind, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve, type RepairValue,
+import { EXAMPLE_REPAIR, kindOf, pliesProgress, readKeptRepair, REPAIR_STORAGE_KEY, sameRepair, withKindKept, withValue, type RepairAnswer, type RepairKind, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve, type RepairValue,
   type SolveNeed } from "@/lib/repair";
 import type { RepairHeld } from "@/lib/repair-chat";
 import { browserStorage } from "@/components/studio/project-context";
@@ -10,8 +10,9 @@ import { browserStorage } from "@/components/studio/project-context";
 /** How long the page waits after the last change before it asks the engine: long enough not to send every keystroke, short enough to
  * feel immediate (as the wing's page, ADR-0118). */
 export const REPAIR_SETTLE_MS = 350;
-/** Where this browser keeps its one repair (ADR-0135): the repair file's table. */
-export const REPAIR_STORAGE_KEY = "anisotropy.repair.v1";
+/** Where this browser keeps its one repair (ADR-0135): the repair file's table. Defined in lib/repair.ts, which the part's page writes
+ * through too (ADR-0172 amendment 3). */
+export { REPAIR_STORAGE_KEY };
 /** Where this browser keeps the last solved slice with the repair and the choice it was solved for, so a reload and the report have it. */
 export const REPAIR_SOLVE_KEY = "anisotropy.repair-solve.v1";
 
@@ -37,9 +38,8 @@ export const pliesUnderWay = (job: RepairPliesJob | null): boolean => job !== nu
 /** The repair this browser kept, or null. */
 export function storedRepair(): RepairDescription | null {
   try {
-    const value: unknown = JSON.parse(browserStorage()?.getItem(REPAIR_STORAGE_KEY) ?? "null");
-    if (value && typeof value === "object" && !Array.isArray(value) && "parent" in value) return value as RepairDescription;
-  } catch { /* storage blocked or holding something else: nothing kept */ }
+    return readKeptRepair(browserStorage()?.getItem(REPAIR_STORAGE_KEY) ?? null);
+  } catch { /* storage blocked: nothing kept */ }
   return null;
 }
 

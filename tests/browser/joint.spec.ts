@@ -1,0 +1,192 @@
+import { readFileSync } from "node:fs";
+import { test, expect, type Page, type Route } from "@playwright/test";
+import { bannedIn } from "../../lib/studio-copy";
+import { pageErrors } from "./page-errors";
+
+/** The bonded joint's page (ADR-0184), with the API played from the engine's own answers to the page's example (tests/fixtures/joint,
+ * written by scripts/joint-fixtures.py and checked against the API by api/tests/test_joints_api.py). What the page sends is recorded,
+ * so each test can say what was asked. */
+const read = (name: string) => JSON.parse(readFileSync(`tests/fixtures/joint/${name}.json`, "utf-8"));
+const LOADED = read("example-answer"), UNLOADED = read("example-limit");
+
+type Sent = { joint?: Record<string, unknown> & { steps?: Record<string, number>[]; adhesives?: Record<string, unknown>[]; applied?: unknown } };
+
+/** Plays the joint's route: the loaded example's answer while a load is stated, the unloaded one's otherwise, each with the table sent
+ * as the table read; a refusal when `refuse` says so. */
+async function playJoints(page: Page, refuse: (body: Sent) => string | null = () => null): Promise<Sent[]> {
+  const sent: Sent[] = [];
+  await page.route(/\/v1\/.*/, (route: Route) => {
+    const path = new URL(route.request().url()).pathname;
+    const reply = (status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (path.endsWith("/v1/joints/analyze")) {
+      const body = route.request().postDataJSON() as Sent;
+      sent.push(body);
+      const refused = refuse(body);
+      if (refused) return reply(422, { detail: refused });
+      const answer = body.joint?.applied ? LOADED : UNLOADED;
+      return reply(200, { ...answer, joint: body.joint });
+    }
+    return reply(404, { detail: "not in this scenario" });
+  });
+  return sent;
+}
+
+test("a bonded joint is picked at the FEA start and opens on the example, saying what the answer leaves out before any number", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const sent = await playJoints(page);
+  await page.goto("/workspace/fea");
+  await page.getByTestId("fea-start-kinds").locator("[data-kind=joint]").click();
+  await expect(page).toHaveURL(/\/workspace\/joint\/?$/);
+  await expect(page.locator(".cv-kind > span")).toHaveText("FEA · Bonded joint");
+  const scope = page.getByTestId("joint-stage").getByTestId("joint-scope");
+  await expect(scope).toContainText("Peel, and the bending from the offset between the two adherends' load paths");
+  await expect(scope).toContainText("An adhesive that yields");
+  await expect(page.getByTestId("joint-headline")).toHaveText("The adhesive stays elastic at 250 N/mm: its elastic limit is 386.1 N/mm");
+  await expect(page.getByTestId("joint-adhesive-line")).toHaveText("largest shear stress 22.66 MPa at the start of step 1 (0 mm); elastic limit 386.1 N/mm.");
+  await expect(page.getByTestId("joint-not-strength")).toContainText("It is not the joint's strength");
+  await expect(page.getByTestId("joint-drawing")).toBeVisible();
+  await expect(page.getByTestId("joint-chart").locator("polyline")).toHaveCount(1);
+  expect(sent.at(-1)?.joint).toEqual(JSON.parse(readFileSync("lib/joint-example.json", "utf-8")));
+  // the scope is said first: above the drawing in the stage, and first in the assistant
+  const [scopeTop, drawingTop] = await Promise.all([scope.boundingBox(), page.getByTestId("joint-drawing").boundingBox()]);
+  expect(scopeTop!.y).toBeLessThan(drawingTop!.y);
+  await expect(page.getByTestId("joint-assistant").getByTestId("joint-scope-assistant")).toBeVisible();
+  expect(bannedIn(await page.getByTestId("joint-assistant").innerText())).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("a change is worked at once, steps and adhesives are added, and with no load each adhesive is shown at its own limit", async ({ page }) => {
+  const sent = await playJoints(page);
+  await page.goto("/workspace/joint");
+  await expect(page.getByTestId("joint-headline")).toBeVisible();
+  await page.getByTestId("joint-steps-0-length").fill("10");
+  await expect.poll(() => sent.at(-1)?.joint?.steps?.[0]?.length).toBe(10);
+  const before = sent.length;
+  await page.getByTestId("joint-step-add").click();
+  await expect.poll(() => sent.at(-1)?.joint?.steps?.length).toBe(5);
+  expect(sent.length).toBeGreaterThan(before);
+  await page.getByTestId("joint-adhesive-add").click();
+  await expect.poll(() => sent.at(-1)?.joint?.adhesives?.length).toBe(2);
+  expect(sent.at(-1)?.joint?.adhesives?.[1]).toEqual({ shear_modulus: 700, thickness: 0.15, shear_strength: 35 });
+  // the load emptied: the table leaves it out, and the page shows each adhesive at its elastic limit
+  await page.getByTestId("joint-applied-load").fill("");
+  await expect.poll(() => sent.at(-1)?.joint && "applied" in sent.at(-1)!.joint!).toBe(false);
+  await expect(page.getByTestId("joint-headline")).toHaveText("The adhesive's elastic limit is 386.1 N/mm");
+  await expect(page.getByTestId("joint-chart-key")).toContainText("film adhesive at 386.1 N/mm");
+  // kept in this browser: a reload opens the same joint
+  await page.reload();
+  await expect(page.getByTestId("joint-steps-0-length")).toHaveValue("10");
+  await expect(page.getByTestId("joint-step")).toHaveCount(5);
+});
+
+test("a joint the engine refuses says so in its words and keeps the last answer", async ({ page }) => {
+  await playJoints(page, (body) => (body.joint?.steps?.[1] && !("length" in body.joint.steps[1]) ? "Step 2 is missing: length" : null));
+  await page.goto("/workspace/joint");
+  await expect(page.getByTestId("joint-headline")).toBeVisible();
+  await page.getByTestId("joint-steps-1-length").fill("");
+  await expect(page.getByTestId("joint-answer").getByRole("alert")).toContainText("Step 2 is missing: length");
+  await expect(page.getByTestId("project-status")).toHaveAttribute("data-state", "stale");
+  await expect(page.getByTestId("joint-headline")).toContainText("its elastic limit is 386.1 N/mm");
+});
+
+/** The planner's contract (tests/fixtures/planner/joint-*.json, written by api/tests/test_joint_planner.py from the API's own answers). */
+const planner = (name: string) => JSON.parse(readFileSync(`tests/fixtures/planner/${name}.json`, "utf-8"));
+
+test("with a model reading, a joint stated in words is planned, approved once, becomes the page's, and its question is answered and reported (ADR-0184 amendment 2)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const proposed = planner("joint-plan-proposed"), approval = planner("joint-approve");
+  const sent = { asked: [] as { ask: string; joint: unknown }[], approved: [] as { joint: unknown; base: string }[], reported: [] as { n: number; state: string }[] };
+  await page.route(/\/v1\/.*/, (route: Route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const reply = (status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") return reply(200, { proposes: true, provider: "anthropic", model: "claude-stand-in" });
+    if (path === "/v1/joints/analyze") { // the joint the approval left is answered as the approval answered it; the example as the engine did
+      const body = request.postDataJSON() as { joint: { units?: string } };
+      return reply(200, { ...LOADED, joint: body.joint, report: body.joint.units === "US" ? approval.report : LOADED.report });
+    }
+    const plans = /^\/v1\/workspace\/joint-plans(?:\/([^/]+))?(\/approve|\/steps\/(\d+))?$/.exec(path);
+    if (plans) {
+      const [, planId, tail, n] = plans;
+      if (!planId) { sent.asked.push(request.postDataJSON()); return reply(200, proposed); }
+      if (tail === "/approve") { sent.approved.push(request.postDataJSON()); return reply(200, approval); }
+      if (n) { sent.reported.push({ n: Number(n), state: (request.postDataJSON() as { state: string }).state }); return reply(200, approval.plan); }
+      return reply(200, proposed);
+    }
+    return reply(404, { detail: "not in this scenario" });
+  });
+  await page.goto("/workspace/joint");
+  await expect(page.getByTestId("joint-headline")).toBeVisible();
+  const chat = page.getByTestId("joint-chat");
+
+  // a question of the result is the page's own, from the engine's answer: no plan
+  const box = chat.getByLabel("Message the joint assistant");
+  await box.fill("where is the shear stress highest?");
+  await box.press("Enter");
+  await expect(chat.getByTestId("joint-chat-heading").last()).toHaveText("22.66 MPa, at the start of step 1 (0 mm)");
+  expect(sent.asked).toEqual([]);
+
+  // a joint stated in words: planned with the joint the page holds, shown before anything changes
+  await box.fill(proposed.ask);
+  await box.press("Enter");
+  const card = chat.getByTestId("plan-card").last();
+  await expect(card).toHaveAttribute("data-state", "proposed", { timeout: 15_000 });
+  expect(sent.asked).toEqual([{ ask: proposed.ask, joint: JSON.parse(readFileSync("lib/joint-example.json", "utf-8")) }]);
+  await expect(card.locator("[data-tool=describe]")).toContainText("State the joint anew: in US (in, Msi, ksi, lb/in)");
+  await expect(card.getByTestId("plan-approve")).toHaveText("Approve");
+
+  // one approval: the joint the server described becomes the page's, worked by hand, and the plan's question is answered from it
+  await card.getByTestId("plan-approve").click();
+  await expect.poll(() => sent.approved).toEqual([{ joint: JSON.parse(readFileSync("lib/joint-example.json", "utf-8")), base: proposed.base }]);
+  await expect(page.getByTestId("joint-step")).toHaveCount(3);
+  await expect(card.getByTestId("plan-answer-heading")).toContainText(/ksi, at the (?:start|end) of step \d/);
+  await expect.poll(() => sent.reported).toEqual([{ n: 2, state: "done" }]);
+  expect(bannedIn(await chat.innerText())).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("a joint stated at the FEA start opens the joint's page, and its sentence is planned there once, as typed (ADR-0184 amendment 3)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const proposed = planner("joint-plan-proposed");
+  const asked: { ask: string }[] = [];
+  await page.route(/\/v1\/.*/, (route: Route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const reply = (status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") return reply(200, { proposes: true, provider: "anthropic", model: "claude-stand-in" });
+    if (path === "/v1/joints/analyze") return reply(200, { ...LOADED, joint: (request.postDataJSON() as Sent).joint });
+    if (path === "/v1/workspace/joint-plans") { asked.push(request.postDataJSON()); return reply(200, proposed); }
+    return reply(404, { detail: "not in this scenario" });
+  });
+  await page.goto("/workspace/fea");
+  const said = "a steel strap bonded into a carbon panel with a stepped lap joint, three steps 0.4 in long, 2500 lb/in";
+  const box = page.getByLabel("Message the FEA assistant");
+  await box.fill(said);
+  await box.press("Enter");
+  await expect(page).toHaveURL(/\/workspace\/joint\/?$/); // a joint, though a panel is a plate's word too
+  const chat = page.getByTestId("joint-chat");
+  await expect(chat.getByTestId("plan-card").last()).toHaveAttribute("data-state", "proposed", { timeout: 15_000 });
+  await expect(chat.locator(".chat-user").first()).toHaveText(said);
+  expect(asked.map((a) => a.ask)).toEqual([said]);
+
+  // the pick says the kind only: the page opens with its example and nothing is asked
+  await page.goto("/workspace/fea");
+  await page.locator(".ws-start-kind[data-kind=joint]").click();
+  await expect(page).toHaveURL(/\/workspace\/joint\/?$/);
+  await expect(page.getByTestId("joint-headline")).toBeVisible();
+  expect(asked).toHaveLength(1);
+
+  // words that only ask for a joint head its talk, answered by the page they opened, and nothing is asked (ADR-0124 amendment 1)
+  await page.goto("/workspace/fea");
+  await page.getByLabel("Message the FEA assistant").fill("set up a bonded joint");
+  await page.getByLabel("Message the FEA assistant").press("Enter");
+  await expect(page).toHaveURL(/\/workspace\/joint\/?$/);
+  await expect(page.getByTestId("joint-chat").locator(".chat-user").first()).toHaveText("set up a bonded joint");
+  await expect(page.getByTestId("joint-chat-answer").first()).toHaveAttribute("data-kind", "opened");
+  await expect(page.getByTestId("joint-chat-answer").first()).toContainText("Bonded joint");
+  expect(asked).toHaveLength(1);
+  expect(errors).toEqual([]);
+});

@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowUp, Calculator, Check, CircleAlert, FlaskConical, Layers3, MessagesSquare, Play, RotateCcw, Sparkles, SlidersHorizontal, TableProperties } from "lucide-react";
-import { allCouponTests, answerGeneral, answerResult, DAILY_LIMIT_REASON, offeredHere, assistantInfo, couponValues, isActive, listCoupons, proposeRows, readResultRequest, sameResults, StudioError, type AssistantInfo, type CheckAnswer, type ImportedModel, type CouponSummary, type Fields,
+import { MAX_MESSAGE, allCouponTests, answerGeneral, answerResult, DAILY_LIMIT_REASON, offeredHere, assistantInfo, couponValues, isActive, listCoupons, proposeRows, readPlace, readResultRequest, sameResults, StudioError, type ResultRequest, type AssistantInfo, type CheckAnswer, type ImportedModel, type CouponSummary, type Fields,
   type GeneralAnswer, type JobStatus, type ProposalAnswer, type ResultAnswer, type UnreadPart, approvePlan, askPlan, noPlanner, putProject, readPlan, suggestChange, type Plan } from "@/lib/studio-api";
-import { planDrawing } from "@/lib/plan-steps";
+import { planCase, planDrawing } from "@/lib/plan-steps";
 import { newFlow, PlanCard, type PlanFlow } from "./plan-card";
 import { confirmsFailure, contradictsFailure, decidesNote, failureAnswer, failureLines, failureVerdict, marginNote, plyWords, type FailureAnswer } from "@/lib/result-failure";
 import { summaryAnswer, type SummaryQuantity } from "@/lib/result-summary";
@@ -13,12 +13,12 @@ import { isConditionOrLoad, termLines, type FeaTerm, type TermQuestion } from "@
 import { appliedOf } from "@/lib/applied";
 import { workingFor, workingOf, type FoundWorking } from "@/lib/result-working";
 import dynamic from "next/dynamic";
-import { couponOffer, couponRowsFrom, plateLines, plateOffer, plateWith, unreadLines } from "@/lib/proposals";
+import { couponOffer, couponRowsFrom, plateLines, proposalLabel, plateOffer, plateWith, unreadLines } from "@/lib/proposals";
 import { plateValues, regionsHere, type PlateLists } from "@/lib/studio-plate";
 import { ownWords, plateFromCoupon, readPlateEdit } from "@/lib/plate-edits";
 import { followedAnswer, type FollowedAsk } from "@/lib/followed-ask";
 import { answerResultQuestion, comparisonNote, describeElement, elementWhere, extremeLines, extremesNote, extremeWords, questionFrom, RESULT_COLUMNS,
-  resultOffer, resultUnit, thresholdVerdict, valueLines, type ElementFacts, type ResultExtremes, type ResultQuestion, type ResultValues } from "@/lib/result-question";
+  readResultQuestion, resultOffer, resultUnit, thresholdVerdict, valueLines, type ElementFacts, type ResultExtremes, type ResultQuestion, type ResultValues } from "@/lib/result-question";
 import { ProposalCard, SuggestionCard, UnreadList, type ProposalLine, type SuggestionStatus } from "./proposal-card";
 import { asksSuggestion, NO_RESULT_YET, suggestionLines, suggestionOnApply, type Suggestion } from "@/lib/result-suggestion";
 import { CheckIssues } from "./check-fix";
@@ -30,13 +30,14 @@ import {
   missingIn, nextStep, parseLayup, PUSH_CHIPS, sizeChipOf, stepOfKey, switchUnits, TEST_CHOICES, type ChatStep,
 } from "@/lib/studio-chat";
 import { chatTool, toolNamed } from "@/lib/chat-tools";
-import { ASKING, asksUnread, modelAsksResults, routeMessage, type SectionAsked } from "@/lib/chat-route";
+import { ASKING, askedOfResult, asksUnread, modelAsksResults, resultOnceSolved, routeMessage, type SectionAsked } from "@/lib/chat-route";
 import { aboutAnswer, cadAnswerKind, cadAnswerPoints, checkTitle, unreadWords, type AboutTopic } from "@/lib/chat-about";
 import { modelFileAnswer } from "@/lib/model-file";
 import type { ModelProgram } from "@/lib/studio-api";
 import { ModelFileButtons } from "./model-download";
 import { printed } from "@/lib/studio-colors";
-import { answerStat, criterionMeasure, CRITERION_NAMES, modeWords, outsideWhere } from "@/lib/studio-answer";
+import { placeShown, type PlaceShown } from "@/lib/place-answer";
+import { answerStat, criterionMeasure, holeEdgeStat, CRITERION_NAMES, modeWords, outsideWhere } from "@/lib/studio-answer";
 import { panel, panelOfKey, panelOfStep, panelToFix, type PanelId } from "@/lib/workspace-panels";
 import { tab, TAB_OF_STEP, tabOfKey, tabToFix, type TabId } from "@/lib/model-tree";
 import { revealPanel, showPanel } from "@/components/workspace/panels/step-panel";
@@ -50,7 +51,7 @@ import { runWhen } from "@/lib/run-history";
 import { TOW_TEST } from "@/lib/studio-tow";
 import { ENABLED, hiddenReason, isTestEnabled, isUnsymmetricLayup, understoodWithout, withoutHidden } from "@/lib/enabled-tests";
 import { tensionReady, valuesInUse, workspaceValues } from "@/lib/tension-screen";
-import { ANALYSIS_UNAVAILABLE, checkText, customerText, importProblemWords, runHeadline, runProblem, setWords, stepOfStage, verificationOf } from "@/lib/studio-copy";
+import { ANALYSIS_UNAVAILABLE, checkLineOf, checkText, customerText, importProblemWords, runHeadline, runProblem, setWords, stepOfStage, thickShellLine, verificationOf, firstMeshOf, previewNote, previewSentence } from "@/lib/studio-copy";
 
 const RUN_BY_KEY = "anisotropy.studio.run_by";
 
@@ -68,7 +69,7 @@ type Entry = { stage?: boolean } & (
   | { id: number; role: "assistant"; kind: "check"; answer: CheckAnswer; asked?: boolean }
   | { id: number; role: "assistant"; kind: "job"; job: string }
   | { id: number; role: "assistant"; kind: "result"; job: string }
-  | { id: number; role: "assistant"; kind: "proposal"; answer: ProposalAnswer; suggest?: boolean } // suggest: the message also asked for a change to try
+  | { id: number; role: "assistant"; kind: "proposal"; answer: ProposalAnswer; suggest?: boolean; asked?: string | null } // suggest: the message also asked for a change to try; asked: its ask of the result
   // a value read from the results on the page (ADR-0099): the answer as read, the fields it was read from, and whether they were a preview
   | { id: number; role: "assistant"; kind: "values"; answer: ResultValues; from: Fields; preview: boolean; verdict?: string | null }
   // where a quantity is largest in those results (ADR-0100): stored values picked out, by the page's patterns or a model's reading
@@ -81,7 +82,7 @@ type Entry = { stage?: boolean } & (
   // what an element is and where it sits, said from the fields (ADR-0099 amendment 3)
   | { id: number; role: "assistant"; kind: "element"; answer: ElementFacts; from: Fields }
   // a question of why, answered in words from the results' fact sheet and our theory pages (ADR-0102)
-  | { id: number; role: "assistant"; kind: "why"; answer: ResultAnswer; preview: boolean; place: string | null }
+  | { id: number; role: "assistant"; kind: "why"; answer: ResultAnswer; preview: boolean | string; place: string | null }
   // another section asked for while the coupon holds work: one tap to go, the coupon kept (ADR-0124)
   | { id: number; role: "assistant"; kind: "switch"; target: Switchable; carried: string }
   // a plan made by the API from the engineer's sentence (ADR-0144), where it stands, and the words it was made from
@@ -107,7 +108,7 @@ function readHandoff(): { prompt: string; setUp: string; material: string } {
     params.delete("prompt"); params.delete("material");
     window.history.replaceState(null, "", window.location.pathname + (params.size ? `?${params}` : ""));
   }
-  return { prompt: prompt.trim().slice(0, 2000), setUp: carried.setUp, material };
+  return { prompt: prompt.trim().slice(0, MAX_MESSAGE), setUp: carried.setUp, material };
 }
 
 function today(): string { return new Date().toISOString().slice(0, 10); }
@@ -603,12 +604,63 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     try { reading = await readResultRequest(apiBaseUrl, resultOffer(from.fields, text, picked)); }
     catch { return false; } // no answer: the setup's reading says so once, as it does today
     if (reading.request?.kind === "failure") { answerFailure(text, from, "model", true); return true; }
+    if (reading.request?.kind === "place") { await answerPlace(reading.request); return true; }
     const question = reading.request ? questionFrom(reading.request) : null;
     if (question) { answerQuestion(text, question, from, "model", true); return true; }
     const back = customerText(reading.question); // the product's own words (ADR-0091), or nothing
     if (!back) return false;
     add({ role: "assistant", kind: "text", title: "One question", body: <p data-testid="chat-value-question">{back}</p> });
     return true;
+  }
+
+  /** A value at a place named in words (ADR-0181 amendment 1): the model read the place, and the API's reader answers it from the stored
+   * result of the run shown, the fea package's own, so nothing is computed here. An imported model has no run to read; a preview waits for
+   * its run. */
+  async function answerPlace(request: ResultRequest) {
+    const run = shown.past ? past.job?.job_id ?? null : shown.imported || shown.live ? null : job?.job_id ?? null;
+    if (!run || !request.place || !request.quantity) {
+      add({ role: "assistant", kind: "text", title: "No run to read at that place", body: <p data-testid="chat-place-none">{shown.imported
+        ? "A value at a place is read from a run's stored result, and an imported model has none here. Ask for an element's values instead."
+        : "A value at a place is read from a finished run's stored result. Let the run end, then ask again."}</p> });
+      return;
+    }
+    let said: PlaceShown;
+    try { said = placeShown(await readPlace(apiBaseUrl, run, request.place, request.quantity)); }
+    catch (error) {
+      add({ role: "assistant", kind: "text", tone: "problem", title: "Not read right now",
+        body: <p data-testid="chat-place-failed">{customerText(error instanceof StudioError ? error.message : null) ?? "The value at that place could not be read right now. Try again in a moment."}</p> });
+      return;
+    }
+    if (said.kind === "refused") {
+      add({ role: "assistant", kind: "text", tone: "problem", title: said.heading, body: <p data-testid="chat-place-refused">{said.text}</p> });
+      return;
+    }
+    add({ role: "assistant", kind: "text", title: said.heading, body: (
+      <div data-testid="chat-place" data-quantity={request.quantity}>
+        <p className="chat-note" data-testid="chat-place-basis">{said.basis}</p>
+        {said.rows.length ? (
+          <div className="studio-table-scroll">
+            <table className="studio-table studio-table-compact" data-testid="chat-place-table">
+              <thead><tr><th scope="col">Where</th><th scope="col">Value</th></tr></thead>
+              <tbody>{said.rows.map((r, i) => <tr key={i}><td className="studio-text-cell">{r.place}</td><td>{r.value}</td></tr>)}</tbody>
+            </table>
+          </div>
+        ) : null}
+        {said.details.length ? <details className="chat-details"><summary>Details</summary>
+          {said.details.map((line) => <p key={line} className="chat-note">{line}</p>)}</details> : null}
+      </div>
+    ) });
+  }
+
+  /** A value at a place asked in words while results are on the page (ADR-0181 amendment 1): the model reads it first; what it does not
+   * read as a question of the results is read by the page's own patterns, as before. */
+  async function askPlace(text: string) {
+    add({ role: "user", text });
+    setReading(true);
+    try { if (await readQuestionWithModel(text)) return; } catch { /* the patterns read it below */ } finally { setReading(false); }
+    const question = readResultQuestion(text);
+    if (question) answerQuestion(text, question, shown, "patterns", true);
+    else unread(text, true);
   }
 
   /** A question of failure (ADR-0099 amendment 1): which ply fails first, whether the coupon fails, at what loading. The answer is the
@@ -689,7 +741,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
 
   /** A question of why, answered in words (ADR-0102): the API puts the shown result's fact sheet beside the sections of our theory pages
    * the question finds, and keeps a model's answer only when every number in it is the results' or the question's. No row changes. */
-  async function answerWhy(text: string, facts: Record<string, unknown>, preview: boolean) {
+  async function answerWhy(text: string, facts: Record<string, unknown>, preview: boolean | string) {
     add({ role: "user", text });
     setReading(true);
     let answer: ResultAnswer | null = null;
@@ -835,8 +887,9 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       // a reply to the plan's question is planned again with the sentence it answers
       case "plan": void planFor(text, routed.reply && asked ? `${asked.replace(/[.\s]+$/, "")}. ${text}` : text); return;
       case "working": showWorking(text); return;
-      case "why": void answerWhy(text, factsOf(shown.explanation)!, shown.live); return;
+      case "why": void answerWhy(text, factsOf(shown.explanation)!, shown.live && previewSentence(shown.fields)); return;
       case "suggest": void suggestFor(text); return;
+      case "place": void askPlace(text); return;
       case "why-none":
         add({ role: "user", text }, { role: "assistant", kind: "text", title: "No results to answer from yet",
           body: <p data-testid="chat-why-none">{shown.fields ? "This result cannot be explained in words. Run the analysis again, then ask."
@@ -895,7 +948,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     catch (error) { failed = error instanceof StudioError ? error.message : "the model did not answer"; }
     finally { setReading(false); }
     if (answer && (answer.proposals.length || answer.question || answer.supports.length || answer.loads.length)) {
-      add({ role: "assistant", kind: "proposal", answer, suggest: asksSuggestion(text) });
+      add({ role: "assistant", kind: "proposal", answer, suggest: asksSuggestion(text), asked: askedOfResult(text) });
       // a plate's proposed boundary conditions and loads are drawn dashed on the model until they are applied (ADR-0110)
       setProposed(answer.supports.length || answer.loads.length ? { supports: answer.supports, loads: answer.loads } : null);
       return;
@@ -987,8 +1040,9 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
    * server first, so the plan is worked out on what the page shows, then the plan comes back as a card and the regions it holds and loads
    * are drawn dashed. Nothing changes until it is approved. With no planner here (no model, or an API that keeps no projects) the
    * sentence is read as before, and the planner is not asked again this session. `said` is the engineer's message, shown as typed;
-   * `ask` is the sentence planned (with the answer to a question back), and `said` is null when a plan is asked again from its card. */
-  async function planFor(said: string | null, ask: string) {
+   * `ask` is the sentence planned (with the answer to a question back), and `said` is null when a plan is asked again from its card or
+   * for the next case of a sentence of several, after the cases in `casesDone` (ADR-0144 amendment 5). */
+  async function planFor(said: string | null, ask: string, casesDone: readonly string[] = []) {
     const [echo] = said ? add({ role: "user", text: said }) : [];
     const usual = () => { // read as before: the echo goes, since the reading that follows says the message again
       plannerOff.current = true;
@@ -1001,7 +1055,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     let plan: Plan;
     try {
       await putProject(apiBaseUrl, id, uploadOf(projectRef.current));
-      plan = await askPlan(apiBaseUrl, id, ask);
+      plan = await askPlan(apiBaseUrl, id, ask, undefined, casesDone);
     } catch (error) {
       setPlanning(false);
       if (noPlanner(error)) { usual(); return; }
@@ -1076,7 +1130,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   /** The card's lines: each value with the unit it goes in with, and how it was written when the API converted it within the system. */
   function proposalLines(answer: ProposalAnswer): ProposalLine[] {
     return [...answer.proposals.map((p) => ({
-      id: p.key, label: p.label.replace(/ \([^)]*\)$/, ""), value: p.key === "library" ? materialName(p.value) : p.value, unit: p.unit ?? "", quote: p.quote,
+      id: p.key, label: proposalLabel(p), value: p.key === "library" ? materialName(p.value) : p.value, unit: p.unit ?? "", quote: p.quote,
       note: p.written_unit && p.written_unit !== p.unit ? `written ${p.written_value} ${p.written_unit}` : undefined,
     })), ...plateLines(answer)];
   }
@@ -1250,7 +1304,10 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     }
   }
 
-  function checkMessage(result: CheckAnswer, latest: boolean, asked = false): ReactNode {
+  /** A check, as the chat says it. `latest` is the check of the setup as it stands; `ran` says a run of it has finished since, whose
+   * result answers it, so the check offers no Run analysis of its own (the chat skill's criterion 9: never a live Run analysis beside a
+   * past run). A run that failed or stopped leaves it, to run again. */
+  function checkMessage(result: CheckAnswer, latest: boolean, asked = false, ran = false): ReactNode {
     const items = result.checklist.items;
     const blocking = items.filter((i) => i.state === "fail" || i.state === "missing");
     const warnings = items.filter((i) => i.state === "warn");
@@ -1281,7 +1338,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         <details className="chat-details"><summary>All checks</summary>
           <ul className="chat-allchecks">{items.map((i) => <li key={i.id} data-state={i.state}>{i.state === "pass" ? "✓" : i.state === "warn" ? "!" : "✕"} {i.label}: {checkText(i)}</li>)}</ul>
         </details>
-        {latest && result.state === "ready" ? (
+        {latest && !ran && result.state === "ready" ? (
           <div className="chat-actions">
             <button type="button" className="chat-primary" onClick={run} disabled={isActive(job?.state)} data-testid="chat-run"><Play size={14} /> Run analysis</button>
             <button type="button" className="chat-secondary" onClick={() => showPanel(allTests ? "mesh" : "geometry")}><SlidersHorizontal size={14} /> Edit the setup</button>
@@ -1297,7 +1354,9 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const s = fields.summary, lab = fields.labels;
     const earliest = s.earliest ? s.fpf[s.earliest] : null;
     const stat = answerStat(fields, printed); // the answer the page leads with (ADR-0085); a result written before it keeps the whole model's first failure
-    const check = job ? verificationOf(job.result, s.calculix ?? null, !allTests) : null;
+    const hole = holeEdgeStat(fields, printed); // with no criterion, the peak stress at an open hole the run settled (ADR-0030 amendment 14)
+    const check = job ? verificationOf(job.result, s.calculix ?? null, !allTests, firstMeshOf(s)) : null;
+    const thick = job ? thickShellLine(s.shell_thickness) : null; // as the run's panel says it (ADR-0053 amendment 5)
     return (
       <div data-testid="chat-result">
         <h4>Results</h4>
@@ -1311,11 +1370,21 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
             <div className={earliest.factor < 1 ? "chat-stat-bad" : undefined}><span>First-ply failure</span><strong>R = {printed(earliest.factor)}</strong>
               <small>{CRITERION_NAMES[s.earliest ?? ""] ?? s.earliest}, ply {earliest.ply} · {earliest.angle}°</small></div>
           ) : <div><span>First-ply failure</span><strong>–</strong><small>no criterion selected</small></div>}
+          {hole ? <div className={hole.notKnown ? "chat-stat-bad" : undefined} data-testid="chat-result-hole-edge" data-not-known={hole.notKnown}>
+            <span>Peak stress at the hole</span><strong>{hole.value} {hole.unit}</strong><small>{hole.notKnown ? "not known from this mesh" : "along its edge"}</small></div> : null}
         </div>
+        {hole?.line ? <p className={hole.notKnown ? "chat-note studio-alert" : "chat-note"} data-testid="chat-result-hole">{hole.line}</p> : null}
+        {stat?.notKnown ? <p className="chat-note studio-alert" role="status" data-testid="chat-result-not-known">{stat.notKnown}</p> : null}
+        {stat?.hole ? <p className="chat-note" data-testid="chat-result-hole">{stat.hole}</p> : null}
+        {stat?.holeSeries.length ? <details className="chat-details" data-testid="chat-result-hole-series"><summary>Details</summary>
+          <table><thead><tr><th>Nodes round the hole</th><th>Rings</th><th>Elements</th><th>R</th></tr></thead>
+            <tbody>{stat.holeSeries.map((m) => <tr key={`${m.nodes}/${m.rings}`}><td>{m.nodes}</td><td>{m.rings}</td><td>{m.elements.toLocaleString("en-US")}</td><td>{printed(m.factor)}</td></tr>)}</tbody></table>
+          <p className="chat-note">The answer is on the last mesh. The estimate is made on the last three.</p></details> : null}
         {stat ? (stat.outside ? <p className="chat-note" data-testid="chat-result-outside">{stat.outside}</p>
           : stat.held ? <p className="chat-note" data-testid="chat-result-held">{stat.held}</p> : null)
           : earliest?.touches_grip ? <p className="chat-note">The first failure is at a grip edge.</p> : null}
-        {check ? <p className={check.verified ? "chat-ok" : "chat-note"} data-testid="chat-result-line">{check.verified ? <Check size={13} /> : null} {check.line}</p> : null}
+        {check ? <p className={check.verified ? "chat-ok" : "chat-note"} data-testid="chat-result-line">{check.verified ? <Check size={13} /> : null} {checkLineOf(check, thick)}</p> : null}
+        {thick ? <p className="chat-note studio-alert" role="status" data-testid="chat-result-thick">{thick}</p> : null}
         {job && job.state !== "done" ? <p className="chat-note">{runHeadline(job)}{job.state !== "running" ? "."
           : stepOfStage(job.stage) === "report" ? "…" : job.result ? ". The report follows." : "…"}</p> : null}
         <p className="chat-note" data-testid="chat-ask-hint">Ask for a value: “stress in ply {earliest?.ply ?? 1} at element {(earliest?.label ?? fields.mesh.element_labels[0] ?? "1").split(".").pop()}”, click an element and ask “strain here”, or ask “where is the shear stress highest?”.</p>
@@ -1343,7 +1412,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const sets = answer.sets.map((name) => setWords(name) === name ? `${name} set` : setWords(name).replace(/^the /, "")); // a set with no words of its own is named as a set
     const centre = answer.place === "gauge centre";
     // at the gauge centre the place is already said; the sets it belongs to would say it twice
-    const glance = [...(lines ? lines.facts : centre ? ["gauge centre"] : []), ...(centre ? [] : sets), ...(preview ? ["preview, run the analysis to verify"] : [])];
+    const glance = [...(lines ? lines.facts : centre ? ["gauge centre"] : []), ...(centre ? [] : sets), ...(preview ? [previewNote(from)] : [])];
     const caution = comparisonNote(answer.columns);
     return (
       <div data-testid="chat-values" data-element={answer.label} data-place={answer.place} data-source={preview ? "live" : "run"}>
@@ -1391,7 +1460,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
           : <p data-testid="chat-working-where">The first ply to fail in {found.basis}: {found.chain.where}, at {printed(found.chain.factor)} times the applied loading{found.step ? `, by ${found.name}` : ""}.</p>}
         {/* one step asked for: its title is the heading, so the step is not titled again */}
         <WorkingSteps chain={found.step ? { ...found.chain, steps: [found.step] } : found.chain} figures={figures} titled={!found.step} />
-        <p className="chat-note" data-testid="chat-working-note">Inputs are shown to {figures} figures, results to 4.{preview ? " Preview: run the analysis to verify." : ""}</p>
+        <p className="chat-note" data-testid="chat-working-note">Inputs are shown to {figures} figures, results to 4.{preview ? ` ${previewSentence(from)}` : ""}</p>
         {found.step ? <Chips><button type="button" data-testid="chat-working-all" onClick={() => showWorking(`Show the working for ${found.name}`)}>The whole working</button></Chips>
           : found.others.length ? <Chips>{found.others.map((name) => <button key={name} type="button" onClick={() => showWorking(`Show the working for ${name}`)}>Working for {name}</button>)}</Chips> : null}
         {!sameResults(shown.fields, from) ? <p className="chat-note" data-testid="chat-working-stale">The setup has changed since: ask again.</p> : null}
@@ -1466,9 +1535,10 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
           : <><h4 data-testid="chat-failure-ply">{lines.headline}</h4><p data-testid="chat-failure-loading"><strong>{lines.loading}</strong></p>
             {lines.applied ? <p className="chat-note" data-testid="chat-failure-applied">{lines.applied}</p> : null}</>}
         {row.held ? <p className="chat-note" data-testid="chat-failure-held">{row.held}</p> : null}
+        {lines.notKnown ? <p className="chat-note studio-alert" role="status" data-testid="chat-failure-not-known">{lines.notKnown}</p> : null}
         {margin ? <p className="chat-note" data-testid="chat-failure-margin">{margin}</p> : null}
         {decides ? <p className="chat-note" data-testid="chat-failure-decides">{decides}</p> : null}
-        <p className="chat-note" data-testid="chat-failure-facts">{lines.facts.join(" · ")}{preview ? " · preview, run the analysis to verify" : ""}</p>
+        <p className="chat-note" data-testid="chat-failure-facts">{lines.facts.join(" · ")}{preview ? ` · ${previewNote(from)}` : ""}</p>
         {found.missing ? <p className="chat-note" data-testid="chat-failure-missing">{found.missing} is not in this result, so the governing criterion is shown.</p> : null}
         <details className="chat-details" data-testid="chat-failure-details"><summary>Details</summary>
           <div className="studio-table-scroll">
@@ -1508,7 +1578,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const region = answer.region.replace(/^the /, "");
     const where = (row: ResultExtremes["blocks"][number]["rows"][number]) => `${row.label}${row.face ? `, ${row.face} face` : ""}`;
     const lines = single ? extremeLines(first, answer.region, resultUnit(from, first.column), printed) : null;
-    const glance = [...(lines ? lines.facts : []), ...(preview ? ["preview, run the analysis to verify"] : [])];
+    const glance = [...(lines ? lines.facts : []), ...(preview ? [previewNote(from)] : [])];
     const extremeCaution = comparisonNote(answer.blocks.map((b) => b.column));
     return (
       <div data-testid="chat-extremes" data-reader={reader} data-source={preview ? "live" : "run"} data-region={answer.region}>
@@ -1577,7 +1647,8 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       const text = entry.step === "geometry" && form.test === OPEN_HOLE_TEST ? "Length runs along the load, e.g. “300 x 36 mm, 50 mm tabs, 6 mm hole”." : q.text;
       content = <div data-step={entry.step} data-testid={isLive ? "chat-question" : undefined}><h4>{q.title}</h4>{isLive && text ? <p>{text}</p> : null}{askWidget(entry.step, isLive)}</div>;
     } else if (entry.kind === "text") content = <div className={entry.tone === "problem" ? "chat-problem" : undefined}>{entry.title ? <h4>{entry.title}</h4> : null}{entry.body}</div>;
-    else if (entry.kind === "check") content = checkMessage(entry.answer, entry.id === latestCheck && checked === entry.answer, entry.asked);
+    else if (entry.kind === "check") content = checkMessage(entry.answer, entry.id === latestCheck && checked === entry.answer, entry.asked,
+      entries.some((e) => e.role === "assistant" && e.kind === "result" && e.id > entry.id));
     else if (entry.kind === "job") content = job?.job_id === entry.job ? <ChatRun job={job} /> : <p className="chat-note">An earlier run.</p>;
     else if (entry.kind === "values") content = valuesMessage(entry);
     else if (entry.kind === "extremes") content = extremesMessage(entry);
@@ -1592,7 +1663,11 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     else if (entry.kind === "plan") {
       const id = entry.id, said = entry.said;
       content = <PlanCard flow={entry.flow} onFlow={(update) => updateFlow(id, update)} onApprove={() => void approvePlanOf(id)}
-        onEdit={() => editPlan(id, entry.flow.plan.ask)} onPlanAgain={() => void planFor(null, entry.flow.plan.ask)} onUsual={() => send(said, true)} />;
+        onEdit={() => editPlan(id, entry.flow.plan.ask)} onPlanAgain={() => void planFor(null, entry.flow.plan.ask, planCase(entry.flow.plan)?.done.slice(0, -1))}
+        onUsual={() => send(said, true)} onRun={() => { // the next case of a sentence of several, once this one has run (ADR-0144 amendment 5)
+          const of = planCase(entry.flow.plan);
+          if (of?.next) void planFor(null, entry.flow.plan.ask, of.done);
+        }} />;
     }
     else if (entry.kind === "suggestion") {
       const id = entry.id;
@@ -1602,7 +1677,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     else if (entry.kind === "proposal") {
       content = <ProposalCard lines={proposalLines(entry.answer)} conditions={entry.answer.conditions} question={entry.answer.question}
         dropped={entry.answer.dropped.map((d) => ({ ...d, key: labelOf(d.key, unitsOf(form)).replace(/ \([^)]*\)$/, "") }))}
-        unread={entry.suggest ? suggestionOnApply(unreadLines(entry.answer.unread)) : unreadLines(entry.answer.unread)}
+        unread={resultOnceSolved(entry.suggest ? suggestionOnApply(unreadLines(entry.answer.unread)) : unreadLines(entry.answer.unread), entry.asked ?? null)}
         onApply={(ticked) => { const applied = applyProposals(entry.answer, ticked); if (applied && entry.suggest) void suggestFor(null, applied); }} />;
     }
     else content = resultMessage(entry.job);
@@ -1640,7 +1715,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         <p className="chat-note chat-here" data-testid="chat-here">“Here” is the element you clicked: {hereNow.map((r) => r.name).join(", ")}.</p>
       ) : null}
       <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
-        <textarea ref={composer} aria-label="Message the coupon assistant" rows={2} maxLength={2000} value={input} onChange={(e) => setInput(e.target.value)}
+        <textarea ref={composer} aria-label="Message the coupon assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
           placeholder={shown.imported ? "Ask about this model’s results, e.g. “where is the stress highest?”" : shown.past ? "Ask about this run’s results, e.g. “which ply fails first?”" : plateNow ? "Hold or load a region, e.g. “fix the left edge” or “10 kN in tension on the top edge”" : "Describe the coupon or one change, e.g. “make it [0/90]2s”"}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
         <div className="composer-footer">

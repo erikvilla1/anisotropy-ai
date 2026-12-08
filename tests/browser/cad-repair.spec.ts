@@ -53,6 +53,8 @@ test("a size typed in the repair's tree is shown over the repair, applied, and s
   await page.goto("/workspace/cad/repair");
   await expect(page.getByTestId("cad-status")).toHaveAttribute("data-state", "pass");
   await expect(page.getByTestId("cad-part-words")).toHaveText("Flush: 4 steps of 12.5 mm round a 25 mm cut, 4 plies deep; 125 mm across with the cover plies; in a 300 × 200 mm panel.");
+  // a page of the workspace in layout D: the model takes the window, with no header or footer of the website over it
+  await expect(page.locator(".site-header, .site-footer")).toHaveCount(0);
   await expect(page.getByTestId("cad-step-list").locator("li")).toHaveCount(4);
   await expect(page.getByTestId("cad-step-1")).toHaveText("Step 1: 50 mm from the middle, patch ply 45°; cuts laminate ply 8");
   await expect(page.getByTestId("repair-scene-scale")).toHaveText("Thickness drawn 5 times over.");
@@ -127,8 +129,8 @@ test("a bondline the check refuses is shown but cannot be applied; the other kin
   const bondline = page.getByTestId("cad-size-bondline");
   await bondline.fill("0.2 mm");
   await bondline.press("Enter");
+  await expect(page.getByTestId("cad-change")).toHaveAttribute("data-state", "refused"); // the answer shown, so the change was asked
   expect(asked.previews.at(-1)).toEqual([{ action: "set", size: "bondline", value: 0.2, unit: "mm" }]);
-  await expect(page.getByTestId("cad-change")).toHaveAttribute("data-state", "refused");
   await expect(page.getByTestId("cad-change-judged")).toHaveText(/^The repair cannot be made yet: The bondline \(0\.2 mm\) must be thinner than the plies of one step/);
   await expect(page.getByTestId("cad-apply")).toBeDisabled();
   await expect(page.getByTestId("cad-repair-kind")).toBeDisabled(); // the kind waits for the change shown
@@ -145,8 +147,8 @@ test("a bondline the check refuses is shown but cannot be applied; the other kin
   await page.getByTestId("cad-repair-kind").selectOption("external");
   await expect(page.getByTestId("cad-size-patch_overlap")).toBeVisible();
   await page.getByTestId("cad-outline-toggle").click();
-  expect(asked.previews.at(-1)).toEqual([{ action: "feature", feature: "strip", on: true }]);
   await expect(page.getByTestId("cad-change-lines")).toHaveText("Patch outline: round → strip across the panel's width");
+  expect(asked.previews.at(-1)).toEqual([{ action: "feature", feature: "strip", on: true }]);
   await expect(page.getByTestId("cad-apply")).toBeEnabled();
 });
 

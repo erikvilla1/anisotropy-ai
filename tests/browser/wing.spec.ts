@@ -280,6 +280,7 @@ test("a change is worked once the typing settles, a value that is not a number i
     const envelope = body.wing?.envelope as Record<string, unknown> | undefined;
     return envelope?.gross_weight === 0.1 ? { status: 422, body: { detail: "The gross weight is too small for any case to fly" } } : { status: 200, body: ANSWER };
   });
+  await page.clock.install(); // the page's timers on a clock the test can hold; it runs as the wall clock does until held below
   await page.goto("/workspace/wing");
   await expect(page.getByTestId("card-verdict")).toBeVisible();
   // the charts, not the 3D wing: under the test runner's software graphics each frame of the 3D view takes a seventh of a second, and
@@ -290,8 +291,16 @@ test("a change is worked once the typing settles, a value that is not a number i
   const before = sent.length;
   // the shape is CAD's (ADR-0156); every other value of the wing is typed here
   const weight = page.getByLabel("Gross weight");
+  // the page's clock held while the two values are typed: on a busy runner the gap between two fills passed the time the typing takes
+  // to settle (WING_SETTLE_MS, 350 ms), and 28 was sent first (2026-12-02); then the clock runs past it once. It is held a second
+  // ahead of the page's own time, as the page's clock runs on while the test asks it the time: WebKit on a runner took more than
+  // 10 ms over that, and a clock cannot be held in its past (main, 2026-12-04). Nothing is typed yet, so the second jumped fires no change.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
   await weight.fill("28");
   await weight.fill("2800");
+  expect(sent.length).toBe(before); // nothing sent while the typing has not settled
+  await page.clock.runFor(1_000); // past the 350 ms the typing takes to settle
+  await page.clock.resume();
   await expect.poll(() => sent.length).toBe(before + 1); // one request for the settled value, not one a keystroke
   expect((sent.at(-1)?.wing?.envelope as Record<string, unknown>).gross_weight).toBe(2800);
   await weight.fill("two");
@@ -378,7 +387,7 @@ test("the finite element check runs in the background, shows its stage, then set
   await expect(page.getByTestId("wing-fe-status")).toHaveText("Solving the flight loads (2 of 3)…");
   await expect(page.getByTestId("wing-fe-start")).toBeDisabled();
   expect(checks[0].wing).toEqual(ANSWER.wing); // the description as it stands
-  await expect(page.getByTestId("wing-fe-headline")).toHaveText("Lowest margin +0.106 by the finite element model, +0.114 by the hand calculation, on B-basis strengths.");
+  await expect(page.getByTestId("wing-fe-headline")).toHaveText("Away from the clamped root (from 0.046 m out): lowest margin +0.106 by the finite element model, +0.114 by the hand calculation, on B-basis strengths.");
   await expect(page.getByTestId("wing-fe")).toContainText("skin strength, upper skin, 0.0611 m from the root, 0.139 m from the leading edge, 0° ply, longitudinal compression, case 6");
   await expect(page.getByTestId("wing-fe-status")).toHaveText(`Checked in ${Math.round(CHECK.seconds.total)} s.`);
   await expect(page.getByTestId("panel-wing-fe")).toHaveAttribute("data-state", "pass");
@@ -437,7 +446,7 @@ test("a wing is a project: listed with the others, each opened as it was left, i
   await page.getByTestId("wing-fe-start").click();
   await expect(page.getByTestId("wing-fe-short")).toBeVisible(); // the check's headline in the card; its tables under Details (ADR-0134)
   expect((checks[0] as Record<string, unknown>).project_id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
-  await expect(page.getByTestId("wing-version-4")).toContainText("Checked: Lowest margin +0.106");
+  await expect(page.getByTestId("wing-version-4")).toContainText("Checked: Away from the clamped root (from 0.046 m out): lowest margin +0.106");
 
   await page.goto("/workspace");
   const first = page.getByTestId("workspace-projects").locator("tr[data-kind=wing]");
@@ -611,6 +620,27 @@ test("the wing's chat answers from the wing's own numbers and pages, and preview
   await expect(newest).toContainText("Spar cap zones along the span: blank → root to 40 % [0/0/0/45/-45/0]s");
 });
 
+test("words carried from the CAD page are asked once the wing's answer is in, so they are answered from it (ADR-0163)", async ({ page }) => {
+  const sent = await playWings(page);
+  // the engine's first answer is slow to come, as on a service just woken: played after the routes above, so it is asked first
+  await page.route(/\/v1\/wings\/analyze$/, async (route) => { await new Promise((done) => setTimeout(done, 1500)); await route.fallback(); });
+  // a wing project this browser keeps, and the words a first draft applied on the CAD page left for FEA (lib/handoff.ts)
+  await page.addInitScript((wing) => {
+    if (sessionStorage.getItem("seeded")) return;
+    sessionStorage.setItem("seeded", "1");
+    localStorage.setItem("anisotropy.wing.v1", JSON.stringify(wing));
+    sessionStorage.setItem("composite-scope-handoff", JSON.stringify({ prompt: "in IM7/8552, check its margins", setUp: "" }));
+  }, ANSWER.wing);
+  await page.goto("/workspace/wing");
+  const chat = page.getByTestId("wing-chat");
+  await expect(chat.locator(".chat-user")).toHaveText(["in IM7/8552, check its margins"]);
+  // before, they were answered while the answer was on its way: "The wing is being worked. Ask again once its answer is shown."
+  await expect(chat.getByTestId("wing-chat-answer").last().getByTestId("wing-chat-heading")).toHaveText("Yes: passes the 34 cases run");
+  await expect(chat).not.toContainText("The wing is being worked");
+  expect(sent.length).toBeGreaterThan(0);
+  expect(await page.evaluate(() => sessionStorage.getItem("composite-scope-handoff"))).toBeNull(); // read once
+});
+
 test("one change to try is asked in words: the engine's pick with its margins and mass, the others under Details, and Apply works the wing it gives (ADR-0165)", async ({ page }) => {
   const sent = await playWings(page, (body) => ({ status: 200, body: body.wing?.spar_caps ? CAPS : ANSWER }));
   await page.goto("/workspace/wing");
@@ -625,6 +655,13 @@ test("one change to try is asked in words: the engine's pick with its margins an
   await expect(card.getByTestId("wing-chat-heading")).toHaveText("Add 2 0° plies to the spar caps from the root to 25 % span");
   await expect(card.getByTestId("wing-suggestion-margins")).toHaveText("Lowest margin +0.894 → +1.114 · 0.0513 kg added, one side");
   await expect(card.getByTestId("wing-suggestion-basis")).toHaveText("The most margin for the mass it adds, of the changes tried.");
+  // the message is brought to the top of the column once its answer has grown it, below the button that hides the panel, so the answer
+  // is read from its first line (before, the column stayed where it was when the message was sent, the answer and its Apply below it)
+  await expect.poll(() => page.evaluate(() => {
+    const message = [...document.querySelectorAll('[data-testid="wing-chat"] .chat-user')].at(-1)!;
+    const column = message.closest(".wing-assistant")!;
+    return column.scrollTop > 0 ? Math.round(message.getBoundingClientRect().top - column.getBoundingClientRect().top) : "not scrolled";
+  })).toBe(40);
   expect(suggested.at(-1)?.wing).toEqual(sent.at(-1)?.wing); // the wing as it stands, and nothing else
   await expect(card.getByTestId("wing-preview-words")).toHaveText(SUGGESTION.suggestion.words);
   await expect(card.getByTestId("wing-preview-table").locator("tbody tr").first().locator("td").last()).toHaveAttribute("data-better", "true");

@@ -89,6 +89,12 @@ export function fieldOptions(fields: Fields): FieldOption[] {
     { id: "S12", label: "Ply shear stress τ₁₂", unit: lab.stress, group: "Ply stress", perPly: true, perFace: faces, signed: true },
     { id: "mises", label: "Ply von Mises stress", unit: lab.stress, group: "Ply stress", perPly: true, perFace: faces, signed: false },
   );
+  if (fields.element.ply.transverse_shear_12) { // a shell's shear stress through the thickness (ADR-0053 amendment 2); absent on an older job
+    options.push(
+      { id: "S13", label: "Ply transverse shear stress τ₁₃", unit: lab.stress, group: "Ply stress", perPly: true, perFace: faces, signed: true },
+      { id: "S23", label: "Ply transverse shear stress τ₂₃", unit: lab.stress, group: "Ply stress", perPly: true, perFace: faces, signed: true },
+    );
+  }
   if (fields.element.ply.invariants) { // what Abaqus prints beside Mises (ADR-0066 amendment 2): element values, no display averages
     for (const [id, label, signed] of INVARIANT_OPTIONS) {
       options.push({ id, label, unit: lab.stress, group: "Ply stress", perPly: true, perFace: faces, signed, elementOnly: true });
@@ -190,6 +196,13 @@ function pickValues(fields: Fields, choice: FieldChoice): Omit<FieldValues, "ran
         ? nodal(n.averages.ply_stress_12.map((plies) => onFace(fields, plies[k], face)[i]))
         : element(e.ply.stress_12.map((plies) => onFace(fields, plies[k], face)[i]));
     }
+    case "S13": case "S23": {
+      const i = choice.id === "S13" ? 0 : 1;
+      const averages = n.averages.ply_transverse_shear_12;
+      return choice.averaged && averages
+        ? nodal(averages.map((plies) => onFace(fields, plies[k] as Faced<(number | null)[]>, face)[i]))
+        : element((e.ply.transverse_shear_12 ?? []).map((plies) => onFace(fields, plies[k] as Faced<number[]>, face)[i]));
+    }
     case "tresca": case "max_principal": case "mid_principal": case "min_principal": case "pressure":
       return element((e.ply.invariants?.[option.id] ?? []).map((plies) => onFace(fields, plies[k], face)));
     case "E11": case "E22": case "E12": {
@@ -220,15 +233,19 @@ export const INVARIANT_OPTIONS: [string, string, boolean][] = [
 
 /** The columns of the probe table by their CSV names: the stresses in each ply's material axes, the invariants, the strains. The page
  * heads them with the symbols of `PROBE_HEADS` (ADR-0091). */
-export const PROBE_COLUMNS = ["S11", "S22", "S12", "Mises", "Tresca", "Max. Principal", "Mid. Principal", "Min. Principal", "Pressure", "E11", "E22", "E12"];
+export const PROBE_COLUMNS = ["S11", "S22", "S12", "Mises", "Tresca", "Max. Principal", "Mid. Principal", "Min. Principal", "Pressure", "E11", "E22", "E12",
+  "S13", "S23"];
+/** The probe's columns that carry the stress unit; the strains are pure numbers. */
+const PROBE_STRESS = new Set(["S11", "S22", "S12", "Mises", "Tresca", "Max. Principal", "Mid. Principal", "Min. Principal", "Pressure", "S13", "S23"]);
 
 export type ProbeRow = { ply: number; angle: number; face: string | null; values: (number | null)[] };
 export type ProbeTable = { element: string; instance: string; label: string; centroid: [number, number]; rows: ProbeRow[]; note: string };
 
 /** Every ply of one element, as a composite shell's probe shows it (ADR-0066 amendment 2): the element's own number in its
  * instance, the centroid's value (no averaging), each ply in its material axes, S11 S22 S12, Mises, Tresca, the principal stresses, the
- * pressure and the strains. A membrane coupon has one value per ply, the same at the ply's bottom, middle and top section points; a
- * bending coupon has its two faces. S13 and S23 are not modelled by the membrane kernel and are not shown as numbers. */
+ * pressure, the strains, and a shell's shear stress through the thickness S13 and S23 (ADR-0053 amendment 2). A membrane coupon has one
+ * value per ply, the same at the ply's bottom, middle and top section points; a bending coupon has its two faces. S13 and S23 are not
+ * modelled by the membrane kernel and are not shown as numbers. */
 export function probeTable(fields: Fields, element: number): ProbeTable {
   const e = fields.element;
   const [instance, label] = (() => {
@@ -243,15 +260,16 @@ export function probeTable(fields: Fields, element: number): ProbeTable {
       const stress = onFace(fields, e.ply.stress_12[element][k], f);
       const strain = onFace(fields, e.ply.strain_12[element][k], f);
       const invariant = (name: string): number | null => (e.ply.invariants?.[name] ? onFace(fields, e.ply.invariants[name][element][k], f) : null);
+      const through = e.ply.transverse_shear_12 ? onFace(fields, e.ply.transverse_shear_12[element][k] as Faced<number[]>, f) : null;
       rows.push({ ply: k + 1, angle: fields.mesh.angles[k], face: faceName, values: [
         stress[0], stress[1], stress[2], onFace(fields, e.ply.mises[element][k], f),
         invariant("tresca"), invariant("max_principal"), invariant("mid_principal"), invariant("min_principal"), invariant("pressure"),
-        strain[0], strain[1], strain[2],
+        strain[0], strain[1], strain[2], through ? through[0] : null, through ? through[1] : null,
       ] });
     });
   }
   const note = hasFaces(fields)
-    ? "Element centroid, no averaging, fibre axes, bottom and top face of each ply."
+    ? `Element centroid, no averaging, fibre axes, bottom and top face of each ply.${e.ply.transverse_shear_12 ? " S13 and S23 from the shear forces by the plies' equilibrium." : ""}`
     : "Element centroid, no averaging, fibre axes; the same through each ply's thickness. S13 and S23 are not modelled (membrane state).";
   return { element: fields.mesh.element_labels[element], instance, label, centroid: [e.centroids[element][0], e.centroids[element][1]], rows, note };
 }
@@ -260,7 +278,7 @@ export function probeTable(fields: Fields, element: number): ProbeTable {
 export function probeCsv(fields: Fields, table: ProbeTable): string {
   const lab = fields.labels;
   const head = ["Element", "Ply", "Angle (deg)", ...(table.rows.some((r) => r.face) ? ["Face"] : []),
-    ...PROBE_COLUMNS.map((c, i) => `${c} (${i < 9 ? lab.stress : "-"})`)];
+    ...PROBE_COLUMNS.map((c) => `${c} (${PROBE_STRESS.has(c) ? lab.stress : "-"})`)];
   const cell = (v: number | null) => (v === null || v === undefined ? "" : String(v));
   const lines = table.rows.map((r) => [table.element, String(r.ply), String(r.angle), ...(r.face ? [r.face] : []), ...r.values.map(cell)].join(","));
   return [head.join(","), ...lines].join("\n") + "\n";

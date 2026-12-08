@@ -8,7 +8,7 @@ or model changed since the last; the rest go in one batch at half price, with th
 and the run stops before it would pass its budget. `--now` sends everything at once at full price instead, for a report in minutes
 rather than when the batch ends. `--dry-run` counts the requests still to pay for and sends nothing.
 
-    uv run --project api python scripts/assistant-live.py [--features coupon-setup,result-values] [--budget 3] [--now] [--dry-run]
+    uv run --project api python scripts/assistant-live.py [--features coupon-setup,result-values] [--budget 0.5] [--now] [--no-mcp] [--dry-run]
 
 It needs ANTHROPIC_API_KEY. The GitHub workflow "Assistant check" runs it by hand, before a feature is merged.
 """
@@ -67,10 +67,43 @@ def node(script: str, *args: str) -> Any:
     return json.loads(out.stdout)
 
 
+def part_plans(assistant: Any, body: dict[str, Any]) -> dict[str, Any]:
+    """The plan `POST /v1/part-plans` would answer for a sentence on a part (ADR-0171), in the keys of its answer the page reads, from the
+    body the part's page sends (`{ask, part_map, setup}`): the map and the setup checked first, as the route checks them, then one call to
+    the model and one more with the reasons. The setup's own check runs in this process from its file (`part_setup_check.py`), in the
+    API's environment with no fea environment, where the route runs it in a process of the fea package's own. The route keeps the plan in
+    the database, which this run has none of; nothing is kept, approved or solved."""
+    from anisotropy_api import part_planner, planner
+    from part_setup_check import checker
+
+    part_map, setup = body["part_map"], body["setup"]
+    try:
+        checker(part_planner.nameless(part_map), setup)
+        offer = part_planner.read_offer(part_map, setup)
+    except (part_planner.CheckRefused, part_planner.PartPlanRefused) as exc:
+        raise RuntimeError(f"/v1/part-plans would answer 422: {exc}") from exc
+    made = part_planner.make_part_plan(assistant, body["ask"], offer, checker, [])
+    return {"kind": "part", "state": made.state, "steps": made.steps, "done": planner.done_lines(made.steps),
+            "base": part_planner.part_digest(part_map, setup), "question": made.question, "unread": made.unread, "reason": made.reason,
+            "writer": made.writer, "model": made.model}
+
+
+def coupon_plans(assistant: Any, body: dict[str, Any]) -> dict[str, Any]:
+    """The plan `POST /v1/workspace/plans` would answer, in the keys of its answer the page reads: one call, one more with the reasons
+    (ADR-0144), and the sentence's cases with the one this plan sets up when it states several (amendment 5), which the bank's `cases`
+    and `case` are checked against."""
+    from anisotropy_api import planner
+
+    made = planner.make_plan(assistant, body["ask"], body["content"], [])
+    return {"state": made.state, "steps": made.steps, "done": planner.done_lines(made.steps), "question": made.question, "unread": made.unread,
+            "reason": made.reason, "writer": made.writer, "model": made.model, "cases": made.cases, "case": made.case}
+
+
 def ask_readers(questions: list[dict[str, Any]], store: Store, spend: Spend, client: Any, batch: bool, dry: bool) -> tuple[dict[str, list], dict[str, Any]]:
     """Each question's requests through the API, in the page's order: a question of the results first, the setup's proposals only when
     that reading kept nothing. A sentence of a change and a run goes to the planner (ADR-0144) as the plans route calls it, on the setup the
-    page holds: the route itself keeps the project in the database, which this run has none of, and nothing is approved or run.
+    page holds: the route itself keeps the project in the database, which this run has none of, and nothing is approved or run. A sentence
+    on a part goes to the part's planner with the map and the setup the part's page sends (`part_plans`, ADR-0121 amendment 12).
     Returns the readings by question; on a dry run, none, and the first round's requests still to pay for."""
     from fastapi.testclient import TestClient
 
@@ -82,23 +115,53 @@ def ask_readers(questions: list[dict[str, Any]], store: Store, spend: Spend, cli
     app.state.assistant = ClaudeAssistant((os.environ.get("ANISOTROPY_ASSISTANT_MODEL") or READERS_MODEL), client=model)
     api = TestClient(app, headers={"X-Anisotropy-Actor": "studio"})  # no lifespan: nothing recorded, no database
 
-    def plans(body: dict[str, Any]) -> dict[str, Any]:
-        """The plan the route would answer, in the keys of its answer the page reads: one call, one more with the reasons (ADR-0144)."""
-        made = planner.make_plan(app.state.assistant, body["ask"], body["content"], [])
-        return {"state": made.state, "steps": made.steps, "done": planner.done_lines(made.steps), "question": made.question, "unread": made.unread,
-                "reason": made.reason, "writer": made.writer, "model": made.model}
-
     def drafts(body: dict[str, Any]) -> dict[str, Any]:
         """The first draft the route would answer (ADR-0163), on the templates a founder is offered: one call, one more with the reasons."""
         made = draft.make_draft(app.state.assistant, body["ask"], draft.starts(plates=True), True, [])
         return {"kind": "draft", "state": made.state, "steps": made.steps, "done": planner.done_lines(made.steps), "question": made.question,
                 "unread": made.unread, "reason": made.reason, "writer": made.writer, "model": made.model}
 
+    def repair_plans(body: dict[str, Any]) -> dict[str, Any]:
+        """The plan `POST /v1/workspace/repair-plans` would answer for a sentence on the repair the page holds: the engine reads the
+        description first, as the route does, then one call, one more with the reasons (ADR-0144 build step 5). Nothing is kept."""
+        from anisotropy_engine.repair import repair_from_dict
+
+        from anisotropy_api import planner_kinds
+
+        try:
+            repair_from_dict(dict(body["repair"]))
+        except (ValueError, TypeError, KeyError, AttributeError) as exc:
+            raise RuntimeError(f"/v1/workspace/repair-plans would answer 422: {exc}") from exc
+        made = planner_kinds.make_repair_plan(app.state.assistant, body["ask"], dict(body["repair"]), [])
+        return {"kind": "repair", "state": made.state, "steps": made.steps, "done": planner.done_lines(made.steps), "question": made.question,
+                "unread": made.unread, "reason": made.reason, "writer": made.writer, "model": made.model}
+
+    def joint_plans(body: dict[str, Any]) -> dict[str, Any]:
+        """The plan `POST /v1/workspace/joint-plans` would answer for a sentence on the joint the page holds: the engine reads the table
+        first, as the route does, then one call, one more with the reasons (ADR-0184 amendment 2). Nothing is kept."""
+        from anisotropy_engine.joint import joint_from_dict
+
+        from anisotropy_api import joint_planner
+
+        try:
+            joint_from_dict(dict(body["joint"]))
+        except (ValueError, TypeError, KeyError, AttributeError) as exc:
+            raise RuntimeError(f"/v1/workspace/joint-plans would answer 422: {exc}") from exc
+        made = joint_planner.make_joint_plan(app.state.assistant, body["ask"], dict(body["joint"]), [])
+        return {"kind": "joint", "state": made.state, "steps": made.steps, "done": planner.done_lines(made.steps), "question": made.question,
+                "unread": made.unread, "reason": made.reason, "writer": made.writer, "model": made.model}
+
     def post(request: dict[str, Any]) -> dict[str, Any]:
         if request["reader"] == "plans":
-            return plans(request["body"])
+            return coupon_plans(app.state.assistant, request["body"])
+        if request["reader"] == "repair-plans":
+            return repair_plans(request["body"])
+        if request["reader"] == "joint-plans":
+            return joint_plans(request["body"])
         if request["reader"] == "drafts":
             return drafts(request["body"])
+        if request["reader"] == "part-plans":
+            return part_plans(app.state.assistant, request["body"])
         response = api.post(f"/v1/workspace/{request['reader']}", json=request["body"])
         if response.status_code != 200:
             raise RuntimeError(f"/v1/workspace/{request['reader']} answered {response.status_code}: {response.text[:300]}")
@@ -197,7 +260,7 @@ def report(rows: list[dict[str, Any]], before: dict[str, str], header: list[str]
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--features", default="", help="banks to run, by feature, comma separated; every live bank when empty")
-    parser.add_argument("--budget", type=float, default=3.0, help="the most this run may spend, in dollars")
+    parser.add_argument("--budget", type=float, default=0.5, help="the most this run may spend, in dollars")
     parser.add_argument("--store", type=Path, default=ROOT / ".local" / "assistant-live", help="where answers are kept between runs")
     parser.add_argument("--report", type=Path, default=None, help="where the report goes (default: in the store's folder)")
     parser.add_argument("--now", action="store_true", help="send everything at once at full price rather than in a half-price batch: done in minutes, about twice the cost")
@@ -238,7 +301,9 @@ def main() -> int:
             q = by_id[s["id"]]
             said = s["said"]
             item = None
-            if (q["live"] or {}).get("judge") or said["kind"] == "why":
+            # a value at a place is the API's reader's (`/v1/coupon-jobs/{id}/at`), which no check here calls: the chat shows the model's
+            # reading in its place, which `live.request` holds, so there is no answer of the page's for a judge to grade (ADR-0181 amendment 1)
+            if ((q["live"] or {}).get("judge") or said["kind"] == "why") and said["kind"] != "place":
                 item = {"question": q["ask"], "page": q["page"], "the chat showed": {"heading": said["heading"], "lines": said["lines"]},
                         "a good answer": (q["live"] or {}).get("judge") or "Answers why in one to three short sentences from the result's facts"}
             # an answer the API's guard set aside shows no prose of the model's; its reason says why, which the page never shows

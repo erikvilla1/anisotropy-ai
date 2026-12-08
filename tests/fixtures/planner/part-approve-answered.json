@@ -1,0 +1,309 @@
+{
+ "plan": {
+  "id": "5d1f2c3a-7777-4888-9999-000000000001",
+  "kind": "part",
+  "project": null,
+  "ask": "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, pull the end at x = 200 with 2 kN and solve and tell me which wall has the lowest strength ratio",
+  "state": "running",
+  "steps": [
+   {
+    "n": 1,
+    "role": "Setup",
+    "tool": "layup",
+    "line": "Lay up W1 with IM7 / 8552 [0/90]2s: 8 plies of 0.18288 mm (the library's ply) from side A, 0 degrees along the length (x)",
+    "quote": "Lay up IM7/8552 [0/90]2s on all walls",
+    "regions": [
+     "W1"
+    ],
+    "change": {
+     "action": "layup",
+     "angles": [
+      0.0,
+      90.0,
+      0.0,
+      90.0,
+      90.0,
+      0.0,
+      90.0,
+      0.0
+     ],
+     "effect": {
+      "made": [
+       "R1"
+      ],
+      "changed": [],
+      "emptied": []
+     },
+     "regions": [
+      {
+       "walls": [
+        "W1"
+       ],
+       "zero_degrees": [
+        1.0,
+        0.0,
+        0.0
+       ]
+      }
+     ],
+     "material": "im7-8552",
+     "thickness_mm": 0.18288
+    },
+    "question": null,
+    "state": "done",
+    "note": null
+   },
+   {
+    "n": 2,
+    "role": "Setup",
+    "tool": "hold",
+    "line": "Clamp the end at x = 0 mm: 1 edge of W1",
+    "quote": "clamp the end at x = 0",
+    "regions": [
+     "W1"
+    ],
+    "change": {
+     "on": [
+      {
+       "edge": "E4",
+       "wall": "W1"
+      }
+     ],
+     "holds": "clamped",
+     "action": "hold",
+     "effect": {
+      "made": [
+       "S1"
+      ],
+      "changed": [],
+      "emptied": []
+     }
+    },
+    "question": null,
+    "state": "done",
+    "note": null
+   },
+   {
+    "n": 3,
+    "role": "Setup",
+    "tool": "force",
+    "line": "A force of 2 kN (2000 N) pulling (+x) on the end at x = 200 mm: 1 edge of W1, spread evenly along it",
+    "quote": "pull the end at x = 200 with 2 kN",
+    "regions": [
+     "W1"
+    ],
+    "change": {
+     "on": [
+      {
+       "edge": "E2",
+       "wall": "W1"
+      }
+     ],
+     "action": "force",
+     "effect": {
+      "made": [
+       "L1"
+      ],
+      "changed": [],
+      "emptied": []
+     },
+     "force_N": [
+      2000.0,
+      0.0,
+      0.0
+     ]
+    },
+    "question": null,
+    "state": "done",
+    "note": null
+   },
+   {
+    "n": 4,
+    "role": "Solver",
+    "tool": "check",
+    "line": "Check the setup before the solve",
+    "quote": null,
+    "regions": [],
+    "change": null,
+    "question": null,
+    "state": "done",
+    "note": null
+   },
+   {
+    "n": 5,
+    "role": "Solver",
+    "tool": "solve",
+    "line": "Solve the part: the largest displacement, each wall's lowest strength ratio and the supports' reactions. Checked by the maximum stress criterion at the first ply to fail, not the part's ultimate strength. Static and linear only: no buckling, large displacement or mesh study",
+    "quote": "solve",
+    "regions": [],
+    "change": null,
+    "question": null,
+    "state": "planned",
+    "note": null
+   },
+   {
+    "n": 6,
+    "role": "Report",
+    "tool": "answer",
+    "line": "Answer: which wall has the lowest strength ratio?",
+    "quote": "tell me which wall has the lowest strength ratio",
+    "regions": [],
+    "change": null,
+    "question": "Which wall has the lowest strength ratio?",
+    "state": "planned",
+    "note": null
+   }
+  ],
+  "done": [
+   "Lay up W1 with IM7 / 8552 [0/90]2s: 8 plies of 0.18288 mm (the library's ply) from side A, 0 degrees along the length (x)",
+   "Clamp the end at x = 0 mm: 1 edge of W1",
+   "A force of 2 kN (2000 N) pulling (+x) on the end at x = 200 mm: 1 edge of W1, spread evenly along it"
+  ],
+  "base": "edf3b330fae2db1c91c32177126b9a2a5fc8e3a050f5ebd9493ade3bf98815cc",
+  "question": null,
+  "unread": [],
+  "reason": null,
+  "writer": "anthropic",
+  "model": "the-model",
+  "job": null,
+  "version": null,
+  "requests_left": 29,
+  "created_at": "2026-11-26T09:00:00+00:00",
+  "approved_at": "2026-11-26T09:00:00+00:00",
+  "withheld": false,
+  "run_id": null,
+  "cases": [],
+  "case": null
+ },
+ "setup": {
+  "schema": "anisotropy.part-setup.v1",
+  "regions": [
+   {
+    "id": "R1",
+    "walls": [
+     "W1"
+    ],
+    "plies": [
+     {
+      "material": "im7-8552",
+      "angle_degrees": 0.0,
+      "thickness_mm": 0.18288
+     },
+     {
+      "material": "im7-8552",
+      "angle_degrees": 90.0,
+      "thickness_mm": 0.18288
+     },
+     {
+      "material": "im7-8552",
+      "angle_degrees": 0.0,
+      "thickness_mm": 0.18288
+     },
+     {
+      "material": "im7-8552",
+      "angle_degrees": 90.0,
+      "thickness_mm": 0.18288
+     },
+     {
+      "material": "im7-8552",
+      "angle_degrees": 90.0,
+      "thickness_mm": 0.18288
+     },
+     {
+      "material": "im7-8552",
+      "angle_degrees": 0.0,
+      "thickness_mm": 0.18288
+     },
+     {
+      "material": "im7-8552",
+      "angle_degrees": 90.0,
+      "thickness_mm": 0.18288
+     },
+     {
+      "material": "im7-8552",
+      "angle_degrees": 0.0,
+      "thickness_mm": 0.18288
+     }
+    ],
+    "zero_degrees": [
+     1.0,
+     0.0,
+     0.0
+    ]
+   }
+  ],
+  "supports": [
+   {
+    "id": "S1",
+    "on": [
+     {
+      "edge": "E4",
+      "wall": "W1"
+     }
+    ],
+    "holds": "clamped"
+   }
+  ],
+  "loads": [
+   {
+    "id": "L1",
+    "is": "edge force",
+    "on": [
+     {
+      "edge": "E2",
+      "wall": "W1"
+     }
+    ],
+    "force_N": [
+     2000.0,
+     0.0,
+     0.0
+    ]
+   }
+  ]
+ },
+ "check": {
+  "state": "ready",
+  "check": {
+   "schema": "anisotropy.part-setup-check.v1",
+   "state": "ready",
+   "problems": [],
+   "notes": [],
+   "criterion": "max_stress",
+   "criterion_stated": false,
+   "regions": [
+    {
+     "id": "R1",
+     "name": null,
+     "walls": [
+      "W1"
+     ],
+     "plies": 8,
+     "thickness_mm": 1.46304,
+     "symmetric": true,
+     "balanced": true,
+     "Ex_MPa": 84115.98365606864,
+     "Ey_MPa": 84115.98365606864,
+     "Gxy_MPa": 4688.434959354485,
+     "nu_xy": 0.033824619184849726,
+     "nu_yx": 0.033824619184849726,
+     "areal_mass_kg_per_m2": 2.3116032,
+     "areal_mass_missing": null,
+     "mass_g": 36.33932290922081
+    }
+   ],
+   "walls": [
+    {
+     "id": "W1",
+     "name": null,
+     "region": "R1",
+     "area_mm2": 15720.398254,
+     "mass_g": 36.33932290922081
+    }
+   ],
+   "mass_g": 36.33932290922081,
+   "mass_missing": null
+  }
+ },
+ "run_id": "5d1f2c3a-7777-4888-9999-000000000002"
+}

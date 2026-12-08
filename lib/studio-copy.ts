@@ -51,6 +51,7 @@ export const FAILED_WORDS: Record<string, string> = {
   "the results": "The results could not be loaded",
   "the run's inputs": "The run's inputs could not be loaded",
   "the explanation": "The explanation could not be loaded",
+  "the value at the place": "The value at that place could not be read",
   "the report": "The report could not be written",
   "the laminate solve": "The laminate could not be solved",
   "the wing calculation": "The wing could not be worked",
@@ -58,6 +59,7 @@ export const FAILED_WORDS: Record<string, string> = {
   "starting the wing's check": "The check could not be started",
   "the wing's check": "The check's progress could not be read",
   "the repair calculation": "The repair could not be worked",
+  "the joint calculation": "The joint could not be worked",
   "the solve of the slice": "The slice could not be solved",
   "the bond's run": "The bond could not be followed",
   "starting the repair's run": "The repair's run could not be started",
@@ -72,6 +74,12 @@ export const FAILED_WORDS: Record<string, string> = {
   "the reading of the question": "The question could not be read",
   "the answer": "The question could not be answered",
   "the tests offered": "The tests offered could not be loaded",
+  "starting the solve": "The solve could not be started",
+  "reading the solve": "The solve's progress could not be read",
+  "starting the design": "The layup's design could not be started",
+  "reading the design": "The design's progress could not be read",
+  "starting the repair": "The repair could not be started",
+  "reading the repair": "The repair's progress could not be read",
   "the assistant": "The assistant could not be reached",
 };
 /** A failed request in words: what failed, then what to do. */
@@ -287,6 +295,8 @@ export const followedJob = (job: MaybeFollowed): boolean =>
  * the report (ADR-0064 amendment 1). */
 const STAGE_STEP: Record<string, RunStepId> = {
   "the setup check": "meshing", "the input": "meshing", "the decks": "meshing", "the attempt": "meshing",
+  // an open-hole coupon's rows round the hole, refined by solving until the answer settles (ADR-0030 amendment 13): its outcome is the mesh
+  "the mesh round the hole": "meshing",
   "our engine": "solving", "the convergence study": "solving", "CalculiX": "solving",
   "the CalculiX record": "post", "the result": "post",
   // a plate with nonlinear geometry (ADR-0142): solved once more with its shape followed, after the linear check of the model
@@ -419,6 +429,29 @@ export const FOLLOWED_MESH = "No mesh study is made of this run. The deflection 
 /** How a done run's result line begins when its second solver did not finish: the reason follows, in a customer's words
  * (fea/tools/run_coupon.py, NOT_RUN; ADR-0064 amendment 4). Our engine's result stands; the check is open. */
 export const NOT_RUN = "the second solver's check not run: ";
+/** A share as the page says it, by the site's one number rule: in percent below one ("18.72 %"), else as a multiple ("2.456 times"), as
+ * the quality check and the explanation say it (`share_words` in fea/src/anisotropy_fea/qa.py). */
+export function shareWords(share: number): string {
+  return share >= 1 ? `${formatNumber(share, { zeros: false })} times` : `${formatNumber(100 * share, { zeros: false })} %`;
+}
+
+/** A shell that is thick for its first-order theory, in one line (ADR-0053 amendment 5); null when it is not, or the result says nothing. */
+export function thickShellLine(thickness: { shear_share: number; limit: number; thick: boolean } | null | undefined): string | null {
+  if (!thickness?.thick) return null;
+  return `Thick for a shell: the shear through the laminate's thickness stores ${shareWords(thickness.shear_share)} as much energy as its bending `
+    + `(above ${shareWords(thickness.limit)}), so its ply stresses can be off by several percent; a model with each ply as a solid is the check.`;
+}
+
+/** What the second solver's warning adds on a thick shell: it is a shell model too, so its difference from ours does not say which is right. */
+export const BOTH_SHELLS = "Both are shell models: on a laminate this thick neither is the three-dimensional answer.";
+
+/** The second solver's line as the run shows it: on a thick shell a warning (neither verified nor a note) adds that both are shell models
+ * (ADR-0053 amendment 5), so "22 of 53 agree" is not read as a verdict on which is right. The warning's own line ends with no full stop,
+ * so one is put before the sentence that follows it. */
+export function checkLineOf(check: Verification, thick: string | null): string {
+  return thick && !check.verified && !check.note ? `${check.line.replace(/[.\s]*$/, "")}. ${BOTH_SHELLS}` : check.line;
+}
+
 /** The reference solver's check in one line, from the summary the package wrote when it is there, else from the result line the
  * pipeline reported ("57 of 57 recorded values agree with …"); null before the reference solver has run. "Verified" only when every
  * value agrees; otherwise the line says how many did and, from the summary, which values differ and by how much against the largest
@@ -427,7 +460,52 @@ export const NOT_RUN = "the second solver's check not run: ";
  * verify"), only whether a second solver agrees and, where it does not, which values differ and their share of the largest of their kind
  * (the founder, 2026-12-02: "Name the values in the warning"; ADR-0137 amendment 1). */
 export function verificationOf(result: string | null | undefined, beside?: { agree: string; tolerance: number; differs?: string | null; differs_brief?: string | null } | null,
-  brief = false): Verification | null {
+  brief = false, firstMesh: number | null = null): Verification | null {
+  const found = verificationLine(result, beside, brief);
+  // an open-hole coupon whose hole rows were refined until its answer settled (ADR-0030 amendment 13): the second solver solved the study's
+  // first mesh, so the line says so and never reads as a check of the mesh the answer is on
+  if (!found || firstMesh === null || found.note) return found;
+  const where = ` on the first mesh round the hole (${firstMesh} nodes), not the finer one the answer is on`;
+  return { ...found, line: found.line.replace(/^(Checked by a second solver|A second solver differs|Verified against reference solver|Reference solver check)/, `$1${where}`) };
+}
+
+/** What a preview's answer says of itself (ADR-0086): run the analysis to verify it. An open-hole coupon's preview is on the rows round its
+ * hole as built, and the run refines them until the answer settles before it answers (ADR-0030 amendment 13), or with no criterion until
+ * the peak stress at the hole settles (amendment 14), so its own words say which. */
+type Couponed = { coupon?: { kind?: string | null } | null; summary?: { verdict?: unknown } | null } | null | undefined;
+export const PREVIEW_NOTE = "preview, run the analysis to verify";
+/** What a run settles on an open-hole coupon by refining the rows round its hole: the answer where a criterion gives one, the peak stress at
+ * the hole where none does (a result with no verdict, ADR-0030 amendment 14); null for any other coupon. */
+export function holeSettles(fields: Couponed): string | null {
+  if (fields?.coupon?.kind !== "open_hole_tension") return null;
+  return fields.summary && !fields.summary.verdict ? "the peak stress at the hole" : "the answer";
+}
+export function previewNote(fields: Couponed): string {
+  const what = holeSettles(fields);
+  return what ? `preview on the first mesh round the hole: the run refines it until ${what} settles` : PREVIEW_NOTE;
+}
+/** The same as a sentence, as the working's note ends: "Preview: run the analysis to verify." */
+export function previewSentence(fields: Couponed): string {
+  const what = holeSettles(fields);
+  return what ? `Preview on the first mesh round the hole: the run refines it until ${what} settles.` : "Preview: run the analysis to verify.";
+}
+
+/** What the preview's banner says after its time: a linear preview of a plate with nonlinear geometry that the run's answer will differ from
+ * (ADR-0142), an open-hole coupon's preview on the first mesh round its hole (ADR-0030 amendment 13), else that the run verifies it. */
+export function previewBanner(fields: Couponed, linear: boolean): string {
+  if (linear) return "Nonlinear geometry is on: Run analysis follows the plate's shape, and its answer will differ from this one.";
+  const what = holeSettles(fields);
+  if (what) return `This is on the first mesh round the hole: Run analysis refines it until ${what} settles, then verifies it and writes the report.`;
+  return "Run the analysis to verify it and write the report.";
+}
+
+/** The study's first mesh, where the run refined an open-hole coupon's hole rows past it (ADR-0030 amendment 13): the nodes round the hole
+ * the second solver solved; null otherwise. */
+export const firstMeshOf = (summary: { hole_study?: { first: { nodes: number }; rows: { nodes: number } } | null } | null | undefined): number | null =>
+  summary?.hole_study && summary.hole_study.first.nodes !== summary.hole_study.rows.nodes ? summary.hole_study.first.nodes : null;
+
+function verificationLine(result: string | null | undefined, beside: { agree: string; tolerance: number; differs?: string | null; differs_brief?: string | null } | null | undefined,
+  brief: boolean): Verification | null {
   // nonlinear geometry (ADR-0142): the counts in its result line are of the linear check of the model, not of the answer shown, which one
   // solver gives. Said as it is, and never as a pass.
   if (result?.startsWith("nonlinear geometry")) return { line: FOLLOWED_CHECK, verified: false, note: true };

@@ -176,7 +176,7 @@ test("the peaks are marked where the report puts them, on the cut along the load
   const frame = repairFrame(FLUSH.report, FLUSH.views, FLUSH.repair);
   const solved = peakSpots(FLUSH.report, bondValues(FLUSH.report, FLUSH.views, SLICE), SLICE, frame);
   const ledge = FLUSH.report.regions.find((g) => g.name === "Adhesive on the ledge of step 2")!;
-  assert.deepEqual(solved.map((s) => s.words), ["Peak shear 11.55 MPa", "Peak peel 4.164 MPa"]);
+  assert.deepEqual(solved.map((s) => s.words), ["Peak shear 11.55 MPa, solved slice", "Peak peel 4.164 MPa, solved slice"]);
   assert.deepEqual(solved[0].at, [SLICE.bond.peak_shear.r, 0, ((ledge.z0 + ledge.z1) / 2) * 16]);
   const hand = peakSpots(FLUSH.report, bondValues(FLUSH.report, FLUSH.views, null), null, frame);
   assert.equal(hand.length, 1);

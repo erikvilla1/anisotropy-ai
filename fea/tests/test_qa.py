@@ -12,8 +12,8 @@ import pytest
 from anisotropy_fea import paths, qa
 from anisotropy_fea.case_pages import record_rows
 from anisotropy_fea.report import ComparisonRow, differing, differing_brief, differing_words
-from anisotropy_fea.qa import (LAYERS, SETUP, VERDICTS, QAError, check, mesh_check, qa_record, run_checks, run_verdict, second_solver_check,
-                               setup_checks)
+from anisotropy_fea.qa import (LAYERS, SETUP, VERDICTS, QAError, check, hole_check, mesh_check, qa_record, run_checks, run_verdict, watch_check,
+                               second_solver_check, setup_checks)
 
 RECORD = paths.FEA / "checks" / "d3039-im7-8552" / "records" / "d3039-im7-8552-calculix.toml"  # a public check record
 FORBIDDEN = ("CalculiX", "kernel", "engine", "record", "ADR-")  # what a customer never reads in a check's words (ADR-0091)
@@ -84,6 +84,80 @@ def test_a_second_solver_that_did_not_finish_is_a_warning_that_says_why_whatever
     assert checks[-2] == result and run_verdict(checks) == "needs engineer"
 
 
+def hole(settled: bool) -> dict:
+    """A study of the rows round an open-hole coupon's hole (ADR-0030 amendment 13), as `hole_study.settle` returns it."""
+    series = [{"nodes": n, "rings": r, "elements": e, "factor": f, "growth": 1.0, "seconds": 4.0}
+              for n, r, e, f in ((64, 12, 10556, 0.5040), (96, 18, 13052, 0.5017), (144, 27, 17516, 0.5008))]
+    return {"applies": True, "solves": series, "series": series, "estimate": {"ratio": 0.4, "order": 2.3, "left": 0.0015 if settled else 0.009,
+            "monotone": True}, "settled": settled, "mark": 0.005, "ratio": 1.5, "most": 40000, "at_the_limit": not settled,
+            "rows": {"nodes": 144, "rings": 27, "elements": 17516, "growth": 1.04}}
+
+
+def test_an_open_hole_coupons_rows_are_a_check_and_the_second_solver_says_it_compared_the_first_mesh():
+    """ADR-0030 amendment 13: the answer is on the rows the study settled on, the second solver on the rows as built. The check of the
+    hole's rows passes when the answer settled and warns when it did not; the second solver's check says which mesh it compared."""
+    passed, warned = hole_check(hole(True)), hole_check(hole(False))
+    assert passed["verdict"] == "pass" and passed["check"] == "FEA-HOLE-SETTLED" and passed["layer"] == "fea"
+    assert passed["message"] == ("The mesh round the hole was refined until the answer settled: 3 meshes, from 64 to 144 nodes round the hole, "
+                                 "the error left estimated at 0.15 %, under 0.5 %.")
+    assert warned["verdict"] == "warn" and "did not settle within 0.5 %" in warned["message"] and "40,000 elements" in warned["message"]
+    assert passed["evidence"]["series"][-1] == {"nodes": 144, "rings": 27, "elements": 17516, "factor": 0.5008}
+    assert hole_check(None) is None and hole_check({"applies": False, "why": "no criterion"}) is None
+    compared = second_solver_check(RECORD, hole=hole(True))
+    plain = second_solver_check(RECORD)
+    assert compared["verdict"] == plain["verdict"] and compared["message"].startswith(plain["message"])
+    assert compared["message"].endswith("It compared the first mesh round the hole (64 nodes, 12 rings), not the finer one the answer is on "
+                                        "(144 nodes, 27 rings); the study of the hole's rows judges that mesh.")
+    assert compared["evidence"]["mesh"] == {"compared": {"nodes": 64, "rings": 12}, "answer": {"nodes": 144, "rings": 27}}
+    same = {**hole(True), "rows": {"nodes": 64, "rings": 12, "elements": 10556, "growth": 1.1}}
+    assert second_solver_check(RECORD, hole=same) == plain  # the answer on the rows as built: nothing to say
+    checks = run_checks(None, RECORD, {"studied": False, "reason": "a stand-in"}, hole=hole(False))
+    assert [c["check"] for c in checks[-3:]] == ["FEA-SECOND-SOLVER", "FEA-MESH-CONVERGED", "FEA-HOLE-SETTLED"]
+    assert [c["check"] for c in run_checks(None, RECORD, None)][-1] == "FEA-MESH-CONVERGED"
+    for found in (passed, warned, compared):
+        assert not any(re.search(rf"\b{word}\b", found["message"]) for word in FORBIDDEN)
+
+
+def test_with_no_criterion_the_check_of_the_holes_rows_says_the_peak_stress_at_the_hole_settled_not_the_answer():
+    """ADR-0030 amendment 14: with no criterion the study settles the peak stress at the hole, and the check names what settled."""
+    peak = {**hole(True), "on": "peak"}
+    passed, warned = hole_check(peak), hole_check({**hole(False), "on": "peak"})
+    assert passed["verdict"] == "pass" and passed["evidence"]["on"] == "peak" and hole_check(hole(True))["evidence"]["on"] == "factor"
+    assert passed["message"].startswith("The mesh round the hole was refined until the peak stress at the hole settled: 3 meshes")
+    assert warned["verdict"] == "warn" and "and the peak stress at the hole did not settle within 0.5 %" in warned["message"]
+    assert "answer" not in passed["message"] + warned["message"]
+
+
+def window(estimate: float | None, step: float, nodes: int = 64) -> dict:
+    """One window of `hole_study.watch`: three meshes in a row from `nodes` round the hole, and the next."""
+    return {"meshes": [{"nodes": nodes, "rings": 12}, {"nodes": nodes * 3 // 2, "rings": 18}, {"nodes": nodes * 9 // 4, "rings": 27}],
+            "next": {"nodes": nodes * 27 // 8, "rings": 40}, "estimate": estimate, "step": step, "one_way": True,
+            "covered": None if estimate is None else estimate >= step}
+
+
+def test_the_settle_rule_is_watched_on_a_run_with_four_meshes_or_more():
+    """ADR-0030 amendment 13: the factor of safety is measured on the amendment's coupons, not derived, so a run whose study refined the
+    hole's rows four times or more records each estimate three meshes in a row made against the step the next mesh made."""
+    assert watch_check(hole(True)) is None and watch_check(None) is None  # three meshes: nothing to watch
+    covered = watch_check({**hole(True), "safety": 1.5, "watch": [window(0.0231, 0.00654)]})
+    assert covered["check"] == "FEA-HOLE-WATCH" and covered["verdict"] == "pass" and covered["layer"] == "fea"
+    assert covered["message"] == ("Each estimate three meshes in a row made of the error left covered the step the next mesh made: "
+                                  "2.3 % against 0.65 % (from 64 nodes round the hole).")
+    assert covered["evidence"]["covered"] and covered["evidence"]["safety"] == 1.5
+    assert covered["evidence"]["windows"] == [{"nodes": [64, 96, 144, 216], "estimate": 0.0231, "step": 0.00654, "one_way": True, "covered": True}]
+    # a long series from a few nodes round the hole still keeps its evidence to a check's few values (the record refuses over 4,000)
+    long = watch_check({**hole(True), "watch": [window(0.1 / k, 0.01 / k, 8 * k) for k in range(1, 11)]})
+    assert len(json.dumps(long["evidence"])) < 2000
+    short = watch_check({**hole(True), "watch": [window(0.0231, 0.00654), window(0.004, 0.006, 96)]})
+    assert short["verdict"] == "warn" and "fell short on this laminate" in short["message"] and "0.4 % against 0.6 % (from 96" in short["message"]
+    none = watch_check({**hole(True), "watch": [window(None, 0.001)]})
+    assert none["verdict"] == "pass" and "none made an estimate" in none["message"]
+    checks = run_checks(None, RECORD, {"studied": False, "reason": "a stand-in"}, hole={**hole(True), "watch": [window(0.0231, 0.00654)]})
+    assert [c["check"] for c in checks[-2:]] == ["FEA-HOLE-SETTLED", "FEA-HOLE-WATCH"]
+    for found in (covered, short, none):
+        assert not any(re.search(rf"\b{word}\b", found["message"]) for word in FORBIDDEN)
+
+
 def test_the_mesh_check_passes_only_when_every_quantity_settled():
     settled = {"reaction": True, "gauge_strain": True, "plies": True, "peaks": True, "fpf": True, "fpf_gauge": True}
     assert mesh_check({"studied": True, "settled": settled, "settled_below": 0.01})["verdict"] == "pass"
@@ -91,6 +165,9 @@ def test_the_mesh_check_passes_only_when_every_quantity_settled():
     assert moving["verdict"] == "warn" and "peak fibre stresses" in moving["message"] and "1 %" in moving["message"]
     assert moving["evidence"]["settled"]["peaks"] is False
     assert mesh_check({"studied": True, "settled": {}, "settled_below": 0.01})["verdict"] == "warn"
+    # an open-hole coupon's own groups are named in words (ADR-0068 amendment 1)
+    hole = mesh_check({"studied": True, "settled": {**settled, "hole_kt": True, "hole_edge": True, "hole_across": False}, "settled_below": 0.01})
+    assert hole["verdict"] == "warn" and hole["message"].endswith("the stress across the width beside the hole.")
 
 
 def test_the_verdict_follows_from_the_checks_alone():
@@ -134,6 +211,17 @@ def test_the_values_that_differ_are_named_with_their_size_against_the_largest_co
     words = differing_words(rows, "mm-MPa", "m-Pa")
     assert words.startswith("The 4 that differ are 2 quantities: the shear strain at element 739") and "; the stress across the fibres at element 12 (1 ply), " \
         "the second solver's 5.2e+06 against our 4.1e+06 Pa at most" in words
+
+
+def test_a_shells_differing_faces_are_counted_in_their_plies_not_called_the_laminate():
+    # a thick plate's second solver (a brick per element and ply) differs on the fibre stress of every face but one at its centre element
+    rows = [ComparisonRow(f"ply_stress_local[Coupon-1.2017][{p}:{face}][0]", "ply_stress_local", "Coupon-1.2017", p, 0,
+                          -0.0087 * (-1) ** (face == "top") * (p - 2.5), -0.0092 * (-1) ** (face == "top") * (p - 2.5), 1e-5, face)
+            for p in (1, 2, 3, 4) for face in ("bottom", "top")]
+    rows[0] = ComparisonRow(rows[0].key, rows[0].group, rows[0].name, 1, 0, rows[0].kernel, rows[0].kernel, 1e-5, "bottom")
+    (only,) = differing(rows)
+    assert (only.count, only.plies, only.laminate) == (7, (1, 2, 3, 4), False)
+    assert "the stress along the fibres at element 2017 (7 values in 4 plies), the second solver's" in differing_words(rows, "mm-MPa")
 
 
 def test_a_customer_reads_which_values_differ_and_their_share_of_the_largest_without_counts_or_raw_values():

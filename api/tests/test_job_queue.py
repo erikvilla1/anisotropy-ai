@@ -550,11 +550,11 @@ class SlowFolderStore(MemoryStore):
         super().__init__()
         self.slow_since: float | None = None
 
-    def put(self, key, path, content_type, disposition=None):
+    def put(self, key, path, content_type, disposition=None, encoding=None):
         if "/folder/" in key:
             self.slow_since = self.slow_since or time.monotonic()
             time.sleep(0.3)
-        super().put(key, path, content_type, disposition)
+        super().put(key, path, content_type, disposition, encoding)
 
 
 class RefusingLiveStore(MemoryStore):
@@ -565,11 +565,11 @@ class RefusingLiveStore(MemoryStore):
         self.refusing = True
         self.refused = 0
 
-    def put(self, key, path, content_type, disposition=None):
+    def put(self, key, path, content_type, disposition=None, encoding=None):
         if self.refusing and "/files/" in key:
             self.refused += 1
             raise OSError("the bucket did not answer")
-        super().put(key, path, content_type, disposition)
+        super().put(key, path, content_type, disposition, encoding)
 
 
 def test_the_heartbeat_goes_on_through_the_finishs_uploads(queue, monkeypatch):

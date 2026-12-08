@@ -21,15 +21,21 @@ The layout, under one prefix per coupon:
 
 Without the settings nothing is stored or restored: the files stay where the tool wrote them, as before, and an upload's bundle is
 kept in a folder of the local disk under the same key (`FolderStore`).
+
+A job's JSON files, the fields above all, are stored gzipped with `Content-Encoding: gzip` (`encoding_of`, ADR-0050 amendment 4): the
+browser that follows a link asks for gzip and opens it itself, as it opens the API's own gzipped answers, and `R2Store.get` gives the
+file back as it was. The fields of an open-hole coupon on its settled mesh are 45 MB, 7 MB gzipped.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import gzip
 import hashlib
 import json
 import re
 import shutil
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PurePosixPath
 from typing import Callable, Protocol
@@ -48,6 +54,8 @@ MEDIA_TYPES = {".json": "application/json", ".txt": "text/plain; charset=utf-8",
                ".pdf": "application/pdf", ".frd": "text/plain; charset=utf-8", ".dat": "text/plain; charset=utf-8", ".zip": "application/zip",
                ".png": "image/png", ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
 ATTACHMENTS = {".pdf", ".zip", ".xlsx", ".inp", ".frd", ".vtu"}  # what a browser should save rather than show
+GZIPPED = {".json"}  # a job's files stored gzipped: what the page fetches and reads, never a file a browser saves (ADR-0050 amendment 4)
+GZIP_MAGIC = b"\x1f\x8b"  # how a gzip stream begins; JSON never does
 
 
 def content_type(path: Path) -> str:
@@ -67,6 +75,29 @@ def download_name(name: str | None, suffix: str) -> str | None:
     return name
 
 
+def encoding_of(path: Path) -> str | None:
+    """`gzip` for a job's file stored compressed (`GZIPPED`), None for one stored as it is."""
+    return "gzip" if path.suffix.lower() in GZIPPED else None
+
+
+def ungzip_in_place(path: Path) -> None:
+    """A file fetched from the store as it was written: a JSON file stored gzipped comes back as stored from a store that hands out the
+    bytes it holds (moto, or R2 to a client that asks for gzip) and decoded from one that decodes it on the way (R2 to a client that
+    does not); either way the disk then holds the JSON."""
+    if path.suffix.lower() not in GZIPPED:
+        return
+    with path.open("rb") as handle:
+        if handle.read(2) != GZIP_MAGIC:
+            return
+    plain = path.with_name(f"{path.name}.plain")
+    try:
+        with gzip.open(path, "rb") as packed, plain.open("wb") as out:
+            shutil.copyfileobj(packed, out)
+        plain.replace(path)
+    finally:
+        plain.unlink(missing_ok=True)
+
+
 def disposition(path: Path) -> str | None:
     """`attachment` for the files a browser should save; None lets the browser decide (the viewer fetches the JSON ones)."""
     return f'attachment; filename="{path.name}"' if path.suffix.lower() in ATTACHMENTS else None
@@ -76,7 +107,7 @@ class ObjectStore(Protocol):
     """What the jobs and the uploads need of a store: upload a file, download one, list a prefix, make a short-lived link, and delete
     one object (an upload's bundle, when its owner asks)."""
 
-    def put(self, key: str, path: Path, content_type: str, disposition: str | None = None) -> None: ...
+    def put(self, key: str, path: Path, content_type: str, disposition: str | None = None, encoding: str | None = None) -> None: ...
 
     def get(self, key: str, path: Path) -> None: ...
 
@@ -106,15 +137,27 @@ class R2Store:
                                                  response_checksum_validation="when_required", retries={"max_attempts": 3, "mode": "standard"},
                                                  connect_timeout=10, read_timeout=30))  # a bucket that does not answer gives a try up within a minute (ADR-0056 amendment 5)
 
-    def put(self, key: str, path: Path, content_type: str, disposition: str | None = None) -> None:
+    def put(self, key: str, path: Path, content_type: str, disposition: str | None = None, encoding: str | None = None) -> None:
+        """With `encoding` "gzip", the file is compressed on the way and stored with `Content-Encoding: gzip`, under the same key and
+        content type: a link then serves the compressed bytes to a browser, which asks for gzip and opens them itself."""
         extra = {"ContentType": content_type}
         if disposition is not None:
             extra["ContentDisposition"] = disposition
-        self.client.upload_file(str(path), self.bucket, key, ExtraArgs=extra)
+        if encoding is None:
+            self.client.upload_file(str(path), self.bucket, key, ExtraArgs=extra)
+            return
+        if encoding != "gzip":
+            raise ValueError(f"the store compresses with gzip only, not {encoding!r}")
+        with tempfile.TemporaryDirectory() as folder:
+            packed = Path(folder) / f"{path.name}.gz"
+            with path.open("rb") as plain, gzip.open(packed, "wb", compresslevel=6) as out:
+                shutil.copyfileobj(plain, out)
+            self.client.upload_file(str(packed), self.bucket, key, ExtraArgs={**extra, "ContentEncoding": "gzip"})
 
     def get(self, key: str, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         self.client.download_file(self.bucket, key, str(path))
+        ungzip_in_place(path)
 
     def keys(self, prefix: str) -> list[str]:
         pages = self.client.get_paginator("list_objects_v2").paginate(Bucket=self.bucket, Prefix=prefix)
@@ -150,7 +193,8 @@ class FolderStore:
             raise ValueError(f"{key!r} is not a key of plain names")
         return self.root.joinpath(*parts)
 
-    def put(self, key: str, path: Path, content_type: str, disposition: str | None = None) -> None:
+    def put(self, key: str, path: Path, content_type: str, disposition: str | None = None, encoding: str | None = None) -> None:
+        # kept as it is whatever the encoding: the API serves a file on its disk itself, compressed on the way (GZipMiddleware)
         target = self.path(key)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, target)
@@ -252,7 +296,7 @@ def upload_document_key(upload_id: str, compared_at: dt.datetime) -> str:
 def store_file(store: ObjectStore, coupon: str, attempt: str, key: str, path: Path, owner: str | None = None) -> str:
     """One reported file by its key, as `store_job` keeps it; returns the object key. For a running job's files (the queue)."""
     object_key = file_key(coupon, attempt, key, path.name, owner)
-    store.put(object_key, path, content_type(path), disposition(path))
+    store.put(object_key, path, content_type(path), disposition(path), encoding_of(path))
     return object_key
 
 
@@ -266,7 +310,7 @@ def store_job(store: ObjectStore, coupon: str, attempt: str, outputs: dict[str, 
     for key, path in sorted(outputs.items()):
         if path.is_file():
             object_key = file_key(coupon, attempt, key, path.name, owner)
-            puts.append(lambda k=object_key, p=path: store.put(k, p, content_type(p), disposition(p)))
+            puts.append(lambda k=object_key, p=path: store.put(k, p, content_type(p), disposition(p), encoding_of(p)))
             stored[key] = object_key
     if package_zip is not None and package_zip.is_file():
         object_key = package_key(coupon, attempt, owner)

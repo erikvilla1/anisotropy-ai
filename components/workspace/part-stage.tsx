@@ -1,0 +1,418 @@
+"use client";
+
+import { useMemo, useRef, useState, type DragEvent } from "react";
+import { FileUp, X } from "lucide-react";
+import { STEP_ACCEPT } from "@/lib/step-file";
+import { USED_GRADIENT } from "@/lib/wing-model";
+import { EXAMPLE_PART, partVerdict, resultWords, roleTones, usedRgb, wallWords } from "@/lib/part-page";
+import { designAnswer, designRows, designVerdict, massWords, roundRows, stoppedWords } from "@/lib/part-design";
+import { partRepairAnswer, partRepairVerdict, repairCardRows, repairRows, siteRows, type PartRepair } from "@/lib/part-repair";
+import { NOT_THE_STRENGTH } from "@/lib/repair";
+import { LapTable } from "./repair-details";
+import { shown } from "@/lib/wing";
+import type { PartDesign, PartMap, PartResult } from "@/lib/studio-api";
+import { DetailsToggle, Slot, useCanvasSlots } from "./canvas-slots";
+import { CardVerdictLine } from "./card-verdict";
+import { usePart } from "./part-context";
+import { PartModel3D } from "./part-model-3d";
+import { PartModelFiles } from "./part-model-files";
+
+const css = (rgb: readonly [number, number, number]) => `rgb(${rgb.join(",")})`;
+const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** The file dropped or picked: one STEP file, kept in the page's memory and read by the service, which keeps nothing of it. */
+export function PartFilePicker({ compact = false }: { compact?: boolean }) {
+  const { open, reading } = usePart();
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <input ref={input} type="file" accept={STEP_ACCEPT} hidden data-testid="part-file-input"
+        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void open(f); }} />
+      <button type="button" className={compact ? "studio-text-button" : "chat-primary part-pick"} disabled={reading} onClick={() => input.current?.click()}
+        data-testid="part-pick"><FileUp size={14} aria-hidden="true" /> {compact ? "Another file" : "Choose a STEP file"}</button>
+    </>
+  );
+}
+
+/** The example part brought as a file is: fetched from the site's own files and handed to the same reader (ADR-0172 amendment 4). */
+export function PartExampleButton() {
+  const { open, reading } = usePart();
+  const [failed, setFailed] = useState(false);
+  const bring = async () => {
+    setFailed(false);
+    try {
+      const answer = await fetch(EXAMPLE_PART.path);
+      if (!answer.ok) throw new Error(String(answer.status));
+      await open(new File([await answer.blob()], EXAMPLE_PART.name));
+    } catch { setFailed(true); }
+  };
+  return (
+    <>
+      <button type="button" className="studio-text-button" disabled={reading} onClick={() => void bring()} data-testid="part-example">
+        Or try an example: {EXAMPLE_PART.says}</button>
+      {failed ? <p className="studio-alert" role="alert" data-testid="part-example-problem">The example could not be fetched. Try again.</p> : null}
+    </>
+  );
+}
+
+/** The model's area before a part is read: where to drop the file, and what happens to it. */
+function DropZone() {
+  const { open, reading, problem } = usePart();
+  const [over, setOver] = useState(false);
+  const dropped = (event: DragEvent) => {
+    event.preventDefault();
+    setOver(false);
+    const file = event.dataTransfer.files?.[0];
+    if (file) void open(file);
+  };
+  return (
+    <div className="ws-start-stage part-drop" data-testid="part-drop" data-over={over ? "true" : "false"} data-state={reading ? "reading" : problem ? "problem" : "waiting"}
+      onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={dropped}>
+      <FileUp size={28} aria-hidden="true" />
+      {reading ? <p role="status" data-testid="part-reading">Reading the part…</p> : (
+        <>
+          <p>Drop a STEP file of the part here.</p>
+          <PartFilePicker />
+          <PartExampleButton />
+          <p className="studio-hint">Each wall is read with what it is: a skin, a spar, a rib, a flange. The file is not stored.</p>
+        </>
+      )}
+      {problem ? <p className="studio-alert" role="alert" data-testid="part-problem">{problem}</p> : null}
+    </div>
+  );
+}
+
+/** The walls' key: each role in its tone before a solve, or the strength used once solved, the wing's legend. */
+function Legend({ map, result }: { map: PartMap; result: PartResult | null }) {
+  const tones = roleTones(map);
+  if (result) {
+    return (
+      <div className="studio-legend cv-legend wing-used-legend" data-testid="part-legend" data-shows="used">
+        <div className="cv-legend-head"><span className="cv-legend-title">Strength used</span></div>
+        <div className="studio-legend-bar" style={{ background: USED_GRADIENT }} aria-hidden="true" />
+        <div className="cv-legend-ends" aria-hidden="true"><span>0 %</span><span>50 %</span><span>100 %</span></div>
+        <div className="cv-legend-note">One over each wall&apos;s lowest strength ratio, under the loads stated. Red past 100 %: a ply fails.</div>
+      </div>
+    );
+  }
+  return (
+    <div className="studio-legend cv-legend part-role-legend" data-testid="part-legend" data-shows="roles">
+      <div className="cv-legend-head"><span className="cv-legend-title">Walls by role</span></div>
+      <ul className="part-roles">
+        {[...tones].map(([role, rgb]) => (
+          <li key={role}><span className="part-swatch" style={{ background: css(rgb) }} aria-hidden="true" />{capital(role)}
+            <span className="part-role-count">{map.walls.filter((w) => w.role.is === role).length}</span></li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** The model's area and the card (ADR-0172): the part in 3D, each wall in its role's tone or, once solved, its strength used; the wall
+ * pointed at or picked named over the model; the part's kind under its name, or the verdict once solved; the walls' key; and the
+ * answer in short with the full tables under Details. Every number is the result's as the fea package answered it. */
+export function PartStage() {
+  const { map, drawing, solve, setup, solvedSetup, touched, design, applied, kept, repair, shownResult } = usePart();
+  const slots = useCanvasSlots();
+  const [pointed, setPointed] = useState<{ id: string; at: { x: number; y: number } } | null>(null);
+  const [picked, setPicked] = useState<{ id: string; at: { x: number; y: number } } | null>(null);
+  // the result the walls are coloured by: the solve's, or the verifying solve of a design applied (ADR-0172 amendment 2)
+  const result = shownResult;
+  const designed = design?.state === "done" ? design.result : null;
+  // a repair worked on a wall (ADR-0172 amendment 3): its site ringed on the part, its answer in the card, its tables in the details
+  const repaired = repair?.state === "done" ? repair.result : null;
+  const ring = useMemo(() => (repaired ? { wall: repaired.wall.id, at: repaired.site.at_mm, diameter: repaired.repair.width_mm } : null), [repaired]);
+  const stale = solve?.state === "done" ? result !== null && solvedSetup !== JSON.stringify(setup)
+    : designed && applied === design?.job_id ? JSON.stringify(designed.setup) !== JSON.stringify(setup) : false;
+  const colours = useMemo(() => {
+    const out = new Map<string, readonly [number, number, number]>();
+    if (!map) return out;
+    const tones = roleTones(map);
+    for (const wall of map.walls) out.set(wall.id, result ? usedRgb(result.walls.find((w) => w.id === wall.id)) : tones.get(wall.role.is) ?? [128, 128, 128]);
+    return out;
+  }, [map, result]);
+  if (!map) return <DropZone />;
+  const words = result ? resultWords(result, map) : null;
+  const shownWall = picked ?? pointed;
+  const wall = shownWall ? map.walls.find((w) => w.id === shownWall.id) : undefined;
+  const said = wall ? wallWords(wall) : null;
+  const solved = wall && result ? result.walls.find((w) => w.id === wall.id) : undefined;
+  const box = slots?.places.over?.getBoundingClientRect();
+  const place = shownWall && box ? (() => {
+    const x = shownWall.at.x - box.left, y = shownWall.at.y - box.top;
+    const top = Math.max(8, Math.min(y - 40, box.height - 180));
+    return x > box.width * 0.55 ? { right: Math.max(8, box.width - x + 16), top } : { left: Math.min(x + 16, Math.max(8, box.width - 330)), top };
+  })() : { left: 12, top: 72 };
+  const roles = [...roleTones(map).keys()].map((role) => {
+    const n = map.walls.filter((w) => w.role.is === role).length;
+    return `${n} ${role}${n === 1 ? "" : role.endsWith("s") ? "" : "s"}`;
+  });
+  return (
+    <div className="part-stage" data-testid="part-stage" data-shows={result ? "result" : "roles"}>
+      {drawing ? (
+        <PartModel3D drawing={drawing} colours={colours} touched={touched} pointed={pointed?.id ?? null} picked={picked?.id ?? null} ring={ring}
+          onPoint={(id, at) => setPointed(id && at ? { id, at } : null)} onPick={(id, at) => setPicked(id && at ? { id, at } : null)} />
+      ) : <p className="studio-muted wing-canvas-empty" data-testid="part-undrawn">The part was read, but not drawn: its walls are listed in the model tree.</p>}
+      <Slot name="project">
+        {repaired ? <CardVerdictLine verdict={partRepairVerdict(repaired)} stale={false} />
+          : designed ? <CardVerdictLine verdict={designVerdict(designed, map)} stale={false} />
+          : result ? <CardVerdictLine verdict={partVerdict(result, map)} stale={stale} />
+          : <p className="cv-card-verdict part-says" data-testid="part-says" data-tone="none"><span className="cv-card-verdict-dot" aria-hidden="true" />
+            <span>{capital(map.kind.says)}.</span></p>}
+      </Slot>
+      <Slot name="view">
+        <div className="cv-model-words part-card-views" data-testid="part-card-views">
+          <Legend map={map} result={result} />
+          {repaired ? (
+            <p className="cv-legend-note part-ring-note" data-testid="part-ring-note"><span className="part-ring-swatch" aria-hidden="true" />
+              The repair, {shown(repaired.repair.width_mm)} mm across, on {repaired.wall.id}{repaired.wall.name ? ` (${repaired.wall.name})` : ""}</p>
+          ) : null}
+          <p className="cv-legend-note wing-model-hint">Drag to turn the part, scroll to zoom. Point at a wall for what it is.</p>
+        </div>
+      </Slot>
+      <Slot name="answer">
+        {repaired ? <RepairCard repair={repaired} map={map} />
+          : designed ? <DesignCard design={designed} map={map} choice={design && applied === design.job_id ? "applied" : design && kept === design.job_id ? "kept" : null} />
+          : words ? (
+          <section className="cv-answer-short part-answer" data-testid="part-card-answer">
+            <dl className="part-answer-rows">
+              <div data-testid="part-answer-displacement"><dt>Largest displacement</dt><dd>{words.displacement}</dd></div>
+              {words.probes.map((p) => (
+                <div key={p.id} data-testid="part-answer-probe" data-probe={p.id}><dt>{p.id} moves</dt><dd>{p.moved}, {p.where}</dd></div>
+              ))}
+              {words.lowest ? (
+                <div data-testid="part-answer-lowest"><dt>Lowest strength ratio</dt>
+                  <dd>{words.walls[0].ratio} on {words.walls[0].name ? `${words.walls[0].id} (${words.walls[0].name})` : words.walls[0].id}: {words.walls[0].ply.toLowerCase()}, {words.walls[0].mode}{words.walls[0].where ? `, ${words.walls[0].where}` : ""}</dd></div>
+              ) : null}
+              {words.supports.map((s) => (
+                <div key={s.id} data-testid="part-answer-support"><dt>{s.id}, {s.holds.toLowerCase()}</dt><dd>Force {s.force} · moment {s.moment}</dd></div>
+              ))}
+            </dl>
+            <p className="cv-answer-note" data-testid="part-balance" data-passed={words.balance.passed ? "true" : "false"}>{words.balance.line}</p>
+            {words.mesh ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-mesh" data-walls={words.mesh.walls.join(" ")}>{words.mesh.line}</p> : null}
+            {words.holes && !words.holes.known ? (
+              <p className="cv-answer-note studio-alert" role="status" data-testid="part-holes" data-walls={words.holes.walls.join(" ")}>{words.holes.line}</p>
+            ) : null}
+            {words.edges ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-edge-plies" data-walls={words.edges.walls.join(" ")}>{words.edges.line}</p> : null}
+            {words.second ? <p className="cv-answer-note" data-testid="part-second" data-verified={words.second.verified ? "true" : "false"}>{words.second.line}</p> : null}
+            <div className="cv-answer-actions">{slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null}</div>
+          </section>
+        ) : (
+          <section className="cv-answer-short part-answer" data-testid="part-card-answer" data-state="waiting">
+            <p className="cv-answer-note" data-testid="part-walls">{map.walls.length} walls: {roles.join(", ")}.</p>
+            <p className="cv-answer-note">Tell the assistant what to do with it: the layup, the supports, the loads, then solve.</p>
+          </section>
+        )}
+      </Slot>
+      {repaired ? <Slot name="details"><RepairDetails repair={repaired} map={map} /></Slot> : null}
+      {designed ? <Slot name="details"><DesignDetails design={designed} map={map} /></Slot> : null}
+      {words && result && !designed && !repaired ? (
+        <Slot name="details">
+          <section className="studio-panel" data-testid="part-details">
+            <p className="cv-eyebrow">Part · static, linear</p>
+            <h2>Largest displacement {words.displacement}</h2>
+            <p className="studio-muted" data-testid="part-basis">{words.basis}</p>
+            {stale ? <p className="studio-alert" role="status">The setup changed since this solve: these numbers are for the setup as it was.</p> : null}
+          </section>
+          <section className="studio-panel">
+            <h3>Each wall&apos;s lowest strength ratio</h3>
+            <div className="studio-table-scroll">
+              <table className="studio-table studio-table-compact" data-testid="part-walls-table">
+                <thead><tr><th scope="col">Wall</th><th scope="col" className="studio-num-head">Strength ratio</th><th scope="col">Ply</th><th scope="col">Mode</th></tr></thead>
+                <tbody>{words.walls.map((w) => (
+                  <tr key={w.id} data-wall={w.id} data-lowest={w.lowest ? "true" : undefined}>
+                    <th scope="row" className="studio-text-cell">{w.id}{w.name ? ` · ${w.name}` : ""}</th>
+                    <td className="studio-num" data-coarse={w.coarse ? "true" : undefined} data-unknown={w.unknown ? "true" : undefined}>
+                      {w.ratio}{w.unknown ? " (not known yet)" : w.coarse ? " (can read high)" : ""}</td><td>{w.ply}</td><td>{w.mode}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+            {words.walls.filter((w) => w.where).map((w) => (
+              <p key={w.id} className="studio-muted" data-testid="part-hole-edge" data-wall={w.id}>
+                {w.id}&apos;s strength ratio is read {w.where}: the stress there is taken out to the edge from the points inside its elements.
+              </p>
+            ))}
+            {words.mesh ? <p className="studio-muted" data-testid="part-mesh-details">{words.mesh.line}</p> : null}
+            {words.edges ? <p className="studio-muted" data-testid="part-edge-plies-details">{words.edges.line}</p> : null}
+          </section>
+          {words.holes ? (
+            <section className="studio-panel" data-testid="part-holes-details">
+              <h3>The stress at the holes</h3>
+              {words.holes.series.length ? (
+                <div className="studio-table-scroll">
+                  <table className="studio-table studio-table-compact" data-testid="part-holes-series">
+                    <thead><tr><th scope="col" className="studio-num-head">Elements round each hole</th><th scope="col" className="studio-num-head">Elements</th>
+                      <th scope="col" className="studio-num-head">Lowest strength ratio</th></tr></thead>
+                    <tbody>{words.holes.series.map((e) => (
+                      <tr key={e.round}><td className="studio-num">{e.round}</td><td className="studio-num">{e.elements}</td><td className="studio-num">{e.ratio}</td></tr>
+                    ))}</tbody>
+                  </table>
+                </div>
+              ) : null}
+              {words.holes.estimate ? <p className="studio-muted" data-testid="part-holes-estimate">Error left in the last, estimated: {words.holes.estimate}.</p> : null}
+              <p className="studio-muted">{words.holes.line}</p>
+            </section>
+          ) : null}
+          <section className="studio-panel">
+            <h3>The supports&apos; reactions</h3>
+            <div className="studio-table-scroll">
+              <table className="studio-table studio-table-compact" data-testid="part-supports-table">
+                <thead><tr><th scope="col">Support</th><th scope="col">Force</th><th scope="col">Moment</th></tr></thead>
+                <tbody>{words.supports.map((s) => (
+                  <tr key={s.id}><th scope="row" className="studio-text-cell">{s.id}, {s.holds.toLowerCase()}</th><td>{s.force}</td><td>{s.moment}</td></tr>
+                ))}</tbody>
+              </table>
+            </div>
+            <p className="studio-muted">{words.balance.line}</p>
+            {words.second ? <p className="studio-muted" data-testid="part-second-details">{words.second.line}{words.second.apart ? ` ${words.second.apart}` : ""}</p> : null}
+          </section>
+          {solve?.state === "done" && result === solve.result ? <PartModelFiles /> : null}
+        </Slot>
+      ) : null}
+      {wall && said ? (
+        <Slot name="over">
+          <div className="studio-panel studio-readout cv-readout part-wall-readout" data-testid="part-wall" data-wall={wall.id} style={place}>
+            <h3><span data-testid="part-wall-title">{said.title}</span>
+              {picked ? (
+                <button type="button" className="icon-button cv-readout-close" onClick={() => setPicked(null)} title="Close" data-testid="part-wall-close">
+                  <X size={14} aria-hidden={true} /><span className="sr-only">Close the wall&apos;s readout</span></button>
+              ) : null}</h3>
+            {said.lines.map((line) => <p key={line}>{line}</p>)}
+            {solved && solved.lowest_strength_ratio !== null ? (
+              <p data-testid="part-wall-ratio">Lowest strength ratio {words?.walls.find((w) => w.id === wall.id)?.ratio}: ply {solved.ply}, {solved.mode}</p>
+            ) : null}
+          </div>
+        </Slot>
+      ) : null}
+    </div>
+  );
+}
+
+/** A design done, in the results card's answer column (ADR-0172 amendment 2): the walls' mass before and after, and each designed
+ * region's chosen layup with its lowest strength ratio in the verifying solve; the full tables under Details. */
+function DesignCard({ design, map, choice }: { design: PartDesign; map: PartMap; choice: "applied" | "kept" | null }) {
+  const slots = useCanvasSlots();
+  const rows = designRows(design, map).filter((_, i) => design.regions[i].designed);
+  const mass = massWords(design);
+  return (
+    <section className="cv-answer-short part-answer" data-testid="part-card-answer" data-shows="design">
+      <dl className="part-answer-rows part-design-rows">
+        {mass ? <div data-testid="part-design-card-mass"><dt>Walls&apos; mass</dt><dd>{mass}</dd></div> : null}
+        {rows.map((r) => (
+          <div key={r.id} data-testid="part-design-card-region" data-region={r.id}><dt>{r.id} · {r.walls}</dt><dd>{r.plies}, ratio {r.ratio}</dd></div>
+        ))}
+      </dl>
+      <p className="cv-answer-note" data-testid="part-design-card-choice">{choice === "applied" ? "Applied: the model tree holds this layup."
+        : choice === "kept" ? "Not applied: the current layup is kept." : "Not applied yet: apply it, or keep the current layup, in the chat."}</p>
+      <div className="cv-answer-actions">{slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null}</div>
+    </section>
+  );
+}
+
+/** A design's tables in the details over the model (ADR-0172 amendment 2), as a solve's sit there: each region's start, choice, mass,
+ * lowest strength ratio in the verifying solve and where; then each round, its plies solved, the solve's lowest strength ratio and
+ * laminate theory's on the loads its walls carried, the stack chosen and whether it changed. */
+function DesignDetails({ design, map }: { design: PartDesign; map: PartMap }) {
+  const said = designAnswer(design, map);
+  const rounds = roundRows(design);
+  const stopped = stoppedWords(design);
+  return (
+    <div className="part-design-details">
+      <section className="studio-panel" data-testid="part-design-details">
+        <p className="cv-eyebrow">Layup design · static, linear</p>
+        <h2>{said.heading}</h2>
+        {said.mass ? <p className="studio-muted">{said.mass}</p> : null}
+        <p className="studio-muted" data-testid="part-design-panel-basis">{said.basis}</p>
+      </section>
+      <section className="studio-panel">
+        <h3>Each region&apos;s layup</h3>
+        <div className="studio-table-scroll">
+          <table className="studio-table studio-table-compact" data-testid="part-design-table">
+            <thead><tr><th scope="col">Region</th><th scope="col">Start → chosen</th><th scope="col">Mass</th><th scope="col">Lowest strength ratio, where</th></tr></thead>
+            <tbody>{designRows(design, map).map((r) => (
+              <tr key={r.id} data-region={r.id} data-meets={r.meets === null ? undefined : String(r.meets)}>
+                <th scope="row" className="studio-text-cell">{r.id} · {r.walls}</th>
+                <td><span className="part-design-start" data-testid="part-design-start">{r.start}</span><span data-testid="part-design-chosen">→ {r.chosen}</span></td>
+                <td className="part-design-mass">{r.mass}</td>
+                <td><strong className="part-design-ratio" data-testid="part-design-ratio">{r.ratio}</strong> <span data-testid="part-design-where">on {r.where}</span></td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+        <p className="studio-muted">The strength ratio is the verifying solve&apos;s, of the layup chosen; the target is {shown(design.target_strength_ratio, 4)}.</p>
+      </section>
+      <section className="studio-panel">
+        <h3>The rounds</h3>
+        <div className="studio-table-scroll">
+          <table className="studio-table studio-table-compact" data-testid="part-rounds-table">
+            <thead><tr><th scope="col">Round</th><th scope="col">Region</th><th scope="col" className="studio-num-head">Plies</th>
+              <th scope="col" className="studio-num-head">Solve</th><th scope="col" className="studio-num-head">On its loads</th><th scope="col">Chosen</th>
+              <th scope="col">Changed</th></tr></thead>
+            <tbody>{rounds.map((r) => (
+              <tr key={`${r.round}-${r.id}`} data-round={r.round} data-region={r.id} data-changed={r.changed ? "true" : "false"}>
+                <td className="studio-num">{r.round}</td><th scope="row" className="studio-text-cell">{r.id}</th><td className="studio-num">{r.solved}</td>
+                <td className="studio-num">{r.solve}</td><td className="studio-num">{r.resultants}</td><td>{r.chosen}</td><td>{r.changed ? "Yes" : "No"}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+        <p className="studio-muted">Each round solves the part with the plies shown and reads each region&apos;s lowest strength ratio, from the solve and by
+          laminate theory on the loads its walls carried, then chooses the lightest stack that reaches the target on those loads.{stopped ? ` ${stopped}` : ""}</p>
+      </section>
+    </div>
+  );
+}
+
+/** A repair worked on a wall, in the results card's answer column (ADR-0172 amendment 3): the load at the repair with its sense and
+ * direction, the adhesive's elastic limit load by hand, the repair and the site; the tables under Details. */
+function RepairCard({ repair, map }: { repair: PartRepair; map: PartMap }) {
+  const slots = useCanvasSlots();
+  return (
+    <section className="cv-answer-short part-answer" data-testid="part-card-answer" data-shows="repair">
+      <dl className="part-answer-rows part-repair-rows">
+        {repairCardRows(repair, map).map((r) => (
+          <div key={r.id} data-testid="part-repair-card-row" data-row={r.id}><dt>{r.name}</dt><dd>{r.value}</dd></div>
+        ))}
+      </dl>
+      <p className="cv-answer-note" data-testid="part-repair-card-note">{NOT_THE_STRENGTH}</p>
+      <div className="cv-answer-actions">{slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null}</div>
+    </section>
+  );
+}
+
+/** A repair's tables in the details over the model (ADR-0172 amendment 3), as a solve's sit there: the site and its load; the repair as
+ * cut and worked; and the lap by hand, the repair page's own table of it. */
+function RepairDetails({ repair, map }: { repair: PartRepair; map: PartMap }) {
+  const said = partRepairAnswer(repair, map);
+  const table = (rows: { id: string; name: string; value: string }[], id: string) => (
+    <div className="studio-table-scroll">
+      <table className="studio-table studio-table-compact part-repair-table" data-testid={id}>
+        <tbody>{rows.map((r) => <tr key={r.id} data-row={r.id}><th scope="row" className="studio-text-cell">{r.name}</th><td>{r.value}</td></tr>)}</tbody>
+      </table>
+    </div>
+  );
+  return (
+    <div className="part-design-details part-repair-details">
+      <section className="studio-panel" data-testid="part-repair-details">
+        <p className="cv-eyebrow">Repair · by hand, elastic</p>
+        <h2>{said.heading}</h2>
+        <p className="studio-muted">{said.loads}</p>
+        <p className="studio-muted" data-testid="part-repair-panel-basis">{said.basis} {said.notTheStrength}</p>
+      </section>
+      <section className="studio-panel">
+        <h3>The site and its load</h3>
+        {table(siteRows(repair, map), "part-repair-site-table")}
+        <p className="studio-muted">The running loads and moments are in the wall&apos;s element axes there: x along its 0° direction. The part was solved as it is set up.</p>
+      </section>
+      <section className="studio-panel">
+        <h3>The repair, turned to the load</h3>
+        {table(repairRows(repair, map), "part-repair-table")}
+      </section>
+      <section className="studio-panel">
+        <h3>The lap, by hand</h3>
+        <LapTable report={repair.hand.report} />
+      </section>
+    </div>
+  );
+}

@@ -5,7 +5,7 @@ import { takeHandoff } from "@/lib/handoff";
 import { tabStorage } from "@/components/studio/project-context";
 import Link from "next/link";
 import { ArrowUp, MessagesSquare } from "lucide-react";
-import { approveRepairPlan, askRepairPlan, assistantInfo, noPlanner, previewRepairChange, readRepairPlan, repairReferences, StudioError, suggestRepairChange,
+import { MAX_MESSAGE, approveRepairPlan, askRepairPlan, assistantInfo, noPlanner, previewRepairChange, readRepairPlan, repairReferences, StudioError, suggestRepairChange,
   sweepRepair, type AssistantInfo, type Plan, type ReferenceSection } from "@/lib/studio-api";
 import { repairSuggestionLines, repairSuggestionPreview, type RepairSuggestion } from "@/lib/repair-suggestion";
 import {
@@ -19,6 +19,7 @@ import { bondWords, CARRIES_IS_NOT_THE_STRENGTH, inSentence, kindOf, LET_GO_IS_N
 import { bannedIn, sectionProse as prose } from "@/lib/studio-copy";
 import { REPAIR_HREF } from "@/lib/workspaces";
 import { AnswerSteps, AnswerTaps, ChatSubject, Figured } from "./answer-steps";
+import { keepUnits } from "@/lib/number-format";
 import { AnswerWorking } from "./answer-working";
 import { useModelMarks } from "./model-mark";
 import { heldOf, pliesUnderWay, useRepair } from "./repair-context";
@@ -50,6 +51,9 @@ type Entry =
   /** a plan that could not be made, in the page's words */
   | { id: number; role: "problem"; title: string; text: string };
 type Said = Extract<Entry, { role: "assistant" }>;
+
+/** The answer to words that only asked for a patch repair: the page they opened is it. */
+const OPENED: RepairSaid = { kind: "opened", heading: "Patch repair", lines: ["Say what to change in the repair shown here, or ask about it."], data: {} };
 
 /** The repair's chat (ADR-0136), under the answer in words: a change is read from the message and previewed by the engine on a copy of
  * the repair, which changes only when the engineer taps Apply, and an applied change can be undone; a sweep is worked by hand at every
@@ -129,13 +133,19 @@ export function RepairChat() {
     return last;
   }
 
-  // a message carried from another page (a first draft applied on the CAD page, ADR-0163, or "send it to FEA" with more said) is sent
-  // once, as typed here, when the page knows whether a model reads here
+  // a message carried from another page (a first draft applied on the CAD page, ADR-0163, "send it to FEA" with more said, or the start
+  // box's words, ADR-0124 amendment 1) is sent once, as typed here, when the page knows whether a model reads here; words that only
+  // asked for a repair head the talk, answered by the page they opened
   const carried = useRef(false);
   useEffect(() => {
     if (carried.current || !modelKnown) return;
     carried.current = true;
-    const { prompt } = takeHandoff(tabStorage());
+    const { prompt, setUp } = takeHandoff(tabStorage());
+    if (setUp && setUp !== prompt) {
+      next.current += 2;
+      const id = next.current;
+      setEntries((list) => [...list, { id: id - 1, role: "user", text: setUp }, { id, role: "assistant", message: setUp, said: OPENED }]);
+    }
     if (prompt) send(prompt);
   }, [modelKnown]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -312,7 +322,7 @@ export function RepairChat() {
       <div className="chat-foot">
         <ChatSubject subject={subject} whole="the whole repair" onClear={() => marks.setSubject(null)} />
         <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
-          <textarea ref={composer} aria-label="Message the repair assistant" rows={2} maxLength={2000} value={input} onChange={(e) => setInput(e.target.value)}
+          <textarea ref={composer} aria-label="Message the repair assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
             placeholder="Ask about the repair, one change, or a sweep, e.g. “add a step” or “make each step 0.5 in”"
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
           <div className="composer-footer">
@@ -339,7 +349,7 @@ function Answer({ entry, stale, current, onApply, onDismiss, onUndo, onSolve, on
     }
     const loaded = said.kind === "sweep" && !!(said.data.sweep as { load?: number } | undefined)?.load;
     return (
-      <><h4>{said.heading}</h4><p>{said.lines[0]}</p>
+      <><h4>{said.heading}</h4><p>{keepUnits(said.lines[0])}</p>
         <p className="chat-typing">{said.kind === "preview" ? "Working the repair as it is and as changed…" : loaded ? "Working the repair at every value, then solving the pick as a slice: a few seconds…" : "Working the repair at every value…"}</p></>
     );
   }
@@ -356,7 +366,7 @@ function Answer({ entry, stale, current, onApply, onDismiss, onUndo, onSolve, on
       <AnswerSteps steps={said.steps} />
       <h4 data-testid="repair-chat-heading"><Figured heading={heading} large={!reference && !!said.mark} /></h4>
       {reference && first ? <p>{prose(first.text)[0]}</p> : null}
-      {said.kind === "working" ? null : said.lines.map((line) => <p key={line} className={reference ? "chat-note" : undefined}>{line}</p>)}
+      {said.kind === "working" ? null : said.lines.map((line) => <p key={line} className={reference ? "chat-note" : undefined}>{keepUnits(line)}</p>)}
       <AnswerWorking working={said.working} open={said.kind === "working"} />
       {reference && !first && !entry.waiting ? <p className="chat-note">Ask why the shear stress peaks where it does, what peel stress is, or what a sweep&apos;s pick means.</p> : null}
       {first ? (
@@ -387,9 +397,9 @@ function Solved({ entry }: { entry: Said }) {
   const words = sliceWords(solve.report);
   return (
     <div data-testid="repair-chat-solved">
-      <h4>{words.first ? words.first.replace(/\.$/, "") : "The slice is solved"}</h4>
-      <p>{words.shear}</p>
-      <p>{words.peel}</p>
+      <h4>{words.first ? keepUnits(words.first.replace(/\.$/, "")) : "The slice is solved"}</h4>
+      <p>{keepUnits(words.shear)}</p>
+      <p>{keepUnits(words.peel)}</p>
       <p className="chat-note">{NOT_THE_STRENGTH}</p>
     </div>
   );
@@ -405,9 +415,9 @@ function Followed({ entry }: { entry: Said }) {
   const words = bondWords(bond.report);
   return (
     <div data-testid="repair-chat-followed">
-      <h4>{words.headline}</h4>
-      <p>{words.softens}</p>
-      {words.extent ? <p>{words.extent}</p> : <p>{words.short}</p>}
+      <h4>{keepUnits(words.headline)}</h4>
+      <p>{keepUnits(words.softens)}</p>
+      {words.extent ? <p>{keepUnits(words.extent)}</p> : <p>{keepUnits(words.short)}</p>}
       {bond.report.let_go ? <p className="chat-note">{LET_GO_IS_NOT_THE_STRENGTH}</p> : null}
     </div>
   );
@@ -425,10 +435,10 @@ function Carried({ entry }: { entry: Said }) {
   const words = pliesWords(plies.report);
   return (
     <div data-testid="repair-chat-carried">
-      <h4>{words.headline}</h4>
-      <p>{words.bracket}</p>
-      <p>{words.softens}</p>
-      {words.gives ? <p>{words.gives}</p> : null}
+      <h4>{keepUnits(words.headline)}</h4>
+      <p>{keepUnits(words.bracket)}</p>
+      <p>{keepUnits(words.softens)}</p>
+      {words.gives ? <p>{keepUnits(words.gives)}</p> : null}
       <p className="chat-note">{CARRIES_IS_NOT_THE_STRENGTH}</p>
     </div>
   );
@@ -438,18 +448,18 @@ function Carried({ entry }: { entry: Said }) {
  * and why, then the change's preview card with Apply, and what else was tried under Details. */
 function Suggested({ entry, stale, current, onApply, onDismiss, onUndo }: { entry: Said; stale: boolean; current: boolean; onApply(): void; onDismiss(): void; onUndo(): void }) {
   if (entry.problem) return <><h4>No suggestion right now</h4><p className="chat-problem" role="alert" data-testid="repair-chat-problem">{entry.problem}</p></>;
-  if (entry.waiting || !entry.suggestion) return <><h4>{entry.said.heading}</h4>{entry.said.lines.map((l) => <p key={l}>{l}</p>)}
+  if (entry.waiting || !entry.suggestion) return <><h4>{entry.said.heading}</h4>{entry.said.lines.map((l) => <p key={l}>{keepUnits(l)}</p>)}
     {entry.waiting ? <p className="chat-typing">Working each change on a copy of the repair…</p> : null}</>;
   const lines = repairSuggestionLines(entry.suggestion);
   return (
     <div className="chat-suggestion" data-testid="repair-suggestion" data-state={entry.suggestion.state}>
-      <h4 data-testid="repair-chat-heading">{lines.heading}</h4>
-      {lines.line ? <p><strong data-testid="repair-suggestion-limits">{lines.line}</strong></p> : null}
-      {lines.basis ? <p className="chat-note" data-testid="repair-suggestion-basis">{lines.basis}</p> : null}
-      {lines.why ? <p>{lines.why}</p> : null}
+      <h4 data-testid="repair-chat-heading">{keepUnits(lines.heading)}</h4>
+      {lines.line ? <p><strong data-testid="repair-suggestion-limits">{keepUnits(lines.line)}</strong></p> : null}
+      {lines.basis ? <p className="chat-note" data-testid="repair-suggestion-basis">{keepUnits(lines.basis)}</p> : null}
+      {lines.why ? <p>{keepUnits(lines.why)}</p> : null}
       {entry.preview ? <Preview preview={entry.preview} outcome={entry.outcome} stale={stale} current={current} onApply={onApply} onDismiss={onDismiss} onUndo={onUndo} /> : null}
       {lines.details.length ? (
-        <details className="chat-details"><summary>Details</summary>{lines.details.map((d) => <p key={d}>{d}</p>)}</details>
+        <details className="chat-details"><summary>Details</summary>{lines.details.map((d) => <p key={d}>{keepUnits(d)}</p>)}</details>
       ) : null}
     </div>
   );
@@ -460,7 +470,7 @@ function Preview({ preview, outcome, stale, current, onApply, onDismiss, onUndo 
   return (
     <div data-testid="repair-preview">
       <h4>Preview: {outcome === "applied" ? "applied" : outcome === "undone" ? "undone" : outcome === "dismissed" ? "not applied" : "not applied yet"}</h4>
-      <p data-testid="repair-preview-words">{preview.words}</p>
+      <p data-testid="repair-preview-words">{keepUnits(preview.words)}</p>
       <div className="studio-table-scroll">
         <table className="studio-table studio-table-num studio-table-compact" data-testid="repair-preview-table">
           <thead><tr><th scope="col">By the hand calculation</th><th scope="col" className="studio-num-head">As it is</th><th scope="col" className="studio-num-head">Changed</th></tr></thead>

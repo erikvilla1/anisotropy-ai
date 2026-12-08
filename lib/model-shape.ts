@@ -2,7 +2,8 @@
  * and how the page states what the file cannot hold. Each part is one solid at its thickness, so the layup comes as a part table with
  * the file, and the page prints it. Every value is the fea package's; nothing here computes one. */
 import { formatNumber } from "./number-format";
-import type { ModelProgram } from "./studio-api";
+import type { HoleMesh, HoleStudy, ModelProgram } from "./studio-api";
+import type { StudioValues } from "./studio-form";
 
 /** What "Download model" saves: a file for the engineer's own solver (ADR-0129), or the shape for a CAD program. */
 export type ModelDownload = ModelProgram | "step";
@@ -13,6 +14,8 @@ export const STEP_FILE = "step" as const;
 export type ShapePart = {
   name: string; kind: string; layup: string | null; plies: number | null; ply_thickness: number | null; thickness: number;
   material: string | null; volume: number; in_model: boolean;
+  /** Each listed ply's thickness, bottom first, when the plies differ (ADR-0046 amendment 10); `ply_thickness` is then null. */
+  ply_thicknesses?: number[];
 };
 export type ShapeParts = { title: string; units: { length: string; volume: string; step: string }; parts: ShapePart[] };
 
@@ -38,10 +41,13 @@ export function readShapeParts(raw: string | null | undefined): ShapeParts | nul
   for (const part of payload.parts) {
     if (!isObject(part) || !text(part.name) || !size(part.thickness)) return null;
     const plies = typeof part.plies === "number" && Number.isInteger(part.plies) && part.plies > 0 ? part.plies : null;
+    const each = Array.isArray(part.ply_thicknesses) && part.ply_thicknesses.length > 1 && part.ply_thicknesses.every(size)
+      ? (part.ply_thicknesses as number[]) : null;
     parts.push({
       name: part.name, kind: text(part.kind) ? part.kind : "", layup: text(part.layup) ? part.layup : null, plies,
       ply_thickness: size(part.ply_thickness) ? part.ply_thickness : null, thickness: part.thickness,
       material: text(part.material) ? part.material : null, volume: size(part.volume) ? part.volume : 0, in_model: part.in_model !== false,
+      ...(each ? { ply_thicknesses: each } : {}),
     });
   }
   return { title: text(payload.title) ? payload.title : "", units: { length, volume: text(volume) ? volume : `${length}³`, step }, parts };
@@ -72,9 +78,31 @@ export function shapePartLines(table: ShapeParts): string[] {
     const thick = `${shown(part.thickness)} thick`;
     if (!part.in_model) return `${part.name}: ${thick}, ${material}. Drawn as stated. The analysis grips this length and does not include the tab's material.`;
     if (part.plies === null || part.layup === null) return `${part.name}: one material, ${thick}, ${material}.`;
-    const plies = `${part.plies} ${part.plies === 1 ? "ply" : "plies"}${part.ply_thickness === null ? "" : ` of ${shown(part.ply_thickness)}`}`;
+    const of = part.ply_thickness !== null ? ` of ${shown(part.ply_thickness)}`
+      : part.ply_thicknesses ? ` of ${part.ply_thicknesses.map((t) => formatNumber(t, { zeros: false })).join("/")} ${unit} from the bottom` : "";
+    const plies = `${part.plies} ${part.plies === 1 ? "ply" : "plies"}${of}`;
     return `${part.name}: ${part.layup}, ${plies}, ${thick}, ${material}.`;
   });
+}
+
+/** The values a file for a solver is written from beside a run's answer (ADR-0129 amendment 7): an open-hole coupon's run refines the
+ * rows round its hole until its answer settles, and its answer, fields and files are on the rows it ends on (ADR-0030 amendment 13), so
+ * those rows go into the values in place of the ones it began on: nodes round the hole, rings and the rings' growth. Only where the
+ * values' own rows are the ones the run began on (left to the default, or typed as they were), so a file asked for after the rows were
+ * changed is the model as it now stands. `study` is the hole study of the answer the page shows, null for a live answer, which is on the
+ * rows as they stand. `rows` is null where nothing was put in. The page computes nothing: the rows are the run's. */
+export function withSettledRows(values: StudioValues, study: HoleStudy | null | undefined): { values: StudioValues; rows: HoleMesh | null } {
+  const rows = study?.rows;
+  if (!study || !rows || typeof rows.growth !== "number") return { values, rows: null };
+  if (rows.nodes === study.first.nodes && rows.rings === study.first.rings) return { values, rows: null }; // it settled where it began
+  const began = (key: string, first: number) => values[key] === undefined || values[key] === first;
+  if (!began("hole_circumferential", study.first.nodes) || !began("hole_radial", study.first.rings)) return { values, rows: null };
+  return { values: { ...values, hole_circumferential: rows.nodes, hole_radial: rows.rings, hole_growth: rows.growth }, rows };
+}
+
+/** What the page adds once such a file is saved: that its mesh round the hole is the one the answer was found on. */
+export function settledLine(rows: HoleMesh): string {
+  return `Its mesh round the hole is the one the answer settled on: ${rows.nodes} nodes round it, ${rows.rings} rings.`;
 }
 
 /** What the page says once a file is saved: the file's kind, not its name (the name carries the coupon's). */

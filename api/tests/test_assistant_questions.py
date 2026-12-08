@@ -13,7 +13,7 @@ import pytest
 from anisotropy_api.main import app
 from anisotropy_api.result_answers import SECTIONS_SHOWN
 from anisotropy_api.result_questions import KINDS, QUANTITIES, SENSES
-from anisotropy_api.theory import find, repair_sections, sections, wing_sections
+from anisotropy_api.theory import find, part_sections, repair_sections, sections, wing_sections
 
 BANKS = Path(__file__).resolve().parents[2] / "tests" / "assistant-questions"
 ALL = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(BANKS.glob("*.json"))]
@@ -40,6 +40,12 @@ REACHED_BY = {
     "/v1/workspace/repair-plans/{plan_id}": lambda q: q["route"] == "repair-plan",
     "/v1/workspace/repair-plans/{plan_id}/approve": lambda q: q["route"] == "repair-plan",
     "/v1/workspace/repair-plans/{plan_id}/steps/{n}": lambda q: q["route"] == "repair-plan",
+    # a bonded joint's plan (ADR-0184 amendment 2): on the joint's page, with a model reading, a sentence that states or changes the joint
+    # is planned with the joint the page holds; its card reads the plan again (after a 409), approves it and reports each answer step
+    "/v1/workspace/joint-plans": lambda q: q["route"] == "joint-plan",
+    "/v1/workspace/joint-plans/{plan_id}": lambda q: q["route"] == "joint-plan",
+    "/v1/workspace/joint-plans/{plan_id}/approve": lambda q: q["route"] == "joint-plan",
+    "/v1/workspace/joint-plans/{plan_id}/steps/{n}": lambda q: q["route"] == "joint-plan",
     # a first draft of a part from one sentence (ADR-0163): the start box, with a model reading, sends a part a template makes and more
     "/v1/workspace/drafts": lambda q: q["route"] == "draft",
     # one change to try after a result (ADR-0152): the card after each run, asked for in the chat, or the MCP server's tool
@@ -60,8 +66,9 @@ def test_the_banks_are_there_and_the_theory_pages_hold_every_section_a_bank_name
 
 @pytest.mark.parametrize(("feature", "question"), [(f, q) for f, q in QUESTIONS if q.get("sections")], ids=lambda v: v["ask"] if isinstance(v, dict) else v)
 def test_a_question_of_why_finds_the_section_that_holds_its_reason_among_those_a_model_is_shown(feature, question):
-    # the wing's chat searches its theory and the reference pages (ADR-0127, ADR-0128); the repair's its own theory and its page (ADR-0136)
-    among = wing_sections() if feature == "wing" else repair_sections() if feature == "repair" else None
+    # the wing's chat searches its theory and the reference pages (ADR-0127, ADR-0128); the repair's its own theory and its page (ADR-0136);
+    # the part's its own theory, its page and both (ADR-0127 amendment 1)
+    among = part_sections() if question["page"] == "part" else wing_sections() if feature == "wing" else repair_sections() if feature == "repair" else None
     found = [section.id for section, _ in find(question["ask"], among=among, limit=SECTIONS_SHOWN)]
     missing = [s for s in question["sections"] if s not in found]
     if search_gap(question):

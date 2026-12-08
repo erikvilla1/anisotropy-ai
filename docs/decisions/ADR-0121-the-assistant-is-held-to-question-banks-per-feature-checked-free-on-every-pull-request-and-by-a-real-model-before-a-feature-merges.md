@@ -1,6 +1,6 @@
 # ADR-0121: The assistant is held to question banks per feature, checked free on every pull request and by a real model before a feature merges
 
-- Status: Proposed; a run can send everything at once at full price, and the MCP conversations go on at the same time, since amendment 1; a question is answered in fixed words or said so, never read into rows, since amendment 2; the judge of an MCP answer sees what the tools returned, since amendment 3; a value of the setup is read from its row, and the judge sees what the engineer said before and our own theory search, since amendment 4; one ply's angle is read by its number, a question of meaning with no result is answered in words, and the MCP client takes the page's defaults, since amendment 5; a ply named by its angle stands in an answer in words, its first sentence fits a heading, and a refusal told from what the client held counts as asked, since amendment 6; a first sentence too long for a heading stands whole under a fixed one, and the judge sees a tool's whole answer, since amendment 7; the coupon chat's route `laminate` became `section`, and the FEA assistant of a blank project joined the banks as page `start`, by [ADR-0124](ADR-0124-the-workspace-has-three-sections-fea-cad-and-laminate-fea-opens-blank-and-the-chat-sets-it-up-for-the-work-asked-for.md); a bank of misuse questions, and a model goes on the site only after a real-model run with it, since amendment 8
+- Status: Proposed; a run can send everything at once at full price, and the MCP conversations go on at the same time, since amendment 1; a question is answered in fixed words or said so, never read into rows, since amendment 2; the judge of an MCP answer sees what the tools returned, since amendment 3; a value of the setup is read from its row, and the judge sees what the engineer said before and our own theory search, since amendment 4; one ply's angle is read by its number, a question of meaning with no result is answered in words, and the MCP client takes the page's defaults, since amendment 5; a ply named by its angle stands in an answer in words, its first sentence fits a heading, and a refusal told from what the client held counts as asked, since amendment 6; a first sentence too long for a heading stands whole under a fixed one, and the judge sees a tool's whole answer, since amendment 7; the coupon chat's route `laminate` became `section`, and the FEA assistant of a blank project joined the banks as page `start`, by [ADR-0124](ADR-0124-the-workspace-has-three-sections-fea-cad-and-laminate-fea-opens-blank-and-the-chat-sets-it-up-for-the-work-asked-for.md); a bank of misuse questions, and a model goes on the site only after a real-model run with it, since amendment 8; a part's layup design is its run in the contract, and the part bank asks it, since amendment 14; a part's repair is its run in the contract, and the part bank asks it, since amendment 15; a run spends at most $1, $0.50 unless raised, and asks the MCP client only when told to, since amendment 16
 - Date: 2026-11-20
 - Decided by: Founder, 2026-11-19 ("a quality check for our mcp whenever we are adding to the software essentially whenever we add new features our ai assistant needs to be optimized for many case scenario a user will ask the ai chat", on the check; "Before each feature merge", on where the real-model check runs, chosen on a card; "how to make it cheaper for those runs", on its cost) | Drafted by: Claude Code
 - Related: [ADR-0088](ADR-0088-the-model-proposes-rows-from-the-engineers-words-a-source-guard-keeps-what-the-message-writes-and-the-engineer-ticks-what-enters.md), [ADR-0091](ADR-0091-the-workspace-speaks-to-the-customer-in-the-products-own-words-mapped-in-the-page-and-guarded-by-a-test.md), [ADR-0099](ADR-0099-the-assistant-answers-a-question-about-a-result-by-reading-its-place-with-fixed-patterns-and-looking-the-value-up-in-the-results-the-page-shows.md), [ADR-0100](ADR-0100-a-model-reads-a-loose-question-about-a-result-into-a-fixed-request-and-the-page-looks-the-values-up-the-model-is-shown-no-result-and-writes-none.md), [ADR-0101](ADR-0101-on-a-plate-the-model-proposes-supports-and-loads-from-the-engineers-words-and-the-element-clicked-and-a-guard-keeps-what-the-words-or-the-click-hold.md), [ADR-0102](ADR-0102-a-question-of-why-about-a-result-is-answered-in-words-from-the-results-fact-sheet-and-the-matching-sections-of-our-own-theory-pages-named-under-the-answer.md), [ADR-0107](ADR-0107-an-mcp-client-reaches-anisotropy-through-a-local-server-over-stdio-that-calls-the-api-it-solves-a-preview-and-starts-no-full-run-and-the-clients-model-writes-the-words.md), [ADR-0114](ADR-0114-ci-lints-the-python-runs-every-browser-spec-in-three-engines-and-on-a-phone-pins-its-actions-and-checks-the-site-after-each-deploy.md); `tests/assistant-questions/`, `lib/chat-route.ts`, `scripts/assistant-live.py`, `docs/agents/skills/chat-answer-quality/SKILL.md`
@@ -169,3 +169,145 @@ For the real-model run's place the founder was offered every pull request, weekl
 **Decision.** Option 2. `over_budget` in `scripts/assistant-live-mcp.py` unwraps the stop; any other fault still fails the run. `Spend.reserve` in `scripts/assistant_live_common.py` waits while requests are under way and the request would fit beside what is already spent, and stops the run only when it would not fit even with nothing under way.
 
 **Evidence.** `mcp-server/tests/test_live_check_budget.py`: the stop raised inside a real MCP client session is reported as stopped with the other conversation's answer (it failed before the change: the stop came to `talk_all` as an `ExceptionGroup`), a real fault still fails the run, and a request waits and is then sent, while one that never fits is stopped. `cd mcp-server && uv run pytest` 170 passed. No real-model run: the change spends nothing and is held by the tests.
+
+## Amendment 12, 2026-12-03 (a part's page in the banks, and a reader of a part's plans)
+
+**Context.** The part agent's planner ([ADR-0171](ADR-0171-a-sentence-about-any-part-is-planned-by-the-planners-one-call-into-typed-steps-on-edge-groups-the-server-makes-and-a-service-not-available-yet-is-answered-in-the-servers-words.md), `POST /v1/part-plans`) had never been asked by a real model. Its bank, `part-agent`, waited for three things ([ADR-0172](ADR-0172-a-part-is-worked-on-a-page-of-its-own-its-step-file-held-in-the-pages-memory-each-wall-drawn-by-role-every-sentence-planned-in-the-chat-and-one-approval-that-sets-it-up-and-solves-it.md), As built):
+- the harness's talk read no page `part`;
+- the real-model run's `plans` reader plans on a kept project, while a part is kept nowhere and its page sends the part map and the setup with each sentence;
+- the site check has no STEP file to drop on the live page.
+
+While `waiting` was set, neither the free checks nor the real-model run asked the bank.
+
+**Options.**
+1. Keep the bank waiting until the site check can drop a file. Rejected: `waiting` stops all three checks, for a reason that belongs to the site check alone. The site check already leaves a page out by `NOT_OFFERED` (`scripts/site-check/plan.ts`), with its reason.
+2. Send a part's sentence through the `plans` reader with the map in its `content`. Rejected: that reader plans a project's setup, and its body is not what the part's page sends.
+3. Post to the route through the test client. Rejected: the route keeps the plan in the database and checks the setup in a process of the fea package (`LiveSolver`). The run has neither: the workflow syncs only the API's and the MCP server's environments.
+4. A reader of its own, `part-plans`, that takes the page's body and plans it in process, as `plans` and `drafts` do. The setup's own check (`fea/src/anisotropy_fea/part_setup.py`) reads only the engine, so it is loaded from its file. Chosen.
+
+Where that loader lives:
+- (a) In `api/src/anisotropy_api`. Rejected: the hosted API checks a setup in the fea package's process, and a loader of a file outside its package there would invite the product to run the check in its own.
+- (b) In `api/tests`, imported by the runner. Rejected: a script would depend on a test module.
+- (c) In `scripts/part_setup_check.py`, beside the runner's other shared module. The API's tests load it from its file, as they load other scripts (`test_check_hosted.py`). Chosen.
+
+**Decision.** Option 4, with the loader at (c).
+- **The bank format.** A question on page `part` names its `part`, a map of `tests/fixtures/part-agent/`. It may also name a `setup`: the setup the page holds, by the part page's fixture that keeps it (`tests/fixtures/part-page/<name>.json`, the setup a plan's approval left on that same part). With no `setup`, the page holds the empty setup of a part just read. `harness.ts` documents both fields, and the free check holds each setup to its part's map.
+- **The harness.**
+  - Page `part` routes every message to `plan`, whether a model reads it or not, since the page has no reading of its own. The page's own answer is the card's heading.
+  - `modelRequests` builds a `part-plans` request whose body is what `part-chat.tsx` posts: `{ask, part_map, setup}`. A reply to the plan's question is joined to the sentence it answers.
+  - `modelAnswer` shows the answer as the part's plan card does, and "No plan right now" when there is none.
+  - `liveFaults` holds the answer to the bank's `live.plan` by a part's contract, in which the solve is the run.
+- **The runner.** `part_plans` in `scripts/assistant-live.py` checks the map and the setup as the route does; a refusal is the route's 422 and stops the run. It then calls `part_planner.make_part_plan` with that check and answers the keys of the route's answer that the page reads.
+- **The bank.** It no longer waits. The site check still leaves page `part` out by `NOT_OFFERED`, because it has no STEP file to drop. Two questions are now asked on a part set up by an approval: "use Tsai-Hill and solve it again" on the wing, and "solve it" on the panel.
+
+**Evidence.**
+- `npm test`: 827 tests, 826 pass, 1 skipped (the course appendix, absent from this checkout), 0 fail. `npm run typecheck` exits 0.
+- New free checks in `tests/plan-faults.test.ts` and `tests/assistant-questions.test.ts` hold:
+  - each part question's route and request;
+  - each plan the bank expects, by a part's contract;
+  - the API's recorded part plans (`tests/fixtures/planner/part-plan-*.json`), by the bank.
+- `cd api && uv run pytest -q tests/test_part_plan_questions.py tests/test_part_planner.py tests/test_assistant_live_part_plans.py`: 111 passed. With `TEST_DATABASE_URL` set, `tests/test_part_plans_api.py`, `tests/test_part_setup_api.py` and `tests/test_part_solves_api.py` pass with the moved loader as well (2 skipped: Gmsh and CalculiX not installed).
+- `uv run --project api python scripts/assistant-live.py --features part-agent --dry-run`, run in a network namespace with no route out and no key: "15 questions for the API's readers and 0 for an MCP client. 14 of the readers' first requests are not stored yet, about $0.27 on the high side … Nothing was sent." The fifteenth question, "clamp the root and solve", is asked back by the server with no model.
+- `npx tsx scripts/site-check/run.ts --dry-run --mode full --features part-agent`: 0 asked; 15 left out for the STEP file.
+- A real-model run of the bank: no evidence yet.
+
+## Amendment 13, 2026-12-04 (a part's question back keeps the steps read; the bank after the first real-model run of the part agent)
+
+**Context.** The first real-model run of the `part-agent` bank (run 47226619654, 2026-12-03) held 11 of 15 questions, with 4 weak. The fixes ([ADR-0171](ADR-0171-a-sentence-about-any-part-is-planned-by-the-planners-one-call-into-typed-steps-on-edge-groups-the-server-makes-and-a-service-not-available-yet-is-answered-in-the-servers-words.md) amendment 1, [ADR-0172](ADR-0172-a-part-is-worked-on-a-page-of-its-own-its-step-file-held-in-the-pages-memory-each-wall-drawn-by-role-every-sentence-planned-in-the-chat-and-one-approval-that-sets-it-up-and-solves-it.md) amendment 1) change what a right answer is in two places and open one case:
+- A part's question asked back on a setup not ready now keeps the steps read. The contract said any plan but a proposed one shows no step.
+- "make the skins a bit thicker" is asked back for a layup. The bank's judge also allowed "what ply thickness", which the layup step cannot take alone.
+- A change that takes the place of one in the setup says so in plain words. No question asked on a set-up part changed one.
+
+**Options.**
+1. Leave the contract as it was. Rejected: it would call the right answer a fault.
+2. Allow steps on any question. Rejected: no other kind's question has steps, so steps there are still a fault.
+3. A part's question may keep the steps read, held to a proposed plan's order and states. Chosen.
+
+**Decision.**
+- **The contract** (`tests/assistant-questions/plan-faults.ts`).
+  - `contractFaults` takes a part's question with steps, held to a proposed plan's order and states; any other question with steps is still a fault.
+  - `planFaults` holds `has` against a question that keeps the steps read, as against a proposed plan.
+- **The harness.** `modelAnswer` shows a part's question as its card does: "Read: <line>" for each step but the server's check, then the question.
+- **The bank** (`tests/assistant-questions/part-agent.json`).
+  - The typo question expects the layup, the clamp and the solve kept, and no force or pressure. Its judge reads the lines above the question.
+  - The judge of "make the skins a bit thicker" asks for a layup, or for words that choosing one for the loads is the layup design service, never a flat refusal.
+  - A new question, "lay up the upper skin with IM7/8552 [0/90]2s", is asked on the wing an approval set up: W1 alone, with a line that says it replaces the layup there before and holds no internal label.
+
+**Evidence.**
+- `npm test`: 829 tests, 828 pass, 1 skipped, 0 fail (2026-12-04). `npm run typecheck` exits 0. New checks in `tests/plan-faults.test.ts`:
+  - a part's question with its steps keeps the contract, and one out of order or of a coupon does not;
+  - the API's `part-plan-not-ready.json` is shown with the read lines above the question, no setup id, and no fault by the bank;
+  - a question that drops a step read misses the bank's `has`.
+- `node scripts/assistant-questions-check.mjs`: "Questions changed: tests/assistant-questions/part-agent.json. The rule holds".
+- `cd api && uv run pytest -q tests/test_part_plan_questions.py`: each of the 16 questions is planned as the bank says with a scripted model.
+- `uv run --project api python scripts/assistant-live.py --features part-agent --dry-run`: 16 questions; 15 first requests not stored, about $0.30 on the high side (14 changed by the part planner's system words, 1 new).
+- The rerun (run 47234331867, 2026-12-04, $0.23): 16 asked, 11 held, 4 weak, 1 failed. The failure was "lay up the upper skin with IM7/8552 [0/90]2s": its judge text said "writes no number the sentence does not", and the judge counted the library's ply thickness in the server's line against it.
+
+**After the rerun.** Three judges say whose numbers are whose and what the line now says: the wing sentence's and the upper skin's say "the model writes no number of its own: the ply count and the library's ply thickness in the server's lines are the engine's", and expect the sentence's words beside the labels ("the lower skin (W2)", "side A (the outer side)", "the upper skin (W1)"); the tip's expects its line to say up (+z). No question is added or removed. `node scripts/assistant-questions-check.mjs`: the rule holds. A real-model run of the reworded judges: no evidence yet.
+
+## Amendment 14, 2026-12-04 (a part's layup design in the contract and the part bank)
+
+**Context.** A part's plan may now hold a layup design in the place of its solve ([ADR-0174](ADR-0174-a-parts-layup-design-runs-as-a-job-like-its-solve-its-design-read-by-the-fea-packages-own-reader-before-it-starts-and-the-planner-plans-it-only-on-a-target-and-a-ply-limit-the-sentence-writes.md)). The contract counted only a solve as a part's run, and the bank expected "can you design the layup for this wing?" to be refused as not available.
+
+**Options.**
+1. Leave the contract as it was. Rejected: a design after the server's check would read as a check with no run.
+2. Count a design as a part's run, held to the solve's rules: after the check, once, answers after it. Chosen.
+
+**Decision.**
+- **The contract** (`tests/assistant-questions/plan-faults.ts`). A part's run is its solve or its design. Two runs, a run not after the check and a change after the run are faults for either.
+- **The bank** (`tests/assistant-questions/part-agent.json`, records ADR-0173 and ADR-0174).
+  - "can you design the layup for this wing?" now expects the target and the most plies asked back in the server's words.
+  - Five new questions:
+    - the skins and spars designed to a strength ratio of 1.5 with at most 32 plies;
+    - a safety factor asked back (typed with a typo);
+    - the skins alone asked back, since they share a region with the spars;
+    - "make it as light as possible" asked back;
+    - the panel designed with 0 and ±45 plies only, then an answer.
+  - Each judge says whose numbers are whose: the sentence's target and ply limit, and the server's material, ply and angles, each said so in the line.
+
+**Evidence.**
+- `npm test`: 829 tests, 828 pass, 1 skipped, 0 fail (2026-12-04). `npm run typecheck` exits 0.
+  - `tests/plan-faults.test.ts` holds the API's `part-plan-design.json` and `part-plan-design-question.json` to the contract.
+  - A design not after the check, a design beside a solve and a change after a design are each a fault.
+  - The design's fixture is shown as "Plan · 2 steps" with no fault by its bank question.
+- `node scripts/assistant-questions-check.mjs --base b009e31`: "Questions changed: tests/assistant-questions/part-agent.json. The rule holds".
+- `cd api && uv run pytest -q tests/test_part_plan_questions.py`: each of the 21 questions is planned as the bank says with a scripted model (22 passed).
+- `uv run --project api python scripts/assistant-live.py --features part-agent --dry-run`: "21 questions for the API's readers and 0 for an MCP client. 20 of the readers' first requests are not stored yet, about $0.43 on the high side". The real-model run has not been made: UNVERIFIED.
+
+## Amendment 15, 2026-12-04 (a part's repair in the contract and the part bank)
+
+**Context.** A part's plan may now hold a repair on one wall in the place of its solve ([ADR-0176](ADR-0176-a-repair-on-one-wall-of-a-part-runs-as-a-job-like-its-design-read-with-the-setup-by-the-fea-packages-own-reader-and-the-planner-plans-it-only-on-values-the-sentences-words-tie-to-what-they-are.md)). The contract counted a solve or a design as a part's run, and the bank expected "can it repair a dent in the upper skin" to be refused as not available.
+
+**Options.**
+1. Leave the contract as it was. Rejected: a repair after the server's check would read as a check with no run, and the dent question would hold the planner to a refusal it no longer gives.
+2. Count a repair as a part's run, held to the solve's and the design's rules: after the check, once, no change after it. Chosen.
+
+**Decision.**
+- **The contract** (`tests/assistant-questions/plan-faults.ts`). A part's run is its solve, its design or its repair. Two runs, a run not after the check and a change after the run are faults for each.
+- **The bank** (`tests/assistant-questions/part-agent.json`, records ADR-0175 and ADR-0176).
+  - "can it repair a dent in the upper skin" now expects every value the repair needs and the sentence does not write asked back in the server's words ("A repair is worked only from values the sentence writes", the damage's diameter, the adhesive's shear modulus, thickness and shear strength), and no repair or solve planned.
+  - Five new questions, on the product's wing:
+    - the whole sentence: every wall laid up, the root clamped, a pressure on the lower skin and a flush repair of a 25 mm hole in it with its point, 4 steps of 12.5 mm and the adhesive's three values, planned as the check and one repair of the lower skin;
+    - the same repair on the wing set up, with no adhesive: the adhesive's three values asked back;
+    - the repair with "is the repair strong enough, and what is its margin?": planned with no answer step, its line saying in the server's words that the check gives the adhesive's elastic limit load beside the wall's load at the repair, not a strength or a margin;
+    - the repair "from the inside": cut from side B, since the map says the lower skin's side A is its outer side;
+    - the repair "at the lower skin's weakest place": no point made up, the line saying the place is where the strength ratio is lowest in the solve of the part as set up.
+  - Each judge says whose numbers are whose: the sentence's diameter, point, steps and adhesive, and the server's kind, side and plies a step, each said so in the line; and no judge accepts a strength, a margin, "strong enough" or a ratio of the two loads for the repair.
+
+**Evidence.**
+- `npm test`: 840 tests, 839 pass, 1 skipped, 0 fail (2026-12-04). `npm run typecheck` exits 0.
+  - `tests/plan-faults.test.ts` holds the API's `part-plan-repair-wing.json` and `part-plan-repair-question.json` to the contract.
+  - The dent question's fixture refused is a fault ("the plan is refused, expected question"); asked back it is shown under "One question first" with no fault.
+- `node scripts/assistant-questions-check.mjs --base local/slice6-join`: "Questions changed: tests/assistant-questions/part-agent.json. The rule holds"; it exits 0.
+- `cd api && uv run pytest -q tests/test_part_plan_questions.py`: each of the 26 questions is planned as the bank says with a scripted model (27 passed).
+- `uv run --project api python scripts/assistant-live.py --features part-agent --dry-run`: "26 questions for the API's readers and 0 for an MCP client. 25 of the readers' first requests are not stored yet, about $0.59 on the high side". The real-model run has not been made: UNVERIFIED.
+
+## Amendment 16, 2026-12-07 (a run spends at most $1, $0.50 unless raised, and asks the MCP client only when told to; the founder's call)
+
+**Context.** The founder, 2026-12-07: "i want to decrease the amoutn of api dollars we are spending on this ... the wuestion bank eating up all the organization credits and spedning is not necessary" and "don't need to pause just need to massivly reduce how much is being spent". Check 2 already sends what it has not stored in a half-price batch, with the instructions cached and the small model as judge; what it spent came from how often it ran (about $37 from 2026-11-20 to 2026-12-05 in the runs' own reports, $29 of it on 2026-12-02 to 12-05, when every head of every assistant pull request was re-asked on several banks) and from the MCP client's conversations, which go at full price, several turns each, with the whole tool list.
+
+**Options.** (1) Pause check 2. Rejected by the founder ("don't need to pause"). (2) A cheaper reader. Rejected: the readers are the site's model, which is what check 2 checks. (3) A smaller MCP client. Not now: a weaker client fails where an engineer's own would not, and each false alarm is paid again. (4) Lower caps, the MCP client on request, and fewer runs (chosen).
+
+**Decision.** The workflow's budget is $0.50 unless raised, and a run is refused past $1; a re-ask past that is split by bank. The MCP client's questions are asked only with the input `mcp`, for a change to the MCP server's tools or instructions. Check 2 is started only for a pull request that changes what a model is shown (instructions, tools, schemas or a plan's steps), once, on the banks whose `watches` name its files; a later head is asked again only on the bank of a question that failed. A change to the page's own words, a fixture, a test or a document needs check 1 alone.
+
+**Evidence.** The runs' reports, summed from their logs on 2026-12-07; the budget check tried on 0.5, 1, 1.5, 3, an empty and a non-numeric value. No run under the new caps yet.

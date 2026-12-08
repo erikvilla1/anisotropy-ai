@@ -14,7 +14,8 @@ test("the laminate notation expands repeats, ± pairs and subscripts, and marks 
   assert.deepEqual(parseLayup("[0₂/+-30]"), { plies: [0, 0, 30, -30], symmetric: false });
   assert.equal(parseLayup("45/0/-45/90"), null);
   assert.equal(parseLayup("[0/abc]"), null);
-  assert.equal(parseLayup("[0]17"), null); // more plies than the form has rows
+  assert.equal(parseLayup("[0]21"), null); // more plies than the form has rows
+  assert.equal(parseLayup("[0]20")?.plies.length, 20);
 });
 
 test("a layup fills the ply rows and clears the ones past the stack, and reads back in the same notation", () => {
@@ -84,7 +85,15 @@ test("the chat asks in order and reaches the review only when every step has its
   assert.equal(nextStep({ ...example, filled_by: "A. Engineer" }), "review");
   assert.deepEqual(missingIn("geometry", { ...example, test: "four-point bending", tab_length: "" }), ["span", "load_span"]);
   assert.deepEqual(missingIn("geometry", { ...example, test: "open-hole tension" }), ["hole_diameter"]);
+  // the tension screen's chat asks a bending coupon its length, width and span, never a tab length: it has no tabs (ADR-0089 amendment 10)
+  const strip = { ...blank, test: "three-point bending", length: "", width: "", span: "", tab_length: "" };
+  assert.deepEqual(missingIn("geometry", strip, true), ["length", "width", "span"]);
+  assert.deepEqual(missingIn("geometry", { ...strip, length: "80", width: "15", span: "64" }, true), []);
   assert.deepEqual(missingIn("layup", { ...example, library: "" }), ["ply_thickness"]); // own constants carry no ply thickness
+  // the tension screen's chat asks an own material for its constants only: the package names it and writes its source (ADR-0090 amendment 3)
+  const own = { ...example, library: "", own_name: "", own_source: "", own_E1: "80000", own_E2: "80000", own_G12: "5100", own_nu12: "0.06" };
+  assert.deepEqual(missingIn("material", own, true), []);
+  assert.deepEqual(missingIn("material", own), ["own_name", "own_source"]);
 });
 
 test("a blocked row leads back to the step that asks for it", () => {

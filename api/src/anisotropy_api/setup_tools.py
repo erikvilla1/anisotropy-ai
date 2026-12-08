@@ -10,7 +10,8 @@ package judges every row and every list at check time, as always (ADR-0051).
 - `change_setup`: typed changes (hold, move, force, pressure, free, unload, row) made on a copy, every one or none: what changed, one line
   each, or why each refused change cannot be made. The page's own reader (`lib/plate-edits.ts`) applies a sentence by the same rules: a
   new hold on a region takes the place of the one it had, a new force along a direction or a new pressure takes the place of the one
-  there, and tension pulls along an edge's outward normal (`plate_proposals.EDGE_NORMAL`).
+  there, and tension pulls along an edge's outward normal (`plate_proposals.EDGE_NORMAL`). A pressure is uniform, or a double half-sine
+  over its area with the value at the area's middle (`distribution`, ADR-0054 amendment 2).
 - `plate_values`: the values the fea package takes for a plate on the model tree, as `lib/tension-screen.ts` (`plateTreeValues`) writes
   them; `tests/fixtures/studio-plate/plate-values.json` holds what the page writes, and the page and this module are both tested on it.
 """
@@ -34,7 +35,10 @@ from .proposals import COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, SYSTEM_WORDS, 
 REPO = Path(__file__).resolve().parents[3]
 FORM_DEFINITION = REPO / "lib" / "coupon-form-definition.json"  # written by fea/tools/export_form_definition.py; the page is built from it
 
-ACTIONS = ("hold", "move", "force", "pressure", "free", "unload", "row")
+ACTIONS = ("hold", "move", "force", "pressure", "free", "unload", "row", "layup")
+# How a pressure is spread over its area (ADR-0054 amendment 2), as the fea package names them (`spec.PRESSURE_DISTRIBUTIONS`): a list
+# entry writes `distribution` only when it is not uniform, so a uniform pressure is kept as it always was.
+DISTRIBUTIONS = ("uniform", "sine")
 ROLES = ("all", "ends", "sides", "edges", "areas")
 MAX_CHANGES = 24
 MAX_TEXT = 200
@@ -56,7 +60,11 @@ FOUR_POINT_TEST = "four-point bending"
 DOGBONE_TEST = "unnotched tension"
 # Rows a change may not make: the test and the unit system change what every other row means, and the page changes them itself.
 FIXED_ROWS = frozenset({"test", "units"})
+# The rows that say an own ply material is given: its name, or a constant alone, which the package names (ADR-0090 amendment 3)
+OWN_SAID = ("own_name", "own_E1", "own_E2", "own_G12", "own_nu12")
 NUMBER = re.compile(r"^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$", re.IGNORECASE)
+# The Ply thickness row's split into one thickness per ply row (ADR-0046 amendment 10), as intake.THICKNESS_SPLIT reads it
+THICKNESS_SPLIT = re.compile(r"\s*[;/]\s*|,\s+")
 ANGLE_UNITS = {"rad": Decimal(1), "radian": Decimal(1), "radians": Decimal(1),
                "deg": None, "degs": None, "degree": None, "degrees": None, "°": None}  # None: degrees, times pi/180
 ABAQUS_NAMES: list[tuple[frozenset[int], str]] = [(frozenset({1, 2, 3}), "pinned"), (frozenset({1, 5, 6}), "XSYMM"),
@@ -170,10 +178,16 @@ def plate_lists_values(lists: dict[str, list[dict[str, Any]]]) -> dict[str, list
     """The lists as the API takes them (`plateValues`): numbers parsed, a blank value left out so the check names the row."""
     supports = [{"region": _text(s.get("region")), "dofs": list(s.get("dofs") or []),
                  **({"value": _parsed(s.get("value"))} if _text(s.get("value")).strip() else {})} for s in lists["supports"]]
-    loads = [{"region": _text(l.get("region")), "pressure": _parsed(l.get("pressure"))} if l.get("kind") == "pressure"
+    loads = [{"region": _text(l.get("region")), "pressure": _parsed(l.get("pressure")), **_spread(l)} if l.get("kind") == "pressure"
              else {"region": _text(l.get("region")), "dof": l.get("dof"), "total": _parsed(l.get("total"))} for l in lists["loads"]]
     regions = [{"name": _text(r.get("name")).strip(), **{k: _parsed(r.get(k)) for k in ("x0", "x1", "y0", "y1")}} for r in lists["regions"]]
     return {"supports": supports, "loads": loads, "regions": regions}
+
+
+def _spread(load: dict[str, Any]) -> dict[str, str]:
+    """A pressure's distribution as the values write it: nothing for a uniform one, as `plateValues` does."""
+    distribution = _text(load.get("distribution")).strip()
+    return {"distribution": distribution} if distribution and distribution != "uniform" else {}
 
 
 def form_values(form: dict[str, str], lists: dict[str, list[dict[str, Any]]] | None = None) -> dict[str, Any]:
@@ -258,7 +272,8 @@ def load_line(load: dict[str, Any], labels: dict[str, str]) -> str:
     if load.get("kind") == "pressure":
         pressure = _text(load.get("pressure")).strip() or "?"
         lifting = pressure.startswith("-")
-        return f"{region}: pressure of {pressure} {labels['stress']}, {'lifting the plate' if lifting else 'pressing down on the plate'}"
+        sine = " at its middle, falling as a double half-sine to nothing on its sides" if _spread(load).get("distribution") == "sine" else ""
+        return f"{region}: pressure of {pressure} {labels['stress']}{sine}, {'lifting the plate' if lifting else 'pressing down on the plate'}"
     return f"{region}: force of {_text(load.get('total')).strip() or '?'} {labels['force']} along {dof_word(int(load.get('dof') or 0))}"
 
 
@@ -320,7 +335,7 @@ def read_setup(content: dict[str, Any]) -> dict[str, Any]:
     reading: dict[str, Any] = {
         "test": test or None, "is_plate": plate, "units": {"system": units_of(form), **{k: labels[k] for k in ("length", "force", "stress")}},
         "size": {k: _text(form.get(k)).strip() or None for k in ("length", "width", "tab_length", "hole_diameter") if _visible(k, form)},
-        "material": _text(form.get("library")).strip() or (_text(form.get("own_name")).strip() and "own material") or None,
+        "material": _text(form.get("library")).strip() or ("own material" if any(_text(form.get(k)).strip() for k in OWN_SAID) else None),
         "layup": {"plies_bottom_first": layup, "symmetric": _text(form.get("symmetric")).strip() or None},
         "element_size": _text(form.get("element_size")).strip() or None,
         "digest": content_digest(content),
@@ -397,6 +412,85 @@ def _angle(value: Decimal, unit: Any) -> Decimal | str:
     return Decimal(repr(float(value) * math.pi / 180))  # as the page turns degrees into radians
 
 
+# A layup as an engineer writes it (ADR-0144 amendment 5), the page's `parseLayup` (lib/studio-chat.ts): plies between brackets, bottom
+# ply first, split by slashes, commas or spaces, each an angle with an optional count (45_2, 45₂), ± and ∓ a pair, a repeat after the
+# bracket and s for symmetric. The part's planner reads a wall's layup by it too (`part_planner.read_layup`).
+LAYUP_WRITTEN = re.compile(r"\[([^\]]+)\]\s*(\d*)\s*(s?)(?![a-z0-9])", re.IGNORECASE)
+_LAYUP_PLY = re.compile(r"^(±|\+-|\+/-|-\+|∓)?\s*(-?\d+(?:\.\d+)?)(?:_?(\d+)|([₀-₉]+))?$")
+MOST_LAYUP_PLIES = 500  # a layup read before its mirror, as the part's setup check reads a region's (`part_setup.MOST_PLIES`)
+
+
+def layup_parts(text: str) -> tuple[list[float], bool] | None:
+    """A layup as written: the plies it lists, bottom ply first, with its counts, pairs and repeat, and whether it is mirrored about
+    the mid-plane (the s); or None when the text is not one whole layup."""
+    written = text.strip().replace("−", "-")
+    if not written.startswith("["):
+        written = f"[{written}]"
+    match = LAYUP_WRITTEN.fullmatch(written)
+    if not match:
+        return None
+    plies: list[float] = []
+    for raw in (part for part in re.split(r"[/,\s]+", match.group(1)) if part):
+        token = _LAYUP_PLY.match(raw.strip())
+        if not token:
+            return None
+        angle = float(token.group(2))
+        count = int(token.group(3)) if token.group(3) else int("".join(str(ord(c) - 0x2080) for c in token.group(4))) if token.group(4) else 1
+        group = [-angle, angle] if token.group(1) in ("-+", "∓") else [angle, -angle] if token.group(1) else [angle]
+        for _ in range(count):
+            plies.extend(0.0 if a == 0 else a for a in group)
+        if len(plies) > MOST_LAYUP_PLIES:
+            return None
+    listed = plies * (int(match.group(2)) if match.group(2) else 1)
+    return (listed, match.group(3).lower() == "s") if listed and len(listed) <= MOST_LAYUP_PLIES else None
+
+
+def _ply_keys() -> list[str]:
+    """The form's ply rows, bottom first."""
+    return sorted((f["key"] for f in _fields() if re.fullmatch(r"ply_\d+", f["key"])), key=lambda k: int(k[4:]))
+
+
+def _angle_text(angle: float) -> str:
+    return _written(Decimal(repr(angle)).normalize()) if angle else "0"
+
+
+def layup_words(listed: list[str], symmetric: bool) -> str:
+    """A layup as the rows hold it, in brackets: "[45/0/-45/90]s", or "blank" with no ply."""
+    return f"[{'/'.join(listed)}]{'s' if symmetric else ''}" if listed else "blank"
+
+
+def _layup_change(change: dict[str, Any], form: dict[str, str]) -> tuple[dict[str, str], str] | str:
+    """A layup set as written: every ply row and Symmetric at once, the rows past the last ply left blank, and the line that says so;
+    or why it cannot be set. A layup with more plies than the form's rows is set by its half when it mirrors itself."""
+    text = _text(change.get("value")).strip()
+    if not text:
+        return "a layup is written in brackets, bottom ply first, such as [45/0/-45/90]s"
+    if form.get("material_kind") == "isotropic" and _text(form.get("test")) in ISOTROPIC_TESTS:
+        return "the material is isotropic, so it has no plies: set Material kind to plies first"
+    parts = layup_parts(text)
+    if parts is None:
+        return (f"{text} is not a layup written as plies in brackets, bottom ply first, each an angle with a count when it repeats "
+                "(such as [45/0/-45/90]s or [±45/0₂]s)")
+    listed, symmetric = parts
+    if any(abs(a) > 90 for a in listed):
+        return f"{text} has a ply that is not an angle from -90 to 90 degrees"
+    keys = _ply_keys()
+    if len(listed) > len(keys) and not symmetric and len(listed) % 2 == 0 and listed == listed[::-1]:
+        listed, symmetric = listed[: len(listed) // 2], True  # a stack that mirrors itself, set by its half
+    if len(listed) > len(keys):
+        return f"{text} lists {len(listed)} plies; the form holds {len(keys)}"
+    before = [_text(form.get(k)).strip() for k in keys]
+    before_words = layup_words([b for b in before if b], _text(form.get("symmetric")).strip() == "yes")
+    rows = {k: (_angle_text(listed[i]) if i < len(listed) else "") for i, k in enumerate(keys)}
+    rows["symmetric"] = "yes" if symmetric else "no"
+    if all(_text(form.get(k)).strip() == v for k, v in rows.items()):
+        return f"the layup is already {before_words}"
+    form.update(rows)
+    after_words = layup_words([rows[k] for k in keys[: len(listed)]], symmetric)
+    plies = len(listed) * (2 if symmetric else 1)
+    return rows, f"Layup, bottom ply first: {before_words} → {after_words} ({plies} plies)"
+
+
 def _js_written(value: Decimal) -> str:
     """A value as the lists keep it: plain digits, at most twelve significant figures, as the page's `written`."""
     return _written(Decimal(f"{value:.12g}") if value != 0 else Decimal(0))
@@ -419,6 +513,20 @@ def _row_change(change: dict[str, Any], form: dict[str, str]) -> tuple[str, str]
         if f.get("required"):
             return f"{f['label']} is required and cannot be left blank"
         new = ""
+    elif key == "ply_thickness" and len(parts := [p for p in THICKNESS_SPLIT.split(text) if p]) > 1:
+        # one thickness per ply row when the plies differ, bottom first (ADR-0046 amendment 10); the form's check matches the count to the rows
+        each = []
+        for part in parts:
+            number = _decimal(part)
+            if number is None:
+                return f"{part!r} is not a number: give one thickness per ply row, bottom first, split by commas"
+            converted = _converted(number, change.get("unit"), labels["length"])
+            if isinstance(converted, str):
+                return converted
+            if converted <= 0:
+                return f"{part} is not a ply's thickness: each is a number greater than 0"
+            each.append(_written(converted))
+        new = ", ".join(each)
     elif f["kind"] in ("number", "whole", "angle"):
         number = _decimal(text)
         if number is None:
@@ -478,9 +586,13 @@ def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Chan
     - force: `region`, `value` (and `unit`), and `dof` (1 to 3) with the value signed, or `sense` tension or compression on a straight edge,
       which takes its direction and sign from the edge's outward normal. The total over the region; it takes the place of the region's
       force or set move along that direction, and is refused along a direction the region is held in (the support would carry it).
-    - pressure: `region` (an area), `value` (and `unit`): positive presses down on the plate. It takes the place of the region's pressure.
+    - pressure: `region` (an area), `value` (and `unit`), and `distribution` uniform (the default) or sine, `value` then at the area's
+      middle and falling as a double half-sine to nothing on its sides: positive presses down on the plate. It takes the place of the
+      region's pressure.
     - free: `region`: every hold and move on it removed. unload: `region`: every load on it removed.
     - row: `key`, `value` (and `unit`): a row of the form set, or left blank with an empty value.
+    - layup: `value`, the layup as written ("[45/0/-45/90]s", "[±45/0₂]s"): every ply row and Symmetric set at once, bottom ply first,
+      and the ply rows past it left blank (ADR-0144 amendment 5).
 
     A value is in the model's own units unless a unit of its own system is given; a unit of the other system is refused, never converted.
     """
@@ -505,6 +617,13 @@ def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Chan
             refuse(f"the action must be one of {', '.join(ACTIONS)}")
             continue
         action = change["action"]
+        if action == "layup":  # every ply row and Symmetric at once, as the layup is written (ADR-0144 amendment 5)
+            laid = _layup_change(change, form)
+            if isinstance(laid, str):
+                refuse(laid)
+            else:
+                done.append(laid[1])
+            continue
         if action == "row":
             made = _row_change(change, form)
             if isinstance(made, str):
@@ -559,14 +678,17 @@ def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Chan
             if options[region] != "area":
                 refuse(f"a pressure acts on an area, and {region} is an edge")
                 continue
+            distribution = change.get("distribution") or "uniform"
+            if distribution not in DISTRIBUTIONS:
+                refuse(f"a pressure is spread {' or '.join(DISTRIBUTIONS)} over its area")
+                continue
             converted = _converted(number, change.get("unit"), labels["stress"])
             if isinstance(converted, str):
                 refuse(converted)
                 continue
-            pressure = _js_written(converted)
-            lists["loads"] = [*(l for l in lists["loads"] if not (l.get("region") == region and l.get("kind") == "pressure")),
-                              {"region": region, "kind": "pressure", "pressure": pressure}]
-            done.append(load_line({"region": region, "kind": "pressure", "pressure": pressure}, labels))
+            load = {"region": region, "kind": "pressure", "pressure": _js_written(converted), **_spread({"distribution": distribution})}
+            lists["loads"] = [*(l for l in lists["loads"] if not (l.get("region") == region and l.get("kind") == "pressure")), load]
+            done.append(load_line(load, labels))
             continue
 
         if action == "force":

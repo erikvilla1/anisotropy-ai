@@ -1,22 +1,24 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowUp, FolderOpen, History, Plus } from "lucide-react";
+import { ArrowUp, FileUp, FolderOpen, History, Plus } from "lucide-react";
 import { mergedNow, newFeaProject, newLaminateProject, opening, projectOfRecord, projectTitle, readProjects, writeProjects, type Project } from "@/lib/project-store";
 import { answerWords, askToOpen, pastRuns, runWhen, type PastRun } from "@/lib/run-history";
 import { printed } from "@/lib/studio-colors";
-import { askDraft, assistantInfo, listJobs, listProjects, noProjectStore } from "@/lib/studio-api";
+import { MAX_MESSAGE, askDraft, assistantInfo, listJobs, listProjects, noProjectStore } from "@/lib/studio-api";
 import { browserStorage, tabStorage, useOffered } from "@/components/studio/project-context";
 import { draftOutcome, putDraft, routeWorkspace, withAnswer, type Draft } from "@/lib/draft";
+import { canCarry } from "@/lib/handoff";
 import { isTestEnabled } from "@/lib/enabled-tests";
 import { problemLines } from "@/lib/laminate-chat";
 import { TEST_CHOICES } from "@/lib/studio-chat";
 import { applyMessage } from "@/lib/studio-chat";
 import { blankForm } from "@/lib/studio-form";
 import { wingAbout, wingMaterial } from "@/lib/wing";
-import { saysMore, sectionOf, type WorkTarget } from "@/lib/work-intent";
-import { feaKind, REPAIR_CAD_HREF, WING_CAD_HREF, WING_HREF, workspace, WORKSPACES, type WorkspaceId } from "@/lib/workspaces";
+import { carriedTo, TARGET_TITLES, type WorkTarget } from "@/lib/work-intent";
+import { feaKind, PART_ENTRY, PART_HREF, REPAIR_CAD_HREF, WING_CAD_HREF, WING_HREF, workspace, WORKSPACES, type WorkspaceId } from "@/lib/workspaces";
 import { goTo } from "./go-to";
 
 function testTitle(test: string): string {
@@ -133,10 +135,11 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
   const [unplaced, setUnplaced] = useState<string | null>(null);
   const [drafting, setDrafting] = useState(false);
   const [draftSaid, setDraftSaid] = useState<{ heading: string; words: string; answers: string | null; sentence: string } | null>(null);
+  const [uncarried, setUncarried] = useState<{ target: WorkTarget; text: string } | null>(null);
   function carry(target: WorkTarget, text: string) {
-    const reads = target === "coupon" ? couponReads : undefined;
-    const fea = sectionOf(target) === "fea" && target !== "coupon"; // the FEA assistant reads the message itself: a question, a wing
-    goTo(target, fea || target === "cad" ? { prompt: text } : { setUp: text, prompt: saysMore(text, reads) ? text : "" }, router.push);
+    // every word goes with it (ADR-0124 amendment 1); where this tab cannot carry them, it says so here and opens on a tap
+    if (text.trim() && !canCarry(tabStorage())) { setUncarried({ target, text }); return; }
+    goTo(target, carriedTo(target, text, target === "coupon" ? couponReads : undefined), router.push);
   }
   function asBefore(text: string) {
     const ask = routeWorkspace(text, { modelReads: false, plates: offered.plates });
@@ -169,6 +172,8 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
     const answering = draftSaid?.answers ?? null;
     setDraftSaid(null);
     setUnplaced(null);
+    setUncarried(null);
+    if (!canCarry(tabStorage())) { asBefore(text); return; } // no draft a page could not be handed: said so where it would open
     if (answering) { await draft(withAnswer(answering, text)); return; } // the answer to its question goes with the sentence it answers
     const modelReads = !!apiBaseUrl && ((await assistantInfo(apiBaseUrl))?.proposes ?? false);
     const ask = routeWorkspace(text, { modelReads, plates: offered.plates });
@@ -186,13 +191,15 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
       </div>
       <div className="ws-start-box" data-testid="workspace-start">
         <form onSubmit={(e) => { e.preventDefault(); void start(); }}>
-          <textarea aria-label="What do you want to work on?" rows={2} maxLength={2000} value={said}
+          <textarea aria-label="What do you want to work on?" rows={2} maxLength={MAX_MESSAGE} value={said}
             placeholder={draftSaid?.answers ? "Your answer" : "e.g. “a 300 mm coupon of IM7/8552 [0/90]2s, pull it 1 mm”"}
             onChange={(e) => { setSaid(e.target.value); setUnplaced(null); }}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void start(); } }} />
           <button className="send-button" type="submit" disabled={!said.trim() || drafting} aria-label="Start"><ArrowUp size={18} /></button>
         </form>
         <div className="ws-start-chips">{STARTS.map((s) => <button type="button" key={s} disabled={drafting} onClick={() => { setSaid(s); void start(s); }}>{s}</button>)}</div>
+        {/* any part of the engineer's own, as a STEP file: read into its walls and solved on the part's page (ADR-0172) */}
+        <p className="ws-start-part"><Link href={PART_HREF} className="studio-text-button" data-testid="workspace-part"><FileUp size={14} aria-hidden="true" /> {PART_ENTRY}</Link></p>
         {drafting ? <p className="studio-muted" role="status" data-testid="workspace-drafting">Making a first draft of the part…</p> : null}
         {draftSaid ? (
           <div className="ws-start-pick" data-testid="workspace-draft" data-state={draftSaid.answers ? "question" : "refused"} role="status">
@@ -202,6 +209,14 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
               <button type="button" data-testid="workspace-draft-as-before" onClick={() => { const s = draftSaid.sentence; setDraftSaid(null); asBefore(s); }}>
                 Open it without a draft
               </button>
+            </div>
+          </div>
+        ) : null}
+        {uncarried ? (
+          <div className="ws-start-pick" data-testid="workspace-uncarried" role="status">
+            <p>Your words cannot go with it: this browser keeps nothing for this tab. Open {TARGET_TITLES[uncarried.target]} and type them there.</p>
+            <div className="ws-start-chips">
+              <button type="button" onClick={() => { const { target } = uncarried; setUncarried(null); goTo(target, {}, router.push); }}>Open {TARGET_TITLES[uncarried.target]}</button>
             </div>
           </div>
         ) : null}

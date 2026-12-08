@@ -1,5 +1,5 @@
 {
- "about": "What the page writes for a plate (lib/tension-screen.ts workspaceValues) and what its sentence reader makes of a change (lib/plate-edits.ts readPlateEdit), with the typed change the API's tools take for the same sentence (api/src/anisotropy_api/setup_tools.py, ADR-0143). tests/setup-tools.test.ts holds the page to it; api/tests/test_setup_tools.py holds the API's tools to it. `coupons`: what the page sends for a coupon's run, which the planner's run sends too (api/tests/test_planner.py, ADR-0144).",
+ "about": "What the page writes for a plate (lib/tension-screen.ts workspaceValues) and what its sentence reader makes of a change (lib/plate-edits.ts readPlateEdit), with the typed change the API's tools take for the same sentence (api/src/anisotropy_api/setup_tools.py, ADR-0143). tests/setup-tools.test.ts holds the page to it; api/tests/test_setup_tools.py holds the API's tools to it. `coupons`: what the page sends for a coupon's run (a three-point bending coupon too, ADR-0089 amendment 10), which the planner's run sends too (api/tests/test_planner.py, ADR-0144).",
  "values": [
   {
    "name": "a plate held at one end and pulled at the other",
@@ -114,7 +114,7 @@
     "regions": []
    },
    "values": {
-    "form_version": "0.9",
+    "form_version": "0.10",
     "date": "2026-11-26",
     "units": "mm-MPa",
     "test": "plate",
@@ -296,7 +296,7 @@
     ]
    },
    "values": {
-    "form_version": "0.9",
+    "form_version": "0.10",
     "date": "2026-11-26",
     "units": "in-psi",
     "test": "plate",
@@ -492,7 +492,7 @@
     "regions": []
    },
    "values": {
-    "form_version": "0.9",
+    "form_version": "0.10",
     "date": "2026-11-26",
     "units": "mm-MPa",
     "test": "plate",
@@ -1057,6 +1057,56 @@
     }
    },
    {
+    "text": "a sine pressure of 0.002 MPa on the face",
+    "changes": [
+     {
+      "action": "pressure",
+      "region": "Face",
+      "value": "0.002",
+      "unit": "MPa",
+      "distribution": "sine"
+     }
+    ],
+    "done": [
+     "Face: pressure of 0.002 MPa at its middle, falling as a double half-sine to nothing on its sides, pressing down on the plate"
+    ],
+    "after": {
+     "supports": [
+      {
+       "region": "Edge-Bottom",
+       "dofs": [
+        1,
+        2,
+        3
+       ],
+       "value": ""
+      },
+      {
+       "region": "Edge-Top",
+       "dofs": [
+        2
+       ],
+       "value": "1"
+      }
+     ],
+     "loads": [
+      {
+       "region": "Edge-Top",
+       "kind": "force",
+       "dof": 2,
+       "total": "500"
+      },
+      {
+       "region": "Face",
+       "kind": "pressure",
+       "pressure": "0.002",
+       "distribution": "sine"
+      }
+     ],
+     "regions": []
+    }
+   },
+   {
     "text": "suction of 20 kPa on the top tab",
     "changes": [
      {
@@ -1329,7 +1379,7 @@
     "filled_by": ""
    },
    "values": {
-    "form_version": "0.9",
+    "form_version": "0.10",
     "input": "tension",
     "library": "im7-8552",
     "ply_1": 0,
@@ -1361,7 +1411,7 @@
     "standard": "none"
    },
    "values": {
-    "form_version": "0.9",
+    "form_version": "0.10",
     "input": "tension",
     "library": "im7-8552",
     "ply_1": 0,
@@ -1392,7 +1442,7 @@
     "filled_by": ""
    },
    "values": {
-    "form_version": "0.9",
+    "form_version": "0.10",
     "input": "tension",
     "units": "in-psi",
     "library": "im7-8552",
@@ -1403,6 +1453,55 @@
     "value": 2000,
     "length": 10,
     "width": 1
+   }
+  },
+  {
+   "name": "a three-point bending coupon of the engineer's own plies pushed by a force, carried over from a tension coupon",
+   "form": {
+    "test": "three-point bending",
+    "standard": "ASTM D3039/D3039M-17",
+    "units": "mm-MPa",
+    "length": "60",
+    "width": "10",
+    "span": "40",
+    "overhang": "0",
+    "tab_length": "56",
+    "library": "",
+    "own_name": "PLY-A",
+    "own_E1": "100000",
+    "own_E2": "5000",
+    "own_G12": "3000",
+    "own_nu12": "0.4",
+    "own_source": "a datasheet",
+    "ply_thickness": "0.2, 0.6, 0.2",
+    "ply_1": "0",
+    "ply_2": "90",
+    "ply_3": "0",
+    "symmetric": "no",
+    "control": "force",
+    "value": "50",
+    "filled_by": ""
+   },
+   "values": {
+    "form_version": "0.10",
+    "input": "tension",
+    "own_name": "PLY-A",
+    "own_E1": 100000,
+    "own_E2": 5000,
+    "own_G12": 3000,
+    "own_nu12": 0.4,
+    "own_source": "a datasheet",
+    "ply_thickness": "0.2, 0.6, 0.2",
+    "ply_1": 0,
+    "ply_2": 90,
+    "ply_3": 0,
+    "symmetric": "no",
+    "control": "force",
+    "value": 50,
+    "length": 60,
+    "width": 10,
+    "test": "three-point bending",
+    "span": 40
    }
   }
  ]
