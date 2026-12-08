@@ -28,7 +28,7 @@
 
 ## Why (evidence)
 
-- An aluminium joint, tied shells against the same joint meshed in bricks throughout, linear: the loaded end within 1 % and the adhesive's peel and shear at mid-thickness within 3 % of the largest at every station (`test_lap_joint.py`). The same comparison on a longer isotropic joint before this module was written: loaded end within 0.2 %, peel and shear at every adhesive integration point within 0.5 % of the largest in the mean square, peaks within 2.6 %.
+- An aluminium joint, tied shells against the same joint meshed in bricks throughout, linear: the loaded end within 1 % and the adhesive's peel and shear at mid-thickness within 3 % of the largest at every station (`test_lap_joint.py`). The same comparison on a longer isotropic joint before this module was written: loaded end within 0.2 %, peel and shear at every adhesive integration point within 0.5 % of the largest in the mean square, peaks within 2.6 %. The same pair followed to its full load (large displacement, the overlap turning): loaded end within 0.03 %, peel and shear at every adhesive integration point within 0.8 % of the largest in the mean square, peaks within 3 %, so the tie holds as the joint turns.
 - The held end carries the load to 1e-6 and the shear over each adhesive face is the load within 2 %. Under a ten-thousandth of its load a followed solve is the linear one within 0.2 %.
 - A laminated joint of about 1,500 elements, its shells many plies thick, solves followed in a few minutes on four threads.
 
