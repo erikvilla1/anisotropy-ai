@@ -21,6 +21,8 @@ The checks, in the order they are said:
 - `stress at holes`, where the result has it (`part_solve.HOLE_CHECK`: a flat sheet's holes refined until the answer settles, ADR-0169
   amendment 6): pass when it passed, or when a ply fails however the holes are read; otherwise a warning on the walls whose ratio is
   not known from the mesh.
+- `mesh study`, where the result has one (`mesh_study`, asked for with the solve: `part_mesh_study`, ADR-0189): pass when every
+  number it followed settled; otherwise a warning on the governing wall, naming each number that did not settle and why.
 - `second solver`: the result's twin check (`part_shell.twin_check`): pass, warn where the two differ, `not run` with why, or `not run`
   where CalculiX answered (a part with a hole: no second solver yet).
 - `singular point`: a wall's lowest strength ratio lies within `NEAR_ELEMENTS` elements of a point force, an end of a held edge, or an
@@ -58,7 +60,7 @@ TWIN = "twin"
 CORNER_JOINS = ("corner", "tee", "crossing")  # joins at an angle; `smooth` runs on
 SHORT = {"balance": "the reactions balance the loads", "held": "the supports hold the part against every rigid motion",
          "mesh at small features": "the mesh is fine enough at its small features", "stress at holes": "the stress at its holes is known",
-         "second solver": "a second solver agrees",
+         "mesh study": "a mesh study shows its numbers settled", "second solver": "a second solver agrees",
          "singular point": "no lowest strength ratio sits on a singular point", "linear": "the deflection is small enough for a linear answer",
          "shell": "every wall is thin enough for a shell"}
 
@@ -191,6 +193,11 @@ def part_standing(result: dict, part_map: dict, setup: dict) -> dict[str, Any]:
         else:
             checks.append(_check(HOLE_CHECK, "warn", str(holes.get("says")), list(holes.get("walls") or [])))
 
+    # mesh study, where the solve was asked for one
+    study = result.get("mesh_study")
+    if isinstance(study, dict):
+        checks.append(study_check(study))
+
     # second solver
     twin = checks_by_name.get(TWIN)
     solver = (result.get("solver") or {}).get("name")
@@ -277,9 +284,27 @@ def part_standing(result: dict, part_map: dict, setup: dict) -> dict[str, Any]:
     found = {"thick-wall": verdict["shell"] == "warn", "coarse-at-feature": verdict[MESH_CHECK] == "warn",
              "free-to-move": verdict["held"] in ("fail", "warn"), "point-force": "point-force" in reading["situations"],
              "peak-at-singular-point": verdict["singular point"] == "warn",
-             "unsettled": "warn" in (verdict[MESH_CHECK], verdict.get(HOLE_CHECK), verdict["singular point"], verdict["second solver"])}
+             "unsettled": "warn" in (verdict[MESH_CHECK], verdict.get(HOLE_CHECK), verdict.get("mesh study"), verdict["singular point"],
+                                     verdict["second solver"])}
     return {"schema": SCHEMA, "trusted": trusted, "governing": governing, "checks": checks,
             "opening": opening(result, checks, governing, trusted), "situations": [name for name in SITUATIONS if found[name]]}
+
+
+def study_check(study: dict) -> dict[str, Any]:
+    """The standing's line for a mesh study (`part_mesh_study`, ADR-0189): each number it followed, settled, not settling (a singular
+    point's) or not known, on how many meshes."""
+    meshes = study.get("meshes") or []
+    numbers = study.get("numbers") or []
+    said = [f"the {n['name']} {'settled' if n.get('settled') else 'is not settling, as at a singular point' if n.get('singular') else 'has not settled'}"
+            for n in numbers]
+    on = f"a mesh study on {len(meshes)} mesh{'es' if len(meshes) != 1 else ''}"
+    if study.get("settled"):
+        return _check("mesh study", "pass", f"{on}: {_and(said)}")
+    if len(meshes) < 3:
+        why = "a finer mesh would pass the elements a solve here may hold" if study.get("at_the_limit") else "a finer mesh could not be made"
+        return _check("mesh study", "warn", f"{on} only: {why}, so nothing is estimated")
+    walls = [str(meshes[-1]["wall"])] if meshes[-1].get("wall") and not next((n for n in numbers if n["name"] == "lowest strength ratio"), {}).get("settled") else []
+    return _check("mesh study", "warn", f"{on}: {_and(said)}", walls)
 
 
 def opening(result: dict, checks: list[dict], governing: dict | None, trusted: bool) -> str:

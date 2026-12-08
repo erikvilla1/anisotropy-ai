@@ -269,3 +269,31 @@ def test_the_stress_at_holes_check_of_a_settled_study_holds_and_one_not_known_wa
         standing = part_standing(found, PLATE, CANTILEVER)
         assert verdicts(standing)["stress at holes"] == verdict and standing["trusted"] is trusted
         assert ("unsettled" in standing["situations"]) is (not passed)
+
+
+def study(ratio_settled: bool, displacement_settled: bool = True, meshes: int = 3, singular: bool = False, limit: bool = False) -> dict:
+    """A mesh study as `part_mesh_study` answers it (ADR-0189), its numbers settled or not."""
+    entries = [{"element_size_mm": 5.0 / 1.5**k, "wall": "W1", "elements": 100 * 2**k} for k in range(meshes)]
+    numbers = [{"name": "lowest strength ratio", "settled": ratio_settled, "singular": singular and not ratio_settled},
+               {"name": "largest displacement", "settled": displacement_settled, "singular": False}]
+    return {"schema": "anisotropy.part-mesh-study.v1", "meshes": entries, "numbers": numbers, "at_the_limit": limit,
+            "settled": meshes >= 3 and ratio_settled and displacement_settled}
+
+
+def test_a_mesh_study_whose_numbers_settled_holds_and_one_whose_ratio_does_not_warns_on_the_governing_wall():
+    """ADR-0189: the standing reads a study the solve was asked for. Both numbers settled: a pass, said among what held. The ratio not
+    settling as at a singular point: a warning on its wall, so the answer is not trusted, and the situation `unsettled`. One mesh, the
+    ceiling reached: a warning that nothing is estimated."""
+    settled = part_standing({**result(), "mesh_study": study(True)}, PLATE, CANTILEVER)
+    line = next(c for c in settled["checks"] if c["name"] == "mesh study")
+    assert line["verdict"] == "pass" and line["says"] == ("a mesh study on 3 meshes: the lowest strength ratio settled and the largest "
+                                                          "displacement settled")
+    assert settled["trusted"] and "a mesh study shows its numbers settled" in settled["opening"]
+    singular = part_standing({**result(), "mesh_study": study(False, singular=True)}, PLATE, CANTILEVER)
+    line = next(c for c in singular["checks"] if c["name"] == "mesh study")
+    assert line["verdict"] == "warn" and line["walls"] == ["W1"] and not singular["trusted"]
+    assert "the lowest strength ratio is not settling, as at a singular point" in line["says"] and "unsettled" in singular["situations"]
+    short = part_standing({**result(), "mesh_study": study(True, meshes=1, limit=True)}, PLATE, CANTILEVER)
+    line = next(c for c in short["checks"] if c["name"] == "mesh study")
+    assert line["verdict"] == "warn" and line["says"].startswith("a mesh study on 1 mesh only: a finer mesh would pass the elements")
+    assert "mesh study" not in verdicts(part_standing(result(), PLATE, CANTILEVER))  # no study asked for: no line
