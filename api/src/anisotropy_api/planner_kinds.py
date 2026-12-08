@@ -149,27 +149,8 @@ WING_LINES = {"analyze": "Work the wing by hand: every flight case, its margins,
               "check": "Run the finite element check of the wing beside the hand calculation"}
 SPAN_ENDS = {"root": Decimal(0), "tip": Decimal(100)}  # where along the half span, in percent from the root, by its word
 
-WING_TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = {
-    "add_plies": ("Add plies of one angle to one part of the wing over a stretch of the half span (the whole span when the sentence names "
-                  "none). A laminate stays symmetric: plies go in pairs, one each side of its middle, or one on each face of a sandwich.",
-                  {"part": "the part, by name", "angle": "the ply angle in degrees, as the sentence writes it",
-                   "count": "the plies of the whole laminate as the sentence writes them, in digits or a word",
-                   "from": "where along the half span it starts: root, or a percentage of the half span as written; null for the root",
-                   "to": "where it ends: tip, or a percentage of the half span as written; null for the tip",
-                   "placement": "beside the plies of the same angle, or at the middle of the laminate; null for beside"}),
-    "remove_plies": ("Take plies of one angle out of one part of the wing over a stretch of the half span (the whole span when the "
-                     "sentence names none), the ones nearest the middle, in pairs.",
-                     {"part": "the part, by name", "angle": "the ply angle in degrees, as the sentence writes it",
-                      "count": "the plies of the whole laminate as the sentence writes them, in digits or a word",
-                      "from": "where along the half span it starts: root, or a percentage of the half span as written; null for the root",
-                      "to": "where it ends: tip, or a percentage of the half span as written; null for the tip"}),
-    "analyze": ("Work the wing as it then stands by the hand calculation: every flight case, its margins, mass, tip deflection and "
-                "frequencies, in a moment.", {}),
-    "check": ("Run the finite element check of the wing as it then stands, beside the hand calculation: a background job of a minute or "
-              "so, counted among the day's analyses.", {}),
-    "answer": ("Answer a question about the result of the hand calculation or the check, from the result's own values, after it.",
-               {"question": "the engineer's question about the result, in one short sentence"}),
-}
+# What the model is shown of each step, by name: its sentence and what it takes, from the one tool list (ADR-0183, its `wing` group).
+WING_TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = tool_list.step_words("wing_planner", WING_TOOLS, "wing")
 
 
 def wing_parts(wing: dict[str, Any]) -> list[str]:
