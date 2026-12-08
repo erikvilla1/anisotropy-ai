@@ -1053,9 +1053,13 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
     def bond_shown(found: dict) -> dict:
         """A followed bond as the client's model reads it: the run's own line, where it first softens, where it lets go, the checks."""
         report = found.get("report") or {}
+        model = report.get("model") or {}
+        basis = (f"Our own solver of the slice through the repair's middle: {model.get('elements')} eight-node elements, the bond as "
+                 f"{model.get('pairs')} pairs that soften and part by the adhesive's two strengths and two fracture energies as stated, the "
+                 "plies elastic.")
         return four({"headline": found.get("headline"), "units": report.get("units"), "onset": report.get("onset"), "let_go": report.get("let_go"),
-                     "largest": report.get("largest"), "ended": report.get("ended"), "checks": report.get("checks"), "applied": False,
-                     "not_a_strength": LET_GO_NOT_A_STRENGTH})
+                     "largest": report.get("largest"), "ended": report.get("ended"), "checks": report.get("checks"), "basis": basis,
+                     "applied": False, "not_a_strength": LET_GO_NOT_A_STRENGTH})
 
     @server.tool(annotations=ASKS, structured_output=False)
     def follow_repair_bond(repair: Annotated[str, Field(description=REPAIR)]) -> str:
@@ -1073,10 +1077,19 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
                                  if found.get(key) not in (None, [])}
         report = found.get("report")
         if found.get("state") == "done" and report:
-            shown |= four({"headline": found.get("headline"), "units": report.get("units"), "load": report.get("load"), "onset": report.get("onset"),
+            load, study, model = dict(report.get("load") or {}), report.get("study"), report.get("model") or {}
+            apart = load.pop("spread", None)  # a fraction of the load held: said as a percentage, as the page says it
+            if isinstance(apart, (int, float)):
+                load["apart"] = f"{100 * apart:.2g} % of the load held"
+            if isinstance(study, dict) and isinstance(study.get("spread"), (int, float)):
+                study = {**study, "spread": f"{100 * study['spread']:.2g} % of the load across the meshes"}
+            shown |= four({"headline": found.get("headline"), "units": report.get("units"), "load": load, "onset": report.get("onset"),
                            "failed": report.get("failed"), "bond_at_held": (report.get("at_held") or {}).get("bond"), "ended": report.get("ended"),
-                           "study": report.get("study"), "checks": report.get("checks"),
-                           "model": {key: (report.get("model") or {}).get(key) for key in ("elements", "element_size", "seconds")}})
+                           "study": study, "checks": report.get("checks"),
+                           "model": {key: model.get(key) for key in ("elements", "element_size", "seconds")},
+                           "basis": (f"Our own solver of the slice through the repair's middle, on one mesh of {model.get('elements')} "
+                                     "elements: each ply breaks across its fibres or cracks along them over its fracture energy, beside a "
+                                     "bond that softens and parts; plies parting from each other are not followed.")})
             shown["not_a_strength"] = PLIES_NOT_A_STRENGTH
         elif found.get("state") in ("queued", "running"):
             shown["follow"] = "Call repair_plies_job again with this job_id until the state is done, refused or stopped."
