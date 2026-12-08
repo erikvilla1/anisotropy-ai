@@ -104,6 +104,17 @@ def test_every_test_offers_a_coupons_tabs_and_dog_bone_and_an_open_hole_coupon_k
     assert off.refused == [{"change": 1, "reason": "an open-hole tension coupon always has its hole: choose another test for a coupon without one"}]
 
 
+def test_a_bending_strip_is_said_to_rest_on_supports_not_to_be_gripped():
+    """A strip on two supports has no grips or tabs (ADR-0089 amendment 10): CAD's note says what holds it, and that the span is FEA's."""
+    gripped = "A grip holds one tab length at each end of the coupon; the gauge section is what is left between them."
+    for test, noses in (("three-point bending", "the loading nose pushes"), ("four-point bending", "two loading noses push")):
+        notes = tools.shape_map(with_form(COUPON, test=test, length="50", width="10"))["notes"]
+        assert gripped not in notes
+        assert f"The strip rests on two supports a span apart and {noses} it down between them; the span is set in FEA, under Boundary " \
+               "conditions." in notes
+    assert gripped in tools.shape_map(with_form(COUPON, test="unnotched tension"))["notes"]
+
+
 def test_a_customers_tension_coupon_becomes_the_open_hole_coupon_with_a_hole_and_the_tension_coupon_again_without_it():
     """Offered since ADR-0089 amendment 9: with the list closed, a centre hole added in CAD makes a tension coupon the open-hole coupon,
     under no standard, its size the one the standard chose written so the part keeps it; the open-hole coupon is read by the tension
