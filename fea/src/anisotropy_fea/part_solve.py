@@ -1683,6 +1683,12 @@ def held_nodes(model: PartModel, setup: Setup) -> tuple[dict[str, np.ndarray], n
     return owned, hold
 
 
+def support_named(support: Support) -> dict:
+    """What a part-result's support says beyond how it holds: the freedoms a held edge or a symmetry plane holds, named (ADR-0193);
+    nothing for clamped and pinned, whose answers stay as they were."""
+    return {"freedoms": [FREEDOMS[d] for d in support.freedoms]} if support.holds in ("held", "symmetry") else {}
+
+
 def held_sets(hold: np.ndarray) -> list[tuple[str, np.ndarray, list[tuple[int, int]]]]:
     """The held nodes in sets of one hold each, for a deck: each set's name, its nodes (zero-based) and its runs of held freedoms
     (first, last, one-based). A clamped set is HELD6, held 1 to 6, and a pinned one HELD3, held 1 to 3, as before ADR-0193; any other
@@ -2450,9 +2456,7 @@ def support_reactions(model: PartModel, setup: Setup, applied: Applied, printed,
         moment_sum = moment_sum + moment + np.cross(about - centre, force)
         moment_scale += float(np.abs(np.cross(mesh.nodes[mine] - centre, reaction)).sum()) + float(np.abs(couples).sum())
         out.append({"id": support.id, "holds": support.holds, "force_N": [_round(v) for v in force],
-                    "moment_N_mm": [_round(v / MM) for v in moment], "about_mm": _mm_point(about)})
-        if support.holds in ("held", "symmetry"):  # the freedoms a held edge or a symmetry plane holds, named (ADR-0193)
-            out[-1]["freedoms"] = [FREEDOMS[d] for d in support.freedoms]
+                    "moment_N_mm": [_round(v / MM) for v in moment], "about_mm": _mm_point(about), **support_named(support)})
     balance, turn = float(np.abs(force_sum).max()), float(np.abs(moment_sum).max())
     checks = [
         {"name": "equilibrium", "passed": bool(balance <= PRINTED_DIGITS * force_scale),

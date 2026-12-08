@@ -96,6 +96,7 @@ from .part_solve import (
     setup_ready,
     small_features,
     solve,
+    support_named,
     surface_walls,
 )
 
@@ -571,7 +572,7 @@ def our_reactions(model: PartModel, setup: Setup, ours: OurShell, loads: OurLoad
         moment_sum = moment_sum + moment + np.cross(about - centre, force)
         moment_scale += float(np.abs(np.cross(nodes[mine] - centre, reaction)).sum()) + float(np.abs(couples).sum())
         out.append({"id": support.id, "holds": support.holds, "force_N": [_round(v) for v in force],
-                    "moment_N_mm": [_round(v / MM) for v in moment], "about_mm": _mm_point(about)})
+                    "moment_N_mm": [_round(v / MM) for v in moment], "about_mm": _mm_point(about), **support_named(support)})
     balance = float(np.abs(force_sum).max()) / max(force_scale, 1e-300)
     turn = float(np.abs(moment_sum).max()) / max(moment_scale, 1e-300)
     checks = [

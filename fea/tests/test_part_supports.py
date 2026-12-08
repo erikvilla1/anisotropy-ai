@@ -119,6 +119,7 @@ def test_a_strip_pinned_at_one_end_and_on_a_roller_at_the_other_bends_as_a_simpl
     roller = next(s for s in solved.answer["supports"] if s["id"] == "S2")
     assert abs(roller["force_N"][2]) == pytest.approx(total / 2, rel=0.01)
     assert roller["force_N"][0] == pytest.approx(0.0, abs=1e-6 * total) and roller["force_N"][1] == pytest.approx(0.0, abs=1e-6 * total)
+    assert roller["freedoms"] == ["z"] and "freedoms" not in solved.answer["supports"][0]  # named on both shells; pinned says nothing new
 
 
 def test_the_reading_says_what_a_roller_leaves_free_and_a_held_freedom_in_words(drawn):
