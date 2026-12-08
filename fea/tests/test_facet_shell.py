@@ -456,6 +456,57 @@ def test_the_curved_answers_do_not_depend_on_the_folds_grip(monkeypatch, factor)
     assert scordelis_lo(16) == roof and hemisphere(16) == sphere
 
 
+def twisted_beam(along: int, across: int, t: float, load: str, drilling: float | None = None, arc: bool = False):
+    """MacNeal and Harder's twisted beam (Finite Elements Anal. Des. 1, 1985, 3-20): 12 long, 1.1 wide, twisted 90 degrees from root to
+    tip, E 29e6, nu 0.22, clamped at its root, a unit force at its tip along z (in the tip's plane) or -y (across it), spread over the
+    tip's nodes. `arc` bends the same strip round a quarter circle 12 long instead (radius 7.64, the twist's rate as its curvature), its
+    width along z. Answers the tip's mean movement along the force and the solution."""
+    L, w = 12.0, 1.1
+    if arc:
+        R = 2.0 * L / math.pi
+        point = lambda a, b: (R * math.cos(math.pi / 2 * a), R * math.sin(math.pi / 2 * a), (b - 0.5) * w)  # noqa: E731
+    else:
+        point = lambda a, b: (L * a, (b - 0.5) * w * math.cos(math.pi / 2 * a), (b - 0.5) * w * math.sin(math.pi / 2 * a))  # noqa: E731
+    nodes, elements, index = grid(along, across, point)
+    shell = FacetShell(nodes, elements, np.zeros(len(elements), dtype=int), (isotropic(29e6, 0.22, t),), np.array([0.0, 0.0, 1.0]) if arc
+                       else np.array([1.0, 0.0, 0.0]), drilling=drilling)
+    held = {(index(0, j), d): 0.0 for j in range(across + 1) for d in range(DOFS)}
+    force = {"z": np.array([0.0, 0.0, 1.0]), "y": np.array([0.0, -1.0, 0.0])}[load]
+    tip = [index(along, j) for j in range(across + 1)]
+    forces = np.zeros((len(nodes), DOFS))
+    forces[tip, :3] = force / len(tip)
+    solved = solve_facet(shell, held, forces)
+    return float(np.mean(solved.displacement[tip, :3] @ force)), solved
+
+
+def stored_twice(solved) -> float:
+    """Twice the strain energy of a solution, the sum of its elements' stretching, bending and shear at their centres times their area."""
+    corners = solved.shell.nodes[solved.shell.elements]
+    area = 0.5 * np.linalg.norm(np.cross(corners[:, 2] - corners[:, 0], corners[:, 3] - corners[:, 1]), axis=1)
+    return float((((solved.strain * solved.section_force).sum(axis=1) + (solved.curvature * solved.moment).sum(axis=1)
+                   + (solved.shear_strain * solved.shear_force).sum(axis=1)) * area).sum())
+
+
+def test_the_tie_inside_a_wall_whose_normal_turns_lets_it_go_soft_as_estimated():
+    """Where a wall's normal turns along it, the drilling tie enters its bending as a stiffness that stays as the elements shrink
+    (Section 19.3), so the wall reads soft by about D k^2 / gamma: MacNeal and Harder's twisted beam 0.32 thick (t k = 0.042) reads
+    3.29 % softer with the shipped tie than with one a hundred times firmer at 48 by 8 elements, and `tie_softening` estimates 3.17 %
+    (within 5 %); quadratic bricks read the beam within 0.05 % of the published values, the firm tie's side. The same strip round a
+    quarter circle pushed along its axis lets go 0.95 % (about 1.0 % measured refined), and pushed out from its centre, bending only
+    along its curve, nothing; the thin twisted beam (0.0032) nothing either."""
+    shipped, solved = twisted_beam(48, 8, 0.32, "z")
+    firm, _ = twisted_beam(48, 8, 0.32, "z", drilling=1.0)
+    estimate = facet_shell.tie_softening(solved).sum() / stored_twice(solved)
+    assert shipped / firm - 1.0 == pytest.approx(0.0329, abs=0.0005)
+    assert estimate == pytest.approx(shipped / firm - 1.0, rel=0.05)
+    _, along = twisted_beam(48, 8, 0.32, "z", arc=True)
+    _, across = twisted_beam(48, 8, 0.32, "y", arc=True)
+    _, thin = twisted_beam(48, 8, 0.0032, "z")
+    assert facet_shell.tie_softening(along).sum() / stored_twice(along) == pytest.approx(0.0095, abs=0.0005)
+    assert facet_shell.tie_softening(across).sum() / stored_twice(across) < 1e-4
+    assert facet_shell.tie_softening(thin).sum() / stored_twice(thin) < 1e-4
+
+
 def test_a_fold_holds_the_same_plies_alike_however_their_zero_is_stated():
     """The fold's grip is the rotational mean of the bending stiffness (`facet_shell.rotational_mean`), so the same plies stated from two
     zeros give one answer: a box beam of [0/90/90/0] walls two elements across, every element beside a fold, and the same plies stated

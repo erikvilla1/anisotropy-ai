@@ -19,6 +19,7 @@ import json
 import os
 import subprocess
 import sys
+from types import SimpleNamespace
 from pathlib import Path
 
 import numpy as np
@@ -63,12 +64,14 @@ from anisotropy_fea.part_map import read_part_map
 from anisotropy_fea.facet_shell import DOFS, FacetShell, facet_ply_faces, facet_strength_ratios, solve_facet
 from anisotropy_fea import part_hole_study, part_mesh_study, part_shell, part_solve
 from anisotropy_fea.part_shell import (
+    CURVED_CHECK,
     ELEMENT,
     PEAK_MEASURED,
     SOLVER,
     edge_faces,
     free_edge_nodes,
     hole_of,
+    curved_walls_check,
     second_solver_check,
     section_of,
     solve_on_our_shell,
@@ -91,11 +94,11 @@ def parts(tmp_path_factory) -> dict[str, tuple[Path, dict]]:
 
 def ours_balanced(answer: dict) -> None:
     """The part flow's answer, solved on our shell: the supports' forces and moments balance the loads' to roundoff, and the mesh check
-    beside small features comes next, then the stress at holes for a part with a hole."""
+    beside small features comes next, then the curved walls' check, then the stress at holes for a part with a hole."""
     assert answer["schema"] == SCHEMA and answer["state"] == "solved"
     assert answer["solver"]["name"] == SOLVER and answer["mesh"]["element"] == ELEMENT
     names = [check["name"] for check in answer["checks"]]
-    assert names in (["equilibrium", "moment equilibrium", MESH_CHECK], ["equilibrium", "moment equilibrium", MESH_CHECK, HOLE_CHECK])
+    assert names in (["equilibrium", "moment equilibrium", MESH_CHECK, CURVED_CHECK], ["equilibrium", "moment equilibrium", MESH_CHECK, CURVED_CHECK, HOLE_CHECK])
     for check in answer["checks"][:2]:
         assert check["passed"], check["says"]
 
@@ -107,6 +110,28 @@ def nearest(solved, point_mm) -> int:
 def beam_d11(angles) -> float:
     _, _, d = abd_compliance(engine_laminate(angles))
     return float(d[0, 0])
+
+
+def test_walls_that_curve_tightly_for_their_thickness_are_said_to_read_large(parts):
+    """ADR-0182 amendment 12. The curved walls' check estimates how much larger the displacement reads from the tie inside walls whose
+    normal turns (`facet_shell.tie_softening`): the thick twisted beam, one wall, past the 1 % mark at 3.2 % and named; the thin one
+    passes, under 0.01 %; and a flat strip solved as a part passes with nothing to let go."""
+    from test_facet_shell import twisted_beam
+
+    one_wall = lambda solved: SimpleNamespace(wall_of=np.array(["W1"] * solved.shell.element_count))  # noqa: E731
+    _, thick = twisted_beam(48, 8, 0.32, "z")
+    check = curved_walls_check(one_wall(thick), thick)
+    assert check["name"] == CURVED_CHECK and not check["passed"] and check["walls"] == ["W1"] and check["rise"] == pytest.approx(0.0317, abs=0.0005)
+    assert check["says"] == ("W1 curves tightly for its thickness, so how our shell joins rotations inside a curved wall may let this answer's "
+                             "displacement read about 3.2 % larger than the part's: an estimate from the walls' curvature, which the second "
+                             "solver's check measures")
+    _, thin = twisted_beam(48, 8, 0.0032, "z")
+    assert curved_walls_check(one_wall(thin), thin)["passed"]
+    path, mapped = part(parts, "strip")
+    answer = solve_on_our_shell(path, mapped, setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), pulled((0, 0, 1.0), ("W1", "E2"))),
+                                element_size_mm=5.0).answer
+    (flat,) = [c for c in answer["checks"] if c["name"] == CURVED_CHECK]
+    assert flat["passed"] and flat["rise"] == 0.0 and flat["walls"] == [] and "(under 0.01 % estimated)" in flat["says"]
 
 
 @needs_gmsh

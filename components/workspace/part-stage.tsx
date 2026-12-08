@@ -194,6 +194,7 @@ export function PartStage() {
               <p className="cv-answer-note studio-alert" role="status" data-testid="part-holes" data-walls={words.holes.walls.join(" ")}>{words.holes.line}</p>
             ) : null}
             {words.settle?.note ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-settle">{words.settle.note}</p> : null}
+            {words.curved ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-curved" data-walls={words.curved.walls.join(" ")}>{words.curved.note}</p> : null}
             {words.edges ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-edge-plies" data-walls={words.edges.walls.join(" ")}>{words.edges.line}</p> : null}
             {words.second ? <p className="cv-answer-note" data-testid="part-second" data-verified={words.second.verified ? "true" : "false"}>{words.second.line}</p> : null}
             <div className="cv-answer-actions">{slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null}</div>

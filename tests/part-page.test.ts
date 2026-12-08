@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { readPartRead, readPartSolve, readPlanOutput, type PartMap, type PartResult, type PartSolve, type PartSetup } from "../lib/studio-api";
 import { kindReports, kindViews, readyToAnswer, waitingWords } from "../lib/plan-kinds";
 import {
-  coarseMesh, DISPLACEMENT_CHECK, displacementSettle, HOLE_CHECK, holeStress, layupWords, MESH_CHECK, partPlanAnswer, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, secondSolver,
+  coarseMesh, CURVED_CHECK, curvedWalls, DISPLACEMENT_CHECK, displacementSettle, HOLE_CHECK, holeStress, layupWords, MESH_CHECK, partPlanAnswer, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, secondSolver,
   setupRows, solvedLine, solveWords, TWIN_CHECK, usedRgb, vectorShown, wallList, wallWords,
 } from "../lib/part-page";
 import { FAILS_RGB } from "../lib/wing-model";
@@ -237,6 +237,35 @@ test("the displacement as the whole mesh is refined: one that settled adds nothi
   for (const line of [settled.line, joined.line, joined.note!, open.note!, unknown.note!]) assert.deepEqual(bannedIn(line), [], line);
   assert.equal(solveWords({ ...polls(WING)[0], state: "running", stage: "refine", stages_done: ["check", "mesh", "solve", "read"],
     stages: ["check", "mesh", "solve", "read", "settle", "refine", "twin"] }), "Refining the whole mesh until the displacement settles (6 of 7)");
+});
+
+test("walls that curve tightly for their thickness: the displacement may read large, said beside the answer with the walls; a check that passed adds nothing (ADR-0182 amendment 12)", () => {
+  // The check's own words on the twisted beams of fea/tests/test_facet_shell.py (part_shell.curved_walls_check): 0.32 thick, one wall
+  // and two, past the 1 % mark at 3.2 %; 0.0032 thick, which passes.
+  const curved = JSON.parse(readFileSync("tests/fixtures/part-page/curved-walls.json", "utf8"));
+  const map = mapOf(PANEL);
+  const before = resultOf(PANEL);
+  assert.equal(curvedWalls(before), null, "a result solved before the check says nothing of it");
+  const withCheck = (check: PartResult["checks"][number]): PartResult => ({ ...before, checks: [...before.checks, check] });
+
+  assert.equal(curved.thin.name, CURVED_CHECK);
+  assert.equal(curvedWalls(withCheck(curved.thin)), null);
+  assert.equal(solvedLine(withCheck(curved.thin)), solvedLine(before));
+  assert.equal(resultWords(withCheck(curved.thin), map).curved, null);
+
+  const one = curvedWalls(withCheck(curved.thick))!;
+  assert.deepEqual([one.rise, one.walls], ["about 3.2 %", ["W1"]]);
+  assert.equal(one.note, "The displacement may read about 3.2 % large: W1 curves tightly for its thickness.");
+  assert.match(one.line, /^W1 curves tightly for its thickness, .* about 3\.2 % larger than the part's: an estimate from the walls' curvature, which the second solver's check measures\.$/);
+  assert.match(solvedLine(withCheck(curved.thick)), /; the displacement may read about 3\.2 % large where W1 curves tightly for its thickness$/);
+  assert.equal(resultWords(withCheck(curved.thick), map).curved?.note, one.note);
+  assert.equal(partPlanAnswer("How far does the tip move?", withCheck(curved.thick), map).more[0], one.note);
+  assert.equal(partVerdict(withCheck(curved.thick), map).lead, partVerdict(before, map).lead, "the strength's verdict is the stress's, not the displacement's");
+
+  const two = curvedWalls(withCheck(curved.two))!;
+  assert.equal(two.note, "The displacement may read about 3.2 % large: W1 and W2 curve tightly for their thickness.");
+  assert.match(solvedLine(withCheck(curved.two)), /; the displacement may read about 3\.2 % large where W1 and W2 curve tightly for their thickness$/);
+  for (const line of [one.line, one.note, two.line, two.note]) assert.deepEqual(bannedIn(line), [], line);
 });
 
 test("a ratio read at a hole's edge says so, and a part solved as one layer in its plane says its elements plainly (ADR-0169 amendment 5)", () => {

@@ -186,6 +186,9 @@ export type ResultWords = {
   /** Said when walls solved as shells have plies at angles other than 0 and 90 degrees beside a hole or a free edge, where each ply's
    * stress can differ from laminate theory (ADR-0169 amendment 7); null when none has. It names no direction and leaves the verdict. */
   edges: { line: string; walls: string[] } | null;
+  /** Said when walls curve tightly for their thickness, so the displacement may read large (ADR-0182 amendment 12); null when the
+   * check passed or the result has none. */
+  curved: CurvedWalls | null;
   /** Whether a second solver agrees with the answer (ADR-0182 amendment 4); null for an answer it does not check. */
   second: SecondSolver | null;
   basis: string;
@@ -267,6 +270,24 @@ export function displacementSettle(result: PartResult): DisplacementSettle | nul
       elements: m.elements.toLocaleString("en-US"), largest: `${shown(m.largest_mm, 5)} mm` })) };
 }
 
+/** The curved walls' check's name in the part-result (`part_shell.CURVED_CHECK`, ADR-0182 amendment 12). */
+export const CURVED_CHECK = "curved walls";
+
+/** Walls that curve or twist tightly for their thickness, where how our shell joins rotations inside a curved wall can let the
+ * displacement read large (ADR-0182 amendment 12): the check's sentence, the note said beside the answer, the estimate ("about 1.7 %")
+ * and the walls. The study of the displacement cannot see it; the second solver's check measures it. */
+export type CurvedWalls = { line: string; note: string; rise: string; walls: string[] };
+
+export function curvedWalls(result: PartResult): CurvedWalls | null {
+  const check = result.checks.find((c) => c.name === CURVED_CHECK);
+  if (!check || check.passed) return null;
+  const walls = check.walls ?? [];
+  const rise = `about ${shown(100 * (check.rise ?? 0), 2)} %`;
+  const one = walls.length === 1;
+  return { line: `${capital(check.says)}.`, rise, walls,
+    note: `The displacement may read ${rise} large: ${wallList(walls)} ${one ? "curves" : "curve"} tightly for ${one ? "its" : "their"} thickness.` };
+}
+
 /** The walls beside whose holes and free edges each ply's stress can differ from laminate theory, and the answer's sentence: a part
  * solved as shells whose laminate there has plies at angles other than 0 and 90 degrees (ADR-0169 amendment 7). Null when no wall is
  * one, or the result was made before the answer said it. */
@@ -307,6 +328,7 @@ export function resultWords(result: PartResult, map: PartMap): ResultWords {
     holes,
     settle: displacementSettle(result),
     edges: edgePlies(result),
+    curved: curvedWalls(result),
     second: secondSolver(result),
     basis: `${capital(criterionWords(criterion))} criterion, first ply to fail · ${result.mesh.elements.toLocaleString("en-US")} ${elementWords(result)} of ${shown(result.mesh.element_size_mm, 3)} mm · static, linear`,
   };
@@ -344,9 +366,11 @@ export function solvedLine(result: PartResult): string {
   const coarse = coarseMesh(result);
   const unknown = unknownPast(holeStress(result), coarse);
   const moving = displacementSettle(result);
+  const curved = curvedWalls(result);
   return `Solved: ${ratio}largest displacement ${shown(d.largest_mm, 3)} mm on ${d.wall}`
     + (moving && !moving.settled ? (moving.corners ? "; the displacement is not known to better than how the part's corners are modelled"
       : moving.left ? `; the displacement has not settled: ${moving.left} may remain` : "; the displacement is not known from this mesh") : "")
+    + (curved ? `; the displacement may read ${curved.rise} large where ${wallList(curved.walls)} ${curved.walls.length === 1 ? "curves" : "curve"} tightly for ${curved.walls.length === 1 ? "its" : "their"} thickness` : "")
     + (coarse ? `; the mesh is too coarse beside a small feature, so the strength ratio of ${wallList(coarse.walls)} can read high` : "")
     + (unknown.length ? `; the stress at the holes of ${wallList(unknown)} is not known from this mesh` : "");
 }
@@ -412,7 +436,7 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
   if (/(displac|deflect|move|tip|bend|sag|twist|point)/.test(q)) {
     const largest = `The largest displacement is ${words.displacement}.`;
     const probes = words.probes.map((p) => `${p.id}, ${p.where}: ${p.moved} along x, y and z.`);
-    const moving = words.settle?.note ? [words.settle.note] : [];
+    const moving = [...(words.settle?.note ? [words.settle.note] : []), ...(words.curved ? [words.curved.note] : [])];
     if (probes.length === 1) return { state: "done", heading: probes[0], more: [...moving, largest], note: "Static, linear: the displacement scales with the loads." };
     if (probes.length) return { state: "done", heading: "How far each point read moves, along x, y and z:", more: [...moving, ...probes, largest], note: "Static, linear: the displacement scales with the loads." };
     return { state: "done", heading: largest, more: moving, note: "Static, linear: the displacement scales with the loads." };

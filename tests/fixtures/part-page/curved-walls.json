@@ -1,0 +1,34 @@
+{
+  "note": "The curved walls' check (part_shell.curved_walls_check) on the twisted beams of fea/tests/test_facet_shell.py: 0.32 thick, one wall, and two walls taking alternate elements; 0.0032 thick, which passes.",
+  "thick": {
+    "name": "curved walls",
+    "passed": false,
+    "rise": 0.031701,
+    "mark": 0.01,
+    "walls": [
+      "W1"
+    ],
+    "says": "W1 curves tightly for its thickness, so how our shell joins rotations inside a curved wall may let this answer's displacement read about 3.2 % larger than the part's: an estimate from the walls' curvature, which the second solver's check measures"
+  },
+  "two": {
+    "name": "curved walls",
+    "passed": false,
+    "rise": 0.031701,
+    "mark": 0.01,
+    "walls": [
+      "W1",
+      "W2"
+    ],
+    "says": "W1 and W2 curve tightly for their thickness, so how our shell joins rotations inside a curved wall may let this answer's displacement read about 3.2 % larger than the part's: an estimate from the walls' curvature, which the second solver's check measures"
+  },
+  "thin": {
+    "name": "curved walls",
+    "passed": true,
+    "rise": 3e-06,
+    "mark": 0.01,
+    "walls": [
+      "W1"
+    ],
+    "says": "the walls' curvature leaves this answer's displacement within 1 % of a firm joint of rotations inside them (under 0.01 % estimated)"
+  }
+}

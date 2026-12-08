@@ -1650,6 +1650,9 @@ export type PartResultCheck = { name: string; passed: boolean; says: string; wal
    * the displacement is not known to better than how the part's corners are modelled (ADR-0182 amendment 10). */
   corners?: { passed: boolean; moved: number; tighter: number; largest_mm: number; held_mm: number; mark: number; seconds: number; says: string;
     left?: number | null; rough?: boolean };
+  /** The curved walls' check (`curved walls`, ADR-0182 amendment 12): how much larger the displacement may read from how our shell joins
+   * rotations inside walls that curve or twist, estimated from their curvature, as a share. */
+  rise?: number;
   run?: boolean; why?: string; not_compared?: string };
 export const PART_SOLVE_STATES = ["queued", "running", "done", "failed", "stopped"] as const;
 /** A part's solve as it stands (ADR-0170): its stage while it runs (check, mesh, solve, read, then settle, the study of a part's holes, refine, the study of its displacement, or twin, the second solver's check), its result once done, why it was

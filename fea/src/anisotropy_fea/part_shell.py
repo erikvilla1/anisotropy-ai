@@ -71,10 +71,12 @@ from .facet_shell import (
     facet_strength_ratios,
     recovered_curvature,
     solve_facet,
+    tie_softening,
 )
 from .fields import THICK_FROM
 from .mesh import KernelError, ply_shear_moduli, shear_stiffness_of_plies
 from .part_solve import (
+    MESH_CHECK,
     MM,
     SCHEMA,
     Applied,
@@ -118,6 +120,12 @@ NOT_COMPARED = ("this answer and the second solver's are not compared within two
                 "a free edge: at the first three "
                 "both solvers' stresses change with the mesh, and beside a free edge the second solver's shell model lets plies at an angle "
                 "move against each other through the thickness, so its ply stress there can differ from laminate theory by a tenth or more")
+CURVED_CHECK = "curved walls"
+CURVED_MARK = 0.01  # the curved walls' check: the displacement read at most 1 % larger than with a firm tie inside walls whose normal
+# turns (`facet_shell.tie_softening`, theory Section 19.3, ADR-0182 amendment 12). The estimate tracked every case measured against
+# quadratic bricks: a thick twisted strip 3.17 % (3.18 % measured), a quarter-circle strip 0.95 % (about 1.0 %), laminated
+# cylindrical panels 0.45 %, 1.65 % and 6.8 % (0.44 %, 1.68 % and 8.1 %), and nothing where a wall bends only along its curve
+CURVED_NAMES = 0.2  # the walls the check names: those that let go a fifth or more of what the part lets go
 PEAK_MEASURED = 3.4538  # the sharpest peak beside a hole (`part_solve.laminate_peak`, the largest over every direction of pull) that our
 # shell, its hole's edge read from the sides along it (`hole_edge_faces`), is measured to read within 1 % of a refined mesh at
 # `part_solve.ROUND_A_HOLE` elements round the hole: on the open-hole plate of our own, each laminate pulled in its plane where it
@@ -396,6 +404,8 @@ def solve_model(model: PartModel, stated: Setup, part_map: dict, stage: Callable
     seconds = time.perf_counter() - solving
     stage("read")
     answer, displacements, points = read_our_answer(model, stated, part_map, ours, loads, owned, solution, probes)
+    checks = answer["checks"]  # after the mesh check, before the holes' (which their study puts last)
+    checks.insert(next((i + 1 for i, c in enumerate(checks) if c["name"] == MESH_CHECK), len(checks)), curved_walls_check(model, solution))
     answer["solver"] = {"name": SOLVER, "version": __version__, "seconds": round(seconds, 3)}
     answer["seconds"] = round(time.perf_counter() - began, 3)
     nodal = np.zeros(model.mesh.nodes.shape)
@@ -503,6 +513,28 @@ def twin_check(ours: Solved, theirs: Solved, reach: int = TWIN_REACH) -> dict:
                      f"on the same mesh {moved_said}; no ply stress is compared: every element lies within {reach} elements of a support, "
                      f"a force, a joint or a free edge" + (", or on a wall thick for a shell" if thick else "")),
             "not_compared": NOT_COMPARED + (f"; and {walls_thick}" if walls_thick else "")}
+
+
+def curved_walls_check(model: PartModel, solution: FacetSolution) -> dict:
+    """How much larger the displacement may read from the tie inside walls whose normal turns along them (`facet_shell.tie_softening`
+    over twice the part's strain energy, theory Section 19.3): passed within `CURVED_MARK`; else it names the walls that let go most.
+    A wall thick for how tightly it curves or twists lets go most where its laminate is soft in its own plane's shear. The study of
+    the displacement cannot see it, since it does not change with the mesh; the twin check measures it (ADR-0182 amendment 12)."""
+    corners = solution.shell.nodes[solution.shell.elements]
+    area = 0.5 * np.linalg.norm(np.cross(corners[:, 2] - corners[:, 0], corners[:, 3] - corners[:, 1]), axis=1)
+    stored = ((solution.strain * solution.section_force).sum(axis=1) + (solution.curvature * solution.moment).sum(axis=1)
+              + (solution.shear_strain * solution.shear_force).sum(axis=1)) * area
+    let_go = tie_softening(solution)
+    rise = float(let_go.sum() / stored.sum()) if stored.sum() > 0.0 else 0.0
+    walls = sorted({str(w) for w in np.unique(model.wall_of) if let_go[model.wall_of == w].sum() >= CURVED_NAMES * let_go.sum() > 0.0})
+    passed = rise <= CURVED_MARK
+    said = f"{float(f'{100 * rise:.2g}'):g} %" if rise >= 0.0001 else "under 0.01 %"  # an estimate: two figures
+    says = (f"the walls' curvature leaves this answer's displacement within 1 % of a firm joint of rotations inside them ({said} estimated)"
+            if passed else
+            f"{_and(walls)} {'curves' if len(walls) == 1 else 'curve'} tightly for {'its' if len(walls) == 1 else 'their'} thickness, so how our "
+            f"shell joins rotations inside a curved wall may let this answer's displacement read about {said} larger than the part's: an "
+            "estimate from the walls' curvature, which the second solver's check measures")
+    return {"name": CURVED_CHECK, "passed": bool(passed), "rise": round(rise, 6), "mark": CURVED_MARK, "walls": walls, "says": says}
 
 
 def twin_not_run(why: str) -> dict:
