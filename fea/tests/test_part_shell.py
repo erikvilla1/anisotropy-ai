@@ -125,7 +125,9 @@ def test_a_strip_clamped_and_bent_by_a_force_at_its_end_deflects_as_the_engines_
     assert support["about_mm"] == pytest.approx([0.0, WIDTH / 2, 0.0])
     assert support["force_N"] == pytest.approx([0.0, 0.0, -force], abs=1e-12)
     assert support["moment_N_mm"] == pytest.approx([0.0, force * LENGTH, 0.0], abs=1e-8)  # from the solve's own moments: no roundoff
-    assert answer["mesh"] == {"elements": 160, "nodes": 205, "element_size_mm": 5.0, "element": ELEMENT, "element_size_from": "the request"}
+    # 20 mm wide, the strip is 4 elements of 5 mm across, narrower than 21: laid in 22 rows, 40 along (Section 20.10)
+    assert answer["mesh"] == {"elements": 880, "nodes": 943, "element_size_mm": 5.0, "element": ELEMENT, "element_size_from": "the request",
+                              "rows_across": {"W1": 22}}
 
 
 
@@ -190,7 +192,7 @@ def test_a_strip_pulled_along_its_length_stresses_every_ply_as_laminate_theory_a
     eps0, kappa = midplane_response(engine_laminate(angles), Loads(Nx=force / (WIDTH * 1e-3)))
     faces = solved.points
     middle = np.flatnonzero(np.abs(faces.place[:, 0] * 1e3 - LENGTH / 2) < size)
-    assert middle.size == 2 * len(angles) * 4 * 8  # both faces of every ply under each point of the eight elements across two rows
+    assert middle.size == 2 * len(angles) * 4 * 2 * 22  # both faces of every ply under each point of the 22 elements across two rows
     worst = 0.0
     for k in middle:
         angle = angles[faces.ply[k]]
@@ -452,9 +454,10 @@ def test_the_example_wing_on_our_shell_is_calculixs_on_the_same_mesh_and_balance
 @needs_gmsh
 @needs_ccx
 def test_a_wall_thick_for_a_shell_is_not_compared_with_the_second_solver(tmp_path):
-    """ADR-0182 amendment 7. A [0/90/0/90]s IM7/8552 plate clamped on its four edges under a pressure, 20 elements across: 100
+    """ADR-0182 amendment 7. A [0/90/0/90]s IM7/8552 plate clamped on its four edges under a pressure, 20 elements of the size across
+    and so laid 22 across (Section 20.10): 100
     thicknesses across it stores 2 % of its bending energy in shear through the thickness, and the second solver agrees with it (0.89 %
-    and 0.90 % measured); 10 across it stores 179 %, our shell bends 13.8 % more than the second solver's one brick through the laminate,
+    and 0.90 % measured); 10 across it stores 178 %, our shell bends 13.8 % more than the second solver's one brick through the laminate,
     and the twin says it is thick for a shell and compares nothing, so the difference is never read as a fault of the answer."""
     drawn, thickness, found = Drawn(tmp_path), len(CROSS_PLY) * PLY_MM, {}
     for across in (100, 10):
@@ -470,11 +473,30 @@ def test_a_wall_thick_for_a_shell_is_not_compared_with_the_second_solver(tmp_pat
     thick, twin, (path, mapped, stated) = found[10]
     assert thick.shear_share == pytest.approx(1.79, abs=0.02) and thick.wall_shear_shares == {"W1": thick.shear_share}
     assert twin["run"] is False and not twin["passed"] and twin["thick"] == ["W1"]
-    assert twin["says"] == ("a second solver could not check this answer: W1 is thick for a shell: the shear through its thickness stores 179 % "
+    assert twin["says"] == ("a second solver could not check this answer: W1 is thick for a shell: the shear through its thickness stores 178 % "
                             "of its bending energy, where the second solver's shell is stiffer through the thickness than the shell theory "
                             "this answer uses, so the two differ there by design")
     theirs = solve(path, mapped, stated, model=thick.model, shell="calculix")
     assert np.abs(thick.displacements).max() / np.abs(theirs.displacements).max() == pytest.approx(1.138, abs=0.005)
+
+
+@needs_gmsh
+def test_a_strip_laid_in_rows_is_counted_by_its_rows_across_where_the_mesh_check_reads_its_depth(tmp_path):
+    """A [0/90]s strip 120 by 40 mm, clamped at one end and pulled at the other, at 10 mm: 4 elements of the size across, so laid in 22
+    rows (Section 20.10). Its lowest strength ratio lies at a corner of the clamp, where the element nearest it is 1.8 mm across; the
+    widest circle there is 1.5 elements of the size deep, but 4 of its rows' length across, and the mesh check passes (counted in the
+    size, it named the strip too narrow there)."""
+    drawn = Drawn(tmp_path).write(lambda occ: occ.addRectangle(0, 0, 0, 120, 40), "strip.step")
+    mapped = read_part_map(drawn)
+    (wall,) = mapped["walls"]
+    ends = sorted(wall["edges"], key=lambda edge: edge["centre_mm"][0])
+    stated = setup([wall["id"]], [0, 90, 90, 0], clamped((wall["id"], ends[0]["id"])), pulled((1000.0, 0, 0), (wall["id"], ends[-1]["id"])))
+    solved = solve(drawn, mapped, stated, element_size_mm=10.0, shell="ours")
+    assert solved.answer["mesh"]["elements"] == 12 * 22 and solved.answer["mesh"]["rows_across"] == {wall["id"]: 22}
+    (lowest,) = solved.answer["walls"]
+    assert lowest["at_mm"][0] < 10.0 and min(lowest["at_mm"][1], 40.0 - lowest["at_mm"][1]) < 2.0  # beside the clamp, at its corner
+    assert part_solve.wall_depth(solved.model, wall["id"], lowest["at_mm"], 40.0) < 20.0  # under 2 elements of the size
+    assert next(check for check in solved.answer["checks"] if check["name"] == MESH_CHECK)["passed"]
 
 
 def open_box(occ, length=400.0, chord=150.0, depth=30.0) -> None:
@@ -518,12 +540,13 @@ def test_a_box_with_no_ribs_twisted_by_its_coupled_covers_racks_and_our_shell_la
         return float(tip(0.15) - tip(0.0)) / 0.15
 
     laid = solve(drawn, mapped, stated, shell="ours")
-    assert laid.model.laid_across == {role[name]: 22 for name in ("upper", "lower", "rear", "front")}
+    assert laid.model.laid_across == laid.answer["mesh"]["rows_across"] == {role[name]: 22 for name in ("upper", "lower", "rear", "front")}
     twin = solve(drawn, mapped, stated, shell="calculix")
     assert twin.model.laid_across == {} and len(twin.model.mesh.elements) < len(laid.model.mesh.elements)
     monkeypatch.setattr(part_solve, "ACROSS_OURS", 0)
     plain = solve(drawn, mapped, stated, shell="ours")
-    assert plain.model.laid_across == {} and len(plain.model.mesh.elements) == len(twin.model.mesh.elements)
+    assert plain.model.laid_across == {} and "rows_across" not in plain.answer["mesh"]
+    assert len(plain.model.mesh.elements) == len(twin.model.mesh.elements)
     assert -0.07 < twist(plain) / twist(twin) - 1 < -0.05
     assert -0.02 < twist(laid) / twist(twin) - 1 < 0.0
 

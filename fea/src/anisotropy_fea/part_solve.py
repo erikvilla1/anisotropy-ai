@@ -2002,11 +2002,20 @@ def wall_depth(model: PartModel, wall: str, at_mm, reach_mm: float) -> float:
     return float(min(2 * to_edge[holds].max(), reach_mm)) if holds.any() else 0.0
 
 
+def _element_across(model: PartModel, wall: str, at_mm) -> float:
+    """The shortest side, in mm, of a wall's element whose middle lies nearest `at_mm`: in a wall laid in rows (`_lay_across`) its
+    elements' length across the wall, which the mesh check counts a laid wall's depth in."""
+    corners = model.mesh.nodes[model.mesh.elements[np.flatnonzero(model.wall_of == wall), :4]] * 1e3  # (k, 4, 3) mm
+    nearest = corners[int(np.argmin(np.linalg.norm(corners.mean(axis=1) - np.asarray(at_mm, dtype=float), axis=1)))]
+    return float(np.linalg.norm(nearest - np.roll(nearest, -1, axis=0), axis=1).min())
+
+
 def small_features(model: PartModel, part_map: dict, walls_out: list[dict]) -> dict:
     """Whether the mesh is fine enough beside the part's small features to trust the stress there (ADR-0169 amendment 3): every hole
     with elements along its edge no longer than a round hole of its narrowest span takes (`ROUND_A_HOLE` round it), every curved wall
     with elements spanning no more than `TURN_A_CURVE_DEG` of its turn at its tightest radius, and every wall `FEWEST_ACROSS` elements
-    across or more, overall and where its lowest strength ratio lies (`wall_depth`, ADR-0182 amendment 6). The check names each feature
+    across or more, overall and where its lowest strength ratio lies (`wall_depth`, ADR-0182 amendment 6), a wall laid in rows across
+    its span counted in its rows and the length of its elements across (`_element_across`, amendment 9). The check names each feature
     that falls short, how many elements it has and how many it takes, and the walls whose strength ratio it leaves untrusted (`walls`),
     saying where a wall's lowest ratio lies beside it. A rule on the mesh alone: it holds for any part, and needs no answer to compare
     with."""
@@ -2039,7 +2048,8 @@ def small_features(model: PartModel, part_map: dict, walls_out: list[dict]) -> d
                               {"wall": wall["id"], "feature": "curve", "elements": round(per_turn, 2), "needed": needed, "beside_lowest": None}))
                 untrusted.append(wall["id"])
         narrowest = float(wall["size_mm"][1])
-        if narrowest / size < FEWEST_ACROSS:
+        rows = model.laid_across.get(wall["id"])  # a wall laid in rows across its span is that many elements across (ADR-0182 amendment 9)
+        if (rows or narrowest / size) < FEWEST_ACROSS:
             short.append((f"{wall['id']} is {narrowest / size:.2g} elements across its {narrowest:g} mm, and bending across a wall takes "
                           f"{FEWEST_ACROSS}", {"wall": wall["id"], "feature": "width", "elements": round(narrowest / size, 2),
                                                "needed": FEWEST_ACROSS, "beside_lowest": None}))
@@ -2047,11 +2057,12 @@ def small_features(model: PartModel, part_map: dict, walls_out: list[dict]) -> d
             continue
         at = lowest.get(wall["id"], {}).get("at_mm")
         if at is not None:
-            depth = wall_depth(model, wall["id"], at, 2 * FEWEST_ACROSS * size)
-            if round(depth / size, 2) < FEWEST_ACROSS:
-                short.append((f"{wall['id']} is {depth / size:.2g} elements across where its lowest strength ratio lies ({depth:.2g} mm), "
+            across = _element_across(model, wall["id"], at) if rows else size
+            depth = wall_depth(model, wall["id"], at, 2 * FEWEST_ACROSS * across)
+            if round(depth / across, 2) < FEWEST_ACROSS:
+                short.append((f"{wall['id']} is {depth / across:.2g} elements across where its lowest strength ratio lies ({depth:.2g} mm), "
                               f"and bending across a wall takes {FEWEST_ACROSS}",
-                              {"wall": wall["id"], "feature": "depth", "elements": round(depth / size, 2), "needed": FEWEST_ACROSS,
+                              {"wall": wall["id"], "feature": "depth", "elements": round(depth / across, 2), "needed": FEWEST_ACROSS,
                                "beside_lowest": True}))
                 untrusted.append(wall["id"])
     if not short:

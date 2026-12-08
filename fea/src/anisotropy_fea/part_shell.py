@@ -603,7 +603,8 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
         "schema": SCHEMA,
         "state": "solved",
         "mesh": {"elements": int(shell.element_count), "nodes": int(ours.corners), "element_size_mm": model.element_size_mm,
-                 "element": ELEMENT, "element_size_from": "the request" if model.size_rule is None else model.size_rule},
+                 "element": ELEMENT, "element_size_from": "the request" if model.size_rule is None else model.size_rule,
+                 **({"rows_across": dict(model.laid_across)} if model.laid_across else {})},  # each narrow wall's rows (ADR-0182 amendment 9)
         "displacement": {"largest_mm": _round(size_u[worst] / MM), "at_mm": _mm_point(mesh.nodes[worst]), "wall": str(model.wall_of[first]),
                          "vector_mm": _mm_point(u[worst])},
         "walls": walls_out,

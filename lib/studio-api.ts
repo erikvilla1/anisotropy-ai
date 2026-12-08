@@ -1567,8 +1567,10 @@ export type PartResultProbe = { id: string; name: string | null; wall: string; a
  * strength ratio with its ply, angle and mode, each support's force and moment, each load as applied, and the checks that it balances. */
 export type PartResult = {
   schema: string; state: string;
-  /** `digest` names the mesh the answer came from (ADR-0169 amendment 6): a repeat on another mesh can read a part in 100,000 apart. */
-  mesh: { elements: number; nodes: number; element_size_mm: number; element: string; element_size_from: string; digest?: string };
+  /** `digest` names the mesh the answer came from (ADR-0169 amendment 6): a repeat on another mesh can read a part in 100,000 apart.
+   * `rows_across`, on our shell, each narrow wall laid in rows across its narrowest span and its rows (ADR-0182 amendment 9). */
+  mesh: { elements: number; nodes: number; element_size_mm: number; element: string; element_size_from: string; digest?: string;
+    rows_across?: Record<string, number> };
   displacement: { largest_mm: number; at_mm: number[]; wall: string; vector_mm: number[] };
   walls: PartResultWall[];
   /** Why some plies have no strength ratio: their material states no strengths (ADR-0169 amendment 4); null when every ply has one. */
