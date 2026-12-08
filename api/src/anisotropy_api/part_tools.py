@@ -141,6 +141,18 @@ TOOLS: tuple[PartTool, ...] = (
         body={"file_base64": {"held": "file", "by": "part_id"}, "part_map": {"held": "map", "by": "part_id"}, "setup": {"from": "setup"}},
     ),
     PartTool(
+        name="study_part_mesh",
+        words="Start a mesh study of a part that read_part read, with a setup that checks ready, when the engineer asks whether its mesh "
+              "is fine enough or asks for a mesh or convergence study: the static check solved on three meshes, each finer everywhere "
+              "by 1.5, a run of minutes that answers a job_id to follow with part_job as a solve, and once done the finest mesh's answer "
+              "with its mesh_study: the lowest strength ratio and the largest displacement on each mesh, and whether each settled, is "
+              "not settling as at a singular point, or is not known.",
+        kind="starts_run", service="static_check", method="POST", route="/v1/part-solves",
+        input=_input(part_id=PART, setup=SETUP),
+        body={"file_base64": {"held": "file", "by": "part_id"}, "part_map": {"held": "map", "by": "part_id"}, "setup": {"from": "setup"},
+              "mesh_study": {"value": True}},
+    ),
+    PartTool(
         name="design_part_layup",
         words="Start a layup design of a part that read_part read, with a setup that checks ready: the lightest symmetric, balanced "
               "stack for each region that reaches the strength ratio stated within the most plies stated, solved again until it settles "
@@ -163,11 +175,13 @@ TOOLS: tuple[PartTool, ...] = (
     ),
     PartTool(
         name="part_job",
-        words="Follow a run that solve_part, design_part_layup or repair_part_wall started, by its kind and its job_id: queued or running "
+        words="Follow a run that solve_part, study_part_mesh, design_part_layup or repair_part_wall started, by its kind and its job_id: "
+              "queued or running "
               "with its stage, then done with its result, failed with the reason, or stopped with what to do.",
         kind="polls", service=None, method="GET", route="/v1/part-{kind}s/{job_id}",
         input=_input(kind={"type": "string", "enum": list(JOB_KINDS),
-                           "description": "solve for solve_part's run, design for design_part_layup's, repair for repair_part_wall's"},
+                           "description": "solve for solve_part's or study_part_mesh's run, design for design_part_layup's, "
+                                          "repair for repair_part_wall's"},
                      job_id={"type": "string", "pattern": JOB_ID, "description": "The job_id the run's start answered"}),
         body={},
     ),

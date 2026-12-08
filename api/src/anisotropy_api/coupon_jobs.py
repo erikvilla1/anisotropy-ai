@@ -712,16 +712,19 @@ class CouponJobs:
         return self._start_tool(actor, inputs, user_email, None)
 
     def start_part_solve(self, actor: str, inputs: dict, step: bytes, part_map: dict, setup: dict, element_size_mm: float | None = None,
-                         user_email: str | None = None) -> Job:
+                         user_email: str | None = None, mesh_study: bool = False) -> Job:
         """Start a part's solve (ADR-0170): `inputs` hold the kind and the receipt the run record keeps, never the file or what it
         solves; `step` is the STEP file, `part_map` and `setup` what the API's check found ready, `element_size_mm` the size asked for
-        (None: the solve's own). A job as a wing's check is one: refused while another runs here, within the per-user limits, and filed
-        for a solver with the queue. The file and the request go beside the row (`PART_INPUTS`), never in it."""
+        (None: the solve's own), `mesh_study` whether to solve it on three meshes and answer with the study (ADR-0189). A job as a wing's
+        check is one: refused while another runs here, within the per-user limits, and filed for a solver with the queue. The file and the
+        request go beside the row (`PART_INPUTS`), never in it."""
         if inputs.get("kind") != PART_SOLVE or any(key in inputs for key in ("part_map", "setup", "file", "file_base64")):
             raise ValueError("a part's solve starts from its kind and a receipt; the file and what it solves travel beside its row")
         request = {"step": PART_STEP, "part_map": part_map, "setup": setup}
         if element_size_mm is not None:
             request["element_size_mm"] = element_size_mm
+        if mesh_study:
+            request["mesh_study"] = True
         files = {PART_REQUEST: json.dumps(request, ensure_ascii=False, allow_nan=False).encode("utf-8"), PART_STEP: step}
         return self._start_tool(actor, inputs, user_email, None, files)
 

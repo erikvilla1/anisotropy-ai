@@ -83,7 +83,7 @@ def followed(call, kind: str, job_id: str, most: int = 10) -> list[dict]:
 
 def test_each_tool_of_the_list_is_registered_with_its_words_and_its_input_exactly_and_listing_asks_the_api_nothing(fake):
     tools = {tool.name: tool for tool in tools_of(build(Api("http://127.0.0.1:8000", transport=httpx.MockTransport(fake))))}
-    assert list(ENTRIES) == ["read_part", "check_part_setup", "read_part_model", "solve_part", "design_part_layup", "repair_part_wall", "part_job",
+    assert list(ENTRIES) == ["read_part", "check_part_setup", "read_part_model", "solve_part", "study_part_mesh", "design_part_layup", "repair_part_wall", "part_job",
                              "search_part_references"]
     for name, entry in ENTRIES.items():
         tool = tools[name]
@@ -110,7 +110,7 @@ def test_a_tool_added_to_the_list_is_a_tool_of_the_server_with_no_code_and_a_lis
     path = tmp_path / "list.json"
     path.write_text(json.dumps(grown), encoding="utf-8")
     names = [tool.name for tool in tools_of(build(Api("http://127.0.0.1:8000", transport=httpx.MockTransport(fake)), tools_path=path))]
-    assert names[:9] == [*ENTRIES, "part_job_again"]
+    assert names[:len(ENTRIES) + 1] == [*ENTRIES, "part_job_again"]
     grown["tools"][-1]["input"]["properties"]["job_id"]["format"] = "uuid"
     path.write_text(json.dumps(grown), encoding="utf-8")
     with pytest.raises(ValueError, match="format"):

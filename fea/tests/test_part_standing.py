@@ -286,7 +286,7 @@ def test_a_mesh_study_whose_numbers_settled_holds_and_one_whose_ratio_does_not_w
     ceiling reached: a warning that nothing is estimated."""
     settled = part_standing({**result(), "mesh_study": study(True)}, PLATE, CANTILEVER)
     line = next(c for c in settled["checks"] if c["name"] == "mesh study")
-    assert line["verdict"] == "pass" and line["says"] == ("a mesh study on 3 meshes: the lowest strength ratio settled and the largest "
+    assert line["verdict"] == "pass" and line["says"] == ("a mesh study on 3 meshes: the lowest strength ratio settled; the largest "
                                                           "displacement settled")
     assert settled["trusted"] and "a mesh study shows its numbers settled" in settled["opening"]
     singular = part_standing({**result(), "mesh_study": study(False, singular=True)}, PLATE, CANTILEVER)

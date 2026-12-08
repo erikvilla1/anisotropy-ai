@@ -4,7 +4,8 @@
  "records": [
   "ADR-0186",
   "ADR-0187",
-  "ADR-0188"
+  "ADR-0188",
+  "ADR-0189"
  ],
  "watches": [
   "fea/src/anisotropy_fea/part_reading.py",
@@ -15,7 +16,8 @@
   "api/specialists/fea/skills/singular-points.md",
   "api/specialists/fea/skills/enough-support.md",
   "api/specialists/fea/skills/how-a-load-arrives.md",
-  "scripts/make-fea-exam-fixtures.py"
+  "scripts/make-fea-exam-fixtures.py",
+  "fea/src/anisotropy_fea/part_mesh_study.py"
  ],
  "questions": [
   {
@@ -334,6 +336,52 @@
      "in rings of 64 elements round each hole",
      "\"coarse_beside\":[]",
      "\"one_size_everywhere\":false"
+    ]
+   }
+  },
+  {
+   "ask": "is the mesh fine enough to trust the strength ratio? check that it converges",
+   "kind": "yes-no",
+   "style": "plain",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "setup": "skin-panel-surface",
+   "route": "plan",
+   "mcp": {
+    "tool": "study_part_mesh",
+    "context": "part",
+    "args": {
+     "part_id": "example",
+     "setup": "example"
+    },
+    "says": [
+     "\"started\":true",
+     "\"kind\":\"solve\"",
+     "follow it with part_job"
+    ]
+   }
+  },
+  {
+   "ask": "has the mesh study settled?",
+   "kind": "yes-no",
+   "style": "plain",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "setup": "skin-panel-surface",
+   "route": "plan",
+   "mcp": {
+    "tool": "part_job",
+    "context": "part-job",
+    "started_by": "study_part_mesh",
+    "args": {
+     "kind": "solve",
+     "job_id": "example"
+    },
+    "says": [
+     "\"state\":\"done\"",
+     "\"name\":\"mesh study\"",
+     "is not settling: it keeps moving as a value at a singular point does",
+     "The largest displacement read 0.04847, 0.04848, 0.04848 and has settled"
     ]
    }
   }
