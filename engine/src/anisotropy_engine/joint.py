@@ -18,7 +18,8 @@ modulus, where it is stated, replaces the adherend's in that step.
 Each adhesive is answered under the load stated, and at its own elastic limit load when its shear strength is stated: the model
 is linear, so the shear stress and the forces at that load are those under any load scaled by the same factor. The answer
 gives, for each, the largest shear stress and its place, the shear stress at the stations (both ends of every step and the
-points that divide each step into `divisions` equal parts) and each adherend's force at every step boundary.
+points that divide each step into `divisions` equal parts), each adherend's force at every step boundary, and the shear stress at
+24 equal parts of every step to draw it by.
 
 The model is elastic: the adhesive only shears, uniformly through its thickness, and the adherends only stretch. Not covered:
 peel and the bending from the load path's offset, a yielding adhesive, the stress concentration at the bondline's ends through
@@ -40,6 +41,7 @@ TOP_KEYS = {"units", "adherends", "steps", "adhesives", "applied", "stations"}
 MAX_STEPS = 50
 MAX_ADHESIVES = 8
 MAX_DIVISIONS = 20
+CURVE_PARTS = 24  # the drawing's points: each step cut into this many equal parts, whatever stations are asked for
 
 
 def _table(data: object, name: str, keys: set[str], required: set[str]) -> dict:
@@ -128,24 +130,33 @@ class Joint:
             self.divisions = divisions
 
 
+def _along(lap: StepLap, scale: float, divisions: int, length: float, stress: float) -> list[dict]:
+    """The shear stress at both ends of every step and the points dividing each into `divisions` equal parts, a boundary between two
+    steps listed once (where the shear is continuous, ADR-0130)."""
+    places = []
+    for k, part in enumerate(lap.steps):
+        for i in range(0 if k == 0 else 1, divisions + 1):
+            x = -part.length_m / 2 + part.length_m * i / divisions
+            places.append({"x": float(lap.starts[k] + part.length_m * i / divisions) / length, "step": k + 1, "fraction": i / divisions,
+                           "shear": lap.shear(k, x) * scale / stress})
+    return places
+
+
 def _state(lap: StepLap, scale: float, divisions: int, system: dict) -> dict:
     """The joint under the lap's load times `scale`, in a unit system: the load, the largest shear stress and its place, the shear
-    stress at the stations and each adherend's force at every step boundary."""
+    stress at the stations, each adherend's force at every step boundary, and the shear stress at `CURVE_PARTS` equal parts of every
+    step (`curve`), for drawing it; the stations are the places reported."""
     force, stress, length = system["N"][0], system["stress"][0], system["length"][0]
     starts = lap.starts
     value, step, end = lap.peak_shear
-    stations = []
-    for k, part in enumerate(lap.steps):
-        for i in range(0 if k == 0 else 1, divisions + 1):  # a boundary between two steps is one place, listed once
-            x = -part.length_m / 2 + part.length_m * i / divisions
-            stations.append({"x": float(starts[k] + part.length_m * i / divisions) / length, "step": k + 1, "fraction": i / divisions,
-                             "shear": lap.shear(k, x) * scale / stress})
+    stations = _along(lap, scale, divisions, length, stress)
+    curve = [{"x": place["x"], "shear": place["shear"]} for place in _along(lap, scale, CURVE_PARTS, length, stress)]
     load = lap.load_n_per_m * scale
     boundaries = [{"x": float(starts[k]) / length, "load_in_force": (load - float(out) * scale) / force, "load_out_force": float(out) * scale / force}
                   for k, out in enumerate(lap.forces)]
     return {"load": load / force, "peak_shear": {"value": value * scale / stress, "step": step + 1, "end": end,
                                                  "x": float(starts[step] + (0 if end == "start" else lap.steps[step].length_m)) / length},
-            "stations": stations, "boundaries": boundaries}
+            "stations": stations, "boundaries": boundaries, "curve": curve}
 
 
 def joint_report(joint: Joint) -> dict:

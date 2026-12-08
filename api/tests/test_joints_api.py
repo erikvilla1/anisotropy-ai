@@ -146,7 +146,7 @@ def test_a_joint_is_recorded_by_its_table_and_headline_never_its_stations(record
     for recorded, given in zip(response["adhesives"], answer.json()["report"]["adhesives"]):
         assert recorded["peak_shear"] == given["at_load"]["peak_shear"]
         assert recorded["elastic_limit_load"] == pytest.approx(given["elastic_limit_load"])
-    assert "stations" not in json.dumps(response) and "boundaries" not in json.dumps(response), "never every station"
+    assert not {"stations", "boundaries", "curve"} & set(json.dumps(response).replace('"', " ").split()), "never every station"
     refused = recording.post(ENDPOINT, json={"joint": stated(applied={"load": 0})})
     run = recording.get(f"/v1/runs/{refused.headers['X-Anisotropy-Run-Id']}").json()
     assert run["status"] == "rejected" and run["error"].startswith("The load must not be zero")

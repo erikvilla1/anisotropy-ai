@@ -60,6 +60,9 @@ def test_the_forces_balance_and_the_shear_carries_the_force_from_one_adherend_to
     peak = state["peak_shear"]
     assert abs(peak["value"]) == pytest.approx(max(abs(s["shear"]) for s in stations), rel=1e-12)
     assert peak["x"] in [s["x"] for s in stations]
+    curve = state["curve"]  # the drawing's points: 24 parts of every step whatever stations were asked for, through every station of 1 in 4
+    assert len(curve) == 3 * 24 + 1 and curve[0]["x"] == 0 and curve[-1]["x"] == pytest.approx(45.0)
+    assert [c["shear"] for c in curve[::24]] == pytest.approx([s["shear"] for s in stations[::20]], rel=1e-12)
 
 
 def test_each_adhesive_is_answered_at_its_own_elastic_limit_and_one_without_a_load_is_answered_there_only():
