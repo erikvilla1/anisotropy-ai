@@ -297,6 +297,10 @@ test("the repair carried until it cannot hold the load, in the page's words: wha
   for (const text of [withPanel, pliesWords(gripped).panel]) assert.doesNotMatch(text, /\bstrength\b|failure load|ultimate|efficiency/i);
   assert.match(pliesModelWords(report), /^Carried as 6,322 eight-node plane elements held flat, none longer than 0\.361 mm \(a crack can soften in an element up to 0\.903 mm\), with the bond as 489 pairs of points, through 16 loads held and 1,071 solves, in 260 s\. /);
   assert.doesNotMatch(pliesModelWords(report), /anisotropy_fea|solver|moose|calculix/i); // the page names no tool (ADR-0091)
+  // holds ended with a closing crack passing between open and closed are counted (ADR-0141 amendment 4); none, or a run made before, adds nothing
+  assert.doesNotMatch(pliesModelWords(report), /closing/);
+  assert.match(pliesModelWords({ ...report, model: { ...report.model, flipped_holds: 2 } }), / 2 loads were held with a crack at the point of closing passing between open and closed, the damage growing in neither and the two alike within 1 %\.$/);
+  assert.match(pliesModelWords({ ...report, model: { ...report.model, flipped_holds: 1 } }), / One load was held with a crack/);
   for (const text of [words.headline, words.bracket, words.short, words.card, words.softens, words.gives, words.mesh, ...words.failed]) {
     assert.doesNotMatch(text.replace(CARRIES_IS_NOT_THE_STRENGTH, "").replace("Not the repair's strength.", ""), /strength of the repair|the repair fails|failure load|margin|passes|ultimate|\bstrength\b(?! and still)/i);
   }

@@ -422,6 +422,11 @@ class Damage:
     plies: tuple[np.ndarray, ...] | None
 
 
+# how near, as a share of the movement, the two states a crack flipping open and closed passes between must be for a hold to
+# end in them (`Holder.hold`)
+FLIP_TOLERANCE = 0.01
+
+
 @dataclass(frozen=True)
 class Held:
     """What became of a model under one load. `held` says whether the damage stopped growing with the model still
@@ -435,6 +440,8 @@ class Held:
     solves: int
     why: str  # "stopped" (the damage stopped growing), "parted" (the model came apart), "solves" (it was still growing at the limit)
     # or "time" (the caller's time came first: nothing is known of whether the model holds this load)
+    pulled: tuple | None = None  # each crack's way at the state it stopped in (`PlyDamage.pulled`), when the model has plies
+    flipped: bool = False  # it ended with a crack at the point of closing flipping open and closed, both states at rest
 
 
 class Holder:
@@ -454,6 +461,7 @@ class Holder:
         tied = model.tied if tied is None else np.setdiff1d(np.asarray(tied, dtype=int), model.fixed)
         self.free = np.setdiff1d(self.moving, tied[1:])
         self.solves = 0
+        self.flips = 0  # holds ended with a crack at the point of closing flipping open and closed (`hold`)
         # What the turns share. An element's stiffness matrix is its nine stiffnesses, each times a matrix of the element's
         # shape alone (kept, six of them: the stiffness is symmetric); and every entry's place in the model's matrix is
         # found once, the solids' and the bond's.
@@ -584,6 +592,7 @@ class Holder:
         model, plies = self.model, self.plies
         unit = model.unit_load
         bends = len(damage.plies) == 8  # a ply whose shear yields (ADR-0203): its plastic strain is a load of its own
+        before, rested, last = None, False, None  # the ways two turns back, whether the damage stopped growing last turn, its movement
         for turn in range(solves):
             answer = self._answer(damage, load, bent=True) if bends else load * self._answer(damage, load)
             movement = float(unit @ answer)
@@ -593,10 +602,20 @@ class Holder:
                 return Held(load, False, damage, answer, movement, turn + 1, "parted")
             now_open, now_pulled = self._ways(answer, load, damage)
             same = np.array_equal(now_open, self._open) and all(np.array_equal(a, b) for a, b in zip(now_pulled, self._pulled))
+            # a crack at the point of closing may open under one way and close under the other, turn after turn: where the
+            # ways come back to those of two turns before and the damage grows under neither, the slice rests under the load
+            back = before is not None and np.array_equal(now_open, before[0]) and all(np.array_equal(a, b) for a, b in zip(now_pulled, before[1]))
+            before = solved = (self._open, self._pulled)  # the ways this turn's answer was solved with
             self._open, self._pulled = now_open, now_pulled
             near = self._near(answer, load, damage)
-            if same and near <= 1 + self.tolerance:
-                return Held(load, True, damage, answer, movement, turn + 1, "stopped")
+            if near <= 1 + self.tolerance and same:
+                return Held(load, True, damage, answer, movement, turn + 1, "stopped", solved[1])
+            # the two states a flipping crack passes between are both a rest only where the damage grows under neither and the
+            # model's movement under the load is the same in both within FLIP_TOLERANCE; otherwise the hold turns on
+            if near <= 1 + self.tolerance and back and rested and abs(movement - last) <= FLIP_TOLERANCE * abs(movement):
+                self.flips += 1
+                return Held(load, True, damage, answer, movement, turn + 1, "stopped", solved[1], flipped=True)
+            rested, last = near <= 1 + self.tolerance, movement
             bond = damage.bond
             if len(model.weight):
                 law = model.law

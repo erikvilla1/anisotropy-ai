@@ -227,6 +227,36 @@ def test_a_hold_whose_time_has_come_says_time_and_finds_nothing() -> None:
     assert holder.hold(holder.onset_load * 0.5, holder.begin(), 50, time.perf_counter() + 3600.0).held
 
 
+def test_a_hold_whose_crack_flips_open_and_closed_with_nothing_growing_ends_held_and_is_counted(monkeypatch) -> None:
+    """A crack at the point of closing may open under one way and close under the other, turn after turn. Where the ways come
+    back to those of two turns before, the damage grows under neither and the movement is the same in both within
+    `FLIP_TOLERANCE`, the hold ends held, keeps the ways its answer was solved with, and the holder counts it; where the two
+    movements differ by more, it turns on until its turns run out."""
+    import anisotropy_fea.ply_damage as ply_damage
+
+    repair, _ = repair_from_dict(SMALL)
+    built = build_plies_model(repair, unrepaired=True)
+    first = Holder(built.model, tied=built.end)
+    load = 0.5 * first.onset_load
+    ways = Holder._ways
+
+    def flipping(self, displacement, factor, damage):  # one element's way turns over every turn, as a closing crack's does
+        opened, pulled = ways(self, displacement, factor, damage)
+        pulled = (pulled[0].copy(), pulled[1].copy())
+        pulled[1][0] = not self._pulled[1][0]
+        return opened, pulled
+
+    monkeypatch.setattr(Holder, "_ways", flipping)
+    holder = Holder(built.model, tied=built.end)
+    held = holder.hold(load, holder.begin(), 50)
+    assert held.held and held.flipped and held.why == "stopped" and held.solves == 2 and holder.flips == 1
+    assert held.pulled is not None and len(held.pulled) == 2
+    monkeypatch.setattr(ply_damage, "FLIP_TOLERANCE", -1.0)
+    holder = Holder(built.model, tied=built.end)
+    held = holder.hold(load, holder.begin(), 50)
+    assert not held.held and held.why == "solves" and holder.flips == 0
+
+
 def test_a_run_out_of_its_time_answers_with_the_largest_load_it_held(answer, monkeypatch) -> None:
     """ADR-0141 amendment 1. The load being tried when the time comes is dropped. Before any load the slice does not hold was
     found, the answer is a load it holds and no more; after, the bracket as far as it was closed. Before the first softening
@@ -630,10 +660,10 @@ def test_the_report_gives_the_repairs_load_and_modulus_as_shares_of_the_panels_w
 YIELD_ONLY = {"shear_yield": 30.0, "shear_hardening": 800.0, "shear_hardening_power": 0.5}
 
 
-def _held_states(repair, loads, tolerance=1e-5):
+def _held_states(repair, loads, tolerance=1e-5, hold=None):
     """The panel without its repair held at each load in turn, from the damage the last left: the model, the holder, and each
-    load's state (load, damage, displacement)."""
-    built = build_plies_model(repair, unrepaired=True)
+    load's state (load, damage, displacement). `hold="ends"` grips it at its ends, free to bend, as a repaired strip is."""
+    built = build_plies_model(repair, unrepaired=True, hold=hold)
     holder = Holder(built.model, tolerance=tolerance, tied=built.end)
     damage, states = holder.begin(), []
     for load in loads:
@@ -658,32 +688,50 @@ def _shear_of(strain: float) -> float:
 SMALL_G12 = repair_from_dict(SMALL)[0].parent_material.lamina.G12
 
 
-def test_a_strip_of_plies_at_45_degrees_alone_pulled_returns_the_plies_shear_law() -> None:
+def _strip(layup, hold):
+    """The small repair's laminate with the made-up yield law, held flat (`hold=None`), or a strip gripped at its ends."""
+    case = small(parent={"layup": layup, **YIELD_ONLY})
+    if hold == "ends":
+        case["patch"], case["panel"] = {"shape": "strip"}, {**case["panel"], "width": 26.0, "held": "ends"}
+    return repair_from_dict(case)[0]
+
+
+# Gripped at its ends, the strip is stiffened by its pull (ADR-0195), on its stretch as well as on its bending, as a
+# large-rotation solve is: what it reads departs from small-strain laminate theory by a part of the order of its strain.
+GRIPS = pytest.mark.parametrize("hold", [None, "ends"], ids=["held flat", "gripped at its ends"])
+
+
+@GRIPS
+def test_a_strip_of_plies_at_45_degrees_alone_pulled_returns_the_plies_shear_law(hold) -> None:
     """ADR-0141 amendment 4: a strip is free across its width station by station, and as its plies yield its width strain
     follows them. A [45/-45]s strip pulled is the standard test of a ply's shear: its plies' shear stress is half the stress
     along the strip, and their shear strain the strain along it less the strain across it. Its run returns the stated law,
-    the elastic line and then the yield's curve, within the hold's tolerance. Held at the width strain of the undamaged
+    the elastic line and then the yield's curve, within the hold's tolerance held flat, and within three times its shear strain
+    gripped at its ends (measured: about twice it). Held at the width strain of the undamaged
     laminate, as it was before, its plies read 0.37 of the law's shear strain at a shear stress of 184 MPa."""
-    repair = repair_from_dict(small(parent={"layup": [45, -45, -45, 45], **YIELD_ONLY}))[0]
-    built, holder, states = _held_states(repair, np.linspace(10e3, 80e3, 8))
+    repair = _strip([45, -45, -45, 45], hold)
+    built, holder, states = _held_states(repair, np.linspace(10e3, 80e3, 8), hold=hold)
     plies = built.plies
-    assert plies.follows_width
+    assert plies.follows_width and built.built.hold == (hold or "bottom")
     for load, damage, displacement in states:
         own = plies.own_strain(displacement, load, damage.plies, holder._pulled)
-        tau = load / repair.thickness_m / 2
-        assert np.abs(own[:, 5]).std() < 1e-9 * np.abs(own[:, 5]).mean()  # pulled evenly: every element alike
-        assert tau == pytest.approx(_shear_of(float(np.abs(own[:, 5]).mean())), rel=1e-4)
+        tau, shear = load / repair.thickness_m / 2, float(np.abs(own[:, 5]).mean())
+        # pulled evenly: every element alike (gripped, the stiffening's share at the grip's edge differs by a part in 10^4)
+        assert np.abs(own[:, 5]).std() < (1e-9 if hold is None else 1e-4) * shear
+        assert tau == pytest.approx(_shear_of(shear), rel=1e-4 if hold is None else 3 * shear)
     assert np.abs(damage.plies[5]).max() > 0.1 * np.abs(own[:, 5]).max()  # into the yield: more than a tenth of the strain is plastic
 
 
-def test_a_strip_of_plies_at_0_90_and_45_degrees_follows_laminate_theory_with_the_45s_secant_stiffness() -> None:
+@GRIPS
+def test_a_strip_of_plies_at_0_90_and_45_degrees_follows_laminate_theory_with_the_45s_secant_stiffness(hold) -> None:
     """Before any ply cracks, a [0/90/45/-45]s strip whose 45s yield strains along the load, and its 45s shear, as laminate
-    theory gives them with the 45s' shear modulus their secant one on the stated law at that strain, within a part in a million."""
+    theory gives them with the 45s' shear modulus their secant one on the stated law at that strain, within a part in a million
+    held flat; gripped at its ends, within one and a half times its strain (measured: 0.92 of it)."""
     from anisotropy_engine.laminate import Ply
     from anisotropy_engine.response import Loads, midplane_response
 
-    repair = repair_from_dict(small(parent={"layup": [0, 90, 45, -45, -45, 45, 90, 0], **YIELD_ONLY}))[0]
-    built, holder, states = _held_states(repair, np.linspace(450e3, 600e3, 4))
+    repair = _strip([0, 90, 45, -45, -45, 45, 90, 0], hold)
+    built, holder, states = _held_states(repair, np.linspace(450e3, 600e3, 4), hold=hold)
     plies, material = built.plies, repair.parent_material.lamina
     for load, damage, displacement in states:
         assert not any(np.any(crack > 0) for crack in plies.five(damage.plies))
@@ -693,6 +741,7 @@ def test_a_strip_of_plies_at_0_90_and_45_degrees_follows_laminate_theory_with_th
         laminate = [Ply(material=material.model_copy(update={"G12": secant}) if abs(angle) == 45 else material, angle_deg=angle,
                         thickness_m=repair.ply_thickness_m) for angle in repair.parent_angles]
         strain, _ = midplane_response(laminate, Loads(Nx=load))
-        assert float(own[plies.angle_deg == 0, 0].mean()) == pytest.approx(strain[0], rel=1e-6)
-        assert shear == pytest.approx(abs(strain[0] - strain[1]), rel=1e-6)
+        within = 1e-6 if hold is None else 1.5 * strain[0]
+        assert float(own[plies.angle_deg == 0, 0].mean()) == pytest.approx(strain[0], rel=within)
+        assert shear == pytest.approx(abs(strain[0] - strain[1]), rel=within)
     assert np.abs(damage.plies[5]).max() > 0  # the 45s have yielded
