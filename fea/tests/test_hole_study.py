@@ -576,3 +576,39 @@ def test_thin_and_thick_plies_give_the_same_answer_on_this_membrane_coupon(tmp_p
         (tmp_path / str(ply)).mkdir()
         answers.append(hs.answer_factor(case_spec(QUASI, 5.0, tmp_path / str(ply), ply=ply)))
     assert answers == pytest.approx([CASES["[45/0/-45/90]s, 5 mm hole"][2][(64, 12)]] * 2, rel=2e-6)
+
+
+@needs_gmsh
+def test_a_coupon_that_names_no_standard_carries_the_peak_stress_at_its_hole_on_the_full_run_and_the_preview(tmp_path):
+    """ADR-0030 amendment 14 as first built read the peak stress at the hole only where the coupon named a standard (`method_inputs`
+    carries the hole's diameter only then), so a coupon typed with no standard, as the form allows, was studied on that peak and the
+    page printed none: no "Peak stress at the hole" line and no value in its sentences (found by a benchmark run, 2026-12-08). The
+    public open-hole spec names no standard; with no criterion, the full run's fields (examples/build_model.py, as run_coupon.py runs it)
+    and the preview's (tools/studio_tool.py) both carry it, the same value."""
+    import subprocess
+
+    from anisotropy_fea.femodel import build_model
+    from anisotropy_fea.quality import element_quality
+    from anisotropy_fea.spec import load_spec
+    from anisotropy_fea.test_quantities import method_inputs
+
+    text = SPEC.read_text(encoding="utf-8").replace('fpf_criteria = ["max_stress", "tsai_hill", "tsai_wu"]', "fpf_criteria = []")
+    assert "fpf_criteria = []" in text and "test_method" not in text
+    path = tmp_path / "open-hole-no-standard.toml"
+    path.write_text(text, encoding="utf-8")
+    spec = load_spec(path)
+    assert method_inputs(spec) is None and spec.output.fpf_criteria == []
+    out = tmp_path / "kernel"
+    script = Path(__file__).parents[1] / "examples" / "build_model.py"
+    done = subprocess.run([sys.executable, str(script), str(path), "--out", str(out), "--drawings", "without"], capture_output=True)
+    assert done.returncode == 0, done.stderr.decode("utf-8", errors="replace")
+    summary = json.loads((out / f"{path.stem}-fields.json").read_text(encoding="utf-8"))["summary"]
+    edge = summary["hole_edge"]
+    assert summary["verdict"] is None and "test_method" not in summary and edge["value"] > 0
+    spec_dir = Path(__file__).parents[1] / "tools"
+    sys.path.insert(0, str(spec_dir))
+    import studio_tool  # noqa: E402
+
+    model = build_model(spec)
+    data, _ = studio_tool.solved(model, element_quality(model.mesh.xy, model.mesh.corners), {})
+    assert data["summary"]["hole_edge"]["value"] == pytest.approx(edge["value"], rel=1e-9)
