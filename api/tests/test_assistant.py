@@ -61,6 +61,15 @@ def test_the_guard_reads_every_number_as_written():
     assert True not in [v for v in fact_numbers(FACTS) if isinstance(v, bool)]
 
 
+def test_the_guard_reads_a_number_that_ends_a_sentence_and_both_ends_of_a_range():
+    """A full stop after a number ends the sentence, not the number: an invented number there was never read, so it passed the guard."""
+    assert numbers_in("The margin is 0.008.") == ["0.008"] and numbers_in("It is 12.") == ["12"] and numbers_in("It is 1.5e+06.") == ["1.5e+06"]
+    assert numbers_in("between 0.25-0.65 of the load") == ["0.25", "0.65"]
+    assert numbers_in("version 1.2.3, W1-W9, x-5, 12.5x") == []  # still no digits of a name, an id or a dotted version
+    guard = number_guard("The first ply fails at 0.8961 of the pull, a margin of 0.008.", FACTS)
+    assert not guard.ok and guard.offending == ("0.008",)
+
+
 @pytest.mark.parametrize("prose, ok, offending", [
     ("The top grip carries 16211 N; the first ply to fail is ply 2 (0 degrees) at element 337, at 0.8961 of the pull.", True, ()),
     ("The reaction is 1.62e+04 N and the index 1.116.", True, ()),

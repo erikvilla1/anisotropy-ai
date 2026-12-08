@@ -176,7 +176,11 @@ def shape_map(content: dict[str, Any], every: bool = False, checklist: dict[str,
     notes = ["The thickness is not a size here: it comes from the plies, or the material, set in FEA."]
     if "hole" in features:
         notes.append("The hole stays at the centre of the part: it moves with the length and the width.")
-    if template == "coupon":
+    if template == "coupon" and _text(form.get("test")).strip() in setup_tools.BENDING_TESTS:   # a strip on two supports has no grips (ADR-0089 amendment 10)
+        noses = "two loading noses push" if _text(form.get("test")).strip() == "four-point bending" else "the loading nose pushes"
+        notes.append(f"The strip rests on two supports a span apart and {noses} it down between them; the span is set in FEA, under Boundary "
+                     "conditions.")
+    elif template == "coupon":
         notes.append("A grip holds one tab length at each end of the coupon; the gauge section is what is left between them.")
     reading: dict[str, Any] = {
         "template": template, "test": _text(form.get("test")).strip() or None, "units": {"system": units_of(form), "length": labels["length"]},

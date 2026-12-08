@@ -78,7 +78,8 @@ SETUP = {"type": "object", "description": (
     "\"loads\": [{\"id\": \"L1\", \"is\": \"edge force\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E2\"}], \"force_N\": [x, y, z], the "
     "total in newtons spread along the edges} or {\"id\": \"L2\", \"is\": \"point force\", \"wall\": \"W1\", \"at_mm\": [x, y, z], a "
     "point of that wall, \"force_N\": [x, y, z]} or {\"id\": \"L3\", \"is\": \"pressure\", \"on\": [\"W2\"], \"pressure_kPa\": the "
-    "pressure in kilopascals, \"pushes_on\": \"side_a\" or \"side_b\"}], \"probes\": [{\"id\": \"P1\", \"wall\": \"W2\", \"at_mm\": "
+    "pressure in kilopascals, \"pushes_on\": \"side_a\" or \"side_b\", and \"distribution\": \"sine\" only for a pressure the "
+    "engineer says varies as a sine over flat walls in one plane, the value at their middle}], \"probes\": [{\"id\": \"P1\", \"wall\": \"W2\", \"at_mm\": "
     "[x, y, z], \"name\": optional}] only when the engineer asks how far points move, and \"criterion\": max_stress, max_strain, "
     "tsai_hill or tsai_wu only when the engineer names one (maximum stress without it)}. Every wall is in one region; a setup that "
     "check_part_setup or a run answered is passed back as it came")}
