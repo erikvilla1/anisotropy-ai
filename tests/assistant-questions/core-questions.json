@@ -345,17 +345,18 @@
       "solved": true,
       "answer": {
         "kind": "answer",
+        "heading": "W2 (Lower skin) fails first: ply 4 (90°)",
         "says": [
-          "Lower skin",
-          "ply 4",
-          "110.8"
+          "16.9",
+          "transverse tension",
+          "maximum stress",
+          "(110.8, 1.76, −15.46) mm"
         ],
         "never": [
           "Yes"
         ],
         "marks": true
-      },
-      "gap": "1: answered Yes or No, the wall and the ply named but not the point the lowest ratio is at, which the result holds, and nothing is marked on the part"
+      }
     },
     {
       "ask": "which failure criterion governs and what is its value there?",
@@ -368,12 +369,13 @@
       "solved": true,
       "answer": {
         "kind": "answer",
+        "heading": "Maximum stress: strength ratio 16.9, on W2",
         "says": [
-          "maximum stress",
-          "16.9"
-        ]
-      },
-      "gap": "1: not answered from the result: the criterion and the lowest ratio are held but no reading of the question takes them"
+          "ply 4 (90°)",
+          "(110.8, 1.76, −15.46) mm"
+        ],
+        "marks": true
+      }
     },
     {
       "ask": "where is the max stress and how big is it?",
@@ -392,7 +394,7 @@
         ],
         "marks": true
       },
-      "gap": "1: not answered: a part's result holds no ply stress but at the points read (needs each wall's largest ply stresses stored)"
+      "gap": "1: not answered: a part's result holds no ply stress but at the points read (needs each wall's largest ply stresses stored); it names where a ply's stress is nearest its strength instead"
     },
     {
       "ask": "what is the margin and what load fails it?",
@@ -405,12 +407,14 @@
       "solved": true,
       "answer": {
         "kind": "answer",
+        "heading": "First ply failure at 16.9 × every applied load",
         "says": [
-          "16.9 × every applied load",
+          "No margin of safety is worked out here",
           "7,153 N"
-        ]
+        ],
+        "marks": true
       },
-      "gap": "1: the lowest strength ratio is given but not the load it fails at, the applied loads times it"
+      "gap": "1: the load it fails at is said as 16.9 times every applied load, not in newtons: the result holds no load at failure yet"
     },
     {
       "ask": "does the part hold?",
@@ -441,15 +445,34 @@
       "solved": true,
       "answer": {
         "kind": "answer",
+        "heading": "W1 (Skin panel) fails first: ply 7 (90°)",
         "says": [
-          "ply 7"
+          "9.44"
         ],
         "never": [
           "Yes"
         ],
         "marks": true
+      }
+    },
+    {
+      "ask": "what is the tsai-wu there?",
+      "kind": "value",
+      "style": "jargon",
+      "page": "part",
+      "route": "plan",
+      "part": "product-wing",
+      "setup": "product-wing",
+      "solved": true,
+      "answer": {
+        "kind": "answer",
+        "heading": "Not by Tsai-Wu: this result is by maximum stress",
+        "says": [
+          "f12*",
+          "16.9"
+        ]
       },
-      "gap": "1: answered Yes or No, and the point the lowest ratio is at is neither said nor marked"
+      "source": "the founder's words, 2026-12-08: \"what is the tsai wu\""
     }
   ]
 }
