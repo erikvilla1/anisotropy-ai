@@ -1,5 +1,7 @@
 """A repair carried until its plies and its bond cannot hold the load (ADR-0141): the element a crack can soften in, what
-the run refuses, the answer's own check, and the same run with the plies kept whole, which must give ADR-0140's loads."""
+the run refuses, the answer's own check, and the same run with the plies kept whole, which must give ADR-0140's loads. And
+a patch whose plies may part from each other (ADR-0200): held strongly together it is the same run, and held weakly its
+plies part first and the run says where."""
 
 from __future__ import annotations
 
@@ -334,13 +336,13 @@ def test_the_example_repair_carries_less_once_its_plies_may_damage(answer) -> No
     assert any("cracked along the fibres" in line for line in what_failed(answer))
 
 
-def _seen(state, what: str, woven: np.ndarray) -> np.ndarray:
+def _seen(state, what: str, woven: np.ndarray, own: np.ndarray) -> np.ndarray:
     """Where a state shows a first of the order (ADR-0141 amendment 2); `woven` marks the elements of a woven ply, whose crack
-    between warp and weft is "shear" (ADR-0197)."""
-    if what == "bond_softens":
-        return state.bond > 0
-    if what == "bond_parts":
-        return state.bond >= 1
+    between warp and weft is "shear" (ADR-0197), and `own` the pairs that are the bond's, the rest being between the patch's
+    plies (ADR-0200)."""
+    if what in ("bond_softens", "bond_parts", "delamination_softens", "delamination_parts"):
+        damage = state.bond[own if what.startswith("bond") else ~own]
+        return damage >= 1 if what.endswith("parts") else damage > 0
     return state.crack(what, woven) > 0
 
 
@@ -348,18 +350,18 @@ def _check_order(answer) -> list[dict]:
     """The order's own rules: the first softening at its own load and place, then each first at the load held at which it is
     first seen, after the load held before (or the onset), where it is worst; each at most once, the loads rising."""
     order, levels, built = failure_order(answer), answer.levels, answer.built
-    woven = built.plies.woven
+    woven, own = built.plies.woven, built.built.bond
     assert order[0]["what"] == answer.onset_event and order[0]["load"] == answer.onset and order[0]["after"] is None
     assert len({event["what"] for event in order}) == len(order) and all(event["what"] in EVENTS for event in order)
     assert [event["load"] for event in order] == sorted(event["load"] for event in order)
     for event in order[1:]:
         index = next(i for i, state in enumerate(levels) if state.load == event["load"])
-        assert _seen(levels[index], event["what"], woven).any() and not any(_seen(state, event["what"], woven).any() for state in levels[:index])
+        assert _seen(levels[index], event["what"], woven, own).any() and not any(_seen(state, event["what"], woven, own).any() for state in levels[:index])
         assert event["after"] == max(levels[index - 1].load, answer.onset) < event["load"]
         if event["what"] in CRACKS:
             assert event["place"] == built.place(int(np.argmax(levels[index].crack(event["what"], woven))))
     missing = [what for what in EVENTS if what not in {event["what"] for event in order}]
-    assert not any(_seen(state, what, woven).any() for state in levels for what in missing if what != answer.onset_event)
+    assert not any(_seen(state, what, woven, own).any() for state in levels for what in missing if what != answer.onset_event)
     return order
 
 
@@ -420,3 +422,64 @@ def test_a_pockets_resin_carries_load_through_the_whole_run_and_never_cracks() -
             assert not state.crack(crack, built.plies.woven)[resin].any(), crack
     assert any(state.crack(crack, built.plies.woven)[~resin].any() for crack in CRACKS for state in (answer.held,))
     assert failed_table(answer)["elements"] == int((~resin).sum()) and answer.equilibrium_error < 1e-6
+
+
+# ---------------------------------------------------------------- the patch's plies parting (ADR-0200)
+
+COVERED = {**SMALL, "cover": {"layup": [0], "overlap": 5.0}}
+WEAKLY = {"between": "plies", "peel_stiffness": 1e6, "shear_stiffness": 1e6, "peel_strength": 20.0, "shear_strength": 30.0, "peel_energy": 0.2,
+          "shear_energy": 0.5}
+
+
+def test_held_strongly_together_the_patchs_plies_give_the_run_without_them() -> None:
+    """Plies that may part, on a law far stiffer and stronger than anything else in the slice, are one solid again: the run
+    holds the same loads and fails in the same order as the run of the plies cured together. Its pairs are the only change."""
+    plain = run_plies(repair_from_dict(COVERED)[0])
+    strong = {"between": "plies", "peel_stiffness": 1e8, "shear_stiffness": 1e8, "peel_strength": 1e4, "shear_strength": 1e4,
+              "peel_energy": 1e3, "shear_energy": 1e3}
+    held = run_plies(repair_from_dict({**COVERED, "delamination": strong})[0])
+    assert held.load == pytest.approx(plain.load, rel=1e-3) and held.not_held == pytest.approx(plain.not_held, rel=1e-3)
+    assert [(event["what"], pytest.approx(event["load"], rel=1e-3)) for event in failure_order(held)] == [
+        (event["what"], event["load"]) for event in failure_order(plain)]
+    assert held.built.built.bond_length_m == pytest.approx(plain.built.built.bond_length_m, rel=1e-12)
+    assert len(held.built.model.weight) > len(plain.built.model.weight) and not plain.built.built.interfaces
+    assert held.held.plies_softening_m == held.held.plies_parted_m == 0.0
+
+
+@pytest.fixture(scope="module")
+def parting():
+    repair, _ = repair_from_dict({**COVERED, "delamination": WEAKLY})
+    return run_plies(repair)
+
+
+def test_held_weakly_together_the_patchs_plies_part_first_and_the_run_says_where(parting) -> None:
+    """On a weak law the patch's plies soften from each other before the bond does: the run's first softening is theirs,
+    placed on the length between the two plies, and what had failed says how much of that length."""
+    built = parting.built.built
+    assert [stretch.name for stretch in built.interfaces] == ["Between patch plies 1 and 2", "Between patch ply 2 and cover ply 1"]
+    assert parting.onset_event == "delamination_softens" and parting.onset_crack == "delamination"
+    assert parting.onset_words.startswith("the patch's plies parting, between ")
+    order = _check_order(parting)
+    assert order[0]["what"] == "delamination_softens" and order[0]["place"]["part"] in {stretch.name for stretch in built.interfaces}
+    assert order[0]["place"]["step"] is None and 0 <= order[0]["place"]["r"] <= max(built.pair_r_m[stretch.pairs].max() for stretch in built.interfaces)
+    assert any(event["what"] == "bond_softens" for event in order[1:])
+    assert parting.held.plies_softening_m + parting.held.plies_parted_m > 0
+    table = failed_table(parting)
+    assert table["delamination"]["length"] == pytest.approx(built.interface_length_m) and table["bond"]["length"] == pytest.approx(built.bond_length_m)
+    assert any("between the patch's plies" in line for line in what_failed(parting))
+    assert parting.equilibrium_error < 1e-3
+
+
+def test_the_report_of_plies_that_may_part_gives_their_length_and_their_state_in_the_files_units(parting, answer) -> None:
+    report = plies_report(parting, "mm-MPa")
+    built = parting.built.built
+    assert report["model"]["interface_length"] == pytest.approx(built.interface_length_m * 1e3)
+    assert report["model"]["bond_length"] == pytest.approx(built.bond_length_m * 1e3)
+    assert report["at_held"]["delamination"]["length"] == pytest.approx(built.interface_length_m * 1e3)
+    assert all("delamination_parted" in level and "delamination_softening" in level for level in report["levels"])
+    assert report["onset"]["crack"] == "delamination" and report["order"][0]["what"] == "delamination_softens"
+    plain = plies_report(answer, "mm-MPa")  # a repair whose plies may not part says nothing of it
+    assert "interface_length" not in plain["model"] and "delamination" not in plain["at_held"]
+    assert not any(key.startswith("delamination") for level in plain["levels"] for key in level)
+    assert "delamination_softens" in EVENTS and "delamination_parts" in EVENTS
+    json.dumps(report)

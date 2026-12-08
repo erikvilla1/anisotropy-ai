@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import {
   ADHESIVE_FIELDS, type MaterialTable, bondNeedsWords, bondWords, COVER_FIELDS, ENERGY_FIELDS, isWoven, THROUGH_FIELDS, WEAVES, withWeave, WOVEN_ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_PATCH_FIELDS, EXTERNAL_REPAIR, FLUSH_PATCH_FIELD, kindOf, layupText,
-  materialMode, needsWords, POCKET_FIELDS, POCKET_FILLS, pocketFill, withPocket, GAUGE_FACES, GAUGE_FIELD, PANEL_FIELDS, PANEL_HOLDS, panelGauge, panelHeld, PART_WORDS, pliesFinerLine, pliesLine, pliesNeedsWords, REPAIR_KINDS, REPAIR_MATERIALS, REPAIR_UNIT_LABELS, REPAIR_UNIT_WORDS, repairFileName, repairToml, shown,
+  DELAMINATION_FIELDS, DELAMINATION_PLACES, delaminationPlace, withDelamination, materialMode, needsWords, POCKET_FIELDS, POCKET_FILLS, pocketFill, withPocket, GAUGE_FACES, GAUGE_FIELD, PANEL_FIELDS, PANEL_HOLDS, panelGauge, panelHeld, PART_WORDS, pliesFinerLine, pliesLine, pliesNeedsWords, REPAIR_KINDS, REPAIR_MATERIALS, REPAIR_UNIT_LABELS, REPAIR_UNIT_WORDS, repairFileName, repairToml, shown,
   STRENGTH_FIELDS, TYPED_MATERIAL_FIELDS, stepLengths, unitsOf, unitText, valueAt, withLaminateMaterial, withLibraryMaterial, withTypedMaterial,
   type RegionKind, type RepairField, type RepairKind, type RepairShape, type RepairUnitKind, type RepairValue,
 } from "@/lib/repair";
@@ -428,6 +428,27 @@ function PocketFields() {
   );
 }
 
+/** Where the patch's plies may part from each other when the repair is carried until it cannot hold the load (ADR-0200), and the law
+ * between them, stated in full. */
+function DelaminationFields() {
+  const { repair, replace } = useRepair();
+  const between = delaminationPlace(repair);
+  return (
+    <>
+      <div className="studio-field wing-field">
+        <label htmlFor="repair-delamination">Plies may part from each other</label>
+        <select id="repair-delamination" value={between}
+          onChange={(e) => replace(withDelamination(repair, e.target.value === "plies" ? "plies" : e.target.value === "groups" ? "groups" : "none"))}
+          data-testid="repair-delamination">
+          {DELAMINATION_PLACES.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
+        </select>
+        <span className="studio-hint">{DELAMINATION_PLACES.find((d) => d.id === between)?.detail}</span>
+      </div>
+      {between !== "none" ? <Fields fields={DELAMINATION_FIELDS} /> : null}
+    </>
+  );
+}
+
 /** The model tree of the repair's page (ADR-0135): the repair file's tables as steps, in the order a repair is described. */
 export function RepairRail() {
   const { repair } = useRepair();
@@ -454,6 +475,7 @@ export function RepairRail() {
         ) : <RepairNumber field={FLUSH_PATCH_FIELD} />}
         <MaterialFields table="patch" />
         {kind === "flush" ? <PocketFields /> : null}
+        <DelaminationFields />
         {kind === "flush" && patchMode !== "laminate" ? <p className="studio-hint">A flush patch&apos;s plies must be as thick as the laminate&apos;s: each group fills the step cut for it.</p> : null}
       </StepPanel>
       {kind === "flush" ? (

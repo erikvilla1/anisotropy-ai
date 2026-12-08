@@ -5,7 +5,7 @@ import {
   ADHESIVE_FIELDS, answerWords, bondModelWords, bondNeedsWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, DAMAGE_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_REPAIR, inSentence, kindOf, layupText, LET_GO_IS_NOT_THE_STRENGTH, LIMITS, materialMode, modelWords, needsWords, NOT_THE_STRENGTH, peakPlace, PLIES_NO_ANSWER, pliesFinerLine, pliesLine,
   pliesModelWords, pliesNeedsWords, pliesProgress, pliesWords, plyBefore, plyName,
   REPAIR_MATERIALS, REPAIR_UNIT_LABELS, repairFileName, repairVerdict, repairToml, sameRepair, sentence, sliceWords, statedGroups, stepLengths, twoAnswersDiffer, unitsOf, valueAt, withKind, withKindKept, withLaminateMaterial, withLibraryMaterial,
-  withTypedMaterial, withValue, WHY_TWO_ANSWERS, PANEL_HOLDS, panelHeld, GAUGE_FACES, GAUGE_FIELD, gaugeWords, isWoven, orderWords, overStrip, panelGauge, withWeave, WOVEN_ENERGY_FIELDS, pocketFill, withPocket, POCKET_FIELDS, PART_WORDS, type PliesEvent, type RepairAnswer, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve,
+  withTypedMaterial, withValue, WHY_TWO_ANSWERS, PANEL_HOLDS, panelHeld, GAUGE_FACES, GAUGE_FIELD, gaugeWords, isWoven, orderWords, overStrip, panelGauge, withWeave, WOVEN_ENERGY_FIELDS, pocketFill, withPocket, POCKET_FIELDS, PART_WORDS, DELAMINATION_FIELDS, DELAMINATION_PLACES, delaminationPlace, withDelamination, type PliesEvent, type RepairAnswer, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve,
 } from "../lib/repair";
 
 // The repair page's own words and its repair file (ADR-0135). Every number comes from the engine or the solver, in the answers
@@ -216,7 +216,7 @@ test("two descriptions are the same repair value for value, and the limits are s
   assert.ok(!sameRepair(EXAMPLE_REPAIR, withValue(EXAMPLE_REPAIR, "applied.load", 120)));
   assert.ok(!sameRepair(null, EXAMPLE_REPAIR));
   assert.equal(LIMITS.length, 7);
-  assert.ok(LIMITS.some((line) => /Plies parting from each other and crushing across the fibres are not followed/.test(line) && /the load it carries in this model is not the repair's strength/.test(line)));
+  assert.ok(LIMITS.some((line) => /the laminate's own plies never do; crushing across the fibres is not followed/.test(line) && /the load it carries in this model is not the repair's strength/.test(line)));
   assert.ok(LIMITS.some((line) => /not where the repair fails/.test(line)));
   assert.ok(LIMITS.some((line) => /the load at which the bond lets go is not the repair's strength/.test(line)));
 });
@@ -403,6 +403,48 @@ test("the deepest step is filled with patch plies unless a resin is stated, by i
   assert.equal(statedGroups({ ...stated, pocket: { fill: "resin", name: "An epoxy" } }).find((g) => g.title === "Deepest step")!.rows[0][1], "An epoxy (resin)");
   assert.equal(statedGroups(EXAMPLE_REPAIR).find((g) => g.title === "Deepest step"), undefined);
   assert.equal(PART_WORDS.resin, "Resin in the pocket");
+});
+
+test("the patch's plies may part from each other where the repair says, by a law stated in full, and the run's words say where and how much (ADR-0200)", () => {
+  assert.equal(delaminationPlace(EXAMPLE_REPAIR), "none");
+  assert.deepEqual(DELAMINATION_PLACES.map((d) => d.id), ["none", "plies", "groups"]);
+  const parting = withDelamination(EXAMPLE_REPAIR, "plies");
+  assert.equal(delaminationPlace(parting), "plies");
+  assert.deepEqual(parting.delamination, { between: "plies" }); // no value of the law is guessed: the engine asks for the ones left out
+  assert.deepEqual(Object.keys(parting).slice(Object.keys(parting).indexOf("adhesive")), ["adhesive", "delamination", "panel", "applied"]);
+  assert.deepEqual(DELAMINATION_FIELDS.map((f) => f.path.split(".")[1]), ["peel_stiffness", "shear_stiffness", "peel_strength", "shear_strength", "peel_energy", "shear_energy"]);
+  assert.equal(REPAIR_UNIT_LABELS["mm-MPa"].stiffness, "MPa/mm");
+  assert.equal(REPAIR_UNIT_LABELS.US.stiffness, "ksi/in");
+  let stated = withDelamination(parting, "groups");
+  for (const [key, value] of [["peel_stiffness", 1e6], ["shear_stiffness", 1e6], ["peel_strength", 60], ["shear_strength", 90], ["peel_energy", 0.3], ["shear_energy", 1]] as const) {
+    stated = withValue(stated, `delamination.${key}`, value);
+  }
+  assert.match(repairToml(stated), /\n\[delamination\]\nbetween = "groups"\npeel_stiffness = 1000000\n/);
+  assert.deepEqual(withDelamination(stated, "plies").delamination, { ...(stated.delamination as object), between: "plies" }, "changed again, it keeps the law");
+  assert.deepEqual(withDelamination(stated, "none"), EXAMPLE_REPAIR);
+  const group = statedGroups(stated).find((g) => g.title === "Plies parting");
+  assert.ok(group && group.rows[0][0] === "Between" && group.rows[0][1] === "Between groups of plies" && group.rows.length === 7);
+  assert.deepEqual(group!.rows.slice(1).map(([, value]) => value.split(" ").at(-1)), ["MPa/mm", "MPa/mm", "MPa", "MPa", "N/mm", "N/mm"]);
+  assert.equal(statedGroups(EXAMPLE_REPAIR).find((g) => g.title === "Plies parting"), undefined);
+  // the run's words: the plies parting first, what had parted, and the order
+  const report = PLIES.report!;
+  const first = { ...report, onset: { load: 78.89, what: "the patch's plies parting, between patch plies 3 and 4", crack: "delamination" as const, place: null } };
+  assert.equal(pliesWords(first).softens, "The first softening is at 78.89 N/mm: the patch's plies parting, between patch plies 3 and 4.");
+  const line = (v: ReturnType<typeof repairVerdict>) => `${v.lead} ${v.text}${v.value ?? ""}${v.after}`;
+  assert.equal(line(repairVerdict(ANSWER.report, { plies: first })), "Past its first limit at 100 N/mm. The patch's plies start to part from each other first, at 78.89 N/mm.");
+  const at = { ...report.at_held, plies: [], bond: { ...report.at_held.bond, parted: 0 }, delamination: { softening: 1.89, parted: 4.87, length: 124.6 } };
+  const words = pliesWords({ ...report, at_held: at });
+  assert.ok(words.failed.includes("Of the 124.6 mm along which the patch's plies lie one on another, 4.87 mm has parted and 1.89 mm is past its strength and still holding."));
+  assert.equal(words.gives, "What gives is the plies: no part of the bond has parted at that load.");
+  assert.equal(pliesWords({ ...report, at_held: { ...at, delamination: { softening: 0, parted: 0, length: 124.6 } } }).failed.some((f) => /lie one on another/.test(f)), false);
+  assert.deepEqual(orderWords({ ...report, order: [
+    { what: "delamination_softens", load: 78.89, after: null, place: { part: "Between patch plies 3 and 4", step: null, r: 37.4 } },
+    { what: "delamination_parts", load: 848.1, after: 737.5, place: { part: "Between patch plies 3 and 4", step: null, r: 37.32 } },
+  ] }).slice(0, 2), [
+    "At 78.89 N/mm, the patch's plies first soften between two of them, 37.4 mm from the middle (between patch plies 3 and 4).",
+    "Between 737.5 and 848.1 N/mm, the patch's plies first part from each other, 37.32 mm from the middle (between patch plies 3 and 4).",
+  ]);
+  assert.equal(inSentence("Between patch ply 4 and cover ply 1"), "between patch ply 4 and cover ply 1");
 });
 
 test("a ply run is a job: one line while it is under way, when it ends without an answer, when the repair has changed, and when it is done (ADR-0141 amendment 1)", () => {

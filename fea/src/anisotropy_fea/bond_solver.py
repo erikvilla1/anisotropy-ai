@@ -94,6 +94,62 @@ class BondLaw:
         return np.where(opening > 0, (1 - d) * kn * opening, kn * opening), (1 - d) * ks * slip, d
 
 
+@dataclass(frozen=True)
+class PairLaws:
+    """A law for each pair (ADR-0200): `BondLaw`'s six numbers as arrays, one value a pair, so that one model may hold a bond
+    and the plies that may part beside it, each on its own law. Made from a few laws and which of them each pair follows
+    (`of`); it answers as `BondLaw` does, pair by pair."""
+
+    peel_stiffness: np.ndarray
+    shear_stiffness: np.ndarray
+    peel_strength: np.ndarray
+    shear_strength: np.ndarray
+    peel_energy: np.ndarray
+    shear_energy: np.ndarray
+
+    @classmethod
+    def of(cls, laws, which) -> PairLaws:
+        """Each pair the law `laws[which[pair]]`."""
+        laws, which = list(laws), np.asarray(which, dtype=int)
+        if not laws or any(not isinstance(law, BondLaw) for law in laws):
+            raise BondError("A law for each pair is made from one or more bond laws")
+        if np.any(which < 0) or np.any(which >= len(laws)):
+            raise BondError("Every pair must follow one of the laws given")
+        names = ("peel_stiffness", "shear_stiffness", "peel_strength", "shear_strength", "peel_energy", "shear_energy")
+        return cls(*(np.array([getattr(law, name) for law in laws], dtype=float)[which] for name in names))
+
+    def __len__(self) -> int:
+        return len(self.peel_stiffness)
+
+    @property
+    def onset_opening(self) -> np.ndarray:
+        return self.peel_strength / self.peel_stiffness
+
+    @property
+    def onset_slip(self) -> np.ndarray:
+        return self.shear_strength / self.shear_stiffness
+
+    @property
+    def final_opening(self) -> np.ndarray:
+        return 2 * self.peel_energy / self.peel_strength
+
+    @property
+    def final_slip(self) -> np.ndarray:
+        return 2 * self.shear_energy / self.shear_strength
+
+    def index(self, opening: np.ndarray, slip: np.ndarray) -> np.ndarray:
+        """How near each undamaged pair is to onset, as `BondLaw.index`."""
+        return np.sqrt((self.peel_stiffness * np.maximum(opening, 0.0) / self.peel_strength) ** 2
+                       + (self.shear_stiffness * slip / self.shear_strength) ** 2)
+
+    def traction(self, opening: np.ndarray, slip: np.ndarray, damage: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Each pair's peel and shear stress and its damage after this state, as `BondLaw.traction`."""
+        opening, slip = np.asarray(opening, dtype=float), np.asarray(slip, dtype=float)
+        kn, ks = self.peel_stiffness, self.shear_stiffness
+        d = softening(kn, ks, self.peel_strength, self.shear_strength, self.peel_energy, self.shear_energy, opening, slip, damage)
+        return np.where(opening > 0, (1 - d) * kn * opening, kn * opening), (1 - d) * ks * slip, d
+
+
 def softening(kn, ks, peel_strength, shear_strength, peel_energy, shear_energy, opening, slip, damage) -> np.ndarray:
     """The damage of the two-line law after an opening and a slip (m), from the damage before: the law of `BondLaw`, with
     its six numbers given one by one so that each point may have its own (a ply's matrix crack, `ply_damage`)."""
@@ -316,7 +372,7 @@ class BondModel:
     under: np.ndarray
     over: np.ndarray
     weight: np.ndarray
-    law: BondLaw | None
+    law: BondLaw | PairLaws | None
     fixed: np.ndarray
     unit_load: np.ndarray
     damage: np.ndarray | None = None
@@ -333,6 +389,8 @@ class BondModel:
             raise BondError("A bond needs pairs of nodes, each with its weight")
         if len(self.under) and self.law is None:
             raise BondError("A bond's pairs need its law")
+        if isinstance(self.law, PairLaws) and len(self.law) != len(self.weight):
+            raise BondError("A law for each pair needs one law a pair")
         if np.any(self.weight <= 0):
             raise BondError("Every pair of a bond must stand for some length of it")
         self.fixed = np.unique(np.asarray(self.fixed, dtype=int))
@@ -409,7 +467,7 @@ class BondModel:
         if not tangent:
             return force, None, after
         # the law's slopes by a small step in the slip and in the opening, from the damage the step began with
-        h = 1e-7 * min(self.law.onset_opening, self.law.onset_slip)
+        h = 1e-7 * float(np.min(np.minimum(self.law.onset_opening, self.law.onset_slip)))
         tn_s, ts_s, _ = self.law.traction(opening, slip + h, damage)
         tn_n, ts_n, _ = self.law.traction(opening + h, slip, damage)
         slopes = {(0, 0): (ts_s - ts) / h, (0, 1): (ts_n - ts) / h, (1, 0): (tn_s - tn) / h, (1, 1): (tn_n - tn) / h}

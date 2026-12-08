@@ -30,14 +30,15 @@ export const kindOf = (repair: RepairDescription): RepairKind => (repair.kind ==
 // ----------------------------------------------------------------------------------------------- units
 
 export type RepairUnits = "mm-MPa" | "SI" | "US" | "psi";
-export type RepairUnitKind = "length" | "modulus" | "stress" | "load" | "energy";
+export type RepairUnitKind = "length" | "modulus" | "stress" | "load" | "energy" | "stiffness";
 /** The engine's labels for each kind in each system (engine units.py); the page shows them, the engine converts. A fracture energy is
- * stated as a force per length, the same unit as the load per unit width (1 N/mm is 1 kJ/m²). */
+ * stated as a force per length, the same unit as the load per unit width (1 N/mm is 1 kJ/m²); a stiffness between two plies that may
+ * part (ADR-0200) as a stress per length. */
 export const REPAIR_UNIT_LABELS: Record<RepairUnits, Record<RepairUnitKind, string>> = {
-  "mm-MPa": { length: "mm", modulus: "MPa", stress: "MPa", load: "N/mm", energy: "N/mm" },
-  SI: { length: "mm", modulus: "GPa", stress: "MPa", load: "N/m", energy: "N/m" },
-  US: { length: "in", modulus: "Msi", stress: "ksi", load: "lb/in", energy: "lb/in" },
-  psi: { length: "in", modulus: "psi", stress: "psi", load: "lb/in", energy: "lb/in" },
+  "mm-MPa": { length: "mm", modulus: "MPa", stress: "MPa", load: "N/mm", energy: "N/mm", stiffness: "MPa/mm" },
+  SI: { length: "mm", modulus: "GPa", stress: "MPa", load: "N/m", energy: "N/m", stiffness: "MPa/mm" },
+  US: { length: "in", modulus: "Msi", stress: "ksi", load: "lb/in", energy: "lb/in", stiffness: "ksi/in" },
+  psi: { length: "in", modulus: "psi", stress: "psi", load: "lb/in", energy: "lb/in", stiffness: "psi/in" },
 };
 export const REPAIR_UNIT_WORDS: Record<RepairUnits, string> = {
   "mm-MPa": "mm, MPa, N/mm", SI: "mm, GPa and MPa, N/m", US: "in, Msi and ksi, lb/in", psi: "in, psi, lb/in",
@@ -118,6 +119,42 @@ export const ADHESIVE_FIELDS: readonly RepairField[] = [
     hint: "To follow the bond until it lets go: the energy to part a unit area of the bond by pulling it open. 1 N/mm is 1 kJ/m²." },
   { path: "adhesive.shear_energy", label: "Fracture energy, shear", unit: "energy", optional: true, hint: "The energy to part a unit area of the bond by sliding it." },
 ];
+/** Where the patch's plies may part from each other in the run that carries the repair until it cannot hold the load (ADR-0200): never,
+ * as every run did before; between every two of the patch's plies and cover plies that lie one on the other; or only where one group of
+ * plies lies on another, each step's plies one group and the cover plies one. */
+export const DELAMINATION_PLACES: readonly { id: "none" | "plies" | "groups"; label: string; detail: string }[] = [
+  { id: "none", label: "Never", detail: "The patch's plies stay whole between them; only the bond and the plies themselves fail." },
+  { id: "plies", label: "Between any two plies", detail: "Wherever two of the patch's plies or cover plies lie one on the other, they may soften and part by the law stated below, as the bond does." },
+  { id: "groups", label: "Between groups of plies", detail: "Only where one step's plies lie on another's, or the cover plies on the patch: each group stays whole within itself." },
+];
+/** The law between two plies that may part (ADR-0200): stated in full, since no value for it is guessed. */
+export const DELAMINATION_FIELDS: readonly RepairField[] = [
+  { path: "delamination.peel_stiffness", label: "Stiffness, peel", unit: "stiffness", hint: "How stiffly the two plies hold together before they soften, per unit area: a stress per length. A high value leaves the plies as one until they soften." },
+  { path: "delamination.shear_stiffness", label: "Stiffness, shear", unit: "stiffness" },
+  { path: "delamination.peel_strength", label: "Peel strength", unit: "stress", hint: "The stress pulling the two plies apart at which they begin to soften." },
+  { path: "delamination.shear_strength", label: "Shear strength", unit: "stress" },
+  { path: "delamination.peel_energy", label: "Fracture energy, peel", unit: "energy", hint: "The energy to part a unit area between the plies by pulling them open. 1 N/mm is 1 kJ/m²." },
+  { path: "delamination.shear_energy", label: "Fracture energy, shear", unit: "energy" },
+];
+export function delaminationPlace(repair: RepairDescription): "none" | "plies" | "groups" {
+  const between = valueAt(repair, "delamination.between");
+  return between === "plies" || between === "groups" ? between : "none";
+}
+/** The description with the patch's plies able to part where `between` says, keeping the law the table already states, or never, the
+ * table gone. No value of the law is guessed: the engine asks for the ones left out. */
+export function withDelamination(repair: RepairDescription, between: "none" | "plies" | "groups"): RepairDescription {
+  if (between === "none") {
+    const out: RepairDescription = { ...repair };
+    delete out.delamination;
+    return out;
+  }
+  const delamination = { ...tableOf(repair, "delamination"), between };
+  if ("delamination" in repair) return { ...repair, delamination };
+  const entries = Object.entries(repair);  // the table where the engine's file states it: after the adhesive, before the panel
+  const at = entries.findIndex(([key]) => ["panel", "applied"].includes(key));
+  entries.splice(at < 0 ? entries.length : at, 0, ["delamination", delamination]);
+  return Object.fromEntries(entries);
+}
 /** How the panel is held under its load (ADR-0195): flat on its back face, as on its structure, or, for a strip, gripped at its two ends
  * as in a test machine and free to bend between them, the panel's length then being its free length between the grips. */
 export const PANEL_HOLDS: readonly { id: "flat" | "ends"; label: string; detail: string }[] = [
@@ -368,6 +405,8 @@ export function statedGroups(repair: RepairDescription): { title: string; rows: 
     ...(kind === "flush" && pocketFill(repair) === "resin" ? [{ title: "Deepest step", rows: [["Filled with", typeof valueAt(repair, "pocket.name") === "string" ? `${valueAt(repair, "pocket.name")} (resin)` : "Resin"] as [string, string], ...rows(POCKET_FIELDS)] }] : []),
     ...(kind === "flush" && valueAt(repair, "cover.layup") !== undefined ? [{ title: "Cover plies", rows: [...materialRows(repair, "cover", units), ...rows(COVER_FIELDS)] }] : []),
     { title: "Adhesive", rows: rows(ADHESIVE_FIELDS) },
+    ...(delaminationPlace(repair) !== "none" ? [{ title: "Plies parting", rows: [["Between", DELAMINATION_PLACES.find((d) => d.id === delaminationPlace(repair))?.label ?? ""] as [string, string],
+      ...rows(DELAMINATION_FIELDS)] }] : []),
     { title: "Panel and load", rows: [...rows(PANEL_FIELDS), ...rows([GAUGE_FIELD]),
       ...(panelGauge(repair).length !== null ? [["Gauge on", `the ${panelGauge(repair).face} face`] as [string, string]] : [])] },
   ];
@@ -468,7 +507,7 @@ export type PliesCrack = "fibre_tension" | "fibre_compression" | "matrix" | "wef
 /** One step of the order in which a repair fails as its load is raised (ADR-0141 amendment 2): what first happened, and where, at the
  * load held at which it was first seen; it began after `after`, the load held before (null: the first softening, found at its own
  * load). A ply's place is its element's; the bond's is the pair's stretch and its distance from the middle. */
-export type PliesEvent = { what: "bond_softens" | "bond_parts" | PliesCrack; load: number; after: number | null;
+export type PliesEvent = { what: "bond_softens" | "bond_parts" | "delamination_softens" | "delamination_parts" | PliesCrack; load: number; after: number | null;
   place: PliesPlace | { part: string; step: number | null; r: number } | null };
 /** A repair carried until its plies and its bond cannot hold the load (ADR-0141), in the repair file's units: the model, what first
  * softens and at what load, the largest load held and the smallest not held (null when the run's time came before one was found),
@@ -476,15 +515,20 @@ export type PliesEvent = { what: "bond_softens" | "bond_parts" | PliesCrack; loa
 export type PliesReport = {
   units: { system: string; length: string; force: string; stress: string };
   model: { elements: number; pairs: number; element_size: number; fine_size: number; bond_length: number; longest_element: number; solves: number; seconds: number;
-    width?: "far_field" | "free"; hold?: "ends"; gauge?: RunGauge; strip_width?: number };
-  onset: { load: number; what: string; crack?: "bond" | "fibre" | "matrix" | "weft" | "shear"; place?: PliesPlace | null };
+    width?: "far_field" | "free"; hold?: "ends"; gauge?: RunGauge; strip_width?: number;
+    /** Where the patch's plies may part (ADR-0200): the length along which two of them lie one on the other, all such lengths together. */
+    interface_length?: number };
+  onset: { load: number; what: string; crack?: "bond" | "fibre" | "matrix" | "weft" | "shear" | "delamination"; place?: PliesPlace | null };
   load: { held: number; not_held: number | null; spread: number | null; why: string; end_movement: number;
     /** With a gauge (ADR-0196): the strain it reads at the largest load held, and that load over the laminate's thickness. */
     gauge_strain?: number; nominal_stress?: number };
   ended: string;
   at_held: { bond: { softening: number; parted: number; length: number }; elements: number;
-    plies: { crack: PliesCrack; elements: number; through: number; worst: PliesPlace }[] };
-  levels: { load: number; end_movement: number; bond_parted: number; bond_softening: number; matrix_cracked: number; fibre_broken: number; gauge_strain?: number }[];
+    plies: { crack: PliesCrack; elements: number; through: number; worst: PliesPlace }[];
+    /** Where the patch's plies may part (ADR-0200): how much of that length is softening and has parted. */
+    delamination?: { softening: number; parted: number; length: number } };
+  levels: { load: number; end_movement: number; bond_parted: number; bond_softening: number; matrix_cracked: number; fibre_broken: number; gauge_strain?: number;
+    delamination_parted?: number; delamination_softening?: number }[];
   order?: PliesEvent[];
   checks: { equilibrium: number };
 };
@@ -510,10 +554,10 @@ export const CRITERION_WORDS: Record<string, string> = { max_stress: "maximum st
 export const NOT_THE_STRENGTH = "Not the repair's strength: the adhesive yields before it fails.";
 
 /** A name of the engine's inside a sentence: "Ledge of step 2" as "the ledge of step 2", "The whole patch" as "the whole patch",
- * "Adhesive on the floor" as "the adhesive on the floor"; a ply's name ("Laminate ply 6 (−45°)") keeps no article. */
+ * "Adhesive on the floor" as "the adhesive on the floor", "Between patch plies 2 and 3" as "between patch plies 2 and 3"; a ply's name ("Laminate ply 6 (−45°)") keeps no article. */
 export function inSentence(name: string): string {
   const text = name.replace(/\((-)/, "(−");
-  if (/^The /.test(text)) return lowerFirst(text);
+  if (/^(The|Between) /.test(text)) return lowerFirst(text);
   return /^(Laminate|Patch|Cover) ply /.test(text) ? lowerFirst(text) : `the ${lowerFirst(text)}`;
 }
 
@@ -567,8 +611,9 @@ export function repairVerdict(report: RepairReport, runs: { slice?: SliceReport 
   let first: { load: number; text: string; after: string; whole: boolean } | null = null;
   if (plies) {
     const o = plies.onset;
-    const what = o.crack && o.crack !== "bond" && o.place ? `${upperFirst(ONSET_WORDS[o.crack])} in ${inSentence(plyName(o.place))} starts first, at `
-      : "The bond starts to soften first, at ";
+    const what = o.crack === "delamination" ? "The patch's plies start to part from each other first, at "
+      : o.crack && o.crack !== "bond" && o.place ? `${upperFirst(ONSET_WORDS[o.crack])} in ${inSentence(plyName(o.place))} starts first, at `
+        : "The bond starts to soften first, at ";
     first = { load: o.load, text: what, after: ".", whole: true };
   } else if (bond) {
     const ply = slice?.first_ply ?? null;
@@ -691,6 +736,7 @@ export function plyName(place: PliesPlace): string {
 
 const EVENT_WORDS: Record<PliesEvent["what"], string> = {
   bond_softens: "the bond first softens", bond_parts: "the bond first parts", matrix: "is the first to crack along its fibres",
+  delamination_softens: "the patch's plies first soften between two of them", delamination_parts: "the patch's plies first part from each other",
   fibre_tension: "is the first to break across its fibres", fibre_compression: "is the first to be crushed along its fibres",
   weft_tension: "is the first to break across its weft", weft_compression: "is the first to be crushed along its weft", shear: "is the first to crack in shear",
 };
@@ -758,8 +804,9 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
     ? `At the largest load held its ${shown(g.length)} ${length} gauge on the ${g.face} face reads ${shown(100 * load.gauge_strain, 4)} % strain, and the load over the `
       + `laminate's ${shown(g.thickness, 4)} ${length} thickness is ${shown(load.nominal_stress)} ${unitText(report.units.stress)}.`
     : "";
-  const what = onset.crack && onset.crack !== "bond" && onset.place
-    ? `${ONSET_WORDS[onset.crack]} in ${inSentence(plyName(onset.place))}, ${shown(onset.place.r)} ${length} from the middle` : "the bond";
+  const what = onset.crack === "delamination" ? onset.what
+    : onset.crack && onset.crack !== "bond" && onset.place
+      ? `${ONSET_WORDS[onset.crack]} in ${inSentence(plyName(onset.place))}, ${shown(onset.place.r)} ${length} from the middle` : "the bond";
   const softens = `The first softening is at ${shown(onset.load)} ${force}: ${what}.`;
   const none = (value: number) => Math.abs(value) < 1e-9 * at.bond.length;
   const failed: string[] = [];
@@ -767,14 +814,20 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
     failed.push(`${shown(at.bond.softening)} ${length} of the bond's ${shown(at.bond.length)} ${length} is past its strength and still carrying, and `
       + `${none(at.bond.parted) ? "none has parted" : `${shown(at.bond.parted)} ${length} has parted`}.`);
   }
+  const between = at.delamination;
+  const parted = !!between && !none(between.parted);
+  if (between && (parted || !none(between.softening))) {
+    failed.push(`Of the ${shown(between.length)} ${length} along which the patch's plies lie one on another, ${parted ? `${shown(between.parted)} ${length} has parted` : "none has parted"}`
+      + ` and ${shown(between.softening)} ${length} is past its strength and still holding.`);
+  }
   for (const row of at.plies) {
     failed.push(`${row.elements.toLocaleString("en-US")} of the ${at.elements.toLocaleString("en-US")} elements of ply are ${CRACK_WORDS[row.crack]}, `
       + `${row.through.toLocaleString("en-US")} of them through; the worst is in ${inSentence(plyName(row.worst))}, ${shown(row.worst.r)} ${length} from the middle.`);
   }
   if (!failed.length) failed.push("Nothing had failed yet at that load: the slice came apart within one step of it.");
-  const gives = at.plies.length && none(at.bond.parted) ? "What gives is the plies: no part of the bond has parted at that load."
-    : !at.plies.length && !none(at.bond.parted) ? "What gives is the bond: no ply has begun to fail at that load."
-      : at.plies.length ? "The bond and the plies have both begun to fail at that load." : "";
+  const gives = (at.plies.length || parted) && none(at.bond.parted) ? "What gives is the plies: no part of the bond has parted at that load."
+    : !at.plies.length && !parted && !none(at.bond.parted) ? "What gives is the bond: no ply has begun to fail at that load."
+      : at.plies.length || parted ? "The bond and the plies have both begun to fail at that load." : "";
   let mesh = "This is one mesh. Carry it on a finer one to see how far the load moves with the mesh.";
   if (finer) {
     const moved = Math.abs(finer.load.held - load.held) / load.held;
@@ -919,7 +972,7 @@ export const LIMITS: readonly string[] = [
   "The solved slice is one plane through the repair's middle, along the load, held flat on its back face, or, for a strip gripped at its ends, free to bend between the grips and stiffened by its own pull. Beside a round repair it does not hold the panel, which carries load round it; a strip cut straight across the panel has no panel beside it, and each of its stations is free across the width, alike through the thickness, so a narrow strip's curl across its width as it bends is left out.",
   "Both are elastic. The load at the adhesive's elastic limit is where the adhesive starts to yield, not where the repair fails.",
   "A followed bond is the same slice with the adhesive as a line that softens and parts while every ply stays elastic. The plies are not checked for damage, so the load at which the bond lets go is not the repair's strength, and it follows the bond's strengths and fracture energies as stated.",
-  "A repair carried until it cannot hold the load is the same slice once more, with each ply able to break across its fibres and crack along them as well as the bond softening. Plies parting from each other and crushing across the fibres are not followed, cracks along the fibres go on multiplying where a real laminate's stop, and the load follows the strengths and fracture energies as stated: the load it carries in this model is not the repair's strength.",
+  "A repair carried until it cannot hold the load is the same slice once more, with each ply able to break across its fibres and crack along them as well as the bond softening. The patch's plies part from each other only where the repair says they may, by the law it states, and the laminate's own plies never do; crushing across the fibres is not followed, cracks along the fibres go on multiplying where a real laminate's stop, and the load follows the strengths and fracture energies as stated: the load it carries in this model is not the repair's strength.",
   "Largest bondline stresses in the slice are means over a square of adhesive as long as the bondline is thick: at a corner the stress itself grows with the mesh.",
   "Cure stresses, moisture, temperature, fatigue and the quality of the bond are not in either.",
 ];

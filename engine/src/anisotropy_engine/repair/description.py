@@ -12,6 +12,8 @@ of the laminate around it.
     pocket      the deepest step, filled with patch plies unless a resin is stated (ADR-0199): a resin cast into it, level with
                 the ledge above it, and the patch's plies over it, one group fewer
     cover       plies over the patch, and how far they reach past the widest cut
+    delamination  optional (ADR-0200): where the patch's plies may part from each other, between every two of its plies and
+                cover plies or between its groups only, and the law between them, the bond's six numbers
     adhesive    its shear modulus, the thickness of the bondline, and its shear strength when the elastic limit is wanted
     panel       the length (along the load) and the width of the laminate drawn around the repair
     shape       "round", or "strip" (ADR-0131 amendment 4): every cut runs straight across the panel's whole width, so each
@@ -42,6 +44,12 @@ and each step above shorter by the step length at each edge, so the patch thins 
     cover           none: the patch's longest plies are its first step
 
 Its steps are counted from the laminate up: step 1 is the longest, on the bondline.
+
+The patch's plies may part from each other (ADR-0200). A repair that says so states where: between every two plies that lie one
+on the other, of the patch and its cover plies ("plies"), or between its groups only, each step's plies and the cover plies
+being one group each ("groups"). And it states the law between them, the bond's own (ADR-0140): a stiffness, a strength
+and a fracture energy in peel and in shear. Plies cured together have no bondline, so the stiffnesses are stated, not worked
+out from a layer's modulus and thickness.
 
 Steps of different lengths (ADR-0131 amendment 3) are stated as one length for each ledge, from the widest step inward:
 `step_lengths_m`, a step fewer than there are steps, with `step_length_m` the shortest of them. Cover plies may be of a
@@ -74,6 +82,9 @@ PANEL_HOLDS = ("flat", "ends")
 WEAVES = ("tape", "woven")
 # What fills the deepest step (ADR-0199): patch plies, as every step is filled unless said, or a resin cast into it.
 POCKET_FILLS = ("patch", "resin")
+# Where the patch's plies may part from each other (ADR-0200): between every two of its plies and cover plies, or between its
+# groups only, the plies of one step and the cover plies each one group.
+DELAMINATION_PLACES = ("plies", "groups")
 # The face a gauge on a gripped strip reads (ADR-0196): the laminate's back face, or the front, the repair's own side, where
 # it reads whatever lies on top there (the laminate, the patch or a cover ply).
 GAUGE_FACES = ("back", "front")
@@ -239,6 +250,40 @@ class PocketResin:
 
 
 @dataclass(frozen=True)
+class Delamination:
+    """How the patch's plies may part from each other (ADR-0200): `between` "plies" (every two that lie one on the other, of
+    the patch and its cover plies) or "groups" (only where one group lies on another: the plies of one step are a group, and
+    the cover plies one more), and the law between them, the bond's six numbers (ADR-0140): stiffness (Pa/m), strength (Pa)
+    and fracture energy (J/m^2), in peel and in shear."""
+
+    between: str
+    peel_stiffness_pa_m: float
+    shear_stiffness_pa_m: float
+    peel_strength_pa: float
+    shear_strength_pa: float
+    peel_energy_j_m2: float
+    shear_energy_j_m2: float
+
+    def __post_init__(self) -> None:
+        if self.between not in DELAMINATION_PLACES:
+            raise RepairError(f"The plies part between one of {', '.join(DELAMINATION_PLACES)}, got {self.between!r}")
+        for name, words in (("peel_stiffness_pa_m", "stiffness in peel"), ("shear_stiffness_pa_m", "stiffness in shear"),
+                            ("peel_strength_pa", "strength in peel"), ("shear_strength_pa", "strength in shear"),
+                            ("peel_energy_j_m2", "fracture energy in peel"), ("shear_energy_j_m2", "fracture energy in shear")):
+            object.__setattr__(self, name, _positive(getattr(self, name), f"The plies' {words} between them"))
+        for mode in ("peel", "shear"):
+            least = self.least_energy_j_m2(mode)
+            if not getattr(self, f"{mode}_energy_j_m2") > least:
+                raise RepairError(f"The plies' fracture energy in {mode} between them is under the energy they hold when they reach their "
+                                  f"{mode} strength: it must be above {least:.4g} J/m^2")
+
+    def least_energy_j_m2(self, mode: str) -> float:
+        """The energy the law holds when it reaches its strength in peel or in shear, J/m^2: its fracture energy must be above
+        it, or the plies would part before they reached their strength."""
+        return getattr(self, f"{mode}_strength_pa") ** 2 / (2 * getattr(self, f"{mode}_stiffness_pa_m"))
+
+
+@dataclass(frozen=True)
 class Repair:
     """A stepped patch repair. Angles are in degrees from x, the load's direction; a list of the laminate's or the patch's
     plies starts at the lowest ply. `kind` is "flush" (a stepped cut filled level) or "external" (a stepped patch bonded on
@@ -247,7 +292,8 @@ class Repair:
     `panel_held` is "flat" (held flat on its back face) or "ends" (gripped at its two ends, free to bend between them, ADR-0195):
     the panel's length is then its length free between the grips. A gripped strip may state a gauge (ADR-0196), as its test
     reads it: `gauge_length_m` long, centred on the repair, on the `gauge_face` ("back" or "front"). A flush repair's deepest
-    step may be filled with a resin, `pocket` (ADR-0199), in place of patch plies."""
+    step may be filled with a resin, `pocket` (ADR-0199), in place of patch plies. The patch's plies may part from each other
+    as `delamination` says (ADR-0200); unless said they are one solid."""
 
     parent_material: RepairMaterial
     parent_angles: tuple[float, ...]
@@ -271,6 +317,7 @@ class Repair:
     gauge_length_m: float | None = None
     gauge_face: str = "back"
     pocket: PocketResin | None = None
+    delamination: Delamination | None = None
 
     def __post_init__(self) -> None:
         set_ = lambda name, value: object.__setattr__(self, name, value)  # noqa: E731
@@ -300,8 +347,11 @@ class Repair:
         self._gauge(set_)
         if self.pocket is not None and not isinstance(self.pocket, PocketResin):
             raise RepairError("The pocket's resin must be stated as a resin: its Young's modulus and Poisson's ratio")
+        if self.delamination is not None and not isinstance(self.delamination, Delamination):
+            raise RepairError("Where the patch's plies may part must be stated with the law between them")
         if self.kind == "external":
             self._external(set_)
+            self._delamination()
             return
         if self.patch_overlap_m not in (0, 0.0):
             raise RepairError("A flush repair's deepest cut has the damage's diameter: a patch overlap belongs to an external repair")
@@ -351,6 +401,20 @@ class Repair:
         if self.patch_shape == "round" and reach >= min(self.panel_length_m, self.panel_width_m):
             raise RepairError(f"The repair is {reach:g} m across, so the panel must be longer and wider than that "
                               f"(it is {self.panel_length_m:g} m by {self.panel_width_m:g} m)")
+        self._delamination()
+
+    def _delamination(self) -> None:
+        """Plies that may part need two plies to part (ADR-0200): two plies of the patch and its cover plies, or two groups."""
+        if self.delamination is None:
+            return
+        plies = self.patch_plies + len(self.cover_angles)
+        if self.delamination.between == "plies" and plies < 2:
+            raise RepairError("The patch has one ply and no cover ply, so no two of its plies could part from each other: leave the "
+                              "delamination out")
+        groups = self.patch_groups + bool(self.cover_angles)
+        if self.delamination.between == "groups" and groups < 2:
+            raise RepairError("The patch is one group of plies with no cover plies, so no two groups could part from each other: say "
+                              "between = \"plies\" to let its plies part, or leave the delamination out")
 
     def _gauge(self, set_) -> None:
         """A gauge reads a strip gripped at its ends, as a coupon's test reads it (ADR-0196): centred on the repair, shorter than the
