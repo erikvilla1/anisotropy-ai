@@ -116,9 +116,9 @@ def test_the_abaqus_file_states_the_mesh_the_plies_the_supports_and_the_loads_ca
         assert [float(t) for t, *_ in layers] == pytest.approx([PLY_MM] * len(PLIES))
         assert [float(angle) for _, _, _, angle, _ in layers] == PLIES[::-1]  # side B first, as CalculiX's deck lists them
         assert [name for *_, name in layers] == [f"R1-P{k}" for k in range(len(PLIES), 0, -1)]
-    owned, hold = held_nodes(tee.model, tee.setup)
+    _, holds = held_nodes(tee.model, tee.setup)
     held = [int(v) for line in block(text, "*Nset, nset=HELD6") for v in numbers(line)]
-    assert held == (np.nonzero(hold == 6)[0] + 1).tolist() and "HELD6, 1, 6" in text.splitlines()
+    assert held == [n + 1 for n, hold in sorted(holds.items()) if hold.freedoms == (1, 2, 3, 4, 5, 6)] and "HELD6, 1, 6" in text.splitlines()
     loads = np.array([numbers(line) for line in block(text, "*Cload")])
     total = np.zeros(3)
     for _node, dof, value in loads:

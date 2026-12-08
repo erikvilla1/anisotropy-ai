@@ -19,7 +19,8 @@ flow reads it and solves the same mesh:
   there; a pressure as the consistent forces over each element's plane (`facet_shell.facet_pressure_loads`), pushing toward side B
   when it pushes on side A. Each load states the total it put on. The S8R element's edges are straight and its middle nodes halfway,
   so it maps a place (xi, eta) to the point the bilinear element does: a point force's moment is the force's at its point.
-- Supports hold a node's six freedoms when clamped and its three translations when pinned, in the global axes. Every support's force
+- Supports hold a node's six freedoms when clamped, its three translations when pinned, and when simply supported the two displacements
+  and the turning `part_solve.node_hold` gives (ADR-0169 amendment 8), in the global axes only: a hold along other axes is refused. Every support's force
   and moment come out of the solve, K u - f at its held freedoms, moments included: there is no expanded brick to integrate and no
   printed reaction to compare with, and the reactions balance the loads to roundoff.
 - Every ply's faces at each element's four Gauss points (`facet_shell.facet_ply_faces`), stressed by the engine's laminate theory of
@@ -332,11 +333,19 @@ def hole_of(model: PartModel, nodes_m: np.ndarray, node: np.ndarray, element: np
 
 def our_holds(model: PartModel, setup: Setup, ours: OurShell) -> tuple[dict[str, np.ndarray], dict[tuple[int, int], float]]:
     """Each support's corner nodes (a node on two supports' edges counted with the first that lists it, as `part_solve.held_nodes`
-    counts it) and every held freedom, at zero: a clamped node's six, a pinned node's three translations, the stronger where two
-    supports hold one node."""
-    owned, hold = held_nodes(model, setup)
+    counts it) and every held freedom, at zero: a clamped node's six, a pinned node's three translations, a simply supported node's
+    two displacements and one turning (ADR-0169 amendment 8), every support at a node together. Our shell holds a freedom along the
+    part's own axes only, so a hold along other axes (a simply supported edge that runs along none of them) is refused in words."""
+    owned, holds = held_nodes(model, setup)
     owned = {key: nodes[nodes < ours.corners] for key, nodes in owned.items()}
-    held = {(int(n), d): 0.0 for n in np.flatnonzero(hold[: ours.corners]) for d in range(int(hold[n]))}
+    held = {}
+    for node, hold in holds.items():
+        if node >= ours.corners:
+            continue
+        if hold.axes is not None:
+            raise PartSolveRefused(f"Our own shell holds a node only along the part's axes, and the supports at node {node + 1} hold it "
+                                   "along an edge that runs along none of them; CalculiX solves this part")
+        held.update({(int(node), f - 1): 0.0 for f in hold.freedoms})
     return owned, held
 
 
@@ -417,7 +426,7 @@ def near_features(model: PartModel, setup: Setup, reach: int = TWIN_REACH) -> np
     elements = model.mesh.elements[:, :4]
     count = model.mesh.nodes.shape[0]
     feature = np.zeros(count, dtype=bool)
-    feature[np.flatnonzero(held_nodes(model, setup)[1])] = True
+    feature[np.array(sorted(held_nodes(model, setup)[1]), dtype=np.int64)] = True
     ours = our_shell(model, setup)
     feature[np.flatnonzero(np.abs(our_loads(model, setup, ours).forces).sum(axis=1) > 0)] = True
     feature[free_edge_nodes(elements)] = True
