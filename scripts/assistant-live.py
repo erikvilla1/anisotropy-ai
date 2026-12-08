@@ -280,6 +280,29 @@ def ask_reports(questions: list[dict[str, Any]], store: Store, spend: Spend, cli
         if not wanted:
             break
         resolve(client, wanted, store, spend, batch=batch)
+    # probe only (never merged): print each first report the checks refused, with the reasons, from the store at no cost
+    checking = report.check_report
+    seen: list[Any] = []
+
+    def first_checked(raw: Any, record: Any) -> Any:
+        checked = checking(raw, record)
+        seen.append((raw, checked))
+        return checked
+
+    report.check_report = first_checked
+    try:
+        for q in questions:
+            seen.clear()
+            try:
+                report.write(assistant, records[q["id"]], [], q["ask"])
+            except Capture:
+                continue
+            if seen and not seen[0][1].ok:
+                print(f"FIRST-CALL {q['id']} {q['ask']!r}")
+                print("FIRST-CALL reasons: " + json.dumps(seen[0][1].reasons, ensure_ascii=False))
+                print("FIRST-CALL raw: " + json.dumps(seen[0][0], ensure_ascii=False))
+    finally:
+        report.check_report = checking
     return answers, {"records": records}
 
 
