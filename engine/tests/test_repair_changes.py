@@ -533,3 +533,17 @@ def test_a_stated_value_is_a_path_on_offer_once_with_a_number_or_words_as_its_ki
     with pytest.raises(ValidationError, match="only a description"):
         RepairChange(action="set", quantity="damage", value=10.0, stated=(said("damage.diameter", 10.0),))
     assert "stated" not in RepairChange(action="set", quantity="damage", value=10.0).model_dump(), "a change dumps as before"
+
+
+def test_a_flush_repair_described_as_a_strip_on_a_coupon_is_cut_straight_across_the_coupons_width():
+    """ADR-0131 amendment 4: a strip and a narrow panel stated together give a flush strip as wide as the coupon; the sentence
+    names the cut across the panel, and a strip made flush stays a strip."""
+    out = described(said("patch.shape", text="strip"), said("panel.width", 26.0, "mm"))
+    assert out["patch"] == {"shape": "strip"} and out["panel"]["width"] == 26.0
+    made, _ = repair_from_dict(out)
+    assert made.kind == "flush" and made.patch_shape == "strip" and made.panel_width_m == pytest.approx(26e-3)
+    words = preview_change(EXAMPLE, RepairChange(action="describe", stated=(said("patch.shape", text="strip"), said("panel.width", 26.0, "mm"))))["words"]
+    assert "The repair a strip cut straight across the panel" in words
+    flush = described(said("kind", text="flush"), said("patch.layup", 0.0), said("patch.layup", 45.0), said("patch.layup", 0.0),
+                      said("patch.layup", 45.0), data=EXTERNAL)
+    assert flush["patch"].get("shape") == EXTERNAL["patch"]["shape"] and "overlap" not in flush["patch"]

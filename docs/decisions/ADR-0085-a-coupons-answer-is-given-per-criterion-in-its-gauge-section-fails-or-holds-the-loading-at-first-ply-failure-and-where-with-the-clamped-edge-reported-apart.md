@@ -1,6 +1,6 @@
 # ADR-0085: A coupon's answer is given per criterion in its gauge section: fails or holds, the loading at first-ply failure and where, with the clamped edge reported apart
 
-- Status: Proposed; where the gauge section is read, at least a quarter of the coupon's width from each tab line in place of every element past the row at a grip, is set by [ADR-0108](ADR-0108-the-gauge-section-is-read-at-least-a-quarter-of-the-coupons-width-from-each-tab-line-the-same-distance-on-every-mesh-so-a-finer-mesh-does-not-move-the-answer.md); the chat's results card leads with this answer since amendment 1; the answer is read at a free edge too, from the strain carried there, since amendment 2; a bending coupon's answer is read on its loading nose's line too, from each side, since amendment 4
+- Status: Proposed; where the gauge section is read, at least a quarter of the coupon's width from each tab line in place of every element past the row at a grip, is set by [ADR-0108](ADR-0108-the-gauge-section-is-read-at-least-a-quarter-of-the-coupons-width-from-each-tab-line-the-same-distance-on-every-mesh-so-a-finer-mesh-does-not-move-the-answer.md); the chat's results card leads with this answer since amendment 1; the answer is read at a free edge too, from the strain carried there, since amendment 2; the answer table gives each criterion's stress at first-ply failure since amendment 3; a bending coupon's answer is read on its loading nose's line too, from each side, since amendment 4
 - Date: 2026-11-10
 - Decided by: Founder, 2026-11-10 ("the analysis of the specimen is given everything important such as max stress, where it will fail if it will fail ... if it doesn't fail how what is the load factor that causes the failure and where"; the plan of that day, PR 1, approved) | Drafted by: Claude Code
 - Related: `fea/src/anisotropy_fea/fields.py` (`answer_of`, `verdict_of`, `ply_extremes`), `fea/src/anisotropy_fea/explain.py`, `fea/docs/theory.md` (section 7), [ADR-0051](ADR-0051-the-coupon-studio-a-browser-page-through-the-api-with-the-fea-package-computing-every-number.md), [ADR-0052](ADR-0052-the-assistant-explains-from-a-fact-sheet-through-one-provider-interface-with-a-number-guard.md), [ADR-0066](ADR-0066-solver-results-are-compared-as-one-set-of-quantities-in-the-ply-axes-at-stated-places-and-peaks-are-reported-apart.md), [ADR-0068](ADR-0068-every-coupon-result-carries-a-mesh-convergence-study-by-the-kernel-on-two-refinements-of-its-mesh.md)
@@ -126,6 +126,30 @@ read at its free side edges, where on a mesh this coarse the column spans most o
 
 **How we will know it was wrong.** A closed form or a reference solver's value at an edge that the carried value misses by more than the
 centroid did; or an answer moved to an edge point beside a support, a load or a grip, where the stress has no finite value.
+
+## Amendment 3, 2026-12-08 (each criterion's stress at first-ply failure beside its R and load; not yet confirmed by the founder)
+
+**Context.** A coupon solved under a test standard prints its stress at first-ply failure for the governing criterion only: the test
+quantities (ADR-0072) and the explanation give it, and the answer table gives every criterion's R and load at failure but no stress. The
+test quantities already hold the stress for every criterion (`summary.test_method.fpf[criterion].stress`, the factor times the applied
+stress over the standard's area, with the net-section stress of an open hole). An engineer who compares a criterion other than the
+governing one with a measured strength had to divide the printed load by the printed area.
+
+**Options.** Compute R times the stress on the page: rejected, the page computes nothing (ADR-0051). Add a row per criterion to the test
+quantities card: rejected, that card reports the standard's own quantities and its first failure, and the criteria are compared in the
+answer table. A column in the answer table from the test quantities, shown only where they were read on the answer's own basis and for the
+same R: chosen.
+
+**Decision.** The answer table gains "Stress at failure" beside "Load at failure" where the coupon has test quantities read on the
+answer's basis (`fpf_basis` equal to the basis words) for the same factor as the row (to a relative 1e-9): the package's stress, gross or
+on the standard's area, with the net-section stress on an open hole, at the table's four figures (`lib/studio-answer.ts` `stressOf`,
+`AnswerRow.stress`). A row whose stress was read on another basis or for another R, a coupon without test quantities, a plate and a result
+with nonlinear geometry show no stress, and the column is left out where no row has one. The note under the table says the stress is R
+times the applied stress over the test standard's area. Drafted by Claude Code; the founder has not confirmed it.
+
+**Evidence.** `npx tsx --test tests/studio-answer.test.ts`: every criterion of the public D3039 fixture (`tests/fixtures/studio-standards`)
+carries the test quantities' own stress, and a stress read on another basis, for another R or absent is not shown. The browser scenario
+"a coupon solved under a test standard shows the quantities the standard reduces a test to" reads each criterion's stress in the table.
 
 ## Amendment 4, 2026-12-08 (a bending coupon's answer is read on its loading nose's line too; not yet confirmed by the founder)
 
