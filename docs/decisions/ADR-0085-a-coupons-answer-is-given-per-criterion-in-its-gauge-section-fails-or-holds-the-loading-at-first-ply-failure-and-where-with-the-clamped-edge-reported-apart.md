@@ -1,6 +1,6 @@
 # ADR-0085: A coupon's answer is given per criterion in its gauge section: fails or holds, the loading at first-ply failure and where, with the clamped edge reported apart
 
-- Status: Proposed; where the gauge section is read, at least a quarter of the coupon's width from each tab line in place of every element past the row at a grip, is set by [ADR-0108](ADR-0108-the-gauge-section-is-read-at-least-a-quarter-of-the-coupons-width-from-each-tab-line-the-same-distance-on-every-mesh-so-a-finer-mesh-does-not-move-the-answer.md); the chat's results card leads with this answer since amendment 1; the answer is read at a free edge too, from the strain carried there, since amendment 2
+- Status: Proposed; where the gauge section is read, at least a quarter of the coupon's width from each tab line in place of every element past the row at a grip, is set by [ADR-0108](ADR-0108-the-gauge-section-is-read-at-least-a-quarter-of-the-coupons-width-from-each-tab-line-the-same-distance-on-every-mesh-so-a-finer-mesh-does-not-move-the-answer.md); the chat's results card leads with this answer since amendment 1; the answer is read at a free edge too, from the strain carried there, since amendment 2; a bending coupon's answer is read on its loading nose's line too, from each side, since amendment 4
 - Date: 2026-11-10
 - Decided by: Founder, 2026-11-10 ("the analysis of the specimen is given everything important such as max stress, where it will fail if it will fail ... if it doesn't fail how what is the load factor that causes the failure and where"; the plan of that day, PR 1, approved) | Drafted by: Claude Code
 - Related: `fea/src/anisotropy_fea/fields.py` (`answer_of`, `verdict_of`, `ply_extremes`), `fea/src/anisotropy_fea/explain.py`, `fea/docs/theory.md` (section 7), [ADR-0051](ADR-0051-the-coupon-studio-a-browser-page-through-the-api-with-the-fea-package-computing-every-number.md), [ADR-0052](ADR-0052-the-assistant-explains-from-a-fact-sheet-through-one-provider-interface-with-a-number-guard.md), [ADR-0066](ADR-0066-solver-results-are-compared-as-one-set-of-quantities-in-the-ply-axes-at-stated-places-and-peaks-are-reported-apart.md), [ADR-0068](ADR-0068-every-coupon-result-carries-a-mesh-convergence-study-by-the-kernel-on-two-refinements-of-its-mesh.md)
@@ -126,3 +126,68 @@ read at its free side edges, where on a mesh this coarse the column spans most o
 
 **How we will know it was wrong.** A closed form or a reference solver's value at an edge that the carried value misses by more than the
 centroid did; or an answer moved to an edge point beside a support, a load or a grip, where the stress has no finite value.
+
+## Amendment 4, 2026-12-08 (a bending coupon's answer is read on its loading nose's line too; not yet confirmed by the founder)
+
+**Context.** In three-point bending the moment peaks on the loading nose's line and falls linearly on each side of it, a kink; under
+a nose held by a set travel, which holds the strip straight across its width there, the moment across the width gathers at the line
+too. Every centroid sits at least half an element from the line, so the largest ply stress over the centroids reads low and the
+first-ply-failure factor high, the unsafe side, by about half an element over the distance from a support to the nose, and more where
+the moment across the width matters. Amendment 2's free-edge points do not reach it: they skip the elements beside a loaded or held
+node, which are the ones beside the nose. Refining alone settles it slowly: on the constructed strip below the centroid peak climbs at
+order about 1, and reaching 0.5 % would take about 175,000 elements, past the limit of ADR-0086. The benchmark plan's bending benchmark
+found it (its judged values are read on lines, `fields.flexure_readings`, and do not move) and asked for this reading (the benchmark
+thread, 2026-12-08).
+
+**Options.**
+1. Refine until the centroids settle: rejected, the element limit stops it first.
+2. Say on the screen that the peak reads low: rejected, the answer itself stays unsafe.
+3. Read the nodal average on the line: rejected for amendment 2's reason, it averages the centroids beside the node and reads below the
+   line as they do.
+4. Extrapolate the centroid peak over several meshes: rejected, three solves for an order near 1, where the line reading is right on
+   one mesh.
+5. Read the line from each side by amendment 2's column: chosen. Each element side on the line is read twice, from the column of three
+   elements behind it on each side, carried to the line by the quadratic through their centroids, so each smooth half is carried to
+   its own edge and the kink is never averaged across.
+
+**Decision.** A model with a loading nose (the sets `Nose`, `Nose-1`, `Nose-2`, shell solves) is also read at the middle of every
+element side on a nose's line, once from each side (`free_edges.line_states`, `fields.nose_sets`). The strain and curvature are carried
+as at a free edge; the column may start at the line although its nodes are loaded or held, since the line is where two smooth halves
+meet, and a column with a node that a support acts on, or beside one, is not read. The points join the free edges' (`free_edges.merged`
+in `fields.answer_edges`), so the first ply to fail, the factor, the verdict, the mesh study and the working (ADR-0103, "carried to the
+loading nose's line") read them, with amendment 2's tie rule. The flexure readings add the largest ply stresses on the line, sigma_1,
+sigma_2 and tau_12, tension and compression apart, with the ply, face and position (`fields.nose_line_extremes`), and the explanation
+gives sigma_1's. The stress at a hole's edge (ADR-0030 amendment 10) reads free-edge points only. The element fields keep their centroid
+values. A nose pushed by a force is now named as the place, "under the loading nose", as one moved by a travel already was
+(`report.bending_lines`). Drafted by Claude Code; the founder has not confirmed it.
+
+**Evidence.** Beam theory on a constructed [0/90/0] strip (plies 0.25, 0.5 and 0.25 mm; E1 120 GPa, E2 8 GPa, G12 4 GPa, nu12 0.3;
+60 by 10 mm, span 40 mm, 50 N at the nose; maximum stress with F1c 1500 MPa): sigma_1 = 339.72 MPa on the outer 0 degree ply's face
+under the nose, R = F1c / sigma_1 = 4.4154. On the default mesh (384 elements) the centroids gave 4.5365 (+2.7 %); the line gives
+4.3949 (-0.46 %), its largest sigma_1 341.30 MPa (+0.47 %) at the free edge. First-ply-failure factors on the default meshes, centroid
+before and line after:
+
+| Coupon (constructed or public) | Pushed by | Maximum stress | Tsai-Hill |
+| --- | --- | --- | --- |
+| [0/90/0], the strip above | 50 N | 4.5365 to 4.3949 (-3.1 %) | 4.5444 to 4.4025 (-3.1 %) |
+| [0/90/0], the strip above | 1 mm travel | 3.4336 to 3.3099 (-3.6 %) | 3.4301 to 3.3062 (-3.6 %) |
+| [45/-45/0]s, 0.15 mm plies, E1 140 GPa, 80 by 15 mm, span 60 mm | 60 N | 0.6312 to 0.6266 (-0.7 %) | 0.5892 to 0.5782 (-1.9 %) |
+| IM7/8552 [0/45/-45/90]s, 80 by 13 mm, span 64 mm | 100 N | 3.2527 to 3.1813 (-2.2 %) | 2.9729 to 2.9237 (-1.7 %) |
+| IM7/8552 [0/90]2s, 80 by 13 mm, span 64 mm | 2 mm travel | 2.2965 to 2.2280 (-3.0 %) | 2.2966 to 2.2281 (-3.0 %) |
+| `three-point-im7-8552`, [45/0/-45/90]s, 1 mm travel | 1 mm travel | 2.8034 to 2.5307 (-9.7 %) | 2.3798 to 2.1746 (-8.6 %) |
+
+The public check moves most, and so the range of the move is 0.7 % to 9.7 % over these six: its first failure is transverse tension
+in the 45 degree ply, driven by the moment across the width that its nose, held by a set travel, gathers at the line. The cross-ply
+and angle-ply strips' first failures are along the fibres, where only the kink along the length acts. Its line answer is steady as
+the mesh is refined 2, 4, 8 and 16 times (2.5307, 2.5326, 2.5309, 2.5307 and 2.5307 by maximum stress, near the middle of the width
+each time), and the centroids close on it from above at about first order, as half an element from the line predicts: 2.8034,
+2.6854, 2.6139, 2.5738 and 2.5526 (46,080 elements, centroids 0.0625 mm from the line); the last three extrapolate at their observed
+order of 0.92 to 2.529, 0.08 % from the line's value. (The first three alone extrapolate at 0.72 to 2.50: too coarse to trust.) The public checks without a nose (`d3039-im7-8552`, both `unnotched-im7-8552` models, `compression-im7-8552`,
+`open-hole-im7-8552`) keep every factor to the last digit, over the whole model and over the gauge section. A nose moved by a travel
+holds the strip straight across its width, so its centre reads about 2 % above a beam free across its width; that is the model's
+physics, and the test checks it against the centre line's own reading. Tests: `fea/tests/test_three_point_bending.py`
+(`test_the_answer_is_read_on_the_loading_noses_line_where_the_moment_peaks`,
+`test_a_nose_moved_by_a_set_travel_is_read_on_its_line_too`), `fea/tests/test_working.py`.
+
+**How we will know it was wrong.** A closed form or a reference solver's value on the nose line that the carried value misses by more
+than the centroid did; or a line answer that grows as the mesh is refined, which would mean the line is singular there after all.
