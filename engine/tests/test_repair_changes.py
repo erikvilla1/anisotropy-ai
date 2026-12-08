@@ -523,7 +523,7 @@ def test_new_steps_on_listed_lengths_need_their_lengths_and_the_reader_refuses_w
 
 
 def test_a_stated_value_is_a_path_on_offer_once_with_a_number_or_words_as_its_kind():
-    assert len(STATED_PATHS) == 68 and "steps.length" in STATED_PATHS and "applied.load" in STATED_PATHS
+    assert len(STATED_PATHS) == 69 and "steps.length" in STATED_PATHS and "panel.held" in STATED_PATHS and "applied.load" in STATED_PATHS
     with pytest.raises(ValidationError, match="once"):
         RepairChange(action="describe", stated=(said("damage.diameter", 10.0), said("damage.diameter", 12.0)))
     for bad in (dict(path="kind", text="scarf"), dict(path="units", value=1.0), dict(path="steps.count", value=2.5), dict(path="parent.nu", value=0.3, unit="MPa"),
@@ -547,3 +547,14 @@ def test_a_flush_repair_described_as_a_strip_on_a_coupon_is_cut_straight_across_
     flush = described(said("kind", text="flush"), said("patch.layup", 0.0), said("patch.layup", 45.0), said("patch.layup", 0.0),
                       said("patch.layup", 45.0), data=EXTERNAL)
     assert flush["patch"].get("shape") == EXTERNAL["patch"]["shape"] and "overlap" not in flush["patch"]
+
+
+def test_a_coupon_described_as_gripped_at_its_ends_is_held_so_and_said_so():
+    """ADR-0192: the panel's hold is a choice the engineer states, as the patch's shape is."""
+    stated = (said("patch.shape", text="strip"), said("panel.width", 26.0, "mm"), said("panel.held", text="ends"))
+    out = described(*stated)
+    assert out["panel"]["held"] == "ends" and repair_from_dict(out)[0].panel_held == "ends"
+    words = preview_change(EXAMPLE, RepairChange(action="describe", stated=stated))["words"]
+    assert "The panel gripped at its ends, free to bend between them" in words
+    with pytest.raises(ValidationError):
+        Stated(path="panel.held", text="clamped")

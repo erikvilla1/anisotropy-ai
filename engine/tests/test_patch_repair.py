@@ -410,6 +410,21 @@ def test_a_file_states_a_flush_strip_by_its_patchs_shape_alone_or_beside_its_mat
         repair_from_dict({**case, "patch": {"shape": "round"}})
 
 
+def test_a_strip_is_gripped_at_its_ends_and_free_to_bend_and_a_round_repair_is_not():
+    """ADR-0192: `[panel] held = "ends"` grips a strip at its two ends; a round repair's panel would bend in three dimensions,
+    so it is refused in words. Held flat unless said, and the report says which."""
+    case = load(WITH_COVER)
+    case.pop("expected")
+    strip = {**case, "patch": {"shape": "strip"}, "panel": {**case["panel"], "width": 25.0}}
+    assert repair_from_dict(strip)[0].panel_held == "flat"
+    gripped = repair_from_dict({**strip, "panel": {**strip["panel"], "held": "ends"}})[0]
+    assert gripped.panel_held == "ends" and repair_report(gripped, "mm-MPa")["panel_held"] == "ends"
+    with pytest.raises(RepairError, match="Only a strip can be gripped at its ends"):
+        repair_from_dict({**case, "panel": {**case["panel"], "held": "ends"}})
+    with pytest.raises(RepairError, match="The panel is held one of flat, ends, got 'clamped'"):
+        repair_from_dict({**strip, "panel": {**strip["panel"], "held": "clamped"}})
+
+
 @pytest.mark.parametrize("change, words", [
     (lambda case: case.update(units="cgs"), "units must be one of"),
     (lambda case: case.pop("damage"), r"needs \[damage\]"),

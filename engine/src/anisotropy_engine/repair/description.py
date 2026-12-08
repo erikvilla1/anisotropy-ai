@@ -57,6 +57,10 @@ from .step_lap import Adhesive
 
 REPAIR_KINDS = ("flush", "external")
 PATCH_SHAPES = ("round", "strip")
+# How the panel is held under its load (ADR-0192): flat on its back face, or gripped at its two ends and free to bend
+# between them, as a coupon is in a test machine. Only a strip may be gripped: a round repair's panel would bend in
+# three dimensions, which the slice through its middle cannot follow.
+PANEL_HOLDS = ("flat", "ends")
 
 
 class RepairError(ValueError):
@@ -174,7 +178,9 @@ class Repair:
     """A stepped patch repair. Angles are in degrees from x, the load's direction; a list of the laminate's or the patch's
     plies starts at the lowest ply. `kind` is "flush" (a stepped cut filled level) or "external" (a stepped patch bonded on
     top over a hole); `patch_overlap_m` belongs to the external kind. `patch_shape` is "round" or "strip": a strip runs across
-    the panel's whole width, a flush one cut straight across it (ADR-0131 amendment 4), an external one bonded over a round hole."""
+    the panel's whole width, a flush one cut straight across it (ADR-0131 amendment 4), an external one bonded over a round hole.
+    `panel_held` is "flat" (held flat on its back face) or "ends" (gripped at its two ends, free to bend between them, ADR-0192):
+    the panel's length is then its length free between the grips."""
 
     parent_material: RepairMaterial
     parent_angles: tuple[float, ...]
@@ -194,6 +200,7 @@ class Repair:
     patch_shape: str = "round"
     step_lengths_m: tuple[float, ...] = field(default=())  # one for each ledge, from the widest step inward, when they differ
     cover_material: RepairMaterial | None = None  # the cover plies' own material; the patch's unless said
+    panel_held: str = "flat"
 
     def __post_init__(self) -> None:
         set_ = lambda name, value: object.__setattr__(self, name, value)  # noqa: E731
@@ -215,6 +222,11 @@ class Repair:
             raise RepairError(f"The kind of repair is one of {', '.join(REPAIR_KINDS)}, got {self.kind!r}")
         if self.patch_shape not in PATCH_SHAPES:
             raise RepairError(f"The patch's shape is one of {', '.join(PATCH_SHAPES)}, got {self.patch_shape!r}")
+        if self.panel_held not in PANEL_HOLDS:
+            raise RepairError(f"The panel is held one of {', '.join(PANEL_HOLDS)}, got {self.panel_held!r}")
+        if self.panel_held == "ends" and self.patch_shape != "strip":
+            raise RepairError("Only a strip can be gripped at its ends and free to bend: a round repair's panel bends in three dimensions, "
+                              "which the slice through its middle cannot follow. Make the repair a strip, or hold the panel flat")
         if self.kind == "external":
             self._external(set_)
             return

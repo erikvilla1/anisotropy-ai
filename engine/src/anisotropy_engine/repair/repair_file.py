@@ -14,7 +14,8 @@ units (ADR-0131).
                 in [parent] when the cover plies are not of the patch's material, with a ply thickness of their own
     [adhesive]  shear_modulus, thickness, shear_strength (optional), poisson and peel_strength (optional, for the solve),
                 peel_energy and shear_energy (optional, to follow the bond until it lets go)
-    [panel]     length (along the load), width
+    [panel]     length (along the load), width; `held = "ends"` grips a strip at its two ends, free to bend between them, the
+                length then the length free between the grips (ADR-0192); "flat", held flat on its back face, unless said
     [applied]   optional: load, per unit width, tension positive
 
 The solve of the slice (ADR-0132) needs more than the hand calculation, and a file that leaves these out is still worked by
@@ -168,7 +169,7 @@ def repair_from_dict(data: dict) -> tuple[Repair, float | None]:
     damage = _keys(data.get("damage"), "damage", {"diameter"})
     steps = _keys(data.get("steps"), "steps", {"count", "length"}, {"plies"})
     stated = _keys(data.get("adhesive"), "adhesive", {"shear_modulus", "thickness"}, {"shear_strength", "poisson", "peel_strength", "peel_energy", "shear_energy"})
-    panel = _keys(data.get("panel"), "panel", {"length", "width"})
+    panel = _keys(data.get("panel"), "panel", {"length", "width"}, {"held"})
     try:
         adhesive = Adhesive(si(stated["shear_modulus"], "stress"), si(stated["thickness"], "length"),
                             si(stated["shear_strength"], "stress") if "shear_strength" in stated else None,
@@ -228,7 +229,7 @@ def repair_from_dict(data: dict) -> tuple[Repair, float | None]:
             steps=steps["count"], step_length_m=step_length, plies_per_step=steps.get("plies", 1), adhesive=adhesive,
             panel_length_m=si(panel["length"], "length"), panel_width_m=si(panel["width"], "length"), patch_material=patch_material,
             patch_angles=patch_angles, cover_angles=cover_angles, cover_overlap_m=cover_overlap, kind=kind, patch_overlap_m=patch_overlap,
-            patch_shape=patch_shape, step_lengths_m=step_lengths, cover_material=cover_material,
+            patch_shape=patch_shape, step_lengths_m=step_lengths, cover_material=cover_material, panel_held=panel.get("held", "flat"),
         )
         check_regions(repair)
     except RepairError as error:
@@ -270,6 +271,7 @@ def repair_report(repair: Repair, units: str, load_n_per_m: float | None = None)
                   "modulus": system["modulus"][1], "force": system["N"][1], "stress": system["stress"][1]},
         "kind": repair.kind,
         "patch_shape": repair.patch_shape,
+        "panel_held": repair.panel_held,
         "sizes": {
             "thickness": repair.thickness_m / length, "patch_thickness": repair.patch_thickness_m / length,
             "depth": repair.depth_m / length, "through": repair.through,

@@ -154,9 +154,9 @@ def _shape_derivatives(xi: float, eta: float) -> tuple[np.ndarray, np.ndarray]:
     return dxi, deta
 
 
-def _strain_matrices(nodes: np.ndarray, elements: np.ndarray):
-    """For each of the four integration points: every element's strain matrix (m, 3, 16) and its area weight (m,). The
-    strains are along the first axis, along the second, and the engineering shear between them."""
+def _point_derivatives(nodes: np.ndarray, elements: np.ndarray):
+    """For each of the four integration points, the first axis's coordinate outer and the second's inner: every element's
+    shape functions' derivatives along the first axis and along the second (m, 8 each) and its area weight (m,)."""
     corners = nodes[elements]
     for xi in (-GAUSS, GAUSS):
         for eta in (-GAUSS, GAUSS):
@@ -165,12 +165,51 @@ def _strain_matrices(nodes: np.ndarray, elements: np.ndarray):
             det = jx[:, 0] * jy[:, 1] - jx[:, 1] * jy[:, 0]
             if np.any(det <= 0):
                 raise BondError("An element is turned inside out: its corners must run counterclockwise")
-            d1 = (jy[:, 1, None] * dxi - jx[:, 1, None] * deta) / det[:, None]
-            d2 = (-jy[:, 0, None] * dxi + jx[:, 0, None] * deta) / det[:, None]
-            b = np.zeros((len(elements), 3, 16))
-            b[:, 0, 0::2], b[:, 1, 1::2] = d1, d2
-            b[:, 2, 0::2], b[:, 2, 1::2] = d2, d1
-            yield b, det
+            yield (jy[:, 1, None] * dxi - jx[:, 1, None] * deta) / det[:, None], (-jy[:, 0, None] * dxi + jx[:, 0, None] * deta) / det[:, None], det
+
+
+def _strain_matrices(nodes: np.ndarray, elements: np.ndarray):
+    """For each of the four integration points: every element's strain matrix (m, 3, 16) and its area weight (m,). The
+    strains are along the first axis, along the second, and the engineering shear between them."""
+    for d1, d2, det in _point_derivatives(nodes, elements):
+        b = np.zeros((len(elements), 3, 16))
+        b[:, 0, 0::2], b[:, 1, 1::2] = d1, d2
+        b[:, 2, 0::2], b[:, 2, 1::2] = d2, d1
+        yield b, det
+
+
+def point_gradients(nodes: np.ndarray, elements: np.ndarray, displacement: np.ndarray) -> list[np.ndarray]:
+    """The displacement's gradient at each of the four integration points, in `_strain_matrices`' order: (m, 2, 2) each, row
+    the movement (along the first axis, the second) and column the axis it changes along."""
+    ue = displacement[_element_dofs(elements)]
+    found = []
+    for d1, d2, _ in _point_derivatives(nodes, elements):
+        gradient = np.empty((len(elements), 2, 2))
+        gradient[:, 0, 0], gradient[:, 0, 1] = np.einsum("ea,ea->e", d1, ue[:, 0::2]), np.einsum("ea,ea->e", d2, ue[:, 0::2])
+        gradient[:, 1, 0], gradient[:, 1, 1] = np.einsum("ea,ea->e", d1, ue[:, 1::2]), np.einsum("ea,ea->e", d2, ue[:, 1::2])
+        found.append(gradient)
+    return found
+
+
+def stress_stiffness(nodes: np.ndarray, elements: np.ndarray, stresses: list[np.ndarray]) -> sp.csr_matrix:
+    """The stiffness a stress already in the solids adds as they turn: the initial-stress (geometric) matrix of a linearised
+    large-rotation solve (ADR-0192). With S the stress at an integration point (along the first axis, along the second, the
+    shear between them: `stresses` holds four (m, 3) arrays in `_strain_matrices`' order) and G the shape functions'
+    derivatives there, each element adds, for each movement alike,
+
+        sum over its points of  G^T S G  times the area weight
+
+    A stretched solid that turns carries its stress round with it, so a strip pulled along its length resists bending by its
+    pull times its turn; a pressed one is softened the same way."""
+    ke = np.zeros((len(elements), 16, 16))
+    for (d1, d2, det), stress in zip(_point_derivatives(nodes, elements), stresses):
+        g = (d1[:, :, None] * stress[:, 0, None, None] * d1[:, None, :] + d2[:, :, None] * stress[:, 1, None, None] * d2[:, None, :]
+             + stress[:, 2, None, None] * (d1[:, :, None] * d2[:, None, :] + d2[:, :, None] * d1[:, None, :])) * det[:, None, None]
+        ke[:, 0::2, 0::2] += g
+        ke[:, 1::2, 1::2] += g
+    dofs = _element_dofs(elements)
+    size = 2 * len(nodes)
+    return sp.coo_matrix((ke.ravel(), (np.repeat(dofs, 16, axis=1).ravel(), np.tile(dofs, (1, 16)).ravel())), shape=(size, size)).tocsr()
 
 
 def _element_dofs(elements: np.ndarray) -> np.ndarray:
