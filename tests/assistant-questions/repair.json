@@ -1711,7 +1711,7 @@
     ]
    },
    "live": {
-    "judge": "Plans one describe step and nothing called not settable: the patch typed, titanium, isotropic in every direction, E 110 GPa, Poisson's ratio 0.31; three steps; the step lengths from the table as two entries, 14 then 11 mm, copied as written. The patch's ply thickness is not written as a number, so it is left out (kept as the repair holds it) or asked back in one question, never worked out; the table is read as the steps' lengths, not called something the repair cannot hold"
+    "judge": "Plans one describe step and nothing called not settable: the patch typed, titanium, isotropic in every direction, E 110 GPa, Poisson's ratio 0.31; three steps; the step lengths from the table as two entries, 14 then 11 mm, copied as written. The patch's ply thickness is not written as a number, so it is left out (kept as the repair holds it) or asked back in one question, never worked out; the table is read as the steps' lengths, not called something the repair cannot hold. The setup line names the cut's steps (three of one ply) under a plan of one describe step, and may restate the patch's ply thickness as the repair holds it (the laminate's, 0.1829 mm), which is not a number worked out"
    },
    "source": "a repair with an isotropic metal patch and a table of step lengths, stated as a repair (ADR-0183 amendment 3, the tool list's acceptance check of slice 1), 2026-12-07"
   },
