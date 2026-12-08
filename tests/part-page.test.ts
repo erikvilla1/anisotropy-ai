@@ -459,6 +459,9 @@ test("a ply material the setup states is named in the layup and listed with its 
   const rows = setupRows(setup, null);
   assert.equal(rows.regions[0].layup, "our tape [0/90]s");
   assert.deepEqual(rows.materials, [{ id: "M1", name: "our tape", constants: "E1 150,000 MPa, E2 9,000 MPa, G12 5,000 MPa, nu12 0.3; no strengths, so no strength ratio" }]);
+  const sheared = setupRows({ ...setup, materials: [{ ...setup.materials![0], G13_MPa: 5000, G23_MPa: 3000 }] }, null);
+  assert.equal(sheared.materials[0].constants, "E1 150,000 MPa, E2 9,000 MPa, G12 5,000 MPa, nu12 0.3, G13 5,000 MPa, G23 3,000 MPa; "
+    + "no strengths, so no strength ratio", "the transverse shear moduli when stated (ADR-0168 amendment 3)");
   assert.deepEqual(setupRows({ ...setup, materials: undefined }, null).materials, [], "a setup of library materials alone");
   const result: PartResult = { ...resultOf(PANEL), walls: resultOf(PANEL).walls.map((w) => ({ ...w, lowest_strength_ratio: null, ply: null })),
     strength_ratios_missing: "M1 states no strengths, so its plies have no strength ratio" };
