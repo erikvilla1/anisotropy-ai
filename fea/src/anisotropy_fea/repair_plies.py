@@ -168,7 +168,7 @@ def build_plies_model(repair: Repair, *, element_size_m: float | None = None, fi
     kind, ply = [], np.empty(count, dtype=int)
     for element in range(count):
         part = mesh.regions[mesh.region[element]]
-        if part.kind == "resin":  # a pocket's resin (ADR-0198) stays elastic: it is not a ply, and no strength of it is stated
+        if part.kind == "resin":  # a pocket's resin (ADR-0199) stays elastic: it is not a ply, and no strength of it is stated
             compliance[element], angle[element], ply[element] = np.linalg.inv(resin_stiffness(repair.pocket)), 0.0, 0
             strength[element], energy[element], damages[element] = 1.0, 1.0, False
             kind.append(part.kind)
@@ -416,7 +416,7 @@ def failed_table(answer: PliesAnswer) -> dict:
         if begun:
             plies.append({"crack": name, "elements": begun, "through": int((damage >= 1).sum()), "worst": built.place(int(np.argmax(damage)))})
     return {"bond": {"softening": state.softening_m, "parted": state.parted_m, "length": float(built.model.weight.sum())}, "plies": plies,
-            "elements": int(built.plies.damages.sum())}  # the plies' elements: a pocket's resin is not a ply (ADR-0198)
+            "elements": int(built.plies.damages.sum())}  # the plies' elements: a pocket's resin is not a ply (ADR-0199)
 
 
 def what_failed(answer: PliesAnswer, units: str = "mm-MPa") -> list[str]:

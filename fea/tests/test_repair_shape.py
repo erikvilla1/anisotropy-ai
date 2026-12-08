@@ -44,7 +44,7 @@ REPAIRS = {
     "two steps of two plies": lambda: stated(**{"steps.count": 2, "steps.plies": 2}),
     "through every ply": lambda: stated(THROUGH),
     "through every ply under a cover ply": lambda: stated(THROUGH, **{"cover.layup": [0, 90], "cover.overlap": 12.0}),
-    "the example over a pocket filled with resin": lambda: stated(**{"pocket.fill": "resin", "pocket.E": 3500.0, "pocket.nu": 0.35}),  # ADR-0198
+    "the example over a pocket filled with resin": lambda: stated(**{"pocket.fill": "resin", "pocket.E": 3500.0, "pocket.nu": 0.35}),  # ADR-0199
 }
 EXTERNAL = {
     "a strip patch bonded on top": lambda: stated(STRIP),

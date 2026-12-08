@@ -92,7 +92,7 @@ class Adhesive:
 class Step:
     """One step of the lap, with each adherend's thickness (m) and modulus along the load (Pa) in it. `layer_m_per_pa` is a
     layer that shears in series with the adhesive under this step, its thickness over its shear modulus (m/Pa): the resin
-    cast into a repair's pocket (ADR-0198), none unless said."""
+    cast into a repair's pocket (ADR-0199), none unless said."""
 
     length_m: float
     outer_thickness_m: float

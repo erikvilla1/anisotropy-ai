@@ -221,7 +221,7 @@ RESIN = {"fill": "resin", "E": 3800.0, "nu": 0.35, "name": "A resin"}  # round n
 
 @pytest.fixture(scope="module")
 def pocket():
-    """The example with its deepest step cast full of resin (ADR-0198)."""
+    """The example with its deepest step cast full of resin (ADR-0199)."""
     data = tomllib.loads(EXAMPLE.read_text(encoding="utf-8"))
     return solve_slice(*repair_from_dict({**data, "pocket": RESIN}))
 
@@ -365,7 +365,7 @@ def test_the_flush_example_with_its_cut_faces_open_is_near_the_hand_calculation(
 
 @needs_ccx
 def test_a_pocket_filled_with_resin_is_solved_with_the_bond_running_on_over_it_near_the_hand_calculation(pocket, example):
-    """ADR-0198: the resin is solved cast on the plies under it, and against its cut face only when the cut faces are asked
+    """ADR-0199: the resin is solved cast on the plies under it, and against its cut face only when the cut faces are asked
     bonded, as the adhesive's are; the adhesive over it is a bond like any other; no ply's criterion reads it. Over the pocket the hand calculation shears the
     resin in series with the adhesive and leaves out the resin's own stretch, which the slice shows is a small share."""
     repair, load = pocket.model.repair, pocket.model.load_n_per_m

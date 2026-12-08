@@ -76,7 +76,7 @@ export const FLUSH_PATCH_FIELD: RepairField = {
   path: "patch.layup", label: "Patch plies", unit: "deg", list: true, optional: true,
   hint: "Deepest ply first, one for each ply removed (above the resin, when the deepest step is filled with resin). Left empty, the patch repeats the angles of the plies removed.",
 };
-/** What fills a flush repair's deepest step (ADR-0198): its group of patch plies, as every step is filled unless said, or a resin cast
+/** What fills a flush repair's deepest step (ADR-0199): its group of patch plies, as every step is filled unless said, or a resin cast
  * into it, stated by its Young's modulus and Poisson's ratio. */
 export const POCKET_FILLS: readonly { id: "patch" | "resin"; label: string; detail: string }[] = [
   { id: "patch", label: "Patch plies", detail: "Every step holds its group of patch plies." },
@@ -425,7 +425,7 @@ export type SliceReport = {
   bond: { peak_shear: SlicePeak; peak_peel: SlicePeak; mean_over: number;
     lines: { name: string; step: number | null; r: number[]; shear: number[]; peel: number[] }[];
     cut_faces: { name: string; step: number | null; normal: number; shear: number }[] };
-  /** `resin`: a pocket's resin (ADR-0198), only when the repair has one. */
+  /** `resin`: a pocket's resin (ADR-0199), only when the repair has one. */
   forces: { r: number[]; patch: number[]; laminate: number[]; adhesive: number[]; resin?: number[] };
   boundaries: { name: string; r: number; patch: number; laminate: number; adhesive: number; hand_patch: number; resin?: number }[];
   hand: { peak_shear: number; elastic_limit_load: number | null };

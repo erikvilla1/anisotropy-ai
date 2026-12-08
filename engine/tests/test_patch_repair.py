@@ -78,7 +78,7 @@ def answers(case: dict) -> dict:
     made, load_ = repair_from_dict({key: value for key, value in case.items() if key != "expected"})
     report = repair_report(made, case["units"], load_)
     lap = report["lap"]
-    kinds = ("parent", "adhesive", "patch", "cover") + (("resin",) if "resin" in report["areas"] else ())  # a pocket's resin (ADR-0198)
+    kinds = ("parent", "adhesive", "patch", "cover") + (("resin",) if "resin" in report["areas"] else ())  # a pocket's resin (ADR-0199)
     bond = report["bond_lengths"]
     got = {
         "cut_radii": report["sizes"]["cut_radii"],
@@ -845,7 +845,7 @@ RESIN = PocketResin(3.5e9, 0.35, "Test resin")
 
 
 def test_a_pocket_filled_with_resin_is_cast_against_the_deepest_cut_and_the_patch_fills_the_steps_above_it():
-    """ADR-0198: the deepest step's cut is cast full of resin up to the ledge above it, with no adhesive on its floor or up
+    """ADR-0199: the deepest step's cut is cast full of resin up to the ledge above it, with no adhesive on its floor or up
     its cut face; the ledge's adhesive runs on over the resin from the middle, and the patch has one group fewer, in the
     angles of the plies removed above the pocket."""
     made, plain = repair(pocket=RESIN), repair()

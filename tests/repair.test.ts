@@ -387,7 +387,7 @@ test("a woven ply (ADR-0197): the library's fabrics are woven by their record, a
   ]);
 });
 
-test("the deepest step is filled with patch plies unless a resin is stated, by its modulus and Poisson's ratio, in its own table (ADR-0198)", () => {
+test("the deepest step is filled with patch plies unless a resin is stated, by its modulus and Poisson's ratio, in its own table (ADR-0199)", () => {
   assert.equal(pocketFill(EXAMPLE_REPAIR), "patch");
   const cast = withPocket(EXAMPLE_REPAIR, "resin");
   assert.equal(pocketFill(cast), "resin");

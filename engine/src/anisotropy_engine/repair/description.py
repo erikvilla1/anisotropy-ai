@@ -9,7 +9,7 @@ of the laminate around it.
     damage      the diameter of the deepest cut
     steps       how many, the length of each ledge, and how many plies each step removes (one unless said)
     patch       its ply material and its angles, deepest ply first; unless said, the material and the angles of the plies removed
-    pocket      the deepest step, filled with patch plies unless a resin is stated (ADR-0198): a resin cast into it, level with
+    pocket      the deepest step, filled with patch plies unless a resin is stated (ADR-0199): a resin cast into it, level with
                 the ledge above it, and the patch's plies over it, one group fewer
     cover       plies over the patch, and how far they reach past the widest cut
     adhesive    its shear modulus, the thickness of the bondline, and its shear strength when the elastic limit is wanted
@@ -22,7 +22,7 @@ of the laminate around it.
 Steps and groups are counted from the top face down: step 1 is the widest cut, and group 1 the patch plies that fill it. The
 load runs along x, the repair's middle is at x = 0 and z is 0 at the bottom face. SI throughout: m, Pa.
 
-A pocket filled with resin (ADR-0198) is the deepest step's cut, the damage's diameter across, cast full of a stated resin
+A pocket filled with resin (ADR-0199) is the deepest step's cut, the damage's diameter across, cast full of a stated resin
 (isotropic: its Young's modulus and Poisson's ratio) up to the ledge of the step above it. The resin is cast against the cut:
 no adhesive lines the pocket's floor or its cut face. The adhesive on the ledge above runs on over the resin's top, and the
 patch's groups fill the steps above the pocket, so the patch has one group fewer than the repair has steps. A pocket needs a
@@ -72,7 +72,7 @@ PANEL_HOLDS = ("flat", "ends")
 # How a ply's fibres run (ADR-0197): all along 1 (a unidirectional tape), or both along 1 and along 2 (a woven fabric,
 # its warp and its weft). A ply is a tape unless said.
 WEAVES = ("tape", "woven")
-# What fills the deepest step (ADR-0198): patch plies, as every step is filled unless said, or a resin cast into it.
+# What fills the deepest step (ADR-0199): patch plies, as every step is filled unless said, or a resin cast into it.
 POCKET_FILLS = ("patch", "resin")
 # The face a gauge on a gripped strip reads (ADR-0196): the laminate's back face, or the front, the repair's own side, where
 # it reads whatever lies on top there (the laminate, the patch or a cover ply).
@@ -216,7 +216,7 @@ class RepairMaterial:
 
 @dataclass(frozen=True)
 class PocketResin:
-    """A resin cast into a flush repair's deepest step, its pocket, in place of patch plies (ADR-0198): isotropic, its
+    """A resin cast into a flush repair's deepest step, its pocket, in place of patch plies (ADR-0199): isotropic, its
     Young's modulus (Pa) and Poisson's ratio, and its name."""
 
     modulus_pa: float
@@ -247,7 +247,7 @@ class Repair:
     `panel_held` is "flat" (held flat on its back face) or "ends" (gripped at its two ends, free to bend between them, ADR-0195):
     the panel's length is then its length free between the grips. A gripped strip may state a gauge (ADR-0196), as its test
     reads it: `gauge_length_m` long, centred on the repair, on the `gauge_face` ("back" or "front"). A flush repair's deepest
-    step may be filled with a resin, `pocket` (ADR-0198), in place of patch plies."""
+    step may be filled with a resin, `pocket` (ADR-0199), in place of patch plies."""
 
     parent_material: RepairMaterial
     parent_angles: tuple[float, ...]
@@ -531,7 +531,7 @@ class Repair:
         return from_top // self.plies_per_step + 1 if from_top < self.plies_removed else None
 
     def patch_group(self, step: int) -> tuple[float, ...]:
-        """The angles of the patch plies of step `step`, lowest first: none in a pocket filled with resin (ADR-0198)."""
+        """The angles of the patch plies of step `step`, lowest first: none in a pocket filled with resin (ADR-0199)."""
         self.cut_radius_m(step)
         if self.pocket is not None and step == self.steps:
             return ()

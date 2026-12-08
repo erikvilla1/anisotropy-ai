@@ -203,7 +203,7 @@ def test_the_command_writes_the_files_and_compares_a_run(model, solved, tmp_path
 
 @needs_ccx
 def test_a_pockets_resin_is_one_more_isotropic_material_in_both_files(tmp_path):
-    """ADR-0198: the resin cast into a pocket goes into each file as its own material, isotropic, and the Abaqus file solved
+    """ADR-0199: the resin cast into a pocket goes into each file as its own material, isotropic, and the Abaqus file solved
     by CalculiX gives the deck's answer with it."""
     case = tomllib.loads(EXAMPLE.read_text(encoding="utf-8"))
     repair, load = repair_from_dict({**case, "pocket": {"fill": "resin", "E": 3800.0, "nu": 0.35}})

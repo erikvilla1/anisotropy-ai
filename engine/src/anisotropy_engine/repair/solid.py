@@ -86,7 +86,7 @@ def adhesive_stiffness(adhesive: Adhesive) -> np.ndarray:
 
 
 def resin_stiffness(pocket) -> np.ndarray:
-    """The stiffness of a pocket's resin (ADR-0198), 6 by 6, Pa: isotropic, from its Young's modulus and Poisson's ratio,
+    """The stiffness of a pocket's resin (ADR-0199), 6 by 6, Pa: isotropic, from its Young's modulus and Poisson's ratio,
     as `adhesive_stiffness` is from a shear modulus."""
     g, nu = pocket.shear_modulus_pa, pocket.poisson_ratio
     lam = 2 * g * nu / (1 - 2 * nu)

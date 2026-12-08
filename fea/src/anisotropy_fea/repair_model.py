@@ -82,7 +82,7 @@ HOLDS = ("bottom", "everywhere", "ends")  # "ends": a strip gripped at its ends,
 CUT_FACES = ("open", "bonded")
 CHECKED_CRITERIA = ("max_stress", "tsai_hill")  # the two the slice's plies are checked by; both need only the five ply strengths
 EQUILIBRIUM_TOLERANCE = 1e-4  # of the load: how far the forces at a station may be from adding up to it
-BONDED_TO = ("parent", "resin")  # what a flat bondline joins the patch to: the laminate, or a pocket's resin (ADR-0198)
+BONDED_TO = ("parent", "resin")  # what a flat bondline joins the patch to: the laminate, or a pocket's resin (ADR-0199)
 FAR_FIELD_TOLERANCE = 0.01  # of the far-field strain: how far the strain midway to the panel's end may be from it
 MATCH_TOLERANCE = 1e-6  # of the largest product of a stiffness and a strain in a kind of part: how far CalculiX's stress may be from the engine's stiffness times CalculiX's strain
 TURNED_MATCH_TOLERANCE = 1e-3  # the same for CalculiX's large-rotation solve of a gripped strip, its stress turned back by the printed movements (ADR-0195)
@@ -163,7 +163,7 @@ def _eight_node(mesh: SliceMesh) -> tuple[np.ndarray, np.ndarray]:
 
 def is_cut_face(repair: Repair, part: Region) -> bool:
     """An adhesive rectangle up a cut face, one bondline wide, not along the slice (a ledge, the floor, under the cover
-    plies or under an external patch); or a pocket's resin against its cut face, as wide (ADR-0198)."""
+    plies or under an external patch); or a pocket's resin against its cut face, as wide (ADR-0199)."""
     return part.kind in ("adhesive", "resin") and part.r1 - part.r0 <= repair.adhesive.thickness_m * (1 + 1e-6)
 
 
@@ -180,7 +180,7 @@ def _without_cut_faces(repair: Repair, mesh: SliceMesh) -> SliceMesh:
 
 
 def region_stiffness(repair: Repair, part: Region) -> np.ndarray:
-    """A rectangle's stiffness in the slice's axes, Pa: the adhesive's, a pocket's resin's (ADR-0198), or its ply's material
+    """A rectangle's stiffness in the slice's axes, Pa: the adhesive's, a pocket's resin's (ADR-0199), or its ply's material
     turned to the ply's angle (a cover ply is of the patch's material unless the repair gives the cover plies one of their
     own, ADR-0131 amendment 3)."""
     if part.kind == "adhesive":
@@ -605,7 +605,7 @@ class BondLine:
 
 @dataclass(frozen=True)
 class CutFace:
-    """The adhesive on one cut face, or a pocket's resin against its cut face (ADR-0198): the mean stress across it (along
+    """The adhesive on one cut face, or a pocket's resin against its cut face (ADR-0199): the mean stress across it (along
     the load, tension positive) and the mean shear stress along it, Pa."""
 
     name: str
@@ -628,7 +628,7 @@ class Peak:
 class Boundary:
     """One boundary of the repair's lap: where it is, and the force per unit width (N/m) the patch, the laminate and the
     adhesive carry across that station by the model, with the patch's force by the hand calculation; and a pocket's resin's
-    (ADR-0198), when the repair has one."""
+    (ADR-0199), when the repair has one."""
 
     name: str
     r_m: float
@@ -681,7 +681,7 @@ class SliceAnswer:
     # A gripped strip's gauge (ADR-0196), in SI: its "length" and "face", its "strain" under the model's load, and the chord
     # "modulus" between the strains "from" and "to", the load over the laminate's "thickness", with the two "loads" it is found at.
     gauge: dict | None = None
-    resin_force: np.ndarray | None = None  # a pocket's resin (ADR-0198); None when the deepest step holds patch plies
+    resin_force: np.ndarray | None = None  # a pocket's resin (ADR-0199); None when the deepest step holds patch plies
 
     @property
     def elastic_limit_load(self) -> float | None:
@@ -789,13 +789,13 @@ def slice_answer(model: SliceModel, results: SliceResults, criterion: str = "max
     kind_at = {(int(c), int(k)): str(kind) for c, k, kind in zip(column, layer, kinds)}
     bond, faces = [], []
     for index, part in enumerate(mesh.regions):
-        if part.kind != "adhesive" and not (part.kind == "resin" and is_cut_face(repair, part)):  # a pocket's resin against its cut face (ADR-0198)
+        if part.kind != "adhesive" and not (part.kind == "resin" and is_cut_face(repair, part)):  # a pocket's resin against its cut face (ADR-0199)
             continue
         rows = mesh.region == index
         if not rows.any():
             continue  # a cut face left open
         if not is_cut_face(repair, part):
-            # the bond is where the adhesive has the patch on it and the laminate, or a pocket's resin (ADR-0198), under it: not
+            # the bond is where the adhesive has the patch on it and the laminate, or a pocket's resin (ADR-0199), under it: not
             # its end under an open cut face or over one, a corner of adhesive that joins nothing
             low, high = int(layer[rows].min()), int(layer[rows].max())
             inside = np.array([c for c in np.unique(column[rows])
@@ -1038,7 +1038,7 @@ def main(argv: list[str] | None = None) -> int:
         print("The adhesive on the cut faces " + ("is bonded" if model["cut_faces"] == "bonded" else "carries nothing (a gap one bondline wide)"))
     print(f"Checks: forces add up to the load within {report['checks']['equilibrium']:.1e} of it; far-field strain within "
           f"{report['checks']['far_field']:.1e} of the laminate theory's")
-    resin = "resin" in report["forces"]  # a pocket's resin (ADR-0198)
+    resin = "resin" in report["forces"]  # a pocket's resin (ADR-0199)
     print(f"\n{'boundary of the lap':<22} {'r':>9} {'patch':>10} {'laminate':>10} {'adhesive':>10}" + (f" {'resin':>10}" if resin else "")
           + f" {'patch by hand':>14}   ({length}, {force})")
     for b in report["boundaries"]:

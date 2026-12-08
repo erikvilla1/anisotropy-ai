@@ -1087,7 +1087,7 @@ Differentiating the second with the last two gives one equation for $`N`$ in a s
 
 $`P`$ is the force the outer adherend carries where both strain alike, and $`1/\lambda`$ is the length over which the adhesive hands load across: a step much longer than a few $`1/\lambda`$ has a middle that carries no shear.
 
-A step may have a layer under its adhesive that shears with it, in series (a pocket's resin, ADR-0198, of thickness $`t_r`$ and shear modulus $`G_r`$). The same shear stress passes through both and their slips add, so $`\tau = (u_o - u_i) / (\eta/G + t_r/G_r)`$, and $`G/\eta`$ above becomes $`1/(\eta/G + t_r/G_r)`$: a layer in series is a thicker bondline of the same adhesive. The layer's own stretching along the load is carried by neither adherend.
+A step may have a layer under its adhesive that shears with it, in series (a pocket's resin, ADR-0199, of thickness $`t_r`$ and shear modulus $`G_r`$). The same shear stress passes through both and their slips add, so $`\tau = (u_o - u_i) / (\eta/G + t_r/G_r)`$, and $`G/\eta`$ above becomes $`1/(\eta/G + t_r/G_r)`$: a layer in series is a thicker bondline of the same adhesive. The layer's own stretching along the load is carried by neither adherend.
 
 <!-- code: step_constants -->
 
@@ -1197,7 +1197,7 @@ They add up to the section's own stiffness $`1/a_{11}`$, so the force $`P`$ the 
 
 <!-- code: lap_steps, shared_stiffnesses, repair_lap -->
 
-**A pocket filled with resin.** A flush repair's deepest step may be cast full of a stated resin in place of patch plies (ADR-0198), isotropic, of Young's modulus $`E_r`$ and Poisson's ratio $`\nu_r`$: the pocket. The resin is cast against the cut, so no adhesive lines the pocket's floor or its cut face; it fills the pocket out to $`R_n`$ and up to the ledge of step $`n - 1`$, and the adhesive on that ledge runs on over the resin's top from the middle. The resin's last $`\eta`$ against the cut face is a rectangle of its own, so that a solve may read that butt joint as it reads the adhesive's on the other cut faces. The patch has a group for each of steps 1 to $`n - 1`$, in the angles of the plies removed above the pocket unless said. A pocket needs a step above it and plies under it: at least two steps, and a cut that does not go through. In the half slice the resin's area is $`R_n g`$, the patch's is $`\sum_{j < n} (R_j - \eta) g`$, and the adhesive is the same envelope as above less the patch and the resin:
+**A pocket filled with resin.** A flush repair's deepest step may be cast full of a stated resin in place of patch plies (ADR-0199), isotropic, of Young's modulus $`E_r`$ and Poisson's ratio $`\nu_r`$: the pocket. The resin is cast against the cut, so no adhesive lines the pocket's floor or its cut face; it fills the pocket out to $`R_n`$ and up to the ledge of step $`n - 1`$, and the adhesive on that ledge runs on over the resin's top from the middle. The resin's last $`\eta`$ against the cut face is a rectangle of its own, so that a solve may read that butt joint as it reads the adhesive's on the other cut faces. The patch has a group for each of steps 1 to $`n - 1`$, in the angles of the plies removed above the pocket unless said. A pocket needs a step above it and plies under it: at least two steps, and a cut that does not go through. In the half slice the resin's area is $`R_n g`$, the patch's is $`\sum_{j < n} (R_j - \eta) g`$, and the adhesive is the same envelope as above less the patch and the resin:
 
 ```math
 A_{\text{resin}} = R_n\,g, \qquad A_{\text{adhesive}} = \sum_j R_j\,g + \eta\,(R_1 - \eta) - A_{\text{patch}} - A_{\text{resin}} + \eta\,(c + \eta)\,[\text{cover}]
@@ -1263,7 +1263,7 @@ C'_{ijkm} = a_{ip}\,a_{jq}\,a_{kr}\,a_{ms}\,C_{pqrs}, \qquad
 \mathbf{a} = \begin{bmatrix}\cos\theta & -\sin\theta & 0\\ \sin\theta & \cos\theta & 0\\ 0 & 0 & 1\end{bmatrix}
 ```
 
-A turned ply couples $`xx`$, $`yy`$ and $`zz`$ with the shear $`xy`$, and $`yz`$ with $`xz`$. The adhesive is isotropic, from its shear modulus $`G`$ and Poisson's ratio $`\nu`$; with $`\lambda = 2G\nu/(1 - 2\nu)`$ a direct stress is $`(\lambda + 2G)`$ times its own strain and $`\lambda`$ times each of the other two, computed by `adhesive_stiffness`. A pocket's resin (ADR-0198) is isotropic the same way, from its Young's modulus $`E_r`$ and Poisson's ratio $`\nu_r`$ with $`G_r = E_r / (2 (1 + \nu_r))`$, computed by `resin_stiffness`.
+A turned ply couples $`xx`$, $`yy`$ and $`zz`$ with the shear $`xy`$, and $`yz`$ with $`xz`$. The adhesive is isotropic, from its shear modulus $`G`$ and Poisson's ratio $`\nu`$; with $`\lambda = 2G\nu/(1 - 2\nu)`$ a direct stress is $`(\lambda + 2G)`$ times its own strain and $`\lambda`$ times each of the other two, computed by `adhesive_stiffness`. A pocket's resin (ADR-0199) is isotropic the same way, from its Young's modulus $`E_r`$ and Poisson's ratio $`\nu_r`$ with $`G_r = E_r / (2 (1 + \nu_r))`$, computed by `resin_stiffness`.
 
 <!-- code: turned_stiffness, ply_stiffness, adhesive_stiffness, resin_stiffness -->
 

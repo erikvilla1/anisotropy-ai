@@ -221,7 +221,7 @@ def test_a_slice_larger_than_the_run_takes_is_refused_before_it_is_meshed(monkey
 
 @needs_ccx
 def test_over_a_pocket_filled_with_resin_the_bond_is_pairs_too_and_the_patch_carries_what_calculix_gives():
-    """ADR-0198: the adhesive over a pocket's resin is a flat bond like the floor's: its pairs join the resin's top to the
+    """ADR-0199: the adhesive over a pocket's resin is a flat bond like the floor's: its pairs join the resin's top to the
     patch, and with the bond whole the patch carries what it carries in CalculiX's slice, the resin solved there too."""
     data = table()
     data["pocket"] = {"fill": "resin", "E": 3800.0, "nu": 0.35}

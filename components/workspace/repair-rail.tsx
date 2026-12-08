@@ -409,7 +409,7 @@ function PanelGauge() {
   );
 }
 
-/** What fills a flush repair's deepest step (ADR-0198): its patch plies, or a resin stated by its Young's modulus and Poisson's ratio. */
+/** What fills a flush repair's deepest step (ADR-0199): its patch plies, or a resin stated by its Young's modulus and Poisson's ratio. */
 function PocketFields() {
   const { repair, replace } = useRepair();
   const fill = pocketFill(repair);

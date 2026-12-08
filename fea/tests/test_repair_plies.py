@@ -408,7 +408,7 @@ def test_the_report_gives_the_order_in_the_files_units(answer) -> None:
 
 
 def test_a_pockets_resin_carries_load_through_the_whole_run_and_never_cracks() -> None:
-    """ADR-0198: the resin cast into a pocket is not a ply. It has no strength stated and no crack of a ply's: it stays
+    """ADR-0199: the resin cast into a pocket is not a ply. It has no strength stated and no crack of a ply's: it stays
     elastic to the end, while the plies around it crack, and the plies' count leaves it out."""
     repair, _ = repair_from_dict({**SMALL, "pocket": {"fill": "resin", "E": 3800.0, "nu": 0.35}})
     built = build_plies_model(repair)

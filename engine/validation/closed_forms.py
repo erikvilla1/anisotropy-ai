@@ -370,7 +370,7 @@ def _lap_steps(case: dict) -> tuple[list[dict], float, float, float]:
     steps = []
     for row in case["steps"]:
         so, si = row["outer_modulus"] * row["outer_thickness"], row["inner_modulus"] * row["inner_thickness"]
-        # a layer under the step that shears in series with the adhesive (a pocket's resin, ADR-0198): its thickness over its
+        # a layer under the step that shears in series with the adhesive (a pocket's resin, ADR-0199): its thickness over its
         # shear modulus adds to the adhesive's, since the same shear stress passes through both and their slips add
         shear = g / eta if not row.get("layer") else 1 / (eta / g + row["layer"])
         steps.append({**row, "lam": np.sqrt(shear * (1 / so + 1 / si)), "shared": load * so / (so + si)})
@@ -483,7 +483,7 @@ def stepped_patch_repair(case: dict) -> dict:
     one. The lap is then `stepped_lap` on these steps: the cover's overlap, each ledge, and the floor to the repair's
     middle, where the lap ends at a plane of symmetry.
 
-    A pocket filled with resin (ADR-0198) is the deepest step's cut, R_n by g, cast full of an isotropic resin of modulus Er
+    A pocket filled with resin (ADR-0199) is the deepest step's cut, R_n by g, cast full of an isotropic resin of modulus Er
     and Poisson's ratio nur: the patch has no group in it, so its groups are those of steps 1 to n - 1, in the angles of the
     plies removed above the pocket. The adhesive is the same envelope less the patch and the resin. Over the pocket the lap's
     last stretch has the patch over the plies left under it, with the resin shearing in series with the adhesive: its g over

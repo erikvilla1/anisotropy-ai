@@ -1,4 +1,4 @@
-# ADR-0198: A flush repair's deepest step may be cast full of a stated resin: the patch fills the steps above it, and the hand calculation shears the resin in series with the adhesive
+# ADR-0199: A flush repair's deepest step may be cast full of a stated resin: the patch fills the steps above it, and the hand calculation shears the resin in series with the adhesive
 
 - Status: Proposed
 - Date: 2026-12-08

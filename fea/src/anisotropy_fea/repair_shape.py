@@ -78,7 +78,7 @@ class SliceMesh:
 
     def bond_to_laminate(self) -> dict[str, float]:
         """The length of the element edges an adhesive element shares with a laminate element, or with the resin a pocket is
-        filled with (ADR-0198), m: `flat` along the ledges, the floor, over the resin and under the cover plies, `upright` up
+        filled with (ADR-0199), m: `flat` along the ledges, the floor, over the resin and under the cover plies, `upright` up
         the cut faces."""
         kinds = [self.regions[index].kind for index in self.region]
         owners: dict[tuple[int, int], list[int]] = {}
@@ -95,7 +95,7 @@ class SliceMesh:
 
 def lined_faces(repair: Repair) -> float:
     """The height of the cut faces the adhesive lines, m: every step's, less the deepest's when a resin is cast against it
-    (ADR-0198)."""
+    (ADR-0199)."""
     return repair.depth_m - (repair.group_thickness_m if repair.pocket is not None else 0.0)
 
 

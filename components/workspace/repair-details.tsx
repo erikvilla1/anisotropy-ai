@@ -93,7 +93,7 @@ export function LapTable({ report }: { report: RepairReport }) {
 export function SliceResults({ slice, stale }: { slice: SliceReport; stale: boolean }) {
   const u = slice.units, force = unitText(u.force), stress = unitText(u.stress), length = unitText(u.length);
   const words = sliceWords(slice);
-  const resin = slice.boundaries.some((b) => b.resin !== undefined);  // a pocket's resin (ADR-0198)
+  const resin = slice.boundaries.some((b) => b.resin !== undefined);  // a pocket's resin (ADR-0199)
   const checked = slice.plies.filter((p) => p.strength_ratio !== null).sort((a, b) => (a.strength_ratio as number) - (b.strength_ratio as number)).slice(0, 6);
   return (
     <div className="repair-slice-results" data-testid="repair-slice-results" data-stale={stale ? "true" : "false"}>

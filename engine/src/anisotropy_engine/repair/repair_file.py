@@ -280,7 +280,7 @@ def repair_from_dict(data: dict) -> tuple[Repair, float | None]:
 
 
 def _pocket(table: object, si) -> PocketResin | None:
-    """[pocket]: what fills the deepest step (ADR-0198). `fill = "patch"` is what every step holds unless said, and states
+    """[pocket]: what fills the deepest step (ADR-0199). `fill = "patch"` is what every step holds unless said, and states
     nothing else; `fill = "resin"` states the resin cast into it: its Young's modulus `E`, its Poisson's ratio `nu`, and its
     `name` when one is given."""
     if not isinstance(table, dict) or "fill" not in table:

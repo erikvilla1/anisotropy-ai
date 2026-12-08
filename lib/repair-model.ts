@@ -223,7 +223,7 @@ export const PEEL_GRADIENT = `linear-gradient(to right, ${PEEL_STOPS.map(([t, c]
 /** The plain colours: the adhesive where nothing is worked, and the plies (the laminate's in two greys, ply by ply, the patch's and the
  * cover's lighter), so that only a worked value is in colour. */
 export const PLAIN_ADHESIVE_RGB: Rgb = [128, 116, 96];
-export const RESIN_RGB: Rgb = [172, 160, 136]; // a pocket's resin (ADR-0198): the adhesive's warm grey, lighter
+export const RESIN_RGB: Rgb = [172, 160, 136]; // a pocket's resin (ADR-0199): the adhesive's warm grey, lighter
 export function plainRgb(report: RepairReport, region: number): Rgb {
   const g = report.regions[region];
   if (g.kind === "adhesive") return PLAIN_ADHESIVE_RGB;

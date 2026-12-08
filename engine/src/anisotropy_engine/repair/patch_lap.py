@@ -8,7 +8,7 @@ ledge. Each stretch of that path is one step of a stepped lap (`step_lap`):
   steps 1 to j removed;
 - over the floor of a cavity that does not go through: the whole patch over the plies left under it, as far as the
   repair's middle, which is a plane of symmetry: both carry on across it and the shear stress is zero there;
-- over a pocket filled with resin (ADR-0198), in place of the floor: the patch over the plies left under the pocket, with the
+- over a pocket filled with resin (ADR-0199), in place of the floor: the patch over the plies left under the pocket, with the
   resin between them shearing in series with the adhesive over it (its thickness over its shear modulus added to the
   adhesive's), as far as the middle. The resin's own stretching along the load is left out: it is carried by neither
   adherend, and its modulus is a few hundredths of a ply's.
