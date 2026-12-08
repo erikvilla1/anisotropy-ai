@@ -195,6 +195,7 @@ export function PartStage() {
             ) : null}
             {words.settle?.note ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-settle">{words.settle.note}</p> : null}
             {words.curved ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-curved" data-walls={words.curved.walls.join(" ")}>{words.curved.note}</p> : null}
+            {words.singular ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-not-settled" data-walls={words.singular.walls.join(" ")}>{words.singular.line}</p> : null}
             {words.edges ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-edge-plies" data-walls={words.edges.walls.join(" ")}>{words.edges.line}</p> : null}
             {words.second ? <p className="cv-answer-note" data-testid="part-second" data-verified={words.second.verified ? "true" : "false"}>{words.second.line}</p> : null}
             <div className="cv-answer-actions">{slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null}</div>
@@ -224,8 +225,8 @@ export function PartStage() {
                 <tbody>{words.walls.map((w) => (
                   <tr key={w.id} data-wall={w.id} data-lowest={w.lowest ? "true" : undefined}>
                     <th scope="row" className="studio-text-cell">{w.id}{w.name ? ` · ${w.name}` : ""}</th>
-                    <td className="studio-num" data-coarse={w.coarse ? "true" : undefined} data-unknown={w.unknown ? "true" : undefined}>
-                      {w.ratio}{w.unknown ? " (not known yet)" : w.coarse ? " (can read high)" : ""}</td><td>{w.ply}</td><td>{w.mode}</td>
+                    <td className="studio-num" data-coarse={w.coarse ? "true" : undefined} data-unknown={w.unknown ? "true" : undefined} data-not-settled={w.notSettled ? "true" : undefined}>
+                      {w.ratio}{w.unknown ? " (not known yet)" : w.coarse ? " (can read high)" : w.notSettled ? " (not settled)" : ""}</td><td>{w.ply}</td><td>{w.mode}</td>
                   </tr>
                 ))}</tbody>
               </table>

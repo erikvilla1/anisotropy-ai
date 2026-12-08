@@ -300,7 +300,7 @@ PART_ASKS = {
     "how does a second solver check the answer?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-6-the-twin-check",
     "how is the stress at a free edge read?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-5-the-stress-at-a-free-edge",
     "why does the stress at the root change with the mesh?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-8-the-switch",
-    "how is the moment at a clamped root read?": "fea:19-our-shell-on-walls-in-space-19-8-the-curvature-recovered-at-the-nodes",
+    "how is the moment at a clamped root read?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-13-the-stress-at-a-clamped-edge",
     "why is a rib's strength ratio near its tail not trusted?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-7-the-mesh-our-shell-needs",
     "why is a thick wall not checked by a second solver?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-6-the-twin-check",
     "why was the mesh round a hole refined several times?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-9-a-hole-s-rings-on-our-shell",
@@ -310,6 +310,7 @@ PART_ASKS = {
     "why does a joint between two walls hold the same at every mesh?": "fea:19-our-shell-on-walls-in-space-19-3-the-drilling-rotation",
     "why does how the corners are built make a closed box's twist uncertain?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-11-the-displacement-as-the-whole-mesh-is-refined",
     "why may the displacement read large where a wall curves tightly for its thickness?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-12-walls-that-curve-tightly-for-their-thickness",
+    "why is the lowest strength ratio at the root not settled?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-13-the-stress-at-a-clamped-edge",
 }
 
 
