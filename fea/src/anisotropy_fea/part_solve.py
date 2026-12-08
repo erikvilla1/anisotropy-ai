@@ -407,7 +407,7 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
     `plane` False, CalculiX solves a sheet loaded in its plane as its composite shells all the same, the model its Abaqus and Ansys files
     state (`part_files`, ADR-0180 amendment 1). `across`, the rows our shell lays across a narrow wall (`ACROSS_OURS` when not given,
     ADR-0182 amendment 9), is what the study of the displacement refines with the size (`part_mesh_study`); a ceiling lowers it as it
-    lowers the default. `drilling`, our shell's drilling penalty as a share of A66 (`facet_shell.DRILLING` when None), is what the
+    lowers the default. `drilling`, our shell's drilling penalty as a share of `facet_shell.shear_mean(A)` (`facet_shell.DRILLING` when None), is what the
     study's check of a part's corners changes (`part_mesh_study.corner_check`, ADR-0182 amendment 10)."""
     stage = on_stage or (lambda _: None)
     stage("check")

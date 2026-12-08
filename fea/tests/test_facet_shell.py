@@ -522,6 +522,48 @@ def test_a_fold_holds_the_same_plies_alike_however_their_zero_is_stated():
     assert box_beam(20, 2, section=second, zero_turned=45.0)[0] == pytest.approx(box_beam(20, 2, section=first)[0], rel=1e-9)
 
 
+def curved_panel(section: Laminate, zero_turned: float = 0.0) -> tuple[float, float]:
+    """A cylindrical panel 2 mm thick on a radius of 40 mm (t/R 0.05), a 60 degree arc as long as it is wide, 16 by 16 elements, one
+    straight edge (along the axis) clamped and 1 N along the axis spread over the other, so the panel bends in its own curved plane.
+    Its zero lies along the axis, or turned `zero_turned` degrees
+    toward the hoop in every element. Answers the loaded edge's mean movement along the axis and what the tie inside it lets go over
+    twice the strain energy (`facet_shell.tie_softening`)."""
+    R, n = 0.04, 16
+    span = math.pi / 3.0
+    nodes, elements, index = grid(n, n, lambda a, b: (R * span * a, R * math.sin(span * (b - 0.5)), R * math.cos(span * (b - 0.5))))
+    centre = nodes[elements].mean(axis=1)
+    hoop = np.stack([np.zeros(len(centre)), centre[:, 2], -centre[:, 1]], axis=1)
+    hoop /= np.linalg.norm(hoop, axis=1)[:, None]
+    c, s = math.cos(math.radians(zero_turned)), math.sin(math.radians(zero_turned))
+    shell = FacetShell(nodes, elements, np.zeros(len(elements), dtype=int), (section,), c * np.array([1.0, 0.0, 0.0]) + s * hoop)
+    held = {(index(i, 0), d): 0.0 for i in range(n + 1) for d in range(DOFS)}
+    forces = np.zeros((len(nodes), DOFS))
+    for i in range(n + 1):
+        forces[index(i, n), 0] = (0.5 if i in (0, n) else 1.0) / n
+    solved = solve_facet(shell, held, forces)
+    return float(np.mean([solved.displacement[index(i, n), 0] for i in range(n + 1)])), facet_shell.tie_softening(solved).sum() / stored_twice(solved)
+
+
+def test_the_tie_inside_a_curved_wall_holds_the_same_plies_alike_however_their_zero_is_stated(monkeypatch):
+    """ADR-0182 amendment 13. The tie inside a wall is DRILLING times the laminate's in-plane shear stiffness averaged over every direction
+    in its plane (`facet_shell.shear_mean`), so a curved panel of [0/90/0/90]s plies, its zero along the axis, and the same plies stated
+    as [-45/45/-45/45]s from a zero turned 45 degrees toward the hoop move the same to 1e-9 (5e-13 measured), and the tie lets go the
+    same of them, 0.16 %. A66 itself, eight times smaller as first stated, read them 0.63 % apart. The second laminate's transverse shear stiffness is the first's
+    turned as a tensor: the plies' rule for it is read along the stated axes (Section 19.3)."""
+    first = laminate([0, 90, 0, 90, 90, 0, 90, 0], 0.25e-3)
+    stated = laminate([-45, 45, -45, 45, 45, -45, 45, -45], 0.25e-3)
+    c = s = math.sqrt(0.5)
+    turn = np.array([[c, -s], [s, c]])
+    second = Laminate(A=stated.A, B=stated.B, D=stated.D, H=turn.T @ first.H @ turn)
+    assert facet_shell.shear_mean(first.A) == pytest.approx(facet_shell.shear_mean(second.A), rel=1e-12)
+    assert facet_shell.shear_mean(first.A) == pytest.approx(4.8 * first.A[2, 2], rel=0.1)
+    (moved, let_go), (moved_turned, let_go_turned) = curved_panel(first), curved_panel(second, zero_turned=45.0)
+    assert moved_turned == pytest.approx(moved, rel=1e-9)
+    assert let_go_turned == pytest.approx(let_go, rel=1e-6) and let_go == pytest.approx(0.0016, abs=0.0001)
+    monkeypatch.setattr(facet_shell, "shear_mean", lambda M: M[..., 2, 2])  # the tie as first stated, A66 in the stated axes
+    assert curved_panel(first)[0] / curved_panel(second, zero_turned=45.0)[0] - 1.0 == pytest.approx(0.0063, abs=0.0005)
+
+
 def strip_sway(across: int, section: Laminate) -> float:
     """A strip 600 mm long and 60 mm wide, 20 elements along and `across` across, bent across its width only (cylindrical bending): one
     long edge held, the other moved 1 mm out of the strip's plane, both edges' rotations held, the in-plane movements and the rotation

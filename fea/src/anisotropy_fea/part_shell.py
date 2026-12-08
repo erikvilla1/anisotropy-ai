@@ -389,7 +389,7 @@ def solve_model(model: PartModel, stated: Setup, part_map: dict, stage: Callable
                 drilling: float | None = None) -> Solved:
     """A part flow's model, meshed and checked, solved on our shell: the stages `solve` and `read` of `solve_on_our_shell`, and of
     `part_solve.solve` when our shell answers the part (ADR-0182 amendment 4). `began` is when the solve began (`time.perf_counter`).
-    `drilling`, the drilling penalty's share of A66 (`facet_shell.DRILLING` when None), is the check of a part's corners' (ADR-0182
+    `drilling`, the drilling penalty's share of `facet_shell.shear_mean(A)` (`facet_shell.DRILLING` when None), is the check of a part's corners' (ADR-0182
     amendment 10)."""
     ours = our_shell(model, stated, drilling)
     loads = our_loads(model, stated, ours)
