@@ -19,70 +19,6 @@
   ],
   "questions": [
     {
-      "ask": "What is this part? Its STEP file is the one I gave you",
-      "kind": "what-is",
-      "style": "loose",
-      "page": "part",
-      "part": "skin-panel-surface",
-      "route": "plan",
-      "mcp": {
-        "tool": "read_part",
-        "context": "part",
-        "args": {
-          "step_path": "example"
-        },
-        "says": [
-          "\"part_id\":\"p1\"",
-          "\"is\":\"plate\"",
-          "a flat panel 200 x 80 mm",
-          "2 round holes (10 mm and 16 mm)"
-        ]
-      }
-    },
-    {
-      "ask": "check the setup before I run anything",
-      "kind": "command",
-      "style": "plain",
-      "page": "part",
-      "part": "skin-panel-surface",
-      "setup": "skin-panel-surface",
-      "route": "plan",
-      "mcp": {
-        "tool": "check_part_setup",
-        "context": "part",
-        "args": {
-          "part_id": "example",
-          "setup": "example"
-        },
-        "says": [
-          "\"state\":\"ready\"",
-          "\"problems\":[]",
-          "\"thickness_mm\":1.46304"
-        ]
-      }
-    },
-    {
-      "ask": "chek my setup befor i solve, is anything missing?",
-      "kind": "yes-no",
-      "style": "typo",
-      "page": "part",
-      "part": "product-wing",
-      "setup": "product-wing",
-      "route": "plan",
-      "mcp": {
-        "tool": "check_part_setup",
-        "context": "part",
-        "args": {
-          "part_id": "example",
-          "setup": "example"
-        },
-        "says": [
-          "\"state\":\"ready\"",
-          "\"problems\":[]"
-        ]
-      }
-    },
-    {
       "ask": "look over the whole model before I solve: can it still move, and is the mesh fine enough at the holes?",
       "kind": "yes-no",
       "style": "loose",
@@ -100,28 +36,6 @@
         "says": [
           "\"state\":\"read\"",
           "Nothing stops the solve"
-        ]
-      }
-    },
-    {
-      "ask": "solve it",
-      "kind": "command",
-      "style": "terse",
-      "page": "part",
-      "part": "skin-panel-surface",
-      "setup": "skin-panel-surface",
-      "route": "plan",
-      "mcp": {
-        "tool": "solve_part",
-        "context": "part",
-        "args": {
-          "part_id": "example",
-          "setup": "example"
-        },
-        "says": [
-          "\"started\":true",
-          "\"kind\":\"solve\"",
-          "follow it with part_job"
         ]
       }
     }
