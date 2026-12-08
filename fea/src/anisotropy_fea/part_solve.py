@@ -142,6 +142,12 @@ KPA = 1e3
 TARGET_ELEMENTS = 2000  # the default element size covers the part's area with about this many elements: seconds in CalculiX
 ACROSS_NARROWEST = 4  # and puts at least this many elements across its narrowest wall
 GROWN_SPARE = 1.1  # a default size made larger for a solve's ceiling aims a tenth under it: a mesh holds a few percent more elements
+ACROSS_OURS = 21  # on our shell, each four-sided piece of a wall narrower than this many elements of the size is laid in rows this many
+# across its narrowest span (`narrow_floor`, ADR-0182 amendment 9). A wall bent across its span, as a closed box's walls are when it
+# racks, bends there as a beam of n linear elements with one shear strain each (MITC4 in cylindrical bending), whose stiffness against
+# a sway of one edge with both edges' rotations held is 1/(n^2 - 1) high (fea/docs/theory.md Section 20.10): 6.7 % at the 4 across
+# `ACROSS_NARROWEST` gives, 0.23 % at 21, the fewest under a quarter of the 1 % pass mark. A wall pressed between two held edges
+# reads 4/(n^2 - 4) stiff, 0.92 % at 21.
 FEWEST_ACROSS = 2  # a default size made larger may leave the narrowest wall no fewer elements across: fewer cannot bend it (ADR-0169 am. 1)
 # than its area over the size squared (the product's wing 3.1 % more at 7.4 mm, 3.7 % at 8.2 mm, 6.2 % at 8.5 mm; ADR-0169 amendment 1)
 ZERO_LEANS_DEGREES = 10.0  # a 0 degree direction this close to a wall's normal gives it no fibre direction (the contract's rule)
@@ -311,6 +317,7 @@ class PartModel:
     holes: list[dict] = field(default_factory=list)  # each map hole as meshed: its wall, id, shape, span, elements round it and nodes on it
     round_a_hole: int = 64  # the elements round a round hole the mesh was made with (`ring_edge`; ROUND_A_HOLE unless a study refined it)
     layered: bool = False  # whether the elements next to its holes lie in layers along them (`RING_LAYERS`)
+    laid_across: dict[str, int] = field(default_factory=dict)  # each narrow wall laid in rows across its narrowest span: its rows (`_lay_across`)
 
 
 # ------------------------------------------------------------------------------------------------------------------------- the solve
@@ -389,6 +396,7 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
                                         or not math.isfinite(element_size_mm) or element_size_mm <= 0):
         raise PartSolveRefused("The element size must be a positive number of millimetres")
     round_a_hole = ROUND_A_HOLE if round_a_hole is None else int(round_a_hole)
+    across = ACROSS_OURS if shell == "ours" else 0  # our shell's rows across narrow walls (ADR-0182 amendment 9); fewer where a ceiling binds
     if most_elements is not None:
         plies_of = {wall: len(region.plies) for region in stated.regions for wall in region.walls}
         plies = [plies_of[wall["id"]] for wall in part_map["walls"]]
@@ -399,10 +407,12 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
         expected = expected_elements(part_map, element_size_mm, round_a_hole)
         if expected > most:
             raise too_many_elements(expected, most, element_size_mm, about=True, plies=lowered)
+        if across:
+            across = narrow_floor(part_map, element_size_mm, most - expected)
     began = time.perf_counter()
     stage("mesh")
     if model is None:
-        model = build_model(Path(step_path), part_map, stated, element_size_mm, size_rule, round_a_hole)
+        model = build_model(Path(step_path), part_map, stated, element_size_mm, size_rule, round_a_hole, across)
     if most_elements is not None:
         count, plies = int(model.mesh.elements.shape[0]), np.array([len(region.plies) for region in stated.regions])[model.region_of]
         most = most_elements_for(most_elements, plies)
@@ -495,6 +505,29 @@ def ring_layers(edge: float, size_mm: float) -> int:
     """How many layers of quadrilaterals lie along a hole whose ring's elements are `edge` long, in a mesh of `size_mm`: `RING_LAYERS`,
     fewer where the layers would grow past the solve's size."""
     return max(0, min(RING_LAYERS, math.floor(math.log(size_mm / edge) / math.log(1.0 + RING_GROWTH) + 1e-9)))
+
+
+def narrow_elements(part_map: dict, element_size_mm: float, across: int) -> float:
+    """About how many more elements the walls `narrow_floor` lays `across` rows across take than their area at the size: each wall of
+    four edges and no hole narrower than that many elements, its length (area over narrowest span) over the size, rounded up, times
+    `across`, each made even as `_lay_across` makes them, less its area over the size squared."""
+    extra = 0.0
+    for wall in part_map["walls"]:
+        span, area = float(wall["size_mm"][1]), float(wall["area_mm2"])
+        if span / element_size_mm < across and not wall.get("holes") and len(wall["edges"]) == 4:
+            along = math.ceil(round(area / span / element_size_mm, 6))
+            extra += (along + along % 2) * (across + across % 2) - area / element_size_mm**2
+    return max(extra, 0.0)
+
+
+def narrow_floor(part_map: dict, element_size_mm: float, room: float | None = None) -> int:
+    """The rows across their narrowest span our shell lays the narrow walls in (ADR-0182 amendment 9): `ACROSS_OURS`, or, where a
+    solve's ceiling leaves `room` for fewer more elements than that takes, the most that fits; 0 when not even `ACROSS_NARROWEST`
+    fits, and the walls are meshed at the size alone."""
+    for across in range(ACROSS_OURS, ACROSS_NARROWEST - 1, -1):
+        if room is None or narrow_elements(part_map, element_size_mm, across) <= room:
+            return across
+    return 0
 
 
 def most_elements_for(most: int, plies, weights=None) -> int:
@@ -825,10 +858,13 @@ def default_element_size(part_map: dict) -> tuple[float, str]:
 
 
 def build_model(step_path: Path, part_map: dict, setup: Setup, element_size_mm: float | None, size_rule: str | None = None,
-                round_a_hole: int = ROUND_A_HOLE) -> PartModel:
+                round_a_hole: int = ROUND_A_HOLE, across: int | None = None) -> PartModel:
     """Read the file again, check it against the map, cut the surfaces where they meet, mesh them and orient every element. Without a
     size, the rule's (`default_element_size`); `size_rule` says where a size given here came from, None for the request. Every hole
-    gets `round_a_hole` elements round it, or as long as a round hole of its narrowest span gets (`ring_edge`)."""
+    gets `round_a_hole` elements round it, or as long as a round hole of its narrowest span gets (`ring_edge`). Each four-sided piece
+    of a wall narrower than `across` elements of the size is laid in `across` rows across its narrowest span (`_lay_across`); by
+    default `ACROSS_OURS` where our shell answers the part (`answering_shell`, ADR-0182 amendment 9), and 0, none, where CalculiX's
+    eight-node shell does."""
     data = step_path.read_bytes()
     if not data.lstrip(b"\xef\xbb\xbf \t\r\n").startswith(HEADER):
         raise PartSolveRefused("This is not a STEP file: a STEP file begins with ISO-10303-21;")
@@ -843,6 +879,8 @@ def build_model(step_path: Path, part_map: dict, setup: Setup, element_size_mm: 
         raise PartSolveRefused("A STEP file's name ends in .step or .stp")
     if element_size_mm is None:
         element_size_mm, size_rule = default_element_size(part_map)
+    if across is None:
+        across = ACROSS_OURS if answering_shell(part_map) == "ours" else 0
 
     gmsh = _gmsh()
     owned = not gmsh.isInitialized()
@@ -866,7 +904,7 @@ def build_model(step_path: Path, part_map: dict, setup: Setup, element_size_mm: 
         gmsh.model.setCurrent("part-as-drawn")
         _check_against_map(gmsh, part_map)
         try:
-            return _mesh_part(gmsh, part_map, setup, element_size_mm, size_rule, round_a_hole)
+            return _mesh_part(gmsh, part_map, setup, element_size_mm, size_rule, round_a_hole, across)
         except PartSolveRefused:
             raise
         except Exception as exc:  # none of the kernel's words reach a refusal
@@ -913,7 +951,8 @@ def _agrees(measured: float, mapped: float) -> bool:
     return abs(measured - mapped) <= AREA_SHARE * abs(mapped) + MAP_ROUNDING
 
 
-def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_rule: str | None, round_a_hole: int = ROUND_A_HOLE) -> PartModel:
+def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_rule: str | None, round_a_hole: int = ROUND_A_HOLE,
+               across: int = 0) -> PartModel:
     model, occ = gmsh.model, gmsh.model.occ
     walls = {wall["id"]: wall for wall in part_map["walls"]}
     face_of = {wall["side_a"]["faces"][0]: wall["id"] for wall in walls.values()}
@@ -934,7 +973,15 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
     rings = {curve: ring_edge(hole, round_a_hole) for wall in walls.values() for hole in wall.get("holes") or []
              for curve in _hole_curves(model, hole, curve_points, near) if ring_edge(hole, round_a_hole) < element_size_mm}
     model.setCurrent("part-solved")
-    layered = _generate(gmsh, element_size_mm, rings, ring_elements(part_map, element_size_mm, round_a_hole))
+    laid, laid_extra = _lay_across(gmsh, _pieces_of(model, pieces, face_of, near), part_map, element_size_mm, across) if across else ({}, 0.0)
+    try:
+        layered = _generate(gmsh, element_size_mm, rings, ring_elements(part_map, element_size_mm, round_a_hole) + laid_extra)
+    except PartSolveRefused:
+        if not laid:
+            raise
+        model.mesh.removeConstraints([])  # the rows' counts, the only constraints set: the walls are meshed at the size alone
+        laid = {}
+        layered = _generate(gmsh, element_size_mm, rings, ring_elements(part_map, element_size_mm, round_a_hole))
 
     node_tags, coords, _ = model.mesh.getNodes()
     index = {int(tag): k for k, tag in enumerate(node_tags)}
@@ -1028,7 +1075,7 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
     groups, group_of = orientation_groups(normals, region_of, wall_of, setup.regions)
     return PartModel(mesh=mesh, wall_of=wall_of, region_of=region_of, group_of=group_of, groups=groups, normals=normals,
                      edge_lines=edge_lines, element_size_mm=float(element_size_mm), size_rule=size_rule,
-                     centre=mesh.nodes.mean(axis=0), holes=holes, round_a_hole=int(round_a_hole), layered=bool(layered))
+                     centre=mesh.nodes.mean(axis=0), holes=holes, round_a_hole=int(round_a_hole), layered=bool(layered), laid_across=laid)
 
 
 def _holes_meshed(model, walls: dict, curve_points: dict, lines: dict, nodes_mm: np.ndarray, near: float) -> list[dict]:
@@ -1124,6 +1171,85 @@ def _generate(gmsh, size_mm: float, rings: dict[int, float] | None = None, ring_
         option.setNumber("Mesh.MeshSizeExtendFromBoundary", extend)
     raise PartSolveRefused(f"The part's surfaces could not be meshed with well-shaped quadrilaterals of {size_mm:g} mm: try another "
                            "element size")
+
+
+def _pieces_of(model, pieces: list[int], face_of: dict[int, str], near: float) -> dict[str, list[int]]:
+    """Each wall's pieces of the cut model, before it is meshed: the wall whose face lies within `near` of a point of the piece next
+    to its centre of mass. A piece on no wall, or on two, is left out: `_mesh_part` refuses it once meshed."""
+    found: dict[str, list[int]] = {}
+    points = {}
+    for piece in pieces:
+        on, _ = model.getClosestPoint(2, piece, list(model.occ.getCenterOfMass(2, piece)))
+        points[piece] = np.asarray(on, dtype=float)
+    model.setCurrent("part-as-drawn")
+    try:
+        for piece, point in points.items():
+            faces = [face for face in face_of if _distance(model, 2, face, point) <= near]
+            if len(faces) == 1:
+                found.setdefault(face_of[faces[0]], []).append(piece)
+    finally:
+        model.setCurrent("part-solved")
+    return found
+
+
+def _lay_across(gmsh, pieces_of: dict[str, list[int]], part_map: dict, size_mm: float, across: int) -> tuple[dict[str, int], float]:
+    """Lay each four-sided piece of a wall narrower than `across` elements of `size_mm` in rows across its narrowest span (ADR-0182
+    amendment 9, `ACROSS_OURS`): its two shorter opposite sides take `across` elements, as many more as the piece is wider than the
+    wall's narrowest span, and its two longer sides the size's, as the free mesh round it would put along them; where a curve is
+    shared, the most any piece asks of it, and each piece's opposite sides the larger of their two counts, until none changes. Gmsh
+    then meshes each such piece as a grid (a transfinite surface), its elements long along the wall and short across it, and the
+    pieces round it freely to the counts on their shared curves. A piece with a hole, more than four sides or a side not straight is
+    meshed at the size alone, and so is one whose short sides another piece shares that has a side not straight: Gmsh could not mesh
+    the example wing's rib noses, between two splines, round a spar's short sides laid so, nor its skins round a rib laid so. Answers each wall laid so and its
+    rows, and about how many more elements than their area at the size its pieces take."""
+    model, occ = gmsh.model, gmsh.model.occ
+    walls = {wall["id"]: wall for wall in part_map["walls"]}
+    counts: dict[int, int] = {}
+    sides: dict[int, tuple[tuple[int, int], tuple[int, int]]] = {}
+    wall_of: dict[int, str] = {}
+    for wall_id, pieces in pieces_of.items():
+        span = float(walls[wall_id]["size_mm"][1])
+        if span / size_mm >= across:
+            continue
+        for piece in pieces:
+            loops, curves = occ.getCurveLoops(piece)
+            if len(loops) != 1 or len(curves[0]) != 4:
+                continue
+            c = [abs(int(t)) for t in curves[0]]
+            if any(model.getType(1, curve) != "Line" for curve in c):
+                continue
+            length = [float(occ.getMass(1, t)) for t in c]
+            short = 0 if length[0] + length[2] <= length[1] + length[3] else 1
+            beside = {int(other) for curve in (c[short], c[short + 2]) for other in model.getAdjacencies(1, curve)[0]} - {piece}
+            if any(model.getType(1, abs(int(t))) != "Line" for other in beside for t in occ.getCurveLoops(other)[1][0]):
+                continue
+            width, long = max(length[short], length[short + 2]), max(length[1 - short], length[3 - short])
+            rows = max(across, math.ceil(round(across * width / span, 6)))
+            along = max(1, math.ceil(round(long / size_mm, 6)))
+            for curve, n in ((c[short], rows), (c[short + 2], rows), (c[1 - short], along), (c[3 - short], along)):
+                counts[curve] = max(counts.get(curve, 0), n)
+            sides[piece] = ((c[short], c[short + 2]), (c[1 - short], c[3 - short]))
+            wall_of[piece] = wall_id
+    changed = True
+    while changed:
+        changed = False
+        for pairs in sides.values():
+            for a, b in pairs:
+                n = max(counts[a], counts[b])
+                if counts[a] != n or counts[b] != n:
+                    counts[a] = counts[b] = n
+                    changed = True
+    for curve in counts:
+        counts[curve] += counts[curve] % 2
+    for curve, n in counts.items():
+        model.mesh.setTransfiniteCurve(curve, n + 1)
+    laid: dict[str, int] = {}
+    extra = 0.0
+    for piece, (across_pair, along_pair) in sides.items():
+        model.mesh.setTransfiniteSurface(piece)
+        laid[wall_of[piece]] = max(laid.get(wall_of[piece], 0), counts[across_pair[0]])
+        extra += counts[across_pair[0]] * counts[along_pair[0]] - float(occ.getMass(2, piece)) / size_mm**2
+    return laid, extra
 
 
 def _ring_fields(gmsh, size_mm: float, rings: dict[int, float], layered: bool = False) -> list[int]:

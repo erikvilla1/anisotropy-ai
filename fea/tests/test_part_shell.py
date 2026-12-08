@@ -61,7 +61,7 @@ from anisotropy_fea.mesher import gmsh_available
 from anisotropy_fea.part_design import resultants
 from anisotropy_fea.part_map import read_part_map
 from anisotropy_fea.facet_shell import DOFS, FacetShell, facet_ply_faces, facet_strength_ratios, solve_facet
-from anisotropy_fea import part_hole_study, part_shell
+from anisotropy_fea import part_hole_study, part_shell, part_solve
 from anisotropy_fea.part_shell import (
     ELEMENT,
     PEAK_MEASURED,
@@ -444,6 +444,57 @@ def test_the_example_wing_on_our_shell_is_calculixs_on_the_same_mesh_and_balance
     assert twin["passed"], twin["says"]
     assert twin["displacement"] < 0.003 and twin["stress_median"] < 0.003 and twin["stress_95th"] < 0.02 and twin["stress_largest"] < 0.1
     assert twin["elements_away"] == 240 and twin["says"].startswith("on the same mesh this answer's displacements are within 0.20 % of a ")
+
+
+def open_box(occ, length=400.0, chord=150.0, depth=30.0) -> None:
+    """A box beam with no ribs, open at both ends: two covers 150 mm across and two webs 30 mm deep, 400 mm long."""
+    import gmsh
+
+    body = occ.addBox(0, 0, 0, length, chord, depth)
+    occ.remove([(3, body)])
+    occ.synchronize()
+    ends = [(2, s) for _, s in gmsh.model.getEntities(2) if min(abs(occ.getCenterOfMass(2, s)[0]), abs(occ.getCenterOfMass(2, s)[0] - length)) < 1e-6]
+    occ.remove(ends, recursive=True)
+
+
+UNBALANCED = [30, 90, 30, 45, 90, 45, 90, 90, 45, 90, 45, 30, 90, 30]  # covers whose +30 and +45 plies have no -30 and -45 to match
+
+
+@needs_gmsh
+@needs_ccx
+def test_a_box_with_no_ribs_twisted_by_its_coupled_covers_racks_and_our_shell_lays_its_narrow_walls_in_rows(tmp_path, monkeypatch):
+    """A rib-less box with unbalanced covers, clamped at its root and pushed up at one tip corner, twists, and its covers shear opposite
+    ways, so its section racks; the walls bending across their span resist that, as a portal frame (Section 20.10). At the default size
+    (7.5 mm, 4 elements down the webs) our shell reads the twist 6.2 % below CalculiX's; with every narrow wall laid in rows across it
+    (`narrow_floor`, 22 rows: 21 made even, ADR-0182 amendment 9) 1.8 % below. The rest falls as the elements along the walls shrink too
+    (1.2 % at 3.75 mm, 0.8 % with 42 rows), toward about 0.6 % that refining never closes. CalculiX's own mesh is not laid in rows, and
+    reads the twist as on ours within 0.1 %."""
+    drawn = Drawn(tmp_path).write(open_box, "box.step")
+    mapped = read_part_map(drawn)
+    role = {}
+    for wall in mapped["walls"]:
+        x, y, z = wall["centre_mm"]
+        role["lower" if abs(z) < 1e-6 else "upper" if abs(z - 30.0) < 1e-6 else "rear" if abs(y) < 1e-6 else "front"] = wall["id"]
+    root = [{"wall": wall["id"], "edge": edge["id"]} for wall in mapped["walls"] for edge in wall["edges"] if abs(edge["centre_mm"][0]) < 1e-6]
+    stated = setup([role["upper"], role["lower"]], UNBALANCED, [{"id": "S1", "on": root, "holds": "clamped"}],
+                   [{"id": "L1", "is": "point force", "wall": role["lower"], "at_mm": [395.0, 150.0, 0.0], "force_N": [0.0, 0.0, 100.0]}])
+    stated["regions"].append({"id": "R2", "name": "Webs", "walls": [role["rear"], role["front"]], "zero_degrees": [1, 0, 0],
+                              "plies": [{"material": MATERIAL, "angle_degrees": a, "thickness_mm": PLY_MM} for a in (45, -45, -45, 45)]})
+
+    def twist(solved) -> float:
+        nodes = solved.model.mesh.nodes[: len(solved.displacements)]
+        tip = lambda y: solved.displacements[int(np.argmin(np.linalg.norm(nodes - np.array([0.4, y, 0.03]), axis=1))), 2]  # noqa: E731
+        return float(tip(0.15) - tip(0.0)) / 0.15
+
+    laid = solve(drawn, mapped, stated, shell="ours")
+    assert laid.model.laid_across == {role[name]: 22 for name in ("upper", "lower", "rear", "front")}
+    twin = solve(drawn, mapped, stated, shell="calculix")
+    assert twin.model.laid_across == {} and len(twin.model.mesh.elements) < len(laid.model.mesh.elements)
+    monkeypatch.setattr(part_solve, "ACROSS_OURS", 0)
+    plain = solve(drawn, mapped, stated, shell="ours")
+    assert plain.model.laid_across == {} and len(plain.model.mesh.elements) == len(twin.model.mesh.elements)
+    assert -0.07 < twist(plain) / twist(twin) - 1 < -0.05
+    assert -0.02 < twist(laid) / twist(twin) - 1 < 0.0
 
 
 @needs_gmsh
