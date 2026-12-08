@@ -1,0 +1,45 @@
+"use client";
+
+import { feaKind, workspace } from "@/lib/workspaces";
+import { CanvasShell } from "./canvas-shell";
+import { JointAssistant } from "./joint-assistant";
+import { JointProvider, useJoint } from "./joint-context";
+import { JointRail } from "./joint-rail";
+import { JointStage } from "./joint-stage";
+
+/** The bonded joint's page (ADR-0184): the joint's table as steps in the model tree, the joint drawn from its side and each adhesive's
+ * shear stress along it, the answer in the card and in words on the right. One joint, kept in this browser. A page of the FEA section,
+ * "FEA · Bonded joint", in layout D (ADR-0134). */
+export function JointWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
+  return (
+    <JointProvider apiBaseUrl={apiBaseUrl}>
+      <JointColumns />
+    </JointProvider>
+  );
+}
+
+function JointColumns() {
+  const { title, setTitle, answer } = useJoint();
+  return (
+    <CanvasShell
+      results={answer !== null}
+      keepTree
+      kind={`${workspace("fea").title} · ${feaKind("joint").title}`}
+      title={<input type="text" aria-label="Joint name" value={title} placeholder="Untitled joint" onChange={(e) => setTitle(e.target.value)} data-testid="project-name" />}
+      status={<JointStatus />}
+      tree={<JointRail />}
+      stage={<JointStage />}
+      assistant={<JointAssistant />}
+    />
+  );
+}
+
+/** What the joint is at, under its name in the card. */
+function JointStatus() {
+  const { answer, stale, working } = useJoint();
+  const [state, words] = working && !answer ? ["working", "Working the joint…"]
+    : stale ? ["stale", "Updating for your last change…"]
+    : answer ? ["current", "Worked by hand on every change. Kept in this browser."]
+    : ["waiting", "Describe the joint in the model tree."];
+  return <p className="cv-status" data-testid="project-status" data-state={state} role="status">{words}</p>;
+}
