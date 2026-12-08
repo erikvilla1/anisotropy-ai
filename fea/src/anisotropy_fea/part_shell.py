@@ -17,7 +17,8 @@ flow reads it and solves the same mesh:
 - Loads, as nodal forces on the corners: an edge force over its edges' whole length, half of each element edge's share to each end;
   a point force on the element that holds its point (`part_solve.place_on_wall`), each corner taking its bilinear shape function
   there; a pressure as the consistent forces over each element's plane (`facet_shell.facet_pressure_loads`), pushing toward side B
-  when it pushes on side A. Each load states the total it put on. The S8R element's edges are straight and its middle nodes halfway,
+  when it pushes on side A; a sine (ADR-0169 amendment 9) at its mean over each element (`element_means`). Each load states the total
+  it put on. The S8R element's edges are straight and its middle nodes halfway,
   so it maps a place (xi, eta) to the point the bilinear element does: a point force's moment is the force's at its point.
 - Supports hold a node's six freedoms when clamped, its three translations when pinned, and when simply supported the two displacements
   and the turning `part_solve.node_hold` gives (ADR-0169 amendment 8), in the global axes only: a hold along other axes is refused. Every support's force
@@ -95,6 +96,7 @@ from .part_solve import (
     hole_peaks,
     read_setup,
     setup_ready,
+    sine_shape,
     small_features,
     solve,
     surface_walls,
@@ -200,6 +202,10 @@ def our_loads(model: PartModel, setup: Setup, ours: OurShell) -> OurLoads:
             on = np.isin(model.wall_of, list(load.on))
             signed = np.zeros(shell.element_count)
             signed[on] = load.pressure_Pa if load.pushes_on == "side_a" else -load.pressure_Pa  # positive pushes against the normal
+            if load.axes is not None:  # a sine (ADR-0169 amendment 9): each element carries the sine's mean over it
+                chosen = np.flatnonzero(on)
+                shape = sine_shape(model.mesh.nodes[np.unique(model.mesh.elements[on])], load.axes)
+                signed[chosen] *= element_means(model.mesh.nodes[shell.elements[chosen]], shape)
             pressure += signed
             put = facet_pressure_loads(shell, signed)[:, :3]
         if load.kind != "pressure":
@@ -207,6 +213,22 @@ def our_loads(model: PartModel, setup: Setup, ours: OurShell) -> OurLoads:
         nodal += put
         by_load[load.id] = put.sum(axis=0)
     return OurLoads(forces=forces, pressure=pressure, nodal=nodal, by_load=by_load, points=points)
+
+
+def element_means(corners: np.ndarray, shape: Callable[[np.ndarray], np.ndarray]) -> np.ndarray:
+    """The mean of `shape` over each four-node element, `corners` (ne, 4, 3) in m: its value at the bilinear map's 2 x 2 Gauss points,
+    each weighted by the map's area there."""
+    g = 1 / math.sqrt(3)
+    total = np.zeros(corners.shape[0])
+    area = np.zeros(corners.shape[0])
+    for xi in (-g, g):
+        for eta in (-g, g):
+            d_xi = np.array([-(1 - eta), 1 - eta, 1 + eta, -(1 + eta)]) / 4
+            d_eta = np.array([-(1 - xi), -(1 + xi), 1 + xi, 1 - xi]) / 4
+            weight = np.linalg.norm(np.cross(np.einsum("k,ekj->ej", d_xi, corners), np.einsum("k,ekj->ej", d_eta, corners)), axis=1)
+            total += weight * shape(np.einsum("k,ekj->ej", bilinear(xi, eta), corners))
+            area += weight
+    return total / area
 
 
 def bilinear(xi: float, eta: float) -> np.ndarray:

@@ -2,7 +2,7 @@
 
 import { Check, X } from "lucide-react";
 import { type CalculixBeside, type JobStatus, type ShellThickness } from "@/lib/studio-api";
-import { checkLineOf, runDetail, runHeadline, runProblem, runSteps, runTook, secondsText, stepSeconds, thickShellLine, verificationOf } from "@/lib/studio-copy";
+import { checkShownOf, runDetail, runHeadline, runProblem, runSteps, runTook, secondsText, stepSeconds, thickShellLine, verificationOf } from "@/lib/studio-copy";
 import { QALine } from "./qa-line";
 
 /** The run in five steps (ADR-0091): Queued, Meshing, Solving, Post-processing, Report ready, mapped from the pipeline's stages in
@@ -11,8 +11,8 @@ import { QALine } from "./qa-line";
  * words. The pipeline's stage names and console stay in the job's record. */
 export function JobProgress({ job, brief = false, apiBase, beside = null, thickness = null, firstMesh = null }: {
   job: JobStatus;
-  /** the done run's shell thickness (`fields.summary.shell_thickness`): a thick laminate is said so, and the second solver's warning says
-   *  that both are shell models (ADR-0053 amendment 5) */
+  /** the done run's shell thickness (`fields.summary.shell_thickness`): a thick laminate is said so first, and the second solver's
+   *  differences after it as expected, by design, not as a warning (ADR-0053 amendments 5 and 6) */
   thickness?: ShellThickness | null;
   /** the done run's second-solver summary (`fields.summary.calculix`), once its fields are read: the product's line then names the values
    *  that differ (ADR-0137 amendment 1); the development view keeps the job's own line */
@@ -30,6 +30,7 @@ export function JobProgress({ job, brief = false, apiBase, beside = null, thickn
   const check = job.state === "running" || job.state === "done" ? verificationOf(job.result ?? (job.state === "done" ? job.message : null), brief && job.state === "done" ? beside : null, brief, firstMesh) : null;
   // once the result is in (its fields read, so while the report is still being written too)
   const thick = job.state === "running" || job.state === "done" ? thickShellLine(thickness) : null;
+  const shown = check ? checkShownOf(check, thick) : null; // on a thick shell, the second solver's differences as expected (ADR-0053 amendment 6)
   return (
     <div className="studio-panel studio-run" data-testid="job-progress" data-state={job.state}>
       <h3>Analysis <span className={`studio-badge studio-badge-${job.state}`} data-testid="job-state">{runHeadline(job)}</span></h3>
@@ -46,8 +47,9 @@ export function JobProgress({ job, brief = false, apiBase, beside = null, thickn
       </ol>
       {detail ? <p className="studio-muted">{detail}</p> : null}
       {took ? <p className="studio-muted" data-testid="job-took">{took}</p> : null}
-      {check ? <p className={check.verified ? "studio-ok" : check.note ? "studio-muted" : "studio-warn"} data-testid="job-message">{checkLineOf(check, thick)}</p> : null}
       {thick ? <p className="studio-warn" data-testid="job-thick">{thick}</p> : null}
+      {shown ? <p className={shown.tone === "ok" ? "studio-ok" : shown.tone === "note" ? "studio-muted" : "studio-warn"} data-testid="job-message">{shown.line}</p> : null}
+      {shown?.differences ? <details className="studio-muted" data-testid="job-differences"><summary>Where the two differ</summary>{shown.differences}</details> : null}
       {apiBase && job.state === "done" ? <QALine apiBase={apiBase} jobId={job.job_id} brief={brief} expected={Boolean(job.outputs?.qa)} /> : null}
       {problem ? <p className="studio-problem" role="alert" data-testid="job-problem">{problem}</p> : null}
     </div>
