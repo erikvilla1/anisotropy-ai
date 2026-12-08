@@ -190,3 +190,44 @@ test("a joint stated at the FEA start opens the joint's page, and its sentence i
   expect(asked).toHaveLength(1);
   expect(errors).toEqual([]);
 });
+
+test("a question at a place is worked out there by hand on the joint the page holds, which stays as it was; a place off the joint says so (ADR-0184 amendment 4)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const AT = read("example-at");
+  const sent: Sent[] = [];
+  await page.route(/\/v1\/.*/, (route: Route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const reply = (status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") return reply(200, { proposes: false, provider: null, model: null });
+    if (path === "/v1/joints/analyze") {
+      const body = request.postDataJSON() as Sent & { joint: { stations?: { at?: { x?: number }[] } } };
+      sent.push(body);
+      const at = body.joint.stations?.at;
+      if (at?.[0]?.x === 40) return reply(422, { detail: "Place 1, x = 40 mm, is not on the joint: it runs from 0 to 32 mm" });
+      return reply(200, { ...(at ? AT : LOADED), joint: body.joint });
+    }
+    return reply(404, { detail: "not in this scenario" });
+  });
+  await page.goto("/workspace/joint");
+  await expect(page.getByTestId("joint-headline")).toBeVisible();
+  const chat = page.getByTestId("joint-chat");
+  const box = chat.getByLabel("Message the joint assistant");
+  const before = sent.length;
+  await box.fill("what is the shear stress at the middle of step 2?");
+  await box.press("Enter");
+  await expect(chat.getByTestId("joint-chat-heading").last()).toHaveText("4.773 MPa, at the middle of step 2 (12 mm)");
+  await expect(chat.getByTestId("joint-chat-answer").last()).toContainText("the right laminate 99.37 N/mm");
+  const asked = sent.slice(before);
+  expect(asked).toHaveLength(1);
+  expect((asked[0].joint as { stations?: unknown }).stations).toEqual({ at: [{ step: 2, fraction: 0.5 }] });
+  await expect(page.getByTestId("joint-headline")).toBeVisible(); // the page's own answer stays: the place was asked of a copy
+
+  await box.fill("and the shear at 40 mm?");
+  await box.press("Enter");
+  await expect(chat.getByTestId("joint-chat-heading").last()).toHaveText("That place can't be answered");
+  await expect(chat.getByTestId("joint-chat-answer").last()).toContainText("is not on the joint: it runs from 0 to 32 mm");
+  expect(errors).toEqual([]);
+});
+
