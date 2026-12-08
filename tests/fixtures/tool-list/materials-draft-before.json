@@ -1,0 +1,588 @@
+{
+ "about": "What the first draft's model was shown of its tools on main 189683c, before the tool list (ADR-0183 amendment 1): the view's tools and the answer's schema, with plates offered and without. api/tests/test_tool_group_materials.py holds the draft to it.",
+ "tools": {
+  "set": "Set a size to a value: size, value as written and its unit as written beside it.",
+  "scale": "Make a size a share larger or smaller: size and either percent (the percentage as written, with grow true for longer, wider or bigger and false for shorter, narrower or smaller) or times (a multiple as written: a number, or double, twice, triple or half).",
+  "add": "Add an amount to a size, or take it away: size, value as written (a minus sign to take away, when the words say shorter, narrower or smaller) and its unit.",
+  "feature": "Turn a feature of the template on or off: feature, on, and to turn one on its sizes, each as a size and a value as written, with unit; the repair's cover plies take their angles too.",
+  "add_rib": "A wing's rib added at a place along the half span: at, as written, with unit (a length from the root, or %).",
+  "remove_rib": "A wing's rib taken away: rib, its number counted from the root (the root's is 1).",
+  "move_rib": "A wing's rib moved: rib, and at (where to) or by (how far, signed), with unit.",
+  "add_steps": "Steps added to a repair: count; and angles for the new plies where the patch's plies are listed.",
+  "remove_steps": "Steps taken away from a repair: count.",
+  "set_steps": "A repair's number of steps set: count.",
+  "regroup": "The repair's plies regrouped so each step has count plies.",
+  "regroup_steps": "The repair's plies regrouped into count steps."
+ },
+ "schema": {
+  "plates": {
+   "type": "object",
+   "properties": {
+    "template": {
+     "anyOf": [
+      {
+       "type": "string",
+       "enum": [
+        "coupon",
+        "plate",
+        "wing",
+        "repair",
+        "repair_on_top"
+       ]
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "steps": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "tool": {
+        "type": "string",
+        "enum": [
+         "set",
+         "scale",
+         "add",
+         "feature",
+         "add_rib",
+         "remove_rib",
+         "move_rib",
+         "add_steps",
+         "remove_steps",
+         "set_steps",
+         "regroup",
+         "regroup_steps"
+        ]
+       },
+       "args": {
+        "type": "object",
+        "properties": {
+         "size": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "value": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "unit": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "percent": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "grow": {
+          "anyOf": [
+           {
+            "type": "boolean"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "times": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "feature": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "on": {
+          "anyOf": [
+           {
+            "type": "boolean"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "sizes": {
+          "anyOf": [
+           {
+            "type": "array",
+            "items": {
+             "type": "object",
+             "properties": {
+              "size": {
+               "type": "string"
+              },
+              "value": {
+               "type": "string"
+              }
+             },
+             "required": [
+              "size",
+              "value"
+             ],
+             "additionalProperties": false
+            }
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "rib": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "at": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "by": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "count": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "angles": {
+          "anyOf": [
+           {
+            "type": "array",
+            "items": {
+             "type": "string"
+            }
+           },
+           {
+            "type": "null"
+           }
+          ]
+         }
+        },
+        "required": [
+         "size",
+         "value",
+         "unit",
+         "percent",
+         "grow",
+         "times",
+         "feature",
+         "on",
+         "sizes",
+         "rib",
+         "at",
+         "by",
+         "count",
+         "angles"
+        ],
+        "additionalProperties": false
+       },
+       "quote": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "tool",
+       "args",
+       "quote"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "fea": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "question": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "unread": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "quote": {
+        "type": "string"
+       },
+       "reason": {
+        "type": "string",
+        "enum": [
+         "not_offered",
+         "no_value",
+         "refers_back"
+        ]
+       }
+      },
+      "required": [
+       "quote",
+       "reason"
+      ],
+      "additionalProperties": false
+     }
+    }
+   },
+   "required": [
+    "template",
+    "steps",
+    "fea",
+    "question",
+    "unread"
+   ],
+   "additionalProperties": false
+  },
+  "no_plates": {
+   "type": "object",
+   "properties": {
+    "template": {
+     "anyOf": [
+      {
+       "type": "string",
+       "enum": [
+        "coupon",
+        "wing",
+        "repair",
+        "repair_on_top"
+       ]
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "steps": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "tool": {
+        "type": "string",
+        "enum": [
+         "set",
+         "scale",
+         "add",
+         "feature",
+         "add_rib",
+         "remove_rib",
+         "move_rib",
+         "add_steps",
+         "remove_steps",
+         "set_steps",
+         "regroup",
+         "regroup_steps"
+        ]
+       },
+       "args": {
+        "type": "object",
+        "properties": {
+         "size": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "value": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "unit": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "percent": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "grow": {
+          "anyOf": [
+           {
+            "type": "boolean"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "times": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "feature": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "on": {
+          "anyOf": [
+           {
+            "type": "boolean"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "sizes": {
+          "anyOf": [
+           {
+            "type": "array",
+            "items": {
+             "type": "object",
+             "properties": {
+              "size": {
+               "type": "string"
+              },
+              "value": {
+               "type": "string"
+              }
+             },
+             "required": [
+              "size",
+              "value"
+             ],
+             "additionalProperties": false
+            }
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "rib": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "at": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "by": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "count": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "angles": {
+          "anyOf": [
+           {
+            "type": "array",
+            "items": {
+             "type": "string"
+            }
+           },
+           {
+            "type": "null"
+           }
+          ]
+         }
+        },
+        "required": [
+         "size",
+         "value",
+         "unit",
+         "percent",
+         "grow",
+         "times",
+         "feature",
+         "on",
+         "sizes",
+         "rib",
+         "at",
+         "by",
+         "count",
+         "angles"
+        ],
+        "additionalProperties": false
+       },
+       "quote": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "tool",
+       "args",
+       "quote"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "fea": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "question": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "unread": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "quote": {
+        "type": "string"
+       },
+       "reason": {
+        "type": "string",
+        "enum": [
+         "not_offered",
+         "no_value",
+         "refers_back"
+        ]
+       }
+      },
+      "required": [
+       "quote",
+       "reason"
+      ],
+      "additionalProperties": false
+     }
+    }
+   },
+   "required": [
+    "template",
+    "steps",
+    "fea",
+    "question",
+    "unread"
+   ],
+   "additionalProperties": false
+  }
+ }
+}
