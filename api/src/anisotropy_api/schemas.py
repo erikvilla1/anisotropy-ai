@@ -2422,6 +2422,31 @@ class RepairAnswer(Contract):
     ply_needs: list[dict[str, str]] = []
 
 
+class JointRequest(Contract):
+    """A bonded joint to work by hand (ADR-0184): its table as a JSON object, or its TOML text, in its own units. The engine reads it with
+    its own rules (`anisotropy_engine.joint`) and refuses anything unknown or missing."""
+
+    joint: dict[str, Any] | None = None
+    toml: Annotated[str, Field(min_length=1, max_length=200_000)] | None = None
+
+    @model_validator(mode="after")
+    def exactly_one_form(self) -> Self:
+        if (self.joint is None) == (self.toml is None):
+            raise ValueError("Give exactly one of joint (a JSON object) or toml (the joint's table as text)")
+        return self
+
+
+class JointAnswer(Contract):
+    """A bonded joint worked by hand (ADR-0184): the table as the engine read it and `joint_report` in its units: for each adhesive, the
+    joint under the load stated and at the adhesive's elastic limit load, with the shear stress at the stations and each adherend's
+    force at every step boundary."""
+
+    run_id: str | None = None
+    engine_version: str
+    joint: dict[str, Any]
+    report: dict[str, Any]
+
+
 class RepairSolveAnswer(Contract):
     """A repair's slice solved (ADR-0132, ADR-0135): `slice_report` in the file's units (the model and its checks, the bondline's
     stresses, the forces along the slice and at the lap's boundaries beside the hand calculation, the plies, what reaches its limit
