@@ -9,7 +9,8 @@
   "ADR-0170",
   "ADR-0174",
   "ADR-0176",
-  "ADR-0121"
+  "ADR-0121",
+  "ADR-0186"
  ],
  "watches": [
   "api/src/anisotropy_api/part_tools.py",
@@ -139,6 +140,27 @@
     "says": [
      "\"mass_g\":36.33932290922081",
      "net of its holes"
+    ]
+   }
+  },
+  {
+   "ask": "look over the whole model before I solve: can it still move, and is the mesh fine enough at the holes?",
+   "kind": "yes-no",
+   "style": "loose",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "setup": "skin-panel-surface",
+   "route": "plan",
+   "mcp": {
+    "tool": "read_part_model",
+    "context": "part",
+    "args": {
+     "part_id": "example",
+     "setup": "example"
+    },
+    "says": [
+     "\"state\":\"read\"",
+     "Nothing stops the solve"
     ]
    }
   },

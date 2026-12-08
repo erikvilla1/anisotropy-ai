@@ -17,7 +17,7 @@ ASKED = [(bank["feature"], q) for bank in LIVE for q in bank["questions"] if q.g
 ON_A_RESULT = {"result_values", "result_extreme", "explain_result", "show_working"}  # tools that read a result the server holds
 # tools that work on a part the server holds (ADR-0177): read first with read_part, as rule 31 of the instructions says; part_job follows
 # a run its kind starts
-ON_A_PART = {"check_part_setup", "solve_part", "design_part_layup", "repair_part_wall", "part_job"}
+ON_A_PART = {"check_part_setup", "read_part_model", "solve_part", "design_part_layup", "repair_part_wall", "part_job"}
 STARTS = {"solve": "solve_part", "design": "design_part_layup", "repair": "repair_part_wall"}
 
 

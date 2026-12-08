@@ -216,7 +216,11 @@ def test_the_planners_are_made_of_agents_by_work_and_each_tool_has_at_most_one_o
             assert name in frame.owners().values(), f"{name} brings {frame.name} no tool"
     shown = {t.id for frame in specialists.every() for k in frame.kinds for t in tool_list.offered(frame.door, k)}  # type: ignore[arg-type]
     carrying = {tool for name in WORK_AGENTS if name not in READ_ONLY for tool in specialists.agent(name).tools}
-    assert carrying <= shown, "an agent that carries changes owns only tools a planner shows today"
+    # an agent that carries changes owns only tools a planner shows today, and tools that only read: its sight (ADR-0186), which the
+    # MCP server shows and the orchestrator's stages will (slice 3)
+    unshown = carrying - shown
+    assert all(tool_list.tool(t).kind == "reads" for t in unshown), f"{sorted(unshown)} change a project and no planner shows them"
+    assert unshown == {"part.read_part_model"}
 
 
 def test_composite_and_optimization_only_read_and_no_planner_is_made_of_them_yet():

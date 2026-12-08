@@ -1680,6 +1680,28 @@ class PartSetupResponse(Contract):
     seconds: float
 
 
+class PartReadingRequest(Contract):
+    """A part's whole model to read at once (ADR-0186): `part_map` and `setup` as `/v1/part-setups` takes them, and optionally the
+    element size in millimetres a solve will be asked for (without it, the solve's own)."""
+
+    part_map: dict[str, Any]
+    setup: dict[str, Any]
+    element_size_mm: Annotated[float, Field(gt=0)] | None = None
+
+
+class PartReadingResponse(Contract):
+    """A part's whole model read at once (ADR-0186): `read`, with `reading` the fea package's answer (`anisotropy.part-reading.v1`: the
+    shape, the layups, the supports and loads with their sums and whether the part can still move as a rigid body, the mesh the solve
+    will make and the features it is too coarse beside, what is missing, and a few plain sentences), or `refused`, with `problem` saying
+    why the map or the setup is not one. Nothing is kept."""
+
+    run_id: str | None
+    state: Literal["read", "refused"]
+    problem: str | None = None
+    reading: dict[str, Any] | None = None
+    seconds: float
+
+
 PART_SOLVE_BODY_LIMIT = STEP_BASE64_LIMIT + PART_SETUP_LIMIT_BYTES + VALUES_LIMIT_BYTES  # a part's solve as sent (ADR-0170): the file as
 # base64, the map with its setup, and the JSON around them
 

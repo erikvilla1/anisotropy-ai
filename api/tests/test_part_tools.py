@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 
 from anisotropy_api import part_planner, part_services, part_tools
 from anisotropy_api.main import PART_TOOLS, app
-from anisotropy_api.schemas import (STEP_LIMIT_BYTES, PartDesignRequest, PartMapRequest, PartRepairRequest, PartSetupRequest,
+from anisotropy_api.schemas import (STEP_LIMIT_BYTES, PartDesignRequest, PartMapRequest, PartReadingRequest, PartRepairRequest, PartSetupRequest,
                                     PartSolveRequest, TheorySectionsRequest)
 
 from schema_limits import assert_within_limits, optional, unions
@@ -28,9 +28,10 @@ PAGES = ROOT / "tests" / "fixtures" / "part-page"
 PLANNER = ROOT / "tests" / "fixtures" / "planner"
 client = TestClient(app, headers={"X-Anisotropy-Actor": "test"})  # no lifespan: nothing is recorded here
 
-NAMES = ["read_part", "check_part_setup", "solve_part", "design_part_layup", "repair_part_wall", "part_job", "search_part_references"]
+NAMES = ["read_part", "check_part_setup", "read_part_model", "solve_part", "design_part_layup", "repair_part_wall", "part_job", "search_part_references"]
 # The request each route reads its body as: the list may name no key it does not take, and must fill every key it needs.
 REQUESTS = {("POST", "/v1/part-maps"): PartMapRequest, ("POST", "/v1/part-setups"): PartSetupRequest,
+            ("POST", "/v1/part-readings"): PartReadingRequest,
             ("POST", "/v1/part-solves"): PartSolveRequest, ("POST", "/v1/part-designs"): PartDesignRequest,
             ("POST", "/v1/part-repairs"): PartRepairRequest, ("POST", "/v1/workspace/theory-sections"): TheorySectionsRequest}
 # The words of a JSON schema the MCP server types its arguments with (`mcp-server/src/anisotropy_mcp/part_tools.py`); any other fails here.
@@ -60,7 +61,7 @@ def made(tool: part_tools.PartTool, arguments: dict, held: dict[str, dict]) -> d
     return body
 
 
-def test_the_list_is_the_part_agents_seven_tools_each_defined_once_in_one_plain_sentence():
+def test_the_list_is_the_part_agents_eight_tools_each_defined_once_in_one_plain_sentence():
     assert [tool.name for tool in part_tools.TOOLS] == NAMES and len(set(NAMES)) == len(NAMES)
     for tool in part_tools.TOOLS:
         assert tool.kind in part_tools.KINDS and tool.method in ("GET", "POST"), tool.name
@@ -126,6 +127,7 @@ def test_a_body_made_from_a_models_arguments_on_a_public_part_is_one_its_route_r
     asked = {
         "read_part": {"step_path": "/home/engineer/parts/panel.step"},
         "check_part_setup": {"part_id": "p1", "setup": PANEL["setup"]},
+        "read_part_model": {"part_id": "p1", "setup": PANEL["setup"]},
         "solve_part": {"part_id": "p1", "setup": PANEL["setup"]},
         "design_part_layup": {"part_id": "p1", "setup": PANEL["setup"],
                               "design": {"target_strength_ratio": 12, "most_plies": 16, "material": "im7-8552", "ply_thickness_mm": 0.18288,

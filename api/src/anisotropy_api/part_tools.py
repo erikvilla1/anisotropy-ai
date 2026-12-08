@@ -1,4 +1,4 @@
-"""The part agent's tools, each defined once (ADR-0177): what a model may ask of a part read from a STEP file, as the API serves the list
+"""The part agent's tools, each defined once (ADR-0177; `read_part_model`, ADR-0186): what a model may ask of a part read from a STEP file, as the API serves the list
 (`GET /v1/part-tools`) and the MCP server registers it, one MCP tool per entry (`lib/part-tool-list.json`, written by
 `scripts/export-part-tools.py`).
 
@@ -112,6 +112,16 @@ TOOLS: tuple[PartTool, ...] = (
         words="Check a setup stated on a part that read_part read, without solving it: ready, or incomplete with every problem named "
               "where it is, with each region's thickness, in-plane stiffness and mass per area and each wall's mass.",
         kind="checks", service=None, method="POST", route="/v1/part-setups",
+        input=_input(part_id=PART, setup=SETUP),
+        body={"part_map": {"held": "map", "by": "part_id"}, "setup": {"from": "setup"}},
+    ),
+    PartTool(
+        name="read_part_model",
+        words="Read the whole model of a part that read_part read, with a setup stated on it, before acting on it, as an analyst's first "
+              "look: the shape (walls, thicknesses, holes, joins, walls thick for a shell), each layup and the walls with none, the supports "
+              "and loads with the total force and moment and whether the part can still move as a rigid body, the mesh the solve will "
+              "make and the holes, curves or narrow walls it will be too coarse beside, what stops the solve, and a few plain sentences.",
+        kind="reads", service=None, method="POST", route="/v1/part-readings",
         input=_input(part_id=PART, setup=SETUP),
         body={"part_map": {"held": "map", "by": "part_id"}, "setup": {"from": "setup"}},
     ),

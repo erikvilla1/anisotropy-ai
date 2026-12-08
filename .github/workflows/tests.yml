@@ -63,7 +63,7 @@ jobs:
         # reader that need the database skip here and run in the api job.
         env:
           ANISOTROPY_TESTS_REQUIRE_GMSH: "on"
-        run: uv run --locked --project ../api pytest ../api/tests/test_coupon_step_api.py ../api/tests/test_step_read_api.py ../api/tests/test_part_map_api.py ../api/tests/test_part_setup_api.py ../api/tests/test_wing_shape_api.py -rs
+        run: uv run --locked --project ../api pytest ../api/tests/test_coupon_step_api.py ../api/tests/test_step_read_api.py ../api/tests/test_part_map_api.py ../api/tests/test_part_setup_api.py ../api/tests/test_part_reading_api.py ../api/tests/test_wing_shape_api.py -rs
 
   api:
     runs-on: ubuntu-latest
