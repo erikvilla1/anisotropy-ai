@@ -1217,7 +1217,7 @@ MacNeal's correction for a warped four-node element, so a rigid motion of the co
 
 ### 19.3 The drilling rotation
 
-<!-- also: how firmly walls are joined, why a joint between two walls holds the same at every mesh, where two walls meet, a fold, the fold's grip, drilling penalty, how firmly rotations are joined inside a curved wall, the tie inside a curved wall, a curved wall's tie sized by its curvature -->
+<!-- also: how firmly walls are joined, why a joint between two walls holds the same at every mesh, where two walls meet, a fold, the fold's grip, drilling penalty, how rotations are joined inside a curved wall, the tie inside a curved wall, a curved wall's tie sized by its curvature -->
 
 In a flat plate the rotation about the normal, the drilling rotation, has no stiffness. Where walls meet at an angle it is another wall's bending rotation, so it must be carried. It is tied to the membrane's own in-plane rotation $`\omega = \tfrac12 (\partial v / \partial x - \partial u / \partial y)`$ by the penalty of Hughes and Brezzi (Comput. Methods Appl. Mech. Engrg. 72, 1989, 105-121), the energy
 
