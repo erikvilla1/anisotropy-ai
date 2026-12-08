@@ -56,11 +56,11 @@ def test_a_tool_no_door_offers_yet_names_every_key_its_route_reads_and_marks_the
 
 def test_the_first_drafts_tools_are_the_lists_words_exactly_as_main_showed_them():
     shown = {t.name: t.words_at("draft") for t in tool_list.offered("draft")}
-    for name, words in BEFORE["tools"].items():
-        if name in shown:  # the repair's step changes are the repair group's, shown by the draft in its own words
-            assert shown[name] == words, name
-    assert {name for name in shown} <= set(BEFORE["tools"]), "the draft is offered no step it did not show before"
+    assert shown == BEFORE["tools"], "the draft's tools, its steps and the repair's step changes, in the words main showed"
     assert {t.name for t in materials.DRAFT_STEPS} == {name for name in BEFORE["tools"] if not name.endswith(("steps", "regroup"))}
+    names = [t.name for t in tool_list.offered("draft")]
+    assert len(names) == len(set(names)), "the draft shows each step once, by its name"
+    assert draft.TOOL_WORDS == BEFORE["tools"] and set(draft.TOOL_WORDS) == set(draft.TOOLS), "the draft's words are the list's, as main showed"
     assert draft.draft_view("x", draft.starts(True), True)["tools"] == BEFORE["tools"]
     assert draft.draft_schema(draft.starts(True)) == BEFORE["schema"]["plates"]
     assert draft.draft_schema(draft.starts(False)) == BEFORE["schema"]["no_plates"]
