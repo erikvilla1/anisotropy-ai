@@ -6,7 +6,7 @@ import {
   type RepairAsk, type RepairChangePreview, type RepairHeld, type RepairSweepAnswer,
 } from "../lib/repair-chat";
 import {
-  CARRIES_IS_NOT_THE_STRENGTH, EXAMPLE_REPAIR, EXTERNAL_REPAIR, LET_GO_IS_NOT_THE_STRENGTH, NOT_THE_STRENGTH, withValue,
+  BOND_ONSET_UNSETTLED, CARRIES_IS_NOT_THE_STRENGTH, EXAMPLE_REPAIR, EXTERNAL_REPAIR, LET_GO_IS_NOT_THE_STRENGTH, NOT_THE_STRENGTH, withValue,
   type RepairAnswer, type RepairBond, type RepairPliesJob, type RepairSolve,
 } from "../lib/repair";
 import { bannedIn } from "../lib/studio-copy";
@@ -237,7 +237,7 @@ test("when the bond lets go is answered from the bond followed, never as a stren
   const fell = say("when does the bond let go?", FOLLOWED);
   assert.deepEqual([fell.kind, fell.heading, fell.panel], ["result", "The bond lets go at 1,321 N/mm in this model", "repair-solve"]);
   assert.deepEqual(fell.lines, [
-    "The bond first softens at 209 N/mm, 37.35 mm from the middle (the adhesive on the ledge of step 2): the shear stress there is 30 MPa, with the bond pressed together by 12.17 MPa.",
+    "The bond first softens at 209 N/mm, 37.35 mm from the middle (the adhesive on the ledge of step 2): the shear stress there is 30 MPa, with the bond pressed together by 12.17 MPa." + BOND_ONSET_UNSETTLED,
     "At that load 18.48 mm of the bond's 62.1 mm is softening and none has parted.",
     "Before that load, in the solved slice, laminate ply 6 (−45°) reaches a strength at 460.3 N/mm: from there the plies' damage, which this run leaves out, would change the answer.",
     LET_GO_IS_NOT_THE_STRENGTH,
@@ -365,7 +365,7 @@ test("the load the repair carries is answered from the run with the plies damagi
   for (const message of asks) assert.deepEqual(readRepairAsk(message), { route: "repair-result", topic: "carries" }, message);
   const carries = say("what is the largest load it carries", CARRIED);
   assert.deepEqual([carries.kind, carries.heading, carries.panel, carries.offer], ["result", "The slice carries 1,185 N/mm in this model", "repair-solve", undefined]);
-  assert.deepEqual(carries.lines, ["It holds 1,185 N/mm and does not hold 1,190 N/mm.", "The first softening is at 208 N/mm: the bond.",
+  assert.deepEqual(carries.lines, ["It holds 1,185 N/mm and does not hold 1,190 N/mm.", "The first softening is at 208 N/mm: the bond." + BOND_ONSET_UNSETTLED,
     "What gives is the plies: no part of the bond has parted at that load.", CARRIES_IS_NOT_THE_STRENGTH]);
   assert.deepEqual(carries.data, { held: PLIES.load.held, not_held: PLIES.load.not_held, onset: PLIES.onset.load });
   // with a second run on a finer mesh, how far the load moved is said

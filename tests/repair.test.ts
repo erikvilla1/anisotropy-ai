@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  ADHESIVE_FIELDS, answerWords, bondModelWords, bondNeedsWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, DAMAGE_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_REPAIR, inSentence, kindOf, layupText, LET_GO_IS_NOT_THE_STRENGTH, LIMITS, materialMode, modelWords, needsWords, NOT_THE_STRENGTH, peakPlace, PLIES_NO_ANSWER, pliesFinerLine, pliesLine,
+  ADHESIVE_FIELDS, answerWords, bondModelWords, bondNeedsWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, DAMAGE_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_REPAIR, inSentence, kindOf, layupText, LET_GO_IS_NOT_THE_STRENGTH, BOND_ONSET_UNSETTLED, LIMITS, materialMode, modelWords, needsWords, NOT_THE_STRENGTH, peakPlace, PLIES_NO_ANSWER, pliesFinerLine, pliesLine,
   pliesModelWords, pliesNeedsWords, pliesProgress, pliesWords, plyBefore, plyName,
   REPAIR_MATERIALS, REPAIR_UNIT_LABELS, repairFileName, repairVerdict, repairToml, sameRepair, sentence, sliceWords, statedGroups, stepLengths, twoAnswersDiffer, unitsOf, valueAt, withKind, withKindKept, withLaminateMaterial, withLibraryMaterial,
   withTypedMaterial, withValue, WHY_TWO_ANSWERS, PANEL_HOLDS, panelHeld, GAUGE_FACES, GAUGE_FIELD, gaugeWords, isWoven, orderWords, overStrip, panelGauge, withWeave, WOVEN_ENERGY_FIELDS, pocketFill, withPocket, POCKET_FIELDS, PART_WORDS, DELAMINATION_FIELDS, DELAMINATION_PLACES, delaminationPlace, withDelamination, type PliesEvent, type RepairAnswer, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve,
@@ -226,7 +226,7 @@ test("the bond followed until it lets go, in the page's words: the load in this 
   assert.equal(words.headline, "The bond lets go at 1,321 N/mm in this model");
   assert.equal(words.short, `It first softens at 209 N/mm. ${LET_GO_IS_NOT_THE_STRENGTH}`);
   assert.equal(words.card, "it first softens at 209 N/mm and lets go at 1,321 N/mm in this model. Not the repair's strength.");
-  assert.equal(words.softens, "The bond first softens at 209 N/mm, 37.35 mm from the middle (the adhesive on the ledge of step 2): the shear stress there is 30 MPa, with the bond pressed together by 12.17 MPa.");
+  assert.equal(words.softens, "The bond first softens at 209 N/mm, 37.35 mm from the middle (the adhesive on the ledge of step 2): the shear stress there is 30 MPa, with the bond pressed together by 12.17 MPa." + BOND_ONSET_UNSETTLED);
   assert.equal(words.letsGo, "In this model the bond lets go at 1,321 N/mm: the load grows no further, and falls as the bond parts. The panel's end has then moved 2.24 mm.");
   assert.equal(words.extent, "At that load 18.48 mm of the bond's 62.1 mm is softening and none has parted.");
   assert.equal(words.after, "The run went on until the load had fallen to 1,159 N/mm; by then 1.323 mm had parted, first 35.5 mm from the middle (the adhesive on the ledge of step 2).");
@@ -274,7 +274,7 @@ test("the repair carried until it cannot hold the load, in the page's words: wha
   assert.equal(words.bracket, "It holds 1,185 N/mm and does not hold 1,190 N/mm.");
   assert.equal(words.short, `It does not carry 1,190 N/mm. ${CARRIES_IS_NOT_THE_STRENGTH}`);
   assert.equal(words.card, "it carries 1,185 N/mm in this model and not 1,190 N/mm. Not the repair's strength.");
-  assert.equal(words.softens, "The first softening is at 208 N/mm: the bond.");
+  assert.equal(words.softens, "The first softening is at 208 N/mm: the bond." + BOND_ONSET_UNSETTLED);
   assert.deepEqual(words.failed, [
     "15.71 mm of the bond's 62.1 mm is past its strength and still carrying, and none has parted.",
     "13 of the 6,322 elements of ply are broken across the fibres, 0 of them through; the worst is in laminate ply 2 (0°), 36.21 mm from the middle.",
@@ -347,7 +347,14 @@ test("the order in which a repair fails, in the page's words: the first softenin
     "Between 480 and 485 N/mm, the bond first parts, 9.1 mm from the middle (the adhesive on the ledge of step 1).",
     "It does not hold 1,190 N/mm: the slice comes apart under it.",
   ]);
-  assert.equal(orderWords({ ...report, order, load: { ...report.load, why: "solves" } }).at(-1), "It does not hold 1,190 N/mm: its damage was still growing when the run's limit of turns came.");
+  // a hold cut off with its damage still growing says nothing of its load (ADR-0200): the load held is a least
+  assert.equal(orderWords({ ...report, order, load: { ...report.load, why: "solves" } }).at(-1),
+    "At 1,190 N/mm, its damage was still growing when the hold's turns ran out, so whether the slice holds it this run does not say.");
+  const cutOff = pliesWords({ ...report, load: { ...report.load, why: "solves" } });
+  assert.equal(cutOff.headline, "The slice carries at least 1,185 N/mm in this model");
+  assert.equal(cutOff.bracket, "It holds 1,185 N/mm. At 1,190 N/mm, its damage was still growing when the hold's turns ran out, so whether the slice holds it this run does not say.");
+  assert.equal(cutOff.card, "it carries at least 1,185 N/mm in this model; at 1,190 N/mm the run could not tell. Not the repair's strength.");
+  assert.ok(cutOff.short.startsWith(cutOff.bracket) && !/does not carry/.test(cutOff.short));
   assert.equal(orderWords({ ...report, order, load: { ...report.load, not_held: null, spread: null } }).length, 4);
   assert.deepEqual(orderWords({ ...report, order: undefined }), [], "a run from before the order has none");
 });
@@ -429,7 +436,8 @@ test("the patch's plies may part from each other where the repair says, by a law
   // the run's words: the plies parting first, what had parted, and the order
   const report = PLIES.report!;
   const first = { ...report, onset: { load: 78.89, what: "the patch's plies parting, between patch plies 3 and 4", crack: "delamination" as const, place: null } };
-  assert.equal(pliesWords(first).softens, "The first softening is at 78.89 N/mm: the patch's plies parting, between patch plies 3 and 4.");
+  assert.equal(pliesWords(first).softens, "The first softening is at 78.89 N/mm: the patch's plies parting, between patch plies 3 and 4. That is where the shorter ply "
+    + "ends, a corner whose stress grows as the mesh is refined, so this load moves with the mesh: it is not a settled value.");
   const line = (v: ReturnType<typeof repairVerdict>) => `${v.lead} ${v.text}${v.value ?? ""}${v.after}`;
   assert.equal(line(repairVerdict(ANSWER.report, { plies: first })), "Past its first limit at 100 N/mm. The patch's plies start to part from each other first, at 78.89 N/mm.");
   const at = { ...report.at_held, plies: [], bond: { ...report.at_held.bond, parted: 0 }, delamination: { softening: 1.89, parted: 4.87, length: 124.6 } };

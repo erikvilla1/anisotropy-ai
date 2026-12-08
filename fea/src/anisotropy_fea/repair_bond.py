@@ -320,9 +320,9 @@ def build_bond_model(repair: Repair, *, element_size_m: float | None = None, fin
         if hold == "ends":  # the held-flat stress of the unit load, then the grips (ADR-0195)
             across = np.array([solid[index][PLANE, 1] for index in mesh.region]) * width[:, None]
             free = np.setdiff1d(np.arange(model.size), fixed)
-            bond = model.bond_forces(np.zeros(model.size), np.zeros(len(pair_weight)))[1]
+            held = model.bond_forces(np.zeros(model.size), np.zeros(len(pair_weight)))[1]  # the pairs' stiffness, all whole
             moved = np.zeros(model.size)
-            moved[free] = spla.splu((model.matrix + bond)[free][:, free].tocsc(), **FACTOR).solve(unit[free])
+            moved[free] = spla.splu((model.matrix + held)[free][:, free].tocsc(), **FACTOR).solve(unit[free])
             flat = point_stresses(nodes, elements, stiffness, moved, across)
             grip = grip_nodes(nodes)
             end = np.zeros(model.size)

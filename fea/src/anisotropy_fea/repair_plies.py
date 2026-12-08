@@ -300,7 +300,11 @@ def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: fl
 
     `seconds` is the time the whole run is given (ADR-0141 amendment 1): when it comes, the load being tried is dropped,
     since nothing is known of it, and the answer is what was found by then, `ended` by "time". `most_elements` refuses a
-    larger slice before anything is solved. `on_stage` is called with each of `STAGES` as it begins."""
+    larger slice before anything is solved. `on_stage` is called with each of `STAGES` as it begins.
+
+    `solves` is the fewest turns a load is held for before a damage still growing counts it as not held; a model with more
+    pairs than that is given one turn a pair (ADR-0200): a crack held at one load spreads from pair to pair over turns, so a
+    hold shorter than the pairs it may run along cuts it off while it still runs, and a load the slice holds reads as not."""
     started = time.perf_counter()
     until = None if seconds is None else started + seconds
     stage = on_stage or (lambda name: None)
@@ -312,6 +316,7 @@ def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: fl
     except BondError as error:
         raise BondRunError(str(error)) from error
     check_far_field(built.built, holder.unit, 1.0)
+    solves = max(solves, len(built.model.weight))  # one turn a pair at the least (ADR-0200)
     stage("soften")
     damage = holder.begin()
     first = holder.hold(holder.onset_load / (1 + 1e-3), damage, solves, until)
@@ -532,6 +537,9 @@ def headline(report: dict) -> str:
     if load["not_held"] is None:
         return (f"The slice carries at least {load['held']:.4g} {u['force']} in this model{spread}: the run's time came before a load it "
                 f"cannot hold was found; {first}.")
+    if load["why"] == "solves":  # the hold was cut off with its damage still growing: no load it cannot hold was found (ADR-0200)
+        return (f"The slice carries at least {load['held']:.4g} {u['force']} in this model{spread}: at {load['not_held']:.4g} its damage was "
+                f"still growing when the hold's turns ran out; {first}.")
     why = ENDED_WORDS.get(report.get("ended", "closed"))
     return (f"The slice carries {load['held']:.4g} {u['force']} in this model and not {load['not_held']:.4g}{spread}"
             + (f": {why}" if why else "") + f"; {first}.")

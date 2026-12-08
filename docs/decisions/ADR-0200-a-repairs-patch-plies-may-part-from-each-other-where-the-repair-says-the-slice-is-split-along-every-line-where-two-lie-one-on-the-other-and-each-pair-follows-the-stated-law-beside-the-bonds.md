@@ -47,6 +47,8 @@ Which run follows it:
   - The slice is split along each line (`split_interfaces`); the pairs of the plies follow the stated law (`interface_law`) and the bond's the adhesive's, in one model (`PairLaws`).
   - The first softening may be the plies parting ("the patch's plies parting, between patch plies 3 and 4"); the order follows two more firsts, the plies first softening between two of them and first parting; what had failed lists the length of the lines softening and parted.
   - The report gains `model.interface_length`, `at_held.delamination` and each level's `delamination_parted` and `delamination_softening`, only for a repair whose plies may part. The bond's length stays the bond's.
+- **The turns of a hold.** A crack between plies runs from pair to pair, and the run's fixed point moves it about one pair a turn, so a hold of one load is given one turn a pair of the slice, and never fewer than 400 (`run_plies`). A hold that still runs out of turns with its damage growing is no finding about its load: the run then says the slice carries "at least" the load held, and that at the next load its damage was still growing when the hold's turns ran out, so whether the slice holds it this run does not say.
+- **Where the first softening is read.** Where the plies first soften is the end of the shorter ply, and where the bond first softens is near the end of a ledge or of the patch: both are read where the stress peaks at a corner of the slice, and both move with the mesh. The page says so beside each, "it is not a settled value".
 - **The page.** The patch step offers "Plies may part from each other": never, between any two plies, or between groups of plies, with the law's six fields. The run's words name the plies parting where they part; the card's verdict says "The patch's plies start to part from each other first" when they do. The limits say the patch's plies part only where the repair says, and the laminate's never do.
 
 ## As built (2026-12-08)
@@ -55,8 +57,8 @@ Which run follows it:
 - FEA:
   - `PairLaws` in `bond_solver.py`, and `BondModel.law` a `BondLaw` or a `PairLaws`;
   - `interface_law`, `split_interfaces`, `RepairBondModel.interfaces`, `.bond`, `.bond_length_m`, `.interface_length_m`, and `build_bond_model(delamination=True)` in `repair_bond.py`;
-  - in `repair_plies.py`: the split, the onset of the plies parting, `EVENTS` and `PAIR_EVENTS` in `failure_order`, `failed_table`, `what_failed` and `plies_report`.
-- Page: `RepairUnitKind` "stiffness", `DELAMINATION_PLACES`, `DELAMINATION_FIELDS`, `delaminationPlace`, `withDelamination`, the rail's `DelaminationFields`, the stated groups' "Plies parting", and the run's words in `orderWords`, `pliesWords` and `repairVerdict`.
+  - in `repair_plies.py`: the split, the onset of the plies parting, `EVENTS` and `PAIR_EVENTS` in `failure_order`, `failed_table`, `what_failed` and `plies_report`; `run_plies` gives a hold one turn a pair, and `headline` says "at least" for a hold cut off.
+- Page: `RepairUnitKind` "stiffness", `DELAMINATION_PLACES`, `DELAMINATION_FIELDS`, `delaminationPlace`, `withDelamination`, the rail's `DelaminationFields`, the stated groups' "Plies parting", the run's words in `orderWords`, `pliesWords` and `repairVerdict`, `CUT_OFF_WORDS` for a hold cut off, and `BOND_ONSET_UNSETTLED` beside the bond's first softening in the plies run's words and the bond run's.
 - Theory: the engine's Section 17 ("Plies that may part") and `fea/docs/theory.md` 13.5 (13.6 is now what the run leaves out).
 
 ## Why (evidence)

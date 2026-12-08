@@ -483,3 +483,35 @@ def test_the_report_of_plies_that_may_part_gives_their_length_and_their_state_in
     assert not any(key.startswith("delamination") for level in plain["levels"] for key in level)
     assert "delamination_softens" in EVENTS and "delamination_parts" in EVENTS
     json.dumps(report)
+
+
+def test_a_load_is_held_for_a_turn_a_pair_at_the_least_since_a_crack_spreads_from_pair_to_pair(monkeypatch) -> None:
+    """ADR-0200: a crack held at one load spreads from pair to pair over turns, so a hold shorter than the pairs it may run
+    along cuts it off while it still runs and a load the slice holds reads as not held. A model with more pairs than the run's
+    fewest turns is given one turn a pair."""
+    given = []
+
+    class Seen(Exception):
+        pass
+
+    def hold(self, load, damage, solves=200, until=None):
+        given.append((solves, len(self.model.weight)))
+        raise Seen
+
+    monkeypatch.setattr(Holder, "hold", hold)
+    for table, fewest in ((COVERED, 400), ({**COVERED, "delamination": WEAKLY}, 400), ({**COVERED, "delamination": WEAKLY}, 10)):
+        with pytest.raises(Seen):
+            run_plies(repair_from_dict(table)[0], solves=fewest)
+    (plain, pairs), (split, more), (few, same) = given
+    assert pairs < plain == 400 and more == same > pairs
+    assert split == max(400, more) and few == same
+
+
+def test_a_load_whose_hold_ran_out_of_turns_is_no_finding_so_the_load_held_is_a_least(answer) -> None:
+    """ADR-0200: when the smallest load not held is one whose damage was still growing as its hold's turns ran out, the run
+    found no load the slice cannot hold, and its headline says the load held is a least."""
+    report = plies_report(dataclasses.replace(answer, why="solves"), "mm-MPa")
+    line = headline(report)
+    assert line.startswith(f"The slice carries at least {report['load']['held']:.4g} N/mm in this model: at {report['load']['not_held']:.4g} its damage")
+    assert "turns ran out" in line and " and not " not in line
+    assert " and not " in headline(plies_report(answer, "mm-MPa"))

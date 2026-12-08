@@ -740,9 +740,9 @@ const EVENT_WORDS: Record<PliesEvent["what"], string> = {
   fibre_tension: "is the first to break across its fibres", fibre_compression: "is the first to be crushed along its fibres",
   weft_tension: "is the first to break across its weft", weft_compression: "is the first to be crushed along its weft", shear: "is the first to crack in shear",
 };
-const NOT_HELD_WORDS: Record<string, string> = {
-  parted: "the slice comes apart under it", solves: "its damage was still growing when the run's limit of turns came",
-};
+const NOT_HELD_WORDS: Record<string, string> = { parted: "the slice comes apart under it" };
+/** A load whose hold ran out of turns with its damage still growing (ADR-0200): nothing is known of it, so the load held is a least. */
+const CUT_OFF_WORDS = "its damage was still growing when the hold's turns ran out, so whether the slice holds it this run does not say";
 
 /** The order in which a repair fails as its load is raised (ADR-0141 amendment 2), one line for each first: the first softening at its
  * own load, each other between the two loads held it was found between, and where; then the load it does not hold, and why. Empty
@@ -758,7 +758,8 @@ export function orderWords(report: PliesReport): string[] {
   });
   const notHeld = report.load.not_held;
   const why = NOT_HELD_WORDS[report.load.why];
-  if (notHeld !== null) lines.push(`It does not hold ${shown(notHeld)} ${force}${why ? `: ${why}` : ""}.`);
+  if (notHeld !== null && report.load.why === "solves") lines.push(`At ${shown(notHeld)} ${force}, ${CUT_OFF_WORDS}.`);
+  else if (notHeld !== null) lines.push(`It does not hold ${shown(notHeld)} ${force}${why ? `: ${why}` : ""}.`);
   return lines;
 }
 
@@ -792,11 +793,13 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
   const force = unitText(report.units.force), length = unitText(report.units.length);
   const load = report.load, at = report.at_held, onset = report.onset;
   const open = load.not_held === null;
-  const headline = `The slice carries ${open ? "at least " : ""}${shown(load.held)} ${force} in this model`;
+  const cutOff = !open && load.why === "solves";  // the smallest load not held is only where a hold ran out of turns (ADR-0200)
+  const headline = `The slice carries ${open || cutOff ? "at least " : ""}${shown(load.held)} ${force} in this model`;
   const cut = report.ended === "time" ? " The run reached the time it is given before the two were brought nearer."
     : report.ended === "levels" ? " The run reached its limit of loads tried before the two were brought nearer." : "";
   const bracket = open
     ? "The run reached the time it is given before it found a load the slice cannot hold: it holds this load, and how much more this run does not say. A shorter panel makes a model it finishes."
+    : cutOff ? `It holds ${shown(load.held)} ${force}${overStrip(load.held, report.model.strip_width, report.units)}. At ${shown(load.not_held as number)} ${force}, ${CUT_OFF_WORDS}.`
     : `It holds ${shown(load.held)} ${force}${overStrip(load.held, report.model.strip_width, report.units)} and does not hold ${shown(load.not_held as number)} ${force}`
       + `${overStrip(load.not_held as number, report.model.strip_width, report.units)}.${cut}`;
   const g = report.model.gauge;
@@ -807,7 +810,11 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
   const what = onset.crack === "delamination" ? onset.what
     : onset.crack && onset.crack !== "bond" && onset.place
       ? `${ONSET_WORDS[onset.crack]} in ${inSentence(plyName(onset.place))}, ${shown(onset.place.r)} ${length} from the middle` : "the bond";
-  const softens = `The first softening is at ${shown(onset.load)} ${force}: ${what}.`;
+  // the plies first part where the shorter ends, a corner whose stress grows with the mesh (ADR-0200): its load is the mesh's, not the model's
+  const corner = onset.crack === "delamination"
+    ? " That is where the shorter ply ends, a corner whose stress grows as the mesh is refined, so this load moves with the mesh: it is not a settled value."
+    : what === "the bond" ? BOND_ONSET_UNSETTLED : "";
+  const softens = `The first softening is at ${shown(onset.load)} ${force}: ${what}.${corner}`;
   const none = (value: number) => Math.abs(value) < 1e-9 * at.bond.length;
   const failed: string[] = [];
   if (!none(at.bond.softening) || !none(at.bond.parted)) {
@@ -837,8 +844,9 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
   }
   return {
     headline, bracket, softens, failed, gives, mesh, gauge,
-    short: `${open ? bracket : `It does not carry ${shown(load.not_held as number)} ${force}.${cut}`} ${CARRIES_IS_NOT_THE_STRENGTH}`,
+    short: `${open || cutOff ? bracket : `It does not carry ${shown(load.not_held as number)} ${force}.${cut}`} ${CARRIES_IS_NOT_THE_STRENGTH}`,
     card: open ? `it carries at least ${shown(load.held)} ${force} in this model; the run's time came before a load it cannot hold was found. Not the repair's strength.`
+      : cutOff ? `it carries at least ${shown(load.held)} ${force} in this model; at ${shown(load.not_held as number)} ${force} the run could not tell. Not the repair's strength.`
       : `it carries ${shown(load.held)} ${force} in this model and not ${shown(load.not_held as number)} ${force}. Not the repair's strength.`,
   };
 }
@@ -850,6 +858,10 @@ const ENDED_WORDS: Record<string, string> = {
   stalled: "The path could not be followed further.",
   time: "The run reached the time it is given before the load fell; a shorter panel, longer steps or fewer plies make a model it finishes.",
 };
+
+/** The bond first softens where its stress peaks, near the end of a ledge or of the patch; that load moved by up to a few percent
+ * between meshes (ADR-0140 amendment 5), so the page never shows it as settled (ADR-0200). */
+export const BOND_ONSET_UNSETTLED = " It is read where the bond's stress peaks, near the end of a ledge or of the patch, and it moves with the mesh by up to a few percent: it is not a settled value.";
 
 /** The model of a followed bond in one line: what was followed and how its two checks came out. No tool is named (ADR-0091). */
 export function bondModelWords(report: BondReport): string {
@@ -869,7 +881,7 @@ export function bondWords(report: BondReport): { headline: string; short: string
   const none = (value: number) => Math.abs(value) < 1e-9 * report.model.bond_length;
   const pressed = onset.peel < 0;
   const onsetStress = `the shear stress there is ${shown(Math.abs(onset.shear))} ${stress}, ${pressed ? `with the bond pressed together by ${shown(-onset.peel)} ${stress}` : `with a peel stress of ${shown(onset.peel)} ${stress}`}.`;
-  const softens = `The bond first softens at ${shown(onset.load)} ${force}, ${shown(onset.r)} ${length} from the middle (${inSentence(onset.part)}): ${onsetStress}`;
+  const softens = `The bond first softens at ${shown(onset.load)} ${force}, ${shown(onset.r)} ${length} from the middle (${inSentence(onset.part)}): ${onsetStress}${BOND_ONSET_UNSETTLED}`;
   const lawWords = `The bond starts to soften at ${shown(law.shear_strength)} ${stress} in shear and ${shown(law.peel_strength)} ${stress} in peel, `
     + `and has parted once ${shown(law.shear_energy)} ${energy} in shear or ${shown(law.peel_energy)} ${energy} in peel is spent on it.`;
   if (!fell) {
