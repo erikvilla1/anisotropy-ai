@@ -89,3 +89,60 @@ test("a joint the engine refuses says so in its words and keeps the last answer"
   await expect(page.getByTestId("project-status")).toHaveAttribute("data-state", "stale");
   await expect(page.getByTestId("joint-headline")).toContainText("its elastic limit is 386.1 N/mm");
 });
+
+/** The planner's contract (tests/fixtures/planner/joint-*.json, written by api/tests/test_joint_planner.py from the API's own answers). */
+const planner = (name: string) => JSON.parse(readFileSync(`tests/fixtures/planner/${name}.json`, "utf-8"));
+
+test("with a model reading, a joint stated in words is planned, approved once, becomes the page's, and its question is answered and reported (ADR-0184 amendment 2)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const proposed = planner("joint-plan-proposed"), approval = planner("joint-approve");
+  const sent = { asked: [] as { ask: string; joint: unknown }[], approved: [] as { joint: unknown; base: string }[], reported: [] as { n: number; state: string }[] };
+  await page.route(/\/v1\/.*/, (route: Route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const reply = (status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") return reply(200, { proposes: true, provider: "anthropic", model: "claude-stand-in" });
+    if (path === "/v1/joints/analyze") { // the joint the approval left is answered as the approval answered it; the example as the engine did
+      const body = request.postDataJSON() as { joint: { units?: string } };
+      return reply(200, { ...LOADED, joint: body.joint, report: body.joint.units === "US" ? approval.report : LOADED.report });
+    }
+    const plans = /^\/v1\/workspace\/joint-plans(?:\/([^/]+))?(\/approve|\/steps\/(\d+))?$/.exec(path);
+    if (plans) {
+      const [, planId, tail, n] = plans;
+      if (!planId) { sent.asked.push(request.postDataJSON()); return reply(200, proposed); }
+      if (tail === "/approve") { sent.approved.push(request.postDataJSON()); return reply(200, approval); }
+      if (n) { sent.reported.push({ n: Number(n), state: (request.postDataJSON() as { state: string }).state }); return reply(200, approval.plan); }
+      return reply(200, proposed);
+    }
+    return reply(404, { detail: "not in this scenario" });
+  });
+  await page.goto("/workspace/joint");
+  await expect(page.getByTestId("joint-headline")).toBeVisible();
+  const chat = page.getByTestId("joint-chat");
+
+  // a question of the result is the page's own, from the engine's answer: no plan
+  const box = chat.getByLabel("Message the joint assistant");
+  await box.fill("where is the shear stress highest?");
+  await box.press("Enter");
+  await expect(chat.getByTestId("joint-chat-heading").last()).toHaveText("22.66 MPa, at the start of step 1 (0 mm)");
+  expect(sent.asked).toEqual([]);
+
+  // a joint stated in words: planned with the joint the page holds, shown before anything changes
+  await box.fill(proposed.ask);
+  await box.press("Enter");
+  const card = chat.getByTestId("plan-card").last();
+  await expect(card).toHaveAttribute("data-state", "proposed", { timeout: 15_000 });
+  expect(sent.asked).toEqual([{ ask: proposed.ask, joint: JSON.parse(readFileSync("lib/joint-example.json", "utf-8")) }]);
+  await expect(card.locator("[data-tool=describe]")).toContainText("State the joint anew: in US (in, Msi, ksi, lb/in)");
+  await expect(card.getByTestId("plan-approve")).toHaveText("Approve");
+
+  // one approval: the joint the server described becomes the page's, worked by hand, and the plan's question is answered from it
+  await card.getByTestId("plan-approve").click();
+  await expect.poll(() => sent.approved).toEqual([{ joint: JSON.parse(readFileSync("lib/joint-example.json", "utf-8")), base: proposed.base }]);
+  await expect(page.getByTestId("joint-step")).toHaveCount(3);
+  await expect(card.getByTestId("plan-answer-heading")).toContainText(/ksi, at the (?:start|end) of step \d/);
+  await expect.poll(() => sent.reported).toEqual([{ n: 2, state: "done" }]);
+  expect(bannedIn(await chat.innerText())).toEqual([]);
+  expect(errors).toEqual([]);
+});

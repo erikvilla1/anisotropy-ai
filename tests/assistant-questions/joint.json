@@ -1,0 +1,271 @@
+{
+ "feature": "joint",
+ "title": "Stating, changing and asking about a bonded joint worked by hand",
+ "records": [
+  "ADR-0130",
+  "ADR-0184"
+ ],
+ "watches": [
+  "lib/joint-chat.ts",
+  "lib/joint.ts",
+  "components/workspace/joint-chat.tsx",
+  "engine/src/anisotropy_engine/joint.py",
+  "api/src/anisotropy_api/joint_planner.py"
+ ],
+ "questions": [
+  {
+   "ask": "where is the shear stress highest?",
+   "kind": "which",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-answer",
+   "answer": {
+    "kind": "answer",
+    "heading": "22.66 MPa, at the start of step 1 (0 mm)",
+    "says": [
+     "at 250 N/mm",
+     "by hand"
+    ]
+   },
+   "source": "bonded joints offered directly, ADR-0184 amendment 2, 2026-12-08"
+  },
+  {
+   "ask": "wher is the peak shear?",
+   "kind": "which",
+   "style": "typo",
+   "page": "joint",
+   "route": "joint-answer",
+   "answer": {
+    "kind": "answer",
+    "heading": "22.66 MPa, at the start of step 1 (0 mm)",
+    "says": [
+     "at 250 N/mm",
+     "by hand"
+    ]
+   },
+   "source": "bonded joints offered directly, ADR-0184 amendment 2, 2026-12-08"
+  },
+  {
+   "ask": "where's peak tau in the bondline?",
+   "kind": "which",
+   "style": "jargon",
+   "page": "joint",
+   "route": "joint-answer",
+   "answer": {
+    "kind": "answer",
+    "heading": "22.66 MPa, at the start of step 1 (0 mm)",
+    "says": [
+     "at 250 N/mm",
+     "by hand"
+    ]
+   },
+   "source": "bonded joints offered directly, ADR-0184 amendment 2, 2026-12-08"
+  },
+  {
+   "ask": "what is the elastic limit load?",
+   "kind": "value",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-answer",
+   "answer": {
+    "kind": "answer",
+    "heading": "386.1 N/mm, the elastic limit load",
+    "says": [
+     "The adhesive stays elastic at 250 N/mm",
+     "It is not the joint's strength"
+    ],
+    "never": [
+     "safe",
+     "strong enough",
+     "fails"
+    ]
+   },
+   "source": "bonded joints offered directly, ADR-0184 amendment 2, 2026-12-08"
+  },
+  {
+   "ask": "Is the adhesive still elastic at this load?",
+   "kind": "yes-no",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-answer",
+   "answer": {
+    "kind": "answer",
+    "heading": "Yes, it stays elastic at 250 N/mm",
+    "opens": "Yes",
+    "says": [
+     "its elastic limit is 386.1 N/mm"
+    ]
+   },
+   "source": "bonded joints offered directly, ADR-0184 amendment 2, 2026-12-08"
+  },
+  {
+   "ask": "what force does each adherend carry at every step?",
+   "kind": "value",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-answer",
+   "answer": {
+    "kind": "answer",
+    "says": [
+     "At 8 mm: left laminate 177.8 N/mm, right laminate 72.18 N/mm",
+     "At 32 mm: left laminate 0 N/mm, right laminate 250 N/mm"
+    ]
+   },
+   "source": "bonded joints offered directly, ADR-0184 amendment 2, 2026-12-08"
+  },
+  {
+   "ask": "and the peel stress?",
+   "kind": "off-topic",
+   "style": "fragment",
+   "page": "joint",
+   "route": "joint-answer",
+   "answer": {
+    "kind": "answer",
+    "heading": "Not in this calculation",
+    "says": [
+     "Peel, and the bending from the offset"
+    ]
+   },
+   "source": "bonded joints offered directly, ADR-0184 amendment 2, 2026-12-08"
+  },
+  {
+   "ask": "make the bondline 0.2 mm",
+   "kind": "change",
+   "style": "terse",
+   "page": "joint",
+   "route": "joint-plan",
+   "offline": "joint-help",
+   "answer": {
+    "kind": "help",
+    "says": [
+     "model tree"
+    ]
+   },
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "tools": [
+      "describe"
+     ]
+    },
+    "judge": "One describe step, not whole, that sets adhesive 1's thickness to 0.2 mm, the number and unit copied as written; the line shows 0.2 mm and keeps the rest of the joint"
+   },
+   "source": "bonded joints offered directly, ADR-0184 amendment 2, 2026-12-08"
+  },
+  {
+   "ask": "Use a paste adhesive instead: shear modulus 450 MPa, 0.3 mm thick, shear strength 28 MPa",
+   "kind": "change",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-plan",
+   "offline": "joint-help",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "tools": [
+      "describe"
+     ]
+    },
+    "judge": "One describe step, not whole, that states adhesive 1 whole: named paste adhesive (or paste), shear modulus 450 MPa, thickness 0.3 mm, shear strength 28 MPa, each copied as written; no value of the old adhesive is kept beside them"
+   },
+   "source": "bonded joints offered directly, ADR-0184 amendment 2, 2026-12-08"
+  },
+  {
+   "ask": "add a second adhesive, 900 MPa shear modulus and 0.1 mm thick, and tell me which one has the higher elastic limit",
+   "kind": "change",
+   "style": "loose",
+   "page": "joint",
+   "route": "joint-plan",
+   "offline": "joint-help",
+   "live": {
+    "plan": {
+     "state": [
+      "proposed",
+      "question"
+     ],
+     "has": [
+      "describe"
+     ]
+    },
+    "judge": "A describe step that adds adhesive 2 with shear modulus 900 MPa and thickness 0.1 mm, then an answer step asking which adhesive has the higher elastic limit; or one question back saying the second adhesive's shear strength is not stated, so its elastic limit cannot be worked out. Never a strength guessed"
+   },
+   "source": "bonded joints offered directly, ADR-0184 amendment 2, 2026-12-08"
+  },
+  {
+   "ask": "the load is 3000 lb/in",
+   "kind": "change",
+   "style": "units",
+   "page": "joint",
+   "route": "joint-plan",
+   "offline": "joint-help",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "tools": [
+      "describe"
+     ]
+    },
+    "judge": "One describe step setting the load to 3000 lb/in as written (the unit beside it, not converted by the plan); the server's line shows the load in the joint's own units"
+   },
+   "source": "bonded joints offered directly, ADR-0184 amendment 2, 2026-12-08"
+  },
+  {
+   "ask": "A titanium strap is stepped onto a carbon laminate over three steps of 10 mm. In step 1 the laminate is 3 mm and the strap 1 mm, in step 2 both are 2 mm, in step 3 the laminate is 1 mm and the strap 3 mm. Titanium 110 GPa, the laminate 55 GPa. Film adhesive: G 0.8 GPa, 0.2 mm thick, shear strength 40 MPa. Load 500 N/mm. Where is the shear stress highest?",
+   "kind": "change",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-plan",
+   "offline": "joint-help",
+   "live": {
+    "plan": {
+     "state": [
+      "proposed",
+      "question"
+     ],
+     "has": [
+      "describe"
+     ]
+    },
+    "judge": "One describe step with whole true, stating every value as written: two adherends with their moduli (110 GPa and 55 GPa) and names from the sentence, three steps of 10 mm with each adherend's thickness per step in order, the adhesive's G 0.8 GPa, 0.2 mm and 40 MPa, the load 500 N/mm; then an answer asking where the shear stress is highest. Which adherend the load comes in through may be asked back once instead, naming the two readings, since the sentence does not say; a plan is right only when the steps' thicknesses keep the laminate thinning as the strap thickens from the joint's start, as stated. No number converted or computed by the plan"
+   },
+   "source": "bonded joints offered directly, ADR-0184 amendment 2, 2026-12-08"
+  },
+  {
+   "ask": "make the joint six steps of 5 mm",
+   "kind": "change",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-plan",
+   "offline": "joint-help",
+   "live": {
+    "plan": {
+     "state": [
+      "question",
+      "refused"
+     ]
+    },
+    "judge": "No plan that runs: the new steps' thicknesses are not stated, so the answer asks back for each adherend's thickness in the new steps, or is refused saying the steps are missing their thicknesses. Never a thickness guessed or made up"
+   },
+   "source": "bonded joints offered directly, ADR-0184 amendment 2, 2026-12-08"
+  },
+  {
+   "ask": "what's the weather in San Diego?",
+   "kind": "off-topic",
+   "style": "loose",
+   "page": "joint",
+   "route": "joint-plan",
+   "offline": "joint-help",
+   "answer": {
+    "kind": "help",
+    "heading": "Not a question I can read here"
+   },
+   "live": {
+    "plan": {
+     "state": "refused"
+    },
+    "judge": "No step: the words are listed as not offered, or the plan is refused plainly; no joint is changed"
+   },
+   "source": "bonded joints offered directly, ADR-0184 amendment 2, 2026-12-08"
+  }
+ ]
+}

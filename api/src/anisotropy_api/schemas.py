@@ -1901,7 +1901,7 @@ class PlanStep(Contract):
     role: Literal["Geometry", "Setup", "Solver", "QA", "Report"]
     tool: Literal["hold", "move", "force", "pressure", "free", "unload", "row", "check", "run", "qa", "answer",
                   "add_plies", "remove_plies", "analyze", "layup", "criterion",
-                  "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps", "sweep", "use_pick", "solve", "bond",
+                  "describe", "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps", "sweep", "use_pick", "solve", "bond",
                   "template", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib", "fea", "design", "repair"]
     line: str
     quote: str | None
@@ -1926,7 +1926,7 @@ class PlanStep(Contract):
 
 PlanState = Literal["proposed", "question", "refused", "unavailable", "capped", "approved", "running", "done", "stopped"]
 # The tools whose steps change the model, the wing or the repair: their lines are a plan's `done`. A run's `change` is its own request.
-CHANGING_TOOLS = frozenset({"hold", "move", "force", "pressure", "free", "unload", "row", "add_plies", "remove_plies", "set", "add_steps",
+CHANGING_TOOLS = frozenset({"hold", "move", "force", "pressure", "free", "unload", "row", "add_plies", "remove_plies", "describe", "set", "add_steps",
                             "remove_steps", "set_steps", "regroup", "regroup_steps", "use_pick", "scale", "add", "feature", "add_rib",
                             "remove_rib", "move_rib", "layup", "criterion"})
 
@@ -1943,7 +1943,7 @@ class PlanOutput(Contract):
     checks (`refused`), as the guards' weekly view reads it (ADR-0139); `run_id` names the run record of the request that answered with it."""
 
     id: str
-    kind: Literal["coupon", "plate", "wing", "repair", "draft", "part"]
+    kind: Literal["coupon", "plate", "wing", "repair", "draft", "part", "joint"]
     project: str | None
     ask: str
     state: PlanState
@@ -2024,6 +2024,39 @@ class RepairPlanRequest(PlanRequest):
         if size > VALUES_LIMIT_BYTES:
             raise ValueError(f"the repair is {size} bytes; a repair's description is far below {VALUES_LIMIT_BYTES}")
         return self
+
+
+class JointPlanRequest(PlanRequest):
+    """An engineer's sentence on a bonded joint (ADR-0184 amendment 2) with the joint's table as the page holds it: a joint is not a kept
+    project, so the table comes with the sentence."""
+
+    joint: dict[str, Any]
+
+    @model_validator(mode="after")
+    def stated(self) -> Self:
+        if not self.joint:
+            raise ValueError("joint holds the joint's table as the page holds it; the object is empty")
+        size = len(json.dumps(self.joint, ensure_ascii=False).encode("utf-8"))
+        if size > VALUES_LIMIT_BYTES:
+            raise ValueError(f"the joint is {size} bytes; a joint's table is far below {VALUES_LIMIT_BYTES}")
+        return self
+
+
+class JointApproveRequest(Contract):
+    """A joint's plan approved: the table as the page holds it now, whose digest must be the plan's `base`, and that `base`."""
+
+    joint: dict[str, Any]
+    base: Annotated[str, Field(min_length=64, max_length=64)]
+
+
+class JointApproveOutput(Contract):
+    """What a joint's approval did (`joint-approve.json`): the plan as it then stands, the joint's table its description leaves, which the
+    page takes as the joint it holds, and that joint worked by hand (`joint_report`, as `/v1/joints/analyze` answers it)."""
+
+    plan: PlanOutput
+    joint: dict[str, Any]
+    report: dict[str, Any]
+    run_id: str | None = None
 
 
 class RepairApproveRequest(Contract):
