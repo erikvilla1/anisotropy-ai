@@ -523,6 +523,14 @@ def test_a_coupons_and_a_plates_template_passes_the_checks_and_shows_no_word_a_p
     assert report.check_report(quoted, record).ok
 
 
+@pytest.mark.parametrize("said", ["The coupon holds under this load.", "So the plate survives the pull.", "Each specimen withstands it.",
+                                  "The panel holds with room to spare."])
+def test_a_coupons_or_a_plates_report_may_not_judge_it_in_words_of_its_own(said):
+    record = coupon_of()
+    judged = report.check_report(with_paragraph({"sections": report.template_report(record)}, "results", said), record)
+    assert not judged.ok and "judges the result in words of its own" in " ".join(judged.reasons)
+
+
 @needs_test_database
 def test_a_coupons_report_reads_its_latest_run_of_the_model_as_it_stands_and_none_of_another(reports, monkeypatch):
     client = reports.client
