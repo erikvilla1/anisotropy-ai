@@ -782,11 +782,27 @@ export function orderWords(report: PliesReport): string[] {
       : `${inSentence(plyName(place))} ${EVENT_WORDS[event.what]}${from}`;
     return event.after === null ? `At ${shown(event.load)} ${force}, ${what}.` : `Between ${shown(event.after)} and ${shown(event.load)} ${force}, ${what}.`;
   });
+  const off = patchOffWords(report);
+  if (off) lines.push(off);
   const notHeld = report.load.not_held;
   const why = NOT_HELD_WORDS[report.load.why];
   if (notHeld !== null && report.load.why === "solves") lines.push(`At ${shown(notHeld)} ${force}, ${CUT_OFF_WORDS}.`);
   else if (notHeld !== null) lines.push(`It does not hold ${shown(notHeld)} ${force}${why ? `: ${why}` : ""}.`);
   return lines;
+}
+
+/** When the bond first parts before the largest load held, the patch starts to come off there, an engineer's design load for a
+ * repair: that load, and how much of the bond has parted at the largest load held; where all of it has, the load held is what the
+ * panel carries at its cut with the patch off, not the repair's. The fea report's `patch_off_words`, in the page's numbers. */
+export function patchOffWords(report: PliesReport): string {
+  const force = unitText(report.units.force), length = unitText(report.units.length);
+  const parts = report.order?.find((event) => event.what === "bond_parts");
+  const last = report.levels.at(-1);
+  if (!parts || !last || report.model.bond_length === undefined) return "";
+  const when = parts.after === null ? `at ${shown(parts.load)} ${force}` : `between ${shown(parts.after)} and ${shown(parts.load)} ${force}`;
+  if (last.bond_parted >= report.model.bond_length * (1 - 1e-9))
+    return `The patch starts to come off ${when}, where the bond first parts; at the largest load held all of its bond has parted, so that load is what the panel carries at its cut with the patch off, not the repair's.`;
+  return `The patch starts to come off ${when}, where the bond first parts; at the largest load held ${shown(last.bond_parted, 3)} ${length} of its ${shown(report.model.bond_length, 3)} ${length} of bond has parted.`;
 }
 
 /** How the slice is held, when the run says: a strip gripped at its ends and free to bend between them, stiffened by its own pull

@@ -785,7 +785,7 @@ b_f = \ell\,|\cos\theta| \quad \text{(a fibre break)}, \qquad b_m = \ell\,|\sin\
 
 An element damages as one, from its mean strains, so its four integration points cannot soften apart and spend the energy twice over. A crack whose plane holds the load's direction cannot form in a slice along the load and is not followed: the matrix crack of a 0° ply, the fibre break of a 90° ply.
 
-A crack softens only where its fracture energy is above the energy the ply holds when it reaches its strength, which bounds the band and so the element:
+A crack softens only where its fracture energy is above the energy the ply holds when it reaches its strength, which bounds the band and so how long an element may be:
 
 ```math
 \ell \le \frac{2\,G_c\,E}{X^2}
@@ -826,6 +826,10 @@ The load at which anything first softens and what it was; the largest load the s
 **The order in which it fails** (ADR-0141 amendment 2). Five firsts are followed as the load is raised: the bond softens, a ply cracks along its fibres, the bond parts, a ply's fibres break, and a ply's fibres are crushed. The first softening of anything is given at its own load, the run's onset: a ply's element, or the bond's pair whose law's index is highest just under it. Every other first is given at the first load held at which it shows, after the load held before it (not below the onset), at the element most damaged that way or, for the bond, at its most damaged pair or its first parted one. No load is solved for it alone, so a first is known to lie between those two loads, up to 15 % apart while the load is raised and within the closing half percent near the end. A first that shows only at the load the slice does not hold is not given, since that load leaves no state that rests. The order is computed by `failure_order`.
 
 <!-- code: failure_order -->
+
+Where the bond first parts before the largest load held, the patch starts to come off there, a repair's own design point, so the run says so beside the load it carries: the two loads held the parting lies between, and how much of the bond has parted at the largest load held; where all of it has parted, that load is what the panel carries at its cut with the patch off, not the repair's (ADR-0141 amendment 5). It is computed by `patch_off_words`.
+
+<!-- code: patch_off_words -->
 
 ### 13.5 The patch's plies parting from each other
 

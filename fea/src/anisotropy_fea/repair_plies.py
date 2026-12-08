@@ -620,8 +620,9 @@ ENDED_WORDS = {"levels": "the run's limit of loads tried came before the two wer
 def headline(report: dict) -> str:
     """The run in one line, in the report's units: the load held and the load not held to four figures, so the two can be
     told apart, and never as the repair's strength. With the panel without its repair, the share of its load the repair
-    carries follows."""
-    line = _headline(report)
+    carries follows, and where the bond parts first, the load at which the patch starts to come off (`patch_off_words`)."""
+    off = patch_off_words(report)
+    line = _headline(report) + (f" {off}" if off else "")
     panel = report.get("unrepaired")
     if panel is None:
         return line
@@ -629,6 +630,24 @@ def headline(report: dict) -> str:
     held = (f"at least {panel['held']:.4g} {u['force']}" if panel["not_held"] is None or panel["why"] == "solves"
             else f"{panel['held']:.4g} {u['force']} and not {panel['not_held']:.4g}")
     return f"{line} The same panel without its repair carries {held} in this model; the repair carries {panel['share']:.1%} of it."
+
+
+def patch_off_words(report: dict) -> str:
+    """When the bond first parts before the largest load held, the patch starts to come off there: that load, between the two
+    loads held it was found between, and how much of the bond has parted at the largest load held; where all of it has, the load
+    held is what the panel carries at its cut with the patch off, not the repair's. Empty when the bond never parts first."""
+    u, model = report["units"], report.get("model", {})
+    parts = next((one for one in report.get("order", []) if one["what"] == "bond_parts"), None)
+    if parts is None or not report.get("levels") or model.get("bond_length") is None:
+        return ""
+    when = (f"at {parts['load']:.4g} {u['force']}" if parts["after"] is None
+            else f"between {parts['after']:.4g} and {parts['load']:.4g} {u['force']}")
+    parted, length = report["levels"][-1]["bond_parted"], model["bond_length"]
+    if parted >= length * (1 - 1e-9):
+        return (f"The patch starts to come off {when}, where the bond first parts; at the largest load held all of its bond has parted, "
+                f"so that load is what the panel carries at its cut with the patch off, not the repair's.")
+    return (f"The patch starts to come off {when}, where the bond first parts; at the largest load held {parted:.3g} {u['length']} of its "
+            f"{length:.3g} {u['length']} of bond has parted.")
 
 
 def _headline(report: dict) -> str:
