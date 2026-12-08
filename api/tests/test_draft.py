@@ -235,8 +235,8 @@ def test_a_draft_is_proposed_kept_with_no_project_and_its_call_kept(planning, mo
     assert json.loads(asked["messages"][0]["content"])["sentence"] == WING if isinstance(asked["messages"][0]["content"], str) else True
     assert [c.feature for c in calls(planning.engine)] == ["plan_steps"]
     with planning.engine.connect() as connection:
-        row = connection.execute(text("SELECT kind, project_id, state FROM agent_plans")).one()
-    assert tuple(row) == ("draft", None, "proposed")
+        row = connection.execute(text("SELECT kind, project_id, state, planner, planner_version, agents FROM agent_plans")).one()
+    assert tuple(row) == ("draft", None, "proposed", *draft.SPECIALIST.record().values())  # ADR-0185 amendment 4
     contract("draft-proposed.json", body)
 
 

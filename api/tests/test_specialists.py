@@ -230,6 +230,7 @@ def test_composite_and_optimization_only_read_and_no_planner_is_made_of_them_yet
 def test_an_agents_words_are_placed_where_the_planner_names_it_and_its_version_follows_the_agent(folder):
     part = specialists.load("part")
     part_free_version = specialists.load("first-draft").version
+    fea_version, layup_version = specialists.agent("fea").version, specialists.agent("layup").version
     assert "{{fea}}" not in part.own and specialists.agent("fea").words["part"] in part.own
     rewrite(folder, "fea", "Give a support's kind", "Give a support's\nkind")
     specialists.load.cache_clear()
@@ -237,6 +238,19 @@ def test_an_agents_words_are_placed_where_the_planner_names_it_and_its_version_f
     again = specialists.load("part")
     assert again.instructions == part.instructions and again.version != part.version
     assert specialists.load("first-draft").version == part_free_version  # a planner FEA is not part of keeps its version
+    assert specialists.agent("fea").version != fea_version and specialists.agent("layup").version == layup_version
+    assert again.record() == {"planner": "part", "planner_version": again.version,
+                              "agents": {"fea": specialists.agent("fea").version, "layup": layup_version,
+                                         "repair": specialists.agent("repair").version}}
+
+
+def test_every_planner_names_itself_its_version_and_each_agents_for_a_plans_record():
+    """ADR-0185 amendment 4: what a plan's row keeps, `agent_plans.planner`, `planner_version` (12 characters) and `agents`."""
+    for spec in specialists.every():
+        made = spec.record()
+        assert (made["planner"], made["planner_version"], list(made["agents"])) == (spec.name, spec.version, list(spec.agents))
+        assert len(spec.version) == 12 and all(len(v) == 12 for v in made["agents"].values())
+    assert {name: len(specialists.agent(name).version) for name in specialists.agent_names()} == {name: 12 for name in WORK_AGENTS}
 
 
 @pytest.mark.parametrize("where, old, new, reason", [

@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from anisotropy_api import access, planner
@@ -519,6 +520,60 @@ def test_past_the_days_planned_requests_no_model_is_called(planning, monkeypatch
     other = project(planning.client, headers={access.HEADER: token(email="other@example.com")})
     scripted(monkeypatch, GOOD)
     assert a_plan(planning.client, other, **{access.HEADER: token(email="other@example.com")}).json()["state"] == "proposed"  # per person
+
+
+def _named(engine) -> list[tuple]:
+    with Session(engine) as session:
+        rows = session.scalars(select(AgentPlanRow).order_by(AgentPlanRow.created_at))
+        return [(row.state, row.planner, row.planner_version, row.agents) for row in rows]
+
+
+@needs_test_database
+def test_a_plan_names_the_planner_and_agents_whose_words_its_model_was_given(planning, monkeypatch):
+    """ADR-0185 amendment 4: a model asked, the row names the planner, its version and each agent's; no model asked, none."""
+    from anisotropy_api import specialists
+
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, agent_requests_per_user_per_day=2))
+    words = planner.SPECIALIST
+    agents = {name: specialists.agent(name).version for name in words.agents}
+    assert set(agents) == {"fea", "layup"} and all(len(v) == 12 for v in agents.values())
+    pid = project(planning.client)
+    a_plan(planning.client, pid)  # no model: unavailable
+    bad = with_args(GOOD, 2, value="2000", unit="N")
+    scripted(monkeypatch, GOOD, bad, bad)
+    a_plan(planning.client, pid)  # proposed
+    a_plan(planning.client, pid)  # tried again, refused: a model was asked all the same
+    a_plan(planning.client, pid)  # capped: no model asked
+    named = ("coupon-plate", words.version, agents)
+    assert _named(planning.engine) == [("unavailable", None, None, {}), ("proposed", *named), ("refused", *named), ("capped", None, None, {})]
+
+
+@needs_test_database
+def test_the_planner_and_its_version_are_named_together(planning):
+    insert = text("INSERT INTO agent_plans (id, kind, project_id, actor, ask, state, steps, base, unread, writer, planner, planner_version, "
+                  "created_at, updated_at) VALUES (:id, 'repair', NULL, 'browser', 'x', 'proposed', '[]', :base, '[]', 'template', :planner, "
+                  ":version, now(), now())")
+    with pytest.raises(IntegrityError), planning.engine.begin() as connection:
+        connection.execute(insert, {"id": str(uuid.uuid4()), "base": "0" * 64, "planner": "repair", "version": None})
+    with planning.engine.begin() as connection:
+        connection.execute(insert, {"id": str(uuid.uuid4()), "base": "0" * 64, "planner": "repair", "version": "0" * 12})
+        assert connection.execute(text("SELECT agents FROM agent_plans")).scalar_one() == {}
+
+
+@needs_test_database
+def test_the_migration_naming_the_planner_goes_down_and_up(planning):
+    from alembic import command
+
+    from conftest import alembic_config
+
+    config = alembic_config(TEST_URL)
+    command.downgrade(config, "0021")
+    try:
+        with planning.engine.connect() as connection:
+            columns = connection.execute(text("SELECT column_name FROM information_schema.columns WHERE table_name = 'agent_plans'")).scalars()
+            assert not {"planner", "planner_version", "agents"} & set(columns)
+    finally:
+        command.upgrade(config, "head")
 
 
 @needs_test_database

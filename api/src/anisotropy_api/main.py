@@ -86,7 +86,7 @@ from .schemas import (
     PartApproveOutput, PartApproveReceipt, PartApproveRequest, PartCheckOutput, PartPlanReceipt, PartPlanRequest, PartStepReport,
 )
 from . import planner, planner_kinds, setup_tools, shape_tools, suggestions, wing_shape_tools
-from . import draft, part_planner, part_tools, repair_shape_tools, tool_list
+from . import draft, part_planner, part_tools, repair_shape_tools, specialists, tool_list
 from .schemas import RepairShapeChangesOutput, RepairShapeChangesRequest
 
 RUN_ID_HEADER = "X-Anisotropy-Run-Id"
@@ -2012,9 +2012,10 @@ def _settle_run(request: Request, engine, plan):
 
 
 def _plan_and_keep(request: Request, actor: str, engine, ask: str, *, kind: str, project_id: uuid.UUID | None, base: str,
-                   make: Callable[[Any], planner.Planned], calls: list[ModelCall]) -> PlanOutput:
+                   make: Callable[[Any], planner.Planned], calls: list[ModelCall], specialist: specialists.Specialist) -> PlanOutput:
     """One planned request of any kind, kept as a row: `capped` with no call past the day's planned requests (every kind counted together),
-    else the plan `make` makes with the request's writer. The answer says how many are left today."""
+    else the plan `make` makes with the request's writer. When a model was asked (a call is in `calls`), the row names the planner
+    `specialist` whose words it was given, its version and its agents' (ADR-0185 amendment 4). The answer says how many are left today."""
     email = _email(request)
     left = _plans_left(request, engine, email)
     if left is not None and left <= 0:
@@ -2023,10 +2024,11 @@ def _plan_and_keep(request: Request, actor: str, engine, ask: str, *, kind: str,
     else:
         made = make(_assistant(request, actor))
     now = dt.datetime.now(dt.timezone.utc)
+    words = specialist.record() if calls else {}  # a model was asked: the words it was given, by planner, agents and versions
     try:
         kept = add_plan(engine, kind=kind, project_id=project_id, user_email=email, actor=actor, ask=ask, state=made.state, steps=made.steps,
                         base=base, question=made.question, unread=made.unread, reason=made.reason, writer=made.writer, model=made.model,
-                        cases=list(made.cases), case_words=made.case, created_at=now, updated_at=now)
+                        cases=list(made.cases), case_words=made.case, created_at=now, updated_at=now, **words)
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
     counted = planner.counted(made.state, made.writer)
@@ -2057,12 +2059,14 @@ def plan_a_request(project_id: uuid.UUID, problem: PlanRequest, actor: Actor, re
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise HTTPException(status_code=422, detail=f"The wing cannot be read, so it cannot be planned on: {exc}") from exc
             return _plan_and_keep(request, actor, engine, problem.ask, kind="wing", project_id=row.id, base=setup_tools.content_digest(content),
-                                  make=lambda assistant: planner_kinds.make_wing_plan(assistant, problem.ask, wing, calls), calls=calls)
+                                  make=lambda assistant: planner_kinds.make_wing_plan(assistant, problem.ask, wing, calls), calls=calls,
+                                  specialist=planner_kinds.WING)
         if row.kind != "fea":
             raise HTTPException(status_code=422, detail=f"a {row.kind} project has no model to plan on; the planner reads a model's setup")
         return _plan_and_keep(request, actor, engine, problem.ask, kind=planner.kind_of(content), project_id=row.id,
                               base=setup_tools.content_digest(content),
-                              make=lambda assistant: planner.make_plan(assistant, problem.ask, content, calls, problem.cases_done), calls=calls)
+                              make=lambda assistant: planner.make_plan(assistant, problem.ask, content, calls, problem.cases_done), calls=calls,
+                              specialist=planner.SPECIALIST)
 
     return _deliver(request, response, actor, problem, compute, llm_of=_plan_llm, calls=calls, endpoint=PLANS)
 
@@ -3924,7 +3928,7 @@ def plan_a_repair(problem: RepairPlanRequest, actor: Actor, request: Request, re
             raise HTTPException(status_code=422, detail=str(exc) or exc.__class__.__name__) from exc
         return _plan_and_keep(request, actor, engine, problem.ask, kind="repair", project_id=None, base=planner_kinds.repair_digest(repair),
                               make=lambda assistant: planner_kinds.make_repair_plan(assistant, problem.ask, repair, calls, problem.cases_done),
-                              calls=calls)
+                              calls=calls, specialist=planner_kinds.REPAIR)
 
     return _deliver(request, response, actor, problem, compute, llm_of=_plan_llm, calls=calls, endpoint=REPAIR_PLANS)
 
@@ -3992,7 +3996,8 @@ def draft_a_part(problem: PlanRequest, actor: Actor, request: Request, response:
 
     def compute() -> PlanOutput:
         return _plan_and_keep(request, actor, engine, problem.ask, kind="draft", project_id=None, base=draft.starts_digest(offered),
-                              make=lambda assistant: draft.make_draft(assistant, problem.ask, offered, every, calls), calls=calls)
+                              make=lambda assistant: draft.make_draft(assistant, problem.ask, offered, every, calls), calls=calls,
+                              specialist=draft.SPECIALIST)
 
     return _deliver(request, response, actor, problem, compute, llm_of=_plan_llm, calls=calls, endpoint=DRAFTS)
 
@@ -4180,7 +4185,8 @@ def plan_a_part(actor: Actor, request: Request, response: Response,
             raise HTTPException(status_code=422, detail=f"{str(exc).rstrip('.')}.") from exc
         return _plan_and_keep(request, actor, engine, problem.ask, kind="part", project_id=None,
                               base=part_planner.part_digest(problem.part_map, problem.setup),
-                              make=lambda assistant: part_planner.make_part_plan(assistant, problem.ask, offer, checker, calls), calls=calls)
+                              make=lambda assistant: part_planner.make_part_plan(assistant, problem.ask, offer, checker, calls), calls=calls,
+                              specialist=part_planner.SPECIALIST)
 
     return _deliver(request, response, actor, receipt, compute, llm_of=_plan_llm, calls=calls, endpoint=PART_PLANS)
 
