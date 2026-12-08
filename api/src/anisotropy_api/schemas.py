@@ -506,8 +506,8 @@ class JobAnswer(Contract):
     """A done run's answer in a few values (ADR-0109), as the fea package wrote it: on the gauge section or the whole model, by the
     criterion that governs, whether a ply fails at the applied loading, the factor on that loading at first-ply failure, and the ply.
     `followed` marks a plate solved with nonlinear geometry (ADR-0142): its factor is one over the failure index at the applied loading
-    and no multiple of it. `not_known` marks an open-hole coupon whose laminate's peak beside the hole is past what its mesh is measured
-    for (ADR-0030 amendment 12): no ply fails as read, but whether it holds is not known from that mesh."""
+    and no multiple of it. `not_known` marks an open-hole coupon whose answer is not known from its mesh (ADR-0030 amendments 12 and 13):
+    its hole's rows did not settle the answer within the element limit, or its laminate peaks past what its rows are measured for."""
 
     basis: Literal["gauge", "whole"]
     criterion: str
@@ -1901,7 +1901,7 @@ class PlanStep(Contract):
     role: Literal["Geometry", "Setup", "Solver", "QA", "Report"]
     tool: Literal["hold", "move", "force", "pressure", "free", "unload", "row", "check", "run", "qa", "answer",
                   "add_plies", "remove_plies", "analyze", "layup", "criterion",
-                  "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps", "sweep", "use_pick", "solve", "bond",
+                  "describe", "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps", "sweep", "use_pick", "solve", "bond",
                   "template", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib", "fea", "design", "repair"]
     line: str
     quote: str | None
@@ -1926,7 +1926,7 @@ class PlanStep(Contract):
 
 PlanState = Literal["proposed", "question", "refused", "unavailable", "capped", "approved", "running", "done", "stopped"]
 # The tools whose steps change the model, the wing or the repair: their lines are a plan's `done`. A run's `change` is its own request.
-CHANGING_TOOLS = frozenset({"hold", "move", "force", "pressure", "free", "unload", "row", "add_plies", "remove_plies", "set", "add_steps",
+CHANGING_TOOLS = frozenset({"hold", "move", "force", "pressure", "free", "unload", "row", "add_plies", "remove_plies", "describe", "set", "add_steps",
                             "remove_steps", "set_steps", "regroup", "regroup_steps", "use_pick", "scale", "add", "feature", "add_rib",
                             "remove_rib", "move_rib", "layup", "criterion"})
 

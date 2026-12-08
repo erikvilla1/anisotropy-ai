@@ -32,7 +32,6 @@ export function goTo(target: WorkTarget, carried: Partial<Handoff>, push: (href:
   const list = readProjects(store);
   const project = projectFor(target, list);
   writeProjects(upsert(list, project), store);
-  if (target === "wing") { push(WING_HREF); return; } // the wing's page has no chat to take a message yet (step 5 of its plan)
-  putHandoff(tabStorage(), carried);
-  push(workspace(sectionOf(target)).href);
+  putHandoff(tabStorage(), carried); // the wing's page reads it too, in its chat (ADR-0124 amendment 1)
+  push(target === "wing" ? WING_HREF : workspace(sectionOf(target)).href);
 }
