@@ -201,9 +201,9 @@
      "setup": "example"
     },
     "says": [
-     "\"coarse-at-feature\"",
-     "\"name\":\"where-mesh-fine\"",
-     "\"needed\":64"
+     "\"rings\":[{\"wall\":\"W1\",\"hole\":\"H1\",\"elements\":64",
+     "\"coarse_beside\":[]",
+     "in rings of 64 elements round each hole"
     ]
    }
   },
@@ -223,8 +223,8 @@
      "setup": "example"
     },
     "says": [
-     "\"elements\":11.2",
-     "\"name\":\"where-mesh-fine\""
+     "\"hole\":\"H1\",\"elements\":64",
+     "\"coarse_beside\":[]"
     ]
    }
   },

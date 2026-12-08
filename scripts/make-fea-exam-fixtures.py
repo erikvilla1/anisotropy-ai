@@ -45,8 +45,8 @@ PUSHED = [{"id": "L1", "is": "edge force", "on": [{"edge": "E2", "wall": "W1"}],
 POINT = [{"id": "L1", "is": "point force", "wall": "W1", "force_N": [0.0, 0.0, -200.0], "at_mm": [100.0, 40.0, 0.0]}]
 THICK = [{"material": "im7-8552", "angle_degrees": a, "thickness_mm": 0.5} for a in [0.0, 90.0] * 8 + [90.0, 0.0] * 8]  # 16 mm
 CASES = {
-    "exam-panel-sound": ("clamped at x = 0 and pulled 2000 N at x = 200, as the page holds it: held, nothing stops the solve, the holes "
-                         "under-meshed at the solve's own size", setup()),
+    "exam-panel-sound": ("clamped at x = 0 and pulled 2000 N at x = 200, as the page holds it: held, nothing stops the solve, each hole "
+                         "ringed with 64 elements by the solve", setup()),
     "exam-panel-pinned": ("pinned along its x = 0 edge and pushed down 50 N at the far edge: free to turn about the pinned edge",
                           setup(supports=PINNED, loads=PUSHED)),
     "exam-panel-unheld": ("held nowhere and pulled 2000 N along its length: free to move every way", setup(supports=[])),

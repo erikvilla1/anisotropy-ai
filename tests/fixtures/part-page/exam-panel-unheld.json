@@ -7152,26 +7152,25 @@
    "mesh": {
     "element_size_mm": 2.8,
     "size_from": "the part's 15720.4 mm2 over about 2000 elements, and at least 4 across its narrowest wall (80 mm), to two figures",
-    "elements_about": 2006,
-    "one_size_everywhere": true,
-    "shell": "CalculiX (S8R)",
-    "solved_here": true,
-    "coarse_beside": [
+    "elements_about": 3358,
+    "one_size_everywhere": false,
+    "rings": [
      {
       "wall": "W1",
-      "feature": "hole H1",
-      "elements": 11.2,
-      "needed": 64,
-      "size_there_mm": 0.491
+      "hole": "H1",
+      "elements": 64,
+      "size_mm": 0.491
      },
      {
       "wall": "W1",
-      "feature": "hole H2",
-      "elements": 18.0,
-      "needed": 64,
-      "size_there_mm": 0.785
+      "hole": "H2",
+      "elements": 64,
+      "size_mm": 0.785
      }
-    ]
+    ],
+    "shell": "CalculiX (S8R)",
+    "solved_here": true,
+    "coarse_beside": []
    },
    "missing": {
     "stops_the_solve": [
@@ -7184,28 +7183,13 @@
       "says": "the supports leave the part free to move along +x; move along +y; move along +z; turn about an axis along +x through (100, 40, 0) mm; turn about an axis along +y through (100, 40, 0) mm; turn about an axis along +z through (100, 40, 0) mm, and the loads push it that way"
      }
     ],
-    "to_say": [
-     {
-      "where": "W1",
-      "says": "hole H1 of W1 gets about 11.2 elements at 2.8 mm, where reading the stress there takes 64"
-     },
-     {
-      "where": "W1",
-      "says": "hole H2 of W1 gets about 18 elements at 2.8 mm, where reading the stress there takes 64"
-     }
-    ]
+    "to_say": []
    },
-   "says": "The part is a flat panel 200 x 80 mm (a surface: its layup gives its thickness), with 2 round holes (10 mm and 16 mm), 200 x 80 mm overall: 1 wall, 2 holes. Layups: R1 on W1, 8 plies, 1.46 mm, symmetric and balanced, 0 degrees along +x. Nothing holds the part. Loaded: 1 load, in all (2000, 0, 0) N and (0, 0, 0) N mm about the middle of the part. Mesh: 2.8 mm elements everywhere (the solve’s own size), about 2,006, solved on CalculiX (S8R). Too coarse beside hole H1 of W1 and hole H2 of W1. Before a solve: The setup holds the part nowhere: state at least one support on an edge; the supports leave the part free to move along +x; move along +y; move along +z; turn about an axis along +x through (100, 40, 0) mm; turn about an axis along +y through (100, 40, 0) mm; turn about an axis along +z through (100, 40, 0) mm, and the loads push it that way.",
+   "says": "The part is a flat panel 200 x 80 mm (a surface: its layup gives its thickness), with 2 round holes (10 mm and 16 mm), 200 x 80 mm overall: 1 wall, 2 holes. Layups: R1 on W1, 8 plies, 1.46 mm, symmetric and balanced, 0 degrees along +x. Nothing holds the part. Loaded: 1 load, in all (2000, 0, 0) N and (0, 0, 0) N mm about the middle of the part. Mesh: 2.8 mm elements (the solve’s own size), in rings of 64 elements round each hole, about 3,358, solved on CalculiX (S8R). Before a solve: The setup holds the part nowhere: state at least one support on an edge; the supports leave the part free to move along +x; move along +y; move along +z; turn about an axis along +x through (100, 40, 0) mm; turn about an axis along +y through (100, 40, 0) mm; turn about an axis along +z through (100, 40, 0) mm, and the loads push it that way.",
    "situations": [
-    "coarse-at-feature",
     "free-to-move"
    ],
    "skills": [
-    {
-     "name": "where-mesh-fine",
-     "when": "the mesh is too coarse beside a hole, a curve or a narrow wall",
-     "says": "The mesh must be fine where the stress changes fast: round holes, along curves, at load points, at ply drops and at the free edges of angle plies. Elsewhere it can be coarse. The solve uses one element size everywhere today, so a size fine enough at the smallest feature is fine everywhere and costs elements. Name the feature and the size that would resolve it; never call a value beside a coarse feature settled. Say: \"At <size> mm the mesh is too coarse beside <feature>; the stress there is not resolved. A size of <smaller> mm would resolve it, at about <elements> elements.\""
-    },
     {
      "name": "enough-support",
      "when": "the supports leave the part free to move or turn as a rigid body",

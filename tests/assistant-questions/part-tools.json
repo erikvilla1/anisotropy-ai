@@ -162,8 +162,8 @@
      "\"state\":\"read\"",
      "Nothing stops the solve",
      "The supports hold it against every rigid motion",
-     "Too coarse beside hole H1 of W1 and hole H2 of W1",
-     "\"name\":\"where-mesh-fine\""
+     "in rings of 64 elements round each hole",
+     "\"coarse_beside\":[]"
     ]
    }
   },

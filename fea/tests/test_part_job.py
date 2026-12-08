@@ -86,9 +86,10 @@ def test_the_job_writes_the_part_result_the_solve_answers_and_its_stages_as_they
         f"Solved: the lowest strength ratio is {lowest['lowest_strength_ratio']:.4g} (max_stress) on wall W1, ply {lowest['ply']}; the largest "
         f"displacement is {written['displacement']['largest_mm']:.4g} mm on wall W1")
     assert outcome["summary"] == {"elements": 40, "nodes": written["mesh"]["nodes"], "walls": 1, "element_size_mm": 10.0,
-                                  "seconds": written["seconds"]}
+                                  "seconds": written["seconds"], "round_a_hole": 64}
     progress = read(tmp_path / "progress.json")
-    assert progress["stage"] is None and progress["done"] == list(STAGES) == ["check", "mesh", "solve", "read", "twin"]
+    assert list(STAGES) == ["check", "mesh", "solve", "read", "settle", "twin"]
+    assert progress["stage"] is None and progress["done"] == ["check", "mesh", "solve", "read", "twin"], "a part our shell answers is not refined"
     assert set(progress["timings"]) == {"check_s", "mesh_s", "solve_s", "read_s", "twin_s"}
 
 
@@ -97,7 +98,8 @@ def test_the_job_writes_the_part_result_the_solve_answers_and_its_stages_as_they
 def test_a_part_with_a_hole_is_answered_by_calculix_with_no_twin(tmp_path):
     """A part whose map has a hole stays on CalculiX until our shell's rings round a hole are refined until the answer settles
     (ADR-0182 amendment 4): the skin panel drilled 10 and 16 mm, clamped at one end and pulled at the other, is answered by CalculiX,
-    and the job runs no twin."""
+    and the job runs no twin; a flat sheet pulled in its plane, its holes' rings are refined until the answer settles instead
+    (ADR-0169 amendment 6)."""
     folder = tmp_path / "input"
     folder.mkdir()
     step = Drawn(folder).write(skin_panel_surface, "part.step")
@@ -108,7 +110,7 @@ def test_a_part_with_a_hole_is_answered_by_calculix_with_no_twin(tmp_path):
     assert main(arguments(tmp_path, folder / "request.json")) == 0
     written = read(tmp_path / "model" / REPORT)
     assert written["solver"]["name"] == "CalculiX" and "twin" not in [check["name"] for check in written["checks"]]
-    assert read(tmp_path / "progress.json")["done"] == ["check", "mesh", "solve", "read"]
+    assert read(tmp_path / "progress.json")["done"] == ["check", "mesh", "solve", "read", "settle"]
     second = next(c for c in written["standing"]["checks"] if c["name"] == "second solver")
     assert second["verdict"] == "not run" and "the part has a hole" in second["says"]
 
@@ -289,7 +291,7 @@ def test_a_run_this_machine_cannot_finish_stops_in_words_that_name_no_folder(tmp
     def stops(*_args, **_kwargs):
         raise fault
 
-    monkeypatch.setattr(part_job, "solve", stops)
+    monkeypatch.setattr(part_job, "settle", stops)
     assert main(arguments(tmp_path, file)) == 2
     outcome = read(tmp_path / "outcome.json")
     assert outcome["status"] == "stopped" and said in outcome["message"] and "/" not in outcome["message"]

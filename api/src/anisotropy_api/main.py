@@ -27,6 +27,7 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
 from anisotropy_engine.cases import compare, engine_results, first_ply_failures, solve_case, validate_case_inputs
+from anisotropy_engine.joint import joint_from_dict, joint_report
 from anisotropy_engine.laminate import Ply, abd_matrices
 from anisotropy_engine.library import library_material, list_datasets
 from anisotropy_engine.repair import RepairChange, RepairSweep, bond_needs, pick_check, ply_needs, preview_change as preview_repair_change, repair_from_dict, repair_report, repair_views, solve_needs, sweep_repair
@@ -72,7 +73,7 @@ from .uploads import tool_command as upload_command
 from .schemas import (
     AbaqusExchange, AnalysisRequest, AnalysisResponse, AssistantInfo, CaseRequest, CouponTests, CaseResponse, ComparisonOutput, CouponCheckRequest, CouponCheckResponse, CouponJobOutput,
     CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartMapReceipt, PartMapRequest, PartMapResponse, PartReadingRequest, PartReadingResponse, PartSetupReceipt, PartSetupRequest, PartSetupResponse, PartDesignOutput, PartDesignReceipt, PartDesignRequest, PartRepairOutput, PartRepairReceipt, PartRepairRequest, PartSolveOutput, PartSolveReceipt, PartSolveRequest, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
-    WingRequest, WingShapeAnswer, RepairAnswer, RepairBondAnswer, RepairChangePreview, RepairChangeRequest, RepairPliesOutput, RepairPliesRequest, RepairRequest, RepairShapeAnswer, RepairSolveAnswer, RepairSolveRequest,
+    WingRequest, WingShapeAnswer, JointAnswer, JointRequest, RepairAnswer, RepairBondAnswer, RepairChangePreview, RepairChangeRequest, RepairPliesOutput, RepairPliesRequest, RepairRequest, RepairShapeAnswer, RepairSolveAnswer, RepairSolveRequest,
     RepairSweepAnswer, RepairSweepRequest,
     CouponJobRequest, CouponSummary, CouponValuesOutput, ExplainReceipt, ExplainRequest, ExplainResponse, FirstPlyFailureOutput, LaminateAnswer,
     LaminateProblem,
@@ -3593,6 +3594,33 @@ def analyze_repair_endpoint(problem: RepairRequest, actor: Actor, request: Reque
         response.headers[RUN_ID_HEADER] = str(run_id)
     return RepairAnswer(run_id=None if run_id is None else str(run_id), engine_version=version("anisotropy-engine"), repair=data, report=report,
                         views=views, needs=needs, bond_needs=bond_needs(repair), ply_needs=ply_needs(repair))
+
+
+JOINTS = "/v1/joints/analyze"
+UNSOLVABLE_JOINT = "These values do not give a finite, solvable joint. Check the values and their units."
+
+
+@app.post(JOINTS, response_model=JointAnswer)
+def analyze_joint_endpoint(problem: JointRequest, actor: Actor, request: Request, response: Response) -> JointAnswer:
+    """A bonded joint worked by hand (ADR-0184): the table read by the engine's own rules, and each adhesive's answer under the load stated
+    and at its elastic limit load, from the stepped lap's shear-lag model (ADR-0130). Recorded with its actor (ADR-0026): the table's
+    size and each adhesive's headline numbers, not the stations. Answers in milliseconds."""
+    try:
+        data = tomllib.loads(problem.toml) if problem.toml is not None else problem.joint
+        report = joint_report(joint_from_dict(data))
+        if not _finite(report):
+            raise FloatingPointError("Non-finite result")
+    except (ValueError, TypeError, KeyError, tomllib.TOMLDecodeError, np.linalg.LinAlgError, FloatingPointError, OverflowError, ZeroDivisionError) as exc:
+        detail = (str(exc) or exc.__class__.__name__) if not isinstance(exc, (FloatingPointError, OverflowError, ZeroDivisionError, np.linalg.LinAlgError)) \
+            else UNSOLVABLE_JOINT
+        run_id = _record(request, actor, problem, error=detail)
+        raise HTTPException(status_code=422, detail=detail, headers=_run_header(run_id)) from exc
+    headline = [{"name": a["name"], "elastic_limit_load": a["elastic_limit_load"],
+                 "peak_shear": (a["at_load"] or a["at_limit"])["peak_shear"]} for a in report["adhesives"]]
+    run_id = _record(request, actor, problem, response={"units": report["units"], "steps": len(data["steps"]), "adhesives": headline})
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return JointAnswer(run_id=None if run_id is None else str(run_id), engine_version=version("anisotropy-engine"), joint=data, report=report)
 
 
 def _repair_tool_report(command: list[str] | None, data: dict, options: list[str], report_name: str, what: str, timeout_s: float) -> tuple[str, Any]:

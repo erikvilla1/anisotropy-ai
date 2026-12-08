@@ -18,6 +18,9 @@ The checks, in the order they are said:
 - `held`: the supports against every rigid motion, by the reading's rigid body check (`part_reading`); a part left free to move fails,
   however the solver answered (it held the part by its numbers alone), and one that "may" be free warns.
 - `mesh at small features`: the result's own check (`part_solve.MESH_CHECK`), warning on the walls it names.
+- `stress at holes`, where the result has it (`part_solve.HOLE_CHECK`: a flat sheet's holes refined until the answer settles, ADR-0169
+  amendment 6): pass when it passed, or when a ply fails however the holes are read; otherwise a warning on the walls whose ratio is
+  not known from the mesh.
 - `second solver`: the result's twin check (`part_shell.twin_check`): pass, warn where the two differ, `not run` with why, or `not run`
   where CalculiX answered (a part with a hole: no second solver yet).
 - `singular point`: a wall's lowest strength ratio lies within `NEAR_ELEMENTS` elements of a point force, an end of a held edge, or an
@@ -50,10 +53,12 @@ LINEAR_SHARE = 0.5  # a largest displacement past half the laminate's thickness,
 LARGE_TURN = 0.1  # a largest displacement past a tenth of the part's longest side: large rotation (rule of thumb)
 BALANCE = ("equilibrium", "moment equilibrium")
 MESH_CHECK = "mesh at small features"
+HOLE_CHECK = "stress at holes"  # `part_solve.HOLE_CHECK`
 TWIN = "twin"
 CORNER_JOINS = ("corner", "tee", "crossing")  # joins at an angle; `smooth` runs on
 SHORT = {"balance": "the reactions balance the loads", "held": "the supports hold the part against every rigid motion",
-         "mesh at small features": "the mesh is fine enough at its small features", "second solver": "a second solver agrees",
+         "mesh at small features": "the mesh is fine enough at its small features", "stress at holes": "the stress at its holes is known",
+         "second solver": "a second solver agrees",
          "singular point": "no lowest strength ratio sits on a singular point", "linear": "the deflection is small enough for a linear answer",
          "shell": "every wall is thin enough for a shell"}
 
@@ -178,6 +183,14 @@ def part_standing(result: dict, part_map: dict, setup: dict) -> dict[str, Any]:
     else:
         checks.append(_check(MESH_CHECK, "warn", str(mesh.get("says")), list(mesh.get("walls") or [])))
 
+    # stress at holes, where the result's study says it
+    holes = checks_by_name.get(HOLE_CHECK)
+    if holes is not None:
+        if holes.get("passed") or holes.get("fails_all_the_same"):
+            checks.append(_check(HOLE_CHECK, "pass", str(holes.get("says") or "the stress at the holes is known")))
+        else:
+            checks.append(_check(HOLE_CHECK, "warn", str(holes.get("says")), list(holes.get("walls") or [])))
+
     # second solver
     twin = checks_by_name.get(TWIN)
     solver = (result.get("solver") or {}).get("name")
@@ -264,7 +277,7 @@ def part_standing(result: dict, part_map: dict, setup: dict) -> dict[str, Any]:
     found = {"thick-wall": verdict["shell"] == "warn", "coarse-at-feature": verdict[MESH_CHECK] == "warn",
              "free-to-move": verdict["held"] in ("fail", "warn"), "point-force": "point-force" in reading["situations"],
              "peak-at-singular-point": verdict["singular point"] == "warn",
-             "unsettled": "warn" in (verdict[MESH_CHECK], verdict["singular point"], verdict["second solver"])}
+             "unsettled": "warn" in (verdict[MESH_CHECK], verdict.get(HOLE_CHECK), verdict["singular point"], verdict["second solver"])}
     return {"schema": SCHEMA, "trusted": trusted, "governing": governing, "checks": checks,
             "opening": opening(result, checks, governing, trusted), "situations": [name for name in SITUATIONS if found[name]]}
 
