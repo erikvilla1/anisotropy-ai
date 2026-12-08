@@ -1070,6 +1070,15 @@ def test_an_external_patch_takes_its_layup_its_overlap_and_its_shape_as_written_
         "step 1: its copy of the patch's layup is not words of the sentence")
 
 
+def test_an_external_patchs_layup_keeps_its_repeat_and_symmetry():
+    # the layup is read by setup_tools' notation, not by the ask-back's bracket with a number in it, which would drop "2s"
+    sentence = ("repair a 25 mm hole in the lower skin at x = 200 mm, y = 250 mm, z = -10 mm with an external patch [0/45/-45/90]2s "
+                "overlapping 20 mm past the hole, round, with 4 steps 12.5 mm long, " + ADHESIVE_WORDS)
+    out = repaired(sentence, values=[{"what": "patch_layup", "text": "[0/45/-45/90]2s"}, {"what": "patch_overlap", "text": "20 mm"}])
+    assert out.ok, out.reasons
+    assert len(out.steps[1]["repair"]["patch"]["angles_degrees"]) == 16
+
+
 def test_a_flush_repairs_cover_plies_are_taken_only_as_written():
     sentence = REPAIR_ASK.replace("12.5 mm long,", "12.5 mm long with cover plies [45] overlapping 12.5 mm past the widest cut,")
     out = repaired(sentence)

@@ -72,7 +72,7 @@ test("a run with nonlinear geometry is worded as one: its own stage, no report s
 test("a followed answer does not scale: the failure index at the applied load, and a share of the load only for a ply that reached its limit", () => {
   const holds = answerOf(FOLLOWED)!, fails = answerOf(FAILING)!;
   assert.ok(holds.followed && holds.appliedNow && !holds.earliest.fails && holds.earliest.applied === null && holds.earliest.fraction === null);
-  assert.deepEqual(answerStat(FOLLOWED, printed), { fails: false, verdict: "Holds", factor: "7.956", measure: "failure index 0.1257", followed: true, outside: null, notKnown: null,
+  assert.deepEqual(answerStat(FOLLOWED, printed), { fails: false, verdict: "Holds", factor: "7.956", measure: "failure index 0.1257", followed: true, outside: null, notKnown: null, hole: null, holeSeries: [],
     facts: "Tsai-Hill, ply 7 · 0°, the whole model, nonlinear geometry", held: heldSentence(false) }); // its first failure is beside a clamped edge (ADR-0108 amendment 5)
   assert.equal(answerStat(LINEAR, printed)?.measure.startsWith("R = "), true); // a linear answer keeps its factor
   assert.ok(fails.earliest.fails && fails.earliest.criterion === "max_stress");
