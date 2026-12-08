@@ -110,7 +110,6 @@ class Tie:
     masters: tuple[int, int, int, int]
     weights: tuple[float, float, float, float]
     offset: tuple[float, float, float]
-    rotations: bool = True  # False: the node's translations follow the point, its rotations stay its own
 
 
 def tie_transform(node_count: int, ties: Sequence[Tie]) -> tuple[csr_matrix, np.ndarray]:
@@ -126,10 +125,8 @@ def tie_transform(node_count: int, ties: Sequence[Tie]) -> tuple[csr_matrix, np.
     for tie in ties:
         if is_tied[list(tie.masters)].any():
             raise KernelError(f"node {tie.node} is tied to a node that is itself tied: a wall bonded on is bonded on to one wall")
-    is_kept = np.ones(size, dtype=bool)
-    for tie in ties:
-        is_kept[DOFS * tie.node:DOFS * tie.node + (DOFS if tie.rotations else 3)] = False
-    kept = np.flatnonzero(is_kept)
+    kept_nodes = np.flatnonzero(~is_tied)
+    kept = (DOFS * kept_nodes[:, None] + np.arange(DOFS)[None, :]).ravel()
     column = np.full(size, -1, dtype=int)
     column[kept] = np.arange(kept.size)
     rows, cols, values = list(kept), list(column[kept]), [1.0] * kept.size
@@ -147,7 +144,7 @@ def tie_transform(node_count: int, ties: Sequence[Tie]) -> tuple[csr_matrix, np.
                     rows.append(DOFS * tie.node + a)
                     cols.append(column[DOFS * master + dof])
                     values.append(weight * factor)
-            for a in range(3, 6) if tie.rotations else ():
+            for a in range(3, 6):
                 rows.append(DOFS * tie.node + a)
                 cols.append(column[DOFS * master + a])
                 values.append(weight)
