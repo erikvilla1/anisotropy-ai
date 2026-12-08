@@ -165,6 +165,13 @@ def test_the_view_holds_the_part_its_walls_the_directions_the_materials_and_the_
     shown = pp.part_view("clamp it", offer("skin-panel-surface", stated))
     assert shown["setup"]["regions"] == [{"id": "R1", "walls": ["W1"], "plies": 0, "materials": [], "zero_degrees": [1, 0, 0]}]
     assert "Customer" not in json.dumps(shown)
+    weighed = {**stated, "loads": [{"id": "L1", "is": "acceleration", "on": ["W1"], "acceleration_m_s2": [0, 0, -9.81]}]}
+    loads = pp.part_view("is the clamp enough", offer("skin-panel-surface", weighed))["setup"]["loads"]
+    assert loads == [{"id": "L1", "is": "acceleration", "walls": ["W1"], "acceleration_m_s2": [0, 0, -9.81]}], "never an edge force"
+    edge = part_map("skin-panel-surface")["walls"][0]["edges"][0]["id"]
+    bent = {**stated, "loads": [{"id": "L2", "is": "edge moment", "on": [{"wall": "W1", "edge": edge}], "moment_N_mm": [0, 5000, 0]}]}
+    loads = pp.part_view("is the clamp enough", offer("skin-panel-surface", bent))["setup"]["loads"]
+    assert loads == [{"id": "L2", "is": "edge moment", "edges": 1, "moment_N_mm": [0, 5000, 0], "walls": ["W1"]}], "never an edge force"
 
 
 def test_the_answers_schema_offers_only_the_parts_ids_and_asks_for_the_service():
