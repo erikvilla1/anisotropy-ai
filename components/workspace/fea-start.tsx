@@ -10,7 +10,7 @@ import { MAX_MESSAGE, answerGeneral, StudioError, type GeneralAnswer } from "@/l
 import { generalLines } from "@/lib/result-why";
 import { applyMessage } from "@/lib/studio-chat";
 import { blankForm } from "@/lib/studio-form";
-import { readRepair, routeStart, saysMore, TARGET_TITLES, type WorkTarget } from "@/lib/work-intent";
+import { carriedTo, readRepair, routeStart, TARGET_TITLES, type WorkTarget } from "@/lib/work-intent";
 import { privateAnswerOnStart } from "@/lib/chat-private";
 import { ASKED_KINDS, FEA_KINDS, feaKind, JOINT_HREF, PART_ENTRY, PART_HREF, REPAIR_HREF, SAID_KINDS, type FeaKind } from "@/lib/workspaces";
 import { tabStorage, useProject } from "@/components/studio/project-context";
@@ -27,10 +27,11 @@ function useSetUp() {
   const { setAnalysis } = useProject();
   const router = useRouter();
   return useCallback((kind: FeaKind["id"], said: string) => {
-    if (kind === "wing") { goTo("wing", {}, router.push); return; }
-    if (kind === "repair") { router.push(REPAIR_HREF); return; }
+    // the message goes with it to the page it opens, whichever kind (ADR-0124 amendment 1); a bonded joint has its own page (ADR-0184)
+    if (kind === "wing") { goTo("wing", carriedTo("wing", said), router.push); return; }
+    if (kind === "repair") { putHandoff(tabStorage(), carriedTo("repair", said)); router.push(REPAIR_HREF); return; }
     if (kind === "joint") { router.push(JOINT_HREF); return; }
-    putHandoff(tabStorage(), { setUp: said, prompt: saysMore(said, couponReads) ? said : "" });
+    putHandoff(tabStorage(), carriedTo("coupon", said, couponReads));
     setAnalysis(kind);
   }, [setAnalysis, router]);
 }
@@ -170,7 +171,7 @@ export function FeaStartChat() {
       }
       case "set-up": setUp(routed.kind, text); return;
       case "not-here": notHereYet(); return;
-      case "open": goTo(routed.target, { prompt: saysMore(text) ? text : "" }, router.push); return; // nothing here is work yet: it opens at once
+      case "open": goTo(routed.target, carriedTo(routed.target, text), router.push); return; // nothing here is work yet: it opens at once
       case "general": void ask(text, routed.named); return;
     }
   }

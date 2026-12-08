@@ -10,13 +10,14 @@ import { printed } from "@/lib/studio-colors";
 import { MAX_MESSAGE, askDraft, assistantInfo, listJobs, listProjects, noProjectStore } from "@/lib/studio-api";
 import { browserStorage, tabStorage, useOffered } from "@/components/studio/project-context";
 import { draftOutcome, putDraft, routeWorkspace, withAnswer, type Draft } from "@/lib/draft";
+import { canCarry } from "@/lib/handoff";
 import { isTestEnabled } from "@/lib/enabled-tests";
 import { problemLines } from "@/lib/laminate-chat";
 import { TEST_CHOICES } from "@/lib/studio-chat";
 import { applyMessage } from "@/lib/studio-chat";
 import { blankForm } from "@/lib/studio-form";
 import { wingAbout, wingMaterial } from "@/lib/wing";
-import { saysMore, sectionOf, type WorkTarget } from "@/lib/work-intent";
+import { carriedTo, TARGET_TITLES, type WorkTarget } from "@/lib/work-intent";
 import { feaKind, PART_ENTRY, PART_HREF, REPAIR_CAD_HREF, WING_CAD_HREF, WING_HREF, workspace, WORKSPACES, type WorkspaceId } from "@/lib/workspaces";
 import { goTo } from "./go-to";
 
@@ -134,10 +135,11 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
   const [unplaced, setUnplaced] = useState<string | null>(null);
   const [drafting, setDrafting] = useState(false);
   const [draftSaid, setDraftSaid] = useState<{ heading: string; words: string; answers: string | null; sentence: string } | null>(null);
+  const [uncarried, setUncarried] = useState<{ target: WorkTarget; text: string } | null>(null);
   function carry(target: WorkTarget, text: string) {
-    const reads = target === "coupon" ? couponReads : undefined;
-    const fea = sectionOf(target) === "fea" && target !== "coupon"; // the FEA assistant reads the message itself: a question, a wing
-    goTo(target, fea || target === "cad" ? { prompt: text } : { setUp: text, prompt: saysMore(text, reads) ? text : "" }, router.push);
+    // every word goes with it (ADR-0124 amendment 1); where this tab cannot carry them, it says so here and opens on a tap
+    if (text.trim() && !canCarry(tabStorage())) { setUncarried({ target, text }); return; }
+    goTo(target, carriedTo(target, text, target === "coupon" ? couponReads : undefined), router.push);
   }
   function asBefore(text: string) {
     const ask = routeWorkspace(text, { modelReads: false, plates: offered.plates });
@@ -170,6 +172,8 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
     const answering = draftSaid?.answers ?? null;
     setDraftSaid(null);
     setUnplaced(null);
+    setUncarried(null);
+    if (!canCarry(tabStorage())) { asBefore(text); return; } // no draft a page could not be handed: said so where it would open
     if (answering) { await draft(withAnswer(answering, text)); return; } // the answer to its question goes with the sentence it answers
     const modelReads = !!apiBaseUrl && ((await assistantInfo(apiBaseUrl))?.proposes ?? false);
     const ask = routeWorkspace(text, { modelReads, plates: offered.plates });
@@ -205,6 +209,14 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
               <button type="button" data-testid="workspace-draft-as-before" onClick={() => { const s = draftSaid.sentence; setDraftSaid(null); asBefore(s); }}>
                 Open it without a draft
               </button>
+            </div>
+          </div>
+        ) : null}
+        {uncarried ? (
+          <div className="ws-start-pick" data-testid="workspace-uncarried" role="status">
+            <p>Your words cannot go with it: this browser keeps nothing for this tab. Open {TARGET_TITLES[uncarried.target]} and type them there.</p>
+            <div className="ws-start-chips">
+              <button type="button" onClick={() => { const { target } = uncarried; setUncarried(null); goTo(target, {}, router.push); }}>Open {TARGET_TITLES[uncarried.target]}</button>
             </div>
           </div>
         ) : null}

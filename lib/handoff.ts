@@ -18,6 +18,13 @@ export function putHandoff(storage: SessionLike | null | undefined, handoff: Par
   try { storage?.setItem(HANDOFF_KEY, JSON.stringify(payload)); return Boolean(storage); } catch { return false; }
 }
 
+/** Whether this tab can carry a message to the page it opens: false where its storage is blocked, and the words would be lost on the way
+ * (ADR-0124 amendment 1). Writes and removes a probe of its own. */
+export function canCarry(storage: SessionLike | null | undefined): boolean {
+  if (!storage) return false;
+  try { storage.setItem(`${HANDOFF_KEY}-probe`, "1"); storage.removeItem(`${HANDOFF_KEY}-probe`); return true; } catch { return false; }
+}
+
 /** The message left for this page, once: read and removed. Empty where nothing was left or storage is blocked. */
 export function takeHandoff(storage: SessionLike | null | undefined): Handoff {
   const none = { prompt: "", setUp: "" };
