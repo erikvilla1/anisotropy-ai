@@ -19,7 +19,8 @@ reads it and solves the same mesh:
   there; a pressure as the consistent forces over each element's plane (`facet_shell.facet_pressure_loads`), pushing toward side B
   when it pushes on side A. Each load states the total it put on. The S8R element's edges are straight and its middle nodes halfway,
   so it maps a place (xi, eta) to the point the bilinear element does: a point force's moment is the force's at its point.
-- Supports hold a node's six freedoms when clamped and its three translations when pinned, in the global axes. Every support's force
+- Supports hold a node's six freedoms when clamped, its three translations when pinned, and the freedoms a support names when held in
+  chosen freedoms or on a symmetry plane (ADR-0193), in the global axes. Every support's force
   and moment come out of the solve, K u - f at its held freedoms, moments included: there is no expanded brick to integrate and no
   printed reaction to compare with, and the reactions balance the loads to roundoff.
 - Every ply's faces at each element's four Gauss points (`facet_shell.facet_ply_faces`), stressed by the engine's laminate theory of
@@ -258,11 +259,11 @@ def hole_of(model: PartModel, nodes_m: np.ndarray, node: np.ndarray, element: np
 
 def our_holds(model: PartModel, setup: Setup, ours: OurShell) -> tuple[dict[str, np.ndarray], dict[tuple[int, int], float]]:
     """Each support's corner nodes (a node on two supports' edges counted with the first that lists it, as `part_solve.held_nodes`
-    counts it) and every held freedom, at zero: a clamped node's six, a pinned node's three translations, the stronger where two
-    supports hold one node."""
+    counts it) and every held freedom, at zero: a clamped node's six, a pinned node's three translations, a node held in chosen
+    freedoms or on a symmetry plane those (ADR-0193), every freedom any support holds where two hold one node."""
     owned, hold = held_nodes(model, setup)
     owned = {key: nodes[nodes < ours.corners] for key, nodes in owned.items()}
-    held = {(int(n), d): 0.0 for n in np.flatnonzero(hold[: ours.corners]) for d in range(int(hold[n]))}
+    held = {(int(n), d): 0.0 for n in np.flatnonzero(hold[: ours.corners]) for d in range(6) if int(hold[n]) >> d & 1}
     return owned, held
 
 

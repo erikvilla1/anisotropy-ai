@@ -33,6 +33,13 @@ export function usedRgb(wall: PartResultWall | undefined): readonly [number, num
 }
 
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+/** How a support holds its edges in words: clamped and pinned as named; an edge held in some freedoms, by them ("Held in z"); a
+ * symmetry plane by its normal when the setup names it, or by the freedoms the result names (ADR-0193). */
+export function holdWords(s: { holds: string; freedoms?: readonly string[]; normal?: string }): string {
+  if (s.holds === "symmetry") return s.normal ? `Symmetry plane, normal ${s.normal}` : s.freedoms?.length ? `Symmetry plane, held in ${s.freedoms.join(", ")}` : "Symmetry plane";
+  if (s.holds === "held" && s.freedoms?.length) return `Held in ${s.freedoms.join(", ")}`;
+  return capital(s.holds);
+}
 
 /** A wall as the page names it: its id, and the file's name for it when the file has one. */
 export function wallName(wall: Pick<PartWall, "id" | "name"> | undefined, id = wall?.id ?? ""): string {
@@ -99,7 +106,7 @@ export function setupRows(setup: PartSetup, check: PartCheck | null): SetupRows 
       const thickness = typeof checked?.thickness_mm === "number" ? `, ${shown(checked.thickness_mm, 4)} mm` : ""; // the check's, never added up here
       return { id: r.id, walls: wallList(r.walls), layup: `${materials} ${layupWords(r.plies)}`, detail: `${r.plies.length} plies${thickness}` };
     }),
-    supports: setup.supports.map((s) => ({ id: s.id, holds: capital(s.holds), on: edgeList(s.on) })),
+    supports: setup.supports.map((s) => ({ id: s.id, holds: holdWords(s), on: edgeList(s.on) })),
     loads: setup.loads.map((l) => ({ id: l.id, is: loadWords(l), on: l.on ? edgeList(l.on) : `${l.wall ?? "–"} at ${at(l.at_mm)}` })),
     probes: (setup.probes ?? []).map((p) => ({ id: p.id, on: `${p.wall} at ${at(p.at_mm)}` })),
     materials: (setup.materials ?? []).map((m) => ({ id: m.id, name: m.name,
@@ -307,7 +314,7 @@ export function resultWords(result: PartResult, map: PartMap): ResultWords {
       coarse: mesh?.walls.includes(w.id) ?? false, unknown: holesUnknown(holes) && holes.walls.includes(w.id),
     })),
     supports: result.supports.map((s) => ({
-      id: s.id, holds: capital(s.holds), force: `(${vectorShown(s.force_N)}) N`, moment: `(${vectorShown(s.moment_N_mm)}) N·mm`,
+      id: s.id, holds: holdWords(s), force: `(${vectorShown(s.force_N)}) N`, moment: `(${vectorShown(s.moment_N_mm)}) N·mm`,
     })),
     balance: passed ? { passed, line: "The supports' reactions balance the loads, in force and in moment." }
       : { passed, line: "The supports' reactions do not balance the loads: check the supports before using these numbers." },

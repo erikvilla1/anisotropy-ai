@@ -7106,6 +7106,14 @@
      {
       "id": "S1",
       "holds": "clamped",
+      "freedoms": [
+       "x",
+       "y",
+       "z",
+       "rx",
+       "ry",
+       "rz"
+      ],
       "edges": [
        "W1 C1"
       ],

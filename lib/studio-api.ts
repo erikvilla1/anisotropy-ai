@@ -1585,7 +1585,8 @@ export type PartRead = { state: "read"; map: PartMap; drawing: PartDrawing | nul
 export type PartPly = { material: string; angle_degrees: number; thickness_mm: number };
 export type PartRegion = { id: string; name?: string | null; walls: string[]; plies: PartPly[]; zero_degrees?: number[] };
 export type PartEdgeRef = { wall: string; edge: string };
-export type PartSupport = { id: string; on: PartEdgeRef[]; holds: string };
+/** A support (ADR-0168): clamped, pinned, held in the freedoms it names, or a symmetry plane by its normal (ADR-0193). */
+export type PartSupport = { id: string; on: PartEdgeRef[]; holds: string; freedoms?: string[]; normal?: string };
 /** A load: an edge force or a pressure acts `on` edges or walls, a point force on one `wall` at its point `at_mm` (ADR-0168 amendment 1). */
 export type PartLoad = { id: string; is: string; on?: (string | PartEdgeRef)[]; wall?: string; at_mm?: number[]; pressure_kPa?: number; pushes_on?: string;
   force_N?: number[] } & Record<string, unknown>;
@@ -1621,7 +1622,7 @@ export type PartResult = {
   /** The walls of a part solved as shells beside whose holes and free edges each ply's stress can differ from laminate theory: those
    * with a ply at other than 0 and 90 degrees (ADR-0169 amendment 7). Null when no wall is one, or the part was solved as one layer. */
   edge_plies?: { walls: string[]; holes: string[]; free_edges: string[]; says: string } | null;
-  supports: { id: string; holds: string; force_N: number[]; moment_N_mm: number[]; about_mm: number[] }[];
+  supports: { id: string; holds: string; force_N: number[]; moment_N_mm: number[]; about_mm: number[]; freedoms?: string[] }[];
   loads: { id: string; force_N: number[]; at_mm?: number[]; off_mm?: number }[];
   probes?: PartResultProbe[];
   checks: PartResultCheck[];

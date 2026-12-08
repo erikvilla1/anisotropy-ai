@@ -339,7 +339,7 @@ def test_each_trap_of_the_fea_exam_carries_the_skills_its_situations_load():
     """The FEA exam's readings (tests/fixtures/part-page/exam-*.json, ADR-0186 amendment 3) carry the skills the agent's files give
     for their situations now; write them again with scripts/make-fea-exam-fixtures.py when a skill changes."""
     exams = sorted((Path(__file__).parents[2] / "tests" / "fixtures" / "part-page").glob("exam-*.json"))
-    assert len(exams) == 6
+    assert len(exams) == 7
     for path in exams:
         reading = json.loads(path.read_text(encoding="utf-8"))["reading"]["reading"]
         assert reading["skills"] == specialists.skills_for("fea", reading["situations"]), path.name

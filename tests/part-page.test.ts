@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { readPartRead, readPartSolve, readPlanOutput, type PartMap, type PartResult, type PartSolve, type PartSetup, type PartStanding, type PartStandingCheck } from "../lib/studio-api";
 import { kindReports, kindViews, readyToAnswer, waitingWords } from "../lib/plan-kinds";
 import {
-  coarseMesh, HOLE_CHECK, holeStress, layupWords, MESH_CHECK, partPlanAnswer, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, secondSolver,
+  coarseMesh, HOLE_CHECK, holdWords, holeStress, layupWords, MESH_CHECK, partPlanAnswer, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, secondSolver,
   setupRows, solvedLine, solveWords, standingOf, standingWords, TWIN_CHECK, usedRgb, vectorShown, wallList, wallWords,
 } from "../lib/part-page";
 import { FAILS_RGB } from "../lib/wing-model";
@@ -406,4 +406,12 @@ test("a result's own checks open what is said of it: a trusted one says what hol
 
   const twinDiffers: PartResult = { ...before, standing: standing(false, { ...SOUND, "second solver": ["warn", "a second solver differs on some values: treat this answer with care", ["W1"]] }) };
   assert.deepEqual(standingWords(twinDiffers)!.alerts, [], "the second solver has its own line in the panel");
+});
+
+test("a support says how it holds: clamped and pinned as named, an edge held in some freedoms by them, a symmetry plane by its normal (ADR-0193)", () => {
+  assert.equal(holdWords({ holds: "clamped" }), "Clamped");
+  assert.equal(holdWords({ holds: "pinned" }), "Pinned");
+  assert.equal(holdWords({ holds: "held", freedoms: ["z"] }), "Held in z");
+  assert.equal(holdWords({ holds: "symmetry", normal: "x" }), "Symmetry plane, normal x");
+  assert.equal(holdWords({ holds: "symmetry", freedoms: ["x", "ry", "rz"] }), "Symmetry plane, held in x, ry, rz"); // as the result names it
 });
