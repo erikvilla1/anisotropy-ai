@@ -393,15 +393,20 @@ def settle_hole(spec: Path, progress: Progress) -> dict | None:
     # with no criterion the study settles the peak stress at the hole, in the spec's stress units (amendment 14)
     what, reading = ("the peak stress at the hole", "peak stress") if study.get("on") == "peak" else ("the answer", "factor")
     for entry in study["solves"]:
-        print(f"  {entry['nodes']} nodes round the hole, {entry['rings']} rings, {entry['elements']:,} elements: {reading} {entry['factor']:.6g} "
-              f"({entry['seconds']:.1f} s)", flush=True)
+        print(f"  {entry['nodes']} nodes round the hole, {entry['rings']} rings, a ring of {entry['ring']:g} radii, {entry['elements']:,} elements: "
+              f"{reading} {entry['factor']:.6g} ({entry['seconds']:.1f} s)", flush=True)
+    for check in study.get("ring_checks", []):  # the ring checked on the settled rows (amendment 15)
+        print(f"  ring check: {check['ring']:g} radii, then {check['wider']:g}: " + (f"moved {check['move']:.3%}" if "move" in check else check["why"])
+              if check.get("wider") else f"  ring check: {check['why']}", flush=True)
     if study.get("applies"):
         found = study["estimate"] or {}
         left = found.get("left")
-        print(f"{what} {'settled' if study['settled'] else 'did not settle'} on {study['rows']['nodes']} nodes and {study['rows']['rings']} rings"
-              + ("" if left is None else f": the error left estimated at {left:.3%}"), flush=True)
-        if study["rows"]["nodes"] != loaded.mesh.hole.circumferential or study["rows"]["rings"] != loaded.mesh.hole.radial_layers:
-            write_whole(spec, hole_study.with_rows(spec.read_text(encoding="utf-8"), study["rows"]))
+        rows = study["rows"]
+        print(f"{what} {'settled' if study['settled'] else 'did not settle'} on {rows['nodes']} nodes and {rows['rings']} rings, a ring of "
+              f"{rows['ring']:g} radii" + ("" if left is None else f": the error left estimated at {left:.3%}"), flush=True)
+        hole = loaded.mesh.hole
+        if (rows["nodes"], rows["rings"], rows["ring"]) != (hole.circumferential, hole.radial_layers, hole.ring_ratio):
+            write_whole(spec, hole_study.with_rows(spec.read_text(encoding="utf-8"), rows))
     else:
         print(f"the hole's rows are not refined: {study['why']}", flush=True)
     return study
