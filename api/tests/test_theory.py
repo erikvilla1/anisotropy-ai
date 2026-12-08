@@ -307,6 +307,8 @@ PART_ASKS = {
     "why are narrow walls meshed in rows across them?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-10-walls-bent-across-their-span-rows-across-a-narrow-wall",
     "why has the displacement not settled?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-11-the-displacement-as-the-whole-mesh-is-refined",
     "why is the displacement not known to better than how the corners are modelled?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-11-the-displacement-as-the-whole-mesh-is-refined",
+    "why does a joint between two walls hold the same at every mesh?": "fea:19-our-shell-on-walls-in-space-19-3-the-drilling-rotation",
+    "why does how the corners are built make a closed box's twist uncertain?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-11-the-displacement-as-the-whole-mesh-is-refined",
 }
 
 

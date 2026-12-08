@@ -418,6 +418,37 @@ def test_the_curved_and_folded_answers_hardly_depend_on_the_drilling_penalty(mon
     assert box_beam(40, 4)[0] == pytest.approx(box, rel=0.003)
 
 
+def test_a_fold_is_found_where_walls_meet_and_not_where_a_curved_wall_turns():
+    """The elements beside the box beam's four corners are beside a fold, and its walls' others are not; no element of the pinched
+    hemisphere's coarsest mesh, 8 by 8, is (its facets turn 11 degrees between neighbours, 16 across a corner)."""
+    shell, index, m = tube(isotropic(70e9, 0.3, 2e-3), 1.0, np.linspace(0.0, 2.0, 11), 16, quarter=False)
+    b = 0.1
+    corners = [(-b / 2, -b / 2), (b / 2, -b / 2), (b / 2, b / 2), (-b / 2, b / 2)]
+    ring = np.array([np.array(corners[k]) + (np.array(corners[(k + 1) % 4]) - np.array(corners[k])) * j / 4 for k in range(4) for j in range(4)])
+    nodes = np.array([(x, y, z) for x in np.linspace(0.0, 2.0, 11) for (y, z) in ring])
+    box = FacetShell(nodes, outward(nodes, shell.elements, lambda c: c * np.array([1.0, 0.0, 0.0])), shell.section_of, shell.sections,
+                     np.array([1.0, 0.0, 0.0]))
+    beside = facet_shell.fold_elements(box)
+    around = np.arange(box.element_count) % 16  # the elements of a station, round the ring from a corner
+    assert np.array_equal(beside, np.isin(around % 4, (0, 3)))
+    R, top = 10.0, math.radians(18.0)
+    nodes, elements, _ = grid(8, 8, lambda a, c: (R * math.sin(top + a * (math.pi / 2 - top)) * math.cos(c * math.pi / 2),
+                                                  R * math.sin(top + a * (math.pi / 2 - top)) * math.sin(c * math.pi / 2),
+                                                  R * math.cos(top + a * (math.pi / 2 - top))))
+    sphere = FacetShell(nodes, outward(nodes, elements, lambda c: 0.0 * c), np.zeros(64, dtype=int), (isotropic(6.825e7, 0.3, 0.04),),
+                        np.array([0.0, 0.0, 1.0]))
+    assert not facet_shell.fold_elements(sphere).any()
+
+
+@pytest.mark.parametrize("factor", [0.1, 10.0], ids=["tenth", "ten times"])
+def test_the_curved_answers_do_not_depend_on_the_folds_grip(monkeypatch, factor):
+    """The roof and the hemisphere have no fold, so the folds' grip is not in them: a tenth of it or ten times it leaves them as they
+    were, to the last digit."""
+    roof, sphere = scordelis_lo(16), hemisphere(16)
+    monkeypatch.setattr(facet_shell, "FOLD_GRIP", facet_shell.FOLD_GRIP * factor)
+    assert scordelis_lo(16) == roof and hemisphere(16) == sphere
+
+
 def strip_sway(across: int, section: Laminate) -> float:
     """A strip 600 mm long and 60 mm wide, 20 elements along and `across` across, bent across its width only (cylindrical bending): one
     long edge held, the other moved 1 mm out of the strip's plane, both edges' rotations held, the in-plane movements and the rotation

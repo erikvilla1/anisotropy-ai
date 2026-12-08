@@ -566,21 +566,22 @@ def box_setup(mapped: dict) -> dict:
 
 
 @needs_gmsh
-def test_the_box_s_displacement_is_not_known_to_better_than_its_corners_and_a_plates_settles(tmp_path):
-    """ADR-0182 amendment 10, Section 20.11. Refined whole, the element size and the rows across its narrow walls together, the box's
-    largest displacement away from the point force moves 0.33 % and 0.27 % a step, at order 0.45, an error left of about 3.6 %, rough.
-    But solved again with each fold tied as on the first mesh, its finest moves by 0.68 %: the series mixed its joints with the mesh,
-    so no error left is stated, and the displacement is not known to better than how the box's corners are modelled. Pinned under a
-    pressure, a plate of our own, which has no fold, settles within the same study, the corners' check moving it by nothing."""
+def test_the_box_s_displacement_settles_with_its_folds_held_and_a_plates_too(tmp_path):
+    """ADR-0182 amendments 10 and 11, Sections 19.3 and 20.11. Refined whole, the element size and the rows across its narrow walls
+    together, the box's largest displacement away from the point force moves 0.24 % and 0.12 % a step, at order 1.6, an error left of
+    0.41 %: settled, since beside its folds the tie keeps its grip as the elements shrink; with the penalty per area there it closed at
+    order 0.45 and its corners' check moved it 0.68 %. Solved again with the penalty per area as on the first mesh, its finest moves by
+    less than 0.01 %. Pinned under a pressure, a plate of our own, which has no fold, settles within the same study, the corners' check
+    moving it by nothing."""
     drawn = Drawn(tmp_path).write(open_box, "box.step")
     mapped = read_part_map(drawn)
     solved = part_mesh_study.settle(drawn, mapped, box_setup(mapped), most_elements=30_000)
     (check,) = [c for c in solved.answer["checks"] if c["name"] == part_mesh_study.DISPLACEMENT_CHECK]
-    assert [(m["size_mm"], m["rows"]) for m in check["meshes"]] == [(7.5, 22), (5.0, 32), (3.33333, 48)] and check["at_the_limit"]
+    assert [(m["size_mm"], m["rows"]) for m in check["meshes"]] == [(7.5, 22), (5.0, 32), (3.33333, 48)]
     largest = [m["largest_mm"] for m in check["meshes"]]
-    assert [round(100 * (b / a - 1), 2) for a, b in zip(largest, largest[1:])] == [0.33, 0.27]
-    assert not check["passed"] and 0.4 < check["order"] < 0.5 and 0.03 < check["corners"]["left"] < 0.04 and check["left"] is None
-    assert not check["corners"]["passed"] and 0.006 < check["corners"]["moved"] < 0.008 and not check["rough"]
+    assert [round(100 * (b / a - 1), 2) for a, b in zip(largest, largest[1:])] == [0.24, 0.12]
+    assert check["passed"] and 1.5 < check["order"] < 1.7 and 0.003 < check["left"] < 0.005 and not check["rough"], check["says"]
+    assert check["corners"]["passed"] and check["corners"]["moved"] < 1e-3
     assert check["clear_mm"] == 15.0 and solved.model.element_size_mm == 3.33333
     plate = Drawn(tmp_path).write(lambda occ: occ.addRectangle(0, 0, 0, SIDE, SIDE), "plate.step")
     pinned = read_part_map(plate)
