@@ -1292,6 +1292,633 @@
    "generated": false,
    "words_for": {},
    "takes_for": {}
+  },
+  {
+   "id": "materials.list_materials",
+   "name": "list_materials",
+   "group": "materials",
+   "kind": "reads",
+   "fits": [
+    "coupon",
+    "plate",
+    "wing",
+    "repair",
+    "part"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "The materials of Anisotropy's library, each with its dataset, its source's rights class, and whether a coupon setup can name it (the `library` row takes that id). Use material_values for a material's constants.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {},
+    "required": []
+   },
+   "route": {
+    "method": "GET",
+    "path": "/v1/materials",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.material_values",
+   "name": "material_values",
+   "group": "materials",
+   "kind": "reads",
+   "fits": [
+    "coupon",
+    "plate",
+    "wing",
+    "repair",
+    "part"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "The values the engine would use for a library material, in SI units, each with the page of its source.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "material_id": {
+      "type": "string",
+      "description": "A material_id from list_materials, e.g. im7-8552"
+     },
+     "dataset": {
+      "type": "string",
+      "description": "A dataset_id of that material; leave out for its primary dataset"
+     }
+    },
+    "required": [
+     "material_id"
+    ]
+   },
+   "route": {
+    "method": "GET",
+    "path": "/v1/materials/{material_id}",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.laminate_response",
+   "name": "laminate_response",
+   "group": "materials",
+   "kind": "reads",
+   "fits": [
+    "coupon",
+    "plate",
+    "wing",
+    "repair",
+    "part"
+   ],
+   "doors": [],
+   "words": "Work a laminate by classical laminate theory in SI base units, from its ply material, its plies from the bottom face up and its six force and moment resultants per unit width: its A, B and D matrices, its mid-plane strains and curvatures, its stack described and its first ply to fail by each criterion its material's strengths allow.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "unit_system": {
+      "type": "string",
+      "enum": [
+       "SI_BASE"
+      ],
+      "description": "SI_BASE: pascals, metres, N/m and N*m/m"
+     },
+     "material": {
+      "type": "object",
+      "description": "The ply material: {\"library_id\": a library material's id such as im7-8552, \"dataset_id\": one of its datasets, or left out for its primary one} or its constants {\"E1_pa\", \"E2_pa\", \"G12_pa\": in pascals, \"nu12\", \"source_reference\": where they come from}"
+     },
+     "plies": {
+      "type": "array",
+      "description": "The plies from the bottom face up, each {\"angle_deg\": counterclockwise from x to the fibres, \"thickness_m\": in metres}",
+      "items": {
+       "type": "object"
+      }
+     },
+     "loads": {
+      "type": "object",
+      "description": "The six resultants per unit width, every one given, zeros too: {\"Nx\", \"Ny\", \"Nxy\": in N/m, \"Mx\", \"My\", \"Mxy\": in N*m/m}"
+     }
+    },
+    "required": [
+     "unit_system",
+     "material",
+     "plies",
+     "loads"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/laminates/response",
+    "body": {
+     "unit_system": {
+      "from": "unit_system"
+     },
+     "material": {
+      "from": "material"
+     },
+     "plies": {
+      "from": "plies"
+     },
+     "loads": {
+      "from": "loads"
+     }
+    }
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.solve_laminate",
+   "name": "solve_laminate",
+   "group": "materials",
+   "kind": "reads",
+   "fits": [
+    "coupon",
+    "plate",
+    "wing",
+    "repair",
+    "part"
+   ],
+   "doors": [],
+   "words": "Solve a laminate problem stated with each value in the unit it was written in (the ply material from the library or by its constants, the angles from the bottom face up, the ply thickness, the six resultants per unit width and a temperature change when given): everything it determines in the units asked for, the stack described, the strength ratio by each criterion and the answer in words made from those numbers.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "title": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "A title for the problem, when the engineer gives one"
+     },
+     "material": {
+      "type": "object",
+      "description": "The ply material: {\"library\": a library material's id, \"dataset\": one of its datasets or left out, \"strain_limits\": \"from-strengths\" only to ask for maximum strain} or the engineer's own {\"name\", \"E1\", \"E2\", \"G12\": each {\"value\": the number, \"unit\": the unit it was written in}, \"nu12\": a number, \"F1t\", \"F1c\", \"F2t\", \"F2c\", \"F6\": all five strengths or none, \"source\": where the numbers come from, \"alpha1\", \"alpha2\": thermal expansion, together or not at all}"
+     },
+     "layup": {
+      "type": "array",
+      "description": "Every ply's angle in degrees, bottom face first, mirrored plies written out",
+      "items": {
+       "type": "number"
+      }
+     },
+     "layup_notation": {
+      "type": "string",
+      "maxLength": 120,
+      "description": "The layup as the engineer wrote it, such as [0/45/-45/90]s"
+     },
+     "ply_thickness": {
+      "type": "object",
+      "description": "Each ply's thickness, {\"value\": the number, \"unit\": the unit it was written in}; left out only when the library dataset records one"
+     },
+     "loads": {
+      "type": "object",
+      "description": "The six resultants per unit width, every one given, zeros too: {\"Nx\", \"Ny\", \"Nxy\", \"Mx\", \"My\", \"Mxy\"}, each {\"value\": the number, \"unit\": the unit it was written in}"
+     },
+     "f12_star": {
+      "type": "number",
+      "description": "Tsai-Wu's normalised interaction term, only when the engineer gives one"
+     },
+     "delta_T": {
+      "type": "object",
+      "description": "A uniform temperature change, {\"value\": the number, \"unit\": the unit it was written in} (degC, K or degF); the material needs alpha1 and alpha2"
+     },
+     "report_units": {
+      "type": "string",
+      "enum": [
+       "SI",
+       "mm-MPa",
+       "US",
+       "psi"
+      ],
+      "description": "The units the answer is given in"
+     }
+    },
+    "required": [
+     "material",
+     "layup",
+     "loads",
+     "report_units"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/laminates/solve",
+    "body": {
+     "title": {
+      "from": "title"
+     },
+     "material": {
+      "from": "material"
+     },
+     "layup": {
+      "from": "layup"
+     },
+     "layup_notation": {
+      "from": "layup_notation"
+     },
+     "ply_thickness": {
+      "from": "ply_thickness"
+     },
+     "loads": {
+      "from": "loads"
+     },
+     "f12_star": {
+      "from": "f12_star"
+     },
+     "delta_T": {
+      "from": "delta_T"
+     },
+     "report_units": {
+      "from": "report_units"
+     }
+    }
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.laminate_moments_for_curvature",
+   "name": "laminate_moments_for_curvature",
+   "group": "materials",
+   "kind": "reads",
+   "fits": [
+    "coupon",
+    "plate",
+    "wing",
+    "repair",
+    "part"
+   ],
+   "doors": [],
+   "words": "Find the three moments per unit width that hold a laminate at a curvature given, flat when all three are zero, under known in-plane resultants, in SI base units, with its mid-plane strains and a check that solving forward gives the curvature back.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "unit_system": {
+      "type": "string",
+      "enum": [
+       "SI_BASE"
+      ],
+      "description": "SI_BASE: pascals, metres and N/m"
+     },
+     "stacking_order": {
+      "type": "string",
+      "enum": [
+       "bottom_to_top"
+      ],
+      "description": "The plies are listed from the bottom face up; reversing the stack reverses the moments' signs"
+     },
+     "material": {
+      "type": "object",
+      "description": "The ply material: {\"library_id\": a library material's id such as im7-8552, \"dataset_id\": one of its datasets, or left out for its primary one} or its constants {\"E1_pa\", \"E2_pa\", \"G12_pa\": in pascals, \"nu12\", \"source_reference\": where they come from}"
+     },
+     "plies": {
+      "type": "array",
+      "description": "The plies from the bottom face up, each {\"angle_deg\": counterclockwise from x to the fibres, \"thickness_m\": in metres}",
+      "items": {
+       "type": "object"
+      }
+     },
+     "forces": {
+      "type": "object",
+      "description": "The known in-plane resultants per unit width: {\"Nx\", \"Ny\", \"Nxy\": in N/m}"
+     },
+     "prescribed_curvature_per_m": {
+      "type": "array",
+      "description": "[kappa_x, kappa_y, kappa_xy] in 1/m, twist as engineering curvature; [0, 0, 0] holds the laminate flat",
+      "items": {
+       "type": "number"
+      }
+     }
+    },
+    "required": [
+     "unit_system",
+     "stacking_order",
+     "material",
+     "plies",
+     "forces",
+     "prescribed_curvature_per_m"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/laminates/prescribed-curvature",
+    "body": {
+     "unit_system": {
+      "from": "unit_system"
+     },
+     "stacking_order": {
+      "from": "stacking_order"
+     },
+     "material": {
+      "from": "material"
+     },
+     "plies": {
+      "from": "plies"
+     },
+     "forces": {
+      "from": "forces"
+     },
+     "prescribed_curvature_per_m": {
+      "from": "prescribed_curvature_per_m"
+     }
+    }
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.suggest_change",
+   "name": "suggest_change",
+   "group": "materials",
+   "kind": "reads",
+   "fits": [
+    "coupon",
+    "plate"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "The lowest margin of a coupon's or a plate's setup (the criterion that fails first, its R, the ply, its angle and mode, where) and one change to try next, which written rules offer and preview solves judge: plies added at the angle that carries the load, a weak ply turned, or the part made wider. The setup is solved as a preview first, so no result is needed; it needs the layup, the material and the load, and blank sizes are the standard's. Each candidate is solved as a preview on a copy, and the one that raises R the most is offered, or none with the reason. Nothing is applied.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "setup": {
+      "type": "object",
+      "description": "The model as the workspace keeps it: {\"form\": the coupon form's rows by key, each as text (\"length\": \"250\", \"ply_1\": \"0\", ..., one row a ply; a blank size is left to the standard and the software), \"plate\": {\"supports\": [...], \"loads\": [...], \"regions\": [...]}}; a coupon's lists are empty, and a setup_after from preview_shape_change is passed back as it came"
+     }
+    },
+    "required": [
+     "setup"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/workspace/suggestion",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.suggest_wing_change",
+   "name": "suggest_wing_change",
+   "group": "materials",
+   "kind": "reads",
+   "fits": [
+    "wing"
+   ],
+   "doors": [],
+   "words": "One change to try after a wing's result: pairs of plies added to the part of the wing whose check governs, over a stretch from the root, each worked on a copy by the hand calculation, and one offered (the lightest that makes a failing wing pass, else the most margin for each unit of mass added) or none with the reason; nothing is applied.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "wing": {
+      "type": "object",
+      "description": "The wing, as the JSON object of a wing file in the file's own units, as the wing's page keeps it"
+     }
+    },
+    "required": [
+     "wing"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/wings/suggestion",
+    "body": {
+     "wing": {
+      "from": "wing"
+     }
+    }
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.suggest_repair_change",
+   "name": "suggest_repair_change",
+   "group": "materials",
+   "kind": "reads",
+   "fits": [
+    "repair"
+   ],
+   "doors": [],
+   "words": "One change to try after a repair's result: longer steps, one more step, a longer overlap or a thicker bondline (never past 0.25 mm), each worked by hand on a copy, and one offered (past its first limit, the change that carries the load with the smallest repair; elastic, the largest rise) or none with the reason; nothing is applied.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "repair": {
+      "type": "object",
+      "description": "The repair, as the JSON object of a repair file in the file's own units, as the repair's page keeps it"
+     }
+    },
+    "required": [
+     "repair"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/repairs/suggestion",
+    "body": {
+     "repair": {
+      "from": "repair"
+     }
+    }
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.set",
+   "name": "set",
+   "group": "materials",
+   "kind": "changes",
+   "fits": [
+    "coupon",
+    "plate",
+    "wing",
+    "repair"
+   ],
+   "doors": [
+    "draft"
+   ],
+   "words": "Set a size to a value: size, value as written and its unit as written beside it.",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "set",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.scale",
+   "name": "scale",
+   "group": "materials",
+   "kind": "changes",
+   "fits": [
+    "coupon",
+    "plate",
+    "wing",
+    "repair"
+   ],
+   "doors": [
+    "draft"
+   ],
+   "words": "Make a size a share larger or smaller: size and either percent (the percentage as written, with grow true for longer, wider or bigger and false for shorter, narrower or smaller) or times (a multiple as written: a number, or double, twice, triple or half).",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "scale",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.add",
+   "name": "add",
+   "group": "materials",
+   "kind": "changes",
+   "fits": [
+    "coupon",
+    "plate",
+    "wing",
+    "repair"
+   ],
+   "doors": [
+    "draft"
+   ],
+   "words": "Add an amount to a size, or take it away: size, value as written (a minus sign to take away, when the words say shorter, narrower or smaller) and its unit.",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "add",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.feature",
+   "name": "feature",
+   "group": "materials",
+   "kind": "changes",
+   "fits": [
+    "coupon",
+    "plate",
+    "wing",
+    "repair"
+   ],
+   "doors": [
+    "draft"
+   ],
+   "words": "Turn a feature of the template on or off: feature, on, and to turn one on its sizes, each as a size and a value as written, with unit; the repair's cover plies take their angles too.",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "feature",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.add_rib",
+   "name": "add_rib",
+   "group": "materials",
+   "kind": "changes",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "draft"
+   ],
+   "words": "A wing's rib added at a place along the half span: at, as written, with unit (a length from the root, or %).",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "add_rib",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.remove_rib",
+   "name": "remove_rib",
+   "group": "materials",
+   "kind": "changes",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "draft"
+   ],
+   "words": "A wing's rib taken away: rib, its number counted from the root (the root's is 1).",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "remove_rib",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.move_rib",
+   "name": "move_rib",
+   "group": "materials",
+   "kind": "changes",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "draft"
+   ],
+   "words": "A wing's rib moved: rib, and at (where to) or by (how far, signed), with unit.",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "move_rib",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
   }
  ]
 }
