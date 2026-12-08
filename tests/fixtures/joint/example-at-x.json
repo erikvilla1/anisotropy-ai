@@ -6,33 +6,133 @@
   "adherends": {
    "load_in": {
     "name": "left laminate",
-    "modulus": 60000
+    "modulus": 60000,
+    "library": "im7-8552",
+    "ply_thickness": 0.125,
+    "layup": [
+     45,
+     0,
+     -45,
+     90,
+     45,
+     0,
+     -45,
+     90,
+     90,
+     -45,
+     0,
+     45,
+     90,
+     -45,
+     0,
+     45
+    ]
    },
    "load_out": {
     "name": "right laminate",
-    "modulus": 60000
+    "modulus": 60000,
+    "library": "im7-8552",
+    "ply_thickness": 0.125,
+    "layup": [
+     45,
+     0,
+     -45,
+     90,
+     45,
+     0,
+     -45,
+     90,
+     90,
+     -45,
+     0,
+     45,
+     90,
+     -45,
+     0,
+     45
+    ]
    }
   },
   "steps": [
    {
     "length": 8,
     "load_in_thickness": 2.0,
-    "load_out_thickness": 0.5
+    "load_out_thickness": 0.5,
+    "load_out_layup": [
+     45,
+     0,
+     -45,
+     90
+    ]
    },
    {
     "length": 8,
     "load_in_thickness": 1.5,
-    "load_out_thickness": 1.0
+    "load_out_thickness": 1.0,
+    "load_in_layup": [
+     45,
+     0,
+     -45,
+     90,
+     45,
+     0,
+     -45,
+     90,
+     90,
+     -45,
+     0,
+     45
+    ],
+    "load_out_layup": [
+     45,
+     0,
+     -45,
+     90,
+     45,
+     0,
+     -45,
+     90
+    ]
    },
    {
     "length": 8,
     "load_in_thickness": 1.0,
-    "load_out_thickness": 1.5
+    "load_out_thickness": 1.5,
+    "load_in_layup": [
+     45,
+     0,
+     -45,
+     90,
+     45,
+     0,
+     -45,
+     90
+    ],
+    "load_out_layup": [
+     45,
+     0,
+     -45,
+     90,
+     45,
+     0,
+     -45,
+     90,
+     90,
+     -45,
+     0,
+     45
+    ]
    },
    {
     "length": 8,
     "load_in_thickness": 0.5,
-    "load_out_thickness": 2.0
+    "load_out_thickness": 2.0,
+    "load_in_layup": [
+     45,
+     0,
+     -45,
+     90
+    ]
    }
   ],
   "adhesives": [
@@ -1043,6 +1143,177 @@
        "shear": 35.0
       }
      ]
+    },
+    "plies": {
+     "criterion": "max_stress",
+     "f12_star": null,
+     "under": "load",
+     "steps": [
+      {
+       "step": 1,
+       "adherend": "load_in",
+       "end": "start",
+       "x": 0.0,
+       "force": 250.0,
+       "ply": 4,
+       "plies": 16,
+       "angle": 90.0,
+       "mode": "transverse tension",
+       "strength_ratio": 3.7656872850514467,
+       "load": 941.4218212628617,
+       "stress": [
+        -99.18828202313506,
+        17.009456814908884,
+        -1.835833732357427e-15
+       ]
+      },
+      {
+       "step": 1,
+       "adherend": "load_out",
+       "end": "end",
+       "x": 8.0,
+       "force": 72.1791481539248,
+       "ply": 4,
+       "plies": 4,
+       "angle": 90.0,
+       "mode": "transverse tension",
+       "strength_ratio": 3.260712564989143,
+       "load": 815.1781412472858,
+       "stress": [
+        -114.54921125249822,
+        19.6436496553775,
+        -2.157037130568143e-15
+       ]
+      },
+      {
+       "step": 2,
+       "adherend": "load_in",
+       "end": "start",
+       "x": 8.0,
+       "force": 177.82085184607521,
+       "ply": 4,
+       "plies": 12,
+       "angle": 90.0,
+       "mode": "transverse tension",
+       "strength_ratio": 3.9706612504495804,
+       "load": 992.6653126123952,
+       "stress": [
+        -94.06797228001399,
+        16.13139253475267,
+        -1.741064096722973e-15
+       ]
+      },
+      {
+       "step": 2,
+       "adherend": "load_out",
+       "end": "end",
+       "x": 16.0,
+       "force": 125.00000000000001,
+       "ply": 4,
+       "plies": 8,
+       "angle": 90.0,
+       "mode": "transverse tension",
+       "strength_ratio": 3.7656872850514485,
+       "load": 941.4218212628621,
+       "stress": [
+        -99.18828202313503,
+        17.009456814908877,
+        -1.8518072216939318e-15
+       ]
+      },
+      {
+       "step": 3,
+       "adherend": "load_in",
+       "end": "start",
+       "x": 16.0,
+       "force": 124.99999999999999,
+       "ply": 4,
+       "plies": 8,
+       "angle": 90.0,
+       "mode": "transverse tension",
+       "strength_ratio": 3.765687285051449,
+       "load": 941.4218212628622,
+       "stress": [
+        -99.18828202313503,
+        17.009456814908873,
+        -1.8518072216939318e-15
+       ]
+      },
+      {
+       "step": 3,
+       "adherend": "load_out",
+       "end": "end",
+       "x": 24.0,
+       "force": 177.82085184607521,
+       "ply": 4,
+       "plies": 12,
+       "angle": 90.0,
+       "mode": "transverse tension",
+       "strength_ratio": 3.9706612504495804,
+       "load": 992.6653126123952,
+       "stress": [
+        -94.06797228001399,
+        16.13139253475267,
+        -1.741064096722973e-15
+       ]
+      },
+      {
+       "step": 4,
+       "adherend": "load_in",
+       "end": "start",
+       "x": 24.0,
+       "force": 72.17914815392479,
+       "ply": 4,
+       "plies": 4,
+       "angle": 90.0,
+       "mode": "transverse tension",
+       "strength_ratio": 3.2607125649891437,
+       "load": 815.1781412472859,
+       "stress": [
+        -114.54921125249821,
+        19.643649655377494,
+        -2.157037130568142e-15
+       ]
+      },
+      {
+       "step": 4,
+       "adherend": "load_out",
+       "end": "end",
+       "x": 32.0,
+       "force": 250.0,
+       "ply": 4,
+       "plies": 16,
+       "angle": 90.0,
+       "mode": "transverse tension",
+       "strength_ratio": 3.7656872850514467,
+       "load": 941.4218212628617,
+       "stress": [
+        -99.18828202313506,
+        17.009456814908884,
+        -1.835833732357427e-15
+       ]
+      }
+     ],
+     "first": {
+      "step": 1,
+      "adherend": "load_out",
+      "end": "end",
+      "x": 8.0,
+      "force": 72.1791481539248,
+      "ply": 4,
+      "plies": 4,
+      "angle": 90.0,
+      "mode": "transverse tension",
+      "strength_ratio": 3.260712564989143,
+      "load": 815.1781412472858,
+      "stress": [
+       -114.54921125249822,
+       19.6436496553775,
+       -2.157037130568143e-15
+      ],
+      "name": "right laminate",
+      "material": "IM7 / 8552"
+     }
     }
    }
   ]

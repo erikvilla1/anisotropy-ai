@@ -3,7 +3,7 @@
  * holds is answered from the engine's answer by the page's own patterns, model or not. With no model, a sentence the patterns do not read
  * is said plainly, with what to do instead. Every number is the engine's (ADR-0001): this file words the report and computes nothing. */
 import { shown, unitText } from "./repair";
-import { adhesiveLine, adhesiveName, adherendName, jointHeadline, JOINT_IS, JOINT_LEAVES_OUT, NOT_A_STRENGTH, peakPlace, type JointPlace,
+import { adhesiveLine, adhesiveName, adherendName, CRITERION_WORDS, jointHeadline, JOINT_IS, JOINT_LEAVES_OUT, NOT_A_STRENGTH, peakPlace, PLY_CHECK_IS, plyPlace, type JointPlace,
   type JointPlaceAnswer, type JointReport, type JointState } from "./joint";
 
 /** Who answers (amendment 4 adds `joint-place`: a question at a place the stations do not hold, asked of the engine at that place). */
@@ -12,10 +12,12 @@ export type JointRoute = (typeof JOINT_ROUTES)[number];
 /** What a question of the result asks: where the shear stress is largest, the elastic limit load, each adherend's force at the steps'
  * ends, the load each step passes, the shear stress at every station, the values at a place named in words, what the calculation
  * leaves out, or the answer whole. */
-export type JointQuestion = "peak" | "limit" | "forces" | "steps" | "stations" | "place" | "outside" | "whole";
+export type JointQuestion = "peak" | "limit" | "forces" | "steps" | "stations" | "place" | "outside" | "whole" | "ply";
 export type JointAsk = { route: JointRoute; text: string; asks?: JointQuestion };
 export type JointSaid = { kind: "answer" | "help" | "opened"; heading: string; lines: string[]; asks?: JointQuestion };
 
+/** A question of the adherends' plies (amendment 6): which ply fails first, what fails first, a criterion or its value. */
+const PLY = /\b(?:which|whcih|wich|what|first)\s+ply\b|\bply\b[^?]*\b(?:fail|break|crack)|\bplies\b[^?]*\b(?:fail|strength|checked|stress)|\b(?:what|where|which)\b[^?]*\bfails?\s+first\b|\bfirst\s+ply\s+failure\b|\btsai[\s-]*(?:wu|hill)\b|\bcriteri(?:on|a)\b|\bstrength\s+ratio\b/i;
 const PEAK = /\b(?:peak|largest|highest|maximum|max|biggest|greatest)\b.*\b(?:shear|stress|tau)\b|\b(?:shear|stress|tau)\b.*\b(?:peak|largest|highest|maximum|max)\b|\bwhere\b.*\b(?:shear|stress|tau)\b/i;
 const LIMIT = /\belastic\b|\blimit\s+load\b|\bhow\s+much\s+(?:load|force)\b|\bwhat\s+load\b/i;
 /** What the calculation leaves out (ADR-0184): asked of, it is said plainly, never answered from the shear-lag model. */
@@ -69,7 +71,7 @@ function asksAtPlace(text: string): boolean {
 }
 
 const YES_NO = /^(?:is|are|does|do|will|would|can|could|has|have)\b/i;
-const QUESTION = /\?\s*$|^(?:what|where|which|how|is|does|do|can|tell|show|give)\b/i;
+const QUESTION = /\?\s*$|^(?:what|where|which|whcih|wich|how|is|does|do|can|tell|show|give)\b/i;
 /** A sentence that states a value or asks for a change: a number, or a word that changes the joint. */
 const STATES = /\d|\b(?:make|change|set|add|remove|use|thicker|thinner|longer|shorter|stiffer|softer|another|instead|steps?)\b/i;
 
@@ -77,6 +79,7 @@ const STATES = /\d|\b(?:make|change|set|add|remove|use|thicker|thinner|longer|sh
 export function jointQuestion(text: string): JointQuestion | undefined {
   if (OUTSIDE.test(text)) return "outside";
   if (asksAtPlace(text)) return "place";
+  if (PLY.test(text)) return "ply";
   if (STEPS.test(text)) return "steps"; // before the limit's "how much load"
   if (PEAK.test(text)) return "peak";
   if (LIMIT.test(text)) return "limit";
@@ -161,6 +164,47 @@ export function withPlaceAsked<T extends { stations?: { divisions?: number; at?:
   return place ? { ...joint, stations: { ...(joint.stations ?? {}), at: [place] } } : null;
 }
 
+
+
+/** "Which ply fails first?" (amendment 6): the engine's first ply of the adherends, where, by which criterion, its strength ratio and the
+ * load it reaches its strength at, a ply tied with it, and the adhesive's elastic limit beside it. Every number is the engine's. */
+export function jointPlyAnswer(report: JointReport, question = ""): JointSaid {
+  const a = report.adhesives[0];
+  const check = a.plies ?? null;
+  if (!check) {
+    return { kind: "help", heading: "No ply is checked: the adherends are stated by their modulus", asks: "ply",
+      lines: ["State an adherend's layup and its ply material under Adherends: each step's plies are then checked at both its ends."] };
+  }
+  const first = check.first;
+  if (!first) return { kind: "answer", heading: "No ply is loaded", asks: "ply", lines: ["Neither adherend carries a force at a step's end."] };
+  const F = force(report), S = stress(report), L = unitText(report.units.length);
+  const criterion = CRITERION_WORDS[check.criterion] ?? check.criterion;
+  const full = `${capital(plyPlace(first, report))} fails first, at ${shown(first.load)} ${F}`;
+  // a criterion named that is not the check's is said so first, with where it is chosen (criterion 1)
+  const named = /\btsai[\s-]*wu\b/i.test(question) ? "tsai_wu" : /\btsai[\s-]*hill\b/i.test(question) ? "tsai_hill" : /\bmax(?:imum)?\s+strain\b/i.test(question) ? "max_strain" : null;
+  const other = named && named !== check.criterion ? named : null;
+  const heading = other ? `Not by ${CRITERION_WORDS[other]}: the plies are checked by ${criterion}`
+    : full.length <= 64 ? full : `${capital(plyPlace(first, report))}, at ${shown(first.load)} ${F}`;
+  const scale = Math.max(...first.stress.map(Math.abs));
+  const clean = (v: number) => (Math.abs(v) < 1e-9 * scale ? 0 : v);
+  const under = check.under === "load" ? `strength ratio ${shown(first.strength_ratio)} on the ${shown(Math.abs(a.at_load?.load ?? 0))} ${F} stated`
+    : "the load it reaches its strength at, worked on one unit of load as no load is stated";
+  const tied = check.steps.filter((r) => r !== first && !(r.step === first.step && r.adherend === first.adherend)
+    && Math.abs(r.strength_ratio - first.strength_ratio) <= 1e-9 * first.strength_ratio);
+  const limit = a.elastic_limit_load;
+  const lines = [
+    ...(other ? [`${full}. Choose ${CRITERION_WORDS[other]} under Check in the model tree to check them by it${other === "tsai_wu" ? ", with its interaction term f12*" : ""}.`] : []),
+    `In step ${first.step}, at its ${first.end} (${shown(first.x)} ${L}), where it carries ${shown(Math.abs(first.force))} ${F}: ${first.mode ?? "its strength"} by ${criterion}; ${under}.`,
+    `Its three stresses there: ${shown(clean(first.stress[0]))} along the fibres, ${shown(clean(first.stress[1]))} across them and ${shown(clean(first.stress[2]))} in-plane shear, in ${S}; ply ${first.ply} of the step's ${first.plies}, bottom face first.`,
+    ...(tied.length ? [`Tied with ${tied.map((r) => `${plyPlace(r, report)} in step ${r.step}`).join(" and ")}.`] : []),
+    ...(limit !== null ? [Math.abs(limit) < first.load ? `Before it, the adhesive reaches its elastic limit, at ${shown(Math.abs(limit))} ${F}.`
+      : `The adhesive reaches its elastic limit after it, at ${shown(Math.abs(limit))} ${F}.`] : []),
+    ...(report.adhesives.length > 1 ? [`For ${adhesiveName(a, 0)}; each adhesive passes the load differently, so its first ply is its own.`] : []),
+    PLY_CHECK_IS,
+  ];
+  return { kind: "answer", heading, asks: "ply", lines };
+}
+
 /** A question of the result answered from the engine's answer (`asks`), or the answer whole. */
 export function jointAnswer(asks: JointQuestion | undefined, report: JointReport | null, question = ""): JointSaid {
   if (asks === "outside") return { kind: "answer", heading: "Not in this calculation", asks, lines: [JOINT_IS, "It leaves out:", ...JOINT_LEAVES_OUT] };
@@ -196,6 +240,7 @@ export function jointAnswer(asks: JointQuestion | undefined, report: JointReport
       : several ? "Each adhesive's elastic limit load" : `${shown(Math.abs(limits[0].elastic_limit_load!))} ${force(report)}, the elastic limit load`;
     return { kind: "answer", heading, asks, lines: [`${jointHeadline(report)}.`, ...each, NOT_A_STRENGTH] };
   }
+  if (asks === "ply") return jointPlyAnswer(report, question);
   if (asks === "place") return jointPlaceAnswer(report, question); // the engine's answer with the place asked for (`withPlaceAsked`)
   if (asks === "steps") {
     const found = stateOf(report, 0, AT_LIMIT.test(question));

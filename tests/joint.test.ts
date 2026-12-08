@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import {
-  adhesiveLine, boundaryName, EXAMPLE_JOINT, forcesTable, JOINT_LEAVES_OUT, jointHeadline, readKeptJoint, stepLoadsTable, valueAt, withAdhesiveAdded,
+  adhesiveLine, boundaryName, EXAMPLE_JOINT, firstPlyLine, forcesTable, hasPlies, layupAt, layupText, pliesTable, readLayup, JOINT_LEAVES_OUT, jointHeadline, readKeptJoint, stepLoadsTable, valueAt, withAdhesiveAdded,
   withAdhesiveRemoved, withStepAdded, withStepRemoved, withValue, type JointReport, type JointState,
 } from "../lib/joint";
 import { shown } from "../lib/repair";
@@ -110,4 +110,42 @@ test("every adhesive's forces at the steps' boundaries and each step's load are 
   // an adherend with no name is named by its role
   const unnamed = { ...one, adherends: { load_in: null, load_out: null } };
   assert.match(stepLoadsTable(unnamed, "load")!.caption, /^The load each step passes from the load-in adherend to the load-out adherend,/);
+});
+
+// The adherends' plies (ADR-0184 amendment 6): a layup as typed, kept as a list at its path, and the engine's ply check worded.
+test("a layup reads as typed: commas, slashes, ± and a mirrored half; anything else does not read", () => {
+  assert.deepEqual(readLayup("0, 45, -45, 90"), [0, 45, -45, 90]);
+  assert.deepEqual(readLayup("[0/±45/90]s"), [0, 45, -45, 90, 90, -45, 45, 0]);
+  assert.deepEqual(readLayup("[0 / −45]"), [0, -45]);
+  assert.equal(readLayup("0, 45, 100"), null, "past 90 degrees");
+  assert.equal(readLayup("zero, ninety"), null);
+  assert.equal(readLayup("  "), null);
+  assert.equal(layupText([45, -45]), "45, −45");
+});
+
+test("a layup is set at its path as a list, the example kept as it was; an empty check leaves the table", () => {
+  const set = withValue(EXAMPLE_JOINT, "adherends.load_in.layup", [0, 90]);
+  assert.deepEqual(layupAt(set, "adherends.load_in.layup"), [0, 90]);
+  assert.equal(layupAt(EXAMPLE_JOINT, "adherends.load_in.layup")?.length, 16, "the example is never changed in place");
+  assert.ok(hasPlies(EXAMPLE_JOINT, "load_out"));
+  assert.deepEqual(layupAt(EXAMPLE_JOINT, "steps.1.load_in_layup"), [45, 0, -45, 90, 45, 0, -45, 90, 90, -45, 0, 45]);
+  const checked = withValue(EXAMPLE_JOINT, "check.criterion", "tsai_wu");
+  assert.deepEqual(checked.check, { criterion: "tsai_wu" });
+  assert.equal(withValue(checked, "check.criterion", undefined).check, undefined, "an empty check leaves the table");
+});
+
+test("the first ply is worded from the engine's check: its place, load, step end, mode and criterion, and each step listed", () => {
+  const report = answered("example-answer");
+  assert.equal(firstPlyLine(report), "First ply to fail: ply 4 (90°) of the right laminate, at 815.2 N/mm, at the end of step 1 (8 mm): transverse tension by maximum stress");
+  const table = pliesTable(report)!;
+  assert.equal(table.caption, "Each step's plies, checked at both its ends by maximum stress, under the load stated: the ply nearest its strength in each adherend, with the load it reaches it at.");
+  assert.equal(table.rows.length, 8);
+  assert.deepEqual(table.rows[0], ["1", "start, 0", "left laminate", "250", "4 of 16 (90°)", "transverse tension", "3.766", "941.4"]);
+  // with no load, the ratio is on one unit of load and is left out: the load it fails at says it
+  const unloaded = pliesTable(answered("example-limit"))!;
+  assert.ok(!unloaded.head.includes("Strength ratio"));
+  assert.equal(unloaded.rows[1].at(-1), "815.2");
+  const bare = { ...report, adhesives: report.adhesives.map((a) => ({ ...a, plies: null })) };
+  assert.equal(firstPlyLine(bare), null);
+  assert.equal(pliesTable(bare), null);
 });

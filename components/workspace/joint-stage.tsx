@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { CATEGORICAL } from "@/lib/studio-colors";
 import {
-  adherendName, adhesiveLine, adhesiveName, forcesTable, JOINT_IS, JOINT_LEAVES_OUT, jointHeadline, NOT_A_STRENGTH, stateOf, stepLoadsTable,
+  adherendName, adhesiveLine, adhesiveName, firstPlyLine, forcesTable, JOINT_IS, JOINT_LEAVES_OUT, jointHeadline, NOT_A_STRENGTH, PLY_CHECK_IS, pliesOf, pliesTable, plyPlace, stateOf, stepLoadsTable,
   type JointAnswer, type JointBasis, type JointReport, type JointState, type JointTable, type JointTableShown,
 } from "@/lib/joint";
 import { shown, unitText } from "@/lib/repair";
@@ -56,7 +56,27 @@ function JointDrawing({ joint, report }: { joint: JointTable; report: JointRepor
       <text x={WIDTH - RIGHT} y={14} textAnchor="end" className="wing-label wing-label-small">{adherendName(report, "load_out")}: the load leaves through it →</text>
       <text x={LEFT} y={height - 20} className="wing-label wing-label-small">← {adherendName(report, "load_in")}: the load comes in through it</text>
       <text x={LEFT - 8} y={middle + 4} textAnchor="end" className="wing-label wing-label-small">bondline</text>
+      <FirstPly report={report} at={X} y={(side) => {
+        const part = parts[Math.min(Math.max((pliesOf(report)?.first?.step ?? 1) - 1, 0), parts.length - 1)];
+        return side === "load_out" ? middle - 1 - part.outT / 2 : middle + 1 + part.inT / 2;
+      }} right={X(total)} />
     </svg>
+  );
+}
+
+/** The first ply to reach its strength, marked where it is on the side view (amendment 6): a ring on its adherend at its step's end, named
+ * beside it. Nothing when no ply is checked. */
+function FirstPly({ report, at, y, right }: { report: JointReport; at: (x: number) => number; y: (side: "load_in" | "load_out") => number; right: number }) {
+  const first = pliesOf(report)?.first;
+  if (!first) return null;
+  const cx = at(first.x), cy = y(first.adherend);
+  const label = `Fails first: ${plyPlace(first, report).replace(/ of .*$/, "")}`;
+  const flip = cx > right - 150;
+  return (
+    <g className="joint-first-ply" data-testid="joint-first-ply" data-step={first.step} data-adherend={first.adherend} data-ply={first.ply}>
+      <circle cx={cx} cy={cy} r={7} />
+      <text x={flip ? cx - 11 : cx + 11} y={cy + 4} textAnchor={flip ? "end" : "start"} className="wing-label wing-label-small">{label}</text>
+    </g>
   );
 }
 
@@ -224,6 +244,7 @@ function Answer({ answer, stale, problem }: { answer: JointAnswer; stale: boolea
           {report.adhesives.map((a, i) => (
             <p key={i} className="cv-answer-note" data-testid="joint-adhesive-line">{report.adhesives.length > 1 ? `${adhesiveName(a, i)}: ` : ""}{adhesiveLine(a, report)}.</p>
           ))}
+          {firstPlyLine(report) ? <p className="cv-answer-note" data-testid="joint-first-ply-line">{firstPlyLine(report)}.</p> : null}
           {limits ? <p className="cv-answer-note" data-testid="joint-not-strength">{NOT_A_STRENGTH}</p> : null}
           <div className="cv-answer-actions">
             {slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null}
@@ -244,6 +265,13 @@ function Answer({ answer, stale, problem }: { answer: JointAnswer; stale: boolea
           <h3>Forces at the steps&apos; boundaries</h3>
           <ShownTable table={forcesTable(report, basis)} testId="joint-forces" />
         </section>
+        {pliesTable(report) ? (
+          <section className="studio-panel">
+            <h3>The plies of each step</h3>
+            <ShownTable table={pliesTable(report)} testId="joint-plies" />
+            <p className="studio-hint">{PLY_CHECK_IS}</p>
+          </section>
+        ) : null}
         {stepLoadsTable(report, basis) ? (
           <section className="studio-panel">
             <h3>The load each step passes</h3>

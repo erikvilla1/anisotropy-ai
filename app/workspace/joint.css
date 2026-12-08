@@ -18,3 +18,7 @@
 .studio-table.joint-fit thead th { white-space: normal; vertical-align: bottom; }
 .studio-table.joint-fit thead th[scope="colgroup"] { text-align: left; border-bottom: 1px solid #424242; }
 .studio-table.joint-fit td { white-space: nowrap; }
+
+/* The first ply to reach its strength, marked on the side view (ADR-0184 amendment 6), in the colour a peak row takes. */
+.joint-svg .joint-first-ply circle { fill: rgba(217, 89, 38, 0.25); stroke: #d95926; stroke-width: 2; }
+.joint-svg .joint-first-ply text { fill: #f0a07c; }

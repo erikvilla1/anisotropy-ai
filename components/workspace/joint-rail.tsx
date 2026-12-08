@@ -2,7 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Minus, Plus } from "lucide-react";
-import { JOINT_UNIT_LABELS, JOINT_UNIT_WORDS, JOINT_UNITS, MAX_ADHESIVES, MAX_DIVISIONS, MAX_STEPS, valueAt, type JointUnits, type JointValue } from "@/lib/joint";
+import {
+  CRITERION_WORDS, hasPlies, JOINT_CRITERIA, JOINT_UNIT_LABELS, JOINT_UNIT_WORDS, JOINT_UNITS, layupAt, layupText, MAX_ADHESIVES, MAX_DIVISIONS, MAX_STEPS,
+  readLayup, valueAt, type JointCriterion, type JointUnits, type JointValue,
+} from "@/lib/joint";
+import { libraryOptions } from "@/lib/material-library-options";
 import { readNumber } from "@/lib/wing";
 import { StepPanel } from "./panels/step-panel";
 import { useJoint } from "./joint-context";
@@ -65,6 +69,85 @@ function JointName({ path, label }: { path: string; label: string }) {
   );
 }
 
+/** A layup typed as its angles, bottom face first (ADR-0184 amendment 6): written to the table as soon as it reads; emptied, it leaves the
+ * table. */
+function JointLayup({ path, label, hint, optional = true }: { path: string; label: string; hint?: string; optional?: boolean }) {
+  const { joint, revision, setValue } = useJoint();
+  const [text, setText] = useState(layupText(layupAt(joint, path)));
+  const [bad, setBad] = useState("");
+  const shownRevision = useRef(revision);
+  useEffect(() => {
+    if (shownRevision.current === revision) return;
+    shownRevision.current = revision;
+    setText(layupText(layupAt(joint, path))); setBad("");
+  }, [revision, joint, path]);
+  const id = idOf(path);
+  function typed(next: string) {
+    setText(next);
+    if (!next.trim()) { setBad(""); setValue(path, undefined); return; }
+    const read = readLayup(next);
+    if (!read) { setBad("Angles from −90 to 90, e.g. 0, 45, −45, 90 or [0/±45/90]s."); return; }
+    setBad("");
+    setValue(path, read);
+  }
+  return (
+    <div className="studio-field wing-field">
+      <label htmlFor={id}>{label}{optional ? <small> optional</small> : null}</label>
+      <input id={id} type="text" autoComplete="off" value={text} onChange={(e) => typed(e.target.value)} aria-invalid={bad ? true : undefined} data-testid={id} />
+      {bad ? <span className="studio-hint wing-bad" role="alert">{bad}</span> : hint ? <span className="studio-hint">{hint}</span> : null}
+    </div>
+  );
+}
+
+/** An adherend's plies (amendment 6): its layup and its ply material from the library, with a ply thickness of its own if wanted. A ply
+ * typed in full (from a file) is kept and named so. */
+function AdherendPlies({ side }: { side: "load_in" | "load_out" }) {
+  const { joint, setValue } = useJoint();
+  const held = joint.adherends[side] ?? {};
+  const id = idOf(`adherends.${side}.library`);
+  const chosen = held.library ? `${held.library}::${held.dataset ?? libraryOptions.find((o) => o.materialId === held.library)?.datasetId ?? ""}` : "";
+  const typed = held.E1 !== undefined && !held.library;
+  function pick(value: string) {
+    const option = libraryOptions.find((o) => o.value === value);
+    setValue(`adherends.${side}.library`, option?.materialId);
+    setValue(`adherends.${side}.dataset`, option?.datasetId);
+  }
+  return (
+    <details className="joint-own-moduli" open={hasPlies(joint, side) || undefined} data-testid={`joint-${side}-plies`}>
+      <summary>Plies, to check each ply</summary>
+      <JointLayup path={`adherends.${side}.layup`} label="Layup, the whole adherend" hint="Degrees from the load, bottom face first. A step that holds fewer plies says which under Steps." />
+      {typed ? <p className="studio-hint">Ply material typed in the joint&apos;s file.</p> : (
+        <div className="studio-field wing-field">
+          <label htmlFor={id}>Ply material</label>
+          <select id={id} value={chosen} onChange={(e) => pick(e.target.value)} data-testid={id}>
+            <option value="">Choose one</option>
+            {libraryOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+        </div>
+      )}
+      <Grid fields={[{ path: `adherends.${side}.ply_thickness`, label: "Ply thickness", unit: "length", optional: true, hint: "Left empty: the material's own." }]} />
+    </details>
+  );
+}
+
+/** How the plies are checked (amendment 6): the criterion, and f12* for Tsai-Wu. */
+function Check() {
+  const { joint, setValue } = useJoint();
+  const criterion = (joint.check?.criterion ?? "max_stress") as JointCriterion;
+  return (
+    <>
+      <div className="studio-field wing-field">
+        <label htmlFor="joint-check-criterion">Failure criterion</label>
+        <select id="joint-check-criterion" value={criterion} data-testid="joint-check-criterion"
+          onChange={(e) => setValue("check.criterion", e.target.value === "max_stress" ? undefined : e.target.value)}>
+          {JOINT_CRITERIA.map((c) => <option key={c} value={c}>{CRITERION_WORDS[c].charAt(0).toUpperCase() + CRITERION_WORDS[c].slice(1)}</option>)}
+        </select>
+      </div>
+      {criterion === "tsai_wu" ? <Grid fields={[{ path: "check.f12_star", label: "Interaction term f12*", hint: "Tsai-Wu needs it, measured or assumed." }]} /> : null}
+    </>
+  );
+}
+
 const Grid = ({ fields }: { fields: readonly Field[] }) => <div className="wing-grid">{fields.map((f) => <JointNumber key={f.path} field={f} />)}</div>;
 
 function Steps() {
@@ -80,6 +163,13 @@ function Steps() {
             { path: `steps.${k}.load_in_thickness`, label: "Load-in adherend's thickness", unit: "length" },
             { path: `steps.${k}.load_out_thickness`, label: "Load-out adherend's thickness", unit: "length" },
           ]} />
+          {hasPlies(joint, "load_in") || hasPlies(joint, "load_out") ? (
+            <details className="joint-own-moduli" open={joint.steps[k].load_in_layup || joint.steps[k].load_out_layup ? true : undefined}>
+              <summary>Plies it holds</summary>
+              {hasPlies(joint, "load_in") ? <JointLayup path={`steps.${k}.load_in_layup`} label="Load-in adherend's plies here" hint="Left empty: the whole layup." /> : null}
+              {hasPlies(joint, "load_out") ? <JointLayup path={`steps.${k}.load_out_layup`} label="Load-out adherend's plies here" hint="Left empty: the whole layup." /> : null}
+            </details>
+          ) : null}
           <details className="joint-own-moduli">
             <summary>Moduli of its own</summary>
             <Grid fields={[
@@ -144,17 +234,22 @@ export function JointRail() {
         <p className="studio-hint">The values stay as typed: changing the units reads them in the new ones.</p>
         <button type="button" className="studio-text-button" onClick={restart} data-testid="joint-restart">Start again from the example</button>
       </StepPanel>
-      <StepPanel id="joint-adherends" step={2} title="Adherends" note={`${textOf(valueAt(joint, "adherends.load_in.modulus"))} · ${textOf(valueAt(joint, "adherends.load_out.modulus"))} ${units.modulus}`}>
+      <StepPanel id="joint-adherends" step={2} title="Adherends" note={(["load_in", "load_out"] as const).map((side) => (hasPlies(joint, side) ? `${layupAt(joint, `adherends.${side}.layup`)?.length} plies`
+          : `${textOf(valueAt(joint, `adherends.${side}.modulus`))} ${units.modulus}`)).join(" · ")}>
         <p className="studio-hint">The load comes in through one adherend and leaves through the other. A modulus is along the load: a metal&apos;s Young&apos;s modulus, or a laminate&apos;s in-plane modulus as a whole.</p>
         <fieldset className="ws-question">
           <legend>Load in</legend>
           <JointName path="adherends.load_in.name" label="Name" />
-          <Grid fields={[{ path: "adherends.load_in.modulus", label: "Modulus", unit: "modulus" }]} />
+          <Grid fields={[{ path: "adherends.load_in.modulus", label: "Modulus", unit: "modulus", optional: hasPlies(joint, "load_in"),
+            hint: hasPlies(joint, "load_in") ? "Left empty: each step's from its plies." : undefined }]} />
+          <AdherendPlies side="load_in" />
         </fieldset>
         <fieldset className="ws-question">
           <legend>Load out</legend>
           <JointName path="adherends.load_out.name" label="Name" />
-          <Grid fields={[{ path: "adherends.load_out.modulus", label: "Modulus", unit: "modulus" }]} />
+          <Grid fields={[{ path: "adherends.load_out.modulus", label: "Modulus", unit: "modulus", optional: hasPlies(joint, "load_out"),
+            hint: hasPlies(joint, "load_out") ? "Left empty: each step's from its plies." : undefined }]} />
+          <AdherendPlies side="load_out" />
         </fieldset>
       </StepPanel>
       <StepPanel id="joint-steps" step={3} title="Steps" note={`${joint.steps.length} step${joint.steps.length === 1 ? "" : "s"}`}>
@@ -167,7 +262,13 @@ export function JointRail() {
         <Grid fields={[{ path: "applied.load", label: "Load per unit width", unit: "load", optional: true,
           hint: "Tension positive. Left empty, each adhesive is answered at its own elastic limit load." }]} />
       </StepPanel>
-      <StepPanel id="joint-stations" step={6} title="Places reported" open={false} note={divisions !== undefined ? `${textOf(divisions)} a step` : "Steps' ends"}>
+      {hasPlies(joint, "load_in") || hasPlies(joint, "load_out") ? (
+        <StepPanel id="joint-check" step={6} title="Check" note={CRITERION_WORDS[(joint.check?.criterion ?? "max_stress") as JointCriterion]}>
+          <p className="studio-hint">Each step&apos;s plies are checked at both its ends under the adherend&apos;s force there, held flat.</p>
+          <Check />
+        </StepPanel>
+      ) : null}
+      <StepPanel id="joint-stations" step={hasPlies(joint, "load_in") || hasPlies(joint, "load_out") ? 7 : 6} title="Places reported" open={false} note={divisions !== undefined ? `${textOf(divisions)} a step` : "Steps' ends"}>
         <Grid fields={[{ path: "stations.divisions", label: "Equal parts of each step", whole: true, optional: true,
           hint: `The shear stress is reported at both ends of every step and where these parts meet, up to ${MAX_DIVISIONS}. Left empty: the steps' ends.` }]} />
       </StepPanel>

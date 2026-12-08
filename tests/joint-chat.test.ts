@@ -113,3 +113,36 @@ test("each step's load is the engine's, the most named with a tie kept, and the 
   assert.match(jointAnswer("steps", LIMIT.report, "how much load does each step pass?").heading, /^The load each step passes, at its elastic limit, 386\.1 N\/mm$/);
 });
 
+
+// The adherends' plies (ADR-0184 amendment 6): "which ply fails first?" is the page's, answered from the engine's ply check.
+test("which ply fails first is read in plain words, typos and another program's words, model or not", () => {
+  for (const reads of [true, false]) {
+    for (const ask of ["which ply fails first in the joint?", "whcih ply breaks first", "what is the tsai-wu in the adherends?", "first ply failure load?"]) {
+      assert.deepEqual([ask, routeJointAsk(ask, reads).route, routeJointAsk(ask, reads).asks], [ask, "joint-answer", "ply"]);
+    }
+  }
+  assert.equal(jointQuestion("where is the shear stress highest?"), "peak", "the adhesive's peak stays the adhesive's");
+});
+
+test("the first ply is named with its load, where, by which criterion, its stresses, a ply tied with it and the adhesive's limit beside it", () => {
+  const said = jointAnswer("ply", EXAMPLE.report, "which ply fails first?");
+  assert.equal(said.heading, "Ply 4 (90°) of the right laminate fails first, at 815.2 N/mm");
+  const text = said.lines.join("\n");
+  assert.match(text, /In step 1, at its end \(8 mm\), where it carries 72\.18 N\/mm: transverse tension by maximum stress; strength ratio 3\.261 on the 250 N\/mm stated\./);
+  assert.match(text, /across them/);
+  assert.match(text, /Tied with ply 4 \(90°\) of the left laminate in step 4\./);
+  assert.match(text, /Before it, the adhesive reaches its elastic limit, at 386\.1 N\/mm\./);
+  assert.match(text, /held flat/);
+  // with no load, the load it fails at is worked on one unit of load
+  assert.match(jointAnswer("ply", LIMIT.report, "which ply fails first?").lines.join("\n"), /one unit of load/);
+});
+
+test("a criterion named that is not the check's is said so first, with where it is chosen; no ply check says how to state one", () => {
+  const said = jointAnswer("ply", EXAMPLE.report, "what is the tsai-wu in the plies?");
+  assert.equal(said.heading, "Not by Tsai-Wu: the plies are checked by maximum stress");
+  assert.match(said.lines[0], /Choose Tsai-Wu under Check in the model tree to check them by it, with its interaction term f12\*\./);
+  const bare = { ...EXAMPLE.report, adhesives: EXAMPLE.report.adhesives.map((a) => ({ ...a, plies: null })) };
+  const none = jointAnswer("ply", bare, "which ply fails first?");
+  assert.equal(none.kind, "help");
+  assert.equal(none.heading, "No ply is checked: the adherends are stated by their modulus");
+});

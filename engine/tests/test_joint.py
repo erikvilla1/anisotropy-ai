@@ -325,3 +325,140 @@ def test_what_a_description_stated_is_said_in_the_tables_units():
     assert described_words(table, entries) == [
         "the load 3000 lb/in (525.381 N/mm)", "the load-out adherend: 55 GPa (55000 MPa)", "the load-in adherend: 70000 MPa, plies 0.008 in (0.2032 mm) thick",
         "2 steps", "step 1: load-in 0.6096 mm (3 plies)"]
+
+
+# ----------------------------------------------------------------------------------------------- the adherends' plies (amendment 6)
+
+# A typed ply of our own, so the check below is worked from values written here: E1, E2, G12 in MPa, nu12, and its strengths.
+PLY = {"E1": 140000, "E2": 9000, "G12": 4500, "nu12": 0.3, "ply_thickness": 0.25, "F1t": 2000, "F1c": 1200, "F2t": 50, "F2c": 200, "F6": 80}
+
+
+def plied(**changed) -> dict:
+    """The joint above with its carbon adherend stated by its plies: 12, 8 and 4 plies over the three steps, the plies dropped
+    from the top."""
+    whole = [0, 45, -45, 90, 0, 0, 0, 0, 90, -45, 45, 0]
+    data = joint(adherends={"load_in": {"name": "carbon laminate", **PLY, "layup": whole}, "load_out": {"name": "aluminium strap", "modulus": 70000}},
+                 steps=[{"length": 10, "load_in_thickness": 3.0, "load_out_thickness": 0.5},
+                        {"length": 15, "load_in_thickness": 2.0, "load_out_thickness": 1.5, "load_in_layup": whole[:8]},
+                        {"length": 20, "load_in_thickness": 1.0, "load_out_thickness": 2.5, "load_in_layup": whole[:4]}])
+    data.update(changed)
+    return data
+
+
+def _flat_ply_stresses(angles: list[float], force_n_per_mm: float) -> list[list[float]]:
+    """Classical laminate theory written here, not the engine's: each ply's [s1, s2, t12] in MPa under N_x, held flat."""
+    E1, E2, G12, nu12, t = PLY["E1"], PLY["E2"], PLY["G12"], PLY["nu12"], PLY["ply_thickness"]
+    nu21 = nu12 * E2 / E1
+    d = 1 - nu12 * nu21
+    Q11, Q22, Q12, Q66 = E1 / d, E2 / d, nu12 * E2 / d, G12
+
+    def qbar(theta):
+        c, s = math.cos(math.radians(theta)), math.sin(math.radians(theta))
+        return [[Q11 * c**4 + 2 * (Q12 + 2 * Q66) * s**2 * c**2 + Q22 * s**4, (Q11 + Q22 - 4 * Q66) * s**2 * c**2 + Q12 * (s**4 + c**4),
+                 (Q11 - Q12 - 2 * Q66) * s * c**3 + (Q12 - Q22 + 2 * Q66) * s**3 * c],
+                [(Q11 + Q22 - 4 * Q66) * s**2 * c**2 + Q12 * (s**4 + c**4), Q11 * s**4 + 2 * (Q12 + 2 * Q66) * s**2 * c**2 + Q22 * c**4,
+                 (Q11 - Q12 - 2 * Q66) * s**3 * c + (Q12 - Q22 + 2 * Q66) * s * c**3],
+                [(Q11 - Q12 - 2 * Q66) * s * c**3 + (Q12 - Q22 + 2 * Q66) * s**3 * c, (Q11 - Q12 - 2 * Q66) * s**3 * c + (Q12 - Q22 + 2 * Q66) * s * c**3,
+                 (Q11 + Q22 - 2 * Q12 - 2 * Q66) * s**2 * c**2 + Q66 * (s**4 + c**4)]]
+
+    A = [[sum(qbar(a)[i][j] * t for a in angles) for j in range(3)] for i in range(3)]
+    # solve A e = [N, 0, 0] by Cramer's rule
+    def det(m):
+        return (m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+                + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]))
+    D = det(A)
+    rhs = [force_n_per_mm, 0, 0]
+    e = [det([[rhs[r] if c == k else A[r][c] for c in range(3)] for r in range(3)]) / D for k in range(3)]
+    out = []
+    for a in angles:
+        q = qbar(a)
+        sx, sy, txy = (sum(q[i][j] * e[j] for j in range(3)) for i in range(3))
+        c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
+        out.append([sx * c * c + sy * s * s + 2 * txy * s * c, sx * s * s + sy * c * c - 2 * txy * s * c, (sy - sx) * s * c + txy * (c * c - s * s)])
+    return out
+
+
+def test_each_steps_plies_are_checked_and_the_first_ply_to_fail_is_named_with_its_load():
+    report = joint_report(joint_from_dict(plied()))
+    check = report["adhesives"][0]["plies"]
+    assert check["criterion"] == "max_stress" and check["under"] == "load"
+    shown = {row["step"]: row for row in check["steps"]}
+    assert set(shown) == {1, 2, 3} and all(row["adherend"] == "load_in" for row in check["steps"])
+    state = report["adhesives"][0]["at_load"]
+    for row in check["steps"]:
+        # the adherend's force at the end the check names, from the boundaries the joint reports
+        boundary = state["boundaries"][row["step"] - 1 if row["end"] == "start" else row["step"]] if row["end"] == "start" or row["step"] < 3 else None
+        if boundary is not None:
+            assert row["force"] == pytest.approx(boundary["load_in_force"], rel=1e-9)
+        angles = plied()["steps"][row["step"] - 1].get("load_in_layup", plied()["adherends"]["load_in"]["layup"])
+        stresses = _flat_ply_stresses(angles, row["force"])
+        assert row["stress"] == pytest.approx(stresses[row["ply"] - 1], rel=1e-6, abs=1e-9)
+        # maximum stress, worked here over every ply: the smallest of strength / stress
+        def ratio(s):
+            s1, s2, t12 = s
+            return min(PLY["F1t"] / s1 if s1 > 0 else PLY["F1c"] / -s1 if s1 < 0 else math.inf,
+                       PLY["F2t"] / s2 if s2 > 0 else PLY["F2c"] / -s2 if s2 < 0 else math.inf, PLY["F6"] / abs(t12) if t12 else math.inf)
+        assert row["strength_ratio"] == pytest.approx(min(ratio(s) for s in stresses), rel=1e-9)
+        assert row["load"] == pytest.approx(row["strength_ratio"] * 300, rel=1e-12)
+    first = check["first"]
+    assert first["strength_ratio"] == min(row["strength_ratio"] for row in check["steps"])
+    assert first["name"] == "carbon laminate" and first["material"] == "the typed ply"
+
+
+def test_with_no_load_the_check_gives_the_load_the_first_ply_fails_at():
+    data = plied()
+    data.pop("applied")
+    check = joint_report(joint_from_dict(data))["adhesives"][0]["plies"]
+    loaded = joint_report(joint_from_dict(plied()))["adhesives"][0]["plies"]
+    assert check["under"] == "unit"
+    assert check["first"]["load"] == pytest.approx(loaded["first"]["load"], rel=1e-9)
+
+
+def test_an_adherend_of_plies_needs_no_modulus_and_takes_each_steps_from_its_plies():
+    data = plied()
+    del data["adherends"]["load_in"]["name"]
+    report = joint_report(joint_from_dict(data))
+    assert report["adhesives"][0]["plies"]["first"]["name"] is None
+    # a quasi-isotropic modulus is worked out, not stated: the lap moves when the modulus does
+    stated = plied()
+    stated["adherends"]["load_in"]["modulus"] = 55000
+    assert joint_report(joint_from_dict(stated))["adhesives"][0]["at_load"]["peak_shear"]["value"] != pytest.approx(
+        report["adhesives"][0]["at_load"]["peak_shear"]["value"], rel=1e-6)
+
+
+def test_tsai_wu_is_checked_with_its_f12_and_refused_without():
+    data = plied(check={"criterion": "tsai_wu", "f12_star": -0.5})
+    assert joint_report(joint_from_dict(data))["adhesives"][0]["plies"]["criterion"] == "tsai_wu"
+    with pytest.raises(ValueError, match="Tsai-Wu needs an explicit f12_star"):
+        joint_from_dict(plied(check={"criterion": "tsai_wu"}))
+
+
+@pytest.mark.parametrize(("change", "words"), [
+    (lambda d: d["adherends"]["load_in"].pop("E1"), "The load-in adherend's ply material is missing: E1"),
+    (lambda d: d["adherends"]["load_in"].pop("layup"), "states a ply material: state its layup too"),
+    (lambda d: d["steps"][1].pop("load_in_layup"), r"Step 2's load-in thickness, 2 mm, is not its 12 plies' 3 mm: state the plies the step holds"),
+    (lambda d: d["adherends"]["load_in"].pop("F6"), "gives some strengths: give all of F1t, F1c, F2t, F2c, F6 or none"),
+    (lambda d: d["steps"][0].update(load_out_layup=[0]), "Step 1 states its load-out layup: state the load-out adherend's ply material and layup too"),
+    (lambda d: d.update(check={"criterion": "hashin"}), "The check's criterion must be one of"),
+    (lambda d: d["adherends"]["load_in"].update(layup=[0, 100]), "angles are from -90 to 90 degrees"),
+])
+def test_an_adherend_of_plies_that_cannot_be_read_is_refused_in_words(change, words):
+    data = plied()
+    change(data)
+    with pytest.raises(ValueError, match=words):
+        joint_from_dict(data)
+
+
+def test_a_joint_of_moduli_has_no_ply_check_and_a_check_without_plies_is_refused():
+    assert joint_report(joint_from_dict(joint()))["adhesives"][0]["plies"] is None
+    with pytest.raises(ValueError, match="The check needs an adherend of plies"):
+        joint_from_dict(joint(check={"criterion": "max_stress"}))
+
+
+def test_a_library_ply_brings_its_strengths_and_its_thickness():
+    data = plied()
+    t = 0.183
+    data["adherends"]["load_in"] = {"library": "im7-8552", "layup": [0, 45, -45, 90, 90, -45, 45, 0]}
+    data["steps"] = [{"length": 10, "load_in_thickness": 8 * t, "load_out_thickness": 2}]
+    first = joint_report(joint_from_dict(data))["adhesives"][0]["plies"]["first"]
+    assert first["material"] == "IM7 / 8552" and first["angle"] == 90

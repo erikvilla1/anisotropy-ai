@@ -113,6 +113,35 @@ test("Details shows every adhesive's forces at the steps' boundaries and the loa
   expect(errors).toEqual([]);
 });
 
+test("the adherends' plies are checked: the first ply to fail is named in the answer, marked on the side view and listed step by step under Details (ADR-0184 amendment 6)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const sent = await playJoints(page);
+  await page.goto("/workspace/joint");
+  await expect(page.getByTestId("joint-first-ply-line")).toHaveText("First ply to fail: ply 4 (90°) of the right laminate, at 815.2 N/mm, at the end of step 1 (8 mm): transverse tension by maximum stress.");
+  // the ring sits on the load-out adherend at step 1's end, named beside it
+  const mark = page.getByTestId("joint-first-ply");
+  await expect(mark).toHaveAttribute("data-adherend", "load_out");
+  await expect(mark).toHaveAttribute("data-step", "1");
+  await expect(mark).toContainText("Fails first: ply 4 (90°)");
+  await page.getByTestId("details-toggle").click();
+  const plies = page.getByTestId("joint-plies");
+  await expect(plies.locator("thead th")).toHaveText(["Step", "End (mm from the start)", "Adherend", "Force (N/mm)", "Ply", "Mode", "Strength ratio", "Fails at (N/mm)"]);
+  await expect(plies.locator("tbody tr")).toHaveCount(8);
+  await expect(plies.locator("tbody tr").nth(1).locator("td")).toHaveText(["1", "end, 8", "right laminate", "72.18", "4 of 4 (90°)", "transverse tension", "3.261", "815.2"]);
+  await page.getByTestId("details-toggle").click();
+  // the criterion and its f12* are the engineer's to choose, under Check; a layup reads as typed, ± and a mirror too
+  await expect(page.getByTestId("panel-joint-check")).toBeVisible();
+  await page.getByTestId("joint-check-criterion").selectOption("tsai_wu");
+  await page.getByTestId("joint-check-f12-star").fill("-0.5");
+  await expect.poll(() => sent.at(-1)?.joint?.check).toEqual({ criterion: "tsai_wu", f12_star: -0.5 });
+  await page.getByTestId("joint-adherends-load-in-layup").fill("[0/±45/90]s");
+  await expect.poll(() => (sent.at(-1)?.joint?.adherends as Record<string, Record<string, unknown>>)?.load_in?.layup).toEqual([0, 45, -45, 90, 90, -45, 45, 0]);
+  await page.getByTestId("joint-adherends-load-in-layup").fill("0, 45, 100");
+  await expect(page.getByRole("alert").filter({ hasText: "Angles from −90 to 90" })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("a joint the engine refuses says so in its words and keeps the last answer", async ({ page }) => {
   await playJoints(page, (body) => (body.joint?.steps?.[1] && !("length" in body.joint.steps[1]) ? "Step 2 is missing: length" : null));
   await page.goto("/workspace/joint");
