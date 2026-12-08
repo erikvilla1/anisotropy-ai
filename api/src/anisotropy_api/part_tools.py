@@ -87,7 +87,9 @@ SETUP = {"type": "object", "description": (
     "where the engineer says z is up; it needs every ply's density) or {\"id\": \"L5\", \"is\": \"edge moment\", \"on\": [{\"wall\": "
     "\"W1\", \"edge\": \"E2\"}], \"moment_N_mm\": [x, y, z], the total in N mm about the part's axes spread along the edges} only "
     "when the engineer puts a moment on edges], \"probes\": [{\"id\": \"P1\", \"wall\": \"W2\", \"at_mm\": "
-    "[x, y, z], \"name\": optional}] only when the engineer asks how far points move, \"pieces\": [{\"id\": \"C1\", \"wall\": \"W1\", "
+    "[x, y, z], \"name\": optional}] only when the engineer asks how far points move or what the stress is at a point (each one reads "
+    "the displacement there, every ply's stress and strength ratio on both its faces, the lowest, and the force and moment per width), "
+    "\"pieces\": [{\"id\": \"C1\", \"wall\": \"W1\", "
     "\"edge\": \"E4\" or \"hole\": \"H2\", \"within_mm\": [[x0, y0, z0], [x1, y1, z1]], the box in the part's axes whose part of the "
     "edge or hole it is (left out, the whole of it), \"name\": optional}] only when the engineer holds or loads part of an edge or a hole "
     "(a clamp on part of an edge, a bolt bearing on half its hole), each then named in a support's or an edge force's on as "
@@ -143,7 +145,8 @@ TOOLS: tuple[PartTool, ...] = (
         name="solve_part",
         words="Start the static check of a part that read_part read, with a setup that checks ready: one linear static solve of its "
               "walls under the loads stated, a run of minutes that answers a job_id to follow with part_job, and once done the largest "
-              "displacement, the displacement at each probe, each wall's lowest strength ratio and the supports' reactions.",
+              "displacement, at each probe the displacement and every ply's stress through the thickness, each wall's lowest strength "
+              "ratio and the supports' reactions.",
         kind="starts_run", service="static_check", method="POST", route="/v1/part-solves",
         input=_input(part_id=PART, setup=SETUP),
         body={"file_base64": {"held": "file", "by": "part_id"}, "part_map": {"held": "map", "by": "part_id"}, "setup": {"from": "setup"}},

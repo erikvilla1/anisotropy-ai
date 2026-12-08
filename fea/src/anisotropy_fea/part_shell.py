@@ -91,6 +91,7 @@ from .part_solve import (
     acceleration_traction,
     build_model,
     held_nodes,
+    probe_reading,
     read_setup,
     refined_mesh,
     setup_ready,
@@ -565,7 +566,8 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
                   for load_id, force in loads.by_load.items()],
         "probes": [{"id": probe.id, "name": probe.name, "wall": probe.wall, **_where(probes[probe.id]),
                     "displacement_mm": _mm_point(bilinear(probes[probe.id].xi, probes[probe.id].eta)
-                                                 @ u[shell.elements[probes[probe.id].element]])}
+                                                 @ u[shell.elements[probes[probe.id].element]]),
+                    **probe_reading(model, setup, points, probes[probe.id])}
                    for probe in setup.probes],
         "checks": checks,
     }

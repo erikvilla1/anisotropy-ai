@@ -1,0 +1,320 @@
+{
+ "about": "The skin panel as its page holds it, with a probe at its middle: the setup the MCP server's stand-in solves into part-probe-running.json and part-probe-done.json (ADR-0198)",
+ "read": {
+  "map": {
+   "schema": "anisotropy.part-map.v1",
+   "name": "Skin panel",
+   "bodies": [
+    {
+     "id": "B1",
+     "name": "Skin panel",
+     "volume_mm3": null,
+     "area_mm2": 15720.398254,
+     "centre_mm": [
+      99.610308,
+      40.0,
+      0.0
+     ],
+     "box_mm": [
+      [
+       0.0,
+       0.0,
+       0.0
+      ],
+      [
+       200.0,
+       80.0,
+       0.0
+      ]
+     ],
+     "walls": [
+      "W1"
+     ],
+     "faces": 1,
+     "faces_not_read": [],
+     "is": "surfaces"
+    }
+   ],
+   "walls": [
+    {
+     "id": "W1",
+     "body": "B1",
+     "name": "Skin panel",
+     "drawn_as": "mid-surface",
+     "thickness_mm": null,
+     "thickness_range_mm": null,
+     "constant_thickness": null,
+     "shape": {
+      "is": "flat"
+     },
+     "area_mm2": 15720.398254,
+     "size_mm": [
+      200.0,
+      80.0
+     ],
+     "along": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "centre_mm": [
+      99.610308,
+      40.0,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "side_a": {
+      "faces": [
+       1
+      ],
+      "is": "upward",
+      "along_normal": true
+     },
+     "side_b": {
+      "faces": [
+       1
+      ],
+      "along_normal": false
+     },
+     "edges": [
+      {
+       "id": "E1",
+       "curves": [
+        1
+       ],
+       "length_mm": 200.0,
+       "centre_mm": [
+        100.0,
+        0.0,
+        0.0
+       ],
+       "meets": []
+      },
+      {
+       "id": "E2",
+       "curves": [
+        2
+       ],
+       "length_mm": 80.0,
+       "centre_mm": [
+        200.0,
+        40.0,
+        0.0
+       ],
+       "meets": []
+      },
+      {
+       "id": "E3",
+       "curves": [
+        3
+       ],
+       "length_mm": 200.0,
+       "centre_mm": [
+        100.0,
+        80.0,
+        0.0
+       ],
+       "meets": []
+      },
+      {
+       "id": "E4",
+       "curves": [
+        4
+       ],
+       "length_mm": 80.0,
+       "centre_mm": [
+        0.0,
+        40.0,
+        0.0
+       ],
+       "meets": []
+      }
+     ],
+     "holes": [
+      {
+       "id": "H1",
+       "curves": [
+        5
+       ],
+       "centre_mm": [
+        50.0,
+        40.0,
+        0.0
+       ],
+       "is": "round",
+       "diameter_mm": 10.0
+      },
+      {
+       "id": "H2",
+       "curves": [
+        6
+       ],
+       "centre_mm": [
+        150.0,
+        40.0,
+        0.0
+       ],
+       "is": "round",
+       "diameter_mm": 16.0
+      }
+     ],
+     "joins": [],
+     "role": {
+      "is": "panel",
+      "why": "one flat wall",
+      "name_agrees": true
+     }
+    }
+   ],
+   "wall_joins": [],
+   "body_joins": [],
+   "limits": {
+    "slender": 5.0,
+    "taper_degrees": 10.0,
+    "smooth_degrees": 1.0
+   },
+   "axes": [
+    {
+     "direction": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "size_mm": 200.0
+    },
+    {
+     "direction": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "size_mm": 80.0
+    },
+    {
+     "direction": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "size_mm": 0.0
+    }
+   ],
+   "kind": {
+    "is": "plate",
+    "says": "a flat panel 200 x 80 mm (a surface: its layup gives its thickness), with 2 round holes (10 mm and 16 mm)",
+    "why": [
+     "one flat wall, joined to nothing"
+    ],
+    "open": [
+     "the material and layup of W1 (a surface carries none)"
+    ]
+   },
+   "file_unit": "millimetres",
+   "unit_checked": true,
+   "names_read": true
+  }
+ },
+ "setup": {
+  "schema": "anisotropy.part-setup.v1",
+  "regions": [
+   {
+    "id": "R1",
+    "walls": [
+     "W1"
+    ],
+    "plies": [
+     {
+      "material": "im7-8552",
+      "angle_degrees": 0.0,
+      "thickness_mm": 0.18288
+     },
+     {
+      "material": "im7-8552",
+      "angle_degrees": 90.0,
+      "thickness_mm": 0.18288
+     },
+     {
+      "material": "im7-8552",
+      "angle_degrees": 0.0,
+      "thickness_mm": 0.18288
+     },
+     {
+      "material": "im7-8552",
+      "angle_degrees": 90.0,
+      "thickness_mm": 0.18288
+     },
+     {
+      "material": "im7-8552",
+      "angle_degrees": 90.0,
+      "thickness_mm": 0.18288
+     },
+     {
+      "material": "im7-8552",
+      "angle_degrees": 0.0,
+      "thickness_mm": 0.18288
+     },
+     {
+      "material": "im7-8552",
+      "angle_degrees": 90.0,
+      "thickness_mm": 0.18288
+     },
+     {
+      "material": "im7-8552",
+      "angle_degrees": 0.0,
+      "thickness_mm": 0.18288
+     }
+    ],
+    "zero_degrees": [
+     1.0,
+     0.0,
+     0.0
+    ]
+   }
+  ],
+  "supports": [
+   {
+    "id": "S1",
+    "on": [
+     {
+      "edge": "E4",
+      "wall": "W1"
+     }
+    ],
+    "holds": "clamped"
+   }
+  ],
+  "loads": [
+   {
+    "id": "L1",
+    "is": "edge force",
+    "on": [
+     {
+      "edge": "E2",
+      "wall": "W1"
+     }
+    ],
+    "force_N": [
+     2000.0,
+     0.0,
+     0.0
+    ]
+   }
+  ],
+  "probes": [
+   {
+    "id": "P1",
+    "wall": "W1",
+    "at_mm": [
+     100.0,
+     40.0,
+     0.0
+    ],
+    "name": "Middle of the panel"
+   }
+  ]
+ }
+}
