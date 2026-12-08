@@ -6,7 +6,7 @@
  * only compares them with a bound written below.
  */
 import type { Fields, HoleGroup, JobStatus } from "./studio-api";
-import { BASIS_WORDS, bendNotKnown, bendStudyWords, heldOf } from "./studio-answer";
+import { BASIS_WORDS, bendNotKnown, bendStudyWords, heldOf, plateNotKnown, plateStudyWords } from "./studio-answer";
 import { printed } from "./studio-colors";
 import { customerText, firstMeshOf, verificationOf } from "./studio-copy";
 
@@ -39,10 +39,14 @@ function reference(job: Pick<JobStatus, "result">, fields: Fields): QaCheck {
  * coupon, the hole's concentration factor, edge and line across too (ADR-0068 amendment 1). A bending coupon, which that study does not
  * refine, is judged by its run's study of its mesh (ADR-0030 amendment 16), in its own words. */
 function mesh(fields: Fields): QaCheck {
-  const study = fields.summary.convergence, bend = fields.summary.bend_study;
+  const study = fields.summary.convergence, bend = fields.summary.bend_study, plate = fields.summary.plate_study;
   if (bend && !study?.studied) {
     const said = bendStudyWords(bend, bendNotKnown(fields.summary), printed);
     return { id: "mesh", verdict: bend.settled ? "pass" : "warning", line: `Mesh study: ${said.charAt(0).toLowerCase()}${said.slice(1, -1)}` };
+  }
+  if (plate && !study?.studied) { // a plate's mesh, studied by its run (ADR-0030 amendment 17)
+    const said = plateStudyWords(plate, plateNotKnown(fields.summary), printed);
+    return { id: "mesh", verdict: plate.settled ? "pass" : "warning", line: `Mesh study: ${said.charAt(0).toLowerCase()}${said.slice(1, -1)}` };
   }
   if (!study) return { id: "mesh", verdict: "warning", line: "Mesh study: not run for this result" };
   if (!study.studied || !study.settled) {

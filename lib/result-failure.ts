@@ -3,7 +3,7 @@
  * `failure` (ADR-0100 amendment 1); either way the answer is the package's own first-ply failure (ADR-0085), picked and put in words. No
  * model writes a word of it and the page computes nothing (ADR-0051). */
 import { criterionNamed } from "./result-working";
-import { answerOf, bendStudyWords, CRITERION_NAMES, holePeakWords, holeStudyWords, modeWords, percentOf, type Answer, type AnswerRow } from "./studio-answer";
+import { answerOf, bendStudyWords, CRITERION_NAMES, holePeakWords, holeStudyWords, modeWords, percentOf, plateStudyWords, type Answer, type AnswerRow } from "./studio-answer";
 import type { Fields } from "./studio-api";
 
 const FAILS = "(?:fail(?:s|ed|ing|ure|ures)?|break(?:s|ing)?|broke|breakage|give(?:s)? (?:out|way)|go(?:es)? first)";
@@ -63,11 +63,12 @@ const ASKS_HOLDS = /^\s*(?:does|do|did|will|would|is|are|can|could)\s+(?:it|this
  * "Is it safe?" is answered with the verdict and no Yes (ADR-0139). Null for any other question. */
 export function failureVerdict(text: string, found: FailureAnswer): string | null {
   const fails = found.row.fails, noun = found.answer.noun;
-  // the answer beside a hole not known from its mesh (ADR-0030 amendments 12 and 13): neither Yes nor No
-  const unknown = found.answer.notKnown;
-  if (DECIDES.test(text)) return unknown ? "Whether it holds is not known from this mesh" : fails ? "It fails at the applied load" : `The ${noun} holds at the applied load`; // no Yes: see decidesNote
-  if (ASKS_FAILS.test(text)) return unknown ? "Not known from this mesh" : fails ? "Yes, it fails" : `No, the ${noun} holds`;
-  if (ASKS_HOLDS.test(text)) return unknown ? "Not known from this mesh" : fails ? "No, it fails" : `Yes, the ${noun} holds`;
+  // the answer beside a hole not known from its mesh (ADR-0030 amendments 12 and 13): neither Yes nor No; at a plate's corner of the supports,
+  // not known from the model itself (amendment 17)
+  const unknown = found.answer.notKnown, from = found.answer.plateStudy?.corner ? "model" : "mesh";
+  if (DECIDES.test(text)) return unknown ? `Whether it holds is not known from this ${from}` : fails ? "It fails at the applied load" : `The ${noun} holds at the applied load`; // no Yes: see decidesNote
+  if (ASKS_FAILS.test(text)) return unknown ? `Not known from this ${from}` : fails ? "Yes, it fails" : `No, the ${noun} holds`;
+  if (ASKS_HOLDS.test(text)) return unknown ? `Not known from this ${from}` : fails ? "No, it fails" : `Yes, the ${noun} holds`;
   return null;
 }
 
@@ -153,8 +154,8 @@ export type FailureLines = {
   confirmed: string | null;
   /** What it rests on, as short labels: the criterion, the mode, the element, where it is read, the plies tied. */
   facts: string[];
-  /** Why whether it holds is not known from this mesh (`holeStudyWords`, `bendStudyWords` or `holePeakWords`, ADR-0030 amendments 12, 13 and
-   * 16); null otherwise. */
+  /** Why whether it holds is not known from this mesh (`holeStudyWords`, `bendStudyWords`, `plateStudyWords` or `holePeakWords`, ADR-0030
+   * amendments 12, 13, 16 and 17); null otherwise. */
   notKnown: string | null;
 };
 
@@ -178,10 +179,11 @@ export function failureLines(found: FailureAnswer, print: (value: number) => str
   }
   return {
     headline: `${plyWords(row).replace(/^p/, "P")} fails first`,
-    loading: `At ${print(row.factor)} × ${times}${at ? ` (${at})` : ""}. The ${answer.noun} ${unknown ? `reads as ${row.fails ? "failing" : "holding"}, but whether it holds is not known from this mesh` : row.fails ? "fails" : "holds"}.`,
+    loading: `At ${print(row.factor)} × ${times}${at ? ` (${at})` : ""}. The ${answer.noun} ${unknown ? `reads as ${row.fails ? "failing" : "holding"}, but whether it holds is not known from this ${answer.plateStudy?.corner ? "model" : "mesh"}` : row.fails ? "fails" : "holds"}.`,
     applied: now ? `Applied: ${now}.` : null,
     confirmed: now && at ? `At the applied ${now} ${state} at ${print(row.factor)} × that: ${at}.` : null,
     facts, notKnown: !unknown ? null : answer.holeStudy ? holeStudyWords(answer.holeStudy, true, print)
-      : answer.bendStudy ? bendStudyWords(answer.bendStudy, true, print) : answer.holePeak ? holePeakWords(answer.holePeak, print) : null,
+      : answer.bendStudy ? bendStudyWords(answer.bendStudy, true, print) : answer.plateStudy ? plateStudyWords(answer.plateStudy, true, print)
+      : answer.holePeak ? holePeakWords(answer.holePeak, print) : null,
   };
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { modelDownloadsOffered, savedLine, settledLine, settledMeshLine, shapePartLines, STEP_FILE, stepFileNote, withSettledMesh, withSettledRows, type ModelDownload } from "@/lib/model-shape";
+import { modelDownloadsOffered, savedLine, settledLine, settledMeshLine, settledPlateLine, shapePartLines, STEP_FILE, stepFileNote, withSettledMesh, withSettledPlateMesh, withSettledRows, type ModelDownload } from "@/lib/model-shape";
 import { MODEL_FILE_LABELS, MODEL_FILE_OPENING, modelFile, StudioError, type ModelProgram } from "@/lib/studio-api";
 import { PLATE_TEST } from "@/lib/studio-form";
 import { workspaceValues } from "@/lib/tension-screen";
@@ -21,8 +21,8 @@ function save(text: string, name: string) {
 /** The model as a file for the engineer's own program (ADR-0129), or its shape as a STEP file for a CAD program (ADR-0146): the rows
  * as they stand are sent, the fea package writes the file, and the browser saves it. The rows are the ones a live solve sends, so the
  * file is the model on the page; beside a run's answer on an open-hole coupon, a solver's file takes the rows round the hole that the
- * answer settled on, so it is the mesh the answer came from (amendment 7), and on a bending coupon the mesh it settled on (ADR-0030
- * amendment 16). The page computes nothing. */
+ * answer settled on, so it is the mesh the answer came from (amendment 7), and on a bending coupon or a plate the mesh it settled on
+ * (ADR-0030 amendments 16 and 17). The page computes nothing. */
 export function useModelDownload() {
   const { apiBaseUrl, form, plate, allTests, offersAll, run: { fields, live, liveAt, fieldsAt } } = useProject();
   const [busy, setBusy] = useState<ModelDownload | null>(null);
@@ -40,11 +40,12 @@ export function useModelDownload() {
       const ran = program === STEP_FILE || shown.live ? null : shown.fields?.summary; // a run's answer: its files are on the mesh it settled on
       const settled = withSettledRows(values, ran?.hole_study);
       const meshed = withSettledMesh(settled.values, ran?.bend_study); // a bending coupon's (ADR-0030 amendment 16)
-      const file = await modelFile(apiBaseUrl, meshed.values, program);
+      const plated = withSettledPlateMesh(meshed.values, ran?.plate_study); // a plate's (amendment 17)
+      const file = await modelFile(apiBaseUrl, plated.values, program);
       save(file.text, file.name);
       // the file's kind, not its name: the name carries the program's (ADR-0091)
       setSaved(savedLine(program, MODEL_FILE_LABELS[program]) + (settled.rows ? ` ${settledLine(settled.rows)}` : "")
-        + (meshed.mesh ? ` ${settledMeshLine(meshed.mesh)}` : ""));
+        + (meshed.mesh ? ` ${settledMeshLine(meshed.mesh)}` : "") + (plated.mesh ? ` ${settledPlateLine(plated.mesh)}` : ""));
       if (program === STEP_FILE) {
         setOpening(stepFileNote(file.parts));
         setParts(file.parts ? shapePartLines(file.parts) : []);

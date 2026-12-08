@@ -2,8 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { BendStudy, Fields, HoleRing } from "../lib/studio-api";
-import { answerOf, answerStat, bendNotKnown, bendStudyWords, extremeRows, holeEdgeStat, heldOf, heldSentence, outsideWhere, peaksNote, peakWhere } from "../lib/studio-answer";
+import type { BendStudy, Fields, HoleRing, PlateStudy } from "../lib/studio-api";
+import { answerOf, answerStat, bendNotKnown, bendStudyWords, extremeRows, holeEdgeStat, heldOf, heldSentence, outsideWhere, peaksNote, peakWhere, plateNotKnown, plateStudyWords } from "../lib/studio-answer";
 import { firstMeshOf, verificationOf } from "../lib/studio-copy";
 
 // The answer card reads what the package wrote (ADR-0085); the fixtures are the package's own output (`studio_tool.py fixtures`).
@@ -314,4 +314,47 @@ test("each criterion's stress at first-ply failure is the test quantities' own, 
   // no test quantities (a plate, a coupon solved before them): no stress at all
   const none = { ...fields, summary: { ...fields.summary, test_method: undefined } } as Fields;
   assert.ok(answerOf(none)!.rows.every((r) => r.stress === null));
+});
+
+test("a run's study of a plate's mesh says in one line that the answer and the largest deflection settled; at a corner of the supports where the answer keeps falling, that it is not known from this model whether or not a ply fails; and a held edge's advice to solve again is not given, since the run did (ADR-0030 amendment 17, ADR-0108 amendment 8)", () => {
+  const print = (value: number) => String(Number(value.toPrecision(4)));
+  const linear = JSON.parse(readFileSync(join(process.cwd(), "tests", "fixtures", "studio-followed", "linear-fields.json"), "utf8")) as Fields;
+  const earliest = linear.summary.verdict!.earliest;
+  const series = [{ size: 7.407, elements: 576, factor: 1.551, deflection: 11.239 }, { size: 4.938, elements: 1296, factor: 1.363, deflection: 11.249 },
+    { size: 3.292, elements: 2916, factor: 1.204, deflection: 11.254 }];
+  const study = (settled: boolean, corner = false, factors = series): PlateStudy => ({ on: "factor", settled, corner, where: corner ? [198.1, 1.852] : null,
+    left: settled ? 0.0043 : 1.76, left_each: { answer: settled ? 0.0043 : 1.76, deflection: 0.0015 }, mark: 0.005,
+    mesh: { size: 3.292, nx: 54, ny: 54, elements: 2916 }, first: { size: 25, nx: 8, ny: 8, elements: 64 }, meshes: 8, at_the_limit: !settled, most: 3000,
+    series: factors });
+  const studied = (plate: PlateStudy | null, fails = false, held = true) => ({ ...linear, summary: { ...linear.summary,
+    verdict: { ...linear.summary.verdict!, fails },
+    fpf: { ...linear.summary.fpf, [earliest]: { ...linear.summary.fpf[earliest], fails, touches_held: held, at_held_corner: false } },
+    plate_study: plate } }) as Fields;
+  // without a study, a first failure at a held edge gets the held edge's sentence; with one, the study's line says what the mesh did
+  assert.equal(answerOf(studied(null))!.held, EDGE);
+  assert.equal(answerOf(studied(study(true)))!.held, null);
+  assert.ok(answerOf(studied(study(true)))!.rows.every((row) => row.held === null));
+  const settled = answerStat(studied(study(true)), print)!;
+  assert.equal(settled.notKnown, null);
+  assert.equal(settled.plate, "The mesh was refined until the answer and the plate's largest deflection settled: 8 meshes, from 64 to 2916 elements, within an estimated 0.43 %.");
+  assert.deepEqual(settled.plateSeries, series);
+  const corner = answerStat(studied(study(false, true)), print)!;
+  assert.equal(corner.verdict, "Not known yet");
+  assert.equal(corner.notKnown, "The mesh was refined to the finest the element limit allows (8 meshes, from 64 to 2916 elements): the plate's largest deflection settled, but the answer keeps falling at a corner of the supports, where a plate model's stress has no finite value, so whether the plate holds is not known from this model: the real support at that corner decides it.");
+  assert.equal(corner.plate, null);
+  // a ply that fails there, R falling at every step: still not known, since the stress there passes any strength on a fine enough mesh
+  const failing = [{ ...series[0], factor: 0.99 }, { ...series[1], factor: 0.95 }, { ...series[2], factor: 0.93 }];
+  assert.equal(answerStat(studied(study(false, true, failing), true), print)!.verdict, "Not known yet");
+  assert.equal(plateNotKnown({ verdict: { ...linear.summary.verdict!, fails: true }, plate_study: study(false, true, failing) }), true);
+  // away from a corner, as a bending coupon's: a ply that fails as each finer mesh lowered R fails all the same; R rising, not known
+  assert.equal(answerStat(studied(study(false, false, failing), true), print)!.verdict, "Fails");
+  assert.equal(answerStat(studied(study(false, false, [...failing].reverse()), true), print)!.verdict, "Not known yet");
+  assert.equal(answerStat(studied(study(false)), print)!.notKnown, "The mesh was refined to the finest the element limit allows (8 meshes, from 64 to 2916 elements) and the answer and the plate's largest deflection did not both settle, so whether the plate holds is not known from this mesh.");
+  assert.equal(plateNotKnown({ verdict: null, plate_study: null }), false); // a quick solve has no study
+  assert.equal(plateStudyWords({ ...study(false, true), on: "peak" }, true, print),
+    "The mesh was refined to the finest the element limit allows (8 meshes, from 64 to 2916 elements): the plate's largest deflection settled, but the largest stress along the fibres keeps rising at a corner of the supports, where a plate model's stress has no finite value, so it is not known from this model: the real support at that corner decides it.");
+  for (const words of [corner.notKnown!, settled.plate!]) assert.doesNotMatch(words, /grip|singular|Abaqus|CalculiX/);
+  // the second solver's line says it solved the first mesh, not the one the answer is on
+  assert.equal(firstMeshOf({ plate_study: study(true) }), "(64 elements)");
+  assert.equal(firstMeshOf({ plate_study: { ...study(true), mesh: study(true).first } }), null); // it settled where it began
 });

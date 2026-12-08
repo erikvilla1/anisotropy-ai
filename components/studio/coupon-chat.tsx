@@ -1386,6 +1386,11 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
           <table><thead><tr><th>Element size ({lab.length})</th><th>Elements</th><th>R</th><th>{s.bend_study?.bend === "force" ? `Force on the nose (${lab.force})` : `Deflection under the nose (${lab.length})`}</th></tr></thead>
             <tbody>{stat.bendSeries.map((m) => <tr key={m.elements}><td>{printed(m.size)}</td><td>{m.elements.toLocaleString("en-US")}</td><td>{printed(m.factor)}</td><td>{printed(m.bend_value)}</td></tr>)}</tbody></table>
           <p className="chat-note">The answer is on the last mesh. The estimates are made on the last three.</p></details> : null}
+        {stat?.plate ? <p className="chat-note" data-testid="chat-result-plate">{stat.plate}</p> : null}
+        {stat?.plateSeries.length ? <details className="chat-details" data-testid="chat-result-plate-series"><summary>Details</summary>
+          <table><thead><tr><th>Element size ({lab.length})</th><th>Elements</th><th>{s.plate_study?.on === "peak" ? `Largest σ₁ (${lab.stress})` : "R"}</th><th>Largest deflection ({lab.length})</th></tr></thead>
+            <tbody>{stat.plateSeries.map((m) => <tr key={m.elements}><td>{printed(m.size)}</td><td>{m.elements.toLocaleString("en-US")}</td><td>{printed(m.factor)}</td><td>{printed(m.deflection)}</td></tr>)}</tbody></table>
+          <p className="chat-note">The answer is on the last mesh. The estimates are made on the last three.</p></details> : null}
         {stat ? (stat.outside ? <p className="chat-note" data-testid="chat-result-outside">{stat.outside}</p>
           : stat.held ? <p className="chat-note" data-testid="chat-result-held">{stat.held}</p> : null)
           : earliest?.touches_grip ? <p className="chat-note">The first failure is at a grip edge.</p> : null}

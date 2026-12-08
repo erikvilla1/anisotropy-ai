@@ -1,4 +1,4 @@
-import type { BendStudy, ExtremeSet, Fields, FirstPlyFailure, HoleMesh, HoleRing, HoleStudy, OutsideEarlier, PlyExtreme, PlyPeak, TestMethod } from "./studio-api";
+import type { BendStudy, ExtremeSet, Fields, FirstPlyFailure, HoleMesh, HoleRing, HoleStudy, OutsideEarlier, PlateStudy, PlyExtreme, PlyPeak, TestMethod } from "./studio-api";
 
 /** The answer a coupon's result gives (ADR-0085), as the package wrote it: per criterion, whether a ply fails at the applied loading, the
  * loading at first-ply failure, which ply, by which mode and where, read in the gauge section when the coupon has one. The page computes
@@ -70,7 +70,9 @@ export type Answer = {
   holeStudy: HoleStudy | null;
   /** A run's study of a bending coupon's mesh (ADR-0030 amendment 16); null otherwise. */
   bendStudy: BendStudy | null;
-  /** Whether the answer is not known from this mesh (`holeNotKnown`, `bendNotKnown`). */
+  /** A run's study of a plate's mesh (ADR-0030 amendment 17); null otherwise. */
+  plateStudy: PlateStudy | null;
+  /** Whether the answer is not known from this mesh (`holeNotKnown`, `bendNotKnown`), or on a plate from this model (`plateNotKnown`). */
   notKnown: boolean;
 };
 
@@ -81,13 +83,15 @@ function stressOf(criterion: string, factor: number, tm: TestMethod | null): Ans
   return { value: t.stress, net: t.net_stress ?? null, unit: tm.units.stress, area: tm.reduction?.area ?? "gross area" };
 }
 
-function rowOf(criterion: string, f: FirstPlyFailure, earliest: string, tm: TestMethod | null): AnswerRow | null {
+/** `studied`: the run refined the plate's mesh (ADR-0030 amendment 17), so a held edge's "solve again with a smaller element size" is not
+ * said; the study's own line says how the answer settled, or why it is not known. */
+function rowOf(criterion: string, f: FirstPlyFailure, earliest: string, tm: TestMethod | null, studied = false): AnswerRow | null {
   if (f.fails === undefined || f.at_failure === undefined) return null;
   return {
     criterion, name: CRITERION_NAMES[criterion] ?? criterion, fails: f.fails, factor: f.factor, index: f.index, ply: f.ply, angle: f.angle,
     face: f.face ?? null, tied: f.tied_plies.filter((p) => p !== f.ply), mode: f.mode, element: f.element, label: f.label, xy: f.xy, place: f.place,
     applied: f.at_failure ? f.at_failure.applied : null, reaction: f.at_failure ? f.at_failure.reaction : null, earliest: criterion === earliest,
-    fraction: f.at_failure?.fraction ?? null, between: f.at_failure?.between ?? null, held: heldOf(f), stress: stressOf(criterion, f.factor, tm),
+    fraction: f.at_failure?.fraction ?? null, between: f.at_failure?.between ?? null, held: studied ? null : heldOf(f), stress: stressOf(criterion, f.factor, tm),
   };
 }
 
@@ -98,7 +102,7 @@ export function answerOf(fields: Fields): Answer | null {
   const table = verdict.basis === "gauge" ? s.fpf_gauge ?? {} : s.fpf;
   // the test quantities' stresses at failure, where they are read on the answer's own basis and the result scales with its load
   const tm = s.test_method && !s.followed && s.test_method.fpf_basis === BASIS_WORDS[verdict.basis] ? s.test_method : null;
-  const rows = Object.entries(table).map(([c, f]) => rowOf(c, f, verdict.earliest, tm)).filter((r): r is AnswerRow => r !== null)
+  const rows = Object.entries(table).map(([c, f]) => rowOf(c, f, verdict.earliest, tm, Boolean(s.plate_study))).filter((r): r is AnswerRow => r !== null)
     .sort((a, b) => a.factor - b.factor);
   const earliest = rows.find((r) => r.earliest);
   if (!earliest) return null;
@@ -113,7 +117,8 @@ export function answerOf(fields: Fields): Answer | null {
     appliedNow: first?.every_load && !s.followed ? null : { applied: s.applied.value, reaction: s.reaction.value },
     followed: Boolean(s.followed), noun: fields.coupon?.kind === "plate" ? "plate" : "coupon",
     holePeak: !s.hole_study && s.hole_peak?.beyond ? { peak: s.hole_peak.peak, measured_to: s.hole_peak.measured_to } : null,
-    holeStudy: s.hole_study ?? null, bendStudy: s.bend_study ?? null, notKnown: holeNotKnown(s) || bendNotKnown(s),
+    holeStudy: s.hole_study ?? null, bendStudy: s.bend_study ?? null, plateStudy: s.plate_study ?? null,
+    notKnown: holeNotKnown(s) || bendNotKnown(s) || plateNotKnown(s),
   };
 }
 
@@ -199,6 +204,37 @@ export function bendStudyWords(study: BendStudy, notKnown: boolean, print: (valu
     + (notKnown ? "so whether the coupon holds is not known from this mesh." : "but a ply fails and each finer mesh lowered R, so it fails all the same.");
 }
 
+/** Whether a plate's answer is not known, as `fields.plate_not_known` says it (ADR-0030 amendment 17): its run's study of the mesh did not
+ * settle it. Where it grows at a corner of the supports it is not known from this model, failing or not, since the plate model's stress
+ * there has no finite value (ADR-0108 amendment 8); elsewhere as a bending coupon's (`bendNotKnown`). False without such a study. */
+export function plateNotKnown(s: Pick<Fields["summary"], "verdict" | "plate_study">): boolean {
+  const study = s.plate_study;
+  if (!study || study.settled) return false;
+  if (study.corner) return true;
+  const f = study.series.map((m) => m.factor);
+  return !(Boolean(s.verdict?.fails) && f.length > 1 && f.every((v, i) => i === 0 || v < f[i - 1]));
+}
+
+/** What a run's study of a plate's mesh says, in one plain line, as `bendStudyWords` says it of a strip's: how many meshes were tried and
+ * that the answer (with no criterion, the largest stress along the fibres) and the plate's largest deflection settled to within the
+ * estimate; that the deflection settled but the answer keeps moving at a corner of the supports, so it is not known from this model; or
+ * that they did not settle within the element limit and so whether the plate holds is not known (or, where a ply fails and each finer mesh
+ * lowered the factor, that it fails all the same). Numbers are the package's, printed by `print`. */
+export function plateStudyWords(study: PlateStudy, notKnown: boolean, print: (value: number) => string): string {
+  const meshes = `${study.meshes} meshes, from ${study.first.elements} to ${study.mesh.elements} elements`;
+  const peak = study.on === "peak";
+  const what = peak ? "the largest stress along the fibres" : "the answer";
+  if (study.settled) return `The mesh was refined until ${what} and the plate's largest deflection settled: ${meshes}, within an estimated ${print(100 * (study.left ?? 0))} %.`;
+  if (study.corner) {
+    return `The mesh was refined to the finest the element limit allows (${meshes}): the plate's largest deflection settled, but ${what} keeps `
+      + `${peak ? "rising" : "falling"} at a corner of the supports, where a plate model's stress has no finite value, so ${peak ? "it" : "whether the plate holds"} `
+      + "is not known from this model: the real support at that corner decides it.";
+  }
+  if (peak) return `The mesh was refined to the finest the element limit allows (${meshes}) and ${what} and the plate's largest deflection did not both settle, so it is not known from this mesh.`;
+  return `The mesh was refined to the finest the element limit allows (${meshes}) and the answer and the plate's largest deflection did not both settle, `
+    + (notKnown ? "so whether the plate holds is not known from this mesh." : "but a ply fails and each finer mesh lowered R, so it fails all the same.");
+}
+
 /** An open-hole coupon's peak stress at its hole where no criterion gives an answer (ADR-0030 amendment 14): the package's value, read at
  * the hole's edge, its unit, the run's study of the hole's rows in one line (`holeStudyWords`; null on a quick solve, which has none),
  * and whether that stress is not known from this mesh. Null where the result has a verdict or no such stress. */
@@ -226,6 +262,9 @@ export type AnswerStat = { fails: boolean; verdict: Verdict; factor: string; fac
   /** A run's study of a bending coupon's mesh in one line (`bendStudyWords`) where it is no reason the verdict is not known, null
    * otherwise; the series under Details (ADR-0030 amendment 16). */
   bend: string | null; bendSeries: BendStudy["series"];
+  /** A run's study of a plate's mesh in one line (`plateStudyWords`) where it is no reason the verdict is not known, null otherwise; the
+   * series under Details (ADR-0030 amendment 17). */
+  plate: string | null; plateSeries: PlateStudy["series"];
   /** The answer's sentence at a plate's held edge or region (`Answer.held`), null otherwise. */
   held: string | null;
   /** The number beside the verdict: "R = 1.033", or with nonlinear geometry "failure index 0.2143", since R is no multiple of the load then. */
@@ -242,9 +281,10 @@ export function answerStat(fields: Fields, print: (value: number) => string): An
   return {
     fails: e.fails, verdict: verdictOf(e.fails, a.notKnown), factor: print(e.factor),
     notKnown: !a.notKnown ? null : a.holeStudy ? holeStudyWords(a.holeStudy, true, print) : a.bendStudy ? bendStudyWords(a.bendStudy, true, print)
-      : a.holePeak ? holePeakWords(a.holePeak, print) : null,
+      : a.plateStudy ? plateStudyWords(a.plateStudy, true, print) : a.holePeak ? holePeakWords(a.holePeak, print) : null,
     hole: a.holeStudy && !a.notKnown ? holeStudyWords(a.holeStudy, false, print) : null, holeSeries: a.holeStudy?.series ?? [],
     bend: a.bendStudy && !a.notKnown ? bendStudyWords(a.bendStudy, false, print) : null, bendSeries: a.bendStudy?.series ?? [],
+    plate: a.plateStudy && !a.notKnown ? plateStudyWords(a.plateStudy, false, print) : null, plateSeries: a.plateStudy?.series ?? [],
     facts: `${e.name}, ply ${e.ply} · ${e.angle}°, ${a.basisWords}${a.followed ? ", nonlinear geometry" : ""}`,
     measure: a.followed ? `failure index ${print(e.index)}` : `R = ${print(e.factor)}`, followed: a.followed, held: a.held,
     outside: o && at ? `${at.where} ${a.followed && o.index !== null ? `failure index ${print(o.index)}` : `R = ${print(o.factor)}`}${at.singular ? ", reported apart: stress there grows with a finer mesh." : ", reported apart."}` : null,

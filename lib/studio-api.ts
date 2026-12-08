@@ -147,6 +147,19 @@ export type BendMesh = { size: number; nx: number; y_seeds: number[]; partitions
 export type BendStudy = { on: "factor" | "peak"; bend: "deflection" | "force"; settled: boolean; left: number | null; mark: number; mesh: BendMesh;
   first: BendMesh; meshes: number; at_the_limit: boolean; most: number; series: { size: number; elements: number; factor: number; bend_value: number }[] };
 
+/** A mesh of a plate (ADR-0030 amendment 17): its element size, its columns across the width and rows along the length, and its elements;
+ * the size in the result's length unit. */
+export type PlateMesh = { size: number; nx: number; ny: number; elements: number };
+/** The study of a plate's mesh (ADR-0030 amendment 17), as `fields.plate_summary` writes it: what it settled (`on`: the answer's factor, or
+ * with no criterion the largest sigma_1 over the plate), whether the answer and the largest deflection both settled, whether the answer
+ * grows at a corner of the supports (`corner`, where the plate model's stress has no finite value, ADR-0108 amendment 8) and where it was
+ * read on the last mesh, the larger estimated error left and each quantity's own (fractions; null where a series did not settle one way),
+ * the mesh the answer is on and the one it began on (the second solver's), how many meshes were solved, whether the last series is the
+ * finest the element limit allows, and the series the estimates are made on. */
+export type PlateStudy = { on: "factor" | "peak"; settled: boolean; corner: boolean; where: number[] | null; left: number | null;
+  left_each: { answer: number | null; deflection: number | null }; mark: number; mesh: PlateMesh; first: PlateMesh; meshes: number;
+  at_the_limit: boolean; most: number; series: { size: number; elements: number; factor: number; deflection: number }[] };
+
 export type Fields = {
   units: string; labels: Record<string, string>; coupon: Partial<Preview["coupon"]>; kernel?: string;
   mesh: { nodes: number[][]; quads: number[][]; node_labels: string[]; element_labels: string[]; node_sets: Record<string, number[]>;
@@ -208,6 +221,9 @@ export type Fields = {
     /** A run's study of a bending coupon's mesh, refined until its answer and its bend settled or to the finest the element limit allows
      * (ADR-0030 amendment 16); absent on a quick solve and on a run of before it. */
     bend_study?: BendStudy | null;
+    /** A run's study of a plate's mesh, refined until its answer and its largest deflection settled or to the finest the element limit
+     * allows (ADR-0030 amendment 17); absent on a quick solve and on a run of before it. */
+    plate_study?: PlateStudy | null;
     /** An open-hole coupon's peak stress at its hole (ADR-0030 amendment 14): the laminate's stress along the hole's edge, its plies'
      * mean through the thickness, read where the strength check reads the edge; null where no point lies on a hole. */
     hole_edge?: { value: number; element: number; label: string; xy: number[] } | null;
