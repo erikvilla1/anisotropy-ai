@@ -377,7 +377,8 @@ def test_a_solve_on_a_setup_not_ready_is_asked_back_in_the_checks_words():
     assert out.ok and [s["tool"] for s in out.steps] == ["layup", "check", "solve"], "the steps read stay beside the question"
     assert out.steps[0]["line"].startswith("Lay up W1 with IM7 / 8552 [0/90]2s") and all(s["state"] == "planned" for s in out.steps)
     assert out.question == ("The setup is not ready to solve: the setup holds the part nowhere: state at least one support on an edge; the "
-                            "setup loads the part nowhere: state at least one load. What should be added before the solve?")
+                            "setup loads the part nowhere: state at least one load, or a support that moves its edges. What should be added "
+                            "before the solve?")
     many = {"problems": [{"where": f"W{n}", "says": f"W{n} is in no region, so it has no layup yet."} for n in range(1, 6)]}
     assert pp.not_ready_question(many) == ("The setup is not ready to solve: W1 is in no region, so it has no layup yet; W2 is in no region, so "
                                            "it has no layup yet; W3 is in no region, so it has no layup yet; and 2 more. What should be "
