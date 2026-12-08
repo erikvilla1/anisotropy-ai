@@ -15,7 +15,7 @@ import pytest
 from sqlalchemy import text
 
 from anisotropy_api import main as main_module
-from anisotropy_api import orchestrator, specialists, tool_list
+from anisotropy_api import orchestrator, specialists, tool_list, trace_spans
 from anisotropy_api import planner_kinds as kinds
 from anisotropy_api.assistant import EFFORT, LimitedAssistant, TemplateAssistant
 from anisotropy_api.main import RUN_ID_HEADER, app
@@ -32,6 +32,7 @@ from test_wings_api import capped
 
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACT = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "orchestrator" / "wing-request.json"
+PLATE_CONTRACT = CONTRACT.with_name("plate-request.json")
 WRITE_CONTRACT = "ANISOTROPY_WRITE_PLANNER_FIXTURES"
 WORDS = ROOT / "tests" / "fixtures" / "specialists" / "orchestrator-words.json"
 WRITE = "ANISOTROPY_WRITE_SPECIALIST_FIXTURES"
@@ -69,6 +70,8 @@ def test_the_orchestrators_file_is_read_and_its_words_are_the_fixtures():
     assert json.loads(WORDS.read_text(encoding="utf-8")) == ours, f"the orchestrator's words changed: run with {WRITE}=1 and run its questions"
     for call in specialists.ORCHESTRATOR_CALLS:
         assert spec.instructions(call).endswith(specialists.rule("decides")) and "  " not in spec.instructions(call)
+    # a limit the code holds a list to is stated in the words: a line too long was refused twice by a real model that was never told it
+    assert f"at most {orchestrator.MAX_DOES} characters" in spec.instructions("stages")
 
 
 def test_the_model_sees_the_sentence_the_kind_and_the_agents_with_their_tools_and_nothing_of_the_project():
@@ -257,6 +260,19 @@ def test_with_the_switch_off_the_routes_do_not_exist(kinds_api, monkeypatch):  #
 
 # ------------------------------------------------------------------------------------------- a request, end to end
 
+def trace_tree(engine, request_id: uuid.UUID) -> list:
+    """The request's spans, read from its rows as `scripts/trace-export.py` reads them."""
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+
+    from anisotropy_api.records import AgentPlanRow, AgentRequestRow, ModelCallRow, Run
+
+    with Session(engine, expire_on_commit=False) as session:
+        return trace_spans.spans_of(session.get(AgentRequestRow, request_id), list(session.scalars(select(AgentPlanRow).where(AgentPlanRow.trace_id == request_id))),
+                                    list(session.scalars(select(Run).where(Run.trace_id == request_id))),
+                                    list(session.scalars(select(ModelCallRow).where(ModelCallRow.trace_id == request_id))))
+
+
 def rows(engine, table: str, trace: str) -> list:
     with engine.connect() as connection:
         return list(connection.execute(text(f"SELECT * FROM {table} WHERE trace_id = :trace"), {"trace": trace}).mappings())  # noqa: S608
@@ -339,6 +355,23 @@ def test_the_founders_wing_request_end_to_end(staged, monkeypatch):
     assert ended_["stages"][1]["facts"]["plan"] == "done" and ended_["stages"][1]["facts"]["steps"][2]["note"] == "The upper skin governs, at the root."
     again = client.post(f"/v1/projects/{pid}/requests/{rid}/advance")
     assert again.status_code == 200 and again.json()["state"] == "done" and len(model.asked) == 3, "an ended request is answered as it stands"
+    # the request read back as a tree of spans (ADR-0191 amendment 4): the request, its stages, and each plan, run and call under them
+    spans = trace_tree(staged.engine, uuid.UUID(rid))
+    by_id = {span.id: span for span in spans}
+    names = lambda parent: sorted(s.name for s in spans if s.parent == parent)  # noqa: E731
+    root, stage_one, stage_two = spans[0], uuid.UUID(ended_["stages"][0]["id"]), uuid.UUID(ended_["stages"][1]["id"])
+    assert (root.id, root.parent, root.name, root.attributes["request.state"]) == (uuid.UUID(rid), None, "request wing", "done")
+    assert [s.name for s in spans if s.parent == root.id and s.name.startswith("stage")] == ["stage 1 optimization", "stage 2 layup+fea"]
+    assert names(stage_one) == ["run /v1/projects/{project_id}/requests/{request_id}/advance", "run /v1/wings/suggestion"], "the step, and its read"
+    assert "plan wing" in names(stage_two) and any(n.endswith("/advance") for n in names(stage_two))
+    models = [s for s in spans if s.name.startswith("model ")]
+    assert sorted(s.name for s in models) == ["model plan_stages", "model plan_stages", "model plan_steps"]
+    assert all(by_id[s.parent].name.startswith("run ") and s.attributes["llm.model_name"] == "claude-opus-5-5" for s in models)
+    assert all(by_id[s.parent].start <= s.start and s.end <= by_id[s.parent].end for s in spans if s.parent), "a span lies inside its parent"
+    assert len({trace_spans.span_id_of(s.id) for s in spans}) == len(spans) and trace_spans.trace_id_of(root.id) == uuid.UUID(rid).int
+    told = json.dumps([[s.name, s.attributes] for s in spans], default=str)
+    assert ASK not in told and EMAIL not in told and CHANGE not in told and "spar" not in told, "no sentence, email or content leaves in a span"
+
     # the contract the page's tests play (tests/browser/stage-card.spec.ts): each answer of this request, in its keys
     ours = {"staged": body, "read": read.json(), "planned": planned.json(), "approved": approved.json(), "running": shown_now, "done": ended_}
     if os.environ.get(WRITE_CONTRACT) == "1":
@@ -414,6 +447,15 @@ def test_a_request_is_its_projects_owners_and_a_plate_is_planned_in_one_stage(st
     moved = client.post(f"/v1/projects/{pid}/requests/{body['id']}/advance").json()
     assert moved["state"] == "waiting" and moved["stages"][0]["plan"]["state"] == "proposed" and moved["stages"][0]["plan"]["ask"] == sentence + "."
     assert set(moved["stages"][0]["step_agents"].values()) <= {"FEA", "Solver", "QA", "Report", "Setup"}
+    # the contract the plate's page plays (tests/browser/workspace.spec.ts): the request listed, and its one stage planned and waiting
+    ours = {"staged": body, "planned": moved}
+    if os.environ.get(WRITE_CONTRACT) == "1":
+        PLATE_CONTRACT.write_text(json.dumps(ours, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    kept = json.loads(PLATE_CONTRACT.read_text(encoding="utf-8"))
+    for name in ours:
+        assert set(kept[name]) == set(ours[name]) and kept[name]["state"] == ours[name]["state"], f"{name}: run with {WRITE_CONTRACT}=1"
+        assert [(set(s), s["agents"], s["state"], s["words"], s["step_agents"]) for s in kept[name]["stages"]] == \
+            [(set(s), s["agents"], s["state"], s["words"], s["step_agents"]) for s in ours[name]["stages"]], f"{name}: run with {WRITE_CONTRACT}=1"
     other = project(client, {"wing": capped()}, kind="wing")
     assert client.get(f"/v1/projects/{other}/requests/{body['id']}").status_code == 404, "a request is read under its own project"
     from access_tokens import token

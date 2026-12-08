@@ -54,7 +54,7 @@ function StateMark({ state }: { state: StepState }) {
 /** A plan made from the engineer's sentence (ADR-0144): its steps under their roles, one plain line each, the regions it holds and loads
  * drawn dashed on the model, and one approval. Once approved, each step ticks off as the run goes; the page carries the QA (the result's
  * own checks, `lib/plan-qa.ts`) and the answer (the step's question, answered in words from the result's fact sheet), and reports each. */
-export function PlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual, onRun }: {
+export function PlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual, onRun, stage: inStage }: {
   flow: PlanFlow;
   onFlow: (update: (flow: PlanFlow) => PlanFlow) => void;
   onApprove: () => void;
@@ -65,6 +65,9 @@ export function PlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual
   onUsual: () => void;
   /** every step ended with its run solved: a sentence of several cases plans its next case then (ADR-0144 amendment 5) */
   onRun?: () => void;
+  /** the plan is a stage's (ADR-0191 amendment 5): its steps under their agents' names, one approval for the stage, and a word to the
+   * stage card once every step has ended and been reported, so the request can go on */
+  stage?: { agents: Record<number, string>; onEnded: () => void };
 }) {
   const { apiBaseUrl, run, project } = useProject();
   const { plan, stage } = flow;
@@ -147,9 +150,20 @@ export function PlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual
     onFlow((f) => ({ ...f, reported: { ...f.reported, ...Object.fromEntries(due.map((r) => [r.n, r.state])) } }));
   }, [views, stage, flow.reported, flow.qa, apiBaseUrl, project.id, plan.id, plan.steps, onFlow]);
 
+  // a stage's plan, once every step has ended and the page has reported its own: the stage card asks for the request's next step
+  const closed = useRef(false);
+  const onEnded = inStage?.onEnded;
+  useEffect(() => {
+    if (!onEnded || closed.current || stage !== "approved" || !planCount(views).ended) return;
+    if (stepsToReport(views, flow.reported).length) return;
+    closed.current = true;
+    onEnded();
+  }, [onEnded, stage, views, flow.reported]);
+
   return (
     <PlanFrame plan={plan} stage={stage} views={views} problem={flow.problem} blocked={flow.blocked} drawn={stage === "proposed" && planDrawing(plan) !== null}
-      approveLabel={plan.steps.some((s) => s.tool === "run") ? "Approve and run" : "Approve"} onApprove={onApprove} onEdit={onEdit} onPlanAgain={onPlanAgain}
+      agents={inStage?.agents} inStage={!!inStage}
+      approveLabel={inStage ? "Approve this stage" : plan.steps.some((s) => s.tool === "run") ? "Approve and run" : "Approve"} onApprove={onApprove} onEdit={onEdit} onPlanAgain={onPlanAgain}
       onUsual={() => { onFlow((f) => ({ ...f, stage: "edited" })); onUsual(); }}>
       {flow.qa ? (
         <ul className="plan-qa" data-testid="plan-qa" data-verdict={flow.qa.verdict}>

@@ -90,3 +90,33 @@ Built on the wing's page only. Not yet built from the approved proposal: the pro
 
 **Evidence.** `tests/agent-requests.test.ts` 5 pass; `tests/browser/stage-card.spec.ts` 2 passed, holding the label, the badge and the row before the approval and their absence after; picture compared with the approved mockup (`2-working.png` of the workspace's proposal). Still not built: "Change" on a waiting stage, the coupon's and the plate's pages, one page from shape to report.
 
+
+## Amendment 4, 2026-12-08 (a request's trace sent to a viewer on the developer's machine, built from the stored rows; in the founder's plan, the build not yet confirmed)
+
+**Context.** The plan asks for OpenTelemetry events and a viewer for development only. Slice 3a already stores the trace: the request's id on every run, plan and model call, with the parent's id (migration 0024).
+
+**Options.** (1) OpenTelemetry in the running API, each route and model call opening a span: rejected for now, it adds a dependency and a network exporter to the hosted API for something only a developer reads, and the rows already hold the tree. (2) Chosen: build the spans afterwards from the rows, in a script a developer runs. (3) No viewer, read the rows by SQL: rejected, a tree of stages, runs and model calls is slow to read in a table.
+
+**Decision.** `api/src/anisotropy_api/trace_spans.py` (pure, imported by no route) turns one request's rows into spans: the request, its stages, each stage's plan, runs and model calls, with names, states, times, tokens and cost. A span never holds the engineer's sentence, an email, a prompt or an answer. `scripts/trace-export.py` reads the rows of one request from `DATABASE_URL`, prints the tree, and sends it as OTLP over HTTP to `http://localhost:6006/v1/traces`; it refuses an address that is not this machine without `--allow-remote`, and `--dry-run` sends nothing. The OpenTelemetry packages are named on the script's command line (`uv run --with`), not in the API's dependencies. The viewer is Arize Phoenix, run by the developer (`uvx arize-phoenix serve`); it is not a dependency of the repository and nothing hosted runs it. Its licence is Elastic License 2.0 and running it oneself costs nothing (read on its site and repository, 2026-12-08); the licence forbids offering it to others as a hosted service, which we do not.
+
+**Evidence.** `api/tests/test_orchestrator.py` 17 pass, the end-to-end request's rows giving the tree request, stage, plan, run, model call with one trace id; the script sent a made-up tree to a stand-in receiver on this machine, which received `application/x-protobuf` on `/v1/traces` holding the span names. UNVERIFIED: no trace has been opened in Phoenix itself, and no request of a real model has been exported.
+
+## Amendment 5, 2026-12-08 (the stage card on the coupon's and the plate's page, behind the same switch; the look confirmed by the founder, the build not yet)
+
+**Context.** Amendment 2 built the card on the wing's page only. The coupon and the plate share one chat (`components/studio/coupon-chat.tsx`) and one plan card.
+
+**Options.** (1) A card of its own for these pages: rejected, two cards would drift. (2) Chosen: the same `StageCard`, with the coupon's own plan card inside a working stage's row, as the wing's page does with the wing's.
+
+**Decision.** Where the API says a sentence is worked as stages, a sentence the page would send to the planner (a change and a run on a kept project) is listed as a request first; a sentence that lists no stage, an API that lists none, and the next case of a sentence of several cases are planned as before. A waiting stage's plan is drawn dashed as a plan's is (ADR-0110), approved once through the plan's own route ("Approve this stage"), its run followed on the stage's steps under the agents' names, and the request is closed once the page has reported the plan's last step. `PlanCard` takes `stage={agents,onEnded}` as `WingPlanCard` does.
+
+**Evidence.** `tests/browser/workspace.spec.ts`, "where the API works a sentence as stages", passes on Chromium: the plate's sentence as one stage, the request from the API's own answers (`tests/fixtures/orchestrator/plate-request.json`, written by `api/tests/test_orchestrator.py`), the approval and the run from the planner's fixtures; the closed request is the waiting one with its states set, not an answer kept. UNVERIFIED: a request of two stages on a plate or a coupon in a browser (the second stage's run after the first), and any real model. Still not built: "Change" on a waiting stage, one page from shape to report.
+
+## Amendment 6, 2026-12-08 (the orchestrator's words after the first real-model run of its bank)
+
+**Context.** The first run of the bank by a real model (the Assistant check's run 48013040123, 0.12 USD): 37 asked, 32 hold, 2 weak, 3 fail. The checker traced all five to the words in `specialist.md`, none to the grader.
+
+**Options.** (1) Loosen the bank where the model disagreed: rejected for the three fails, each is a list an engineer would call wrong (a stage too many, a refusal, a condition hidden in one stage). (2) Chosen: say in the words what the code and the bank already hold, and widen one judge that asked for more than the design gives.
+
+**Decision.** The words now say: a stage's line is at most 160 characters (the code's `MAX_DOES`, never stated before; a test holds the two together) and a long sentence does not need a long line; the line says what the stage will do, never a result or a verdict; an agent that only reads works on the model as it stands, with no stage before it unless the sentence asks for that work; a step that depends on a result goes in a stage of its own with `from_result` true, even when the sentence states the change. The judge of "run, and if it fails below 20 kN use [0/45/-45/90]2s and run again" no longer wants the numbers in the line: the quotes carry them, by design.
+
+**Evidence.** The run's report as the checker read it. `api/tests/test_orchestrator.py`, `test_orchestrator_bank.py`, `test_specialists.py` pass with the words' fixture rewritten. UNVERIFIED: the bank has not been asked again with these words.
