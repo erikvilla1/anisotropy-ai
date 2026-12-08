@@ -371,6 +371,7 @@ def test_the_founders_wing_request_end_to_end(staged, monkeypatch):
     assert [s.name for s in spans if s.parent == root.id and s.name.startswith("stage")] == ["stage 1 optimization", "stage 2 layup+fea"]
     assert names(stage_one) == ["run /v1/projects/{project_id}/requests/{request_id}/advance", "run /v1/wings/suggestion"], "the step, and its read"
     assert "plan wing" in names(stage_two) and any(n.endswith("/advance") for n in names(stage_two))
+    assert not [s.name for s in spans if s.failed], "a request that ended done has no failed span: a solved run is not a failure"
     models = [s for s in spans if s.name.startswith("model ")]
     assert sorted(s.name for s in models) == ["model plan_stages", "model plan_stages", "model plan_steps"]
     assert all(by_id[s.parent].name.startswith("run ") and s.attributes["llm.model_name"] == "claude-opus-5-5" for s in models)
