@@ -152,13 +152,13 @@ ANSWERS: dict[str, dict | None] = {
              step("solve", "then solve")),
     # a material's transverse shear moduli, when written (ADR-0168 amendment 3)
     SHEAR_ASK:
-        plan(step("material", "a tape with E1 = 138 GPa, E2 = 9.0 GPa, G12 = 5.5 GPa, G13 = 5.2 GPa, G23 = 3.2 GPa, nu12 = 0.3",
+        plan(step("hold", "Clamp the ends at x = 0 and x = 200", edges=["end-x-low", "end-x-high"], holds="clamped"),
+             step("material", "a tape with E1 = 138 GPa, E2 = 9.0 GPa, G12 = 5.5 GPa, G13 = 5.2 GPa, G23 = 3.2 GPa, nu12 = 0.3",
                   quantities=[{"what": "E1", "text": "E1 = 138 GPa"}, {"what": "E2", "text": "E2 = 9.0 GPa"},
                               {"what": "G12", "text": "G12 = 5.5 GPa"}, {"what": "G13", "text": "G13 = 5.2 GPa"},
                               {"what": "G23", "text": "G23 = 3.2 GPa"}, {"what": "nu12", "text": "nu12 = 0.3"}]),
              step("layup", "lay the panel up [0/45/-45/90]s of a tape", walls=["all"], material="stated", layup="[0/45/-45/90]s",
                   quantities=[{"what": "total_thickness", "text": "1.2 mm thick in total"}]),
-             step("hold", "Clamp the ends at x = 0 and x = 200", edges=["end-x-low", "end-x-high"], holds="clamped"),
              step("pressure", "press side A with 2 kPa", walls=["W1"], value="2", unit="kPa", side="side_a"),
              step("solve", "solve")),
 }
