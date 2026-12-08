@@ -2,11 +2,12 @@
 
 import { adhesiveLine, adhesiveName, jointHeadline, NOT_A_STRENGTH } from "@/lib/joint";
 import { showPanel } from "./panels/step-panel";
+import { JointChat } from "./joint-chat";
 import { useJoint } from "./joint-context";
 import { JointScope } from "./joint-stage";
 
 /** The right column of the joint's page (ADR-0184): what the answer is and what it leaves out, said first, then the answer in words
- * for each adhesive. It words the engine's report and computes nothing. Asking in words comes with the joint's planner. */
+ * for each adhesive, and the joint's chat under them (amendment 2). It words the engine's report and computes nothing. */
 export function JointAssistant() {
   const { answer, problem } = useJoint();
   return (
@@ -28,6 +29,7 @@ export function JointAssistant() {
       ) : <p className="studio-muted">The joint&apos;s answer appears here once it is worked.</p>}
       <p className="studio-hint">Change the joint in the model tree: it is worked again on every change.</p>
       <button type="button" className="studio-text-button" onClick={() => showPanel("joint-steps")}>Open the steps</button>
+      <JointChat />
     </div>
   );
 }

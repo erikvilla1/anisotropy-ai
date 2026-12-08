@@ -3,7 +3,7 @@
  * the browser draws what the fea package wrote and computes nothing (ADR-0001).
  */
 import type { RepairAnswer, RepairBond, RepairDescription, RepairPliesJob, RepairShape, RepairSolve } from "./repair";
-import type { JointAnswer, JointTable } from "./joint";
+import type { JointAnswer, JointReport, JointTable } from "./joint";
 import type { RepairChange, RepairChangePreview, RepairSweep, RepairSweepAnswer } from "./repair-chat";
 import type { WingAnswer, WingDescription, WingFeCheck, WingShape } from "./wing";
 import type { PartRepair, PartRepairAsk, PartRepairJob } from "./part-repair";
@@ -123,8 +123,9 @@ export type HoleMesh = { nodes: number; rings: number; elements: number };
 /** The study of an open-hole coupon's hole rows (ADR-0030 amendment 13), as `fields.hole_summary` writes it: whether the answer settled,
  * the estimated error left (a fraction; null where the series did not move one way with shrinking steps), the rows the answer is on, the
  * rows it began on (the second solver's mesh), how many meshes were solved, whether the last series is the finest the element limit
- * allows, and the series the estimate is made on. */
-export type HoleStudy = { settled: boolean; left: number | null; mark: number; rows: HoleMesh; first: HoleMesh; meshes: number;
+ * allows, and the series the estimate is made on. The rows the answer is on carry their rings' growth, which the run's files are
+ * written with (ADR-0129 amendment 7). */
+export type HoleStudy = { settled: boolean; left: number | null; mark: number; rows: HoleMesh & { growth?: number }; first: HoleMesh; meshes: number;
   at_the_limit: boolean; most: number; series: (HoleMesh & { factor: number })[];
   /** What settled (ADR-0030 amendment 14): the answer's factor, or with no criterion the peak stress at the hole, in the result's stress
    * unit; absent on a result written before it, which is the factor. */
@@ -1361,7 +1362,7 @@ export type PlanStep = { n: number; role: PlanRole; tool: string; line: string; 
 /** What a plan plans on: a coupon's or a plate's setup, a wing project, the repair the page holds (ADR-0144, step 5), a first draft of a
  * part from one sentence, made on the CAD page only once applied there (ADR-0163), or any part read from a STEP file, with its map and
  * setup as the part's page holds them (ADR-0171, ADR-0172). */
-export const PLAN_KINDS = ["coupon", "plate", "wing", "repair", "draft", "part"] as const;
+export const PLAN_KINDS = ["coupon", "plate", "wing", "repair", "draft", "part", "joint"] as const;
 export type PlanKind = (typeof PLAN_KINDS)[number];
 export type Plan = {
   id: string;
@@ -1403,11 +1404,11 @@ function readPlanStep(value: unknown): PlanStep | null {
     ...(isObject(value.design) ? { design: value.design } : {}), ...(value.tool === "repair" && isObject(value.repair) ? { repair: value.repair } : {}) };
 }
 
-/** A plan as the API answers it, checked: its id, sentence and state are needed, and its project unless it plans on a repair or a part
- * or is a draft; a step the page cannot read is left out. */
+/** A plan as the API answers it, checked: its id, sentence and state are needed, and its project unless it plans on a repair, a part or
+ * a bonded joint or is a draft; a step the page cannot read is left out. */
 export function readPlanOutput(payload: unknown): Plan {
   const kind = isObject(payload) && (PLAN_KINDS as readonly unknown[]).includes(payload.kind) ? payload.kind as PlanKind : null;
-  const projectless = kind === "repair" || kind === "draft" || kind === "part";
+  const projectless = kind === "repair" || kind === "draft" || kind === "part" || kind === "joint";
   if (!isObject(payload) || !isText(payload.id) || !(isText(payload.project) || (projectless && payload.project === null)) || !isText(payload.ask)
     || !(PLAN_STATES as readonly unknown[]).includes(payload.state)) throw unreadable("the plan");
   const steps = (Array.isArray(payload.steps) ? payload.steps : []).map(readPlanStep).filter((s): s is PlanStep => s !== null).sort((a, b) => a.n - b.n);
@@ -1520,6 +1521,40 @@ export async function approveRepairPlan(apiBase: string, plan: string, repair: R
 export async function reportRepairPlanStep(apiBase: string, plan: string, n: number, state: StepState, note: string | null,
   signal?: AbortSignal): Promise<Plan | null> {
   const payload = await call(`${repairPlanOf(apiBase, plan)}/steps/${n}`, { method: "POST", headers, body: JSON.stringify({ state, note }), signal },
+    "reporting the plan's step");
+  try { return readPlanOutput(payload); } catch { return null; }
+}
+
+/** A bonded joint's plans (ADR-0184 amendment 2): a sentence on the joint's page planned with the table the page holds, approved once with
+ * that table, the server making the description with the engine and working the joint it leaves; the page answers each answer step. */
+const JOINT_PLANS = "/v1/workspace/joint-plans";
+const jointPlanOf = (apiBase: string, plan: string) => `${base(apiBase)}${JOINT_PLANS}/${encodeURIComponent(plan)}`;
+export type JointPlanApproval = { plan: Plan; joint: JointTable; report: JointReport };
+
+export function readJointPlanApproval(payload: unknown): JointPlanApproval {
+  if (!isObject(payload) || !isObject(payload.joint) || !isObject(payload.report) || !Array.isArray(payload.report.adhesives)) throw unreadable("the plan's approval");
+  return { plan: readPlanOutput(payload.plan), joint: payload.joint as JointTable, report: payload.report as unknown as JointReport };
+}
+
+export async function askJointPlan(apiBase: string, ask: string, joint: JointTable, signal?: AbortSignal): Promise<Plan> {
+  return readPlanOutput(await call(`${base(apiBase)}${JOINT_PLANS}`, { method: "POST", headers, body: JSON.stringify({ ask, joint }), signal }, "the plan"));
+}
+
+export async function readJointPlan(apiBase: string, plan: string, signal?: AbortSignal): Promise<Plan> {
+  return readPlanOutput(await call(jointPlanOf(apiBase, plan), { method: "GET", headers, signal }, "reading the plan"));
+}
+
+/** A joint's plan approved with the joint the page holds and the plan's `base`: a 409 when the joint changed since, or the plan was
+ * approved already. */
+export async function approveJointPlan(apiBase: string, plan: string, joint: JointTable, digest: string | null, signal?: AbortSignal): Promise<JointPlanApproval> {
+  const payload = await call(`${jointPlanOf(apiBase, plan)}/approve`, { method: "POST", headers, body: JSON.stringify({ joint, base: digest }), signal },
+    "approving the plan");
+  return readJointPlanApproval(payload);
+}
+
+/** A joint plan's answer step reported, with its line; the plan as it then stands, when the server sends one. */
+export async function reportJointPlanStep(apiBase: string, plan: string, n: number, state: StepState, note: string | null, signal?: AbortSignal): Promise<Plan | null> {
+  const payload = await call(`${jointPlanOf(apiBase, plan)}/steps/${n}`, { method: "POST", headers, body: JSON.stringify({ state, note }), signal },
     "reporting the plan's step");
   try { return readPlanOutput(payload); } catch { return null; }
 }

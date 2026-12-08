@@ -1,0 +1,275 @@
+"""The planner on a bonded joint (ADR-0184 amendment 2): an engineer's sentence on the joint's page read by one call to the model into a
+plan of the joint's own tools (the joint described in values, then answers), the checks that keep it or refuse it (every number the
+sentence's, with its unit as written; a thickness in plies multiplied out by the engine, never by the model), and one approval that
+makes the description on the joint the page holds and works it by hand. The contract with the page is `tests/fixtures/planner/`
+(`joint-plan-proposed.json`, `joint-approve.json`), written from these answers with ANISOTROPY_WRITE_PLANNER_FIXTURES=1. A scripted
+client plays the model, as api/tests/test_planner.py does: nothing here calls a model. Every joint and sentence here is our own."""
+
+import json
+import uuid
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+
+from anisotropy_engine.joint import describe_joint, joint_from_dict, joint_report
+from anisotropy_api import access
+from anisotropy_api import joint_planner as jp
+from anisotropy_api.assistant import JOINT_PLAN_SYSTEM
+from anisotropy_api.main import JOINT_PLANS, RUN_ID_HEADER, app
+from anisotropy_api.records import STALE_JOINT
+from anisotropy_api.settings import ACCESS_AUDIENCE_VARIABLE, ACCESS_TEAM_DOMAIN_VARIABLE, DATABASE_VARIABLE, RECORDING_VARIABLE, AccessSettings
+
+from access_tokens import AUDIENCE, TEAM, key_for, token
+from conftest import TEST_URL, needs_test_database
+from schema_limits import assert_within_limits
+from test_planner import calls, scripted
+from test_planner_kinds import contract, run_of
+
+
+def held() -> dict:
+    """The joint on the page: our own aluminium doubler stepped onto a glass laminate, in mm-MPa."""
+    return {"units": "mm-MPa",
+            "adherends": {"load_in": {"name": "glass laminate", "modulus": 25000}, "load_out": {"name": "aluminium doubler", "modulus": 70000}},
+            "steps": [{"length": 12, "load_in_thickness": 2.0, "load_out_thickness": 0.6},
+                      {"length": 12, "load_in_thickness": 1.2, "load_out_thickness": 1.4}],
+            "adhesives": [{"name": "paste", "shear_modulus": 600, "thickness": 0.25, "shear_strength": 30}],
+            "applied": {"load": 150}}
+
+
+WHOLE_ASK = ("A steel strap 0.04 in thick at its tip is stepped into a carbon panel over three steps 0.4 in long. In step 1 the panel is "
+             "0.12 in and the strap 0.04 in, in step 2 the panel is 0.08 in and the strap 0.08 in, in step 3 the panel is 0.04 in and "
+             "the strap 0.12 in. Steel 29 Msi, the panel 7.5 Msi. The adhesive: shear modulus 65 ksi, 0.006 in thick, shear strength 5.5 ksi. "
+             "The load is 2500 lb/in. Where is the shear stress highest?")
+PLIES_ASK = "make the panel 0.01 in plies: 7 plies in step 1 and 2 plies in step 3"
+
+
+def said(path: str, value: str, unit: str = "") -> dict:
+    return {"path": path, "value": value, "unit": unit}
+
+
+def step(tool: str, quote: str, **given) -> dict:
+    return {"tool": tool, "args": {"stated": given.get("stated", []), "whole": given.get("whole"), "question": given.get("question")}, "quote": quote}
+
+
+def plan(*steps, question=None, unread=()) -> dict:
+    return {"steps": list(steps), "question": question, "unread": list(unread)}
+
+
+WHOLE = [said("units", "US"), said("adherends.load_out.modulus", "29", "Msi"), said("adherends.load_out.name", "steel strap"),
+         said("adherends.load_in.modulus", "7.5", "Msi"), said("adherends.load_in.name", "carbon panel"), said("steps.count", "three"),
+         said("steps.all.length", "0.4", "in"),
+         said("steps.1.load_in_thickness", "0.12", "in"), said("steps.1.load_out_thickness", "0.04", "in"),
+         said("steps.2.load_in_thickness", "0.08", "in"), said("steps.2.load_out_thickness", "0.08", "in"),
+         said("steps.3.load_in_thickness", "0.04", "in"), said("steps.3.load_out_thickness", "0.12", "in"),
+         said("adhesives.1.shear_modulus", "65", "ksi"), said("adhesives.1.thickness", "0.006", "in"), said("adhesives.1.shear_strength", "5.5", "ksi"),
+         said("applied.load", "2500", "lb/in")]
+GOOD = plan(step("describe", "A steel strap 0.04 in thick at its tip is stepped into a carbon panel over three steps 0.4 in long", stated=WHOLE, whole=True),
+            step("answer", "Where is the shear stress highest?", question="Where is the shear stress highest?"))
+
+
+def checked(raw: dict, ask: str = WHOLE_ASK, joint: dict | None = None):
+    return jp.check_joint_plan(raw, ask, held() if joint is None else joint)
+
+
+def with_entry(raw: dict, n: int, **changed) -> dict:
+    """The plan with entry n of its description changed (n from 1)."""
+    copied = json.loads(json.dumps(raw))
+    copied["steps"][0]["args"]["stated"][n - 1].update(changed)
+    return copied
+
+
+# ------------------------------------------------------------------------------------------- what the model is shown and asked for
+
+def test_the_model_sees_the_joints_values_and_never_its_names():
+    view = jp.joint_view(WHOLE_ASK, held())
+    assert view["sentence"] == WHOLE_ASK and [tool["name"] for tool in view["tools"]] == list(jp.JOINT_TOOLS)
+    assert view["joint"]["steps"][1] == {"length": "12 mm", "load_in_thickness": "1.2 mm", "load_out_thickness": "1.4 mm"}
+    assert view["joint"]["load"] == "150 N/mm" and view["joint"]["divisions"] == 1
+    assert view["joint"]["adherends"]["load_in"] == {"modulus": "25000 MPa", "named": True}
+    assert view["joint"]["adhesives"] == [{"shear_modulus": "600 MPa", "thickness": "0.25 mm", "shear_strength": "30 MPa", "named": True}]
+    shown = json.dumps(view)
+    assert "glass laminate" not in shown and "paste" not in shown and "aluminium" not in shown
+    assert {path["path"] for path in view["paths"]} >= {"units", "steps.<n>.load_in_plies", "adherends.load_out.ply_thickness", "applied.load"}
+    schema = jp.joint_schema()
+    assert_within_limits(schema)
+    assert schema["properties"]["steps"]["items"]["properties"]["args"]["required"] == list(jp.JOINT_ARGS)
+    assert "minimum" not in json.dumps(schema) and "maxItems" not in json.dumps(schema)  # structured outputs take neither
+    for words in ("load comes in through", "numbered from the joint's start", "never convert", "plies"):
+        assert words in JOINT_PLAN_SYSTEM
+
+
+# ------------------------------------------------------------------------------------------- the checks a plan passes
+
+def test_a_joint_stated_whole_is_described_by_the_engine_in_the_units_it_was_written_in():
+    out = checked(GOOD)
+    assert out.ok, out.reasons
+    describe, answer = out.steps
+    assert (describe["n"], describe["role"], describe["tool"], answer["tool"], answer["role"]) == (1, "Setup", "describe", "answer", "Report")
+    assert describe["line"] == ("State the joint anew: in US (in, Msi, ksi, lb/in); the load-out adherend: 29 Msi, “steel strap”; the load-in "
+                                "adherend: 7.5 Msi, “carbon panel”; 3 steps; every step: 0.4 in long; step 1: load-in 0.12 in, load-out 0.04 in; "
+                                "step 2: load-in 0.08 in, load-out 0.08 in; step 3: load-in 0.04 in, load-out 0.12 in; adhesive 1: shear modulus "
+                                "65 ksi, 0.006 in thick, shear strength 5.5 ksi; the load 2500 lb/in")
+    assert describe["change"]["whole"] is True and describe["change"]["stated"][5] == {"path": "steps.count", "value": 3, "unit": None}
+    assert describe["change"]["stated"][1] == {"path": "adherends.load_out.modulus", "value": 29.0, "unit": "Msi"}
+    assert answer["question"] == "Where is the shear stress highest?" and answer["line"] == "Answer: where is the shear stress highest?"
+    table = describe_joint(held(), describe["change"]["stated"], True)
+    assert table["adherends"]["load_out"] == {"modulus": 29.0, "name": "steel strap"} and len(table["steps"]) == 3
+    assert joint_report(joint_from_dict(table))["adhesives"][0]["elastic_limit_load"] is not None
+
+
+def test_a_change_keeps_the_rest_and_a_thickness_in_plies_is_multiplied_out_by_the_engine():
+    raw = plan(step("describe", PLIES_ASK, stated=[said("units", "US"), said("adherends.load_in.ply_thickness", "0.01", "in"),
+                                                   said("steps.1.load_in_plies", "7"), said("steps.3.load_in_plies", "2")], whole=False))
+    third = [{"path": "steps.3.length", "value": 5, "unit": None}, {"path": "steps.3.load_in_thickness", "value": 1, "unit": None},
+             {"path": "steps.3.load_out_thickness", "value": 2, "unit": None}]
+    joint = describe_joint(held(), third)  # a third step on the page
+    out = checked(raw, PLIES_ASK, joint)
+    assert out.ok, out.reasons
+    line = out.steps[0]["line"]
+    assert line == "Describe the joint: in US (in, Msi, ksi, lb/in); the load-in adherend: plies 0.01 in thick; step 1: load-in 0.07 in (7 plies); " \
+                   "step 3: load-in 0.02 in (2 plies)"
+
+
+def test_a_value_typed_in_another_unit_is_shown_as_typed_beside_the_joints_own():
+    # the engineer sees what they typed, and what the joint holds (the check of 2026-12-08: a line showing only "525.381 N/mm" dropped it)
+    ask = "the load is 2500 lb/in and the strap is 200 GPa"
+    raw = plan(step("describe", ask, stated=[said("applied.load", "2500", "lb/in"), said("adherends.load_out.modulus", "200", "GPa")], whole=False))
+    out = checked(raw, ask, held())
+    assert out.ok, out.reasons
+    assert out.steps[0]["line"] == "Describe the joint: the load 2500 lb/in (437.817 N/mm); the load-out adherend: 200 GPa (200000 MPa)"
+
+
+@pytest.mark.parametrize("raw, words", [
+    (with_entry(GOOD, 2, value="200"), "200 is not a number the sentence writes"),  # the model converted 29 Msi
+    (with_entry(GOOD, 2, unit="GPa"), "the unit GPa is not written in the sentence"),
+    (with_entry(GOOD, 2, unit=""), "the sentence writes 29 Msi, and the step gives it with no unit"),
+    (with_entry(GOOD, 3, value="titanium strap"), "'titanium strap' is not words the sentence writes"),
+    (with_entry(GOOD, 6, value="4"), "4 is not a number the sentence writes"),
+    (with_entry(GOOD, 1, value="imperial"), "units is one of"),
+    (with_entry(GOOD, 7, path="steps.all.width"), "'steps.all.width' is not a path a description states"),
+    (plan(step("answer", "Where is the shear stress highest?", question="Where is the shear stress highest?"), GOOD["steps"][0]),
+     "the joint is described once, in one step, before any answer"),
+    (plan(step("describe", "The load is 2500 lb/in", stated=[said("applied.load", "2500", "lb/in")], question="What is the load?")),
+     "a description asks no question"),
+    (plan(step("rotate", "The load is 2500 lb/in")), "'rotate' is not a tool on offer here"),
+    (plan(step("answer", "Where is the shear stress highest?", question="Where is it highest at 3000 lb/in?")), "3000"),
+])
+def test_a_plan_that_does_not_keep_to_the_sentence_is_refused_with_its_reason(raw, words):
+    out = checked(raw)
+    assert not out.ok and words in " ".join(out.reasons), out.reasons
+
+
+def test_a_change_that_names_an_adherend_without_what_it_is_made_of_is_refused():
+    ask = "make the doubler a titanium doubler"
+    out = checked(plan(step("describe", ask, stated=[said("adherends.load_out.name", "titanium doubler")], whole=False)), ask)
+    assert out.reasons == ["step 1: the load-out adherend is named, and its modulus is not stated: a new one states what it is made of, or "
+                           "the plan asks for it"]
+
+
+def test_a_joint_stated_whole_with_a_value_missing_is_refused_in_the_engines_words():
+    stated = [entry for entry in WHOLE if entry["path"] != "adhesives.1.thickness"]
+    out = checked(plan(step("describe", GOOD["steps"][0]["quote"], stated=stated, whole=True)))
+    assert out.reasons == ["step 1: Adhesive 1 is missing: thickness"]
+
+
+def test_a_question_back_may_name_a_value_the_joint_was_shown_with_but_no_other():
+    ask = "make the bondline thinner"
+    asked = checked(plan(question="How thin should the bondline be: it is 0.25 mm now?"), ask)
+    assert asked.ok and asked.question == "How thin should the bondline be: it is 0.25 mm now?"
+    stray = checked(plan(question="Should the bondline be 0.1 mm?"), ask)
+    assert not stray.ok and "0.1" in stray.reasons[0]
+
+
+def test_an_answer_alone_asks_of_the_joint_on_the_page():
+    ask = "what is the elastic limit load?"
+    out = checked(plan(step("answer", ask, question="What is the elastic limit load?")), ask)
+    assert out.ok and [s["tool"] for s in out.steps] == ["answer"]
+
+
+# ------------------------------------------------------------------------------------------- the routes
+
+@pytest.fixture
+def joints_api(empty_runs, monkeypatch):
+    """The API behind Cloudflare Access with run records on, and no model until a test scripts one."""
+    from anisotropy_api.assistant import TemplateAssistant
+    monkeypatch.setenv(RECORDING_VARIABLE, "on")
+    monkeypatch.setenv(DATABASE_VARIABLE, TEST_URL)
+    monkeypatch.setenv(ACCESS_TEAM_DOMAIN_VARIABLE, TEAM)
+    monkeypatch.setenv(ACCESS_AUDIENCE_VARIABLE, AUDIENCE)
+    with TestClient(app, headers={"X-Anisotropy-Actor": "browser", access.HEADER: token()}) as client:
+        app.state.access_verifier = access.verifier(AccessSettings(TEAM, AUDIENCE), key_for=key_for)
+        monkeypatch.setattr(app.state, "assistant", TemplateAssistant(), raising=False)
+        yield SimpleNamespace(client=client, engine=empty_runs)
+
+
+def a_joint_plan(client, joint: dict | None = None, ask: str = WHOLE_ASK, **headers):
+    asked = client.post(JOINT_PLANS, json={"ask": ask, "joint": held() if joint is None else joint}, headers=headers)
+    assert asked.status_code == 200, asked.text
+    return asked
+
+
+@needs_test_database
+def test_a_joint_is_planned_approved_and_worked_and_its_answer_reported_by_the_page(joints_api, monkeypatch):
+    model = scripted(monkeypatch, GOOD)
+    client = joints_api.client
+    body = a_joint_plan(client).json()
+    contract("joint-plan-proposed.json", body)
+    assert (body["state"], body["kind"], body["project"], [s["tool"] for s in body["steps"]]) == ("proposed", "joint", None, ["describe", "answer"])
+    assert body["done"] == [body["steps"][0]["line"]] and body["base"] == jp.joint_digest(held())
+    assert len(model.asked) == 1 and len(calls(joints_api.engine)) == 1
+    assert json.loads(model.asked[0]["messages"][0]["content"])["joint"]["units"] == "mm-MPa"
+
+    theirs = {access.HEADER: token(email="other@example.com")}
+    assert client.get(f"{JOINT_PLANS}/{body['id']}", headers=theirs).status_code == 404
+    assert client.post(f"{JOINT_PLANS}/{body['id']}/steps/2", json={"state": "done"}).status_code == 409, "not approved yet"
+    done = client.post(f"{JOINT_PLANS}/{body['id']}/approve", json={"joint": held(), "base": body["base"]})
+    assert done.status_code == 200, done.text
+    approved = done.json()
+    contract("joint-approve.json", approved)
+    assert approved["joint"]["units"] == "US" and approved["joint"]["adherends"]["load_out"]["name"] == "steel strap"
+    assert approved["report"] == joint_report(joint_from_dict(approved["joint"]))
+    assert approved["plan"]["state"] == "running" and [s["state"] for s in approved["plan"]["steps"]] == ["done", "planned"]
+    assert client.post(f"{JOINT_PLANS}/{body['id']}/steps/1", json={"state": "done"}).status_code == 409, "the description is the server's"
+    answered = client.post(f"{JOINT_PLANS}/{body['id']}/steps/2", json={"state": "done", "note": "at the joint's start"})
+    assert answered.status_code == 200 and answered.json()["state"] == "done"
+    again = client.post(f"{JOINT_PLANS}/{body['id']}/approve", json={"joint": held(), "base": body["base"]})
+    assert again.status_code == 409, "approved once"
+    record = run_of(joints_api.engine, done.headers[RUN_ID_HEADER])
+    assert record.endpoint == f"{JOINT_PLANS}/{{plan_id}}/approve" and "stations" not in json.dumps(record.response)
+
+
+@needs_test_database
+def test_a_joint_changed_since_its_plan_is_409_and_an_unreadable_one_422(joints_api, monkeypatch):
+    model = scripted(monkeypatch, GOOD)
+    client = joints_api.client
+    body = a_joint_plan(client).json()
+    changed = held()
+    changed["applied"]["load"] = 175
+    stale = client.post(f"{JOINT_PLANS}/{body['id']}/approve", json={"joint": changed, "base": body["base"]})
+    assert stale.status_code == 409 and stale.json()["detail"] == STALE_JOINT
+    browsers = held()
+    browsers["applied"]["load"] = 150.0  # the browser's 150.0 is the plan's 150
+    assert client.post(f"{JOINT_PLANS}/{body['id']}/approve", json={"joint": browsers, "base": body["base"]}).status_code == 200
+    unread = held()
+    unread["steps"][0]["length"] = -1
+    refused = client.post(JOINT_PLANS, json={"ask": WHOLE_ASK, "joint": unread})
+    assert refused.status_code == 422 and len(model.asked) == 1 and RUN_ID_HEADER in refused.headers
+    assert client.post(JOINT_PLANS, json={"ask": WHOLE_ASK, "joint": {}}).status_code == 422
+    huge = held()
+    huge["notes"] = "x" * 200_001  # refused by its size before it is digested, on approval as on asking
+    assert client.post(JOINT_PLANS, json={"ask": WHOLE_ASK, "joint": huge}).status_code == 422
+    assert client.post(f"{JOINT_PLANS}/{body['id']}/approve", json={"joint": huge, "base": body["base"]}).status_code == 422
+    assert client.post(f"{JOINT_PLANS}/{body['id']}/approve", json={"joint": {}, "base": body["base"]}).status_code == 422
+
+
+@needs_test_database
+def test_with_no_model_a_joint_plan_is_unavailable_and_a_joints_plan_has_no_project(joints_api):
+    body = a_joint_plan(joints_api.client).json()
+    assert (body["state"], body["kind"], body["writer"]) == ("unavailable", "joint", "template")
+    with joints_api.engine.begin() as connection:
+        rows = connection.execute(text("SELECT kind, project_id FROM agent_plans")).all()
+    assert [tuple(row) for row in rows] == [("joint", None)]
+    assert joints_api.client.get(f"/v1/workspace/repair-plans/{body['id']}").status_code == 404, "a joint's plan is read at its own route"
+    assert joints_api.client.get(f"{JOINT_PLANS}/{uuid.uuid4()}").status_code == 404
