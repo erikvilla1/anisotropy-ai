@@ -299,6 +299,10 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 function base(url: string): string { return url.replace(/\/+$/, ""); }
+/** A path of the API, for a module beside this one that calls it (`lib/agent-requests.ts`). */
+export const apiPath = (apiBase: string, path: string): string => `${base(apiBase)}${path}`;
+/** A call to the API as this module makes its own: its headers, its outage and refusal words (`StudioError`). */
+export const studioCall = (url: string, init: RequestInit & { signal?: AbortSignal }, what: string): Promise<unknown> => call(url, { ...init, headers }, what);
 
 /** A call to the API: its answer, or a `StudioError` in words the page may show. `what` names the request in the product's words
  * ("starting the analysis"); it heads a refusal that is not a sentence of its own and picks the words of a failure (`failedText`). */
@@ -1155,7 +1159,9 @@ export type ProposalAnswer = {
   conditions: { id: string; title: string; quote: string }[]; question: string | null; dropped: { key: string; reason: string }[]; reason: string | null;
   unread: UnreadPart[]; supports: SupportProposal[]; loads: LoadProposal[];
 };
-export type AssistantInfo = { proposes: boolean; provider: string | null; model: string | null };
+export type AssistantInfo = { proposes: boolean; provider: string | null; model: string | null;
+  /** the API works a sentence as stages of agents (ADR-0191); absent or false, a sentence is planned as before */
+  stages?: boolean };
 
 const isText = (v: unknown): v is string => typeof v === "string";
 const isTextOrNull = (v: unknown): v is string | null => v === null || typeof v === "string";

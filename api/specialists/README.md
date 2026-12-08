@@ -42,7 +42,9 @@ project it plans for, its tools in the order the model is shown them, the agents
 `specialist.md` (ADR-0191): front matter `name`, `shown_as`, `does`, `model`, `effort`, `rules`; then its words for each of its two
 calls under a line `## stages` and `## next`. It owns no tool and plans no step: it lists a sentence's work as stages of the agents
 above, and a stage's words are quotes of the sentence or of what an earlier stage found (`orchestrator.py`). Its words as a model is
-given them are held in `tests/fixtures/specialists/orchestrator-words.json`.
+given them are held in `tests/fixtures/specialists/orchestrator-words.json`. Its `bank.json` names its questions:
+`tests/assistant-questions/orchestrator.json`, graded by `scripts/orchestrator_bank.py` (ADR-0191 amendment 1); a change to its words
+runs `scripts/assistant-live.py --features orchestrator` before it merges.
 
 ## Shared rules: `rules/`
 

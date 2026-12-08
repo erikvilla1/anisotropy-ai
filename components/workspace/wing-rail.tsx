@@ -14,6 +14,7 @@ import { WING_CAD_HREF } from "@/lib/workspaces";
 import { useWing } from "./wing-context";
 import { WingHistoryPanel } from "./wing-history";
 import { StepPanel } from "./panels/step-panel";
+import { stretchWords } from "@/lib/wing-proposal";
 
 const CRITERIA = [
   { id: "max_stress", label: "Maximum stress" }, { id: "max_strain", label: "Maximum strain" },
@@ -200,6 +201,22 @@ function StrengthsUsed({ material, unit }: { material: WingMaterialShown; unit: 
   );
 }
 
+/** The changes of plies proposed on a part and not approved (ADR-0191 amendment 3), dashed in the part's own rows: who proposes what,
+ * over which stretch. They change nothing here: the stage's card in the chat approves them. */
+function ProposedRows({ part }: { part: string }) {
+  const { proposals } = useWing();
+  const mine = proposals.filter((p) => p.part === part);
+  if (!mine.length) return null;
+  return (
+    <div className="wing-proposed" data-testid={`wing-proposed-${part}`}>
+      {mine.map((p, k) => (
+        <p key={k}><span className="wing-proposed-agent">{p.agent}</span> <span>{stretchWords(p.start, p.end).replace(/^./, (c) => c.toUpperCase())}</span>
+          <strong>{p.change}</strong><em>Proposed, not applied</em></p>
+      ))}
+    </div>
+  );
+}
+
 /** A layup: the half stack and, for a sandwich, the core between its halves. */
 function LayupFields({ member, title }: { member: "skin" | "spar" | "rib"; title: string }) {
   const { wing, setValue, replace } = useWing();
@@ -234,6 +251,7 @@ function LayupFields({ member, title }: { member: "skin" | "spar" | "rib"; title
       {choice === "own" ? <WingNumber field={{ path: `${member}.core_density`, label: "Core density", unit: "density", hint: "Its weight only; the hand calculation leaves the core's own stiffness out" }} /> : null}
       {thickness !== undefined && !choice ? <button type="button" className="studio-text-button" onClick={() => setValue(`${member}.core_thickness`, undefined)}>Remove the core thickness</button> : null}
       {member === "rib" ? null : <ZonesFields part={member} />}
+      <ProposedRows part={member} />
       <LayupRules member={member} />
     </fieldset>
   );
@@ -266,6 +284,7 @@ function SparCapFields() {
       <div className="wing-grid">{SPAR_CAP_FIELDS.map((f) => <WingNumber key={f.path} field={f} />)}</div>
       <WingNumber field={{ path: "spar_caps.half_stack", label: "Half stack", hint: "The cap's plies in place of the skin's, outside ply first; solid, no core", list: true, unit: "deg" }} />
       <ZonesFields part="spar_caps" />
+      <ProposedRows part="spar_caps" />
       <button type="button" className="studio-text-button" onClick={remove} data-testid="wing-remove-caps">Remove the spar caps</button>
       <LayupRules member="cap" />
     </fieldset>
@@ -548,7 +567,7 @@ function WingFromCad() {
 }
 
 export function WingRail() {
-  const { wing, answer, stale, working, problem } = useWing();
+  const { wing, answer, stale, working, problem, proposals } = useWing();
   const rules = useRulesState();
   const status = problem ? "" : working || stale ? "Working the wing…"
     : answer ? `Worked ${answer.report.cases.length} case${answer.report.cases.length === 1 ? "" : "s"} in ${Math.max(answer.report.seconds, 0.001).toFixed(3)} s.` : "";
@@ -560,7 +579,8 @@ export function WingRail() {
         <WingFromCad />
       </StepPanel>
       <MaterialPanel />
-      <StepPanel id="wing-layup" step={4} title="Layup" state={rules.state} word="rules met" note={rules.note}>
+      <StepPanel id="wing-layup" step={4} title="Layup" state={rules.state} word="rules met"
+        note={proposals.length ? <span className="wing-proposed-badge" data-testid="wing-proposed-badge">{proposals[0].agent} · {proposals.length} {proposals.length === 1 ? "change" : "changes"}</span> : rules.note}>
         <LayupFields member="skin" title="Skins" />
         <SparCapFields />
         <LayupFields member="spar" title="Spar webs" />

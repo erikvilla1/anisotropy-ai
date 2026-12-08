@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef } from "react";
+import { planCount } from "@/lib/plan-steps";
 import { reportPlanStep, wingReferences } from "@/lib/studio-api";
 import { kindReports, kindViews, readyToAnswer, refusalLines, waitingWords, wingPlanAnswer, wingRuns, withSection, type KindFlow } from "@/lib/plan-kinds";
 import { wingKey } from "@/lib/wing-versions";
@@ -14,13 +15,16 @@ const EXPLAINED = new Set(["reference", "rule-limit", "rules", "strengths"]);
  * of plies on the server, works the wing by hand and starts the finite element check; the page then takes the wing it left (a version by
  * the assistant, with the sentence as why), shows the hand calculation as its own answer, follows the check as one started here, and
  * answers each answer step as the wing's chat would, reporting the check and each answer as they end. */
-export function WingPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual }: {
+export function WingPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual, stage: inStage }: {
   flow: KindFlow;
   onFlow: (update: (flow: KindFlow) => KindFlow) => void;
   onApprove: () => void;
   onEdit: () => void;
   onPlanAgain: () => void;
   onUsual: () => void;
+  /** the plan is a stage's (ADR-0191): its steps under their agents' names, one approval for the stage, and a word to the stage card
+   * once every step has ended and been reported, so the request can go on */
+  stage?: { agents: Record<number, string>; onEnded: () => void };
 }) {
   const { apiBaseUrl, project, wing, answer, stale, working, feCheck } = useWing();
   const { plan, stage } = flow;
@@ -72,13 +76,23 @@ export function WingPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onU
     onFlow((f) => ({ ...f, reported: { ...f.reported, ...Object.fromEntries(due.map((r) => [r.n, r.state])) } }));
   }, [views, stage, flow.reported, apiBaseUrl, project.id, plan.id, onFlow]);
 
+  // a stage's plan, once every step has ended and the page has reported its own: the stage card asks for the request's next step
+  const ended = useRef(false);
+  const onEnded = inStage?.onEnded;
+  useEffect(() => {
+    if (!onEnded || ended.current || stage !== "approved" || !planCount(views).ended) return;
+    if (kindReports("wing", views, flow.reported).length) return;
+    ended.current = true;
+    onEnded();
+  }, [onEnded, stage, views, flow.reported]);
+
   const reasons = refusalLines(plan.reason);
   const checks = plan.steps.some((s) => s.tool === "check");
   const checkState = views.find((v) => v.tool === "check")?.state;
   const beside = checkState === "done" ? ", with the finite element check beside it" : checkState === "planned" || checkState === "running" ? ", and the finite element check as it runs" : "";
   return (
     <PlanFrame plan={plan} stage={stage} views={views} problem={flow.problem} reasons={reasons.length ? reasons : undefined}
-      approveLabel={checks ? "Approve and run" : "Approve"} waiting={<PlanWaiting words={waitingWords(plan)} since={flow.since} />}
+      approveLabel={inStage ? "Approve this stage" : checks ? "Approve and run" : "Approve"} agents={inStage?.agents} inStage={!!inStage} waiting={<PlanWaiting words={waitingWords(plan)} since={flow.since} />}
       onApprove={onApprove} onEdit={onEdit} onPlanAgain={onPlanAgain} onUsual={() => { onFlow((f) => ({ ...f, stage: "edited" })); onUsual(); }}>
       {stage === "approved" && runs.analyze ? (
         <p className="chat-note" data-testid="plan-run-analyze">The results show the changed wing, worked by hand{beside}.</p>

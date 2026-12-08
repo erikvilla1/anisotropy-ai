@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, type ThreeEvent } from "@react-three/fiber";
-import { Grid, OrbitControls } from "@react-three/drei";
+import { Grid, Line, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import type { WingReport, WingViews } from "@/lib/wing";
 import {
@@ -12,6 +12,7 @@ import { FitCamera } from "@/components/studio/fit-camera";
 import { WebGLMissing, webglAvailable } from "@/components/studio/webgl-missing";
 import { useCanvasSlots } from "./canvas-slots";
 import { Drawn, niceStep, PinSync } from "./model-3d-parts";
+import { proposalLabel, proposalOutline, type WingProposal } from "@/lib/wing-proposal";
 
 /** How the wing is looked at: the whole wing from above its trailing edge and root (the home view), or straight from above; `n` counts
  * the presses, so pressing the same view again frames it again. */
@@ -25,6 +26,13 @@ export function partKey(part: WingPart | null): string {
 
 const PICKED = "#93c5fd"; // the part clicked: the mockup's blue
 const SPOT = "#f5a524"; // the verdict's lowest margin: the mockup's amber
+const PROPOSED = "#fbbf24"; // a change proposed and not approved: dashed, in the mockup's amber
+
+/** A proposed change's stretch of the wing, outlined dashed just above the upper skin and drawn over everything, so it reads as
+ * a proposal on the wing as it is (ADR-0191 amendment 3). Nothing of the wing's own drawing changes. */
+function ProposedOutline({ points }: { points: [number, number, number][] }) {
+  return <Line points={points} color={PROPOSED} lineWidth={2} dashed dashSize={0.035} gapSize={0.022} depthTest={false} transparent renderOrder={5} raycast={() => null} />;
+}
 
 /** The colours of a mesh's corners, from the station each of its triangles carries: a wall's band by its own station's margin, a wall's
  * band nothing loads in the dark of no value, and every part the hand calculation leaves out (the skin ahead of and behind the box, the
@@ -67,13 +75,16 @@ function Part({ mesh, views, faded, picked, onClick }: {
  * station by the lowest ply margin over every case, the chosen case's deformed shape at true scale when asked, the upper skins set
  * aside to see inside, the verdict's lowest margin marked, and a part clicked named with its own values (`partWords`). Drag to turn,
  * scroll to zoom. */
-export function WingModel3D({ views, report, shapeCase, inside, look, picked, pickedAt, onPick }: {
+export function WingModel3D({ views, report, shapeCase, inside, look, picked, pickedAt, onPick, proposals = [] }: {
   views: WingViews; report: WingReport; shapeCase: number | null; inside: boolean; look: WingLook;
   picked: WingPart | null; pickedAt: [number, number, number] | null;
   /** a part clicked, the point on it and where the pointer was in the window; null when the background is clicked */
   onPick: (part: WingPart | null, at: [number, number, number] | null, pointer: { x: number; y: number } | null) => void;
+  /** changes proposed and not approved, outlined dashed with the agent's name */
+  proposals?: WingProposal[];
 }) {
   const spotLabel = useRef<HTMLDivElement>(null);
+  const proposedLabel = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLDivElement>(null);
   const [webgl, setWebgl] = useState<boolean | null>(null);
   useEffect(() => { setWebgl(webglAvailable()); }, []);
@@ -82,6 +93,15 @@ export function WingModel3D({ views, report, shapeCase, inside, look, picked, pi
   const shape = useMemo(() => (shapeCase === null ? null : caseShape(views, report.units, shapeCase)), [views, report.units, shapeCase]);
   const meshes = useMemo(() => wingMeshes(views, shape), [views, shape]);
   const spot = useMemo(() => governingSpot(report, views), [report, views]);
+  const outlines = useMemo(() => proposals.map((p) => proposalOutline(views, p).map(([x, y, z]) => deformed(views, shape, x, y, z))), [proposals, views, shape]);
+  // the label sits at the outer end of the first proposal's stretch, on the box's middle line
+  const proposedAt = useMemo((): [number, number, number] | null => {
+    const first = outlines[0];
+    if (!first) return null;
+    const outer = first.filter((p) => Math.abs(p[1] - proposals[0].end * views.half_span) < 1e-9);
+    const mid = outer[Math.floor(outer.length / 2)] ?? first[0];
+    return [mid[0], mid[1], mid[2]];
+  }, [outlines, proposals, views.half_span]);
   // the box the camera frames: the wing, and room for the largest rise and drop of any case, so the view stays put as the shape changes
   const [drop, rise] = useMemo(() => {
     let low = 0, high = 0;
@@ -105,7 +125,7 @@ export function WingModel3D({ views, report, shapeCase, inside, look, picked, pi
   const spotAt = spot ? deformed(views, shape, spot.x, spot.y, spot.z) : null;
   return (
     <div ref={frame} className="studio-canvas wing-model" data-testid="wing-model" data-drawn="false" data-inside={inside ? "true" : "false"} data-shape={shapeCase === null ? "none" : String(report.cases[shapeCase]?.number ?? "")}
-      data-picked={partKey(picked)} data-view={look.view}>
+      data-picked={partKey(picked)} data-view={look.view} data-proposed={proposals.length || undefined}>
       <Canvas frameloop="demand" dpr={[1, 2]} gl={{ toneMapping: THREE.ACESFilmicToneMapping }}
         camera={{ position: [views.chord * 2, -size, size], up: [0, 0, 1], fov: 32, near: size / 1000, far: size * 40 }}
         onPointerMissed={() => onPick(null, null, null)}>
@@ -127,11 +147,16 @@ export function WingModel3D({ views, report, shapeCase, inside, look, picked, pi
         ) : null}
         <OrbitControls makeDefault target={[views.chord / 2, views.half_span / 2, 0]} enableDamping={false} />
         <FitCamera at={`${views.half_span}|${views.chord}|${look.view}|${look.n}`} view={look.view} min={boxMin} max={boxMax} free={canvas?.free ?? null} />
+        {outlines.map((points, k) => <ProposedOutline key={k} points={points} />)}
         <PinSync at={spotAt} label={spotLabel} />
+        <PinSync at={proposedAt} label={proposedLabel} />
         <Drawn frame={frame} />
       </Canvas>
       {/* the verdict's words beside its spot, a page element moved with the view at every frame drawn */}
       {spot ? <div ref={spotLabel} className="wing-spot" aria-hidden="true"><span data-testid="wing-spot">{spot.words}</span></div> : null}
+      {proposals.length ? (
+        <div ref={proposedLabel} className="wing-spot wing-proposed-spot"><span data-testid="wing-proposed">{proposalLabel(proposals[0])}{proposals.length > 1 ? ` (+${proposals.length - 1} more)` : ""}</span></div>
+      ) : null}
     </div>
   );
 }
