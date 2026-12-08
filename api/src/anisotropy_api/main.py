@@ -59,7 +59,7 @@ from .coupon_jobs import (EVERY_TEST, FEA, FILE_ALIASES, LOCAL_FEA, NEUTRAL_DECK
                           SolverBusy, UnknownCoupon, PART_DESIGN, PART_REPAIR, PART_SOLVE, REPAIR_PLIES, WING, is_part_design, is_part_repair, is_part_solve, is_repair_plies, is_wing, neutral_deck, part_design_command, part_job_command, part_repair_command, repair_bond_command, repair_model_command, repair_plies_command, repair_shape_command, runner_command, studio_command, wing_check_command,
                           wing_shape_command)
 from .records import (ACTORS, EVERYONE, STATUSES, KindChanged, ProjectTaken, QARecordError, add_version, apply_setup, check_ready, list_versions, mark_version_run, claim_pairing_code, connect, count_uploads, delete_upload, fetch_pairing_code,
-                      fetch_qa_checks, model_calls_since, qa_counts, qa_rows, qa_verdict, PlanTaken, STALE_PART, STALE_PLAN, STALE_REPAIR, add_plan, approve_part_plan, approve_plan, approve_repair_plan, edit_plan, fetch_part_plan, fetch_plan, fetch_repair_plan, fetch_version, owns_plan, plans_since, settle_plan_runs, update_plan,
+                      fetch_qa_checks, model_calls_since, qa_counts, qa_rows, qa_verdict, PlanTaken, STALE_JOINT, STALE_PART, STALE_PLAN, STALE_REPAIR, add_plan, approve_joint_plan, approve_part_plan, approve_plan, approve_repair_plan, edit_plan, fetch_joint_plan, fetch_part_plan, fetch_plan, fetch_repair_plan, fetch_version, owns_plan, plans_since, settle_plan_runs, update_plan,
                       fetch_project, fetch_run, fetch_upload, git_commit, insert_pairing_code, insert_upload, insert_upload_token, latest_done_job, list_projects, list_runs, list_upload_tokens, list_uploads,
                       live_upload_tokens, name_pairing_token, owns_project, project_jobs, record_model_calls, record_run, revoke_upload_token, stop_orphans, update_project, update_upload,
                       upsert_project, use_upload_token)
@@ -84,10 +84,11 @@ from .schemas import (
     ShapeChangesOutput, ShapeChangesRequest, ShapeReceipt, SuggestionOutput, SuggestionReceipt, SuggestionRequest, VersionRun,
     PART_SETUP_LIMIT_BYTES, PART_SOLVE_BODY_LIMIT, STEP_BODY_LIMIT, STEP_LIMIT_BYTES,
     ApproveOutput, ApproveRequest, PlanOutput, PlanRequest, PlanRun, RepairApproveOutput, RepairApproveRequest, RepairPlanRequest, StepReport,
+    JointApproveOutput, JointApproveRequest, JointPlanRequest,
     PartApproveOutput, PartApproveReceipt, PartApproveRequest, PartCheckOutput, PartPlanReceipt, PartPlanRequest, PartStepReport,
 )
 from . import planner, planner_kinds, setup_tools, shape_tools, suggestions, wing_shape_tools
-from . import draft, part_planner, part_tools, repair_shape_tools, specialists, tool_list
+from . import draft, joint_planner, part_planner, part_tools, repair_shape_tools, specialists, tool_list
 from .schemas import RepairShapeChangesOutput, RepairShapeChangesRequest
 
 RUN_ID_HEADER = "X-Anisotropy-Run-Id"
@@ -2081,10 +2082,11 @@ def _settle_run(request: Request, engine, plan):
 
 
 def _plan_and_keep(request: Request, actor: str, engine, ask: str, *, kind: str, project_id: uuid.UUID | None, base: str,
-                   make: Callable[[Any], planner.Planned], calls: list[ModelCall], specialist: specialists.Specialist) -> PlanOutput:
+                   make: Callable[[Any], planner.Planned], calls: list[ModelCall], specialist: specialists.Specialist | None) -> PlanOutput:
     """One planned request of any kind, kept as a row: `capped` with no call past the day's planned requests (every kind counted together),
     else the plan `make` makes with the request's writer. When a model was asked (a call is in `calls`), the row names the planner
-    `specialist` whose words it was given, its version and its agents' (ADR-0185 amendment 4). The answer says how many are left today."""
+    `specialist` whose words it was given, its version and its agents' (ADR-0185 amendment 4); a bonded joint's planner is not a file yet,
+    so its row names none. The answer says how many are left today."""
     email = _email(request)
     left = _plans_left(request, engine, email)
     if left is not None and left <= 0:
@@ -2093,7 +2095,7 @@ def _plan_and_keep(request: Request, actor: str, engine, ask: str, *, kind: str,
     else:
         made = make(_assistant(request, actor))
     now = dt.datetime.now(dt.timezone.utc)
-    words = specialist.record() if calls else {}  # a model was asked: the words it was given, by planner, agents and versions
+    words = specialist.record() if calls and specialist is not None else {}  # a model was asked: the words it was given, by planner, agents and versions
     try:
         kept = add_plan(engine, kind=kind, project_id=project_id, user_email=email, actor=actor, ask=ask, state=made.state, steps=made.steps,
                         base=base, question=made.question, unread=made.unread, reason=made.reason, writer=made.writer, model=made.model,
@@ -3623,6 +3625,128 @@ def analyze_joint_endpoint(problem: JointRequest, actor: Actor, request: Request
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
     return JointAnswer(run_id=None if run_id is None else str(run_id), engine_version=version("anisotropy-engine"), joint=data, report=report)
+
+
+# ----------------------------------------------------------------------------- a bonded joint's plans (ADR-0184 amendment 2)
+
+JOINT_PLANS = "/v1/workspace/joint-plans"
+
+
+def _requesters_joint_plan(request: Request, actor: str, plan_id: uuid.UUID):
+    """A joint's plan when it is the requester's (`owns_plan`); 404 otherwise, in the same words for another's as for none."""
+    engine = _records_engine(request)
+    try:
+        plan = fetch_joint_plan(engine, plan_id)
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    if plan is None or not owns_plan(plan, actor, _email(request)):
+        raise HTTPException(status_code=404, detail=f"No plan {plan_id} of yours")
+    return engine, plan
+
+
+@app.post(JOINT_PLANS, response_model=PlanOutput)
+def plan_a_joint(problem: JointPlanRequest, actor: Actor, request: Request, response: Response) -> PlanOutput:
+    """An engineer's sentence on a bonded joint read into a plan of typed tool steps (ADR-0184 amendment 2): the joint described in
+    values, then answers (`joint_planner.py`). A joint is not a kept project, so its table comes with the sentence as the page holds it;
+    the engine reads it first and refuses it in its words (422). Then as a repair's plan: one call to the model, one more with the
+    reasons, then `proposed`, `question` or `refused`; `unavailable` with no model; `capped` past the day's planned requests, every kind
+    counted together. The plan's `base` is the table's digest. Nothing changes here. Recorded as a run, and each call to the model as a
+    row of `model_calls`."""
+    engine = _records_engine(request)
+    joint = dict(problem.joint)
+    calls: list[ModelCall] = []
+
+    def compute() -> PlanOutput:
+        try:
+            joint_from_dict(joint)
+        except (ValueError, TypeError, KeyError, AttributeError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc) or exc.__class__.__name__) from exc
+        return _plan_and_keep(request, actor, engine, problem.ask, kind="joint", project_id=None, base=joint_planner.joint_digest(joint),
+                              make=lambda assistant: joint_planner.make_joint_plan(assistant, problem.ask, joint, calls), calls=calls,
+                              specialist=None)
+
+    return _deliver(request, response, actor, problem, compute, llm_of=_plan_llm, calls=calls, endpoint=JOINT_PLANS)
+
+
+@app.get(JOINT_PLANS + "/{plan_id}", response_model=PlanOutput)
+def read_joint_plan(plan_id: uuid.UUID, actor: Actor, request: Request) -> PlanOutput:
+    """A joint's plan as it stands: its steps with their states and notes as they ran and as the page reported them."""
+    engine, plan = _requesters_joint_plan(request, actor, plan_id)
+    return _plan_output(request, engine, plan)
+
+
+@app.post(JOINT_PLANS + "/{plan_id}/approve", response_model=JointApproveOutput)
+def approve_a_joint_plan(plan_id: uuid.UUID, approval: JointApproveRequest, actor: Actor, request: Request, response: Response) -> JointApproveOutput:
+    """A joint's plan approved, once, with the table the page holds now: 409 when the plan is not `proposed`, or when that table's digest,
+    or the `base` sent, is not the plan's. The server then makes the plan's description with the engine on that table and works the joint
+    it leaves by hand; the page takes that joint as its own and answers each answer step from it. A description the engine no longer
+    takes stops the plan there with its reason. The answer is the plan, the joint and its answer (`joint_report`)."""
+    engine, plan = _requesters_joint_plan(request, actor, plan_id)
+    if plan.state != "proposed":
+        raise HTTPException(status_code=409, detail="This plan was approved already, or it is not a plan to approve. Ask again for a new one.")
+    if approval.base != plan.base or joint_planner.joint_digest(approval.joint) != plan.base:
+        raise HTTPException(status_code=409, detail=STALE_JOINT)
+    steps = [dict(step) for step in plan.steps]
+
+    def compute() -> JointApproveOutput:
+        try:
+            approve_joint_plan(engine, plan.id, base=plan.base, steps=steps, now=dt.datetime.now(dt.timezone.utc))
+        except PlanTaken as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except SQLAlchemyError as exc:
+            raise _database_error(exc) from exc
+        joint = dict(approval.joint)
+        described = planner.step_of(steps, "describe")
+        try:
+            left = joint_planner.described(joint, steps)
+            report = joint_report(joint_from_dict(left))
+            if not _finite(report):
+                raise FloatingPointError(UNSOLVABLE_JOINT)
+            joint = left
+            planner.settle(steps, ("describe",), "done")
+        except (ValueError, TypeError, KeyError, ArithmeticError, np.linalg.LinAlgError) as exc:  # the engine took it when the plan was made
+            unsolvable = isinstance(exc, (ArithmeticError, np.linalg.LinAlgError))
+            planner.stop_at(steps, described["n"] if described else 1, UNSOLVABLE_JOINT if unsolvable else str(exc) or exc.__class__.__name__)
+            report = joint_report(joint_from_dict(joint))
+        try:
+            kept = update_plan(engine, plan.id, steps=steps, state=planner.plan_state(steps), updated_at=dt.datetime.now(dt.timezone.utc))
+        except SQLAlchemyError as exc:
+            raise _database_error(exc) from exc
+        return JointApproveOutput(plan=_plan_output(request, engine, kept), joint=joint, report=report)
+
+    return _deliver(request, response, actor, approval, compute, endpoint=JOINT_PLANS + "/{plan_id}/approve", recorded=_joint_approval_summary)
+
+
+def _joint_approval_summary(body: BaseModel) -> dict[str, Any]:
+    """A joint approval's record: the plan as it then stands, the joint's table, and each adhesive's headline, never its stations."""
+    kept = body.model_dump(mode="json", exclude={"run_id", "report"})
+    kept["adhesives"] = [{"name": a["name"], "elastic_limit_load": a["elastic_limit_load"], "peak_shear": (a["at_load"] or a["at_limit"])["peak_shear"]}
+                         for a in body.report["adhesives"]]
+    return kept
+
+
+@app.post(JOINT_PLANS + "/{plan_id}/steps/{n}", response_model=PlanOutput)
+def report_joint_plan_step(plan_id: uuid.UUID, n: int, report: StepReport, actor: Actor, request: Request) -> PlanOutput:
+    """A step the page carries on a joint's plan reported as it goes: its answers. As a repair's plan: a failed step stops the plan, and
+    409 for a plan not yet approved, a step of the server's or a step that ended otherwise."""
+    engine, plan = _requesters_joint_plan(request, actor, plan_id)
+    if plan.state not in ("approved", "running", "done", "stopped"):
+        raise HTTPException(status_code=409, detail="This plan is not approved, so it has no step to report.")
+
+    def edit(steps: list[dict[str, Any]], _job: str | None) -> str:
+        return planner.report_step(steps, n, report.state, report.note, _reported_by(plan.kind))
+
+    try:
+        edited = edit_plan(engine, plan.id, edit, dt.datetime.now(dt.timezone.utc))
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except planner.StepRefused as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    if edited is None:
+        raise HTTPException(status_code=404, detail=f"No plan {plan_id} of yours")
+    return _plan_output(request, engine, edited)
 
 
 def _repair_tool_report(command: list[str] | None, data: dict, options: list[str], report_name: str, what: str, timeout_s: float) -> tuple[str, Any]:

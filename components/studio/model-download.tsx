@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { modelDownloadsOffered, savedLine, shapePartLines, STEP_FILE, stepFileNote, type ModelDownload } from "@/lib/model-shape";
+import { modelDownloadsOffered, savedLine, settledLine, shapePartLines, STEP_FILE, stepFileNote, withSettledRows, type ModelDownload } from "@/lib/model-shape";
 import { MODEL_FILE_LABELS, MODEL_FILE_OPENING, modelFile, StudioError, type ModelProgram } from "@/lib/studio-api";
 import { PLATE_TEST } from "@/lib/studio-form";
 import { workspaceValues } from "@/lib/tension-screen";
 import { remembered, RUN_BY_KEY } from "./local";
 import { useProject } from "./project-context";
+import { shownResults } from "./use-coupon-run";
 
 /** Hands the browser a file to save, made from text. */
 function save(text: string, name: string) {
@@ -19,9 +20,10 @@ function save(text: string, name: string) {
 
 /** The model as a file for the engineer's own program (ADR-0129), or its shape as a STEP file for a CAD program (ADR-0146): the rows
  * as they stand are sent, the fea package writes the file, and the browser saves it. The rows are the ones a live solve sends, so the
- * file is the model on the page. The page computes nothing. */
+ * file is the model on the page; beside a run's answer on an open-hole coupon, a solver's file takes the rows round the hole that the
+ * answer settled on, so it is the mesh the answer came from (amendment 7). The page computes nothing. */
 export function useModelDownload() {
-  const { apiBaseUrl, form, plate, allTests, offersAll } = useProject();
+  const { apiBaseUrl, form, plate, allTests, offersAll, run: { fields, live, liveAt, fieldsAt } } = useProject();
   const [busy, setBusy] = useState<ModelDownload | null>(null);
   const [problem, setProblem] = useState("");
   const [saved, setSaved] = useState("");
@@ -33,9 +35,12 @@ export function useModelDownload() {
     try {
       const rows = { ...form, filled_by: (form.filled_by ?? "").trim() || remembered(RUN_BY_KEY) }; // as the live solve names the file
       const values = workspaceValues(rows, plate, allTests || (offersAll && form.test !== PLATE_TEST)); // the rows a live solve sends
-      const file = await modelFile(apiBaseUrl, values, program);
+      const shown = shownResults({ fields, live, liveAt, fieldsAt });
+      const settled = withSettledRows(values, program === STEP_FILE || shown.live ? null : shown.fields?.summary.hole_study);
+      const file = await modelFile(apiBaseUrl, settled.values, program);
       save(file.text, file.name);
-      setSaved(savedLine(program, MODEL_FILE_LABELS[program])); // the file's kind, not its name: the name carries the program's (ADR-0091)
+      // the file's kind, not its name: the name carries the program's (ADR-0091)
+      setSaved(savedLine(program, MODEL_FILE_LABELS[program]) + (settled.rows ? ` ${settledLine(settled.rows)}` : ""));
       if (program === STEP_FILE) {
         setOpening(stepFileNote(file.parts));
         setParts(file.parts ? shapePartLines(file.parts) : []);
@@ -47,7 +52,7 @@ export function useModelDownload() {
     } finally {
       setBusy(null);
     }
-  }, [apiBaseUrl, form, plate, allTests, offersAll]);
+  }, [apiBaseUrl, form, plate, allTests, offersAll, fields, live, liveAt, fieldsAt]);
   return { busy, problem, saved, opening, parts, download };
 }
 
