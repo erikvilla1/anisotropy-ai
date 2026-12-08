@@ -1,6 +1,6 @@
 # Agents as files (ADR-0185)
 
-Read by one harness, `api/src/anisotropy_api/specialists.py`. Three kinds of folder:
+Read by one harness, `api/src/anisotropy_api/specialists.py`. Four kinds of folder:
 
 ## Planners: `planners/<name>/`
 
@@ -36,6 +36,13 @@ project it plans for, its tools in the order the model is shown them, the agents
   the coupon's `row` and the part's `material` stay with their planners).
 - Composite and Optimization are read-only: they own only tools of the kind `reads`, and no planner is made of them yet (the
   orchestrator gives them a stage in slice 3). An agent with no words has no `## <planner>` section.
+
+## The orchestrator: `orchestrator/`
+
+`specialist.md` (ADR-0191): front matter `name`, `shown_as`, `does`, `model`, `effort`, `rules`; then its words for each of its two
+calls under a line `## stages` and `## next`. It owns no tool and plans no step: it lists a sentence's work as stages of the agents
+above, and a stage's words are quotes of the sentence or of what an earlier stage found (`orchestrator.py`). Its words as a model is
+given them are held in `tests/fixtures/specialists/orchestrator-words.json`.
 
 ## Shared rules: `rules/`
 

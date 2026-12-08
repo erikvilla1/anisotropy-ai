@@ -59,7 +59,7 @@ from .coupon_jobs import (EVERY_TEST, FEA, FILE_ALIASES, LOCAL_FEA, NEUTRAL_DECK
                           SolverBusy, UnknownCoupon, PART_DESIGN, PART_REPAIR, PART_SOLVE, REPAIR_PLIES, WING, is_part_design, is_part_repair, is_part_solve, is_repair_plies, is_wing, neutral_deck, part_design_command, part_job_command, part_repair_command, repair_bond_command, repair_model_command, repair_plies_command, repair_shape_command, runner_command, studio_command, wing_check_command,
                           wing_shape_command)
 from .records import (ACTORS, EVERYONE, STATUSES, KindChanged, ProjectTaken, QARecordError, add_version, apply_setup, check_ready, list_versions, mark_version_run, claim_pairing_code, connect, count_uploads, delete_upload, fetch_pairing_code,
-                      fetch_qa_checks, model_calls_since, qa_counts, qa_rows, qa_verdict, PlanTaken, STALE_JOINT, STALE_PART, STALE_PLAN, STALE_REPAIR, add_plan, approve_joint_plan, approve_part_plan, approve_plan, approve_repair_plan, edit_plan, fetch_joint_plan, fetch_part_plan, fetch_plan, fetch_repair_plan, fetch_version, owns_plan, plans_since, settle_plan_runs, update_plan,
+                      fetch_qa_checks, model_calls_since, qa_counts, qa_rows, qa_verdict, PlanTaken, STALE_JOINT, STALE_PART, STALE_PLAN, STALE_REPAIR, add_plan, approve_joint_plan, approve_part_plan, approve_plan, approve_repair_plan, edit_plan, fetch_joint_plan, fetch_part_plan, fetch_plan, fetch_repair_plan, fetch_version, owns_plan, plans_since, settle_plan_runs, update_plan, add_request, edit_request, fetch_any_plan, fetch_request, trace_calls,
                       fetch_project, fetch_run, fetch_upload, git_commit, insert_pairing_code, insert_upload, insert_upload_token, latest_done_job, list_projects, list_runs, list_upload_tokens, list_uploads,
                       live_upload_tokens, name_pairing_token, owns_project, project_jobs, record_model_calls, record_run, revoke_upload_token, stop_orphans, update_project, update_upload,
                       upsert_project, use_upload_token)
@@ -86,9 +86,10 @@ from .schemas import (
     ApproveOutput, ApproveRequest, PlanOutput, PlanRequest, PlanRun, RepairApproveOutput, RepairApproveRequest, RepairPlanRequest, StepReport,
     JointApproveOutput, JointApproveRequest, JointPlanRequest,
     PartApproveOutput, PartApproveReceipt, PartApproveRequest, PartCheckOutput, PartPlanReceipt, PartPlanRequest, PartStepReport,
+    AdvanceReceipt, AgentRequestIn, AgentRequestOutput, StageOutput,
 )
 from . import planner, planner_kinds, setup_tools, shape_tools, suggestions, wing_shape_tools
-from . import draft, joint_planner, part_planner, part_tools, repair_shape_tools, specialists, tool_list
+from . import draft, joint_planner, orchestrator, part_planner, part_tools, repair_shape_tools, specialists, tool_list
 from .schemas import RepairShapeChangesOutput, RepairShapeChangesRequest
 
 RUN_ID_HEADER = "X-Anisotropy-Run-Id"
@@ -345,6 +346,19 @@ def actor_of_a_link(x_anisotropy_actor: Annotated[str | None, Header()] = None, 
 LinkActor = Annotated[str, Depends(actor_of_a_link)]
 
 
+class Trace(NamedTuple):
+    """The request worked as stages a route is answering for (ADR-0191), set on `request.state.trace` by that request's own routes:
+    its id, and what in it is at work, a stage's id or the request's. Every run, plan and call to the model the route then records
+    names both."""
+
+    trace_id: uuid.UUID
+    parent_id: uuid.UUID
+
+
+def _trace(request: Request) -> Trace | None:
+    return getattr(request.state, "trace", None)
+
+
 def _record(request: Request, actor: str, problem: BaseModel, *, response: dict | None = None,
             error: str | None = None, llm: tuple[str | None, str | None] = (None, None), endpoint: str | None = None) -> uuid.UUID | None:
     """Write the run and return its id; None when recording is switched off.
@@ -358,12 +372,14 @@ def _record(request: Request, actor: str, problem: BaseModel, *, response: dict 
     engine = getattr(request.app.state, "records", None)
     if engine is None:
         return None
+    trace = _trace(request)
     try:
-        return record_run(engine, actor=actor, endpoint=endpoint or request.url.path,
+        return record_run(engine, actor=actor, endpoint=endpoint or getattr(request.state, "route_as", None) or request.url.path,
                           inputs=problem.model_dump(mode="json", exclude_unset=True),
                           engine_version=version("anisotropy-engine"), api_version=version("anisotropy-api"),
                           git_commit=getattr(request.app.state, "git_commit", None), response=response, error=error,
-                          llm_provider=llm[0], llm_model_version=llm[1], user_email=getattr(request.state, "user_email", None))
+                          llm_provider=llm[0], llm_model_version=llm[1], user_email=getattr(request.state, "user_email", None),
+                          trace_id=None if trace is None else trace.trace_id, parent_id=None if trace is None else trace.parent_id)
     except SQLAlchemyError as exc:
         print(f"a run of {request.url.path} could not be recorded: {str(exc).splitlines()[0]}", flush=True)  # the cause stays in the log
         raise HTTPException(status_code=503, detail="The result was not returned because it could not be recorded. Try again in a minute.") from exc
@@ -391,7 +407,10 @@ def _record_calls(request: Request, actor: str, calls: list[ModelCall], run_id: 
     if engine is None or not calls:
         return
     try:
-        record_model_calls(engine, calls, actor=actor, user_email=_email(request), run_id=run_id)
+        trace = _trace(request)  # a call's parent is the run of the route that made it, or what the route was at work on
+        record_model_calls(engine, calls, actor=actor, user_email=_email(request), run_id=run_id,
+                           trace_id=None if trace is None else trace.trace_id,
+                           parent_id=None if trace is None else (run_id or trace.parent_id))
     except SQLAlchemyError as exc:
         print(f"{len(calls)} model call(s) of {request.url.path} could not be recorded: {str(exc).splitlines()[0]}", flush=True)
 
@@ -2096,6 +2115,9 @@ def _plan_and_keep(request: Request, actor: str, engine, ask: str, *, kind: str,
         made = make(_assistant(request, actor))
     now = dt.datetime.now(dt.timezone.utc)
     words = specialist.record() if calls and specialist is not None else {}  # a model was asked: the words it was given, by planner, agents and versions
+    trace = _trace(request)
+    if trace is not None:  # a stage's plan names the request it is part of and its stage (ADR-0191)
+        words = {**words, "trace_id": trace.trace_id, "parent_id": trace.parent_id}
     try:
         kept = add_plan(engine, kind=kind, project_id=project_id, user_email=email, actor=actor, ask=ask, state=made.state, steps=made.steps,
                         base=base, question=made.question, unread=made.unread, reason=made.reason, writer=made.writer, model=made.model,
@@ -2108,6 +2130,27 @@ def _plan_and_keep(request: Request, actor: str, engine, ask: str, *, kind: str,
 
 def _plan_llm(body: PlanOutput) -> tuple[str | None, str | None]:
     return (body.writer, body.model) if body.model else (None, None)
+
+
+def _plan_on_project(request: Request, actor: str, engine, row, content: dict[str, Any], ask: str, calls: list[ModelCall],
+                     cases_done: list[str] | None = None) -> PlanOutput:
+    """A sentence planned on a kept project by its kind's planner and kept as a plan: a wing's, or a coupon's or a plate's. The plan's
+    route and a stage of a request worked as stages (ADR-0191) both plan through here, so a stage's plan is a plan like any other."""
+    if row.kind == "wing":
+        wing = content.get("wing")
+        try:
+            wing_from_dict(wing)
+        except (ValueError, TypeError, KeyError, AttributeError) as exc:
+            raise HTTPException(status_code=422, detail=f"The wing cannot be read, so it cannot be planned on: {exc}") from exc
+        return _plan_and_keep(request, actor, engine, ask, kind="wing", project_id=row.id, base=setup_tools.content_digest(content),
+                              make=lambda assistant: planner_kinds.make_wing_plan(assistant, ask, wing, calls), calls=calls,
+                              specialist=planner_kinds.WING)
+    if row.kind != "fea":
+        raise HTTPException(status_code=422, detail=f"a {row.kind} project has no model to plan on; the planner reads a model's setup")
+    return _plan_and_keep(request, actor, engine, ask, kind=planner.kind_of(content), project_id=row.id,
+                          base=setup_tools.content_digest(content),
+                          make=lambda assistant: planner.make_plan(assistant, ask, content, calls, cases_done), calls=calls,
+                          specialist=planner.SPECIALIST)
 
 
 @app.post(PLANS, response_model=PlanOutput)
@@ -2123,21 +2166,7 @@ def plan_a_request(project_id: uuid.UUID, problem: PlanRequest, actor: Actor, re
     calls: list[ModelCall] = []
 
     def compute() -> PlanOutput:
-        if row.kind == "wing":
-            wing = content.get("wing")
-            try:
-                wing_from_dict(wing)
-            except (ValueError, TypeError, KeyError, AttributeError) as exc:
-                raise HTTPException(status_code=422, detail=f"The wing cannot be read, so it cannot be planned on: {exc}") from exc
-            return _plan_and_keep(request, actor, engine, problem.ask, kind="wing", project_id=row.id, base=setup_tools.content_digest(content),
-                                  make=lambda assistant: planner_kinds.make_wing_plan(assistant, problem.ask, wing, calls), calls=calls,
-                                  specialist=planner_kinds.WING)
-        if row.kind != "fea":
-            raise HTTPException(status_code=422, detail=f"a {row.kind} project has no model to plan on; the planner reads a model's setup")
-        return _plan_and_keep(request, actor, engine, problem.ask, kind=planner.kind_of(content), project_id=row.id,
-                              base=setup_tools.content_digest(content),
-                              make=lambda assistant: planner.make_plan(assistant, problem.ask, content, calls, problem.cases_done), calls=calls,
-                              specialist=planner.SPECIALIST)
+        return _plan_on_project(request, actor, engine, row, content, problem.ask, calls, problem.cases_done)
 
     return _deliver(request, response, actor, problem, compute, llm_of=_plan_llm, calls=calls, endpoint=PLANS)
 
@@ -3625,6 +3654,265 @@ def analyze_joint_endpoint(problem: JointRequest, actor: Actor, request: Request
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
     return JointAnswer(run_id=None if run_id is None else str(run_id), engine_version=version("anisotropy-engine"), joint=data, report=report)
+
+
+# ----------------------------------------------------------------------------- a request worked as stages (ADR-0191)
+
+REQUESTS = PROJECTS + "/{project_id}/requests"
+REQUEST_MOVED = "This request moved on meanwhile. Read it again."
+STAGE_PLAN_GONE = "The plan of this stage is gone, so the request stopped."
+STAGE_STOPPED = "This stage's plan stopped before it finished."
+
+
+def _orchestrator_on(request: Request) -> None:
+    """404, as for a route that does not exist, unless the deployment offers requests worked as stages (`ANISOTROPY_ORCHESTRATOR`)."""
+    if not getattr(getattr(request.app.state, "settings", None), "orchestrator", False):
+        raise HTTPException(status_code=404, detail="Not Found")
+
+
+def _request_kind(row, content: dict[str, Any]) -> str:
+    if row.kind == "wing":
+        return "wing"
+    if row.kind == "fea":
+        return planner.kind_of(content)
+    raise HTTPException(status_code=422, detail=f"a {row.kind} project has no model to work on")
+
+
+def _requesters_request(request: Request, actor: str, project_id: uuid.UUID, request_id: uuid.UUID):
+    """A request of one of the requester's projects; 404 otherwise, in the same words for another's as for none."""
+    engine, row = _requesters_project(request, actor, project_id)
+    try:
+        kept = fetch_request(engine, row.id, request_id)
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    if kept is None:
+        raise HTTPException(status_code=404, detail=f"No request {request_id} of yours")
+    return engine, row, kept
+
+
+def _step_agents(kind: str, plan) -> dict[str, str]:
+    """The agent each step of a stage's plan is shown under, by the step's number: the agent that owns its tool in the planner's file
+    (ADR-0185), or the step's own role where no agent owns it yet (the server's check, a coupon's row)."""
+    spec = orchestrator.planner_of(kind)
+    owners = spec.owners()
+    return {str(step["n"]): (specialists.agent(owners[step["tool"]]).shown_as if owners.get(step["tool"]) else str(step.get("role") or ""))
+            for step in plan.steps}
+
+
+def _request_output(request: Request, engine, kept) -> AgentRequestOutput:
+    stages: list[StageOutput] = []
+    try:
+        for stage in kept.stages:
+            plan = fetch_any_plan(engine, uuid.UUID(stage["plan"])) if stage.get("plan") else None
+            stages.append(StageOutput(**{**stage, "plan": None if plan is None else _plan_output(request, engine, plan),
+                                         "step_agents": {} if plan is None else _step_agents(kept.kind, plan)}))
+        made, _ = trace_calls(engine, kept.id)
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    return AgentRequestOutput(id=str(kept.id), kind=kept.kind, project=str(kept.project_id), ask=kept.ask, state=kept.state, stages=stages,
+                              question=kept.question, reason=kept.reason, writer=kept.writer, model=kept.model, calls=made,
+                              most_calls=orchestrator.MAX_CALLS, most_stages=orchestrator.MAX_STAGES,
+                              requests_left=_plans_left(request, engine, _email(request)), created_at=kept.created_at.isoformat(),
+                              withheld=kept.state == "refused")
+
+
+def _request_summary(body: BaseModel) -> dict[str, Any]:
+    """A request as its run record keeps it: its state and each stage's agents, state and plan, never a plan's steps or a stage's facts,
+    which their own rows keep."""
+    return {"id": body.id, "kind": body.kind, "state": body.state, "question": body.question, "reason": body.reason, "calls": body.calls,
+            "stages": [{"n": s.n, "id": s.id, "agents": s.agents, "state": s.state, "plan": None if s.plan is None else s.plan.id, "run": s.run}
+                       for s in body.stages]}
+
+
+def _request_llm(body: AgentRequestOutput) -> tuple[str | None, str | None]:
+    return (body.writer, body.model) if body.model else (None, None)
+
+
+@app.post(REQUESTS, response_model=AgentRequestOutput)
+def work_a_request(project_id: uuid.UUID, problem: AgentRequestIn, actor: Actor, request: Request, response: Response) -> AgentRequestOutput:
+    """An engineer's sentence on a kept project listed as stages (ADR-0191, `orchestrator.py`): one call to the model, one more with
+    the reasons when its list fails the orchestrator's checks, then the stages (`staged`), the question it asks back (`question`) or
+    why there are none (`refused`). With no model, `unavailable`, and the page asks the open page's planner as before; past the day's
+    planned requests, `capped` with no call. Nothing is planned, changed or run here: each stage goes on by `/advance`. Offered only
+    where the deployment says so (404 otherwise). Recorded as a run, and each call to the model as a row of `model_calls`; the
+    request's id is the trace those rows name."""
+    _orchestrator_on(request)
+    engine, row = _requesters_project(request, actor, project_id)
+    kind = _request_kind(row, dict(row.content))
+    calls: list[ModelCall] = []
+    request_id = uuid.uuid4()
+    request.state.trace = Trace(request_id, request_id)
+
+    def compute() -> AgentRequestOutput:
+        left = _plans_left(request, engine, _email(request))
+        if left is not None and left <= 0:
+            made = orchestrator.Staged("capped", reason=planner.PLAN_LIMIT_REASON)
+        else:
+            made = orchestrator.make_stages(_assistant(request, actor), problem.ask, kind, calls)
+        now = dt.datetime.now(dt.timezone.utc)
+        settings = getattr(request.app.state, "settings", None)
+        try:
+            kept = add_request(engine, id=request_id, project_id=row.id, kind=kind, user_email=_email(request), actor=actor, ask=problem.ask,
+                               state=made.state, stages=made.stages, question=made.question, reason=made.reason, writer=made.writer,
+                               model=made.model, orchestrator_version=specialists.orchestrator().version if calls else None,
+                               cost_cap_usd=getattr(settings, "orchestrator_cost_cap_usd", orchestrator.COST_CAP_DEFAULT),
+                               created_at=now, updated_at=now)
+        except SQLAlchemyError as exc:
+            raise _database_error(exc) from exc
+        return _request_output(request, engine, kept).model_copy(update={"calls": len(calls)})
+
+    return _deliver(request, response, actor, problem, compute, llm_of=_request_llm, calls=calls, endpoint=REQUESTS, recorded=_request_summary)
+
+
+@app.get(REQUESTS + "/{request_id}", response_model=AgentRequestOutput)
+def read_request(project_id: uuid.UUID, request_id: uuid.UUID, actor: Actor, request: Request) -> AgentRequestOutput:
+    """A request as it stands (ADR-0191): its stages, each with its plan as the plan's own route answers it now."""
+    _orchestrator_on(request)
+    engine, _, kept = _requesters_request(request, actor, project_id, request_id)
+    return _request_output(request, engine, kept)
+
+
+def _wing_suggestion_facts(request: Request, actor: str, content: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
+    """The wing's suggestion read for a stage (the read tool `materials.suggest_wing_change`), as its own route answers it and records
+    it: what the stage keeps as its facts, the engine's sentences and numbers and nothing of the wing, and the run that read it."""
+    request.state.route_as = WING_SUGGESTION  # the read's run is recorded under its own route, not the request's (`_record`)
+    try:
+        answer = suggest_wing_change(WingRequest(wing=content.get("wing")), actor, request, Response())
+    finally:
+        request.state.route_as = None
+    picked = answer.suggestion or {}
+    before = ((answer.before or {}).get("governing") or {}).get("margin_ultimate")
+    after = ((picked.get("after") or {}).get("governing") or {}).get("margin_ultimate")
+    return ({"tool": "suggest_wing_change", "state": answer.state, "passes": answer.passes, "basis": answer.basis, "reason": answer.reason,
+             "lowest": answer.lowest, "change": picked.get("title"), "why": picked.get("why"), "words": picked.get("words"),
+             "lowest_margin_before": before, "lowest_margin_after": after, "mass_added": picked.get("mass_added"),
+             "mass_unit": (answer.units or {}).get("mass")}, answer.run_id)
+
+
+# The read tools a stage runs on the kept project, by id in the one tool list: every id `orchestrator.READS` names, and no other.
+STAGE_READERS: dict[str, Callable[[Request, str, dict[str, Any]], tuple[dict[str, Any], str | None]]] = {
+    "materials.suggest_wing_change": _wing_suggestion_facts,
+}
+
+
+def _fail(stage: dict[str, Any], note: str | None) -> dict[str, Any]:
+    stage.update(state="failed", note=note)
+    return {"state": "stopped", "reason": note}
+
+
+def _advance(request: Request, actor: str, engine, row, kept, stages: list[dict[str, Any]], stage: dict[str, Any],
+             calls: list[ModelCall]) -> dict[str, Any]:
+    """One step of a request, on a copy of its stages: the fields of the request that change beside them (`advance_a_request`)."""
+    content = dict(row.content)
+    if stage["state"] == "waiting":  # its plan is the engineer's to approve and the page's to carry: read how it stands
+        plan = fetch_any_plan(engine, uuid.UUID(stage["plan"]))
+        if plan is None:
+            return _fail(stage, STAGE_PLAN_GONE)
+        plan = _settle_run(request, engine, plan)
+        if plan.state == "done":
+            stage.update(state="done", facts=orchestrator.plan_facts(plan.state, plan.steps))
+        elif plan.state == "stopped":
+            stage["facts"] = orchestrator.plan_facts(plan.state, plan.steps)
+            return _fail(stage, next((s.get("note") for s in plan.steps if s.get("state") == "failed" and s.get("note")), STAGE_STOPPED))
+        return {"state": orchestrator.state_of(stages)}
+    if stage["only_reads"]:
+        reader = STAGE_READERS[orchestrator.READS[kept.kind][stage["agents"][0]]]
+        try:
+            stage["facts"], stage["run"] = reader(request, actor, content)
+        except ValidationError as exc:
+            return _fail(stage, f"The project cannot be read for this stage: {_first_line(exc)}")
+        except HTTPException as exc:
+            if exc.status_code != 422:
+                raise
+            return _fail(stage, str(exc.detail))
+        stage["state"] = "done"
+        return {"state": orchestrator.state_of(stages)}
+    made, cost = trace_calls(engine, kept.id)
+    capped = orchestrator.capped_reason(made, cost, kept.cost_cap_usd)
+    if capped:
+        return {"state": "capped", "reason": capped}
+    if stage["from_result"]:
+        chosen, reason = orchestrator.make_next(_assistant(request, actor), kept.ask, stages, stage["n"], calls)
+        if chosen is None:
+            return {"state": "unavailable", "reason": reason}
+        if not chosen.ok:
+            return _fail(stage, planner.reason_of(chosen.reasons))
+        if chosen.action == "skip":
+            stage.update(state="skipped", note=chosen.because)
+            return {"state": orchestrator.state_of(stages)}
+        if chosen.action == "stop":
+            for later in stages[stage["n"] - 1:]:
+                later.update(state="skipped", note=chosen.because)
+            return {"state": "stopped", "reason": chosen.because}
+        stage["words"] = chosen.words
+        spent = cost + sum((call.cost_usd for call in calls if call.cost_usd is not None), Decimal(0))
+        capped = orchestrator.capped_reason(made + len(calls), spent, kept.cost_cap_usd)
+        if capped:
+            return {"state": "capped", "reason": capped}
+    plan = _plan_on_project(request, actor, engine, row, content, orchestrator.sentence_of(stage["words"]), calls)
+    stage["plan"] = plan.id
+    if plan.state == "proposed":
+        stage["state"] = "waiting"
+        return {"state": "waiting"}
+    if plan.state == "question":
+        stage["note"] = plan.question
+        return {"state": "question", "question": plan.question}
+    if plan.state == "refused":
+        return _fail(stage, plan.reason)
+    return {"state": plan.state, "reason": plan.reason}  # unavailable or capped: nothing was planned
+
+
+class _Moved(Exception):
+    pass
+
+
+def _first_line(exc: Exception) -> str:
+    return str(exc).splitlines()[0] if str(exc) else exc.__class__.__name__
+
+
+@app.post(REQUESTS + "/{request_id}/advance", response_model=AgentRequestOutput)
+def advance_a_request(project_id: uuid.UUID, request_id: uuid.UUID, actor: Actor, request: Request, response: Response) -> AgentRequestOutput:
+    """One step of a request worked as stages (ADR-0191), at the stage it stands at. A stage not started: one that only reads runs its
+    read tool on the project as it stands, at once, and keeps what it found; any other is planned by the project's planner on the words
+    it carries, as a plan like any other, which the engineer approves and the page carries through the plan's own routes (a stage that
+    waits on a result first asks the model, once more with the reasons, for quotes of what was found; it may be skipped, or the request
+    stopped, with the fact that shows why). A stage whose plan is open: the plan is read, and the stage ends as it ended. A request that
+    has ended is answered as it stands. Before a call to the model the request's calls and their cost are counted, and past `MAX_CALLS`
+    or the cost cap it is `capped`. 409 when the request moved on meanwhile. Recorded as a run; every plan, run and call it makes names
+    the request and the stage."""
+    _orchestrator_on(request)
+    engine, row, kept = _requesters_request(request, actor, project_id, request_id)
+    if kept.state in orchestrator.ENDED:
+        return _request_output(request, engine, kept)
+    before = [dict(stage) for stage in kept.stages]
+    stages = [dict(stage) for stage in kept.stages]
+    stage = orchestrator.current(stages)
+    request.state.trace = Trace(kept.id, kept.id if stage is None else uuid.UUID(stage["id"]))
+    calls: list[ModelCall] = []
+    receipt = AdvanceReceipt(request=str(kept.id), stage=None if stage is None else stage["n"])
+
+    def compute() -> AgentRequestOutput:
+        fields = {"state": "done"} if stage is None else _advance(request, actor, engine, row, kept, stages, stage, calls)
+
+        def edit(live: list[dict[str, Any]]) -> dict[str, Any]:
+            if live != before:
+                raise _Moved
+            live[:] = stages
+            return fields
+
+        try:
+            edited = edit_request(engine, kept.id, edit, dt.datetime.now(dt.timezone.utc))
+        except _Moved as exc:
+            raise HTTPException(status_code=409, detail=REQUEST_MOVED) from exc
+        except SQLAlchemyError as exc:
+            raise _database_error(exc) from exc
+        if edited is None:
+            raise HTTPException(status_code=404, detail=f"No request {request_id} of yours")
+        made = _request_output(request, engine, edited)
+        return made.model_copy(update={"calls": made.calls + len(calls)})
+
+    return _deliver(request, response, actor, receipt, compute, calls=calls, endpoint=REQUESTS + "/{request_id}/advance",
+                    recorded=_request_summary)
 
 
 # ----------------------------------------------------------------------------- a bonded joint's plans (ADR-0184 amendment 2)
