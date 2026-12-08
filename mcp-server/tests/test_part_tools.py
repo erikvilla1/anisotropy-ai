@@ -400,3 +400,18 @@ def test_a_file_entry_that_names_no_suffixes_or_no_size_reads_nothing(tmp_path):
         with pytest.raises(ToolError, match="names no file type or no largest size"):
             part_tools.step_file(str(kept), how)
     assert part_tools.step_file(str(kept), {"suffixes": [".step"], "most_bytes": 100}) == b"ISO-10303-21;"
+
+
+def test_a_done_solve_whose_result_has_a_standing_is_told_to_open_with_it_and_one_without_is_told_nothing_new():
+    """The part-result's standing (ADR-0186 amendment 1) reads the answer's own checks: the client's model opens with it, and says first
+    what is not to be trusted. A result with no standing (a design's or a repair's, or one written before it) keeps its note as it was."""
+    standing = {"schema": "anisotropy.part-standing.v1", "trusted": False, "governing": {"wall": "W1", "ratio": 2.4},
+                "checks": [{"name": "singular point", "verdict": "warn", "says": "W1's lowest strength ratio lies at the point force L1",
+                            "walls": ["W1"]}],
+                "opening": "Lowest strength ratio 2.4 on W1, ply 3. Not to be trusted yet: W1's lowest strength ratio lies at the point force L1."}
+    found = {"job_id": "j", "state": "done", "result": {"schema": "anisotropy.part-result.v1", "walls": [], "standing": standing}}
+    told = part_tools.job_answer(found, "part_job")
+    assert told["result"]["standing"] == standing
+    assert "open with its opening as written" in told["note"] and "not to be trusted yet" in told["note"]
+    bare = part_tools.job_answer({**found, "result": {"schema": "anisotropy.part-result.v1", "walls": []}}, "part_job")
+    assert "standing" not in bare["note"] and bare["note"] == told["note"].split(" The result's standing")[0]

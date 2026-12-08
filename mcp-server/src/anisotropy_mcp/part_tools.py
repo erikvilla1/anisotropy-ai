@@ -271,6 +271,10 @@ def job_answer(found: dict, follow: str, run: dict[str, Any] | None = None) -> d
                     "strength, and silent on buckling, fatigue and damage.",
             "failed": "It ended without a result: say the reason as written.",
             "stopped": "It stopped before it finished: say what to do, as written."}.get(state, "")
+    if state == "done" and isinstance((found.get("result") or {}).get("standing"), dict):
+        note += (" The result's standing reads its own checks (ADR-0186): open with its opening as written, before any other number. When "
+                 "trusted is false, say first that the value is not to be trusted yet and each check that failed or warned, in its words; "
+                 "never say a check passed that the standing says was not run.")
     shown = {**plain(found), **({"stages_left": left} if state in ("queued", "running") else {})}
     return {**({"run": run} if run else {}), **shown, "note": note}
 

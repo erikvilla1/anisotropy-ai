@@ -16,7 +16,10 @@ machine could not solve the part (no Gmsh, no CalculiX, a fault of ours), in wor
 The part is answered by the shell `part_solve.answering_shell` names (ADR-0182 amendment 4): our own (`part_shell`), except a part with
 a hole, which CalculiX's composite shell answers. When ours answers, CalculiX solves the same mesh as its twin once the answer is
 written (`part_shell.second_solver_check`, the stage `twin`), and the answer's checks gain the twin check: passed, failed, or not run
-with why. The answer stands whatever the twin does, and a job that stops during the twin leaves the answer written.
+with why. The answer stands whatever the twin does, and a job that stops during the twin leaves the answer written. Last, the answer's
+checks are read into one standing (`part_standing`, ADR-0186 amendment 1), `standing` in the part-result, that every answer about the
+result opens with: whether it is to be trusted, its governing value, and each check's verdict; an answer whose standing cannot be read
+is written without one.
 
 A part whose surfaces would take more than `MOST_ELEMENTS` elements at the element size, fewer for laminates of more than 8 plies
 (`part_solve.most_elements_for`), is refused before it is meshed, in the solve's own words (give a larger element size), and one whose
@@ -34,6 +37,7 @@ from pathlib import Path
 from .calculix import CalculixError
 from .part_files import write_files
 from .part_shell import SOLVER, second_solver_check, twin_not_run
+from .part_standing import standing_of
 from .part_solve import MESH_CHECK, PartSolveRefused, solve
 from .wing_shape import ShapeError
 
@@ -150,7 +154,10 @@ def main(argv: list[str] | None = None) -> int:
         except Exception:  # a fault of the twin's own: the answer stands, and the check says it was not run
             traceback.print_exc()
             answer["checks"].append(twin_not_run("it stopped on a fault of its own"))
-        _write(report, answer)
+    standing = standing_of(answer, part_map, setup)  # the answer's own checks read into one standing (ADR-0186 amendment 1)
+    if standing is not None:
+        answer["standing"] = standing
+    _write(report, answer)
     outputs = {OUTPUT_KEY: str(report.resolve())}
     try:  # the model as an Abaqus and an Ansys file (ADR-0180): a solve whose files cannot be written is still a solve
         outputs.update({key: str(path.resolve()) for key, path in write_files(solved, args.out).items()})
