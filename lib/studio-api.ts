@@ -1567,7 +1567,14 @@ export type PartResult = {
   loads: { id: string; force_N: number[]; at_mm?: number[]; off_mm?: number }[];
   probes?: PartResultProbe[];
   checks: PartResultCheck[];
+  /** The answer's own checks read into one standing (`anisotropy.part-standing.v1`, ADR-0186 amendment 1): absent in a result made
+   * before it. Read through `standingOf`, which leaves out one it cannot read. */
+  standing?: PartStanding;
 };
+/** One check of a part's standing: its name, its verdict, what it says and the walls it touches (ADR-0186 amendment 1). */
+export type PartStandingCheck = { name: string; verdict: "pass" | "warn" | "fail" | "not run"; says: string; walls: string[] };
+/** A part's answer judged by its own checks: whether it is to be trusted, and each check (ADR-0186 amendment 1). */
+export type PartStanding = { schema: string; trusted: boolean; checks: PartStandingCheck[]; opening: string; situations?: string[] };
 /** A check on a part's answer: its name, whether it passed and what it says. The mesh check (`mesh at small features`, ADR-0169
  * amendment 3) also lists each small feature the mesh is too coarse beside and the walls whose strength ratio that leaves untrusted.
  * The second solver's (`twin`, ADR-0182 amendment 4) says where the two are not compared and why (`not_compared`), or, when it could not

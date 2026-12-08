@@ -1,6 +1,6 @@
 # ADR-0186: The FEA agent reads a part's whole model before it acts: its shape, layups, supports and loads with a rigid body check, the mesh a solve will make and what is missing
 
-- Status: Proposed; slice S1 of the FEA agent (its sight); amendment 1 (slice S2, its self-checks); amendment 2 (slice S3a, its first six skills); amendment 3 (slice S3b, its exam v1)
+- Status: Proposed; slice S1 of the FEA agent (its sight); amendment 1 (slice S2, its self-checks); amendment 2 (slice S3a, its first six skills); amendment 3 (slice S3b, its exam v1); amendment 4 (the part page opens with the self-checks, founder 2026-12-08)
 - Date: 2026-12-08
 - Decided by: Founder, 2026-12-07 ("Sight and self-checks first", his choice on the FEA agent's order; "the agents need to be able to recreate the model") | Drafted by: Claude Code
 - Related: [ADR-0185](ADR-0185-each-agent-the-api-asks-a-model-through-is-a-folder-of-files-its-instructions-and-tools-in-a-specialist-md-read-by-one-harness-narrowing-the-one-tool-list-never-adding-to-it.md) (agents as files: the FEA agent owns the tool), [ADR-0183](ADR-0183-every-tool-a-model-may-be-offered-is-defined-once-in-one-list-in-the-api-with-the-words-each-door-shows-the-kinds-of-project-it-fits-and-the-route-or-typed-change-that-carries-it.md) (the one tool list), [ADR-0177](ADR-0177-the-part-agents-tools-are-defined-once-in-the-api-as-the-outside-models-input-with-a-declared-way-to-make-each-routes-body-served-at-v1-part-tools-and-registered-by-the-mcp-server-one-tool-per-entry.md) (the part agent's tools, generated in the MCP server), [ADR-0168](ADR-0168-a-parts-setup-is-checked-against-its-part-map-refused-when-it-is-not-one-incomplete-with-every-problem-named-where-it-is-and-each-layups-numbers-from-the-engine.md) (the setup's check the reading starts from), [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md) (the part map), [ADR-0169](ADR-0169-a-parts-surfaces-are-solved-in-calculix-as-composite-shells-on-a-mesh-cut-where-they-meet-the-plies-stacked-from-side-a-and-each-support-reaction-taken-from-the-elements-forces.md) amendment 3 (the mesh's rules at small features), `fea/src/anisotropy_fea/part_reading.py`, `fea/tests/test_part_reading.py`, `api/tests/test_part_reading_api.py`, `fea/src/anisotropy_fea/part_standing.py`, `fea/tests/test_part_standing.py` (amendment 1)
@@ -103,3 +103,17 @@
 **Consequences.** A change to the reader or a skill that changes what a trap says fails a test until the fixtures are written again, and the exam re-runs on the touched bank. The real-model run of this bank is the first measure of the agent.
 
 **How we will know it was wrong.** A model that catches a trap on the live page misses it in the exam (the stand-in hides something the API says), or the other way round.
+
+## Amendment 4, 2026-12-08 (the part page's answers open with the self-checks)
+
+**Context.** Amendment 1 kept the standing off the part page, since what a customer sees changes on the founder's word. Asked on 2026-12-08 whether the page's answers should open with the self-checks, the founder chose "Yes, open with them".
+
+**Decision.** The page reads a result's standing (`standingOf`, which leaves out one it cannot read; a result made before it is read as it was) into words (`standingWords`): whether it is to be trusted, each check that failed or warned as it says it, the checks that hold in one line, and those not run.
+
+- The card's verdict: a strength ratio of 1 or more that the standing does not trust reads "Not known yet", naming how many of its own checks stand against it and the first; below 1 a ply fails all the same. The coarse mesh's own verdict stays as it was.
+- An answer about whether the part holds, or its lowest ratio, says what stands against it, or for a trusted answer the checks that hold, before the ratio. One that the standing does not trust reads "Not known yet". A question of trust ("can I trust this result?") is answered from the standing: yes, every check of its own that ran holds; or not yet, with each check against it, what holds and what was not checked.
+- The results panel adds, as an alert, each check against the answer that it does not already say in a line of its own (balance, mesh at small features and second solver have theirs).
+
+**Why (evidence).** `tests/part-page.test.ts`: a result with no standing, or one the page cannot read, is read as before; a trusted standing holds, says what holds first and answers trust with what was and was not checked; a governing value at a point force reads "Not known yet" on the card and in the answer, its check first, in words the copy rules allow; a ply below 1 still fails; a second solver that differs keeps its own line and is no extra alert.
+
+**Consequences.** The customer sees, before a number, whether the analysis's own checks stand behind it. A new check of the standing reaches the page with no change here.
