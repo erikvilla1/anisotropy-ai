@@ -7,7 +7,8 @@ import type { CardVerdict } from "./wing";
 import { shown, WING_MATERIALS } from "./wing";
 import { marginRgb } from "./wing-model";
 import { customerText } from "./studio-copy";
-import type { PartCheck, PartLoad, PartMap, PartResult, PartResultWall, PartSetup, PartSolve, PartStanding, PartWall, Plan } from "./studio-api";
+import { PART_STRESS_KEYS } from "./studio-api";
+import type { PartCheck, PartFirstPlyFailure, PartLoad, PartMap, PartResult, PartResultWall, PartSetup, PartSolve, PartStanding, PartStressAt, PartStressKey, PartWall, Plan } from "./studio-api";
 import type { PlanAnswer } from "./plan-kinds";
 
 /** The quiet tones the walls are drawn in by role, in the order the roles first appear in the map: greys with a little colour, so the
@@ -402,6 +403,22 @@ export function partSpot(result: PartResult): { wall: string; at: [number, numbe
            words: `Fails first: ${lowest.id}, ply ${lowest.ply} (${angle(lowest.angle_degrees ?? 0)}°), ratio ${ratioText(lowest.lowest_strength_ratio)}` };
 }
 
+/** Where the largest fibre stress is, marked on the part once solved with it (ADR-0172 amendment 8), apart from where it fails first: the
+ * part's largest along the fibres by size, its value and ply beside the mark, or that its value is not known from this model where it
+ * lies at a singular place. Null in a result made before the solve kept it, or where it lies within one element of where it fails first. */
+export function partPeakSpot(result: PartResult): { wall: string; at: [number, number, number]; words: string } | null {
+  const fibre = [largestStress(result, "sigma1_tension"), largestStress(result, "sigma1_compression")].filter((f): f is NonNullable<typeof f> => !!f);
+  if (!fibre.length) return null;
+  const lead = fibre.reduce((best, next) => (Math.abs(next.at.MPa) > Math.abs(best.at.MPa) ? next : best));
+  if (lead.at.at_mm.length !== 3) return null;
+  const point: [number, number, number] = [lead.at.at_mm[0], lead.at.at_mm[1], lead.at.at_mm[2]];
+  const first = partSpot(result);
+  // within one element of where it fails first, one mark stands for both (only compared: the points are the solve's)
+  if (first && Math.hypot(...first.at.map((v, k) => v - point[k])) <= result.mesh.element_size_mm) return null;
+  const value = lead.at.value_known ? `${shown(Math.abs(lead.at.MPa), 4)} MPa ${lead.at.MPa >= 0 ? "tension" : "compression"}` : "not known here";
+  return { wall: lead.wall.id, at: point, words: `Largest fibre stress: ${value}, ${lead.wall.id}, ply ${lead.at.ply} (${angle(lead.at.angle_degrees)}°)` };
+}
+
 /** What a strength ratio is not: said beside every answer that gives one. */
 export const FIRST_PLY = "The strength ratio is the factor on the loads at which the first ply reaches its strength by the criterion: it is not the part's ultimate strength.";
 
@@ -424,9 +441,57 @@ function criterionAsked(q: string): string | null {
 }
 /** Why a criterion asked is not the result's, and what to ask instead. */
 function criterionNot(asked: string, solved: string): string {
-  if (asked === "tsai_wu") return `Tsai-Wu needs the interaction term f12*, measured or assumed, which a part's setup cannot state yet; this result is by ${criterionWords(solved)}.`;
+  if (asked === "tsai_wu") return `Tsai-Wu needs the interaction term f12*, measured or assumed: ask to solve it by Tsai-Wu with the f12* you take; this result is by ${criterionWords(solved)}.`;
   if (asked === "hashin") return `Hashin is not offered on a part; this result is by ${criterionWords(solved)}.`;
   return `This result is by ${criterionWords(solved)}: ask to solve it by ${criterionWords(asked)} to read that criterion.`;
+}
+
+/** Each stress a wall's `largest_stress` holds, in words (ADR-0198 amendment 3). */
+const STRESS_WORDS: Record<PartStressKey, string> = { sigma1_tension: "along the fibres, in tension", sigma1_compression: "along the fibres, in compression",
+  sigma2_tension: "across the fibres, in tension", sigma2_compression: "across the fibres, in compression", tau12: "in-plane shear" };
+
+/** The part's largest of one stress over its walls, by size, with its wall; with `known`, only a value known from this model, not one at
+ * a singular place, which is the mesh's. Null where no wall holds one. Only compared: every value is the solve's. */
+export function largestStress(result: PartResult, key: PartStressKey, known = false): { wall: PartResultWall; at: PartStressAt } | null {
+  const found = result.walls.flatMap((wall) => { const at = wall.largest_stress?.[key]; return at && (!known || at.value_known) ? [{ wall, at }] : []; });
+  return found.length ? found.reduce((best, next) => (Math.abs(next.at.MPa) > Math.abs(best.at.MPa) ? next : best)) : null;
+}
+
+/** Why a value is not known from this model, as the solve says it, in two parts: the place ("at the joint where W2 meets W3") and what
+ * to do instead ("read a probe a short distance off, ..."); the whole of it as the place where it does not read so. */
+export function singularWhy(why: string | undefined): { place: string; instead: string } {
+  const text = why ?? "it lies at a place where a ply's stress has no finite value in this model";
+  const place = /^(?:it|the lowest strength ratio) lies (.+?), where /.exec(text)?.[1] ?? text;
+  const instead = /;\s*([^;]+)$/.exec(text)?.[1] ?? "";
+  return { place, instead };
+}
+
+/** Where one of the largest stresses is, in words: its wall, ply and place, and why its value is not known where it is not. */
+function stressPlace(found: { wall: PartResultWall; at: PartStressAt }, map: PartMap): string {
+  const where = wallName(map.walls.find((w) => w.id === found.wall.id), found.wall.id);
+  const place = found.at.at_hole_edge ? `at the edge of hole ${found.at.at_hole_edge}` : `at ${at(found.at.at_mm)}`;
+  return `${where}, ply ${found.at.ply} (${angle(found.at.angle_degrees)}°), ${place}`;
+}
+
+/** A stress's value as the page shows it: its size in MPa, its sign said by the words beside it, and shear with its sign. */
+const stressValue = (key: PartStressKey, MPa: number): string => `${key === "tau12" ? shown(MPa, 4).replace("-", "−") : shown(Math.abs(MPa), 4)} MPa`;
+
+/** The face at the lowest ratio's three stresses, in one line (ADR-0198 amendment 3); empty when the result does not give them. */
+function faceStresses(wall: PartResultWall | null): string {
+  const face = wall?.lowest_face;
+  if (!face || face.stress_MPa.length !== 3) return "";
+  const [s1, s2, t12] = face.stress_MPa.map((v) => shown(v, 4).replace("-", "−"));
+  const said = `Its stresses there: ${s1} MPa along the fibres, ${s2} MPa across them and ${t12} MPa in-plane shear`;
+  return face.value_known === false ? `${said}: the mesh's values, as it lies ${singularWhy(face.why).place.replace(/^it lies /, "")}, where a ply's stress has no finite value in this model.` : `${said}.`;
+}
+
+/** A load at first ply failure in its own kind (ADR-0198 amendment 3): each value is the solve's, the load stated times the ratio. */
+function failingLoad(load: PartFirstPlyFailure["loads"][number]): string {
+  if (load.pressure_kPa !== undefined) return `${shown(load.pressure_kPa, 4)} kPa on ${load.id}`;
+  if (load.force_N) return `(${vectorShown(load.force_N)}) N on ${load.id}, along x, y and z`;
+  if (load.moment_N_mm) return `(${vectorShown(load.moment_N_mm)}) N·mm on ${load.id}, about x, y and z`;
+  if (load.acceleration_m_s2) return `(${vectorShown(load.acceleration_m_s2)}) m/s² on ${load.id}, along x, y and z`;
+  return load.id;
 }
 
 /** An answer step given from the result (ADR-0172), the way a repair's are given from its own: the question read for what it asks of
@@ -477,7 +542,33 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
       : `Yes: the lowest strength ratio is ${ratioText(r)}, on ${where}.`;
     return { state: "done", heading, more: [...checked, ratioLine, ...more], note: FIRST_PLY, mark };
   }
-  // the largest stress: not kept in a part's result but at the points read, so said so, with where a ply's stress is nearest its strength
+  // the largest stress (ADR-0198 amendment 3): the part's largest along the fibres leads, then across them and in shear, each with its
+  // wall, ply and place; the one leading is marked. A value at a singular place is said not to be known, with what to read instead.
+  const fibre = [largestStress(result, "sigma1_tension"), largestStress(result, "sigma1_compression")].filter((f): f is NonNullable<typeof f> => !!f);
+  if (ASKS_STRESS.test(q) && fibre.length) {
+    const lead = fibre.reduce((best, next) => (Math.abs(next.at.MPa) > Math.abs(best.at.MPa) ? next : best));
+    const sign = (f: { at: PartStressAt }): PartStressKey => (f.at.MPa >= 0 ? "sigma1_tension" : "sigma1_compression");
+    const sense = (key: PartStressKey) => (key === "sigma1_tension" ? "tension" : "compression");
+    const unknown = !lead.at.value_known;
+    const why = singularWhy(lead.at.why);
+    // where the largest lies at a singular place, its value is the mesh's: the largest away from such places is given beside it
+    const knownFibre = [largestStress(result, "sigma1_tension", true), largestStress(result, "sigma1_compression", true)].filter((f): f is NonNullable<typeof f> => !!f);
+    const away = unknown && knownFibre.length ? knownFibre.reduce((best, next) => (Math.abs(next.at.MPa) > Math.abs(best.at.MPa) ? next : best)) : null;
+    const lines = PART_STRESS_KEYS.filter((key) => key !== sign(lead)).map((key) => ({ key, found: largestStress(result, key) }))
+      .filter((r): r is { key: PartStressKey; found: NonNullable<ReturnType<typeof largestStress>> } => !!r.found)
+      .map(({ key, found }) => `${capital(STRESS_WORDS[key])}: ${stressValue(key, found.at.MPa)}, ${stressPlace(found, map)}${found.at.value_known ? "" : ", not known from this model (the mesh's value)"}.`);
+    const misses = /\bvon\s*mis+es\b/.test(q) ? ["Von Mises is not a failure measure for a composite ply: each ply is judged along and across its fibres and in shear."] : [];
+    const heading = unknown ? `${capital(why.place)}: not known from this model`
+      : `${stressValue(sign(lead), lead.at.MPa)} along the fibres, in ${sense(sign(lead))}, on ${lead.wall.id}`;
+    return { state: "done", heading,
+      more: [
+        ...(unknown ? [`The largest fibre stress lies there. This mesh gives ${stressValue(sign(lead), lead.at.MPa)} in ${sense(sign(lead))}, ${stressPlace(lead, map)}, but a ply's stress has no finite value at that place: the number grows as the mesh is refined.`,
+          ...(why.instead ? [`${capital(why.instead)}.`] : [])] : [`${stressPlace(lead, map)}; marked on the part.`]),
+        ...(away ? [`Away from such places, the largest is ${stressValue(sign(away), away.at.MPa)} along the fibres in ${sense(sign(away))}, ${stressPlace(away, map)}.`] : []),
+        ...lines, ...misses, ...(lowest ? [`A ply's stress is nearest its strength on ${where}, ${plyNamed}: strength ratio ${ratioText(r)}.`] : [])],
+      note: "Each ply's stress, read on both its faces, in the fibre axes.", mark: { wall: lead.wall.id, at_mm: lead.at.at_mm } };
+  }
+  // the largest stress in a result made before the solve kept it: said so, with where a ply's stress is nearest its strength
   if (ASKS_STRESS.test(q)) {
     return { state: "failed", heading: "The largest stress is not in this result yet",
       more: [...(lowest ? [`A ply's stress is nearest its strength on ${where}, ${plyNamed}: strength ratio ${ratioText(r)}; ${placeLine.charAt(0).toLowerCase()}${placeLine.slice(1)}`] : []),
@@ -485,7 +576,25 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
   }
   if (ASKS_CRITERION.test(q) && lowest) {
     return { state: "done", heading: `${capital(criterion)}: strength ratio ${ratioText(r)}, on ${lowest.id}`,
-      more: [...checked, `${where}, ${plyNamed}: ${placeLine.charAt(0).toLowerCase()}${placeLine.slice(1)}`, ...more], note: FIRST_PLY, mark };
+      more: [...checked, `${where}, ${plyNamed}: ${placeLine.charAt(0).toLowerCase()}${placeLine.slice(1)}`, ...[faceStresses(lowest)].filter(Boolean), ...more], note: FIRST_PLY, mark };
+  }
+  const failure = result.first_ply_failure ?? null;
+  if (ASKS_LOAD.test(q) && lowest && failure) {
+    const margin = /\bmargins?\b|\bsafety\b/.test(q) ? ["No margin of safety is worked out here: no factor of safety is stated."] : [];
+    const loads = failure.loads.map(failingLoad);
+    const why = singularWhy(failure.why);
+    const heading = !failure.value_known ? `Not known: first ply fails ${why.place}`
+      : loads.length === 1 ? `First ply failure at ${loads[0].replace(/, (?:along|about) x, y and z$/, "")}` : `First ply failure at ${ratioText(failure.ratio)} × every applied load`;
+    return { state: "done", heading,
+      more: [...checked,
+        ...(!failure.value_known ? [`This mesh gives ${loads.join("; ")}, ${ratioText(failure.ratio)} × the load${loads.length === 1 ? "" : "s"} stated.`]
+          : loads.length === 1 ? [`${capital(loads[0])}: ${ratioText(failure.ratio)} × the load stated.`] : loads.map((l) => `${capital(l)}.`)),
+        ...failure.supports_moved.map((s) => `${s.id} moves (${vectorShown(s.moves_mm)}) mm along x, y and z.`),
+        ...(r < 1 ? ["Below 1: a ply fails at the loads stated."] : []),
+        `${where}, ${plyNamed}: ${placeLine.charAt(0).toLowerCase()}${placeLine.slice(1)}`,
+        ...(failure.value_known ? [] : [`This mesh's load is not the part's: a ply's stress has no finite value there, and the number grows as the mesh is refined.${why.instead ? ` ${capital(why.instead)}.` : ""}`]),
+        ...margin, "Static, linear: the loads at failure are the loads stated times the strength ratio."],
+      note: FIRST_PLY, mark };
   }
   if (ASKS_LOAD.test(q) && lowest) {
     const margin = /\bmargins?\b|\bsafety\b/.test(q) ? ["No margin of safety is worked out here: no factor of safety is stated."] : [];
@@ -499,7 +608,7 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
   }
   if (ASKS_WHERE.test(q) && lowest) {
     return { state: "done", heading: `${where} fails first: ${plyNamed}`,
-      more: [...checked, `Strength ratio ${ratioText(r)}${r < 1 ? ", below 1: it fails at the loads stated" : ""}. ${placeLine}`, ...more], note: FIRST_PLY, mark };
+      more: [...checked, `Strength ratio ${ratioText(r)}${r < 1 ? ", below 1: it fails at the loads stated" : ""}. ${placeLine}`, ...[faceStresses(lowest)].filter(Boolean), ...more], note: FIRST_PLY, mark };
   }
   if (/(displac|deflect|move|tip|bend|sag|twist|point)/.test(q)) {
     const largest = `The largest displacement is ${words.displacement}.`;

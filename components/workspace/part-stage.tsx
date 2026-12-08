@@ -4,7 +4,7 @@ import { useMemo, useRef, useState, type DragEvent } from "react";
 import { FileUp, X } from "lucide-react";
 import { STEP_ACCEPT } from "@/lib/step-file";
 import { USED_GRADIENT } from "@/lib/wing-model";
-import { EXAMPLE_PART, partSpot, partVerdict, resultWords, roleTones, standingWords, usedRgb, wallWords } from "@/lib/part-page";
+import { EXAMPLE_PART, partPeakSpot, partSpot, partVerdict, resultWords, roleTones, standingWords, usedRgb, wallWords } from "@/lib/part-page";
 import { designAnswer, designRows, designVerdict, massWords, roundRows, stoppedWords } from "@/lib/part-design";
 import { partRepairAnswer, partRepairVerdict, repairCardRows, repairRows, siteRows, type PartRepair } from "@/lib/part-repair";
 import { NOT_THE_STRENGTH } from "@/lib/repair";
@@ -124,6 +124,7 @@ export function PartStage() {
   const ring = useMemo(() => (repaired ? { wall: repaired.wall.id, at: repaired.site.at_mm, diameter: repaired.repair.width_mm } : null), [repaired]);
   // where it fails first, marked once solved (ADR-0172 amendment 7); a repair's site takes its place while a repair is shown
   const spot = useMemo(() => (result && !repaired ? partSpot(result) : null), [result, repaired]);
+  const peak = useMemo(() => (result && !repaired ? partPeakSpot(result) : null), [result, repaired]);
   const stale = solve?.state === "done" ? result !== null && solvedSetup !== JSON.stringify(setup)
     : designed && applied === design?.job_id ? JSON.stringify(designed.setup) !== JSON.stringify(setup) : false;
   const colours = useMemo(() => {
@@ -153,7 +154,7 @@ export function PartStage() {
   return (
     <div className="part-stage" data-testid="part-stage" data-shows={result ? "result" : "roles"}>
       {drawing ? (
-        <PartModel3D drawing={drawing} colours={colours} touched={touched} pointed={pointed?.id ?? null} picked={picked?.id ?? null} ring={ring} spot={spot}
+        <PartModel3D drawing={drawing} colours={colours} touched={touched} pointed={pointed?.id ?? null} picked={picked?.id ?? null} ring={ring} spot={spot} peak={peak}
           onPoint={(id, at) => setPointed(id && at ? { id, at } : null)} onPick={(id, at) => setPicked(id && at ? { id, at } : null)} />
       ) : <p className="studio-muted wing-canvas-empty" data-testid="part-undrawn">The part was read, but not drawn: its walls are listed in the model tree.</p>}
       <Slot name="project">
