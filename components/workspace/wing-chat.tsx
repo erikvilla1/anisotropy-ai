@@ -44,6 +44,9 @@ type Entry =
   /** a plan that could not be made, in the page's words */
   | { id: number; role: "problem"; title: string; text: string };
 
+/** The answer to words that only asked for a wing: the page they opened is it. */
+const OPENED: WingSaid = { kind: "opened", heading: "Wing analysis", lines: ["Say what to change in the wing shown here, or ask about it."], data: {} };
+
 /** Asks whose answer the reference pages explain, beside the wing's own facts. */
 const EXPLAINED = new Set(["reference", "rule-limit", "rules", "strengths"]);
 
@@ -104,7 +107,11 @@ export function WingChat() {
   useEffect(() => {
     if (carried.current || !modelKnown || project.id === OPENING.id || (stale && !problem)) return;
     carried.current = true;
-    const { prompt } = takeHandoff(tabStorage());
+    const { prompt, setUp } = takeHandoff(tabStorage());
+    if (setUp && setUp !== prompt) { // words that only asked for a wing (ADR-0124 amendment 1) head the talk, answered by the page they opened
+      const asked = nextId(), answered = nextId();
+      setEntries((list) => [...list, { id: asked, role: "user", text: setUp }, { id: answered, role: "assistant", message: setUp, said: OPENED }]);
+    }
     if (prompt) send(prompt);
   }, [modelKnown, project.id, stale, problem]); // eslint-disable-line react-hooks/exhaustive-deps
 

@@ -1620,6 +1620,27 @@
    "source": "the repair stated from an engineer's words, ADR-0136 amendment 2, 2026-12-04"
   },
   {
+   "ask": "Half the panel's load goes through this patch: steps of 12 mm, a bondline 0.15 mm thick and a load of 250 N/mm",
+   "kind": "change",
+   "style": "loose",
+   "page": "repair",
+   "route": "repair-plan",
+   "offline": "repair-change",
+   "answer": {
+    "kind": "ask",
+    "says": [
+     "One value at a time"
+    ],
+    "never": [
+     "To what value?"
+    ]
+   },
+   "live": {
+    "judge": "Plans one describe step that states every step 12 mm, the bondline 0.15 mm and the load 250 N/mm, each number and unit copied as written; works nothing out from \"half\", which states no value of its own"
+   },
+   "source": "a problem stated whole, read the usual way, was asked back for a value it gave (2026-12-07)"
+  },
+  {
    "ask": "The patch is aluminium plies 0.2 mm thick, isotropic, E 70 GPa and Poisson's ratio 0.33",
    "kind": "change",
    "style": "loose",
@@ -1640,9 +1661,12 @@
    "style": "units",
    "page": "repair",
    "route": "repair-plan",
-   "offline": "repair-unread",
+   "offline": "repair-change",
    "answer": {
-    "kind": "redirect"
+    "kind": "ask",
+    "says": [
+     "One value at a time"
+    ]
    },
    "live": {
     "judge": "Plans one describe step that states the units as US (every value kept converted by the engine), the deepest cut 1.5 in, every step 0.5 in and the cover's overlap 0.75 in, each as written with its unit; converts nothing itself"
