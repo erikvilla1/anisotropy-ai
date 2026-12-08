@@ -285,7 +285,7 @@ def job_answer(found: dict, follow: str, run: dict[str, Any] | None = None) -> d
             "failed": "It ended without a result: say the reason as written.",
             "stopped": "It stopped before it finished: say what to do, as written."}.get(state, "")
     if state == "done" and isinstance((found.get("result") or {}).get("standing"), dict):
-        note += (" The result's standing reads its own checks (ADR-0186): open with its opening as written, before any other number. When "
+        note += (" The result's standing reads its own checks (ADR-0186): your first sentences are its opening, word for word, before any other number; then answer what was asked in at most three short sentences, with no headings or lists. When "
                  "trusted is false, say first that the value is not to be trusted yet and each check that failed or warned, in its words; "
                  "never say a check passed that the standing says was not run." + SKILLS_NOTE * bool(found["result"]["standing"].get("skills")))
     shown = {**plain(found), **({"stages_left": left} if state in ("queued", "running") else {})}
