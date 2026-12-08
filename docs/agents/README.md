@@ -1,12 +1,24 @@
-# Agent skills
+# Agents: instructions, skills, roles and loops
 
-This folder holds the skills that AI coding agents read when working in this repository; today that is Claude Code. A skill is a folder with a `SKILL.md` file in the [agentskills.io](https://agentskills.io) format: a short frontmatter with `name` and `description`, then instructions.
-
-It also holds the subagents: an agent the session hands one task to, which starts with an empty context and returns one reply. A subagent is one Markdown file in [Claude Code's format](https://code.claude.com/docs/en/sub-agents): a frontmatter with `name`, `description`, `tools`, `model` and the skills it preloads, then its instructions (ADR-0047).
+This folder holds what an AI coding agent reads to work in this repository; today that is Claude Code. It is the documentation of how we develop, not of the product. The product's own agents, the ones an engineer talks to in the workspace, are described in `api/specialists/` (ADR-0185) and are built by the role `agent-developer` below.
 
 The `docs/` folder is also the Obsidian vault, so these files can be read and edited in Obsidian (ADR-0023).
 
-## Layout
+## The map
+
+| Kind | Where | What it answers | Read when |
+| --- | --- | --- | --- |
+| Instructions | `AGENTS.md`, at the root | What every agent and person follows here | First, in every session |
+| Skills | `skills/<name>/SKILL.md` | How one kind of task is done | When that task comes up |
+| Roles | `subagents/<name>.md` | Who the session is: its job, what it reads first, its rules, how its work leaves, what it does not do | When a session is given that role |
+| Loops | `loops/<name>.md` | How work moves from one role to the next, and when it stops | With the role, before the first step |
+| Shared brain | `docs/brain/` | What every agent should know about the company (ADR-0057) | First, in every session |
+
+`AGENTS.md` is the authority. A role adds to it for one job and never overrides it; if a role or a skill disagrees with `AGENTS.md`, `AGENTS.md` wins and the disagreement is reported.
+
+## Skills
+
+A skill is a folder with a `SKILL.md` file in the [agentskills.io](https://agentskills.io) format: a short frontmatter with `name` and `description`, then instructions.
 
 | Path | Contents |
 | --- | --- |
@@ -15,7 +27,58 @@ The `docs/` folder is also the Obsidian vault, so these files can be read and ed
 | `skills/decision-records/` | How to write and amend a decision record: new record or amendment, numbering, the header lines, the amendment heading, evidence, the index row and the changelog line. |
 | `skills/chat-answer-quality/` | How to judge an answer of the workspace chat to an engineer's question: eleven criteria, the procedure for reviewing questions asked on the live site, how to check the numbers without the engine, and worked examples. |
 | `skills/<name>/` | One folder per workflow skill. |
-| `subagents/document-reviewer.md` | A read-only peer reviewer for a generated document, today the coupon package PDF. It returns findings by page and section with where each fix goes; it never edits a file or computes a number (ADR-0047). |
+
+## Roles
+
+A role is one Markdown file in [Claude Code's subagent format](https://code.claude.com/docs/en/sub-agents): a frontmatter with `name`, `description`, `model`, `effort` and the skills it preloads, then its instructions (ADR-0047). Every role file has the same parts: the job, what to read first, what it owns, its rules, how its work leaves, and what it does not do.
+
+| Role | Its job |
+| --- | --- |
+| `subagents/benchmark-researcher.md` | Keeps the benchmark programme: chooses and freezes each problem, checks each record and report, keeps the findings list, sends each gap to the role that owns it. |
+| `subagents/benchmark-runner.md` | Examines the product on one benchmark: gives the problem to the product's own AI as a customer would, runs the controls, writes the run record. The examiner, never the solver. |
+| `subagents/report-writer.md` | Writes the private report of a benchmark run from its record. Never computes or judges. |
+| `subagents/fea-solver-developer.md` | Builds what computes a result: the engine, our shell kernels, the meshers, the decks, the reading of results, the settle rules. |
+| `subagents/cad-developer.md` | Builds how a shape is made, read and changed: templates, STEP files, the part map, typed shape changes, the CAD pages. |
+| `subagents/agent-developer.md` | Builds the product's own AI: the orchestrator, the agents and planners, their tools, the MCP server, the question banks. |
+| `subagents/answer-checker.md` | Holds the product's AI to its question banks: runs the real-model check a change needs, finds the cause of each failure and fixes it. |
+| `subagents/merge-desk.md` | Merges and ships finished pull requests under the founder's merge rule, and watches the deploy. |
+| `subagents/document-reviewer.md` | A read-only peer reviewer for a generated document, today the coupon package PDF. It returns findings by page and section with where each fix goes; it never edits a file or computes a number. |
+
+### Model and effort
+
+Each role's frontmatter states the model and the reasoning effort the founder chose for that job, so one place says which model does which work and a role is started the same way every time.
+
+| Role | `model` | `effort` |
+| --- | --- | --- |
+| `benchmark-researcher` | `fable` | `medium` |
+| `benchmark-runner` | `opus` | `xhigh` |
+| `report-writer` | `sonnet` | `medium` |
+| `fea-solver-developer` | `opus` | `high` |
+| `cad-developer` | `opus` | `high` |
+| `agent-developer` | `opus` | `high` |
+| `answer-checker` | `sonnet` | `medium` |
+| `merge-desk` | `sonnet` | `medium` |
+| `document-reviewer` | `opus` | the session's |
+
+Claude Code applies both lines when it starts the role (`claude --agent <name>`, or a task handed to it). A session that is started some other way and only reads the file is not switched by it: whoever starts that session sets its model and effort to match the file. `effort` takes `low`, `medium`, `high`, `xhigh` or `max`. The roles do not limit tools, except `document-reviewer`, which is read-only.
+
+## Loops
+
+A loop names the roles that take part, the steps in order, when it stops, and the rules that hold throughout.
+
+| Loop | What moves through it |
+| --- | --- |
+| `loops/benchmark-to-general-fix.md` | A benchmark the product's AI cannot solve becomes a general ability, built for every customer's part, and is examined again. Holds the rule that nothing is hard-coded. |
+| `loops/build-and-ship.md` | A slice of work goes from a building role to the merge desk to the live site, and building never waits. |
+| `loops/answer-check.md` | A change to what a model is shown is held to the question banks, at the lowest cost that answers the question. |
+
+## Nothing is written for one case
+
+The product is meant to solve any composites problem a customer brings. So no role writes anything for one benchmark: no branch on its name, numbers, shape or wording, and no reference value, pass mark or hint anywhere the product's AI can read. A benchmark that fails shows an ability that is missing; the ability is built in general and proved on other cases. `loops/benchmark-to-general-fix.md` has the full rule, and `tests/agent-files.test.ts` guards the files the product's AI reads.
+
+## What stays private
+
+This repository is public. These files hold rules only. A benchmark's source, reference values, pass marks, records and reports, the findings list, anything from a run in a licensed program (ADR-0133), and the briefs and notes of a session stay in the project's private files; a role names them by path and never quotes them. No file here holds a secret, customer data, a person's contact details, or a session's or a channel's id (ADR-0028, ADR-0042).
 
 ## How the agent finds them
 
@@ -33,17 +96,23 @@ On macOS and Linux:
 sh scripts/link-agent-dirs.sh
 ```
 
-Either way `git status` shows neither link. A session started before `.claude/agents/` existed lists no subagent; start a new session once.
+Either way `git status` shows neither link. A session started before a file was added to `.claude/agents/` does not list it; start a new session once.
 
-## Using a subagent
+Claude Code started inside the repository reads `AGENTS.md` without a `CLAUDE.md`. A session started in a folder above the repository does not: it reads `AGENTS.md` by hand, which is why every role's "Read first" begins with it.
 
-Name it in a request, for example `@document-reviewer review <package folder>`. Its reply comes back in the session; it writes nothing.
+## Using a role
 
-## Changing a skill or a subagent
+There are three ways, and the file is the same for each.
 
-Skills and subagents change through pull requests, like code. An agent may draft a new or changed one, and a person reviews and merges it.
+- **A session given the role by its brief.** The brief names the file, for example "your role is `docs/agents/subagents/fea-solver-developer.md`; read it first". The session reads `AGENTS.md`, the role, the loops it names and the skills in its frontmatter, then starts.
+- **A whole session as the role.** `claude --agent fea-solver-developer` starts Claude Code with the role's instructions.
+- **One task handed to the role.** Name it in a request, for example `@document-reviewer review <package folder>`. It starts with an empty context and its reply comes back in the session.
 
-The `project-rules` skill tells every agent to read `AGENTS.md`, which stays the single source of the rules.
+## Changing a skill, a role or a loop
+
+They change through pull requests, like code. An agent may draft a new or changed one, and a person reviews and merges it. When the founder gives a rule that changes how a role works, the role's file changes in the same piece of work, so the file and the practice do not drift apart.
+
+A new role is added when a kind of work has its own rules and keeps recurring; a new loop when work passes between roles in a fixed order. Add the row to the tables above; `tests/agent-files.test.ts` fails if a file and its row do not match.
 
 ## What does not live here
 
