@@ -46,6 +46,8 @@ export const WING_CAD_HREF = `${WORKSPACE_ROOT}/cad/wing`;
 
 /** The repair's page (ADR-0135), a page of the FEA section like the wing's. */
 export const REPAIR_HREF = `${WORKSPACE_ROOT}/repair`;
+/** The bonded joint's page (ADR-0184), a page of the FEA section like the repair's: two parts bonded along a stepped lap. */
+export const JOINT_HREF = `${WORKSPACE_ROOT}/joint`;
 /** The patch repair on the CAD page (ADR-0157): the same repair the repair's FEA page holds, shaped by typed changes. */
 export const REPAIR_CAD_HREF = `${WORKSPACE_ROOT}/cad/repair`;
 
@@ -57,17 +59,22 @@ export const PART_ENTRY = "Bring a part (STEP)";
 /** A kind of FEA work. A coupon is set up in the FEA project itself; a wing is a project of its own kind (ADR-0122) worked on its own
  * page, `href`, under FEA (ADR-0118 amendment 1); a stepped patch repair is worked on its own page too, kept in the browser as its
  * repair file (ADR-0135). */
-export type FeaKindId = Exclude<FeaAnalysis, "none"> | "wing" | "repair";
+export type FeaKindId = Exclude<FeaAnalysis, "none"> | "wing" | "repair" | "joint";
 export type FeaKind = { id: FeaKindId; title: string; detail: string; href?: string };
 export const FEA_KINDS: readonly FeaKind[] = [
   { id: "coupon", title: "Coupon test", detail: "A test coupon in tension, compression, shear or bending, set up from its material and layup." },
   { id: "wing", title: "Wing analysis", detail: "A composite wing over its flight envelope: every case's margins, stiffness and mass as you change it.", href: WING_HREF },
   { id: "repair", title: "Patch repair", detail: "A stepped patch bonded to a laminate: the bondline's stresses by hand as you change it, and its slice solved on request.", href: REPAIR_HREF },
+  { id: "joint", title: "Bonded joint", detail: "Two parts bonded along a stepped lap: each adhesive's shear stress and the adherends' forces by hand as you change it.", href: JOINT_HREF },
 ];
 
 /** The kinds a model reading a question may offer to set up (`/v1/workspace/questions`): those whose page it has been taught. A patch
- * repair is reached by its own fixed words until its chat is built (ADR-0135). */
-export const ASKED_KINDS: readonly FeaKindId[] = FEA_KINDS.map((k) => k.id).filter((id) => id !== "repair");
+ * repair is reached by its own fixed words until its chat is built (ADR-0135); a bonded joint by its pick, until its planner is
+ * (ADR-0184). */
+export const ASKED_KINDS: readonly FeaKindId[] = FEA_KINDS.map((k) => k.id).filter((id) => id !== "repair" && id !== "joint");
+/** The kinds the FEA start's chat offers as words to send: those its reading sets up. A bonded joint is picked in the model tree until
+ * the chat reads it (ADR-0184). */
+export const SAID_KINDS: readonly FeaKind[] = FEA_KINDS.filter((k) => k.id !== "joint");
 
 export function feaKind(id: FeaKindId): FeaKind {
   const found = FEA_KINDS.find((k) => k.id === id);

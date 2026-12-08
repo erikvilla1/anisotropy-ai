@@ -182,7 +182,7 @@ export function PartStage() {
               ))}
               {words.lowest ? (
                 <div data-testid="part-answer-lowest"><dt>Lowest strength ratio</dt>
-                  <dd>{words.walls[0].ratio} on {words.walls[0].name ? `${words.walls[0].id} (${words.walls[0].name})` : words.walls[0].id}: {words.walls[0].ply.toLowerCase()}, {words.walls[0].mode}</dd></div>
+                  <dd>{words.walls[0].ratio} on {words.walls[0].name ? `${words.walls[0].id} (${words.walls[0].name})` : words.walls[0].id}: {words.walls[0].ply.toLowerCase()}, {words.walls[0].mode}{words.walls[0].where ? `, ${words.walls[0].where}` : ""}</dd></div>
               ) : null}
               {words.supports.map((s) => (
                 <div key={s.id} data-testid="part-answer-support"><dt>{s.id}, {s.holds.toLowerCase()}</dt><dd>Force {s.force} · moment {s.moment}</dd></div>
@@ -190,6 +190,10 @@ export function PartStage() {
             </dl>
             <p className="cv-answer-note" data-testid="part-balance" data-passed={words.balance.passed ? "true" : "false"}>{words.balance.line}</p>
             {words.mesh ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-mesh" data-walls={words.mesh.walls.join(" ")}>{words.mesh.line}</p> : null}
+            {words.holes && !words.holes.known ? (
+              <p className="cv-answer-note studio-alert" role="status" data-testid="part-holes" data-walls={words.holes.walls.join(" ")}>{words.holes.line}</p>
+            ) : null}
+            {words.edges ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-edge-plies" data-walls={words.edges.walls.join(" ")}>{words.edges.line}</p> : null}
             {words.second ? <p className="cv-answer-note" data-testid="part-second" data-verified={words.second.verified ? "true" : "false"}>{words.second.line}</p> : null}
             <div className="cv-answer-actions">{slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null}</div>
           </section>
@@ -218,13 +222,38 @@ export function PartStage() {
                 <tbody>{words.walls.map((w) => (
                   <tr key={w.id} data-wall={w.id} data-lowest={w.lowest ? "true" : undefined}>
                     <th scope="row" className="studio-text-cell">{w.id}{w.name ? ` · ${w.name}` : ""}</th>
-                    <td className="studio-num" data-coarse={w.coarse ? "true" : undefined}>{w.ratio}{w.coarse ? " (can read high)" : ""}</td><td>{w.ply}</td><td>{w.mode}</td>
+                    <td className="studio-num" data-coarse={w.coarse ? "true" : undefined} data-unknown={w.unknown ? "true" : undefined}>
+                      {w.ratio}{w.unknown ? " (not known yet)" : w.coarse ? " (can read high)" : ""}</td><td>{w.ply}</td><td>{w.mode}</td>
                   </tr>
                 ))}</tbody>
               </table>
             </div>
+            {words.walls.filter((w) => w.where).map((w) => (
+              <p key={w.id} className="studio-muted" data-testid="part-hole-edge" data-wall={w.id}>
+                {w.id}&apos;s strength ratio is read {w.where}: the stress there is taken out to the edge from the points inside its elements.
+              </p>
+            ))}
             {words.mesh ? <p className="studio-muted" data-testid="part-mesh-details">{words.mesh.line}</p> : null}
+            {words.edges ? <p className="studio-muted" data-testid="part-edge-plies-details">{words.edges.line}</p> : null}
           </section>
+          {words.holes ? (
+            <section className="studio-panel" data-testid="part-holes-details">
+              <h3>The stress at the holes</h3>
+              {words.holes.series.length ? (
+                <div className="studio-table-scroll">
+                  <table className="studio-table studio-table-compact" data-testid="part-holes-series">
+                    <thead><tr><th scope="col" className="studio-num-head">Elements round each hole</th><th scope="col" className="studio-num-head">Elements</th>
+                      <th scope="col" className="studio-num-head">Lowest strength ratio</th></tr></thead>
+                    <tbody>{words.holes.series.map((e) => (
+                      <tr key={e.round}><td className="studio-num">{e.round}</td><td className="studio-num">{e.elements}</td><td className="studio-num">{e.ratio}</td></tr>
+                    ))}</tbody>
+                  </table>
+                </div>
+              ) : null}
+              {words.holes.estimate ? <p className="studio-muted" data-testid="part-holes-estimate">Error left in the last, estimated: {words.holes.estimate}.</p> : null}
+              <p className="studio-muted">{words.holes.line}</p>
+            </section>
+          ) : null}
           <section className="studio-panel">
             <h3>The supports&apos; reactions</h3>
             <div className="studio-table-scroll">
