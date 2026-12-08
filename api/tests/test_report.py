@@ -141,6 +141,29 @@ def test_the_record_holds_the_engines_numbers_as_the_wing_page_prints_them(check
     assert len(ruled) == len({r["words"] for r in unmet}) and all(r["words"] in " ".join(ruled) for r in unmet)
 
 
+def test_once_the_wing_check_reports_its_settle_check_the_roots_margin_is_not_known_and_settled_is_said_only_at_the_mark():
+    """The wing check's report since ADR-0117 amendment 2: the clamped root has no finite stress, so its margin is not a number to
+    print, and the lowest past the root zone is "settled" only when the settle rule says so, worded as the wing page words it."""
+    described, base = wing(), fe_check()
+    settle = {"element_sizes": [28.28, 20.0, 14.14], "margins": [0.0782, 0.0921, 0.0973], "root_margins": [-0.2612, -0.3219, -0.3615],
+              "order": 2.88, "order_used": 2.0, "safety": 3.0, "left": 0.01406, "left_margin": 0.01543, "settled": False}
+    check = {**base, "settle": settle, "lowest": {**base["lowest"], "on_line": True},
+             "lowest_root": {**base["lowest_root"], "not_known": {"is": "held joint"}}}
+    record = report.wing_record(described, hand(described), check, engine_version="test")
+    assert record.fact("fe_root").shown == "not known from this model" and record.fact("fe_root").value is None
+    assert record.fact("fe_settled").shown == "not settled: about 1.4 % may remain, 0.015 in margin" and record.fact("fe_settled").key
+    assert record.fact("fe_meshes").shown == "28.3, 20, 14.1" and record.fact("fe_mesh_margins").shown == "+0.078, +0.092, +0.097"
+    assert any("the root's own margin is not known from this model" in line and "(-0.261, -0.322, -0.361)" in line for line in record.limits)
+    assert any("which governs" in line for line in record.limits)
+    assert not any("at the root itself the model reads" in line for line in record.limits)
+    both = report.wing_record(described, hand(described), {**check, "settle": {**settle, "left": None, "left_margin": None}}, engine_version="t")
+    assert both.fact("fe_settled").shown == "not settled: the meshes move it both ways, by up to 0.019"
+    done = report.wing_record(described, hand(described), {**check, "settle": {**settle, "settled": True}}, engine_version="t")
+    assert done.fact("fe_settled").shown == "settled"
+    assert report.check_report({"sections": report.template_report(record)}, record).ok
+    assert "fe_settled" in report.template_report(record)[2]["rows"]
+
+
 def test_the_theory_on_offer_is_the_wings_and_the_finite_element_models_only_with_a_check(checked, alone):
     ids = {s.id for s in theory.sections()}
     assert set(checked.theory) <= ids and set(TEMPLATE_THEORY) <= set(checked.theory)
