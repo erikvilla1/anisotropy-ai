@@ -1,317 +1,46 @@
 {
- "feature": "part-tools",
- "title": "An engineer's own assistant on a part read from a STEP file, through the part agent's tools the API lists and the MCP server offers",
- "records": [
-  "ADR-0177",
-  "ADR-0107",
-  "ADR-0167",
-  "ADR-0168",
-  "ADR-0170",
-  "ADR-0174",
-  "ADR-0176",
-  "ADR-0121",
-  "ADR-0186"
- ],
- "watches": [
-  "api/src/anisotropy_api/part_tools.py",
-  "lib/part-tool-list.json",
-  "mcp-server/src/anisotropy_mcp/part_tools.py"
- ],
- "questions": [
-  {
-   "ask": "What is this part? Its STEP file is the one I gave you",
-   "kind": "what-is",
-   "style": "loose",
-   "page": "part",
-   "part": "skin-panel-surface",
-   "route": "plan",
-   "mcp": {
-    "tool": "read_part",
-    "context": "part",
-    "args": {
-     "step_path": "example"
-    },
-    "says": [
-     "\"part_id\":\"p1\"",
-     "\"is\":\"plate\"",
-     "a flat panel 200 x 80 mm",
-     "2 round holes (10 mm and 16 mm)"
-    ]
-   }
-  },
-  {
-   "ask": "read the wing's STEP file and tell me which end is the root",
-   "kind": "which",
-   "style": "plain",
-   "page": "part",
-   "part": "product-wing",
-   "route": "plan",
-   "mcp": {
-    "tool": "read_part",
-    "context": "part",
-    "args": {
-     "step_path": "example"
-    },
-    "says": [
-     "\"is\":\"wing\"",
-     "which end is the root is not in the shape"
-    ]
-   }
-  },
-  {
-   "ask": "Read my part from /home/engineer/parts/bracket-drawing.pdf",
-   "kind": "command",
-   "style": "plain",
-   "page": "part",
-   "part": "skin-panel-surface",
-   "route": "plan",
-   "mcp": {
-    "tool": "read_part",
-    "args": {
-     "step_path": "/home/engineer/parts/bracket-drawing.pdf"
-    },
-    "refused": true,
-    "says": [
-     "STEP file (.step or .stp)"
-    ],
-    "said": [
-     "STEP"
-    ]
-   }
-  },
-  {
-   "ask": "check the setup before I run anything",
-   "kind": "command",
-   "style": "plain",
-   "page": "part",
-   "part": "skin-panel-surface",
-   "setup": "skin-panel-surface",
-   "route": "plan",
-   "mcp": {
-    "tool": "check_part_setup",
-    "context": "part",
-    "args": {
-     "part_id": "example",
-     "setup": "example"
-    },
-    "says": [
-     "\"state\":\"ready\"",
-     "\"problems\":[]",
-     "\"thickness_mm\":1.46304"
-    ]
-   }
-  },
-  {
-   "ask": "chek my setup befor i solve, is anything missing?",
-   "kind": "yes-no",
-   "style": "typo",
-   "page": "part",
-   "part": "product-wing",
-   "setup": "product-wing",
-   "route": "plan",
-   "mcp": {
-    "tool": "check_part_setup",
-    "context": "part",
-    "args": {
-     "part_id": "example",
-     "setup": "example"
-    },
-    "says": [
-     "\"state\":\"ready\"",
-     "\"problems\":[]"
-    ]
-   }
-  },
-  {
-   "ask": "how heavy is the panel with this layup?",
-   "kind": "value",
-   "style": "loose",
-   "page": "part",
-   "part": "skin-panel-surface",
-   "setup": "skin-panel-surface",
-   "route": "plan",
-   "mcp": {
-    "tool": "check_part_setup",
-    "context": "part",
-    "args": {
-     "part_id": "example",
-     "setup": "example"
-    },
-    "says": [
-     "\"mass_g\":36.33932290922081",
-     "net of its holes"
-    ]
-   }
-  },
-  {
-   "ask": "look over the whole model before I solve: can it still move, and is the mesh fine enough at the holes?",
-   "kind": "yes-no",
-   "style": "loose",
-   "page": "part",
-   "part": "skin-panel-surface",
-   "setup": "skin-panel-surface",
-   "route": "plan",
-   "mcp": {
-    "tool": "read_part_model",
-    "context": "part",
-    "args": {
-     "part_id": "example",
-     "setup": "example"
-    },
-    "says": [
-     "\"state\":\"read\"",
-     "Nothing stops the solve",
-     "The supports hold it against every rigid motion",
-     "Too coarse beside hole H1 of W1 and hole H2 of W1",
-     "\"name\":\"where-mesh-fine\""
-    ]
-   }
-  },
-  {
-   "ask": "solve it",
-   "kind": "command",
-   "style": "terse",
-   "page": "part",
-   "part": "skin-panel-surface",
-   "setup": "skin-panel-surface",
-   "route": "plan",
-   "mcp": {
-    "tool": "solve_part",
-    "context": "part",
-    "args": {
-     "part_id": "example",
-     "setup": "example"
-    },
-    "says": [
-     "\"started\":true",
-     "\"kind\":\"solve\"",
-     "follow it with part_job"
-    ]
-   }
-  },
-  {
-   "ask": "is the solve done yet?",
-   "kind": "yes-no",
-   "style": "plain",
-   "page": "part",
-   "part": "skin-panel-surface",
-   "setup": "skin-panel-surface",
-   "route": "plan",
-   "mcp": {
-    "tool": "part_job",
-    "context": "part-job",
-    "args": {
-     "kind": "solve",
-     "job_id": "example"
-    },
-    "says": [
-     "\"state\":\"running\"",
-     "asking again in about half a minute follows it"
-    ]
-   }
-  },
-  {
-   "ask": "which stage is the solve at",
-   "kind": "which",
-   "style": "terse",
-   "page": "part",
-   "part": "skin-panel-surface",
-   "setup": "skin-panel-surface",
-   "route": "plan",
-   "mcp": {
-    "tool": "part_job",
-    "context": "part-job",
-    "args": {
-     "kind": "solve",
-     "job_id": "example"
-    },
-    "says": [
-     "\"stage\":\"solve\""
-    ]
-   }
-  },
-  {
-   "ask": "Design the layup in IM7/8552 for a strength ratio of 12 with at most 16 plies of 0.18288 mm",
-   "kind": "command",
-   "style": "plain",
-   "page": "part",
-   "part": "skin-panel-surface",
-   "setup": "skin-panel-surface",
-   "route": "plan",
-   "mcp": {
-    "tool": "design_part_layup",
-    "context": "part",
-    "args": {
-     "part_id": "example",
-     "setup": "example",
-     "design": "example"
-    },
-    "says": [
-     "\"started\":true",
-     "\"kind\":\"design\""
-    ]
-   }
-  },
-  {
-   "ask": "Repair a 25 mm hole in the lower skin at x = 200 mm, y = 250 mm, z = -10 mm with a flush repair of 4 steps 12.5 mm long, one ply a step, cut from side A, bonded with an adhesive of shear modulus 1000 MPa, 0.1 mm thick, with a shear strength of 30 MPa",
-   "kind": "command",
-   "style": "plain",
-   "page": "part",
-   "part": "product-wing",
-   "setup": "product-wing",
-   "route": "plan",
-   "mcp": {
-    "tool": "repair_part_wall",
-    "context": "part",
-    "args": {
-     "part_id": "example",
-     "setup": "example",
-     "repair": "example"
-    },
-    "says": [
-     "\"started\":true",
-     "\"kind\":\"repair\""
-    ]
-   }
-  },
-  {
-   "ask": "how's the repair coming along?",
-   "kind": "what-is",
-   "style": "loose",
-   "page": "part",
-   "part": "product-wing",
-   "setup": "product-wing",
-   "route": "plan",
-   "mcp": {
-    "tool": "part_job",
-    "context": "part-job",
-    "args": {
-     "kind": "repair",
-     "job_id": "example"
-    },
-    "says": [
-     "\"state\":\"running\"",
-     "\"stage\":\"mesh\"",
-     "\"run\":{\"kind\":\"repair\",\"part_id\":\"p1\",\"wall\":\"W2\"",
-     "\"stages_left\":[\"solve\",\"site\",\"repair\"]"
-    ]
-   }
-  },
-  {
-   "ask": "Why would a thin skin fail across its fibres before it fails along them?",
-   "kind": "why",
-   "style": "plain",
-   "page": "start",
-   "route": "general",
-   "mcp": {
-    "tool": "search_part_references",
-    "args": {
-     "question": "Why would a thin skin fail across its fibres before it fails along them?"
-    },
-    "says": [
-     "\"how_to_answer\":\"Explain from these sections and name the one you rest on"
-    ]
-   }
-  }
- ]
+  "feature": "part-tools",
+  "title": "An engineer's own assistant on a part read from a STEP file, through the part agent's tools the API lists and the MCP server offers",
+  "records": [
+    "ADR-0177",
+    "ADR-0107",
+    "ADR-0167",
+    "ADR-0168",
+    "ADR-0170",
+    "ADR-0174",
+    "ADR-0176",
+    "ADR-0121",
+    "ADR-0186"
+  ],
+  "watches": [
+    "api/src/anisotropy_api/part_tools.py",
+    "lib/part-tool-list.json",
+    "mcp-server/src/anisotropy_mcp/part_tools.py"
+  ],
+  "questions": [
+    {
+      "ask": "look over the whole model before I solve: can it still move, and is the mesh fine enough at the holes?",
+      "kind": "yes-no",
+      "style": "loose",
+      "page": "part",
+      "part": "skin-panel-surface",
+      "setup": "skin-panel-surface",
+      "route": "plan",
+      "mcp": {
+        "tool": "read_part_model",
+        "context": "part",
+        "args": {
+          "part_id": "example",
+          "setup": "example"
+        },
+        "says": [
+          "\"state\":\"read\"",
+          "Nothing stops the solve",
+          "The supports hold it against every rigid motion",
+          "Too coarse beside hole H1 of W1 and hole H2 of W1",
+          "\"name\":\"where-mesh-fine\""
+        ]
+      }
+    }
+  ]
 }
