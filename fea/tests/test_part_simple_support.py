@@ -1,4 +1,4 @@
-"""A part's edge simply supported (ADR-0169 amendment 7): held out of the wall's plane and along the edge through the laminate's
+"""A part's edge simply supported (ADR-0169 amendment 8): held out of the wall's plane and along the edge through the laminate's
 thickness, free to turn about its own line and to slide across it in the wall's plane.
 
 The proof that the edge slides across itself is an unsymmetric [0/90] plate, whose bending stretches its mid-surface: simply supported

@@ -124,7 +124,7 @@ ANSWERS: dict[str, dict | None] = {
     # a question back names the end by where the file puts it (ADR-0171 amendment 2): 200 here is the sentence's too, mm the file's
     "clamp the end at x = 0 and put 200 N down on the end at x = 200":
         plan(question="Which way is down for the 200 N on the end at x = 200 mm: -y or -z?", service=None),
-    # a simple support is its own hold, never a pin (ADR-0169 amendment 7)
+    # a simple support is its own hold, never a pin (ADR-0169 amendment 8)
     "Lay up IM7/8552 [0/90]2s on all walls, simply support the ends at x = 0 and x = 200, press the panel with 2 kPa on its side A and solve":
         plan(PANEL_LAYUP, step("hold", "simply support the ends at x = 0 and x = 200", edges=["end-x-low", "end-x-high"], holds="simply supported"),
              step("pressure", "press the panel with 2 kPa on its side A", walls=["W1"], value="2", unit="kPa", side="side_a"),

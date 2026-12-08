@@ -59,7 +59,7 @@ SMALL = 1e-3  # a reported number below this share of the largest displacement i
 FREEDOM_LABELS = ("UX", "UY", "UZ", "ROTX", "ROTY", "ROTZ")  # Mechanical APDL's names of a shell node's six freedoms
 SUPPORTS_SAID = ("Supports: clamped holds all six freedoms and pinned the three displacements; simply supported holds the displacement "
                  "out of the wall's plane and along the edge, and the turning about the wall's in-plane normal to the edge, each node "
-                 "in the part's axes where those directions lie along them, otherwise in its own (ADR-0169 amendment 7).")
+                 "in the part's axes where those directions lie along them, otherwise in its own (ADR-0169 amendment 8).")
 
 
 class PartFilesError(ValueError):
