@@ -96,3 +96,12 @@ test("one approval a request: once approved, each later working stage whose plan
   assert.equal(laterWork(request, 2), true);
   assert.equal(laterWork(request, 3), false);
 });
+
+test("a repair's request is read with no project (ADR-0191 amendment 10), and one with neither a project nor a null is not", () => {
+  const contract = JSON.parse(readFileSync("tests/fixtures/orchestrator/repair-request.json", "utf8"));
+  const planned = readAgentRequest(contract.planned);
+  assert.deepEqual([planned.kind, planned.project, planned.state, planned.stages[0].shown, planned.stages[0].plan?.kind], ["repair", null, "waiting", ["Repair"], "repair"]);
+  assert.deepEqual(Object.values(planned.stages[0].stepAgents), ["Repair", "Repair", "Repair"]);
+  const { project: _, ...none } = contract.planned;
+  assert.throws(() => readAgentRequest(none));
+});
