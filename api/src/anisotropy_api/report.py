@@ -338,7 +338,7 @@ def wing_record(wing: dict[str, Any], report: dict[str, Any], check: dict[str, A
             f"{CHECK_WORDS.get(governing['check'], governing['check']).lower()}{'' if check_g is None else ', ' + _where(check_g, length)}, "
             f"case {governing['case']} ({governing['label']})", key=True)
         if check_g is not None and check_g.get("strength_ratio") is not None:
-            add("strength_ratio", "results", "Strength ratio of that ply at limit load: the lowest margin is it over the ultimate factor, less one", _fixed(check_g["strength_ratio"], 3), check_g["strength_ratio"])
+            add("strength_ratio", "results", "Strength ratio of that ply at limit load; the lowest margin is this ratio divided by the ultimate factor, minus one", _fixed(check_g["strength_ratio"], 3), check_g["strength_ratio"])
     for name in CHECK_NAMES:
         found = [c["checks"][name]["margin_ultimate"] for c in cases if name in c["checks"] and c["checks"][name].get("margin_ultimate") is not None]
         if found:
