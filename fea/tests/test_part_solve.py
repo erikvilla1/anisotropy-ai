@@ -492,7 +492,8 @@ def test_a_0_degree_direction_within_10_degrees_of_a_walls_normal_is_refused_nam
     ({"wall": "W1", "edge": "E9"}, "The setup is not ready to solve: S1 names edge E9 of W1, which has no such edge: its edges are E1, E2, "
                                    "E3 and E4"),
     ({"wall": "W7", "edge": "E1"}, "The setup is not ready to solve: S1 names an edge of W7, which is not a wall of the part map"),
-    ({"wall": "W1"}, "S1's edge 1 is not an edge: an edge is named by its wall and its own id, as {\"wall\": \"W1\", \"edge\": \"E1\"}"),
+    ({"wall": "W1"}, "S1's edge 1 is not an edge: an edge is named by its wall and its own id, as {\"wall\": \"W1\", \"edge\": \"E1\"}, "
+                      "and a piece of one by its id, as {\"piece\": \"C1\"}"),
 ])
 def test_an_edge_the_map_does_not_have_is_refused_by_its_wall_and_its_edge(parts, edge, said):
     stated = setup(["W1"], CROSS_PLY, [{"id": "S1", "on": [edge], "holds": "clamped"}], pulled((0, 0, 1), ("W1", "E2")))
@@ -695,3 +696,82 @@ def test_the_studio_tools_part_solve_writes_the_part_result_or_the_reason_it_is_
         answer = json.loads((out / "part-result.json").read_text(encoding="utf-8"))
         assert answer == {"schema": SCHEMA, "state": "refused",
                           "problem": "The request names its STEP file by the file's name alone, in the request's own folder"}
+
+
+# --- pieces of an edge or a hole (ADR-0187) -------------------------------------------------------------------------------------------
+
+def bored_plate(occ) -> None:
+    """A plate 100 x 100 at z = 0, bored 20 mm at its middle."""
+    occ.cut([(2, occ.addRectangle(0, 0, 0, 100, 100))], [(2, occ.addDisk(50, 50, 0, 10, 10))])
+
+
+def bolted(edge: str) -> dict:
+    """The bored plate clamped on the middle 60 mm of its x = 0 edge (C1) and pulled 1000 N along x by a bolt bearing on the far half
+    of its bore (C2)."""
+    return setup(["W1"], CROSS_PLY, [{"id": "S1", "on": [{"piece": "C1"}], "holds": "clamped"}],
+                 [{"id": "L1", "is": "edge force", "on": [{"piece": "C2"}], "force_N": [1000, 0, 0]}],
+                 pieces=[{"id": "C1", "wall": "W1", "edge": edge, "within_mm": [[-1, 20, -1], [1, 80, 1]]},
+                         {"id": "C2", "wall": "W1", "hole": "H1", "within_mm": [[50, 0, -1], [100, 100, 1]]}])
+
+
+@needs_gmsh
+@needs_ccx
+def test_a_bolt_bearing_on_half_a_bore_of_a_plate_clamped_on_part_of_an_edge_loads_and_holds_only_those_pieces(tmp_path):
+    """ADR-0187. The surfaces are cut where each piece's box crosses its edge or hole, so the clamp's element edges run from y = 20 to
+    y = 80 of the x = 0 edge, and the bolt's round the half of the bore at x >= 50, from (50, 40) to (50, 60) through (60, 50): half
+    the bore's 62.83 mm, less what the straight element edges cut off. The clamp takes all the load, the rest of the edge is free."""
+    path = Drawn(tmp_path).write(bored_plate, "bored.step")
+    mapped = read_part_map(path)
+    x0 = min(mapped["walls"][0]["edges"], key=lambda e: e["centre_mm"][0])["id"]
+    solved = solve(path, mapped, bolted(x0), element_size_mm=3.0)
+    balanced(solved.answer)
+    nodes = solved.model.mesh.nodes * 1e3
+    clamp = nodes[solved.model.edge_lines[("W1", "C1")].ravel()]
+    assert np.allclose(clamp[:, 0], 0, atol=1e-9) and clamp[:, 1].min() == pytest.approx(20, abs=1e-5) and clamp[:, 1].max() == pytest.approx(80, abs=1e-5)
+    segments = solved.model.edge_lines[("W1", "C2")]
+    bearing = nodes[segments[:, [0, 2]].ravel()]  # the element edges' ends lie on the bore; their middles on the straight edge between
+    assert np.allclose(np.linalg.norm(bearing[:, :2] - 50, axis=1), 10, atol=1e-6) and bearing[:, 0].min() == pytest.approx(50, abs=1e-5)
+    for end in ((50, 40, 0), (50, 60, 0), (60, 50, 0)):
+        assert np.linalg.norm(bearing - end, axis=1).min() < 1e-5
+    chords = np.linalg.norm(nodes[segments[:, 2]] - nodes[segments[:, 0]], axis=1).sum()
+    assert chords == pytest.approx(10 * math.pi, rel=0.01)
+    (support,) = solved.answer["supports"]
+    assert support["force_N"] == pytest.approx([-1000, 0, 0], abs=1e-4)
+    free = nearest(solved, (0, 5, 0))
+    assert np.linalg.norm(solved.displacements[free, :3]) > 0  # outside the clamp, the edge moves
+
+
+@needs_gmsh
+def test_a_piece_whose_box_holds_none_of_its_edge_is_refused_and_a_mesh_cut_for_other_pieces_is_not_reused(tmp_path):
+    path = Drawn(tmp_path).write(bored_plate, "bored.step")
+    mapped = read_part_map(path)
+    x0 = min(mapped["walls"][0]["edges"], key=lambda e: e["centre_mm"][0])["id"]
+    stated = bolted(x0)
+    stated["pieces"][0]["within_mm"] = [[5, 20, -1], [10, 80, 1]]  # within the check's reach of the edge's middle, and clear of it
+    with pytest.raises(PartSolveRefused) as refused:
+        solve(path, mapped, stated, element_size_mm=5.0)
+    assert str(refused.value) == f"Piece C1's box holds none of edge {x0} of wall W1: state a box round the part of it the piece is"
+    model = part_solve.build_model(path, mapped, part_solve.read_setup(mapped, bolted(x0)), 5.0)
+    other = bolted(x0)
+    other["pieces"][1]["within_mm"] = [[0, 50, -1], [100, 100, 1]]
+    with pytest.raises(ValueError, match="The mesh was made for other pieces"):
+        solve(path, mapped, other, model=model)
+
+
+@needs_gmsh
+def test_an_edge_force_on_a_piece_of_a_strips_end_is_spread_over_that_piece_alone_on_our_shell(parts):
+    """ADR-0187, on our own shell (a part with no hole). 1000 N along x on the strip's end from y = 0 to y = 7.3: the clamp at x = 0
+    balances it with a moment about z of 1000 N times the piece's middle's 6.35 mm off the clamp's middle line, y = 10."""
+    path, mapped = part(parts, "strip")
+    edges = sorted(mapped["walls"][0]["edges"], key=lambda e: e["centre_mm"][0])
+    stated = setup(["W1"], CROSS_PLY, clamped(("W1", edges[0]["id"])),
+                   [{"id": "L1", "is": "edge force", "on": [{"piece": "C1"}], "force_N": [1000, 0, 0]}],
+                   pieces=[{"id": "C1", "wall": "W1", "edge": edges[-1]["id"], "within_mm": [[199, -1, -1], [201, 7.3, 1]]}])
+    solved = part_solve.solve(path, mapped, stated, element_size_mm=4.0)
+    assert solved.answer["solver"]["name"] == "our shell"
+    (support,) = solved.answer["supports"]
+    assert support["about_mm"] == pytest.approx([0, 10, 0], abs=1e-9)
+    assert support["force_N"] == pytest.approx([-1000, 0, 0], abs=1e-6)
+    assert support["moment_N_mm"][2] == pytest.approx(-1000 * (10 - 7.3 / 2), rel=1e-6)
+    loaded = solved.model.mesh.nodes[solved.model.edge_lines[("W1", "C1")].ravel()] * 1e3
+    assert loaded[:, 1].max() == pytest.approx(7.3, abs=1e-5)

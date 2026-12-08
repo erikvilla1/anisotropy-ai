@@ -35,6 +35,12 @@ How it is built (`solve_part`):
   theta turns from it about the normal out of side A (right hand). A wall where the direction comes within `ZERO_LEANS_DEGREES` of an
   element's normal is refused by name. Elements of one region whose normals agree within half of `ANGLE_STEP_DEG` share an orientation
   (`wing_model.fibre_axes`), as the wing's curved skins do, so a fibre lies within a degree of where the rule puts it.
+- Pieces (ADR-0187). A setup may name a piece of an edge or a hole, the part of it inside a box, and hold or load only that piece, as
+  an Abaqus partition with its set or an Ansys named selection does. Where each box's faces cross its edge's or hole's curves (found
+  along each curve and closed in on by halving), a point is put and the surfaces are cut with the points in the same fragment as the
+  seams, so the mesh has a node there and the piece's own element edges begin and end on the box. A piece's curves are the cut model's
+  curves along its edge or hole whose ends and middle lie in its box; together they must be the length of the edge or hole the box
+  holds, as the file's own curve gives it, within 1 %, and a box that holds none of it is refused by name.
 - Supports hold an edge's nodes: clamped, all six freedoms; pinned, the three translations. A node on two supports' edges is held as the
   stronger and its reaction counted with the first support that lists it.
 - Loads. An edge force is spread evenly over the listed edges' total length, as the consistent nodal forces of a uniform line load on
@@ -213,9 +219,21 @@ class Region:
 
 
 @dataclass(frozen=True)
+class Piece:
+    """A named piece of an edge or a hole (ADR-0187): the part of it inside a box (mm), or the whole of it."""
+
+    id: str
+    wall: str
+    edge: str | None
+    hole: str | None
+    low_mm: tuple[float, float, float] | None
+    high_mm: tuple[float, float, float] | None
+
+
+@dataclass(frozen=True)
 class Support:
     id: str
-    on: tuple[tuple[str, str], ...]  # (wall, edge)
+    on: tuple[tuple[str, str], ...]  # (wall, edge), or (wall, piece) for a piece
     holds: str
 
 
@@ -245,6 +263,7 @@ class Setup:
     loads: tuple[Load, ...]
     criterion: str  # the engine's name: "max_stress", ...
     probes: tuple[Probe, ...] = ()
+    pieces: tuple[Piece, ...] = ()
 
 
 @dataclass
@@ -262,6 +281,7 @@ class PartModel:
     size_rule: str | None  # how the default size was found; None when the request gave it
     centre: np.ndarray = field(default_factory=lambda: np.zeros(3))
     holes: list[dict] = field(default_factory=list)  # each map hole as meshed: its wall, id, shape, span and elements round it
+    pieces: tuple[Piece, ...] = ()  # the pieces the surfaces were cut for
 
 
 # ------------------------------------------------------------------------------------------------------------------------- the solve
@@ -399,6 +419,9 @@ def _same_mesh(model: PartModel, setup: Setup) -> None:
     named |= {pair for load in setup.loads if load.kind == "edge force" for pair in load.on}
     if not named <= set(model.edge_lines):
         raise ValueError("The mesh was made for supports and loads on other edges")
+    cut = {piece.id: piece for piece in model.pieces}
+    if any(cut.get(piece.id) != piece for piece in setup.pieces if (piece.wall, piece.id) in named):
+        raise ValueError("The mesh was made for other pieces")
 
 
 def expected_elements(part_map: dict, element_size_mm: float) -> int:
@@ -516,7 +539,7 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
     (`setup_ready`) pass the setup first, so a fault here is one only the solve meets."""
     from anisotropy_engine.library import find_dataset, library_material
 
-    from anisotropy_fea.part_setup import MATERIAL_ID, PartSetupRefused, own_material, read_material
+    from anisotropy_fea.part_setup import MATERIAL_ID, PartSetupRefused, own_material, read_material, read_piece
 
     walls = surface_walls(part_map)
     if not isinstance(setup, dict) or setup.get("schema") != SETUP_SCHEMA:
@@ -590,7 +613,29 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
     if bare:
         raise PartSolveRefused(f"{_and(bare)} {'has' if len(bare) == 1 else 'have'} no layup: put {'it' if len(bare) == 1 else 'them'} in a region")
 
+    pieces: dict[str, Piece] = {}
+    for k, stated in enumerate(setup.get("pieces") or [], start=1):
+        try:
+            read = read_piece(stated, k)
+        except PartSetupRefused as refused:
+            raise PartSolveRefused(str(refused)) from None
+        if read.id in pieces:
+            raise PartSolveRefused(f"Two pieces are called {read.id}")
+        if read.wall not in walls:
+            raise PartSolveRefused(f"Piece {read.id} is on wall {read.wall}, which the part map does not have as a surface")
+        if read.edge is not None and read.edge not in {e["id"] for e in walls[read.wall]["edges"]}:
+            raise PartSolveRefused(f"Piece {read.id} is cut from edge {read.edge} of wall {read.wall}, which has no such edge")
+        if read.hole is not None and read.hole not in {h["id"] for h in walls[read.wall].get("holes") or []}:
+            raise PartSolveRefused(f"Piece {read.id} is cut from hole {read.hole} of wall {read.wall}, which has no such hole")
+        low, high = read.within_mm if read.within_mm is not None else (None, None)
+        pieces[read.id] = Piece(read.id, read.wall, read.edge, read.hole, low, high)
+
     def edge(item, where: str) -> tuple[str, str]:
+        if isinstance(item, dict) and set(item) == {"piece"}:
+            piece = pieces.get(item["piece"]) if isinstance(item["piece"], str) else None
+            if piece is None:
+                raise PartSolveRefused(f"{where} names piece {item['piece']}, which the setup's pieces do not state")
+            return piece.wall, piece.id
         if not isinstance(item, dict) or set(item) != {"wall", "edge"}:
             raise PartSolveRefused(f"{where} names an edge as {{\"wall\": ..., \"edge\": ...}}")
         wall, ident = item["wall"], item["edge"]
@@ -686,7 +731,7 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
             if criterion == "max_strain" and ply.lamina.strain_limits is None:
                 raise PartSolveRefused(f"Region {region.id}'s ply {n}: maximum strain needs each ply's strain limits, which the library "
                                        f"does not state for {ply.material}: choose max-stress or tsai-hill")
-    return Setup(tuple(regions), tuple(supports), tuple(loads), criterion, tuple(probes))
+    return Setup(tuple(regions), tuple(supports), tuple(loads), criterion, tuple(probes), tuple(pieces.values()))
 
 
 def _point_m(value, what: str, unit: float = MM) -> np.ndarray:
@@ -828,10 +873,29 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
     low, high = np.split(np.asarray(model.getBoundingBox(-1, -1), dtype=float), 2)
     near = max(TOUCH_MM, 1e-6 * float(np.linalg.norm(high - low)))  # a point this close to a face or a curve lies on it
 
-    # Cut every surface where another meets it, so that the mesh shares nodes along each seam.
+    # The pieces a support or a load names: where each box's faces cross its edge or hole, on the drawn model's curves (ADR-0187).
+    wanted = {pair for support in setup.supports for pair in support.on}
+    wanted |= {pair for load in setup.loads if load.kind == "edge force" for pair in load.on}
+    used_pieces = tuple(piece for piece in setup.pieces if (piece.wall, piece.id) in wanted)
+    piece_length, cuts = {}, []
+    model.setCurrent("part-as-drawn")
+    for piece in used_pieces:
+        base = _piece_base(walls, piece)
+        length = float(base["length_mm"])
+        if piece.low_mm is not None:
+            length = 0.0
+            for curve in base["curves"]:
+                spans, points = _inside_spans(model, curve, piece, near)
+                length += sum(_curve_length(model, curve, a, b) for a, b in spans)
+                cuts += [p for p in points if all(float(np.linalg.norm(p - q)) > near for q in cuts)]
+        if length <= near:
+            raise PartSolveRefused(f"Piece {piece.id}'s box holds none of {_base_words(piece)}: state a box round the part of it the piece is")
+        piece_length[piece.id] = length
+
+    # Cut every surface where another meets it, so that the mesh shares nodes along each seam, and at each piece's ends.
     model.setCurrent("part-solved")
-    if len(face_of) > 1:
-        occ.fragment([(2, tag) for tag in sorted(face_of)], [])
+    if len(face_of) > 1 or cuts:
+        occ.fragment([(2, tag) for tag in sorted(face_of)], [(0, occ.addPoint(*p)) for p in cuts])
         occ.synchronize()
     pieces = [tag for _, tag in model.getEntities(2)]
     _generate(gmsh, element_size_mm)
@@ -887,17 +951,20 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
         out_of_a = kernel if walls[wall]["side_a"]["along_normal"] else -kernel
         if float(normal[k] @ out_of_a) < 0:
             quads[k] = quads[k][::-1]
-    # Each loaded or supported edge: the curves of the cut model that lie along its own curves.
-    wanted = {pair for support in setup.supports for pair in support.on}
-    wanted |= {pair for load in setup.loads if load.kind == "edge force" for pair in load.on}
+    # Each loaded or supported edge or piece: the curves of the cut model that lie along its own curves (and in its box).
+    by_id = {piece.id: piece for piece in used_pieces}
     edge_curves = {}
     for wall, ident in sorted(wanted):
-        edge = next(e for e in walls[wall]["edges"] if e["id"] == ident)
+        piece = by_id.get(ident)
+        edge = _piece_base(walls, piece) if piece is not None else next(e for e in walls[wall]["edges"] if e["id"] == ident)
         found = [curve for curve, points in curve_points.items()
-                 if any(all(_distance(model, 1, original, p) <= near for p in points) for original in edge["curves"])]
+                 if any(all(_distance(model, 1, original, p) <= near for p in points) for original in edge["curves"])
+                 and (piece is None or piece.low_mm is None or _in_box(points, piece, 2 * near).all())]
         total = sum(float(np.linalg.norm(np.diff(nodes_mm[lines[c]], axis=1), axis=2).sum()) for c in found)
-        if not found or abs(total - float(edge["length_mm"])) > 0.01 * float(edge["length_mm"]):
-            raise PartSolveRefused(f"Edge {ident} of wall {wall} could not be followed through the mesh")
+        length = piece_length[ident] if piece is not None else float(edge["length_mm"])
+        if not found or abs(total - length) > 0.01 * length:
+            raise PartSolveRefused(f"{'Piece ' + ident if piece is not None else f'Edge {ident} of wall {wall}'} could not be followed "
+                                   "through the mesh")
         edge_curves[(wall, ident)] = found
     holes = _holes_meshed(model, walls, curve_points, lines, nodes_mm, near)
     model.setCurrent("part-solved")
@@ -930,7 +997,69 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
     groups, group_of = orientation_groups(normals, region_of, wall_of, setup.regions)
     return PartModel(mesh=mesh, wall_of=wall_of, region_of=region_of, group_of=group_of, groups=groups, normals=normals,
                      edge_lines=edge_lines, element_size_mm=float(element_size_mm), size_rule=size_rule,
-                     centre=mesh.nodes.mean(axis=0), holes=holes)
+                     centre=mesh.nodes.mean(axis=0), holes=holes, pieces=used_pieces)
+
+
+CUT_SAMPLES = 512  # points along each curve where a piece's box is looked for: a box face crossed twice within 1/512 of it is missed
+BOX_TOLERANCE_MM = 1e-6  # a point a nanometre outside a piece's box is in it, as the setup's sizes are rounded (`part_setup.SIZE_TOLERANCE_MM`)
+CUT_HALVINGS = 60  # halvings of the parameter step that closes in on a crossing: far below a nanometre on any part
+
+
+def _piece_base(walls: dict, piece: Piece) -> dict:
+    """The map's edge or hole a piece is cut from, as {"curves", "length_mm"}: a hole's length is its curves' together, measured on the
+    drawn model by `_inside_spans` when the piece has a box, so a hole's own length is needed only for a piece without one."""
+    wall = walls[piece.wall]
+    if piece.edge is not None:
+        return next(e for e in wall["edges"] if e["id"] == piece.edge)
+    hole = next(h for h in wall.get("holes") or [] if h["id"] == piece.hole)
+    if hole.get("is") == "round":
+        length = math.pi * float(hole["diameter_mm"])
+    else:
+        length = float(hole.get("perimeter_mm") or 2 * sum(float(v) for v in hole.get("size_mm") or []))
+    return {"curves": hole["curves"], "length_mm": length}
+
+
+def _base_words(piece: Piece) -> str:
+    return f"edge {piece.edge} of wall {piece.wall}" if piece.edge is not None else f"hole {piece.hole} of wall {piece.wall}"
+
+
+def _in_box(points: np.ndarray, piece: Piece, tolerance: float) -> np.ndarray:
+    low, high = np.asarray(piece.low_mm, dtype=float) - tolerance, np.asarray(piece.high_mm, dtype=float) + tolerance
+    return ((points >= low) & (points <= high)).all(axis=-1)
+
+
+def _inside_spans(model, curve: int, piece: Piece, near: float) -> tuple[list[tuple[float, float]], list[np.ndarray]]:
+    """The parameter spans of a drawn curve that lie in a piece's box, and the points where the curve crosses the box's faces, other
+    than its own ends: sampled at `CUT_SAMPLES` points and each crossing closed in on by halving. A point within `BOX_TOLERANCE_MM` of
+    the box is in it, so a curve lying in a box's face is in the box, and the cut lies that close to the face; a crossing within `near`
+    of a curve's end is the end itself, and needs no cut."""
+    lo, hi = (float(b[0]) for b in model.getParametrizationBounds(1, curve))
+    t = np.linspace(lo, hi, CUT_SAMPLES + 1)
+
+    def at(values) -> np.ndarray:
+        return np.asarray(model.getValue(1, curve, list(values)), dtype=float).reshape(-1, 3)
+
+    inside = _in_box(at(t), piece, BOX_TOLERANCE_MM)
+    crossings = []
+    for k in np.nonzero(inside[:-1] != inside[1:])[0]:
+        a, b = float(t[k]), float(t[k + 1])
+        for _ in range(CUT_HALVINGS):
+            middle = (a + b) / 2
+            if _in_box(at([middle]), piece, BOX_TOLERANCE_MM)[0] == inside[k]:
+                a = middle
+            else:
+                b = middle
+        crossings.append((a + b) / 2)
+    edges = [lo, *crossings, hi]
+    spans = [(a, b) for n, (a, b) in enumerate(zip(edges[:-1], edges[1:], strict=True)) if bool(inside[0]) == (n % 2 == 0)]
+    ends = at([lo, hi])
+    points = [p for p in at(crossings) if np.linalg.norm(ends - p, axis=1).min() > near] if crossings else []
+    return spans, points
+
+
+def _curve_length(model, curve: int, a: float, b: float, samples: int = 256) -> float:
+    points = np.asarray(model.getValue(1, curve, list(np.linspace(a, b, samples + 1))), dtype=float).reshape(-1, 3)
+    return float(np.linalg.norm(np.diff(points, axis=0), axis=1).sum())
 
 
 def _holes_meshed(model, walls: dict, curve_points: dict, lines: dict, nodes_mm: np.ndarray, near: float) -> list[dict]:

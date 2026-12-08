@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 from pathlib import Path
 
 import pytest
@@ -204,3 +205,37 @@ def test_each_trap_of_the_fea_exam_is_read_as_its_fixture_holds(exam):
     reading = dict(held["reading"]["reading"])
     reading.pop("skills")  # the API's, held by api/tests/test_specialists.py
     assert read_part_model(held["read"]["map"], held["setup"]) == reading
+
+
+def bolted(box=((-1.0, 20.0, -1.0), (1.0, 60.0, 1.0)), holds="clamped") -> dict:
+    """The panel held on a piece of its x = 0 edge (C1) and pulled by a bolt bearing on the far half of its 16 mm hole (C2)."""
+    stated = setup(supports=[{"id": "S1", "on": [{"piece": "C1"}], "holds": holds}],
+                   loads=[{"id": "L1", "is": "edge force", "on": [{"piece": "C2"}], "force_N": [3000, 0, 0]}])
+    stated["pieces"] = [{"id": "C1", "name": "Clamp pad", "wall": "W1", "edge": "E4", "within_mm": [list(box[0]), list(box[1])]},
+                        {"id": "C2", "wall": "W1", "hole": "H2", "within_mm": [[150, 0, -1], [200, 80, 1]]}]
+    return stated
+
+
+def test_a_piece_of_an_edge_is_read_as_its_edge_clipped_to_its_box_and_a_piece_of_a_round_hole_as_its_circles_points_inside():
+    """ADR-0187. The clamp's piece runs from (0, 20) to (0, 60), 40 mm, and holds the panel; the bolt's force acts at the middle of the
+    far half of the 16 mm hole, read at its circle's points in the box: 37 of 72 (the two on x = 150 included), 25.8 mm of its 25.1."""
+    reading = read_part_model(part("skin-panel-surface"), bolted())
+    sl = reading["supports_and_loads"]
+    clamp, bolt = sl["pieces"]
+    assert clamp == {"id": "C1", "name": "Clamp pad", "wall": "W1", "of": "edge E4", "within_mm": [[-1.0, 20.0, -1.0], [1.0, 60.0, 1.0]],
+                     "length_mm": 40.0, "ends_mm": [[0.0, 20.0, 0.0], [0.0, 60.0, 0.0]]}
+    assert bolt["of"] == "hole H2" and bolt["ends_mm"] is None and bolt["length_mm"] == pytest.approx(16 * math.pi * 37 / 72, rel=1e-5)
+    assert sl["supports"] == [{"id": "S1", "holds": "clamped", "edges": ["W1 C1"], "length_mm": 40.0}]
+    assert sl["rigid_body"]["held"] and sl["rigid_body"]["certain"]
+    (load,) = sl["loads"]
+    assert load["at_mm"][0] > 150 + 8 * 0.6 and load["at_mm"][1] == pytest.approx(40, abs=1e-9)  # the far half's middle, past the hole's centre
+    assert "Pieces: C1 is the part of edge E4 of W1 between (0, 20, 0) and (0, 60, 0) mm, 40 mm long; C2 is the part of hole H2 of W1 " \
+           "within x 150 to 200, y 0 to 80, z -1 to 1 mm, 25.83 mm long." in reading["says"]
+    assert reading["missing"]["stops_the_solve"] == []
+
+
+def test_a_piece_pinned_along_a_line_leaves_the_turn_about_it_free_and_a_box_clear_of_its_edge_holds_nothing():
+    pinned = read_part_model(part("skin-panel-surface"), bolted(holds="pinned"))["supports_and_loads"]["rigid_body"]
+    assert pinned["free"] == [{"is": "turn", "about": "+y", "through_mm": [0.0, 40.0, 0.0]}]
+    clear = read_part_model(part("skin-panel-surface"), bolted(box=((5.0, 20.0, -1.0), (10.0, 60.0, 1.0))))
+    assert clear["supports_and_loads"]["pieces"][0]["length_mm"] == 0.0 and not clear["supports_and_loads"]["rigid_body"]["held"]
