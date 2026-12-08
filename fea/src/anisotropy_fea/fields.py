@@ -800,10 +800,12 @@ def _shear_spans(solution: ShellSolution, centroids: np.ndarray, x: float, suppo
 
 
 def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, ...] | None = None, quality: QualityField | None = None,
-               coupon: dict[str, Any] | None = None, method: MethodInputs | None = None) -> dict[str, Any]:
+               coupon: dict[str, Any] | None = None, method: MethodInputs | None = None, hole: float | None = None) -> dict[str, Any]:
     """The solved deck as the viewer reads it. `criteria` names the first-ply-failure criteria to report (default: every one the deck
     allows); `coupon` is the identity the preview carries, passed through; `method`, from `test_quantities.method_inputs(spec)`, adds the
-    test-method quantities as `summary["test_method"]` (ADR-0072) for a coupon that names a standard or states a strain measurement."""
+    test-method quantities as `summary["test_method"]` (ADR-0072) for a coupon that names a standard or states a strain measurement.
+    `hole` is an open-hole coupon's hole diameter (`spec.geometry.hole_diameter`, in SI), so the peak stress at the hole is read whether
+    or not the coupon names a standard: `method` carries the diameter only where it does, and a coupon typed with no standard had none."""
     mesh = solution.mesh
     shell = isinstance(solution, ShellSolution)
     n, ne = mesh.node_count, mesh.element_count
@@ -981,7 +983,7 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
         # an open-hole coupon: its laminate's peak beside the hole, and whether the default hole mesh is measured for one so sharp
         peak = hole_peak(mesh.sections[0].plies)
         summary["hole_peak"] = {"peak": round(peak, 4), "measured_to": HOLE_PEAK_MEASURED, "beyond": bool(peak > HOLE_PEAK_MEASURED)}
-    if method is not None and method.hole_diameter:  # the peak stress at the hole, read at its edge (ADR-0030 amendment 14)
+    if hole or (method is not None and method.hole_diameter):  # the peak stress at the hole, read at its edge (ADR-0030 amendment 14)
         edge = hole_edge_stress(solution, edges)
         summary["hole_edge"] = None if edge is None else {
             "value": float(stress(edge["value"])), "element": edge["element"], "label": element_name(mesh.element_keys[edge["element"]]),
