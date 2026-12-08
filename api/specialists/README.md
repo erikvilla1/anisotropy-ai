@@ -10,6 +10,18 @@ Each agent the API asks a model through is a folder here, read by one harness, `
 | `part/` | a part read from a STEP file | `part_planner` |
 | `first-draft/` | a first draft from one sentence | `draft` |
 
+Those five are the planners: one call to the model each. Since step 2b (ADR-0185 amendment 1) a planner is also made of agents by
+work, each a folder whose `specialist.md` names no door:
+
+| Agent | Owns | Its words on |
+| --- | --- | --- |
+| `fea/` | supports, loads, the criterion, the point read, the runs and the answers of the coupon and plate, the wing and the part | `part` |
+
+A planner names its agents under `agents` and places each one's words where it has a line `{{fea}}`; an agent owns tools by their
+ids in the one tool list (`coupon_plate.hold`, `part.solve`) and keeps its words for each planner under a line `## <planner>`. A tool
+is owned by at most one agent of a planner; one no agent owns yet is the planner's own. Moving words between a planner and an agent
+changes nothing the model is given.
+
 - `specialist.md`: a front matter (`name`, `shown_as`, `does`, `door`, `kinds`, `model`, `effort`, `tools`, `skills`, `rules`), then the
   agent's instructions. The model is given the instructions as one line: each line break and blank line is one space, then each rule
   of `rules/` the file names, joined by one space.

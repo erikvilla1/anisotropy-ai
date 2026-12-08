@@ -6,6 +6,7 @@ door: wing_planner
 kinds: [wing]
 model: site
 effort: low
+agents: [fea]
 tools: [add_plies, remove_plies, analyze, check, answer]
 skills: []
 rules: [plan-steps, voice, decides]

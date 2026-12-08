@@ -1,31 +1,56 @@
-"""Agents as files (ADR-0185): each agent the API asks a model through is a folder `api/specialists/<name>/`, read by this one harness.
+"""Agents as files (ADR-0185): the planners the API asks a model through, and the agents they are made of, as folders of
+`api/specialists/`, read by this one harness.
 
-`specialist.md` opens with a front matter of fixed keys and then holds the agent's instructions, the words the model is given:
+There are two kinds of folder, each with a `specialist.md` that opens with a front matter of fixed keys:
 
-    ---
-    name: wing                       the folder's name
-    shown_as: Wing                   the agent's name in words (no page shows it yet)
-    does: Plans a sentence on the wing page as ply changes, its two analyses and answers
-    door: wing_planner               who shows its tools today: a door of the one tool list (`tool_list.DOORS`)
-    kinds: [wing]                    the kinds of project it plans for (`tool_list.PROJECT_KINDS`)
-    model: site                      the model the deployment names (ANISOTROPY_ASSISTANT_MODEL): the only value the API honours today
-    effort: low                      `assistant.EFFORT`, the effort of every call: the only value the API honours today
-    tools: [add_plies, remove_plies, analyze, check, answer]   its tools, in the order the model is shown them
-    skills: []                       files of skills/ it reads (none yet)
-    rules: [plan-steps, voice, decides]   shared instructions from api/specialists/rules/, given after its own, in this order
-    ---
-    You read an engineer's sentence in a composite wing workspace ...
+- A planner (today's five: `coupon-plate`, `wing`, `repair`, `part`, `first-draft`) is what one call to the model is: the frame of the
+  instructions (what the model is given, the order of a plan's steps, the cases, the question back), the door of the one tool list it
+  shows tools through and the kinds of project it plans for, its tools in the order the model is shown them, the agents it is made of
+  and the shared rules it ends with. Its `bank.json` chooses its questions from the banks.
 
-The instructions are written over lines for reading. The model is given them as one line: every line break, and the blank line between
-two paragraphs, is read as one space, and the agent's text and then each rule in `rules` are joined by one space. So the words a model
-is given are the planner's instructions as they were in `assistant.py` before the move, character for character (held by
-`api/tests/test_specialists.py` against `tests/fixtures/specialists/before-the-move.json`).
+      ---
+      name: part
+      shown_as: Part
+      does: Plans a sentence about a part read from a STEP file ...
+      door: part_planner               a door of the one tool list (`tool_list.DOORS`)
+      kinds: [part]                    the kinds of project it plans for (`tool_list.PROJECT_KINDS`)
+      model: site                      the model the deployment names (ANISOTROPY_ASSISTANT_MODEL): the only value honoured today
+      effort: low                      `assistant.EFFORT`, the effort of every call: the only value honoured today
+      agents: [fea]                    the agents (by work) whose tools and words it takes, ADR-0185 step 2b
+      tools: [material, layup, hold, ...]   its tools, in the order the model is shown them
+      skills: []                       files of skills/ it reads (none yet)
+      rules: [plan-steps, voice, decides]   shared instructions from api/specialists/rules/, after its own, in this order
+      ---
+      You read an engineer's sentence about a composite part ...
+      {{fea}}                          a line that is only an agent's name in braces: that agent's words for this planner
+      ...
 
-A file may narrow, never loosen: every tool it lists must be one the one tool list offers through its door on one of its kinds (an
-unknown tool, or a tool of another door, is refused), and the guards stay in code. Each agent's questions are chosen from the question
-banks by its `bank.json`. `version` is the digest of every file its instructions are made from, so a record can name the exact words.
+- An agent (by work: `fea`, later `layup`, `cad`, `repair`, `composite`, `optimization`) owns tools of the one tool list by id, across
+  doors, and holds its words for each planner it is part of, under a line `## <planner>`:
 
-Nothing here imports the tool list until `tools_offered` is asked: `assistant.py` reads the shared rules from here, and the tool list's
+      ---
+      name: fea
+      shown_as: FEA
+      does: Sets supports, loads, the criterion and the point read, solves and reads results
+      model: site
+      effort: low
+      tools: [coupon_plate.hold, part.hold, wing.check, ...]
+      skills: []
+      ---
+      ## part
+      Give a support's kind, ...
+
+The words are written over lines for reading. The model is given them as one line: a planner's lines, with each `{{agent}}` line
+replaced by that agent's words for it, are joined by one space (the blank line between paragraphs too), and then each rule in `rules`.
+So what a model is given is the planner's instructions as they were in `assistant.py` before the move, character for character
+(`api/tests/test_specialists.py` against `tests/fixtures/specialists/words.json`); moving words from a planner to an agent changes none.
+
+A file may narrow, never loosen. A planner's tool must be one the one tool list offers through its door on one of its kinds; an
+agent's tool must be an id of the list; a tool a planner shows is owned by at most one of its agents, and one no agent owns yet is the
+planner's own until it is regrouped. The guards stay in code. `version` is the digest of every file the words are made from (the
+planner's, each agent's it is made of, each rule and skill), so a record can name the exact words.
+
+Nothing here imports the tool list until tools are checked: `assistant.py` reads the shared rules from here, and the tool list's
 groups import modules that import `assistant.py`.
 """
 
@@ -43,13 +68,16 @@ ROOT = Path(__file__).resolve().parents[2] / "specialists"  # api/specialists, b
 RULES = ROOT / "rules"
 FILE = "specialist.md"
 BANK = "bank.json"
-KEYS = ("name", "shown_as", "does", "door", "kinds", "model", "effort", "tools", "skills", "rules")
-LISTS = frozenset({"kinds", "tools", "skills", "rules"})
+PLANNER_KEYS = ("name", "shown_as", "does", "door", "kinds", "model", "effort", "agents", "tools", "skills", "rules")
+AGENT_KEYS = ("name", "shown_as", "does", "model", "effort", "tools", "skills")
+LISTS = frozenset({"kinds", "agents", "tools", "skills", "rules"})
 MODELS = ("site",)  # the deployment's model, as every call today (ADR-0052); naming one per agent is a later, proved change
 EFFORTS = ("low",)  # `assistant.EFFORT`, held equal by the tests
 _NAME = re.compile(r"^[a-z][a-z0-9-]*$")
-_WORD = re.compile(r"^[a-z][a-z0-9_-]*$")
+_WORD = re.compile(r"^[a-z][a-z0-9_.-]*$")
 _KEY_LINE = re.compile(r"^([a-z_]+): ?(.*)$")
+_PLACE = re.compile(r"^\{\{([a-z][a-z0-9-]*)\}\}$")  # a line that is an agent's words in a planner
+_SECTION = re.compile(r"^## ([a-z][a-z0-9-]*)$")  # a line that opens an agent's words for one planner
 
 
 class SpecialistFileError(ValueError):
@@ -57,7 +85,36 @@ class SpecialistFileError(ValueError):
 
 
 @dataclass(frozen=True)
+class Agent:
+    """An agent by work: the tools of the one list it owns, by id, and its words for each planner it is part of."""
+
+    name: str
+    shown_as: str
+    does: str
+    model: str
+    effort: str
+    tools: tuple[str, ...]
+    skills: tuple[str, ...]
+    words: dict[str, str]  # planner -> its words there, as one line
+    data: bytes
+
+    def check_tools(self) -> None:
+        """Every tool it owns is an id of the one tool list."""
+        from . import tool_list
+
+        unknown = [t for t in self.tools if t not in tool_list.by_id()]
+        if unknown:
+            raise SpecialistFileError(f"{self.name}/{FILE} owns {', '.join(unknown)}, which the one tool list does not hold")
+
+    def listed(self) -> dict[str, Any]:
+        return {"name": self.name, "shown_as": self.shown_as, "does": self.does, "model": self.model, "effort": self.effort,
+                "tools": list(self.tools), "skills": list(self.skills), "planners": sorted(self.words)}
+
+
+@dataclass(frozen=True)
 class Specialist:
+    """A planner: one call to the model, made of its frame and the agents it names."""
+
     name: str
     shown_as: str
     does: str
@@ -65,51 +122,76 @@ class Specialist:
     kinds: tuple[str, ...]
     model: str
     effort: str
+    agents: tuple[str, ...]
     tools: tuple[str, ...]
     skills: tuple[str, ...]
     rules: tuple[str, ...]
-    own: str  # its own instructions, as one line
+    own: str  # its words with each agent's words in its place, as one line
     version: str
 
     @property
     def instructions(self) -> str:
-        """The words the model is given: its own, then each shared rule, joined by one space."""
+        """The words the model is given: its own (its agents' in place), then each shared rule, joined by one space."""
         return " ".join([self.own, *(rule(name) for name in self.rules)])
+
+    def _offered(self) -> dict[str, Any]:
+        from . import tool_list
+
+        return {t.name: t for k in self.kinds for t in tool_list.offered(self.door, k)}  # type: ignore[arg-type]
 
     def tools_offered(self, kind: str | None = None) -> tuple[str, ...]:
         """Its tools in its order, those that fit `kind` when one is given. A tool the one tool list does not offer through its door on
-        any of its kinds is refused: a file narrows the list, never adds to it."""
-        from . import tool_list
-
-        offered = {t.name: t for k in self.kinds for t in tool_list.offered(self.door, k)}  # type: ignore[arg-type]
+        any of its kinds is refused: a file narrows the list, never adds to it. Its agents' tools are checked as well (`owners`)."""
+        offered = self._offered()
         unknown = [name for name in self.tools if name not in offered]
         if unknown:
             raise SpecialistFileError(f"{self.name}/{FILE} lists {', '.join(unknown)}, which the one tool list does not offer through "
                                       f"{self.door} on {', '.join(self.kinds)}")
         if kind is not None and kind not in self.kinds:
             raise SpecialistFileError(f"{self.name} plans for {', '.join(self.kinds)}, not for a {kind}")
+        self.owners()
         return tuple(name for name in self.tools if kind is None or kind in offered[name].fits)
+
+    def owners(self) -> dict[str, str | None]:
+        """Each of its tools by name, with the agent that owns it, or None while it is the planner's own. An agent's tool that this
+        planner's door does not show is not offered here; a tool two of its agents own is refused."""
+        offered = self._offered()
+        found: dict[str, str | None] = {name: None for name in self.tools}
+        for name in self.agents:
+            spec = agent(name)
+            spec.check_tools()
+            for name_here, tool in offered.items():
+                if tool.id in spec.tools and name_here in found:
+                    if found[name_here] is not None:
+                        raise SpecialistFileError(f"{self.name}: {name_here} is owned by {found[name_here]} and by {name}")
+                    found[name_here] = name
+        return found
 
     def listed(self) -> dict[str, Any]:
         return {"name": self.name, "shown_as": self.shown_as, "does": self.does, "door": self.door, "kinds": list(self.kinds),
-                "model": self.model, "effort": self.effort, "tools": list(self.tools), "skills": list(self.skills),
-                "rules": list(self.rules), "version": self.version}
+                "model": self.model, "effort": self.effort, "agents": list(self.agents), "tools": list(self.tools),
+                "skills": list(self.skills), "rules": list(self.rules), "version": self.version}
 
 
-def _one_line(text: str, where: str) -> str:
-    """The text as the model reads it: its lines joined by one space, blank lines between paragraphs too. A line may not begin or end
-    with a space or hold a tab or two spaces in a row, so the joined text has exactly the spaces the file shows."""
-    lines = text.split("\n")
+def _check_lines(lines: list[str], where: str) -> None:
+    """A line may not begin or end with a space or hold a tab or two spaces in a row, so the joined text has exactly the spaces the
+    file shows."""
     for n, line in enumerate(lines, 1):
         if line != line.strip() or "\t" in line or "  " in line or "\r" in line:
             raise SpecialistFileError(f"{where}, line {n} of its text: a space at an end, a tab, two spaces or a carriage return")
+
+
+def _one_line(text: str, where: str) -> str:
+    """The text as the model reads it: its lines joined by one space, blank lines between paragraphs too."""
+    lines = text.split("\n")
+    _check_lines(lines, where)
     joined = " ".join(line for line in lines if line)
     if not joined:
         raise SpecialistFileError(f"{where} has no text")
     return joined
 
 
-def _front(text: str, where: str) -> tuple[dict[str, Any], str]:
+def _front(text: str, where: str, keys: tuple[str, ...]) -> tuple[dict[str, Any], str]:
     lines = text.split("\n")
     if not lines or lines[0] != "---":
         raise SpecialistFileError(f"{where} does not open with a front matter (a line ---)")
@@ -123,8 +205,8 @@ def _front(text: str, where: str) -> tuple[dict[str, Any], str]:
         if match is None:
             raise SpecialistFileError(f"{where}: {line!r} is not a line `key: value` of the front matter")
         key, value = match.group(1), match.group(2).strip()
-        if key not in KEYS:
-            raise SpecialistFileError(f"{where}: {key} is not a key of an agent's file; the keys are {', '.join(KEYS)}")
+        if key not in keys:
+            raise SpecialistFileError(f"{where}: {key} is not a key of this file; the keys are {', '.join(keys)}")
         if key in found:
             raise SpecialistFileError(f"{where}: {key} is given twice")
         if key in LISTS:
@@ -141,26 +223,80 @@ def _front(text: str, where: str) -> tuple[dict[str, Any], str]:
             if not value:
                 raise SpecialistFileError(f"{where}: {key} is empty")
             found[key] = value
-    missing = [key for key in KEYS if key not in found]
+    missing = [key for key in keys if key not in found]
     if missing:
         raise SpecialistFileError(f"{where}: its front matter lacks {', '.join(missing)}")
+    if found["model"] not in MODELS:
+        raise SpecialistFileError(f"{where}: model {found['model']!r}; the API asks every agent on the deployment's model (model: site)")
+    if found["effort"] not in EFFORTS:
+        raise SpecialistFileError(f"{where}: effort {found['effort']!r}; the API asks every agent at effort {', '.join(EFFORTS)}")
     return found, "\n".join(lines[end + 1:]).strip("\n")
+
+
+def _is_agent(data: bytes) -> bool:
+    """An agent's file names no door: a planner's always does."""
+    head = data.decode("utf-8").split("\n---", 1)[0]
+    return not re.search(r"^door:", head, re.MULTILINE)
 
 
 @cache
 def rule(name: str) -> str:
     """A shared rule's words as one line (`api/specialists/rules/<name>.md`, plain text with no front matter)."""
     path = RULES / f"{name}.md"
-    if not _WORD.match(name) or not path.is_file():
+    if not _NAME.match(name) or not path.is_file():
         raise SpecialistFileError(f"no shared rule {name!r} in api/specialists/rules/")
     return _one_line(path.read_text(encoding="utf-8").strip("\n"), f"rules/{name}.md")
 
 
-def _version(spec_bytes: bytes, folder: Path, rules: tuple[str, ...], skills: tuple[str, ...]) -> str:
-    """The digest of every file the agent's words are made from: its own file, then each rule and skill it names, in order."""
+def _skills_present(folder: Path, skills: tuple[str, ...], where: str) -> None:
+    for s in skills:
+        if not (folder / "skills" / f"{s}.md").is_file():
+            raise SpecialistFileError(f"{where} names the skill {s}, and skills/{s}.md is not there")
+
+
+def _read(name: str) -> tuple[Path, bytes, str]:
+    folder = ROOT / name
+    where = f"api/specialists/{name}/{FILE}"
+    if not _NAME.match(name) or not (folder / FILE).is_file():
+        raise SpecialistFileError(f"no agent or planner {name!r}: {where} does not exist")
+    return folder, (folder / FILE).read_bytes(), where
+
+
+@cache
+def agent(name: str) -> Agent:
+    """The agent of that folder, its file read and checked: the keys, the model and effort honoured, its skills present, its words
+    one section per planner (`## <planner>`), each with text."""
+    folder, data, where = _read(name)
+    if not _is_agent(data):
+        raise SpecialistFileError(f"{where} is a planner's file, not an agent's")
+    found, body = _front(data.decode("utf-8"), where, AGENT_KEYS)
+    if found["name"] != name:
+        raise SpecialistFileError(f"{where}: its name is {found['name']!r}, not its folder's")
+    if not found["tools"]:
+        raise SpecialistFileError(f"{where}: an agent owns one tool at least")
+    _skills_present(folder, found["skills"], where)
+    words: dict[str, list[str]] = {}
+    current: str | None = None
+    for line in body.split("\n") if body else []:
+        section = _SECTION.match(line)
+        if section:
+            current = section.group(1)
+            if current in words:
+                raise SpecialistFileError(f"{where}: its words for {current} are given twice")
+            words[current] = []
+        elif current is None:
+            if line:
+                raise SpecialistFileError(f"{where}: its words come under a line ## <planner>")
+        else:
+            words[current].append(line)
+    joined = {planner: _one_line("\n".join(lines).strip("\n"), f"{where}, ## {planner}") for planner, lines in words.items()}
+    return Agent(name=name, shown_as=found["shown_as"], does=found["does"], model=found["model"], effort=found["effort"],
+                 tools=found["tools"], skills=found["skills"], words=joined, data=data)
+
+
+def _version(parts: list[tuple[str, bytes]]) -> str:
+    """The digest of every file the words are made from, in order."""
     digest = hashlib.sha256()
-    parts = [(FILE, spec_bytes), *((f"rules/{r}.md", (RULES / f"{r}.md").read_bytes()) for r in rules),
-             *((f"skills/{s}.md", (folder / "skills" / f"{s}.md").read_bytes()) for s in skills)]
     for name, data in parts:
         digest.update(name.encode("utf-8") + b"\0" + str(len(data)).encode("ascii") + b"\0" + data)
     return digest.hexdigest()[:12]
@@ -168,35 +304,62 @@ def _version(spec_bytes: bytes, folder: Path, rules: tuple[str, ...], skills: tu
 
 @cache
 def load(name: str) -> Specialist:
-    """The agent of that folder, its file read and checked: the keys, the model and the effort the API honours, its rules and skills
-    present. Its tools are checked against the one tool list by `tools_offered`."""
-    folder = ROOT / name
-    where = f"api/specialists/{name}/{FILE}"
-    if not _NAME.match(name) or not (folder / FILE).is_file():
-        raise SpecialistFileError(f"no agent {name!r}: {where} does not exist")
-    data = (folder / FILE).read_bytes()
-    found, body = _front(data.decode("utf-8"), where)
+    """The planner of that folder, its file read and checked: the keys, the model and effort honoured, its rules and skills present,
+    each agent it names read and placed where its line `{{agent}}` is, every agent's words for it placed once and none placed that it
+    does not name. Its tools are checked against the one tool list by `tools_offered`."""
+    folder, data, where = _read(name)
+    if _is_agent(data):
+        raise SpecialistFileError(f"{where} is an agent's file, not a planner's")
+    found, body = _front(data.decode("utf-8"), where, PLANNER_KEYS)
     if found["name"] != name:
         raise SpecialistFileError(f"{where}: its name is {found['name']!r}, not its folder's")
-    if found["model"] not in MODELS:
-        raise SpecialistFileError(f"{where}: model {found['model']!r}; the API asks every agent on the deployment's model (model: site)")
-    if found["effort"] not in EFFORTS:
-        raise SpecialistFileError(f"{where}: effort {found['effort']!r}; the API asks every agent at effort {', '.join(EFFORTS)}")
     if not found["kinds"] or not found["tools"]:
-        raise SpecialistFileError(f"{where}: an agent plans for one kind of project at least and has one tool at least")
+        raise SpecialistFileError(f"{where}: a planner plans for one kind of project at least and has one tool at least")
     for r in found["rules"]:
         rule(r)
-    for s in found["skills"]:
-        if not (folder / "skills" / f"{s}.md").is_file():
-            raise SpecialistFileError(f"{where} names the skill {s}, and skills/{s}.md is not there")
+    _skills_present(folder, found["skills"], where)
+    agents = {a: agent(a) for a in found["agents"]}
+    lines = body.split("\n")
+    _check_lines(lines, where)
+    placed: list[str] = []
+    made: list[str] = []
+    for line in lines:
+        place = _PLACE.match(line)
+        if place is None:
+            made.append(line)
+            continue
+        who = place.group(1)
+        if who not in agents:
+            raise SpecialistFileError(f"{where}: {{{{{who}}}}} places an agent it does not name under agents")
+        if who in placed:
+            raise SpecialistFileError(f"{where}: {who}'s words are placed twice")
+        if name not in agents[who].words:
+            raise SpecialistFileError(f"{where}: {who} has no words for {name} (a line ## {name} in {who}/{FILE})")
+        placed.append(who)
+        made.append(agents[who].words[name])
+    unplaced = [a for a, spec in agents.items() if name in spec.words and a not in placed]
+    if unplaced:
+        raise SpecialistFileError(f"{where}: {', '.join(unplaced)} has words for {name} that are placed nowhere (a line {{{{agent}}}})")
+    parts = [(f"{name}/{FILE}", data), *((f"{a}/{FILE}", agents[a].data) for a in found["agents"]),
+             *((f"rules/{r}.md", (RULES / f"{r}.md").read_bytes()) for r in found["rules"]),
+             *((f"{name}/skills/{s}.md", (folder / "skills" / f"{s}.md").read_bytes()) for s in found["skills"])]
     return Specialist(name=name, shown_as=found["shown_as"], does=found["does"], door=found["door"], kinds=found["kinds"],
-                      model=found["model"], effort=found["effort"], tools=found["tools"], skills=found["skills"], rules=found["rules"],
-                      own=_one_line(body, where), version=_version(data, folder, found["rules"], found["skills"]))
+                      model=found["model"], effort=found["effort"], agents=found["agents"], tools=found["tools"],
+                      skills=found["skills"], rules=found["rules"], own=_one_line("\n".join(made), where), version=_version(parts))
+
+
+def _folders() -> list[tuple[str, bytes]]:
+    return [(p.name, (p / FILE).read_bytes()) for p in sorted(ROOT.iterdir()) if (p / FILE).is_file()]
 
 
 def names() -> tuple[str, ...]:
-    """Every agent, by folder name in order: a folder of api/specialists that holds a specialist.md."""
-    return tuple(sorted(p.name for p in ROOT.iterdir() if (p / FILE).is_file()))
+    """Every planner, by folder name in order: a folder of api/specialists whose specialist.md names a door."""
+    return tuple(name for name, data in _folders() if not _is_agent(data))
+
+
+def agent_names() -> tuple[str, ...]:
+    """Every agent, by folder name in order: a folder of api/specialists whose specialist.md names no door."""
+    return tuple(name for name, data in _folders() if _is_agent(data))
 
 
 def every() -> tuple[Specialist, ...]:
@@ -204,7 +367,7 @@ def every() -> tuple[Specialist, ...]:
 
 
 def bank(name: str) -> dict[str, Any]:
-    """The agent's `bank.json`: which questions of the banks (tests/assistant-questions/) are its own, by bank, route and page."""
+    """The planner's `bank.json`: which questions of the banks (tests/assistant-questions/) are its own, by bank, route and page."""
     path = ROOT / name / BANK
     if not path.is_file():
         raise SpecialistFileError(f"api/specialists/{name}/{BANK} does not exist")

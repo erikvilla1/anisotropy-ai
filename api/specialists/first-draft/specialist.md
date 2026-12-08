@@ -6,6 +6,7 @@ door: draft
 kinds: [coupon, plate, wing, repair]
 model: site
 effort: low
+agents: []
 tools: [set, scale, add, feature, add_rib, remove_rib, move_rib, add_steps, remove_steps, set_steps, regroup, regroup_steps]
 skills: []
 rules: [plan-steps, voice, decides]
