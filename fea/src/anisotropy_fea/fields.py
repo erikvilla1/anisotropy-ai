@@ -46,7 +46,7 @@ from .cases import element_name
 from .mesh import KernelError
 from .model import Deck, all_boundaries, node_name, resolve_elements, resolve_nodes
 from .quality import QualityField, quality_summary
-from .free_edges import EdgeStates, edge_states
+from .free_edges import EdgeStates, edge_states, held_states, merged
 from .recovery import (FACES, TRANSVERSE_SHEAR, FailureField, PlyField, at_edges, deck_f12_star, element_ply_states, laminate_stress, ply_invariants, ply_mises,
                        ply_ratio_per_ply, strength_ratios, transverse_shear_stresses)
 from .report import PLATE_EDGES, edge_widths, fpf_place, gauge_element, gripped_groups, held_nodes, plate_without_grips
@@ -486,8 +486,16 @@ def failures_of(deck: Deck, solution: Solution, field: PlyField, criteria: tuple
 
 
 def answer_edges(deck: Deck, solution: Solution) -> EdgeStates:
-    """The free-edge points the answer is read at too (ADR-0085 amendment 2), past the elements clamped inside a grip."""
-    return edge_states(deck, solution, held_in_grips(deck, solution))
+    """The free-edge points the answer is read at too (ADR-0085 amendment 2), past the elements clamped inside a grip, and on a plate
+    without grips the points on its edges held across them, as a clamped edge is (ADR-0108 amendment 7, `free_edges.held_states`), where
+    the bending moment peaks and every centroid reads it half an element in; never beside a node where a held edge ends at a free one
+    (`held_runs`). A plate loaded in its plane (`loaded_in_plane`) keeps its centroid reading there: the stress where such an edge ends
+    has no single value (amendment 6), and its field reaches along the edge, so a point carried to the edge near the end reads the mesh."""
+    edges = edge_states(deck, solution, held_in_grips(deck, solution))
+    if not plate_without_grips(deck) or loaded_in_plane(deck):
+        return edges
+    ends = {node for node, _ in held_runs(deck, solution.mesh)[1]}
+    return merged(edges, held_states(deck, solution, ends))
 
 
 def answer_of(factor: float, applied: dict[str, Any], reaction: float, force_unit: str, every_load: bool) -> dict[str, Any]:
@@ -605,7 +613,8 @@ def hole_edge_stress(solution: Solution, edges: EdgeStates) -> dict[str, Any] | 
     mesh = solution.mesh
     low, high = mesh.xy.min(axis=0), mesh.xy.max(axis=0)
     tolerance = 1e-6 * float(np.max(high - low))
-    points = np.flatnonzero(np.all((edges.xy > low + tolerance) & (edges.xy < high - tolerance), axis=1))
+    free = np.ones(edges.count, dtype=bool) if edges.on_held is None else ~edges.on_held  # a plate's held edge is no free edge (ADR-0108 amendment 7)
+    points = np.flatnonzero(np.all((edges.xy > low + tolerance) & (edges.xy < high - tolerance), axis=1) & free)
     if not points.size:
         return None
     section = np.asarray(mesh.element_section)[edges.element[points]]
@@ -795,10 +804,12 @@ def _shear_spans(solution: ShellSolution, centroids: np.ndarray, x: float, suppo
 
 
 def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, ...] | None = None, quality: QualityField | None = None,
-               coupon: dict[str, Any] | None = None, method: MethodInputs | None = None) -> dict[str, Any]:
+               coupon: dict[str, Any] | None = None, method: MethodInputs | None = None, hole: float | None = None) -> dict[str, Any]:
     """The solved deck as the viewer reads it. `criteria` names the first-ply-failure criteria to report (default: every one the deck
     allows); `coupon` is the identity the preview carries, passed through; `method`, from `test_quantities.method_inputs(spec)`, adds the
-    test-method quantities as `summary["test_method"]` (ADR-0072) for a coupon that names a standard or states a strain measurement."""
+    test-method quantities as `summary["test_method"]` (ADR-0072) for a coupon that names a standard or states a strain measurement.
+    `hole` is an open-hole coupon's hole diameter (`spec.geometry.hole_diameter`, in SI), so the peak stress at the hole is read whether
+    or not the coupon names a standard: `method` carries the diameter only where it does, and a coupon typed with no standard had none."""
     mesh = solution.mesh
     shell = isinstance(solution, ShellSolution)
     n, ne = mesh.node_count, mesh.element_count
@@ -976,7 +987,7 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
         # an open-hole coupon: its laminate's peak beside the hole, and whether the default hole mesh is measured for one so sharp
         peak = hole_peak(mesh.sections[0].plies)
         summary["hole_peak"] = {"peak": round(peak, 4), "measured_to": HOLE_PEAK_MEASURED, "beyond": bool(peak > HOLE_PEAK_MEASURED)}
-    if method is not None and method.hole_diameter:  # the peak stress at the hole, read at its edge (ADR-0030 amendment 14)
+    if hole or (method is not None and method.hole_diameter):  # the peak stress at the hole, read at its edge (ADR-0030 amendment 14)
         edge = hole_edge_stress(solution, edges)
         summary["hole_edge"] = None if edge is None else {
             "value": float(stress(edge["value"])), "element": edge["element"], "label": element_name(mesh.element_keys[edge["element"]]),

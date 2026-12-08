@@ -1584,7 +1584,7 @@ export type PartRegion = { id: string; name?: string | null; walls: string[]; pl
 export type PartEdgeRef = { wall: string; edge: string };
 export type PartSupport = { id: string; on: PartEdgeRef[]; holds: string };
 /** A load: an edge force or a pressure acts `on` edges or walls, a point force on one `wall` at its point `at_mm` (ADR-0168 amendment 1). */
-export type PartLoad = { id: string; is: string; on?: (string | PartEdgeRef)[]; wall?: string; at_mm?: number[]; pressure_kPa?: number; pushes_on?: string;
+export type PartLoad = { id: string; is: string; on?: (string | PartEdgeRef)[]; wall?: string; at_mm?: number[]; pressure_kPa?: number; pushes_on?: string; distribution?: "uniform" | "sine";
   force_N?: number[] } & Record<string, unknown>;
 /** A point of a wall where the solve reads the displacement (ADR-0168 amendment 1). */
 export type PartProbe = { id: string; wall: string; at_mm: number[]; name?: string | null };
@@ -1592,7 +1592,7 @@ export type PartProbe = { id: string; wall: string; at_mm: number[]; name?: stri
  * names some, and the criterion when one is stated. */
 /** A ply material the setup states by its constants, in MPa (ADR-0168 amendment 2); a ply names it by its id. */
 export type PartMaterial = { id: string; name: string; E1_MPa: number; E2_MPa: number; G12_MPa: number; nu12: number;
-  strengths_MPa?: Record<string, number> | null; density_kg_m3?: number | null; source?: string | null };
+  G13_MPa?: number | null; G23_MPa?: number | null; strengths_MPa?: Record<string, number> | null; density_kg_m3?: number | null; source?: string | null };
 export type PartSetup = { schema: string; regions: PartRegion[]; supports: PartSupport[]; loads: PartLoad[]; probes?: PartProbe[];
   materials?: PartMaterial[]; criterion?: string } & Record<string, unknown>;
 export const EMPTY_PART_SETUP: PartSetup = { schema: "anisotropy.part-setup.v1", regions: [], supports: [], loads: [] };

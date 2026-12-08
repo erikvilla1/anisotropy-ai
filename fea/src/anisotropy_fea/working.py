@@ -73,8 +73,10 @@ def _equation(formula: str, substituted: str, symbol: str, value: float, unit: s
     return {"formula": formula, "substituted": f"{substituted} = {tex(value, DIGITS)}", "result": {"symbol": symbol, "value": printed(value), "unit": unit}}
 
 
-def _strain_step(strain: np.ndarray, where: str, at_edge: bool = False) -> dict[str, Any]:
-    text = (f"The solve's strain carried to the free edge at {where}, from the centroids of the three elements behind that side, turned into "
+def _strain_step(strain: np.ndarray, where: str, at_edge: bool = False, on_held: bool = False) -> dict[str, Any]:
+    text = (f"The solve's strain and curvature carried to the held edge at {where}, from the centroids of the three elements behind that side, "
+            "turned into the ply's fibre axes." if on_held else
+            f"The solve's strain carried to the free edge at {where}, from the centroids of the three elements behind that side, turned into "
             "the ply's fibre axes." if at_edge else
             f"The solve's strain at {where}, turned into the ply's fibre axes. The probe table shows the same three values.")
     return {"id": "strain", "title": "The ply's strain in its fibre axes", "source": SOURCES["edge" if at_edge else "strain"], "text": text,
@@ -226,7 +228,7 @@ def working_of(solution: Any, field: PlyField, summary: dict[str, Any], units: s
         strengths = {name: float(from_si(getattr(material.strengths, name), "stress", units)) for name in ("F1t", "F1c", "F2t", "F2c", "F6")}
         label = str(entry["label"]).rsplit(".", 1)[-1]
         where = f"ply {entry['ply']} ({printed(float(entry['angle'])):g}°), element {label}" + (f", {entry['face']} face" if entry.get("face") else "")
-        steps = [_strain_step(strain, where, point is not None), _stress_step(q, strain, stress, unit)]
+        steps = [_strain_step(strain, where, point is not None, point is not None and edges.held(int(point))), _stress_step(q, strain, stress, unit)]
         if criterion == "max_stress":
             steps.append(_max_stress_step(stress, strengths, factor, entry["mode"], unit))
         else:

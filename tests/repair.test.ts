@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import {
   ADHESIVE_FIELDS, answerWords, bondModelWords, bondNeedsWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, DAMAGE_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_REPAIR, inSentence, kindOf, layupText, LET_GO_IS_NOT_THE_STRENGTH, LIMITS, materialMode, modelWords, needsWords, NOT_THE_STRENGTH, peakPlace, PLIES_NO_ANSWER, pliesFinerLine, pliesLine,
   pliesModelWords, pliesNeedsWords, pliesProgress, pliesWords, plyBefore, plyName,
-  REPAIR_MATERIALS, REPAIR_UNIT_LABELS, repairFileName, repairVerdict, repairToml, sameRepair, sentence, sliceWords, statedGroups, stepLengths, twoAnswersDiffer, unitsOf, valueAt, withKind, withKindKept, withLaminateMaterial, withLibraryMaterial,
+  REPAIR_MATERIALS, REPAIR_UNIT_LABELS, repairFileName, repairVerdict, repairToml, sameRepair, sentence, shown, sliceWords, statedGroups, stepLengths, twoAnswersDiffer, unitsOf, valueAt, withKind, withKindKept, withLaminateMaterial, withLibraryMaterial,
   withTypedMaterial, withValue, WHY_TWO_ANSWERS, type RepairAnswer, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve,
 } from "../lib/repair";
 
@@ -127,6 +127,14 @@ test("the project card's verdict: elastic at the load or not, and the first limi
   assert.equal(repairVerdict(heavy, { bond }).lead, "Past its first limit at 200 N/mm.");
   assert.equal(repairVerdict(heavy, { bond }).tone, "past");
   assert.equal(repairVerdict({ ...report, lap: { ...report.lap, load: 300 } }).lead, "The adhesive is past its elastic limit at 300 N/mm.");
+  // a load stated at the limit itself, the same to the digits the card prints, is at it, whichever side the last digit falls
+  const limit = report.lap.answer!.elastic_limit_load!;
+  for (const load of [limit, limit * (1 + 1e-9), limit * (1 - 1e-9)]) {
+    const v = repairVerdict({ ...report, lap: { ...report.lap, load } });
+    assert.deepEqual([v.lead, v.tone], [`The adhesive is at its elastic limit at ${shown(limit)} N/mm.`, "past"]);
+  }
+  const atSlice = { ...report, lap: { ...report.lap, load: slice.first!.load * (1 + 1e-9) } };
+  assert.equal(repairVerdict(atSlice, { slice }).lead, `At its first limit at ${shown(slice.first!.load)} N/mm.`);
   assert.equal(line(repairVerdict({ ...report, lap: { ends_at_the_middle: report.lap.ends_at_the_middle, steps: report.lap.steps } })), "No load stated yet. State a load per unit width to work the bondline.");
   for (const v of [repairVerdict(report), repairVerdict(report, { slice }), repairVerdict(report, { bond })]) assert.doesNotMatch(line(v), /strength of the repair|fails at|failure load|margin|passes/i);
 });
