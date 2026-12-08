@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { CONTAINER_VARIABLES, apiPath, containerEnvironment, leftOver, releaseOf } from "../worker/routing";
+import { CONTAINER_VARIABLES, apiPath, containerEnvironment, leftOver, releaseOf, solverEnvironment } from "../worker/routing";
 
 test("the API's paths lose their /api prefix and everything else is the site's", () => {
   assert.equal(apiPath("/api/v1/coupon-jobs"), "/v1/coupon-jobs");
@@ -35,6 +35,16 @@ test("the container receives the set, non-blank variables the API reads, and not
                       "ANISOTROPY_SOLVER_MEMORY_GIB"]) {
     assert.ok((CONTAINER_VARIABLES as readonly string[]).includes(name), `${name} is one the API reads`);
   }
+});
+
+test("the orchestrator's switch and its cost cap reach the API's container and never a solver's (ADR-0191 amendment 9)", () => {
+  const set = { ANISOTROPY_ORCHESTRATOR: "on", ANISOTROPY_ORCHESTRATOR_COST_CAP_USD: "0.30", DATABASE_URL: "postgresql://u:p@h/db" };
+  const api = containerEnvironment(set);
+  assert.equal(api.ANISOTROPY_ORCHESTRATOR, "on");
+  assert.equal(api.ANISOTROPY_ORCHESTRATOR_COST_CAP_USD, "0.30");
+  const solver = solverEnvironment(set);
+  assert.equal(solver.DATABASE_URL, "postgresql://u:p@h/db");
+  assert.ok(!("ANISOTROPY_ORCHESTRATOR" in solver) && !("ANISOTROPY_ORCHESTRATOR_COST_CAP_USD" in solver));
 });
 
 test("the API's container is told to queue jobs only when the Worker has the queue", async () => {
