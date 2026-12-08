@@ -20,15 +20,17 @@ const BOND_WORDS: Record<string, string> = {
 /** What the repair is, as the engine measured it: its sizes, each kind of part's area in the slice and volume in the panel, and the
  * bondline's lengths in the half slice. */
 export function SizesTable({ report }: { report: RepairReport }) {
-  const u = report.units, s = report.sizes, length = unitText(u.length);
+  const u = report.units, s = report.sizes, length = unitText(u.length), strip = report.patch_shape === "strip";
   const rows: [string, string][] = report.kind === "external" ? [
     ["Laminate thickness", `${shown(s.thickness)} ${length}`], ["Patch thickness", `${shown(s.patch_thickness)} ${length}`],
-    [report.patch_shape === "strip" ? "Patch length" : "Patch diameter", `${shown(s.patch_diameter)} ${length}`],
+    [strip ? "Patch length" : "Patch diameter", `${shown(s.patch_diameter)} ${length}`],
     ["Steps reach, from the middle", `${s.cut_radii.map((r) => shown(r)).join(", ")} ${length}`],
   ] : [
     ["Laminate thickness", `${shown(s.thickness)} ${length}`], ["Depth of the cut", `${shown(s.depth)} ${length}${s.through ? ", through every ply" : ""}`],
-    ["Plies removed, plies left", `${s.plies_removed}, ${s.plies_left}`], ["Cuts at radius", `${s.cut_radii.map((r) => shown(r)).join(", ")} ${length}`],
-    ["Patch diameter", `${shown(s.patch_diameter)} ${length}`], ["Repair diameter, with the cover plies", `${shown(s.repair_diameter)} ${length}`],
+    ["Plies removed, plies left", `${s.plies_removed}, ${s.plies_left}`],
+    [strip ? "Cuts reach, from the middle" : "Cuts at radius", `${s.cut_radii.map((r) => shown(r)).join(", ")} ${length}`],
+    [strip ? "Patch length" : "Patch diameter", `${shown(s.patch_diameter)} ${length}`],
+    [strip ? "Repair length, with the cover plies" : "Repair diameter, with the cover plies", `${shown(s.repair_diameter)} ${length}`],
   ];
   return (
     <div className="repair-tables">
