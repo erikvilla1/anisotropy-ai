@@ -41,7 +41,7 @@ from typing import Any
 
 import numpy as np
 
-from .part_reading import SITUATIONS, THICK_SPAN, edge_points, nameless, read_part_model
+from .part_reading import SITUATIONS, THICK_SPAN, edge_points, held_line, nameless, pieces_of, read_part_model
 
 SCHEMA = "anisotropy.part-standing.v1"
 VERDICTS = ("pass", "warn", "fail", "not run")
@@ -103,11 +103,19 @@ def _laminate_thickness(setup: dict) -> dict[str, float]:
 
 def _singular_places(part_map: dict, setup: dict) -> list[tuple[str, str, np.ndarray, np.ndarray, bool]]:
     """Where a stress rises without limit in the model, each as (what, words, end, end, known straight): the ends of the held edges (where
-    the map gives them), the point forces and the edges where a wall meets another at an angle."""
+    the map gives them) and of the held pieces of straight edges, the point forces and the edges where a wall meets another at an
+    angle. The ends of a held piece of a hole are not found yet."""
     walls = {w["id"]: w for w in part_map["walls"]}
+    pieces = pieces_of(setup)
     places = []
     for support in setup.get("supports") or []:
         for pair in support.get("on") or []:
+            if isinstance(pair, dict) and "piece" in pair:  # a piece of a straight edge ends where its box cuts it (ADR-0187)
+                line = held_line(walls, pieces, pair)
+                if line and line["ends"]:
+                    words = f"an end of the {support.get('holds')} piece {line['name']}"
+                    places.extend(("support end", words, end, end, True) for end in line["ends"])
+                continue
             wall = walls.get(pair.get("wall"))
             edge = next((e for e in (wall or {}).get("edges") or [] if e.get("id") == pair.get("edge")), None)
             found = _segments(wall, edge) if edge else None
@@ -217,7 +225,8 @@ def part_standing(result: dict, part_map: dict, setup: dict) -> dict[str, Any]:
     largest, on = d.get("largest_mm"), d.get("wall")
     t = thickness.get(on)
     longest = max((float(v) for v in ((reading["shape"].get("box") or {}).get("size_mm") or [])), default=0.0)
-    edges_held = len({(p.get("wall"), p.get("edge")) for s in setup.get("supports") or [] for p in s.get("on") or [] if isinstance(p, dict)})
+    edges_held = len({p.get("piece") or (p.get("wall"), p.get("edge")) for s in setup.get("supports") or [] for p in s.get("on") or []
+                      if isinstance(p, dict)})
     if largest is None or not t or longest <= 0:
         checks.append(_check("linear", "not run", "the result or the setup states no largest displacement or no laminate thickness"))
     elif float(largest) > LARGE_TURN * longest:

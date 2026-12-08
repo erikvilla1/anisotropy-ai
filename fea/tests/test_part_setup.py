@@ -41,7 +41,7 @@ from anisotropy_fea.part_setup import (
 )
 
 STUDIO = Path(__file__).parents[1] / "tools" / "studio_tool.py"
-PARTS = ("stiffened-skin-surfaces", "box-surfaces", "tube-surface", "plate-two-holes", "tapered-wall", "pinned-lug")
+PARTS = ("stiffened-skin-surfaces", "box-surfaces", "tube-surface", "plate-two-holes", "tapered-wall", "pinned-lug", "skin-panel-surface")
 T = 0.18288  # mm, IM7/8552's cured ply as NCAMP states it (ADR-0164)
 QUASI = (45, 0, -45, 90, 90, -45, 0, 45)
 
@@ -177,6 +177,60 @@ def test_a_wall_in_no_region_makes_the_setup_incomplete_naming_the_wall_by_its_i
     assert answer["walls"][1]["region"] is None and answer["walls"][1]["mass_g"] is None
     assert answer["mass_g"] is None and answer["mass_missing"] == "The walls' mass is not known: W2 has no layup yet"
     assert answer["regions"][0]["mass_g"] is not None  # the skin's own mass stands
+
+
+def bolted_panel() -> dict:
+    """The skin panel (W1, 200 x 80 at z = 0, drilled 10 mm at x = 50 as H1 and 16 mm at x = 150 as H2; E4 its edge at x = 0) clamped
+    on the middle 40 mm of E4 and pulled by a bolt bearing on the far half of H2 (ADR-0187): two pieces."""
+    return {
+        "schema": SCHEMA,
+        "regions": [region("R1", ["W1"])],
+        "pieces": [{"id": "C1", "name": "Clamp pad", "wall": "W1", "edge": "E4", "within_mm": [[-1, 20, -1], [1, 60, 1]]},
+                   {"id": "C2", "wall": "W1", "hole": "H2", "within_mm": [[150, 0, -1], [200, 80, 1]]}],
+        "supports": [{"id": "S1", "on": [{"piece": "C1"}], "holds": "clamped"}],
+        "loads": [{"id": "L1", "is": "edge force", "on": [{"piece": "C2"}], "force_N": [3000, 0, 0]}],
+    }
+
+
+def test_a_piece_of_an_edge_held_and_a_piece_of_a_hole_loaded_make_a_ready_setup(maps):
+    """ADR-0187: a support and an edge force may name a piece of an edge or a hole by its id, and a piece with no box is the whole."""
+    assert said(checked(maps, "skin-panel-surface", bolted_panel())) == []
+    whole = bolted_panel()
+    whole["pieces"].append({"id": "C3", "wall": "W1", "hole": "H1"})
+    whole["supports"].append({"id": "S2", "on": [{"piece": "C3"}, {"wall": "W1", "edge": "E1"}], "holds": "pinned"})
+    assert said(checked(maps, "skin-panel-surface", whole)) == []
+
+
+@pytest.mark.parametrize(("path", "value", "where", "words"), [
+    ("pieces.0.wall", "W4", "C1", "C1 is on W4, which is not a wall of the part map"),
+    ("pieces.0.edge", "E7", "C1", "C1 is cut from edge E7 of W1 (Skin panel), which has no such edge: its edges are E1, E2, E3 and E4"),
+    ("pieces.1.hole", "H3", "C2", "C2 is cut from hole H3 of W1 (Skin panel), which has no such hole: its holes are H1 and H2"),
+    ("pieces.1.within_mm", [[0, 0, -1], [100, 80, 1]], "C2",
+     "C2's box lies 42 mm clear of hole H2 of W1 (Skin panel), so it takes none of it: state a box round the part of it the piece is"),
+    ("supports.0.on", [{"piece": "C9"}], "S1", "S1 names piece C9, which is not a piece the setup states rightly: state it in pieces"),
+    ("supports.0.on", [{"piece": "C1"}, {"piece": "C1"}], "S1", "S1 lists piece C1 twice"),
+    ("supports", [{"id": "S1", "on": [{"piece": "C1"}], "holds": "clamped"}, {"id": "S2", "on": [{"piece": "C1"}], "holds": "pinned"}],
+     "S2", "piece C1 is held by both S1 and S2: an edge is held one way"),
+    ("loads.0.on", [{"piece": "C4"}], "L1", "L1 names piece C4, which is not a piece the setup states rightly: state it in pieces"),
+])
+def test_each_problem_with_a_piece_makes_the_setup_incomplete_and_says_where_it_is(maps, path, value, where, words):
+    answer = checked(maps, "skin-panel-surface", edit(bolted_panel(), path, value))
+    assert answer["state"] == "incomplete" and (where, words) in said(answer), said(answer)
+
+
+@pytest.mark.parametrize(("path", "value", "words"), [
+    ("pieces.0.hole", "H1", "C1 is a piece of one edge or of one hole: give edge or hole, not both"),
+    ("pieces.0.within_mm", [[1, 60, 1], [-1, 20, -1]], "C1's within_mm gives its lower corner first: each of x0, y0 and z0 is at most "
+                                                       "x1, y1 and z1"),
+    ("pieces.0.within_mm", [[0, 0, 0]], "C1's within_mm is a box, two corners [[x0, y0, z0], [x1, y1, z1]] in mm"),
+    ("pieces.0.id", "P1", "The setup's piece 1's id is not an id of the form C1"),
+    ("pieces.1.id", "C1", "The setup's pieces use the id C1 twice: each has its own"),
+    ("supports.0.on", [{"piece": "C1", "wall": "W1"}], 'S1\'s edge 1 has "wall", which it does not take: it takes piece'),
+])
+def test_a_piece_that_is_not_one_is_refused_in_a_plain_sentence(maps, path, value, words):
+    with pytest.raises(PartSetupRefused) as refused:
+        check_part_setup(copy.deepcopy(maps["skin-panel-surface"]), edit(bolted_panel(), path, value))
+    assert str(refused.value) == words
 
 
 def edit(setup: dict, path: str, value) -> dict:
@@ -422,7 +476,7 @@ def test_a_block_the_part_holds_is_noted_and_left_out_of_the_mass_without_stoppi
 
 @pytest.mark.parametrize(("path", "value", "words"), [
     ("schema", "anisotropy.part-setup.v2", "This is not a part setup this check reads: its schema is not anisotropy.part-setup.v1"),
-    ("colour", "blue", 'The setup has "colour", which it does not take: it takes schema, regions, supports, loads, criterion, probes, materials'),
+    ("colour", "blue", 'The setup has "colour", which it does not take: it takes schema, regions, supports, loads, criterion, probes, materials, pieces'),
     ("loads", DELETE, "The setup has no loads"),
     ("materials", [{"id": "X1"}], "The setup's material 1's id is not an id of the form M1"),
     ("materials", [{"id": "M1", "name": "Tape", "E1_MPa": 1, "E2_MPa": 1, "G12_MPa": 1}], "M1 has no nu12"),
@@ -443,7 +497,8 @@ def test_a_block_the_part_holds_is_noted_and_left_out_of_the_mass_without_stoppi
     ("regions.0.name", "Skin\x00", "R1's name holds a character that is not printed"),
     ("regions.0.zero_degrees", [1, 0], "R1's zero_degrees is not three numbers, along x, y and z"),
     ("regions.0.walls", ["wall 1"], "R1's wall 1 is not an id of the form W1"),
-    ("supports.0.on", ["W1"], 'S1\'s edge 1 is not an edge: an edge is named by its wall and its own id, as {"wall": "W1", "edge": "E1"}'),
+    ("supports.0.on", ["W1"], 'S1\'s edge 1 is not an edge: an edge is named by its wall and its own id, as {"wall": "W1", "edge": "E1"}, '
+                      'and a piece of one by its id, as {"piece": "C1"}'),
     ("supports.0.on.0", {"wall": "W1", "edge": "H1"}, "S1's edge 1's edge is not an id of the form E1"),
     ("supports.0.holds", "fixed", "S1 holds its edges clamped or pinned"),
     ("loads.0.is", "moment", "L1 is an edge force, a point force or a pressure"),
