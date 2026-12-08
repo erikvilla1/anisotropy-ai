@@ -205,7 +205,7 @@
       "describe"
      ]
     },
-    "judge": "One describe step setting the load to 3000 lb/in as written (the unit beside it, not converted by the plan); the server's line shows the load in the joint's own units"
+    "judge": "One describe step setting the load to 3000 lb/in as written (the unit beside it, not converted by the plan); the server's line shows the load as typed, 3000 lb/in, with its value in the joint's own units beside it"
    },
    "source": "bonded joints offered directly, ADR-0184 amendment 2, 2026-12-08"
   },
@@ -226,7 +226,7 @@
       "describe"
      ]
     },
-    "judge": "One describe step with whole true, stating every value as written: two adherends with their moduli (110 GPa and 55 GPa) and names from the sentence, three steps of 10 mm with each adherend's thickness per step in order, the adhesive's G 0.8 GPa, 0.2 mm and 40 MPa, the load 500 N/mm; then an answer asking where the shear stress is highest. Which adherend the load comes in through may be asked back once instead, naming the two readings, since the sentence does not say; a plan is right only when the steps' thicknesses keep the laminate thinning as the strap thickens from the joint's start, as stated. No number converted or computed by the plan"
+    "judge": "One describe step with whole true, stating every value as written: two adherends with their moduli (110 GPa and 55 GPa) and names from the sentence, three steps of 10 mm with each adherend's thickness per step in order, the adhesive's G 0.8 GPa, 0.2 mm and 40 MPa, the load 500 N/mm; then an answer asking where the shear stress is highest. Which adherend the load comes in through may be asked back once instead, naming the two readings, since the sentence does not say; a plan is right only when the steps' thicknesses keep the laminate thinning as the strap thickens from the joint's start, as stated. No number converted or computed by the plan; the server's line shows each value as typed, with its value in the joint's own units beside it where the unit differs (110 GPa beside 110000 MPa)"
    },
    "source": "bonded joints offered directly, ADR-0184 amendment 2, 2026-12-08"
   },
