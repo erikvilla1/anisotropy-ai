@@ -46,7 +46,7 @@ from .cases import element_name
 from .mesh import KernelError
 from .model import Deck, all_boundaries, node_name, resolve_elements, resolve_nodes
 from .quality import QualityField, quality_summary
-from .free_edges import EdgeStates, edge_states
+from .free_edges import EdgeStates, edge_states, held_states, merged
 from .recovery import (FACES, TRANSVERSE_SHEAR, FailureField, PlyField, at_edges, deck_f12_star, element_ply_states, laminate_stress, ply_invariants, ply_mises,
                        ply_ratio_per_ply, strength_ratios, transverse_shear_stresses)
 from .report import PLATE_EDGES, edge_widths, fpf_place, gauge_element, gripped_groups, held_nodes, plate_without_grips
@@ -482,8 +482,16 @@ def failures_of(deck: Deck, solution: Solution, field: PlyField, criteria: tuple
 
 
 def answer_edges(deck: Deck, solution: Solution) -> EdgeStates:
-    """The free-edge points the answer is read at too (ADR-0085 amendment 2), past the elements clamped inside a grip."""
-    return edge_states(deck, solution, held_in_grips(deck, solution))
+    """The free-edge points the answer is read at too (ADR-0085 amendment 2), past the elements clamped inside a grip, and on a plate
+    without grips the points on its edges held across them, as a clamped edge is (ADR-0108 amendment 7, `free_edges.held_states`), where
+    the bending moment peaks and every centroid reads it half an element in; never beside a node where a held edge ends at a free one
+    (`held_runs`). A plate loaded in its plane (`loaded_in_plane`) keeps its centroid reading there: the stress where such an edge ends
+    has no single value (amendment 6), and its field reaches along the edge, so a point carried to the edge near the end reads the mesh."""
+    edges = edge_states(deck, solution, held_in_grips(deck, solution))
+    if not plate_without_grips(deck) or loaded_in_plane(deck):
+        return edges
+    ends = {node for node, _ in held_runs(deck, solution.mesh)[1]}
+    return merged(edges, held_states(deck, solution, ends))
 
 
 def answer_of(factor: float, applied: dict[str, Any], reaction: float, force_unit: str, every_load: bool) -> dict[str, Any]:
@@ -613,7 +621,8 @@ def hole_edge_stress(solution: Solution, edges: EdgeStates) -> dict[str, Any] | 
     mesh = solution.mesh
     low, high = mesh.xy.min(axis=0), mesh.xy.max(axis=0)
     tolerance = 1e-6 * float(np.max(high - low))
-    points = np.flatnonzero(np.all((edges.xy > low + tolerance) & (edges.xy < high - tolerance), axis=1))
+    free = np.ones(edges.count, dtype=bool) if edges.on_held is None else ~edges.on_held  # a plate's held edge is no free edge (ADR-0108 amendment 7)
+    points = np.flatnonzero(np.all((edges.xy > low + tolerance) & (edges.xy < high - tolerance), axis=1) & free)
     if not points.size:
         return None
     section = np.asarray(mesh.element_section)[edges.element[points]]

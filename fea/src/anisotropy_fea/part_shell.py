@@ -12,7 +12,8 @@ flow reads it and solves the same mesh:
   counterclockwise about its normal out of its wall's side A, as `build_model` orders them, so our laminate's z points out of side A as
   the engine's does (`part_setup.engine_plies`). A region's laminate is its plies as the engine takes them, side B first, with A, B
   and D from the engine and H from the plies' equilibrium (`mesh.shear_stiffness_of_plies`) with the out-of-plane rule the part flow
-  writes for CalculiX: G13 = G12, G23 = E2 / 3 (ADR-0090). Each element's x axis is its region's 0 degree direction projected onto its
+  writes for CalculiX: G13 = G12, G23 = E2 / 3 (ADR-0090), or each as the setup's own material states it (`part_solve.out_of_plane`,
+  ADR-0168 amendment 3). Each element's x axis is its region's 0 degree direction projected onto its
   own plane, so a fibre lies where the contract's rule puts it at every element, not at its orientation group's mean normal.
 - Loads, as nodal forces on the corners: an edge force over its edges' whole length, half of each element edge's share to each end;
   a point force on the element that holds its point (`part_solve.place_on_wall`), each corner taking its bilinear shape function
@@ -94,6 +95,7 @@ from .part_solve import (
     build_model,
     held_nodes,
     hole_peaks,
+    out_of_plane,
     read_setup,
     setup_ready,
     sine_shape,
@@ -157,19 +159,22 @@ def our_shell(model: PartModel, setup: Setup) -> OurShell:
         raise PartSolveRefused("The part's mesh does not list its corner nodes first, so our shell cannot take it")
     plies = tuple([EnginePly(material=p.lamina, angle_deg=p.angle_deg, thickness_m=p.thickness_m) for p in reversed(region.plies)]
                   for region in setup.regions)
-    sections = tuple(section_of(stack) for stack in plies)
+    moduli = tuple([out_of_plane(p) for p in reversed(region.plies)] for region in setup.regions)
+    sections = tuple(section_of(stack, stated) for stack, stated in zip(plies, moduli, strict=True))
     zero = np.array([region.zero for region in setup.regions])[model.region_of]
     shell = FacetShell(nodes=mesh.nodes[:corners], elements=np.ascontiguousarray(mesh.elements[:, :4]), section_of=model.region_of,
                        sections=sections, reference=zero)
     return OurShell(shell=shell, plies=plies, corners=corners)
 
 
-def section_of(plies: list[EnginePly]) -> Laminate:
-    """A region's laminate: A, B and D from the engine, H from the plies' equilibrium with G13 = G12 and G23 = E2 / 3, the rule the
-    part flow writes for CalculiX (ADR-0090)."""
+def section_of(plies: list[EnginePly], moduli: list[tuple[float, float]] | None = None) -> Laminate:
+    """A region's laminate: A, B and D from the engine, H from the plies' equilibrium with each ply's G13 and G23 (`moduli`, as
+    `part_solve.out_of_plane` gives them: the setup's own material's when it states them, ADR-0168 amendment 3), and without them
+    G13 = G12 and G23 = E2 / 3, the rule the part flow writes for CalculiX (ADR-0090)."""
     A, B, D = abd_matrices(plies)
-    moduli = [ply_shear_moduli((ply.material.G12, ply.material.E2 / 3.0), ply.angle_deg) for ply in plies]
-    return Laminate(A=A, B=B, D=D, H=shear_stiffness_of_plies(plies, moduli))
+    moduli = moduli or [(ply.material.G12, ply.material.E2 / 3.0) for ply in plies]
+    stiffness = [ply_shear_moduli(stated, ply.angle_deg) for ply, stated in zip(plies, moduli, strict=True)]
+    return Laminate(A=A, B=B, D=D, H=shear_stiffness_of_plies(plies, stiffness))
 
 
 def our_loads(model: PartModel, setup: Setup, ours: OurShell) -> OurLoads:

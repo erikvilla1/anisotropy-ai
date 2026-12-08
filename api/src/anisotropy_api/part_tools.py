@@ -72,7 +72,7 @@ SETUP = {"type": "object", "description": (
     "\"plies\": [{\"material\": a library material's id such as im7-8552, or the id of one of the setup's own materials, \"angle_degrees\": "
     "from -90 to 90, \"thickness_mm\": the ply's thickness}, ... listed from side A to side B], \"zero_degrees\": [x, y, z], the direction "
     "0 degrees points along, in the part's axes}], \"materials\": [{\"id\": \"M1\", \"name\": ..., \"E1_MPa\": ..., \"E2_MPa\": ..., "
-    "\"G12_MPa\": ..., \"nu12\": ..., \"strengths_MPa\": {\"F1t\", \"F1c\", \"F2t\", \"F2c\", \"F6\"} or left out, \"density_kg_m3\": "
+    "\"G12_MPa\": ..., \"nu12\": ..., \"G13_MPa\" and \"G23_MPa\": optional, the transverse shear moduli, each left out taken as G12 and E2 / 3, \"strengths_MPa\": {\"F1t\", \"F1c\", \"F2t\", \"F2c\", \"F6\"} or left out, \"density_kg_m3\": "
     "optional, \"source\": optional}] only for a ply material the engineer states by its constants (without strengths the solve gives "
     "displacements and no strength ratio), \"supports\": [{\"id\": \"S1\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E4\"}], \"holds\": \"clamped\", \"pinned\" or \"simply supported\"}], "
     "\"loads\": [{\"id\": \"L1\", \"is\": \"edge force\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E2\"}], \"force_N\": [x, y, z], the "

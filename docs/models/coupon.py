@@ -79,13 +79,13 @@ from anisotropy_fea.every_output import write_ours as write_every_output  # noqa
 from anisotropy_fea.compare import load_record, sha256_of  # noqa: E402
 from anisotropy_fea.explain import held_sentence  # noqa: E402
 from anisotropy_fea.femodel import build_model  # noqa: E402
-from anisotropy_fea.fields import elements_at_held_corners, elements_touching_held, field_data, gauge_failures, gauge_reading  # noqa: E402
+from anisotropy_fea.fields import answer_edges, elements_at_held_corners, elements_touching_held, field_data, gauge_failures, gauge_reading  # noqa: E402
 from anisotropy_fea.hand_calculation import hand_calculation  # noqa: E402
 from anisotropy_fea.results import ShellSolution  # noqa: E402
 from anisotropy_fea.kernel import solve_deck  # noqa: E402
 from anisotropy_fea.mesh import KernelError  # noqa: E402
 from anisotropy_fea.model import to_si  # noqa: E402
-from anisotropy_fea.recovery import deck_f12_star, strength_ratios  # noqa: E402
+from anisotropy_fea.recovery import at_edges, deck_f12_star, strength_ratios  # noqa: E402
 from anisotropy_fea.report import (comparison_rows, element_centroids, fpf_place, laminate_check,  # noqa: E402
                                    model_facts, plate_without_grips, solve_record, summarize)
 from anisotropy_fea.spec import (BENDING_KINDS, PLATE_KINDS, TEST_CODES, coupon_card, full_angles, load_spec, spec_material,  # noqa: E402
@@ -866,8 +866,11 @@ def results_chapter(spec, deck, solution, units: str, figures: Path, calculix: d
         # (ADR-0108, `fields.gauge_reading`), since a test coupon is accepted when it breaks there; a failure that comes earlier at the
         # clamped edge of a grip is reported beside it, never as the answer (fea/docs/theory.md, Section 7). A coupon without a gauge
         # section is answered over the whole model, and a plate too: its first failure at a held edge or region is said so in the words the
-        # page uses (ADR-0108 amendment 6, `explain.held_sentence`).
-        wholes = {criterion: strength_ratios(solution, criterion, deck_f12_star(deck)) for criterion in criteria}
+        # page uses (ADR-0108 amendment 6, `explain.held_sentence`), and read where the page reads it: at its edges too, a held edge at the
+        # edge itself (ADR-0108 amendment 7, `fields.answer_edges`), where every centroid reads the peak half an element in.
+        edges = answer_edges(deck, solution) if plate else None
+        wholes = {criterion: at_edges(strength_ratios(solution, criterion, deck_f12_star(deck)), solution, edges, deck_f12_star(deck))
+                  for criterion in criteria}
         reading = gauge_reading(deck, solution)
         gauges = gauge_failures(deck, solution, wholes, isinstance(solution, ShellSolution), reading)
         basis = "the gauge section" if gauges else "the whole model"
@@ -877,7 +880,8 @@ def results_chapter(spec, deck, solution, units: str, figures: Path, calculix: d
 
         def table_row(name: str, field) -> tuple[str, str, list[int]]:
             index = solution.mesh.element_keys.index(field.element)
-            x, y = (from_si(float(v), "length", units) for v in solution.mesh.xy[solution.mesh.connectivity[index, :4]].mean(axis=0))
+            at = field.edges.xy[field.point] if field.point is not None else solution.mesh.xy[solution.mesh.connectivity[index, :4]].mean(axis=0)
+            x, y = (from_si(float(v), "length", units) for v in at)
             place, _, tied = fpf_place(deck, solution, field, units)
             ply_cell = f"{field.ply} ({angles[field.ply - 1]:g}°)" + (f"; {', '.join(map(str, tied))} tie" if len(tied) > 1 else "")
             return (rf"{escape(name[:1].upper() + name[1:])} & {number(field.factor, 4)} & {number(field.factor * applied, 4)} {escape(unit)} & "
