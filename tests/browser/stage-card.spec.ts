@@ -263,3 +263,88 @@ test("where the API works no stages, the same sentence is read as before and no 
   await expect(chat.getByTestId("stage-card")).toHaveCount(0);
   expect(sent.requested).toEqual([]);
 });
+
+test("a repair's sentence is worked as a stage on the repair the page holds, approved once, and closed on the repair the plan left (ADR-0191 amendment 10)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  // the request as the API answered it (tests/fixtures/orchestrator/repair-request.json), its stage carrying the planner's own plan
+  // and approval of the longer sentence (tests/fixtures/planner/), and the engine's stored answers to the repair
+  const contract = JSON.parse(readFileSync("tests/fixtures/orchestrator/repair-request.json", "utf-8"));
+  const planner = (name: string) => JSON.parse(readFileSync(`tests/fixtures/planner/${name}.json`, "utf-8"));
+  const stored = (name: string) => JSON.parse(readFileSync(`tests/fixtures/repair/${name}.json`, "utf-8"));
+  const proposed = planner("repair-plan-answered"), approval = planner("repair-approve-answered");
+  const agents = Object.fromEntries(proposed.steps.map((s: { n: number }) => [String(s.n), "Repair"]));
+  const staged = { ...contract.staged, ask: proposed.ask };
+  const at = (state: string, stage: string, plan: unknown) => ({ ...contract.planned, ask: proposed.ask, state,
+    stages: [{ ...contract.planned.stages[0], state: stage, plan, step_agents: agents }] });
+  const sent = { requested: [] as { ask: string; repair: unknown }[], advanced: [] as unknown[], planned: 0, approved: [] as unknown[], reported: [] as string[],
+    analyzed: [] as unknown[] };
+  let approved = false;
+  await page.route(/\/v1\/.*/, (route: Route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === "/v1/workspace/assistant") return json(route, { proposes: true, provider: "anthropic", model: "claude-stand-in", stages: true });
+    if (path === "/v1/repairs/analyze") { sent.analyzed.push((request.postDataJSON() as { repair: unknown }).repair); return json(route, stored("example-answer")); }
+    if (path === "/v1/repairs/sweeps") return json(route, { ...stored("example-sweep"), check: null });
+    if (path === "/v1/workspace/repair-requests") { sent.requested.push(request.postDataJSON()); return json(route, staged); }
+    if (path === `/v1/workspace/repair-requests/${staged.id}/advance`) {
+      sent.advanced.push((request.postDataJSON() as { repair: unknown }).repair);
+      if (!approved) return json(route, at("waiting", "waiting", proposed));
+      const ended = sent.reported.includes("5 done");
+      const plan = { ...approval.plan, steps: approval.plan.steps.map((s: { n: number }) => (s.n === 5 && ended ? { ...s, state: "done" } : s)) };
+      return json(route, ended ? at("done", "done", plan) : at("waiting", "waiting", plan));
+    }
+    const plans = /^\/v1\/workspace\/repair-plans(?:\/([^/]+))?(\/approve|\/steps\/(\d+))?$/.exec(path);
+    if (plans) {
+      const [, planId, tail, n] = plans;
+      if (!planId) { sent.planned += 1; return json(route, proposed); }
+      if (tail === "/approve") { sent.approved.push(request.postDataJSON()); approved = true; return json(route, approval); }
+      if (n) { sent.reported.push(`${n} ${(request.postDataJSON() as { state: string }).state}`); return json(route, approval.plan); }
+      return json(route, approved ? approval.plan : proposed);
+    }
+    return json(route, { detail: "not in this scenario" }, 404);
+  });
+  await page.goto("/workspace/repair");
+  const box = page.getByLabel("Message the repair assistant");
+  await expect(box).toBeVisible();
+  await expect.poll(() => sent.analyzed.length).toBeGreaterThan(0);
+  await box.fill(proposed.ask);
+  await box.press("Enter");
+
+  // the sentence is listed as stages with the repair the page holds, and its stage planned on that repair; nothing is planned beside it
+  const chat = page.getByTestId("repair-chat");
+  const card = chat.getByTestId("stage-card");
+  await expect(card).toHaveAttribute("data-state", "waiting", { timeout: 15_000 });
+  expect(sent.requested).toEqual([{ ask: proposed.ask, repair: sent.analyzed.at(-1) }]);
+  expect(sent.advanced).toEqual([sent.requested[0].repair]);
+  expect(sent.planned).toBe(0);
+  await expect(card.getByTestId("stage-heading")).toHaveText("One stage");
+  await expect(card.getByTestId("stage-aside")).toHaveText("Nothing changes until you approve");
+  await expect(card.getByTestId("stage-agent")).toHaveText(["Repair"]);
+  const plan = card.getByTestId("plan-card");
+  await expect(plan).toHaveAttribute("data-in-stage", "true");
+  await expect(plan.getByTestId("plan-step-under")).toHaveText(["Repair", "Repair", "Repair", "Repair", "Repair"]);
+  await expect(plan.getByTestId("plan-approve")).toHaveText("Approve");
+  await expect(plan.getByTestId("plan-edit")).toHaveText("Change");
+  await expect(card.getByTestId("stage-once")).toHaveCount(0); // one working stage: its approval covers nothing more
+  await card.scrollIntoViewIfNeeded();
+  await card.screenshot({ path: `${SHOTS}/stage-card-repair-waiting.png`, style: ".chat-studio-composer { visibility: hidden !important; }" });
+
+  // approved once: the server works the sweep, the pick, the solve and the bond; the page answers, reports, and the stage is closed
+  // with the repair the plan left
+  await plan.getByTestId("plan-approve").click();
+  await expect(card).toHaveAttribute("data-state", "done", { timeout: 20_000 });
+  expect(sent.approved).toEqual([{ repair: sent.requested[0].repair, base: proposed.base }]);
+  expect(sent.reported).toContain("5 done");
+  expect(sent.advanced.at(-1)).toEqual(approval.repair);
+  await expect(card.getByTestId("stage-heading")).toHaveText("Done");
+  await expect(card.locator("li[data-stage='1']")).toHaveAttribute("data-mark", "done");
+  await expect(card.getByTestId("plan-run-sweep").getByTestId("repair-sweep-heading")).toHaveText("Step length 4 mm: still elastic at 300 N/mm");
+  await expect(card.getByTestId("plan-answer-heading")).toHaveText("The adhesive's elastic limit in shear, at 259.8 N/mm");
+  await expect(chat.getByTestId("repair-preview")).toHaveCount(0); // no change is suggested unasked inside a request
+  expect(bannedIn(await chat.innerText())).toEqual([]);
+  await page.setViewportSize({ width: 1440, height: 2400 });
+  await card.scrollIntoViewIfNeeded();
+  await card.screenshot({ path: `${SHOTS}/stage-card-repair-done.png`, style: ".chat-studio-composer { visibility: hidden !important; }" });
+  expect(errors).toEqual([]);
+});

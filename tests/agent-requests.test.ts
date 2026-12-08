@@ -43,6 +43,10 @@ test("a stage that only read shows the engine's own words and numbers, and none 
   assert.deepEqual(factLines(at("staged").stages[0]), { found: null, more: [] });
   const none = { ...read, facts: { state: "none", reason: "No change of plies within the limits raises the lowest margin.", change: null, why: "x" } };
   assert.deepEqual(factLines(none), { found: "No change of plies within the limits raises the lowest margin.", more: [] });
+  // the Report agent's stage (ADR-0192): the report is written, and the verdict it carries as the analysis gives it, never its words
+  const written = { ...read, facts: { tool: "write_report", report: "r", title: "Example straight wing", writer: "anthropic", withheld: false,
+    verdict: ["Passes the 34 cases run.", "Lowest margin +0.061 on B-basis strengths: skin strength."] } };
+  assert.deepEqual(factLines(written), { found: "The report is written.", more: ["Passes the 34 cases run."] });
 });
 
 test("a request that ended early says why in words fit to show", () => {
@@ -95,4 +99,13 @@ test("one approval a request: once approved, each later working stage whose plan
   assert.deepEqual(approvedOnward(request, true, { 2: { stage: "proposed", problem: "The plan could not be approved. Try again." } }), [], "a refusal waits for the engineer");
   assert.equal(laterWork(request, 2), true);
   assert.equal(laterWork(request, 3), false);
+});
+
+test("a repair's request is read with no project (ADR-0191 amendment 10), and one with neither a project nor a null is not", () => {
+  const contract = JSON.parse(readFileSync("tests/fixtures/orchestrator/repair-request.json", "utf8"));
+  const planned = readAgentRequest(contract.planned);
+  assert.deepEqual([planned.kind, planned.project, planned.state, planned.stages[0].shown, planned.stages[0].plan?.kind], ["repair", null, "waiting", ["Repair"], "repair"]);
+  assert.deepEqual(Object.values(planned.stages[0].stepAgents), ["Repair", "Repair", "Repair"]);
+  const { project: _, ...none } = contract.planned;
+  assert.throws(() => readAgentRequest(none));
 });

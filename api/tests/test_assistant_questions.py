@@ -20,6 +20,11 @@ ALL = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(BANKS.glo
 LIVE = [bank for bank in ALL if not bank.get("waiting")]
 QUESTIONS = [(bank["feature"], q) for bank in LIVE for q in bank["questions"]]
 
+# The orchestrator's bank waits for the page's harness and is graded by its own (`scripts/orchestrator_bank.py`, ADR-0191 amendment 1):
+# a repair's request routes are reached by its questions on the repair's page.
+STAGED_REPAIR = any(q["page"] == "repair" and q["route"] in ("stages", "next") for bank in ALL if bank["feature"] == "orchestrator"
+                    for q in bank["questions"])
+
 # Every route under /v1/workspace/ and the questions that reach it. A new route fails the last test below until a bank asks something
 # that reaches it and a line here says which.
 REACHED_BY = {
@@ -36,6 +41,10 @@ REACHED_BY = {
     # a repair's plan (ADR-0144, step 5): on the repair's page, with a model reading, a sentence of a change or a sweep with a solve, the
     # bond or an answer is planned with the repair the page holds; its card reads the plan again (after a 409), approves it and reports
     # each answer step
+    "/v1/workspace/repair-requests": lambda q: STAGED_REPAIR,  # a repair's sentence worked as stages (ADR-0191 amendment 10)
+    "/v1/workspace/repair-requests/{request_id}": lambda q: STAGED_REPAIR,
+    "/v1/workspace/repair-requests/{request_id}/advance": lambda q: STAGED_REPAIR,
+    "/v1/workspace/repair-requests/{request_id}/stages/{n}/change": lambda q: STAGED_REPAIR,
     "/v1/workspace/repair-plans": lambda q: q["route"] == "repair-plan",
     "/v1/workspace/repair-plans/{plan_id}": lambda q: q["route"] == "repair-plan",
     "/v1/workspace/repair-plans/{plan_id}/approve": lambda q: q["route"] == "repair-plan",

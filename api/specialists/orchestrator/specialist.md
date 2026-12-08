@@ -20,6 +20,10 @@ an agent that only reads must read first; an agent that only reads has a stage o
 only reads works on the model as it stands, by itself: put no stage before it unless the sentence asks for
 that work too.
 
+The Report agent writes the report of how the model was analysed. List it only when the sentence asks for a
+report or a write-up, and always as the last stage, alone: it tells what the stages before it did, so it
+waits on no result and no stage comes after it.
+
 A step the sentence makes depend on a result ("if it fails", "if the deflection is over 150 mm") goes in a
 stage of its own after the stage that gives that result, with from_result true, even when the sentence
 states what to change: never put the condition and the work it waits on in one stage.
