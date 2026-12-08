@@ -93,6 +93,26 @@ def hole(settled: bool) -> dict:
             "rows": {"nodes": 144, "rings": 27, "elements": 17516, "growth": 1.04}}
 
 
+def test_the_check_of_the_hole_says_how_its_ring_was_checked_and_warns_where_a_wider_ring_still_moved_the_answer():
+    """ADR-0030 amendment 15: a settled answer is solved again on a ring twice as wide; the check says so, and warns where that ring
+    still moved the answer past the mark, or could not be solved within the element limit."""
+    def ringed(checks, used=2.0, settled=True):
+        return {**hole(True), "settled": settled, "ring": {"built": 2.0, "used": used}, "ring_checks": checks}
+    kept = hole_check(ringed([{"ring": 2.0, "wider": 4.0, "move": -0.0015, "held": True}]))
+    assert kept["verdict"] == "pass" and kept["message"].endswith(
+        "under 0.5 %. A refined ring of 4 hole radii, not 2, moved it 0.15 %.")
+    assert kept["evidence"]["ring"] == {"built": 2.0, "used": 2.0, "checks": [{"ring": 2.0, "wider": 4.0, "move": -0.0015, "held": True}]}
+    widened = hole_check(ringed([{"ring": 2.0, "wider": 4.0, "move": -0.011, "held": False}, {"ring": 4.0, "wider": 8.0, "move": -0.0009, "held": True}], 4.0))
+    assert widened["verdict"] == "pass" and widened["message"].endswith(
+        "under 0.5 %. Its refined ring was widened from 2 to 4 hole radii. A refined ring of 8 hole radii, not 4, moved it 0.09 %.")
+    moved = hole_check(ringed([{"ring": 2.0, "wider": 4.0, "move": -0.011, "held": False}] * 2 + [{"ring": 8.0, "wider": 16.0, "move": -0.007, "held": False}], 8.0, False))
+    assert moved["verdict"] == "warn" and "but a refined ring of 16 hole radii, not 8, still moved it 0.7 %, past 0.5 %." in moved["message"]
+    unchecked = hole_check(ringed([{"ring": 2.0, "wider": 4.0, "held": None, "why": "the wider ring passes 40,000 elements"}], settled=False))
+    assert unchecked["verdict"] == "warn" and "would pass the element limit (40,000 elements)" in unchecked["message"]
+    plate = hole_check(ringed([{"ring": 5.0, "wider": None, "held": True, "why": "the ring reaches the plate's side"}], 5.0))
+    assert plate["message"].endswith("Its refined ring reaches the plate's sides, so no wider ring could check it.")
+
+
 def test_an_open_hole_coupons_rows_are_a_check_and_the_second_solver_says_it_compared_the_first_mesh():
     """ADR-0030 amendment 13: the answer is on the rows the study settled on, the second solver on the rows as built. The check of the
     hole's rows passes when the answer settled and warns when it did not; the second solver's check says which mesh it compared."""
@@ -116,6 +136,16 @@ def test_an_open_hole_coupons_rows_are_a_check_and_the_second_solver_says_it_com
     assert [c["check"] for c in run_checks(None, RECORD, None)][-1] == "FEA-MESH-CONVERGED"
     for found in (passed, warned, compared):
         assert not any(re.search(rf"\b{word}\b", found["message"]) for word in FORBIDDEN)
+
+
+def test_with_no_criterion_the_check_of_the_holes_rows_says_the_peak_stress_at_the_hole_settled_not_the_answer():
+    """ADR-0030 amendment 14: with no criterion the study settles the peak stress at the hole, and the check names what settled."""
+    peak = {**hole(True), "on": "peak"}
+    passed, warned = hole_check(peak), hole_check({**hole(False), "on": "peak"})
+    assert passed["verdict"] == "pass" and passed["evidence"]["on"] == "peak" and hole_check(hole(True))["evidence"]["on"] == "factor"
+    assert passed["message"].startswith("The mesh round the hole was refined until the peak stress at the hole settled: 3 meshes")
+    assert warned["verdict"] == "warn" and "and the peak stress at the hole did not settle within 0.5 %" in warned["message"]
+    assert "answer" not in passed["message"] + warned["message"]
 
 
 def window(estimate: float | None, step: float, nodes: int = 64) -> dict:

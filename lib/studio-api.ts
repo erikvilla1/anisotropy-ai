@@ -117,15 +117,24 @@ export type PlyExtreme = { value: number; element: number; label: string; xy: nu
 export type ExtremeSet = { S11: { tension: PlyExtreme; compression: PlyExtreme }; S22: { tension: PlyExtreme; compression: PlyExtreme };
   S12: { largest: PlyExtreme }; mises: { largest: PlyExtreme } };
 export type PlyExtremes = { basis: "gauge" | "whole"; plies: ({ ply: number; angle: number } & ExtremeSet)[]; overall: ExtremeSet };
-/** One mesh of an open-hole coupon's hole study: nodes round the hole, rings, the model's elements and the answer's factor on it. */
+/** One mesh of an open-hole coupon's hole study: nodes round the hole, rings, the model's elements and the answer on it (the factor, or
+ * the peak stress at the hole where the study settled that, `HoleStudy.on`). */
 export type HoleMesh = { nodes: number; rings: number; elements: number };
 /** The study of an open-hole coupon's hole rows (ADR-0030 amendment 13), as `fields.hole_summary` writes it: whether the answer settled,
  * the estimated error left (a fraction; null where the series did not move one way with shrinking steps), the rows the answer is on, the
  * rows it began on (the second solver's mesh), how many meshes were solved, whether the last series is the finest the element limit
  * allows, and the series the estimate is made on. The rows the answer is on carry their rings' growth, which the run's files are
  * written with (ADR-0129 amendment 7). */
-export type HoleStudy = { settled: boolean; left: number | null; mark: number; rows: HoleMesh & { growth?: number }; first: HoleMesh; meshes: number;
-  at_the_limit: boolean; most: number; series: (HoleMesh & { factor: number })[] };
+export type HoleStudy = { settled: boolean; left: number | null; mark: number; rows: HoleMesh & { growth?: number; ring?: number }; first: HoleMesh; meshes: number;
+  at_the_limit: boolean; most: number; series: (HoleMesh & { factor: number })[];
+  /** What settled (ADR-0030 amendment 14): the answer's factor, or with no criterion the peak stress at the hole, in the result's stress
+   * unit; absent on a result written before it, which is the factor. */
+  on?: "factor" | "peak";
+  /** The refined ring round the hole (ADR-0030 amendment 15), in hole radii: as built and as used, the wider ring of the last check
+   * (null where the ring reached the plate's sides or no check was made), how far the answer moved there (a fraction, signed; null
+   * where it was not solved), whether that held, and how many checks were made. Absent on a result solved before it. */
+  ring?: HoleRing };
+export type HoleRing = { built: number; used: number; checked: number | null; moved: number | null; held: boolean | null; checks: number };
 
 export type Fields = {
   units: string; labels: Record<string, string>; coupon: Partial<Preview["coupon"]>; kernel?: string;
@@ -185,6 +194,9 @@ export type Fields = {
     /** A run's study of an open-hole coupon's hole rows, refined until the answer settled or to the finest the element limit allows
      * (ADR-0030 amendment 13); absent on a quick solve and on a run of before it. */
     hole_study?: HoleStudy | null;
+    /** An open-hole coupon's peak stress at its hole (ADR-0030 amendment 14): the laminate's stress along the hole's edge, its plies'
+     * mean through the thickness, read where the strength check reads the edge; null where no point lies on a hole. */
+    hole_edge?: { value: number; element: number; label: string; xy: number[] } | null;
     /** present when the plate was solved with nonlinear geometry (ADR-0142) */
     followed?: Followed | null;
     /** A plate's largest displacement out of its plane against its thickness, `ratio` the one over the other, and whether that is past
@@ -1587,7 +1599,7 @@ export type PartRegion = { id: string; name?: string | null; walls: string[]; pl
 export type PartEdgeRef = { wall: string; edge: string };
 export type PartSupport = { id: string; on: PartEdgeRef[]; holds: string };
 /** A load: an edge force or a pressure acts `on` edges or walls, a point force on one `wall` at its point `at_mm` (ADR-0168 amendment 1). */
-export type PartLoad = { id: string; is: string; on?: (string | PartEdgeRef)[]; wall?: string; at_mm?: number[]; pressure_kPa?: number; pushes_on?: string;
+export type PartLoad = { id: string; is: string; on?: (string | PartEdgeRef)[]; wall?: string; at_mm?: number[]; pressure_kPa?: number; pushes_on?: string; distribution?: "uniform" | "sine";
   force_N?: number[] } & Record<string, unknown>;
 /** A point of a wall where the solve reads the displacement (ADR-0168 amendment 1). */
 export type PartProbe = { id: string; wall: string; at_mm: number[]; name?: string | null };
@@ -1595,7 +1607,7 @@ export type PartProbe = { id: string; wall: string; at_mm: number[]; name?: stri
  * names some, and the criterion when one is stated. */
 /** A ply material the setup states by its constants, in MPa (ADR-0168 amendment 2); a ply names it by its id. */
 export type PartMaterial = { id: string; name: string; E1_MPa: number; E2_MPa: number; G12_MPa: number; nu12: number;
-  strengths_MPa?: Record<string, number> | null; density_kg_m3?: number | null; source?: string | null };
+  G13_MPa?: number | null; G23_MPa?: number | null; strengths_MPa?: Record<string, number> | null; density_kg_m3?: number | null; source?: string | null };
 export type PartSetup = { schema: string; regions: PartRegion[]; supports: PartSupport[]; loads: PartLoad[]; probes?: PartProbe[];
   materials?: PartMaterial[]; criterion?: string } & Record<string, unknown>;
 export const EMPTY_PART_SETUP: PartSetup = { schema: "anisotropy.part-setup.v1", regions: [], supports: [], loads: [] };
@@ -1612,8 +1624,10 @@ export type PartResultProbe = { id: string; name: string | null; wall: string; a
  * strength ratio with its ply, angle and mode, each support's force and moment, each load as applied, and the checks that it balances. */
 export type PartResult = {
   schema: string; state: string;
-  /** `digest` names the mesh the answer came from (ADR-0169 amendment 6): a repeat on another mesh can read a part in 100,000 apart. */
-  mesh: { elements: number; nodes: number; element_size_mm: number; element: string; element_size_from: string; digest?: string };
+  /** `digest` names the mesh the answer came from (ADR-0169 amendment 6): a repeat on another mesh can read a part in 100,000 apart.
+   * `rows_across`, on our shell, each narrow wall laid in rows across its narrowest span and its rows (ADR-0182 amendment 9). */
+  mesh: { elements: number; nodes: number; element_size_mm: number; element: string; element_size_from: string; digest?: string;
+    rows_across?: Record<string, number> };
   displacement: { largest_mm: number; at_mm: number[]; wall: string; vector_mm: number[] };
   walls: PartResultWall[];
   /** Why some plies have no strength ratio: their material states no strengths (ADR-0169 amendment 4); null when every ply has one. */

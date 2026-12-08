@@ -27,7 +27,7 @@ The checks, in the order they are said:
   when none that does lies beside a wall's lowest strength ratio (said all the same); otherwise a warning on the walls whose lowest
   strength ratio lies beside one. `not run` on a result that holds none.
 - `second solver`: the result's twin check (`part_shell.twin_check`): pass, warn where the two differ, `not run` with why, or `not run`
-  where CalculiX answered (a part with a hole: no second solver yet).
+  where CalculiX answered (a support on an edge along none of the part's axes: no second solver there).
 - `singular point`: a wall's lowest strength ratio lies within `NEAR_ELEMENTS` elements of a point force, an end of a held edge, or an
   edge where walls meet at an angle. A stress there rises each time the mesh is refined (a point load, the corner of a support, a sharp
   joint): the value is the mesh's, not the part's. It warns, and names the place; reading a short distance away is the agent's skill (S3).
@@ -208,7 +208,7 @@ def part_standing(result: dict, part_map: dict, setup: dict) -> dict[str, Any]:
     twin = checks_by_name.get(TWIN)
     solver = (result.get("solver") or {}).get("name")
     if twin is None:
-        why = "the part has a hole, and its answer comes from the solver that would check it" if solver == "CalculiX" else \
+        why = "this answer comes from the solver that would check it" if solver == "CalculiX" else \
             "no second solver was run for this answer"
         checks.append(_check("second solver", "not run", why))
     elif twin.get("run") is False:

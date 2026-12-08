@@ -35,6 +35,17 @@ test("a plan that runs with no check, runs twice, changes after its run or holds
   assert.deepEqual(contractFaults({ state: "question", steps: [], question: "Which edge." }), ["the question back is no question"]);
 });
 
+test("a bonded joint's plan describes the joint, then answers, with no run: the page works it by hand once approved", () => {
+  const step = (tool: string, role: string, state = "planned") => ({ tool, role, state });
+  const joint = (...steps: ReturnType<typeof step>[]) => ({ kind: "joint", state: "proposed", steps });
+  assert.deepEqual(contractFaults(joint(step("describe", "Setup"), step("answer", "Report"))), []);
+  assert.deepEqual(contractFaults(joint(step("answer", "Report"))), []);
+  assert.deepEqual(contractFaults(planSeen(fixture("joint-plan-proposed.json"))), []);
+  // the roles and states still hold on a joint's plan
+  assert.deepEqual(contractFaults(joint(step("describe", "Admin"), step("answer", "Report", "done"))),
+    ["step describe has the role Admin", "step answer is done before the approval"]);
+});
+
 test("a part's solve is its run: the server's check before it and the answers after it keep the contract; a QA step or a run on a part does not", () => {
   for (const name of ["part-plan-proposed.json", "part-plan-answered.json", "part-plan-question.json", "part-plan-unavailable.json", "part-plan-not-ready.json",
     "part-plan-design.json", "part-plan-design-wing.json", "part-plan-design-question.json", "part-plan-repair-wing.json", "part-plan-repair-question.json"]) {

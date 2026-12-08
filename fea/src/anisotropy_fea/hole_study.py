@@ -13,6 +13,20 @@ The run then uses the last rows.
 Where the next rows would pass the kernel's element limit before the answer settles, the study solves the series of three that ends
 at the largest rows that fit, the finest mesh the limit allows; if that has not settled either, the answer is not known from this mesh
 and the series is shown, never its last value as the answer. Nothing here judges a laminate by its peak: the series decides.
+
+With no failure criterion (none chosen, or strengths that allow none) the run has no factor, and its stresses beside the hole are read
+on the rows as built just as low (amendment 14). The study then settles the peak stress at the hole instead (`fields.hole_edge_stress`:
+the laminate's stress along the hole's edge, read where the strength check reads it), by the same series, estimate and mark, and says
+so (`on`): what settled is that stress, not a strength.
+
+The series refines the rows only; it holds the ringed square's extent and the plate's elements beyond it as built, so its estimate
+cannot see an error they make (amendment 15). Where the elements beyond the ring are large against the hole, the stress there is read
+coarsely and the answer settles on a value as much as 2 % from the closed form while the estimate says under 0.5 %. So an answer that
+settled is checked once more: the settled rows solved again with the ring `RING_STEP` times as wide (its nodes, rings and first ring
+kept, the rings' growth raised to reach the wider square), within the plate. Where the answer moves by no more than `SETTLED`, it
+stands; where it moves more, the study begins again from the rows as built on the wider ring, and checks that ring in turn, at most
+`RING_CHECKS` times. A ring that reaches the plate's side (it could widen by less than `RING_ROOM`) has nothing beyond it to check. An answer the ring still moves after the
+last check, or whose wider ring would pass the element limit, is not known from this mesh.
 """
 
 from __future__ import annotations
@@ -26,10 +40,11 @@ from typing import Any
 
 from .abaqus_reader import read_deck
 from .femodel import build_model
-from .fields import verdict_factor
+from .fields import answer_edges, hole_edge_stress, verdict_factor
 from .recovery import deck_f12_star, element_ply_states, strength_ratios
+from .mesher import hole_centre
 from .spec import MOST_ELEMENTS, CouponSpec, element_estimate
-from .units import deck_units_of
+from .units import deck_units_of, from_si
 from .write_abaqus import write_abaqus
 
 RATIO = 1.5  # each step of the series: the rows times this, to the nearest whole rows
@@ -47,12 +62,50 @@ STILL = 1e-9  # a step below this fraction of the answer is no step: the answer 
 FEWEST_NODES = 8  # the fewest nodes round a hole the spec takes; a series never goes below them
 ORDER_ITERATIONS = 200  # the most steps of the fixed point that finds the order a series shows
 FINEST_STEPS = 400  # how finely the largest rows that fit are searched: the factor in steps of 1/FINEST_STEPS of the rows as built
+RING_STEP = 2.0  # the ring check (amendment 15): the ringed square's half-side, in hole radii, times this, within the plate
+RING_CHECKS = 3  # the most times a study widens its ring and begins again: from the default 2 radii to 16
+RING_ROOM = 1.25  # a ring the plate lets widen by less than this factor reaches its side: no elements of the plate's are left to check
 
 
 def rows(spec: CouponSpec) -> dict[str, Any]:
     """The hole's rows of a spec, as the series lists them: nodes round the hole, rings, and the elements of the whole model."""
     hole = spec.mesh.hole
     return {"nodes": int(hole.circumferential), "rings": int(hole.radial_layers), "elements": int(element_estimate(spec))}
+
+
+def widest_ring(spec: CouponSpec) -> float:
+    """The widest ring, in hole radii, the plate leaves room for: the ringed square's half-side one element size inside the plate's
+    sides and short of the grips' tabs, so a row of the plate's own elements stays beyond it."""
+    g = spec.geometry
+    cx, cy = hole_centre(g.width, g.length)
+    return (min(cx, cy - (g.tab_length or 0.0)) - spec.mesh.element_size) / (g.hole_diameter / 2)
+
+
+def with_ring(spec: CouponSpec, ring: float) -> CouponSpec:
+    """The spec with its ringed square `ring` hole radii wide, its hole's rows kept: the same nodes round the hole and rings, the first
+    ring as thick (along the axes through the hole, where the rings span the square's half-side less the radius), the rings' growth
+    raised so they reach the wider square. A ring no wider than built leaves the spec as it is."""
+    hole = spec.mesh.hole
+    if ring <= hole.ring_ratio:
+        return spec
+    n, g = int(hole.radial_layers), float(hole.growth)
+    reach = lambda q: n if q == 1.0 else (q**n - 1.0) / (q - 1.0)  # noqa: E731  the rings' span over the first ring's thickness
+    wanted = reach(g) * (ring - 1.0) / (hole.ring_ratio - 1.0)
+    low, high = g, max(2.0 * g, 2.0)
+    while reach(high) < wanted:
+        high *= 2.0
+    for _ in range(200):
+        middle = (low + high) / 2.0
+        low, high = (middle, high) if reach(middle) < wanted else (low, middle)
+    changed = hole.model_copy(update={"ring_ratio": float(f"{ring:.8g}"), "growth": float(f"{high:.8g}")})
+    return spec.model_copy(update={"mesh": spec.mesh.model_copy(update={"hole": changed})})
+
+
+def on_rows(spec: CouponSpec, chosen: dict[str, Any]) -> CouponSpec:
+    """The spec on the rows a series chose (nodes round the hole, rings and their growth), on its own ring."""
+    changed = spec.mesh.hole.model_copy(update={"circumferential": int(chosen["nodes"]), "radial_layers": int(chosen["rings"]),
+                                                "growth": float(chosen["growth"])})
+    return spec.model_copy(update={"mesh": spec.mesh.model_copy(update={"hole": changed})})
 
 
 def scaled(spec: CouponSpec, factor: float) -> CouponSpec | None:
@@ -177,9 +230,15 @@ def settled(found: dict[str, Any] | None) -> bool:
     return bool(found and found["monotone"] and found["left"] is not None and found["left"] < SETTLED)
 
 
+class Peak(float):
+    """The peak stress at the hole in the spec's units (`fields.hole_edge_stress`, its magnitude): what a study settles where no criterion
+    gives the run a factor (ADR-0030 amendment 14). A float, so the estimate takes it as it takes a factor."""
+
+
 def answer_factor(spec: CouponSpec) -> float | None:
     """The run's answer on this spec, as the run reads it (`fields.field_data`, by `fields.verdict_factor`): the factor on the applied loading at first-ply failure,
-    on the answer's basis, by the criterion that governs. None where the spec's strengths allow no criterion."""
+    on the answer's basis, by the criterion that governs. Where the spec's strengths allow no criterion, or none is chosen, the peak
+    stress at the hole as the run reads it (`Peak`, amendment 14); None where there is neither."""
     model = build_model(spec)
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "hole-study.inp"
@@ -197,7 +256,8 @@ def answer_factor(spec: CouponSpec) -> float | None:
         except Exception:  # noqa: BLE001  a criterion the deck's strengths do not allow is left out, as build_model.py leaves it
             continue
     if not available:
-        return None
+        found = hole_edge_stress(solution, answer_edges(deck, solution))
+        return None if found is None else Peak(abs(float(from_si(found["value"], "stress", spec.units))))
     return verdict_factor(deck, solution, tuple(available))
 
 
@@ -208,71 +268,117 @@ def applies(spec: CouponSpec) -> bool:
 
 def settle(spec: CouponSpec, solve: Callable[[CouponSpec], float | None] = answer_factor, most: int = MOST_ELEMENTS) -> dict[str, Any]:
     """The coupon's answer as its hole's rows are refined by `RATIO`, from the rows as built, until it settles; where the next rows would
-    pass `most` elements first, the series of three that ends at the largest rows that fit. Returns every solve in the order made (its
-    rows, elements, answer and seconds), the series the estimate is made on, the estimate, whether it settled, the rule watched on the
-    series refined from the rows as built (`watch`), and the rows the run uses: the last of the series the estimate is made on. A spec whose rows as built already pass `most` is left to the setup check that refuses it."""
-    solved: dict[tuple[int, int], dict[str, Any]] = {}
+    pass `most` elements first, the series of three that ends at the largest rows that fit. An answer that settled is then checked on a
+    ring `RING_STEP` times as wide (`ring_checks`, amendment 15); where it moves by more than `SETTLED` the study begins again on the
+    wider ring. Returns every solve of the series in the order made (its rows, ring, elements, answer and seconds), what the answer is
+    (`on`: "factor", or "peak" where `solve` gave the peak stress at the hole, `Peak`), the series the estimate is made on, the
+    estimate, whether it settled, the rule watched on the series refined from the rows as built (`watch`), each check of the ring
+    (`ring_checks`), the ring as built and as used (`ring`), and the rows the run uses: the last of the series the estimate is made on,
+    with its ring. A spec whose rows as built already pass `most` is left to the setup check that refuses it."""
+    solved: dict[tuple[int, int, float, float], dict[str, Any]] = {}
     order: list[dict[str, Any]] = []
+    checks: list[dict[str, Any]] = []
+    built = float(spec.mesh.hole.ring_ratio)
 
-    def answer(level: CouponSpec) -> dict[str, Any] | None:
-        key = (int(level.mesh.hole.circumferential), int(level.mesh.hole.radial_layers))
+    def answer(level: CouponSpec, series_solve: bool = True) -> dict[str, Any] | None:
+        hole = level.mesh.hole
+        key = (int(hole.circumferential), int(hole.radial_layers), float(hole.ring_ratio), float(hole.growth))
         if key not in solved:
             began = time.perf_counter()
             factor = solve(level)
             if factor is None:
                 return None
-            solved[key] = {**rows(level), "growth": float(level.mesh.hole.growth), "factor": factor,
+            solved[key] = {**rows(level), "growth": float(hole.growth), "ring": float(hole.ring_ratio), "factor": factor,
                            "seconds": round(time.perf_counter() - began, 2)}
-            order.append(solved[key])
+            if series_solve:
+                order.append(solved[key])
         return solved[key]
 
-    def result(chosen: list[dict[str, Any]], found: dict[str, Any] | None, finest: bool) -> dict[str, Any]:
-        # the watch is on the series refined by RATIO from the rows as built (`series`); the series at the limit is three meshes
-        return {"applies": True, "solves": order, "series": chosen, "estimate": found, "settled": settled(found), "mark": SETTLED,
-                "ratio": RATIO, "safety": None if found is None else found.get("safety"), "most": most, "at_the_limit": finest, "watch": watch(series),
-                "rows": {key: chosen[-1][key] for key in ("nodes", "rings", "elements", "growth")}}
+    def unsettled(why: str) -> dict[str, Any]:
+        return {"applies": False, "why": why, "solves": order, "series": []}
+
+    def series_on(start: CouponSpec) -> tuple[list[dict[str, Any]], dict[str, Any] | None, bool, list[dict[str, Any]]] | str:
+        """The series on one ring, from the rows `start` is built with: (the series the estimate is made on, the estimate, whether it is
+        the series at the limit, the series refined by `RATIO` from those rows for the watch), or why there is none."""
+        series: list[dict[str, Any]] = []
+        factor = 1.0
+        while True:
+            entry = answer(scaled(start, factor))
+            if entry is None:
+                return "no answer to settle: no criterion, and no point on the hole's edge"
+            series.append(entry)
+            found = estimate([e["factor"] for e in series], sizes(series))
+            if settled(found):
+                return series, found, False, series
+            if not fits(scaled(start, factor * RATIO), most):
+                break
+            factor *= RATIO
+        finest = finest_factor(start, most)
+        last: list[dict[str, Any]] = []
+        for step in (RATIO**2, RATIO, 1.0):
+            level = scaled(start, finest / step) if finest is not None else None
+            if level is None:
+                return series, estimate([e["factor"] for e in series], sizes(series)), False, series
+            entry = answer(level)
+            if entry is None:
+                return "no answer to settle: no criterion, and no point on the hole's edge"
+            if not last or (entry["nodes"], entry["rings"]) != (last[-1]["nodes"], last[-1]["rings"]):
+                last.append(entry)
+        return last, estimate([e["factor"] for e in last], sizes(last)), True, series
 
     if not fits(spec, most):
         return {"applies": False, "why": f"the rows as built pass {most:,} elements", "solves": [], "series": []}
-    series: list[dict[str, Any]] = []
-    factor = 1.0
+    start = spec
     while True:
-        level = scaled(spec, factor)
-        entry = answer(level)
-        if entry is None:
-            return {"applies": False, "why": "no criterion: no answer to settle", "solves": order, "series": series}
-        series.append(entry)
-        found = estimate([e["factor"] for e in series], sizes(series))
-        if settled(found):
-            return result(series, found, False)
-        following = scaled(spec, factor * RATIO)
-        if not fits(following, most):
-            break
-        factor *= RATIO
-    finest = finest_factor(spec, most)
-    last = []
-    for step in (RATIO**2, RATIO, 1.0):
-        level = scaled(spec, finest / step)
-        if level is None:
-            return result(series, estimate([e["factor"] for e in series], sizes(series)), False)
-        entry = answer(level)
-        if entry is None:
-            return {"applies": False, "why": "no criterion: no answer to settle", "solves": order, "series": series}
-        if not last or (entry["nodes"], entry["rings"]) != (last[-1]["nodes"], last[-1]["rings"]):
-            last.append(entry)
-    found = estimate([e["factor"] for e in last], sizes(last))
-    return result(last, found, True)
+        made = series_on(start)
+        if isinstance(made, str):
+            return unsettled(made)
+        chosen, found, finest, series = made
+        ring = float(start.mesh.hole.ring_ratio)
+        held: bool | None = settled(found)
+        if held:  # the ring check: the settled rows on a wider ring (amendment 15)
+            wider = min(RING_STEP * ring, widest_ring(start))
+            if wider < RING_ROOM * ring:
+                checks.append({"ring": ring, "wider": None, "held": True, "why": "the ring reaches the plate's side"})
+            else:
+                wide = with_ring(on_rows(start, chosen[-1]), wider)
+                if not fits(wide, most):
+                    checks.append({"ring": ring, "wider": float(wide.mesh.hole.ring_ratio), "held": None, "elements": rows(wide)["elements"],
+                                   "why": f"the wider ring passes {most:,} elements"})
+                    held = None
+                else:
+                    entry = answer(wide, series_solve=False)
+                    if entry is None:
+                        return unsettled("no answer to settle: no criterion, and no point on the hole's edge")
+                    last = chosen[-1]["factor"]
+                    move = (float(entry["factor"]) - float(last)) / (abs(float(last)) or 1.0)
+                    held = abs(move) <= SETTLED
+                    checks.append({"ring": ring, "wider": entry["ring"], "held": held, "move": float(move), "answer": last,
+                                   "wider_answer": entry["factor"], "nodes": entry["nodes"], "rings": entry["rings"], "growth": entry["growth"],
+                                   "elements": entry["elements"], "seconds": entry["seconds"]})
+                    if not held and len(checks) < RING_CHECKS:
+                        start = with_ring(spec, float(entry["ring"]))  # the rows as built, on the wider ring: the study begins again
+                        if fits(start, most):
+                            continue
+        on = "peak" if isinstance(order[0]["factor"], Peak) else "factor"
+        return {"applies": True, "on": on, "solves": order, "series": chosen, "estimate": found, "settled": bool(held), "mark": SETTLED,
+                "ratio": RATIO, "safety": None if found is None else found.get("safety"), "most": most, "at_the_limit": finest,
+                "watch": watch(series), "ring_checks": checks, "ring": {"built": built, "used": ring},
+                "rows": {**{key: chosen[-1][key] for key in ("nodes", "rings", "elements", "growth")}, "ring": ring}}
 
 
 def with_rows(text: str, chosen: dict[str, Any]) -> str:
-    """A spec's TOML text with its [mesh.hole] rows set to the study's: nodes round the hole, rings and the rings' growth, each line
-    saying so; every other line as it was. Refused when the text has no [mesh.hole] table with those three keys."""
+    """A spec's TOML text with its [mesh.hole] rows set to the study's: nodes round the hole, rings and the rings' growth, and where the
+    study widened the ring (`chosen["ring"]`, amendment 15) the ring ratio, each line saying so; every other line as it was. Refused
+    when the text has no [mesh.hole] table with those keys."""
     lines = text.split("\n")
     try:
         start = lines.index("[mesh.hole]")
     except ValueError:
         raise ValueError("the spec has no [mesh.hole] table") from None
-    values = {"circumferential": int(chosen["nodes"]), "radial_layers": int(chosen["rings"]), "growth": float(chosen["growth"])}
+    values: dict[str, Any] = {"circumferential": int(chosen["nodes"]), "radial_layers": int(chosen["rings"]), "growth": float(chosen["growth"])}
+    if chosen.get("ring") is not None:
+        values["ring_ratio"] = float(chosen["ring"])
     seen = set()
     for i in range(start + 1, len(lines)):
         line = lines[i].strip()
@@ -280,7 +386,11 @@ def with_rows(text: str, chosen: dict[str, Any]) -> str:
             break
         key = line.split("=", 1)[0].strip()
         if key in values:
-            lines[i] = f"{key} = {values[key]!r}  # the rows the answer settled on (ADR-0030 amendment 13)"
+            current = line.split("=", 1)[1].split("#", 1)[0].strip()
+            if key == "ring_ratio" and float(current) == values[key]:
+                seen.add(key)  # the ring as built: the line stays as it was
+                continue
+            lines[i] = f"{key} = {values[key]!r}  # the rows the answer settled on (ADR-0030 amendment {'15' if key == 'ring_ratio' else '13'})"
             seen.add(key)
     if seen != set(values):
         raise ValueError(f"the spec's [mesh.hole] table lacks {', '.join(sorted(set(values) - seen))}")

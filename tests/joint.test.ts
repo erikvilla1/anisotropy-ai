@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import {
-  adhesiveLine, EXAMPLE_JOINT, JOINT_LEAVES_OUT, jointHeadline, readKeptJoint, valueAt, withAdhesiveAdded, withAdhesiveRemoved, withStepAdded, withStepRemoved,
-  withValue, type JointReport, type JointState,
+  adhesiveLine, boundaryName, EXAMPLE_JOINT, forcesTable, JOINT_LEAVES_OUT, jointHeadline, readKeptJoint, stepLoadsTable, valueAt, withAdhesiveAdded,
+  withAdhesiveRemoved, withStepAdded, withStepRemoved, withValue, type JointReport, type JointState,
 } from "../lib/joint";
+import { shown } from "../lib/repair";
 
 // The bonded joint's table and words (ADR-0184): the page edits the engine's table and words its answer; it computes no number.
 
@@ -70,4 +72,42 @@ test("the headline names the adhesive that reaches its limit first and says wher
 test("what the answer leaves out names peel, the offset's bending and a yielding adhesive", () => {
   const said = JOINT_LEAVES_OUT.join(" ").toLowerCase();
   for (const word of ["peel", "bending", "yields", "through the bondline's thickness"]) assert.ok(said.includes(word), word);
+});
+
+// the engine's answers to the page's example (scripts/joint-fixtures.py, checked against the API by api/tests/test_joints_api.py)
+const answered = (name: string) => (JSON.parse(readFileSync(`tests/fixtures/joint/${name}.json`, "utf8")) as { report: JointReport }).report;
+
+test("every adhesive's forces at the steps' boundaries and each step's load are shown, a column for each, in the engine's numbers (amendment 5)", () => {
+  const one = answered("example-answer");
+  const forces = forcesTable(one, "load")!;
+  assert.deepEqual(forces.head, ["From the start (mm)", "Boundary", "left laminate (N/mm)", "right laminate (N/mm)"]);
+  assert.equal(forces.caption, "Each adherend's force per unit width at the steps' boundaries, under the load stated.");
+  const boundaries = one.adhesives[0].at_load!.boundaries;
+  assert.deepEqual(forces.rows, boundaries.map((b, k) => [shown(b.x), boundaryName(k, 4), shown(b.load_in_force), shown(b.load_out_force)]));
+  assert.deepEqual(forces.rows.map((r) => r[1]), ["Start of step 1", "Between steps 1 and 2", "Between steps 2 and 3", "Between steps 3 and 4", "End of step 4"]);
+  assert.equal(forcesTable(answered("example-limit"), "limit")!.caption, "Each adherend's force per unit width at the steps' boundaries, at film adhesive's elastic limit load.");
+  assert.equal(forcesTable(answered("example-limit"), "load"), null, "no load stated: nothing to show under it");
+
+  const two = answered("example-two-adhesives");
+  const both = forcesTable(two, "limit")!;
+  // several adhesives: each adherend heads a group, an adhesive's column under it, so the table stays narrow
+  assert.deepEqual(both.head, ["From the start (mm)", "Boundary", "film adhesive", "paste adhesive", "film adhesive", "paste adhesive"]);
+  assert.deepEqual(both.groups, [{ label: "left laminate (N/mm)", span: 2 }, { label: "right laminate (N/mm)", span: 2 }]);
+  assert.equal(forces.groups, undefined, "one adhesive: one row of heads");
+  assert.equal(both.caption, "Each adherend's force per unit width at the steps' boundaries, each adhesive at its own elastic limit load.");
+  both.rows.forEach((row, k) => assert.deepEqual(row.slice(2), [...two.adhesives.map((a) => shown(a.at_limit!.boundaries[k].load_in_force)),
+    ...two.adhesives.map((a) => shown(a.at_limit!.boundaries[k].load_out_force))]));
+  assert.equal(forcesTable(two, "load")!.caption, "Each adherend's force per unit width at the steps' boundaries, under the load stated, with each adhesive.");
+
+  const loads = stepLoadsTable(two, "load")!;
+  assert.deepEqual(loads.head, ["Step", "film adhesive (N/mm)", "paste adhesive (N/mm)"]);
+  assert.equal(loads.caption, "The load each step passes from left laminate to right laminate, per unit width, under the load stated, with each adhesive.");
+  assert.deepEqual(loads.rows, [0, 1, 2, 3].map((k) => [String(k + 1), ...two.adhesives.map((a) => shown(a.at_load!.step_loads![k].load))]));
+  assert.deepEqual(stepLoadsTable(one, "load")!.head, ["Step", "Load passed (N/mm)"]);
+  // an answer that does not report the steps' loads shows no table for them
+  const older = { ...one, adhesives: one.adhesives.map((a) => ({ ...a, at_load: { ...a.at_load!, step_loads: undefined } })) };
+  assert.equal(stepLoadsTable(older, "load"), null);
+  // an adherend with no name is named by its role
+  const unnamed = { ...one, adherends: { load_in: null, load_out: null } };
+  assert.match(stepLoadsTable(unnamed, "load")!.caption, /^The load each step passes from the load-in adherend to the load-out adherend,/);
 });

@@ -141,8 +141,18 @@ def test_a_ring_whose_mesh_passes_the_ceiling_though_its_estimate_fitted_ends_th
     assert check["says"].startswith(f"refined round the holes as far as {check['most']:,} elements allow")
 
 
+def test_our_shells_rings_are_refined_as_the_plane_stress_layers_are():
+    """ADR-0182 amendment 8: a part with a hole answered by our shell (MITC4) is refined by the same rule as one plane-stress layer."""
+    for element in part_hole_study.REFINED:
+        solve_at, asked = stand_in(lambda n: 1.2 + 0.2 * (64 / n) ** 2, element=element)
+        assert the_check(part_hole_study.settle("part.step", PART_MAP, {}, solve_at=solve_at))["name"] == HOLE_CHECK
+        assert asked[:3] == [64, 96, 144], element
+    assert part_hole_study.REFINED == ("CPS8R", "MITC4")
+
+
 def test_a_part_solved_as_shells_or_with_no_hole_is_solved_once():
-    """Shells read differently on elements much smaller than the laminate's thickness (amendment 5): one solve, its one mesh's check."""
+    """CalculiX's shells read differently on elements much smaller than the laminate's thickness (amendment 5): one solve, its one mesh's
+    check."""
     solve_at, asked = stand_in(lambda n: 1.2, element="S8R")
     solved = part_hole_study.settle("part.step", PART_MAP, {}, solve_at=solve_at)
     assert asked == [64] and the_check(solved) == {"name": HOLE_CHECK, "passed": False, "walls": ["W1"]}

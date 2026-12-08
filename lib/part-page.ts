@@ -84,7 +84,8 @@ const edgeList = (on: readonly (string | { wall: string; edge: string })[]): str
 
 function loadWords(load: PartLoad): string {
   if (load.is === "pressure" && typeof load.pressure_kPa === "number") {
-    return `Pressure ${shown(load.pressure_kPa, 4)} kPa${load.pushes_on ? `, pushing on ${load.pushes_on === "side_a" ? "side A" : "side B"}` : ""}`;
+    const sine = load.distribution === "sine" ? " at the middle, falling as a double half-sine to nothing on the sides" : "";
+    return `Pressure ${shown(load.pressure_kPa, 4)} kPa${sine}${load.pushes_on ? `, pushing on ${load.pushes_on === "side_a" ? "side A" : "side B"}` : ""}`;
   }
   if (Array.isArray(load.force_N)) return `${capital(load.is)} (${load.force_N.map((v) => shown(v, 4)).join(", ")}) N`;
   return capital(load.is);
@@ -103,7 +104,9 @@ export function setupRows(setup: PartSetup, check: PartCheck | null): SetupRows 
     loads: setup.loads.map((l) => ({ id: l.id, is: loadWords(l), on: l.on ? edgeList(l.on) : `${l.wall ?? "–"} at ${at(l.at_mm)}` })),
     probes: (setup.probes ?? []).map((p) => ({ id: p.id, on: `${p.wall} at ${at(p.at_mm)}` })),
     materials: (setup.materials ?? []).map((m) => ({ id: m.id, name: m.name,
-      constants: `E1 ${shown(m.E1_MPa, 4)} MPa, E2 ${shown(m.E2_MPa, 4)} MPa, G12 ${shown(m.G12_MPa, 4)} MPa, nu12 ${shown(m.nu12, 3)}; `
+      constants: `E1 ${shown(m.E1_MPa, 4)} MPa, E2 ${shown(m.E2_MPa, 4)} MPa, G12 ${shown(m.G12_MPa, 4)} MPa, nu12 ${shown(m.nu12, 3)}`
+        + (typeof m.G13_MPa === "number" ? `, G13 ${shown(m.G13_MPa, 4)} MPa` : "")
+        + (typeof m.G23_MPa === "number" ? `, G23 ${shown(m.G23_MPa, 4)} MPa` : "") + "; "
         + (m.strengths_MPa ? "strengths stated" : "no strengths, so no strength ratio") })),
     criterion: setup.criterion ? capital(criterionWords(setup.criterion))
       : check?.criterion ? `${capital(criterionWords(check.criterion))} (none stated)` : "None stated yet",
@@ -131,7 +134,8 @@ export function planTouches(plan: Plan): { walls: Set<string>; edges: Set<string
   return { walls, edges };
 }
 
-/** The solve's stages in plain words, as the job names them; `settle`, the study of a flat sheet's holes (ADR-0169 amendment 6). */
+/** The solve's stages in plain words, as the job names them; `settle`, the study of a part's holes (ADR-0169 amendment 6, ADR-0182
+ * amendment 8). */
 const STAGE_WORDS: Record<string, string> = { check: "Checking the setup", mesh: "Meshing the walls", solve: "Solving", read: "Reading the result",
   settle: "Refining the mesh round the holes until the answer settles", twin: "Checking with a second solver" };
 
@@ -195,8 +199,8 @@ export const TWIN_CHECK = "twin";
  * never read as a fault of the answer. */
 export type SecondSolver = { line: string; verified: boolean; apart: string | null };
 
-/** The second solver's check of a part's answer, or null for an answer with none: one CalculiX gave (a part with a hole), or one made
- * before the switch. */
+/** The second solver's check of a part's answer, or null for an answer with none: one CalculiX gave (a part with a hole before
+ * ADR-0182 amendment 8), or one made before the switch. */
 export function secondSolver(result: PartResult): SecondSolver | null {
   const check = result.checks.find((c) => c.name === TWIN_CHECK);
   if (!check) return null;

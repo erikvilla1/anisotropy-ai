@@ -22,11 +22,21 @@ def answer(joint: dict) -> dict:
     return {"run_id": None, "engine_version": version("anisotropy-engine"), "joint": joint, "report": joint_report(joint_from_dict(joint))}
 
 
+# the places the page asks the engine for, one question at a time (ADR-0184 amendment 4): a step's middle, and a distance in another unit
+PLACES = {"example-at": [{"step": 2, "fraction": 0.5}], "example-at-x": [{"x": 0.5, "unit": "in"}]}
+
+# a second adhesive on the same joint, so the page shows every adhesive's forces and steps' loads side by side (ADR-0184 amendment 5)
+SECOND_ADHESIVE = {"name": "paste adhesive", "shear_modulus": 1100, "thickness": 0.25, "shear_strength": 30}
+
+
 def fixtures() -> dict[str, dict]:
-    """Each fixture's name and its answer: the example under its load, and the example with no load (each adhesive at its limit)."""
+    """Each fixture's name and its answer: the example under its load, the example with no load (each adhesive at its limit), the
+    example with a place asked for (`PLACES`), and the example with a second adhesive (`SECOND_ADHESIVE`)."""
     joint = json.loads(EXAMPLE.read_text(encoding="utf-8"))
     unloaded = {key: value for key, value in joint.items() if key != "applied"}
-    return {"example-answer": answer(joint), "example-limit": answer(unloaded)}
+    asked = {name: answer({**joint, "stations": {**joint.get("stations", {}), "at": at}}) for name, at in PLACES.items()}
+    two = answer({**joint, "adhesives": [*joint["adhesives"], SECOND_ADHESIVE]})
+    return {"example-answer": answer(joint), "example-limit": answer(unloaded), **asked, "example-two-adhesives": two}
 
 
 def main() -> None:

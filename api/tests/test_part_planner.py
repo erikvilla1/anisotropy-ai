@@ -148,7 +148,7 @@ def test_a_name_too_short_or_shaped_like_an_id_names_nothing():
 def test_the_view_holds_the_part_its_walls_the_directions_the_materials_and_the_setup_by_ids_and_numbers():
     view = pp.part_view(WING_ASK, offer("product-wing"))
     assert view["sentence"] == WING_ASK and view["services"] == part_services.catalog()
-    assert [tool["name"] for tool in view["tools"]] == list(pp.TOOLS) and "check" not in pp.TOOLS, "the check is the server's"
+    assert [tool["name"] for tool in view["tools"]] == [t for t in pp.TOOLS if t != "coupon"] and "check" not in pp.TOOLS, "the check is the server's"
     assert view["part"]["is"] == "wing" and view["part"]["root"] == "the sentence puts it at the end at y = 0 mm, an end of the span (end-y-low)"
     assert view["walls"][0] == {"id": "W1", "role": "skin", "shape": "curved one way", "drawn": "at its mid-surface", "thickness_mm": None,
                                 "size_mm": [2000.0, 422.7], "centre_mm": [212.1, 1000.0, 21.9], "runs_along": "+y", "side_a": "the outer side"}
@@ -176,7 +176,7 @@ def test_the_answers_schema_offers_only_the_parts_ids_and_asks_for_the_service()
     assert args["required"] == list(pp.ARGS)
     assert args["properties"]["walls"]["anyOf"][0]["items"]["enum"] == [f"W{n}" for n in range(1, 10)] + ["all"]
     assert args["properties"]["edges"]["anyOf"][0]["items"]["enum"] == list(wing.groups)
-    assert schema["properties"]["steps"]["items"]["properties"]["tool"]["enum"] == list(pp.TOOLS)
+    assert schema["properties"]["steps"]["items"]["properties"]["tool"]["enum"] == [t for t in pp.TOOLS if t != "coupon"], "a wing is no panel"
     assert args["properties"]["quantities"] == {"type": "array", "items": {
         "type": "object", "properties": {"what": {"type": "string", "enum": list(pp.QUANTITIES)}, "text": {"type": "string"}},
         "required": ["what", "text"], "additionalProperties": False}}, "a repair's and a material's values: one plain array, every key required"
@@ -219,7 +219,7 @@ def test_the_repair_adds_no_union_and_no_optional_parameter_to_the_answers_schem
         assert optional == 0 and optional <= 24
 
 
-@pytest.mark.parametrize("name", ["product-wing", "skin-panel-surface"])
+@pytest.mark.parametrize("name", ["product-wing", "skin-panel-surface", "open-hole-panel-surface"])
 def test_the_answers_schema_stays_within_what_the_api_compiles_so_no_request_is_refused_for_it(name):
     """Every request to the planner carries this schema, and the API refuses all of them past 16 parameters of a union type or 24
     optional ones: the first Assistant check of the layup design (PR #344) had 17 and every request came back errored. The design's
@@ -1169,8 +1169,14 @@ REFUSALS = [
      "Lay up IM7/8552 [0/90]2s on all walls", "skin-panel-surface", None),
     ("a support whose kind the sentence does not say", with_args(plan(PANEL_PLAN["steps"][1]), 1, holds="pinned"), "clamp the end at x = 0",
      "skin-panel-surface", ["step 1: the sentence does not say the edges are pinned; a support is set only as the sentence names it"]),
+    ("a simple support read as a pin", plan(step("hold", "simply support the end at x = 0", edges=["end-x-low"], holds="pinned")),
+     "simply support the end at x = 0",
+     "skin-panel-surface", ["step 1: the sentence does not say the edges are pinned; a support is set only as the sentence names it"]),
+    ("a sine the sentence does not say", plan(step("pressure", "press W1 with 2 kPa on side A", walls=["W1"], value="2", unit="kPa",
+                                                   side="side_a", distribution="sine")), "press W1 with 2 kPa on side A", "skin-panel-surface",
+     ["step 1: the sentence does not say the pressure varies as a sine; a pressure is uniform unless the sentence says so"]),
     ("a support of no kind", with_args(plan(PANEL_PLAN["steps"][1]), 1, holds=None), "clamp the end at x = 0", "skin-panel-surface",
-     ["step 1: a support is clamped or pinned, and this one names neither"]),
+     ["step 1: a support is clamped, pinned or simply supported, and this one names none of them"]),
     ("a support on no edge", with_args(plan(PANEL_PLAN["steps"][1]), 1, edges=None), "clamp the end at x = 0", "skin-panel-surface",
      ["step 1: a support names the edge groups it goes on"]),
     ("a force with no unit", with_args(plan(PANEL_PLAN["steps"][2]), 1, unit=None), "pull the end at x = 200 with 2 kN", "skin-panel-surface",
@@ -1296,6 +1302,32 @@ def test_every_reason_a_plan_is_refused(what, raw, sentence, name, reasons):
     else:
         assert all(reason.startswith("step ") or reason.startswith("the sentence asks") or reason.startswith("the plan")
                    for reason in out.reasons), out.reasons
+
+
+def test_a_simple_support_is_its_own_hold_never_a_pin():
+    out = checked(plan(step("hold", "simply support the end at x = 0", edges=["end-x-low"], holds="simply supported")),
+                  "simply support the end at x = 0")
+    assert out.ok, out.reasons
+    assert out.steps[0]["line"].startswith("Simply support the end at x = 0")
+    assert out.steps[0]["change"]["holds"] == "simply supported"
+    setup, _ = pp.change_part_setup(empty(), pp.changes_of(out.steps))
+    assert setup["supports"] == [{"id": "S1", "on": out.steps[0]["change"]["on"], "holds": "simply supported"}]
+
+
+def test_a_sine_pressure_is_set_only_as_the_sentence_says_and_its_line_says_how_it_falls():
+    sentence = "press W1 with 2 kPa at its middle, varying as sin(pi x/a) sin(pi y/b), on side A"
+    out = checked(plan(step("pressure", sentence, walls=["W1"], value="2", unit="kPa", side="side_a", distribution="sine")), sentence)
+    assert out.ok, out.reasons
+    assert out.steps[0]["line"].startswith("A pressure of 2 kPa at the middle of ")
+    assert ", falling as a double half-sine to nothing on its sides, pushing on its side A" in out.steps[0]["line"]
+    assert out.steps[0]["change"]["distribution"] == "sine"
+    setup, _ = pp.change_part_setup(empty(), pp.changes_of(out.steps))
+    assert setup["loads"] == [{"id": "L1", "is": "pressure", "on": ["W1"], "pressure_kPa": 2.0, "pushes_on": "side_a", "distribution": "sine"}]
+    uniform = checked(plan(step("pressure", "press W1 with 2 kPa on side A", walls=["W1"], value="2", unit="kPa", side="side_a")),
+                      "press W1 with 2 kPa on side A")
+    assert uniform.ok and "distribution" not in uniform.steps[0]["change"], "a uniform pressure's change is as it was"
+    assert ", pushing on its side A" in uniform.steps[0]["line"] and "sine" not in uniform.steps[0]["line"]
+    assert pp.part_view("x", offer("skin-panel-surface", setup))["setup"]["loads"][0]["distribution"] == "sine"
 
 
 def test_the_reasons_of_the_refusals_written_by_the_planners_own_words():
@@ -1488,3 +1520,106 @@ def test_a_question_back_may_name_the_ends_on_offer_by_where_the_file_puts_them(
     question = f"Which end should be clamped: {ends[0]} or {ends[1]}?"
     out = checked(plan(question=question), "clamp one end and solve")
     assert out.ok and out.question == question and out.steps == []
+
+
+# ----------------------------------------------------------------------------------------------------------- the open-hole coupon
+
+COUPON_ASK = "Pull the panel along its length to 50 MPa and give me the stress concentration factor at the hole"
+COUPON_PLAN = plan(step("coupon", "Pull the panel along its length"), service=None,
+                   unread=[{"quote": "give me the stress concentration factor at the hole", "reason": "not_offered"}])
+
+
+def test_a_flat_panel_with_one_round_hole_at_its_middle_is_offered_as_the_open_hole_coupon_with_its_sizes():
+    """ADR-0171 amendment 6: the part map alone says it, and the model is shown the panel's sizes, never a name."""
+    panel = offer("open-hole-panel-surface").panel
+    assert panel == pp.Panel("W1", (((1.0, 0.0, 0.0), 300.0), ((0.0, 1.0, 0.0), 60.0)), 10.0)
+    assert "coupon" in pp.part_schema(offer("open-hole-panel-surface"))["properties"]["steps"]["items"]["properties"]["tool"]["enum"]
+    assert "coupon" not in pp.part_schema(offer("skin-panel-surface"))["properties"]["steps"]["items"]["properties"]["tool"]["enum"]
+    assert pp.part_view(COUPON_ASK, offer("open-hole-panel-surface"))["part"]["open_hole_coupon"] == (
+        "this panel, 300 x 60 mm with one 10 mm hole at its middle, can be worked as an open-hole tension coupon pulled along one of its sides")
+    for name in ("skin-panel-surface", "plate-two-holes", "product-wing", "t-joint", "stiffened-skin-surfaces"):  # two holes, a solid, no hole
+        assert offer(name).panel is None and "open_hole_coupon" not in pp.part_view("pull it", offer(name))["part"], name
+
+
+def _moved_hole(m: dict) -> None:
+    m["walls"][0]["holes"][0]["centre_mm"][0] += 20.0
+
+
+def _second_hole(m: dict) -> None:
+    m["walls"][0]["holes"].append({**m["walls"][0]["holes"][0], "id": "H2", "centre_mm": [60.0, 30.0, 0.0]})
+
+
+def _notched(m: dict) -> None:
+    m["walls"][0]["area_mm2"] -= 50.0  # an outline that is not the rectangle less the hole
+
+
+def _curved(m: dict) -> None:
+    m["walls"][0]["shape"] = {"is": "curved one way"}
+
+
+def _square_hole(m: dict) -> None:
+    m["walls"][0]["holes"][0]["is"] = "other"
+
+
+@pytest.mark.parametrize("change", [_moved_hole, _second_hole, _notched, _curved, _square_hole])
+def test_a_panel_whose_hole_is_off_its_middle_or_whose_outline_is_not_a_rectangle_is_not_the_coupon(change):
+    changed = part_map("open-hole-panel-surface")
+    change(changed)
+    assert pp.open_hole_panel(changed) is None
+
+
+def test_the_coupon_step_opens_the_panel_pulled_along_its_length_and_leaves_the_rest_of_the_words_to_the_coupons_assistant():
+    out = checked(COUPON_PLAN, COUPON_ASK, "open-hole-panel-surface")
+    assert out.ok and out.question is None and out.unread == [], out.reasons
+    (only,) = out.steps
+    assert (only["n"], only["role"], only["tool"], only["quote"], only["regions"]) == (1, "Setup", "coupon", "Pull the panel along its length", ["W1"])
+    assert only["line"] == ("Open the panel as an open-hole tension coupon on the FEA page: 300 mm long along the pull, 60 mm wide, with its 10 mm "
+                            "hole at the centre. The coupon's assistant reads the rest of your message there")
+    assert only["change"] == {"action": "coupon", "test": "open-hole tension", "length_mm": 300.0, "width_mm": 60.0, "hole_diameter_mm": 10.0,
+                              "says": "An open-hole tension coupon 300 mm long and 60 mm wide, with a 10 mm diameter hole at its centre, pulled "
+                                      "along its length, with no tabs and no test standard"}
+    assert pp.changes_of(out.steps) == [], "the part's setup is not changed: the coupon is worked on the FEA page"
+
+
+def test_a_pull_along_the_panels_shorter_side_makes_that_side_the_coupons_length():
+    ask = "Pull it along y and read the stress round the hole"
+    out = checked(plan(step("coupon", "Pull it along y", direction="+y"), service=None), ask, "open-hole-panel-surface")
+    assert out.ok and "60 mm long along the pull, 300 mm wide" in out.steps[0]["line"]
+
+
+@pytest.mark.parametrize(("raw", "sentence", "name", "reason"), [
+    (plan(step("coupon", "Pull it along z", direction="+z"), service=None), "Pull it along z, stress at the hole", "open-hole-panel-surface",
+     "step 1: the pull along z is not along a side of the panel"),
+    (plan(step("layup", "Lay up IM7/8552 [0/90]2s", walls=["all"], material="im7-8552", layup="[0/90]2s"), step("coupon", "pull it"),
+          service=None), "Lay up IM7/8552 [0/90]2s and pull it", "open-hole-panel-surface", "the coupon step is the plan's only step"),
+    (plan(step("coupon", "pull it"), service=None), "pull it and read the stress at the holes", "skin-panel-surface",
+     "step 1: coupon is not a tool on offer here; the tools are material, layup, hold, force, point_force, pressure, criterion, free, unload, "
+     "probe, solve, design, repair, answer"),
+    (plan(step("coupon", "pull it hard"), service=None), "pull it and read the stress at the hole", "open-hole-panel-surface",
+     "step 1: "),
+])
+def test_a_coupon_step_on_another_part_beside_other_steps_or_off_the_panels_sides_is_refused_with_its_reason(raw, sentence, name, reason):
+    out = checked(raw, sentence, name)
+    assert not out.ok and out.steps == [] and out.reasons[0].startswith(reason), out.reasons
+
+
+def test_a_material_that_writes_its_transverse_shear_moduli_states_them_and_the_line_names_only_the_rule_left():
+    """G13 and G23, when the sentence writes them (ADR-0168 amendment 3), are the material's own; the line names the out-of-plane rule
+    only for what the sentence leaves out."""
+    ask = "a ply of E1 = 138 GPa, E2 = 9.0 GPa, G12 = 5.5 GPa, G13 = 5.2 GPa, G23 = 3.2 GPa, nu12 = 0.3"
+    quantities = [{"what": "E1", "text": "E1 = 138 GPa"}, {"what": "E2", "text": "E2 = 9.0 GPa"}, {"what": "G12", "text": "G12 = 5.5 GPa"},
+                  {"what": "G13", "text": "G13 = 5.2 GPa"}, {"what": "G23", "text": "G23 = 3.2 GPa"}, {"what": "nu12", "text": "nu12 = 0.3"}]
+    out = checked(plan(step("material", ask, quantities=quantities), service=None), ask)
+    assert out.ok, out.reasons
+    stated = out.steps[0]["change"]["material"]
+    assert (stated["G13_MPa"], stated["G23_MPa"]) == (pytest.approx(5200.0), pytest.approx(3200.0))
+    assert out.steps[0]["line"].endswith("G13 = 5.2 GPa (5200 MPa), G23 = 3.2 GPa (3200 MPa); no strengths, so its plies get no strength "
+                                         "ratio. Taken as written, not checked against a library; through the thickness the solve takes "
+                                         "E3 = E2 and nu13 = nu23 = 0")
+    only = [q for q in quantities if q["what"] != "G13"]
+    out = checked(plan(step("material", ask, quantities=only), service=None), ask)
+    assert "G13_MPa" not in out.steps[0]["change"]["material"]
+    assert out.steps[0]["line"].endswith("the solve takes E3 = E2, G13 = G12 and nu13 = nu23 = 0")
+    wrong = [*only, {"what": "G13", "text": "G12 = 5.5 GPa"}]
+    out = checked(plan(step("material", ask, quantities=wrong), service=None), ask)
+    assert not out.ok and any("G13" in reason for reason in out.reasons), out.reasons

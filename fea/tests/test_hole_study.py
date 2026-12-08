@@ -14,13 +14,13 @@ import pytest
 from anisotropy_engine.library import library_material
 
 from anisotropy_fea import hole_study as hs
-from anisotropy_fea.explain import fact_sheet, result_sentences
+from anisotropy_fea.explain import fact_sheet, number, printed, result_sentences
 from anisotropy_fea.fields import hole_not_known, hole_summary, run_answer
 from anisotropy_fea.mesher import gmsh_available
 from anisotropy_fea.spec import element_estimate, parse_spec
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "tools"))
-from lekhnitskii_hole import compared, coupon_values  # noqa: E402
+from lekhnitskii_hole import compared, coupon_values, kt, pull_constants  # noqa: E402
 
 needs_gmsh = pytest.mark.skipif(gmsh_available() is None,
                                 reason="Gmsh is not available: from fea/ run `uv sync --extra mesh` (on Linux also apt install libglu1-mesa)")
@@ -32,8 +32,9 @@ SPEC = Path(__file__).parents[1] / "checks" / "open-hole-im7-8552" / "open-hole-
 LABELS = {"length": "mm", "force": "N", "stress": "MPa"}
 
 
-def summary_of(spec, folder: Path) -> dict:
-    """The run's summary on a spec, as `tools/lekhnitskii_hole.py` reads it: the deck, the solve and the fields."""
+def summary_of(spec, folder: Path, criteria: tuple[str, ...] | None = None) -> dict:
+    """The run's summary on a spec, as `tools/lekhnitskii_hole.py` reads it: the deck, the solve and the fields, by every criterion the
+    deck allows or by `criteria` (none: `()`, as a run with no criterion chosen)."""
     from anisotropy_fea.abaqus_reader import read_deck
     from anisotropy_fea.femodel import build_model
     from anisotropy_fea.fields import field_data
@@ -44,7 +45,7 @@ def summary_of(spec, folder: Path) -> dict:
 
     (folder / "deck.inp").write_text(write_abaqus(build_model(spec)), encoding="utf-8")
     deck = read_deck(folder / "deck.inp", deck_units_of(spec.units))
-    return field_data(deck, solve_deck(deck), spec.units, method=method_inputs(spec))["summary"]
+    return field_data(deck, solve_deck(deck), spec.units, criteria=criteria, method=method_inputs(spec))["summary"]
 
 
 def spec_of(values: dict, folder: Path):
@@ -129,6 +130,106 @@ def test_the_rows_the_answer_settled_on_are_written_into_the_spec_and_nothing_el
         hs.with_rows("[mesh]\nmesher = \"gmsh\"\n", {"nodes": 8, "rings": 1, "growth": 1.0})
 
 
+def test_a_widened_ring_is_written_into_the_spec_and_the_ring_as_built_is_left_as_it_was():
+    text = SPEC.read_text(encoding="utf-8")
+    written = hs.with_rows(text, {"nodes": 144, "rings": 27, "growth": 1.1104211, "ring": 4.0})
+    hole = parse_spec(written, SPEC.name).mesh.hole
+    assert (hole.circumferential, hole.radial_layers, hole.growth, hole.ring_ratio) == (144, 27, 1.1104211, 4.0)
+    assert "ring_ratio = 4.0  # the rows the answer settled on (ADR-0030 amendment 15)" in written
+    kept = hs.with_rows(text, {"nodes": 144, "rings": 27, "growth": 1.0413479, "ring": 2.0})
+    assert [line for line in kept.split("\n") if line.startswith("ring_ratio")] == [line for line in text.split("\n") if line.startswith("ring_ratio")]
+
+
+# ------------------------------------------------------------------------------------------------------------- the ring (amendment 15)
+
+def test_a_wider_ring_keeps_the_rows_and_the_first_rings_thickness_and_stays_a_row_of_elements_inside_the_plate():
+    spec = parse_spec(SPEC.read_text(encoding="utf-8"), SPEC.name)  # 36 mm wide, 6 mm hole, 50 mm tabs, 2 mm elements
+    assert hs.widest_ring(spec) == pytest.approx((18.0 - 2.0) / 3.0)
+    settled = hs.on_rows(spec, {"nodes": 144, "rings": 27, "growth": 1.0413479})
+    wide = hs.with_ring(settled, 4.0)
+    first = lambda hole: (hole.ring_ratio - 1.0) * 3.0 * (hole.growth - 1.0) / (hole.growth ** hole.radial_layers - 1.0)  # noqa: E731
+    assert (wide.mesh.hole.circumferential, wide.mesh.hole.radial_layers, wide.mesh.hole.ring_ratio) == (144, 27, 4.0)
+    assert first(wide.mesh.hole) == pytest.approx(first(settled.mesh.hole), rel=1e-6) and wide.mesh.hole.growth > settled.mesh.hole.growth
+    assert element_estimate(wide) <= element_estimate(settled)  # the ring's elements as many, the plate's beyond it fewer
+    assert hs.with_ring(settled, 2.0) is settled
+
+
+def ringed(limit: float, size: float, at_two: float, power: float = 3.0):
+    """`converging`, with an error from the ring as well: `at_two` of the answer on a ring of 2 radii, falling as (ring - 1)^-power,
+    which refining the rows does not touch."""
+    asked = []
+
+    def solve(spec):
+        hole = spec.mesh.hole
+        asked.append((hole.circumferential, hole.radial_layers, hole.ring_ratio))
+        rows = limit * (1.0 + size * (hs.size(hole.circumferential, hole.radial_layers) / hs.size(64, 12)) ** 2.0)
+        return rows * (1.0 + at_two * (hole.ring_ratio - 1.0) ** -power)
+
+    return solve, asked
+
+
+def test_an_answer_the_ring_moves_is_not_settled_on_its_rows_alone_the_study_begins_again_on_the_wider_ring():
+    """ADR-0030 amendment 15: the rows settle on a ring of 2 radii within the estimate, 1 % from the answer, since the ring's error does
+    not move with them; the settled rows on a ring of 4 move it 0.96 %, past the mark, so the study begins again on 4 radii from the
+    rows as built, settles, and a ring as wide as the plate allows (5.33 radii) moves that 0.03 %: it holds."""
+    spec = parse_spec(SPEC.read_text(encoding="utf-8"), SPEC.name)
+    solve, asked = ringed(0.44, 0.01, 0.01)
+    study = hs.settle(spec, solve)
+    assert study["settled"] and study["ring"] == {"built": 2.0, "used": 4.0} and study["rows"]["ring"] == 4.0
+    first, second = study["ring_checks"]
+    assert (first["ring"], first["wider"], first["held"]) == (2.0, 4.0, False) and first["move"] == pytest.approx(-0.0096, abs=2e-4)
+    assert (second["ring"], second["wider"], second["held"]) == (4.0, pytest.approx(16.0 / 3.0), True) and abs(second["move"]) < hs.SETTLED
+    rings = [ring for _, _, ring in asked]
+    assert rings == [2.0] * 4 + [4.0] + [4.0] * 4 + [pytest.approx(16.0 / 3.0)]  # the series, its check, the series again, its check
+    assert [(e["nodes"], e["rings"], e["ring"]) for e in study["solves"]] == [a for a in asked if a[2] in (2.0, 4.0)][:4] + [a for a in asked[5:9]]
+    assert study["series"][-1]["ring"] == 4.0 and abs(study["series"][-1]["factor"] / 0.44 - 1.0) < hs.SETTLED
+
+
+def test_the_ring_is_widened_at_most_three_times_and_an_answer_it_still_moves_is_not_known():
+    text = SPEC.read_text(encoding="utf-8").replace("width = 36.0", "width = 400.0")
+    spec = parse_spec(text, SPEC.name)
+    solve, asked = ringed(0.44, 0.01, 0.05, power=0.5)  # an error the ring sheds slowly: every check moves it past the mark
+    study = hs.settle(spec, solve)
+    assert study["applies"] and not study["settled"] and len(study["ring_checks"]) == hs.RING_CHECKS
+    assert [c["ring"] for c in study["ring_checks"]] == [2.0, 4.0, 8.0] and not any(c["held"] for c in study["ring_checks"])
+    assert study["ring"] == {"built": 2.0, "used": 8.0}
+    summary = hole_summary(study)
+    assert summary["ring"] == {"built": 2.0, "used": 8.0, "checked": 16.0, "moved": study["ring_checks"][-1]["move"], "held": False, "checks": 3}
+    assert hole_not_known({"verdict": {"fails": False}, "hole_study": summary})
+
+
+def test_a_ring_that_reaches_the_plates_side_has_nothing_beyond_it_to_check_and_a_wider_ring_past_the_limit_leaves_the_answer_not_known(monkeypatch):
+    text = SPEC.read_text(encoding="utf-8").replace("ring_ratio = 2.0", "ring_ratio = 4.0")
+    study = hs.settle(parse_spec(text, SPEC.name), ringed(0.44, 0.01, 0.0)[0])  # 4 radii: checked on the 5.33 the plate allows
+    assert study["settled"] and study["ring_checks"][0]["wider"] == pytest.approx(16.0 / 3.0) and study["ring_checks"][0]["held"]
+    narrow = parse_spec(SPEC.read_text(encoding="utf-8").replace("ring_ratio = 2.0", "ring_ratio = 5.0"), SPEC.name)
+    study = hs.settle(narrow, ringed(0.44, 0.01, 0.0)[0])  # 5 radii: the plate lets it widen by 7 %, under a quarter
+    assert study["settled"] and study["ring_checks"] == [{"ring": 5.0, "wider": None, "held": True, "why": "the ring reaches the plate's side"}]
+    assert hole_summary(study)["ring"] == {"built": 5.0, "used": 5.0, "checked": None, "moved": None, "held": True, "checks": 1}
+    # a wider ring that would pass the element limit: the answer is not checked, so it is not known
+    spec = parse_spec(SPEC.read_text(encoding="utf-8"), SPEC.name)
+    fits = hs.fits
+    monkeypatch.setattr(hs, "fits", lambda level, most: fits(level, most) and level.mesh.hole.ring_ratio <= 2.0)
+    study = hs.settle(spec, ringed(0.44, 0.01, 0.0)[0])
+    assert not study["settled"] and study["ring_checks"][0]["held"] is None and "passes 40,000 elements" in study["ring_checks"][0]["why"]
+    assert hole_not_known({"verdict": {"fails": True}, "hole_study": hole_summary(study)})  # unchecked: not known, even where a ply fails
+
+
+def test_the_explanation_says_how_the_ring_was_checked():
+    from anisotropy_fea.explain import ring_sentence
+    facts = lambda **ring: {"hole_ring_built": 2, "hole_ring": 2, "hole_ring_checked": 4, "hole_ring_moved": 0.15, "hole_ring_held": True, **ring}  # noqa: E731
+    assert ring_sentence({}) is None  # a result solved before amendment 15
+    assert ring_sentence(facts()) == "a refined ring round the hole of 4 radii, not 2, moved it 0.15 %"
+    assert ring_sentence(facts(hole_ring=4, hole_ring_checked=8, hole_ring_moved=0.087)) == (
+        "its refined ring widened from 2 to 4 hole radii, since a wider ring moved it, and one of 8 radii moved it 0.087 %")
+    assert ring_sentence(facts(hole_ring_held=False, hole_ring=8, hole_ring_checked=16, hole_ring_moved=0.7)) == (
+        "a refined ring round the hole of 16 radii, not 8, still moved it 0.7 %")
+    assert ring_sentence(facts(hole_ring_held=None, hole_ring_moved=None)) == (
+        "a refined ring round the hole of 4 radii, to check the one of 2, would pass the element limit")
+    assert ring_sentence(facts(hole_ring_checked=None, hole_ring_moved=None)) == (
+        "the refined ring round the hole reaches the plate's sides, so no wider ring could check it")
+
+
 # ------------------------------------------------------------------------------------------------------------- the series
 
 def converging(limit: float, size: float, order: float = 2.0):
@@ -149,9 +250,14 @@ def test_the_rows_are_refined_until_the_answer_settles_and_the_last_rows_are_the
     solve, asked = converging(0.44, 0.01)  # 4 % high on the rows as built, 32 nodes round the hole
     study = hs.settle(spec, solve)
     assert study["applies"] and study["settled"] and not study["at_the_limit"]
-    assert asked == [(32, 6), (48, 9), (72, 14), (112, 20)]  # as built, then 1.5 times as many each step
+    # as built, then 1.5 times as many each step; then the settled rows once more on a ring twice as wide (amendment 15), where this
+    # answer, which the ring does not move, holds
+    assert asked == [(32, 6), (48, 9), (72, 14), (112, 20), (112, 20)]
     assert study["series"] == study["solves"] and study["estimate"]["left"] < hs.SETTLED
-    assert study["rows"] == {"nodes": 112, "rings": 20, "elements": study["series"][-1]["elements"], "growth": study["series"][-1]["growth"]}
+    assert study["rows"] == {"nodes": 112, "rings": 20, "elements": study["series"][-1]["elements"], "growth": study["series"][-1]["growth"],
+                             "ring": 2.0}
+    (check,) = study["ring_checks"]
+    assert check["ring"] == 2.0 and check["wider"] == 4.0 and check["held"] and check["move"] == 0.0 and study["ring"] == {"built": 2.0, "used": 2.0}
     # the estimate is on the safe side of the error the last rows still have
     assert study["estimate"]["left"] > abs(study["series"][-1]["factor"] - 0.44) / study["series"][-1]["factor"]
     # the rule watched: each three meshes in a row against the step the next made, both covered
@@ -231,6 +337,7 @@ def test_a_cross_ply_coupon_the_default_rows_read_7_percent_strong_settles_withi
     study = hs.settle(spec)
     assert study["settled"] and study["at_the_limit"]
     assert [(e["nodes"], e["rings"]) for e in study["solves"]] == [(64, 12), (96, 18), (144, 27), (216, 40), (136, 26), (208, 39), (312, 58)]
+    assert study["ring"]["used"] == 2.0 and study["ring_checks"][0]["held"]  # on 2 mm elements a ring of 4 radii leaves it where it is
     last = study["series"][-1]
     assert last["elements"] <= hs.MOST_ELEMENTS and study["estimate"]["left"] < hs.SETTLED
     assert abs(last["factor"] - 0.43815) / 0.43815 < study["estimate"]["left"]
@@ -244,6 +351,71 @@ def test_a_cross_ply_coupon_the_default_rows_read_7_percent_strong_settles_withi
     assert ("The mesh round the hole was refined until the answer settled: 7 meshes, from 64 to 312 nodes round the hole, the error left "
             "estimated at ") in said
     assert "past the 4.219 the mesh round the hole is measured for" not in said  # the study, not the peak's bound, judges a run
+
+
+@needs_gmsh
+def test_on_elements_large_against_the_hole_the_ring_check_finds_the_error_the_rows_cannot_and_the_answer_settles_on_a_wider_ring(tmp_path):
+    """ADR-0030 amendment 15, on the tool's coupon (100 by 300 mm, 5 mm hole, axis 1 across the pull, strength along the pull only) with
+    elements of 5 mm, twice the hole's radius. On the default ring of 2 radii the rows settle at R 3.5315 within an estimated 0.48 %,
+    1.4 % above the answer on a ring of 6 radii at the largest rows the limit allows (416 nodes and 77 rings, R 3.4833, 2026-12-08): the
+    plate's elements beyond the ring read the stress there coarsely, and refining the rows does not touch them. The settled rows on a ring
+    of 4 radii move R 1.1 %, so the study begins again on 4 radii, settles, and a ring of 8 moves that 0.09 %."""
+    spec = spec_of({**coupon_values(90.0), "element_size": 5.0}, tmp_path)
+    assert spec.mesh.hole.ring_ratio == 2.0
+    study = hs.settle(spec)
+    assert study["settled"] and study["ring"] == {"built": 2.0, "used": 4.0} and study["rows"]["ring"] == 4.0
+    first, second = study["ring_checks"]
+    assert not first["held"] and first["answer"] == pytest.approx(3.53147, rel=1e-4) and first["move"] < -0.01
+    assert second["held"] and second["wider"] == 8.0 and abs(second["move"]) < hs.SETTLED
+    last = study["series"][-1]["factor"]
+    assert abs(last - 3.48331) / 3.48331 < hs.SETTLED and abs(first["answer"] - 3.48331) / 3.48331 > 0.01
+    # the run's answer on the rows and the ring it settled on, and the sentence that says how it was found
+    ring = spec.model_copy(update={"mesh": spec.mesh.model_copy(update={"hole": spec.mesh.hole.model_copy(update={"ring_ratio": 4.0})})})
+    summary = summary_of(hs.on_rows(ring, study["rows"]), tmp_path)
+    assert summary["verdict"]["factor"] == pytest.approx(last, rel=1e-9)
+    summary["hole_study"] = hole_summary(study)
+    said = " ".join(result_sentences(fact_sheet(summary, {}, "mm-N-MPa", LABELS)))
+    assert "; its refined ring widened from 2 to 4 hole radii, since a wider ring moved it, and one of 8 radii moved it 0.0" in said
+
+
+@needs_gmsh
+def test_on_the_products_own_elements_the_ring_check_holds_and_leaves_the_ring_and_the_answer_as_they_were(tmp_path):
+    """The check that must not fire (ADR-0030 amendment 15): the same coupon on the product's 2 mm elements. The series settles on 144
+    nodes and 27 rings as it did before the check; the check on 4 radii moves R 0.15 %, inside the mark, so the ring stays as built, no
+    series begins again, and the answer is the series' own, 0.31 % from the ring of 6 radii at the largest rows (R 3.4833)."""
+    spec = spec_of({**coupon_values(90.0), "element_size": 2.0}, tmp_path)
+    study = hs.settle(spec)
+    assert study["settled"] and study["ring"] == {"built": 2.0, "used": 2.0} and study["rows"]["ring"] == 2.0
+    assert [(e["nodes"], e["rings"]) for e in study["solves"]] == [(64, 12), (96, 18), (144, 27)]  # the series as before; the check is kept apart
+    (check,) = study["ring_checks"]
+    assert check["held"] and check["wider"] == 4.0 and abs(check["move"]) < hs.SETTLED
+    last = study["series"][-1]["factor"]
+    assert check["answer"] == last and abs(last - 3.48331) / 3.48331 < hs.SETTLED
+    summary = summary_of(hs.on_rows(spec, study["rows"]), tmp_path)
+    summary["hole_study"] = hole_summary(study)
+    said = " ".join(result_sentences(fact_sheet(summary, {}, "mm-N-MPa", LABELS)))
+    assert "; a refined ring round the hole of 4 radii, not 2, moved it 0.1545 %." in said  # the sheet keeps four figures
+
+
+@needs_gmsh
+def test_a_ring_that_reaches_a_narrow_strips_sides_is_not_checked_and_the_run_says_so_as_a_limit(tmp_path):
+    """A 16 mm strip with the 5 mm hole on 2 mm elements: the ringed square of 2 radii can widen only to 2.4 radii (a row of elements
+    inside each side), under a quarter more, so there is nothing beyond it to check (ADR-0030 amendment 15). The answer settles on its
+    rows, the ring is left as built, and the explanation and the QA check say that no wider ring could check it."""
+    from anisotropy_fea.qa import hole_check
+    spec = spec_of({**coupon_values(90.0), "width": 16.0, "element_size": 2.0}, tmp_path)
+    assert hs.widest_ring(spec) == pytest.approx(2.4)
+    study = hs.settle(spec)
+    assert study["settled"] and study["ring"] == {"built": 2.0, "used": 2.0}
+    assert study["ring_checks"] == [{"ring": 2.0, "wider": None, "held": True, "why": "the ring reaches the plate's side"}]
+    assert [(e["nodes"], e["rings"]) for e in study["solves"]] == [(64, 12), (96, 18), (144, 27), (216, 40)]  # no solve for a check
+    summary = summary_of(hs.on_rows(spec, study["rows"]), tmp_path)
+    summary["hole_study"] = hole_summary(study)
+    assert summary["hole_study"]["ring"] == {"built": 2.0, "used": 2.0, "checked": None, "moved": None, "held": True, "checks": 1}
+    said = " ".join(result_sentences(fact_sheet(summary, {}, "mm-N-MPa", LABELS)))
+    assert "; the refined ring round the hole reaches the plate's sides, so no wider ring could check it." in said
+    qa = hole_check(study)
+    assert qa["verdict"] == "pass" and qa["message"].endswith("Its refined ring reaches the plate's sides, so no wider ring could check it.")
 
 
 @needs_gmsh
@@ -264,6 +436,74 @@ def test_a_study_that_cannot_settle_within_its_limit_leaves_the_answer_not_known
     assert ("The mesh round the hole was refined to the finest the element limit allows, " in said
             and "and the answer did not settle (the factor on the last meshes " in said
             and "whether the laminate holds is not known from this mesh." in said)
+
+
+@needs_gmsh
+def test_with_no_criterion_the_study_settles_the_peak_stress_at_the_hole_by_the_same_rule_and_says_it_is_a_stress(tmp_path):
+    """ADR-0030 amendment 14. The cross-ply coupon above with no criterion chosen: the run has no factor, and on the rows as built its
+    stress at the hole's edge reads 6.8 % under Lekhnitskii's Kt S, as the factor read 7 % strong. The study settles the peak stress at
+    the hole instead, by the same series, estimate and mark: the same seven meshes, settled at the limit, and on the settled rows the
+    peak is within the estimate of Kt S (0.19 % under, the estimate 0.40 %, 2026-12-08). The run's fields give that peak, and its
+    sentences say what settled: a stress, not a strength."""
+    spec = spec_of({**coupon_values(0.0, CROSS_PLY), "criteria": "none"}, tmp_path)
+    assert spec.output.fpf_criteria == []
+    study = hs.settle(spec)
+    assert study["applies"] and study["on"] == "peak" and study["settled"] and study["at_the_limit"]
+    assert [(e["nodes"], e["rings"]) for e in study["solves"]] == [(64, 12), (96, 18), (144, 27), (216, 40), (136, 26), (208, 39), (312, 58)]
+    last = study["series"][-1]
+    assert isinstance(last["factor"], hs.Peak) and study["estimate"]["left"] < hs.SETTLED
+    k = kt(**pull_constants(**CROSS_PLY, angle=0.0))
+
+    def against_closed_form(summary: dict) -> float:
+        far = summary["test_method"]["force"] / summary["test_method"]["area"]  # S: the reaction over the gross section
+        return summary["hole_edge"]["value"] / (k * far) - 1.0
+
+    first = summary_of(spec, tmp_path, criteria=())
+    assert first["verdict"] is None and first["hole_edge"]["value"] == pytest.approx(study["solves"][0]["factor"], rel=1e-9)
+    assert against_closed_form(first) < -0.06  # the rows as built: read low with no word of it before this amendment
+    summary = summary_of(hs.scaled(spec, last["nodes"] / spec.mesh.hole.circumferential), tmp_path, criteria=())
+    assert summary["hole_edge"]["value"] == pytest.approx(last["factor"], rel=1e-9)
+    assert abs(against_closed_form(summary)) < study["estimate"]["left"]
+    summary["hole_study"] = hole_summary(study)
+    assert summary["hole_study"]["on"] == "peak" and not hole_not_known(summary) and run_answer(summary) is None
+    said = " ".join(result_sentences(fact_sheet(summary, {}, "mm-N-MPa", LABELS)))
+    assert said.startswith("No failure criterion was asked for, so first-ply failure is not reported. The peak stress at the hole is "
+                           f"{number(printed(last['factor']))} MPa")
+    assert ("With no failure criterion, the mesh round the hole was refined until the peak stress at the hole settled: 7 meshes, from 64 to "
+            "312 nodes round the hole, the error left estimated at ") in said and "It is a stress, not a strength." in said
+    # held to 20,000 elements it does not settle, and the sentence says the stress is not known from this mesh
+    short = hs.settle(spec, most=20_000)
+    assert short["on"] == "peak" and not short["settled"]
+    summary["hole_study"] = hole_summary(short)
+    assert hole_not_known(summary)
+    said = " ".join(result_sentences(fact_sheet(summary, {}, "mm-N-MPa", LABELS)))
+    assert "and the peak stress at the hole did not settle (on the last meshes " in said and "it is not known from this mesh" in said
+
+
+def test_the_peak_stress_at_the_hole_is_read_on_the_hole_and_not_on_the_coupons_own_sides():
+    """`fields.hole_edge_stress` reads only the free-edge points inside the outline, and the stress along the edge: at a point where the
+    edge runs along the pull, the stress along the pull."""
+    from types import SimpleNamespace
+
+    import numpy as np
+    from anisotropy_engine.laminate import Ply
+
+    from anisotropy_fea.fields import hole_edge_stress
+    from anisotropy_fea.free_edges import EdgeStates
+
+    lamina = library_material("im7-8552").lamina
+    section = SimpleNamespace(plies=[Ply(material=lamina, angle_deg=0.0, thickness_m=0.001)])
+    # a square of 1 by 1, its outline at 0 and 1, of one section of one ply along the pull
+    mesh = SimpleNamespace(xy=np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]), element_section=[0, 0, 0], sections=[section])
+    solution = SimpleNamespace(mesh=mesh)
+    strain = np.array([[0.0, 0.02, 0.0], [0.0, 0.01, 0.0], [0.0, 0.0, 0.0]])  # the first on the outline, the others inside it
+    edges = EdgeStates(element=np.array([0, 1, 2]), xy=np.array([[1.0, 0.5], [0.6, 0.5], [0.5, 0.6]]), strain=strain, curvature=None,
+                       strain_12=[], stress_12=[])
+    found = hole_edge_stress(solution, edges)
+    assert found["point"] == 1 and found["element"] == 1  # the outline's own side, stressed more, is left out
+    assert found["value"] == pytest.approx(0.01 * lamina.E2 / (1 - lamina.nu12**2 * lamina.E2 / lamina.E1), rel=1e-9)  # Q22 eps_y
+    assert hole_edge_stress(solution, EdgeStates(element=np.array([0]), xy=np.array([[0.0, 0.5]]), strain=strain[:1], curvature=None,
+                                                 strain_12=[], stress_12=[])) is None
 
 
 # ------------------------------------------------------------------------------------------------------------- the cases it was checked on
@@ -336,3 +576,39 @@ def test_thin_and_thick_plies_give_the_same_answer_on_this_membrane_coupon(tmp_p
         (tmp_path / str(ply)).mkdir()
         answers.append(hs.answer_factor(case_spec(QUASI, 5.0, tmp_path / str(ply), ply=ply)))
     assert answers == pytest.approx([CASES["[45/0/-45/90]s, 5 mm hole"][2][(64, 12)]] * 2, rel=2e-6)
+
+
+@needs_gmsh
+def test_a_coupon_that_names_no_standard_carries_the_peak_stress_at_its_hole_on_the_full_run_and_the_preview(tmp_path):
+    """ADR-0030 amendment 14 as first built read the peak stress at the hole only where the coupon named a standard (`method_inputs`
+    carries the hole's diameter only then), so a coupon typed with no standard, as the form allows, was studied on that peak and the
+    page printed none: no "Peak stress at the hole" line and no value in its sentences (found by a benchmark run, 2026-12-08). The
+    public open-hole spec names no standard; with no criterion, the full run's fields (examples/build_model.py, as run_coupon.py runs it)
+    and the preview's (tools/studio_tool.py) both carry it, the same value."""
+    import subprocess
+
+    from anisotropy_fea.femodel import build_model
+    from anisotropy_fea.quality import element_quality
+    from anisotropy_fea.spec import load_spec
+    from anisotropy_fea.test_quantities import method_inputs
+
+    text = SPEC.read_text(encoding="utf-8").replace('fpf_criteria = ["max_stress", "tsai_hill", "tsai_wu"]', "fpf_criteria = []")
+    assert "fpf_criteria = []" in text and "test_method" not in text
+    path = tmp_path / "open-hole-no-standard.toml"
+    path.write_text(text, encoding="utf-8")
+    spec = load_spec(path)
+    assert method_inputs(spec) is None and spec.output.fpf_criteria == []
+    out = tmp_path / "kernel"
+    script = Path(__file__).parents[1] / "examples" / "build_model.py"
+    done = subprocess.run([sys.executable, str(script), str(path), "--out", str(out), "--drawings", "without"], capture_output=True)
+    assert done.returncode == 0, done.stderr.decode("utf-8", errors="replace")
+    summary = json.loads((out / f"{path.stem}-fields.json").read_text(encoding="utf-8"))["summary"]
+    edge = summary["hole_edge"]
+    assert summary["verdict"] is None and "test_method" not in summary and edge["value"] > 0
+    spec_dir = Path(__file__).parents[1] / "tools"
+    sys.path.insert(0, str(spec_dir))
+    import studio_tool  # noqa: E402
+
+    model = build_model(spec)
+    data, _ = studio_tool.solved(model, element_quality(model.mesh.xy, model.mesh.corners), {})
+    assert data["summary"]["hole_edge"]["value"] == pytest.approx(edge["value"], rel=1e-9)

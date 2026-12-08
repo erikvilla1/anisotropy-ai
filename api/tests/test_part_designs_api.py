@@ -44,7 +44,7 @@ MAP = {"schema": "anisotropy.part-map.v1", "bodies": [], "walls": [{"id": "W1"},
 DESIGN = {"target_strength_ratio": 1.5, "material": "im7-8552", "dataset": None, "ply_thickness_mm": 0.18288, "most_plies": 16,
           "angles_degrees": None, "regions": ["R1"]}
 SAYS = "Designed: every region reaches the lowest strength ratio of 1.5 in the verifying solve"
-STAGES = ["check", "mesh", "solve 1", "size 1", "solve 2", "size 2", "solve 3", "size 3", "solve 4"]
+STAGES = ["check", "mesh", "solve 1", "size 1", "solve 2", "size 2", "solve 3", "size 3", "solve 4", "settle"]
 MOST_PLIES_WORDS = "The design's most_plies is a whole number from 2 to 64, the thickest stack a region may have"
 
 CHECKER = r'''
@@ -422,7 +422,7 @@ def test_a_public_panel_is_designed_as_a_job_by_the_real_tools_and_the_pages_fix
     assert status["state"] == "done", (status["problem"], status["message"])
     result = status["result"]
     assert result["schema"] == "anisotropy.part-design.v1" and result["state"] == "designed" and result["setup_check"] == "ready"
-    assert [r["chosen"]["stack"] for r in result["regions"]] == ["[45/-45/0/90/0]s"] and result["regions"][0]["meets_target"] is True
+    assert [r["chosen"]["stack"] for r in result["regions"]] == ["[45/-45/0/0/90/0]s"] and result["regions"][0]["meets_target"] is True
     assert status["stages"] == STAGES and status["stages_done"][:3] == ["check", "mesh", "solve 1"]
     running = [poll for poll in polls if poll["state"] == "running" and poll["stage"] and poll["stage"].startswith("solve")][-1]
     job = app.state.coupon_jobs.get(uuid.UUID(status["job_id"]))

@@ -127,6 +127,9 @@ test("the part goes to FEA as applied and only when the check does not refuse it
   assert.ok(refused.endsWith("."));
   const route = (text: string, shape = sized, pendingNow = false) => routeCadAsk(text, shape, { blank: false, pending: pendingNow, plates: false });
   assert.deepEqual(route("send it to FEA"), { route: "cad-section", target: "fea" });
+  // a bonded joint has no shape here: its own FEA page reads it, even beside a panel (ADR-0184 amendment 3)
+  assert.deepEqual(routeCadAsk("a carbon panel bonded to a steel strap with a stepped lap joint", null, { blank: true, pending: false, plates: true }),
+    { route: "cad-section", target: "joint" });
   assert.deepEqual(route("send it to FEA", sized, true), { route: "cad-ask", question: pending }, "a change shown: apply or put away first");
   assert.deepEqual(route("run it in fea", none), { route: "cad-refused", reason: refused });
   assert.deepEqual(route("apply", sized, true), { route: "cad-apply" }, "apply still applies the change shown");
