@@ -19,7 +19,7 @@ from sqlalchemy import text
 from anisotropy_engine.wing.analysis import analyze_wing
 from anisotropy_engine.wing.wing_file import wing_from_dict, wing_report
 
-from anisotropy_api import access, report, specialists, theory, tool_list
+from anisotropy_api import access, orchestrator, report, specialists, theory, tool_list
 from anisotropy_api.main import RUN_ID_HEADER, app
 from anisotropy_api.records import REPORT_KINDS
 
@@ -93,6 +93,17 @@ def good(record: report.Record) -> dict:
         section("limits", ["The finite element model holds the root fully clamped, so at the root itself it reads 0.221 below zero; "
                            "a real root gives a little. Three design rules of the layups are not met."]),
     ]}
+
+
+def unchecked() -> dict:
+    """A careful writer's report of the example wing with no finite element check among its project's runs."""
+    described = wing()
+    raw = good(report.wing_record(described, hand(described), None, engine_version="x"))
+    raw["sections"][1]["theory"] = TEMPLATE_THEORY[:3]
+    raw["sections"][2]["paragraphs"] = ["The lowest margin by hand is +0.061, in the 0° ply of the upper skin at the root, in case 6."]
+    raw["sections"][3].update(paragraphs=["Three design rules of the layups are not met."], rows=["rules_not_met"])
+    raw["sections"][4]["paragraphs"] = ["The hand calculation alone gives these results."]
+    return raw
 
 
 def with_paragraph(raw: dict, key: str, paragraph: str) -> dict:
@@ -327,13 +338,7 @@ def test_with_no_model_the_templates_report_is_kept_listed_and_read_as_it_was_wr
 def test_a_models_report_is_kept_with_its_calls_named_by_the_report(reports, monkeypatch):
     client = reports.client
     pid = project(client, {"wing": wing()}, kind="wing")
-    described = wing()
-    record = report.wing_record(described, hand(described), None, engine_version="x")
-    raw = good(record)
-    raw["sections"][1]["theory"] = TEMPLATE_THEORY[:3]
-    raw["sections"][2]["paragraphs"] = ["The lowest margin by hand is +0.061, in the 0° ply of the upper skin at the root, in case 6."]
-    raw["sections"][3].update(paragraphs=["Three design rules of the layups are not met."], rows=["rules_not_met"])
-    raw["sections"][4]["paragraphs"] = ["The hand calculation alone gives these results."]
+    raw = unchecked()
     model = scripted(monkeypatch, raw)
     asked = client.post(f"/v1/projects/{pid}/reports", json={"ask": "Keep it short, for the customer's manager"})
     assert asked.status_code == 200, asked.text
@@ -404,3 +409,75 @@ def test_a_report_is_its_projects_and_of_a_wing_today(reports):
     refused = client.post(f"/v1/projects/{plate}/reports", json={})
     assert refused.status_code == 422 and refused.json()["detail"] == "A report is written of a wing project today."
     assert client.post(f"/v1/projects/{pid}/reports", json={"title": "Report"}).status_code == 422
+
+
+# ------------------------------------------------------------------------------------------- the report as a request's last stage
+
+REPORT_ASK = "add two 0° plies to the skin, check it and write the report for my customer"
+
+
+def two_stages(first: str = "layup", report_first: bool = False) -> dict:
+    work = {"agents": ["layup", "fea"], "does": "Add the plies to the skin and check the wing", "words": ["add two 0° plies to the skin", "check it"],
+            "from_result": False}
+    written = {"agents": ["report"], "does": "Write the report of how the wing was analysed", "words": ["write the report for my customer"],
+               "from_result": False}
+    return {"stages": [written, work] if report_first else [work, written], "question": None}
+
+
+def test_the_report_is_a_stage_of_its_own_and_the_last():
+    kept = orchestrator.check_stages(two_stages(), REPORT_ASK, "wing")
+    assert kept.ok, kept.reasons
+    assert [(s["agents"], s["shown"], s["only_reads"], s["approval"]) for s in kept.stages][1] == (["report"], ["Report"], True, "none")
+    first = orchestrator.check_stages(two_stages(report_first=True), REPORT_ASK, "wing")
+    assert not first.ok and "stage 1 is report's, which comes last" in "; ".join(first.reasons)
+    together = two_stages()
+    together["stages"][1]["agents"] = ["report", "fea"]
+    assert "only reads, with other agents" in "; ".join(orchestrator.check_stages(together, REPORT_ASK, "wing").reasons)
+    assert "report" not in [a["name"] for a in orchestrator.offer("plate")], "a report is a wing's today"
+    assert "List it only when the sentence asks for a report" in specialists.orchestrator().instructions("stages")
+
+
+@needs_test_database
+def test_a_report_stage_writes_the_report_at_once_as_a_run_of_the_stage_and_ends_the_request(reports, monkeypatch):
+    ask = "Write the report of this wing for my customer"
+    listed = {"stages": [{"agents": ["report"], "does": "Write the report of how the wing was analysed", "words": [ask], "from_result": False}],
+              "question": None}
+    model = scripted(monkeypatch, listed, unchecked())
+    client = reports.client
+    pid = project(client, {"wing": wing()}, kind="wing")
+    body = client.post(f"/v1/projects/{pid}/requests", json={"ask": ask}).json()
+    rid = body["id"]
+    assert [(s["agents"], s["approval"], s["state"]) for s in body["stages"]] == [(["report"], "none", "planned")]
+    done = client.post(f"/v1/projects/{pid}/requests/{rid}/advance")
+    assert done.status_code == 200, done.text
+    one = done.json()["stages"][0]
+    assert (done.json()["state"], one["state"], one["plan"], done.json()["calls"]) == ("done", "done", None, 2)
+    facts = one["facts"]
+    assert (facts["tool"], facts["writer"], facts["withheld"], facts["title"]) == ("write_report", "anthropic", False, "Example straight wing")
+    assert facts["verdict"][0] == "Passes the 34 cases run." and "sections" not in facts, "the stage keeps which report, not its words"
+    assert json.loads(model.asked[1]["messages"][0]["content"])["asked"] == ask + ".", "the stage's words are what was asked of the report"
+    kept = client.get(f"/v1/projects/{pid}/reports/{facts['report']}")
+    assert kept.status_code == 200 and kept.json()["sections"][2]["paragraphs"] == unchecked()["sections"][2]["paragraphs"]
+    with reports.engine.connect() as connection:
+        row = connection.execute(text("SELECT trace_id, parent_id FROM agent_reports WHERE id = :id"), {"id": facts["report"]}).one()
+        run = connection.execute(text("SELECT endpoint, trace_id, parent_id FROM runs WHERE id = :id"), {"id": one["run"]}).one()
+    assert (str(row[0]), str(row[1])) == (rid, one["id"]), "the report names the request and the stage it was written for"
+    assert (run[0], str(run[1]), str(run[2])) == ("/v1/projects/{project_id}/reports", rid, one["id"]), "the report is a run of the stage"
+    assert sorted((c.feature, str(c.trace_id)) for c in calls(reports.engine)) == [("plan_stages", rid), ("write_report", rid)]
+    assert client.get(f"/v1/projects/{pid}").json()["content"]["wing"] == wing(), "nothing in the project changed"
+
+
+@needs_test_database
+def test_a_report_stage_past_the_requests_cost_cap_writes_nothing(reports, monkeypatch):
+    ask = "Write the report of this wing for my customer"
+    listed = {"stages": [{"agents": ["report"], "does": "Write the report of how the wing was analysed", "words": [ask], "from_result": False}],
+              "question": None}
+    model = scripted(monkeypatch, listed, unchecked())
+    client = reports.client
+    pid = project(client, {"wing": wing()}, kind="wing")
+    rid = client.post(f"/v1/projects/{pid}/requests", json={"ask": ask}).json()["id"]
+    with reports.engine.begin() as connection:
+        connection.execute(text("UPDATE agent_requests SET cost_cap_usd = 0.000001 WHERE id = :id"), {"id": rid})
+    capped_ = client.post(f"/v1/projects/{pid}/requests/{rid}/advance").json()
+    assert (capped_["state"], capped_["reason"]) == ("capped", orchestrator.CAPPED_COST) and len(model.asked) == 1
+    assert capped_["stages"][0]["state"] == "planned" and client.get(f"/v1/projects/{pid}/reports").json() == []

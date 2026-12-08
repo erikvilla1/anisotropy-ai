@@ -43,6 +43,10 @@ test("a stage that only read shows the engine's own words and numbers, and none 
   assert.deepEqual(factLines(at("staged").stages[0]), { found: null, more: [] });
   const none = { ...read, facts: { state: "none", reason: "No change of plies within the limits raises the lowest margin.", change: null, why: "x" } };
   assert.deepEqual(factLines(none), { found: "No change of plies within the limits raises the lowest margin.", more: [] });
+  // the Report agent's stage (ADR-0192): the report is written, and the verdict it carries as the analysis gives it, never its words
+  const written = { ...read, facts: { tool: "write_report", report: "r", title: "Example straight wing", writer: "anthropic", withheld: false,
+    verdict: ["Passes the 34 cases run.", "Lowest margin +0.061 on B-basis strengths: skin strength."] } };
+  assert.deepEqual(factLines(written), { found: "The report is written.", more: ["Passes the 34 cases run."] });
 });
 
 test("a request that ended early says why in words fit to show", () => {

@@ -134,10 +134,15 @@ const number = (v: unknown): number | null => (typeof v === "number" && Number.i
 const signed = (v: number): string => `${v < 0 ? "−" : "+"}${Math.abs(v).toFixed(3)}`;
 
 /** What a stage that only read found, in the engine's own words and numbers: the change it suggests, then why, the lowest margin before
- * and after and the mass it adds. Empty when it found nothing to show. */
+ * and after and the mass it adds; for the Report agent's stage (ADR-0192), that the report is written and the verdict it carries, as the
+ * analysis gives it. Empty when it found nothing to show. */
 export function factLines(stage: Stage): { found: string | null; more: string[] } {
   const facts = stage.facts;
   if (!facts) return { found: null, more: [] };
+  if (facts.tool === "write_report") {
+    const verdict = Array.isArray(facts.verdict) ? facts.verdict.filter(isText).map((line) => customerText(line)).filter(isText) : [];
+    return { found: "The report is written.", more: verdict.slice(0, 1) };
+  }
   const found = customerText(isText(facts.change) ? facts.change : isText(facts.reason) ? facts.reason : null);
   const more: string[] = [];
   const why = customerText(isText(facts.why) ? facts.why : null);
