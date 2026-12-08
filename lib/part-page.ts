@@ -7,7 +7,7 @@ import type { CardVerdict } from "./wing";
 import { shown, WING_MATERIALS } from "./wing";
 import { marginRgb } from "./wing-model";
 import { customerText } from "./studio-copy";
-import type { PartCheck, PartLoad, PartMap, PartResult, PartResultWall, PartSetup, PartSolve, PartWall, Plan } from "./studio-api";
+import type { PartCheck, PartLoad, PartMap, PartResult, PartResultWall, PartSetup, PartSolve, PartStanding, PartWall, Plan } from "./studio-api";
 import type { PlanAnswer } from "./plan-kinds";
 
 /** The quiet tones the walls are drawn in by role, in the order the roles first appear in the map: greys with a little colour, so the
@@ -209,6 +209,45 @@ export function coarseMesh(result: PartResult): { line: string; walls: string[] 
   return check && !check.passed ? { line: `${capital(check.says)}.`, walls: check.walls ?? [] } : null;
 }
 
+const VERDICTS = ["pass", "warn", "fail", "not run"];
+
+/** A result's standing (ADR-0186 amendment 1), or null for a result made before it or one the page cannot read. */
+export function standingOf(result: PartResult): PartStanding | null {
+  const s = result.standing as unknown;
+  if (typeof s !== "object" || s === null) return null;
+  const { trusted, checks } = s as { trusted?: unknown; checks?: unknown };
+  if (typeof trusted !== "boolean" || !Array.isArray(checks)) return null;
+  const read = checks.every((c) => typeof c === "object" && c !== null && typeof c.name === "string" && typeof c.says === "string"
+    && VERDICTS.includes(c.verdict) && Array.isArray(c.walls));
+  return read ? (s as PartStanding) : null;
+}
+
+/** The checks the results panel already says in lines of their own: the balance, the mesh at small features, the second solver. */
+const SAID_APART = new Set(["balance", "mesh at small features", "second solver"]);
+
+/** What a result's own checks say before its numbers (ADR-0186 amendment 1), in the product's words: whether it is to be trusted; each
+ * check that failed or warned, as it says it; the checks that hold, in one line; and those not run. `alerts` leaves out what the panel
+ * says in lines of its own. Null for a result with no standing. */
+export type StandingWords = { trusted: boolean; against: string[]; first: string | null; alerts: string[]; held: string | null; notChecked: string | null };
+
+export function standingWords(result: PartResult): StandingWords | null {
+  const standing = standingOf(result);
+  if (!standing) return null;
+  const against = standing.checks.filter((c) => c.verdict === "fail" || c.verdict === "warn");
+  const held = standing.checks.filter((c) => c.verdict === "pass").map((c) => c.name);
+  const notRun = standing.checks.filter((c) => c.verdict === "not run").map((c) => c.name);
+  return {
+    trusted: standing.trusted,
+    against: against.map((c) => `${capital(c.says)}.`),
+    first: against[0]?.says ?? null,
+    alerts: against.filter((c) => !SAID_APART.has(c.name)).map((c) => `${capital(c.says)}.`),
+    held: held.length ? `Checked and holding: ${listed(held)}.` : null,
+    notChecked: notRun.length ? `Not checked: ${listed(notRun)}.` : null,
+  };
+}
+
+const listed = (items: string[]): string => (items.length === 1 ? items[0] : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
+
 export function resultWords(result: PartResult, map: PartMap): ResultWords {
   const named = new Map(map.walls.map((w) => [w.id, w]));
   const d = result.displacement;
@@ -279,6 +318,13 @@ export function partVerdict(result: PartResult, map: PartMap): CardVerdict {
     return { lead: "Not known yet.", text: "Lowest strength ratio ", value: ratioText(r),
       after: `, on ${where}, but the mesh is too coarse beside a small feature to trust the stress there: the strength ratio of ${wallList(coarse.walls)} can read high.`, tone: "none" };
   }
+  // An answer its own checks do not stand behind (ADR-0186 amendment 1): below 1 a ply still fails, but 1 or more is not known to hold.
+  const standing = standingWords(result);
+  if (standing && !standing.trusted && r >= 1) {
+    const n = standing.against.length;
+    return { lead: "Not known yet.", text: "Lowest strength ratio ", value: ratioText(r),
+      after: `, on ${where}, but ${n === 1 ? "one of its own checks stands" : `${n} of its own checks stand`} against trusting it: ${standing.first}.`, tone: "none" };
+  }
   return r >= 1
     ? { lead: "Holds.", text: "Lowest strength ratio ", value: ratioText(r), after: `, on ${where}: no ply fails under the loads stated.`, tone: "holds" }
     : { lead: "A ply fails.", text: "Lowest strength ratio ", value: ratioText(r), after: `, on ${where}: below 1, a ply fails under the loads stated.`, tone: "past" };
@@ -297,16 +343,26 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
   const ratioLine = lowest ? `${where}: ${ratioText(lowest.lowest_strength_ratio)}, ply ${lowest.ply} at ${angle(lowest.angle_degrees ?? 0)}°, ${lowest.mode ?? "mode not given"}, by ${criterionWords(lowest.criterion)}.` : "";
   const more = words.walls.filter((w) => !w.lowest).map((w) => `${w.name ? `${w.id} (${w.name})` : w.id}: ${w.ratio}, ${w.ply.toLowerCase()}, ${w.mode}`);
   const coarse = words.mesh;
+  // The answer's own checks open what is said of its numbers (ADR-0186 amendment 1): what stands against it, or what holds.
+  const standing = standingWords(result);
+  const checked = standing ? (standing.trusted ? [standing.held ?? ""].filter(Boolean) : standing.against) : coarse ? [coarse.line] : [];
+  if (/\b(trust|trusted|checks?|checked|sure|reliable|confident|accurate|believe)\b/.test(q) && standing) {
+    const heading = standing.trusted ? "Yes: every check of its own that ran holds."
+      : `Not yet: ${standing.against.length === 1 ? "one of its own checks stands" : `${standing.against.length} of its own checks stand`} against it.`;
+    return { state: "done", heading, more: [...(standing.trusted ? [] : standing.against), ...[standing.held, standing.notChecked].filter((l): l is string => !!l)],
+      note: null };
+  }
   if (/\b(holds?|fails?|safe|survives?|breaks?|ok)\b/.test(q) && lowest) {
     const r = lowest.lowest_strength_ratio ?? 0;
     const heading = r < 1 ? `No: the lowest strength ratio is ${ratioText(r)}, on ${where}, below 1.`
       : coarse ? `Not known from this mesh: the lowest strength ratio is ${ratioText(r)}, on ${where}, but the strength ratio of ${wallList(coarse.walls)} can read high.`
+      : standing && !standing.trusted ? `Not known yet: the lowest strength ratio is ${ratioText(r)}, on ${where}, but its own checks do not stand behind it yet.`
       : `Yes: the lowest strength ratio is ${ratioText(r)}, on ${where}.`;
-    return { state: "done", heading, more: [...(coarse ? [coarse.line] : []), ratioLine, ...more], note: FIRST_PLY };
+    return { state: "done", heading, more: [...checked, ratioLine, ...more], note: FIRST_PLY };
   }
   if (/(strength|ratio|weak|critical|lowest|most loaded|reserve|margin)/.test(q) && lowest) {
     return { state: "done", heading: `${where} has the lowest strength ratio, ${ratioText(lowest.lowest_strength_ratio)}.`,
-      more: [...(coarse ? [coarse.line] : []), ratioLine, ...more], note: FIRST_PLY };
+      more: [...checked, ratioLine, ...more], note: FIRST_PLY };
   }
   if (/(displac|deflect|move|tip|bend|sag|twist|point)/.test(q)) {
     const largest = `The largest displacement is ${words.displacement}.`;
@@ -320,7 +376,7 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
       more: words.supports.map((s) => `${s.id} moment: ${s.moment}`).concat(words.balance.line), note: null };
   }
   return { state: "failed", heading: "This is not answered from the result yet",
-    more: ["Ask which wall has the lowest strength ratio, whether it holds, the largest displacement, how far a point read moves, or the supports' reactions."], note: null };
+    more: [`Ask which wall has the lowest strength ratio, whether it holds, the largest displacement, how far a point read moves, the supports' reactions${standing ? ", or whether its checks hold" : ""}.`], note: null };
 }
 
 /** The example part the page offers before a file is brought (ADR-0172 amendment 4): a C-channel of our own drawing, 400 mm long, a

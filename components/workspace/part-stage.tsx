@@ -4,7 +4,7 @@ import { useMemo, useRef, useState, type DragEvent } from "react";
 import { FileUp, X } from "lucide-react";
 import { STEP_ACCEPT } from "@/lib/step-file";
 import { USED_GRADIENT } from "@/lib/wing-model";
-import { EXAMPLE_PART, partVerdict, resultWords, roleTones, usedRgb, wallWords } from "@/lib/part-page";
+import { EXAMPLE_PART, partVerdict, resultWords, roleTones, standingWords, usedRgb, wallWords } from "@/lib/part-page";
 import { designAnswer, designRows, designVerdict, massWords, roundRows, stoppedWords } from "@/lib/part-design";
 import { partRepairAnswer, partRepairVerdict, repairCardRows, repairRows, siteRows, type PartRepair } from "@/lib/part-repair";
 import { NOT_THE_STRENGTH } from "@/lib/repair";
@@ -133,6 +133,7 @@ export function PartStage() {
   }, [map, result]);
   if (!map) return <DropZone />;
   const words = result ? resultWords(result, map) : null;
+  const standing = result ? standingWords(result) : null;
   const shownWall = picked ?? pointed;
   const wall = shownWall ? map.walls.find((w) => w.id === shownWall.id) : undefined;
   const said = wall ? wallWords(wall) : null;
@@ -191,6 +192,7 @@ export function PartStage() {
             <p className="cv-answer-note" data-testid="part-balance" data-passed={words.balance.passed ? "true" : "false"}>{words.balance.line}</p>
             {words.mesh ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-mesh" data-walls={words.mesh.walls.join(" ")}>{words.mesh.line}</p> : null}
             {words.second ? <p className="cv-answer-note" data-testid="part-second" data-verified={words.second.verified ? "true" : "false"}>{words.second.line}</p> : null}
+            {standing?.alerts.map((line) => <p key={line} className="cv-answer-note studio-alert" role="status" data-testid="part-standing">{line}</p>)}
             <div className="cv-answer-actions">{slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null}</div>
           </section>
         ) : (

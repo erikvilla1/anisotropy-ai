@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { readPartRead, readPartSolve, readPlanOutput, type PartMap, type PartResult, type PartSolve, type PartSetup } from "../lib/studio-api";
+import { readPartRead, readPartSolve, readPlanOutput, type PartMap, type PartResult, type PartSolve, type PartSetup, type PartStanding, type PartStandingCheck } from "../lib/studio-api";
 import { kindReports, kindViews, readyToAnswer, waitingWords } from "../lib/plan-kinds";
 import {
   coarseMesh, layupWords, MESH_CHECK, partPlanAnswer, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, secondSolver, setupRows, solvedLine, solveWords,
+  standingOf, standingWords,
   TWIN_CHECK, usedRgb, vectorShown, wallList, wallWords,
 } from "../lib/part-page";
 import { FAILS_RGB } from "../lib/wing-model";
@@ -272,4 +273,58 @@ test("a ply material the setup states is named in the layup and listed with its 
   const verdict = partVerdict(result, map);
   assert.equal(verdict.text, "No wall has a strength ratio in this result. M1 states no strengths, so its plies have no strength ratio.");
   assert.deepEqual(bannedIn(verdict.text), []);
+});
+
+// A standing as the part job writes it (fea part_standing, ADR-0186 amendment 1): each check's verdict, in the order it is said.
+const standing = (trusted: boolean, verdicts: Record<string, [string, string, string[]?]>): PartStanding => ({
+  schema: "anisotropy.part-standing.v1", trusted, opening: "...", situations: [],
+  checks: Object.entries(verdicts).map(([name, [verdict, says, walls]]) => ({ name, verdict: verdict as PartStandingCheck["verdict"], says, walls: walls ?? [] })),
+});
+const SOUND = {
+  balance: ["pass", "the supports' reactions balance the loads in force and in moment"],
+  held: ["pass", "the supports hold the part against every rigid motion"],
+  "mesh at small features": ["pass", "at 2.8 mm every hole has the elements round it"],
+  "second solver": ["not run", "the part has a hole, and its answer comes from the solver that would check it"],
+  "singular point": ["pass", "no wall's lowest strength ratio lies at a point force, the end of a held edge or a joint at an angle"],
+  linear: ["pass", "the largest displacement, 0.0483 mm on W1, is small enough for a linear answer"],
+  shell: ["pass", "every wall is at least 10 times as wide as its laminate is thick"],
+  "hand value": ["not run", "no hand value is worked for a part of any shape yet"],
+} satisfies Record<string, [string, string, string[]?]>;
+
+test("a result's own checks open what is said of it: a trusted one says what holds, one they stand against is not known yet (ADR-0186 amendment 1)", () => {
+  const map = mapOf(PANEL);
+  const before = resultOf(PANEL);
+  assert.equal(standingOf(before), null, "a result made before the standing is read as it was");
+  assert.equal(standingWords(before), null);
+  assert.equal(standingOf({ ...before, standing: { trusted: "yes", checks: [] } as unknown as PartStanding }), null, "one the page cannot read is left out");
+  const trusted: PartResult = { ...before, standing: standing(true, SOUND) };
+  const said = standingWords(trusted)!;
+  assert.deepEqual(said.against, []);
+  assert.equal(said.held, "Checked and holding: balance, held, mesh at small features, singular point, linear and shell.");
+  assert.equal(said.notChecked, "Not checked: second solver and hand value.");
+  assert.equal(partVerdict(trusted, map).lead, "Holds.");
+  const holds = partPlanAnswer("Does it hold?", trusted, map);
+  assert.equal(holds.heading, "Yes: the lowest strength ratio is 9.44, on W1 (Skin panel).");
+  assert.equal(holds.more[0], said.held, "what its checks found, before the ratio");
+  const trust = partPlanAnswer("can I trust this result?", trusted, map);
+  assert.equal(trust.heading, "Yes: every check of its own that ran holds.");
+  assert.deepEqual(trust.more, [said.held, said.notChecked]);
+
+  const sharp: PartResult = { ...before, standing: standing(false, { ...SOUND, "singular point": ["warn",
+    "W1's lowest strength ratio lies at the point force L2: a stress there can rise each time the mesh is refined, so the value may be the mesh's, not the part's", ["W1"]] }) };
+  const against = standingWords(sharp)!;
+  assert.deepEqual(against.alerts, against.against, "a check the panel says nowhere else is its own alert");
+  const verdict = partVerdict(sharp, map);
+  assert.equal(verdict.tone, "none");
+  assert.equal(`${verdict.lead} ${verdict.text}${verdict.value}${verdict.after}`,
+    "Not known yet. Lowest strength ratio 9.44, on W1 (Skin panel), but one of its own checks stands against trusting it: W1's lowest strength ratio lies at the point force L2: a stress there can rise each time the mesh is refined, so the value may be the mesh's, not the part's.");
+  assert.equal(partVerdict({ ...sharp, walls: [{ ...sharp.walls[0], lowest_strength_ratio: 0.5 }] }, map).tone, "past", "below 1 a ply fails all the same");
+  const answer = partPlanAnswer("Is it safe?", sharp, map);
+  assert.equal(answer.heading, "Not known yet: the lowest strength ratio is 9.44, on W1 (Skin panel), but its own checks do not stand behind it yet.");
+  assert.equal(answer.more[0], against.against[0], "what stands against it first");
+  assert.equal(partPlanAnswer("how sure is this answer?", sharp, map).heading, "Not yet: one of its own checks stands against it.");
+  for (const line of [verdict.after, answer.heading ?? "", ...against.against]) assert.deepEqual(bannedIn(line), [], line);
+
+  const twinDiffers: PartResult = { ...before, standing: standing(false, { ...SOUND, "second solver": ["warn", "a second solver differs on some values: treat this answer with care", ["W1"]] }) };
+  assert.deepEqual(standingWords(twinDiffers)!.alerts, [], "the second solver has its own line in the panel");
 });
