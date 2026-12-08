@@ -191,10 +191,10 @@ def test_the_planners_are_made_of_agents_by_work_and_each_tool_has_at_most_one_o
     assert set(owners["repair"].values()) == {None} and set(owners["first-draft"].values()) == {None}
     fea = specialists.agent("fea")
     assert sorted(fea.words) == ["part"], "the FEA agent's words are its part planner's; on the others it brings tools only"
-    for planner in specialists.every():
-        for name in planner.agents:
-            assert set(specialists.agent(name).tools) & {t.id for k in planner.kinds for t in tool_list.offered(planner.door, k)}, (
-                f"{name} brings {planner.name} no tool")
+    for frame in specialists.every():
+        for name in frame.agents:
+            assert set(specialists.agent(name).tools) & {t.id for k in frame.kinds for t in tool_list.offered(frame.door, k)}, (
+                f"{name} brings {frame.name} no tool")
 
 
 def test_an_agents_words_are_placed_where_the_planner_names_it_and_its_version_follows_the_agent(folder):
