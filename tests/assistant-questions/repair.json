@@ -1669,7 +1669,7 @@
     ]
    },
    "live": {
-    "judge": "Plans one describe step that states the units as US (every value kept converted by the engine), the deepest cut 1.5 in, every step 0.5 in and the cover's overlap 0.75 in, each as written with its unit; converts nothing itself"
+    "judge": "Plans one describe step that states the units as US (the engine converts the values the repair already holds; its line says so), the deepest cut 1.5 in, every step 0.5 in and the cover's overlap 0.75 in, each as written with its unit; converts nothing itself"
    },
    "source": "the repair stated from an engineer's words, ADR-0136 amendment 2, 2026-12-04"
   },

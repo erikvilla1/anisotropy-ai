@@ -92,32 +92,34 @@ def _opened(raw: dict[str, Any], sentence: str, places: str = "", shown: Shown =
     return out, steps
 
 
-def _number(text: Any, sentence: str, what: str) -> tuple[Decimal | None, str | None]:
+def _number(text: Any, sentence: str, what: str, named: bool = False) -> tuple[Decimal | None, str | None]:
     """One number as a step copies it from the sentence: the number, or why it cannot be one (none, several, or one the sentence does not
-    write). The sign may come from the words, as a coupon's force's may."""
+    write). The sign may come from the words, as a coupon's force's may. `named`: `what` names whose value it is already ("the patch's
+    ply thickness"), so the reason does not begin "its"."""
     if text is None or not str(text).strip():
-        return None, f"it names no {what}"
+        return None, f"it names no {what}" if not named else f"{what} is given no value"
     found = numbers_written(str(text))
     if len(found) != 1:
-        return None, f"its {what} {text!r} is not one number"
+        return None, f"{what if named else f'its {what}'} {text!r} is not one number"
     stray = stray_numbers(str(text), sentence)
     if stray:
         return None, f"{', '.join(stray)} is not a number the sentence writes; a value is copied as written and the tools convert it"
     return found[0], None
 
 
-def _count(text: Any, sentence: str, what: str) -> tuple[int | None, str | None]:
+def _count(text: Any, sentence: str, what: str, named: bool = False) -> tuple[int | None, str | None]:
     """A count as the sentence writes it, in digits or in words ("two plies", "add a step"), turned into a whole number by the table."""
+    whose = what if named else f"its {what}"
     word = re.sub(r"\s+", " ", str(text or "")).strip().lower()
     if word in COUNT_WORDS:
         if re.search(rf"(?<![\w-]){re.escape(word)}(?![\w-])", _plain(sentence)):
             return COUNT_WORDS[word], None
-        return None, f"its {what} {text!r} is not written in the sentence"
-    value, reason = _number(text, sentence, what)
+        return None, f"{whose} {text!r} is not written in the sentence"
+    value, reason = _number(text, sentence, what, named)
     if reason:
         return None, reason
     if value != value.to_integral_value() or value < 1:
-        return None, f"its {what} {text!r} is not a whole number of 1 or more"
+        return None, f"{whose} {text!r} is not a whole number of 1 or more"
     return int(value), None
 
 
@@ -520,9 +522,42 @@ def _no_unit(value: Decimal, unit: str | None, sentence: str) -> str | None:
     return None
 
 
-def _described(entries: Any, sentence: str) -> tuple[RepairChange | None, list[str]]:
+def path_said(path: str) -> str:
+    """A description's path in the words the model is shown it by ("the patch's ply thickness"): a reason shown to the engineer names no
+    key (chat-answer criterion 8)."""
+    return PATH_SAID.get(path) or PATH_WORDS[path].split(",")[0].split(" (")[0].split(":")[0]
+
+
+PATH_SAID = {"units": "the repair's units", "kind": "whether the patch is flush or bonded on top", "patch.shape": "the patch's shape"}
+
+
+def held_values(repair: dict[str, Any]) -> dict[str, tuple[Decimal, str]]:
+    """Each quantity the view shows the model with its value as the repair holds it (`repair_view`'s `quantities`), by the path a
+    description states it at, with the repair's unit: the bondline 0.1 mm."""
+    system, held = _system(repair), {}
+    for table, key, kind, _ in QUANTITIES.values():
+        value = repair.get(table, {}).get(key) if isinstance(repair.get(table), dict) else None
+        if f"{table}.{key}" in STATED_PATHS and isinstance(value, (int, float)) and not isinstance(value, bool):
+            held[f"{table}.{key}"] = (Decimal(str(value)), system[kind][1])
+    return held
+
+
+def _kept(path: str, written: str, unit: str | None, held: dict[str, tuple[Decimal, str]]) -> dict[str, Any] | None:
+    """A value the sentence does not write, restated as the repair holds it and the view shows it (its value, in the repair's unit or
+    with none): it changes nothing, and a new adhesive, whose table a stated shear modulus starts afresh, keeps its bondline by it."""
+    if path not in held:
+        return None
+    found = numbers_written(written)
+    value, held_unit = held[path]
+    if len(found) != 1 or found[0] != value or (unit is not None and unit.lower() != held_unit.lower()):
+        return None
+    return {"path": path, "value": float(value), "unit": held_unit}
+
+
+def _described(entries: Any, sentence: str, held: dict[str, tuple[Decimal, str]] | None = None) -> tuple[RepairChange | None, list[str]]:
     """A description in the engine's form (`RepairChange` of `Stated` values): every path on offer, every number and count the
-    sentence's with its unit as written, every name words of the sentence, a library material one the library holds; or why not."""
+    sentence's with its unit as written, every name words of the sentence, a library material one the library holds; or why not. A
+    number the sentence does not write is taken only as the repair holds it and the view shows it (`held`, `_kept`)."""
     if not isinstance(entries, list) or not entries:
         return None, ["a description states at least one value"]
     stated, reasons = [], []
@@ -534,33 +569,39 @@ def _described(entries: Any, sentence: str) -> tuple[RepairChange | None, list[s
         if path not in STATED_PATHS:
             reasons.append(f"{path!r} is not a path a description states")
             continue
-        kind = STATED_PATHS[path]
+        kind, said = STATED_PATHS[path], path_said(path)
         if kind in ("choice", "library", "words"):
             if unit is not None:
-                reasons.append(f"{path} is stated in words, and takes no unit")
+                reasons.append(f"{said} is stated in words, and takes no unit")
             elif kind == "choice" and written not in CHOICES[path]:
-                reasons.append(f"{path} is one of {', '.join(CHOICES[path])}, not {written!r}")
+                reasons.append(f"{said} is one of {', '.join(CHOICES[path])}, not {written!r}")
             elif kind != "choice" and (not written or _squash(written) not in _squash(sentence)):
-                reasons.append(f"{path} {written!r} is not words the sentence writes")
+                reasons.append(f"{said} {written!r} is not words the sentence writes")
             elif kind == "library" and _library_id(written) is None:
                 reasons.append(f"{written} is not a material in the library; a material not in it is typed by its constants")
             else:
                 stated.append({"path": path, "text": _library_id(written) if kind == "library" else written})
             continue
         if kind == "count":
-            count, reason = _count(written, sentence, path)
+            count, reason = _count(written, sentence, said, named=True)
             if reason or unit is not None:
-                reasons.append(reason or f"{path} is a count, and takes no unit")
+                reasons.append(reason or f"{said} is a count, and takes no unit")
             else:
                 stated.append({"path": path, "value": float(count)})
             continue
-        value, reason = _number(written, sentence, path)
+        kept = _kept(path, written, unit, held or {})
+        if kept is not None:
+            stated.append(kept)
+            continue
+        value, reason = _number(written, sentence, said, named=True)
         if reason:
+            if not numbers_written(written):
+                reason += "; a value the sentence does not give is left out, or asked for in one question"
             reasons.append(reason)
             continue
         if kind in ("ratio", "angle"):
             if unit is not None and not (kind == "angle" and unit.lower() in ("°", "deg", "degree", "degrees")):
-                reasons.append(f"{path} takes no unit")
+                reasons.append(f"{said} takes no unit")
             else:
                 stated.append({"path": path, "value": float(value)})
             continue
@@ -578,11 +619,13 @@ def _described(entries: Any, sentence: str) -> tuple[RepairChange | None, list[s
         return None, [_first_error(exc)]
 
 
-def _repair_change(tool: str, args: dict[str, Any], sentence: str) -> tuple[RepairChange | None, list[str]]:
-    """A step's change in the engine's form (`RepairChange`), every number the sentence's; or why it cannot be made one."""
+def _repair_change(tool: str, args: dict[str, Any], sentence: str, held: dict[str, tuple[Decimal, str]] | None = None
+                   ) -> tuple[RepairChange | None, list[str]]:
+    """A step's change in the engine's form (`RepairChange`), every number the sentence's (a description's, or one the repair holds and
+    the view shows, `held`); or why it cannot be made one."""
     reasons = []
     if tool == "describe":
-        return _described(args.get("stated"), sentence)
+        return _described(args.get("stated"), sentence, held)
     if tool == "set":
         quantity = args.get("quantity")
         if quantity not in SET_QUANTITIES:
@@ -770,7 +813,7 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
             if sweep is not None:
                 planned.append((index, tool, sweep, quote, None))
             continue
-        change, reasons = _repair_change(tool, args, own)
+        change, reasons = _repair_change(tool, args, own, held_values(repair))
         for reason in reasons:
             refuse(reason)
         if change is not None:
