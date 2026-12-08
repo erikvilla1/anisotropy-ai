@@ -425,18 +425,20 @@
       "style": "loose",
       "page": "part",
       "route": "plan",
-      "part": "product-wing",
-      "setup": "product-wing",
+      "part": "skin-panel-surface",
+      "setup": "skin-panel-stresses",
       "solved": true,
       "answer": {
         "kind": "answer",
+        "heading": "188.5 MPa along the fibres, in tension, on W1",
         "says": [
-          "MPa",
-          "ply"
+          "ply 1 (0°)",
+          "at the edge of hole H2",
+          "In-plane shear: −11.87 MPa",
+          "Across the fibres, in tension: 10.55 MPa"
         ],
         "marks": true
-      },
-      "gap": "1: not answered: a part's result holds no ply stress but at the points read (needs each wall's largest ply stresses stored); it names where a ply's stress is nearest its strength instead"
+      }
     },
     {
       "ask": "what is the margin and what load fails it?",
@@ -445,18 +447,79 @@
       "page": "part",
       "route": "plan",
       "part": "product-wing",
-      "setup": "product-wing",
+      "setup": "product-wing-stresses",
       "solved": true,
       "answer": {
         "kind": "answer",
-        "heading": "First ply failure at 16.9 × every applied load",
+        "heading": "Not known: first ply fails at the joint where W2 meets W3",
         "says": [
-          "No margin of safety is worked out here",
-          "7,153 N"
+          "This mesh gives 8.625 kPa on L1, 17.3 × the load stated",
+          "grows as the mesh is refined",
+          "No margin of safety is worked out here"
+        ],
+        "marks": true
+      }
+    },
+    {
+      "ask": "wher is the largest stress on the wing",
+      "kind": "which",
+      "style": "typo",
+      "page": "part",
+      "route": "plan",
+      "part": "product-wing",
+      "setup": "product-wing-stresses",
+      "solved": true,
+      "answer": {
+        "kind": "answer",
+        "heading": "At the joint where W1 meets W5: not known from this model",
+        "says": [
+          "The largest fibre stress lies there. This mesh gives 81 MPa in compression",
+          "grows as the mesh is refined",
+          "Read a probe a short distance off"
         ],
         "marks": true
       },
-      "gap": "1: the load it fails at is said as 16.9 times every applied load, not in newtons: the result holds no load at failure yet"
+      "source": "the four core questions, read from each wall's largest ply stresses and the loads at first ply failure (ADR-0198 amendment 3), 2026-12-08"
+    },
+    {
+      "ask": "at what load does the first ply fail?",
+      "kind": "value",
+      "style": "plain",
+      "page": "part",
+      "route": "plan",
+      "part": "skin-panel-surface",
+      "setup": "skin-panel-stresses",
+      "solved": true,
+      "answer": {
+        "kind": "answer",
+        "heading": "First ply failure at (12,140, 0, 0) N on L1",
+        "says": [
+          "6.07 × the load stated",
+          "ply 2 (90°)",
+          "at the edge of hole H2"
+        ],
+        "marks": true
+      },
+      "source": "the four core questions, read from each wall's largest ply stresses and the loads at first ply failure (ADR-0198 amendment 3), 2026-12-08"
+    },
+    {
+      "ask": "what are the stresses where it fails first?",
+      "kind": "value",
+      "style": "plain",
+      "page": "part",
+      "route": "plan",
+      "part": "skin-panel-surface",
+      "setup": "skin-panel-stresses",
+      "solved": true,
+      "answer": {
+        "kind": "answer",
+        "heading": "W1 (Skin panel) fails first: ply 2 (90°)",
+        "says": [
+          "−2.95 MPa along the fibres, 10.55 MPa across them and 0.9565 MPa in-plane shear"
+        ],
+        "marks": true
+      },
+      "source": "the four core questions, read from each wall's largest ply stresses and the loads at first ply failure (ADR-0198 amendment 3), 2026-12-08"
     },
     {
       "ask": "does the part hold?",

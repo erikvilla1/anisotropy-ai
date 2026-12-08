@@ -17,6 +17,7 @@ const planner = (name: string) => JSON.parse(readFileSync(`tests/fixtures/planne
 const REFERENCES: Record<string, unknown> = JSON.parse(readFileSync("tests/fixtures/part-page/part-references.json", "utf8")).answers;
 const WING = recorded("product-wing");
 const PANEL = recorded("skin-panel-surface");
+const WING_STRESSES = recorded("product-wing-stresses");
 // any bytes do: the API is played, and the page sends the file back as it was dropped
 const FILE = Buffer.from("ISO-10303-21;\nHEADER;\nFILE_NAME('example wing');\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n");
 
@@ -208,6 +209,23 @@ test("a STEP file dropped is drawn with each wall's role; a sentence is planned,
   expect(asked.models).toEqual(["abaqus"]);
   // nothing of the solver's own checks is shown: their sentences name the tool
   await expect(page.locator("body")).not.toContainText("CalculiX");
+  expect(errors).toEqual([]);
+});
+
+test("the largest fibre stress is marked on the part apart from where it fails first, its value said not known where it lies at a joint (ADR-0172 amendment 8)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  await api(page, WING_STRESSES, [planner("part-plan-proposed")], planner("part-approve"));
+  await drop(page, "example-wing.step");
+  const model = page.getByTestId("part-model");
+  await expect(model).toHaveAttribute("data-drawn", "true");
+  await say(page, "Lay up IM7/8552 [0/90]2s on every wall, clamp the root, 0.5 kPa of lift on the lower skin, and solve");
+  await page.getByTestId("plan-approve").click();
+  await expect(page.getByTestId("plan-heading")).toHaveText("Plan done · 5 of 5 steps", { timeout: 30_000 });
+  await expect(model).toHaveAttribute("data-spot", "110.801239,1.759548,-15.455181");
+  await expect(model).toHaveAttribute("data-peak", "171.628489,1.742768,32.004101");
+  await expect(page.getByTestId("part-spot")).toHaveText("Fails first: W2, ply 4 (90°), ratio 17.3");
+  await expect(page.getByTestId("part-peak")).toHaveText("Largest fibre stress: not known here, W1, ply 3 (0°)");
   expect(errors).toEqual([]);
 });
 
