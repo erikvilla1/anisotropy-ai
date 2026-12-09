@@ -10,6 +10,7 @@ import hashlib
 import json
 import threading
 import time
+from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
@@ -89,6 +90,8 @@ class Spend:
         self.reserved = 0.0
         self.lock = threading.Lock()
         self.settled = threading.Condition(self.lock)
+        self.calls: list[dict[str, Any]] = []  # every answer's usage as it came, for the cost record (ADR-0120 amendment 3)
+        self.asker = "check_reader"  # what a call not made by the judge is for; the MCP client's run sets check_mcp
 
     def reserve(self, estimate: float, count: int) -> None:
         with self.settled:
@@ -118,6 +121,8 @@ class Spend:
                    + (usage.get("cache_creation_input_tokens") or 0) * price_in * CACHE_WRITE) / 1e6
         with self.lock:
             self.dollars += dollars * (0.5 if batch else 1.0)
+            self.calls.append({"feature": "check_judge" if model == JUDGE_MODEL else self.asker, "model": model, "usage": usage, "batch": batch,
+                               "at": datetime.now(timezone.utc).isoformat()})
 
 
 def for_sending(params: dict[str, Any]) -> dict[str, Any]:

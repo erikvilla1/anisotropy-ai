@@ -99,6 +99,26 @@ def test_a_second_run_works_for_an_owner_that_is_not_a_superuser(database):
             connection.execute(text(f"DROP ROLE IF EXISTS {owner}"))
 
 
+@needs_test_database
+def test_a_refused_second_run_prints_the_reason_and_not_the_new_password(database, monkeypatch, capsys):
+    # Seen 2026-12-09 on a throwaway database: an owner that may create roles but did not make this one may not change it, and the
+    # driver's error quoted the ALTER ROLE statement with the new password in it. The password never took effect; it is not printed.
+    owner, password = f"{ROLE}_owner", "never-printed-password"
+    with database.begin() as connection:
+        connection.execute(text(f"CREATE ROLE {owner} WITH LOGIN CREATEROLE PASSWORD 'owner-password'"))
+        connection.execute(text(f"CREATE ROLE {ROLE} WITH LOGIN"))  # made by another login, so the owner holds no ADMIN option on it
+    monkeypatch.setenv("DATABASE_URL_UNPOOLED", make_url(TEST_URL).set(username=owner, password="owner-password").render_as_string(False))
+    monkeypatch.setattr(reader_script.secrets, "token_urlsafe", lambda _: password)
+    try:
+        assert reader_script.main(["--role", ROLE]) == 2
+        printed = capsys.readouterr()
+        assert "permission denied to alter role" in printed.err
+        assert password not in printed.out + printed.err and "ALTER ROLE" not in printed.out + printed.err
+    finally:
+        with database.begin() as connection:
+            connection.execute(text(f"DROP ROLE IF EXISTS {owner}"))
+
+
 def test_a_role_name_that_is_not_a_plain_name_is_refused():
     with pytest.raises(ValueError, match="lowercase letters"):
         reader_script.grant_reader(None, "x; DROP TABLE runs")  # refused before any connection
