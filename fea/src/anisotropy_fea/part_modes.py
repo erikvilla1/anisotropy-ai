@@ -60,6 +60,7 @@ from .mesh import KernelError
 from .part_mesh_quality import mesh_quality
 from .part_shell import ELEMENT, SOLVER, our_holds, our_shell, solve_model_kept, solve_refusal, twin_not_run
 from .part_solve import (
+    bonds_answer,
     MM,
     SCHEMA,
     SOLVER_THREADS,
@@ -101,7 +102,7 @@ def solve_modes(model: PartModel, stated: Setup, part_map: dict, stage: Callable
     stage("solve")
     solving = time.perf_counter()
     try:
-        modes = natural_modes(ours.shell, inertias, list(held), stated.modes)
+        modes = natural_modes(ours.shell, inertias, list(held), stated.modes, ties=model.ties, glued=model.glued)
     except KernelError as exc:
         raise solve_refusal(exc) from exc
     seconds = time.perf_counter() - solving
@@ -132,6 +133,7 @@ def solve_modes(model: PartModel, stated: Setup, part_map: dict, stage: Callable
         "modes": out,
         "effective_mass_covered": covered,
         "walls": walls_out,
+        **bonds_answer(model),
         "supports": [{"id": support.id, "holds": support.holds, **support_named(support)} for support in stated.supports],
         "loads": [],
         "probes": [],
@@ -155,7 +157,7 @@ def solve_buckling(model: PartModel, stated: Setup, part_map: dict, stage: Calla
     solved, solution, held = solve_model_kept(model, stated, part_map, stage, began)
     solving = time.perf_counter()
     try:
-        found = buckling_modes(solution, list(held), stated.modes)
+        found = buckling_modes(solution, list(held), stated.modes, ties=model.ties, glued=model.glued)
     except KernelError as exc:
         raise solve_refusal(exc) from exc
     shell = solution.shell

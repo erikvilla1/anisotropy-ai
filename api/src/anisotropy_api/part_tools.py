@@ -104,7 +104,16 @@ SETUP = {"type": "object", "description": (
     "with \"modes\": 1 to 20 (6 when left out) only when the engineer asks for natural frequencies, mode shapes, resonance or "
     "vibration (then \"loads\": [] and no probes, paths or moving supports; it needs every ply's density), \"analysis\": "
     "\"buckling\" with \"modes\": 1 to 20 (4 when left out) only when the engineer asks whether or at what load the part "
-    "buckles (the loads as for a static solve; shells only), and "
+    "buckles (the loads as for a static solve; shells only), \"analysis\": \"progressive\" only when the engineer asks "
+    "what load the part finally carries, its ultimate load, or how its plies fail one after another past the first (the loads as "
+    "for a static solve, at least one; shells only; every ply's strengths; no moving supports), \"connections\": [{\"id\": \"J1\", \"is\": \"bonded\", \"walls\": "
+    "[the wall bonded to, the wall bonded on it], \"name\": optional, \"adhesive\": optional {\"thickness_mm\", "
+    "\"shear_modulus_mpa\", \"poisson_ratio\", \"name\", \"shear_strength_mpa\", \"peel_strength_mpa\"}}] only when the map draws two "
+    "flat, parallel walls one over the other, each at its mid-surface half their layups' thicknesses apart (and the adhesive's "
+    "thickness), and the engineer says they are bonded (a doubler on a skin, a patch over a hole, a flange laid on a skin): the wall "
+    "bonded on moves with the one under it where it lies over it, rigidly or through the adhesive layer stated (its values as the "
+    "engineer or the adhesive's data sheet gives them; ask for them when the engineer wants the adhesive's stresses), so no support "
+    "holds it, and "
     "\"criterion\": max_stress, max_strain, "
     "tsai_hill or tsai_wu only when the engineer names one (maximum stress without it), with \"f12_star\": Tsai-Wu's interaction term, "
     "a number strictly between -1 and 1, only with tsai_wu and as the engineer states it (ask for it when they do not)}. Every wall is in one region; a setup that "
@@ -161,7 +170,10 @@ TOOLS: tuple[PartTool, ...] = (
               "fibres and in shear), its other low places and how much of its area is highly stressed, each wall's largest ply "
               "stresses (tension and compression along and across the fibres, and in-plane shear, each with its ply and place, and "
               "value_known false where it lies at a point force, a held edge's end or a joint, a singular point), the loads at first "
-              "ply failure (every load times the lowest strength ratio), and the supports' reactions; a setup solved as solid layers adds, at each probe, the shear and peel between "
+              "ply failure (every load times the lowest strength ratio), the supports' reactions, and each bond of a setup's connections "
+              "(the area bonded, its nodes tied and left free, and that the stress where a rigid bond ends is a singular point; through an "
+              "adhesive, the layer's largest shear, peel and press with their places, whether the elements there are fine enough to "
+              "hold each peak and the size that would, and with its strengths stated the factor on the loads that brings it to one); a setup solved as solid layers adds, at each probe, the shear and peel between "
               "every two plies, and for each wall its largest stresses between plies, beside a support, a load or a free edge (a "
               "singular point) and away from them; a setup with \"analysis\": \"frequencies\" answers instead the lowest natural "
               "frequencies with the supports held and no load, each mode's frequency in Hz, where it moves most (across the wall or in "
@@ -169,7 +181,10 @@ TOOLS: tuple[PartTool, ...] = (
               "way excites in it), and how much of the mass the modes found cover; a setup with \"analysis\": \"buckling\" answers "
               "the static answer and, beside it, the lowest factors that the loads times each would buckle the part at (a linear "
               "buckling factor, an upper bound for a real part), each with where it moves most, and the lowest factor of the loads "
-              "reversed where one was found.",
+              "reversed where one was found; a setup with \"analysis\": \"progressive\" answers the static answer and, beside it, "
+              "the loads raised until the part can carry no more, each failed ply discounted where it failed: the factor on the loads at "
+              "the first ply failure (Hashin's) and at the ultimate load, why it stopped, and each failure in order with its factor, "
+              "wall, ply, angle, mode (fibre or matrix, tension or compression), place and whether it spread at a constant load.",
         kind="starts_run", service="static_check", method="POST", route="/v1/part-solves",
         input=_input(part_id=PART, setup=SETUP),
         body={"file_base64": {"held": "file", "by": "part_id"}, "part_map": {"held": "map", "by": "part_id"}, "setup": {"from": "setup"}},
