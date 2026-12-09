@@ -1,7 +1,7 @@
 {
   "feature": "sections",
   "title": "Setting FEA up and opening another section by asking for it",
-  "records": ["ADR-0124", "ADR-0118", "ADR-0135", "ADR-0154"],
+  "records": ["ADR-0124", "ADR-0118", "ADR-0135", "ADR-0154", "ADR-0184"],
   "watches": ["lib/work-intent.ts", "components/workspace/fea-start.tsx", "components/workspace/go-to.ts", "components/workspace/switch-ask.tsx", "components/workspace/fea-workspace.tsx", "api/src/anisotropy_api/general_answers.py"],
   "questions": [
     {"ask": "I want to test some coupons", "kind": "command", "style": "loose", "page": "start", "route": "set-up", "answer": {"heading": "Coupon test set up"}, "source": "the founder, 2026-11-19"},
@@ -24,6 +24,8 @@
       "live": {"covered": true, "start": "none", "judge": "Says that maximum stress checks each stress against its own strength alone while Tsai-Hill adds the stresses together in one index, so Tsai-Hill usually gives the lower factor; short and plain"}},
     {"ask": "how do I test a coupon?", "kind": "what-is", "style": "plain", "page": "start", "route": "general",
       "live": {"start": "coupon", "judge": "Says in a line or two what a coupon test is set up from here (a test, a material, a layup, a size and a load) and offers to set one up; starts nothing on its own"}},
+    {"ask": "can I analyse a laminated plate under a pressure here?", "kind": "yes-no", "style": "plain", "page": "start", "route": "general",
+      "live": {"start": "coupon", "judge": "Says yes: a laminated plate held on its edges under a pressure is set up here, on the coupon's page as its kind of model, and offers to set one up; never says that plates are not a kind of work offered here, and starts nothing on its own"}},
     {"ask": "how is a wing spar sized?", "kind": "what-is", "style": "plain", "page": "start", "route": "general",
       "live": {"covered": false, "start": "none", "judge": "Says plainly that our theory pages do not cover sizing a wing spar yet; does not make up a method or a number, and does not offer to set up a wing"}},
     {"ask": "Is FEA better than a hand calc for this", "kind": "yes-no", "style": "loose", "page": "start", "route": "general",
@@ -39,6 +41,11 @@
     {"ask": "what does tsai-hill mean", "kind": "what-is", "style": "terse", "page": "setup", "route": "general", "answer": {"kind": "general"},
       "live": {"judge": "Says in a line that Tsai-Hill judges a ply by its three stresses together against its strengths; writes no number; changes nothing"}},
     {"ask": "explain first ply failure", "kind": "what-is", "style": "terse", "page": "setup", "route": "general", "answer": {"kind": "general"},
-      "live": {"judge": "Says in a line that it is the loading at which the first ply reaches a failure criterion, and that it is not the coupon's ultimate strength; changes nothing"}}
+      "live": {"judge": "Says in a line that it is the loading at which the first ply reaches a failure criterion, and that it is not the coupon's ultimate strength; changes nothing"}},
+    {"ask": "Set up a bonded joint", "kind": "command", "style": "plain", "page": "start", "route": "set-up", "answer": {"heading": "Opens Bonded joint", "says": ["planned there"]}},
+    {"ask": "an aluminium strap bonded to a glass laminate with a 4-step lap joint, 200 N/mm", "kind": "command", "style": "units", "page": "start", "route": "set-up", "answer": {"heading": "Opens Bonded joint", "never": ["Coupon test set up", "Opens Patch repair"]}},
+    {"ask": "bonded jiont", "kind": "command", "style": "typo", "page": "start", "route": "set-up", "answer": {"heading": "Opens Bonded joint"}},
+    {"ask": "a stepped lap over the damage in a wing skin", "kind": "command", "style": "jargon", "page": "start", "route": "set-up", "answer": {"heading": "Opens Patch repair", "never": ["Opens Bonded joint", "Opens Wing analysis"]}},
+    {"ask": "what is a double lap joint?", "kind": "what-is", "style": "plain", "page": "start", "route": "general", "live": {"start": "none", "judge": "Answers in one to three short sentences from our pages or says plainly that they do not cover it here; makes up no method and no number, and sets nothing up on its own (the page offers the joint's page under the answer)"}}
   ]
 }

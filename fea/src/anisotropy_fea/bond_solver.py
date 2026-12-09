@@ -94,6 +94,62 @@ class BondLaw:
         return np.where(opening > 0, (1 - d) * kn * opening, kn * opening), (1 - d) * ks * slip, d
 
 
+@dataclass(frozen=True)
+class PairLaws:
+    """A law for each pair (ADR-0200): `BondLaw`'s six numbers as arrays, one value a pair, so that one model may hold a bond
+    and the plies that may part beside it, each on its own law. Made from a few laws and which of them each pair follows
+    (`of`); it answers as `BondLaw` does, pair by pair."""
+
+    peel_stiffness: np.ndarray
+    shear_stiffness: np.ndarray
+    peel_strength: np.ndarray
+    shear_strength: np.ndarray
+    peel_energy: np.ndarray
+    shear_energy: np.ndarray
+
+    @classmethod
+    def of(cls, laws, which) -> PairLaws:
+        """Each pair the law `laws[which[pair]]`."""
+        laws, which = list(laws), np.asarray(which, dtype=int)
+        if not laws or any(not isinstance(law, BondLaw) for law in laws):
+            raise BondError("A law for each pair is made from one or more bond laws")
+        if np.any(which < 0) or np.any(which >= len(laws)):
+            raise BondError("Every pair must follow one of the laws given")
+        names = ("peel_stiffness", "shear_stiffness", "peel_strength", "shear_strength", "peel_energy", "shear_energy")
+        return cls(*(np.array([getattr(law, name) for law in laws], dtype=float)[which] for name in names))
+
+    def __len__(self) -> int:
+        return len(self.peel_stiffness)
+
+    @property
+    def onset_opening(self) -> np.ndarray:
+        return self.peel_strength / self.peel_stiffness
+
+    @property
+    def onset_slip(self) -> np.ndarray:
+        return self.shear_strength / self.shear_stiffness
+
+    @property
+    def final_opening(self) -> np.ndarray:
+        return 2 * self.peel_energy / self.peel_strength
+
+    @property
+    def final_slip(self) -> np.ndarray:
+        return 2 * self.shear_energy / self.shear_strength
+
+    def index(self, opening: np.ndarray, slip: np.ndarray) -> np.ndarray:
+        """How near each undamaged pair is to onset, as `BondLaw.index`."""
+        return np.sqrt((self.peel_stiffness * np.maximum(opening, 0.0) / self.peel_strength) ** 2
+                       + (self.shear_stiffness * slip / self.shear_strength) ** 2)
+
+    def traction(self, opening: np.ndarray, slip: np.ndarray, damage: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Each pair's peel and shear stress and its damage after this state, as `BondLaw.traction`."""
+        opening, slip = np.asarray(opening, dtype=float), np.asarray(slip, dtype=float)
+        kn, ks = self.peel_stiffness, self.shear_stiffness
+        d = softening(kn, ks, self.peel_strength, self.shear_strength, self.peel_energy, self.shear_energy, opening, slip, damage)
+        return np.where(opening > 0, (1 - d) * kn * opening, kn * opening), (1 - d) * ks * slip, d
+
+
 def softening(kn, ks, peel_strength, shear_strength, peel_energy, shear_energy, opening, slip, damage) -> np.ndarray:
     """The damage of the two-line law after an opening and a slip (m), from the damage before: the law of `BondLaw`, with
     its six numbers given one by one so that each point may have its own (a ply's matrix crack, `ply_damage`)."""
@@ -154,9 +210,9 @@ def _shape_derivatives(xi: float, eta: float) -> tuple[np.ndarray, np.ndarray]:
     return dxi, deta
 
 
-def _strain_matrices(nodes: np.ndarray, elements: np.ndarray):
-    """For each of the four integration points: every element's strain matrix (m, 3, 16) and its area weight (m,). The
-    strains are along the first axis, along the second, and the engineering shear between them."""
+def _point_derivatives(nodes: np.ndarray, elements: np.ndarray):
+    """For each of the four integration points, the first axis's coordinate outer and the second's inner: every element's
+    shape functions' derivatives along the first axis and along the second (m, 8 each) and its area weight (m,)."""
     corners = nodes[elements]
     for xi in (-GAUSS, GAUSS):
         for eta in (-GAUSS, GAUSS):
@@ -165,12 +221,90 @@ def _strain_matrices(nodes: np.ndarray, elements: np.ndarray):
             det = jx[:, 0] * jy[:, 1] - jx[:, 1] * jy[:, 0]
             if np.any(det <= 0):
                 raise BondError("An element is turned inside out: its corners must run counterclockwise")
-            d1 = (jy[:, 1, None] * dxi - jx[:, 1, None] * deta) / det[:, None]
-            d2 = (-jy[:, 0, None] * dxi + jx[:, 0, None] * deta) / det[:, None]
-            b = np.zeros((len(elements), 3, 16))
-            b[:, 0, 0::2], b[:, 1, 1::2] = d1, d2
-            b[:, 2, 0::2], b[:, 2, 1::2] = d2, d1
-            yield b, det
+            yield (jy[:, 1, None] * dxi - jx[:, 1, None] * deta) / det[:, None], (-jy[:, 0, None] * dxi + jx[:, 0, None] * deta) / det[:, None], det
+
+
+def _strain_matrices(nodes: np.ndarray, elements: np.ndarray):
+    """For each of the four integration points: every element's strain matrix (m, 3, 16) and its area weight (m,). The
+    strains are along the first axis, along the second, and the engineering shear between them."""
+    for d1, d2, det in _point_derivatives(nodes, elements):
+        b = np.zeros((len(elements), 3, 16))
+        b[:, 0, 0::2], b[:, 1, 1::2] = d1, d2
+        b[:, 2, 0::2], b[:, 2, 1::2] = d2, d1
+        yield b, det
+
+
+def point_gradients(nodes: np.ndarray, elements: np.ndarray, displacement: np.ndarray) -> list[np.ndarray]:
+    """The displacement's gradient at each of the four integration points, in `_strain_matrices`' order: (m, 2, 2) each, row
+    the movement (along the first axis, the second) and column the axis it changes along."""
+    ue = displacement[_element_dofs(elements)]
+    found = []
+    for d1, d2, _ in _point_derivatives(nodes, elements):
+        gradient = np.empty((len(elements), 2, 2))
+        gradient[:, 0, 0], gradient[:, 0, 1] = np.einsum("ea,ea->e", d1, ue[:, 0::2]), np.einsum("ea,ea->e", d2, ue[:, 0::2])
+        gradient[:, 1, 0], gradient[:, 1, 1] = np.einsum("ea,ea->e", d1, ue[:, 1::2]), np.einsum("ea,ea->e", d2, ue[:, 1::2])
+        found.append(gradient)
+    return found
+
+
+def point_stresses(nodes: np.ndarray, elements: np.ndarray, stiffness: np.ndarray, displacement: np.ndarray, extra: np.ndarray | None = None) -> list[np.ndarray]:
+    """The stress at each of the four integration points, in `_strain_matrices`' order: (m, 3) each, the element's plane
+    stiffness (m, 3, 3) times its strain there, plus `extra` (m, 3), a stress every point of the element has besides (a
+    slice's width strain's)."""
+    found = []
+    for gradient in point_gradients(nodes, elements, displacement):
+        strain = np.column_stack([gradient[:, 0, 0], gradient[:, 1, 1], gradient[:, 0, 1] + gradient[:, 1, 0]])
+        stress = np.einsum("ekl,el->ek", stiffness, strain)
+        found.append(stress if extra is None else stress + extra)
+    return found
+
+
+def bondline_turn(nodes: np.ndarray, under: np.ndarray, over: np.ndarray, weight: np.ndarray, edges) -> sp.csr_matrix:
+    """Each pair's slip from the turn of its bondline, for pairs a bondline's thickness apart (ADR-0195): the adhesive's shear
+    strain is the slip over its thickness plus the slope of its movement across it, so a pair's slip is to have the thickness
+    times that slope added, or a turn of the bondline would slide its pairs, as a turn of the adhesive does not.
+
+    `edges` are the bondline's lengths, each two quadratic edges facing across it: the three nodes of its edge on the under
+    side and of its edge on the over side, each from the lower first coordinate, mid node between. A pair at one of those
+    points takes the slope there of the mean of the two edges' movements across the bondline, times its thickness, weighted
+    as its weight is (a sixth, two thirds and a sixth of the edge's length), so a pair two edges share takes the mean of both."""
+    index = {(int(a), int(b)): i for i, (a, b) in enumerate(zip(under, over))}
+    rows, cols, values = [], [], []
+    for low, high in edges:
+        low, high = np.asarray(low, dtype=int), np.asarray(high, dtype=int)
+        length = float(nodes[low[2], 0] - nodes[low[0], 0])
+        for point, (xi, share) in enumerate(((-1.0, 1 / 6), (0.0, 4 / 6), (1.0, 1 / 6))):
+            pair = index[(int(low[point]), int(high[point]))]
+            thickness = float(nodes[high[point], 1] - nodes[low[point], 1])
+            slope = np.array([xi - 0.5, -2.0 * xi, xi + 0.5]) / (length / 2)  # the quadratic edge's shape functions, d/dx
+            for side in (low, high):
+                rows += [pair] * 3
+                cols += list(2 * side + 1)
+                values += list(share * length * thickness * 0.5 * slope)
+    rows = np.asarray(rows, dtype=int)
+    return sp.coo_matrix((np.asarray(values) / np.asarray(weight, dtype=float)[rows], (rows, np.asarray(cols, dtype=int))),
+                         shape=(len(weight), 2 * len(nodes))).tocsr()
+
+
+def stress_stiffness(nodes: np.ndarray, elements: np.ndarray, stresses: list[np.ndarray]) -> sp.csr_matrix:
+    """The stiffness a stress already in the solids adds as they turn: the initial-stress (geometric) matrix of a linearised
+    large-rotation solve (ADR-0195). With S the stress at an integration point (along the first axis, along the second, the
+    shear between them: `stresses` holds four (m, 3) arrays in `_strain_matrices`' order) and G the shape functions'
+    derivatives there, each element adds, for each movement alike,
+
+        sum over its points of  G^T S G  times the area weight
+
+    A stretched solid that turns carries its stress round with it, so a strip pulled along its length resists bending by its
+    pull times its turn; a pressed one is softened the same way."""
+    ke = np.zeros((len(elements), 16, 16))
+    for (d1, d2, det), stress in zip(_point_derivatives(nodes, elements), stresses):
+        g = (d1[:, :, None] * stress[:, 0, None, None] * d1[:, None, :] + d2[:, :, None] * stress[:, 1, None, None] * d2[:, None, :]
+             + stress[:, 2, None, None] * (d1[:, :, None] * d2[:, None, :] + d2[:, :, None] * d1[:, None, :])) * det[:, None, None]
+        ke[:, 0::2, 0::2] += g
+        ke[:, 1::2, 1::2] += g
+    dofs = _element_dofs(elements)
+    size = 2 * len(nodes)
+    return sp.coo_matrix((ke.ravel(), (np.repeat(dofs, 16, axis=1).ravel(), np.tile(dofs, (1, 16)).ravel())), shape=(size, size)).tocsr()
 
 
 def _element_dofs(elements: np.ndarray) -> np.ndarray:
@@ -224,7 +358,13 @@ class BondModel:
     """Solids and a bond. `under` and `over` are the two nodes of each pair and `weight` the length of bond it stands for
     (m); the bond's normal is the second axis, from `under` to `over`. `fixed` are the degrees of freedom held at zero (2 n
     for node n along the first axis, 2 n + 1 along the second) and `unit_load` the nodal forces at a load factor of 1.
-    `damage` is each pair's at the start (1 where the bond is already gone, as along a crack)."""
+    `damage` is each pair's at the start (1 where the bond is already gone, as along a crack). `tied` are movements that stay
+    one movement (a gripped end that moves as one): the first stands for them all, and takes the sum of their loads.
+    `stiffening` is the initial-stress matrix of a stress that grows with the load factor, per unit of it
+    (`stress_stiffness`, ADR-0195): at a load factor f the solids' matrix is the stiffness plus f times it. `turn` is, for
+    pairs a bondline's thickness apart, each pair's slip that the bondline's turn gives (one row a pair, one column a
+    degree of freedom): the thickness times the slope of the bondline along the first axis, so that a pair turned without
+    straining slips nothing, as the adhesive itself does not (`bondline_turn`, ADR-0195)."""
 
     nodes: np.ndarray
     elements: np.ndarray
@@ -232,24 +372,34 @@ class BondModel:
     under: np.ndarray
     over: np.ndarray
     weight: np.ndarray
-    law: BondLaw | None
+    law: BondLaw | PairLaws | None
     fixed: np.ndarray
     unit_load: np.ndarray
     damage: np.ndarray | None = None
-    plies: object | None = None  # a `ply_damage.PlyDamage`: the solids' own damage. With it the model may have no bond
+    plies: object | None = None  # a `ply_damage.PlyDamage`: the solids' own damage. With it, or with no law, the model may have no bond
+    tied: np.ndarray | None = None
+    stiffening: sp.csr_matrix | None = None
+    turn: sp.csr_matrix | None = None
     matrix: sp.csr_matrix = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
         self.nodes, self.elements = np.asarray(self.nodes, dtype=float), np.asarray(self.elements, dtype=int)
         self.under, self.over, self.weight = np.asarray(self.under, dtype=int), np.asarray(self.over, dtype=int), np.asarray(self.weight, dtype=float)
-        if not (len(self.under) == len(self.over) == len(self.weight)) or (len(self.under) == 0 and self.plies is None):
+        if not (len(self.under) == len(self.over) == len(self.weight)) or (len(self.under) == 0 and self.plies is None and self.law is not None):
             raise BondError("A bond needs pairs of nodes, each with its weight")
         if len(self.under) and self.law is None:
             raise BondError("A bond's pairs need its law")
+        if isinstance(self.law, PairLaws) and len(self.law) != len(self.weight):
+            raise BondError("A law for each pair needs one law a pair")
         if np.any(self.weight <= 0):
             raise BondError("Every pair of a bond must stand for some length of it")
         self.fixed = np.unique(np.asarray(self.fixed, dtype=int))
+        self.tied = np.zeros(0, dtype=int) if self.tied is None else np.setdiff1d(np.asarray(self.tied, dtype=int), self.fixed)
         self.damage = np.zeros(len(self.weight)) if self.damage is None else np.asarray(self.damage, dtype=float).copy()
+        if self.turn is not None:
+            self.turn = sp.csr_matrix(self.turn)
+            if self.turn.shape != (len(self.weight), self.size):
+                raise BondError("A bond's turn needs one row a pair and one column a degree of freedom")
         self.matrix = solid_stiffness(self.nodes, self.elements, np.asarray(self.stiffness, dtype=float))
         if self.plies is not None:
             self.plies.setup(self.nodes, self.elements)
@@ -258,10 +408,45 @@ class BondModel:
     def size(self) -> int:
         return 2 * len(self.nodes)
 
+    def reduction(self) -> tuple[np.ndarray, np.ndarray, sp.csr_matrix]:
+        """The movements left to solve for: the free ones (not held, and of a tied set only the first), each degree of
+        freedom's row among them (-1 for a held one; a tied one shares the first's row), and the matrix that spreads a
+        solution of those rows to every movement."""
+        free = np.setdiff1d(np.arange(self.size), np.concatenate([self.fixed, self.tied[1:]]))
+        position = np.full(self.size, -1)
+        position[free] = np.arange(len(free))
+        if len(self.tied):
+            position[self.tied[1:]] = position[self.tied[0]]
+        moving = np.flatnonzero(position >= 0)
+        spread = sp.coo_matrix((np.ones(len(moving)), (moving, position[moving])), shape=(self.size, len(free))).tocsr()
+        return free, position, spread
+
     def jumps(self, displacement: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """Each pair's opening and slip, m."""
-        return (displacement[2 * self.over + 1] - displacement[2 * self.under + 1],
-                displacement[2 * self.over] - displacement[2 * self.under])
+        """Each pair's opening and slip, m: the slip with the bondline's turn, when the model has one."""
+        slip = displacement[2 * self.over] - displacement[2 * self.under]
+        if self.turn is not None:
+            slip = slip + self.turn @ displacement
+        return displacement[2 * self.over + 1] - displacement[2 * self.under + 1], slip
+
+    def _turned(self, slopes: dict, position: np.ndarray | None) -> sp.csr_matrix:
+        """The tangent's part from the bondline's turn: with the slip S u + T u (S the two nodes' difference, T the turn)
+        and the opening O u, the terms of T in (O, S + T)' D (O, S + T)."""
+        size = self.size
+        pairs = np.arange(len(self.weight))
+        both = np.ones(len(pairs))
+        slip = sp.csr_matrix((np.concatenate([both, -both]), (np.concatenate([pairs, pairs]), np.concatenate([2 * self.over, 2 * self.under]))),
+                             shape=(len(pairs), size))
+        opening = sp.csr_matrix((np.concatenate([both, -both]), (np.concatenate([pairs, pairs]), np.concatenate([2 * self.over + 1, 2 * self.under + 1]))),
+                                shape=(len(pairs), size))
+        turn = self.turn
+        ss, sn = sp.diags(self.weight * slopes[(0, 0)]), sp.diags(self.weight * slopes[(0, 1)])
+        ns = sp.diags(self.weight * slopes[(1, 0)])
+        extra = turn.T @ ss @ (slip + turn) + slip.T @ ss @ turn + turn.T @ sn @ opening + opening.T @ ns @ turn
+        if position is None:
+            return extra.tocsr()
+        moving = np.flatnonzero(position >= 0)
+        keep = sp.csr_matrix((np.ones(len(moving)), (moving, position[moving])), shape=(size, int(position.max()) + 1))
+        return (keep.T @ extra @ keep).tocsr()
 
     def bond_forces(self, displacement: np.ndarray, damage: np.ndarray, tangent: bool = True, position: np.ndarray | None = None):
         """The bond's forces on the nodes, its tangent stiffness (None unless asked) and the damage after this state. With
@@ -277,10 +462,12 @@ class BondModel:
         np.add.at(force, oy, self.weight * tn)
         np.add.at(force, ux, -self.weight * ts)
         np.add.at(force, uy, -self.weight * tn)
+        if self.turn is not None:
+            force += self.turn.T @ (self.weight * ts)
         if not tangent:
             return force, None, after
         # the law's slopes by a small step in the slip and in the opening, from the damage the step began with
-        h = 1e-7 * min(self.law.onset_opening, self.law.onset_slip)
+        h = 1e-7 * float(np.min(np.minimum(self.law.onset_opening, self.law.onset_slip)))
         tn_s, ts_s, _ = self.law.traction(opening, slip + h, damage)
         tn_n, ts_n, _ = self.law.traction(opening + h, slip, damage)
         slopes = {(0, 0): (ts_s - ts) / h, (0, 1): (ts_n - ts) / h, (1, 0): (tn_s - tn) / h, (1, 1): (tn_n - tn) / h}
@@ -298,7 +485,10 @@ class BondModel:
             rows, cols = position[rows], position[cols]
             inside = (rows >= 0) & (cols >= 0)
             rows, cols, values, size = rows[inside], cols[inside], values[inside], int(position.max()) + 1
-        return force, sp.coo_matrix((values, (rows, cols)), shape=(size, size)).tocsr(), after
+        matrix = sp.coo_matrix((values, (rows, cols)), shape=(size, size)).tocsr()
+        if self.turn is not None:
+            matrix = matrix + self._turned(slopes, position)
+        return force, matrix, after
 
 
 @dataclass(frozen=True)
@@ -324,6 +514,7 @@ class Path:
     ended: str
     solves: int
     cuts: int
+    onset: np.ndarray | None = None  # the displacements at the onset, for a model stiffened by its load; else the first point's scaled
 
     @property
     def loads(self) -> np.ndarray:
@@ -356,45 +547,69 @@ def follow(model: BondModel, *, first_energy: float | None = None, largest_energ
     """Follow the model's path from no load. `largest_energy` caps the energy a step may spend (J per metre of width);
     `stop(point, path_so_far)` ends the path when it returns True. `keep_every` thins the points kept (the peak load's and
     the last are always kept)."""
-    fixed = model.fixed
-    free = np.setdiff1d(np.arange(model.size), fixed)
-    unit, unit_free = model.unit_load, model.unit_load[free]
+    free, position, spread = model.reduction()
+    shrink = spread.T.tocsr()
+    unit = model.unit_load
+    unit_free = shrink @ unit
     if not np.any(unit_free):
         raise BondError("The model has no load")
-    solid_free = model.matrix[free][:, free].tocsr()
-    position = np.full(model.size, -1)
-    position[free] = np.arange(len(free))
+    solid_free = model.matrix[free][:, free].tocsr() if not len(model.tied) else (shrink @ model.matrix @ spread).tocsr()
+    turning = None if model.stiffening is None else model.stiffening.tocsr()
+    turning_free = None if turning is None else (shrink @ turning @ spread).tocsr()
     counters = {"solves": 0, "cuts": 0}
 
-    def state(displacement: np.ndarray, damage: np.ndarray):
+    def state(displacement: np.ndarray, damage: np.ndarray, load: float):
         force, bond, after = model.bond_forces(displacement, damage, position=position)
-        return (model.matrix @ displacement + force)[free], (solid_free + bond).tocsc(), after
+        internal, tangent = model.matrix @ displacement + force, solid_free + bond
+        if turning is not None:  # the solids stiffened by the stress the load leaves in them (ADR-0195)
+            internal, tangent = internal + load * (turning @ displacement), tangent + load * turning_free
+        return shrink @ internal, tangent.tocsc(), after
 
     def factored(tangent):
         counters["solves"] += 1
         return spla.splu(tangent, **FACTOR)
 
     damage = model.damage.copy()
-    u = np.zeros(model.size)
-    # The unit load's elastic answer. A whole pair is as stiff pressed as pulled, so the answer is one linear solve unless
-    # some pairs are damaged from the start (a crack's faces): those carry only when pressed, and which of them are pressed
-    # is found by solving again until it no longer changes.
-    cracked = damage > 0
-    pressed = None
-    for _ in range(25):
-        internal, tangent, _ = state(u, damage)
-        u[free] += factored(tangent).solve(unit_free - internal)
-        now = model.jumps(u)[0][cracked] < 0
-        if pressed is not None and np.array_equal(now, pressed):
-            break
-        pressed = now
-    else:
+
+    def elastic(level: float) -> np.ndarray:
+        """The unit load's elastic answer, the solids stiffened as at the load factor `level`. A whole pair is as stiff
+        pressed as pulled, so the answer is one linear solve unless some pairs are damaged from the start (a crack's
+        faces): those carry only when pressed, and which of them are pressed is found by solving again until it no longer
+        changes."""
+        u = np.zeros(model.size)
+        cracked = damage > 0
+        pressed = None
+        for _ in range(25):
+            internal, tangent, _ = state(u, damage, level)
+            u += spread @ factored(tangent).solve(unit_free - internal)
+            now = model.jumps(u)[0][cracked] < 0
+            if pressed is not None and np.array_equal(now, pressed):
+                return u
+            pressed = now
         raise BondError("The elastic answer did not settle: the damaged pairs pressed together keep changing")
-    opening, slip = model.jumps(u)
-    index = np.where(damage > 0, 0.0, model.law.index(opening, slip))
-    if not index.max() > 0:
-        raise BondError("The load does not stress the bond at all")
-    onset_load = 1.0 / float(index.max())
+
+    def nearest(u: np.ndarray) -> float:
+        opening, slip = model.jumps(u)
+        index = np.where(damage > 0, 0.0, model.law.index(opening, slip))
+        if not index.max() > 0:
+            raise BondError("The load does not stress the bond at all")
+        return float(index.max())
+
+    u = elastic(0.0 if turning is not None else 1.0)
+    onset_load = 1.0 / nearest(u)
+    onset_u = None
+    if turning is not None:  # stiffened, the answer does not grow with the load: the onset is found by solving again at it
+        for _ in range(30):
+            u = elastic(onset_load)
+            now = 1.0 / nearest(u)
+            settled = abs(now - onset_load) <= 1e-9 * abs(onset_load)
+            onset_load = now
+            if settled:
+                break
+        else:
+            raise BondError("The load at which the bond first reaches its onset did not settle")
+        onset_u = onset_load * u
+        u = elastic(0.98 * onset_load)
     load = 0.98 * onset_load
     u = load * u
     stored = 0.5 * load * float(unit @ u)
@@ -424,7 +639,7 @@ def follow(model: BondModel, *, first_energy: float | None = None, largest_energ
             trial, trial_load = u0 * (1 + load_step / load0), load0 + load_step
         converged, used = False, 0
         for iteration in range(iterations):
-            internal, tangent, after = state(trial, damage)
+            internal, tangent, after = state(trial, damage, trial_load)
             residual = trial_load * unit_free - internal
             gap = 0.0 if not by_energy else 0.5 * (load0 * float(unit @ (trial - u0)) - (trial_load - load0) * float(unit @ u0)) - energy
             if np.linalg.norm(residual) <= tolerance * np.linalg.norm(model.matrix @ trial) and abs(gap) <= 1e-4 * energy:
@@ -435,13 +650,14 @@ def follow(model: BondModel, *, first_energy: float | None = None, largest_energ
             factor = factored(tangent)
             correction = factor.solve(residual)
             if by_energy:
-                unit_answer = factor.solve(unit_free)
+                # the residual's change with the load factor: the load itself, less the stiffening's share of the forces
+                unit_answer = factor.solve(unit_free if turning is None else unit_free - shrink @ (turning @ trial))
                 slope = 0.5 * load0 * unit_free
                 change = -(gap + slope @ correction) / (slope @ unit_answer - 0.5 * float(unit @ u0))
-                trial[free] += correction + change * unit_answer
+                trial += spread @ (correction + change * unit_answer)
                 trial_load += change
             else:
-                trial[free] += correction
+                trial += spread @ correction
         if not converged:
             counters["cuts"] += 1
             if by_energy:
@@ -489,4 +705,4 @@ def follow(model: BondModel, *, first_energy: float | None = None, largest_energ
     if keep_every > 1:
         peak = max(range(len(points)), key=lambda k: points[k].load)
         points = [point for k, point in enumerate(points) if k % keep_every == 0 or k in (peak, len(points) - 1)]
-    return Path(onset_load, tuple(points), ended, counters["solves"], counters["cuts"])
+    return Path(onset_load, tuple(points), ended, counters["solves"], counters["cuts"], onset_u)

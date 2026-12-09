@@ -15,8 +15,8 @@ const TOUCHED = "#93c5fd"; // what the plan approved touches: the wing's picked 
 const POINTED = "#ffffff";
 const RING = "#f4f4f5"; // a repair's site (ADR-0172 amendment 3): drawn over the walls, so a site on a hidden side still shows
 const RING_SEGMENTS = 96;
-const SPOT = "#f5a524"; // where it fails first (ADR-0172 amendment 7): the wing's amber of its lowest margin
-const PEAK = "#7cb7ff"; // where the largest fibre stress is (ADR-0172 amendment 8), apart from where it fails first
+const SPOT = "#f5a524"; // where it fails first (ADR-0172 amendment 8): the wing's amber of its lowest margin
+const PEAK = "#7cb7ff"; // where the largest fibre stress is (ADR-0172 amendment 9), apart from where it fails first
 
 type Pointer = { x: number; y: number };
 
@@ -98,7 +98,7 @@ export function PartModel3D({ drawing, colours, touched, pointed, picked, ring =
   ring?: PartRing | null;
   /** where it fails first, once solved: the point in the part's millimetres and its words */
   spot?: { at: [number, number, number]; words: string } | null;
-  /** where the largest fibre stress is, once solved with it: its point and words (ADR-0172 amendment 8) */
+  /** where the largest fibre stress is, once solved with it: its point and words (ADR-0172 amendment 9) */
   peak?: { at: [number, number, number]; words: string } | null;
   onPoint: (id: string | null, pointer: Pointer | null) => void;
   onPick: (id: string | null, pointer: Pointer | null) => void;

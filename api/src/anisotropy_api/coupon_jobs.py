@@ -107,7 +107,8 @@ REPAIR_PLIES = "repair_plies"  # the kind of a repair carried until its plies an
 REPAIR_DESCRIPTION = "repair.json"  # the repair as that run's tool reads it, in the job's folder
 # What the ply run is given as a job: less time than the queue's per-job limit (12 minutes, worker/solver-queue.ts), so a run that
 # needs more answers with what it found by then and is not stopped from outside; and the most elements a slice may have.
-REPAIR_PLIES_OPTIONS = ["--seconds", "540", "--most", "40000"]
+# the panel without its repair is carried too, first, so the repair's load is given as a share of it (ADR-0141 amendment 3); the two share the time
+REPAIR_PLIES_OPTIONS = ["--seconds", "540", "--most", "40000", "--unrepaired"]
 PART_SOLVE = "part_solve"  # the kind of a part's solve (ADR-0170)
 PART_INPUT = "input"  # the folder of a part's solve that holds what it solves, removed as the run ends
 PART_STEP = "part.step"  # the STEP file as the solve's tool reads it: never the name the file was sent with, which is not asked for

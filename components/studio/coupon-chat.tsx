@@ -15,7 +15,7 @@ import { isConditionOrLoad, termLines, type FeaTerm, type TermQuestion } from "@
 import { appliedOf } from "@/lib/applied";
 import { workingFor, workingOf, type FoundWorking } from "@/lib/result-working";
 import dynamic from "next/dynamic";
-import { couponOffer, couponRowsFrom, plateLines, proposalLabel, plateOffer, plateWith, unreadLines } from "@/lib/proposals";
+import { alreadySet, couponOffer, couponRowsFrom, plateLater, plateLines, proposalLabel, proposalNote, plateOffer, plateWith, unreadLines } from "@/lib/proposals";
 import { plateValues, regionsHere, type PlateLists } from "@/lib/studio-plate";
 import { ownWords, plateFromCoupon, readPlateEdit } from "@/lib/plate-edits";
 import { followedAnswer, type FollowedAsk } from "@/lib/followed-ask";
@@ -25,7 +25,7 @@ import { ProposalCard, SuggestionCard, UnreadList, type ProposalLine, type Sugge
 import { asksSuggestion, NO_RESULT_YET, suggestionLines, suggestionOnApply, type Suggestion } from "@/lib/result-suggestion";
 import { CheckIssues } from "./check-fix";
 import {
-  blankForm, buildValues, exampleForm, fieldByLabel, followedRow, formFromValues, libraryOptions, mergeRows, OPEN_HOLE_TEST, PLATE_TEST, UNIT_SYSTEMS, unitLabels, unitsOf, unitWords, type StudioForm,
+  asPlate, blankForm, buildValues, exampleForm, fieldByLabel, followedRow, formFromValues, libraryOptions, mergeRows, OPEN_HOLE_TEST, PLATE_TEST, UNIT_SYSTEMS, unitLabels, unitsOf, unitWords, withTest, type StudioForm,
 } from "@/lib/studio-form";
 import {
   applyMessage, COMMON_MATERIALS, couponLines, isBending, unitsNamed, labelOf, libraryConstants, LAYUP_CHOICES, layupNotation, layupRows, libraryThickness, LOAD_CHIPS,
@@ -39,7 +39,7 @@ import type { ModelProgram } from "@/lib/studio-api";
 import { ModelFileButtons } from "./model-download";
 import { printed } from "@/lib/studio-colors";
 import { placeShown, type PlaceShown } from "@/lib/place-answer";
-import { answerStat, criterionMeasure, CRITERION_NAMES, modeWords, outsideWhere } from "@/lib/studio-answer";
+import { answerStat, criterionMeasure, holeEdgeStat, CRITERION_NAMES, modeWords, outsideWhere } from "@/lib/studio-answer";
 import { panel, panelOfKey, panelOfStep, panelToFix, type PanelId } from "@/lib/workspace-panels";
 import { tab, TAB_OF_STEP, tabOfKey, tabToFix, type TabId } from "@/lib/model-tree";
 import { revealPanel, showPanel } from "@/components/workspace/panels/step-panel";
@@ -53,7 +53,7 @@ import { runWhen } from "@/lib/run-history";
 import { TOW_TEST } from "@/lib/studio-tow";
 import { ENABLED, hiddenReason, isTestEnabled, isUnsymmetricLayup, understoodWithout, withoutHidden } from "@/lib/enabled-tests";
 import { tensionReady, valuesInUse, workspaceValues } from "@/lib/tension-screen";
-import { ANALYSIS_UNAVAILABLE, checkLineOf, checkText, customerText, importProblemWords, runHeadline, runProblem, setWords, stepOfStage, thickShellLine, verificationOf, firstMeshOf, previewNote, previewSentence } from "@/lib/studio-copy";
+import { ANALYSIS_UNAVAILABLE, checkShownOf, checkText, customerText, importProblemWords, runHeadline, runProblem, setWords, stepOfStage, thickShellLine, verificationOf, firstMeshOf, previewNote, previewSentence } from "@/lib/studio-copy";
 
 const RUN_BY_KEY = "anisotropy.studio.run_by";
 
@@ -71,7 +71,7 @@ type Entry = { stage?: boolean } & (
   | { id: number; role: "assistant"; kind: "check"; answer: CheckAnswer; asked?: boolean }
   | { id: number; role: "assistant"; kind: "job"; job: string }
   | { id: number; role: "assistant"; kind: "result"; job: string }
-  | { id: number; role: "assistant"; kind: "proposal"; answer: ProposalAnswer; suggest?: boolean; asked?: string | null } // suggest: the message also asked for a change to try; asked: its ask of the result
+  | { id: number; role: "assistant"; kind: "proposal"; answer: ProposalAnswer; suggest?: boolean; asked?: string | null; said?: string } // suggest: the message also asked for a change to try; asked: its ask of the result; said: the message read
   // a value read from the results on the page (ADR-0099): the answer as read, the fields it was read from, and whether they were a preview
   | { id: number; role: "assistant"; kind: "values"; answer: ResultValues; from: Fields; preview: boolean; verdict?: string | null }
   // where a quantity is largest in those results (ADR-0100): stored values picked out, by the page's patterns or a model's reading
@@ -104,7 +104,7 @@ type NewEntry = Without<Entry>;
 /** What another page handed over: a message typed on the home page, the start screen or another section (session storage, or ?prompt=
  * when storage is blocked), the message that set a blank FEA project up as a coupon (ADR-0124), and a library material (?material=),
  * each used once. */
-function readHandoff(): { prompt: string; setUp: string; material: string } {
+function readHandoff(): { prompt: string; setUp: string; material: string; rows: Record<string, string> } {
   const params = new URLSearchParams(window.location.search);
   const carried = takeHandoff(tabStorage());
   const prompt = carried.prompt || params.get("prompt") || "";
@@ -113,7 +113,24 @@ function readHandoff(): { prompt: string; setUp: string; material: string } {
     params.delete("prompt"); params.delete("material");
     window.history.replaceState(null, "", window.location.pathname + (params.size ? `?${params}` : ""));
   }
-  return { prompt: prompt.trim().slice(0, MAX_MESSAGE), setUp: carried.setUp, material };
+  return { prompt: prompt.trim().slice(0, MAX_MESSAGE), setUp: carried.setUp, material, rows: carried.rows };
+}
+
+/** The rows a hand-off states (ADR-0172 amendment 10) laid on the coupon: only the form's own keys, in the units they were stated in; a
+ * coupon in other units is restated in those first, which clears its dimensioned rows, as switching units does (the page converts nothing). */
+function withCarriedRows(form: StudioForm, rows: Record<string, string>): StudioForm {
+  const blank = blankForm();
+  const known = Object.fromEntries(Object.entries(rows).filter(([key]) => key in blank));
+  if (!Object.keys(known).length) return form;
+  const units = known.units && UNIT_SYSTEMS.includes(known.units) ? known.units : unitsOf(form);
+  return mergeRows(units === unitsOf(form) ? form : switchUnits(form, units).form, known);
+}
+
+/** The size a hand-off set, in the words of the chat's first message: "1440 × 240 mm, with a 6 mm hole"; empty when it set none. */
+function carriedSize(form: StudioForm, rows: Record<string, string>): string {
+  if (!rows["length"] || !rows.width) return "";
+  const unit = unitLabels(unitsOf(form)).length;
+  return `${form.length} × ${form.width} ${unit}` + (rows.hole_diameter ? `, with a ${form.hole_diameter} ${unit} hole` : "");
 }
 
 function today(): string { return new Date().toISOString().slice(0, 10); }
@@ -197,12 +214,18 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   const [input, setInput] = useState("");
   const [coupons, setCoupons] = useState<CouponSummary[]>([]);
   const [model, setModel] = useState<AssistantInfo | null>(null); // a model that reads messages, when the API has one (ADR-0088)
+  // the same, for a message sent from an earlier drawing of the page: a message carried from the start box is sent once the status is
+  // known, from the first drawing, whose `model` is still the initial null (ADR-0144 amendment 10)
+  const modelRef = useRef<AssistantInfo | null>(null); // set with `model` wherever it is set
   const [reading, setReading] = useState(false);
   // the planner (ADR-0144): off for the session once the API says it has none or today's plans are used; the sentence of a plan that
   // asked a question back, which the next message answers; and the runs approved plans started, which their cards follow
   const [planning, setPlanning] = useState(false);
   const [suggesting, setSuggesting] = useState(false); // one change to try is being worked out after a result (ADR-0152)
   const plannerOff = useRef(false);
+  /** The rows a part's plan put in before the engineer wrote anything (ADR-0172 amendment 10): no work of theirs, so a coupon holding only
+   * them is planned as a blank one, and a problem stated whole from a part is planned as one typed on a blank coupon (amendment 11). */
+  const carriedRows = useRef<Record<string, string>>({});
   const stagesOff = useRef(false); // requests are not worked as stages here: a sentence is planned as before
   const driving = useRef(new Set<number>()); // the requests the page is asking the next step of
   // the waiting stage the next message changes (ADR-0191 amendment 7): its request's entry and the stage's number
@@ -223,6 +246,9 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   // on, and the number of the element last spoken of, which "it" stands for
   const thread = useRef<ResultQuestion | null>(null);
   const about = useRef<number | null>(null);
+  // the question the last card of proposals asked, which the next message answers (ADR-0088 amendment 9): sent with it, so "3 mm" after
+  // "Which total thickness?" is that thickness
+  const proposalAsked = useRef<string | null>(null);
   const onStage = useRef(false); // whether an imported model or a past run has the stage, for the entries said while it does
   useEffect(() => { onStage.current = shown.readOnly; }, [shown.readOnly]);
   const add = useCallback((...items: NewEntry[]) => {
@@ -257,22 +283,34 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     }
     // a library material sent from its page, or a message typed on the home page, starts the conversation
     const handoff = readHandoff();
+    // the test and sizes a plan stated as numbers go in as rows before the message is read (ADR-0172 amendment 10)
+    const carried = withCarriedRows(start, handoff.rows);
+    if (carried !== start) setForm(carried);
+    carriedRows.current = Object.fromEntries(Object.entries(carried).filter(([key, value]) => value !== start[key]));
+    const size = carried !== start ? carriedSize(carried, handoff.rows) : "";
     if (handoff.setUp) { // a blank FEA project set up as a coupon (ADR-0124): the message that did it heads the talk, which reads on
       add(...(handoff.setUp === handoff.prompt ? [] : [{ role: "user", text: handoff.setUp } as NewEntry]),
-        { role: "assistant", kind: "text", title: "Coupon test set up", body: <p data-testid="chat-set-up">The model tree on the left now holds a coupon&apos;s tabs. Ask anything about FEA here too.</p> });
+        { role: "assistant", kind: "text", title: "Coupon test set up", body: <p data-testid="chat-set-up">The model tree on the left now holds a coupon&apos;s tabs{size ? `, sized from the part: ${size}` : ""}. Ask anything about FEA here too.</p> });
     }
     if (handoff.material) {
-      setForm({ ...start, library: handoff.material });
+      setForm({ ...carried, library: handoff.material });
       add({ role: "assistant", kind: "text", title: `Material: ${materialName(handoff.material)}`, body: <p>From the material library. Change it any time.</p> });
     }
-    ask(simpleRef.current ? nextStep(start, true) : "test");
-    if (handoff.prompt) send(handoff.prompt);
+    // a hand-off that set the test asks what is missing next; otherwise the chat starts where it always does
+    ask(simpleRef.current ? nextStep(carried, true) : carried.test && carried !== start ? nextStep(carried) : "test");
+    // a message carried from the start box waits for the assistant's status, so a model reads it where one does and the planner can
+    // plan it: sent at once it was read by the page's patterns alone, a problem stated whole losing all but a word or two
+    if (handoff.prompt) {
+      const typed = handoff.prompt;
+      if (!apiBaseUrl) send(typed);
+      else void assistantInfo(apiBaseUrl).catch(() => null).then((info) => { modelRef.current = info; send(typed); });
+    }
   }
 
   useEffect(() => {
     if (!apiBaseUrl) return;
     let current = true;
-    void assistantInfo(apiBaseUrl).then((info) => { if (current) setModel(info); });
+    void assistantInfo(apiBaseUrl).then((info) => { if (current) { modelRef.current = info; setModel(info); } });
     return () => { current = false; };
   }, [apiBaseUrl]);
 
@@ -427,6 +465,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     setProposed(null);
     const fresh = { ...blankForm(unitsOf(formRef.current)), date: today(), filled_by: formRef.current.filled_by };
     versions.attribute("you", "Start over");
+    carriedRows.current = {};
     setForm(fresh); runner.reset();
     setEntries([]);
     ask(simpleRef.current ? "material" : "test");
@@ -879,14 +918,18 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const current = entries.find((e) => e.id === active);
     const asked = planAsking.current; // a plan's question back is answered by this message, or by none
     planAsking.current = null;
+    const answering = proposalAsked.current; // and so is a card's question
+    proposalAsked.current = null;
     // who answers is the page's fixed order (ADR-0121), in one place the question banks try (lib/chat-route.ts)
     const routed = routeMessage(text, {
       form: formRef.current, readOnly: shown.readOnly, results: !!shown.fields, facts: !!factsOf(shown.explanation), api: !!apiBaseUrl,
-      modelReads: !!model?.proposes, onPlate: onPlateNow, ready: checked?.state === "ready", about: about.current, thread: thread.current, sections: !!onSwitch,
+      modelReads: !!modelRef.current?.proposes, onPlate: onPlateNow, ready: checked?.state === "ready", about: about.current, thread: thread.current, sections: !!onSwitch,
       plates: allTests || plates, plate: plateRef.current, here: here().map((r) => r.name),
       step: current && current.role === "assistant" && current.kind === "ask" ? current.step : null,
-      // a sentence of a change and a run is planned by the API on a project it keeps, once the project holds a setup (ADR-0144)
-      kept: !usual && !plannerOff.current && isUuid(projectRef.current.id) && hasWork(projectRef.current), planAsks: asked !== null,
+      // a sentence of a change and a run is planned by the API on a project it keeps, once the project holds a setup (ADR-0144); a blank
+      // one is planned only for a problem stated whole that asks for a run or an answer (`blank`, ADR-0144 amendment 10)
+      kept: !usual && !plannerOff.current && isUuid(projectRef.current.id) && hasWork(projectRef.current, carriedRows.current), planAsks: asked !== null,
+      blank: !usual && !plannerOff.current && isUuid(projectRef.current.id) && !hasWork(projectRef.current, carriedRows.current),
     });
     switch (routed.route) {
       case "start-over": add({ role: "user", text }); startOver(); return;
@@ -895,7 +938,13 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       case "about": answerAbout(text, routed.topic); return;
       case "followed": answerFollowed(text, routed.ask); return;
       // a reply to the plan's question is planned again with the sentence it answers
-      case "plan": void planFor(text, routed.reply && asked ? `${asked.replace(/[.\s]+$/, "")}. ${text}` : text); return;
+      case "plan":
+        // a blank coupon takes the test the statement names first, since the planner sets no test (ADR-0144 amendment 11)
+        if (routed.test) setForm(withTest(formRef.current, routed.test).form);
+        void planFor(text, routed.reply && asked ? `${asked.replace(/[.\s]+$/, "")}. ${text}` : text);
+        if (routed.test) add({ role: "assistant", kind: "text", stage: false, title: `Test: ${TEST_CHOICES.find((c) => c.test === routed.test)?.title ?? routed.test}`,
+          body: <p data-testid="chat-stated-test">Set from your message, so the plan below can take its rows.</p> });
+        return;
       case "working": showWorking(text); return;
       case "why": void answerWhy(text, factsOf(shown.explanation)!, shown.live && previewSentence(shown.fields)); return;
       case "suggest": void suggestFor(text); return;
@@ -919,7 +968,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       case "section": add({ role: "user", text }); openSection(routed.target, text); return; // at once when the coupon holds no work, else one tap (ADR-0124)
       case "name": answer(text, { filled_by: text }); return;
       case "general": void answerMeaning(text); return;
-      case "model": void readWithModel(text); return;
+      case "model": void readWithModel(text, answering); return;
       case "unread": unread(text); return;
       case "patterns": readWithPatterns(text); return;
     }
@@ -930,7 +979,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
    * stands, so nothing is changed by talking, and the coupon's rows behind it are left alone. */
   async function readOfImported(text: string) {
     add({ role: "user", text });
-    if (model?.proposes && apiBaseUrl && shown.fields) {
+    if (modelRef.current?.proposes && apiBaseUrl && shown.fields) {
       setReading(true);
       try { if (await readQuestionWithModel(text)) return; } catch { /* said below */ } finally { setReading(false); }
     }
@@ -946,7 +995,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
 
   /** The model reads the message into the rows on offer (ADR-0088); what the source guard keeps waits in a card for the engineer's tick.
    * With nothing kept, or no answer, the page's own patterns read it, as they do with no model. */
-  async function readWithModel(text: string) {
+  async function readWithModel(text: string, answering: string | null = null) {
     add({ role: "user", text });
     setReading(true);
     let answer: ProposalAnswer | null = null;
@@ -954,17 +1003,22 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     try { if (await readQuestionWithModel(text)) { setReading(false); return; } } catch { /* the setup's reading goes on */ }
     // a plate also offers its regions and the place clicked, so "hold this edge" and "10 kN in tension here" can be read (ADR-0101)
     const onPlate = plateHere() ? { plate: plateOffer(formRef.current, plateRef.current, here().map((r) => r.name)) } : {};
-    try { answer = await proposeRows(apiBaseUrl, { product: "coupon", message: text, conditions: [], ...couponOffer(formRef.current, offersAll()), ...onPlate }); }
+    try {
+      answer = await proposeRows(apiBaseUrl, { product: "coupon", message: text, conditions: [], ...couponOffer(formRef.current, offersAll(), allTests || platesRef.current),
+        ...onPlate, ...(answering ? { asked: answering } : {}) });
+    }
     catch (error) { failed = error instanceof StudioError ? error.message : "the model did not answer"; }
     finally { setReading(false); }
     if (answer && (answer.proposals.length || answer.question || answer.supports.length || answer.loads.length)) {
-      add({ role: "assistant", kind: "proposal", answer, suggest: asksSuggestion(text), asked: askedOfResult(text) });
+      add({ role: "assistant", kind: "proposal", answer, suggest: asksSuggestion(text), asked: askedOfResult(text), said: text });
+      proposalAsked.current = answer.question;
       // a plate's proposed boundary conditions and loads are drawn dashed on the model until they are applied (ADR-0110)
       setProposed(answer.supports.length || answer.loads.length ? { supports: answer.supports, loads: answer.loads } : null);
       return;
     }
     const reason = failed ?? answer?.reason;
     if (reason) { // a model that does not answer is not asked again this session: each message would wait for it and fail the same way
+      modelRef.current = null;
       setModel(null);
       if (reason === DAILY_LIMIT_REASON) // the day's cap on calls to the model (ADR-0139)
         add({ role: "assistant", kind: "text", title: "Reading simple phrases until tomorrow",
@@ -973,8 +1027,43 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         body: <p className="chat-note">Free-text reading is unavailable right now, so short phrases like the examples are read from here on. Reload to try again.</p> });
     }
     const parts = answer?.unread ?? [];
+    // what the model read and the guard refused is said, each with why, before the page's own patterns read the message (ADR-0101
+    // amendment 6): a support the words placed where the guard could not follow is not dropped in silence
+    if (answer?.dropped.length) notApplied(answer.dropped);
     if (asksUnread(text, !!shown.fields)) unread(text, true); // a question nothing read is not a row of the setup (ADR-0121 amendment 2)
     else readWithPatterns(text, true, parts.length ? () => notUsed(parts) : undefined);
+  }
+
+  /** A message that made the coupon a plate, read again on the plate (ADR-0088 amendment 9): its supports and loads have edges and a face
+   * to go on now, which the coupon did not offer. Rows the plate already holds as the message writes them are left off the card, and what
+   * was read and not kept is said, never dropped in silence. */
+  async function readOnPlate(text: string) {
+    if (!modelRef.current?.proposes || !apiBaseUrl || !plateHere()) return;
+    add({ role: "assistant", kind: "text", title: "Now a plate",
+      body: <p className="chat-note" data-testid="chat-plate-reread">Reading your message again for the edges it holds and the loads on it.</p> });
+    setReading(true);
+    let answer: ProposalAnswer | null = null;
+    try {
+      answer = await proposeRows(apiBaseUrl, { product: "coupon", message: text, conditions: [], ...couponOffer(formRef.current, offersAll(), true),
+        plate: plateOffer(formRef.current, plateRef.current, []) });
+    } catch { /* the engineer can still say them */ } finally { setReading(false); }
+    if (!answer) return;
+    const fresh: ProposalAnswer = { ...answer, proposals: answer.proposals.filter((p) => !alreadySet(formRef.current, p)) };
+    if (fresh.proposals.length || fresh.question || fresh.supports.length || fresh.loads.length) {
+      add({ role: "assistant", kind: "proposal", answer: fresh, said: text });
+      proposalAsked.current = fresh.question;
+      setProposed(fresh.supports.length || fresh.loads.length ? { supports: fresh.supports, loads: fresh.loads } : null);
+      return;
+    }
+    if (fresh.dropped.length) notApplied(fresh.dropped);
+    if (fresh.unread.length) notUsed(fresh.unread);
+  }
+
+  /** What the model read and the guard refused, each with why (ADR-0101 amendment 6): never dropped in silence. */
+  function notApplied(dropped: ProposalAnswer["dropped"]) {
+    add({ role: "assistant", kind: "text", tone: "problem", title: "Read, but not applied",
+      body: <ul className="chat-understood" data-testid="chat-dropped">{dropped.map((d) => (
+        <li key={`${d.key}:${d.reason}`}>{labelOf(d.key, unitsOf(formRef.current)).replace(/ \([^)]*\)$/, "")}: {d.reason}</li>))}</ul> });
   }
 
   /** What the model could not use of a message the patterns read nothing of (ADR-0088 amendment 1): the engineer's words, each with why. */
@@ -993,7 +1082,10 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const lists = plateWith(plateRef.current, answer, ticked);
     const onPlate = lists.supports.length > plateRef.current.supports.length || lists.loads.length > plateRef.current.loads.length;
     if (!Object.keys(rows).length && !onPlate) return null;
-    const next: StudioForm = Object.keys(rows).length ? mergeRows(formRef.current, rows) : formRef.current; // a new test clears a standard it is not under (ADR-0072)
+    // a new test clears a standard it is not under (ADR-0072); a plate is made as the tree's Plate makes it (ADR-0088 amendment 9)
+    const { test: made, ...rest } = rows;
+    const next: StudioForm = !Object.keys(rows).length ? formRef.current
+      : made === PLATE_TEST && formRef.current.test !== PLATE_TEST ? mergeRows(asPlate(formRef.current), rest) : mergeRows(formRef.current, rows);
     versions.attribute("assistant", lastSaid.current); // applied from the message, ticked by the engineer
     if (next !== formRef.current) setForm(next);
     if (onPlate) setPlate(lists);
@@ -1064,10 +1156,12 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const id = projectRef.current.id;
     let plan: Plan;
     try {
-      await putProject(apiBaseUrl, id, uploadOf(projectRef.current));
+      // the rows as the chat last set them: a test set just before this plan is not in the page's project until it draws again
+      const kept = projectRef.current;
+      await putProject(apiBaseUrl, id, uploadOf(kept.kind === "fea" ? { ...kept, form: formRef.current } : kept));
       // where requests are worked as stages (ADR-0191 amendment 5), the sentence is listed as stages of agents first; a sentence that
       // cannot be listed, an API that lists none, and the next case of a sentence of several are planned as before
-      if (model?.stages === true && !stagesOff.current && !casesDone.length) {
+      if (modelRef.current?.stages === true && !stagesOff.current && !casesDone.length) {
         let request: AgentRequest | null = null;
         try { request = await askRequest(apiBaseUrl, id, ask); }
         catch (error) { if (noStages(error)) stagesOff.current = true; else throw error; }
@@ -1267,7 +1361,8 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   function proposalLines(answer: ProposalAnswer): ProposalLine[] {
     return [...answer.proposals.map((p) => ({
       id: p.key, label: proposalLabel(p), value: p.key === "library" ? materialName(p.value) : p.value, unit: p.unit ?? "", quote: p.quote,
-      note: p.written_unit && p.written_unit !== p.unit ? `written ${p.written_value} ${p.written_unit}` : undefined,
+      // how it was written where the API changed it: a converted unit, a total force, a total thickness, angles from x (ADR-0088 amendments 8 and 9)
+      note: proposalNote(p),
     })), ...plateLines(answer)];
   }
 
@@ -1277,7 +1372,10 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const you: NewEntry[] = echoed ? [] : [{ role: "user", text }];
     const read = applyMessage(formRef.current, text);
     const { rows, notes: hiddenNotes, dropped } = withoutHidden(read.rows, offersAll()); // what the studio does not offer yet stays out (ADR-0089)
-    const understood = understoodWithout(read.understood, dropped);
+    // rows named as the setup already holds them change nothing, and with results shown they leave the results as they are: "the
+    // deflection at the centre of the plate" on a plate is no new setup
+    const unchanged = !!shown.fields && Object.entries(rows).every(([key, value]) => formRef.current[key] === value);
+    const understood = unchanged ? [] : understoodWithout(read.understood, dropped);
     const note = read.note;
     if (hiddenNotes.length) {
       add(...you, { role: "assistant", kind: "text", tone: "problem", title: "Not offered yet",
@@ -1490,8 +1588,10 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const s = fields.summary, lab = fields.labels;
     const earliest = s.earliest ? s.fpf[s.earliest] : null;
     const stat = answerStat(fields, printed); // the answer the page leads with (ADR-0085); a result written before it keeps the whole model's first failure
+    const hole = holeEdgeStat(fields, printed); // the peak stress at an open hole: the answer with no criterion (ADR-0030 amendment 14), beside the verdict with one (amendment 18)
     const check = job ? verificationOf(job.result, s.calculix ?? null, !allTests, firstMeshOf(s)) : null;
     const thick = job ? thickShellLine(s.shell_thickness) : null; // as the run's panel says it (ADR-0053 amendment 5)
+    const shown = check ? checkShownOf(check, thick) : null; // the second solver's line after it, by design on a thick shell (amendment 6)
     return (
       <div data-testid="chat-result">
         <h4>Results</h4>
@@ -1505,18 +1605,32 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
             <div className={earliest.factor < 1 ? "chat-stat-bad" : undefined}><span>First-ply failure</span><strong>R = {printed(earliest.factor)}</strong>
               <small>{CRITERION_NAMES[s.earliest ?? ""] ?? s.earliest}, ply {earliest.ply} · {earliest.angle}°</small></div>
           ) : <div><span>First-ply failure</span><strong>–</strong><small>no criterion selected</small></div>}
+          {hole ? <div className={hole.notKnown ? "chat-stat-bad" : undefined} data-testid="chat-result-hole-edge" data-not-known={hole.notKnown}>
+            <span>Peak stress at the hole</span><strong>{hole.value} {hole.unit}</strong><small>{hole.notKnown ? "not known from this mesh" : "along its edge"}</small></div> : null}
         </div>
+        {hole?.line ? <p className={hole.notKnown ? "chat-note studio-alert" : "chat-note"} data-testid="chat-result-hole">{hole.line}</p> : null}
         {stat?.notKnown ? <p className="chat-note studio-alert" role="status" data-testid="chat-result-not-known">{stat.notKnown}</p> : null}
         {stat?.hole ? <p className="chat-note" data-testid="chat-result-hole">{stat.hole}</p> : null}
         {stat?.holeSeries.length ? <details className="chat-details" data-testid="chat-result-hole-series"><summary>Details</summary>
           <table><thead><tr><th>Nodes round the hole</th><th>Rings</th><th>Elements</th><th>R</th></tr></thead>
             <tbody>{stat.holeSeries.map((m) => <tr key={`${m.nodes}/${m.rings}`}><td>{m.nodes}</td><td>{m.rings}</td><td>{m.elements.toLocaleString("en-US")}</td><td>{printed(m.factor)}</td></tr>)}</tbody></table>
           <p className="chat-note">The answer is on the last mesh. The estimate is made on the last three.</p></details> : null}
+        {stat?.bend ? <p className="chat-note" data-testid="chat-result-bend">{stat.bend}</p> : null}
+        {stat?.bendSeries.length ? <details className="chat-details" data-testid="chat-result-bend-series"><summary>Details</summary>
+          <table><thead><tr><th>Element size ({lab.length})</th><th>Elements</th><th>R</th><th>{s.bend_study?.bend === "force" ? `Force on the nose (${lab.force})` : `Deflection under the nose (${lab.length})`}</th></tr></thead>
+            <tbody>{stat.bendSeries.map((m) => <tr key={m.elements}><td>{printed(m.size)}</td><td>{m.elements.toLocaleString("en-US")}</td><td>{printed(m.factor)}</td><td>{printed(m.bend_value)}</td></tr>)}</tbody></table>
+          <p className="chat-note">The answer is on the last mesh. The estimates are made on the last three.</p></details> : null}
+        {stat?.plate ? <p className="chat-note" data-testid="chat-result-plate">{stat.plate}</p> : null}
+        {stat?.plateSeries.length ? <details className="chat-details" data-testid="chat-result-plate-series"><summary>Details</summary>
+          <table><thead><tr><th>Element size ({lab.length})</th><th>Elements</th><th>{s.plate_study?.on === "peak" ? `Largest σ₁ (${lab.stress})` : "R"}</th><th>Largest deflection ({lab.length})</th></tr></thead>
+            <tbody>{stat.plateSeries.map((m) => <tr key={m.elements}><td>{printed(m.size)}</td><td>{m.elements.toLocaleString("en-US")}</td><td>{printed(m.factor)}</td><td>{printed(m.deflection)}</td></tr>)}</tbody></table>
+          <p className="chat-note">The answer is on the last mesh. The estimates are made on the last three.</p></details> : null}
         {stat ? (stat.outside ? <p className="chat-note" data-testid="chat-result-outside">{stat.outside}</p>
           : stat.held ? <p className="chat-note" data-testid="chat-result-held">{stat.held}</p> : null)
           : earliest?.touches_grip ? <p className="chat-note">The first failure is at a grip edge.</p> : null}
-        {check ? <p className={check.verified ? "chat-ok" : "chat-note"} data-testid="chat-result-line">{check.verified ? <Check size={13} /> : null} {checkLineOf(check, thick)}</p> : null}
         {thick ? <p className="chat-note studio-alert" role="status" data-testid="chat-result-thick">{thick}</p> : null}
+        {shown ? <p className={shown.tone === "ok" ? "chat-ok" : "chat-note"} data-testid="chat-result-line">{shown.tone === "ok" ? <Check size={13} /> : null} {shown.line}</p> : null}
+        {shown?.differences ? <details className="chat-details" data-testid="chat-result-differences"><summary>Where the two differ</summary>{shown.differences}</details> : null}
         {job && job.state !== "done" ? <p className="chat-note">{runHeadline(job)}{job.state !== "running" ? "."
           : stepOfStage(job.stage) === "report" ? "…" : job.result ? ". The report follows." : "…"}</p> : null}
         <p className="chat-note" data-testid="chat-ask-hint">Ask for a value: “stress in ply {earliest?.ply ?? 1} at element {(earliest?.label ?? fields.mesh.element_labels[0] ?? "1").split(".").pop()}”, click an element and ask “strain here”, or ask “where is the shear stress highest?”.</p>
@@ -1817,8 +1931,15 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     else if (entry.kind === "proposal") {
       content = <ProposalCard lines={proposalLines(entry.answer)} conditions={entry.answer.conditions} question={entry.answer.question}
         dropped={entry.answer.dropped.map((d) => ({ ...d, key: labelOf(d.key, unitsOf(form)).replace(/ \([^)]*\)$/, "") }))}
-        unread={resultOnceSolved(entry.suggest ? suggestionOnApply(unreadLines(entry.answer.unread)) : unreadLines(entry.answer.unread), entry.asked ?? null)}
-        onApply={(ticked) => { const applied = applyProposals(entry.answer, ticked); if (applied && entry.suggest) void suggestFor(null, applied); }} />;
+        unread={resultOnceSolved(entry.suggest ? suggestionOnApply(unreadLines(entry.answer.unread)) : plateLater(unreadLines(entry.answer.unread), entry.answer, form),
+          entry.asked ?? null)}
+        onApply={(ticked) => {
+          const before = formRef.current.test;
+          const applied = applyProposals(entry.answer, ticked);
+          if (applied && entry.suggest) void suggestFor(null, applied);
+          // a message that made the coupon a plate is read again on the plate, whose edges and face can now hold what it says (ADR-0088 amendment 9)
+          else if (applied && entry.said && before !== PLATE_TEST && applied.form.test === PLATE_TEST) void readOnPlate(entry.said);
+        }} />;
     }
     else content = resultMessage(entry.job);
     return (

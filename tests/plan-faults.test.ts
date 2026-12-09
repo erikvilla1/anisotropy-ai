@@ -35,6 +35,17 @@ test("a plan that runs with no check, runs twice, changes after its run or holds
   assert.deepEqual(contractFaults({ state: "question", steps: [], question: "Which edge." }), ["the question back is no question"]);
 });
 
+test("a bonded joint's plan describes the joint, then answers, with no run: the page works it by hand once approved", () => {
+  const step = (tool: string, role: string, state = "planned") => ({ tool, role, state });
+  const joint = (...steps: ReturnType<typeof step>[]) => ({ kind: "joint", state: "proposed", steps });
+  assert.deepEqual(contractFaults(joint(step("describe", "Setup"), step("answer", "Report"))), []);
+  assert.deepEqual(contractFaults(joint(step("answer", "Report"))), []);
+  assert.deepEqual(contractFaults(planSeen(fixture("joint-plan-proposed.json"))), []);
+  // the roles and states still hold on a joint's plan
+  assert.deepEqual(contractFaults(joint(step("describe", "Admin"), step("answer", "Report", "done"))),
+    ["step describe has the role Admin", "step answer is done before the approval"]);
+});
+
 test("a part's solve is its run: the server's check before it and the answers after it keep the contract; a QA step or a run on a part does not", () => {
   for (const name of ["part-plan-proposed.json", "part-plan-answered.json", "part-plan-question.json", "part-plan-unavailable.json", "part-plan-not-ready.json",
     "part-plan-design.json", "part-plan-design-wing.json", "part-plan-design-question.json", "part-plan-repair-wing.json", "part-plan-repair-question.json"]) {
@@ -90,6 +101,12 @@ test("a bank's plan is held to its state, steps, rows, regions and words", () =>
   assert.deepEqual(planFaults({ state: ["refused", "question"], says: ["not a material of the library"], leaves: ["library"] }, refused), []);
   assert.deepEqual(planFaults({ state: "proposed" }, null), ["no plan was made; expected proposed"]);
   assert.deepEqual(planFaults(undefined, null), []);
+  // a value given in another unit system: the step keeps it as written, and its line shows it converted with what was given
+  const inches = { state: "proposed", steps: [{ tool: "row", role: "Setup", state: "planned", line: "Ply thickness (mm): blank → 0.1397 (0.0055 in as given)",
+    change: { action: "row", key: "ply_thickness", value: "0.0055", unit: "in" } }] };
+  assert.deepEqual(planFaults({ state: "proposed", rows: { ply_thickness: "0.0055" }, lines: ["0.1397 (0.0055 in as given)"] }, inches), []);
+  assert.deepEqual(planFaults({ state: "proposed", lines: ["0.1397 (0.0055 in as given)", "8896.443230521 (2 kip as given)"] }, inches),
+    ["no step shows “8896.443230521 (2 kip as given)”"]);
 });
 
 test("the real-model run asks the planner for a sentence the page plans, with the setup the page holds, and shows the card's words", () => {

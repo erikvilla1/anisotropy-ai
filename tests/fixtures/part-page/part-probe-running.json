@@ -9,7 +9,9 @@
   "mesh",
   "solve",
   "read",
-  "settle"
+  "settle",
+  "refine",
+  "twin"
  ],
  "stages": [
   "check",
@@ -17,7 +19,9 @@
   "solve",
   "read",
   "settle",
+  "refine",
   "study",
+  "cases",
   "twin"
  ],
  "message": null,

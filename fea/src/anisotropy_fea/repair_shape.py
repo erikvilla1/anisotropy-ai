@@ -16,7 +16,9 @@ size; and the bondline can be given more than one element through its thickness 
 
 The solids (`build_repair_shape`): every rectangle of the repair itself swept about the middle, a disc or a ring, and every
 laminate ply the panel's slab less the disc its step cuts, each one a solid with its part's name. The plies and the adhesive
-of a strip patch are slabs across the panel's width instead, the adhesive less the hole's disc. The shape is built in
+of a strip patch are slabs across the panel's width instead, the adhesive less the hole's disc. Every part of a flush strip
+(ADR-0131 amendment 4) is a slab across the width whose middle is cut straight across: a part a cut divides is two solids, one
+each side of the repair's middle, named "(x < 0)" and "(x > 0)". The shape is built in
 Gmsh's OpenCASCADE kernel in millimetres, the unit its STEP file states, x along the load, the repair's middle at x = y = 0
 and z = 0 at the laminate's bottom face. A STEP file holds shape and names only: no ply angle and no material. The part
 table (`RepairShape.parts`) gives each solid's kind, angle and volume.
@@ -33,7 +35,8 @@ from pathlib import Path
 
 import numpy as np
 
-from anisotropy_engine.repair import Region, Repair, region_at, regions
+from anisotropy_engine.repair import Region, Repair, region_at, regions, unrepaired_regions
+from anisotropy_engine.repair.section import KINDS
 
 from .wing_shape import ShapeError, _gmsh, _quiet, name_step_products
 
@@ -64,7 +67,7 @@ class SliceMesh:
 
     def areas(self) -> dict[str, float]:
         """The area of each kind of part, m^2, summed over the elements."""
-        total = {"parent": 0.0, "adhesive": 0.0, "patch": 0.0, "cover": 0.0}
+        total = dict.fromkeys(KINDS, 0.0)
         for index, area in zip(self.region, self.element_areas):
             total[self.regions[index].kind] += float(area)
         return total
@@ -74,8 +77,9 @@ class SliceMesh:
         return [float(v) for v in np.bincount(self.region, weights=self.element_areas, minlength=len(self.regions))]
 
     def bond_to_laminate(self) -> dict[str, float]:
-        """The length of the element edges an adhesive element shares with a laminate element, m: `flat` along the ledges,
-        the floor and under the cover plies, `upright` up the cut faces."""
+        """The length of the element edges an adhesive element shares with a laminate element, or with the resin a pocket is
+        filled with (ADR-0199), m: `flat` along the ledges, the floor, over the resin and under the cover plies, `upright` up
+        the cut faces."""
         kinds = [self.regions[index].kind for index in self.region]
         owners: dict[tuple[int, int], list[int]] = {}
         for element, quad in enumerate(self.quads):
@@ -83,10 +87,16 @@ class SliceMesh:
                 owners.setdefault((min(a, b), max(a, b)), []).append(element)
         lengths = {"flat": 0.0, "upright": 0.0}
         for (a, b), elements in owners.items():
-            if len(elements) == 2 and {kinds[elements[0]], kinds[elements[1]]} == {"adhesive", "parent"}:
+            if len(elements) == 2 and {kinds[elements[0]], kinds[elements[1]]} in ({"adhesive", "parent"}, {"adhesive", "resin"}):
                 dr, dz = self.nodes_m[b] - self.nodes_m[a]
                 lengths["flat" if abs(dz) < abs(dr) else "upright"] += float(math.hypot(dr, dz))
         return lengths
+
+
+def lined_faces(repair: Repair) -> float:
+    """The height of the cut faces the adhesive lines, m: every step's, less the deepest's when a resin is cast against it
+    (ADR-0199)."""
+    return repair.depth_m - (repair.group_thickness_m if repair.pocket is not None else 0.0)
 
 
 def _lines(edges: list[float], size: float) -> np.ndarray:
@@ -146,11 +156,12 @@ def _graded_lines(edges: list[float], fine: float, coarse: float, growth: float)
 
 
 def slice_mesh(repair: Repair, element_size_m: float | None = None, per_ply: int = 1, *, fine_m: float | None = None, growth: float = 1.3,
-               adhesive_layers: int = 1) -> SliceMesh:
+               adhesive_layers: int = 1, unrepaired: bool = False) -> SliceMesh:
     """The half slice of a repair as quadrilaterals: `element_size_m` long at most along r (an eighth of the step length
     unless said) and `per_ply` elements for each ply's thickness. With `fine_m` the mesh is graded along r: `fine_m` long
     beside every edge of a rectangle, each element further from it `growth` times longer, up to the element size. A layer as
-    thin as the bondline gets `adhesive_layers` elements through its thickness."""
+    thin as the bondline gets `adhesive_layers` elements through its thickness. With `unrepaired` it is the slice of the
+    panel with no repair (`unrepaired_regions`): its laminate's plies whole."""
     if element_size_m is None:
         element_size_m = repair.step_length_m / 8
     if not (isinstance(element_size_m, (int, float)) and math.isfinite(element_size_m) and element_size_m > 0):
@@ -159,7 +170,7 @@ def slice_mesh(repair: Repair, element_size_m: float | None = None, per_ply: int
         raise ShapeError("The elements for each ply's thickness must be a whole number, 1 or more")
     if isinstance(adhesive_layers, bool) or not isinstance(adhesive_layers, int) or adhesive_layers < 1:
         raise ShapeError("The elements through the bondline's thickness must be a whole number, 1 or more")
-    parts = regions(repair)
+    parts = unrepaired_regions(repair) if unrepaired else regions(repair)
     r_edges = sorted({edge for part in parts for edge in (part.r0, part.r1)})
     if fine_m is None:
         r = _lines(r_edges, float(element_size_m))
@@ -185,7 +196,7 @@ def slice_mesh(repair: Repair, element_size_m: float | None = None, per_ply: int
         if np.any(owner[inside] >= 0):
             raise ShapeError(f"{part.name} overlaps another part of the repair")
         owner[inside] = index
-    for i, j in np.ndindex(owner.shape):
+    for i, j in np.ndindex(owner.shape if not unrepaired else (0, 0)):  # the repair's own levels say nothing of the panel without it
         by_rectangle = parts[owner[i, j]].kind if owner[i, j] >= 0 else None
         by_level = region_at(repair, float(rc[i]), float(zc[j]))
         if by_rectangle != by_level:
@@ -221,7 +232,7 @@ class RepairShape:
 
     def volumes(self) -> dict[str, float]:
         """The volume of each kind of part, m^3, summed over the solids."""
-        total = {"parent": 0.0, "adhesive": 0.0, "patch": 0.0, "cover": 0.0}
+        total = dict.fromkeys(KINDS, 0.0)
         for part in self.parts:
             total[part.kind] += part.volume_m3
         return total
@@ -230,6 +241,19 @@ class RepairShape:
 def step_name(part: Region) -> str:
     """A part's name in a STEP file, whose strings are plain ASCII: the degree sign written out."""
     return part.name.replace("°", " deg")
+
+
+def _solids(occ, repair: Repair, part: Region) -> list[tuple[str, int]]:
+    """One rectangle as one solid, or as two where a straight cut across the width divides it (ADR-0131 amendment 4), each with
+    what its name says beyond the part's own."""
+    if not part.cut_across:
+        return [("", _solid(occ, repair, part))]
+    z0, height, width = part.z0 / MM, (part.z1 - part.z0) / MM, repair.panel_width_m / MM
+    if part.r0 <= 0:
+        return [("", occ.addBox(-part.r1 / MM, -width / 2, z0, 2 * part.r1 / MM, width, height))]
+    length = (part.r1 - part.r0) / MM
+    return [(" (x < 0)", occ.addBox(-part.r1 / MM, -width / 2, z0, length, width, height)),
+            (" (x > 0)", occ.addBox(part.r0 / MM, -width / 2, z0, length, width, height))]
 
 
 def _solid(occ, repair: Repair, part: Region) -> int:
@@ -262,23 +286,23 @@ def build_repair_shape(repair: Repair, step_path: Path | str | None = None, name
         gmsh.option.setNumber("General.Verbosity", 0)
         gmsh.model.add("repair")
         occ = gmsh.model.occ
-        built = [(part, _solid(occ, repair, part)) for part in parts]
+        built = [(part, step_name(part) + side, tag) for part in parts for side, tag in _solids(occ, repair, part)]
         occ.synchronize()
         if len(gmsh.model.getEntities(3)) != len(built):
             raise ShapeError("The repair's solids were not all built")
-        volumes = {tag: occ.getMass(3, tag) * MM**3 for _, tag in built}
+        volumes = {tag: occ.getMass(3, tag) * MM**3 for _, _, tag in built}
         if step_path is not None:
             step_path = Path(step_path)
             with _quiet():  # OpenCASCADE's STEP writer prints its transfer statistics to the terminal
                 gmsh.write(str(step_path))
             # The writer puts the solids in the order of their tags, which the cuts leave out of the order they were made in.
-            name_step_products(step_path, name, [step_name(part) for part, _ in sorted(built, key=lambda made: made[1])])
+            name_step_products(step_path, name, [named for _, named, _ in sorted(built, key=lambda made: made[2])])
     finally:
         if owned:
             gmsh.finalize()
         else:
             gmsh.model.remove()
-    return RepairShape(parts=tuple(SolidPart(step_name(part), part.kind, part.angle_deg, volumes[tag]) for part, tag in built))
+    return RepairShape(parts=tuple(SolidPart(named, part.kind, part.angle_deg, volumes[tag]) for part, named, tag in built))
 
 
 def read_step_volumes(step_path: Path | str) -> list[float]:
@@ -354,7 +378,7 @@ def main(argv: list[str] | None = None) -> int:
     bond, lengths = mesh.bond_to_laminate(), bond_lengths(repair)
     print(f"  bondline on the laminate: {bond['flat'] / MM:.4f} mm flat in the mesh, "
           f"{sum(value for name, value in lengths.items() if name != 'cut_faces') / MM:.4f} mm by the description; "
-          f"{bond['upright'] / MM:.4f} mm up the cut faces, {repair.depth_m / MM:.4f} mm by the description")
+          f"{bond['upright'] / MM:.4f} mm up the cut faces, {lined_faces(repair) / MM:.4f} mm by the description")
     if args.step:
         try:
             shape = build_repair_shape(repair, args.step, title if "title" in case else "Stepped patch repair")

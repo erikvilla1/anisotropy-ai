@@ -7150,7 +7150,7 @@
      }
     ],
     "refined": [],
-    "shell": "CalculiX (S8R)",
+    "shell": "our own shell (MITC4)",
     "solved_here": true,
     "coarse_beside": []
    },
@@ -7158,7 +7158,7 @@
     "stops_the_solve": [],
     "to_say": []
    },
-   "says": "The part is a flat panel 200 x 80 mm (a surface: its layup gives its thickness), with 2 round holes (10 mm and 16 mm), 200 x 80 mm overall: 1 wall, 2 holes. Layups: R1 on W1, 8 plies, 1.46 mm, symmetric and balanced, 0 degrees along +x. Held: S1 clamped on W1 E4; S2 held in z only and moved by (0, 0, -2) mm on W1 E2. No load is stated: S2 moving its edges loads the part. The supports hold it against every rigid motion. Mesh: 2.8 mm elements (the solve’s own size), in rings of 64 elements round each hole, about 3,358, solved on CalculiX (S8R). Nothing stops the solve.",
+   "says": "The part is a flat panel 200 x 80 mm (a surface: its layup gives its thickness), with 2 round holes (10 mm and 16 mm), 200 x 80 mm overall: 1 wall, 2 holes. Layups: R1 on W1, 8 plies, 1.46 mm, symmetric and balanced, 0 degrees along +x. Held: S1 clamped on W1 E4; S2 held in z only and moved by (0, 0, -2) mm on W1 E2. No load is stated: S2 moving its edges loads the part. The supports hold it against every rigid motion. Mesh: 2.8 mm elements (the solve’s own size), in rings of 64 elements round each hole, about 3,358, solved on our own shell (MITC4). Nothing stops the solve.",
    "situations": [],
    "skills": []
   },

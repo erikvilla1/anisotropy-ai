@@ -7237,7 +7237,7 @@
      }
     ],
     "refined": [],
-    "shell": "CalculiX (S8R)",
+    "shell": "our own shell (MITC4)",
     "solved_here": true,
     "coarse_beside": []
    },
@@ -7245,7 +7245,7 @@
     "stops_the_solve": [],
     "to_say": []
    },
-   "says": "The part is a flat panel 200 x 80 mm (a surface: its layup gives its thickness), with 2 round holes (10 mm and 16 mm), 200 x 80 mm overall: 1 wall, 2 holes. Layups: R1 on W1, 8 plies, 1.46 mm, symmetric and balanced, 0 degrees along +x. Pieces: C1 is the part of edge E4 of W1 between (0, 20, 0) and (0, 60, 0) mm, 40 mm long; C2 is the part of hole H2 of W1 within x 150 to 200, y 0 to 80, z -1 to 1 mm, 25.13 mm long. Held: S1 clamped on W1 C1. Loaded: 1 load, in all (3000, 0, 0) N and (0, 0, 0) N mm about the middle of the part. The supports hold it against every rigid motion. Mesh: 2.8 mm elements (the solve’s own size), in rings of 64 elements round each hole, about 3,358, solved on CalculiX (S8R). Nothing stops the solve.",
+   "says": "The part is a flat panel 200 x 80 mm (a surface: its layup gives its thickness), with 2 round holes (10 mm and 16 mm), 200 x 80 mm overall: 1 wall, 2 holes. Layups: R1 on W1, 8 plies, 1.46 mm, symmetric and balanced, 0 degrees along +x. Pieces: C1 is the part of edge E4 of W1 between (0, 20, 0) and (0, 60, 0) mm, 40 mm long; C2 is the part of hole H2 of W1 within x 150 to 200, y 0 to 80, z -1 to 1 mm, 25.13 mm long. Held: S1 clamped on W1 C1. Loaded: 1 load, in all (3000, 0, 0) N and (0, 0, 0) N mm about the middle of the part. The supports hold it against every rigid motion. Mesh: 2.8 mm elements (the solve’s own size), in rings of 64 elements round each hole, about 3,358, solved on our own shell (MITC4). Nothing stops the solve.",
    "situations": [],
    "skills": []
   },

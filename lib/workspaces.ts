@@ -62,7 +62,7 @@ export const PART_ENTRY = "Bring a part (STEP)";
 export type FeaKindId = Exclude<FeaAnalysis, "none"> | "wing" | "repair" | "joint";
 export type FeaKind = { id: FeaKindId; title: string; detail: string; href?: string };
 export const FEA_KINDS: readonly FeaKind[] = [
-  { id: "coupon", title: "Coupon test", detail: "A test coupon in tension, compression, shear or bending, set up from its material and layup." },
+  { id: "coupon", title: "Coupon test", detail: "A test coupon in tension, compression, shear or bending, or a plate held on its edges under a load, set up from its material and layup." },
   { id: "wing", title: "Wing analysis", detail: "A composite wing over its flight envelope: every case's margins, stiffness and mass as you change it.", href: WING_HREF },
   { id: "repair", title: "Patch repair", detail: "A stepped patch bonded to a laminate: the bondline's stresses by hand as you change it, and its slice solved on request.", href: REPAIR_HREF },
   { id: "joint", title: "Bonded joint", detail: "Two parts bonded along a stepped lap: each adhesive's shear stress and the adherends' forces by hand as you change it.", href: JOINT_HREF },
@@ -72,9 +72,9 @@ export const FEA_KINDS: readonly FeaKind[] = [
  * repair is reached by its own fixed words until its chat is built (ADR-0135); a bonded joint by its pick, until its planner is
  * (ADR-0184). */
 export const ASKED_KINDS: readonly FeaKindId[] = FEA_KINDS.map((k) => k.id).filter((id) => id !== "repair" && id !== "joint");
-/** The kinds the FEA start's chat offers as words to send: those its reading sets up. A bonded joint is picked in the model tree until
- * the chat reads it (ADR-0184). */
-export const SAID_KINDS: readonly FeaKind[] = FEA_KINDS.filter((k) => k.id !== "joint");
+/** The kinds the FEA start's chat offers as words to send: those its reading sets up, every kind since it reads a bonded joint
+ * (ADR-0184 amendment 3). */
+export const SAID_KINDS: readonly FeaKind[] = FEA_KINDS;
 
 export function feaKind(id: FeaKindId): FeaKind {
   const found = FEA_KINDS.find((k) => k.id === id);

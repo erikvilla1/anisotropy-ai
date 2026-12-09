@@ -1,13 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { blankForm, exampleForm, fieldByKey, libraryConstantsIn, libraryValuesIn } from "../lib/studio-form";
+import { blankForm, exampleForm, fieldByKey, libraryConstantsIn, libraryValuesIn, type StudioForm } from "../lib/studio-form";
 import { bannedIn } from "../lib/studio-copy";
 import {
   BENDING_HINTS, builtLines, D3039, fixRowWords, sizeKeysOf, libraryValueLines, needsPlyThickness, ownFromLibrary, ownNameFromLibrary, OWN_MATERIAL_KEYS, TENSION_HINTS, tensionLabel,
   tensionMissing, tensionReady, tensionValues,
-  underD3039, valuesInUse,
+  shownForm, underD3039, valuesInUse,
 } from "../lib/tension-screen";
 import { missingIn, nextStep } from "../lib/studio-chat";
+import { meshLine } from "../lib/model-tree";
 
 const reference = { ...blankForm(), library: "im7-8552", ply_1: "45", ply_2: "0", ply_3: "-45", ply_4: "90", symmetric: "yes" };
 
@@ -111,6 +112,22 @@ test("How we built it reads the checklist's list: the row's label, the value in 
   assert.deepEqual(valuesInUse({ ...checklist, built: [{ row: "length", value: 250.0, reason: "Table 2" }, { row: "tab_length", value: 56, reason: "ours" },
     { row: "element_size", value: 1.5, reason: "a structured mesh" }] }), { length: "250", tab_length: "56", element_size: "1.5" });
   assert.deepEqual(valuesInUse(null), {});
+});
+
+test("a row left to the software at its blank-form default reads as the value the check chose (ADR-0090 amendment 1)", () => {
+  const strip: StudioForm = { ...reference, test: "three-point bending", standard: "none", length: "50", width: "10", span: "30" };
+  assert.equal(strip.element_size, "2", "the blank form holds 2 mm, which the screen does not send");
+  assert.equal(tensionValues(strip).element_size, undefined);
+  // the check chose 1 mm (eight elements across the 10 mm width): the box reads blank over the placeholder 1, and the Mesh line says 1 mm
+  const shown = shownForm(strip, { element_size: "1", overhang: "10" });
+  assert.equal(shown.element_size, "");
+  assert.equal(meshLine(shown, { element_size: "1" }, 500), "1 mm elements, 500 in all");
+  assert.equal(shown.overhang, "", "the overhang left blank stays blank");
+  // a size the engineer typed is theirs, as is a check that chose the default itself, and before any check the form is shown as it stands
+  assert.equal(shownForm({ ...strip, element_size: "0.5" }, { element_size: "1" }).element_size, "0.5");
+  assert.equal(shownForm({ ...reference, test: "unnotched tension" }, { element_size: "2" }).element_size, "2");
+  assert.equal(shownForm(strip, {}), strip);
+  assert.equal(shownForm({ ...strip, overhang: "0" }, { overhang: "10" }).overhang, "", "an overhang left at 0 reads as the centred one chosen");
 });
 
 test("the screen's own hints and labels are the customer's words (audit fea-run-6)", () => {

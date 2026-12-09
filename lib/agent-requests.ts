@@ -1,7 +1,7 @@
 /** A request worked as stages of agents (ADR-0191): the API's answer read and checked, the three calls the page makes, and what the stage
  * card says of it. The API lists the stages and keeps them; the page asks for one step at a time (`advanceRequest`) and carries each
  * working stage's plan through the plan's own routes, as it carries any plan (ADR-0144). Nothing here decides a stage. */
-import { apiPath, readPlanOutput, StudioError, studioCall, type Plan } from "./studio-api";
+import { apiPath, readPartDrawn, readPlanOutput, StudioError, studioCall, type PartDrawn, type Plan } from "./studio-api";
 import { customerText } from "./studio-copy";
 
 export const REQUEST_STATES = ["staged", "working", "waiting", "question", "refused", "unavailable", "capped", "done", "stopped"] as const;
@@ -42,6 +42,9 @@ export type AgentRequest = {
   reason: string | null;
   calls: number;
   mostCalls: number;
+  /** the numbers the sentence writes that no step's quote or value holds, no plan lists as not read and no stage still to be planned
+   * carries, as written (ADR-0206 amendment 3); null when the server did not count them */
+  notPlaced: string[] | null;
 };
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -72,6 +75,7 @@ export function readAgentRequest(payload: unknown): AgentRequest {
     id: payload.id, kind: isText(payload.kind) ? payload.kind : "", project: payload.project, ask: payload.ask, state: payload.state as RequestState, stages,
     question: isText(payload.question) ? payload.question : null, reason: isText(payload.reason) ? payload.reason : null,
     calls: typeof payload.calls === "number" ? payload.calls : 0, mostCalls: typeof payload.most_calls === "number" ? payload.most_calls : 0,
+    notPlaced: Array.isArray(payload.not_placed) ? texts(payload.not_placed) : null,
   };
 }
 
@@ -101,28 +105,52 @@ export async function changeStage(apiBase: string, project: string, request: str
     { method: "POST", body: JSON.stringify({ change }), signal }, "the change"));
 }
 
-/** A repair's requests (ADR-0191 amendment 10): a repair is no kept project, so the description the page holds goes with the sentence
- * and with every later call, as it goes with a repair's plan (ADR-0144, step 5). The answers are a project's request's. */
-const REPAIR_REQUESTS = "/v1/workspace/repair-requests";
-const repairRequestOf = (apiBase: string, request: string) => apiPath(apiBase, `${REPAIR_REQUESTS}/${encodeURIComponent(request)}`);
-
-export async function askRepairRequest(apiBase: string, ask: string, repair: unknown, signal?: AbortSignal): Promise<AgentRequest> {
-  return readAgentRequest(await studioCall(apiPath(apiBase, REPAIR_REQUESTS), { method: "POST", body: JSON.stringify({ ask, repair }), signal }, "the stages"));
+/** The requests of a page that keeps no project (ADR-0191 amendments 10 and 11): what the page holds goes with the sentence and with
+ * every later call (`held`: a repair's description; a part's map and setup), as it goes with that page's plans. The answers are a
+ * project's request's. */
+function heldRequests(path: string) {
+  const of = (apiBase: string, request: string) => apiPath(apiBase, `${path}/${encodeURIComponent(request)}`);
+  const post = (body: unknown, signal?: AbortSignal) => ({ method: "POST", body: JSON.stringify(body), signal });
+  return {
+    ask: async (apiBase: string, ask: string, held: object, signal?: AbortSignal): Promise<AgentRequest> =>
+      readAgentRequest(await studioCall(apiPath(apiBase, path), post({ ask, ...held }, signal), "the stages")),
+    read: async (apiBase: string, request: string, signal?: AbortSignal): Promise<AgentRequest> =>
+      readAgentRequest(await studioCall(of(apiBase, request), { method: "GET", signal }, "reading the stages")),
+    /** one step, on what the page holds now: the stage the request stands at is planned on it, or closed */
+    advance: async (apiBase: string, request: string, held: object, signal?: AbortSignal): Promise<AgentRequest> =>
+      readAgentRequest(await studioCall(`${of(apiBase, request)}/advance`, post(held, signal), "the next stage")),
+    change: async (apiBase: string, request: string, n: number, change: string, held: object, signal?: AbortSignal): Promise<AgentRequest> =>
+      readAgentRequest(await studioCall(`${of(apiBase, request)}/stages/${n}/change`, post({ ...held, change }, signal), "the change")),
+  };
 }
 
-export async function readRepairRequest(apiBase: string, request: string, signal?: AbortSignal): Promise<AgentRequest> {
-  return readAgentRequest(await studioCall(repairRequestOf(apiBase, request), { method: "GET", signal }, "reading the stages"));
+const repairRequests = heldRequests("/v1/workspace/repair-requests");
+/** A bonded joint's requests (amendment 11): `held` is `{ joint }`. */
+export const jointRequests = heldRequests("/v1/workspace/joint-requests");
+/** A part's requests (amendment 11): `held` is `{ part_map, setup }`. */
+export const partRequests = heldRequests("/v1/part-requests");
+
+/** A stage that states the part's shape (ADR-0206 amendment 9): the CAD agent's alone, the first of a request asked before its part.
+ * Its plan is not approved as a setup's is: it is drawn (`drawPartStage`). */
+export const statesShape = (stage: Stage | undefined): boolean => !!stage && stage.agents.length === 1 && stage.agents[0] === "cad";
+
+/** The kept model a request asked before its part is named on (ADR-0206 amendment 10): the model the drawn part became, sent with
+ * the request's next step once the page holds the part and knows the model, until the request says it goes with one. Null otherwise. */
+export const modelToName = (request: AgentRequest, keptAs: string | null, partHeld: boolean): string | null =>
+  keptAs && partHeld && request.project === null && statesShape(request.stages[0]) ? keptAs : null;
+
+/** The shape a request's first stage states, drawn on the engineer's word: the STEP file the page then opens as one brought in, or why
+ * it cannot be drawn. The stage's plan ends done with it. A 409 means no shape of the request waits to be drawn. */
+export async function drawPartStage(apiBase: string, request: string, n: number, signal?: AbortSignal): Promise<PartDrawn> {
+  return readPartDrawn(await studioCall(apiPath(apiBase, `/v1/part-requests/${encodeURIComponent(request)}/stages/${n}/draw`),
+    { method: "POST", body: "{}", signal }, "drawing the part"));
 }
 
-/** One step of a repair's request, on the repair as the page holds it now: the stage it stands at is planned on it, or closed. */
-export async function advanceRepairRequest(apiBase: string, request: string, repair: unknown, signal?: AbortSignal): Promise<AgentRequest> {
-  return readAgentRequest(await studioCall(`${repairRequestOf(apiBase, request)}/advance`, { method: "POST", body: JSON.stringify({ repair }), signal }, "the next stage"));
-}
-
-export async function changeRepairStage(apiBase: string, request: string, n: number, change: string, repair: unknown, signal?: AbortSignal): Promise<AgentRequest> {
-  return readAgentRequest(await studioCall(`${repairRequestOf(apiBase, request)}/stages/${n}/change`,
-    { method: "POST", body: JSON.stringify({ repair, change }), signal }, "the change"));
-}
+export const askRepairRequest = (apiBase: string, ask: string, repair: unknown, signal?: AbortSignal) => repairRequests.ask(apiBase, ask, { repair }, signal);
+export const readRepairRequest = (apiBase: string, request: string, signal?: AbortSignal) => repairRequests.read(apiBase, request, signal);
+export const advanceRepairRequest = (apiBase: string, request: string, repair: unknown, signal?: AbortSignal) => repairRequests.advance(apiBase, request, { repair }, signal);
+export const changeRepairStage = (apiBase: string, request: string, n: number, change: string, repair: unknown, signal?: AbortSignal) =>
+  repairRequests.change(apiBase, request, n, change, { repair }, signal);
 
 /** True when an answer means no request is worked as stages here: the page plans the sentence as before. */
 export const noStages = (error: unknown): boolean => error instanceof StudioError && (error.status === 404 || error.status === 503);
@@ -198,6 +226,21 @@ export function reportOf(stage: Stage): string | null {
 }
 
 /** Why a request ended with nothing more to do, in words the page may show; null when it simply finished. */
+/** A stage's note as its row says it: none once the stage is done, and none where the card's last line says the same words (a
+ * question back, why the request stopped), which are said once, there. */
+export function stageNote(request: AgentRequest, stage: Stage): string | null {
+  if (!stage.note || stage.state === "done" || stage.note === endedWords(request)) return null;
+  return `${stage.state === "skipped" ? "Skipped: " : ""}${stage.note}`;
+}
+
+/** What the request's sentence writes and no step uses (ADR-0206 amendment 3), said under the stages so no number is dropped without
+ * a word; null when every number is placed, listed or waiting, or the server did not count them. */
+export function notPlacedWords(request: AgentRequest): string | null {
+  const left = request.notPlaced ?? [];
+  if (!left.length) return null;
+  return `Written in your message and used by no step: ${left.join(", ")}. Say what ${left.length === 1 ? "it is" : "they are"} for, and ${left.length === 1 ? "it is" : "they are"} planned.`;
+}
+
 export function endedWords(request: AgentRequest): string | null {
   if (request.state === "done" || !requestEnded(request)) return null;
   if (request.state === "question") return customerText(request.question) ?? "Which part do you mean?";

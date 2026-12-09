@@ -30,6 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import orchestrator_bank  # noqa: E402
+import part_start_bank  # noqa: E402
 import report_bank  # noqa: E402
 from assistant_live_common import JUDGE_MODEL, VERDICTS, OverBudget, Spend, Store, judge_request, key_of, reply, resolve  # noqa: E402
 
@@ -71,13 +72,18 @@ def node(script: str, *args: str) -> Any:
     return json.loads(out.stdout)
 
 
-def part_plans(assistant: Any, body: dict[str, Any]) -> dict[str, Any]:
+def part_plans(assistant: Any, body: dict[str, Any], by_stages: bool = False) -> dict[str, Any]:
     """The plan `POST /v1/part-plans` would answer for a sentence on a part (ADR-0171), in the keys of its answer the page reads, from the
     body the part's page sends (`{ask, part_map, setup}`): the map and the setup checked first, as the route checks them, then one call to
     the model and one more with the reasons. The setup's own check runs in this process from its file (`part_setup_check.py`), in the
     API's environment with no fea environment, where the route runs it in a process of the fea package's own. The route keeps the plan in
-    the database, which this run has none of; nothing is kept, approved or solved."""
-    from anisotropy_api import part_planner, planner
+    the database, which this run has none of; nothing is kept, approved or solved.
+
+    With `by_stages` (ADR-0206 amendment 11) the sentence is worked as a part's request works it with `ANISOTROPY_AGENTS_PLAN=on`: the
+    orchestrator lists its stages, and each working stage is planned by its agents alone on the setup the stages before it leave (their
+    changes made as an approval makes them). The answer is the stages' steps in order as one plan, numbered through, so the bank's
+    expectations are read against it as against one plan; a stage that asks back or is refused ends it there with that state."""
+    from anisotropy_api import orchestrator, part_planner, planner
     from part_setup_check import checker
 
     part_map, setup = body["part_map"], body["setup"]
@@ -86,10 +92,29 @@ def part_plans(assistant: Any, body: dict[str, Any]) -> dict[str, Any]:
         offer = part_planner.read_offer(part_map, setup)
     except (part_planner.CheckRefused, part_planner.PartPlanRefused) as exc:
         raise RuntimeError(f"/v1/part-plans would answer 422: {exc}") from exc
-    made = part_planner.make_part_plan(assistant, body["ask"], offer, checker, [])
-    return {"kind": "part", "state": made.state, "steps": made.steps, "done": planner.done_lines(made.steps),
-            "base": part_planner.part_digest(part_map, setup), "question": made.question, "unread": made.unread, "reason": made.reason,
-            "writer": made.writer, "model": made.model}
+    base = part_planner.part_digest(part_map, setup)
+    if not by_stages:
+        made = part_planner.make_part_plan(assistant, body["ask"], offer, checker, [])
+        return {"kind": "part", "state": made.state, "steps": made.steps, "done": planner.done_lines(made.steps),
+                "base": base, "question": made.question, "unread": made.unread, "reason": made.reason,
+                "writer": made.writer, "model": made.model}
+    listed = orchestrator.make_stages(assistant, body["ask"], "part", [])
+    answer = {"kind": "part", "state": listed.state, "steps": [], "done": [], "base": base, "question": listed.question, "unread": [],
+              "reason": listed.reason, "writer": listed.writer, "model": listed.model, "stages": [list(s["agents"]) for s in listed.stages]}
+    if listed.state != "staged":
+        return answer
+    steps: list[dict[str, Any]] = []
+    for stage in listed.stages:
+        made = part_planner.make_part_plan(assistant, orchestrator.sentence_of(stage["words"]), part_planner.read_offer(part_map, setup),
+                                           checker, [], stage["agents"])
+        answer.update(state=made.state, question=made.question, reason=made.reason, writer=made.writer, model=made.model)
+        answer["unread"] = [*answer["unread"], *made.unread]
+        if made.state != "proposed":
+            break
+        before = len(steps)
+        steps.extend([{**step, "n": before + i} for i, step in enumerate(made.steps, start=1)])
+        setup, _ = part_planner.change_part_setup(setup, part_planner.changes_of(made.steps))
+    return {**answer, "steps": steps, "done": planner.done_lines(steps)}
 
 
 def coupon_plans(assistant: Any, body: dict[str, Any]) -> dict[str, Any]:
@@ -103,7 +128,8 @@ def coupon_plans(assistant: Any, body: dict[str, Any]) -> dict[str, Any]:
             "reason": made.reason, "writer": made.writer, "model": made.model, "cases": made.cases, "case": made.case}
 
 
-def ask_readers(questions: list[dict[str, Any]], store: Store, spend: Spend, client: Any, batch: bool, dry: bool) -> tuple[dict[str, list], dict[str, Any]]:
+def ask_readers(questions: list[dict[str, Any]], store: Store, spend: Spend, client: Any, batch: bool, dry: bool,
+                agents_plan: bool = False) -> tuple[dict[str, list], dict[str, Any]]:
     """Each question's requests through the API, in the page's order: a question of the results first, the setup's proposals only when
     that reading kept nothing. A sentence of a change and a run goes to the planner (ADR-0144) as the plans route calls it, on the setup the
     page holds: the route itself keeps the project in the database, which this run has none of, and nothing is approved or run. A sentence
@@ -166,7 +192,7 @@ def ask_readers(questions: list[dict[str, Any]], store: Store, spend: Spend, cli
         if request["reader"] == "drafts":
             return drafts(request["body"])
         if request["reader"] == "part-plans":
-            return part_plans(app.state.assistant, request["body"])
+            return part_plans(app.state.assistant, request["body"], by_stages=agents_plan)
         response = api.post(f"/v1/workspace/{request['reader']}", json=request["body"])
         if response.status_code != 200:
             raise RuntimeError(f"/v1/workspace/{request['reader']} answered {response.status_code}: {response.text[:300]}")
@@ -175,7 +201,9 @@ def ask_readers(questions: list[dict[str, Any]], store: Store, spend: Spend, cli
     readings: dict[str, list] = {q["id"]: [] for q in questions}
     pending = [(q, 0) for q in questions if q["requests"]]
     while pending:
-        for _ in range(3):  # a reader that asks twice is captured again on the replay
+        # a reader that asks twice is captured again on the replay; a part's sentence worked by its stages asks once or twice for the
+        # list and for each stage, each call found only once the one before it is answered
+        for _ in range(16 if agents_plan else 3):
             wanted: dict[str, dict[str, Any]] = {}
             for q, i in pending:
                 try:
@@ -210,7 +238,7 @@ def orchestrator_answer(assistant: Any, question: dict[str, Any]) -> dict[str, A
     from anisotropy_api import orchestrator
 
     if question["route"] == "stages":
-        return orchestrator_bank.staged_as_got(orchestrator.make_stages(assistant, question["ask"], question["project"], []))
+        return orchestrator_bank.staged_as_got(orchestrator.make_stages(assistant, question["ask"], question["project"], [], question.get("part_held", True)))
     stages = orchestrator_bank.given_stages(question, orchestrator.check_stages)
     chosen, reason = orchestrator.make_next(assistant, question["ask"], stages, len(stages), [])
     return orchestrator_bank.next_as_got(chosen, reason)
@@ -246,6 +274,30 @@ def ask_orchestrator(questions: list[dict[str, Any]], store: Store, spend: Spend
         for q in questions:
             try:
                 answers[q["id"]] = orchestrator_answer(assistant, q)
+            except Capture as capture:
+                wanted[capture.key] = capture.params
+        if dry:
+            return answers, {k: p for k, p in wanted.items() if store.get(k) is None}
+        if not wanted:
+            break
+        resolve(client, wanted, store, spend, batch=batch)
+    return answers, {}
+
+
+def ask_starts(questions: list[dict[str, Any]], store: Store, spend: Spend, client: Any, batch: bool, dry: bool) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Each question of the start of a part from words (ADR-0206 amendment 1) through the planner's own call and checks, as the route
+    makes them, with nothing drawn: the description is graded, and the fea package's drawing of it is held by its own tests. Returns
+    what was stated by question; on a dry run, the first round's requests still to pay for."""
+    from anisotropy_api import part_start
+    from anisotropy_api.assistant import ClaudeAssistant
+
+    assistant = ClaudeAssistant((os.environ.get("ANISOTROPY_ASSISTANT_MODEL") or READERS_MODEL), client=StoredModel(store))
+    answers: dict[str, Any] = {q["id"]: None for q in questions}
+    for _ in range(3):  # steps refused by the checks are asked once more with the reasons, captured on the replay
+        wanted: dict[str, dict[str, Any]] = {}
+        for q in questions:
+            try:
+                answers[q["id"]] = part_start_bank.as_got(part_start.make_start(assistant, q["ask"], []))
             except Capture as capture:
                 wanted[capture.key] = capture.params
         if dry:
@@ -342,7 +394,28 @@ def report(rows: list[dict[str, Any]], before: dict[str, str], header: list[str]
     return "\n".join(lines).rstrip() + "\n"
 
 
+RUN: dict[str, Any] = {}  # what the run in hand holds, for the cost record kept when it ends (ADR-0120 amendment 3)
+
+
+def keep_spend() -> None:
+    """Write every call the run was billed for, the MCP client's included, to `spend.json` in the store's folder, whatever became of the run:
+    `scripts/record-check-spend.py` puts them in the `model_calls` table."""
+    spend, folder = RUN.get("spend"), RUN.get("store")
+    if spend is None or folder is None:
+        return
+    calls = [*spend.calls, *RUN.get("mcp_calls", [])]
+    if calls:
+        _write(folder / "spend.json", calls)
+
+
 def main() -> int:
+    try:
+        return run()
+    finally:
+        keep_spend()
+
+
+def run() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--features", default="", help="banks to run, by feature, comma separated; every live bank when empty")
     parser.add_argument("--budget", type=float, default=0.5, help="the most this run may spend, in dollars")
@@ -350,15 +423,19 @@ def main() -> int:
     parser.add_argument("--report", type=Path, default=None, help="where the report goes (default: in the store's folder)")
     parser.add_argument("--now", action="store_true", help="send everything at once at full price rather than in a half-price batch: done in minutes, about twice the cost")
     parser.add_argument("--no-mcp", action="store_true", help="leave out the questions an MCP client answers")
+    parser.add_argument("--agents-plan", action="store_true", help="work each part question as stages, each planned by its agents alone (ADR-0206 amendment 11), as ANISOTROPY_AGENTS_PLAN=on does")
     parser.add_argument("--dry-run", action="store_true", help="count the requests still to pay for and send nothing")
     args = parser.parse_args()
 
     store, spend = Store(args.store), Spend(args.budget)
+    RUN.update(spend=spend, store=args.store)
+    (args.store / "spend.json").unlink(missing_ok=True)  # the last run's, which the downloaded answers carry, is kept already
     wanted = {f.strip() for f in args.features.split(",") if f.strip()}
     questions = [q for q in node("requests.ts") if not wanted or q["feature"] in wanted]
     staged = orchestrator_bank.questions() if not wanted or orchestrator_bank.FEATURE in wanted else []
     reported = report_bank.questions() if not wanted or report_bank.FEATURE in wanted else []
-    unknown = wanted - {q["feature"] for q in questions} - {q["feature"] for q in staged} - {q["feature"] for q in reported}
+    starts = part_start_bank.questions() if not wanted or part_start_bank.FEATURE in wanted else []
+    unknown = wanted - {q["feature"] for q in [*questions, *staged, *reported, *starts]}
     if unknown:
         print(f"No live question in a bank named {', '.join(sorted(unknown))}.", file=sys.stderr)
         return 2
@@ -371,14 +448,16 @@ def main() -> int:
     readers = [q for q in questions if q["requests"]]
     mcp = [q for q in questions if q["mcp"] and not args.no_mcp]
     try:
-        readings, still = ask_readers(readers, store, spend, client, batch=not args.now, dry=args.dry_run)
+        readings, still = ask_readers(readers, store, spend, client, batch=not args.now, dry=args.dry_run, agents_plan=args.agents_plan)
         chosen, still_staged = ask_orchestrator(staged, store, spend, client, batch=not args.now, dry=args.dry_run) if staged else ({}, {})
         written, still_reported = ask_reports(reported, store, spend, client, batch=not args.now, dry=args.dry_run) if reported else ({}, {})
         records = still_reported.pop("records", {}) if not args.dry_run else {}
-        still = {**still, **still_staged, **still_reported}
+        stated, still_started = ask_starts(starts, store, spend, client, batch=not args.now, dry=args.dry_run) if starts else ({}, {})
+        still = {**still, **still_staged, **still_reported, **still_started}
         if args.dry_run:
             dollars = sum(Spend.estimate(p, batch=not args.now) for p in still.values())
-            print(f"{len(readers)} questions for the API's readers, {len(staged)} for the orchestrator, {len(reported)} for the Report agent and "
+            print(f"{len(readers)} questions for the API's readers, {len(staged)} for the orchestrator, {len(reported)} for the Report agent, "
+                  f"{len(starts)} for the start of a part from words and "
                   f"{len(mcp)} for an MCP client. {len(still)} of the readers' first requests "
                   f"are not stored yet, about ${dollars:.2f} on the high side; a question of the results the model reads as none adds a "
                   "proposals request, and each MCP question takes two to four turns of its client's model. Nothing was sent.")
@@ -386,6 +465,7 @@ def main() -> int:
         shown = node("shown.ts", str(_write(args.store / "readings.json", [{"id": q["id"], "feature": q["feature"], "ask": q["ask"], "readings": readings[q["id"]]} for q in readers])))
         mcp_out = ask_mcp(mcp, args.store, spend, args.now) if mcp else {"spent": spend.dollars, "results": [], "stopped": None}
         spend.dollars = mcp_out["spent"]
+        RUN["mcp_calls"] = mcp_out.get("calls", [])
         by_id = {q["id"]: q for q in questions}
         to_judge: dict[str, dict[str, Any]] = {}
         items = []
@@ -421,6 +501,18 @@ def main() -> int:
                     "it chose": line, "a good answer": q["live"]["judge"],
                     "note": "Grade the choice against 'a good answer' only; criteria about values, units and results apply to nothing here."}
             items.append((q, got, "orchestrator", f"{q['project']} project, {q['route']}", line[:300], orchestrator_faults(q, got), item, ""))
+        for q in starts:
+            got = stated[q["id"]]
+            line = part_start_bank.shown(got)
+            item = None if got is None else {
+                "question": q["ask"], "page": q["page"],
+                "what is graded": "Not a chat answer: the shape the assistant states for a problem written with no file, a flat panel and "
+                                  "its round holes, shown as a plan before anything is drawn. Code checked every number against the "
+                                  "statement, converted units and placed a hole said to be at the centre; the rest of the statement goes "
+                                  "on whole to the agents that set the part up.",
+                "it stated": line, "a good answer": q["live"]["judge"],
+                "note": "Grade the shape against 'a good answer' only; criteria about values, units and results apply to nothing here."}
+            items.append((q, got, "part-start", f"{q['page']} page, start", line[:300], part_start_bank.faults(q["live"]["shape"], got), item, ""))
         for q in reported:
             got = written[q["id"]]
             line = report_bank.shown(got)

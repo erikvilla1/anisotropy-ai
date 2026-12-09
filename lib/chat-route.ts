@@ -8,14 +8,16 @@ import { asksSuggestion } from "./result-suggestion";
 import { asksWorking } from "./result-working";
 import { isConditionOrLoad, setupAsked, termAsked, type FeaTerm, type TermQuestion } from "./fea-terms";
 import { readIntent } from "./work-intent";
-import { applyMessage, isSwitchRequest, unitsNamed, type ChatStep } from "./studio-chat";
+import { applyMessage, caseLayups, isSwitchRequest, readMessage, statedSystem, type ChatStep } from "./studio-chat";
+import { isTestEnabled } from "./enabled-tests";
+import { TOW_TEST } from "./studio-tow";
 import type { UnreadLine } from "./proposals";
 import { followsShape, unitsOf, type StudioForm } from "./studio-form";
 import { emptyPlate, namesPlateEdit, PLATE_TEST, type PlateLists } from "./studio-plate";
 import { asksPlateEdit, canBecomePlate, namesOffAxis, readPlateEdit } from "./plate-edits";
 import { modelFileAsked } from "./model-file";
 import { stepControlShown } from "./step-file";
-import { ANSWERS, isQuestion } from "./ask-words";
+import { ANSWERS, isQuestion, REPORTS } from "./ask-words";
 import { followedAsked, type FollowedAsk } from "./followed-ask";
 import type { ModelProgram } from "./studio-api";
 
@@ -62,7 +64,8 @@ export type ChatRoute =
   | { route: "about"; topic: AboutTopic } // who the assistant is, the units, what is offered: fixed words (ADR-0121 amendment 2)
   // a change and a run or an answer asked in one sentence, planned by the API into steps the engineer approves once (ADR-0144); `reply`
   // when it answers the plan's own question, and is planned again with the sentence it answers
-  | { route: "plan"; reply: boolean }
+  /** `test`: on a blank coupon, the test the statement names, which the page sets before the plan is made (ADR-0144 amendment 11) */
+  | { route: "plan"; reply: boolean; test?: string }
   | { route: "followed"; ask: FollowedAsk } // the Analysis step's switch: nonlinear geometry turned on or off, or asked about (ADR-0142)
   | { route: "working" } // the formula or the proof behind the answer (ADR-0103)
   | { route: "why" } // a question of why, answered in words from the results and the theory pages (ADR-0102)
@@ -124,6 +127,9 @@ export type ChatState = {
   /** The project is kept on the server and holds a setup, so the API can plan a change to it (ADR-0144); false for a blank coupon, which
    * the setup's readers fill, and where no planner answers. */
   kept?: boolean;
+  /** The project is kept on the server and holds no setup yet: a problem stated whole that asks for a run or an answer is planned on it
+   * all the same, as one sentence of changes and a run (ADR-0144 amendment 10); anything less is filled by the setup's readers. */
+  blank?: boolean;
   /** The last plan asked a question back, which the next message answers (ADR-0144). */
   planAsks?: boolean;
 };
@@ -146,6 +152,21 @@ export function asksPlan(typed: string, form: StudioForm, plate: PlateLists = em
   return form.test === PLATE_TEST ? readPlateEdit(text, form, plate, here) !== null : asksPlateEdit(text, form);
 }
 
+/** A problem stated whole that lists what to work out at its end ("... Please report: 1. the largest stress"), with no run asked in
+ * words: planned on a blank coupon alone (ADR-0144 amendment 10). */
+const asksReport = (typed: string): boolean => {
+  const text = spelled(typed);
+  return !isQuestion(text) && !TELLS.test(text) && REPORTS.test(text);
+};
+
+/** A message of several cases, two layups or more written whole with the same asked of each ("What I need, for each layup: ..."): only the
+ * planner sets up more than one case, one at a time, so such a message is planned whether or not it names a run, on a kept coupon or a blank
+ * one; the setup's readers would keep one layup (ADR-0144 amendment 13). A question about two layups is answered, never planned. */
+const statesCases = (typed: string): boolean => {
+  const text = spelled(typed);
+  return !isQuestion(text) && !TELLS.test(text) && caseLayups(text).length > 0;
+};
+
 /** A question of what something is or means ("what is the ABD matrix?", "explain first ply failure", "what does tsai-hill mean"), with
  * no number in it: a number makes it a value or a change. */
 const MEANING = /^\s*(?:what(?:'s|’s|s|\s+is|\s+are|\s+does|\s+do)\s+(?!i\b|we\b|you\b)|explain\b|define\b|tell\s+me\s+about\b|how\s+(?:does|do)\s+(?!i\b|we\b|you\b)|when\s+(?:should|do|would)\b|is\s+(?:fea|an?\s+\w+(?:\s+\w+)?\s+better)\b)/i;
@@ -157,10 +178,15 @@ const general = (text: string, s: ChatState): boolean => s.api && !s.results && 
  * the page anything that opens as a question of them (ADR-0100), and anywhere a question (ADR-0121 amendment 2). */
 export const asksUnread = (text: string, results: boolean): boolean => (results && ASKING.test(text)) || isQuestion(text);
 
+/** Whether the setup's patterns read a change in a message: a row it names as the setup already holds it changes nothing ("the deflection
+ * at the centre of the plate" on a plate names the test as it is). */
+export const changesRows = (form: StudioForm, text: string): boolean =>
+  Object.entries(applyMessage(form, text).rows).some(([key, value]) => form[key] !== value);
+
 /** Whether a model reads a message as a question of the results before it reads it as rows of the setup (ADR-0100): with results on the
- * page, unless the message does not open as a question and the setup's patterns read something in it. */
+ * page, unless the message does not open as a question and the setup's patterns read a change in it. */
 export const modelAsksResults = (text: string, form: StudioForm, results: boolean): boolean =>
-  results && (ASKING.test(text) || applyMessage(form, text).understood.length === 0);
+  results && (ASKING.test(text) || !changesRows(form, text));
 
 /** A value with its unit as an engineer writes one: "300 mm", "2.5 kN", "70 GPa", "0.25 in", "45°". */
 const VALUE_WITH_UNIT = /\d(?:[\d,]*\d)?(?:\.\d+)?\s*(?:mm|cm|m|in(?:ch(?:es)?)?|ft|kN|N|lbf?|lbs|kips?|MPa|GPa|kPa|Pa|psi|ksi|Msi|°|deg(?:rees?)?)(?![A-Za-z])/g;
@@ -172,6 +198,15 @@ const VALUE_WITH_UNIT = /\d(?:[\d,]*\d)?(?:\.\d+)?\s*(?:mm|cm|m|in(?:ch(?:es)?)?
 export function statesSetup(text: string, form: StudioForm, results: boolean): boolean {
   if (results && isQuestion(text)) return false;
   return (text.match(VALUE_WITH_UNIT) ?? []).length >= 3 || applyMessage(form, text).understood.length >= 3;
+}
+
+/** The test a problem stated on a blank coupon names, where it is one the page offers and not the coupon's own yet, as the page's own
+ * reading of the test's words gives it ("3 point bend test" is three-point bending); null for none, a plate (its own regions and supports)
+ * or a fibre tow (its own panels). The planner sets no test, so the page sets this one before the plan is made (ADR-0144 amendment 11). */
+export function statedTest(text: string, form: StudioForm): string | null {
+  const test = readMessage(text, unitsOf(form)).rows.test;
+  if (!test || test === form.test || test === PLATE_TEST || test === TOW_TEST || !isTestEnabled(test, false)) return null;
+  return test;
 }
 
 /** What the chat says beside the part of a stated setup that asks for a value of the result ("... pulled with 12 kN. I need the largest
@@ -214,11 +249,13 @@ const TYPOS: [RegExp, string][] = [
 ];
 export const spelled = (text: string): string => TYPOS.reduce((out, [typo, word]) => out.replace(typo, word), text);
 
-/** Whether the model that reads a message into rows (ADR-0088) takes it: a model reads, the API is there, and the message names no other
- * unit system, which the chat's own switch handles (ADR-0061), since a proposal is read in the coupon's system. */
+/** Whether the model that reads a message into rows (ADR-0088) takes it: a model reads, the API is there, and the message's lengths and
+ * forces are in no other unit system, which the chat's own switch handles (ADR-0061). A message whose sizes and loads mix the two systems
+ * is the model's: each number reaches it with its unit and the API converts it into the coupon's system, shown as given, where the page
+ * would leave the other system's numbers unread (ADR-0061 amendment 2). */
 function readsIntoRows(text: string, s: ChatState): boolean {
-  const named = unitsNamed(text);
-  return s.modelReads && s.api && !isSwitchRequest(text) && (named === null || named === unitsOf(s.form));
+  const stated = statedSystem(text, unitsOf(s.form));
+  return s.modelReads && s.api && !isSwitchRequest(text) && (stated === null || stated === unitsOf(s.form));
 }
 
 export function routeMessage(typed: string, s: ChatState): ChatRoute {
@@ -244,9 +281,20 @@ export function routeMessage(typed: string, s: ChatState): ChatRoute {
   // a change and a run or an answer in one sentence is planned by the API, where a model reads and the project is kept there (ADR-0144):
   // the plan is shown before anything changes. A reply to the plan's own question is planned again with the sentence it answers
   if (s.kept && s.modelReads && s.api && !s.readOnly) {
-    if (asksPlan(text, s.form, s.plate, s.here)) return { route: "plan", reply: false };
+    if (asksPlan(text, s.form, s.plate, s.here) || statesCases(text)) return { route: "plan", reply: false };
     if (s.planAsks && !isQuestion(text) && !DROPS.test(text)) return { route: "plan", reply: true };
   }
+  // a problem stated whole on a blank coupon, with what to run or report, is planned too: the planner sets it up and runs it as one
+  // request, where row by row it stopped at the first row the page could not take (ADR-0144 amendment 10)
+  // The planner sets no test (a test decides which rows there are), so a test the statement names is set by the page first and the plan is
+  // made on that test's rows: a bending strip's span and its load are rows only once the coupon is a bending one (ADR-0144 amendment 11)
+  // A message of several layups is planned on a blank coupon too, run word or none (ADR-0144 amendment 13)
+  if (s.blank && s.modelReads && s.api && !s.readOnly
+    && ((statesSetup(text, s.form, s.results) && (asksPlan(text, s.form, s.plate, s.here) || asksReport(text))) || statesCases(text))) {
+    const test = statedTest(text, s.form);
+    return test ? { route: "plan", reply: false, test } : { route: "plan", reply: false };
+  }
+  if (s.blank && s.planAsks && s.modelReads && s.api && !s.readOnly && !isQuestion(text) && !DROPS.test(text)) return { route: "plan", reply: true };
   // a message that states a setup is read as one before anything reads it as a question of results (ADR-0100 amendment 2): a problem
   // stated whole, with what to report at its end, goes to the model that reads a message into rows, where a model reads; with none it
   // goes on to the page's own patterns, never to "No results to read yet"; on an imported model or a past run it is said read-only, never
@@ -263,7 +311,7 @@ export function routeMessage(typed: string, s: ChatState): ChatRoute {
   // for the setup's lowest margin, as the card after a run shows it (ADR-0152); with no result yet the chat says to run it first. A change
   // the message names ("make it 30 mm wider") is the setup's readers' (a row it names as it already is, "the plate", changes nothing), and an
   // imported model or a past run has no setup to change
-  if (!s.readOnly && s.api && asksSuggestion(text) && !Object.entries(applyMessage(s.form, text).rows).some(([key, value]) => s.form[key] !== value)) {
+  if (!s.readOnly && s.api && asksSuggestion(text) && !changesRows(s.form, text)) {
     return { route: "suggest" };
   }
   // a value at a place named in words, a hole's above all ("the stress concentration factor", "the hoop stress at 45 degrees", "the stress

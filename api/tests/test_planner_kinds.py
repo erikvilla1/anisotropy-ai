@@ -142,6 +142,27 @@ def test_the_founders_wing_sentence_is_the_engines_change_and_the_check():
     assert kinds.changed_wing(capped(), checked.steps[1:]) is None, "a plan with no change leaves the wing as it is"
 
 
+def test_a_wing_or_a_repair_worked_as_it_stands_while_the_sentence_asks_for_a_change_no_step_makes_is_refused():
+    """Found on the live site, 2026-12-09: a wing with no spar caps was asked for plies on them and then its lowest margin; the plan
+    listed the change as not on offer, worked the wing as it stood, and the answer was read as the changed wing's. As a coupon's plan
+    (`planner.run_leaves_out`), a plan that works or answers with no change, while the sentence asks for one no step makes, is refused
+    in words that name it; a change beside it, or nothing unread, leaves the plan as it was."""
+    ask = "add 2 0-degree plies to the spar caps, then run the analysis and tell me the lowest margin"
+    left = [{"quote": "add 2 0-degree plies to the spar caps", "reason": "not_offered"}]
+    worked = plan(wing_step("analyze", "run the analysis"), wing_step("answer", "tell me the lowest margin", question="What is the lowest margin?"),
+                  unread=left)
+    assert kinds.check_wing_plan(worked, ask, wing_example()).reasons == [
+        "the plan would run the setup as it stands, though the sentence asks for a change no step makes (“add 2 0-degree plies to the spar caps”)"]
+    assert kinds.check_wing_plan(plan(*worked["steps"]), "run the analysis and tell me the lowest margin", wing_example()).ok
+    ask = "paint the patch red, then solve it and tell me the peak shear stress in the bondline"
+    answered = plan(repair_step("solve", "solve it"),
+                    repair_step("answer", "tell me the peak shear stress in the bondline", question="What is the peak shear stress in the bondline?"),
+                    unread=[{"quote": "paint the patch red", "reason": "not_offered"}])
+    assert kinds.check_repair_plan(answered, ask, repair_example()).reasons == [
+        "the plan would run the setup as it stands, though the sentence asks for a change no step makes (“paint the patch red”)"]
+    assert kinds.check_repair_plan(plan(*answered["steps"]), "solve it and tell me the peak shear stress in the bondline", repair_example()).ok
+
+
 def test_a_wing_number_not_in_the_sentence_is_refused():
     assert kinds.check_wing_plan(with_args(WING_GOOD, 1, count="4"), WING_ASK, capped()).reasons == [
         "step 1: 4 is not a number the sentence writes; a value is copied as written and the tools convert it"]

@@ -3,24 +3,27 @@ shell on walls in space (`facet_shell`) instead of CalculiX's composite S8R shel
 (`anisotropy.part-result.v1`). Theory: `fea/docs/theory.md`, Section 20.
 
 Since the switch (amendment 4, `part_solve.SHELL`) the part flow answers from this shell (`solve_model`, through `part_solve.solve`),
-except a part with a hole, which CalculiX answers until our rings round a hole are refined until the answer settles; CalculiX's shell
-is the twin that checks our answer on the same mesh (`second_solver_check`, run by `part_job`). It reads the part as the part flow
-reads it and solves the same mesh:
+and since amendment 8 a part with a hole too, its rings round a hole refined until the answer settles (`part_hole_study`); CalculiX's
+shell is the twin that checks our answer on the same mesh (`second_solver_check`, run by `part_job`). It reads the part as the part
+flow reads it and solves the same mesh:
 
 - The model. `build_model` meshes the part in four-node quadrilaterals and promotes them to S8R by adding a node at the middle of every
   edge (`wing_model.quadratic`), which keeps the corner nodes first. Our shell takes the corners alone: the same elements, each listed
   counterclockwise about its normal out of its wall's side A, as `build_model` orders them, so our laminate's z points out of side A as
   the engine's does (`part_setup.engine_plies`). A region's laminate is its plies as the engine takes them, side B first, with A, B
   and D from the engine and H from the plies' equilibrium (`mesh.shear_stiffness_of_plies`) with the out-of-plane rule the part flow
-  writes for CalculiX: G13 = G12, G23 = E2 / 3 (ADR-0090). Each element's x axis is its region's 0 degree direction projected onto its
+  writes for CalculiX: G13 = G12, G23 = E2 / 3 (ADR-0090), or each as the setup's own material states it (`part_solve.out_of_plane`,
+  ADR-0168 amendment 3). Each element's x axis is its region's 0 degree direction projected onto its
   own plane, so a fibre lies where the contract's rule puts it at every element, not at its orientation group's mean normal.
 - Loads, as nodal forces on the corners: an edge force over its edges' whole length, half of each element edge's share to each end;
   a point force on the element that holds its point (`part_solve.place_on_wall`), each corner taking its bilinear shape function
   there; a pressure as the consistent forces over each element's plane (`facet_shell.facet_pressure_loads`), pushing toward side B
-  when it pushes on side A. Each load states the total it put on. The S8R element's edges are straight and its middle nodes halfway,
+  when it pushes on side A; a sine (ADR-0169 amendment 9) at its mean over each element (`element_means`). Each load states the total
+  it put on. The S8R element's edges are straight and its middle nodes halfway,
   so it maps a place (xi, eta) to the point the bilinear element does: a point force's moment is the force's at its point.
-- Supports hold a node's six freedoms when clamped, its three translations when pinned, and the freedoms a support names when held in
-  chosen freedoms or on a symmetry plane (ADR-0193), in the global axes. Every support's force
+- Supports hold a node's six freedoms when clamped, its three translations when pinned, the freedoms a support names when held in
+  chosen freedoms or on a symmetry plane (ADR-0193), and when simply supported the two displacements and the turning
+  `part_solve.node_hold` gives (ADR-0169 amendment 8), in the global axes only: a hold along other axes is refused. Every support's force
   and moment come out of the solve, K u - f at its held freedoms, moments included: there is no expanded brick to integrate and no
   printed reaction to compare with, and the reactions balance the loads to roundoff.
 - Every ply's faces at each element's four Gauss points (`facet_shell.facet_ply_faces`), stressed by the engine's laminate theory of
@@ -28,9 +31,11 @@ reads it and solves the same mesh:
   (`facet_shell.recovered_curvature`, amendment 5) so a moment that changes along a wall is read at the point, and their strength ratios (`facet_shell.facet_strength_ratios`), given in the part flow's form
   (`part_solve.Points`): plies counted from side A, the faces of a ply bottom (side B's) then top. The middle nodes' displacements are
   their edges' means, as the bilinear element moves, so everything that reads a solve of the part flow reads this one.
-- The stress at the free edges, a hole's among them, read at the edge itself (`edge_faces`, amendment 3): the Gauss points lie a
-  fifth of an element inside, where an edge's peak reads low. A wall's lowest ratio is the lower of the two readings, and the answer
-  says when it lies at a free edge and names the hole.
+- The stress at the free edges read at the edge itself (`edge_faces`, amendment 3): the Gauss points lie a fifth of an element inside,
+  where an edge's peak reads low. A hole's edge is read from the sides along it (`hole_edge_faces`, amendment 8): the one force and
+  one moment along a free edge, from each side's own stretch and bending. A wall's lowest ratio is the lower of the readings, and the
+  answer says when it lies at a free edge and names the hole. One mesh's check of the stress at holes is `part_solve.hole_peaks` with
+  the peak our shell is measured for (`PEAK_MEASURED`).
 - The twin check (`twin_check`, amendment 3): our shell beside CalculiX on one mesh, displacements and ply stresses away from the
   features where the two differ by design, in words that name no tool; a twin CalculiX cannot solve here is said with why
   (`twin_not_run`, amendment 4).
@@ -53,12 +58,14 @@ import numpy as np
 
 from anisotropy_engine.failure import scaled_strength_ratios
 from anisotropy_engine.laminate import Ply as EnginePly
-from anisotropy_engine.laminate import abd_matrices
+from anisotropy_engine.laminate import abd_matrices, ply_interfaces
+from anisotropy_engine.response import ply_surface_arrays
 
 from . import __version__
 from .calculix import CalculixError
 from .facet_shell import (
     DOFS,
+    FOLD_DEGREES,
     FacetShell,
     FacetSolution,
     Laminate,
@@ -68,12 +75,15 @@ from .facet_shell import (
     facet_strength_ratios,
     recovered_curvature,
     solve_facet,
+    tie_softening,
 )
 from .fields import THICK_FROM
+from .free_edges import DEPTH, carried_weights, sides_of
 from .part_mesh_quality import mesh_quality
 from .mesh import KernelError, ply_shear_moduli, shear_stiffness_of_plies
 from .part_solve import (
     bonds_answer,
+    MESH_CHECK,
     MM,
     SCHEMA,
     Applied,
@@ -98,9 +108,12 @@ from .part_solve import (
     first_ply_failure,
     wall_hot_spots,
     wall_stresses,
+    hole_peaks,
+    out_of_plane,
     read_setup,
     refined_mesh,
     setup_ready,
+    sine_shape,
     small_features,
     solve,
     support_named,
@@ -108,6 +121,12 @@ from .part_solve import (
 )
 
 CORNERS = ((-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0))  # an element's corners in its nodes' order, as natural points
+CARRIED_MOST = 5.0  # a held side is carried only by weights whose sizes add to at most this: 3.5 for three middles evenly spaced
+# (1.875, -1.25, 0.375), 2 for two (1.5, -0.5); a column whose middles crowd together would multiply their noise
+SINGULAR = ("point force", "support end", "held joint", "held corner")  # where the model's stress has no single value, so a wall's
+# lowest ratio read beside it is not known from this model (`held_edge_nodes`, ADR-0182 amendment 14): a point force, where a clamp ends beside a node
+# it does not hold, where a clamped edge meets another wall, and a corner of clamped edges; a point beside more than one is named by
+# the first
 SOLVER = "our shell"
 ELEMENT = "MITC4"
 TWIN_MOVED = 0.01  # the twin check: our displacements within 1 % of CalculiX's largest on the same mesh (0.34 % on the example wing at 30 mm)
@@ -128,7 +147,23 @@ NOT_COMPARED = ("this answer and the second solver's are not compared within two
                 "a free edge: at the first three "
                 "both solvers' stresses change with the mesh, and beside a free edge the second solver's shell model lets plies at an angle "
                 "move against each other through the thickness, so its ply stress there can differ from laminate theory by a tenth or more")
-BALANCE = 1e-9  # our solve keeps every digit: the reactions balance the loads to this share of the forces (and moments) added up
+CURVED_CHECK = "curved walls"
+CURVED_MARK = 0.01  # the curved walls' check: the displacement read at most 1 % larger than with a firm tie inside walls whose normal
+# turns (`facet_shell.tie_softening`, theory Section 19.3, ADR-0182 amendment 12). The estimate tracked every case measured against
+# quadratic bricks: a thick twisted strip 3.17 % (3.18 % measured), a quarter-circle strip 0.95 % (about 1.0 %), laminated
+# cylindrical panels 0.45 %, 1.65 % and 6.8 % (0.44 %, 1.68 % and 8.1 %), and nothing where a wall bends only along its curve
+CURVED_NAMES = 0.2  # the walls the check names: those that let go a fifth or more of what the part lets go
+PEAK_MEASURED = 3.4538  # the sharpest peak beside a hole (`part_solve.laminate_peak`, the largest over every direction of pull) that our
+# shell, its hole's edge read from the sides along it (`hole_edge_faces`), is measured to read within 1 % of a refined mesh at
+# `part_solve.ROUND_A_HOLE` elements round the hole: on the open-hole plate of our own, each laminate pulled in its plane where it
+# peaks most and bent by a pressure (ADR-0182 amendment 8), [0/45/-45/90/0]s, 3.4538, read 0.96 % and 0.78 % high, and every laminate
+# below it 0.97 % high at most. [0/45/0/-45]s pulled where it peaks most, 3.6354, read 1.07 % high bent, and [0/90]2s, 5.458, 6.7 %
+# high pulled. One mesh past it is not known; the study refines it (`part_hole_study`), as a job always does
+BALANCE = 1e-7  # our solve keeps every digit: the reactions balance the loads to this share of the forces (and moments) added up, up to
+# the round-off of a stiffness whose elements are long and thin beside the laminate's thickness. Measured on the meshes the study of the
+# displacement makes (ADR-0182 amendment 10): 1.6e-9 on a 200 by 20 mm strip of 8 plies laid in 48 rows 0.42 mm wide, a third of its
+# thickness, and 1.3e-11 at most on a closed box and a plate at up to 52,000 elements; 1e-9 before, set on the answer's own meshes. A
+# fault of the solve's, a load or support lost, misses by a share of the whole
 
 
 @dataclass(frozen=True)
@@ -151,7 +186,7 @@ class OurLoads:
     moments: dict[str, np.ndarray] = field(default_factory=dict)  # an edge moment's id -> its total couple, N m (ADR-0193 am. 3)
 
 
-def our_shell(model: PartModel, setup: Setup) -> OurShell:
+def our_shell(model: PartModel, setup: Setup, drilling: float | None = None) -> OurShell:
     """The corners of the part's mesh, its elements as `build_model` orders them, one laminate per region and each element's 0 degree
     direction (see the module)."""
     mesh = model.mesh
@@ -160,19 +195,22 @@ def our_shell(model: PartModel, setup: Setup) -> OurShell:
         raise PartSolveRefused("The part's mesh does not list its corner nodes first, so our shell cannot take it")
     plies = tuple([EnginePly(material=p.lamina, angle_deg=p.angle_deg, thickness_m=p.thickness_m) for p in reversed(region.plies)]
                   for region in setup.regions)
-    sections = tuple(section_of(stack) for stack in plies)
+    moduli = tuple([out_of_plane(p) for p in reversed(region.plies)] for region in setup.regions)
+    sections = tuple(section_of(stack, stated) for stack, stated in zip(plies, moduli, strict=True))
     zero = np.array([region.zero for region in setup.regions])[model.region_of]
     shell = FacetShell(nodes=mesh.nodes[:corners], elements=np.ascontiguousarray(mesh.elements[:, :4]), section_of=model.region_of,
-                       sections=sections, reference=zero)
+                       sections=sections, reference=zero, drilling=drilling)
     return OurShell(shell=shell, plies=plies, corners=corners)
 
 
-def section_of(plies: list[EnginePly]) -> Laminate:
-    """A region's laminate: A, B and D from the engine, H from the plies' equilibrium with G13 = G12 and G23 = E2 / 3, the rule the
-    part flow writes for CalculiX (ADR-0090)."""
+def section_of(plies: list[EnginePly], moduli: list[tuple[float, float]] | None = None) -> Laminate:
+    """A region's laminate: A, B and D from the engine, H from the plies' equilibrium with each ply's G13 and G23 (`moduli`, as
+    `part_solve.out_of_plane` gives them: the setup's own material's when it states them, ADR-0168 amendment 3), and without them
+    G13 = G12 and G23 = E2 / 3, the rule the part flow writes for CalculiX (ADR-0090)."""
     A, B, D = abd_matrices(plies)
-    moduli = [ply_shear_moduli((ply.material.G12, ply.material.E2 / 3.0), ply.angle_deg) for ply in plies]
-    return Laminate(A=A, B=B, D=D, H=shear_stiffness_of_plies(plies, moduli))
+    moduli = moduli or [(ply.material.G12, ply.material.E2 / 3.0) for ply in plies]
+    stiffness = [ply_shear_moduli(stated, ply.angle_deg) for ply, stated in zip(plies, moduli, strict=True)]
+    return Laminate(A=A, B=B, D=D, H=shear_stiffness_of_plies(plies, stiffness))
 
 
 def our_loads(model: PartModel, setup: Setup, ours: OurShell) -> OurLoads:
@@ -216,6 +254,10 @@ def our_loads(model: PartModel, setup: Setup, ours: OurShell) -> OurLoads:
             on = np.isin(model.wall_of, list(load.on))
             signed = np.zeros(shell.element_count)
             signed[on] = load.pressure_Pa if load.pushes_on == "side_a" else -load.pressure_Pa  # positive pushes against the normal
+            if load.axes is not None:  # a sine (ADR-0169 amendment 9): each element carries the sine's mean over it
+                chosen = np.flatnonzero(on)
+                shape = sine_shape(model.mesh.nodes[np.unique(model.mesh.elements[on])], load.axes)
+                signed[chosen] *= element_means(model.mesh.nodes[shell.elements[chosen]], shape)
             pressure += signed
             put = facet_pressure_loads(shell, signed)[:, :3]
         if load.kind != "pressure":
@@ -223,6 +265,22 @@ def our_loads(model: PartModel, setup: Setup, ours: OurShell) -> OurLoads:
         nodal += put
         by_load[load.id] = put.sum(axis=0)
     return OurLoads(forces=forces, pressure=pressure, nodal=nodal, by_load=by_load, points=points, moments=moments)
+
+
+def element_means(corners: np.ndarray, shape: Callable[[np.ndarray], np.ndarray]) -> np.ndarray:
+    """The mean of `shape` over each four-node element, `corners` (ne, 4, 3) in m: its value at the bilinear map's 2 x 2 Gauss points,
+    each weighted by the map's area there."""
+    g = 1 / math.sqrt(3)
+    total = np.zeros(corners.shape[0])
+    area = np.zeros(corners.shape[0])
+    for xi in (-g, g):
+        for eta in (-g, g):
+            d_xi = np.array([-(1 - eta), 1 - eta, 1 + eta, -(1 + eta)]) / 4
+            d_eta = np.array([-(1 - xi), -(1 + xi), 1 + xi, 1 - xi]) / 4
+            weight = np.linalg.norm(np.cross(np.einsum("k,ekj->ej", d_xi, corners), np.einsum("k,ekj->ej", d_eta, corners)), axis=1)
+            total += weight * shape(np.einsum("k,ekj->ej", bilinear(xi, eta), corners))
+            area += weight
+    return total / area
 
 
 def bilinear(xi: float, eta: float) -> np.ndarray:
@@ -236,6 +294,201 @@ def free_edge_nodes(elements: np.ndarray) -> np.ndarray:
     sides = np.sort(np.stack([elements, np.roll(elements, -1, axis=1)], axis=2).reshape(-1, 2), axis=1)
     unique, counts = np.unique(sides, axis=0, return_counts=True)
     return np.unique(unique[counts == 1])
+
+
+def wall_sides(shell: FacetShell, wall_of: np.ndarray) -> np.ndarray:
+    """Each wall's own edge: the element sides, (k, 3) its two nodes sorted and the wall's index (`np.unique` of `wall_of`), that no
+    other element of the same wall shares. A wall's edge where another wall joins it along the edge (a rib along a skin's root) is
+    still its own edge, as a hole's or a free one is."""
+    walls = np.unique(wall_of, return_inverse=True)[1].ravel()
+    sides = np.sort(np.stack([shell.elements, np.roll(shell.elements, -1, axis=1)], axis=2).reshape(-1, 2), axis=1)
+    keyed, counts = np.unique(np.column_stack([sides, np.repeat(walls, shell.elements.shape[1])]), axis=0, return_counts=True)
+    return keyed[counts == 1]
+
+
+def held_edge_nodes(model: PartModel, setup: Setup, shell: FacetShell, held: dict[tuple[int, int], float],
+                    points: dict[str, Placed]) -> tuple[np.ndarray, np.ndarray]:
+    """The clamped nodes read at the edge as a free edge is read (`held_edge_faces`), and the nodes where the model's stress has no
+    single value (ADR-0182 amendment 14, theory Section 20.5). A node on a wall's own edge (`wall_sides`) that holds all six
+    freedoms, on a clamped edge, is read there: the moment across a clamped edge peaks at it, and a Gauss point a fifth of an element in
+    reads it low. It is not read, and is singular, where the clamp ends beside a node of the wall's edge that is not clamped ("support
+    end"), where another wall meets the clamped edge at the node and does not run along it, as a spar meets a skin's root ("held
+    joint"), and where clamped edges meet at a corner, their tangents turning more than `FOLD_DEGREES` ("held corner"); the corners of
+    the element a point force goes on are singular too ("point force"). Answers `read`, (node_count,) bool, and `singular`,
+    (node_count,) the index into `SINGULAR` (the first that applies), -1 elsewhere."""
+    count = shell.node_count
+    freedoms = np.zeros((count, DOFS), dtype=bool)
+    for node, dof in held:
+        freedoms[node, dof] = True
+    clamped = freedoms.all(axis=1)
+    edge = wall_sides(shell, model.wall_of)
+    walls = np.unique(model.wall_of, return_inverse=True)[1].ravel()
+    every = {tuple(side) for side in np.column_stack([np.sort(np.stack([shell.elements, np.roll(shell.elements, -1, axis=1)], axis=2)
+                                                                      .reshape(-1, 2), axis=1), np.repeat(walls, 4)]).tolist()}
+    touching: dict[int, set[int]] = {}
+    for element, wall in enumerate(walls.tolist()):
+        for node in shell.elements[element].tolist():
+            touching.setdefault(node, set()).add(wall)
+    at = np.zeros(count, dtype=bool)
+    ends = np.zeros(count, dtype=bool)
+    joint = np.zeros(count, dtype=bool)
+    along: dict[tuple[int, int], list[int]] = {}  # (node, wall) -> the nodes beside it along that wall's edge
+    for a, b, wall in edge.tolist():
+        along.setdefault((a, wall), []).append(b)
+        along.setdefault((b, wall), []).append(a)
+    for (node, wall), beside in along.items():
+        if not clamped[node]:
+            continue
+        at[node] = True
+        sides = [(min(node, m), max(node, m)) for m in beside]
+        others = touching[node] - {wall}
+        loose = [side for side, m in zip(sides, beside) if not clamped[m]]  # the wall's edge runs on unclamped: a joint, or free
+        ends[node] |= any(not any((*side, other) in every for other in others) for side in loose)
+        joint[node] |= any(not all((*side, other) in every for side in sides) for other in others)
+    into: dict[int, list[np.ndarray]] = {}  # a node where a clamped edge ends -> each such edge's tangent into it there
+    nodes_m = model.mesh.nodes
+    for pair in sorted({pair for support in setup.supports if support.holds == "clamped" for pair in support.on}):
+        segments = model.edge_lines[pair]
+        at_ends, times = np.unique(segments[:, [0, 2]], return_counts=True)
+        for node in at_ends[times == 1].tolist():
+            row, end = map(int, np.argwhere(segments[:, [0, 2]] == node)[0])
+            p0, pm, p2 = nodes_m[segments[row]]
+            tangent = -3 * p0 + 4 * pm - p2 if end == 0 else -p0 + 4 * pm - 3 * p2
+            into.setdefault(node, []).append(tangent / np.linalg.norm(tangent))
+
+    def turns(node: int) -> bool:
+        tangents = into.get(node, [])
+        if len(tangents) != 2:
+            return bool(tangents)
+        return math.degrees(math.acos(float(np.clip(-tangents[0] @ tangents[1], -1.0, 1.0)))) > FOLD_DEGREES
+
+    corner = np.zeros(count, dtype=bool)
+    corner[[node for node in np.flatnonzero(at & ~ends & ~joint).tolist() if turns(node)]] = True
+    forced = np.zeros(count, dtype=bool)
+    for placed in points.values():
+        forced[shell.elements[placed.element]] = True
+    singular = np.full(count, -1, dtype=np.int64)
+    for kind, nodes in reversed(list(zip(range(len(SINGULAR)), (forced, ends, joint, corner)))):
+        singular[nodes] = kind
+    return at & (singular < 0), singular
+
+
+def held_weights(depths: np.ndarray) -> np.ndarray | None:
+    """The weights that carry a held side's state from the element middles at these depths behind it, in order, by the polynomial
+    through them (`free_edges.carried_weights`), on the first of them that pass the guard: each middle a step of at least the first's
+    depth further in than the one before, and the weights' sizes adding to at most `CARRIED_MOST`. On a free mesh a column can bend:
+    the example wing's skin at 30 mm has middles 11.96, 29.02 and 29.15 mm in, whose quadratic has weights 2.9, -151.9 and 150.0 and
+    multiplies the middles' differences a hundredfold; its first two carry a straight line. None where fewer than two pass."""
+    depths = np.asarray(depths, dtype=float)
+    while len(depths) > 1:
+        weights = carried_weights(depths)
+        if weights is not None and np.all(np.diff(depths) >= depths[0]) and np.abs(weights).sum() <= CARRIED_MOST:
+            return weights
+        depths = depths[:-1]
+    return None
+
+
+@dataclass(frozen=True)
+class HeldStates:
+    """The state carried to the middle of each element side read on a clamped edge (`held_edge_states`), in its element's axes."""
+
+    element: np.ndarray  # (k,) the side's element
+    side: np.ndarray  # (k,) the side, from the element's corner `side` to the next
+    node: np.ndarray  # (k,) its first node
+    middle: np.ndarray  # (k, 3), m
+    strain: np.ndarray  # (k, 3) eps_x, eps_y, gamma_xy
+    curvature: np.ndarray  # (k, 3) kappa_x, kappa_y, kappa_xy, 1/m
+
+
+def held_edge_states(solution: FacetSolution, read: np.ndarray, singular: np.ndarray, wall_of: np.ndarray) -> HeldStates:
+    """The membrane strain and the curvature at the middle of each element side on a clamped edge, both its nodes read there
+    (`held_edge_nodes`): carried to the side from the middles of the column of elements behind it, the element and
+    the two across each one's opposite side, by the quadratic through them at their distances from the side, the plate's reading of a
+    held edge and of a free one (`free_edges.carried_weights`, ADR-0085 amendment 2, ADR-0108 amendment 7; ADR-0182 amendment 14,
+    theory Section 20.5). Each middle's state is turned into the first element's axes. A column ends at an element beside a node
+    where the stress has no single value, of another laminate or another wall; two elements carry a straight line, one none. The
+    middle is where the bilinear element reads its strain best, so the quadratic closes on a clamped edge's moment, which peaks there
+    and falls within a fraction of the span, at second order. A column whose middles do not step at least the first's depth
+    further in each, or whose weights' sizes add to more than `CARRIED_MOST`, is cut short (`held_weights`)."""
+    shell, frames = solution.shell, solution.frames
+    corners = shell.elements
+    sides = sides_of(corners)
+    beside = (np.asarray(singular) >= 0)[corners].any(axis=1)
+    section_of = np.asarray(shell.section_of)
+
+    def carried_column(e: int, j: int, a: int, b: int):
+        """The side's element, side, first node, middle, the column's weights and the column, or None where it cannot be carried."""
+        column, here, entry = [e], e, j
+        while len(column) < DEPTH:  # across the side opposite the one entered by, to the element that shares it
+            p, q = int(corners[here, (entry + 2) % 4]), int(corners[here, (entry + 3) % 4])
+            across = [(f, k) for f, k in sides[(p, q) if p < q else (q, p)] if f != here]
+            if len(across) != 1:
+                break
+            here, entry = across[0]
+            if beside[here] or section_of[here] != section_of[e] or wall_of[here] != wall_of[e] or here in column:
+                break
+            column.append(here)
+        middle = (shell.nodes[a] + shell.nodes[b]) / 2
+        inward = np.cross(frames.rotation[e, 2], shell.nodes[b] - shell.nodes[a])
+        inward = inward / np.linalg.norm(inward)
+        if inward @ (frames.centre[e] - middle) < 0:
+            inward = -inward
+        weights = held_weights((frames.centre[column] - middle) @ inward)
+        return None if weights is None else (e, j, a, middle, weights, column[:len(weights)])
+
+    found = []  # (element, side, first node, middle, weights, column)
+    for pairs in sides.values():
+        for e, j in pairs:  # a side on its wall's own edge: no other element of the wall shares it
+            a, b = int(corners[e, j]), int(corners[e, (j + 1) % 4])
+            if read[a] and read[b] and not beside[e] and [wall_of[f] for f, _ in pairs].count(wall_of[e]) == 1:
+                found.append(carried_column(e, j, a, b))
+    found = [f for f in found if f is not None]
+    if not found:
+        return HeldStates(*(np.zeros(0, dtype=np.int64) for _ in range(3)), *(np.zeros((0, 3)) for _ in range(3)))
+
+    def turned(values: np.ndarray, column: list[int], into: int) -> np.ndarray:
+        """Strains or curvatures (k, 3), the shear an engineering one, of the column's elements in their axes, in element `into`'s."""
+        tensors = np.stack([[[v[0], v[2] / 2], [v[2] / 2, v[1]]] for v in values])
+        turn = frames.rotation[into, :2] @ np.transpose(frames.rotation[column, :2], (0, 2, 1))  # (k, 2, 2)
+        out = turn @ tensors @ np.transpose(turn, (0, 2, 1))
+        return np.column_stack([out[:, 0, 0], out[:, 1, 1], 2 * out[:, 0, 1]])
+
+    return HeldStates(element=np.array([f[0] for f in found]), side=np.array([f[1] for f in found]), node=np.array([f[2] for f in found]),
+                      middle=np.array([f[3] for f in found]),
+                      strain=np.array([f[4] @ turned(solution.strain[f[5]], f[5], f[0]) for f in found]),
+                      curvature=np.array([f[4] @ turned(solution.curvature[f[5]], f[5], f[0]) for f in found]))
+
+
+def held_edge_faces(solution: FacetSolution, plies, read: np.ndarray, singular: np.ndarray, wall_of: np.ndarray
+                    ) -> tuple[PlyFaces, np.ndarray]:
+    """Every ply face's stress at the middle of each element side on a clamped edge, from the state carried there
+    (`held_edge_states`) through the engine's plies. Answers the faces, one row a side, laminate, ply and face (`point` the side, from
+    its element's corner `point` to the next), and each row's first node."""
+    held = held_edge_states(solution, read, singular, wall_of)
+    if not held.element.size:
+        return (PlyFaces(*(np.zeros(0, dtype=np.int64) for _ in range(4)), np.zeros(0), np.zeros((0, 3)), np.zeros((0, 3))),
+                np.zeros(0, dtype=np.int64))
+    frames, section_of = solution.frames, np.asarray(solution.shell.section_of)
+    element, strain, curvature = held.element, held.strain, held.curvature
+    rows = []
+    for s, stack in enumerate(plies):
+        members = np.flatnonzero(section_of[element] == s)
+        if not members.size:
+            continue
+        stack = list(stack)
+        count = len(stack)
+        _, _, _, stress_12 = ply_surface_arrays(stack, strain[members], curvature[members])
+        z = ply_interfaces(stack)
+        ply = np.tile(np.repeat(np.arange(count), 2), members.size)
+        face = np.tile([0, 1], members.size * count)
+        height = z[ply + face]
+        each = np.repeat(members, count * 2)
+        rows.append((element[each], held.side[each], ply, face, height,
+                     held.middle[each] + height[:, None] * frames.rotation[element[each], 2], stress_12.reshape(-1, 3), held.node[each]))
+    columns = [np.concatenate(column) for column in zip(*rows)]
+    return PlyFaces(*columns[:7]), columns[7]
+
+
 
 
 def edge_faces(solution: FacetSolution, plies, acted: np.ndarray, corner_curvature: np.ndarray | None = None) -> tuple[PlyFaces, np.ndarray]:
@@ -273,6 +526,72 @@ def edge_faces(solution: FacetSolution, plies, acted: np.ndarray, corner_curvatu
                      height=faces.height[rows], place=faces.place[rows], stress_12=stress), node[rows])
 
 
+def hole_edge_faces(model: PartModel, solution: FacetSolution, plies, acted: np.ndarray) -> tuple[PlyFaces, np.ndarray]:
+    """Every ply face's stress at the middle of each element side along a hole's edge, read from that side's own stretch and bending
+    (ADR-0182 amendment 8, theory Section 20.9). A free edge carries no force and no moment across it, so the laminate's state at the
+    edge is one force per length and one moment along it, N_tt and M_tt. The side's ends give two of its strains: the stretch along it,
+    (u_b - u_a).(x_b - x_a) / L^2, and the curvature along it, the turn of the normal (theta x n) from end to end over L, along the
+    side. The laminate's compliance (the inverse of its ABD) with N and M along the side alone ties those two strains to N_tt and M_tt,
+    and gives every strain and curvature at the side's middle, through the engine's plies to each ply's faces. The corners' own strain
+    (`edge_faces`) is a bilinear element's, read where it is least accurate, and closes on the edge's stress at first order as a hole's
+    ring is refined; the nodes' displacements and rotations close at second. A side with an end held, or where a force acts, is not
+    read so (`edge_faces`). Answers the faces, one row a side, laminate, ply and face (`point` the side, from its element's corner
+    `point` to the next), and each row's first node."""
+    shell, frames = solution.shell, solution.frames
+    sides = np.stack([shell.elements, np.roll(shell.elements, -1, axis=1)], axis=2).reshape(-1, 2)  # element k's side j at 4 k + j
+    _, inverse, counts = np.unique(np.sort(sides, axis=1), axis=0, return_inverse=True, return_counts=True)
+    touched = np.zeros(shell.node_count, dtype=bool)
+    touched[np.asarray(acted, dtype=np.int64)] = True
+    candidates = np.flatnonzero((counts[inverse.ravel()] == 1) & ~touched[sides].any(axis=1))
+    element = candidates // 4
+    start = hole_of(model, shell.nodes, sides[candidates, 0], element)
+    end = hole_of(model, shell.nodes, sides[candidates, 1], element)
+    along = np.array([a is not None and a == b for a, b in zip(start, end)], dtype=bool)
+    index, element = candidates[along], element[along]
+    if not index.size:
+        return (PlyFaces(*(np.zeros(0, dtype=np.int64) for _ in range(4)), np.zeros(0), np.zeros((0, 3)), np.zeros((0, 3))),
+                np.zeros(0, dtype=np.int64))
+    a, b = sides[index, 0], sides[index, 1]
+    moved, turned = np.asarray(solution.displacement)[:, :3], np.asarray(solution.displacement)[:, 3:6]
+    span = shell.nodes[b] - shell.nodes[a]
+    length = np.linalg.norm(span, axis=1)
+    tangent = span / length[:, None]
+    normal = frames.rotation[element, 2]
+    stretch = ((moved[b] - moved[a]) * span).sum(axis=1) / length**2
+    bend = (np.cross(turned[b] - turned[a], normal) * tangent).sum(axis=1) / length
+    local = np.einsum("kij,kj->ki", frames.rotation[element], tangent)  # the side's direction in its element's axes
+    along_side = np.column_stack([local[:, 0] ** 2, local[:, 1] ** 2, local[:, 0] * local[:, 1]])  # N = N_tt (c^2, s^2, cs)
+    middle = (shell.nodes[a] + shell.nodes[b]) / 2
+    section_of = np.asarray(shell.section_of)[element]
+    rows = []
+    for s, laminate in enumerate(shell.sections):
+        members = np.flatnonzero(section_of == s)
+        if not members.size:
+            continue
+        compliance = np.linalg.inv(np.block([[laminate.A, laminate.B], [laminate.B, laminate.D]]))
+        t = along_side[members]
+        tied = np.einsum("ki,ij,kj->k", t, compliance[:3, :3], t), np.einsum("ki,ij,kj->k", t, compliance[:3, 3:], t), \
+            np.einsum("ki,ij,kj->k", t, compliance[3:, :3], t), np.einsum("ki,ij,kj->k", t, compliance[3:, 3:], t)
+        aa, ab, ba, bb = tied
+        det = aa * bb - ab * ba
+        force = (bb * stretch[members] - ab * bend[members]) / det
+        moment = (aa * bend[members] - ba * stretch[members]) / det
+        resultants = np.hstack([t * force[:, None], t * moment[:, None]])  # (k, 6): N then M in the element's axes
+        state = resultants @ compliance.T
+        stack = list(plies[s])
+        count = len(stack)
+        _, _, _, stress_12 = ply_surface_arrays(stack, state[:, :3], state[:, 3:])
+        z = ply_interfaces(stack)
+        ply = np.tile(np.repeat(np.arange(count), 2), members.size)
+        face = np.tile([0, 1], members.size * count)
+        height = z[ply + face]
+        each = np.repeat(members, count * 2)
+        rows.append((element[each], (index % 4)[each], ply, face, height, middle[each] + height[:, None] * normal[each],
+                     stress_12.reshape(-1, 3), a[each]))
+    columns = [np.concatenate(column) for column in zip(*rows)]
+    return PlyFaces(*columns[:7]), columns[7]
+
+
 def hole_of(model: PartModel, nodes_m: np.ndarray, node: np.ndarray, element: np.ndarray) -> np.ndarray:
     """The hole each free-edge node lies on, by the map's hole on its element's wall whose span reaches it from the hole's centre
     (`PartModel.holes`: a round hole's edge lies at half its diameter, a slot's or a rectangle's within half its diagonal), or None."""
@@ -287,11 +606,20 @@ def hole_of(model: PartModel, nodes_m: np.ndarray, node: np.ndarray, element: np
 
 def our_holds(model: PartModel, setup: Setup, ours: OurShell) -> tuple[dict[str, np.ndarray], dict[tuple[int, int], float]]:
     """Each support's corner nodes (a node on two supports' edges counted with the first that lists it, as `part_solve.held_nodes`
-    counts it) and every held freedom, at zero or at the value a moving support sets: a clamped node's six, a pinned node's three translations, a node held in chosen
-    freedoms or on a symmetry plane those (ADR-0193), every freedom any support holds where two hold one node."""
-    owned, hold = held_nodes(model, setup)
+    counts it) and every held freedom, at zero or at the value a moving support sets: a clamped node's six, a pinned node's three
+    translations, a node held in chosen freedoms or on a symmetry plane those (ADR-0193), a simply supported node's two displacements
+    and one turning (ADR-0169 amendment 8), every support at a node together. Our shell holds a freedom along the
+    part's own axes only, so a hold along other axes (a simply supported edge that runs along none of them) is refused in words."""
+    owned, holds = held_nodes(model, setup)
     owned = {key: nodes[nodes < ours.corners] for key, nodes in owned.items()}
-    held = {(int(n), d): 0.0 for n in np.flatnonzero(hold[: ours.corners]) for d in range(6) if int(hold[n]) >> d & 1}
+    held = {}
+    for node, hold in holds.items():
+        if node >= ours.corners:
+            continue
+        if hold.axes is not None:
+            raise PartSolveRefused(f"Our own shell holds a node only along the part's axes, and the supports at node {node + 1} hold it "
+                                   "along an edge that runs along none of them; CalculiX solves this part")
+        held.update({(int(node), f - 1): 0.0 for f in hold.freedoms})
     for support in setup.supports:  # a support that moves its edges sets its held translations there (ADR-0193 amendment 2)
         if support.moves_m is not None:
             for n in owned[support.id]:
@@ -325,16 +653,19 @@ def solve_on_our_shell(step_path: Path | str, part_map: dict, setup: dict, eleme
     return solve_model(model, stated, part_map, stage, began)
 
 
-def solve_model(model: PartModel, stated: Setup, part_map: dict, stage: Callable[[str], None], began: float) -> Solved:
+def solve_model(model: PartModel, stated: Setup, part_map: dict, stage: Callable[[str], None], began: float,
+                drilling: float | None = None) -> Solved:
     """A part flow's model, meshed and checked, solved on our shell: the stages `solve` and `read` of `solve_on_our_shell`, and of
-    `part_solve.solve` when our shell answers the part (ADR-0182 amendment 4). `began` is when the solve began (`time.perf_counter`)."""
-    return solve_model_kept(model, stated, part_map, stage, began)[0]
+    `part_solve.solve` when our shell answers the part (ADR-0182 amendment 4). `began` is when the solve began (`time.perf_counter`).
+    `drilling`, the drilling penalty's share of `facet_shell.shear_mean(A)` (`facet_shell.DRILLING` when None), is the check of a part's corners' (ADR-0182
+    amendment 10)."""
+    return solve_model_kept(model, stated, part_map, stage, began, drilling)[0]
 
 
-def solve_model_kept(model: PartModel, stated: Setup, part_map: dict, stage: Callable[[str], None], began: float
-                     ) -> tuple[Solved, FacetSolution, dict[tuple[int, int], float]]:
+def solve_model_kept(model: PartModel, stated: Setup, part_map: dict, stage: Callable[[str], None], began: float,
+                     drilling: float | None = None) -> tuple[Solved, FacetSolution, dict[tuple[int, int], float]]:
     """`solve_model`, keeping our shell's solution and the freedoms it held, which a buckling analysis reads on (ADR-0202 amendment 1)."""
-    ours = our_shell(model, stated)
+    ours = our_shell(model, stated, drilling)
     loads = our_loads(model, stated, ours)
     owned, held = our_holds(model, stated, ours)
     probes = {probe.id: _placed(model, stated, probe.wall, probe.at_m, f"Probe {probe.id}'s point") for probe in stated.probes}
@@ -347,7 +678,9 @@ def solve_model_kept(model: PartModel, stated: Setup, part_map: dict, stage: Cal
         raise solve_refusal(exc) from exc
     seconds = time.perf_counter() - solving
     stage("read")
-    answer, displacements, points = read_our_answer(model, stated, part_map, ours, loads, owned, solution, probes)
+    answer, displacements, points, edges = read_our_answer(model, stated, part_map, ours, loads, owned, solution, probes)
+    checks = answer["checks"]  # after the mesh check, before the holes' (which their study puts last)
+    checks.insert(next((i + 1 for i, c in enumerate(checks) if c["name"] == MESH_CHECK), len(checks)), curved_walls_check(model, solution))
     answer["solver"] = {"name": SOLVER, "version": __version__, "seconds": round(seconds, 3)}
     answer["seconds"] = round(time.perf_counter() - began, 3)
     nodal = np.zeros(model.mesh.nodes.shape)
@@ -358,7 +691,7 @@ def solve_model_kept(model: PartModel, stated: Setup, part_map: dict, stage: Cal
         couples = np.zeros(model.mesh.nodes.shape)
         couples[: ours.corners] = loads.forces[:, 3:]
     return Solved(model, stated, Applied(nodal, loads.by_load, loads.points, couples, loads.moments), displacements, points, answer, share,
-                  wall_shares), solution, held
+                  wall_shares, edges), solution, held
 
 
 def shear_shares(model: PartModel, solution: FacetSolution) -> tuple[float | None, dict[str, float | None]]:
@@ -391,7 +724,7 @@ def near_features(model: PartModel, setup: Setup, reach: int = TWIN_REACH) -> np
     elements = model.mesh.elements[:, :4]
     count = model.mesh.nodes.shape[0]
     feature = np.zeros(count, dtype=bool)
-    feature[np.flatnonzero(held_nodes(model, setup)[1])] = True
+    feature[np.array(sorted(held_nodes(model, setup)[1]), dtype=np.int64)] = True
     ours = our_shell(model, setup)
     feature[np.flatnonzero(np.abs(our_loads(model, setup, ours).forces).sum(axis=1) > 0)] = True
     feature[free_edge_nodes(elements)] = True
@@ -472,6 +805,28 @@ def twin_check(ours: Solved, theirs: Solved, reach: int = TWIN_REACH) -> dict:
                      f"on the same mesh {moved_said}; no ply stress is compared: every element lies within {reach} elements of a support, "
                      f"a force, a joint or a free edge" + (", or on a wall thick for a shell" if thick else "")),
             "not_compared": NOT_COMPARED + (f"; and {walls_thick}" if walls_thick else "")}
+
+
+def curved_walls_check(model: PartModel, solution: FacetSolution) -> dict:
+    """How much larger the displacement may read from the tie inside walls whose normal turns along them (`facet_shell.tie_softening`
+    over twice the part's strain energy, theory Section 19.3): passed within `CURVED_MARK`; else it names the walls that let go most.
+    A wall thick for how tightly it curves or twists lets go most where its laminate is soft in its own plane's shear. The study of
+    the displacement cannot see it, since it does not change with the mesh; the twin check measures it (ADR-0182 amendment 12)."""
+    corners = solution.shell.nodes[solution.shell.elements]
+    area = 0.5 * np.linalg.norm(np.cross(corners[:, 2] - corners[:, 0], corners[:, 3] - corners[:, 1]), axis=1)
+    stored = ((solution.strain * solution.section_force).sum(axis=1) + (solution.curvature * solution.moment).sum(axis=1)
+              + (solution.shear_strain * solution.shear_force).sum(axis=1)) * area
+    let_go = tie_softening(solution)
+    rise = float(let_go.sum() / stored.sum()) if stored.sum() > 0.0 else 0.0
+    walls = sorted({str(w) for w in np.unique(model.wall_of) if let_go[model.wall_of == w].sum() >= CURVED_NAMES * let_go.sum() > 0.0})
+    passed = rise <= CURVED_MARK
+    said = f"{float(f'{100 * rise:.2g}'):g} %" if rise >= 0.0001 else "under 0.01 %"  # an estimate: two figures
+    says = (f"the walls' curvature leaves this answer's displacement within 1 % of a firm joint of rotations inside them ({said} estimated)"
+            if passed else
+            f"{_and(walls)} {'curves' if len(walls) == 1 else 'curve'} tightly for {'its' if len(walls) == 1 else 'their'} thickness, so how our "
+            f"shell joins rotations inside a curved wall may let this answer's displacement read about {said} larger than the part's: an "
+            "estimate from the walls' curvature, which the second solver's check measures")
+    return {"name": CURVED_CHECK, "passed": bool(passed), "rise": round(rise, 6), "mark": CURVED_MARK, "walls": walls, "says": says}
 
 
 def twin_not_run(why: str) -> dict:
@@ -581,9 +936,9 @@ def layer_answers(answer: dict, model: PartModel, setup: Setup, ours: OurShell, 
 
 
 def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShell, loads: OurLoads, owned: dict[str, np.ndarray],
-                    solution: FacetSolution, probes: dict[str, Placed]) -> tuple[dict, np.ndarray, Points]:
-    """The part-result from our solve (see the module), every node's displacement (m), the middle nodes' their edges' means, and every
-    ply face in the part flow's form."""
+                    solution: FacetSolution, probes: dict[str, Placed]) -> tuple[dict, np.ndarray, Points, Points]:
+    """The part-result from our solve (see the module), every node's displacement (m), the middle nodes' their edges' means, every
+    ply face at the Gauss points in the part flow's form, and every ply face read at an edge, `point` the index of the place read."""
     mesh, shell = model.mesh, ours.shell
     u = np.zeros(mesh.nodes.shape)
     u[: ours.corners] = solution.displacement[:, :3]
@@ -604,19 +959,55 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
     points = Points(element=faces.element, ply=ply, place=faces.place, height=faces.height, stress_12=faces.stress_12, ratio=ratio,
                     point=faces.point)
 
-    # The stress at the free edges, a hole's among them, read at the edge itself (ADR-0182 amendment 3).
+    # The stress at the free edges, a hole's among them, read at the edge itself (ADR-0182 amendment 3), and at the clamped edges
+    # (amendment 14) but where the model's stress has no single value there (`held_edge_nodes`).
     acted = np.concatenate([*owned.values(), np.flatnonzero(np.abs(loads.forces).sum(axis=1) > 0)]).astype(np.int64)
-    edge, edge_node = edge_faces(solution, ours.plies, acted, corner_curvature)
+    # At a hole's edge, read from the sides along it (amendment 8): the free edges elsewhere keep their corners' reading.
+    corner, corner_node = edge_faces(solution, ours.plies, acted, corner_curvature)
+    off_holes = np.array([hole is None for hole in hole_of(model, shell.nodes, corner_node, corner.element)], dtype=bool)
+    sided, sided_node = hole_edge_faces(model, solution, ours.plies, acted)
+    read, singular = held_edge_nodes(model, setup, shell, our_holds(model, setup, ours)[1], loads.points)
+    carried, carried_node = held_edge_faces(solution, ours.plies, read, singular, model.wall_of)
+    edge = PlyFaces(*(np.concatenate([np.asarray(getattr(corner, name))[off_holes], np.asarray(getattr(sided, name)),
+                                      np.asarray(getattr(carried, name))]) for name in PlyFaces.__dataclass_fields__))
+    edge_node = np.concatenate([corner_node[off_holes], sided_node, carried_node])
     edge_ratio = facet_strength_ratios(edge, solution, ours.plies, setup.criterion, setup.f12_star)
+    # each place read at an edge, its faces through the thickness: a corner's node, a hole's side, a clamped side
+    source = np.repeat([0, 1, 2], [int(off_holes.sum()), len(sided_node), len(carried_node)])
+    place_read = np.unique(np.column_stack([source, edge.element, edge.point]), axis=0, return_inverse=True)[1].ravel()
+    edge_counts = np.array([len(stack) for stack in ours.plies])[model.region_of[edge.element]]
+    edges = Points(element=edge.element, ply=edge_counts - 1 - edge.ply, place=edge.place, height=edge.height, stress_12=edge.stress_12,
+                   ratio=edge_ratio, point=place_read)
     edge_hole = hole_of(model, shell.nodes, edge_node, edge.element)
 
+    named = np.where(singular >= 0, singular, len(SINGULAR))
+    beside = named[shell.elements].min(axis=1)  # each element's singular node, the first named; len(SINGULAR) where none
+
+    def where_read(rows: PlyFaces, k: int, at_edge: bool, region_index: int) -> dict:
+        """A wall's lowest point in the answer's words: its ratio, ply counted from side A, angle, place, mode and where it was read."""
+        region = setup.regions[region_index]
+        engine_ply = int(rows.ply[k])
+        side_a = len(ours.plies[region_index]) - 1 - engine_ply  # counted from side A, as the setup lists them
+        lamina = ours.plies[region_index][engine_ply].material
+        _, modes = scaled_strength_ratios(setup.criterion, lamina, rows.stress_12[k:k + 1], setup.f12_star)
+        out = {"lowest_strength_ratio": _round(float(rows_ratio_of[id(rows)][k])), "ply": side_a + 1,
+               "angle_degrees": region.plies[side_a].angle_deg, "at_mm": _mm_point(rows.place[k]), "mode": modes[0]}
+        if at_edge and read[edge_node[k]]:
+            out["at_held_edge"] = True
+        elif at_edge:
+            out["at_free_edge"] = True
+            if edge_hole[k] is not None:
+                out["at_hole_edge"] = edge_hole[k]
+        return out
+
+    rows_ratio_of = {id(faces): ratio, id(edge): edge_ratio}
     walls_out = []
     for wall in part_map["walls"]:
         region_index = int(model.region_of[np.flatnonzero(model.wall_of == wall["id"])[0]])
         region = setup.regions[region_index]
         entry = {"id": wall["id"], "name": wall.get("name"), "lowest_strength_ratio": None, "ply": None, "angle_degrees": None,
                  "at_mm": None, "criterion": setup.criterion, "mode": None, "region": region.id}
-        lowest = None  # (ratio, faces, row, read at a free edge)
+        lowest = None  # (ratio, faces, row, read at an edge)
         for rows, rows_ratio, at_edge in ((faces, ratio, False), (edge, edge_ratio, True)):
             chosen = np.flatnonzero(model.wall_of[rows.element] == wall["id"])
             finite = chosen[np.isfinite(rows_ratio[chosen])]
@@ -625,17 +1016,13 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
                 if lowest is None or rows_ratio[k] < lowest[0]:
                     lowest = (float(rows_ratio[k]), rows, k, at_edge)
         if lowest is not None:
-            value, rows, k, edge_lowest = lowest
-            engine_ply = int(rows.ply[k])
-            side_a = len(ours.plies[region_index]) - 1 - engine_ply  # counted from side A, as the setup lists them
-            lamina = ours.plies[region_index][engine_ply].material
-            _, modes = scaled_strength_ratios(setup.criterion, lamina, rows.stress_12[k:k + 1], setup.f12_star)
-            entry.update({"lowest_strength_ratio": _round(value), "ply": side_a + 1,
-                          "angle_degrees": region.plies[side_a].angle_deg, "at_mm": _mm_point(rows.place[k]), "mode": modes[0]})
-            if edge_lowest:
-                entry["at_free_edge"] = True
-                if edge_hole[k] is not None:
-                    entry["at_hole_edge"] = edge_hole[k]
+            _, rows, k, at_edge = lowest
+            entry.update(where_read(rows, k, at_edge, region_index))
+            kind = int(beside[rows.element[k]])
+            if kind < len(SINGULAR):  # beside a point where the model's stress has no single value: kept in view and said
+                node = int(shell.elements[rows.element[k]][np.argmin(named[shell.elements[rows.element[k]]])])
+                meeting = sorted({str(model.wall_of[e]) for e in np.flatnonzero((shell.elements == node).any(axis=1))} - {wall["id"]})
+                entry["not_known"] = {"is": SINGULAR[kind], "walls": meeting if SINGULAR[kind] == "held joint" else []}
         walls_out.append(entry)
     unrated = sorted({ply_.material for region in setup.regions for ply_ in region.plies if ply_.lamina.strengths is None})
 
@@ -644,19 +1031,19 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
     first = int(np.flatnonzero((mesh.elements == worst).any(axis=1))[0])
     supports_out, checks = our_reactions(model, setup, ours, loads, owned, solution)
     wall_hot_spots(model, setup, points, walls_out)
-    edge_counts = np.array([len(stack) for stack in ours.plies])[model.region_of[edge.element]] if edge.element.size else np.zeros(0, int)
-    wall_stresses(model, setup, part_map, [(points, None),
-                                           (Points(element=edge.element, ply=edge_counts - 1 - edge.ply, place=edge.place,
-                                                   height=edge.height, stress_12=edge.stress_12, ratio=edge_ratio, point=edge.point),
-                                            np.asarray(edge_hole, dtype=object))], walls_out)
+    wall_stresses(model, setup, part_map, [(points, None), (edges, np.asarray(edge_hole, dtype=object))], walls_out)
     checks.append(small_features(model, part_map, walls_out))
+    peaks = hole_peaks(model, setup, walls_out, PEAK_MEASURED)  # one mesh's check; the study puts its own in its place
+    if peaks is not None:
+        checks.append(peaks)
     answer = {
         "schema": SCHEMA,
         "state": "solved",
         "mesh": {"elements": int(shell.element_count), "nodes": int(ours.corners), "element_size_mm": model.element_size_mm,
                  "element": ELEMENT, "element_size_from": "the request" if model.size_rule is None else model.size_rule,
                  **refined_mesh(model),
-                 "quality": mesh_quality(model.mesh.nodes / MM, model.mesh.elements, model.wall_of, {w["id"]: w["at_mm"] for w in walls_out})},
+                 "quality": mesh_quality(model.mesh.nodes / MM, model.mesh.elements, model.wall_of, {w["id"]: w["at_mm"] for w in walls_out}),
+                 **({"rows_across": dict(model.laid_across)} if model.laid_across else {})},  # each narrow wall's rows (ADR-0182 amendment 9)
         "displacement": {"largest_mm": _round(size_u[worst] / MM), "at_mm": _mm_point(mesh.nodes[worst]), "wall": str(model.wall_of[first]),
                          "vector_mm": _mm_point(u[worst])},
         "walls": walls_out,
@@ -680,7 +1067,7 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
                       for path, placed in zip(setup.paths, path_places(model, setup).values(), strict=True)]} if setup.paths else {}),
         "checks": checks,
     }
-    return answer, u, points
+    return answer, u, points, edges
 
 
 def our_reactions(model: PartModel, setup: Setup, ours: OurShell, loads: OurLoads, owned: dict[str, np.ndarray],

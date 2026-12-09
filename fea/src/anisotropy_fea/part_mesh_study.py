@@ -58,6 +58,9 @@ SHEAR_COMPONENTS = ("tau_xz", "tau_yz")  # and its transverse shear
 TRANSVERSE_LIMIT = ("The transverse shear at a point is estimated from its element's shear forces, the plies sharing them as in "
                     "cylindrical bending: where the wall bends both ways at once, or near a support or an edge, the true share differs, "
                     "and a model with each ply as a solid is the check.")
+# the quantity each followed number is in `hole_study.FORMAL_ORDERS`, the one table of the orders a study settles at (ADR-0030 amendment 16)
+QUANTITY = {"lowest_strength_ratio": "part lowest strength ratio", "largest_displacement_mm": "part largest displacement"}
+POINT_QUANTITY = "part value at a point"  # and each value read at a point (`point_values`, ADR-0189 amendment 2)
 
 
 def study(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: float | None = None, workdir: Path | str | None = None,
@@ -136,10 +139,12 @@ def point_values(answer: dict) -> dict[str, dict]:
 
 
 def followed_values(values: list[float], meshes: list[dict], name: str, where: str | None = None, unit: str = "",
-                    small: bool = False) -> dict:
+                    small: bool = False, *, quantity: str) -> dict:
     """One series as `followed` judges it, from its values on the meshes, with where it is, its unit and its sentence; a value `small`
-    beside the others read with it is given and not judged (its relative change says nothing of the values that matter there)."""
-    found = hole_study.estimate(values, [entry["element_size_mm"] for entry in meshes]) if len(values) >= 3 and not small else None
+    beside the others read with it is given and not judged (its relative change says nothing of the values that matter there).
+    `quantity` names what the values are in `hole_study.FORMAL_ORDERS`."""
+    found = (hole_study.estimate(values, [entry["element_size_mm"] for entry in meshes], quantity=quantity)
+             if len(values) >= 3 and not small else None)
     steps = [abs(b - a) for a, b in zip(values, values[1:])]
     growing = not small and len(steps) >= 2 and steps[-1] > steps[-2] > hole_study.STILL * (abs(values[-1]) or 1.0)
     slow = found is not None and found.get("order") is not None and found["order"] < SLOW_ORDER
@@ -179,7 +184,7 @@ def followed(meshes: list[dict], key: str, name: str) -> dict | None:
     if any(value is None for value in values):
         return None
     where = meshes[-1].get("wall") if key == "lowest_strength_ratio" else None
-    return followed_values(values, meshes, name, where, "mm" if key == "largest_displacement_mm" else "")
+    return followed_values(values, meshes, name, where, "mm" if key == "largest_displacement_mm" else "", quantity=QUANTITY[key])
 
 
 def point_numbers(meshes: list[dict]) -> list[dict]:
@@ -196,7 +201,7 @@ def point_numbers(meshes: list[dict]) -> list[dict]:
         found = meshes[-1]["read"][key]
         small = found["unit"] == "MPa" and abs(found["value"]) < SMALL * largest.get(found["where"], 0.0)
         out.append(followed_values([entry["read"][key]["value"] for entry in meshes], meshes, found["name"], found["where"], found["unit"],
-                                   small))
+                                   small, quantity=POINT_QUANTITY))
     return out
 
 

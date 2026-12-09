@@ -196,6 +196,8 @@ class FakeApi:
             return httpx.Response(422, json={"detail": "not in this stand-in"})
         if path in ("/v1/workspace/shape", "/v1/workspace/shape-changes"):  # the API's own answers for one coupon's shape (ADR-0148)
             held = fixture("shape-setup.json", FIXTURES)
+            if path == "/v1/workspace/shape" and body["content"] == held["bending"]["setup"]:  # a three-point bending strip, read only
+                return httpx.Response(200, json=held["bending"]["read"])
             if body["content"] != held["setup"]:
                 return httpx.Response(422, json={"detail": "not in this stand-in"})
             if path == "/v1/workspace/shape":

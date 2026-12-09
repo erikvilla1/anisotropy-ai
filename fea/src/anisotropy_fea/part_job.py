@@ -13,23 +13,28 @@ the end: `done` with the files, `refused` with the solve's own sentence
 (`part_solve.PartSolveRefused`, which never states a path or the kernel's words, a CalculiX failure included), or `stopped` when this
 machine could not solve the part (no Gmsh, no CalculiX, a fault of ours), in words that name no folder; the cause goes to the console.
 
-The part is answered by the shell `part_solve.answering_shell` names (ADR-0182 amendment 4): our own (`part_shell`), except a part with
-a hole, which CalculiX's composite shell answers. When ours answers, CalculiX solves the same mesh as its twin once the answer is
-written (`part_shell.second_solver_check`, the stage `twin`), and the answer's checks gain the twin check: passed, failed, or not run
-with why; a part's natural frequencies, and a buckling answer's factors beside its static twin, are checked by CalculiX's frequency or
-buckle step on the same mesh (`part_modes.modes_twin_check`, ADR-0202 amendment 2). The answer stands whatever the twin does, and a job that stops during the twin leaves the answer written. Last, the answer's
+The part is answered by the shell `part_solve.answering_shell` names (ADR-0182 amendment 4): our own (`part_shell`), a part with a hole
+too (amendment 8). When ours answers, CalculiX solves the same mesh as its twin once the answer is written
+(`part_shell.second_solver_check`, the stage `twin`), and the answer's checks gain the twin check: passed, failed, or not run with
+why; a part's natural frequencies, and a buckling answer's factors beside its static twin, are checked by CalculiX's frequency or
+buckle step on the same mesh (`part_modes.modes_twin_check`, ADR-0202 amendment 2). The answer stands whatever the twin does, and a
+job that stops during the twin leaves the answer written. Last, the answer's
 checks are read into one standing (`part_standing`, ADR-0186 amendment 1), `standing` in the part-result, that every answer about the
 result opens with: whether it is to be trusted, its governing value, and each check's verdict; an answer whose standing cannot be read
 is written without one.
 
 A part whose surfaces would take more than `MOST_ELEMENTS` elements at the element size, fewer for laminates of more than 8 plies
 (`part_solve.most_elements_for`), is refused before it is meshed, in the solve's own words (give a larger element size), and one whose
-mesh holds more is refused before it is solved. A flat sheet loaded in its plane with a hole, which CalculiX answers, is then solved
-again with its holes' rings refined until its answer settles (`part_hole_study.settle`, ADR-0169 amendment 6: the `settle` stage),
-within the same ceiling. A request that asks for a mesh study (`"mesh_study": true`, ADR-0189) is solved instead on three meshes, each
-finer everywhere by one factor (`part_mesh_study.study`: the `study` stage), within the same ceiling; the answer is the finest mesh's,
-with the study as its `mesh_study`. A request with a sweep (`"sweep"`, ADR-0171 amendment 7) is solved once for each of its values
-(`part_cases.solve_cases`: the `cases` stage); the answer is the first case's, with every case's numbers as its `cases`. Nothing here computes a result: `part_solve`, `part_shell` and the study do.
+mesh holds more is refused before it is solved. A part with a hole is then solved again with its holes' rings refined until its
+answer settles (`part_hole_study.settle`, ADR-0169 amendment 6, ADR-0182 amendment 8: the `settle` stage), within the same ceiling.
+A part our shell answers is then solved again with its whole mesh refined until its displacement settles (`part_settle.settle`,
+ADR-0182 amendment 10: the `refine` stage), within the same ceiling, and its twin solves the mesh the answer came from, the finest.
+Both studies refine a static answer only: a part's natural frequencies, its buckling and its plies followed to failure keep the one
+mesh (ADR-0202, ADR-0205), and a mesh study settles them. A request that asks for a mesh study (`"mesh_study": true`, ADR-0189) is
+solved instead on three meshes, each finer everywhere by one factor (`part_mesh_study.study`: the `study` stage), within the same
+ceiling; the answer is the finest mesh's, with the study as its `mesh_study`. A request with a sweep (`"sweep"`, ADR-0171 amendment 7)
+is solved once for each of its values, each as any setup is (`part_cases.solve_cases`: the `cases` stage); the answer is the first
+case's, with every case's numbers as its `cases`. Nothing here computes a result: `part_solve`, `part_shell` and the studies do.
 """
 
 from __future__ import annotations
@@ -43,19 +48,20 @@ from pathlib import Path
 from .calculix import CalculixError
 from .part_files import write_files
 from .part_cases import CASES_STAGE, solve_cases
-from .part_hole_study import SETTLE_STAGE, settle
+from .part_hole_study import SETTLE_STAGE
 from .part_mesh_study import STUDY_STAGE, study
 from .part_modes import BUCKLING_TWIN, modes_twin_check
+from .part_settle import DISPLACEMENT_CHECK, REFINE_STAGE, settle
 from .part_shell import SOLVER, second_solver_check, twin_not_run
 from .part_solve import HOLE_CHECK, MESH_CHECK, PartSolveRefused
 from .part_standing import standing_of
 from .wing_shape import ShapeError
 
-STAGES = ("check", "mesh", "solve", "read", SETTLE_STAGE, STUDY_STAGE, CASES_STAGE, "twin")  # what `part_solve.solve` tells as it goes
-# (`on_stage`), then the study of a flat sheet's holes (`part_hole_study.settle`, ADR-0169 amendment 6), which a part solved as shells
-# or by our shell never reaches, or the mesh study when the request asks for one (`part_mesh_study.study`, ADR-0189), or the second
-# solver's check of a part our shell answers, which a part with a hole never reaches; a request with a sweep solves its cases after the
-# first (`part_cases.solve_cases`, ADR-0171 amendment 7: the `cases` stage)
+STAGES = ("check", "mesh", "solve", "read", SETTLE_STAGE, REFINE_STAGE, STUDY_STAGE, CASES_STAGE, "twin")  # what `part_solve.solve`
+# tells as it goes (`on_stage`), then the study of a part's holes (`part_hole_study.settle`, ADR-0182 amendment 8), which a part with no
+# hole never reaches, then the study of a part's displacement (`part_settle.settle`, amendment 10), or the mesh study when the request
+# asks for one (`part_mesh_study.study`, ADR-0189); a request with a sweep solves its cases after the first (`part_cases.solve_cases`,
+# ADR-0171 amendment 7: the `cases` stage); then the second solver's check of a part our shell answers
 REPORT = "part-result.json"
 OUTPUT_KEY = "part_result"  # the key the outcome lists the part-result under, as a wing's check lists its report
 # The most elements a part's solve takes as a hosted job, for laminates of 8 plies or fewer; thicker ones take fewer
@@ -106,7 +112,9 @@ def headline(answer: dict) -> str:
     """The part-result in one line, for the outcome and the run record: the lowest strength ratio and its wall, and the largest
     displacement; and, when the mesh is too coarse beside a small feature, the walls whose ratio can read high (ADR-0169
     amendment 3); and the walls whose stress at the holes is not known from this mesh, past those the mesh check named (ADR-0169
-    amendment 6)."""
+    amendment 6); and, when the displacement has not settled, the error the study estimates is left in it, or that it is not known from
+    this mesh, or, where its walls' joints moved it as the mesh was refined, that it is not known to better than how the part's corners
+    are modelled (ADR-0182 amendment 10)."""
     if answer.get("analysis") == "frequencies":  # ADR-0202
         hz = ", ".join(f"{mode['hz']:.4g}" for mode in answer["modes"])
         return f"Solved: the lowest natural frequencies are {hz} Hz"
@@ -123,6 +131,12 @@ def headline(answer: dict) -> str:
         return f"{headline({**answer, 'analysis': 'static'})}; {said}"
     rated = [wall for wall in answer["walls"] if wall.get("lowest_strength_ratio") is not None]
     displaced = f"the largest displacement is {answer['displacement']['largest_mm']:.4g} mm on wall {answer['displacement']['wall']}"
+    moving = next((check for check in answer.get("checks") or [] if check.get("name") == DISPLACEMENT_CHECK and not check.get("passed")), None)
+    if moving is not None:
+        displaced += ("; the displacement is not known to better than how the part's corners are modelled"
+                      if moving.get("corners") and not moving["corners"].get("passed")
+                      else "; the displacement is not known from this mesh" if moving.get("left") is None
+                      else f"; the displacement has not settled: about {100 * moving['left']:.2g} % may remain")
     if not rated:
         missing = answer.get("strength_ratios_missing")
         return f"Solved: {displaced}; {missing}" if missing else f"Solved: {displaced}; no ply is stressed"

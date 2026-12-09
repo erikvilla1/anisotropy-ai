@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { besidesFea, readIntent, readRepair, routeStart, saysMore, sectionOf, TARGET_TITLES } from "../lib/work-intent";
+import { besidesFea, readIntent, readJoint, readRepair, routeStart, saysMore, sectionOf, TARGET_TITLES } from "../lib/work-intent";
 import { readWingAsk } from "../lib/wing-chat";
 import { privateAsked } from "../lib/chat-private";
 import { HANDOFF_KEY, putHandoff, takeHandoff } from "../lib/handoff";
 import { MAX_MESSAGE } from "../lib/studio-api";
-import { ASKED_KINDS, COUPON_HREF, FEA_KINDS, WORKSPACES, workspace } from "../lib/workspaces";
+import { ASKED_KINDS, COUPON_HREF, FEA_KINDS, SAID_KINDS, WORKSPACES, workspace } from "../lib/workspaces";
 
 // ADR-0124: what a message asks to work on, read by fixed words the same way on the start screen and in every section's chat
 
@@ -84,15 +84,29 @@ test("a message carried to another page is read once, and nothing is left when t
   const session = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
   assert.equal(putHandoff(session, { setUp: "  I want to test some coupons ", prompt: "" }), true);
   assert.deepEqual(JSON.parse(store.get(HANDOFF_KEY)!), { prompt: "", setUp: "I want to test some coupons" });
-  assert.deepEqual(takeHandoff(session), { prompt: "", setUp: "I want to test some coupons" });
-  assert.deepEqual(takeHandoff(session), { prompt: "", setUp: "" }); // once
+  assert.deepEqual(takeHandoff(session), { prompt: "", setUp: "I want to test some coupons", rows: {} });
+  assert.deepEqual(takeHandoff(session), { prompt: "", setUp: "", rows: {} }); // once
   putHandoff(session, {});
   assert.equal(store.size, 0);
   store.set(HANDOFF_KEY, "{not json");
-  assert.deepEqual(takeHandoff(session), { prompt: "", setUp: "" });
-  assert.deepEqual(takeHandoff(null), { prompt: "", setUp: "" });
+  assert.deepEqual(takeHandoff(session), { prompt: "", setUp: "", rows: {} });
+  assert.deepEqual(takeHandoff(null), { prompt: "", setUp: "", rows: {} });
   putHandoff(session, { prompt: "x".repeat(MAX_MESSAGE + 1000) });
   assert.equal(takeHandoff(session).prompt.length, MAX_MESSAGE);
+});
+
+test("rows a plan stated go with the message, as strings by the form's keys, and nothing else does (ADR-0172 amendment 10)", () => {
+  const store = new Map<string, string>();
+  const session = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
+  putHandoff(session, { prompt: "pull it to 50 MPa", rows: { length: " 300 ", width: "60", hole_diameter: "10" } });
+  assert.deepEqual(takeHandoff(session), { prompt: "pull it to 50 MPa", setUp: "", rows: { length: "300", width: "60", hole_diameter: "10" } });
+  // rows alone are carried; a key that is not a form row's shape, a value that is not a string, or an empty or overlong one is dropped
+  putHandoff(session, { rows: { length: "300" } });
+  assert.deepEqual(takeHandoff(session), { prompt: "", setUp: "", rows: { length: "300" } });
+  store.set(HANDOFF_KEY, JSON.stringify({ prompt: "p", rows: { "Length (mm)": "300", width: 60, tab_length: " ", own_source: "x".repeat(201), test: "open-hole tension" } }));
+  assert.deepEqual(takeHandoff(session), { prompt: "p", setUp: "", rows: { test: "open-hole tension" } });
+  store.set(HANDOFF_KEY, JSON.stringify({ prompt: "p", rows: ["length", "300"] }));
+  assert.deepEqual(takeHandoff(session).rows, {});
 });
 
 test("words a coupon's own chat uses about its setup ask for no other section", () => {
@@ -104,7 +118,7 @@ test("words a coupon's own chat uses about its setup ask for no other section", 
 
 test("a patch repair is asked for by its own words, first: a statement starts it, a question only names it (ADR-0135)", () => {
   for (const text of ["step patch repair", "I need to analyse a bonded patch repair", "a bonded repair over an open hole", "set up a scarf repair", "repair",
-    "Patch repair", "scraf repair", "can you start a stepped patch?", "a step-lap joint in IM7/8552", "external patch on a 25 mm hole"]) {
+    "Patch repair", "scraf repair", "can you start a stepped patch?", "a stepped lap over the damage", "external patch on a 25 mm hole"]) {
     assert.equal(readRepair(text), "start", text);
     assert.deepEqual(routeStart(text), { route: "set-up", kind: "repair" }, text);
   }
@@ -115,6 +129,28 @@ test("a patch repair is asked for by its own words, first: a statement starts it
   // words that are not a repair's: a coupon, a question about repairing something else, a patch of a mesh
   for (const text of ["I want to test some coupons", "an open-hole coupon", "how do I repair a failed run?", "refine the mesh in a patch near the hole", ""]) assert.equal(readRepair(text), null, text);
   assert.deepEqual(routeStart("an open-hole coupon"), { route: "set-up", kind: "coupon" });
+});
+
+test("a bonded joint is asked for by its own words, after a repair's: what is joined decides, and a repair stays a repair (ADR-0184 amendment 3)", () => {
+  for (const text of ["a step-lap joint in IM7/8552", "Set up a bonded joint", "joint", "a double-lap splice of two carbon panels",
+    "an aluminium strap bonded to a glass panel with a stepped lap joint, 3 steps", "can you set up an adhesive joint?", "single lap joint, 25 mm overlap",
+    "a butt strap joint of two skins", "the inner adherend is 2 mm of aluminium"]) {
+    assert.equal(readJoint(text), "start", text);
+    assert.deepEqual(routeStart(text), { route: "set-up", kind: "joint" }, text);
+  }
+  for (const text of ["what is a double lap joint?", "why does a bonded joint peel at its ends?"]) {
+    assert.equal(readJoint(text), "about", text);
+    assert.equal(routeStart(text).route, "general", text);
+  }
+  // a repair's words win: a stepped or scarf repair, a lap said with what it mends, a scarf joint (the joint's page has no scarf)
+  for (const text of ["stepped-lap repair of a skin", "a step-lap patch on a 25 mm hole", "a stepped lap over the damage", "bonded joint repair", "a scarf joint"]) {
+    assert.equal(readJoint(text), null, text);
+    assert.deepEqual(routeStart(text), { route: "set-up", kind: "repair" }, text);
+  }
+  // words that are not a joint's: a joint of a wing's or a mesh's, a coupon
+  for (const text of ["the joint stiffness of the wing root", "an open-hole coupon", "a laminate of [0/90]s", ""]) assert.equal(readJoint(text), null, text);
+  assert.deepEqual(SAID_KINDS.map((k) => k.id), ["coupon", "wing", "repair", "joint"], "every kind is offered as words, since each is read");
+  for (const kind of SAID_KINDS) assert.equal(routeStart(`Set up a ${kind.title.toLowerCase()}`).route, "set-up", kind.title);
 });
 
 test("a key, the hidden prompt or another person's work is answered on the start page itself, never sent to a model (ADR-0139)", () => {

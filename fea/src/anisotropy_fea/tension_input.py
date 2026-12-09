@@ -188,8 +188,11 @@ def _complete_bending(out: dict, built: list[Built], units: str, today: date | N
     cap = _in_units(ELEMENT_SIZE_MM, "length", units)
     sizes = [cap] + ([width / BENDING_ROWS_ACROSS] if width else []) + ([span / BENDING_ROWS_ALONG] if span else [])
     size = float(f"{min(sizes):.3g}")
-    choose("element_size", size, f"at least {BENDING_ROWS_ACROSS} elements across the width and {BENDING_ROWS_ALONG} along the span, at most "
-           f"{_length_words(ELEMENT_SIZE_MM, units)}; node rows sit on both supports and under the nose")
+    if all(_blank(out.get(key)) for key in ("mesh_nx", "mesh_partitions", "mesh_seeds")):  # a mesh given row by row needs no size beside it
+        # (the form takes one of the two): a model file asked for beside a run's answer gives the columns and rows its study settled on
+        # (ADR-0030 amendment 16)
+        choose("element_size", size, f"at least {BENDING_ROWS_ACROSS} elements across the width and {BENDING_ROWS_ALONG} along the span, at "
+               f"most {_length_words(ELEMENT_SIZE_MM, units)}; node rows sit on both supports and under the nose")
     record = _record(out)
     if record is not None:
         estimate = transverse_estimates(str(out["library"]).strip())
@@ -370,7 +373,9 @@ def complete_plate(data: dict, today: date | None = None, followed: bool = False
     _own_identity(out, choose)
     most = _followed_most(out) if followed else PLATE_MOST
     size = _plate_element_size(out.get("length"), out.get("width"), most)
-    if size is not None:
+    # a mesh given row by row needs no size beside it (the form takes one of the two): a model file asked for beside a run's answer gives the
+    # columns and rows its study settled on (ADR-0030 amendment 17)
+    if size is not None and all(_blank(out.get(key)) for key in ("mesh_nx", "mesh_partitions", "mesh_seeds")):
         choose("element_size", size, f"about {PLATE_LONG} elements along the longer side or {PLATE_SHORT} across the shorter, whichever is finer, "
                f"and at most about {most:,} elements" + (", so that the solve with nonlinear geometry stays short" if followed else ""))
     record = _record(out)

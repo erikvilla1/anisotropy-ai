@@ -61,7 +61,7 @@ def choices() -> dict:
         except ValueError:
             continue
         if record.ply_thickness_m:
-            materials.append({"id": material_id, "name": record.name, "strengths": record.lamina.strengths is not None})
+            materials.append({"id": material_id, "name": record.name, "strengths": record.lamina.strengths is not None, "woven": record.woven})
     return {"example": example("example"), "external": example("external"), "materials": materials}
 
 

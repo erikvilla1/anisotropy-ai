@@ -1,0 +1,182 @@
+{
+ "about": "Each wall's entry of our shell's part-result (ADR-0182 amendment 14): the product's example wing as product-wing.json sets it up, at 8.5 mm, and a 200 mm square [45/0/-45/90]s plate clamped on its four edges under 30 kPa at the default mesh; written by solving both in the fea package",
+ "wing": {
+  "elements": 28464,
+  "walls": [
+   {
+    "id": "W1",
+    "name": "Upper skin",
+    "lowest_strength_ratio": 20.3516,
+    "ply": 3,
+    "angle_degrees": 0.0,
+    "at_mm": [
+     173.991672,
+     -1e-06,
+     31.934219
+    ],
+    "criterion": "max_stress",
+    "mode": "longitudinal compression",
+    "region": "R1",
+    "at_held_edge": true
+   },
+   {
+    "id": "W2",
+    "name": "Lower skin",
+    "lowest_strength_ratio": 17.2481,
+    "ply": 4,
+    "angle_degrees": 90.0,
+    "at_mm": [
+     110.801239,
+     1.759548,
+     -15.455181
+    ],
+    "criterion": "max_stress",
+    "mode": "transverse tension",
+    "region": "R1",
+    "not_known": {
+     "is": "held joint",
+     "walls": [
+      "W3",
+      "W5"
+     ]
+    }
+   },
+   {
+    "id": "W3",
+    "name": "Front spar",
+    "lowest_strength_ratio": 19.9211,
+    "ply": 5,
+    "angle_degrees": 90.0,
+    "at_mm": [
+     112.31712,
+     1.760623,
+     -13.635183
+    ],
+    "criterion": "max_stress",
+    "mode": "transverse tension",
+    "region": "R1",
+    "not_known": {
+     "is": "held joint",
+     "walls": [
+      "W2",
+      "W5"
+     ]
+    }
+   },
+   {
+    "id": "W4",
+    "name": "Rear spar",
+    "lowest_strength_ratio": 29.2263,
+    "ply": 4,
+    "angle_degrees": 90.0,
+    "at_mm": [
+     292.68288,
+     1.760832,
+     -5.810794
+    ],
+    "criterion": "max_stress",
+    "mode": "transverse tension",
+    "region": "R1",
+    "not_known": {
+     "is": "held joint",
+     "walls": [
+      "W2",
+      "W5"
+     ]
+    }
+   },
+   {
+    "id": "W5",
+    "name": "Rib 1",
+    "lowest_strength_ratio": null,
+    "ply": null,
+    "angle_degrees": null,
+    "at_mm": null,
+    "criterion": "max_stress",
+    "mode": null,
+    "region": "R2"
+   },
+   {
+    "id": "W6",
+    "name": "Rib 2",
+    "lowest_strength_ratio": 123.354,
+    "ply": 4,
+    "angle_degrees": 90.0,
+    "at_mm": [
+     176.329058,
+     500.18288,
+     29.877568
+    ],
+    "criterion": "max_stress",
+    "mode": "transverse tension",
+    "region": "R2"
+   },
+   {
+    "id": "W7",
+    "name": "Rib 3",
+    "lowest_strength_ratio": 235.343,
+    "ply": 4,
+    "angle_degrees": 90.0,
+    "at_mm": [
+     176.329058,
+     1000.18288,
+     29.877569
+    ],
+    "criterion": "max_stress",
+    "mode": "transverse tension",
+    "region": "R2"
+   },
+   {
+    "id": "W8",
+    "name": "Rib 4",
+    "lowest_strength_ratio": 692.336,
+    "ply": 4,
+    "angle_degrees": 90.0,
+    "at_mm": [
+     187.98121,
+     1500.18288,
+     29.455989
+    ],
+    "criterion": "max_stress",
+    "mode": "transverse tension",
+    "region": "R2"
+   },
+   {
+    "id": "W9",
+    "name": "Rib 5",
+    "lowest_strength_ratio": 247.587,
+    "ply": 1,
+    "angle_degrees": 45.0,
+    "at_mm": [
+     225.163842,
+     2000.73152,
+     -10.204955
+    ],
+    "criterion": "max_stress",
+    "mode": "transverse tension",
+    "region": "R2"
+   }
+  ]
+ },
+ "plate": {
+  "elements": 2116,
+  "walls": [
+   {
+    "id": "W1",
+    "name": null,
+    "lowest_strength_ratio": 4.93798,
+    "ply": 1,
+    "angle_degrees": 45.0,
+    "at_mm": [
+     119.565217,
+     200.0,
+     1.0
+    ],
+    "criterion": "tsai_hill",
+    "mode": "interactive",
+    "region": "R1",
+    "at_held_edge": true
+   }
+  ]
+ }
+}

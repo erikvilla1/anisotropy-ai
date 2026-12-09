@@ -154,9 +154,13 @@ export function repairWords(shape: RepairShapeMap): string {
   const parts: string[] = [];
   if (shape.kind === "flush") {
     const cut = workedOf(shape, "plies_removed")?.value;
-    parts.push(`Flush: ${stepped} round a ${damage !== null ? lengthText(damage, unit) : "–"} cut${typeof cut === "number" ? `, ${cut} pl${cut === 1 ? "y" : "ies"} deep` : ""}`);
+    // a flush strip's cut runs straight across the panel, its steps each side of it along the load (ADR-0131 amendment 4)
+    const strip = featureOf(shape, "strip")?.on === true;
+    const damageText = damage !== null ? lengthText(damage, unit) : "–";
+    parts.push(`Flush: ${stepped} ${strip ? `each side of a ${damageText} cut straight across the panel` : `round a ${damageText} cut`}`
+      + `${typeof cut === "number" ? `, ${cut} pl${cut === 1 ? "y" : "ies"} deep` : ""}`);
     const across = workedOf(shape, "repair_diameter")?.value;
-    if (typeof across === "number") parts.push(`${lengthText(across, unit)} across${featureOf(shape, "cover")?.on ? " with the cover plies" : ""}`);
+    if (typeof across === "number") parts.push(`${lengthText(across, unit)} ${strip ? "along the load" : "across"}${featureOf(shape, "cover")?.on ? " with the cover plies" : ""}`);
   } else {
     parts.push(`On top: ${stepped} over a ${damage !== null ? lengthText(damage, unit) : "–"} hole`);
     const across = workedOf(shape, "patch_diameter")?.value;

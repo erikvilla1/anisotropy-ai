@@ -1,15 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowUp, FileUp, FolderOpen, History, Plus } from "lucide-react";
 import { mergedNow, newFeaProject, newLaminateProject, opening, projectOfRecord, projectTitle, readProjects, writeProjects, type Project } from "@/lib/project-store";
 import { answerWords, askToOpen, pastRuns, runWhen, type PastRun } from "@/lib/run-history";
 import { printed } from "@/lib/studio-colors";
-import { MAX_MESSAGE, askDraft, assistantInfo, listJobs, listProjects, noProjectStore } from "@/lib/studio-api";
+import { MAX_MESSAGE, StudioError, askDraft, askPartStart, assistantInfo, drawPart, listJobs, listProjects, noProjectStore, type ProjectRecord } from "@/lib/studio-api";
 import { browserStorage, tabStorage, useOffered } from "@/components/studio/project-context";
 import { draftOutcome, putDraft, routeWorkspace, withAnswer, type Draft } from "@/lib/draft";
+import { putPartStart, startOutcome, startsAPart, statesSizes, type PartStart } from "@/lib/part-start";
 import { canCarry } from "@/lib/handoff";
 import { isTestEnabled } from "@/lib/enabled-tests";
 import { problemLines } from "@/lib/laminate-chat";
@@ -50,6 +51,14 @@ function materialOf(project: Project): string {
   return problemLines(project.draft).find(([k]) => k === "Material")?.[1] || "–";
 }
 
+/** What a kept model holds so far, counted from its setup (the list gives a model without its part's map). */
+function modelAbout(record: ProjectRecord): string {
+  const model = record.content.model as { setup?: { regions?: unknown[]; supports?: unknown[]; loads?: unknown[] } } | undefined;
+  const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+  const [layups, supports, loads] = [model?.setup?.regions, model?.setup?.supports, model?.setup?.loads].map((l) => (Array.isArray(l) ? l.length : 0));
+  return layups + supports + loads === 0 ? "Read from a file; not set up yet" : [count(layups, "layup"), count(supports, "support"), count(loads, "load")].join(", ");
+}
+
 const ROUTE: Record<Project["kind"], WorkspaceId> = { fea: "fea", laminate: "laminate", wing: "fea" };
 /** A project's kind is its section's one name (audit fea-screens-10), and an FEA project's kind of work once it is set up (ADR-0124); a
  * wing is FEA work kept as a project of its own kind (ADR-0118 amendment 1). */
@@ -81,6 +90,8 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
   const router = useRouter();
   const [projects, setProjects] = useState<Project[]>([]);
   const [source, setSource] = useState<Source>(apiBaseUrl ? "checking" : "browser");
+  // the models kept on the server (ADR-0206 amendment 6): parts read from a file, each opened again on the part's page by its id
+  const [models, setModels] = useState<ProjectRecord[]>([]);
   const offered = useOffered(apiBaseUrl);
   const allTests = offered.all;
   // the person's own finished analyses, newest first (ADR-0109); null while loading, "down" when they could not be read
@@ -102,6 +113,7 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
       // may have changed (ADR-0147 amendment 1)
       const merged = mergedNow(browserStorage(), records.map(projectOfRecord).filter((p): p is Project => p !== null));
       setProjects(merged);
+      setModels(records.filter((r) => r.kind === "model"));
       setSource("server");
     }).catch((error) => {
       if (controller.signal.aborted) return;
@@ -130,11 +142,16 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
   // the start box (ADR-0124): a request opens its section with the message; a question about FEA goes to FEA, which answers it; a
   // message that names no section is offered the three. With a model reading, a part a template makes and more than its name is drafted
   // first (ADR-0163): the draft opens on the template's CAD page, a question asked back or why there is none is said under the box, and
-  // with no draft to make (no model, the day's planned requests used, the service down) the sentence is opened as before.
+  // with no draft to make (no model, the day's planned requests used, the service down) the sentence is opened as before. A whole
+  // problem that states the sizes of its part and that no section or template takes is read for the shape of its part (ADR-0206
+  // amendment 2): the plan is shown under the box, and on the engineer's word the part is drawn and opened on the part's page, where
+  // the statement goes whole to the part's agents. Where that cannot be done, the box answers as it did before.
   const [said, setSaid] = useState("");
   const [unplaced, setUnplaced] = useState<string | null>(null);
-  const [drafting, setDrafting] = useState(false);
-  const [draftSaid, setDraftSaid] = useState<{ heading: string; words: string; answers: string | null; sentence: string } | null>(null);
+  const [drafting, setDrafting] = useState<false | "draft" | "start" | "drawing">(false);
+  const [draftSaid, setDraftSaid] = useState<{ heading: string; words: string; answers: string | null; sentence: string; from: "draft" | "start" } | null>(null);
+  const [partStart, setPartStart] = useState<{ start: PartStart; problem: string | null } | null>(null);
+  const staged = useRef(false); // the API works a sentence as stages of agents (ADR-0191), as it said when the box was last sent
   const [uncarried, setUncarried] = useState<{ target: WorkTarget; text: string } | null>(null);
   function carry(target: WorkTarget, text: string) {
     // every word goes with it (ADR-0124 amendment 1); where this tab cannot carry them, it says so here and opens on a tap
@@ -152,13 +169,54 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
     else if (draft.page === "repair") router.push(REPAIR_CAD_HREF);
     else goTo("cad", {}, router.push); // a blank project, as the CAD tile opens (ADR-0149)
   }
+  /** A statement read for the shape of its part: the plan shown, its question asked back, or `otherwise` when it is no part to draw. */
+  async function startPart(sentence: string, otherwise: () => void) {
+    // where a sentence is worked as stages of agents, the statement goes whole to the part's page with no file (ADR-0206 amendment 9):
+    // the agents' first stage states the shape there and draws it on the engineer's word
+    if (staged.current && putPartStart(tabStorage(), { statement: sentence, file_base64: null })) { router.push(PART_HREF); return; }
+    setDrafting("start");
+    try {
+      const outcome = startOutcome(await askPartStart(apiBaseUrl, sentence));
+      if (outcome.show === "plan") { setPartStart({ start: outcome.start, problem: null }); return; }
+      if (outcome.show === "question") {
+        setDraftSaid({ heading: outcome.heading, words: outcome.words, answers: sentence, sentence, from: "start" });
+        setSaid("");
+        return;
+      }
+      otherwise();
+    } catch {
+      otherwise(); // no start here now: the statement is opened as before
+    } finally {
+      setDrafting(false);
+    }
+  }
+  /** The plan's part drawn and left, with the whole statement, for the part's page, which opens it. */
+  async function drawAndOpen(start: PartStart) {
+    setDrafting("drawing");
+    try {
+      const drawn = await drawPart(apiBaseUrl, start.description);
+      if (drawn.state === "refused") { setPartStart({ start, problem: drawn.problem }); return; }
+      if (!putPartStart(tabStorage(), { statement: start.statement, file_base64: drawn.file_base64 })) {
+        setPartStart({ start, problem: "This browser keeps nothing for this tab, so the part cannot be handed to its page." });
+        return;
+      }
+      router.push(PART_HREF);
+    } catch (error) {
+      setPartStart({ start, problem: error instanceof StudioError ? error.message : "The part could not be drawn. Try again." });
+    } finally {
+      setDrafting(false);
+    }
+  }
   async function draft(sentence: string) {
-    setDrafting(true);
+    setDrafting("draft");
     try {
       const outcome = draftOutcome(await askDraft(apiBaseUrl, sentence));
       if (outcome.show === "open") { openDraft(outcome.draft); return; }
-      if (outcome.show === "as-before") { asBefore(sentence); return; }
-      setDraftSaid({ heading: outcome.heading, words: outcome.words, answers: outcome.show === "question" ? sentence : null, sentence });
+      // no template makes it: a statement of sizes is read for the shape of its part before the box answers as it did
+      if (outcome.show === "as-before") { if (statesSizes(sentence)) await startPart(sentence, () => asBefore(sentence)); else asBefore(sentence); return; }
+      const say = () => setDraftSaid({ heading: outcome.heading, words: outcome.words, answers: outcome.show === "question" ? sentence : null, sentence, from: "draft" });
+      if (outcome.show === "refused" && statesSizes(sentence)) { await startPart(sentence, say); return; }
+      say();
       if (outcome.show === "question") setSaid("");
     } catch {
       asBefore(sentence); // no draft here now: the sentence is opened as before
@@ -170,14 +228,23 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
     const text = value.trim();
     if (!text || drafting) return;
     const answering = draftSaid?.answers ?? null;
+    const answersStart = draftSaid?.from === "start";
     setDraftSaid(null);
+    setPartStart(null);
     setUnplaced(null);
     setUncarried(null);
     if (!canCarry(tabStorage())) { asBefore(text); return; } // no draft a page could not be handed: said so where it would open
-    if (answering) { await draft(withAnswer(answering, text)); return; } // the answer to its question goes with the sentence it answers
-    const modelReads = !!apiBaseUrl && ((await assistantInfo(apiBaseUrl))?.proposes ?? false);
+    if (answering) { // the answer to its question goes with the sentence it answers
+      const whole = withAnswer(answering, text);
+      if (answersStart) await startPart(whole, () => asBefore(whole)); else await draft(whole);
+      return;
+    }
+    const info = apiBaseUrl ? await assistantInfo(apiBaseUrl) : null;
+    const modelReads = info?.proposes ?? false;
+    staged.current = info?.stages === true;
     const ask = routeWorkspace(text, { modelReads, plates: offered.plates });
     if (ask.route === "draft") await draft(text);
+    else if (modelReads && startsAPart(text, ask)) await startPart(text, () => (ask.route === "workspace-open" ? carry(ask.target, text) : setUnplaced(text)));
     else if (ask.route === "workspace-open") carry(ask.target, text);
     else setUnplaced(text);
   }
@@ -195,12 +262,31 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
             placeholder={draftSaid?.answers ? "Your answer" : "e.g. “a 300 mm coupon of IM7/8552 [0/90]2s, pull it 1 mm”"}
             onChange={(e) => { setSaid(e.target.value); setUnplaced(null); }}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void start(); } }} />
-          <button className="send-button" type="submit" disabled={!said.trim() || drafting} aria-label="Start"><ArrowUp size={18} /></button>
+          <button className="send-button" type="submit" disabled={!said.trim() || !!drafting} aria-label="Start"><ArrowUp size={18} /></button>
         </form>
-        <div className="ws-start-chips">{STARTS.map((s) => <button type="button" key={s} disabled={drafting} onClick={() => { setSaid(s); void start(s); }}>{s}</button>)}</div>
+        <div className="ws-start-chips">{STARTS.map((s) => <button type="button" key={s} disabled={!!drafting} onClick={() => { setSaid(s); void start(s); }}>{s}</button>)}</div>
         {/* any part of the engineer's own, as a STEP file: read into its walls and solved on the part's page (ADR-0172) */}
         <p className="ws-start-part"><Link href={PART_HREF} className="studio-text-button" data-testid="workspace-part"><FileUp size={14} aria-hidden="true" /> {PART_ENTRY}</Link></p>
-        {drafting ? <p className="studio-muted" role="status" data-testid="workspace-drafting">Making a first draft of the part…</p> : null}
+        {drafting ? (
+          <p className="studio-muted" role="status" data-testid="workspace-drafting" data-doing={drafting}>
+            {drafting === "draft" ? "Making a first draft of the part…" : drafting === "start" ? "Reading the part from your words…" : "Drawing the part…"}
+          </p>
+        ) : null}
+        {partStart ? (
+          <div className="ws-start-pick" data-testid="workspace-part-start" role="status">
+            <p><strong>The part, as read from your words</strong></p>
+            <ol>{partStart.start.lines.map((line, i) => <li key={i}>{line}</li>)}</ol>
+            <p className="studio-muted">Nothing is drawn yet. On the part’s page the rest is planned for your approval before anything is solved.</p>
+            {partStart.problem ? <p className="studio-alert" data-testid="workspace-part-start-problem">{partStart.problem}</p> : null}
+            <div className="ws-start-chips">
+              <button type="button" data-testid="workspace-part-start-draw" disabled={!!drafting} onClick={() => void drawAndOpen(partStart.start)}>Draw it and open the part</button>
+              <button type="button" data-testid="workspace-part-start-as-before" disabled={!!drafting}
+                onClick={() => { const s = partStart.start.statement; setPartStart(null); asBefore(s); }}>
+                Open it without this
+              </button>
+            </div>
+          </div>
+        ) : null}
         {draftSaid ? (
           <div className="ws-start-pick" data-testid="workspace-draft" data-state={draftSaid.answers ? "question" : "refused"} role="status">
             <p><strong>{draftSaid.heading}</strong></p>
@@ -243,7 +329,7 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
         {source === "down"
           ? <p className="studio-alert" role="status" data-testid="projects-source">{SOURCE_WORDS.down}</p>
           : <p className="studio-muted" data-testid="projects-source">{SOURCE_WORDS[source]}</p>}
-        {projects.length ? (
+        {projects.length || models.length ? (
           <table className="studio-table">
             <thead><tr><th>Project</th><th>Kind</th><th>About</th><th>Material</th><th>Last change</th><th></th></tr></thead>
             <tbody>
@@ -255,6 +341,16 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
                   <td>{materialOf(p)}</td>
                   <td>{when(p.updated)}</td>
                   <td><button type="button" className="chat-link" onClick={() => open(p)}>Open</button></td>
+                </tr>
+              ))}
+              {models.map((m) => (
+                <tr key={m.id} data-project={m.id} data-kind="model">
+                  <td>{m.name}</td>
+                  <td>{workspace("fea").title} · Part</td>
+                  <td>{modelAbout(m)}</td>
+                  <td>–</td>
+                  <td>{when(m.updated_at)}</td>
+                  <td><button type="button" className="chat-link" onClick={() => router.push(`${PART_HREF}?project=${encodeURIComponent(m.id)}`)}>Open</button></td>
                 </tr>
               ))}
             </tbody>

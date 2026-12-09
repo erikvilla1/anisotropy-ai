@@ -9,7 +9,8 @@
 import { clauses } from "./ask-words";
 import { shownSections, withSection } from "./plan-kinds";
 import { sectionProse } from "./studio-copy";
-import type { ReferenceSection } from "./studio-api";
+import { MAX_MESSAGE, type ReferenceSection } from "./studio-api";
+import { NO_STANDARD } from "./studio-form";
 
 /** The part chat's own route: a message answered from our pages. Every other message is planned (`plan`, the coupon chat's name for it). */
 export const PART_ROUTES = ["part-reference"] as const;
@@ -57,4 +58,28 @@ export function partReferenceAnswer(sections: ReferenceSection[] | null): PartRe
   if (given.state === "failed" || !first) return { heading: given.heading ?? "Our pages do not cover that yet", lead: null, from: null, details: [], also: [], hint: PART_REFERENCE_HINT };
   return { heading: given.heading ?? first.title, lead: given.more[0] ?? null, from: given.note, details: sectionProse(first.text).slice(1),
     also: rest.map((s) => `See also: ${s.document}, ${s.title}`), hint: null };
+}
+
+/** A size the server gave in millimetres, as a form row writes it: up to six significant figures, no trailing zeros; empty unless above 0. */
+const mmRow = (value: unknown): string => (typeof value === "number" && Number.isFinite(value) && value > 0 ? String(Number(value.toPrecision(6))) : "");
+
+/** What the part's chat carries to the coupon's chat when a plan opens the part as the open-hole coupon (ADR-0171 amendment 6, ADR-0172
+ * amendment 7): the coupon in the server's words (the sizes the part map gives), then the engineer's own messages on this part, in their
+ * order, so nothing they said stays behind. It is also what set the coupon up, so the coupon's chat shows it once, as the message its assistant reads.
+ * Past the length of one message (`MAX_MESSAGE`) the earliest messages are left out whole, never the last one's end. Null when the step
+ * carries no coupon. The coupon's test and sizes also go as rows, in millimetres, so the coupon page takes them as the server read them from
+ * the part, whoever reads the words (ADR-0172 amendment 10): the test, no standard, no tabs, the length along the pull, the width and the
+ * hole's diameter; none when a size is missing. */
+export function couponHandoff(step: { change: Record<string, unknown> | null }, said: string[]): { setUp: string; prompt: string; rows: Record<string, string> } | null {
+  const says = step.change?.action === "coupon" && typeof step.change.says === "string" ? step.change.says.trim() : "";
+  if (!says) return null;
+  const parts = [`${says.replace(/[.\s]+$/, "")}.`, ...said.map((s) => s.trim()).filter(Boolean)];
+  while (parts.length > 2 && parts.join("\n\n").length > MAX_MESSAGE) parts.splice(1, 1); // the earliest message out first
+  const prompt = parts.join("\n\n").slice(0, MAX_MESSAGE);
+  const change = step.change ?? {};
+  const [length, width, hole] = [mmRow(change.length_mm), mmRow(change.width_mm), mmRow(change.hole_diameter_mm)];
+  const test = typeof change.test === "string" ? change.test.trim() : "";
+  const rows: Record<string, string> = test && length && width && hole
+    ? { units: "mm-MPa", test, standard: NO_STANDARD, length, width, tab_length: "0", hole_diameter: hole } : {};
+  return { setUp: prompt, prompt, rows };
 }

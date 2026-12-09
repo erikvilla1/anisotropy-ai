@@ -474,8 +474,8 @@
     "says": [
      "\"state\":\"done\"",
      "\"name\":\"mesh study\"",
-     "is not settling: it keeps moving as a value at a singular point does",
-     "The largest displacement read 0.04847, 0.04848, 0.04848 and has settled"
+     "The lowest strength ratio read 6.447, 6.234, 6.131 and has not settled",
+     "The largest displacement read 0.04841, 0.04845, 0.04846 and has settled"
     ]
    }
   },
@@ -522,8 +522,8 @@
      "\"state\":\"done\"",
      "\"name\":\"Middle of the panel\"",
      "\"lowest_at\":{\"ply\":2,\"face\":\"toward side A\"}",
-     "\"N_N_per_mm\":[17.586269",
-     "\"stress_MPa\":[22.7558"
+     "\"N_N_per_mm\":[17.46433",
+     "\"stress_MPa\":[22.5977"
     ]
    }
   },
@@ -547,8 +547,8 @@
      "\"name\":\"Across the middle\"",
      "\"off_wall\":0",
      "\"distance_mm\":40.0",
-     "\"N_N_per_mm\":[17.586269",
-     "\"N_N_per_mm\":[26.792951"
+     "\"N_N_per_mm\":[17.46433",
+     "\"N_N_per_mm\":[26.790466"
     ]
    }
   },
@@ -570,8 +570,8 @@
     },
     "says": [
      "\"hot_spots\":[",
-     "\"lowest_strength_ratio\":7.0928",
-     "\"times\":1.5,\"ratio\":9.10",
+     "\"lowest_strength_ratio\":7.0045",
+     "\"times\":1.5,\"ratio\":9.07",
      "\"share\":0.0002}"
     ]
    }
@@ -593,9 +593,9 @@
      "job_id": "example"
     },
     "says": [
-     "\"first_ply_failure\":{\"ratio\":6.071",
-     "\"force_N\":[1214",
-     "\"sigma1_tension\":{\"MPa\":188.",
+     "\"first_ply_failure\":{\"ratio\":6.048",
+     "\"force_N\":[1209",
+     "\"sigma1_tension\":{\"MPa\":189.",
      "\"sigma1_compression\":{\"MPa\":-44.",
      "\"at_hole_edge\":\"H2\""
     ]

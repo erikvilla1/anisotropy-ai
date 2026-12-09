@@ -3,6 +3,7 @@
  * notation it understands. It only fills the same form rows the full form fills; nothing here judges a value or computes a result:
  * `intake.check_form` does, through the setup check (ADR-0001, ADR-0003). A message that names nothing it can read changes nothing.
  */
+import { angleReference, setsOwnAxes, turnedFromX } from "./angle-axis";
 import {
   BENDING_TESTS, blankForm, DEFAULT_UNITS, DOGBONE_KEYS, fieldByKey, fields, FOUR_POINT_TEST, isIsotropic, labelFor, libraryConstantsIn, libraryOptions, OPEN_HOLE_TEST, PLATE_TEST, PLY_KEYS,
   STANDARDS, standardOf, STRAIN_KEYS, UNIT_SYSTEMS, unitLabels, unitsOf, unitWords, type StudioForm,
@@ -154,8 +155,16 @@ export function unitsNamed(text: string): string | null {
   return null;
 }
 
-/** "switch to inches", "use psi", "restate in m-Pa": a request to change the system, which clears the dimensioned rows. */
-export const isSwitchRequest = (text: string): boolean => /\b(switch|use|restate|change|work|state)\b/i.test(text) && unitsNamed(text) !== null;
+/** The words `unitsNamed` reads a system by. */
+const SYSTEM_WORD = String.raw`(?:in-ksi|ksi|in-psi|psi|imperial|us\s+(?:customary\s+)?units|inch(?:es)?|pounds?|lbf|lbs?|m-pa|met(?:re|er)s?|pascals?|si\s+units|mm-mpa|millimet(?:re|er)s?|mpa|metric)`;
+/** A verb of switching with the system a few words after it: "switch to inches", "change the units to psi", "work in US units". */
+const SWITCHES = new RegExp(String.raw`\b(?:switch|use|restate|change|convert|work|state)\b(?:\s+[^\s\d]+){0,4}?\s+${SYSTEM_WORD}\b`, "i");
+
+/** "switch to inches", "use psi", "restate in m-Pa": a request to change the system, which clears the dimensioned rows. It is short: the
+ * verb names the system a few words after it, with a number at most. A setup stated with a unit in it ("Use IM7/8552 at 100 MPa, a 300 mm
+ * by 25 mm strip", a long statement that says "change" anywhere) is not one, and is read into rows (ADR-0055 amendment 4). */
+export const isSwitchRequest = (text: string): boolean =>
+  unitsNamed(text) !== null && SWITCHES.test(text) && (text.match(/\d+(?:\.\d+)?/g) ?? []).length <= 1;
 
 /** The form restated in another system: the Units row set, every filled dimensioned row cleared (a number typed in mm is not a number in
  * inches, and the page converts nothing), the element size back to the system's default. Returns the rows cleared, by key. */
@@ -169,8 +178,16 @@ export function switchUnits(form: StudioForm, units: string): { form: StudioForm
 
 /** The laminate notation: [45/0/-45/90]s, [0/90]2s, [±45]3, [0_2/90]s, [0/45/-45/90]; repeat counts and ± expand, s marks the lower half. */
 export function parseLayup(text: string): { plies: number[]; symmetric: boolean } | null {
-  const match = /\[([^\]]+)\]\s*(\d*)\s*(s?)(?![a-z0-9])/i.exec(text);
-  if (!match) return null;
+  const match = new RegExp(LAYUP_WRITTEN.source, "i").exec(text);
+  return match ? layupOf(match, PLY_KEYS.length) : null;
+}
+
+/** A layup in brackets as written: "[45/0/-45/90]s", "[0/90]2s", "[±45/0₄]s". */
+const LAYUP_WRITTEN = /\[([^\]]+)\]\s*(\d*)\s*(s?)(?![a-z0-9])/gi;
+/** The most plies a layup is read with before its mirror when it is only counted, as the API's `setup_tools.MOST_LAYUP_PLIES`. */
+const MOST_LAYUP_PLIES = 500;
+
+function layupOf(match: RegExpExecArray | RegExpMatchArray, most: number): { plies: number[]; symmetric: boolean } | null {
   const plies: number[] = [];
   for (const raw of match[1].split(/[\/,\s]+/).filter(Boolean)) {
     const token = /^(±|\+-|\+\/-|-\+|∓)?\s*(-?\d+(?:\.\d+)?)(?:_?(\d+)|([₀-₉]+))?$/.exec(raw.trim());
@@ -182,8 +199,65 @@ export function parseLayup(text: string): { plies: number[]; symmetric: boolean 
   }
   const repeat = match[2] ? Number(match[2]) : 1;
   const all = Array.from({ length: repeat }, () => plies).flat();
-  if (!all.length || all.length > PLY_KEYS.length) return null;
+  if (!all.length || all.length > most) return null;
   return { plies: all, symmetric: match[3].toLowerCase() === "s" };
+}
+
+/** Each layup a message writes whole, where it writes it: the API's finding (`setup_tools.LAYUP_WRITTEN` read by `layup_parts`), so a
+ * layup longer than the form's rows still counts. */
+function layupsAt(text: string): { written: string; key: string; start: number; end: number }[] {
+  const out: { written: string; key: string; start: number; end: number }[] = [];
+  for (const found of text.replace(/−/g, "-").matchAll(LAYUP_WRITTEN)) {
+    const layup = layupOf(found, MOST_LAYUP_PLIES);
+    if (!layup) continue;
+    const start = found.index ?? 0;
+    out.push({ written: found[0].replace(/\s+/g, ""), key: `${layup.plies.join("/")}${layup.symmetric ? "s" : ""}`, start, end: start + found[0].length });
+  }
+  return out;
+}
+
+/** Each layup a message writes whole, once each and in the message's order, as written ("[0/90]2s"). */
+export function writtenLayups(text: string): string[] {
+  const seen = new Set<string>();
+  return layupsAt(text).filter((l) => !seen.has(l.key) && seen.add(l.key)).map((l) => l.written);
+}
+
+/** Words that change one layup into another rather than state two: between the two ("from [0/90]2s to [45/-45]2s", "[0/90]2s → [45/-45]2s",
+ * "replace [0/90]2s with [45/-45]2s"), or just before one ("[45/-45]2s instead of [0/90]2s"). The API's planner reads them the same
+ * (`planner.LAYUP_CHANGED`). */
+const CHANGED_TO = /^\s*(?:to|into|with|by|→|->|=>)\s*$/i;
+const INSTEAD_OF = /\b(?:instead\s+of|rather\s+than|in\s+place\s+of)\s*$/i;
+
+/** The layups of a message that states several cases (ADR-0144 amendment 13): two or more written whole and none changed into another, in
+ * whatever words they are listed ("for each layup", "for all three", "layups a to d", a table), the rule by which the API's planner asks
+ * a model to list the cases (`planner.unlisted_cases_reason`). Empty for anything else: one layup, or one changed into another. */
+export function caseLayups(text: string): string[] {
+  const at = layupsAt(text);
+  const plain = text.replace(/−/g, "-");
+  const changed = at.some((l, i) => (i > 0 && CHANGED_TO.test(plain.slice(at[i - 1].end, l.start)))
+    || INSTEAD_OF.test(plain.slice(Math.max(0, l.start - 24), l.start)));
+  const written = writtenLayups(text);
+  return !changed && written.length >= 2 ? written : [];
+}
+
+/** What the page's own readers say of a message of several cases: no layup is read, since the coupon holds one at a time and the first is
+ * not the engineer's choice (ADR-0144 amendment 13). Where a model reads, such a message is planned one case at a time instead. */
+export function casesNote(text: string): string | null {
+  const layups = caseLayups(text);
+  if (!layups.length) return null;
+  return `Layups not read: ${layups.join(", ")}, each its own case. This coupon holds one layup at a time: give the one to set up first, `
+    + "run it, then give the next.";
+}
+
+/** A layup as written, whole, with or without its brackets: "[0/90]2s", "0/90/90/0", "0, 90, 0, 90, 0" (the plies listed bottom first,
+ * none mirrored). The same reading as the API's `setup_tools.layup_parts`, which keeps a model's proposed layup only when it reads it, so a
+ * layup the API keeps is one the page applies (ADR-0088 amendment 7). Null for anything else, and past the form's ply rows. */
+export function parseWrittenLayup(text: string): { plies: number[]; symmetric: boolean } | null {
+  const written = text.trim().replace(/−/g, "-");
+  if (!written) return null;
+  const bracketed = written.startsWith("[") ? written : `[${written}]`;
+  const whole = /^\[([^\]]+)\]\s*(\d*)\s*(s?)$/i.test(bracketed);
+  return whole ? parseLayup(bracketed) : null;
 }
 
 /** The rows a layup fills: every ply row, the ones past the stack cleared. */
@@ -199,29 +273,109 @@ const SIGNED = String.raw`(-?(?:\d+(?:\.\d+)?|\.\d+))`;
 const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 /** The words a typed number carries its unit in, per system: a length ("250 mm", "10 in", 10"), and a force with its thousandfold. */
-const LENGTH_WORDS: Record<string, string> = { "mm-MPa": "mm", "m-Pa": "m", "in-psi": String.raw`in|inch|inches|"`, "in-ksi": String.raw`in|inch|inches|"` };
-const FORCE_WORDS: Record<string, string> = { "mm-MPa": "kn|n", "m-Pa": "kn|n", "in-psi": "kips?|lbf|lbs?", "in-ksi": "kips?|lbf|lbs?" };
-const THOUSANDS = /^(kn|kips?)$/;
+const LENGTH_WORDS: Record<string, string> = {
+  "mm-MPa": String.raw`mm|millimet(?:re|er)s?`, "m-Pa": String.raw`met(?:re|er)s?|m`, "in-psi": String.raw`in|inch|inches|"`, "in-ksi": String.raw`in|inch|inches|"`,
+};
+const FORCE_WORDS: Record<string, string> = {
+  "mm-MPa": "kn|kilonewtons?|n|newtons?", "m-Pa": "kn|kilonewtons?|n|newtons?", "in-psi": "kips?|lbf|lbs?", "in-ksi": "kips?|lbf|lbs?",
+};
+const THOUSANDS = /^(kn|kilonewtons?|kips?)$/;
+
+/** Every length and force unit a typed number may carry, of either system, the SI ones first. A bare "in" is inches only where it ends
+ * the number's phrase (before punctuation, the end, a size's "x", a length word or what it measures: "0.0072 in.", "0.25 in thick", "10 in
+ * x 1 in", "a 10 x 1 in strip", "a 0.04 in pull"), since "in" is too common a word ("4 in the middle", "45 in ply 3"). */
+const SI_UNIT = String.raw`mm|millimet(?:re|er)s?|cm|centimet(?:re|er)s?|met(?:re|er)s?|m|kn|kilonewtons?|newtons?|n`;
+const US_UNIT = String.raw`inch(?:es)?|"|in(?=\s*(?:[.,;:)]|$|x\b|×|by\b|thick|wide|long|deep|diameter|dia\b|holes?|tabs?|span|per\s+ply|strips?|coupons?|specimens?|panels?|plates?|apart|radius|fillets?|elements?|mesh|of\s+(?:travel|stroke|displacement|extension|deflection|tab)|(?:pull|push|travel|stroke|displacement|extension|deflection)\b))|ft|feet|foot|kips?|lbf|lbs?`;
+const isUsUnits = (units: string): boolean => units.startsWith("in-");
+const isSiUnit = (unit: string): boolean => new RegExp(`^(?:${SI_UNIT})$`, "i").test(unit.trim());
+/** Whether a unit as typed is one the coupon's numbers are read in: its own length or force, never another of the same quantity. */
+const isOwnUnit = (unit: string, units: string): boolean =>
+  new RegExp(`^(?:${LENGTH_WORDS[units] ?? LENGTH_WORDS[DEFAULT_UNITS]}|${FORCE_WORDS[units] ?? FORCE_WORDS[DEFAULT_UNITS]})$`, "i").test(unit.trim());
+
+const TYPED_NUMBER = String.raw`-?(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+)`;
+const TYPED_UNIT = String.raw`(?:${SI_UNIT}|${US_UNIT})(?![a-z0-9])`;
+
+/** The lengths and forces a message writes, each with its unit as typed, in order: "250 x 25 mm" is one, its first number taking the unit
+ * after the second. */
+function typedValues(text: string): { found: string; index: number; first?: string; unit: string }[] {
+  const pattern = new RegExp(String.raw`(?<![\w.])(?:${TYPED_NUMBER}\s*(${TYPED_UNIT})?\s*(?:x|×|by)\s*)?${TYPED_NUMBER}\s*(${TYPED_UNIT})`, "gi");
+  return [...text.matchAll(pattern)].map((m) => ({ found: m[0], index: m.index ?? 0, first: m[1], unit: m[2] }));
+}
+
+/** The numbers a message writes with a length or force unit other than the coupon's own, each as typed, and the text with them blanked
+ * out: inches in a coupon stated in mm, and also centimetres or metres in one stated in mm, millimetres in one stated in m, feet in one
+ * stated in inches. The page converts nothing (ADR-0001, ADR-0061), so such a number is never read as if it were in the coupon's units
+ * ("56 mm" never becomes 56 of anything else): it is left unread and the chat says so (ADR-0061 amendments 1 and 2). `across` says one of
+ * them is in the other system than the coupon's, where a switch of system is the other way on. */
+export function otherSystemValues(text: string, units: string = DEFAULT_UNITS): { values: string[]; text: string; across: boolean; allAcross: boolean } {
+  const values: string[] = [];
+  const systems: boolean[] = [];
+  const blank = (found: string, unit: string) => {
+    values.push(found.replace(/\s+/g, " ").trim());
+    systems.push(isSiUnit(unit) === isUsUnits(units));
+    return " ".repeat(found.length);
+  };
+  let out = text;
+  for (const typed of typedValues(text).reverse()) {
+    let replaced = typed.found;
+    if (typed.first && isOwnUnit(typed.first, units) !== isOwnUnit(typed.unit, units)) {
+      // "250 mm x 1 in": two values, each judged by its own unit
+      const pieces = typedValues(typed.found.replace(/\s*(?:x|×|by)\s*(?=[-\d.])/i, (sep) => " ".repeat(sep.length)));
+      for (const piece of pieces.reverse())
+        if (!isOwnUnit(piece.unit, units))
+          replaced = replaced.slice(0, piece.index) + blank(piece.found, piece.unit) + replaced.slice(piece.index + piece.found.length);
+    } else if (!isOwnUnit(typed.unit, units)) replaced = blank(typed.found, typed.unit);
+    out = out.slice(0, typed.index) + replaced + out.slice(typed.index + typed.found.length);
+  }
+  values.reverse();
+  systems.reverse();
+  return { values, text: out, across: systems.some(Boolean), allAcross: systems.length > 0 && systems.every(Boolean) };
+}
+
+/** The unit system a message's own lengths and forces are in, so that a strength written in ksi does not restate a coupon whose sizes are
+ * in mm (ADR-0061 amendment 2). Lengths and forces all SI: the SI system the message names, else the coupon's own where it is SI, else
+ * mm-MPa; all US the same way. Both: null, the coupon's own system kept, and nothing guessed from which are more; the numbers of the other
+ * system are left unread and said, or read with their units where a model reads. No length or force: the system the message names. */
+export function statedSystem(text: string, current: string = DEFAULT_UNITS): string | null {
+  const units = typedValues(text).flatMap((v) => (v.first ? [v.first, v.unit] : [v.unit]));
+  const si = units.some(isSiUnit);
+  const us = units.some((unit) => !isSiUnit(unit));
+  const named = unitsNamed(text);
+  if (si && us) return null;
+  if (si) return named !== null && !isUsUnits(named) ? named : !isUsUnits(current) ? current : "mm-MPa";
+  if (us) return named !== null && isUsUnits(named) ? named : isUsUnits(current) ? current : "in-psi";
+  return named;
+}
+
+/** A material's property with its value, not a test asked for: "in-plane shear 13.22 ksi", "compressive strength = 1500 MPa", "tensile
+ * modulus of 160 GPa", "shear modulus G12 = 0.68 Msi". Shear, or a test's word with a word of a property, followed by a stress is a
+ * property, so the test is read from the rest; "the tension modulus of three laminates" and "a compression test at 100 MPa" still name
+ * their tests (ADR-0061 amendment 2). */
+const PROPERTY_WORD = String.raw`(?:strength|modulus|moduli|stiffness|allowable|stress|ultimate|failure|limit)`;
+const PROPERTY_VALUE = new RegExp(String.raw`(?:(?:in[\s-]?plane\s+|interlaminar\s+)?shear(?:\s+${PROPERTY_WORD})*`
+  + String.raw`|(?:(?:transverse|longitudinal)\s+)?(?:compressi(?:ve|on)|tensile|tension|flexural|bending)(?:\s+${PROPERTY_WORD})+)`
+  + String.raw`(?:\s*\([^)]{0,12}\))?(?:\s+[a-z]\w{0,5}(?=\s*[=:]))?\s*(?:of|=|:|is|≈|~)?\s*-?(?:\d+(?:\.\d+)?|\.\d+)\s*(?:[kmg]?pa|psi|ksi|msi)\b`, "gi");
 
 /** What a typed message states, as form rows, with a few words for each thing understood; the numbers are read in the coupon's units
  * (mm-MPa unless another is given). Unknown words are left alone. */
 export function readMessage(text: string, units: string = DEFAULT_UNITS): { rows: StudioForm; understood: string[] } {
   const rows: StudioForm = {};
   const understood: string[] = [];
-  const t = ` ${text.toLowerCase()} `;
+  const t = ` ${otherSystemValues(text.toLowerCase(), units).text} `; // a number in the other system's units is not read (ADR-0061 amendment 1)
   const set = (key: string, value: string, words: string) => { rows[key] = value; understood.push(words); };
   const u = unitLabels(units);
   const L = `(?:${LENGTH_WORDS[units] ?? LENGTH_WORDS[DEFAULT_UNITS]})`;
   const F = FORCE_WORDS[units] ?? FORCE_WORDS[DEFAULT_UNITS];
 
-  const test = /\btows?\b|d4018|fib(?:re|er)\s+tow/.test(t) ? TOW_TEST // the fibre tow test (ADR-0074): its rows are the tow panels'
-    : /open[\s-]?hole|\boht\b|d5766|c1869/.test(t) ? OPEN_HOLE_TEST
-    : /four[\s-]?point|4[\s-]?point|\b4pb\b/.test(t) ? FOUR_POINT_TEST
-    : /three[\s-]?point|3[\s-]?point|\b3pb\b|d7264|d790|\bflexur(?:e|al)\s+test/.test(t) ? "three-point bending"
-    : /compress|d6641|d3410|d695/.test(t) ? "unnotched compression"
-    : /in[\s-]?plane shear|\bshear test|d3518|\biplss?\b/.test(t) ? "in-plane shear"
-    : /\bplate\b/.test(t) ? PLATE_TEST
-    : /tension|tensile|d3039|\bunt\b/.test(t) ? "unnotched tension" : "";
+  const asked = t.replace(PROPERTY_VALUE, (found) => " ".repeat(found.length)); // a strength's name is no test asked for
+  const test = /\btows?\b|d4018|fib(?:re|er)\s+tow/.test(asked) ? TOW_TEST // the fibre tow test (ADR-0074): its rows are the tow panels'
+    : /open[\s-]?hole|\boht\b|d5766|c1869/.test(asked) ? OPEN_HOLE_TEST
+    : /four[\s-]?point|4[\s-]?point|\b4pb\b/.test(asked) ? FOUR_POINT_TEST
+    : /three[\s-]?point|3[\s-]?point|\b3pb\b|d7264|d790|\bflexur(?:e|al)\s+test/.test(asked) ? "three-point bending"
+    : /compress|d6641|d3410|d695/.test(asked) ? "unnotched compression"
+    : /in[\s-]?plane shear|\bshear test|d3518|\biplss?\b/.test(asked) ? "in-plane shear"
+    : /\bplate\b/.test(asked) ? PLATE_TEST
+    : /tension|tensile|d3039|\bunt\b/.test(asked) ? "unnotched tension" : "";
   if (test) set("test", test, `test: ${test}`);
   // a standard of our list by its short name (d3039, c1869): the row takes the listed designation, or nothing for one we do not check (ADR-0072)
   const code = /\b(?:astm\s*)?([cd]\d{4}m?)\b/i.exec(text)?.[1].toLowerCase();
@@ -233,10 +387,25 @@ export function readMessage(text: string, units: string = DEFAULT_UNITS): { rows
     .find((m) => squashed.includes(squash(m.id)) || squashed.includes(squash(m.name)));
   if (material) set("library", material.id, `material: ${material.name}`);
 
-  const layup = parseLayup(text);
+  // a message of several cases reads none of its layups (ADR-0144 amendment 13): the first is not the one the engineer chose
+  const layup = caseLayups(text).length ? null : parseLayup(text);
   if (layup) {
-    Object.assign(rows, layupRows(layup));
-    understood.push(`layup: ${text.match(/\[[^\]]+\]\s*\d*\s*s?/i)?.[0].replace(/\s+/g, "")} (${layup.plies.length * (layup.symmetric ? 2 : 1)} plies)`);
+    // angles counted from x are turned into the page's count from y; from both axes, or from axes of the message's own unnamed, the layup
+    // is not set and the message is asked (ADR-0088 amendment 9)
+    const written = text.match(/\[[^\]]+\]\s*\d*\s*s?/i)?.[0].replace(/\s+/g, "");
+    const count = `${layup.plies.length * (layup.symmetric ? 2 : 1)} plies`;
+    const reference = angleReference(text);
+    if (reference === "both" || (reference === null && setsOwnAxes(text)))
+      understood.push(`layup: ${written} not set: say whether its angles count from x or from y (this page counts them from y, along the length)`);
+    else if (reference === "x") {
+      const turned = { ...layup, plies: layup.plies.map(turnedFromX) };
+      Object.assign(rows, layupRows(turned));
+      understood.push(`layup: ${written} from x, turned by 90° to this page's count from y, along the length: [${turned.plies.join("/")}]${turned.symmetric ? "s" : ""} (${count})`);
+    }
+    else {
+      Object.assign(rows, layupRows(layup));
+      understood.push(`layup: ${written} (${count})`);
+    }
   }
 
   // a dog-bone's narrow section, fillets and outer radius (ADR-0075), and the strain measurement: read before the coupon's size, so that
@@ -269,24 +438,58 @@ export function readMessage(text: string, units: string = DEFAULT_UNITS): { rows
     set("length", String(Math.max(a, b)), `length ${Math.max(a, b)} ${u.length}`);
     set("width", String(Math.min(a, b)), `width ${Math.min(a, b)} ${u.length}`);
   }
+  // the size in plain words (ADR-0055 amendment 4): "250 mm long and 25 mm wide", "a length of 200 mm", "width 30 mm"; not a narrow
+  // section's, a tab's or a hole's, which are read above
+  const NOT_PART = String.raw`(?<!(?:narrow|section|tabs?|hole|fillet|gauge|gage)[^,.;]{0,24})`;
+  if (!/\bnarrow\b/.test(t)) { // a dog-bone's sizes are its narrow section's as often as its own: only "x by y" reads them there
+    readOne("length", "length", `${NOT_PART}(?<![\\w.])${NUM}\\s*${L}\\s*long\\b(?!\\s*tabs?)|${NOT_PART}\\blength${NAMED}${NUM}\\s*${L}`);
+    readOne("width", "width", `${NOT_PART}(?<![\\w.])${NUM}\\s*${L}\\s*wide\\b|${NOT_PART}\\bwidth${NAMED}${NUM}\\s*${L}`);
+  }
   const single = named;
   const tab = /no tabs?|without tabs?|tabless/.test(t) ? "0" : single(`${NUM}\\s*${L}\\s*tabs?|tabs?\\s*(?:of|=|:)?\\s*${NUM}`);
   if (tab !== undefined) set("tab_length", tab, tab === "0" ? "no tabs" : `${tab} ${u.length} tabs`);
   const hole = single(`${NUM}\\s*${L}\\s*(?:diameter\\s*)?hole|hole\\s*(?:diameter\\s*)?(?:of|=|:|ø)?\\s*${NUM}|[øØ]\\s*${NUM}`);
   if (hole) set("hole_diameter", hole, `hole ${hole} ${u.length}`);
-  const span = single(`(?:support\\s*)?span\\s*(?:of|=|:)?\\s*${NUM}|${NUM}\\s*${L}\\s*(?:support\\s*)?span`);
+  // the supports' distance in plain words too (ADR-0055 amendment 4): "two supports 80 mm apart", "rollers 60 mm apart"
+  const span = single(`(?:support\\s*)?span\\s*(?:of|=|:)?\\s*${NUM}|${NUM}\\s*${L}\\s*(?:support\\s*)?span|(?:supports?|rollers?)\\b[^.;]{0,80}?\\b${NUM}\\s*${L}\\s*apart\\b`);
   if (span) set("span", span, `span ${span} ${u.length}`);
   const thickness = single(`${NUM}\\s*${L}\\s*(?:per\\s*)?ply|ply\\s*thickness\\s*(?:of|=|:)?\\s*${NUM}`);
   if (thickness) set("ply_thickness", thickness, `ply thickness ${thickness} ${u.length}`);
 
-  const force = new RegExp(`${SIGNED}\\s*(${F})\\b`).exec(t);
+  const force = forceOf(t, F, L, rows.width);
   const travel = single(`${SIGNED}\\s*${L}\\s*(?:of\\s*)?(?:displacement|pull(?:ed)?|push(?:ed)?|stroke|travel|deflection|extension)|(?:displacement|pull(?:ed)?|push(?:ed)?|stroke|travel|deflection|extension|displaced?)\\s*(?:of|by|=|:)?\\s*${SIGNED}\\s*${L}`);
   if (travel) { rows.control = "displacement"; set("value", travel, `${travel} ${u.length} displacement`); }
   else if (force) {
-    const amount = THOUSANDS.test(force[2]) ? Number((Number(force[1]) * 1000).toPrecision(12)) : Number(force[1]);
-    rows.control = "force"; set("value", String(amount), `${amount} ${u.force} force`);
+    rows.control = "force";
+    const line = force.per === undefined ? ""
+      : ` (${force.per} ${u.force} per ${u.length} of width${force.across ? ` times the ${force.across} ${u.length} width` : ", the total written"})`;
+    set("value", String(force.amount), `${force.amount} ${u.force} force${line}`);
   }
   return { rows, understood };
+}
+
+/** The force a message states (ADR-0055 amendment 4). A force per unit of width ("10 N per mm of width", "5 N/mm") is a line load, not
+ * the force: the total the message writes beside it ("100 N in total") is taken, or else the line load times the width it states; with
+ * neither, no force is read, rather than a total a width too small. `per` (and `across`, the width it was multiplied by) say a line load
+ * was turned into the total. */
+function forceOf(t: string, F: string, L: string, width: string | undefined): { amount: number; per?: number; across?: number } | null {
+  const amountOf = (value: string, unit: string) => (THOUSANDS.test(unit) ? Number((Number(value) * 1000).toPrecision(12)) : Number(value));
+  const PER = new RegExp(String.raw`^\s*(?:per|/|an?|each)\s*(?:${L}|unit)\b`);
+  const TOTAL_AFTER = /^\s*(?:in\s+(?:total|all)|total(?:led)?|overall|altogether|all\s+told)\b/;
+  const TOTAL_BEFORE = /(?:\btotal(?:\s+(?:force|load))?|\bin\s+all)\s*(?:of|is|=|:)?\s*$/;
+  const found = [...t.matchAll(new RegExp(`${SIGNED}\\s*(${F})\\b`, "g"))].map((m) => {
+    const after = t.slice((m.index ?? 0) + m[0].length);
+    const before = t.slice(Math.max(0, (m.index ?? 0) - 24), m.index ?? 0);
+    return { amount: amountOf(m[1], m[2]), per: PER.test(after), total: TOTAL_AFTER.test(after) || TOTAL_BEFORE.test(before) };
+  });
+  const line = found.find((f) => f.per);
+  if (!line) return found.length ? { amount: found[0].amount } : null;
+  const total = found.find((f) => f.total && !f.per);
+  if (total) return { amount: total.amount, per: line.amount };
+  const across = Number(width);
+  if (width && Number.isFinite(across) && across > 0)
+    return { amount: Number((line.amount * across).toPrecision(12)), per: line.amount, across };
+  return null;
 }
 
 /** How much "finer" and "coarser" change the element size (ADR-0088 amendment 2): half and twice. The engineer sees the size before and
@@ -324,9 +527,10 @@ export function readMesh(text: string, form: StudioForm): { rows: StudioForm; un
   return { rows: { element_size: size }, understood: [`element size ${size} ${u.length} (${finer ? "half of" : "twice"} ${now} ${u.length})`], note: null };
 }
 
-/** A message applied to the form: read in the coupon's system, or in the one it names when nothing dimensioned is stated yet or the
- * message asks to switch (which clears the dimensioned rows, named in `note`); a message in another system while rows are filled
- * changes nothing and says why, so no number is read in the wrong units (ADR-0003). */
+/** A message applied to the form: read in the coupon's system, or in the one its lengths and forces are in (`statedSystem`) when nothing
+ * dimensioned is stated yet or the message asks to switch (which clears the dimensioned rows, named in `note`); a message in another
+ * system while rows are filled changes nothing and says why, so no number is read in the wrong units (ADR-0003). A message that mixes the
+ * two systems keeps the coupon's, and its numbers in other units are left unread and said (ADR-0061 amendment 2). */
 /** One ply's angle stated by its number: "change ply 3 to 30 degrees", "ply 2 = -45°", "ply 3 at 30°" (ADR-0121 amendment 5). Only a ply
  * the layup holds is read, never a layup's notation; in a symmetric layup ply 6 of 8 is the mirror of ply 3 and fills its row. */
 const PLY_ANGLE = [
@@ -360,13 +564,13 @@ function unlistedStandard(text: string): string | null {
 
 export function applyMessage(form: StudioForm, text: string): { rows: StudioForm; understood: string[]; note: string | null } {
   const current = unitsOf(form);
-  const named = unitsNamed(text);
+  const named = isSwitchRequest(text) ? unitsNamed(text) : statedSystem(text, current);
   if (named === null || named === current) {
     const read = readMessage(text, current);
     const mesh = readMesh(text, form); // the mesh is read against the form: "finer" starts from the size it holds (ADR-0088 amendment 2)
     const ply = readPlyAngle(text, form);
     return { rows: { ...read.rows, ...mesh?.rows, ...ply?.rows }, understood: [...read.understood, ...(mesh?.understood ?? []), ...(ply?.understood ?? [])],
-      note: mesh?.note ?? unlistedStandard(text) };
+      note: mesh?.note ?? unlistedStandard(text) ?? ([otherSystemNote(text, current), casesNote(text)].filter(Boolean).join(" ") || null) };
   }
   const stated = statedDimensioned(form);
   if (stated.length && !isSwitchRequest(text)) {
@@ -377,8 +581,22 @@ export function applyMessage(form: StudioForm, text: string): { rows: StudioForm
   const read = readMessage(text, named);
   const rows: StudioForm = { units: named, element_size: switched.form.element_size, ...Object.fromEntries(switched.cleared.map((key) => [key, ""])), ...read.rows };
   const labels = switched.cleared.map((key) => labelOf(key, current).replace(/ \(.*\)$/, ""));
-  const note = switched.cleared.length ? `Now stated in ${unitWords(named)}; cleared ${labels.join(", ")}: give them again in ${unitWords(named)}.` : null;
+  const cleared = switched.cleared.length ? `Now stated in ${unitWords(named)}; cleared ${labels.join(", ")}: give them again in ${unitWords(named)}.` : null;
+  const note = [cleared, otherSystemNote(text, named), casesNote(text)].filter(Boolean).join(" ") || null;
   return { rows, understood: [`units: ${unitWords(named)}`, ...read.understood], note };
+}
+
+/** What the chat says of numbers typed in a unit other than the coupon's own (ADR-0061 amendments 1 and 2): which were not read, and the
+ * ways on: in the coupon's units, or, for a number of the other system, a switch of system. */
+export function otherSystemNote(text: string, units: string): string | null {
+  const { values, across, allAcross } = otherSystemValues(text, units);
+  if (!values.length) return null;
+  const other = isUsUnits(units) ? "mm-MPa" : "in-psi";
+  const listed = [...new Set(values)];
+  const which = allAcross ? ` (${isUsUnits(units) ? "SI" : "US"} units)` : "";
+  const way = across ? `, or say “switch to ${unitWords(other)}” to restate the coupon` : "";
+  return `Not read: ${listed.join(", ")}${which}. This coupon is stated in ${unitWords(units)}, and the page converts `
+    + `nothing: give ${listed.length === 1 ? "it" : "them"} in those units${way}.`;
 }
 
 /** The example sizes, loads and nose travels the chat offers as one click, per system: stated figures, not conversions. */

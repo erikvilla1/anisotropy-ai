@@ -542,7 +542,7 @@ def test_a_block_the_part_holds_is_noted_and_left_out_of_the_mass_without_stoppi
     ("supports.0.on", ["W1"], 'S1\'s edge 1 is not an edge: an edge is named by its wall and its own id, as {"wall": "W1", "edge": "E1"}, '
                       'and a piece of one by its id, as {"piece": "C1"}'),
     ("supports.0.on.0", {"wall": "W1", "edge": "H1"}, "S1's edge 1's edge is not an id of the form E1"),
-    ("supports.0.holds", "fixed", "S1 holds its edges clamped, pinned, held in chosen freedoms or as a symmetry plane"),
+    ("supports.0.holds", "fixed", "S1 holds its edges clamped, pinned, simply supported, held in chosen freedoms or as a symmetry plane"),
     ("supports.0", {"id": "S1", "on": [{"wall": "W1", "edge": "E4"}], "holds": "held", "freedoms": ["x", "u"]},
      "S1's freedoms are a list of some of x, y, z, rx, ry and rz, each once"),
     ("supports.0", {"id": "S1", "on": [{"wall": "W1", "edge": "E4"}], "holds": "held", "freedoms": ["z", "z"]},

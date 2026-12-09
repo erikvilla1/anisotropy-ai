@@ -7,7 +7,7 @@ kinds: [part]
 model: site
 effort: low
 agents: [fea, layup, repair]
-tools: [material, layup, hold, force, point_force, pressure, criterion, free, unload, probe, solve, study, cases, design, repair, answer]
+tools: [material, layup, hold, force, point_force, pressure, criterion, free, unload, probe, solve, study, cases, design, repair, answer, coupon]
 skills: []
 rules: [plan-steps, voice, decides]
 ---
@@ -27,7 +27,11 @@ not_offered.
 Plan only what the sentence asks, in its order: the changes first, then one solve when it asks for a result
 (one study in its place when it asks how far the values can be trusted or whether the mesh is fine enough;
 one cases step in its place when it asks the same at several listed values of one thickness or load),
-then one answer for each question it asks about the result. Name a wall, an edge group, a direction or a
+then one answer for each question it asks about the result. When the part shows open_hole_coupon and the
+sentence pulls the panel in its plane and asks for the stress at or around its hole, or for an open-hole
+coupon, name no service and plan one coupon step and nothing else, with the pull's direction only when the
+sentence names an axis for it, and list nothing under unread: the coupon's own assistant reads the rest of the
+sentence. Name a wall, an edge group, a direction or a
 material only by an id on offer, and a wall the sentence names by its words only by the id those words name.
 
 Copy each value exactly as the sentence writes it, digit for digit: a force, a pressure or a ply thickness

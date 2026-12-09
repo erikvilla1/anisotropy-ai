@@ -36,6 +36,9 @@ jobs:
       - run: uv run pytest
 
   fea:
+    # The full suite (ADR-0114 amendment 8): on main, and on a pull request into main. A pull request into a plan branch or another
+    # pull request runs the quick checks only (lint, engine, api, mcp, website). Moved onto main, it runs everything at its next push.
+    if: github.event_name != 'pull_request' || github.base_ref == 'main'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -54,7 +57,14 @@ jobs:
         # step needs the fallback.
         run: ../scripts/ci-apt-install.sh ~/apt-debs calculix-ccx libglu1-mesa && (ccx -v || true)
       - run: uv sync --locked --extra mesh   # Gmsh (the wheel needs libGLU, installed above)
-      - run: uv run pytest tests ../engine/tests
+      - name: The finite element and engine tests, on every core of the runner (ADR-0114 amendment 7)
+        # One worker per core, each taking whole test files: on one core they took 30 of the job's 31 minutes on 2026-12-08. Each worker's
+        # NumPy keeps to one thread: four workers each starting a thread per core ran the engine's tests ten times slower in a trial.
+        env:
+          OMP_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
+        run: uv run pytest -n auto --dist loadfile tests ../engine/tests
       - name: The model file's route, the STEP readers' routes, the part setup's route and the wing's shape routes with the real tool behind them (ADR-0146, ADR-0147, ADR-0150, ADR-0167, ADR-0168)
         # The api job has no Gmsh, so its tests that draw a STEP file through the route, read one, or build a wing's shape, skip there. This job's
         # environment holds Gmsh, so they run here: the api project gets its own environment, and the files need no secret
@@ -120,6 +130,9 @@ jobs:
       - run: npm run typecheck:worker
 
   calculator-browser:
+    # The full suite (ADR-0114 amendment 8): on main, and on a pull request into main. A pull request into a plan branch or another
+    # pull request runs the quick checks only (lint, engine, api, mcp, website). Moved onto main, it runs everything at its next push.
+    if: github.event_name != 'pull_request' || github.base_ref == 'main'
     runs-on: ubuntu-latest
     env:
       NEXT_PUBLIC_ANISOTROPY_API_URL: http://127.0.0.1:8000
@@ -140,6 +153,9 @@ jobs:
       - run: npm run test:calculator
 
   studio-browser:
+    # The full suite (ADR-0114 amendment 8): on main, and on a pull request into main. A pull request into a plan branch or another
+    # pull request runs the quick checks only (lint, engine, api, mcp, website). Moved onto main, it runs everything at its next push.
+    if: github.event_name != 'pull_request' || github.base_ref == 'main'
     # In three parts (ADR-0114 amendment 2): studio.spec.ts's scenarios may run in parallel, so Playwright splits them by test, in order.
     # Each part draws one scene at a time: Chromium draws in software on the runner's CPU, and two scenes side by side starved each other
     # (the plate scenario 52 s alone, past its 120 s limit beside the bending one, run 44816748264). The heavy scenes come first in the
@@ -169,6 +185,9 @@ jobs:
       - run: npm run test:studio -- --shard=${{ matrix.shard }}/3 --workers=1
 
   site-browser:
+    # The full suite (ADR-0114 amendment 8): on main, and on a pull request into main. A pull request into a plan branch or another
+    # pull request runs the quick checks only (lint, engine, api, mcp, website). Moved onto main, it runs everything at its next push.
+    if: github.event_name != 'pull_request' || github.base_ref == 'main'
     # Every browser spec the jobs above do not run (ADR-0114): the public pages, the home page's demo, the shell, the libraries and every
     # page on a phone. playwright.site.config.ts takes any spec no other configuration claims, so a new spec file is never left out.
     runs-on: ubuntu-latest
@@ -197,6 +216,9 @@ jobs:
           retention-days: 7
 
   other-browsers:
+    # The full suite (ADR-0114 amendment 8): on main, and on a pull request into main. A pull request into a plan branch or another
+    # pull request runs the quick checks only (lint, engine, api, mcp, website). Moved onto main, it runs everything at its next push.
+    if: github.event_name != 'pull_request' || github.base_ref == 'main'
     # The site's and the workspace's browser specs in WebKit, the engine of Safari and of every browser on an iPhone (ADR-0114); the jobs
     # above run them in Chromium. The phone check is an iPhone in WebKit. One job per suite (ADR-0114 amendment 2), so the two suites
     # run side by side. Firefox runs the same specs once a week on main instead, in firefox-weekly.yml (ADR-0114 amendment 3).
@@ -234,6 +256,9 @@ jobs:
           retention-days: 7
 
   image:
+    # The full suite (ADR-0114 amendment 8): on main, and on a pull request into main. A pull request into a plan branch or another
+    # pull request runs the quick checks only (lint, engine, api, mcp, website). Moved onto main, it runs everything at its next push.
+    if: github.event_name != 'pull_request' || github.base_ref == 'main'
     # The solver image (ADR-0056): built from the Dockerfile, then CalculiX, Gmsh and one public coupon job through the API
     # inside it, all with the network off, so the image proves it needs nothing it does not carry (docker/README.md).
     runs-on: ubuntu-latest
@@ -270,6 +295,9 @@ jobs:
           docker rm -f api || true
 
   worker-run:
+    # The full suite (ADR-0114 amendment 8): on main, and on a pull request into main. A pull request into a plan branch or another
+    # pull request runs the quick checks only (lint, engine, api, mcp, website). Moved onto main, it runs everything at its next push.
+    if: github.event_name != 'pull_request' || github.base_ref == 'main'
     # The change as the hosted tier runs it (ADR-0114): the Worker, the site built for /api and both containers from this Dockerfile,
     # under `wrangler dev` with the local queue, PostgreSQL and an S3 stand-in for R2; then the deploy's own check and the studio's live
     # browser run against it. The preview version Deploy uploads for a pull request has no address (Cloudflare gives none to a Worker
@@ -332,6 +360,9 @@ jobs:
           tail -n 40 moto.log || true
 
   manual:
+    # The full suite (ADR-0114 amendment 8): on main, and on a pull request into main. A pull request into a plan branch or another
+    # pull request runs the quick checks only (lint, engine, api, mcp, website). Moved onto main, it runs everything at its next push.
+    if: github.event_name != 'pull_request' || github.base_ref == 'main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -349,7 +380,10 @@ jobs:
           key: apt-${{ steps.image.outputs.name }}-calculix-ccx-libglu1-mesa-2  # -2: the set saved before 2026-12-01 no longer installs
       - name: Install CalculiX and libGLU, as the fea job does (the manual's build runs the fea tests, which need the solver and Gmsh)
         run: scripts/ci-apt-install.sh ~/apt-debs calculix-ccx libglu1-mesa && (ccx -v || true)
-      - run: uv run --project fea --extra mesh python docs/manual/build.py
+      - name: Build the manual (on a pull request it names the fea job's run of the tests instead of running them again, ADR-0114 amendment 7)
+        env:
+          ANISOTROPY_MANUAL_TESTS_RUN_BY: ${{ github.event_name == 'pull_request' && 'fea job of this pull request' || '' }}
+        run: uv run --project fea --extra mesh python docs/manual/build.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: engine-manual

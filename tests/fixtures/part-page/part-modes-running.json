@@ -17,7 +17,9 @@
   "solve",
   "read",
   "settle",
+  "refine",
   "study",
+  "cases",
   "twin"
  ],
  "message": null,

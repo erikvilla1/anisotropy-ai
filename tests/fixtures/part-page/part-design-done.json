@@ -10,7 +10,8 @@
   "solve 1",
   "size 1",
   "solve 2",
-  "size 2"
+  "size 2",
+  "settle"
  ],
  "stages": [
   "check",
@@ -21,7 +22,8 @@
   "size 2",
   "solve 3",
   "size 3",
-  "solve 4"
+  "solve 4",
+  "settle"
  ],
  "message": "Designed: R1 reaches a strength ratio of 12 (max_stress) in the verifying solve; the walls weigh 54.51 g, from 36.34 g",
  "run_id": null,
@@ -106,7 +108,7 @@
      "count": 8,
      "thickness_mm": 1.46304,
      "mass_g": 36.33932290922081,
-     "lowest_strength_ratio": 6.92153
+     "lowest_strength_ratio": 6.89486
     },
     "chosen": {
      "angles_degrees": [
@@ -128,15 +130,15 @@
      "thickness_mm": 2.19456,
      "mass_g": 54.50898436383121
     },
-    "lowest_strength_ratio": 15.8314,
+    "lowest_strength_ratio": 15.877,
     "wall": "W1",
-    "ply": 5,
+    "ply": 8,
     "angle_degrees": 90.0,
     "mode": "transverse tension",
     "at_mm": [
-     149.999688,
-     48.0,
-     0.18288
+     150.116113,
+     32.001689,
+     -0.36576
     ],
     "meets_target": true,
     "short": null
@@ -146,13 +148,13 @@
   "rounds": [
    {
     "round": 1,
-    "solve_seconds": 2.5,
+    "solve_seconds": 1.6,
     "regions": [
      {
       "id": "R1",
       "solved_plies": 8,
-      "lowest_strength_ratio": 6.92153,
-      "on_resultants": 6.92153,
+      "lowest_strength_ratio": 6.89486,
+      "on_resultants": 6.89486,
       "chosen_angles_degrees": [
        45.0,
        -45.0,
@@ -169,11 +171,11 @@
       ],
       "chosen_stack": "[45/-45/0/0/90/0]s",
       "chosen_plies": 12,
-      "chosen_ratio": 12.5487,
+      "chosen_ratio": 12.4879,
       "chosen_meets_target": true,
       "chosen_at_mm": [
-       150.166969,
-       48.064746,
+       150.166962,
+       48.064807,
        0.0
       ],
       "stacks_tried": 7,
@@ -184,13 +186,13 @@
    },
    {
     "round": 2,
-    "solve_seconds": 2.2,
+    "solve_seconds": 1.9,
     "regions": [
      {
       "id": "R1",
       "solved_plies": 12,
-      "lowest_strength_ratio": 16.5626,
-      "on_resultants": 16.5626,
+      "lowest_strength_ratio": 16.5449,
+      "on_resultants": 16.5449,
       "chosen_angles_degrees": [
        45.0,
        -45.0,
@@ -207,11 +209,11 @@
       ],
       "chosen_stack": "[45/-45/0/0/90/0]s",
       "chosen_plies": 12,
-      "chosen_ratio": 16.5626,
+      "chosen_ratio": 16.5449,
       "chosen_meets_target": true,
       "chosen_at_mm": [
-       150.166969,
-       48.064746,
+       150.623716,
+       31.957918,
        0.0
       ],
       "stacks_tried": 7,
@@ -341,26 +343,25 @@
    "schema": "anisotropy.part-result.v1",
    "state": "solved",
    "mesh": {
-    "elements": 4360,
-    "nodes": 13411,
+    "elements": 11442,
+    "nodes": 11759,
     "element_size_mm": 2.8,
-    "element": "CPS8R",
+    "element": "MITC4",
     "element_size_from": "the part's 15720.4 mm2 over about 2000 elements, and at least 4 across its narrowest wall (80 mm), to two figures",
-    "digest": "d3b7a65e72c24d7a",
     "quality": {
-     "elements": 4360,
+     "elements": 11442,
      "corner_angle_degrees": {
-      "least": 48.62,
+      "least": 33.05,
       "least_wall": "W1",
-      "most": 134.7,
+      "most": 143.3,
       "most_wall": "W1"
      },
      "aspect_ratio": {
-      "most": 2.583,
+      "most": 3.436,
       "wall": "W1",
       "at_mm": [
-       42.58,
-       35.63,
+       140.0,
+       39.41,
        0.0
       ]
      },
@@ -372,11 +373,11 @@
      "poor": 0,
      "poor_on": {},
      "beside_lowest": [],
-     "says": "All 4,360 elements are well shaped: corners between 48.6 and 135 degrees, sides at most 2.58 to 1"
+     "says": "All 11,442 elements are well shaped: corners between 33 and 143 degrees, sides at most 3.44 to 1"
     }
    },
    "displacement": {
-    "largest_mm": 0.0270647,
+    "largest_mm": 0.0270624,
     "at_mm": [
      200.0,
      40.0,
@@ -384,8 +385,8 @@
     ],
     "wall": "W1",
     "vector_mm": [
-     0.027065,
-     0.0,
+     0.027062,
+     1e-06,
      0.0
     ]
    },
@@ -393,35 +394,35 @@
     {
      "id": "W1",
      "name": "Skin panel",
-     "lowest_strength_ratio": 15.8314,
-     "ply": 5,
+     "lowest_strength_ratio": 15.877,
+     "ply": 8,
      "angle_degrees": 90.0,
      "at_mm": [
-      149.999688,
-      48.0,
-      0.18288
+      150.116113,
+      32.001689,
+      -0.36576
      ],
      "criterion": "max_stress",
      "mode": "transverse tension",
      "region": "R1",
+     "at_free_edge": true,
      "at_hole_edge": "H2"
     }
    ],
    "strength_ratios_missing": null,
-   "edge_plies": null,
    "supports": [
     {
      "id": "S1",
      "holds": "clamped",
      "force_N": [
       -2000.0,
-      -9.15545e-07,
-      0.0
+      2.99316e-12,
+      3.37258e-25
      ],
      "moment_N_mm": [
-      0.0,
-      0.0,
-      0.00387574
+      7.17358e-25,
+      -5.00337e-23,
+      2.4433e-09
      ],
      "about_mm": [
       0.0,
@@ -445,17 +446,12 @@
     {
      "name": "equilibrium",
      "passed": true,
-     "says": "the supports' reactions balance the applied loads to 1.1e-08 of the forces added up (CalculiX prints seven digits, so up to 1e-06 is roundoff)"
+     "says": "the supports' reactions balance the applied loads to 2.3e-14 of the forces added up"
     },
     {
      "name": "moment equilibrium",
      "passed": true,
-     "says": "the supports' moments balance the loads' moments about the part's middle to 5.5e-08 of the moments added up"
-    },
-    {
-     "name": "printed reactions",
-     "passed": true,
-     "says": "the forces the elements put on the supports agree with the reactions CalculiX prints to 3.3e-07 of each node's forces"
+     "says": "the supports' moments balance the loads' moments about the part's middle to 3.0e-14 of the moments added up"
     },
     {
      "name": "mesh at small features",
@@ -465,33 +461,73 @@
      "says": "at 2.8 mm every hole has the elements round it that reading the stress beside it takes, every curve is followed closely enough, and every wall is wide enough for its elements"
     },
     {
-     "name": "loaded in its plane",
-     "passed": true,
-     "says": "the part is flat, its loads lie in its plane and its plies read the same from either side, so it was solved as one layer of its laminate's stiffness in its plane, each ply's stress from that layer's strain by laminate theory; its largest movement across the plane is 8.0e-17 of its largest in it"
-    },
-    {
      "name": "stress at holes",
      "passed": true,
      "walls": [],
-     "peaks": [
+     "says": "refined round the holes until the answer settled: the lowest strength ratio of W1 read 15.95 at 96, 15.9 at 144, 15.88 at 216 elements round each hole, and the error left in the last is estimated at 0.15 %, under the 0.5 % taken as settled",
+     "series": [
       {
+       "round": 64,
+       "elements_round": 64,
+       "elements": 4360,
+       "ratio": 16.095,
        "wall": "W1",
-       "peak": 3.7916,
-       "along_degrees": 0.0
+       "seconds": 1.88
+      },
+      {
+       "round": 96,
+       "elements_round": 96,
+       "elements": 6016,
+       "ratio": 15.9544,
+       "wall": "W1",
+       "seconds": 2.74
+      },
+      {
+       "round": 144,
+       "elements_round": 144,
+       "elements": 8290,
+       "ratio": 15.9004,
+       "wall": "W1",
+       "seconds": 5.06
+      },
+      {
+       "round": 216,
+       "elements_round": 216,
+       "elements": 11442,
+       "ratio": 15.877,
+       "wall": "W1",
+       "seconds": 7.02
       }
      ],
-     "measured_to": 4.2655,
-     "says": "beside its holes the laminate of W1 peaks at 3.792 times the far stress at most, within the 4.266 that 64 elements round a hole are measured to read within 1 %"
+     "solves": null,
+     "estimate": {
+      "ratio": 0.4333333333333081,
+      "order": 2.0624413974915794,
+      "order_used": 2.0,
+      "safety": 1.25,
+      "left": 0.0014738300686526896,
+      "monotone": true
+     },
+     "settled": true,
+     "mark": 0.005,
+     "ratio": 1.5,
+     "safety": 1.25,
+     "most": 26802,
+     "at_the_limit": false,
+     "swung": false,
+     "capped": false,
+     "fails_all_the_same": false,
+     "seconds": 14.8
     }
    ],
    "solver": {
-    "name": "CalculiX",
-    "version": "2.21",
-    "seconds": 1.615
+    "name": "our shell",
+    "version": "0.1.0",
+    "seconds": 4.204
    },
-   "seconds": 2.214
+   "seconds": 7.015
   },
-  "seconds": 5.7
+  "seconds": 19.4
  },
  "problem": null
 }

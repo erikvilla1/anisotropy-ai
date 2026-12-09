@@ -8,7 +8,7 @@ import { shown, WING_MATERIALS } from "./wing";
 import { marginRgb } from "./wing-model";
 import { customerText } from "./studio-copy";
 import { PART_STRESS_KEYS } from "./studio-api";
-import type { PartCheck, PartFirstPlyFailure, PartLoad, PartMap, PartProbeHeight, PartResult, PartResultProbe, PartResultWall, PartSetup, PartSolve, PartStanding, PartStressAt, PartStressKey, PartWall, Plan } from "./studio-api";
+import type { PartCheck, PartFirstPlyFailure, PartLoad, PartMap, PartNotKnown, PartProbeHeight, PartResult, PartResultProbe, PartResultWall, PartSetup, PartSolve, PartStanding, PartStressAt, PartStressKey, PartWall, Plan } from "./studio-api";
 import type { PlanAnswer } from "./plan-kinds";
 
 /** The quiet tones the walls are drawn in by role, in the order the roles first appear in the map: greys with a little colour, so the
@@ -93,7 +93,8 @@ const edgeList = (on: readonly (string | { wall: string; edge: string })[]): str
 
 function loadWords(load: PartLoad): string {
   if (load.is === "pressure" && typeof load.pressure_kPa === "number") {
-    return `Pressure ${shown(load.pressure_kPa, 4)} kPa${load.pushes_on ? `, pushing on ${load.pushes_on === "side_a" ? "side A" : "side B"}` : ""}`;
+    const sine = load.distribution === "sine" ? " at the middle, falling as a double half-sine to nothing on the sides" : "";
+    return `Pressure ${shown(load.pressure_kPa, 4)} kPa${sine}${load.pushes_on ? `, pushing on ${load.pushes_on === "side_a" ? "side A" : "side B"}` : ""}`;
   }
   if (load.is === "edge moment" && Array.isArray(load.moment_N_mm)) { // a couple spread along edges (ADR-0193 amendment 3)
     return `Edge moment (${(load.moment_N_mm as number[]).map((v) => shown(v, 4)).join(", ")}) N·mm`;
@@ -118,7 +119,9 @@ export function setupRows(setup: PartSetup, check: PartCheck | null): SetupRows 
     loads: setup.loads.map((l) => ({ id: l.id, is: loadWords(l), on: l.on ? edgeList(l.on) : `${l.wall ?? "–"} at ${at(l.at_mm)}` })),
     probes: (setup.probes ?? []).map((p) => ({ id: p.id, on: `${p.wall} at ${at(p.at_mm)}` })),
     materials: (setup.materials ?? []).map((m) => ({ id: m.id, name: m.name,
-      constants: `E1 ${shown(m.E1_MPa, 4)} MPa, E2 ${shown(m.E2_MPa, 4)} MPa, G12 ${shown(m.G12_MPa, 4)} MPa, nu12 ${shown(m.nu12, 3)}; `
+      constants: `E1 ${shown(m.E1_MPa, 4)} MPa, E2 ${shown(m.E2_MPa, 4)} MPa, G12 ${shown(m.G12_MPa, 4)} MPa, nu12 ${shown(m.nu12, 3)}`
+        + (typeof m.G13_MPa === "number" ? `, G13 ${shown(m.G13_MPa, 4)} MPa` : "")
+        + (typeof m.G23_MPa === "number" ? `, G23 ${shown(m.G23_MPa, 4)} MPa` : "") + "; "
         + (m.strengths_MPa ? "strengths stated" : "no strengths, so no strength ratio") })),
     criterion: setup.criterion ? capital(criterionWords(setup.criterion))
       : check?.criterion ? `${capital(criterionWords(check.criterion))} (none stated)` : "None stated yet",
@@ -146,9 +149,11 @@ export function planTouches(plan: Plan): { walls: Set<string>; edges: Set<string
   return { walls, edges };
 }
 
-/** The solve's stages in plain words, as the job names them; `settle`, the study of a flat sheet's holes (ADR-0169 amendment 6). */
+/** The solve's stages in plain words, as the job names them; `settle`, the study of a part's holes (ADR-0169 amendment 6, ADR-0182
+ * amendment 8); `refine`, the study of its displacement (ADR-0182 amendment 10). */
 const STAGE_WORDS: Record<string, string> = { check: "Checking the setup", mesh: "Meshing the walls", solve: "Solving", read: "Reading the result",
-  settle: "Refining the mesh round the holes until the answer settles", twin: "Checking with a second solver" };
+  settle: "Refining the mesh round the holes until the answer settles", refine: "Refining the whole mesh until the displacement settles",
+  twin: "Checking with a second solver" };
 
 /** Why a solve did not end done, fit to show: the solve's own sentence (a part past the elements a solve here takes, a setup that leaves
  * the part free to move), or, when that names a tool or a path, what to do. */
@@ -192,7 +197,8 @@ export type ResultWords = {
   probes: { id: string; where: string; moved: string }[];
   lowest: PartResultWall | null;
   /** `where` says where a wall's ratio was read when that is at a hole's edge ("at the edge of hole H1"), else it is empty. */
-  walls: { id: string; name: string; ratio: string; ply: string; mode: string; where: string; lowest: boolean; coarse: boolean; unknown: boolean }[];
+  walls: { id: string; name: string; ratio: string; ply: string; mode: string; where: string; lowest: boolean; coarse: boolean; unknown: boolean;
+    notKnown: boolean }[];
   supports: { id: string; holds: string; force: string; moment: string }[];
   balance: { passed: boolean; line: string };
   /** Said when the mesh is too coarse beside a small feature to trust the stress there (ADR-0169 amendment 3); null when it is not. */
@@ -200,9 +206,17 @@ export type ResultWords = {
   /** The stress at the holes (ADR-0169 amendment 6): its sentence, whether it is known, and the series the study solved; null when the
    * part has no hole or the result was solved before the check. */
   holes: HoleStress | null;
+  /** Whether the displacement settled as the whole mesh was refined (ADR-0182 amendment 10); null for a result with no such study. */
+  settle: DisplacementSettle | null;
   /** Said when walls solved as shells have plies at angles other than 0 and 90 degrees beside a hole or a free edge, where each ply's
    * stress can differ from laminate theory (ADR-0169 amendment 7); null when none has. It names no direction and leaves the verdict. */
   edges: { line: string; walls: string[] } | null;
+  /** Said when walls curve tightly for their thickness, so the displacement may read large (ADR-0182 amendment 12); null when the
+   * check passed or the result has none. */
+  curved: CurvedWalls | null;
+  /** Said when walls' lowest strength ratios lie beside a point where the model's stress has no single value (ADR-0182 amendment 14);
+   * null when none does. */
+  singular: NotKnown | null;
   /** Whether a second solver agrees with the answer (ADR-0182 amendment 4); null for an answer it does not check. */
   second: SecondSolver | null;
   basis: string;
@@ -216,8 +230,8 @@ export const TWIN_CHECK = "twin";
  * never read as a fault of the answer. */
 export type SecondSolver = { line: string; verified: boolean; apart: string | null };
 
-/** The second solver's check of a part's answer, or null for an answer with none: one CalculiX gave (a part with a hole), or one made
- * before the switch. */
+/** The second solver's check of a part's answer, or null for an answer with none: one CalculiX gave (a part with a hole before
+ * ADR-0182 amendment 8), or one made before the switch. */
 export function secondSolver(result: PartResult): SecondSolver | null {
   const check = result.checks.find((c) => c.name === TWIN_CHECK);
   if (!check) return null;
@@ -296,6 +310,51 @@ export function holeStress(result: PartResult): HoleStress | null {
   };
 }
 
+/** The displacement check's name in the part-result (`part_settle.DISPLACEMENT_CHECK`, ADR-0182 amendment 10). */
+export const DISPLACEMENT_CHECK = "displacement";
+
+/** The displacement as the study of a part our shell answers leaves it, its whole mesh refined (ADR-0182 amendment 10): the check's
+ * sentence; `settled` when it settled; `left`, the error it estimates is left ("about 3.4 %"), null when it settled or cannot estimate
+ * one; `rough` when that estimate is rough; `corners` when the joints between its walls moved it as the mesh was refined, so it is not
+ * known to better than how they are modelled; `note`, the line said beside the answer when it has not settled; and the meshes it judged. */
+export type DisplacementSettle = { line: string; settled: boolean; left: string | null; rough: boolean; corners: boolean; note: string | null;
+  meshes: { size: string; rows: string; elements: string; largest: string }[] };
+
+const CORNERS_NOTE = "The displacement is not known to better than how the part's corners are modelled.";
+
+export function displacementSettle(result: PartResult): DisplacementSettle | null {
+  const check = result.checks.find((c) => c.name === DISPLACEMENT_CHECK);
+  if (!check) return null;
+  const corners = check.corners?.passed === false;
+  const rough = !corners && check.rough === true;
+  const left = !check.passed && !corners && typeof check.left === "number" ? `about ${shown(100 * check.left, 2)} %` : null;
+  const note = check.passed ? null
+    : corners ? CORNERS_NOTE
+    : left ? `The displacement has not settled: ${left} may remain${rough ? ", a rough estimate, since the meshes close on it slowly" : ""}.`
+    : "The displacement is not known from this mesh: the meshes refined did not settle on it.";
+  return { line: `${capital(check.says)}.`, settled: check.passed, left, rough, corners, note,
+    meshes: (check.meshes ?? []).map((m) => ({ size: `${shown(m.size_mm, 3)} mm`, rows: m.rows ? String(m.rows) : "–",
+      elements: m.elements.toLocaleString("en-US"), largest: `${shown(m.largest_mm, 5)} mm` })) };
+}
+
+/** The curved walls' check's name in the part-result (`part_shell.CURVED_CHECK`, ADR-0182 amendment 12). */
+export const CURVED_CHECK = "curved walls";
+
+/** Walls that curve or twist tightly for their thickness, where how our shell joins rotations inside a curved wall can let the
+ * displacement read large (ADR-0182 amendment 12): the check's sentence, the note said beside the answer, the estimate ("about 1.7 %")
+ * and the walls. The study of the displacement cannot see it; the second solver's check measures it. */
+export type CurvedWalls = { line: string; note: string; rise: string; walls: string[] };
+
+export function curvedWalls(result: PartResult): CurvedWalls | null {
+  const check = result.checks.find((c) => c.name === CURVED_CHECK);
+  if (!check || check.passed) return null;
+  const walls = check.walls ?? [];
+  const rise = `about ${shown(100 * (check.rise ?? 0), 2)} %`;
+  const one = walls.length === 1;
+  return { line: `${capital(check.says)}.`, rise, walls,
+    note: `The displacement may read ${rise} large: ${wallList(walls)} ${one ? "curves" : "curve"} tightly for ${one ? "its" : "their"} thickness.` };
+}
+
 /** The walls beside whose holes and free edges each ply's stress can differ from laminate theory, and the answer's sentence: a part
  * solved as shells whose laminate there has plies at angles other than 0 and 90 degrees (ADR-0169 amendment 7). Null when no wall is
  * one, or the result was made before the answer said it. */
@@ -325,8 +384,8 @@ export function resultWords(result: PartResult, map: PartMap): ResultWords {
     lowest,
     walls: sorted.map((w) => ({
       id: w.id, name: named.get(w.id)?.name ?? "", ratio: ratioText(w.lowest_strength_ratio),
-      ply: w.ply === null ? "–" : `Ply ${w.ply}, ${angle(w.angle_degrees ?? 0)}°`, mode: w.mode ?? "–", where: holeEdge(w), lowest: w === lowest,
-      coarse: mesh?.walls.includes(w.id) ?? false, unknown: holesUnknown(holes) && holes.walls.includes(w.id),
+      ply: w.ply === null ? "–" : `Ply ${w.ply}, ${angle(w.angle_degrees ?? 0)}°`, mode: w.mode ?? "–", where: edgeRead(w), lowest: w === lowest,
+      coarse: mesh?.walls.includes(w.id) ?? false, unknown: holesUnknown(holes) && holes.walls.includes(w.id), notKnown: Boolean(w.not_known),
     })),
     supports: result.supports.map((s) => ({
       id: s.id, holds: holdWords(s), force: `(${vectorShown(s.force_N)}) N`, moment: `(${vectorShown(s.moment_N_mm)}) N·mm`,
@@ -335,7 +394,10 @@ export function resultWords(result: PartResult, map: PartMap): ResultWords {
       : { passed, line: "The supports' reactions do not balance the loads: check the supports before using these numbers." },
     mesh,
     holes,
+    settle: displacementSettle(result),
     edges: edgePlies(result),
+    curved: curvedWalls(result),
+    singular: notKnown(result),
     second: secondSolver(result),
     basis: `${capital(criterionWords(criterion))} criterion, first ply to fail · ${result.mesh.elements.toLocaleString("en-US")} ${elementWords(result)} of ${shown(result.mesh.element_size_mm, 3)} mm · static, linear`,
   };
@@ -363,6 +425,40 @@ export function casesWords(result: PartResult): CasesWords | null {
 /** Where a wall's lowest strength ratio was read, when that is at a hole's edge (ADR-0169 amendment 5): the stress there is taken out
  * to the hole's edge from the points inside its elements, since a stress beside a hole is highest at its edge. Empty otherwise. */
 export const holeEdge = (wall: PartResultWall): string => (wall.at_hole_edge ? `at the edge of hole ${wall.at_hole_edge}` : "");
+
+/** Where a wall's lowest strength ratio was read when that is at an edge: a hole's (`holeEdge`), or a clamped edge's, where the strain
+ * is carried to the edge from the elements behind it as a plate's is (ADR-0182 amendment 14). Empty otherwise. */
+export const edgeRead = (wall: PartResultWall): string => holeEdge(wall) || (wall.at_held_edge ? "at the held edge" : "");
+
+/** Where a point lies at which the model's stress has no single value (`part_shell.SINGULAR`), in the words a plate's held corner is said
+ * in (lib/studio-answer.ts HELD_CORNER_WORDS), and what decides the stress there. */
+export const SINGULAR_PLACES: Record<PartNotKnown["is"], { place: string; decides: string }> = {
+  "point force": { place: "beside a point force", decides: "how the real load is spread decides" },
+  "support end": { place: "where a held edge meets a free one", decides: "the real support decides" },
+  "held joint": { place: "where walls meet at a held edge", decides: "the real joint decides" },
+  "held corner": { place: "at a corner of a held edge", decides: "the real support decides" },
+};
+
+/** The walls whose lowest strength ratios lie beside a point where the model's stress has no single value (ADR-0182 amendment 14), and
+ * the sentence that says so, one a kind of point: the number is kept in view and said to depend on the mesh, as a plate's held corner
+ * is. `elsewhere` is the lowest of the walls beside no such point, so what does not depend on the mesh is still given. */
+export type NotKnown = { line: string; walls: string[]; elsewhere: PartResultWall | null };
+
+export function notKnown(result: PartResult): NotKnown | null {
+  const sorted = wallsByRatio(result);
+  const marked = sorted.filter((w) => w.not_known && w.lowest_strength_ratio !== null);
+  if (!marked.length) return null;
+  const kinds = [...new Set(marked.map((w) => w.not_known!.is))];
+  const line = kinds.map((kind) => {
+    const walls = marked.filter((w) => w.not_known!.is === kind);
+    const one = walls.length === 1;
+    const { place, decides } = SINGULAR_PLACES[kind];
+    return `${capital(place)}, the lowest strength ${one ? "ratio" : "ratios"} of ${wallList(walls.map((w) => w.id))} (${walls.map((w) => ratioText(w.lowest_strength_ratio)).join(", ")}) `
+      + `${one ? "is" : "are"} not known from this model: the stress there has no finite value in it and keeps rising as the mesh is refined, so ${decides} ${one ? "it" : "them"}.`;
+  }).join(" ");
+  const elsewhere = sorted.find((w) => !w.not_known && w.lowest_strength_ratio !== null) ?? null;
+  return { line, walls: marked.map((w) => w.id), elsewhere };
+}
 
 /** The elements a part was solved with, in words: shell elements, or, for a flat part loaded only in its plane (ADR-0169 amendment 5),
  * plane-stress elements of the laminate as one layer in its plane. */
@@ -393,9 +489,16 @@ export function solvedLine(result: PartResult): string {
   const unknown = unknownPast(holeStress(result), coarse);
   const cases = result.cases?.cases ?? [];  // a part solved once for each value listed: the line is the first case's (ADR-0171 amendment 7)
   const head = cases.length > 1 ? `Solved ${cases.length} cases; the first, at ${shown(cases[0].value, 4)} ${result.cases?.unit ?? ""}: ` : "Solved: ";
+  const moving = displacementSettle(result);
+  const curved = curvedWalls(result);
+  const singular = notKnown(result);
   return `${head}${ratio}largest displacement ${shown(d.largest_mm, 3)} mm on ${d.wall}`
+    + (moving && !moving.settled ? (moving.corners ? "; the displacement is not known to better than how the part's corners are modelled"
+      : moving.left ? `; the displacement has not settled: ${moving.left} may remain` : "; the displacement is not known from this mesh") : "")
+    + (curved ? `; the displacement may read ${curved.rise} large where ${wallList(curved.walls)} ${curved.walls.length === 1 ? "curves" : "curve"} tightly for ${curved.walls.length === 1 ? "its" : "their"} thickness` : "")
     + (coarse ? `; the mesh is too coarse beside a small feature, so the strength ratio of ${wallList(coarse.walls)} can read high` : "")
-    + (unknown.length ? `; the stress at the holes of ${wallList(unknown)} is not known from this mesh` : "");
+    + (unknown.length ? `; the stress at the holes of ${wallList(unknown)} is not known from this mesh` : "")
+    + (singular ? `; the lowest strength ratio of ${wallList(singular.walls)} is not known from this model, beside a point where the stress has no finite value` : "");
 }
 
 /** The walls whose stress at the holes is not known, past those the mesh check already names: a wall is named once in a line. */
@@ -423,6 +526,13 @@ export function partVerdict(result: PartResult, map: PartMap): CardVerdict {
     return { lead: "Not known yet.", text: "Lowest strength ratio ", value: ratioText(r),
       after: `, on ${where}, but the mesh is too coarse beside a small feature to trust the stress there: the strength ratio of ${wallList(coarse.walls)} can read high.`, tone: "none" };
   }
+  // The lowest beside a point where the stress has no single value: kept in view, said not known from this model, and the lowest elsewhere given.
+  if (lowest.not_known) {
+    const elsewhere = notKnown(result)?.elsewhere ?? null;
+    const other = elsewhere ? ` Elsewhere the lowest is ${ratioText(elsewhere.lowest_strength_ratio)}, on ${wallName(map.walls.find((w) => w.id === elsewhere.id), elsewhere.id)}.` : "";
+    return { lead: "Not known from this model.", text: "Lowest strength ratio ", value: ratioText(r),
+      after: `, on ${where}, ${SINGULAR_PLACES[lowest.not_known.is].place}: the stress there has no finite value.${other}`, tone: "none" };
+  }
   // An answer its own checks do not stand behind (ADR-0186 amendment 1): below 1 a ply still fails, but 1 or more is not known to hold.
   const standing = standingWords(result);
   if (standing && !standing.trusted && r >= 1) {
@@ -435,7 +545,7 @@ export function partVerdict(result: PartResult, map: PartMap): CardVerdict {
     : { lead: "A ply fails.", text: "Lowest strength ratio ", value: ratioText(r), after: `, on ${where}: below 1, a ply fails under the loads stated.`, tone: "past" };
 }
 
-/** Where the part fails first, marked on its 3D view once solved (ADR-0172 amendment 7), as the wing's view marks its lowest margin: the
+/** Where the part fails first, marked on its 3D view once solved (ADR-0172 amendment 8), as the wing's view marks its lowest margin: the
  * lowest strength ratio's wall and point, and its words beside the mark. Null when no wall has a ratio or the result gives no point. */
 export function partSpot(result: PartResult): { wall: string; at: [number, number, number]; words: string } | null {
   const lowest = wallsByRatio(result)[0];
@@ -445,7 +555,7 @@ export function partSpot(result: PartResult): { wall: string; at: [number, numbe
            words: `Fails first: ${lowest.id}, ply ${lowest.ply} (${angle(lowest.angle_degrees ?? 0)}°), ratio ${ratioText(lowest.lowest_strength_ratio)}` };
 }
 
-/** Where the largest fibre stress is, marked on the part once solved with it (ADR-0172 amendment 8), apart from where it fails first: the
+/** Where the largest fibre stress is, marked on the part once solved with it (ADR-0172 amendment 9), apart from where it fails first: the
  * part's largest along the fibres by size, its value and ply beside the mark, or that its value is not known from this model where it
  * lies at a singular place. Null in a result made before the solve kept it, or where it lies within one element of where it fails first. */
 export function partPeakSpot(result: PartResult): { wall: string; at: [number, number, number]; words: string } | null {
@@ -464,7 +574,7 @@ export function partPeakSpot(result: PartResult): { wall: string; at: [number, n
 /** What a strength ratio is not: said beside every answer that gives one. */
 export const FIRST_PLY = "The strength ratio is the factor on the loads at which the first ply reaches its strength by the criterion: it is not the part's ultimate strength.";
 
-/** Questions of a result, as the part's answer reads them (ADR-0172 amendment 7). A question of yes or no opens with its verb ("does it
+/** Questions of a result, as the part's answer reads them (ADR-0172 amendment 8). A question of yes or no opens with its verb ("does it
  * hold?"); a question of where opens with its word ("where does it fail first?") and is never answered Yes or No. */
 const ASKS_VERDICT = /^\s*(?:does|do|did|will|would|is|are|can|could|should)\b[^?]*\b(?:holds?|fails?|safe|survives?|breaks?|ok|okay|pass(?:es)?)\b/;
 const ASKS_STRESS = /\b(?:max(?:imum)?|largest|highest|peak|biggest|greatest|most)\b[^?]*\bstress(?:es)?\b|\bstress(?:es)?\b[^?]*\b(?:max(?:imum)?|largest|highest|peak|biggest)\b|\bvon\s*mis+es\b/;
@@ -545,7 +655,7 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
   const words = resultWords(result, map);
   const lowest = words.lowest;
   const where = lowest ? wallName(map.walls.find((w) => w.id === lowest.id), lowest.id) : "";
-  const edge = lowest ? holeEdge(lowest) : "";
+  const edge = lowest ? edgeRead(lowest) : "";
   const point = lowest?.at_mm ? at(lowest.at_mm) : "";
   const plyNamed = lowest ? `ply ${lowest.ply} (${angle(lowest.angle_degrees ?? 0)}°)` : "";
   const criterion = criterionWords(lowest?.criterion);
@@ -556,12 +666,15 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
   const more = words.walls.filter((w) => !w.lowest).map((w) => `${w.name ? `${w.id} (${w.name})` : w.id}: ${w.ratio}, ${w.ply.toLowerCase()}, ${w.mode}`);
   const coarse = words.mesh;
   const holes = holesUnknown(words.holes) ? words.holes : null;
-  const said = [...(holes ? [holes.line] : []), ...(coarse ? [coarse.line] : []), ...(words.edges ? [words.edges.line] : [])];
+  const said = [...(holes ? [holes.line] : []), ...(coarse ? [coarse.line] : []), ...(words.singular ? [words.singular.line] : []),
+    ...(words.edges ? [words.edges.line] : [])];
+  const spot = lowest?.not_known ? SINGULAR_PLACES[lowest.not_known.is].place : "";
   // The answer's own checks open what is said of its numbers (ADR-0186 amendment 1): what stands against it, or what holds; the
   // stress at the holes and the plies at an angle beside them are said after them, the mesh check being one of the standing's own.
   const standing = standingWords(result);
   const checked = standing
-    ? [...(standing.trusted ? [standing.held ?? ""].filter(Boolean) : standing.against), ...(holes ? [holes.line] : []), ...(words.edges ? [words.edges.line] : [])]
+    ? [...(standing.trusted ? [standing.held ?? ""].filter(Boolean) : standing.against), ...(holes ? [holes.line] : []), ...(words.singular ? [words.singular.line] : []),
+      ...(words.edges ? [words.edges.line] : [])]
     : said;
   const r = lowest?.lowest_strength_ratio ?? 0;
   // how far each value can be trusted, where the solve was a mesh study (ADR-0189 amendment 2): each value's series and whether it
@@ -593,6 +706,7 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
     const heading = holes ? `Not known from this mesh: the lowest strength ratio is ${ratioText(r)}, on ${where}, but the stress at the holes of ${wallList(holes.walls)} is not known from it.`
       : r < 1 ? `No: the lowest strength ratio is ${ratioText(r)}, on ${where}, below 1.`
       : coarse ? `Not known from this mesh: the lowest strength ratio is ${ratioText(r)}, on ${where}, but the strength ratio of ${wallList(coarse.walls)} can read high.`
+      : spot ? `Not known from this model: the lowest strength ratio, ${ratioText(r)}, is on ${where}, ${spot}, where the stress has no finite value.`
       : standing && !standing.trusted ? `Not known yet: the lowest strength ratio is ${ratioText(r)}, on ${where}, but its own checks do not stand behind it yet.`
       : `Yes: the lowest strength ratio is ${ratioText(r)}, on ${where}.`;
     return { state: "done", heading, more: [...checked, ratioLine, ...more], note: FIRST_PLY, mark };
@@ -677,9 +791,10 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
   if (/(displac|deflect|move|tip|bend|sag|twist|point)/.test(q)) {
     const largest = `The largest displacement is ${words.displacement}.`;
     const probes = words.probes.map((p) => `${p.id}, ${p.where}: ${p.moved} along x, y and z.`);
-    if (probes.length === 1) return { state: "done", heading: probes[0], more: [largest], note: "Static, linear: the displacement scales with the loads." };
-    if (probes.length) return { state: "done", heading: "How far each point read moves, along x, y and z:", more: [...probes, largest], note: "Static, linear: the displacement scales with the loads." };
-    return { state: "done", heading: largest, more: [], note: "Static, linear: the displacement scales with the loads." };
+    const moving = [...(words.settle?.note ? [words.settle.note] : []), ...(words.curved ? [words.curved.note] : [])];
+    if (probes.length === 1) return { state: "done", heading: probes[0], more: [...moving, largest], note: "Static, linear: the displacement scales with the loads." };
+    if (probes.length) return { state: "done", heading: "How far each point read moves, along x, y and z:", more: [...moving, ...probes, largest], note: "Static, linear: the displacement scales with the loads." };
+    return { state: "done", heading: largest, more: moving, note: "Static, linear: the displacement scales with the loads." };
   }
   if (/(reaction|support|root|clamp|force|moment)/.test(q) && words.supports.length) {
     return { state: "done", heading: words.supports.map((s) => `${s.id}: ${s.force}`).join("; "),

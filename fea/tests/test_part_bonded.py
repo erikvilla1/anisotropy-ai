@@ -164,7 +164,8 @@ def test_a_strip_with_a_doubler_along_its_whole_length_vibrates_as_the_one_strip
     one_path, one_map = drawn["one"]
     one = part_solve.solve(one_path, one_map, {"schema": "anisotropy.part-setup.v1", "regions": [region("R1", "W1", UPPER + LOWER)],
                                                "supports": [{"id": "S1", "holds": "clamped", "on": [edge_at(one_map, "W1", 0.0)]}],
-                                               "loads": [], "analysis": "frequencies", "modes": 3}, element_size_mm=5.0)
+                                               "loads": [], "analysis": "frequencies", "modes": 3}, element_size_mm=5.0,
+                           across=0)  # meshed as the pair is: bonded walls lay no rows across a narrow wall (ADR-0182 amendment 16)
     ours = [mode["hz"] for mode in pair.answer["modes"]]
     theirs = [mode["hz"] for mode in one.answer["modes"]]
     assert ours == pytest.approx(theirs, rel=3e-3)

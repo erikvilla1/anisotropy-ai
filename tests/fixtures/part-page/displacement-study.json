@@ -1,0 +1,245 @@
+{
+ "box": {
+  "check": {
+   "name": "displacement",
+   "passed": false,
+   "says": "refined whole: the largest displacement more than 15 mm from a point force read 1.1466 mm, 1.1504 mm, 1.1535 mm with elements of 7.5, 5, 3.33 mm, and P1 and P2 likewise; but solved again with each joint between walls held as firmly as on the first mesh, its largest displacement moves by 0.68 %, past the 0.5 %: where walls meet, our shell's joint loosens as the elements shrink, so the meshes judged differ in their joints as well as their size, and the displacement is not known to better than how the part's corners are modelled",
+   "read": "the largest displacement more than 15 mm from a point force read 1.1466 mm, 1.1504 mm, 1.1535 mm with elements of 7.5, 5, 3.33 mm, and P1 and P2 likewise",
+   "settled": false,
+   "meshes": [
+    {
+     "size_mm": 7.5,
+     "rows": 22,
+     "elements": 4752,
+     "seconds": 2.01,
+     "largest_mm": 1.146597,
+     "probes_mm": {
+      "P1": 0.139986,
+      "P2": 1.14366
+     }
+    },
+    {
+     "size_mm": 5.0,
+     "rows": 32,
+     "elements": 10240,
+     "seconds": 6.86,
+     "largest_mm": 1.150374,
+     "probes_mm": {
+      "P1": 0.140767,
+      "P2": 1.14714
+     }
+    },
+    {
+     "size_mm": 3.33333,
+     "rows": 48,
+     "elements": 23424,
+     "seconds": 22.35,
+     "largest_mm": 1.153518,
+     "probes_mm": {
+      "P1": 0.141482,
+      "P2": 1.150091
+     }
+    }
+   ],
+   "solves": null,
+   "quantities": [
+    {
+     "what": "largest",
+     "values": [
+      1.146597,
+      1.150374,
+      1.153518
+     ],
+     "left": 0.036379662436321944,
+     "order": 0.45272241293232435,
+     "order_used": 0.5,
+     "safety": 3.0,
+     "monotone": true,
+     "settled": false
+    },
+    {
+     "what": "P1",
+     "values": [
+      0.139986,
+      0.140767,
+      0.141482
+     ],
+     "left": 0.008272966600248264,
+     "order": 0.21848847788649908,
+     "order_used": 0.5,
+     "safety": 3.0,
+     "monotone": true,
+     "settled": false
+    },
+    {
+     "what": "P2",
+     "values": [
+      1.14366,
+      1.14714,
+      1.150091
+     ],
+     "left": 0.03414113825506716,
+     "order": 0.4074691053100998,
+     "order_used": 0.5,
+     "safety": 3.0,
+     "monotone": true,
+     "settled": false
+    }
+   ],
+   "left": null,
+   "order": 0.45272241293232435,
+   "rough": false,
+   "clear_mm": 15.0,
+   "largest_away_mm": 1.153518,
+   "at_mm": [
+    400.0,
+    150.0,
+    25.0
+   ],
+   "mark": 0.005,
+   "ratio": 1.5,
+   "most": 26115,
+   "at_the_limit": true,
+   "capped": false,
+   "seconds": 29.2,
+   "corners": {
+    "passed": false,
+    "moved": 0.006803705107179013,
+    "tighter": 5.06251,
+    "largest_mm": 1.153518,
+    "held_mm": 1.14567,
+    "mark": 0.005,
+    "seconds": 19.54,
+    "says": "solved again with each joint between walls held as firmly as on the first mesh, its largest displacement moves by 0.68 %, past the 0.5 %",
+    "left": 0.036379662436321944,
+    "rough": true
+   }
+  },
+  "displacement": {
+   "largest_mm": 1.15784,
+   "at_mm": [
+    400.0,
+    150.0,
+    1.875
+   ],
+   "wall": "W4",
+   "vector_mm": [
+    0.059513,
+    -0.149197,
+    1.146643
+   ]
+  },
+  "mesh": {
+   "elements": 23424,
+   "nodes": 23616,
+   "element_size_mm": 3.33333,
+   "element": "MITC4",
+   "element_size_from": "the answer's 7.5 mm refined 1.5 times a step until the displacement settled",
+   "rows_across": {
+    "W3": 48,
+    "W4": 48,
+    "W1": 48,
+    "W2": 48
+   }
+  }
+ },
+ "plate": {
+  "check": {
+   "name": "displacement",
+   "passed": true,
+   "says": "refined whole, its elements 1.5 times smaller at each step, until the displacement settled: the largest displacement read 5.2072 mm, 5.2096 mm, 5.2115 mm with elements of 4.4, 2.93, 1.96 mm, and the error left in the last is estimated at 0.42 % of it, under the 0.5 % taken as settled",
+   "read": "the largest displacement read 5.2072 mm, 5.2096 mm, 5.2115 mm with elements of 4.4, 2.93, 1.96 mm",
+   "settled": true,
+   "meshes": [
+    {
+     "size_mm": 4.4,
+     "rows": 0,
+     "elements": 2116,
+     "seconds": 0.63,
+     "largest_mm": 5.207216,
+     "probes_mm": {}
+    },
+    {
+     "size_mm": 2.93333,
+     "rows": 0,
+     "elements": 4900,
+     "seconds": 1.84,
+     "largest_mm": 5.209628,
+     "probes_mm": {}
+    },
+    {
+     "size_mm": 1.95556,
+     "rows": 0,
+     "elements": 10816,
+     "seconds": 5.68,
+     "largest_mm": 5.211541,
+     "probes_mm": {}
+    }
+   ],
+   "solves": null,
+   "quantities": [
+    {
+     "what": "largest",
+     "values": [
+      5.207216,
+      5.209628,
+      5.211541
+     ],
+     "left": 0.0042149725010901615,
+     "order": 0.5724726710208079,
+     "order_used": 0.5724726710208079,
+     "safety": 3.0,
+     "monotone": true,
+     "settled": true
+    }
+   ],
+   "left": 0.0042149725010901615,
+   "order": 0.5724726710208079,
+   "rough": false,
+   "clear_mm": null,
+   "largest_away_mm": 5.211541,
+   "at_mm": [
+    100.0,
+    100.0,
+    0.0
+   ],
+   "mark": 0.005,
+   "ratio": 1.5,
+   "most": 30000,
+   "at_the_limit": false,
+   "capped": false,
+   "seconds": 7.5,
+   "corners": {
+    "passed": true,
+    "moved": 3.5877930420877175e-12,
+    "tighter": 5.062477,
+    "largest_mm": 5.211541,
+    "held_mm": 5.211541,
+    "mark": 0.005,
+    "seconds": 5.26,
+    "says": "solved again with each joint between walls held as firmly as on the first mesh, its largest displacement moves by less than 0.01 %, within the 0.5 %"
+   }
+  },
+  "displacement": {
+   "largest_mm": 5.21154,
+   "at_mm": [
+    100.0,
+    100.0,
+    0.0
+   ],
+   "wall": "W1",
+   "vector_mm": [
+    0.0,
+    0.0,
+    -5.211541
+   ]
+  },
+  "mesh": {
+   "elements": 10816,
+   "nodes": 11025,
+   "element_size_mm": 1.95556,
+   "element": "MITC4",
+   "element_size_from": "the answer's 4.4 mm refined 1.5 times a step until the displacement settled"
+  }
+ }
+}

@@ -9,7 +9,7 @@ from anisotropy_engine.lamina import Lamina
 from anisotropy_engine.laminate import Ply
 from anisotropy_fea.abaqus_reader import parse_deck, read_deck
 from anisotropy_fea.femodel import build_model, section_shear_stiffness
-from anisotropy_fea.mesh import mesh_from_deck, ply_shear_moduli, shear_stiffness_of_plies
+from anisotropy_fea.mesh import mesh_from_deck, own_axes, ply_shear_moduli, shear_stiffness_of_plies, shear_through_thickness
 from anisotropy_fea.model import DeckError
 from anisotropy_fea.write_abaqus import write_abaqus
 from anisotropy_fea.write_ansys import write_ansys
@@ -68,6 +68,29 @@ def test_a_cross_ply_gets_its_own_factor_as_an_independent_integration_gives():
     assert H[0, 0] == pytest.approx(hx, rel=1e-6) and H[1, 1] == pytest.approx(hy, rel=1e-6) and abs(H[0, 1]) < 1e-9 * H[0, 0]
     plain = h * (G13 + G23) / 2  # the plies' sum, the same in both directions here
     assert H[0, 0] / plain == pytest.approx(0.5952, abs=5e-5) and H[1, 1] / plain == pytest.approx(0.7203, abs=5e-5)
+
+
+@pytest.mark.parametrize("turn", [30.0, 45.0, -72.5])
+def test_the_rule_is_evaluated_in_the_laminates_own_axes_and_turned_to_global(turn):
+    """The plies' rule bends the plate cylindrically about two lines, so its stiffness and stresses depend on which two (up to a fifth on a
+    thick cross-ply between its own axes and axes 45 degrees off): it is evaluated once in the laminate's own axes, the 0 degree direction
+    of the layup as stated, and turned to global, H = R^T H_own R and T = R^T T_own R (ADR-0053 amendment 7). A quarter turn changes
+    nothing: the same two lines."""
+    stated = [0.0, 90.0, 90.0, 0.0]
+    own = [Ply(material=CARBON, angle_deg=a, thickness_m=0.25e-3) for a in stated]
+    turned = [ply.model_copy(update={"angle_deg": ply.angle_deg + turn}) for ply in own]
+    R = own_axes(turn)
+    H_own = shear_stiffness_of_plies(own, [ply_shear_moduli((G13, G23), a) for a in stated])
+    H = shear_stiffness_of_plies(turned, [ply_shear_moduli((G13, G23), ply.angle_deg) for ply in turned], turn)
+    assert H == pytest.approx(R.T @ H_own @ R, rel=1e-12, abs=1e-12 * H_own[0, 0])
+    assert np.trace(H) == pytest.approx(np.trace(H_own), rel=1e-12)
+    T = shear_through_thickness(turned, turn)
+    assert T == pytest.approx(np.einsum("ji,kjl,lm->kim", R, shear_through_thickness(own), R), abs=1e-12 * np.abs(T).max())
+    in_global = shear_stiffness_of_plies(turned, [ply_shear_moduli((G13, G23), ply.angle_deg) for ply in turned])
+    assert abs(np.trace(in_global) / np.trace(H) - 1.0) > 1e-3  # the rule evaluated in global axes is another stiffness
+    quarter = [ply.model_copy(update={"angle_deg": ply.angle_deg + 90.0}) for ply in own]
+    assert shear_stiffness_of_plies(quarter, [ply_shear_moduli((G13, G23), ply.angle_deg) for ply in quarter], 90.0) == pytest.approx(
+        own_axes(90.0).T @ H_own @ own_axes(90.0), rel=1e-9, abs=1e-9 * H_own[0, 0])
 
 
 def test_a_ply_without_shear_stiffness_is_refused():

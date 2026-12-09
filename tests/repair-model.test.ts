@@ -69,6 +69,31 @@ test("each part holds the engine's volume: three quarters of the whole panel's, 
   }
 });
 
+test("a flush strip is drawn as bands across the whole width, every middle cut out straight across, each holding its band's area", () => {
+  // ADR-0131 amendment 4: a flush strip has the round flush repair's rectangles (the slice cannot tell them apart); in the panel each is a
+  // band from r0 to r1 each side of the middle, across the whole width. Three quarters of it is drawn, the quarter at x > 0, y < 0 cut away.
+  const report = { ...FLUSH.report, patch_shape: "strip" as const };
+  const frame = repairFrame(report, FLUSH.views, FLUSH.repair);
+  for (const mesh of repairMeshes(report, frame, null)) {
+    const g = report.regions[mesh.region];
+    let area = 0;
+    for (const { corners } of triangles(mesh)) {
+      for (const [x, y] of corners) {
+        assert.ok(Math.abs(x) >= g.r0 - F32, `${g.name}: nothing inside the straight cut at ${g.r0}`);
+        assert.ok(Math.abs(y) <= frame.b + F32 && Math.abs(x) <= Math.min(g.r1, frame.a) + F32, `${g.name} inside its band`);
+      }
+      if (!corners.every((c) => Math.abs(c[2] - g.z1 * frame.k) < F32)) continue; // the top face
+      const [p, q, r] = corners;
+      area += Math.abs((q[0] - p[0]) * (r[1] - p[1]) - (r[0] - p[0]) * (q[1] - p[1])) / 2;
+    }
+    const band = 0.75 * 2 * (Math.min(g.r1, frame.a) - g.r0) * 2 * frame.b;
+    // straight edges are drawn where they are: only the single precision of the corners is lost
+    assert.ok(Math.abs(area - band) < 1e-5 * band + 1e-3, `${g.name}: drawn ${area} against the band's ${band}`);
+  }
+  const cut = report.regions.find((g) => g.kind === "parent" && g.r0 > 0)!;
+  assert.match(partWords(report, null, null, { region: report.regions.indexOf(cut), point: null }).lines[0], /long straight across the panel's width at the middle/);
+});
+
 test("colour lies only on the adhesive's face on the cut along the load, band by band, each point's own", () => {
   for (const [answer, slice] of [[FLUSH, null], [FLUSH, SLICE], [EXTERNAL, null]] as const) {
     const { report, views } = answer, frame = repairFrame(report, views, answer.repair);
@@ -183,6 +208,18 @@ test("the peaks are marked where the report puts them, on the cut along the load
   assert.equal(hand[0].words, "Peak shear 12.65 MPa, by hand");
   assert.equal(hand[0].at[0], 37.5); // the inner end of the ledge of step 1, as the report says
   assert.deepEqual(peakSpots(FLUSH.report, null, null, frame), []);
+});
+
+test("a pocket's resin is drawn in its own plain colour and named as the resin cast into the deepest step, not as a ply (ADR-0199)", () => {
+  const deepest = FLUSH.report.regions.find((g) => g.name === "Adhesive on the floor")!;
+  const resin = { ...deepest, kind: "resin" as const, name: "Resin in the pocket", z1: deepest.z0 + 0.15 };
+  const report = { ...FLUSH.report, regions: [...FLUSH.report.regions, resin] };
+  const words = partWords(report, null, null, { region: report.regions.length - 1, point: null });
+  assert.equal(words.title, "Resin in the pocket");
+  assert.equal(words.lines[0], `Resin cast into the deepest step, 0.15 mm thick, ${shown(2 * resin.r1)} mm across, with the adhesive over it.`);
+  assert.match(words.lines[1], /not a ply: no ply's criterion reads it/);
+  const meshes = repairMeshes(report, repairFrame(report, FLUSH.views, FLUSH.repair), null);
+  assert.ok(meshes.some((mesh) => mesh.region === report.regions.length - 1 && !mesh.inside));
 });
 
 test("a ply an answer names is a part and a point of the 3D repair: that ply's rectangle holding the distance, mid-thickness (ADR-0136 amendment)", () => {

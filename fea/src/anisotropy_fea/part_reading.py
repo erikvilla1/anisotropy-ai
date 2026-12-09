@@ -465,13 +465,18 @@ def _cross_matrix(p: np.ndarray) -> np.ndarray:
 
 def rigid_motions(held: list[tuple[np.ndarray, tuple[int, ...]]], origin: np.ndarray, scale: float) -> np.ndarray:
     """The rigid motions (t, w) the held points leave free, as columns (6, k): each point held in its freedoms (indices into
-    `part_setup.FREEDOMS`: 0 to 2 its translations, 3 to 5 its turns; ADR-0193). Positions are taken from `origin` over `scale`, so the
+    `part_setup.FREEDOMS`: 0 to 2 its translations, 3 to 5 its turns; ADR-0193), or, for a simply supported edge, in directions of
+    its own, given as (the displacements' directions, the turnings' directions) (`_simply_held`). Positions are taken from `origin` over `scale`, so the
     equations are of one size; a column's t is then in `scale` units per unit turn."""
     rows = []
     for point, freedoms in held:
         p = (point - origin) / scale
         moves = np.hstack([np.eye(3), -_cross_matrix(p)])  # t + w x p = t - [p]x w
         turns = np.hstack([np.zeros((3, 3)), np.eye(3)])
+        if freedoms and not isinstance(freedoms[0], (int, np.integer)):  # directions of the point's own: (displacements, turnings)
+            rows.extend(np.asarray(d, dtype=float) @ moves for d in freedoms[0])
+            rows.extend(np.asarray(d, dtype=float) @ turns for d in freedoms[1])
+            continue
         rows.extend(moves[d] for d in freedoms if d < 3)
         rows.extend(turns[d - 3] for d in freedoms if d >= 3)
     if not rows:
@@ -510,6 +515,25 @@ def _words_of_motion(motion: dict) -> str:
     return f"turn about an axis along {motion['about']} through ({point}) mm"
 
 
+def _simply_held(wall: dict, points: list) -> list | None:
+    """A simply supported edge's points, each with the directions it is held in (ADR-0169 amendment 8): the displacement along the
+    wall's normal and along the edge's line, and the turning about the wall's in-plane normal to the edge. The line at a point is the
+    chord of its neighbours. None where the wall has no one normal (a curved wall), which the solve's own nodes settle."""
+    normal = _vector(wall.get("normal"))
+    if normal is None or not np.linalg.norm(normal) or len(points) < 2:
+        return None
+    n = normal / np.linalg.norm(normal)
+    out = []
+    for k, point in enumerate(points):
+        chord = np.asarray(points[min(k + 1, len(points) - 1)], dtype=float) - np.asarray(points[max(k - 1, 0)], dtype=float)
+        chord = chord - float(chord @ n) * n
+        if not np.linalg.norm(chord):
+            return None
+        t = chord / np.linalg.norm(chord)
+        out.append((point, ((n, t), (np.cross(t, n),))))
+    return out
+
+
 def _supports_and_loads(part_map: dict, setup: dict, walls: dict[str, dict], mass_of: dict[str, float | None] | None = None) -> dict:
     lows, highs = [], []
     for body in part_map.get("bodies") or []:
@@ -540,6 +564,11 @@ def _supports_and_loads(part_map: dict, setup: dict, walls: dict[str, dict], mas
             touched.add(line["wall"])
             length = None if length is None or line["length_mm"] is None else length + line["length_mm"]
             certain = certain and line["known"]
+            if support.get("holds") == "simply supported":
+                own = _simply_held(walls[line["wall"]], line["points"])
+                certain = certain and own is not None  # a wall with no one normal: its simply supported edge is not read here
+                held.extend(own or [])
+                continue
             held.extend((p, held_freedoms(support)) for p in line["points"])
         freedoms = held_freedoms(support)
         supports.append({"id": support.get("id"), "holds": support.get("holds"), "freedoms": [FREEDOMS[d] for d in freedoms], "edges": names,

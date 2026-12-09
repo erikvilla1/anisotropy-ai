@@ -20,8 +20,8 @@ import math
 from collections.abc import Callable
 from pathlib import Path
 
-from .part_hole_study import settle
 from .part_mesh_study import point_values
+from .part_settle import settle
 from .part_solve import PartSolveRefused, Solved
 
 CASES_STAGE = "cases"
@@ -121,7 +121,8 @@ def case_numbers(answer: dict) -> dict:
 def solve_cases(step_path: Path | str, part_map: dict, setup: dict, sweep: dict, element_size_mm: float | None = None,
                 most_elements: int | None = None, on_stage: Callable[[str], None] | None = None,
                 solve_at: Callable[..., Solved] = settle) -> tuple[Solved, dict]:
-    """Each case solved in turn, as any setup is (`part_hole_study.settle`): the first case's solve, whole, and the cases, {what, unit,
+    """Each case solved in turn, as any setup is (`part_settle.settle`: its holes' rings, then its whole mesh where our shell answers a
+    static setup, refined until they settle, ADR-0182 amendments 8 and 10): the first case's solve, whole, and the cases, {what, unit,
     walls or load, values, cases: [{value, numbers}]}. Every case's setup is made before the first is solved, so a sweep that cannot
     stand is refused before any solve."""
     sweep = read_sweep(sweep)
