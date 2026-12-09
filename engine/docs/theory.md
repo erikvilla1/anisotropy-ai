@@ -1150,6 +1150,8 @@ With plies and no modulus, each step's modulus along the load is its plies' own,
 
 Not covered: the bending from the load path's offset and the stresses through the plies' thickness at the bondline's ends, which load the plies there most. A step whose layup is not symmetric is held flat by the lap, not left free to curve.
 
+The check, each ply's stresses and a step's own modulus are computed by `_plies_check`, `_ply_stresses` and `_modulus_along`.
+
 <!-- code: _plies_check, _ply_stresses, _modulus_along -->
 
 Checks: `engine/tests/test_joint.py`, where each step's plies' stresses are worked again in the test by a flat laminate written from the library's values, without the engine's laminate code.
