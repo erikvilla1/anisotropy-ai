@@ -166,7 +166,7 @@ class QACheckRow(Base):
                       UniqueConstraint("job_id", "position", name="qa_checks_one_per_place"))
 
 
-PROJECT_KINDS = ("fea", "laminate", "wing", "model")  # a wing since migration 0014 (ADR-0122), a model since 0029 (ADR-0206 amendment 6)
+PROJECT_KINDS = ("fea", "laminate", "wing", "model")  # a wing since migration 0014 (ADR-0122), a model since 0030 (ADR-0206 amendment 6)
 
 
 class ProjectRow(Base):
