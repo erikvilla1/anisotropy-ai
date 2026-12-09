@@ -87,8 +87,11 @@ SETUP = {"type": "object", "description": (
     "where the engineer says z is up; it needs every ply's density) or {\"id\": \"L5\", \"is\": \"edge moment\", \"on\": [{\"wall\": "
     "\"W1\", \"edge\": \"E2\"}], \"moment_N_mm\": [x, y, z], the total in N mm about the part's axes spread along the edges} only "
     "when the engineer puts a moment on edges], \"probes\": [{\"id\": \"P1\", \"wall\": \"W2\", \"at_mm\": "
-    "[x, y, z], \"name\": optional}] only when the engineer asks how far points move or what the stress is at a point (each one reads "
-    "the displacement there, every ply's stress and strength ratio on both its faces, the lowest, and the force and moment per width), "
+    "[x, y, z], \"name\": optional, \"heights\": optional [{\"of_thickness\": a share from -0.5 (side B's face) to 0.5 (side A's "
+    "face), 0 the middle} or {\"mm\": a height out of side A from the middle}, ...] only where the engineer asks the stress at a height "
+    "through the thickness}] only when the engineer asks how far points move or what the stress is at a point (each one reads "
+    "the displacement there, every ply's stress and strength ratio on both its faces, in its fibre axes and the wall's 0 and 90 degree "
+    "directions, and the transverse shear, the lowest, the force and moment per width, and the stresses at each height asked), "
     "\"paths\": [{\"id\": \"A1\", \"wall\": \"W1\", \"from_mm\": [x, y, z], \"to_mm\": [x, y, z], \"points\": 2 to 201, 21 "
     "when left out, \"name\": optional}] only when the engineer asks how a value varies along a line (each point along it reads the "
     "displacement, the lowest strength ratio and the force and moment per width; a point in a hole reads as off the wall), "
@@ -194,8 +197,10 @@ TOOLS: tuple[PartTool, ...] = (
         words="Start a mesh study of a part that read_part read, with a setup that checks ready, when the engineer asks whether its mesh "
               "is fine enough or asks for a mesh or convergence study: the static check solved on three meshes, each finer everywhere "
               "by 1.5, a run of minutes that answers a job_id to follow with part_job as a solve, and once done the finest mesh's answer "
-              "with its mesh_study: the lowest strength ratio and the largest displacement on each mesh, and whether each settled, is "
-              "not settling as at a singular point, or is not known.",
+              "with its mesh_study: the lowest strength ratio and the largest displacement on each mesh, and every value read at a "
+              "point (how far it moves and the stresses at each height asked), each with whether it settled and the error estimated "
+              "left, is not settling as at a singular point, or is not known, and what the model leaves out beside the mesh (the "
+              "transverse shear's estimate, what a second solver found).",
         kind="starts_run", service="static_check", method="POST", route="/v1/part-solves",
         input=_input(part_id=PART, setup=SETUP),
         body={"file_base64": {"held": "file", "by": "part_id"}, "part_map": {"held": "map", "by": "part_id"}, "setup": {"from": "setup"},

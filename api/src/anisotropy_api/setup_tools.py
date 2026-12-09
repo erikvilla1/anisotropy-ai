@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from .plate_proposals import EDGE_NORMAL
-from .proposals import COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, SYSTEM_WORDS, _written, unit_named
+from .proposals import _NUMBER, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, SYSTEM_WORDS, _plain, _written, unit_named
 
 REPO = Path(__file__).resolve().parents[3]
 FORM_DEFINITION = REPO / "lib" / "coupon-form-definition.json"  # written by fea/tools/export_form_definition.py; the page is built from it
@@ -755,3 +755,34 @@ def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Chan
         after["plate"] = {**(after.get("plate") or {}), **lists}
     out.content, out.done = after, done
     return out
+
+# ===================================================================================================== values written with their units
+# One reader for a number with its unit after it and for a list of values, shared by the planners (the part planner's cases, ADR-0171
+# amendment 7; the coupon's and the plate's cases, ADR-0144), so every page takes the same lists.
+NUMBER_IN_TEXT = _NUMBER
+UNIT_AFTER = re.compile(r"\s*-?\s*([a-zµμ°\"]+(?:\s*/\s*[a-z]+)?)")
+
+def measures(text: str, table: dict[str, Decimal]) -> list[tuple[int, int, Decimal, str]]:
+    """Every number of plain text with a unit of the table written right after it: where it starts and ends, the number and the unit."""
+    found = []
+    for match in NUMBER_IN_TEXT.finditer(text):
+        after = UNIT_AFTER.match(text, match.end())
+        named = unit_named(after.group(1)) if after else None
+        if named in table:
+            found.append((match.start(), after.end(), Decimal(match.group()), named))
+    return found
+
+def read_listed(text: str, table: dict[str, Decimal]) -> tuple[list[tuple[Decimal, str]], str | None]:
+    """The values a list writes with their unit ("2, 4, 8 and 16 mm", "1 kN, 2 kN and 5 kN"): each number with the unit beside it, or
+    every number with the one unit written after the last. The values and their units in order, or why the words are not such a list."""
+    plain = _plain(text)
+    numbers = list(NUMBER_IN_TEXT.finditer(plain))
+    measured = measures(plain, table)
+    if not numbers or not measured:
+        return [], "not values with their unit"
+    if len(measured) == len(numbers):
+        return [(number, unit) for _, _, number, unit in measured], None
+    if len(measured) == 1 and measured[0][0] == numbers[-1].start():
+        unit = measured[0][3]
+        return [(Decimal(found.group()), unit) for found in numbers], None
+    return [], "not values each with its unit, or all with the one unit after the last"

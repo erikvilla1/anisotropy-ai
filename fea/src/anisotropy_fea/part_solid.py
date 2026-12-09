@@ -810,7 +810,7 @@ def solve_solid(model: PartModel, setup: Setup, part_map: dict, stage, began: fl
                   for load_id, force in applied.by_load.items()],
         "probes": [{"id": probe.id, "name": probe.name, "wall": probe.wall, **_where(probes[probe.id]),
                     "displacement_mm": _mm_point(probes[probe.id].shape @ u[mesh.elements[probes[probe.id].element]]),
-                    **probe_reading(model, setup, points, probes[probe.id]),
+                    **probe_reading(model, setup, points, probes[probe.id], probe.heights),
                     "interfaces": between_plies(model, setup, points, tensor, probes[probe.id])}
                    for probe in setup.probes],
         **({"paths": [path_reading(model, setup, points, path, placed, lambda at: at.shape @ u[mesh.elements[at.element]])

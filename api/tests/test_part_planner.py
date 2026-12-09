@@ -423,10 +423,10 @@ def test_a_force_at_a_point_and_a_point_read_are_each_the_sentences_and_the_solv
     assert force["line"] == "A force of 50 N up (+z) at the point x = 200 mm, y = 80 mm, z = 0 of W1"
     assert force["change"] == {"action": "point force", "wall": "W1", "at_mm": [200.0, 80.0, 0.0], "force_N": [0.0, 0.0, 50.0],
                                "effect": {"made": ["L1"], "emptied": [], "changed": []}}
-    assert probe["line"] == "Read how far the point x = 200 mm, y = 0, z = 0 of W1 moves"
+    assert probe["line"] == "Read the point x = 200 mm, y = 0, z = 0 of W1: how far it moves and every ply's stress through the thickness there"
     assert probe["change"] == {"action": "probe", "wall": "W1", "at_mm": [200.0, 0.0, 0.0],
                                "effect": {"made": ["P1"], "emptied": [], "changed": []}}
-    assert out.steps[-1]["line"].startswith("Solve the part: the largest displacement, how far each point read moves, each wall's lowest")
+    assert out.steps[-1]["line"].startswith("Solve the part: the largest displacement, how far each point read moves and its plies' stresses, each")
     setup, _ = pp.change_part_setup(empty(), pp.changes_of(out.steps))
     assert setup["loads"] == [{"id": "L1", "is": "point force", "wall": "W1", "at_mm": [200.0, 80.0, 0.0], "force_N": [0.0, 0.0, 50.0]}]
     assert setup["probes"] == [{"id": "P1", "wall": "W1", "at_mm": [200.0, 0.0, 0.0]}]
@@ -435,13 +435,125 @@ def test_a_force_at_a_point_and_a_point_read_are_each_the_sentences_and_the_solv
     assert view["probes"] == [{"id": "P1", "wall": "W1", "at_mm": [200.0, 0.0, 0.0]}]
 
 
+def test_a_point_read_takes_the_heights_the_sentence_asks_the_stresses_at_by_fixed_patterns():
+    """ADR-0198 amendment 4: a probe's heights are copied from the sentence and read by fixed patterns, the part's z turned to the wall's
+    side A by its normal; a second step at the same point adds its heights to the point already read."""
+    ask = ("clamp the end at x = 0, then give the normal stress at the point (100, 40, 0) mm on the top surface (z = +h/2), at z = +h/4, "
+           "at z = -0.25 mm and on the mid-plane, and solve")
+    raw = plan(step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+               step("probe", "the normal stress at the point (100, 40, 0) mm", walls=["W1"], at=["100 mm", "40 mm", "0"],
+                    quantities=[{"what": "height", "text": "the top surface (z = +h/2)"}, {"what": "height", "text": "z = +h/4"}]),
+               step("probe", "at z = -0.25 mm and on the mid-plane", walls=["W1"], at=["100 mm", "40 mm", "0"],
+                    quantities=[{"what": "height", "text": "z = -0.25 mm"}, {"what": "height", "text": "mid-plane"}]),
+               step("solve", "solve"))
+    out = checked(raw, ask)
+    assert out.ok, out.reasons
+    normal_z = offer("skin-panel-surface").walls["W1"].normal[2]
+    up = 1 if normal_z > 0 else -1
+    first = out.steps[1]
+    assert first["change"]["heights"] == [{"of_thickness": 0.5 * up}, {"of_thickness": 0.25 * up}]
+    assert first["line"].endswith("and the stresses at the top surface (z = +h/2) (side A's face) and z = +h/4 (0.25 of the thickness "
+                                  "toward side A)") if up > 0 else "side B" in first["line"]
+    setup, _ = pp.change_part_setup(empty(), pp.changes_of(out.steps))
+    assert setup["probes"] == [{"id": "P1", "wall": "W1", "at_mm": [100.0, 40.0, 0.0],
+                                "heights": [{"of_thickness": 0.5 * up}, {"of_thickness": 0.25 * up}, {"mm": -0.25 * up},
+                                            {"of_thickness": 0.0}]}]
+
+
+@pytest.mark.parametrize(("text", "reason"), [
+    ("z = +3h/4", "z = +3h/4 lies outside the laminate"),
+    ("x = +h/4", "x = +h/4 is a height along x, and W1's thickness does not lie along x"),
+    ("somewhere inside", "somewhere inside is not a height the reader reads"),
+])
+def test_a_height_the_reader_cannot_place_is_refused_in_words(text, reason):
+    ask = f"read the stress at the point (100, 40, 0) mm at {text}"
+    raw = plan(step("probe", ask, walls=["W1"], at=["100 mm", "40 mm", "0"], quantities=[{"what": "height", "text": text}]))
+    out = checked(raw, ask)
+    assert not out.ok and any(reason in r for r in out.reasons), out.reasons
+
+
+def test_how_far_the_values_can_be_trusted_is_a_study_in_place_of_the_solve_carried_as_the_solve_on_three_meshes():
+    """ADR-0189 amendment 2: a study stands in place of the solve; its step is the page's solve with `mesh_study`, its line says the
+    three meshes and that each value read is judged; the plan holds no solve beside it."""
+    ask = PANEL_ASK.replace(" and solve", ", solve and tell me how far I can trust the values")
+    raw = plan(*PANEL_PLAN["steps"][:-1], step("study", "solve and tell me how far I can trust the values"),
+               step("answer", "tell me how far I can trust the values", question="How far can I trust the values?"))
+    out = checked(raw, ask)
+    assert out.ok and out.question is None, out.reasons
+    solve = next(s for s in out.steps if s["tool"] == "solve")
+    assert solve["mesh_study"] is True and solve["line"].startswith("Solve the part on three meshes, each finer everywhere by 1.5")
+    assert [s["tool"] for s in out.steps][-3:] == ["check", "solve", "answer"]
+    assert not any("mesh_study" in s for s in out.steps if s is not solve)
+    both = plan(*PANEL_PLAN["steps"], step("study", "tell me how far I can trust the values"))
+    refused = checked(both, ask)
+    assert not refused.ok and any("a study solves the part on three meshes, so the plan holds no solve beside it" in r for r in refused.reasons)
+
+
+def test_listed_total_thicknesses_are_cases_carried_as_the_solve_with_its_sweep():
+    """ADR-0171 amendment 7: the same part at several listed total thicknesses is one cases step in place of the solve; the page's
+    solve carries the sweep (the walls, each thickness in mm), its line lists the cases as written; each case's setup is checked."""
+    ask = PANEL_ASK.replace(" and solve", " and solve it at total thicknesses of 1, 2 and 4 mm")
+    raw = plan(*PANEL_PLAN["steps"][:-1], step("cases", "solve it at total thicknesses of 1, 2 and 4 mm", walls=["all"],
+                                               quantities=[{"what": "total_thickness", "text": "total thicknesses of 1, 2 and 4 mm"}]))
+    out = checked(raw, ask)
+    assert out.ok and out.question is None, out.reasons
+    solve = next(s for s in out.steps if s["tool"] == "solve")
+    assert solve["sweep"]["what"] == "total_thickness" and solve["sweep"]["values"] == [1.0, 2.0, 4.0]
+    assert set(solve["sweep"]["walls"]) == set(offer("skin-panel-surface").walls)
+    assert solve["line"].startswith("Solve the part once for each total thickness of ") and "1 mm, 2 mm and 4 mm (3 cases)" in solve["line"]
+    assert not any("sweep" in s for s in out.steps if s is not solve)
+
+
+def test_listed_force_sizes_are_cases_of_the_one_force_the_plan_makes():
+    ask = PANEL_ASK.replace(" with 2 kN and solve", " and solve it at 1, 2 and 5 kN")
+    raw = plan(*PANEL_PLAN["steps"][:2],
+               step("force", "pull the end at x = 200", edges=["end-x-high"], value="5", unit="kN", direction="+x"),
+               step("cases", "solve it at 1, 2 and 5 kN", quantities=[{"what": "load_size", "text": "1, 2 and 5 kN"}]))
+    out = checked(raw, ask)
+    assert out.ok, out.reasons
+    solve = next(s for s in out.steps if s["tool"] == "solve")
+    made = next(s for s in out.steps if s["tool"] == "force")["change"]["effect"]["made"][0]
+    assert solve["sweep"] == {"what": "load", "load": made, "values": [1000.0, 2000.0, 5000.0]}
+    assert "size of the force: 1 kN (1000 N), 2 kN (2000 N) and 5 kN (5000 N) (3 cases)" in solve["line"]
+
+
+@pytest.mark.parametrize(("text", "walls", "quote", "reason"), [
+    ("1, 2 and 4", ["all"], "solve it at total thicknesses of 1, 2 and 4 mm", "is not values with their unit"),
+    ("4 mm", ["all"], "solve it at total thicknesses of 1, 2 and 4 mm", "lists from 2 to 8 values; 1 was read"),
+    ("1, 2 and 4 mm", None, "solve it at total thicknesses of 1, 2 and 4 mm", "names the walls whose layup it makes thicker or thinner"),
+    ("1, 2 and 4 mm", ["all"], "1, 2 and 4 mm", "are not said to be thicknesses"),
+])
+def test_cases_that_are_not_the_sentences_list_are_refused(text, walls, quote, reason):
+    ask = PANEL_ASK.replace(" and solve", " and solve it at total thicknesses of 1, 2 and 4 mm")
+    raw = plan(*PANEL_PLAN["steps"][:-1], step("cases", quote, walls=walls, quantities=[{"what": "total_thickness", "text": text}]))
+    out = checked(raw, ask)
+    assert not out.ok and any(reason in r for r in out.reasons), out.reasons
+
+
+def test_cases_beside_a_solve_and_a_thickness_past_the_thickest_ply_are_refused():
+    ask = PANEL_ASK.replace(" and solve", " and solve it at total thicknesses of 1 and 40 mm")
+    cases = step("cases", "solve it at total thicknesses of 1 and 40 mm", walls=["all"],
+                 quantities=[{"what": "total_thickness", "text": "total thicknesses of 1 and 40 mm"}])
+    both = checked(plan(*PANEL_PLAN["steps"], cases), ask)
+    assert any("cases solve the part once for each value, so the plan holds no other solve" in r for r in both.reasons), both.reasons
+    thick = checked(plan(*PANEL_PLAN["steps"][:-1], cases), ask)
+    assert not thick.ok and any("the case at 40 mm is not one the solve takes" in r for r in thick.reasons), thick.reasons
+
+
+def test_a_list_reads_one_unit_after_the_last_value_or_each_values_own():
+    assert pp.read_listed("2, 4 and 8 mm", pp.LENGTH_UNITS) == ([(Decimal(2), "mm"), (Decimal(4), "mm"), (Decimal(8), "mm")], None)
+    assert pp.read_listed("1 kN, 2000 N", pp.FORCE_UNITS) == ([(Decimal(1), "kN"), (Decimal(2000), "N")], None)
+    assert pp.read_listed("2 mm, 4 and 8", pp.LENGTH_UNITS)[1] is not None
+
+
 def test_a_point_in_inches_is_converted_by_the_table_and_said_in_millimetres_beside():
     ask = "clamp the end at x = 0 and read how far the point x = 7.874 in, y = 1.5 in, z = 0 moves"
     out = checked(plan(step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
                        step("probe", "read how far the point x = 7.874 in, y = 1.5 in, z = 0 moves", walls=["W1"],
                             at=["7.874 in", "1.5 in", "0"])), ask)
     assert out.ok, out.reasons
-    assert out.steps[1]["line"] == "Read how far the point x = 7.874 in, y = 1.5 in, z = 0 (200, 38.1, 0 mm) of W1 moves"
+    assert out.steps[1]["line"] == ("Read the point x = 7.874 in, y = 1.5 in, z = 0 (200, 38.1, 0 mm) of W1: how far it moves and every ply's "
+                                    "stress through the thickness there")
     assert out.steps[1]["change"]["at_mm"] == pytest.approx([199.9996, 38.1, 0.0])
 
 
@@ -1143,7 +1255,7 @@ def test_the_repairs_values_are_read_only_where_the_words_tie_them():
 REFUSALS = [
     # (what, plan, sentence, part, the reasons)
     ("a tool not on offer", plan(step("check", "check it")), "check it", "skin-panel-surface",
-     ["step 1: check is not a tool on offer here; the tools are material, layup, hold, force, point_force, pressure, criterion, free, unload, probe, solve, design, "
+     ["step 1: check is not a tool on offer here; the tools are material, layup, hold, force, point_force, pressure, criterion, free, unload, probe, solve, study, cases, design, "
       "repair, answer"]),
     ("a quote the sentence does not hold", plan(step("solve", "run it twice")), "solve it", "skin-panel-surface", None),
     ("two solves", plan(*PANEL_PLAN["steps"], step("solve", "solve")), PANEL_ASK, "skin-panel-surface", ["step 5: the plan solves the part once"]),

@@ -20,7 +20,8 @@ material. The setup (`anisotropy.part-setup.v1`) is what the engineer, our consu
   `pressure` on walls, pushing from the side `pushes_on` names toward the other, or an `acceleration` of walls' own mass,
   `acceleration_m_s2` [x, y, z], gravity [0, 0, -9.81] where z is up (ADR-0193 amendment 1: each wall's mass per area times it, so every
   ply's density must be known);
-- `probes`, optional: points of walls, each with its id (P1, P2, ...), where the solve reads the displacement (ADR-0168 amendment 1);
+- `probes`, optional: points of walls, each with its id (P1, P2, ...), where the solve reads the displacement (ADR-0168 amendment 1)
+  and every ply's stress through the thickness, and with `heights` the stresses at those heights (ADR-0198 amendment 4);
 - `paths`, optional: straight lines on a wall, each with its id (A1, A2, ...), its `wall`, `from_mm` and `to_mm`, an optional `name`
   and `points` (from 2 to 201, 21 without it), where the solve reads the displacement, each point's lowest strength ratio and the
   force and moment per width at that many points evenly along it, as an Abaqus path or an Ansys path does (ADR-0198 amendment 1);
@@ -164,6 +165,7 @@ MOST_PLIES = 500  # a region's plies: 0.1 mm plies 50 mm thick
 MOST_SUPPORTS = 200
 MOST_LOADS = 200
 MOST_PROBES = 200
+MOST_HEIGHTS = 20  # heights a probe may read the plies' stresses at (ADR-0198 amendment 4)
 MOST_PATHS = 20  # paths a setup may state (ADR-0198 amendment 1)
 MOST_CONNECTIONS = 50  # walls bonded on (ADR-0204)
 ADHESIVE_LIMITS = {"thickness_mm": (0.01, 5.0), "shear_modulus_mpa": (1.0, 20000.0), "poisson_ratio": (0.0, 0.49),
@@ -309,6 +311,7 @@ class _Probe:
     name: str | None
     wall: str
     at_mm: tuple[float, float, float]
+    heights: list[tuple[str, float]] = field(default_factory=list)  # ("mm", v) or ("of_thickness", share), out of side A from the middle
 
 
 @dataclass
@@ -851,6 +854,14 @@ def _refinements(refine: list[_Refine], walls: dict[str, _Wall], pieces: dict[st
 def _probes(probes: list[_Probe], walls: dict[str, _Wall], thickness_of: dict[str, float], problem) -> None:
     for probe in probes:
         _on_wall(probe.id, f"{probe.id}'s point", probe.wall, probe.at_mm, walls, thickness_of, problem)
+        thick = thickness_of.get(probe.wall)
+        for kind, value in probe.heights:  # a height within the laminate (ADR-0198 amendment 4)
+            if kind == "of_thickness" and abs(value) > 0.5 + 1e-9:
+                problem(probe.id, f"{probe.id}'s height {value:g} of the thickness lies outside the laminate: a height is from -0.5 (side B's "
+                                  "face) to 0.5 (side A's face) of the thickness, 0 the middle")
+            elif kind == "mm" and thick is not None and abs(value) > thick / 2 + SIZE_TOLERANCE_MM:
+                problem(probe.id, f"{probe.id}'s height {value:g} mm lies outside {probe.wall}'s laminate, {thick:.4g} mm thick: a height is "
+                                  f"from {-thick / 2:.4g} mm (side B's face) to {thick / 2:.4g} mm (side A's face), 0 the middle")
 
 
 def _on_wall(owner: str, what: str, wall_id: str, at_mm: tuple[float, float, float], walls: dict[str, _Wall], thickness_of: dict[str, float],
@@ -1450,11 +1461,20 @@ def read_material(entry, n: int) -> _Material:
 
 
 def _read_probe(entry, n: int) -> _Probe:
-    """A point of a wall where the solve reads the displacement: {"id": "P1", "wall": "W2", "at_mm": [x, y, z], "name"?}."""
+    """A point of a wall where the solve reads the displacement and the plies' stresses: {"id": "P1", "wall": "W2", "at_mm": [x, y, z],
+    "name"?, "heights"?: [{"mm": z} or {"of_thickness": share}, ...]}, each height along the normal out of side A from the laminate's
+    middle, where the stresses are read too (ADR-0198 amendment 4)."""
     ident = _first_id(entry, f"The setup's probe {n}", _PROBE_ID, "P1")
-    probe = _object(entry, ident, ("id", "wall", "at_mm"), ("name",))
+    probe = _object(entry, ident, ("id", "wall", "at_mm"), ("name", "heights"))
+    heights = []
+    for k, height in enumerate(_list(probe.get("heights", []), f"{ident}'s heights", MOST_HEIGHTS), start=1):
+        what = f"{ident}'s height {k}"
+        if not isinstance(height, dict) or len(height) != 1 or next(iter(height)) not in ("mm", "of_thickness"):
+            raise PartSetupRefused(f"{what} is not {{\"mm\": a height in mm}} or {{\"of_thickness\": a share of the thickness}}")
+        kind = next(iter(height))
+        heights.append((kind, _number(height[kind], what)))
     return _Probe(id=ident, name=_name(probe.get("name"), f"{ident}'s name"), wall=_id(probe["wall"], _WALL_ID, f"{ident}'s wall", "W1"),
-                  at_mm=_vector(probe["at_mm"], f"{ident}'s at_mm"))
+                  at_mm=_vector(probe["at_mm"], f"{ident}'s at_mm"), heights=heights)
 
 
 def read_path(entry, n: int) -> _Path:

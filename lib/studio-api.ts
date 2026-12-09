@@ -1357,7 +1357,11 @@ export type PlanStep = { n: number; role: PlanRole; tool: string; line: string; 
   /** a part's design step's request (ADR-0173), held as the server wrote it and sent back with the design as it is */
   design?: PartDesignAsk | null;
   /** a part's repair step's request (slice 6, ADR-0172 amendment 3), held as the server wrote it and sent back with the repair as it is */
-  repair?: PartRepairAsk | null };
+  repair?: PartRepairAsk | null;
+  /** a part's solve the page asks on three meshes, each finer by 1.5 (ADR-0189 amendment 2) */
+  mesh_study?: boolean;
+  /** a part's solve the page asks once for each value listed (ADR-0171 amendment 7), held as the server wrote it */
+  sweep?: PartSweep };
 /** What a plan plans on: a coupon's or a plate's setup, a wing project, the repair the page holds (ADR-0144, step 5), a first draft of a
  * part from one sentence, made on the CAD page only once applied there (ADR-0163), or any part read from a STEP file, with its map and
  * setup as the part's page holds them (ADR-0171, ADR-0172). */
@@ -1401,7 +1405,9 @@ function readPlanStep(value: unknown): PlanStep | null {
   return { n: value.n, role, tool: value.tool, line: value.line, quote: isText(value.quote) ? value.quote : null,
     regions: Array.isArray(value.regions) ? value.regions.filter(isText) : [], change, question: isText(value.question) ? value.question : null,
     state: (STEP_STATES as readonly unknown[]).includes(value.state) ? value.state as StepState : "planned", note: isText(value.note) ? value.note : null,
-    ...(isObject(value.design) ? { design: value.design } : {}), ...(value.tool === "repair" && isObject(value.repair) ? { repair: value.repair } : {}) };
+    ...(isObject(value.design) ? { design: value.design } : {}), ...(value.tool === "repair" && isObject(value.repair) ? { repair: value.repair } : {}),
+    ...(value.tool === "solve" && value.mesh_study === true ? { mesh_study: true } : {}),
+    ...(value.tool === "solve" && isObject(value.sweep) ? { sweep: value.sweep as PartSweep } : {}) };
 }
 
 /** A plan as the API answers it, checked: its id, sentence and state are needed, and its project unless it plans on a repair, a part or
@@ -1622,9 +1628,34 @@ export type PartStressAt = { MPa: number; ply: number; angle_degrees: number; fa
 export type PartFirstPlyFailure = { ratio: number; wall: string; ply: number; angle_degrees: number; mode: string | null;
   loads: { id: string; is: string; force_N?: number[]; pressure_kPa?: number; acceleration_m_s2?: number[]; moment_N_mm?: number[] }[];
   supports_moved: { id: string; moves_mm: number[] }[]; value_known: boolean; why?: string; says: string };
+/** One value followed over a mesh study's meshes (ADR-0189 amendment 2), the shape the plate page's study shares: its name, where it is,
+ * its unit, its value on each mesh, whether it settled (and the error estimated left in the last), is not settling as at a singular
+ * point, or is small beside the others read with it; and its sentence. */
+export type PartStudied = { name: string; where: string | null; unit: string; values: number[]; settled: boolean; singular: boolean;
+  left: number | null; small?: boolean; says: string };
+/** What the model itself leaves out beside the mesh: a theory limit, or what a second solver found. */
+export type PartModelLimit = { kind: "theory limit" | "second solver"; says: string; share?: number; difference?: number };
+export type PartMeshStudy = { meshes: { element_size_mm: number; elements: number }[]; numbers: PartStudied[]; read?: PartStudied[];
+  model?: PartModelLimit[]; settled: boolean; says: string };
+/** What a part solved once for each value listed of one quantity asks (ADR-0171 amendment 7), as the plan's solve step carries it: a
+ * total thickness in mm on the walls named, or the size of one load by its id (N for a force, kPa for a pressure). */
+export type PartSweep = { what: "total_thickness" | "load"; walls?: string[]; load?: string; values: number[] };
+/** One case's numbers, to set beside the others: the lowest strength ratio and where, the largest displacement, the values read at
+ * points. */
+export type PartCaseNumbers = { lowest_strength_ratio: number | null; wall: string | null; ply: number | null; criterion: string | null;
+  largest_displacement_mm: number | null; displaced_wall: string | null; points: { name: string; where: string; unit: string; value: number }[] };
+export type PartCases = { what: "total_thickness" | "load"; unit: string; walls?: string[]; load?: string; values: number[];
+  cases: { value: number; numbers: PartCaseNumbers }[] };
+/** The plies' stresses at one height asked through a point read (ADR-0198 amendment 4): the ply that holds it, both on an interface, in
+ * the fibre axes and the wall's 0 and 90 degree directions; the transverse shear where the solve gives it. */
+export type PartProbeHeight = {
+  asked: string; height_mm: number; on_interface: boolean; transverse_shear_MPa?: number[];
+  plies: { ply: number; angle_degrees: number; stress_MPa: number[]; stress_wall_MPa: number[] }[];
+};
 /** A point read in a part solved (ADR-0169 amendment 2): where on its wall's mesh it was read, how far the point stated lies from there,
  * and its displacement. */
-export type PartResultProbe = { id: string; name: string | null; wall: string; at_mm: number[]; off_mm: number; displacement_mm: number[] };
+export type PartResultProbe = { id: string; name: string | null; wall: string; at_mm: number[]; off_mm: number; displacement_mm: number[];
+  at_heights?: PartProbeHeight[] };
 /** A part solved (`anisotropy.part-result.v1`, ADR-0169): the mesh, the largest displacement and where, each point read, each wall's lowest
  * strength ratio with its ply, angle and mode, each support's force and moment, each load as applied, and the checks that it balances. */
 export type PartResult = {
@@ -1643,6 +1674,10 @@ export type PartResult = {
   supports: { id: string; holds: string; force_N: number[]; moment_N_mm: number[]; about_mm: number[]; freedoms?: string[]; moves_mm?: number[] }[];
   loads: { id: string; force_N: number[]; at_mm?: number[]; off_mm?: number }[];
   probes?: PartResultProbe[];
+  /** the mesh study, where the solve was asked on three meshes (ADR-0189 amendment 2): every value followed in one shape */
+  mesh_study?: PartMeshStudy;
+  /** every case's numbers, where the part was solved once for each value listed (ADR-0171 amendment 7); the rest is the first case's */
+  cases?: PartCases;
   checks: PartResultCheck[];
   /** The answer's own checks read into one standing (`anisotropy.part-standing.v1`, ADR-0186 amendment 1): absent in a result made
    * before it. Read through `standingOf`, which leaves out one it cannot read. */
@@ -1882,8 +1917,10 @@ export async function reportPartPlanStep(apiBase: string, plan: string, n: numbe
 
 /** A part's solve started (ADR-0170) with the file, its map and the setup the page holds; the job as it then stands. A setup that is not
  * ready is refused (422) with the check's sentence. */
-export async function startPartSolve(apiBase: string, file: Blob, partMap: PartMap, setup: PartSetup, signal?: AbortSignal): Promise<PartSolve> {
-  const body = JSON.stringify({ file_base64: base64Of(new Uint8Array(await file.arrayBuffer())), part_map: partMap, setup });
+export async function startPartSolve(apiBase: string, file: Blob, partMap: PartMap, setup: PartSetup, signal?: AbortSignal,
+  meshStudy = false, sweep?: PartSweep): Promise<PartSolve> {
+  const body = JSON.stringify({ file_base64: base64Of(new Uint8Array(await file.arrayBuffer())), part_map: partMap, setup,
+    ...(meshStudy ? { mesh_study: true } : {}), ...(sweep ? { sweep } : {}) });
   const response = await send(`${base(apiBase)}/v1/part-solves`, { method: "POST", headers, body, signal });
   const text = await response.text();
   if (response.status === 422) {
