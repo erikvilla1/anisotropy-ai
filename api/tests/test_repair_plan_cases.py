@@ -63,8 +63,8 @@ def test_a_value_of_the_other_case_is_refused_whichever_words_the_step_quotes():
 
 def test_cases_are_the_sentences_words_and_one_case_is_none():
     made_up = {**PLAN_A, "cases": [CASE_A, "c. an epoxy film"]}
-    assert "case 2 is not words of the sentence: each case is the words that state it, copied as written" in kinds.check_repair_plan(
-        made_up, SENTENCE, repair()).reasons
+    assert ("case 2 is not words of the sentence: each case is the words that state it, copied as written (its parts joined by …, "
+            "when the sentence states them apart)") in kinds.check_repair_plan(made_up, SENTENCE, repair()).reasons
     one = {**PLAN_A, "cases": [], "case": None}
     checked = kinds.check_repair_plan(one, SENTENCE, repair())
     assert checked.ok and (checked.cases, checked.case) == ([], None), "a plan with no cases listed is one case, as before"

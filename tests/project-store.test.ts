@@ -172,6 +172,18 @@ test("a project holds work once a row is the engineer's, a plate holds a support
   assert.equal(hasWork({ ...laminate, draft: { ...laminate.draft, layup: { notation: "[0/90]s" } as never } }), true);
 });
 
+test("rows a part's plan carried in are no work of the engineer's: a coupon holding only them is still blank to the planner (ADR-0172 amendment 11)", async () => {
+  const { hasWork } = await import("../lib/project-store");
+  const fresh = newProject(blankForm(), "2026-12-09T10:00:00.000Z", "c2");
+  const carried = { test: "open-hole tension", standard: "none", length: "300", width: "60", tab_length: "0", hole_diameter: "10" };
+  const opened = { ...fresh, form: { ...fresh.form, ...carried } };
+  assert.equal(hasWork(opened), true); // without knowing what was carried, as before
+  assert.equal(hasWork(opened, carried), false);
+  assert.equal(hasWork({ ...opened, form: { ...opened.form, library: "im7-8552" } }, carried), true); // a row of the engineer's
+  assert.equal(hasWork({ ...opened, form: { ...opened.form, width: "36" } }, carried), true); // a carried row the engineer changed
+  assert.equal(hasWork(fresh, carried), false); // started over: blank again, whatever was carried before
+});
+
 test("a project opened from a list drawn before the browser's copy changed opens as the browser holds it, never as the list's older copy (ADR-0147 amendment 1)", () => {
   // the projects page listed the plate at 250 mm; a CAD file's sizes were then applied on the server and put in the browser's copy, after
   // the engineer had left the plate's page. The third review: opening the row put the list's copy back, and the page sent it over the server's
