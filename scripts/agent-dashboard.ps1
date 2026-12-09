@@ -22,7 +22,7 @@ $ErrorActionPreference = "Stop"
 $repo = Split-Path -Parent $PSScriptRoot
 $home_ = Join-Path $env:LOCALAPPDATA "Anisotropy"
 $stored = Join-Path $home_ "trace-reader.dat"
-$page = "http://localhost:6006"
+$page = "http://127.0.0.1:6006"  # not localhost: the viewer listens on 127.0.0.1 alone, and each localhost connection first tries ::1 (about 2 s on Windows)
 New-Item -ItemType Directory -Force -Path $home_ | Out-Null
 
 function Stop-With([string]$words) { Write-Host $words -ForegroundColor Red; exit 1 }
@@ -78,7 +78,7 @@ try {
     $env:TRACE_READER_DATABASE_URL = [System.Net.NetworkCredential]::new("", $secure).Password
     $env:NO_PROXY = "localhost,127.0.0.1"
     & uv run --project (Join-Path $repo "api") --with opentelemetry-sdk --with opentelemetry-exporter-otlp-proto-http `
-        python (Join-Path $repo "scripts\trace-export.py") --latest $Latest
+        python (Join-Path $repo "scripts\trace-export.py") --latest $Latest --endpoint "$page/v1/traces"
     if ($LASTEXITCODE -ne 0) { Stop-With "The requests were not sent. Read the lines above. If the login is refused, run: scripts\agent-dashboard -Setup" }
 } finally { Remove-Item Env:TRACE_READER_DATABASE_URL -ErrorAction SilentlyContinue }
 
