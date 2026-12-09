@@ -189,8 +189,9 @@ def test_with_the_hole_edges_formal_order_the_answer_would_settle_under_its_own_
 def test_the_formal_order_of_each_quantity_is_stated_in_one_place_and_a_quantity_it_does_not_name_has_none():
     """ADR-0030 amendment 16: the hole's edge, the deflection under a nose and the force on it close at the elements' second order; the
     answer on a nose's line is not named, so it has none, and neither has any quantity no one has shown an order for. A part's mesh study
-    (ADR-0189) keeps the order 2 its two numbers took before the amendment, so its verdicts do not change."""
-    assert hs.FORMAL_ORDERS == {"hole edge": 2.0, "nose deflection": 2.0, "nose force": 2.0,
+    (ADR-0189) keeps the order 2 its two numbers took before the amendment, so its verdicts do not change. Amendment 17 adds
+    a plate's largest deflection."""
+    assert hs.FORMAL_ORDERS == {"hole edge": 2.0, "nose deflection": 2.0, "nose force": 2.0, "plate deflection": 2.0,
                                 "part lowest strength ratio": 2.0, "part largest displacement": 2.0}
     from anisotropy_fea import part_mesh_study as pms
     assert set(pms.QUANTITY.values()) <= set(hs.FORMAL_ORDERS)

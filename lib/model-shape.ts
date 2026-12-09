@@ -2,7 +2,7 @@
  * and how the page states what the file cannot hold. Each part is one solid at its thickness, so the layup comes as a part table with
  * the file, and the page prints it. Every value is the fea package's; nothing here computes one. */
 import { formatNumber } from "./number-format";
-import type { BendMesh, BendStudy, HoleMesh, HoleStudy, ModelProgram } from "./studio-api";
+import type { BendMesh, BendStudy, HoleMesh, HoleStudy, ModelProgram, PlateMesh, PlateStudy } from "./studio-api";
 import type { StudioValues } from "./studio-form";
 
 /** What "Download model" saves: a file for the engineer's own solver (ADR-0129), or the shape for a CAD program. */
@@ -119,6 +119,25 @@ export function withSettledMesh(values: StudioValues, study: BendStudy | null | 
   if (!same(nx, [first.nx]) || !same(seeds, first.y_seeds)) return { values, mesh: null }; // a mesh of their own since: the model as it stands
   const { element_size: _size, ...rest } = values; // eslint-disable-line @typescript-eslint/no-unused-vars
   return { values: { ...rest, mesh_nx: mesh.nx, mesh_partitions: mesh.partitions.join(", "), mesh_seeds: mesh.y_seeds.join(", ") }, mesh };
+}
+
+/** The same for a plate (ADR-0030 amendment 17): its run refines the whole mesh until its answer and its largest deflection settle, so the
+ * columns across the width and the rows along the length it ends on go into the values as "Your Abaqus mesh", the rows in two equal
+ * segments either side of a partition line at mid-length (the study's counts are even, so the line is a node row of that mesh anyway),
+ * with the element size left out. Only where the values give no mesh of their own. `mesh` is null where nothing was put in. */
+export function withSettledPlateMesh(values: StudioValues, study: PlateStudy | null | undefined): { values: StudioValues; mesh: PlateMesh | null } {
+  const mesh = study?.mesh, first = study?.first;
+  if (!study || !mesh || !first || mesh.elements === first.elements || mesh.ny % 2 !== 0) return { values, mesh: null };
+  const given = ["mesh_nx", "mesh_partitions", "mesh_seeds"].some((key) => values[key] !== undefined && values[key] !== null && String(values[key]).trim() !== "");
+  const length = Number(values.length);
+  if (given || !Number.isFinite(length) || length <= 0) return { values, mesh: null }; // a mesh of their own: the model as it stands
+  const { element_size: _size, ...rest } = values; // eslint-disable-line @typescript-eslint/no-unused-vars
+  return { values: { ...rest, mesh_nx: mesh.nx, mesh_partitions: String(length / 2), mesh_seeds: `${mesh.ny / 2}, ${mesh.ny / 2}` }, mesh };
+}
+
+/** What the page adds once a plate's file is saved: that its mesh is the one the answer was found on. */
+export function settledPlateLine(mesh: PlateMesh): string {
+  return `Its mesh is the one the answer settled on: ${mesh.nx} elements across the width, ${mesh.ny} along the length.`;
 }
 
 /** What the page adds once a bending coupon's file is saved: that its mesh is the one the answer was found on. */
