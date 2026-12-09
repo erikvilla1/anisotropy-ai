@@ -1130,7 +1130,7 @@ class ProposalResponse(Contract):
 
 
 ResultQuantity = Literal["S11", "S22", "S12", "Mises", "Tresca", "Max. Principal", "Mid. Principal", "Min. Principal", "Pressure", "E11", "E22", "E12",
-                         "S13", "S23"]
+                         "S13", "S23", "SX", "SY", "SXY", "SXZ", "SYZ"]
 
 
 class OfferedPly(Contract):
@@ -1144,7 +1144,7 @@ class ResultQuestionRequest(Contract):
     The model sees these and never a result, a file, a name or a note (R-11)."""
 
     message: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
-    quantities: Annotated[list[ResultQuantity], Field(min_length=1, max_length=14)]
+    quantities: Annotated[list[ResultQuantity], Field(min_length=1, max_length=19)]
     plies: Annotated[list[OfferedPly], Field(min_length=1, max_length=200)]
     gauge: bool
     picked: bool
@@ -1647,6 +1647,42 @@ class PartMapResponse(Contract):
     run_id: str | None
     state: Literal["read", "refused"]
     problem: str | None = None
+    map: dict[str, Any] | None = None
+    drawing: dict[str, Any] | None = None
+    seconds: float
+
+
+DRAWN_PART_LIMIT_BYTES = 65_536  # a part stated in sizes, as sent (ADR-0206): a panel and at most 64 holes are a few kilobytes
+
+
+class PartDrawingRequest(Contract):
+    """A part stated in sizes, to be drawn as the file the part flow reads (ADR-0206): `description`, an `anisotropy.drawn-part.v1`
+    (a flat panel's length and width and its round holes, in millimetres), read and judged by the fea package and by nothing here."""
+
+    description: dict[str, Any]
+
+
+class PartDrawingReceipt(Contract):
+    """What the run record keeps of a part drawn from its sizes (ADR-0206): the description's size and digest. The record's answer holds
+    the drawn file's size and digest and the counts of what was read from it, or the sentence a refusal gave."""
+
+    bytes: int
+    sha256: str
+
+
+class PartDrawingResponse(Contract):
+    """A part drawn from its sizes (ADR-0206). `state` is `drawn`, with `description` as it was read, `file_base64` the STEP file it
+    was drawn as (with `bytes` and `sha256`), and `map` and `drawing` exactly as `/v1/part-maps` answers them for that file: the page
+    holds the file, the map and the drawing as it holds a part brought in. Or `refused`, with `problem` saying what cannot be drawn.
+    Nothing is kept or changed."""
+
+    run_id: str | None
+    state: Literal["drawn", "refused"]
+    problem: str | None = None
+    description: dict[str, Any] | None = None
+    file_base64: str | None = None
+    bytes: int | None = None
+    sha256: str | None = None
     map: dict[str, Any] | None = None
     drawing: dict[str, Any] | None = None
     seconds: float

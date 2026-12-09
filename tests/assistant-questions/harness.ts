@@ -16,7 +16,7 @@ import { summaryAnswer } from "../../lib/result-summary";
 import { isConditionOrLoad, termLines } from "../../lib/fea-terms";
 import { workingFor } from "../../lib/result-working";
 import { applyMessage, unitsNamed } from "../../lib/studio-chat";
-import { blankForm, exampleForm, followedRow, OPEN_HOLE_TEST, PLATE_TEST, type StudioForm } from "../../lib/studio-form";
+import { blankForm, exampleForm, followedRow, OPEN_HOLE_TEST, PLATE_TEST, withTest, type StudioForm } from "../../lib/studio-form";
 import { TOW_TEST } from "../../lib/studio-tow";
 import { followedAnswer } from "../../lib/followed-ask";
 import { printed } from "../../lib/studio-colors";
@@ -59,7 +59,7 @@ export const KINDS = ["value", "which", "yes-no", "what-is", "why", "change", "c
  * program's words, units, or a bare word or two. */
 export const STYLES = ["plain", "typo", "fragment", "loose", "jargon", "units", "terse"] as const;
 /** What is on the page when it is asked. */
-export const PAGES = ["blank", "setup", "ready", "results", "hole-settled", "hole-unsettled", "bend-settled", "bend-unsettled", "imported", "past", "plate", "plate-results", "plate-linear", "plate-followed", "plate-settled", "plate-corner", "start", "wing", "wing-caps",
+export const PAGES = ["blank", "setup", "ready", "results", "hole-settled", "hole-unsettled", "bend-settled", "bend-unsettled", "imported", "past", "plate", "plate-results", "plate-linear", "plate-followed", "plate-shear", "plate-settled", "plate-corner", "start", "wing", "wing-caps",
   "repair", "repair-solved", "repair-external", "repair-bond", "repair-plies", "cad-new", "cad", "cad-sized", "cad-plate", "cad-tabs", "cad-open-hole", "cad-wing",
   "cad-repair", "cad-repair-external", "workspace", "part", "hole-results", "joint"] as const;
 /** Every way a message is answered: the coupon chat's routes (`lib/chat-route.ts`), then those of the FEA assistant of a blank project
@@ -395,6 +395,11 @@ const PLATE_CORNER = plateStudied("corner");
 /** An open-hole coupon's results (page "hole-results", ADR-0181 amendment 1): a public IM7/8552 [0/90]s coupon, 150 by 36 mm with a 6 mm
  * hole, solved by the product (`tests/fixtures/studio-open-hole/fields.json.gz`, written by fea/tests/test_places.py), with no fact
  * sheet. A value at a place of it is the API's reader's, which no check here calls: its questions are held to the reading. */
+/** A clamped plate's shell result with each ply's shear through the thickness (page "plate-shear", ADR-0066 amendment 4): the plate of
+ * "plate-linear" solved linear by our kernel with the fields of today (`tests/fixtures/studio-plate-shear/fields.json.gz`, written by
+ * fea/tests/test_transverse_shear.py), with no fact sheet. Its 0° plies run along y, so their τ₁₃ is τyz and their τ₂₃ is −τxz. */
+const PLATE_SHEAR = { fields: JSON.parse(gunzipSync(readFileSync("tests/fixtures/studio-plate-shear/fields.json.gz")).toString("utf8")) as Fields, facts: false,
+  explanation: null };
 const HOLE_RESULTS = { fields: JSON.parse(gunzipSync(readFileSync("tests/fixtures/studio-open-hole/fields.json.gz")).toString("utf8")) as Fields, facts: false,
   explanation: null };
 
@@ -413,8 +418,9 @@ export function scene(question: Question, modelReads: boolean): Scene {
   const results = question.page === "results" || question.page === "past" ? RESULTS : question.page === "hole-settled" ? HOLE_SETTLED : question.page === "hole-unsettled" ? HOLE_UNSETTLED
     : question.page === "bend-settled" ? BEND_SETTLED : question.page === "bend-unsettled" ? BEND_UNSETTLED : question.page === "imported" ? IMPORTED
     : question.page === "plate-results" ? PLATE_RESULTS : question.page === "plate-linear" ? PLATE_LINEAR : question.page === "plate-followed" ? PLATE_FOLLOWED
-    : question.page === "hole-results" ? HOLE_RESULTS : question.page === "plate-settled" ? PLATE_SETTLED : question.page === "plate-corner" ? PLATE_CORNER : null;
-  const solved = question.page === "plate-linear" || question.page === "plate-followed"; // the clamped plate, as its run's values reopen it
+    : question.page === "hole-results" ? HOLE_RESULTS : question.page === "plate-shear" ? PLATE_SHEAR : question.page === "plate-settled" ? PLATE_SETTLED
+    : question.page === "plate-corner" ? PLATE_CORNER : null;
+  const solved = question.page === "plate-linear" || question.page === "plate-followed" || question.page === "plate-shear"; // the clamped plate, as its run's values reopen it
   const form = question.page === "blank" ? blankForm() : question.page === "plate" ? { ...example, test: PLATE_TEST, hole_diameter: "6" } // a plate with a hole, so the hole can be held
     : question.page === "plate-results" ? { ...example, test: PLATE_TEST }
     : question.page === "plate-settled" || question.page === "plate-corner" ? { ...example, test: PLATE_TEST, length: "200", width: "200" } : question.page === "hole-settled" || question.page === "hole-unsettled" ? { ...example, ...HOLE_FORM }
@@ -465,7 +471,8 @@ function valueOnly(s: Scene, question: ResultQuestion): Said {
     const caution = comparisonNote(answer.columns); // Mises, Tresca and the principal stresses are no failure measure (criterion 7)
     if (lines) return said("values", lines.headline, [lines.facts.join(" · "), ...(caution ? [caution] : [])], data);
     const symbols = answer.columns.map((c) => RESULT_COLUMNS[c].symbol);
-    const rows = answer.rows.map((r) => `ply ${r.ply} (${r.angle}°): ${r.values.map((v, i) => `${symbols[i]} ${printed(v)}`).join(", ")}`);
+    // a shell's rows are each ply's bottom and top face, as the page's table names them in its Face column
+    const rows = answer.rows.map((r) => `ply ${r.ply} (${r.angle}°)${r.face ? `, ${r.face} face` : ""}: ${r.values.map((v, i) => `${symbols[i]} ${printed(v)}`).join(", ")}`);
     return said("values", `${symbols.join(", ")} at element ${answer.label}`, [...rows, ...(caution ? [caution] : [])], data);
   }
   const blocks = answer.blocks.map((block) => extremeLines(block, answer.region, resultUnit(s.fields!, block.column), printed));
@@ -785,7 +792,7 @@ export type ModelRequest = { reader: "result-questions" | "proposals" | "result-
  * answers the question itself. The real-model run (`scripts/assistant-live.py`) sends these to the API's own readers. */
 export function modelRequests(question: Question): ModelRequest[] {
   const s = scene(question, true);
-  const { route } = talk(question, true);
+  const { route, routed } = talk(question, true);
   // the FEA assistant of a blank project sends a question to the theory pages' reader, with the kinds of work it can set up (ADR-0124);
   // the coupon chat sends one of meaning with no kind, since its work is set up (ADR-0121 amendment 5)
   if (route === "general") return [{ reader: "questions", body: { question: question.ask, kinds: question.page === "start" ? [...ASKED_KINDS] : [] } }];
@@ -800,7 +807,10 @@ export function modelRequests(question: Question): ModelRequest[] {
     const ask = asked ? `${asked.replace(/[.\s]+$/, "")}. ${question.ask}` : question.ask;
     // a part is not a kept project: its map and the setup the page holds go with the sentence (askPartPlan in lib/studio-api.ts)
     if (question.page === "part") return [{ reader: "part-plans", body: { ask, part_map: partMap(question), setup: partSetup(question) } }];
-    return [{ reader: "plans", body: { ask, content: { form: s.form, plate: s.state.plate ?? emptyPlate() } } }];
+    // a blank coupon takes the test its statement names before the plan is made, as the coupon chat sets it (ADR-0144 amendment 11)
+    const test = "test" in routed && typeof routed.test === "string" ? routed.test : null;
+    const form = test ? withTest(s.form, test).form : s.form;
+    return [{ reader: "plans", body: { ask, content: { form, plate: s.state.plate ?? emptyPlate() } } }];
   }
   // a repair is not a kept project either: its description as the page holds it goes with the sentence (askRepairPlan, repair-chat.tsx)
   if (route === "repair-plan") {

@@ -8,7 +8,9 @@ import { asksSuggestion } from "./result-suggestion";
 import { asksWorking } from "./result-working";
 import { isConditionOrLoad, setupAsked, termAsked, type FeaTerm, type TermQuestion } from "./fea-terms";
 import { readIntent } from "./work-intent";
-import { applyMessage, isSwitchRequest, statedSystem, type ChatStep } from "./studio-chat";
+import { applyMessage, isSwitchRequest, readMessage, statedSystem, type ChatStep } from "./studio-chat";
+import { isTestEnabled } from "./enabled-tests";
+import { TOW_TEST } from "./studio-tow";
 import type { UnreadLine } from "./proposals";
 import { followsShape, unitsOf, type StudioForm } from "./studio-form";
 import { emptyPlate, namesPlateEdit, PLATE_TEST, type PlateLists } from "./studio-plate";
@@ -62,7 +64,8 @@ export type ChatRoute =
   | { route: "about"; topic: AboutTopic } // who the assistant is, the units, what is offered: fixed words (ADR-0121 amendment 2)
   // a change and a run or an answer asked in one sentence, planned by the API into steps the engineer approves once (ADR-0144); `reply`
   // when it answers the plan's own question, and is planned again with the sentence it answers
-  | { route: "plan"; reply: boolean }
+  /** `test`: on a blank coupon, the test the statement names, which the page sets before the plan is made (ADR-0144 amendment 11) */
+  | { route: "plan"; reply: boolean; test?: string }
   | { route: "followed"; ask: FollowedAsk } // the Analysis step's switch: nonlinear geometry turned on or off, or asked about (ADR-0142)
   | { route: "working" } // the formula or the proof behind the answer (ADR-0103)
   | { route: "why" } // a question of why, answered in words from the results and the theory pages (ADR-0102)
@@ -184,6 +187,15 @@ export function statesSetup(text: string, form: StudioForm, results: boolean): b
   return (text.match(VALUE_WITH_UNIT) ?? []).length >= 3 || applyMessage(form, text).understood.length >= 3;
 }
 
+/** The test a problem stated on a blank coupon names, where it is one the page offers and not the coupon's own yet, as the page's own
+ * reading of the test's words gives it ("3 point bend test" is three-point bending); null for none, a plate (its own regions and supports)
+ * or a fibre tow (its own panels). The planner sets no test, so the page sets this one before the plan is made (ADR-0144 amendment 11). */
+export function statedTest(text: string, form: StudioForm): string | null {
+  const test = readMessage(text, unitsOf(form)).rows.test;
+  if (!test || test === form.test || test === PLATE_TEST || test === TOW_TEST || !isTestEnabled(test, false)) return null;
+  return test;
+}
+
 /** What the chat says beside the part of a stated setup that asks for a value of the result ("... pulled with 12 kN. I need the largest
  * stress in each ply."): the setup's reader leaves that part unread, since it is no row, and the page reads it from the result once the
  * coupon is solved (ADR-0100 amendment 2). */
@@ -261,8 +273,12 @@ export function routeMessage(typed: string, s: ChatState): ChatRoute {
   }
   // a problem stated whole on a blank coupon, with what to run or report, is planned too: the planner sets it up and runs it as one
   // request, where row by row it stopped at the first row the page could not take (ADR-0144 amendment 10)
-  if (s.blank && s.modelReads && s.api && !s.readOnly && statesSetup(text, s.form, s.results) && (asksPlan(text, s.form, s.plate, s.here) || asksReport(text)))
-    return { route: "plan", reply: false };
+  // The planner sets no test (a test decides which rows there are), so a test the statement names is set by the page first and the plan is
+  // made on that test's rows: a bending strip's span and its load are rows only once the coupon is a bending one (ADR-0144 amendment 11)
+  if (s.blank && s.modelReads && s.api && !s.readOnly && statesSetup(text, s.form, s.results) && (asksPlan(text, s.form, s.plate, s.here) || asksReport(text))) {
+    const test = statedTest(text, s.form);
+    return test ? { route: "plan", reply: false, test } : { route: "plan", reply: false };
+  }
   if (s.blank && s.planAsks && s.modelReads && s.api && !s.readOnly && !isQuestion(text) && !DROPS.test(text)) return { route: "plan", reply: true };
   // a message that states a setup is read as one before anything reads it as a question of results (ADR-0100 amendment 2): a problem
   // stated whole, with what to report at its end, goes to the model that reads a message into rows, where a model reads; with none it
