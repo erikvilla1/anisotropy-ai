@@ -70,7 +70,8 @@
   "requests_left": 30,
   "created_at": "2026-12-08T08:17:03.093747+00:00",
   "withheld": false,
-  "run_id": "fe5e529e-f107-42a2-92ed-5cb37e8200e9"
+  "run_id": "fe5e529e-f107-42a2-92ed-5cb37e8200e9",
+  "not_placed": []
  },
  "read": {
   "id": "5c49bfc3-33a5-44bd-934e-19a3c7802ac2",
@@ -168,7 +169,8 @@
   "requests_left": 30,
   "created_at": "2026-12-08T08:17:03.093747+00:00",
   "withheld": false,
-  "run_id": "c8ff9afd-4e57-4397-b944-ab4d2cc110a0"
+  "run_id": "c8ff9afd-4e57-4397-b944-ab4d2cc110a0",
+  "not_placed": []
  },
  "planned": {
   "id": "5c49bfc3-33a5-44bd-934e-19a3c7802ac2",
@@ -343,7 +345,8 @@
   "requests_left": 29,
   "created_at": "2026-12-08T08:17:03.093747+00:00",
   "withheld": false,
-  "run_id": "27e2711a-5e28-4e68-919c-68cb163a2172"
+  "run_id": "27e2711a-5e28-4e68-919c-68cb163a2172",
+  "not_placed": []
  },
  "approved": {
   "plan": {
@@ -741,7 +744,8 @@
   "requests_left": 29,
   "created_at": "2026-12-08T08:17:03.093747+00:00",
   "withheld": false,
-  "run_id": null
+  "run_id": null,
+  "not_placed": []
  },
  "done": {
   "id": "5c49bfc3-33a5-44bd-934e-19a3c7802ac2",
@@ -938,6 +942,7 @@
   "requests_left": 29,
   "created_at": "2026-12-08T08:17:03.093747+00:00",
   "withheld": false,
-  "run_id": "d2ee083e-f6cd-4e6d-bfee-05892748e405"
+  "run_id": "d2ee083e-f6cd-4e6d-bfee-05892748e405",
+  "not_placed": []
  }
 }

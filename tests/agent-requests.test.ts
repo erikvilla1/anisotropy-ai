@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { approvedOnward, currentStage, endedWords, laterWork, factLines, movesOn, readAgentRequest, requestEnded, stageHeading, stageMark, stageNote } from "../lib/agent-requests";
+import { approvedOnward, currentStage, endedWords, laterWork, factLines, movesOn, notPlacedWords, readAgentRequest, requestEnded, stageHeading, stageMark, stageNote } from "../lib/agent-requests";
 import { asksWingPlan, asksWingStages, routeWingAsk } from "../lib/wing-chat";
 import { proposalLabel, proposalOutline, stretchWords, wingProposals } from "../lib/wing-proposal";
 
@@ -129,4 +129,17 @@ test("a bonded joint's request is read with no project and its steps under FEA (
   const planned = readAgentRequest(contract.planned);
   assert.deepEqual([planned.kind, planned.project, planned.state, planned.stages[0].shown, planned.stages[0].plan?.kind], ["joint", null, "waiting", ["FEA"], "joint"]);
   assert.deepEqual(Object.values(planned.stages[0].stepAgents), ["FEA", "FEA"]);
+});
+
+test("a number the sentence writes and no step uses is said under the stages; none, or not counted, says nothing (ADR-0206 amendment 3)", () => {
+  const staged = at("staged");
+  assert.deepEqual(staged.notPlaced, []);
+  assert.equal(notPlacedWords(staged), null);
+  const one = readAgentRequest({ ...CONTRACT.staged, not_placed: ["37.5 kN"] });
+  assert.equal(notPlacedWords(one), "Written in your message and used by no step: 37.5 kN. Say what it is for, and it is planned.");
+  const two = readAgentRequest({ ...CONTRACT.staged, not_placed: ["37.5 kN", "[0/90]4s"] });
+  assert.equal(notPlacedWords(two), "Written in your message and used by no step: 37.5 kN, [0/90]4s. Say what they are for, and they are planned.");
+  const older = readAgentRequest({ ...CONTRACT.staged, not_placed: null });
+  assert.equal(older.notPlaced, null);
+  assert.equal(notPlacedWords(older), null);
 });
