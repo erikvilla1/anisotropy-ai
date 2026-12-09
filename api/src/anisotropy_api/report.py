@@ -498,10 +498,12 @@ def second_solver(result: str | None, first_nodes: int | None = None) -> str | N
     if not counted:
         return None
     agree, of = int(counted.group(1)), int(counted.group(2))
-    line = "Checked by a second solver" if agree == of > 0 else "A second solver differs on some values: treat this result with care"
-    if first_nodes is not None:
-        where = f" on the first mesh round the hole ({first_nodes} nodes), not the finer one the answer is on"
-        line = re.sub(r"^(Checked by a second solver|A second solver differs)", lambda m: m.group(1) + where, line)
+    if first_nodes is None:
+        line = "Checked by a second solver" if agree == of > 0 else "A second solver differs on some values: treat this result with care"
+    else:  # the mesh goes before "differs", never between "differs on" and what differs
+        mesh = f"the first mesh round the hole ({first_nodes} nodes)"
+        line = (f"Checked by a second solver on {mesh}, not the finer one the answer is on" if agree == of > 0
+                else f"A second solver, run on {mesh} and not the finer one the answer is on, differs on some values: treat this result with care")
     return line + "."
 
 
