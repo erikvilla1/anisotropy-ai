@@ -474,8 +474,9 @@ def left_out(sentence: str, spans: list[str]) -> list[str]:
 
 def blank_units(template: str, changes: list[dict[str, Any]], sentence: str) -> str | None:
     """The unit system a blank coupon or plate starts in when every length its sizes are written in is in inches (ADR-0163 amendment 1),
-    as an engineer sets the form's Units row before typing them: "in-ksi" when the sentence writes ksi, else "in-psi". None otherwise:
-    the template's own system, where a size in inches is refused in the engine's words. Nothing is converted."""
+    as an engineer sets the form's Units row before typing them: "in-ksi" when the sentence writes ksi, else "in-psi". None otherwise,
+    and with lengths of both systems: the template's own system, into which a size in the other system's unit is converted by the
+    engine's constants, its line saying what was given (ADR-0061 amendment 2)."""
     if PAGES[template] != "coupon":
         return None
     systems = set()

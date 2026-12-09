@@ -7,7 +7,7 @@ The guard, per proposal:
 - the region is one the page offered, and it is either named by the quoted words ("the left edge") or one of the regions clicked;
 - the quote is copied from the message;
 - a support holds directions from the six a plate has, each once;
-- a load's value is a number the quote writes, in a unit of the plate's own system, converted to the row's unit as a coupon's is;
+- a load's value is a number the quote writes, in a unit of either system, converted to the row's unit as a coupon's is (ADR-0061 amendment 2);
 - a pressure acts on an area; a force names a direction (x, y or z);
 - a force stated as tension or compression takes its direction and its sign from the edge it acts on, here and not from the model:
   tension pulls along the edge's outward normal. A region with no outward normal (the face, a tab, the hole) is refused with the reason.

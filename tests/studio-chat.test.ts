@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { blankForm, buildValues, exampleForm, type StudioForm } from "../lib/studio-form";
 import {
   applyMessage, couponLines, DIMENSIONED_KEYS, labelOf, layupNotation, layupRows, libraryConstants, libraryThickness, LOAD_CHIPS, missingIn, nextStep, parseLayup,
-  isSwitchRequest, otherSystemValues, parseWrittenLayup, PUSH_CHIPS, readMessage, SIZE_CHIPS, stepOfKey, switchUnits, unitsNamed,
+  isSwitchRequest, otherSystemNote, otherSystemValues, parseWrittenLayup, PUSH_CHIPS, readMessage, SIZE_CHIPS, statedSystem, stepOfKey, switchUnits,
+  unitsNamed,
 } from "../lib/studio-chat";
 
 test("the laminate notation expands repeats, ± pairs and subscripts, and marks the lower half of a symmetric stack", () => {
@@ -72,13 +73,115 @@ test("a length or force typed in the other system's units is never read as the c
   const inch = applyMessage({ ...blankForm("in-psi"), units: "in-psi" }, "a 250 x 25 mm strip, 10 x 1 in, ply thickness 0.0072 in, 2000 lbf, 10 kN");
   assert.deepEqual([inch.rows.length, inch.rows.width, inch.rows.ply_thickness, inch.rows.value], ["10", "1", "0.0072", "2000"]);
   assert.match(inch.note ?? "", /^Not read: 250 x 25 mm, 10 kN \(SI units\)\. This coupon is stated in in, psi and lbf/);
-  // a message that switches a blank coupon to inches says what it left unread
-  const switched = applyMessage(blankForm(), "a 10 x 1 inch strip of IM7/8552 [0/90]2s with a 6 mm hole");
+  // a message whose sizes mix the two systems keeps the coupon's own, guessing nothing from a word or a count (ADR-0061 amendment 2), and
+  // says what it left unread
+  const mixed = applyMessage(blankForm(), "a 10 x 1 inch strip of IM7/8552 [0/90]2s with a 6 mm hole");
+  assert.equal(mixed.rows.units, undefined);
+  assert.equal(mixed.rows.hole_diameter, "6");
+  assert.match(mixed.note ?? "", /Not read: 10 x 1 inch \(US units\)/);
+  // one that is all in inches switches a blank coupon, and says what it left unread
+  const switched = applyMessage(blankForm(), "a 10 x 1 inch strip of IM7/8552 [0/90]2s, ply thickness 0.0072 in");
   assert.equal(switched.rows.units, "in-psi");
-  assert.equal(switched.rows.hole_diameter, undefined);
-  assert.match(switched.note ?? "", /Not read: 6 mm \(SI units\)/);
+  assert.deepEqual([switched.rows.length, switched.rows.width, switched.rows.ply_thickness], ["10", "1", "0.0072"]);
   // nothing in the other system's units: no note, as before
   assert.equal(applyMessage(blankForm(), "Open-hole tension, IM7/8552, [45/0/-45/90]s, 36 x 250 mm, 6 mm hole, 1 mm pull").note, null);
+});
+
+/** Every length and force unit an engineer types, by system: the coupon's own is the one its rows are read in. */
+const LENGTH_UNITS: Record<string, string[]> = {
+  "mm-MPa": ["mm", "millimetres"], "m-Pa": ["m", "metres"], "in-psi": ["in", "inches", '"'], "in-ksi": ["in", "inches", '"'],
+};
+const ALL_LENGTHS = ["mm", "millimetres", "cm", "centimetres", "m", "metres", "in", "inches", '"', "ft", "feet"];
+const ALL_FORCES: Record<string, string[]> = { SI: ["N", "kN", "newtons", "kilonewtons"], US: ["lbf", "lbs", "kip", "kips"] };
+const SYSTEMS = ["mm-MPa", "m-Pa", "in-psi", "in-ksi"];
+/** The rows a sentence states a length in, each with the words around the number. */
+const LENGTH_ROWS: [string, (v: string) => string][] = [
+  ["length", (v) => `a coupon ${v} long`], ["width", (v) => `the coupon is ${v} wide`], ["tab_length", (v) => `tabs ${v}`],
+  ["tab_length", (v) => `${v} tabs`], ["hole_diameter", (v) => `a ${v} hole`], ["span", (v) => `span of ${v}`],
+  ["ply_thickness", (v) => `ply thickness ${v}`], ["value", (v) => `a ${v} pull`], ["value", (v) => `displacement of ${v}`],
+];
+
+test("no number is read in a unit other than its own: every row, every unit, every system (ADR-0061 amendment 2)", () => {
+  for (const units of SYSTEMS) {
+    const own = LENGTH_UNITS[units];
+    const blank = { ...blankForm(units), units };
+    const stated = { ...blank, length: "9", width: "8" };
+    for (const [key, words] of LENGTH_ROWS) {
+      for (const unit of ALL_LENGTHS) {
+        const typed = unit === '"' ? `0.56"` : `0.56 ${unit}`;
+        const text = words(typed);
+        const read = readMessage(text, units).rows;
+        if (own.includes(unit)) {
+          assert.equal(read[key], "0.56", `${units}: "${text}" is read in the coupon's own unit`);
+          assert.equal(otherSystemNote(text, units), null, `${units}: "${text}" leaves nothing unread`);
+        } else {
+          // 0.56 cm is never 0.56 mm, 0.56 in never 0.56 mm: the number is left unread, and the chat names it as typed
+          assert.ok(!Object.values(read).includes("0.56"), `${units}: "${text}" read ${JSON.stringify(read)}`);
+          assert.ok(otherSystemNote(text, units)?.startsWith(`Not read: ${typed}`), `${units}: "${text}" is said unread`);
+          assert.equal(applyMessage(stated, text).rows[key], undefined, `${units}: "${text}" changes no row of a stated coupon`);
+        }
+        // on a blank coupon a message may restate the system, and then its number is read in that system's own unit, never relabelled
+        const onBlank = applyMessage(blank, text).rows;
+        if (onBlank[key] === "0.56") assert.ok(LENGTH_UNITS[onBlank.units ?? units].includes(unit), `${units}: "${text}" read ${JSON.stringify(onBlank)}`);
+      }
+    }
+    for (const [system, forces] of Object.entries(ALL_FORCES)) {
+      for (const unit of forces) {
+        const text = `pull it with 12 ${unit}`;
+        const read = readMessage(text, units).rows;
+        if (system === (units.startsWith("in-") ? "US" : "SI")) {
+          const thousand = /^k/.test(unit);
+          assert.equal(read.value, thousand ? "12000" : "12", `${units}: "${text}"`);
+        } else {
+          assert.equal(read.value, undefined, `${units}: "${text}" read ${JSON.stringify(read)}`);
+          assert.match(otherSystemNote(text, units) ?? "", new RegExp(`^Not read: 12 ${unit} \\((?:SI|US) units\\)`));
+        }
+      }
+    }
+  }
+});
+
+test("a message whose sizes and loads mix the two systems keeps the coupon's system, and a strength's unit restates nothing (ADR-0061 amendment 2)", () => {
+  // sizes and loads in mm and kN, a ply thickness in inches, strengths in ksi: neither system is guessed, the coupon's own is kept
+  const text = "a 250 mm by 25 mm strip with 56 mm tabs, cured ply thickness 0.0072 in, F1t = 362.69 ksi, pulled with 13.35 kN";
+  assert.equal(statedSystem(text, "mm-MPa"), null);
+  assert.equal(statedSystem(text, "in-psi"), null);
+  for (const units of SYSTEMS) assert.equal(applyMessage({ ...blankForm(units), units }, text).rows.units, undefined, units);
+  const mm = applyMessage(blankForm(), text);
+  assert.deepEqual([mm.rows.length, mm.rows.width, mm.rows.tab_length, mm.rows.value, mm.rows.ply_thickness], ["250", "25", "56", "13350", undefined]);
+  assert.match(mm.note ?? "", /^Not read: 0\.0072 in \(US units\)/);
+  // the same message on a coupon in inches: only the ply thickness is in its units; the sizes and the force are left unread and named
+  const inch = applyMessage({ ...blankForm("in-psi"), units: "in-psi" }, text);
+  assert.deepEqual(Object.keys(inch.rows).filter((key) => DIMENSIONED_KEYS.includes(key)), ["ply_thickness"]);
+  assert.equal(inch.rows.ply_thickness, "0.0072");
+  assert.match(inch.note ?? "", /^Not read: 250 mm by 25 mm, 56 mm, 13\.35 kN \(SI units\)/);
+  // sizes all in one system: that system, whatever a strength is written in
+  assert.equal(statedSystem("a 250 x 25 mm strip, F1t = 362 ksi", "mm-MPa"), "mm-MPa");
+  assert.equal(statedSystem("a 250 x 25 mm strip, F1t = 362 ksi", "in-psi"), "mm-MPa");
+  assert.equal(statedSystem("a 10 x 1 in strip, F1t = 2500 MPa", "in-ksi"), "in-ksi");
+  assert.equal(applyMessage(blankForm(), "a 250 x 25 mm strip, F1t = 362 ksi").rows.units, undefined);
+  // no length or force: the system the message names, as before
+  assert.equal(statedSystem("use ksi", "mm-MPa"), "in-ksi");
+  // a unit of the same system other than the coupon's own is left unread, never read as the coupon's
+  const cm = applyMessage(blankForm(), "tabs 5.6 cm, 250 mm long");
+  assert.deepEqual([cm.rows.tab_length, cm.rows.length], [undefined, "250"]);
+  assert.equal(cm.note, "Not read: 5.6 cm. This coupon is stated in mm, MPa and N, and the page converts nothing: give it in those units.");
+  // a size whose two numbers carry different units is two values
+  assert.deepEqual(otherSystemValues("250 mm x 1 in", "mm-MPa").values, ["1 in"]);
+});
+
+test("a material's strength or modulus with its value is no test asked for (ADR-0061 amendment 2)", () => {
+  const testOf = (text: string) => readMessage(text).rows.test;
+  assert.equal(testOf("IM7/8552, strengths F1t = 362.69 ksi, F2c = 41.44 ksi, in-plane shear 13.22 ksi, ASTM D3039"), "unnotched tension");
+  assert.equal(testOf("in-plane shear 13.22 ksi"), undefined);
+  assert.equal(testOf("compressive strength = 1500 MPa, a 250 x 25 mm tension coupon"), "unnotched tension");
+  assert.equal(testOf("tensile modulus of 160 GPa, shear modulus G12 = 5.2 GPa, three-point bending"), "three-point bending");
+  assert.equal(testOf("interlaminar shear strength 90 MPa, D3039"), "unnotched tension");
+  // the test's own words still name it
+  assert.equal(testOf("I want the tension modulus of three laminates"), "unnotched tension");
+  assert.equal(testOf("a compression test at 100 MPa"), "unnotched compression");
+  assert.equal(testOf("an in-plane shear test"), "in-plane shear");
+  assert.equal(testOf("I need the compressive strength of this laminate"), "unnotched compression");
 });
 
 test("a dog-bone's narrow section, fillets and outer radius and the strain measurement are read without a model (ADR-0062 amendment 2)", () => {

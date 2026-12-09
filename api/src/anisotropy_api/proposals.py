@@ -28,10 +28,10 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, localcontext
 from typing import Any
 
-from anisotropy_engine.units import UNITS
+from anisotropy_engine.units import INCH, LBF, UNITS
 
 # What the model never sees of a form (R-11): who filled it in, notes, sources and names, the team's model and data.
 HIDDEN_KEYS = frozenset({"filled_by", "date", "notes", "size_from", "team_model", "test_data", "material_code", "layup_code", "tab_material",
@@ -46,7 +46,8 @@ ANGLE_UNITS = {"°", "deg", "degs", "degree", "degrees"}  # as `_squash` writes 
 MAX_UNREAD = 5
 
 # The units a coupon row may be proposed in (ADR-0061): name -> (dimension, system, factor to the system's base unit). A value is converted
-# only within its system, by an exact power of ten; a value in the other system is refused, as the chat refuses it.
+# within its system by an exact power of ten, and across the two systems by the engine's own constants (`coupon_converted`, ADR-0061
+# amendment 2).
 COUPON_UNITS: dict[str, tuple[str, str, Decimal]] = {
     "m": ("length", "SI", Decimal(1)), "cm": ("length", "SI", Decimal("0.01")), "mm": ("length", "SI", Decimal("0.001")),
     "in": ("length", "US", Decimal(1)),
@@ -56,6 +57,50 @@ COUPON_UNITS: dict[str, tuple[str, str, Decimal]] = {
     "psi": ("stress", "US", Decimal(1)), "ksi": ("stress", "US", Decimal("1e3")), "Msi": ("stress", "US", Decimal("1e6")),
 }
 SYSTEM_WORDS = {"SI": "SI units (mm, N, MPa)", "US": "US units (in, lbf, psi)"}
+# The US system's base units (in, lbf, psi) in the SI system's (m, N, Pa): the engine's own constants as it writes them (units.py: INCH
+# 0.0254 m and LBF 4.4482216152605 N exactly, by definition), so a value is converted by the numbers the engine solves with.
+with localcontext() as _exact:
+    _exact.prec = 40
+    US_IN_SI: dict[str, Decimal] = {"length": Decimal(repr(INCH)), "force": Decimal(repr(LBF))}
+    US_IN_SI["stress"] = US_IN_SI["force"] / US_IN_SI["length"] ** 2
+ACROSS_DIGITS = 15  # a value converted across the systems is kept to 15 significant figures, which a double holds exactly
+
+
+def across_systems(unit: str | None, target: str | None) -> bool:
+    """Whether a value in `unit` converted to `target` crosses from one system to the other (mm to in, ksi to MPa)."""
+    return unit in COUPON_UNITS and target in COUPON_UNITS and COUPON_UNITS[unit][1] != COUPON_UNITS[target][1]
+
+
+def coupon_converted(number: Decimal, unit: str, target: str) -> Decimal | None:
+    """`number` in `unit` as a number in `target`, both units of one quantity in COUPON_UNITS (ADR-0061 amendment 2): within a system by
+    an exact power of ten; across the two systems by the engine's constants, worked in 40 digits and rounded once to `ACROSS_DIGITS`
+    significant figures. Converted once, where the value enters, and kept: never converted back and again. None when the two are not
+    units of one quantity."""
+    if unit not in COUPON_UNITS or target not in COUPON_UNITS or COUPON_UNITS[unit][0] != COUPON_UNITS[target][0]:
+        return None
+    if not across_systems(unit, target):
+        return number * COUPON_UNITS[unit][2] / COUPON_UNITS[target][2]
+    with localcontext() as ctx:
+        ctx.prec = 40
+        return _rounded(number * _in_si(unit) / _in_si(target))
+
+
+def _in_si(unit: str) -> Decimal:
+    """One `unit` in the SI system's base unit of its quantity (m, N, Pa), exact."""
+    dimension, system, factor = COUPON_UNITS[unit]
+    return factor * (US_IN_SI[dimension] if system == "US" else 1)
+
+
+def _rounded(value: Decimal) -> Decimal:
+    return Decimal(format(value, f".{ACROSS_DIGITS}g")) if value != 0 else Decimal(0)
+
+
+def as_given(number: Decimal | str, unit: str | None, target: str | None) -> str:
+    """The words beside a value converted across the systems, which say what was given: " (56 mm as given)"; empty for any other."""
+    if not across_systems(unit, target):
+        return ""
+    shown = _written(number) if isinstance(number, Decimal) else str(number).strip()
+    return f" ({shown} {unit} as given)"
 
 # Typed spellings of the units both tables name, squashed (lower case, no spaces, products as *): the canonical name.
 _SPELLINGS: dict[str, str] = {
@@ -220,12 +265,10 @@ def _row_value(row: dict[str, Any], value: str, unit_text: str | None, quote: st
         target = row["unit"]
         if unit is None or unit == target:
             return _plain(value).lstrip("+"), target
-        if unit not in COUPON_UNITS or target not in COUPON_UNITS or COUPON_UNITS[unit][0] != COUPON_UNITS[target][0]:
+        converted = coupon_converted(number, unit, target) if unit is not None else None
+        if converted is None:
             return f"{unit_text} is not a unit of the row, which is stated in {target}"
-        if COUPON_UNITS[unit][1] != COUPON_UNITS[target][1]:
-            return (f"{unit_text} belongs to {SYSTEM_WORDS[COUPON_UNITS[unit][1]]}, and this coupon is stated in "
-                    f"{SYSTEM_WORDS[COUPON_UNITS[target][1]]}: give it in {target}, or switch the coupon's units")
-        return _written(number * COUPON_UNITS[unit][2] / COUPON_UNITS[target][2]), target
+        return _written(converted), target  # a unit of the other system too, by the engine's constants (ADR-0061 amendment 2)
     if unit is not None:
         return "the row is a pure number and carries no unit"
     return _plain(value).lstrip("+"), None
@@ -257,13 +300,17 @@ def line_load_after(text: str, number: Decimal) -> tuple[str, str] | None:
 
 
 def line_load_total(per: Decimal, line: tuple[str, str], width: Decimal, width_unit: str, force_unit: str) -> Decimal | str:
-    """A load per unit of width times the width: the total force in `force_unit` (the width in `width_unit`); or why it cannot be one,
-    a line load in the other system's units than the coupon's."""
+    """A load per unit of width times the width: the total force in `force_unit` (the width in `width_unit`). A line load in the other
+    system's units is converted by the engine's constants first, as any value (ADR-0061 amendment 2): its force and its length each into
+    the coupon's. A string (the reason) only when the units are not a force and a length."""
     force, length = line
-    if COUPON_UNITS[force][1] != COUPON_UNITS[force_unit][1] or COUPON_UNITS[length][1] != COUPON_UNITS[width_unit][1]:
-        return (f"{force}/{length} belongs to {SYSTEM_WORDS[COUPON_UNITS[force][1]]}, and this coupon is stated in "
-                f"{SYSTEM_WORDS[COUPON_UNITS[force_unit][1]]}: give it in {force_unit}/{width_unit}, or switch the coupon's units")
-    return per * COUPON_UNITS[force][2] / COUPON_UNITS[length][2] * width * COUPON_UNITS[width_unit][2] / COUPON_UNITS[force_unit][2]
+    if coupon_converted(per, force, force_unit) is None or coupon_converted(width, width_unit, length) is None:
+        return f"{force}/{length} is not a load per unit of width in this coupon's {force_unit} and {width_unit}"
+    if not across_systems(force, force_unit) and not across_systems(length, width_unit):
+        return per * COUPON_UNITS[force][2] / COUPON_UNITS[length][2] * width * COUPON_UNITS[width_unit][2] / COUPON_UNITS[force_unit][2]
+    with localcontext() as ctx:  # worked in 40 digits and rounded once
+        ctx.prec = 40
+        return _rounded(per * _in_si(force) / _in_si(length) * width * _in_si(width_unit) / _in_si(force_unit))
 
 
 def _layup_parts(value: str) -> tuple[list[float], bool] | None:

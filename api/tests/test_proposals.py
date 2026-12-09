@@ -96,7 +96,6 @@ def test_a_laminate_value_keeps_the_unit_written_and_a_cooling_reads_negative():
     (proposal("length", "260", "mm", "250 mm long"), "260 is not a number the quoted words write"),
     (proposal("length", "9.84", "in", "250 mm long"), "9.84 is not a number the quoted words write"),
     (proposal("hole_diameter", "6", "mm", "6 mm hole"), "not a row on offer"),
-    (proposal("width", "1", "in", "1 in wide"), "in belongs to US units (in, lbf, psi), and this coupon is stated in SI units (mm, N, MPa): give it in mm, or switch the coupon's units"),
     (proposal("length", "250", "cm", "250 mm long"), "the unit 'cm' is not written in the quoted words"),
     (proposal("own_E1", "250", "mm", "250 mm long"), "mm is not a unit of the row, which is stated in MPa"),
     (proposal("own_nu12", "250", "mm", "250 mm long"), "the row is a pure number and carries no unit"),
@@ -366,8 +365,9 @@ def test_the_endpoint_returns_what_the_guard_keeps_and_the_model_saw_no_name_or_
     assert client.get("/v1/workspace/assistant").json() == {"proposes": True, "provider": "anthropic", "model": "claude-opus-5-5", "checked": True, "stages": False}
     body = client.post("/v1/workspace/proposals", json=REQUEST).json()
     assert body["writer"] == "anthropic" and body["model"] == "claude-opus-5-5"
-    assert [(p["key"], p["value"], p["unit"]) for p in body["proposals"]] == [("length", "250", "mm"), ("force", "10000", "N")]
-    assert [d["key"] for d in body["dropped"]] == ["width", "width"] and body["unread"] == []
+    # "1 in wide" on a coupon in mm is converted by the engine's constants (ADR-0061 amendment 2); "25 mm wide" is not in the message
+    assert [(p["key"], p["value"], p["unit"]) for p in body["proposals"]] == [("length", "250", "mm"), ("force", "10000", "N"), ("width", "25.4", "mm")]
+    assert [d["key"] for d in body["dropped"]] == ["width"] and body["unread"] == []
     said = {**answer, "proposals": [], "unread": [{"quote": "1 in wide", "reason": "not_offered"}, {"quote": "a 2 m span", "reason": "not_offered"}]}
     monkeypatch.setattr(app.state, "assistant", ClaudeAssistant("claude-opus-5-5", client=StubClient(json.dumps(said))), raising=False)
     nothing = client.post("/v1/workspace/proposals", json=REQUEST).json()
