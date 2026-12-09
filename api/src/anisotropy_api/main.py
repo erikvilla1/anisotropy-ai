@@ -5832,9 +5832,11 @@ def workspace_assistant(request: Request) -> AssistantInfo:
     assistant = getattr(request.app.state, "assistant", None) or TemplateAssistant()
     proposes = assistant.name != "template"
     model = getattr(assistant, "model", None) if proposes else None
+    settings = getattr(request.app.state, "settings", None)
+    stages = proposes and bool(getattr(settings, "orchestrator", False))
     return AssistantInfo(proposes=proposes, provider=assistant.name if proposes else None, model=model,
-                         checked=None if model is None else model in CHECKED_MODELS,
-                         stages=proposes and bool(getattr(getattr(request.app.state, "settings", None), "orchestrator", False)))
+                         checked=None if model is None else model in CHECKED_MODELS, stages=stages,
+                         plates_on_model=stages and bool(getattr(settings, "plates_on_model", False)))
 
 
 @app.get("/v1/coupon-tests", response_model=CouponTests)

@@ -1319,13 +1319,16 @@ class CouponTests(Contract):
 class AssistantInfo(Contract):
     """Whether a model reads messages here (ADR-0088): the page asks once, and with none it reads with its own patterns. `checked`: whether
     the model is one the real-model Assistant check has been run with (ADR-0121 amendment 8); null with no model. `stages`: whether a
-    sentence is worked as stages of agents here (ADR-0191 amendment 2): a model reads and the orchestrator's switch is on."""
+    sentence is worked as stages of agents here (ADR-0191 amendment 2): a model reads and the orchestrator's switch is on.
+    `plates_on_model`: whether a plate stated with its sizes in the start box starts as a part on the one model (ADR-0206 amendment 16):
+    stages are worked and the deployment's switch is on."""
 
     proposes: bool
     provider: str | None
     model: str | None
     checked: bool | None = None
     stages: bool = False
+    plates_on_model: bool = False
 
 
 class CouponSummary(Contract):

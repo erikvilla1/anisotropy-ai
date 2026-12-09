@@ -1213,7 +1213,10 @@ export type ProposalAnswer = {
 };
 export type AssistantInfo = { proposes: boolean; provider: string | null; model: string | null;
   /** the API works a sentence as stages of agents (ADR-0191); absent or false, a sentence is planned as before */
-  stages?: boolean };
+  stages?: boolean;
+  /** a plate stated with its sizes in the start box starts as a part on the one model (ADR-0206 amendment 16); absent or false, it is
+   * drafted on the plate's own page as before */
+  plates_on_model?: boolean };
 
 const isText = (v: unknown): v is string => typeof v === "string";
 const isTextOrNull = (v: unknown): v is string | null => v === null || typeof v === "string";
