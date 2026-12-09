@@ -101,6 +101,12 @@ def headline(answer: dict) -> str:
         said = (f"the lowest buckling factor is {lowest:.4g}" if lowest is not None
                 else "no buckling factor of the loads as stated: they pull more than they press")
         return f"{headline({**answer, 'analysis': 'static'})}; {said}"
+    if answer.get("analysis") == "progressive":  # the static answer's line, and its plies followed to failure (ADR-0205)
+        found = answer.get("progressive") or {}
+        first, ultimate = found.get("first_failure_factor"), found.get("ultimate_factor")
+        said = ("no ply failed" if first is None else f"the first ply fails at {first:.4g} times the loads"
+                + ("" if ultimate is None else f" and the part carries at most {ultimate:.4g} times them"))
+        return f"{headline({**answer, 'analysis': 'static'})}; {said}"
     rated = [wall for wall in answer["walls"] if wall.get("lowest_strength_ratio") is not None]
     displaced = f"the largest displacement is {answer['displacement']['largest_mm']:.4g} mm on wall {answer['displacement']['wall']}"
     if not rated:

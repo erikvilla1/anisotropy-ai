@@ -104,7 +104,9 @@ SETUP = {"type": "object", "description": (
     "with \"modes\": 1 to 20 (6 when left out) only when the engineer asks for natural frequencies, mode shapes, resonance or "
     "vibration (then \"loads\": [] and no probes, paths or moving supports; it needs every ply's density), \"analysis\": "
     "\"buckling\" with \"modes\": 1 to 20 (4 when left out) only when the engineer asks whether or at what load the part "
-    "buckles (the loads as for a static solve; shells only), \"connections\": [{\"id\": \"J1\", \"is\": \"bonded\", \"walls\": "
+    "buckles (the loads as for a static solve; shells only), \"analysis\": \"progressive\" only when the engineer asks "
+    "what load the part finally carries, its ultimate load, or how its plies fail one after another past the first (the loads as "
+    "for a static solve, at least one; shells only; every ply's strengths; no moving supports), \"connections\": [{\"id\": \"J1\", \"is\": \"bonded\", \"walls\": "
     "[the wall bonded to, the wall bonded on it], \"name\": optional, \"adhesive\": optional {\"thickness_mm\", "
     "\"shear_modulus_mpa\", \"poisson_ratio\", \"name\", \"shear_strength_mpa\", \"peel_strength_mpa\"}}] only when the map draws two "
     "flat, parallel walls one over the other, each at its mid-surface half their layups' thicknesses apart (and the adhesive's "
@@ -179,7 +181,10 @@ TOOLS: tuple[PartTool, ...] = (
               "way excites in it), and how much of the mass the modes found cover; a setup with \"analysis\": \"buckling\" answers "
               "the static answer and, beside it, the lowest factors that the loads times each would buckle the part at (a linear "
               "buckling factor, an upper bound for a real part), each with where it moves most, and the lowest factor of the loads "
-              "reversed where one was found.",
+              "reversed where one was found; a setup with \"analysis\": \"progressive\" answers the static answer and, beside it, "
+              "the loads raised until the part can carry no more, each failed ply discounted where it failed: the factor on the loads at "
+              "the first ply failure (Hashin's) and at the ultimate load, why it stopped, and each failure in order with its factor, "
+              "wall, ply, angle, mode (fibre or matrix, tension or compression), place and whether it spread at a constant load.",
         kind="starts_run", service="static_check", method="POST", route="/v1/part-solves",
         input=_input(part_id=PART, setup=SETUP),
         body={"file_base64": {"held": "file", "by": "part_id"}, "part_map": {"held": "map", "by": "part_id"}, "setup": {"from": "setup"}},

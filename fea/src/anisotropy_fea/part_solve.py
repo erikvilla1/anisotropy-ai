@@ -374,7 +374,8 @@ class Setup:
     paths: tuple[PathLine, ...] = ()  # straight lines on walls read at evenly spaced points (ADR-0198 amendment 1)
     elements: str = "shell"  # "shell", or "solid": each ply a layer of bricks, solved in CalculiX (`part_solid`, ADR-0201)
     analysis: str = "static"  # "static"; "frequencies", the natural modes on our shell (`part_modes`, ADR-0202); or "buckling", the
-    # answer to the loads and the factors on them that buckle the part, on our shell (amendment 1)
+    # answer to the loads and the factors on them that buckle the part, on our shell (amendment 1); or "progressive", its plies
+    # followed to failure as the loads rise (`part_damage`, ADR-0205)
     modes: int = 6  # the lowest natural modes a frequencies analysis finds, or buckling modes a buckling analysis
     f12_star: float | None = None  # Tsai-Wu's interaction term f12 / sqrt(f11 f22), stated with that criterion (ADR-0198 amendment 3)
     connections: tuple[Connection, ...] = ()  # walls bonded face to face (ADR-0204)
@@ -512,6 +513,10 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
         from .part_modes import solve_modes
 
         return solve_modes(model, stated, part_map, stage, began)
+    if stated.analysis == "progressive":  # the answer to the loads, then its plies followed to failure on our shell (ADR-0205)
+        from .part_damage import solve_progressive
+
+        return solve_progressive(model, stated, part_map, stage, began)
     if stated.analysis == "buckling":  # the answer to the loads and the factors that buckle the part, on our shell (amendment 1)
         from .part_modes import solve_buckling
 
@@ -996,9 +1001,12 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
     if elements not in ("shell", "solid"):
         raise PartSolveRefused("The setup's elements is \"shell\" or \"solid\"")
     analysis = setup.get("analysis", "static")
-    if analysis not in ("static", "frequencies", "buckling"):
-        raise PartSolveRefused("The setup's analysis is \"static\", \"frequencies\" or \"buckling\"")
+    if analysis not in ("static", "frequencies", "buckling", "progressive"):
+        raise PartSolveRefused("The setup's analysis is \"static\", \"frequencies\", \"buckling\" or \"progressive\"")
     modes = setup.get("modes", 4 if analysis == "buckling" else 6)
+    if "modes" in setup and analysis in ("static", "progressive"):
+        raise PartSolveRefused("The setup's modes are a frequencies or a buckling analysis's: state \"analysis\": \"frequencies\" or "
+                               "\"buckling\" with them")
     connections = []
     for k, stated in enumerate(setup.get("connections") or [], start=1):
         try:
