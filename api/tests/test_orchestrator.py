@@ -460,6 +460,52 @@ def test_a_list_refused_twice_is_refused_with_the_reasons_and_a_question_is_aske
     assert moved["state"] == "question" and len(model.asked) == 3
 
 
+def test_an_answer_is_the_words_after_the_earlier_sentence_and_the_first_working_stage_carries_it():
+    earlier = "Solve the plate at total thicknesses of 25 mm, 10 mm and 5 mm."
+    assert orchestrator.answer_of(earlier, "Solve the plate at total thicknesses of 25 mm, 10 mm and 5 mm. 25 mm") == "25 mm"
+    assert orchestrator.answer_of(earlier + " 25 mm", earlier + " 25 mm. 25 mm") == "25 mm", "a second answer to a second question"
+    assert orchestrator.answer_of(earlier, earlier) is None and orchestrator.answer_of(earlier, "Solve the plate.") is None
+    assert orchestrator.answer_of("Add 2 plies", "Add 20 plies") is None, "a sentence that only begins alike is not that one continued"
+    assert orchestrator.answer_of(earlier, earlier + " " + "x" * 401) is None, "longer than a quote may be"
+
+    def stages():
+        return [{"n": 1, "only_reads": True, "words": []}, {"n": 2, "only_reads": False, "words": ["Solve the plate"]},
+                {"n": 3, "only_reads": False, "words": ["tell me what governs"]}]
+
+    assert [s["words"] for s in orchestrator.carry_answer(stages(), "25 mm")] == [[], ["Solve the plate", "25 mm"], ["tell me what governs"]]
+    assert orchestrator.carry_answer(stages(), None) == stages() and orchestrator.carry_answer(stages(), "the PLATE") == stages(), (
+        "no answer, or one a stage already quotes, changes nothing")
+
+
+@needs_test_database
+def test_the_answer_to_a_stages_question_reaches_the_planner_that_asked(staged, monkeypatch):
+    """Found on the live site (2026-12-09): a stage's plan asked back, the engineer answered, the sentence was listed again with the
+    answer after it, the list left the answer out of the stage's words, and the planner asked the same question again."""
+    sentence = "Add 2 0° plies from the root to 25 % span and check it with the finite element model."
+    words = ["Add 2 0° plies from the root to 25 % span", "check it with the finite element model"]
+    one = listed(stage(["layup", "fea"], "Add the plies and run the finite element check", words))
+    asks_back = {**plan(), "question": "Which part do you mean?"}
+    answered = plan(wing_step("add_plies", "Add 2 0° plies from the root to 25 % span", part="spar_caps", angle="0", count="2", **{"from": "root", "to": "25"}),
+                    wing_step("check", "check it with the finite element model"))
+    model = scripted(monkeypatch, one, asks_back, one, answered, one)
+    client = staged.client
+    pid = project(client, {"wing": capped()}, kind="wing")
+    first = client.post(f"/v1/projects/{pid}/requests", json={"ask": sentence}).json()
+    assert first["stages"][0]["words"] == words, "a sentence that answers nothing is listed as the model listed it"
+    asked = client.post(f"/v1/projects/{pid}/requests/{first['id']}/advance").json()
+    assert (asked["state"], asked["question"]) == ("question", "Which part do you mean?")
+
+    again = client.post(f"/v1/projects/{pid}/requests", json={"ask": f"{sentence.rstrip('.')}. the spar caps"}).json()
+    assert again["state"] == "staged" and again["stages"][0]["words"] == [*words, "the spar caps"], "the answer, which the list left out"
+    planned = client.post(f"/v1/projects/{pid}/requests/{again['id']}/advance").json()
+    assert planned["state"] == "waiting" and planned["stages"][0]["plan"]["state"] == "proposed", planned
+    assert "the spar caps." in model.asked[3]["messages"][0]["content"], "the planner that asked is given the answer"
+
+    # a sentence that continues the first one after its question was answered carries nothing: the latest request asked nothing
+    other = client.post(f"/v1/projects/{pid}/requests", json={"ask": f"{sentence.rstrip('.')}. the spar caps. and the skins"}).json()
+    assert other["stages"][0]["words"] == words, "the earlier question was answered: its request did not end with a question"
+
+
 @needs_test_database
 def test_a_request_past_its_cost_cap_or_its_calls_asks_the_model_no_more(staged, monkeypatch):
     model = scripted(monkeypatch, GOOD, GO, WING_PLAN)
