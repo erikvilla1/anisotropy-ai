@@ -64,8 +64,9 @@ QUANTITY = "part largest displacement"  # what the series is in `hole_study.FORM
 
 
 def applies(solved: Solved) -> bool:
-    """Whether the study refines this solve: our shell answered it."""
-    return solved.answer["mesh"]["element"] == OUR_ELEMENT
+    """Whether the study refines this solve: our shell answered it, a static answer (a part's natural frequencies, buckling and plies
+    followed to failure keep their one mesh, ADR-0202 and ADR-0205)."""
+    return solved.setup.analysis == "static" and solved.answer["mesh"]["element"] == OUR_ELEMENT
 
 
 def rows_at(size_mm: float, size0_mm: float, rows0: int) -> int:

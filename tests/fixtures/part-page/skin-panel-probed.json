@@ -1,5 +1,5 @@
 {
- "about": "The skin panel as its page holds it, with a probe at its middle: the setup the MCP server's stand-in solves into part-probe-running.json and part-probe-done.json (ADR-0198)",
+ "about": "The skin panel as its page holds it, with a probe at its middle and a path across it there: the setup the MCP server's stand-in solves into part-probe-running.json and part-probe-done.json (ADR-0198)",
  "read": {
   "map": {
    "schema": "anisotropy.part-map.v1",
@@ -314,6 +314,24 @@
      0.0
     ],
     "name": "Middle of the panel"
+   }
+  ],
+  "paths": [
+   {
+    "id": "A1",
+    "wall": "W1",
+    "from_mm": [
+     100.0,
+     0.0,
+     0.0
+    ],
+    "to_mm": [
+     100.0,
+     80.0,
+     0.0
+    ],
+    "points": 9,
+    "name": "Across the middle"
    }
   ]
  }

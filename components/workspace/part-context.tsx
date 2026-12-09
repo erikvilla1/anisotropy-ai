@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { isStepName, NOT_A_STEP_NAME } from "@/lib/step-file";
 import {
   deleteModel, EMPTY_PART_SETUP, getProject, keepModelFile, readKeptModel, readModelFile, readPartDesignState, readPartFile, saveModel, readPartRepairState, readPartSolveJob, startPartDesign, startPartRepair, startPartSolve, StudioError,
-  type KeptSolve, type PartCheck, type PartDesignAsk, type PartDesignJob, type PartDrawing, type PartMap, type PartResult, type PartSetup, type PartSolve, type Plan,
+  type KeptSolve, type PartCheck, type PartDesignAsk, type PartDesignJob, type PartDrawing, type PartMap, type PartResult, type PartSetup, type PartSolve, type PartSweep, type Plan,
 } from "@/lib/studio-api";
 import { planTouches } from "@/lib/part-page";
 import { designedCheck } from "@/lib/part-design";
@@ -61,7 +61,7 @@ export type PartState = {
   adopt(plan: Plan, setup: PartSetup, check: PartCheck | null): void;
   /** the solve started on the file, the map and the setup given (the one a plan just left), then read again until it ends; the job
    * as it starts, or the words of a refusal */
-  startSolve(setup: PartSetup): Promise<PartSolve>;
+  startSolve(setup: PartSetup, meshStudy?: boolean, sweep?: PartSweep): Promise<PartSolve>;
   /** the layup designed on the file, the map and the setup given, as the plan's design step asks (`design`, sent as the server wrote
    * it), then read again until it ends; the job as it starts, or the words of a refusal */
   startDesign(setup: PartSetup, design: PartDesignAsk): Promise<PartDesignJob>;
@@ -245,11 +245,11 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     poll(started);
   }, []);
 
-  const startSolve = useCallback(async (now: PartSetup): Promise<PartSolve> => {
+  const startSolve = useCallback(async (now: PartSetup, meshStudy = false, sweep?: PartSweep): Promise<PartSolve> => {
     const { file: held, read: part } = live.current;
     if (!held || !part) throw new StudioError("Bring the part's STEP file first.");
     const n = opened.current;
-    const started = await startPartSolve(apiBaseUrl, held, part.map, now);
+    const started = await startPartSolve(apiBaseUrl, held, part.map, now, undefined, meshStudy, sweep);
     if (n !== opened.current) return started;
     setSolve(started);
     setSolvedSetup(JSON.stringify(now));

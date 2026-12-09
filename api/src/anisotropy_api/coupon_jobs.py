@@ -713,7 +713,7 @@ class CouponJobs:
         return self._start_tool(actor, inputs, user_email, None)
 
     def start_part_solve(self, actor: str, inputs: dict, step: bytes, part_map: dict, setup: dict, element_size_mm: float | None = None,
-                         user_email: str | None = None, mesh_study: bool = False) -> Job:
+                         user_email: str | None = None, mesh_study: bool = False, sweep: dict | None = None) -> Job:
         """Start a part's solve (ADR-0170): `inputs` hold the kind and the receipt the run record keeps, never the file or what it
         solves; `step` is the STEP file, `part_map` and `setup` what the API's check found ready, `element_size_mm` the size asked for
         (None: the solve's own), `mesh_study` whether to solve it on three meshes and answer with the study (ADR-0189). A job as a wing's
@@ -726,6 +726,8 @@ class CouponJobs:
             request["element_size_mm"] = element_size_mm
         if mesh_study:
             request["mesh_study"] = True
+        if sweep is not None:  # the part solved once for each value listed (ADR-0171 amendment 7)
+            request["sweep"] = sweep
         files = {PART_REQUEST: json.dumps(request, ensure_ascii=False, allow_nan=False).encode("utf-8"), PART_STEP: step}
         return self._start_tool(actor, inputs, user_email, None, files)
 

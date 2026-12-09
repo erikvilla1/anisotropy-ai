@@ -52,9 +52,11 @@ MOST_MESHES = 6  # the most meshes the study solves below the ceiling, 64 to 486
 
 
 def applies(solved: Solved) -> bool:
-    """Whether the study refines this solve: a part with a hole solved by our shell or as one layer in its plane (CPS8R, `REFINED`),
+    """Whether the study refines this solve: a static answer (a part's natural frequencies, buckling and plies followed to failure keep
+    their one mesh, ADR-0202 and ADR-0205) of a part with a hole solved by our shell or as one layer in its plane (CPS8R, `REFINED`),
     whose walls with a hole have a strength ratio."""
-    return solved.answer["mesh"]["element"] in REFINED and bool(solved.model.holes) and lowest(solved) is not None
+    return (solved.setup.analysis == "static" and solved.answer["mesh"]["element"] in REFINED and bool(solved.model.holes)
+            and lowest(solved) is not None)
 
 
 def holed_walls(solved: Solved) -> list[str]:

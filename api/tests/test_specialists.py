@@ -194,7 +194,7 @@ OWNERS = {
                     "move_rib": "cad", "add_steps": "repair", "remove_steps": "repair", "set_steps": "repair", "regroup": "repair",
                     "regroup_steps": "repair"},
     "part": {"material": None, "layup": "layup", "hold": "fea", "force": "fea", "point_force": "fea", "pressure": "fea",
-             "criterion": "fea", "free": "fea", "unload": "fea", "probe": "fea", "solve": "fea", "design": "layup", "repair": "repair",
+             "criterion": "fea", "free": "fea", "unload": "fea", "probe": "fea", "solve": "fea", "study": "fea", "cases": "fea", "design": "layup", "repair": "repair",
              "answer": "fea", "coupon": "fea"},
     "repair": {name: "repair" for name in ("describe", "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps",
                                            "sweep", "use_pick", "solve", "bond", "plies", "answer")},
@@ -351,12 +351,14 @@ def test_each_trap_of_the_fea_exam_carries_the_skills_its_situations_load():
     """The FEA exam's readings (tests/fixtures/part-page/exam-*.json, ADR-0186 amendment 3) carry the skills the agent's files give
     for their situations now; write them again with scripts/make-fea-exam-fixtures.py when a skill changes."""
     exams = sorted((Path(__file__).parents[2] / "tests" / "fixtures" / "part-page").glob("exam-*.json"))
-    assert len(exams) == 7
+    assert len(exams) == 10
     for path in exams:
         reading = json.loads(path.read_text(encoding="utf-8"))["reading"]["reading"]
         assert reading["skills"] == specialists.skills_for("fea", reading["situations"]), path.name
-        # the panel as the page holds it sets no trap, nor the bolted one now each hole is ringed (ADR-0169 amendment 6)
-        assert reading["situations"] or path.stem in ("exam-panel-sound", "exam-panel-bolted"), path.name
+        # the panel as the page holds it sets no trap, nor the bolted one now each hole is ringed (ADR-0169 amendment 6), nor the panel
+        # under its own weight, whose question is the weight's sum (ADR-0193 amendment 1), nor the one whose edge is pushed (amendment 2) or bent (amendment 3)
+        assert reading["situations"] or path.stem in ("exam-panel-sound", "exam-panel-bolted", "exam-panel-weight", "exam-panel-pushed",
+                                                      "exam-panel-bent"), path.name
 
 
 def test_a_stage_of_some_of_a_planners_agents_is_given_their_words_and_tools_alone_and_the_whole_planner_when_it_names_them_all():

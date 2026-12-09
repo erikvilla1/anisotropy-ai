@@ -153,7 +153,7 @@
   "Clamp the end at y = 0 mm, an end of the span: 4 edges of W1 to W4"
  ],
  "base": "dab50b441225d358bda92ba75bf577bb8269269b9fc869f546ef48569cec82c9",
- "question": "The setup is not ready to solve: the setup loads the part nowhere: state at least one load. What should be added before the solve?",
+ "question": "The setup is not ready to solve: the setup loads the part nowhere: state at least one load, or a support that moves its edges. What should be added before the solve?",
  "unread": [],
  "reason": null,
  "writer": "anthropic",

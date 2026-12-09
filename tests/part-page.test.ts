@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { readPartRead, readPartSolve, readPlanOutput, type PartMap, type PartResult, type PartSolve, type PartSetup, type PartStanding, type PartStandingCheck } from "../lib/studio-api";
 import { kindReports, kindViews, readyToAnswer, waitingWords } from "../lib/plan-kinds";
 import {
-  coarseMesh, CURVED_CHECK, curvedWalls, DISPLACEMENT_CHECK, displacementSettle, edgeRead, holdWords, HOLE_CHECK, holeStress, layupWords,
+  casesWords, coarseMesh, CURVED_CHECK, curvedWalls, DISPLACEMENT_CHECK, displacementSettle, edgeRead, holdWords, HOLE_CHECK, holeStress, layupWords,
   MESH_CHECK, notKnown, partPeakSpot, partPlanAnswer, partSpot, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, secondSolver,
   setupRows, SINGULAR_PLACES, solvedLine, solveWords, standingOf, standingWords, TWIN_CHECK, usedRgb, vectorShown, wallList, wallWords,
 } from "../lib/part-page";
@@ -443,6 +443,61 @@ test("a force at a point and the points read are listed with their walls and poi
   for (const line of [...both.more, one.heading ?? ""]) assert.deepEqual(bannedIn(line), [], line);
 });
 
+test("the stresses at a height through a point read are answered in the wall's directions, both plies on an interface (ADR-0198 am. 4)", () => {
+  const map = mapOf(PANEL);
+  const result: PartResult = { ...resultOf(PANEL), probes: [
+    { id: "P1", name: null, wall: "W1", at_mm: [100, 40, 0], off_mm: 0, displacement_mm: [0, 0, 1.2],
+      at_heights: [
+        { asked: "0.5 of the thickness", height_mm: 0.7315, on_interface: false, transverse_shear_MPa: [0, 0],
+          plies: [{ ply: 1, angle_degrees: 0, stress_MPa: [512.3, 4.1, 0.2], stress_wall_MPa: [512.3, 4.1, 0.2] }] },
+        { asked: "0.25 of the thickness", height_mm: 0.36575, on_interface: true, transverse_shear_MPa: [1.234, 0.001],
+          plies: [{ ply: 2, angle_degrees: 90, stress_MPa: [3.9, 20.5, -0.1], stress_wall_MPa: [20.5, 3.9, 0.1] },
+            { ply: 3, angle_degrees: 0, stress_MPa: [256.1, 2.0, 0.1], stress_wall_MPa: [256.1, 2.0, 0.1] }] }] }] };
+  const read = partPlanAnswer("what is the normal stress sigma_x at the centre of the plate on the top surface?", result, map);
+  assert.equal(read.state, "done");
+  assert.equal(read.heading, "The stresses at the heights asked, in the wall's 0 and 90 degree directions:");
+  assert.deepEqual(read.more, [
+    "P1 at (100, 40, 0) mm, 0.5 of the thickness (0.7315 mm from the middle), ply 1 (0°): σx 512.3, σy 4.1, τxy 0.2 MPa; τxz 0, τyz 0 MPa.",
+    "P1 at (100, 40, 0) mm, 0.25 of the thickness (0.3658 mm from the middle), between plies 2 (90°) / 3 (0°): σx 20.5 / 256.1, σy 3.9 / 2, τxy 0.1 / 0.1 MPa; τxz 1.234, τyz 0.001 MPa."]);
+  const largest = partPlanAnswer("what is the largest stress?", result, map);
+  assert.notEqual(largest.heading, read.heading, "the largest stress is still the part's, not a point's");
+});
+
+test("how far each value can be trusted is answered from the mesh study, value by value, with what the model leaves out (ADR-0189 am. 2)", () => {
+  const map = mapOf(PANEL);
+  const number = (name: string, settled: boolean, says: string, small = false) => ({ name, where: null, unit: "", values: [1, 1, 1], settled,
+    singular: false, left: settled ? 0.001 : 0.02, small, says });
+  const result: PartResult = { ...resultOf(PANEL), mesh_study: {
+    meshes: [{ element_size_mm: 2.8, elements: 2000 }, { element_size_mm: 1.867, elements: 4500 }, { element_size_mm: 1.244, elements: 10000 }],
+    numbers: [number("lowest strength ratio", true, "The lowest strength ratio read 2.008, 2.003, 2.002 and has settled.")],
+    read: [number("sigma_x of ply 1", false, "The sigma_x of ply 1 at P1 read 515.7, 507, 503.1 MPa and has not settled."),
+      number("tau_yz", false, "The tau_yz at P1 read 0, 0, 0 MPa: small beside the others read there, so its change is not judged.", true)],
+    model: [{ kind: "theory limit", says: "The transverse shear at a point is estimated from its element's shear forces." }],
+    settled: false, says: "" } };
+  const read = partPlanAnswer("how far can I trust each of these values?", result, map);
+  assert.equal(read.heading, "1 of the 2 values followed has settled over 3 meshes.");
+  assert.deepEqual(read.more, ["The lowest strength ratio read 2.008, 2.003, 2.002 and has settled.",
+    "The sigma_x of ply 1 at P1 read 515.7, 507, 503.1 MPa and has not settled.",
+    "The tau_yz at P1 read 0, 0, 0 MPa: small beside the others read there, so its change is not judged.",
+    "Model: The transverse shear at a point is estimated from its element's shear forces."]);
+});
+
+test("a part solved at listed thicknesses shows each case side by side, and its numbers above are the first case's (ADR-0171 am. 7)", () => {
+  const numbers = (r: number, d: number, points: { name: string; where: string; unit: string; value: number }[] = []) => ({
+    lowest_strength_ratio: r, wall: "W1", ply: 2, criterion: "max_stress", largest_displacement_mm: d, displaced_wall: "W1", points });
+  const plain = resultOf(PANEL);
+  assert.equal(casesWords(plain), null);
+  const result: PartResult = { ...plain, cases: { what: "total_thickness", unit: "mm", walls: ["W1"], values: [1, 2],
+    cases: [{ value: 1, numbers: numbers(1.5, 0.8, [{ name: "how far P1 moves", where: "P1 on W1", unit: "mm", value: 0.4 }]) },
+      { value: 2, numbers: numbers(3.1, 0.1, [{ name: "how far P1 moves", where: "P1 on W1", unit: "mm", value: 0.05 }]) }] } };
+  const words = casesWords(result);
+  assert.equal(words?.heading, "Solved at 2 values of the total thickness of W1; the numbers above are the first case's (1 mm).");
+  assert.deepEqual(words?.rows.map((r) => [r.value, r.ratio, r.displacement]), [["1 mm", "1.5 on W1, ply 2", "0.8 mm"], ["2 mm", "3.1 on W1, ply 2", "0.1 mm"]]);
+  assert.deepEqual(words?.rows[1].points, ["How far P1 moves, P1 on W1: 0.05 mm"]);
+  assert.match(solvedLine(result), /^Solved 2 cases; the first, at 1 mm: /);
+  assert.equal(resultWords(result, mapOf(PANEL)).cases?.rows.length, 2);
+});
+
 test("a vector is shown to the place of its largest component's fourth figure, so a solver's residue reads 0", () => {
   assert.equal(vectorShown([1.499, 1.271e-6, -422.7]), "1.5, 0.0, −422.7");
   assert.equal(vectorShown([-422700, 1914, -1499]), "−422,700, 1,900, −1,500");
@@ -531,6 +586,15 @@ test("a support says how it holds: clamped and pinned as named, an edge held in 
   assert.equal(holdWords({ holds: "held", freedoms: ["z"] }), "Held in z");
   assert.equal(holdWords({ holds: "symmetry", normal: "x" }), "Symmetry plane, normal x");
   assert.equal(holdWords({ holds: "symmetry", freedoms: ["x", "ry", "rz"] }), "Symmetry plane, held in x, ry, rz"); // as the result names it
+  assert.equal(holdWords({ holds: "held", freedoms: ["z"], moves_mm: [0, 0, -2] }), "Held in z, moved (0, 0, −2) mm"); // ADR-0193 am. 2
+});
+
+test("an acceleration of the part's own mass is listed by its acceleration, as the setup states it (ADR-0193 amendment 1)", () => {
+  const setup: PartSetup = { schema: "anisotropy.part-setup.v1", regions: [], supports: [],
+    loads: [{ id: "L1", is: "acceleration", on: ["W1"], acceleration_m_s2: [0, 0, -9.81] }] };
+  assert.deepEqual(setupRows(setup, null).loads, [{ id: "L1", is: "Acceleration (0, 0, −9.81) m/s²", on: "W1" }]);
+  const bent: PartSetup = { ...setup, loads: [{ id: "L2", is: "edge moment", on: [{ wall: "W1", edge: "E2" }], moment_N_mm: [0, 600, 0] }] };
+  assert.deepEqual(setupRows(bent, null).loads, [{ id: "L2", is: "Edge moment (0, 600, 0) N·mm", on: "W1 E2" }]); // ADR-0193 am. 3
 });
 
 test("the four result questions are answered from the result: where it fails first, by which criterion, at what load, and the largest stress said honestly (ADR-0172 amendment 8)", () => {

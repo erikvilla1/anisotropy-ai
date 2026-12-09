@@ -67,12 +67,14 @@
     },
     {
      "where": "loads",
-     "says": "The setup loads the part nowhere: state at least one load"
+     "says": "The setup loads the part nowhere: state at least one load, or a support that moves its edges"
     }
    ],
    "notes": [],
    "criterion": "max_stress",
    "criterion_stated": false,
+   "elements": "shell",
+   "analysis": "static",
    "regions": [],
    "walls": [
     {
