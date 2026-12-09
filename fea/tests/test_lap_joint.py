@@ -1,4 +1,4 @@
-"""A bonded single-lap joint solved in CalculiX (ADR-0194, theory Section 21): the mesh ties every adhesive node to a face node, the
+"""A bonded single-lap joint solved in CalculiX (ADR-0194, theory Section 23): the mesh ties every adhesive node to a face node, the
 deck holds what the joint states, a joint that cannot be built is refused, and, solved, the tied shells give what the same joint
 meshed in bricks throughout gives, the held end and the bond carry the load, and under a ten-thousandth of its load a followed
 solve is the linear one."""
@@ -230,3 +230,46 @@ def test_under_a_ten_thousandth_of_its_load_a_followed_solve_is_the_linear_one(t
     assert abs(full.loaded_end[-1][2]) < abs(stiff.loaded_end[-1][2])  # the joint turns toward the load's line: less bending than linear says
     assert full.peak("peel")[0] < stiff.peak("peel")[0]
     assert math.isclose(full.load_fractions[-1], 1.0) and len(full.load_fractions) > 1
+
+
+@needs_ccx
+def test_the_command_solves_a_table_and_writes_the_answer_in_millimetres_and_megapascals(tmp_path, capsys):
+    import json
+
+    from anisotropy_fea.lap_joint import main
+
+    (tmp_path / "joint.toml").write_text('''units = "mm-MPa"
+width = 10
+overlap = 20
+load_per_width = 50
+element_size = 2
+held = "clamped"
+loaded = "free"
+[lower]
+length = 50
+modulus = 70000
+poisson = 0.33
+thickness = 2
+[upper]
+length = 50
+modulus = 70000
+poisson = 0.33
+thickness = 2
+[adhesive]
+modulus = 3000
+poisson = 0.35
+thickness = 0.3
+''')
+    assert main([str(tmp_path / "joint.toml"), str(tmp_path / "out")]) == 0
+    report = json.loads((tmp_path / "out" / "lap-joint.json").read_text())
+    direct = solve_joint(metal_joint(), tmp_path / "direct")
+    assert report["load"] == pytest.approx(500.0) and report["units"]["stress"] == "MPa"
+    assert report["loaded_end"][-1]["displacement"][2] == pytest.approx(direct.loaded_end[-1][2] * 1e3, rel=1e-6)
+    middle = report["along_the_bond"]["middle"]
+    value, x = direct.peak("shear")
+    assert middle["largest"]["shear"] == {"value": pytest.approx(value / 1e6, rel=1e-6), "x": pytest.approx(x * 1e3)}
+    assert len(middle["x"]) == len(middle["peel"]) == len(middle["shear_bond"])
+    assert "Loaded end moves" in capsys.readouterr().out
+    (tmp_path / "bad.toml").write_text('units = "mm-MPa"\nwidth = 10\n')
+    assert main([str(tmp_path / "bad.toml"), str(tmp_path / "bad")]) == 2
+    assert "is missing" in capsys.readouterr().out

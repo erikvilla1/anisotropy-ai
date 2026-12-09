@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { projectTitle } from "@/lib/project-store";
+import { isUuid, projectTitle, uploadOf } from "@/lib/project-store";
 import { CouponChat, CouponSpec } from "@/components/studio/coupon-chat";
 import { CouponStudio } from "@/components/studio/coupon-studio";
 import { ImportedStage } from "@/components/studio/imported-stage";
@@ -19,9 +19,11 @@ import { ImportRail } from "./import-rail";
 import { PastRail } from "./past-rail";
 import { TensionScreen } from "./tension-screen";
 import { CanvasShell, type Stage } from "./canvas-shell";
-import { isActive } from "@/lib/studio-api";
+import { isActive, putProject } from "@/lib/studio-api";
 import { shownResults } from "@/components/studio/use-coupon-run";
 import { MODEL_TREE } from "@/lib/model-tree";
+import { ReportsProvider } from "./report-row";
+import { ReportView } from "./report-view";
 
 /** The FEA section (ADR-0062, ADR-0124) in layout D (ADR-0134): the model tree in a flyout from an icon rail on the left, the sketch, the
  * model and the results across the window with a results card under them, the assistant full height on the right, all on the one project
@@ -53,8 +55,11 @@ function FeaColumns({ apiBaseUrl, onSwitch }: { apiBaseUrl: string; onSwitch: (t
   useEffect(() => setMounted(true), []);
   const blank = project.analysis === "none" && !imported.open && !past.open; // nothing set up yet (ADR-0124)
   if (!mounted) return null;
-  // the tension screen (ADR-0090) leaves the test, the size and the pull to the software: the strip shows what it chose once checked
+  // the tension screen (ADR-0090) leaves the test, the size and the pull to the software: the strip shows what it chose once checked;
+  // a coupon's or a plate's report (ADR-0192 amendment 2) is written of the model as it stands, so the project goes to the server first
   return (
+    <ReportsProvider apiBaseUrl={apiBaseUrl} project={isUuid(project.id) ? project.id : null} offered={!blank && !imported.open && !past.open && allTests && !isTow(form)}
+      keep={() => putProject(apiBaseUrl, project.id, uploadOf(project))}>
     <CanvasShell
       // a run's results close the tree once, so the model has the room (ADR-0111 amendment 3); an imported model or a past run does not
       results={Boolean(run.fields) && !imported.open && !past.open}
@@ -72,7 +77,9 @@ function FeaColumns({ apiBaseUrl, onSwitch }: { apiBaseUrl: string; onSwitch: (t
         : isTow(form) && allTests ? <TowStage /> : allTests ? <><CouponSpec form={form} /><CouponStudio apiBaseUrl={apiBaseUrl} /></>
         : <CouponStudio apiBaseUrl={apiBaseUrl} />}
       assistant={blank ? <FeaStartChat /> : <CouponChat apiBaseUrl={apiBaseUrl} onSwitch={switchTo} />}
+      report={<ReportView />}
     />
+    </ReportsProvider>
   );
 }
 

@@ -60,6 +60,21 @@ test("the drawing is the shape's own sizes: the panel, the steps' radii and plie
   assert.equal(repairSketch(preview("strip").shape)?.strip, true);
 });
 
+test("a flush repair made a strip reads as one cut straight across the panel, drawn as bands, its panel as narrow as the user likes", () => {
+  // ADR-0131 amendment 4: the same steps, each side of a cut straight across the panel's whole width
+  const strip = preview("flush-strip");
+  assert.deepEqual(strip.done, ["Outline: round → strip cut straight across the panel's width"]);
+  assert.equal(repairWords(strip.shape!), "Flush: 4 steps of 12.5 mm each side of a 25 mm cut straight across the panel, 4 plies deep; 125 mm along the load with the cover plies; in a 300 × 200 mm panel.");
+  const sketch = repairSketch(strip.shape)!;
+  assert.equal(sketch.strip, true);
+  assert.equal(repairHandles(strip.shape!, sketch, 1).find((h) => h.key === "panel_width")?.min, 1); // a strip's width is the panel's
+  const ask = routeRepairCadAsk("make it a strip across the panel", flush, { pending: false });
+  assert.equal(ask.route, "repair-cad-change");
+  assert.deepEqual("changes" in ask ? ask.changes : null, [{ action: "feature", feature: "strip", on: true }]);
+  assert.deepEqual(routeRepairCadAsk("make it a strip across the panel", strip.shape, { pending: false }),
+    { route: "repair-cad-refused", reason: "The repair is a strip across the panel already." });
+});
+
 test("a value typed in the tree is sent as the number written, with its unit if one was; a count as set_steps or regroup", () => {
   const length = sizeOf(flush, "panel_length")!, steps = countOf(flush, "steps")!, plies = countOf(flush, "plies_per_step")!;
   assert.deepEqual(typedChange(length, "400"), { change: { action: "set", size: "panel_length", value: 400 } });

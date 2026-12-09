@@ -1,0 +1,716 @@
+[
+ {
+  "name": "describe_coupon_form",
+  "description": "The rows a coupon setup is made of: each row's key, what it means, whether it is required, its choices and its default; which\ntests this API offers; and an example. Read it once before check_setup or solve_coupon.",
+  "input_schema": {
+   "type": "object",
+   "properties": {},
+   "title": "describe_coupon_formArguments"
+  },
+  "annotations": {
+   "read_only_hint": true,
+   "open_world_hint": false
+  }
+ },
+ {
+  "name": "check_setup",
+  "description": "Judge a coupon setup without solving it: item by item (units, geometry, material, laminate, constraints, load, mesh), as the\nfull run would judge it, with the rows to change where an item fails.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "values": {
+     "additionalProperties": true,
+     "description": "The setup: the coupon form's rows by key (describe_coupon_form), e.g. {\"test\": \"unnotched tension\", \"angles\": [45, 0, -45, 90], \"symmetric\": \"yes\", ...}",
+     "title": "Values",
+     "type": "object"
+    }
+   },
+   "required": [
+    "values"
+   ],
+   "title": "check_setupArguments"
+  },
+  "annotations": {
+   "read_only_hint": false,
+   "destructive_hint": false,
+   "idempotent_hint": true,
+   "open_world_hint": false
+  }
+ },
+ {
+  "name": "read_plate",
+  "description": "Read a plate as the workspace reads it: its units and size, every region it can be held and loaded on with where it lies and\nwhether it is an end (across the width, where a pull along the plate acts) or a side (along the length), and what is held and\nloaded, one line each. The rows as written: nothing is computed.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "setup": {
+     "additionalProperties": true,
+     "description": "The model as the workspace keeps it: {\"form\": the coupon form's rows by key, each as text, with \"test\": \"plate\" (\"length\": \"250\", \"ply_1\": \"45\", ...), \"plate\": {\"supports\": [...], \"loads\": [...], \"regions\": [...]}}; a new plate's lists are empty, and a setup_after from preview_plate_change is passed back as it came",
+     "title": "Setup",
+     "type": "object"
+    }
+   },
+   "required": [
+    "setup"
+   ],
+   "title": "read_plateArguments"
+  },
+  "annotations": {
+   "read_only_hint": true,
+   "open_world_hint": false
+  }
+ },
+ {
+  "name": "preview_plate_change",
+  "description": "Preview changes to a plate's supports, loads or rows, never applied: every change is made on a copy, or none, with the reason\nfor each refused one. Returns the lines of what changed, the setup after, and its values for check_setup and solve_coupon.",
+  "input_schema": {
+   "type": "object",
+   "$defs": {
+    "PlateChange": {
+     "additionalProperties": false,
+     "description": "One change to a plate (ADR-0143), as the API's tools take it.",
+     "properties": {
+      "action": {
+       "description": "hold: the region holds dofs, in place of its hold. move: the region moved along dof 1-3 or turned about dof 4-6 by value. force: value, the total over the region, along dof 1-3 signed, or with sense tension or compression on a straight edge. pressure: value on an area, positive pressing down, uniform or with distribution sine. free: the region's holds removed. unload: its loads removed. row: the form's row key set to value",
+       "enum": [
+        "hold",
+        "move",
+        "force",
+        "pressure",
+        "free",
+        "unload",
+        "row"
+       ],
+       "title": "Action",
+       "type": "string"
+      },
+      "region": {
+       "anyOf": [
+        {
+         "maxLength": 80,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "A region read_plate names: Edge-Bottom, Edge-Top, Edge-Left, Edge-Right, Face, ...",
+       "title": "Region"
+      },
+      "dofs": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "integer"
+         },
+         "maxItems": 6,
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "For hold: the directions held, each once: 1 to 3 along x, y, z; 4 to 6 about them",
+       "title": "Dofs"
+      },
+      "dof": {
+       "anyOf": [
+        {
+         "maximum": 6,
+         "minimum": 1,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "For move (1-6) or a signed force (1-3): the direction",
+       "title": "Dof"
+      },
+      "sense": {
+       "anyOf": [
+        {
+         "enum": [
+          "tension",
+          "compression"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "For a force on a straight edge, instead of dof",
+       "title": "Sense"
+      },
+      "value": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "The value as the engineer wrote it; blank for a row clears it",
+       "title": "Value"
+      },
+      "unit": {
+       "anyOf": [
+        {
+         "maxLength": 20,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "The unit the engineer wrote (kN, MPa, mm, degrees, ...); leave out for the model's own. Never convert",
+       "title": "Unit"
+      },
+      "distribution": {
+       "anyOf": [
+        {
+         "enum": [
+          "uniform",
+          "sine"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "For pressure: sine when the engineer gives it as a sine over the area, the value at the area's middle falling as a double half-sine to nothing on its sides; leave out for a uniform pressure",
+       "title": "Distribution"
+      },
+      "key": {
+       "anyOf": [
+        {
+         "maxLength": 40,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "For row: the row's key, as describe_coupon_form names it",
+       "title": "Key"
+      }
+     },
+     "required": [
+      "action"
+     ],
+     "title": "PlateChange",
+     "type": "object"
+    }
+   },
+   "properties": {
+    "setup": {
+     "additionalProperties": true,
+     "description": "The model as the workspace keeps it: {\"form\": the coupon form's rows by key, each as text, with \"test\": \"plate\" (\"length\": \"250\", \"ply_1\": \"45\", ...), \"plate\": {\"supports\": [...], \"loads\": [...], \"regions\": [...]}}; a new plate's lists are empty, and a setup_after from preview_plate_change is passed back as it came",
+     "title": "Setup",
+     "type": "object"
+    },
+    "changes": {
+     "description": "The changes, made in order",
+     "items": {
+      "$ref": "#/$defs/PlateChange"
+     },
+     "maxItems": 24,
+     "minItems": 1,
+     "title": "Changes",
+     "type": "array"
+    }
+   },
+   "required": [
+    "setup",
+    "changes"
+   ],
+   "title": "preview_plate_changeArguments"
+  },
+  "annotations": {
+   "read_only_hint": true,
+   "open_world_hint": false
+  }
+ },
+ {
+  "name": "read_shape",
+  "description": "Read a coupon's or a plate's shape as CAD makes it: each size with the names it is asked by, its unit and its value, or the size\nthe standard or the software chose for a blank one with its reason; the features it may have and which it has; the zones its plies\nfill; the standard's own coupon sizes; and what the analysis's setup check says about the shape. Nothing is computed or kept.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "setup": {
+     "additionalProperties": true,
+     "description": "The model as the workspace keeps it: {\"form\": the coupon form's rows by key, each as text (\"length\": \"250\", \"ply_1\": \"0\", ..., one row a ply; a blank size is left to the standard and the software), \"plate\": {\"supports\": [...], \"loads\": [...], \"regions\": [...]}}; a coupon's lists are empty, and a setup_after from preview_shape_change is passed back as it came",
+     "title": "Setup",
+     "type": "object"
+    }
+   },
+   "required": [
+    "setup"
+   ],
+   "title": "read_shapeArguments"
+  },
+  "annotations": {
+   "read_only_hint": false,
+   "destructive_hint": false,
+   "idempotent_hint": true,
+   "open_world_hint": false
+  }
+ },
+ {
+  "name": "preview_shape_change",
+  "description": "Preview changes to a coupon's or a plate's shape, never applied: a size set, scaled or added to (the analysis works the new size\nout), or a feature turned on or off, every change made on a copy or none, with the reason for each refused one. Returns the lines\nof what changed, what the setup check says about the shape after (judged), the shape after, and the setup after.",
+  "input_schema": {
+   "type": "object",
+   "$defs": {
+    "ShapeChange": {
+     "additionalProperties": false,
+     "description": "One change to a coupon's or a plate's shape (ADR-0148), as the API's shape tools take it.",
+     "properties": {
+      "action": {
+       "description": "set: the size set to value. scale: the size times factor. add: value, signed, added to the size. feature: the feature turned on (with sizes) or off",
+       "enum": [
+        "set",
+        "scale",
+        "add",
+        "feature"
+       ],
+       "title": "Action",
+       "type": "string"
+      },
+      "size": {
+       "anyOf": [
+        {
+         "maxLength": 40,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "For set, scale and add: a size's key as read_shape names it (length, width, tab_length, ...)",
+       "title": "Size"
+      },
+      "value": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "For set: the new size; for add: the amount, negative to take away. As the engineer wrote it",
+       "title": "Value"
+      },
+      "unit": {
+       "anyOf": [
+        {
+         "maxLength": 20,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "The unit the engineer wrote (mm, in, m, ...); leave out for the model's own. Never convert",
+       "title": "Unit"
+      },
+      "factor": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "For scale: the factor above 0 other than 1 (1.2 for 20 % larger, 0.5 for half)",
+       "title": "Factor"
+      },
+      "feature": {
+       "anyOf": [
+        {
+         "enum": [
+          "tabs",
+          "hole",
+          "dog_bone"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "For feature: the feature read_shape lists",
+       "title": "Feature"
+      },
+      "on": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "For feature: true to turn it on, false to turn it off",
+       "title": "On"
+      },
+      "sizes": {
+       "anyOf": [
+        {
+         "additionalProperties": {
+          "anyOf": [
+           {
+            "type": "number"
+           },
+           {
+            "type": "string"
+           }
+          ]
+         },
+         "maxProperties": 8,
+         "type": "object"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "For feature on: each size the feature needs (read_shape's `needs`), by key, as the engineer stated it; none is chosen for them",
+       "title": "Sizes"
+      }
+     },
+     "required": [
+      "action"
+     ],
+     "title": "ShapeChange",
+     "type": "object"
+    }
+   },
+   "properties": {
+    "setup": {
+     "additionalProperties": true,
+     "description": "The model as the workspace keeps it: {\"form\": the coupon form's rows by key, each as text (\"length\": \"250\", \"ply_1\": \"0\", ..., one row a ply; a blank size is left to the standard and the software), \"plate\": {\"supports\": [...], \"loads\": [...], \"regions\": [...]}}; a coupon's lists are empty, and a setup_after from preview_shape_change is passed back as it came",
+     "title": "Setup",
+     "type": "object"
+    },
+    "changes": {
+     "description": "The changes, made in order",
+     "items": {
+      "$ref": "#/$defs/ShapeChange"
+     },
+     "maxItems": 24,
+     "minItems": 1,
+     "title": "Changes",
+     "type": "array"
+    }
+   },
+   "required": [
+    "setup",
+    "changes"
+   ],
+   "title": "preview_shape_changeArguments"
+  },
+  "annotations": {
+   "read_only_hint": false,
+   "destructive_hint": false,
+   "idempotent_hint": true,
+   "open_world_hint": false
+  }
+ },
+ {
+  "name": "solve_coupon",
+  "description": "Check a coupon setup and, when nothing blocks, solve it as a preview. Returns the answer (which ply fails first, by which\ncriterion, where, and at what multiple of the applied loading), the setup as it was read, the package's own sentences, and a\nresult_id to ask further questions with. A preview: no mesh study, no check by a second solver, no report.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "values": {
+     "additionalProperties": true,
+     "description": "The setup: the coupon form's rows by key (describe_coupon_form)",
+     "title": "Values",
+     "type": "object"
+    }
+   },
+   "required": [
+    "values"
+   ],
+   "title": "solve_couponArguments"
+  },
+  "annotations": {
+   "read_only_hint": false,
+   "destructive_hint": false,
+   "idempotent_hint": true,
+   "open_world_hint": false
+  }
+ },
+ {
+  "name": "result_values",
+  "description": "The stresses and strains of one element, ply by ply, in each ply's fibre axes, as the solve stored them, with what each failure\ncriterion says of that ply there. S11, S22, S12: stress along the fibres, across them, and in-plane shear. E11, E22, E12: the strains.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "result_id": {
+     "description": "The result_id solve_coupon returned",
+     "title": "Result Id",
+     "type": "string"
+    },
+    "element": {
+     "description": "The element's number as the model labels it, e.g. 183",
+     "title": "Element",
+     "type": "integer"
+    },
+    "plies": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "integer"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "Plies counted from the bottom face, starting at 1; leave out for every ply",
+     "title": "Plies"
+    },
+    "quantities": {
+     "anyOf": [
+      {
+       "items": {
+        "enum": [
+         "S11",
+         "S22",
+         "S12",
+         "Mises",
+         "Tresca",
+         "Max. Principal",
+         "Mid. Principal",
+         "Min. Principal",
+         "Pressure",
+         "E11",
+         "E22",
+         "E12",
+         "S13",
+         "S23"
+        ],
+        "type": "string"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "Leave out for every quantity",
+     "title": "Quantities"
+    }
+   },
+   "required": [
+    "result_id",
+    "element"
+   ],
+   "title": "result_valuesArguments"
+  },
+  "annotations": {
+   "read_only_hint": true,
+   "open_world_hint": false
+  }
+ },
+ {
+  "name": "result_extreme",
+  "description": "Where a stress or a strain is largest: the value, its ply and element, the plies tied at that value, and each ply's own extreme.\nA stored value is picked out; nothing is averaged or derived.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "result_id": {
+     "description": "The result_id solve_coupon returned",
+     "title": "Result Id",
+     "type": "string"
+    },
+    "quantities": {
+     "description": "The quantities to find the extreme of",
+     "items": {
+      "enum": [
+       "S11",
+       "S22",
+       "S12",
+       "Mises",
+       "Tresca",
+       "Max. Principal",
+       "Mid. Principal",
+       "Min. Principal",
+       "Pressure",
+       "E11",
+       "E22",
+       "E12",
+       "S13",
+       "S23"
+      ],
+      "type": "string"
+     },
+     "minItems": 1,
+     "title": "Quantities",
+     "type": "array"
+    },
+    "sense": {
+     "default": "magnitude",
+     "description": "largest: with its sign, the most tensile; smallest: the most compressive; magnitude: the largest absolute value. Shear, Mises and Tresca are always read by magnitude.",
+     "enum": [
+      "largest",
+      "smallest",
+      "magnitude"
+     ],
+     "title": "Sense",
+     "type": "string"
+    },
+    "region": {
+     "default": "default",
+     "description": "default (the gauge section where the coupon has one, else the whole model), gauge, whole, or a region's name from can_be_asked.regions",
+     "title": "Region",
+     "type": "string"
+    },
+    "plies": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "integer"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "Plies counted from the bottom face, starting at 1; leave out for every ply",
+     "title": "Plies"
+    }
+   },
+   "required": [
+    "result_id",
+    "quantities"
+   ],
+   "title": "result_extremeArguments"
+  },
+  "annotations": {
+   "read_only_hint": true,
+   "open_world_hint": false
+  }
+ },
+ {
+  "name": "explain_result",
+  "description": "What to answer a question of why from: the result's fact sheet (the numbers the engine computed), the package's own sentences,\nand the sections of Anisotropy's theory pages the question's words find, with their text. Answer only from these, and name the section.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "result_id": {
+     "description": "The result_id solve_coupon returned",
+     "title": "Result Id",
+     "type": "string"
+    },
+    "question": {
+     "description": "The engineer's question of why, in their words",
+     "maxLength": 2000,
+     "minLength": 1,
+     "title": "Question",
+     "type": "string"
+    }
+   },
+   "required": [
+    "result_id",
+    "question"
+   ],
+   "title": "explain_resultArguments"
+  },
+  "annotations": {
+   "read_only_hint": false,
+   "destructive_hint": false,
+   "idempotent_hint": true,
+   "open_world_hint": false
+  }
+ },
+ {
+  "name": "show_working",
+  "description": "The working behind the first ply to fail: each step's formula, the same formula with the result's numbers put in, and the value\nit gives, written by the fea package (LaTeX). Show the formulas as written; do not redo the arithmetic. With `step`, that one step\nof the criterion named, or of the criterion that fails first.",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "result_id": {
+     "description": "The result_id solve_coupon returned",
+     "title": "Result Id",
+     "type": "string"
+    },
+    "criterion": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "max_stress or tsai_hill; leave out for every criterion that has its working",
+     "title": "Criterion"
+    },
+    "step": {
+     "anyOf": [
+      {
+       "enum": [
+        "strain",
+        "stress",
+        "criterion",
+        "loading"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "One step alone, when the engineer names one quantity: strain (the ply's strain in its fibre axes), stress (the ply's stress from its strain), criterion (the failure index) or loading (the load at first ply failure); leave out for the whole working",
+     "title": "Step"
+    }
+   },
+   "required": [
+    "result_id"
+   ],
+   "title": "show_workingArguments"
+  },
+  "annotations": {
+   "read_only_hint": true,
+   "open_world_hint": false
+  }
+ }
+]

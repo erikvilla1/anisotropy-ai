@@ -103,14 +103,37 @@ def fact_sheet(summary: dict[str, Any], coupon: dict[str, Any], units: str, labe
         facts.update({"hole_settled": bool(study["settled"]), "hole_left": None if study["left"] is None else printed(100.0 * float(study["left"])),
                       "hole_meshes": int(study["meshes"]), "hole_first_nodes": int(study["first"]["nodes"]), "hole_nodes": int(study["rows"]["nodes"]),
                       "hole_series": [printed(float(entry["factor"])) for entry in study["series"]], "hole_on": study.get("on", "factor")})
+        ring = study.get("ring")
+        if ring and ring.get("checks"):  # the ring checked on the settled rows (amendment 15)
+            facts.update({"hole_ring_built": printed(float(ring["built"])), "hole_ring": printed(float(ring["used"])),
+                          "hole_ring_checked": None if ring.get("checked") is None else printed(float(ring["checked"])),
+                          "hole_ring_moved": None if ring.get("moved") is None else printed(100.0 * abs(float(ring["moved"]))),
+                          "hole_ring_held": ring.get("held")})
     elif peak:  # a quick solve: the laminate's peak beside the hole against the largest its rows are measured for (ADR-0030 amendment 12)
         facts.update({"hole_peak": printed(float(peak["peak"])), "hole_peak_measured": printed(float(peak["measured_to"])),
                       "hole_peak_beyond": bool(peak["beyond"])})
     if summary.get("hole_edge"):  # the peak stress at the hole, read at its edge (ADR-0030 amendment 14)
         facts["hole_edge"] = printed(float(summary["hole_edge"]["value"]))
-    from .fields import hole_not_known  # noqa: E402  (fields imports this module's printing through working.py)
+    bend = summary.get("bend_study")
+    if bend:  # a bending coupon's mesh refined until its answer and its bend settled, or the finest the limit allows (ADR-0030 amendment 16)
+        facts.update({"bend_settled": bool(bend["settled"]), "bend_left": None if bend["left"] is None else printed(100.0 * float(bend["left"])),
+                      "bend_meshes": int(bend["meshes"]), "bend_first_elements": int(bend["first"]["elements"]),
+                      "bend_elements": int(bend["mesh"]["elements"]), "bend_series": [printed(float(entry["factor"])) for entry in bend["series"]],
+                      "bend_on": bend["on"], "bend_of": bend["bend"]})
+    plate = summary.get("plate_study")
+    if plate:  # a plate's mesh refined until its answer and its largest deflection settled, or the finest the limit allows (amendment 17)
+        each = plate.get("left_each") or {}
+        facts.update({"plate_settled": bool(plate["settled"]), "plate_left": None if plate["left"] is None else printed(100.0 * float(plate["left"])),
+                      "plate_deflection_left": None if each.get("deflection") is None else printed(100.0 * float(each["deflection"])),
+                      "plate_meshes": int(plate["meshes"]), "plate_first_elements": int(plate["first"]["elements"]),
+                      "plate_elements": int(plate["mesh"]["elements"]), "plate_series": [printed(float(entry["factor"])) for entry in plate["series"]],
+                      "plate_on": plate["on"], "plate_corner": bool(plate.get("corner")),
+                      "plate_where": [printed(float(v)) for v in plate["where"]] if plate.get("where") else None})
+    from .fields import bend_not_known, hole_not_known, plate_not_known  # noqa: E402  (fields imports this module's printing through working.py)
 
     facts["hole_not_known"] = hole_not_known(summary)
+    facts["bend_not_known"] = bend_not_known(summary)
+    facts["plate_not_known"] = plate_not_known(summary)
     verdict = summary.get("verdict")
     gauge = bool(verdict and verdict["basis"] == "gauge")
     table = summary.get("fpf_gauge", {}) if gauge else summary["fpf"]
@@ -187,6 +210,12 @@ def fact_sheet(summary: dict[str, Any], coupon: dict[str, Any], units: str, labe
             face = flexure[side]
             facts.update({f"flex_{side}_ply": int(face["ply"]), f"flex_{side}_angle": printed(float(face["angle"])),
                           **{f"flex_{side}_{name}": printed(float(face[name])) for name in ("S11", "S22", "S12")}})
+        for name, pick in (("S11", "tension"), ("S11", "compression")):  # the largest stress along the fibres on the nose's line (ADR-0085 am. 3)
+            e = ((flexure.get("nose_line") or {}).get(name) or {}).get(pick)
+            if e:
+                key = f"flex_line_{name}_{pick}"
+                facts.update({key: printed(float(e["value"])), f"{key}_ply": int(e["ply"]), f"{key}_angle": printed(float(e["angle"])),
+                              f"{key}_face": e["face"], f"{key}_x": printed(float(e["xy"][0])), f"{key}_y": printed(float(e["xy"][1]))})
         shear = flexure.get("shear")
         if shear:  # the shear between the plies halfway along each shear span: the largest, and each interface while they are few
             top = shear["largest"]
@@ -261,13 +290,13 @@ def result_sentences(facts: dict[str, Any]) -> list[str]:
     if facts["isotropic"]:
         return ["The material is isotropic: its yield and failure are not modelled yet, so no failure is reported.", *context, *method_sentences(facts)]
     if not facts["criteria"]:
-        return ["No failure criterion was asked for, so first-ply failure is not reported.", *hole_sentences(facts), *context,
-                *method_sentences(facts)]
+        return ["No failure criterion was asked for, so first-ply failure is not reported.", *hole_sentences(facts), *bend_sentences(facts),
+                *plate_sentences(facts), *context, *method_sentences(facts)]
     out: list[str] = []
     ordered = sorted(facts["criteria"], key=lambda c: facts[f"{c}_factor"])
     L = facts["length_unit"]
     loads = "every applied load" if facts.get("every_load") else "the applied loading"
-    holds = "reads as holding" if facts.get("hole_not_known") else "holds"
+    holds = "reads as holding" if facts.get("hole_not_known") or facts.get("bend_not_known") or facts.get("plate_not_known") else "holds"
     for criterion in ordered:
         name = CRITERION.get(criterion, criterion)
         factor, ply, angle = facts[f"{criterion}_factor"], facts[f"{criterion}_ply"], facts[f"{criterion}_angle"]
@@ -306,10 +335,12 @@ def result_sentences(facts: dict[str, Any]) -> list[str]:
                     f"{where}, by {mode}, at {number(factor)} times {loads} ({at}failure index {number(facts[f'{criterion}_index'])}).")
         if facts[f"{criterion}_touches_grip"]:
             text += " That element touches a gripped tab, where the stress is not expected to settle as the mesh is refined: read it as first damage at the grip."
-        if facts.get(f"{criterion}_touches_held"):
+        if facts.get(f"{criterion}_touches_held") and "plate_settled" not in facts:  # a run that refined the plate's mesh says how it did instead
             text += " " + held_sentence(bool(facts.get(f"{criterion}_at_held_corner")), "That element")
         out.append(text)
     out.extend(hole_sentences(facts))
+    out.extend(bend_sentences(facts))
+    out.extend(plate_sentences(facts))
     if len(ordered) > 1:
         out.append(f"The earliest of the criteria is {CRITERION.get(ordered[0], ordered[0])}.")
     if "outside_criterion" in facts:
@@ -340,13 +371,20 @@ def hole_sentences(facts: dict[str, Any]) -> list[str]:
                 "factor can read high and whether the laminate holds is not known from this mesh; where a ply fails at the applied loading "
                 "it fails all the same."]
     meshes = f"{facts['hole_meshes']} meshes, from {facts['hole_first_nodes']} to {facts['hole_nodes']} nodes round the hole"
+    ring = ring_sentence(facts)
+    if ring and not facts["hole_settled"]:  # the rows settled, a wider ring did not let them (amendment 15)
+        what = "the peak stress at the hole" if facts.get("hole_on") == "peak" else "the answer"
+        unknown = ("it is not known from this mesh, and the stresses beside the hole read low." if facts.get("hole_on") == "peak" else
+                   "whether the laminate holds is not known from this mesh." if facts["hole_not_known"] else
+                   "a ply fails at the applied loading, and each finer mesh and the wider ring lowered the factor, so it fails all the same.")
+        return [f"The mesh round the hole was refined until {what} settled, {meshes}, but {ring}: {unknown}"]
     if facts.get("hole_on") == "peak":
         S = facts["stress_unit"]
         out = [f"The peak stress at the hole is {number(facts['hole_edge'])} {S}: the laminate's stress along the hole's edge, its plies' "
                "mean through the thickness."] if "hole_edge" in facts else []
         if facts["hole_settled"]:
             out.append(f"With no failure criterion, the mesh round the hole was refined until the peak stress at the hole settled: {meshes}, the "
-                       f"error left estimated at {number(facts['hole_left'])} %. It is a stress, not a strength.")
+                       f"error left estimated at {number(facts['hole_left'])} %" + (f"; {ring}" if ring else "") + ". It is a stress, not a strength.")
         else:
             out.append(f"With no failure criterion, the mesh round the hole was refined to the finest the element limit allows, {meshes}, and the "
                        f"peak stress at the hole did not settle (on the last meshes {', '.join(number(v) for v in facts['hole_series'])} {S}): "
@@ -354,11 +392,87 @@ def hole_sentences(facts: dict[str, Any]) -> list[str]:
         return out
     if facts["hole_settled"]:
         return [f"The mesh round the hole was refined until the answer settled: {meshes}, the error left estimated at "
-                f"{number(facts['hole_left'])} %."]
+                f"{number(facts['hole_left'])} %" + (f"; {ring}" if ring else "") + "."]
     return [f"The mesh round the hole was refined to the finest the element limit allows, {meshes}, and the answer did not settle "
             f"(the factor on the last meshes {', '.join(number(v) for v in facts['hole_series'])}): "
             + ("whether the laminate holds is not known from this mesh." if facts["hole_not_known"] else
                "a ply fails at the applied loading, and each finer mesh lowered the factor, so it fails all the same.")]
+
+
+def ring_sentence(facts: dict[str, Any]) -> str | None:
+    """How the ringed mesh round an open-hole coupon's hole was checked (ADR-0030 amendment 15), as a clause: widened and held, held as
+    built, moved past the mark, or not checked within the element limit. None where the study made no check of it."""
+    if "hole_ring_held" not in facts:
+        return None
+    built, used, checked, moved = facts["hole_ring_built"], facts["hole_ring"], facts["hole_ring_checked"], facts["hole_ring_moved"]
+    if facts["hole_ring_held"] is None:
+        return f"a refined ring round the hole of {number(checked)} radii, to check the one of {number(used)}, would pass the element limit"
+    if checked is None:
+        widened = f"its refined ring widened from {number(built)} to {number(used)} hole radii, " if built != used else ""
+        return f"{widened}the refined ring round the hole reaches the plate's sides, so no wider ring could check it"
+    if not facts["hole_ring_held"]:
+        return f"a refined ring round the hole of {number(checked)} radii, not {number(used)}, still moved it {number(moved)} %"
+    if built != used:
+        return (f"its refined ring widened from {number(built)} to {number(used)} hole radii, since a wider ring moved it, and one of "
+                f"{number(checked)} radii moved it {number(moved)} %")
+    return f"a refined ring round the hole of {number(checked)} radii, not {number(used)}, moved it {number(moved)} %"
+
+
+def bend_sentences(facts: dict[str, Any]) -> list[str]:
+    """What a bending coupon's result says of its run's study of the mesh (ADR-0030 amendment 16): that the mesh was refined until the
+    answer and the bend settled, with how many meshes and the error left, or that it did not settle within the element limit, with the
+    factor on the last meshes, and whether the laminate holds is then not known (a ply that fails with the factor falling at every finer
+    mesh fails all the same). With no criterion the answer settled is the largest sigma_1 on the loading nose's line. Empty for any other
+    coupon, and for a quick solve, which has no study."""
+    if "bend_settled" not in facts:
+        return []
+    bend = "the force the loading nose carries" if facts["bend_of"] == "force" else "the deflection under the loading nose"
+    meshes = f"{facts['bend_meshes']} meshes, from {facts['bend_first_elements']} to {facts['bend_elements']} elements"
+    if facts.get("bend_on") == "peak":
+        S = facts["stress_unit"]
+        if facts["bend_settled"]:
+            return [f"With no failure criterion, the mesh was refined until the largest sigma_1 on the loading nose's line and {bend} settled: "
+                    f"{meshes}, the error left estimated at {number(facts['bend_left'])} %. It is a stress, not a strength."]
+        return [f"With no failure criterion, the mesh was refined to the finest the element limit allows, {meshes}, and the largest sigma_1 on "
+                f"the loading nose's line and {bend} did not both settle (sigma_1 on the last meshes "
+                f"{', '.join(number(v) for v in facts['bend_series'])} {S}): it is not known from this mesh."]
+    if facts["bend_settled"]:
+        return [f"The mesh was refined until the answer and {bend} settled: {meshes}, the error left estimated at {number(facts['bend_left'])} %."]
+    return [f"The mesh was refined to the finest the element limit allows, {meshes}, and the answer and {bend} did not both settle (the "
+            f"factor on the last meshes {', '.join(number(v) for v in facts['bend_series'])}): "
+            + ("whether the laminate holds is not known from this mesh." if facts["bend_not_known"] else
+               "a ply fails at the applied loading, and each finer mesh lowered the factor, so it fails all the same.")]
+
+
+def plate_sentences(facts: dict[str, Any]) -> list[str]:
+    """What a plate's result says of its run's study of the mesh (ADR-0030 amendment 17): that the mesh was refined until the answer and
+    the largest deflection settled, with how many meshes and the error left; that the answer keeps moving at a corner of the supports,
+    where the model's stress has no finite value (ADR-0108 amendment 8), so it is not known from this model while the deflection settled;
+    or that it did not settle within the element limit elsewhere, with the series and whether it is not known from this mesh (or a ply
+    fails all the same). With no criterion the answer settled is the largest sigma_1 over the plate. Empty for any other model, and for a
+    quick solve, which has no study."""
+    if "plate_settled" not in facts:
+        return []
+    meshes = f"{facts['plate_meshes']} meshes, from {facts['plate_first_elements']} to {facts['plate_elements']} elements"
+    peak = facts.get("plate_on") == "peak"
+    what = "the largest sigma_1 over the plate" if peak else "the answer"
+    if facts["plate_settled"]:
+        return [f"{'With no failure criterion, the' if peak else 'The'} mesh was refined until {what} and the plate's largest deflection settled: "
+                f"{meshes}, the error left estimated at {number(facts['plate_left'])} %." + (" It is a stress, not a strength." if peak else "")]
+    series = (f"{'sigma_1' if peak else 'the factor'} on the last meshes {', '.join(number(v) for v in facts['plate_series'])}"
+              + (f" {facts['stress_unit']}" if peak else ""))
+    if facts.get("plate_corner"):
+        where = facts.get("plate_where")
+        near = f" near ({number(where[0])}, {number(where[1])} {facts['length_unit']})" if where else ""
+        deflection = (f"the largest deflection settled (the error left estimated at {number(facts['plate_deflection_left'])} %)"
+                      if facts.get("plate_deflection_left") is not None else "the largest deflection is read as solved")
+        return [f"The mesh was refined to the finest the element limit allows, {meshes}: {deflection}, but {what} keeps "
+                f"{'rising' if peak else 'falling'} at a corner of the supports{near} ({series}). The stress at such a corner has no finite "
+                f"value in this plate model, so {'it' if peak else 'whether the laminate holds'} is not known from this model: what the real "
+                "support does at that corner decides it."]
+    return [f"The mesh was refined to the finest the element limit allows, {meshes}, and {what} and the largest deflection did not both settle "
+            f"({series}): " + ("it is not known from this mesh." if peak else "whether the laminate holds is not known from this mesh."
+                                if facts["plate_not_known"] else "a ply fails at the applied loading, and each finer mesh lowered the factor, so it fails all the same.")]
 
 
 def followed_sentences(facts: dict[str, Any]) -> list[str]:
@@ -391,6 +505,15 @@ def flexure_sentence(facts: dict[str, Any]) -> str:
 
     said = (f"On the coupon's centre line {facts['flex_place']} ({number(facts['flex_x'])} {L} across, {number(facts['flex_y'])} {L} along), the "
             f"deflection is {number(facts['flex_deflection'])} {L}; {face('bottom', 'bottom')}; {face('top', 'top')}.")
+    line = [(name, pick) for name, pick in EXTREME_WORDS if name == "S11" and f"flex_line_{name}_{pick}" in facts]
+    if line:  # the line itself, across the whole width, where the strength check reads it too (ADR-0085 amendment 4): the stress along
+        # the fibres, which the moment drives; the rest of the line's extremes are in the summary, and the strength check reads them all
+        said += (" Along the loading nose's line, across the whole width and read from the elements either side of it, as the strength "
+                 "check reads it: "
+                 + "; ".join(f"{EXTREME_WORDS[(name, pick)]} is {number(facts[f'flex_line_{name}_{pick}'])} {S} in ply "
+                             f"{facts[f'flex_line_{name}_{pick}_ply']} ({number(facts[f'flex_line_{name}_{pick}_angle'])} degrees)"
+                             f"{_face(facts[f'flex_line_{name}_{pick}_face'])} at ({number(facts[f'flex_line_{name}_{pick}_x'])}, "
+                             f"{number(facts[f'flex_line_{name}_{pick}_y'])} {L})" for name, pick in line) + ".")
     if "flex_shear_max" not in facts:
         return said
     said += (f" {facts['flex_shear_place'][:1].upper() + facts['flex_shear_place'][1:]} ({number(facts['flex_shear_y_left'])} and "

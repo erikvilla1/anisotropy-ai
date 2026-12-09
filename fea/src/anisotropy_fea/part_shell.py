@@ -21,8 +21,9 @@ flow reads it and solves the same mesh:
   when it pushes on side A; a sine (ADR-0169 amendment 9) at its mean over each element (`element_means`). Each load states the total
   it put on. The S8R element's edges are straight and its middle nodes halfway,
   so it maps a place (xi, eta) to the point the bilinear element does: a point force's moment is the force's at its point.
-- Supports hold a node's six freedoms when clamped, its three translations when pinned, and when simply supported the two displacements
-  and the turning `part_solve.node_hold` gives (ADR-0169 amendment 8), in the global axes only: a hold along other axes is refused. Every support's force
+- Supports hold a node's six freedoms when clamped, its three translations when pinned, the freedoms a support names when held in
+  chosen freedoms or on a symmetry plane (ADR-0193), and when simply supported the two displacements and the turning
+  `part_solve.node_hold` gives (ADR-0169 amendment 8), in the global axes only: a hold along other axes is refused. Every support's force
   and moment come out of the solve, K u - f at its held freedoms, moments included: there is no expanded brick to integrate and no
   printed reaction to compare with, and the reactions balance the loads to roundoff.
 - Every ply's faces at each element's four Gauss points (`facet_shell.facet_ply_faces`), stressed by the engine's laminate theory of
@@ -78,6 +79,7 @@ from .facet_shell import (
 )
 from .fields import THICK_FROM
 from .free_edges import DEPTH, carried_weights, sides_of
+from .part_mesh_quality import mesh_quality
 from .mesh import KernelError, ply_shear_moduli, shear_stiffness_of_plies
 from .part_solve import (
     MESH_CHECK,
@@ -98,13 +100,16 @@ from .part_solve import (
     _where,
     build_model,
     held_nodes,
+    probe_reading,
     hole_peaks,
     out_of_plane,
     read_setup,
+    refined_mesh,
     setup_ready,
     sine_shape,
     small_features,
     solve,
+    support_named,
     surface_walls,
 )
 
@@ -575,8 +580,9 @@ def hole_of(model: PartModel, nodes_m: np.ndarray, node: np.ndarray, element: np
 
 def our_holds(model: PartModel, setup: Setup, ours: OurShell) -> tuple[dict[str, np.ndarray], dict[tuple[int, int], float]]:
     """Each support's corner nodes (a node on two supports' edges counted with the first that lists it, as `part_solve.held_nodes`
-    counts it) and every held freedom, at zero: a clamped node's six, a pinned node's three translations, a simply supported node's
-    two displacements and one turning (ADR-0169 amendment 8), every support at a node together. Our shell holds a freedom along the
+    counts it) and every held freedom, at zero: a clamped node's six, a pinned node's three translations, a node held in chosen
+    freedoms or on a symmetry plane those (ADR-0193), a simply supported node's two displacements and one turning (ADR-0169
+    amendment 8), every support at a node together. Our shell holds a freedom along the
     part's own axes only, so a hold along other axes (a simply supported edge that runs along none of them) is refused in words."""
     owned, holds = held_nodes(model, setup)
     owned = {key: nodes[nodes < ours.corners] for key, nodes in owned.items()}
@@ -902,6 +908,8 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
         "state": "solved",
         "mesh": {"elements": int(shell.element_count), "nodes": int(ours.corners), "element_size_mm": model.element_size_mm,
                  "element": ELEMENT, "element_size_from": "the request" if model.size_rule is None else model.size_rule,
+                 **refined_mesh(model),
+                 "quality": mesh_quality(model.mesh.nodes / MM, model.mesh.elements, model.wall_of, {w["id"]: w["at_mm"] for w in walls_out}),
                  **({"rows_across": dict(model.laid_across)} if model.laid_across else {})},  # each narrow wall's rows (ADR-0182 amendment 9)
         "displacement": {"largest_mm": _round(size_u[worst] / MM), "at_mm": _mm_point(mesh.nodes[worst]), "wall": str(model.wall_of[first]),
                          "vector_mm": _mm_point(u[worst])},
@@ -914,7 +922,8 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
                   for load_id, force in loads.by_load.items()],
         "probes": [{"id": probe.id, "name": probe.name, "wall": probe.wall, **_where(probes[probe.id]),
                     "displacement_mm": _mm_point(bilinear(probes[probe.id].xi, probes[probe.id].eta)
-                                                 @ u[shell.elements[probes[probe.id].element]])}
+                                                 @ u[shell.elements[probes[probe.id].element]]),
+                    **probe_reading(model, setup, points, probes[probe.id])}
                    for probe in setup.probes],
         "checks": checks,
     }
@@ -944,7 +953,7 @@ def our_reactions(model: PartModel, setup: Setup, ours: OurShell, loads: OurLoad
         moment_sum = moment_sum + moment + np.cross(about - centre, force)
         moment_scale += float(np.abs(np.cross(nodes[mine] - centre, reaction)).sum()) + float(np.abs(couples).sum())
         out.append({"id": support.id, "holds": support.holds, "force_N": [_round(v) for v in force],
-                    "moment_N_mm": [_round(v / MM) for v in moment], "about_mm": _mm_point(about)})
+                    "moment_N_mm": [_round(v / MM) for v in moment], "about_mm": _mm_point(about), **support_named(support)})
     balance = float(np.abs(force_sum).max()) / max(force_scale, 1e-300)
     turn = float(np.abs(moment_sum).max()) / max(moment_scale, 1e-300)
     checks = [

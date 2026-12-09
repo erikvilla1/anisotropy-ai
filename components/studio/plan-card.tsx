@@ -54,7 +54,7 @@ function StateMark({ state }: { state: StepState }) {
 /** A plan made from the engineer's sentence (ADR-0144): its steps under their roles, one plain line each, the regions it holds and loads
  * drawn dashed on the model, and one approval. Once approved, each step ticks off as the run goes; the page carries the QA (the result's
  * own checks, `lib/plan-qa.ts`) and the answer (the step's question, answered in words from the result's fact sheet), and reports each. */
-export function PlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual, onRun }: {
+export function PlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual, onRun, stage: inStage }: {
   flow: PlanFlow;
   onFlow: (update: (flow: PlanFlow) => PlanFlow) => void;
   onApprove: () => void;
@@ -65,6 +65,9 @@ export function PlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual
   onUsual: () => void;
   /** every step ended with its run solved: a sentence of several cases plans its next case then (ADR-0144 amendment 5) */
   onRun?: () => void;
+  /** the plan is a stage's (ADR-0191 amendment 5): its steps under their agents' names, one approval for the stage, and a word to the
+   * stage card once every step has ended and been reported, so the request can go on */
+  stage?: { agents: Record<number, string>; onEnded: () => void };
 }) {
   const { apiBaseUrl, run, project } = useProject();
   const { plan, stage } = flow;
@@ -147,9 +150,20 @@ export function PlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual
     onFlow((f) => ({ ...f, reported: { ...f.reported, ...Object.fromEntries(due.map((r) => [r.n, r.state])) } }));
   }, [views, stage, flow.reported, flow.qa, apiBaseUrl, project.id, plan.id, plan.steps, onFlow]);
 
+  // a stage's plan, once every step has ended and the page has reported its own: the stage card asks for the request's next step
+  const closed = useRef(false);
+  const onEnded = inStage?.onEnded;
+  useEffect(() => {
+    if (!onEnded || closed.current || stage !== "approved" || !planCount(views).ended) return;
+    if (stepsToReport(views, flow.reported).length) return;
+    closed.current = true;
+    onEnded();
+  }, [onEnded, stage, views, flow.reported]);
+
   return (
     <PlanFrame plan={plan} stage={stage} views={views} problem={flow.problem} blocked={flow.blocked} drawn={stage === "proposed" && planDrawing(plan) !== null}
-      approveLabel={plan.steps.some((s) => s.tool === "run") ? "Approve and run" : "Approve"} onApprove={onApprove} onEdit={onEdit} onPlanAgain={onPlanAgain}
+      agents={inStage?.agents} inStage={!!inStage} editLabel={inStage ? "Change" : undefined}
+      approveLabel={inStage ? "Approve" : plan.steps.some((s) => s.tool === "run") ? "Approve and run" : "Approve"} onApprove={onApprove} onEdit={onEdit} onPlanAgain={onPlanAgain}
       onUsual={() => { onFlow((f) => ({ ...f, stage: "edited" })); onUsual(); }}>
       {flow.qa ? (
         <ul className="plan-qa" data-testid="plan-qa" data-verdict={flow.qa.verdict}>
@@ -202,7 +216,7 @@ export function PlanAnswerBlock({ answer, n, children }: { answer: PlanAnswerSho
  * approval and Plan again once the setup changed under it. Each page passes the steps as they stand (`views`) and, under them, what its
  * runs show (`children`); `waiting` is shown while the approval runs. */
 export function PlanFrame({ plan, stage, views, problem, blocked = [], reasons, drawn = false, approveLabel, waiting, children, onApprove, onEdit, onPlanAgain,
-  onUsual }: {
+  onUsual, agents, inStage = false, editLabel = "Edit" }: {
   plan: Plan;
   stage: PlanFlow["stage"];
   views: StepView[];
@@ -222,6 +236,12 @@ export function PlanFrame({ plan, stage, views, problem, blocked = [], reasons, 
   onPlanAgain: () => void;
   /** the message read as before; the card is set aside. A page with no other reading (a part's, ADR-0172) gives none */
   onUsual?: () => void;
+  /** the agent each step is shown under, by the step's number, in place of its role (a stage's plan, ADR-0191) */
+  agents?: Record<number, string>;
+  /** the plan of a stage, shown inside the stage card: the stage's row is its heading, and the card draws no frame of its own */
+  inStage?: boolean;
+  /** what the button beside Approve says: a stage's plan is changed in the engineer's words, not put back in the message box */
+  editLabel?: string;
 }) {
   if (plan.state === "question") {
     // the steps read, when the server asked back on the setup they leave (a part's, ADR-0172 amendment 1): what was understood stays in
@@ -268,15 +288,15 @@ export function PlanFrame({ plan, stage, views, problem, blocked = [], reasons, 
     : stage === "stale" ? "Not applied" : "Put back in the message box";
   const of = planCase(plan);
   return (
-    <div className="plan-card" data-testid="plan-card" data-state={stage} data-plan-state={plan.state}>
-      <div className="plan-head"><h4 data-testid="plan-heading">{heading}</h4><span className="plan-aside">{aside}</span></div>
+    <div className="plan-card" data-testid="plan-card" data-state={stage} data-plan-state={plan.state} data-in-stage={inStage || undefined}>
+      {inStage ? null : <div className="plan-head"><h4 data-testid="plan-heading">{heading}</h4><span className="plan-aside">{aside}</span></div>}
       {/* a sentence of several cases is planned one case at a time: which one this is, in the engineer's own words (ADR-0144 amendment 5) */}
       {of ? <p className="chat-note" data-testid="plan-case">Case {of.n} of {of.of}: {of.words}</p> : null}
       <ol className="plan-steps" data-testid="plan-steps">
         {views.map((v: StepView) => (
           <li key={v.n} data-step={v.n} data-tool={v.tool} data-role={v.role} data-state={v.state}>
             <span className={`plan-mark plan-mark-${v.state}`}><StateMark state={v.state} /></span>
-            <span className={`plan-role plan-role-${ROLE_CLASS[v.role] ?? "setup"}`}>{v.role}</span>
+            <span className={`plan-role plan-role-${ROLE_CLASS[v.role] ?? "setup"}`} data-testid="plan-step-under">{agents?.[v.n] ?? v.role}</span>
             <span className="plan-line">{v.line}{v.note && v.tool !== "answer" ? <span className="plan-note" data-testid="plan-step-note">{v.note}</span> : null}</span>
           </li>
         ))}
@@ -293,7 +313,7 @@ export function PlanFrame({ plan, stage, views, problem, blocked = [], reasons, 
         <div className="chat-actions">
           <button type="button" className="chat-primary" data-testid="plan-approve" disabled={stage === "approving"} onClick={onApprove}>
             <Check size={14} /> {approveLabel}</button>
-          <button type="button" className="chat-secondary" data-testid="plan-edit" disabled={stage === "approving"} onClick={onEdit}>Edit</button>
+          <button type="button" className="chat-secondary" data-testid="plan-edit" disabled={stage === "approving"} onClick={onEdit}>{editLabel}</button>
         </div>
       ) : stage === "stale" ? (
         <div className="chat-actions"><button type="button" className="chat-primary" data-testid="plan-again" onClick={onPlanAgain}>Plan again</button></div>

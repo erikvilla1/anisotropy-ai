@@ -14,6 +14,7 @@ import { REPAIR_HREF } from "@/lib/workspaces";
 import { browserStorage } from "@/components/studio/project-context";
 import { storedRepair } from "./repair-context";
 import { PlanAnswerBlock, PlanFrame, PlanWaiting } from "@/components/studio/plan-card";
+import { planCount } from "@/lib/plan-steps";
 import { usePart } from "./part-context";
 
 /** A part's plan (ADR-0171, ADR-0172), on the card every page plans on: its steps under their roles, Approve and Edit. The approval makes
@@ -21,12 +22,15 @@ import { usePart } from "./part-context";
  * repair on a wall (amendment 3), with the file it holds, follows it stage by stage, reports it with its job as it starts and as it ends,
  * and gives each answer step from the result (a design's from its verifying solve, a repair's from the repair or the part solved for it).
  * A design done is answered here, with Apply and Keep; a repair done, with Open in the repair page. */
-export function PartPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain }: {
+export function PartPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, stage: inStage }: {
   flow: KindFlow;
   onFlow: (update: (flow: KindFlow) => KindFlow) => void;
   onApprove: () => void;
   onEdit: () => void;
   onPlanAgain: () => void;
+  /** the plan is a stage's (ADR-0191 amendment 11): its steps under their agents' names, one approval for the stage, and a word to the
+   * stage card once every step has ended and been reported, so the request can go on */
+  stage?: { agents: Record<number, string>; onEnded: () => void };
 }) {
   const { apiBaseUrl, solve, design, repair, map, check } = usePart();
   const { plan, stage } = flow;
@@ -85,6 +89,16 @@ export function PartPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain }: {
     onFlow((f) => ({ ...f, reported: { ...f.reported, ...Object.fromEntries(due.map((r) => [r.n, r.state])) } }));
   }, [views, stage, flow.reported, flow.solve, flow.design, flow.repair, apiBaseUrl, plan.id, plan.steps, onFlow]);
 
+  // a stage's plan, once every step has ended and the page has reported its own: the stage card asks for the request's next step
+  const closed = useRef(false);
+  const onEnded = inStage?.onEnded;
+  useEffect(() => {
+    if (!onEnded || closed.current || stage !== "approved" || !planCount(views).ended) return;
+    if (kindReports("part", views, flow.reported).length) return;
+    closed.current = true;
+    onEnded();
+  }, [onEnded, stage, views, flow.reported]);
+
   const reasons = refusalLines(plan.reason);
   const blocked = stage === "approved" && plan.state === "stopped" && check ? check.problems.map((p) => p.says) : [];
   const refused = flow.solve?.state === "failed" || flow.solve?.state === "stopped" ? flow.solve : null;
@@ -98,7 +112,8 @@ export function PartPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain }: {
     || (v.tool === "repair" && (v.state === "failed" || (v.state === "done" && repairDone))) ? { ...v, note: null } : v));
   return (
     <PlanFrame plan={plan} stage={stage} views={shown} problem={flow.problem} blocked={blocked} reasons={reasons.length ? reasons : undefined}
-      approveLabel={run === "solve" ? "Approve and solve" : run === "design" ? "Approve and design" : run === "repair" ? "Approve and repair" : "Approve"}
+      agents={inStage?.agents} inStage={!!inStage} editLabel={inStage ? "Change" : undefined}
+      approveLabel={inStage ? "Approve" : run === "solve" ? "Approve and solve" : run === "design" ? "Approve and design" : run === "repair" ? "Approve and repair" : "Approve"}
       waiting={<PlanWaiting words={waitingWords(plan)} since={flow.since} />} onApprove={onApprove} onEdit={onEdit} onPlanAgain={onPlanAgain}>
       {/* a part the solve refused, its sentence as the chat's answer (ADR-0170) */}
       {refused || flow.solveProblem ? (

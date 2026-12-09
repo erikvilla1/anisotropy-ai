@@ -40,7 +40,7 @@ from anisotropy_engine.units import UNIT_SYSTEMS
 from .abaqus_dat import AbaqusDatError, parse_abaqus_dat
 from .repair_model import (
     CUT_FACES, EQUILIBRIUM_TOLERANCE, MPA, SliceAnswer, SliceModel, SliceModelError, SliceResults, _number, _rows, build_slice_model,
-    end_pressures, held_nodes, material_groups, matched_results, run_slice_model, slice_answer,
+    end_pressures, held_nodes, matched_results, run_slice_model, slice_answer, width_groups, width_load,
 )
 from .repair_shape import MM
 from .write_ansys import _block, _comment, _real, ascii_text
@@ -66,17 +66,25 @@ def _abaqus_comment(text: str) -> list[str]:
     return [*pieces, " ".join(["**", *words])]
 
 
+def _across(far, temperature: float) -> str:
+    """How a file puts the width strain on, in words."""
+    if temperature == far.strain_width:
+        return f"the far-field width strain {_number(far.strain_width)} is put on as a temperature"
+    return "each station's own width strain is put on as its parts' expansion, the temperature 1 (a strip, ADR-0132 amendment 3)"
+
+
 def abaqus_file(model: SliceModel) -> str:
     """The slice as an Abaqus/Standard input file, in mm, N and MPa. Abaqus's 1 is the load's direction, 2 the thickness and 3
     the width, as in CalculiX's deck."""
     mesh, nodes, elements, far = model.mesh, model.nodes_m, model.elements, model.far
+    temperature, expansion = width_load(far, model.width)
     out = ["*Heading", " A stepped patch repair's slice (ADR-0132), written by anisotropy_fea.repair_files. Units: mm, N, MPa.",
-           f"** Load {_number(model.load_n_per_m / 1e3)} N/mm of width; the far-field width strain {_number(far.strain_width)} is put on as a temperature.",
+           f"** Load {_number(model.load_n_per_m / 1e3)} N/mm of width; {_across(far, temperature)}.",
            "*Node, nset=NALL"]
     out += [f"{k + 1}, {_number(r / MM)}, {_number(z / MM)}" for k, (r, z) in enumerate(nodes)]
     out += ["** The material axes are the global ones: 1 the load's direction, 2 the thickness, 3 the width.",
             "*Orientation, name=SLICE", "1., 0., 0., 0., 1., 0.", "3, 0."]
-    for number, members, inside in material_groups(mesh, model.stiffness):
+    for number, members, inside, strain in width_groups(mesh, model.stiffness, model.width):
         c = model.stiffness[members[0]] / MPA  # rows and columns: xx, yy (width), zz (thickness), yz, xz, xy
         out += _abaqus_comment(f"Material {number}: {', '.join(mesh.regions[index].name for index in members)}")
         out.append(f"*Element, type=CPE8R, elset=M{number}")
@@ -85,13 +93,13 @@ def abaqus_file(model: SliceModel) -> str:
                 f"*Material, name=MAT{number}", "*Elastic, type=ORTHOTROPIC",
                 # D1111, D1122, D2222, D1133, D2233, D3333, D1212, D1313, then D2323 on the next line
                 ", ".join(_number(v) for v in (c[0, 0], c[0, 2], c[2, 2], c[0, 1], c[2, 1], c[1, 1], c[4, 4], c[5, 5])), _number(c[3, 3]),
-                "*Expansion, type=ORTHO, zero=0.", "0., 0., -1."]
+                "*Expansion, type=ORTHO, zero=0.", f"0., 0., {expansion[strain]}"]
     middle, bottom = held_nodes(nodes)
     out += ["*Elset, elset=EALL, generate", f"1, {len(elements)}, 1", "*Nset, nset=MIDDLE", *_rows([k + 1 for k in middle]),
             "*Nset, nset=BOTTOM", *_rows([k + 1 for k in bottom]),
             "*Boundary", "MIDDLE, 1, 1, 0.", f"{'NALL' if model.hold == 'everywhere' else 'BOTTOM'}, 2, 2, 0.",
             "*Initial Conditions, type=TEMPERATURE", "NALL, 0.",
-            "*Step, name=Load, nlgeom=NO", "*Static", "*Temperature", f"NALL, {_number(far.strain_width)}",
+            "*Step, name=Load, nlgeom=NO", "*Static", "*Temperature", f"NALL, {_number(temperature)}",
             "** The load: each ply's far-field stress on the panel's end (face 2 of an element is its edge at the larger r).", "*Dload"]
     out += [f"{e + 1}, P2, {_number(pressure / MPA)}" for e, pressure in end_pressures(mesh, far)]
     out += ["** One table holds one variable.", "*El Print, elset=EALL, position=INTEGRATION POINTS, summary=NO", "S",
@@ -119,11 +127,13 @@ def ansys_file(model: SliceModel, table: str = "repair-slice-ansys") -> str:
     if not table or any(sign in table for sign in "',!$%&/\\ "):
         raise SliceModelError(f"The Ansys table's name must be plain, got {table!r}")
     mesh, nodes, elements, far = model.mesh, model.nodes_m, model.elements, model.far
+    temperature, expansion = width_load(far, model.width)
     out: list[str] = []
     out += _comment("A stepped patch repair's slice (ADR-0132), written by anisotropy_fea.repair_files. Ansys Mechanical APDL input: read it with "
                     "/INPUT, or run it in batch. Units: mm, N, MPa. x is the load's direction, y the thickness, z the width.")
-    out += _comment(f"Load {_number(model.load_n_per_m / 1e3)} N/mm of width; the far-field width strain {_number(far.strain_width)} is put on as a "
-                    "temperature, with an expansion of -1 across the width.")
+    out += _comment(f"Load {_number(model.load_n_per_m / 1e3)} N/mm of width; " + (
+        f"the far-field width strain {_number(far.strain_width)} is put on as a temperature, with an expansion of -1 across the width."
+        if temperature == far.strain_width else f"{_across(far, temperature)}."))
     out += ["/PREP7", "/TITLE,The slice of a stepped patch repair", "/UNITS,MPA"]
     out += _comment("PLANE183, the eight-node plane element with four integration points, in plane strain (KEYOPT(3) = 2).")
     out += ["ET,1,183", "KEYOPT,1,3,2"]
@@ -131,9 +141,9 @@ def ansys_file(model: SliceModel, table: str = "repair-slice-ansys") -> str:
     out.append("(3i9,6e21.13e3)")
     out += [f"{index:9d}{0:9d}{0:9d}{_real(r / MM)}{_real(z / MM)}{_real(0.0)}" for index, (r, z) in enumerate(nodes, start=1)]
     out.append("N,R5.3,LOC,       -1,")
-    groups = material_groups(mesh, model.stiffness)
+    groups = width_groups(mesh, model.stiffness, model.width)
     material = np.zeros(len(elements), dtype=int)
-    for number, _, inside in groups:
+    for number, _, inside, _ in groups:
         material[inside] = number
     out += _comment("Elements: material, type, real constant, section, element system, birth, solid model, shape, node count, unused, number, nodes "
                     "(four corners counter-clockwise, then the middle of every edge).")
@@ -147,12 +157,12 @@ def ansys_file(model: SliceModel, table: str = "repair-slice-ansys") -> str:
         out.append(f"CMBLOCK,{component},NODE,{len(indices):10d}")
         out.append("(8i10)")
         out += _block([int(i) + 1 for i in indices])
-    for number, members, _ in groups:
+    for number, members, _, strain in groups:
         out += _comment(f"Material {number}: {', '.join(mesh.regions[index].name for index in members)}")
         constants = engineering_constants(model.stiffness[members[0]])
         for label, value in constants.items():
             out.append(f"MP,{label},{number},{_number(value if label.startswith('PR') else value / MPA)}")
-        out.append(f"MP,ALPZ,{number},-1.")
+        out.append(f"MP,ALPZ,{number},{expansion[strain]}")
     out += _comment("The middle is a plane of symmetry; the laminate's bottom face is held flat"
                     + (", and here every node is (the hand calculation's own assumption)." if model.hold == "everywhere" else "."))
     out += ["D,N_MIDDLE,UX,0.", "D,ALL,UY,0." if model.hold == "everywhere" else "D,N_BOTTOM,UY,0."]
@@ -160,9 +170,9 @@ def ansys_file(model: SliceModel, table: str = "repair-slice-ansys") -> str:
                     "pushes into the element.")
     out += [f"SFE,{e + 1},2,PRES,,{_number(pressure / MPA)}" for e, pressure in end_pressures(mesh, far)]
     out.append("FINISH")
-    out += _comment("One linear static solution. The temperature is the far-field width strain; ERESX,NO keeps each integration point's results "
-                    "at its corner of the element.")
-    out += ["/SOLU", "ANTYPE,STATIC", "NLGEOM,OFF", "TREF,0.", f"TUNIF,{_number(far.strain_width)}", "ERESX,NO", "OUTRES,ALL,ALL", "SOLVE", "FINISH"]
+    out += _comment("One linear static solution. The temperature is " + ("the far-field width strain" if temperature == far.strain_width else "1")
+                    + "; ERESX,NO keeps each integration point's results at its corner of the element.")
+    out += ["/SOLU", "ANTYPE,STATIC", "NLGEOM,OFF", "TREF,0.", f"TUNIF,{_number(temperature)}", "ERESX,NO", "OUTRES,ALL,ALL", "SOLVE", "FINISH"]
     out += _comment("The reaction on the middle, then every element's stresses and elastic strains in the global axes, each the mean of the "
                     f"element's integration points, written to {table}.txt.")
     out += ["/POST1", "SET,LAST", "RSYS,0", "CMSEL,S,N_MIDDLE", "PRRSOL,FX", "ALLSEL,ALL"]
@@ -214,7 +224,7 @@ def read_ansys(model: SliceModel, table_text: str, *, tolerance: float = SINGLE_
         raise SliceModelError(f"The Ansys table must have {1 + len(ANSYS_COLUMNS)} columns: the element's number, then {', '.join(ANSYS_COLUMNS)}")
     values = _element_means(model, rows[:, 0].astype(int), rows[:, 1:], "Ansys")
     stress, strain = values[:, :4] * MPA, values[:, 4:]
-    width = float(np.max(np.abs(strain[:, 2] - model.far.strain_width))) / abs(model.far.strain_width)
+    width = float(np.max(np.abs(strain[:, 2] - model.width))) / abs(model.far.strain_width)
     if not width < WIDTH_TOLERANCE:
         raise SliceModelError(f"Ansys's elastic strain across the width is not the far-field width strain (off by {width:.2e} of it)")
     return matched_results(model, strain[:, [0, 1, 3]], stress[:, [0, 2, 1, 3]], solver="Ansys Mechanical APDL", tolerance=tolerance, program="Ansys")

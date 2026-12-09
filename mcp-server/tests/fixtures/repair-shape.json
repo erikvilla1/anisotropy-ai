@@ -159,6 +159,14 @@
       "angles"
      ],
      "detail": "plies laid over the filled cut and a ring of the laminate around it; turned on with their angles, lowest first, and how far they reach past the widest cut"
+    },
+    {
+     "id": "strip",
+     "title": "Strip patch",
+     "on": false,
+     "sizes": [],
+     "needs": [],
+     "detail": "the cut and its patch run straight across the panel's whole width, stepped along the load only; turned off, the repair is round"
     }
    ],
    "plies": {
@@ -316,7 +324,8 @@
    },
    "cannot_state": [
     "a scarf, a taper with no ledges",
-    "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
+    "a flush repair that is neither round nor a strip cut straight across the panel, or a flush patch whose plies are thicker or thinner than the laminate's",
+    "a round repair wider than its panel",
     "a curved laminate",
     "a backing under a cut that goes through every ply",
     "an external patch laid shortest ply first, or a patch on both faces",
@@ -593,7 +602,8 @@
    },
    "cannot_state": [
     "a scarf, a taper with no ledges",
-    "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
+    "a flush repair that is neither round nor a strip cut straight across the panel, or a flush patch whose plies are thicker or thinner than the laminate's",
+    "a round repair wider than its panel",
     "a curved laminate",
     "a backing under a cut that goes through every ply",
     "an external patch laid shortest ply first, or a patch on both faces",
@@ -791,6 +801,14 @@
         "angles"
        ],
        "detail": "plies laid over the filled cut and a ring of the laminate around it; turned on with their angles, lowest first, and how far they reach past the widest cut"
+      },
+      {
+       "id": "strip",
+       "title": "Strip patch",
+       "on": false,
+       "sizes": [],
+       "needs": [],
+       "detail": "the cut and its patch run straight across the panel's whole width, stepped along the load only; turned off, the repair is round"
       }
      ],
      "plies": {
@@ -948,7 +966,8 @@
      },
      "cannot_state": [
       "a scarf, a taper with no ledges",
-      "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
+      "a flush repair that is neither round nor a strip cut straight across the panel, or a flush patch whose plies are thicker or thinner than the laminate's",
+      "a round repair wider than its panel",
       "a curved laminate",
       "a backing under a cut that goes through every ply",
       "an external patch laid shortest ply first, or a patch on both faces",
@@ -1150,6 +1169,14 @@
         "angles"
        ],
        "detail": "plies laid over the filled cut and a ring of the laminate around it; turned on with their angles, lowest first, and how far they reach past the widest cut"
+      },
+      {
+       "id": "strip",
+       "title": "Strip patch",
+       "on": false,
+       "sizes": [],
+       "needs": [],
+       "detail": "the cut and its patch run straight across the panel's whole width, stepped along the load only; turned off, the repair is round"
       }
      ],
      "plies": {
@@ -1307,7 +1334,8 @@
      },
      "cannot_state": [
       "a scarf, a taper with no ledges",
-      "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
+      "a flush repair that is neither round nor a strip cut straight across the panel, or a flush patch whose plies are thicker or thinner than the laminate's",
+      "a round repair wider than its panel",
       "a curved laminate",
       "a backing under a cut that goes through every ply",
       "an external patch laid shortest ply first, or a patch on both faces",
@@ -1510,6 +1538,14 @@
         "angles"
        ],
        "detail": "plies laid over the filled cut and a ring of the laminate around it; turned on with their angles, lowest first, and how far they reach past the widest cut"
+      },
+      {
+       "id": "strip",
+       "title": "Strip patch",
+       "on": false,
+       "sizes": [],
+       "needs": [],
+       "detail": "the cut and its patch run straight across the panel's whole width, stepped along the load only; turned off, the repair is round"
       }
      ],
      "plies": {
@@ -1667,7 +1703,8 @@
      },
      "cannot_state": [
       "a scarf, a taper with no ledges",
-      "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
+      "a flush repair that is neither round nor a strip cut straight across the panel, or a flush patch whose plies are thicker or thinner than the laminate's",
+      "a round repair wider than its panel",
       "a curved laminate",
       "a backing under a cut that goes through every ply",
       "an external patch laid shortest ply first, or a patch on both faces",
@@ -1868,6 +1905,14 @@
         "angles"
        ],
        "detail": "plies laid over the filled cut and a ring of the laminate around it; turned on with their angles, lowest first, and how far they reach past the widest cut"
+      },
+      {
+       "id": "strip",
+       "title": "Strip patch",
+       "on": false,
+       "sizes": [],
+       "needs": [],
+       "detail": "the cut and its patch run straight across the panel's whole width, stepped along the load only; turned off, the repair is round"
       }
      ],
      "plies": {
@@ -2053,7 +2098,8 @@
      },
      "cannot_state": [
       "a scarf, a taper with no ledges",
-      "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
+      "a flush repair that is neither round nor a strip cut straight across the panel, or a flush patch whose plies are thicker or thinner than the laminate's",
+      "a round repair wider than its panel",
       "a curved laminate",
       "a backing under a cut that goes through every ply",
       "an external patch laid shortest ply first, or a patch on both faces",
@@ -2256,6 +2302,14 @@
         "angles"
        ],
        "detail": "plies laid over the filled cut and a ring of the laminate around it; turned on with their angles, lowest first, and how far they reach past the widest cut"
+      },
+      {
+       "id": "strip",
+       "title": "Strip patch",
+       "on": false,
+       "sizes": [],
+       "needs": [],
+       "detail": "the cut and its patch run straight across the panel's whole width, stepped along the load only; turned off, the repair is round"
       }
      ],
      "plies": {
@@ -2293,7 +2347,8 @@
      "zones": null,
      "cannot_state": [
       "a scarf, a taper with no ledges",
-      "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
+      "a flush repair that is neither round nor a strip cut straight across the panel, or a flush patch whose plies are thicker or thinner than the laminate's",
+      "a round repair wider than its panel",
       "a curved laminate",
       "a backing under a cut that goes through every ply",
       "an external patch laid shortest ply first, or a patch on both faces",
@@ -2508,6 +2563,14 @@
         "angles"
        ],
        "detail": "plies laid over the filled cut and a ring of the laminate around it; turned on with their angles, lowest first, and how far they reach past the widest cut"
+      },
+      {
+       "id": "strip",
+       "title": "Strip patch",
+       "on": false,
+       "sizes": [],
+       "needs": [],
+       "detail": "the cut and its patch run straight across the panel's whole width, stepped along the load only; turned off, the repair is round"
       }
      ],
      "plies": {
@@ -2545,7 +2608,8 @@
      "zones": null,
      "cannot_state": [
       "a scarf, a taper with no ledges",
-      "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
+      "a flush repair that is neither round nor a strip cut straight across the panel, or a flush patch whose plies are thicker or thinner than the laminate's",
+      "a round repair wider than its panel",
       "a curved laminate",
       "a backing under a cut that goes through every ply",
       "an external patch laid shortest ply first, or a patch on both faces",
@@ -2744,6 +2808,14 @@
         "angles"
        ],
        "detail": "plies laid over the filled cut and a ring of the laminate around it; turned on with their angles, lowest first, and how far they reach past the widest cut"
+      },
+      {
+       "id": "strip",
+       "title": "Strip patch",
+       "on": false,
+       "sizes": [],
+       "needs": [],
+       "detail": "the cut and its patch run straight across the panel's whole width, stepped along the load only; turned off, the repair is round"
       }
      ],
      "plies": {
@@ -2893,7 +2965,8 @@
      },
      "cannot_state": [
       "a scarf, a taper with no ledges",
-      "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
+      "a flush repair that is neither round nor a strip cut straight across the panel, or a flush patch whose plies are thicker or thinner than the laminate's",
+      "a round repair wider than its panel",
       "a curved laminate",
       "a backing under a cut that goes through every ply",
       "an external patch laid shortest ply first, or a patch on both faces",
@@ -3096,6 +3169,14 @@
         "angles"
        ],
        "detail": "plies laid over the filled cut and a ring of the laminate around it; turned on with their angles, lowest first, and how far they reach past the widest cut"
+      },
+      {
+       "id": "strip",
+       "title": "Strip patch",
+       "on": false,
+       "sizes": [],
+       "needs": [],
+       "detail": "the cut and its patch run straight across the panel's whole width, stepped along the load only; turned off, the repair is round"
       }
      ],
      "plies": {
@@ -3253,7 +3334,8 @@
      },
      "cannot_state": [
       "a scarf, a taper with no ledges",
-      "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
+      "a flush repair that is neither round nor a strip cut straight across the panel, or a flush patch whose plies are thicker or thinner than the laminate's",
+      "a round repair wider than its panel",
       "a curved laminate",
       "a backing under a cut that goes through every ply",
       "an external patch laid shortest ply first, or a patch on both faces",
@@ -3553,7 +3635,8 @@
      },
      "cannot_state": [
       "a scarf, a taper with no ledges",
-      "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
+      "a flush repair that is neither round nor a strip cut straight across the panel, or a flush patch whose plies are thicker or thinner than the laminate's",
+      "a round repair wider than its panel",
       "a curved laminate",
       "a backing under a cut that goes through every ply",
       "an external patch laid shortest ply first, or a patch on both faces",
@@ -3568,6 +3651,374 @@
       "The kind of repair is its template: flush in a stepped cut, or a patch bonded on top over a hole."
      ],
      "digest": "f832299d64d13fcb92b02871b755185991c26814a8884ede03a39f8f73d7a2bc",
+     "judged": {
+      "state": "pass",
+      "problems": [],
+      "waiting_on": []
+     }
+    },
+    "judged": {
+     "state": "pass",
+     "problems": [],
+     "waiting_on": []
+    }
+   }
+  },
+  {
+   "repair": "example",
+   "changes": [
+    {
+     "action": "feature",
+     "feature": "strip",
+     "on": true
+    }
+   ],
+   "answer": {
+    "ok": true,
+    "done": [
+     "Outline: round → strip cut straight across the panel's width"
+    ],
+    "refused": [],
+    "digest": "fadb0848b195301cf87b3b6fb225af3fb4f3e0e78753f2715ed6bd36458ee41a",
+    "shape": {
+     "template": "repair",
+     "kind": "flush",
+     "kind_title": "Flush, in a stepped cut",
+     "units": {
+      "system": "mm-MPa",
+      "length": "mm"
+     },
+     "sizes": [
+      {
+       "key": "panel_length",
+       "label": "Panel length",
+       "names": [
+        "panel length",
+        "panel's length",
+        "length of the panel",
+        "panel longer",
+        "panel shorter"
+       ],
+       "value": 300.0,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "panel_width",
+       "label": "Panel width",
+       "names": [
+        "panel width",
+        "panel's width",
+        "width of the panel",
+        "panel wider",
+        "panel narrower"
+       ],
+       "value": 200.0,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "damage",
+       "label": "Deepest cut, diameter",
+       "names": [
+        "damage",
+        "damage's diameter",
+        "hole",
+        "hole diameter",
+        "hole size",
+        "cutout",
+        "deepest cut"
+       ],
+       "value": 25.0,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "step_length",
+       "label": "Step length",
+       "names": [
+        "step length",
+        "each step",
+        "steps longer",
+        "steps shorter",
+        "ledge"
+       ],
+       "value": 12.5,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      },
+      {
+       "key": "cover_overlap",
+       "label": "Overlap past the widest cut",
+       "names": [
+        "cover overlap",
+        "cover plies' overlap",
+        "cover ply overlap",
+        "overlap"
+       ],
+       "value": 12.5,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": "cover"
+      },
+      {
+       "key": "bondline",
+       "label": "Bondline thickness",
+       "names": [
+        "bondline",
+        "bond line",
+        "bondline thickness",
+        "adhesive thickness",
+        "glue line"
+       ],
+       "value": 0.1,
+       "chosen": null,
+       "unit": "mm",
+       "rule": "above 0",
+       "feature": null
+      }
+     ],
+     "counts": [
+      {
+       "key": "steps",
+       "label": "Steps",
+       "names": [
+        "steps",
+        "number of steps",
+        "how many steps"
+       ],
+       "value": 4,
+       "chosen": null,
+       "rule": "a whole number, 1 or more",
+       "changed_by": [
+        "add_steps",
+        "remove_steps",
+        "set_steps",
+        "regroup_steps"
+       ]
+      },
+      {
+       "key": "plies_per_step",
+       "label": "Plies in each step",
+       "names": [
+        "plies in each step",
+        "plies per step",
+        "plies in a step"
+       ],
+       "value": null,
+       "chosen": {
+        "value": 1,
+        "reason": "one unless said, as a repair file reads it"
+       },
+       "rule": "a whole number, 1 or more",
+       "changed_by": [
+        "regroup"
+       ]
+      }
+     ],
+     "features": [
+      {
+       "id": "cover",
+       "title": "Cover plies",
+       "on": true,
+       "sizes": [
+        "cover_overlap"
+       ],
+       "needs": [
+        "cover_overlap",
+        "angles"
+       ],
+       "detail": "plies laid over the filled cut and a ring of the laminate around it; turned on with their angles, lowest first, and how far they reach past the widest cut"
+      },
+      {
+       "id": "strip",
+       "title": "Strip patch",
+       "on": true,
+       "sizes": [],
+       "needs": [],
+       "detail": "the cut and its patch run straight across the panel's whole width, stepped along the load only; turned off, the repair is round"
+      }
+     ],
+     "plies": {
+      "laminate": {
+       "layup": [
+        45,
+        0,
+        -45,
+        90,
+        90,
+        -45,
+        0,
+        45
+       ],
+       "material": "im7-8552"
+      },
+      "patch": {
+       "layup": null,
+       "chosen": {
+        "layup": [
+         90.0,
+         -45.0,
+         0.0,
+         45.0
+        ],
+        "reason": "the angles of the plies the steps remove, deepest first: a flush patch repeats them unless its own are listed"
+       },
+       "material": null,
+       "material_chosen": "the laminate's own material, as a repair file reads a patch that names none"
+      },
+      "cover": {
+       "layup": [
+        45
+       ]
+      },
+      "order": "the laminate's plies from the bottom face up; a flush patch's from its deepest ply; an external patch's from the ply on the laminate up; the cover's from the lowest"
+     },
+     "worked_out": [
+      {
+       "key": "thickness",
+       "label": "Laminate thickness",
+       "value": 1.46304,
+       "unit": "mm"
+      },
+      {
+       "key": "depth",
+       "label": "Depth of the cut",
+       "value": 0.73152,
+       "unit": "mm"
+      },
+      {
+       "key": "plies_removed",
+       "label": "Laminate plies cut",
+       "value": 4,
+       "unit": null
+      },
+      {
+       "key": "plies_left",
+       "label": "Laminate plies left under the patch",
+       "value": 4,
+       "unit": null
+      },
+      {
+       "key": "through",
+       "label": "Cut through every ply",
+       "value": false,
+       "unit": null
+      },
+      {
+       "key": "patch_diameter",
+       "label": "Widest cut, along the load",
+       "value": 100.0,
+       "unit": "mm"
+      },
+      {
+       "key": "repair_diameter",
+       "label": "Repair, along the load (to the cover plies' edge)",
+       "value": 125.0,
+       "unit": "mm"
+      }
+     ],
+     "steps": [
+      {
+       "step": 1,
+       "radius": 50.0,
+       "patch_plies": [
+        45.0
+       ],
+       "cuts_laminate_plies": [
+        8
+       ]
+      },
+      {
+       "step": 2,
+       "radius": 37.5,
+       "patch_plies": [
+        0.0
+       ],
+       "cuts_laminate_plies": [
+        7
+       ]
+      },
+      {
+       "step": 3,
+       "radius": 25.0,
+       "patch_plies": [
+        -45.0
+       ],
+       "cuts_laminate_plies": [
+        6
+       ]
+      },
+      {
+       "step": 4,
+       "radius": 12.5,
+       "patch_plies": [
+        90.0
+       ],
+       "cuts_laminate_plies": [
+        5
+       ]
+      }
+     ],
+     "zones": {
+      "laminate": [
+       "Laminate ply 1 (45°)",
+       "Laminate ply 2 (0°)",
+       "Laminate ply 3 (-45°)",
+       "Laminate ply 4 (90°)",
+       "Laminate ply 5 (90°)",
+       "Laminate ply 6 (-45°)",
+       "Laminate ply 7 (0°)",
+       "Laminate ply 8 (45°)"
+      ],
+      "adhesive": [
+       "Adhesive on the floor",
+       "Adhesive on the cut face of step 4",
+       "Adhesive on the ledge of step 3",
+       "Adhesive on the cut face of step 3",
+       "Adhesive on the ledge of step 2",
+       "Adhesive on the cut face of step 2",
+       "Adhesive on the ledge of step 1",
+       "Adhesive on the cut face of step 1",
+       "Adhesive under the cover plies"
+      ],
+      "patch": [
+       "Patch ply 1 (90°)",
+       "Patch ply 2 (-45°)",
+       "Patch ply 3 (0°)",
+       "Patch ply 4 (45°)"
+      ],
+      "cover": [
+       "Cover ply 1 (45°)"
+      ]
+     },
+     "cannot_state": [
+      "a scarf, a taper with no ledges",
+      "a flush repair that is neither round nor a strip cut straight across the panel, or a flush patch whose plies are thicker or thinner than the laminate's",
+      "a round repair wider than its panel",
+      "a curved laminate",
+      "a backing under a cut that goes through every ply",
+      "an external patch laid shortest ply first, or a patch on both faces",
+      "damage left in place under an external patch",
+      "a repair away from the panel's middle"
+     ],
+     "notes": [
+      "The thickness is not a size here: it comes from the plies and their material, set in FEA.",
+      "The repair stays at the middle of the panel.",
+      "Steps of different lengths are stated as a list of step lengths, one for each ledge from the widest step inward; a size set here, dragged or typed, gives every step the one length.",
+      "Steps are counted from the top face down: step 1 is the widest cut, and each step below it is narrower by the step length all round. The deepest has the damage's diameter.",
+      "The kind of repair is its template: flush in a stepped cut, or a patch bonded on top over a hole."
+     ],
+     "digest": "6843ae60a5ad529cb6f2c02311dea77840689efd51a3d2af9362f3a9c6abcdd9",
      "judged": {
       "state": "pass",
       "problems": [],
@@ -3855,7 +4306,8 @@
      },
      "cannot_state": [
       "a scarf, a taper with no ledges",
-      "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
+      "a flush repair that is neither round nor a strip cut straight across the panel, or a flush patch whose plies are thicker or thinner than the laminate's",
+      "a round repair wider than its panel",
       "a curved laminate",
       "a backing under a cut that goes through every ply",
       "an external patch laid shortest ply first, or a patch on both faces",

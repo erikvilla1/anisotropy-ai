@@ -533,3 +533,65 @@ def joint_from_dict(data: dict) -> LapJoint:
                     width_m=float(data["width"]) * length, overlap_m=float(data["overlap"]) * length,
                     load_per_width=float(data["load_per_width"]) * stress * length, element_size_m=float(data["element_size"]) * length,
                     held=data.get("held", "clamped"), loaded=data.get("loaded", "free"), large=LargeDisplacement() if large else None)
+
+
+# --- the report and the command ---------------------------------------------------------------------------------------
+
+
+def joint_report(result: JointResult) -> dict:
+    """The answer in N, mm and MPa, for a page, a tool or a record: the loaded end's path, the held end's force, the shear the bond
+    carries, the largest peel and shear at each height with their places, and the values along the bond."""
+    def mpa(values) -> list[float]:
+        return [round(v / 1e6, 6) for v in values]
+
+    heights = {}
+    for row in result.along:
+        peaks = {}
+        for quantity in ("peel", "shear", "peel_bond", "shear_bond"):
+            value, x = result.peak(quantity, row.height)
+            peaks[quantity] = {"value": round(value / 1e6, 6), "x": round(x * 1e3, 6)}
+        heights[row.height] = {"y": round(row.y_m * 1e3, 6), "x": [round(x * 1e3, 6) for x in row.x_m], "peel": mpa(row.peel),
+                               "shear": mpa(row.shear), "peel_bond": mpa(row.peel_bond), "shear_bond": mpa(row.shear_bond), "largest": peaks}
+    return {
+        "units": {"force": "N", "length": "mm", "stress": "MPa"},
+        "load": round(result.load, 6),
+        "average_shear": round(result.average_shear / 1e6, 6),
+        "loaded_end": [{"fraction": round(f, 6), "displacement": [round(v * 1e3, 6) for v in u]}
+                       for f, u in zip(result.load_fractions, result.loaded_end)],
+        "reaction": [round(v, 6) for v in result.reaction],
+        "carried": {"bottom": round(result.carried[0], 6), "top": round(result.carried[1], 6)},
+        "along_the_bond": heights,
+        "ends_note": "The adhesive's square ends are singular in elasticity: a value at an end node grows as the mesh is refined.",
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    """`python -m anisotropy_fea.lap_joint joint.toml out/ [--threads N]`: solve a joint stated in a table and write
+    lap-joint.json beside the deck and CalculiX's files."""
+    import argparse
+    import json
+    import tomllib
+
+    parser = argparse.ArgumentParser(description="Solve a bonded single-lap joint in CalculiX (ADR-0194).")
+    parser.add_argument("table", type=Path, help="the joint's table (TOML)")
+    parser.add_argument("out", type=Path, help="the folder for the deck, CalculiX's files and lap-joint.json")
+    parser.add_argument("--threads", type=int, default=1)
+    args = parser.parse_args(argv)
+    try:
+        joint = joint_from_dict(tomllib.loads(args.table.read_text(encoding="utf-8")))
+        result = solve_joint(joint, args.out, threads=args.threads)
+    except (LapJointError, tomllib.TOMLDecodeError, OSError) as error:
+        print(f"lap joint: {error}")
+        return 2
+    report = joint_report(result)
+    (args.out / "lap-joint.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
+    middle = report["along_the_bond"]["middle"]["largest"]
+    end = report["loaded_end"][-1]["displacement"]
+    print(f"Loaded end moves {end[0]:.4g} mm along and {end[2]:.4g} mm out of the plane; at the adhesive's mid-thickness the largest "
+          f"peel is {middle['peel']['value']:.4g} MPa at x = {middle['peel']['x']:.4g} mm and the largest shear "
+          f"{middle['shear']['value']:.4g} MPa at x = {middle['shear']['x']:.4g} mm.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

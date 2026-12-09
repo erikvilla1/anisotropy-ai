@@ -2,6 +2,7 @@
 expected numbers against the closed form worked without the engine in validation/closed_forms.py (ADR-0007, ADR-0042), the
 slice's rectangles against the level-by-level rule and against sums written out here, and what the description refuses."""
 
+import dataclasses
 import importlib.util
 import itertools
 import math
@@ -392,6 +393,23 @@ def test_a_file_states_its_materials_by_the_library_or_in_full_and_a_patch_by_it
     assert "applied" not in case or repair_from_dict({key: value for key, value in case.items() if key != "applied"})[1] is None
 
 
+def test_a_file_states_a_flush_strip_by_its_patchs_shape_alone_or_beside_its_material_and_angles():
+    """ADR-0131 amendment 4: `shape = "strip"` in [patch] cuts every step straight across the panel; with no other key the
+    patch is still the laminate's material in the angles of the plies removed."""
+    case = load(WITH_COVER)
+    case.pop("expected")
+    case["panel"] = {**case["panel"], "width": 10.0}  # far narrower than the repair is long
+    alone = repair_from_dict({**case, "patch": {"shape": "strip"}})[0]
+    assert alone.patch_shape == "strip" and alone.patch_material is alone.parent_material
+    assert alone.patch_angles == repair_from_dict({key: value for key, value in case.items() if key != "patch"} | {"panel": {**case["panel"], "width": 500.0}})[0].patch_angles
+    angles = repair_from_dict({**case, "patch": {"shape": "strip", "layup": [0, 0, 90]}})[0]
+    assert angles.patch_shape == "strip" and angles.patch_angles == (0.0, 0.0, 90.0)
+    with pytest.raises(RepairError, match=r"\[patch\]: shape must be one of round, strip"):
+        repair_from_dict({**case, "patch": {"shape": "oval"}})
+    with pytest.raises(RepairError, match="so the panel must be longer and wider"):
+        repair_from_dict({**case, "patch": {"shape": "round"}})
+
+
 @pytest.mark.parametrize("change, words", [
     (lambda case: case.update(units="cgs"), "units must be one of"),
     (lambda case: case.pop("damage"), r"needs \[damage\]"),
@@ -470,10 +488,36 @@ def test_what_is_not_an_external_repair_is_refused_in_words(changes, words):
         external(**changes)
 
 
-def test_a_flush_repair_takes_no_strip_and_no_patch_overlap():
-    for changes in (dict(patch_shape="strip"), dict(patch_overlap_m=5e-3)):
-        with pytest.raises(RepairError, match="belong to an external repair"):
-            repair(**changes)
+def test_a_flush_repair_takes_no_patch_overlap():
+    with pytest.raises(RepairError, match="a patch overlap belongs to an external repair"):
+        repair(patch_overlap_m=5e-3)
+
+
+@pytest.mark.parametrize("name", ["four steps", "four steps and a cover ply", "eight steps through, two cover plies"])
+def test_a_flush_strip_is_the_round_repairs_slice_cut_straight_across_a_panel_of_any_width(name):
+    """ADR-0131 amendment 4. The slice through a strip's middle is the round repair's, rectangle for rectangle; in the panel
+    each is a band across the whole width with its middle cut straight across. The laminate's volume is worked here ply by
+    ply from the cuts alone: the panel's ply less the band each step cuts out of it."""
+    width = 26e-3  # far narrower than the repair is long
+    round_, strip = repair(**FAMILY[name]), repair(**FAMILY[name], patch_shape="strip", panel_width_m=width)
+    assert regions(strip) == tuple(dataclasses.replace(region, round=False, cut_across=True) for region in regions(round_))
+    check_regions(strip)
+    laminate = math.fsum((strip.panel_length_m - (2 * strip.cut_radius_m(step) if (step := strip.parent_ply_step(ply)) else 0.0))
+                         * width * strip.ply_thickness_m for ply in range(1, strip.plies + 1))
+    assert volumes(strip)["parent"] == pytest.approx(laminate, rel=1e-12)
+    patch = math.fsum(2 * (strip.cut_radius_m(step) - strip.adhesive.thickness_m) * width * strip.group_thickness_m
+                      for step in range(1, strip.steps + 1))
+    assert volumes(strip)["patch"] == pytest.approx(patch, rel=1e-12)
+    assert volumes(strip)["cover"] == pytest.approx(2 * strip.cover_radius_m * width * strip.cover_thickness_m, rel=1e-12)
+
+
+def test_a_flush_strip_needs_a_panel_longer_than_itself_and_a_round_repair_one_wider_too():
+    reach = 2 * repair().cover_radius_m
+    with pytest.raises(RepairError, match="long along the load, so the panel must be longer than that"):
+        repair(patch_shape="strip", panel_length_m=reach)
+    with pytest.raises(RepairError, match="so the panel must be longer and wider than that"):
+        repair(panel_width_m=reach)
+    assert repair(patch_shape="strip", panel_width_m=reach / 10).panel_width_m == reach / 10
 
 
 @pytest.mark.parametrize("name", EXTERNAL_FAMILY)
