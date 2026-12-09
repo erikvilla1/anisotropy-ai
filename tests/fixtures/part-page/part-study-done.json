@@ -9,7 +9,8 @@
   "mesh",
   "solve",
   "read",
-  "study"
+  "study",
+  "twin"
  ],
  "stages": [
   "check",
@@ -20,18 +21,17 @@
   "study",
   "twin"
  ],
- "message": "Solved: the lowest strength ratio is 6.12 (max_stress) on wall W1, ply 2; the largest displacement is 0.04848 mm on wall W1; the stress at the holes of wall W1 is not known from this mesh",
+ "message": "Solved: the lowest strength ratio is 6.13 (max_stress) on wall W1, ply 2; the largest displacement is 0.04846 mm on wall W1; the stress at the holes of wall W1 is not known from this mesh",
  "run_id": null,
  "result": {
   "schema": "anisotropy.part-result.v1",
   "state": "solved",
   "mesh": {
    "elements": 15366,
-   "nodes": 46841,
+   "nodes": 15737,
    "element_size_mm": 1.2444444444444445,
-   "element": "CPS8R",
+   "element": "MITC4",
    "element_size_from": "the request",
-   "digest": "e72ab6fa7f479438",
    "quality": {
     "elements": 15366,
     "corner_angle_degrees": {
@@ -41,7 +41,7 @@
      "most_wall": "W1"
     },
     "aspect_ratio": {
-     "most": 3.519,
+     "most": 3.521,
      "wall": "W1",
      "at_mm": [
       43.68,
@@ -61,7 +61,7 @@
    }
   },
   "displacement": {
-   "largest_mm": 0.0484807,
+   "largest_mm": 0.048464,
    "at_mm": [
     200.0,
     40.0,
@@ -69,8 +69,8 @@
    ],
    "wall": "W1",
    "vector_mm": [
-    0.048481,
-    0.0,
+    0.048464,
+    -2e-06,
     0.0
    ]
   },
@@ -78,35 +78,35 @@
    {
     "id": "W1",
     "name": "Skin panel",
-    "lowest_strength_ratio": 6.12025,
+    "lowest_strength_ratio": 6.13039,
     "ply": 2,
     "angle_degrees": 90.0,
     "at_mm": [
-     149.999664,
-     48.0,
-     0.36576
+     150.174138,
+     47.9962,
+     0.54864
     ],
     "criterion": "max_stress",
     "mode": "transverse tension",
     "region": "R1",
+    "at_free_edge": true,
     "at_hole_edge": "H2"
    }
   ],
   "strength_ratios_missing": null,
-  "edge_plies": null,
   "supports": [
    {
     "id": "S1",
     "holds": "clamped",
     "force_N": [
      -2000.0,
-     -5.10742e-07,
-     0.0
+     -1.807e-12,
+     5.18131e-25
     ],
     "moment_N_mm": [
-     0.0,
-     0.0,
-     7.12658e-05
+     7.7696e-25,
+     -8.13852e-23,
+     -3.19856e-09
     ],
     "about_mm": [
      0.0,
@@ -130,17 +130,12 @@
    {
     "name": "equilibrium",
     "passed": true,
-    "says": "the supports' reactions balance the applied loads to 3.7e-09 of the forces added up (CalculiX prints seven digits, so up to 1e-06 is roundoff)"
+    "says": "the supports' reactions balance the applied loads to 4.4e-14 of the forces added up"
    },
    {
     "name": "moment equilibrium",
     "passed": true,
-    "says": "the supports' moments balance the loads' moments about the part's middle to 1.5e-09 of the moments added up"
-   },
-   {
-    "name": "printed reactions",
-    "passed": true,
-    "says": "the forces the elements put on the supports agree with the reactions CalculiX prints to 3.5e-07 of each node's forces"
+    "says": "the supports' moments balance the loads' moments about the part's middle to 3.7e-14 of the moments added up"
    },
    {
     "name": "mesh at small features",
@@ -148,11 +143,6 @@
     "features": [],
     "walls": [],
     "says": "at 1.24444 mm every hole has the elements round it that reading the stress beside it takes, every curve is followed closely enough, and every wall is wide enough for its elements"
-   },
-   {
-    "name": "loaded in its plane",
-    "passed": true,
-    "says": "the part is flat, its loads lie in its plane and its plies read the same from either side, so it was solved as one layer of its laminate's stiffness in its plane, each ply's stress from that layer's strain by laminate theory; its largest movement across the plane is 4.0e-17 of its largest in it"
    },
    {
     "name": "stress at holes",
@@ -170,14 +160,27 @@
     "measured_to": null,
     "fails_all_the_same": false,
     "says": "144 elements round a hole are not measured for the stress beside it, so the strength ratio of W1 is not known from this mesh"
+   },
+   {
+    "name": "twin",
+    "passed": true,
+    "displacement": 0.000721,
+    "stress_median": 0.000239,
+    "stress_95th": 0.004816,
+    "stress_largest": 0.035094,
+    "faces": 889216,
+    "elements_away": 13894,
+    "thick": [],
+    "says": "on the same mesh this answer's displacements are within 0.07 % of a second solver's largest, and its ply stresses away from supports, forces, joints and free edges within 0.48 % of the second solver's largest stress at 95 % of 889216 faces (median 0.02 %, largest 3.51 %)",
+    "not_compared": "this answer and the second solver's are not compared within two elements of a support, a force, a joint between walls or a free edge: at the first three both solvers' stresses change with the mesh, and beside a free edge the second solver's shell model lets plies at an angle move against each other through the thickness, so its ply stress there can differ from laminate theory by a tenth or more"
    }
   ],
   "solver": {
-   "name": "CalculiX",
-   "version": "2.21",
-   "seconds": 8.028
+   "name": "our shell",
+   "version": "0.1.0",
+   "seconds": 6.099
   },
-  "seconds": 12.458,
+  "seconds": 8.819,
   "mesh_study": {
    "schema": "anisotropy.part-mesh-study.v1",
    "ratio": 1.5,
@@ -187,70 +190,70 @@
      "round_a_hole": 64,
      "elements_round": 64,
      "elements": 4360,
-     "lowest_strength_ratio": 6.23134,
+     "lowest_strength_ratio": 6.44635,
      "wall": "W1",
-     "largest_displacement_mm": 0.0484706,
-     "seconds": 3.44
+     "largest_displacement_mm": 0.0484112,
+     "seconds": 2.05
     },
     {
      "element_size_mm": 1.8666666666666665,
      "round_a_hole": 96,
      "elements_round": 96,
      "elements": 8114,
-     "lowest_strength_ratio": 6.16921,
+     "lowest_strength_ratio": 6.23367,
      "wall": "W1",
-     "largest_displacement_mm": 0.0484776,
-     "seconds": 5.54
+     "largest_displacement_mm": 0.0484476,
+     "seconds": 4.31
     },
     {
      "element_size_mm": 1.2444444444444445,
      "round_a_hole": 144,
      "elements_round": 144,
      "elements": 15366,
-     "lowest_strength_ratio": 6.12025,
+     "lowest_strength_ratio": 6.13039,
      "wall": "W1",
-     "largest_displacement_mm": 0.0484807,
-     "seconds": 12.46
+     "largest_displacement_mm": 0.048464,
+     "seconds": 8.83
     }
    ],
    "numbers": [
     {
      "name": "lowest strength ratio",
      "values": [
-      6.23134,
-      6.16921,
-      6.12025
+      6.44635,
+      6.23367,
+      6.13039
      ],
      "estimate": {
-      "ratio": 0.7880251086431465,
-      "order": 0.587535946022779,
-      "order_used": 0.587535946022779,
+      "ratio": 0.48561218732367845,
+      "order": 1.7815218317257866,
+      "order_used": 1.7815218317257866,
       "safety": 3.0,
-      "left": 0.08921731222175679,
+      "left": 0.04771427036831538,
       "monotone": true
      },
      "settled": false,
-     "singular": true,
-     "left": 0.08921731222175679
+     "singular": false,
+     "left": 0.04771427036831538
     },
     {
      "name": "largest displacement",
      "values": [
-      0.0484706,
-      0.0484776,
-      0.0484807
+      0.0484112,
+      0.0484476,
+      0.048464
      ],
      "estimate": {
-      "ratio": 0.4428571428569871,
-      "order": 2.008823993178918,
+      "ratio": 0.45054945054945683,
+      "order": 1.9663527733188784,
       "order_used": 2.0,
       "safety": 1.25,
-      "left": 6.394297112044459e-05,
+      "left": 0.00033839551006932474,
       "monotone": true
      },
      "settled": true,
      "singular": false,
-     "left": 6.394297112044459e-05
+     "left": 0.00033839551006932474
     }
    ],
    "settled": false,
@@ -259,20 +262,20 @@
    "most": 30000,
    "mark": 0.005,
    "shells_may_differ": false,
-   "seconds": 21.5,
-   "says": "Solved on 3 meshes, the elements 2.8, 1.867 and 1.244 mm (4360, 8114 and 15366 elements). The lowest strength ratio read 6.231, 6.169, 6.12 and is not settling: it keeps moving as a value at a singular point does, where the mesh decides the value, not the part. The largest displacement read 0.04847, 0.04848, 0.04848 and has settled: the error left in the last is estimated at 0.0064 %, under the 0.5 % taken as settled."
+   "seconds": 15.2,
+   "says": "Solved on 3 meshes, the elements 2.8, 1.867 and 1.244 mm (4360, 8114 and 15366 elements). The lowest strength ratio read 6.446, 6.234, 6.13 and has not settled: the error left in the last is estimated at 4.8 %, past the 0.5 % taken as settled. The largest displacement read 0.04841, 0.04845, 0.04846 and has settled: the error left in the last is estimated at 0.034 %, under the 0.5 % taken as settled."
   },
   "standing": {
    "schema": "anisotropy.part-standing.v1",
    "trusted": false,
    "governing": {
     "wall": "W1",
-    "ratio": 6.12025,
+    "ratio": 6.13039,
     "ply": 2,
     "at_mm": [
-     149.999664,
-     48.0,
-     0.36576
+     150.174138,
+     47.9962,
+     0.54864
     ],
     "criterion": "max_stress",
     "mode": "transverse tension"
@@ -307,7 +310,7 @@
     {
      "name": "mesh study",
      "verdict": "warn",
-     "says": "a mesh study on 3 meshes: the lowest strength ratio is not settling, as at a singular point; the largest displacement settled",
+     "says": "a mesh study on 3 meshes: the lowest strength ratio has not settled; the largest displacement settled",
      "walls": [
       "W1"
      ]
@@ -320,8 +323,8 @@
     },
     {
      "name": "second solver",
-     "verdict": "not run",
-     "says": "the part has a hole, and its answer comes from the solver that would check it",
+     "verdict": "pass",
+     "says": "a second solver gives the same displacements and stresses away from supports, loads, joints and free edges",
      "walls": []
     },
     {
@@ -355,7 +358,7 @@
      "walls": []
     }
    ],
-   "opening": "Lowest strength ratio 6.12 on W1, ply 2. Not to be trusted yet: 144 elements round a hole are not measured for the stress beside it, so the strength ratio of W1 is not known from this mesh. A mesh study on 3 meshes: the lowest strength ratio is not settling, as at a singular point; the largest displacement settled. The reactions balance the loads; the supports hold the part against every rigid motion; the mesh is fine enough at its small features; its elements are well shaped; no lowest strength ratio sits on a singular point; the deflection is small enough for a linear answer; every wall is thin enough for a shell. Not checked: second solver, hand value and solver warnings.",
+   "opening": "Lowest strength ratio 6.13 on W1, ply 2. Not to be trusted yet: 144 elements round a hole are not measured for the stress beside it, so the strength ratio of W1 is not known from this mesh. A mesh study on 3 meshes: the lowest strength ratio has not settled; the largest displacement settled. The reactions balance the loads; the supports hold the part against every rigid motion; the mesh is fine enough at its small features; its elements are well shaped; a second solver agrees; no lowest strength ratio sits on a singular point; the deflection is small enough for a linear answer; every wall is thin enough for a shell. Not checked: hand value and solver warnings.",
    "situations": [
     "unsettled"
    ],

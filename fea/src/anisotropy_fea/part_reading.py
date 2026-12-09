@@ -24,7 +24,7 @@ Nothing is computed that the engine computes (ADR-0001): the layups' numbers are
 geometry: the sums of forces and moments, and the rigid body motions the supports leave free.
 
 The rigid body check (`rigid_motions`). A rigid motion moves every point p by t + w x p (a translation t, a turn w). A pinned point
-stops it where t + w x p = 0; a clamped point also where w = 0. Each held edge is a straight piece from its middle along its direction,
+stops it where t + w x p = 0; a clamped point also where w = 0; a point held in chosen freedoms (ADR-0193) stops only those rows. Each held edge is a straight piece from its middle along its direction,
 held at its two ends and its middle; the motions left are the null space of those equations, by a singular value decomposition, and are
 said as a translation along a direction or a turn about an axis through a point. The map keeps an edge's middle and length, not its ends:
 an edge's direction is found from its wall (a flat wall: across its normal from the side's facing, or from the wall's middle to the
@@ -60,7 +60,7 @@ from typing import Any
 
 import numpy as np
 
-from .part_setup import PartSetupRefused, _object, _read_json, check_part_setup
+from .part_setup import FREEDOMS, PartSetupRefused, _object, _read_json, check_part_setup, held_freedoms
 from .part_solve import (
     FEWEST_ACROSS,
     ROUND_A_HOLE,
@@ -441,20 +441,36 @@ def _piece_words(piece: dict, line: dict | None) -> dict:
             "ends_mm": None if line is None or line["ends"] is None else [[_at(v) for v in end] for end in line["ends"]]}
 
 
+def _holds_words(support: dict) -> str:
+    """How a support holds, said: clamped or pinned, or the freedoms it holds (ADR-0193)."""
+    holds, freedoms = support.get("holds"), support.get("freedoms") or []
+    if holds == "symmetry":
+        return f"as a symmetry plane (held in {', '.join(freedoms)})"
+    if holds == "held":
+        return f"held in {', '.join(freedoms)} only"
+    return str(holds)
+
+
 def _cross_matrix(p: np.ndarray) -> np.ndarray:
     return np.array([[0.0, -p[2], p[1]], [p[2], 0.0, -p[0]], [-p[1], p[0], 0.0]])
 
 
-def rigid_motions(held: list[tuple[np.ndarray, int]], origin: np.ndarray, scale: float) -> np.ndarray:
-    """The rigid motions (t, w) the held points leave free, as columns (6, k): each point held in its 3 translations, or 6 freedoms for a
-    clamped one (its turns too). Positions are taken from `origin` over `scale`, so the equations are of one size; a column's t is then
-    in `scale` units per unit turn."""
+def rigid_motions(held: list[tuple[np.ndarray, tuple[int, ...]]], origin: np.ndarray, scale: float) -> np.ndarray:
+    """The rigid motions (t, w) the held points leave free, as columns (6, k): each point held in its freedoms (indices into
+    `part_setup.FREEDOMS`: 0 to 2 its translations, 3 to 5 its turns; ADR-0193), or, for a simply supported edge, in directions of
+    its own, given as (the displacements' directions, the turnings' directions) (`_simply_held`). Positions are taken from `origin` over `scale`, so the
+    equations are of one size; a column's t is then in `scale` units per unit turn."""
     rows = []
     for point, freedoms in held:
         p = (point - origin) / scale
-        rows.append(np.hstack([np.eye(3), -_cross_matrix(p)]))  # t + w x p = t - [p]x w
-        if freedoms == 6:
-            rows.append(np.hstack([np.zeros((3, 3)), np.eye(3)]))
+        moves = np.hstack([np.eye(3), -_cross_matrix(p)])  # t + w x p = t - [p]x w
+        turns = np.hstack([np.zeros((3, 3)), np.eye(3)])
+        if freedoms and not isinstance(freedoms[0], (int, np.integer)):  # directions of the point's own: (displacements, turnings)
+            rows.extend(np.asarray(d, dtype=float) @ moves for d in freedoms[0])
+            rows.extend(np.asarray(d, dtype=float) @ turns for d in freedoms[1])
+            continue
+        rows.extend(moves[d] for d in freedoms if d < 3)
+        rows.extend(turns[d - 3] for d in freedoms if d >= 3)
     if not rows:
         return np.eye(6)
     a = np.vstack(rows)
@@ -491,6 +507,25 @@ def _words_of_motion(motion: dict) -> str:
     return f"turn about an axis along {motion['about']} through ({point}) mm"
 
 
+def _simply_held(wall: dict, points: list) -> list | None:
+    """A simply supported edge's points, each with the directions it is held in (ADR-0169 amendment 8): the displacement along the
+    wall's normal and along the edge's line, and the turning about the wall's in-plane normal to the edge. The line at a point is the
+    chord of its neighbours. None where the wall has no one normal (a curved wall), which the solve's own nodes settle."""
+    normal = _vector(wall.get("normal"))
+    if normal is None or not np.linalg.norm(normal) or len(points) < 2:
+        return None
+    n = normal / np.linalg.norm(normal)
+    out = []
+    for k, point in enumerate(points):
+        chord = np.asarray(points[min(k + 1, len(points) - 1)], dtype=float) - np.asarray(points[max(k - 1, 0)], dtype=float)
+        chord = chord - float(chord @ n) * n
+        if not np.linalg.norm(chord):
+            return None
+        t = chord / np.linalg.norm(chord)
+        out.append((point, ((n, t), (np.cross(t, n),))))
+    return out
+
+
 def _supports_and_loads(part_map: dict, setup: dict, walls: dict[str, dict]) -> dict:
     lows, highs = [], []
     for body in part_map.get("bodies") or []:
@@ -521,8 +556,14 @@ def _supports_and_loads(part_map: dict, setup: dict, walls: dict[str, dict]) -> 
             touched.add(line["wall"])
             length = None if length is None or line["length_mm"] is None else length + line["length_mm"]
             certain = certain and line["known"]
-            held.extend((p, 6 if support.get("holds") == "clamped" else 3) for p in line["points"])
-        supports.append({"id": support.get("id"), "holds": support.get("holds"), "edges": names,
+            if support.get("holds") == "simply supported":
+                own = _simply_held(walls[line["wall"]], line["points"])
+                certain = certain and own is not None  # a wall with no one normal: its simply supported edge is not read here
+                held.extend(own or [])
+                continue
+            held.extend((p, held_freedoms(support)) for p in line["points"])
+        freedoms = held_freedoms(support)
+        supports.append({"id": support.get("id"), "holds": support.get("holds"), "freedoms": [FREEDOMS[d] for d in freedoms], "edges": names,
                          "length_mm": None if length is None else _r(length, 6)})
     loads, total_f, total_m, unsummed = [], np.zeros(3), np.zeros(3), []
     for load in setup.get("loads") or []:
@@ -737,7 +778,7 @@ def says(reading: dict) -> str:
                                           + (f", {p['length_mm']:.4g} mm long" if p["length_mm"] is not None else "")
                                           for p in sl["pieces"]) + ".")
     if sl["supports"]:
-        out.append("Held: " + "; ".join(f"{s['id']} {s['holds']} on {_and(s['edges'])}" for s in sl["supports"]) + ".")
+        out.append("Held: " + "; ".join(f"{s['id']} {_holds_words(s)} on {_and(s['edges'])}" for s in sl["supports"]) + ".")
     else:
         out.append("Nothing holds the part.")
     if sl["loads"]:

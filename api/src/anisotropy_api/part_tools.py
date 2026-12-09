@@ -74,13 +74,18 @@ SETUP = {"type": "object", "description": (
     "0 degrees points along, in the part's axes}], \"materials\": [{\"id\": \"M1\", \"name\": ..., \"E1_MPa\": ..., \"E2_MPa\": ..., "
     "\"G12_MPa\": ..., \"nu12\": ..., \"G13_MPa\" and \"G23_MPa\": optional, the transverse shear moduli, each left out taken as G12 and E2 / 3, \"strengths_MPa\": {\"F1t\", \"F1c\", \"F2t\", \"F2c\", \"F6\"} or left out, \"density_kg_m3\": "
     "optional, \"source\": optional}] only for a ply material the engineer states by its constants (without strengths the solve gives "
-    "displacements and no strength ratio), \"supports\": [{\"id\": \"S1\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E4\"}], \"holds\": \"clamped\", \"pinned\" or \"simply supported\"}], "
+    "displacements and no strength ratio), \"supports\": [{\"id\": \"S1\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E4\"}], \"holds\": "
+    "\"clamped\" (every translation and turn), \"pinned\" (the translations) or \"simply supported\", or \"held\" with \"freedoms\": some of [\"x\", \"y\", \"z\", \"rx\", \"ry\", \"rz\"] only "
+    "when the engineer holds an edge in some freedoms alone (a roller that only stops z: [\"z\"]), or \"symmetry\" with \"normal\": "
+    "\"x\", \"y\" or \"z\" only when the engineer models part of a symmetric part and that edge lies on its plane of symmetry}], "
     "\"loads\": [{\"id\": \"L1\", \"is\": \"edge force\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E2\"}], \"force_N\": [x, y, z], the "
     "total in newtons spread along the edges} or {\"id\": \"L2\", \"is\": \"point force\", \"wall\": \"W1\", \"at_mm\": [x, y, z], a "
     "point of that wall, \"force_N\": [x, y, z]} or {\"id\": \"L3\", \"is\": \"pressure\", \"on\": [\"W2\"], \"pressure_kPa\": the "
     "pressure in kilopascals, \"pushes_on\": \"side_a\" or \"side_b\", and \"distribution\": \"sine\" only for a pressure the "
     "engineer says varies as a sine over flat walls in one plane, the value at their middle}], \"probes\": [{\"id\": \"P1\", \"wall\": \"W2\", \"at_mm\": "
-    "[x, y, z], \"name\": optional}] only when the engineer asks how far points move, \"pieces\": [{\"id\": \"C1\", \"wall\": \"W1\", "
+    "[x, y, z], \"name\": optional}] only when the engineer asks how far points move or what the stress is at a point (each one reads "
+    "the displacement there, every ply's stress and strength ratio on both its faces, the lowest, and the force and moment per width), "
+    "\"pieces\": [{\"id\": \"C1\", \"wall\": \"W1\", "
     "\"edge\": \"E4\" or \"hole\": \"H2\", \"within_mm\": [[x0, y0, z0], [x1, y1, z1]], the box in the part's axes whose part of the "
     "edge or hole it is (left out, the whole of it), \"name\": optional}] only when the engineer holds or loads part of an edge or a hole "
     "(a clamp on part of an edge, a bolt bearing on half its hole), each then named in a support's or an edge force's on as "
@@ -136,7 +141,8 @@ TOOLS: tuple[PartTool, ...] = (
         name="solve_part",
         words="Start the static check of a part that read_part read, with a setup that checks ready: one linear static solve of its "
               "walls under the loads stated, a run of minutes that answers a job_id to follow with part_job, and once done the largest "
-              "displacement, the displacement at each probe, each wall's lowest strength ratio and the supports' reactions.",
+              "displacement, at each probe the displacement and every ply's stress through the thickness, each wall's lowest strength "
+              "ratio and the supports' reactions.",
         kind="starts_run", service="static_check", method="POST", route="/v1/part-solves",
         input=_input(part_id=PART, setup=SETUP),
         body={"file_base64": {"held": "file", "by": "part_id"}, "part_map": {"held": "map", "by": "part_id"}, "setup": {"from": "setup"}},

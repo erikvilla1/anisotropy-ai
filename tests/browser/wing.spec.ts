@@ -595,6 +595,10 @@ test("the wing's chat answers from the wing's own numbers and pages, and preview
   expect(searched.at(-1)).toEqual({ question: "does my skin meet the 10% rule?", about: "wing", limit: 2 });
   const which = await ask("which part fails first");
   await expect(which.getByTestId("wing-chat-heading")).toHaveText("Upper skin first: +0.061");
+  const crit = await ask("which failure criterion governs, and what is its value there?");
+  await expect(crit.getByTestId("wing-chat-heading")).toHaveText("Maximum stress: strength ratio 1.592, upper skin");
+  const load = await ask("what load does the wing fail at?");
+  await expect(load.getByTestId("wing-chat-heading")).toHaveText("First ply failure at 1.592 × limit load");
 
   const refused = await ask("Add 2 0 plies to the spar caps from the root to 40% span");
   await expect(refused.getByRole("alert")).toHaveText("The wing has no spar caps: add them on the Layup step first."); // the engine's words alone

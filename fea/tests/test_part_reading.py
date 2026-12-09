@@ -75,6 +75,19 @@ def test_a_plate_clamped_along_one_edge_or_pinned_along_two_apart_cannot_move():
         assert "hold it against every rigid motion" in reading["says"]
 
 
+def test_a_plate_simply_supported_on_its_four_edges_cannot_move_and_on_one_edge_alone_is_free_to_slide_across_it():
+    """A simply supported edge holds the displacement out of the wall's plane and along the edge, and the turning about the wall's
+    in-plane normal to the edge (ADR-0169 amendment 8): four edges hold a plate against every rigid motion, as Navier's plate is held;
+    one edge alone leaves it free to slide across that edge."""
+    four = [held("simply supported", *(("W1", e) for e in ("E1", "E2", "E3", "E4")))]
+    rigid = read_part_model(part("skin-panel-surface"), setup(supports=four, loads=[pull((0, 0, -50), ("W1", "E1"))]))["supports_and_loads"]["rigid_body"]
+    assert rigid["held"] and rigid["free"] == [] and rigid["certain"]
+    one = read_part_model(part("skin-panel-surface"), setup(supports=[held("simply supported", ("W1", "E4"))],
+                                                            loads=[pull((0, 0, -50), ("W1", "E2"))]))["supports_and_loads"]["rigid_body"]
+    assert not one["held"] and {"is": "translation", "along": "+x"} in one["free"]
+    assert not any(m["is"] == "translation" and m["along"] in ("+y", "+z") for m in one["free"])
+
+
 def test_a_part_held_nowhere_has_all_six_rigid_motions_free():
     reading = read_part_model(part("skin-panel-surface"), setup(loads=[pull((0, 0, -50), ("W1", "E1"))]))
     free = reading["supports_and_loads"]["rigid_body"]["free"]
@@ -237,7 +250,7 @@ def test_a_piece_of_an_edge_is_read_as_its_edge_clipped_to_its_box_and_a_piece_o
     assert clamp == {"id": "C1", "name": "Clamp pad", "wall": "W1", "of": "edge E4", "within_mm": [[-1.0, 20.0, -1.0], [1.0, 60.0, 1.0]],
                      "length_mm": 40.0, "ends_mm": [[0.0, 20.0, 0.0], [0.0, 60.0, 0.0]]}
     assert bolt["of"] == "hole H2" and bolt["ends_mm"] is None and bolt["length_mm"] == pytest.approx(8 * math.pi, rel=1e-5)
-    assert sl["supports"] == [{"id": "S1", "holds": "clamped", "edges": ["W1 C1"], "length_mm": 40.0}]
+    assert sl["supports"] == [{"id": "S1", "holds": "clamped", "freedoms": ["x", "y", "z", "rx", "ry", "rz"], "edges": ["W1 C1"], "length_mm": 40.0}]
     assert sl["rigid_body"]["held"] and sl["rigid_body"]["certain"]
     (load,) = sl["loads"]
     assert load["at_mm"][0] > 150 + 8 * 0.6 and load["at_mm"][1] == pytest.approx(40, abs=1e-9)  # the far half's middle, past the hole's centre

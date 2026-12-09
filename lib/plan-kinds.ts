@@ -33,7 +33,11 @@ const ENDED = new Set<StepState>(["done", "failed", "skipped"]);
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** An answer step the page gives: under way, or given in words (`heading` first, the rest under Details), or not given and why. */
-export type PlanAnswer = { state: "running" | "done" | "failed"; heading: string | null; more: string[]; note: string | null };
+export type PlanAnswer = { state: "running" | "done" | "failed"; heading: string | null; more: string[]; note: string | null;
+  /** the place the answer names, marked on the model as it is given: a part's wall and the point on it (ADR-0172 amendment 8) */
+  mark?: PartMark | null };
+/** A place on a part an answer names: the wall, and the point on it in the part's millimetres, as the result gives it. */
+export type PartMark = { wall: string; at_mm: number[] };
 /** What the page holds of a wing's or a repair's plan as it runs. */
 export type KindProgress = {
   approved: boolean;

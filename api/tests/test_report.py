@@ -7,6 +7,7 @@ api/tests/test_planner.py does: nothing here calls a model or a solver."""
 import copy
 import dataclasses
 import json
+import os
 import re
 import tomllib
 import uuid
@@ -19,22 +20,45 @@ from sqlalchemy import text
 from anisotropy_engine.wing.analysis import analyze_wing
 from anisotropy_engine.wing.wing_file import wing_from_dict, wing_report
 
-from anisotropy_api import access, report, specialists, theory, tool_list
+from anisotropy_api import access, orchestrator, planner, report, setup_tools, specialists, theory, tool_list
 from anisotropy_api.main import RUN_ID_HEADER, app
 from anisotropy_api.records import REPORT_KINDS
 
 from access_tokens import EMAIL, token
 from conftest import needs_test_database
 from schema_limits import assert_within_limits
-from test_planner import PLATE, calls, project, scripted
+from test_planner import COUPON, PLATE, PULLED, calls, project, scripted
 from test_planner_kinds import kinds_api  # noqa: F401  (a fixture)
 
 ROOT = Path(__file__).resolve().parents[2]
 WING = ROOT / "tests" / "fixtures" / "wing" / "example-saved.toml"
 CHECK = ROOT / "tests" / "fixtures" / "wing" / "example-check.json"
 STUDIO_COPY = ROOT / "lib" / "studio-copy.ts"
+CONTRACTS = ROOT / "tests" / "fixtures" / "report"
+WRITE_CONTRACT = "ANISOTROPY_WRITE_PLANNER_FIXTURES"
 TEMPLATE_THEORY = ["engine:13-wing-section", "engine:13-wing-checks-of-every-case", "engine:5-failure",
                    "fea:10-the-wing-in-calculix-10-3-margins-deflection-and-twist"]
+
+
+def contract(name: str, ours: dict) -> None:
+    """The API's answers the page's tests read (tests/agent-reports.test.ts and tests/browser/report-view.spec.ts), kept beside them:
+    written with WRITE_CONTRACT=1, and otherwise checked to hold the same keys, sections, headings and verdict."""
+    path = CONTRACTS / f"{name}.json"
+    if os.environ.get(WRITE_CONTRACT) == "1":
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(ours, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    kept = json.loads(path.read_text(encoding="utf-8"))
+    assert list(kept) == list(ours), f"run with {WRITE_CONTRACT}=1"
+    for key, body in ours.items():
+        if isinstance(body, list):
+            assert [set(r) for r in kept[key]] == [set(r) for r in body], f"{name} {key}: run with {WRITE_CONTRACT}=1"
+            continue
+        assert set(kept[key]) == set(body), f"{name} {key}: run with {WRITE_CONTRACT}=1"
+        if "sections" not in body:
+            assert kept[key] == body, f"{name} {key}: run with {WRITE_CONTRACT}=1"
+            continue
+        shape = lambda sections: [(s["key"], s["heading"], s["verdict"], sorted(s)) for s in sections]  # noqa: E731
+        assert shape(kept[key]["sections"]) == shape(body["sections"]), f"{name} {key}: run with {WRITE_CONTRACT}=1"
 
 
 def wing() -> dict:
@@ -95,6 +119,17 @@ def good(record: report.Record) -> dict:
     ]}
 
 
+def unchecked() -> dict:
+    """A careful writer's report of the example wing with no finite element check among its project's runs."""
+    described = wing()
+    raw = good(report.wing_record(described, hand(described), None, engine_version="x"))
+    raw["sections"][1]["theory"] = TEMPLATE_THEORY[:3]
+    raw["sections"][2]["paragraphs"] = ["The lowest margin by hand is +0.061, in the 0° ply of the upper skin at the root, in case 6."]
+    raw["sections"][3].update(paragraphs=["Three design rules of the layups are not met."], rows=["rules_not_met"])
+    raw["sections"][4]["paragraphs"] = ["The hand calculation alone gives these results."]
+    return raw
+
+
 def with_paragraph(raw: dict, key: str, paragraph: str) -> dict:
     changed = copy.deepcopy(raw)
     next(s for s in changed["sections"] if s["key"] == key)["paragraphs"] = [paragraph]
@@ -128,6 +163,29 @@ def test_the_record_holds_the_engines_numbers_as_the_wing_page_prints_them(check
     assert checked.fact("rules_not_met").value == len(unmet)
     ruled = [line for line in checked.limits if line.startswith("Design rule not met by the ")]
     assert len(ruled) == len({r["words"] for r in unmet}) and all(r["words"] in " ".join(ruled) for r in unmet)
+
+
+def test_once_the_wing_check_reports_its_settle_check_the_roots_margin_is_not_known_and_settled_is_said_only_at_the_mark():
+    """The wing check's report since ADR-0117 amendment 2: the clamped root has no finite stress, so its margin is not a number to
+    print, and the lowest past the root zone is "settled" only when the settle rule says so, worded as the wing page words it."""
+    described, base = wing(), fe_check()
+    settle = {"element_sizes": [28.28, 20.0, 14.14], "margins": [0.0782, 0.0921, 0.0973], "root_margins": [-0.2612, -0.3219, -0.3615],
+              "order": 2.88, "order_used": 2.0, "safety": 3.0, "left": 0.01406, "left_margin": 0.01543, "settled": False}
+    check = {**base, "settle": settle, "lowest": {**base["lowest"], "on_line": True},
+             "lowest_root": {**base["lowest_root"], "not_known": {"is": "held joint"}}}
+    record = report.wing_record(described, hand(described), check, engine_version="test")
+    assert record.fact("fe_root").shown == "not known from this model" and record.fact("fe_root").value is None
+    assert record.fact("fe_settled").shown == "not settled: about 1.4 % may remain, 0.015 in margin" and record.fact("fe_settled").key
+    assert record.fact("fe_meshes").shown == "28.3, 20, 14.1" and record.fact("fe_mesh_margins").shown == "+0.078, +0.092, +0.097"
+    assert any("the root's own margin is not known from this model" in line and "(-0.261, -0.322, -0.361)" in line for line in record.limits)
+    assert any("which governs" in line for line in record.limits)
+    assert not any("at the root itself the model reads" in line for line in record.limits)
+    both = report.wing_record(described, hand(described), {**check, "settle": {**settle, "left": None, "left_margin": None}}, engine_version="t")
+    assert both.fact("fe_settled").shown == "not settled: the meshes move it both ways, by up to 0.019"
+    done = report.wing_record(described, hand(described), {**check, "settle": {**settle, "settled": True}}, engine_version="t")
+    assert done.fact("fe_settled").shown == "settled"
+    assert report.check_report({"sections": report.template_report(record)}, record).ok
+    assert "fe_settled" in report.template_report(record)[2]["rows"]
 
 
 def test_the_theory_on_offer_is_the_wings_and_the_finite_element_models_only_with_a_check(checked, alone):
@@ -316,9 +374,10 @@ def reports(kinds_api, monkeypatch):  # noqa: F811
 
 def test_the_report_tools_are_in_the_one_list_and_their_routes_are_the_apis():
     write, read = tool_list.tool("report.write_report"), tool_list.tool("report.read_report")
-    assert (write.kind, write.fits, write.route.method, write.route.path) == ("reads", ("wing",), "POST", "/v1/projects/{project_id}/reports")
+    assert (write.kind, write.fits, write.route.method, write.route.path) == ("reads", ("wing", "coupon", "plate"), "POST",
+                                                                              "/v1/projects/{project_id}/reports")
     assert (read.kind, read.route.method, read.route.path) == ("reads", "GET", "/v1/projects/{project_id}/reports/{report_id}")
-    assert report.KINDS == REPORT_KINDS == ("wing",)
+    assert report.KINDS == REPORT_KINDS == ("wing", "coupon", "plate")
     assert specialists.agent("report").tools == ("report.write_report", "report.read_report")
 
 
@@ -348,6 +407,7 @@ def test_with_no_model_the_templates_report_is_kept_listed_and_read_as_it_was_wr
     assert [(r["id"], r["writer"], r["withheld"]) for r in listed] == [(body["id"], "template", False)]
     read = client.get(f"/v1/projects/{pid}/reports/{body['id']}")
     assert read.status_code == 200 and {**read.json(), "run_id": body["run_id"]} == body
+    contract("wing-report", {"written": body, "listed": listed})
     with reports.engine.connect() as connection:
         run = connection.execute(text("SELECT endpoint, inputs, response FROM runs WHERE id = :id"), {"id": body["run_id"]}).mappings().one()
     assert run["endpoint"] == "/v1/projects/{project_id}/reports" and run["inputs"] == {"project": pid, "report": body["id"], "ask": None}
@@ -358,13 +418,7 @@ def test_with_no_model_the_templates_report_is_kept_listed_and_read_as_it_was_wr
 def test_a_models_report_is_kept_with_its_calls_named_by_the_report(reports, monkeypatch):
     client = reports.client
     pid = project(client, {"wing": wing()}, kind="wing")
-    described = wing()
-    record = report.wing_record(described, hand(described), None, engine_version="x")
-    raw = good(record)
-    raw["sections"][1]["theory"] = TEMPLATE_THEORY[:3]
-    raw["sections"][2]["paragraphs"] = ["The lowest margin by hand is +0.061, in the 0° ply of the upper skin at the root, in case 6."]
-    raw["sections"][3].update(paragraphs=["Three design rules of the layups are not met."], rows=["rules_not_met"])
-    raw["sections"][4]["paragraphs"] = ["The hand calculation alone gives these results."]
+    raw = unchecked()
     model = scripted(monkeypatch, raw)
     asked = client.post(f"/v1/projects/{pid}/reports", json={"ask": "Keep it short, for the customer's manager"})
     assert asked.status_code == 200, asked.text
@@ -421,7 +475,7 @@ def test_a_report_reads_the_projects_latest_check_of_this_same_wing_and_no_other
 
 
 @needs_test_database
-def test_a_report_is_its_projects_and_of_a_wing_today(reports):
+def test_a_report_is_its_projects_and_of_a_wing_a_coupon_or_a_plate(reports):
     client = reports.client
     pid = project(client, {"wing": wing()}, kind="wing")
     mine = client.post(f"/v1/projects/{pid}/reports", json={}).json()
@@ -433,5 +487,196 @@ def test_a_report_is_its_projects_and_of_a_wing_today(reports):
     assert client.get(f"/v1/projects/{uuid.uuid4()}/reports/{mine['id']}").status_code == 404
     plate = project(client, PLATE)
     refused = client.post(f"/v1/projects/{plate}/reports", json={})
-    assert refused.status_code == 422 and refused.json()["detail"] == "A report is written of a wing project today."
+    assert refused.status_code == 422 and refused.json()["detail"] == reports.main.REPORT_NOT_RUN, "no run of the plate: no report"
+    laminate = project(client, {"plies": []}, kind="laminate")
+    refused = client.post(f"/v1/projects/{laminate}/reports", json={})
+    assert refused.status_code == 422 and refused.json()["detail"] == "A report is written of a wing, a coupon or a plate project today."
     assert client.post(f"/v1/projects/{pid}/reports", json={"title": "Report"}).status_code == 422
+
+
+# ------------------------------------------------------------------------------------------- a coupon's and a plate's report
+
+SHEETS = ROOT / "tests" / "fixtures"
+
+
+def sheet(folder: str) -> dict:
+    return json.loads((SHEETS / folder / "explanation.json").read_text(encoding="utf-8"))["facts"]
+
+
+def coupon_of(folder: str = "studio", kind: str = "coupon", result: str | None = "57 of 57 recorded values agree with CalculiX") -> report.Record:
+    content = PULLED if kind == "plate" else COUPON
+    return report.coupon_record(kind, setup_tools.read_setup(content), sheet(folder), result=result, materials=planner.library(), title="Bracket")
+
+
+def test_a_coupons_record_is_its_setup_and_its_runs_fact_sheet_as_the_page_prints_them():
+    coupon = coupon_of()
+    facts = sheet("studio")
+    assert coupon.fact("reaction").shown == "16220" and coupon.fact("reaction").unit == "N" and coupon.fact("reaction").key
+    assert coupon.fact("first_ply").value == facts["tsai_hill_factor"] and coupon.fact("first_ply").shown == "1.032"
+    assert coupon.fact("first_ply_where").shown == "ply 4 at 90°, by the combined stresses, 12 mm from the nearer tab line"
+    assert coupon.fact("material").shown == "IM7 / 8552" and coupon.fact("layup").shown == "[45/0/-45/90]s"
+    assert coupon.fact("loading").shown == "displacement of 1 mm along the coupon"
+    assert coupon.fact("ext_S11_compression").shown == "-364.8"
+    # the verdict in the coupon page's words (`answerStat`): the verdict and R, the criterion, ply and basis, the earlier failure apart
+    assert coupon.verdict == ("Holds, R = 1.032.", "Tsai-Hill, ply 4 · 90°, the gauge section.",
+                              "At a grip edge R = 1.013, reported apart: stress there grows with a finer mesh.")
+    assert coupon.fact("second_solver").shown == "Checked by a second solver.", "the product's brief words: no count, no program"
+    assert [f.id for f in coupon.facts if f.key] == ["reaction", "max_displacement", "first_ply", "first_ply_where"]
+    assert coupon.limits[0].startswith("R is the load factor at first-ply failure, the onset of damage.")
+    assert coupon.theory[0] == "fea:1-what-the-membrane-model-represents-and-when-it-refuses" and "fea:9-the-quantities-of-a-test-standard" not in coupon.theory
+    standards = coupon_of("studio-standards")
+    assert standards.fact("tm_modulus").shown == "60.85" and standards.fact("tm_modulus_theory").part == "checks"
+    assert "fea:9-the-quantities-of-a-test-standard" in standards.theory
+    differs = coupon_of(result="55 of 57 recorded values agree with CalculiX")
+    assert differs.fact("second_solver").shown.startswith("A second solver differs") and differs.limits[1] == differs.fact("second_solver").shown
+    assert coupon_of(result=None).fact("second_solver").shown == "No second solver's check is recorded for this run."
+
+
+def test_a_plates_record_names_its_supports_and_loads_and_says_where_a_held_edge_decides():
+    plate = coupon_of("studio-plate-clamped", "plate", "12 of 12 recorded values agree with CalculiX")
+    assert plate.kind == "plate" and plate.fact("held_1").shown == "Edge-Bottom: fixed (encastre)"
+    assert plate.fact("loaded_1").shown == "Edge-Top: force of 2000 N along y"
+    assert plate.verdict[2].startswith("The first failure is where a held edge meets a free one"), "the held corner's sentence, as the page says it"
+    assert plate.theory[0] == "fea:8-the-flat-shell-bending-transverse-shear-and-pressure"
+    followed = coupon_of("studio-followed", "plate", "nonlinear geometry: the linear check of the model")
+    assert followed.verdict[0] == "Holds, failure index 0.1257." and followed.fact("first_ply").label.startswith("Failure index")
+    assert followed.fact("second_solver").shown.startswith("Nonlinear geometry: one solver gives this answer")
+    assert followed.fact("followed_change").shown == "48.93 % smaller" and "fea:14-a-plate-followed-as-its-shape-changes" in followed.theory
+    bare = coupon_of("studio-plate", "plate", None)
+    assert bare.verdict == ("No failure criterion was chosen, so first-ply failure is not reported.",) and "first_ply" not in bare.ids
+
+
+@pytest.mark.parametrize("folder, kind", [("studio", "coupon"), ("studio-standards", "coupon"), ("studio-plate-clamped", "plate"),
+                                          ("studio-followed", "plate"), ("studio-plate", "plate")])
+def test_a_coupons_and_a_plates_template_passes_the_checks_and_shows_no_word_a_page_never_shows(folder, kind):
+    record = coupon_of(folder, kind)
+    made = report.check_report({"sections": report.template_report(record)}, record)
+    assert made.ok, made.reasons
+    shown = report.shown(record, made.sections)
+    texts = [record.title, *record.verdict, *record.limits] + [f"{r['label']} {r['value']}" for s in shown for r in s["rows"]]
+    texts += [t["cited"] for s in shown for t in s["theory"]]
+    assert not [w for text in texts for w in report.banned_in(text)], "a customer's page never shows these words"
+    assert not [text for text in texts if report.PROGRAMS.search(text)]
+    assert report.numbers_shown(record, made.sections) == []
+    quoted = with_paragraph({"sections": report.template_report(record)}, "results", f"The run reads “{record.verdict[0]}”")
+    assert report.check_report(quoted, record).ok
+
+
+@pytest.mark.parametrize("said", ["The coupon holds under this load.", "So the plate survives the pull.", "Each specimen withstands it.",
+                                  "The panel holds with room to spare."])
+def test_a_coupons_or_a_plates_report_may_not_judge_it_in_words_of_its_own(said):
+    record = coupon_of()
+    judged = report.check_report(with_paragraph({"sections": report.template_report(record)}, "results", said), record)
+    assert not judged.ok and "judges the result in words of its own" in " ".join(judged.reasons)
+
+
+@needs_test_database
+def test_a_coupons_report_reads_its_latest_run_of_the_model_as_it_stands_and_none_of_another(reports, monkeypatch):
+    client = reports.client
+    pid = project(client, COUPON)
+    refused = client.post(f"/v1/projects/{pid}/reports", json={})
+    assert refused.status_code == 422 and refused.json()["detail"] == reports.main.REPORT_NOT_RUN
+    values = planner.run_values(COUPON, False)
+    started = client.post("/v1/coupon-jobs", json={"values": values, "run_by": "studio", "pdf": False, "project_id": pid})
+    assert started.status_code == 202, started.text
+    job_id = started.json()["job_id"]
+    with reports.engine.begin() as connection:
+        connection.execute(text("UPDATE jobs SET state = 'done' WHERE id = :id"), {"id": job_id})
+    read, real = [], reports.jobs.output_file
+
+    def output_file(job, key):
+        read.append((str(job.id), key))
+        return SHEETS / "studio" / "explanation.json" if key == "explanation" else real(job, key)
+
+    monkeypatch.setattr(reports.jobs, "output_file", output_file)
+    asked = client.post(f"/v1/projects/{pid}/reports", json={})
+    assert asked.status_code == 200, asked.text
+    body = asked.json()
+    assert read == [(job_id, "explanation")] and (body["kind"], body["writer"]) == ("coupon", "template")
+    assert body["runs"] == [{"what": "finite element analysis", "job": job_id, "run": None, "finished_at": None}]
+    results = body["sections"][2]
+    assert results["verdict"][0] == "Holds, R = 1.032." and [r["id"] for r in results["rows"]][:4] == [
+        "reaction", "max_displacement", "first_ply", "first_ply_where"]
+    assert client.get(f"/v1/projects/{pid}/reports/{body['id']}").json()["sections"] == body["sections"]
+    contract("coupon-report", {"written": body, "refused": refused.json()})
+    changed = {**COUPON, "form": {**COUPON["form"], "ply_1": "45"}}
+    assert client.put(f"/v1/projects/{pid}", json={"kind": "fea", "name": "Coupon", "content": changed}).status_code == 200
+    again = client.post(f"/v1/projects/{pid}/reports", json={})
+    assert again.status_code == 422 and again.json()["detail"] == reports.main.REPORT_NOT_RUN, "the run of the coupon before the change is not this one's"
+    assert read == [(job_id, "explanation")]
+
+
+# ------------------------------------------------------------------------------------------- the report as a request's last stage
+
+REPORT_ASK = "add two 0° plies to the skin, check it and write the report for my customer"
+
+
+def two_stages(first: str = "layup", report_first: bool = False) -> dict:
+    work = {"agents": ["layup", "fea"], "does": "Add the plies to the skin and check the wing", "words": ["add two 0° plies to the skin", "check it"],
+            "from_result": False}
+    written = {"agents": ["report"], "does": "Write the report of how the wing was analysed", "words": ["write the report for my customer"],
+               "from_result": False}
+    return {"stages": [written, work] if report_first else [work, written], "question": None}
+
+
+def test_the_report_is_a_stage_of_its_own_and_the_last():
+    kept = orchestrator.check_stages(two_stages(), REPORT_ASK, "wing")
+    assert kept.ok, kept.reasons
+    assert [(s["agents"], s["shown"], s["only_reads"], s["approval"]) for s in kept.stages][1] == (["report"], ["Report"], True, "none")
+    first = orchestrator.check_stages(two_stages(report_first=True), REPORT_ASK, "wing")
+    assert not first.ok and "stage 1 is report's, which comes last" in "; ".join(first.reasons)
+    together = two_stages()
+    together["stages"][1]["agents"] = ["report", "fea"]
+    assert "only reads, with other agents" in "; ".join(orchestrator.check_stages(together, REPORT_ASK, "wing").reasons)
+    assert all("report" in [a["name"] for a in orchestrator.offer(kind)] for kind in ("wing", "coupon", "plate"))
+    plate = orchestrator.check_stages({"stages": [{"agents": ["fea"], "does": "Run it", "words": ["run it"], "from_result": False},
+                                                  {"agents": ["report"], "does": "Write the report", "words": ["write the report"], "from_result": False}]},
+                                      "run it and write the report", "plate")
+    assert plate.ok, plate.reasons
+    assert "List it only when the sentence asks for a report" in specialists.orchestrator().instructions("stages")
+
+
+@needs_test_database
+def test_a_report_stage_writes_the_report_at_once_as_a_run_of_the_stage_and_ends_the_request(reports, monkeypatch):
+    ask = "Write the report of this wing for my customer"
+    listed = {"stages": [{"agents": ["report"], "does": "Write the report of how the wing was analysed", "words": [ask], "from_result": False}],
+              "question": None}
+    model = scripted(monkeypatch, listed, unchecked())
+    client = reports.client
+    pid = project(client, {"wing": wing()}, kind="wing")
+    body = client.post(f"/v1/projects/{pid}/requests", json={"ask": ask}).json()
+    rid = body["id"]
+    assert [(s["agents"], s["approval"], s["state"]) for s in body["stages"]] == [(["report"], "none", "planned")]
+    done = client.post(f"/v1/projects/{pid}/requests/{rid}/advance")
+    assert done.status_code == 200, done.text
+    one = done.json()["stages"][0]
+    assert (done.json()["state"], one["state"], one["plan"], done.json()["calls"]) == ("done", "done", None, 2)
+    facts = one["facts"]
+    assert (facts["tool"], facts["writer"], facts["withheld"], facts["title"]) == ("write_report", "anthropic", False, "Example straight wing")
+    assert facts["verdict"][0] == "Passes the 34 cases run." and "sections" not in facts, "the stage keeps which report, not its words"
+    assert json.loads(model.asked[1]["messages"][0]["content"])["asked"] == ask + ".", "the stage's words are what was asked of the report"
+    kept = client.get(f"/v1/projects/{pid}/reports/{facts['report']}")
+    assert kept.status_code == 200 and kept.json()["sections"][2]["paragraphs"] == unchecked()["sections"][2]["paragraphs"]
+    with reports.engine.connect() as connection:
+        row = connection.execute(text("SELECT trace_id, parent_id FROM agent_reports WHERE id = :id"), {"id": facts["report"]}).one()
+        run = connection.execute(text("SELECT endpoint, trace_id, parent_id FROM runs WHERE id = :id"), {"id": one["run"]}).one()
+    assert (str(row[0]), str(row[1])) == (rid, one["id"]), "the report names the request and the stage it was written for"
+    assert (run[0], str(run[1]), str(run[2])) == ("/v1/projects/{project_id}/reports", rid, one["id"]), "the report is a run of the stage"
+    assert sorted((c.feature, str(c.trace_id)) for c in calls(reports.engine)) == [("plan_stages", rid), ("write_report", rid)]
+    assert client.get(f"/v1/projects/{pid}").json()["content"]["wing"] == wing(), "nothing in the project changed"
+
+
+@needs_test_database
+def test_a_report_stage_past_the_requests_cost_cap_writes_nothing(reports, monkeypatch):
+    ask = "Write the report of this wing for my customer"
+    listed = {"stages": [{"agents": ["report"], "does": "Write the report of how the wing was analysed", "words": [ask], "from_result": False}],
+              "question": None}
+    model = scripted(monkeypatch, listed, unchecked())
+    client = reports.client
+    pid = project(client, {"wing": wing()}, kind="wing")
+    rid = client.post(f"/v1/projects/{pid}/requests", json={"ask": ask}).json()["id"]
+    with reports.engine.begin() as connection:
+        connection.execute(text("UPDATE agent_requests SET cost_cap_usd = 0.000001 WHERE id = :id"), {"id": rid})
+    capped_ = client.post(f"/v1/projects/{pid}/requests/{rid}/advance").json()
+    assert (capped_["state"], capped_["reason"]) == ("capped", orchestrator.CAPPED_COST) and len(model.asked) == 1
+    assert capped_["stages"][0]["state"] == "planned" and client.get(f"/v1/projects/{pid}/reports").json() == []
