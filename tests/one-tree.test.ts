@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { EMPTY_PART_SETUP, readPartRead, readPlanOutput, type PartMap, type PartSetup, type Plan } from "../lib/studio-api";
+import { EMPTY_PART_SETUP, readKeptModel, readPartRead, readPlanOutput, readProjectRecord, type PartMap, type PartSetup, type Plan } from "../lib/studio-api";
 import { setupRows } from "../lib/part-page";
 import { partTree, proposedRows, sourcesAfter, sourcesDesigned, sourceWords, TREE_GROUPS, type OneTree } from "../lib/one-tree";
 
@@ -74,4 +74,27 @@ test("a setup the check found incomplete says the check's own problems, and a st
   assert.deepEqual([group(tree, "analysis")!.rows[0].source, group(tree, "analysis")!.rows[0].quote], ["said", "use Tsai-Wu"]);
   const half = partTree({ ...bare, setup: { ...EMPTY_PART_SETUP, regions: [{ ...(approval.setup as PartSetup).regions[0] }] } });
   assert.match(half.needed[0], /^A layup on W5/);
+});
+
+test("a kept model is read back with its setup, its sources and its file's receipt, and anything else is no model (ADR-0206 amendment 6)", () => {
+  const sources = { S1: { source: "said", quote: "clamp the root" }, R1: { source: "agent", quote: null }, L9: { source: "someone", quote: "x" }, P1: "said" };
+  const record = (model: unknown, kind = "model") => readProjectRecord({ id: "4f0c2b1e-0000-4000-8000-000000000001", kind, name: "wing.step", content: { model },
+    created_at: "2026-12-09T08:00:00Z", updated_at: "2026-12-09T08:00:00Z" });
+  const model = { schema: "anisotropy.model.v1", part_map: MAP, setup: EMPTY_PART_SETUP, sources, drawn: null, file: { name: "wing.step", bytes: 90, sha256: "a".repeat(64) } };
+  const kept = readKeptModel(record(model))!;
+  assert.equal(kept.name, "wing.step");
+  assert.deepEqual(kept.partMap, MAP);
+  assert.deepEqual(kept.setup, EMPTY_PART_SETUP);
+  assert.deepEqual(kept.sources, { S1: { source: "said", quote: "clamp the root" }, R1: { source: "agent", quote: null } }); // a source it does not know is left out
+  assert.deepEqual(kept.file, { name: "wing.step", bytes: 90 });
+  assert.equal(readKeptModel(record({ ...model, file: null }))!.file, null);
+  // its last done solve (amendment 8): the job and the setup it was solved on; absent or malformed, none
+  assert.equal(kept.solve, null);
+  assert.deepEqual(readKeptModel(record({ ...model, solve: { job: "j1", setup: EMPTY_PART_SETUP } }))!.solve, { job: "j1", setup: EMPTY_PART_SETUP });
+  assert.equal(readKeptModel(record({ ...model, solve: { job: 3, setup: EMPTY_PART_SETUP } }))!.solve, null);
+  // as the list gives it (no map), of another schema, with no setup, or of another kind: no model to open
+  for (const not of [{ ...model, part_map: null }, { ...model, schema: "anisotropy.model.v2" }, { ...model, setup: null }, { ...model, setup: { regions: [] } }]) {
+    assert.equal(readKeptModel(record(not)), null);
+  }
+  assert.equal(readKeptModel(record(model, "fea")), null);
 });
