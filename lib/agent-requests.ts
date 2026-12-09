@@ -1,7 +1,7 @@
 /** A request worked as stages of agents (ADR-0191): the API's answer read and checked, the three calls the page makes, and what the stage
  * card says of it. The API lists the stages and keeps them; the page asks for one step at a time (`advanceRequest`) and carries each
  * working stage's plan through the plan's own routes, as it carries any plan (ADR-0144). Nothing here decides a stage. */
-import { apiPath, readPlanOutput, StudioError, studioCall, type Plan } from "./studio-api";
+import { apiPath, readPartDrawn, readPlanOutput, StudioError, studioCall, type PartDrawn, type Plan } from "./studio-api";
 import { customerText } from "./studio-copy";
 
 export const REQUEST_STATES = ["staged", "working", "waiting", "question", "refused", "unavailable", "capped", "done", "stopped"] as const;
@@ -129,6 +129,17 @@ const repairRequests = heldRequests("/v1/workspace/repair-requests");
 export const jointRequests = heldRequests("/v1/workspace/joint-requests");
 /** A part's requests (amendment 11): `held` is `{ part_map, setup }`. */
 export const partRequests = heldRequests("/v1/part-requests");
+
+/** A stage that states the part's shape (ADR-0206 amendment 9): the CAD agent's alone, the first of a request asked before its part.
+ * Its plan is not approved as a setup's is: it is drawn (`drawPartStage`). */
+export const statesShape = (stage: Stage | undefined): boolean => !!stage && stage.agents.length === 1 && stage.agents[0] === "cad";
+
+/** The shape a request's first stage states, drawn on the engineer's word: the STEP file the page then opens as one brought in, or why
+ * it cannot be drawn. The stage's plan ends done with it. A 409 means no shape of the request waits to be drawn. */
+export async function drawPartStage(apiBase: string, request: string, n: number, signal?: AbortSignal): Promise<PartDrawn> {
+  return readPartDrawn(await studioCall(apiPath(apiBase, `/v1/part-requests/${encodeURIComponent(request)}/stages/${n}/draw`),
+    { method: "POST", body: "{}", signal }, "drawing the part"));
+}
 
 export const askRepairRequest = (apiBase: string, ask: string, repair: unknown, signal?: AbortSignal) => repairRequests.ask(apiBase, ask, { repair }, signal);
 export const readRepairRequest = (apiBase: string, request: string, signal?: AbortSignal) => repairRequests.read(apiBase, request, signal);

@@ -38,6 +38,7 @@ PLATE_CONTRACT = CONTRACT.with_name("plate-request.json")
 CHANGE_CONTRACT = CONTRACT.with_name("wing-change.json")
 REPAIR_CONTRACT = CONTRACT.with_name("repair-request.json")
 PART_CONTRACT = CONTRACT.with_name("part-request.json")
+BEFORE_PART_CONTRACT = CONTRACT.with_name("part-request-before-part.json")
 JOINT_CONTRACT = CONTRACT.with_name("joint-request.json")
 WRITE_CONTRACT = "ANISOTROPY_WRITE_PLANNER_FIXTURES"
 WORDS = ROOT / "tests" / "fixtures" / "specialists" / "orchestrator-words.json"
@@ -853,6 +854,16 @@ def test_a_statement_with_no_part_is_staged_with_the_shape_first_drawn_on_the_en
     two = planned.json()["stages"][1]
     assert (two["state"], two["plan"]["kind"], [s["tool"] for s in two["plan"]["steps"]][:3]) == ("waiting", "part", ["layup", "hold", "pressure"])
     assert len(model.asked) == 3, "one call for the stages, one for the shape, one for the part's plan"
+
+    # the contract the part's page plays (tests/browser/part-start.spec.ts): listed, the shape waiting, the shape drawn, the next stage waiting
+    ours = {"staged": body, "shape": moved.json(), "drawn": after.json(), "planned": planned.json()}
+    if os.environ.get(WRITE_CONTRACT) == "1":
+        BEFORE_PART_CONTRACT.write_text(json.dumps(ours, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    kept = json.loads(BEFORE_PART_CONTRACT.read_text(encoding="utf-8"))
+    for name in ours:
+        assert set(kept[name]) == set(ours[name]) and kept[name]["state"] == ours[name]["state"], f"{name}: run with {WRITE_CONTRACT}=1"
+        assert [(set(s), s["agents"], s["state"], s["words"], s["step_agents"], (s["plan"] or {}).get("kind")) for s in kept[name]["stages"]] == \
+            [(set(s), s["agents"], s["state"], s["words"], s["step_agents"], (s["plan"] or {}).get("kind")) for s in ours[name]["stages"]], f"{name}: run with {WRITE_CONTRACT}=1"
 
 
 @needs_test_database

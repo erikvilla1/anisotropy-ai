@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowUp, MessagesSquare } from "lucide-react";
 import { MAX_MESSAGE, approvePartPlan, askPartPlan, assistantInfo, noPlanner, partReferences, readPartPlan, reportPartPlanStep, StudioError, type Plan, type ReferenceSection } from "@/lib/studio-api";
-import { approvedOnward, currentStage, movesOn, noStages, partRequests, type AgentRequest } from "@/lib/agent-requests";
+import { approvedOnward, currentStage, drawPartStage, movesOn, noStages, partRequests, statesShape, type AgentRequest } from "@/lib/agent-requests";
 import { newKindFlow, type KindFlow } from "@/lib/plan-kinds";
 import { couponHandoff, partReferenceAnswer, readPartAsk } from "@/lib/part-chat";
 import { customerText } from "@/lib/studio-copy";
@@ -66,13 +66,19 @@ export function PartChat() {
   // a part drawn from a statement in the start box (ADR-0206 amendment 2), taken once: its file is opened as one brought in, and the
   // statement waits for the map
   const carried = useRef<string | null>(null);
+  // a statement that came with no file (ADR-0206 amendment 9): it is asked of the agents before any part, and their first stage draws it
+  const [bare, setBare] = useState<string | null>(null);
   useEffect(() => {
     const drawn = takePartStart(tabStorage());
-    const bytes = drawn ? bytesOf(drawn.file_base64) : null;
-    if (!drawn || !bytes) return;
+    if (!drawn) return;
+    if (drawn.file_base64 === null) { setBare(drawn.statement); return; }
+    const bytes = bytesOf(drawn.file_base64);
+    if (!bytes) return;
     carried.current = drawn.statement;
     void openFile(new File([bytes as BlobPart], DRAWN_FILE_NAME, { type: "model/step" }));
   }, [openFile]);
+  // the request whose shape stage was just drawn: its conversation is kept as the drawn part's map arrives, and it goes on from there
+  const drawnFor = useRef<{ id: number; request: AgentRequest } | null>(null);
   const live = useRef({ entries, map, setup, kept_as });
   live.current = { entries, map, setup, kept_as };
   const nextId = () => { next.current += 1; return next.current; };
@@ -85,9 +91,24 @@ export function PartChat() {
     })), []);
   const updateFlowAt = updateFlow;
   /** what the page holds of the part now, as it goes with every call of a request */
-  const held = () => ({ part_map: live.current.map, setup: live.current.setup });
-  // a new part starts a new conversation: the plans before were of another part
-  useEffect(() => { setEntries([]); planAsking.current = null; setChanging(null); }, [map]);
+  const held = () => (live.current.map ? { part_map: live.current.map, setup: live.current.setup } : {});
+  // a new part starts a new conversation: the plans before were of another part. The part a request's own first stage drew is that
+  // request's part: its conversation stays, and its later stages are asked for on the map just read
+  useEffect(() => {
+    const drawn = drawnFor.current;
+    if (drawn) {
+      if (!map) return;
+      drawnFor.current = null;
+      void drive(drawn.id, drawn.request, true);
+      return;
+    }
+    setEntries([]); planAsking.current = null; setChanging(null);
+  }, [map]); // eslint-disable-line react-hooks/exhaustive-deps -- when the part changes
+  useEffect(() => {
+    if (!bare || !infoRead) return;
+    setBare(null);
+    void planFor(bare, bare);
+  }, [bare, infoRead]); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the API has said how it works a sentence
   // the statement the part was drawn from goes whole to the part's agents once the file is read, as if typed here
   useEffect(() => {
     const statement = carried.current;
@@ -126,10 +147,10 @@ export function PartChat() {
   async function planFor(said: string | null, ask: string) {
     if (said !== null) setEntries((list) => [...list, { id: nextId(), role: "user", text: said }]);
     const part = live.current.map;
-    if (!part || !apiBaseUrl) {
-      setEntries((list) => [...list, { id: nextId(), role: "problem", title: "No part yet", text: apiBaseUrl ? "Bring the part's STEP file first: drop it on the model's area." : "The analysis service is not set up on this page." }]);
-      return;
-    }
+    const noPart = () => setEntries((list) => [...list, { id: nextId(), role: "problem", title: "No part yet",
+      text: apiBaseUrl ? "Bring the part's STEP file first: drop it on the model's area." : "The analysis service is not set up on this page." }]);
+    // with no part, the sentence is still asked where it is worked as stages (ADR-0206 amendment 9): the first stage states its shape
+    if (!apiBaseUrl || (!part && !(stages && !stagesOff.current))) { noPart(); return; }
     setPlanning(true);
     // where requests are worked as stages (ADR-0191 amendment 11), the sentence is listed as stages of agents first; one the
     // orchestrator does not list is planned as before
@@ -146,6 +167,7 @@ export function PartChat() {
         return;
       }
     }
+    if (!part) { setPlanning(false); noPart(); return; }
     let plan: Plan;
     try {
       plan = await askPartPlan(apiBaseUrl, ask, part, live.current.setup);
@@ -171,6 +193,10 @@ export function PartChat() {
     const entry = live.current.entries.find((e) => e.id === id);
     const part = live.current.map;
     const flow = entry?.role === "plan" && stageN === undefined ? entry.flow : entry?.role === "request" && stageN !== undefined ? entry.flows[stageN] : undefined;
+    if (entry?.role === "request" && stageN !== undefined && flow?.stage === "proposed" && statesShape(entry.request.stages.find((s) => s.n === stageN))) {
+      await drawStage(id, stageN, entry.request);
+      return;
+    }
     if (!flow || flow.stage !== "proposed" || !part) return;
     // one approval a request (ADR-0191 amendment 8): the stages after this one are approved by the page as their plans arrive
     if (stageN !== undefined) setEntries((list) => list.map((e) => (e.id === id && e.role === "request" && !e.approved ? { ...e, approved: true } : e)));
@@ -245,9 +271,35 @@ export function PartChat() {
     }
   }
 
+  /** A request's shape stage approved (ADR-0206 amendment 9): the server draws the part its plan states and ends the plan; the page
+   * opens the drawn file as one brought in, and once its map is read the request's later stages are asked for on it. A part that
+   * cannot be drawn leaves the stage waiting, with why. The approval is the request's one approval (ADR-0191 amendment 8). */
+  async function drawStage(id: number, n: number, request: AgentRequest) {
+    setEntries((list) => list.map((e) => (e.id === id && e.role === "request" ? { ...e, approved: true } : e)));
+    updateFlowAt(id, (f) => ({ ...f, stage: "approving", problem: null, since: Date.now() }), n);
+    const failed = (problem: string, stage: KindFlow["stage"] = "proposed") => updateFlowAt(id, (f) => ({ ...f, stage, problem }), n);
+    try {
+      const drawn = await drawPartStage(apiBaseUrl, request.id, n);
+      if (drawn.state === "refused") { failed(drawn.problem); return; }
+      const bytes = bytesOf(drawn.file_base64);
+      if (!bytes) { failed("The drawn part could not be read. Try again."); return; }
+      const now = await partRequests.read(apiBaseUrl, request.id);
+      const plan = now.stages.find((s) => s.n === n)?.plan;
+      setEntries((list) => list.map((e) => (e.id === id && e.role === "request"
+        ? { ...e, request: { ...now, notPlaced: e.request.notPlaced }, flows: { ...e.flows, [n]: { ...e.flows[n], stage: "approved", plan: plan ?? e.flows[n].plan } } } : e)));
+      drawnFor.current = { id, request: now };
+      await openFile(new File([bytes as BlobPart], DRAWN_FILE_NAME, { type: "model/step" }));
+      // a drawn file the page could not read leaves no map: the request stays where it is, and the next part starts a new conversation
+      window.setTimeout(() => { if (drawnFor.current?.id === id && !live.current.map) drawnFor.current = null; }, 3000);
+    } catch (error) {
+      if (error instanceof StudioError && error.status === 409) { failed("This shape was drawn already, or the request has moved on.", "stale"); return; }
+      failed(error instanceof StudioError ? error.message : "The part could not be drawn. Try again.");
+    }
+  }
+
   /** A request's next steps asked one at a time (ADR-0191), on the part's map and the setup the page holds at each step, until a stage's
    * plan waits for the engineer or the request has ended. A request that moved on meanwhile (409) is read again. */
-  async function drive(id: number, from: AgentRequest) {
+  async function drive(id: number, from: AgentRequest, first = false) {
     if (driving.current.has(id)) return;
     driving.current.add(id);
     let request = from;
@@ -259,7 +311,8 @@ export function PartChat() {
       return { ...e, request: now.notPlaced === null ? { ...now, notPlaced: e.request.notPlaced } : now, flows, problem };
     }));
     try {
-      for (let steps = 0; movesOn(request) && steps < 24; steps += 1) {
+      // `first`: one step is asked for whatever the request says, as after a shape was drawn, whose stage waits to be closed
+      for (let steps = 0; ((first && steps === 0) || movesOn(request)) && steps < 24; steps += 1) {
         try { request = await partRequests.advance(apiBaseUrl, request.id, held()); }
         catch (error) {
           if (!(error instanceof StudioError && error.status === 409)) throw error;
@@ -322,6 +375,7 @@ export function PartChat() {
       const entry = live.current.entries.find((e) => e.id === id);
       if (!entry || entry.role !== "request") return;
       if (entry.request.state !== "waiting" || currentStage(entry.request)?.n !== n) return;
+      if (statesShape(currentStage(entry.request) ?? undefined)) return; // a shape's stage goes on once its drawn part is read (`drawStage`)
       if (driving.current.has(id)) return;
       let request: AgentRequest;
       try { request = await partRequests.advance(apiBaseUrl, entry.request.id, held()); }
@@ -368,7 +422,9 @@ export function PartChat() {
                 ) : null}
               </div>
             </div>
-          ) : <p className="studio-muted" data-testid="part-chat-empty">Bring a part as a STEP file, then tell me what to do with it.</p>}
+          ) : <p className="studio-muted" data-testid="part-chat-empty">{stages
+            ? "Bring a part as a STEP file, or describe it with its sizes, then tell me what to do with it."
+            : "Bring a part as a STEP file, then tell me what to do with it."}</p>}
           {entries.map((e) => e.role === "user"
             ? <div className="chat-user" key={e.id} ref={e.id === lastAsked ? newest : undefined}>{e.text}</div>
             : (
@@ -398,7 +454,7 @@ export function PartChat() {
         <div className="chat-foot">
           <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
             <textarea ref={composer} aria-label="Message the part assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
-              placeholder={changing ? `Say what to change in stage ${changing.n}` : map ? "e.g. “IM7/8552 [45/-45/0/90]s on every wall, clamp one end, 2 kN on the other, solve”" : "Bring a part first"}
+              placeholder={changing ? `Say what to change in stage ${changing.n}` : map ? "e.g. “IM7/8552 [45/-45/0/90]s on every wall, clamp one end, 2 kN on the other, solve”" : stages ? "Bring a part, or describe it with its sizes" : "Bring a part first"}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
             <div className="composer-footer">
               <span className="chat-note">Nothing changes until you approve</span>
