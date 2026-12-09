@@ -37,6 +37,7 @@ from . import repair_shape_tools, setup_tools, shape_tools, specialists, tool_li
 from .planner import (Checked, Planned, _nullable, _quote_reason, _unread, _value_reasons, asked_back_reason, no_step_reason, plan_with, said_back,
                       shown_numbers)
 from .planner_kinds import _count, _first_error, _number, _step
+from .account import LENGTH_MM, list_markers
 from .proposals import COUPON_UNITS, UNREAD_REASONS, _plain, unit_named
 from .schemas import RepairShapeChange, ShapeChange
 
@@ -458,9 +459,8 @@ def fea_message(spans: list[str]) -> str:
 WRITTEN_NUMBER = re.compile(r'(?<![\w.])\d+(?:\.\d+)?(?:\s*(?:%|"|[a-z]+(?:/[a-z]+)?))?')
 
 
-def left_out(sentence: str, spans: list[str]) -> list[str]:
-    """The numbers the sentence writes that no step's quote and none of FEA's words hold (ADR-0163 amendment 1): a size the sentence
-    gives is drafted, given to FEA or asked about, never dropped without a word ("a 10 in coupon" drafted as the blank coupon)."""
+def _left_out(sentence: str, spans: list[str]) -> list[re.Match[str]]:
+    """The numbers of the plain sentence that no span holds, a list's markers left out (ADR-0163 amendment 3): "1." numbers an item."""
     said = _plain(sentence)
     held: list[tuple[int, int]] = []
     for span in spans:
@@ -469,7 +469,75 @@ def left_out(sentence: str, spans: list[str]) -> list[str]:
         while at >= 0:
             held.append((at, at + len(part)))
             at = said.find(part, at + 1)
-    return [m.group().strip() for m in WRITTEN_NUMBER.finditer(said) if not any(a <= m.start() and m.end() <= b for a, b in held)]
+    markers = list_markers(sentence, said)
+    return [m for m in WRITTEN_NUMBER.finditer(said)
+            if m.start() not in markers and not any(a <= m.start() and m.end() <= b for a, b in held)]
+
+
+def left_out(sentence: str, spans: list[str]) -> list[str]:
+    """The numbers the sentence writes that no step's quote and none of FEA's words hold (ADR-0163 amendment 1): a size the sentence
+    gives is drafted, given to FEA or asked about, never dropped without a word ("a 10 in coupon" drafted as the blank coupon). A list's
+    markers are no numbers (amendment 3)."""
+    return [m.group().strip() for m in _left_out(sentence, spans)]
+
+
+# a length after an axis and an equals sign is a place on the part, not a size of it: "x = 50 mm"
+_AT_AXIS = re.compile(r"\b[xyz]\s*=\s*$")
+_NUMBER_AND_WORD = re.compile(r"(\d+(?:\.\d+)?)\s*(.*)")
+
+
+def _length_mm(match: re.Match[str]) -> Decimal | None:
+    """The length a written number states, in millimetres, or None when the word after it is no unit of length."""
+    found = _NUMBER_AND_WORD.fullmatch(match.group().strip())
+    if found is None or found.group(2) not in LENGTH_MM:
+        return None
+    return Decimal(found.group(1)) * LENGTH_MM[found.group(2)]
+
+
+def _pieces(sentence: str) -> list[str]:
+    """The sentence in pieces, each as it writes it: its lines, each cut after a full stop, a semicolon or a colon that stands outside
+    brackets, so a piece is one statement of the problem ("(a [0/90]s stack, 0 parallel to x).", "direction 1 is the fibre:")."""
+    out: list[str] = []
+    for line in sentence.replace("\r\n", "\n").split("\n"):
+        depth, start = 0, 0
+        for i, ch in enumerate(line):
+            depth += ch in "([{"
+            depth -= ch in ")]}" and depth > 0
+            ends = depth == 0 and ch in ".;:" and (i + 1 == len(line) or line[i + 1].isspace())
+            if ends and not re.fullmatch(r"\s*\d{1,2}\.", line[start:i + 1]):  # a list's marker stays with its item
+                out.append(line[start:i + 1])
+                start = i + 1
+        out.append(line[start:])
+    return [p.strip() for p in out if p.strip().strip("*_`-").strip()]
+
+
+def carried_to_fea(sentence: str, spans: list[str], quotes: list[str]) -> tuple[list[str], list[str]]:
+    """What the code carries to FEA of the numbers no step and no span of FEA's holds (ADR-0163 amendment 3), and the sizes still
+    missing. A number that is no size (a layup's angles, an axis's label, a modulus) goes to FEA in the piece of the sentence that
+    writes it, as the sentence writes it, so nothing is dropped and no draft is refused for words that are not its shape. A length is a
+    size, and still drafted or asked about (amendment 1), unless the steps draft that same length, or it is a place ("x = 50 mm").
+    Returns (the sizes missing, as `left_out` names them; the pieces carried, in the sentence's order)."""
+    said = _plain(sentence)
+    drafted = {length for quote in quotes for m in WRITTEN_NUMBER.finditer(_plain(quote)) if (length := _length_mm(m)) is not None}
+    pieces, at = [], 0
+    for piece in _pieces(sentence):
+        found = said.find(_plain(piece), at)
+        if found >= 0:
+            pieces.append((found, found + len(_plain(piece)), piece))
+            at = found + len(_plain(piece))
+    missing: list[str] = []
+    carried: list[str] = []
+    for m in _left_out(sentence, spans + quotes):
+        length = _length_mm(m)
+        if length is not None and length not in drafted and not _AT_AXIS.search(said[:m.start()]):
+            missing.append(m.group().strip())
+            continue
+        piece = next((p for a, b, p in pieces if a <= m.start() < b), None)
+        if piece is None:
+            missing.append(m.group().strip())
+        elif piece.rstrip(":").strip() not in carried:
+            carried.append(piece.rstrip(":").strip())  # a heading's colon introduces what follows, which FEA's own words hold
+    return missing, carried
 
 
 def blank_units(template: str, changes: list[dict[str, Any]], sentence: str) -> str | None:
@@ -548,10 +616,14 @@ def check_draft(raw: dict[str, Any], sentence: str, offered: dict[str, dict[str,
         changes.append((change, str(raw_step["quote"]).strip()))
     if out.reasons:
         return out
-    out.reasons += [f"“{n}” is in no step and in none of FEA's words: a size the sentence gives is drafted, or asked about"
-                    for n in left_out(sentence, [quote for _, quote in changes] + spans)]
+    missing, carried = carried_to_fea(sentence, spans, [quote for _, quote in changes])
+    out.reasons += [f"“{n}” is in no step and in none of FEA's words: a size the sentence gives is drafted, or asked about" for n in missing]
     if out.reasons:
         return out
+    if carried:  # a piece the code carries stands in for a span of FEA's it holds
+        spans = [s for s in spans if not any(_plain(s) in _plain(c) for c in carried)] + carried
+        at = _plain(sentence)
+        spans = sorted(dict.fromkeys(spans), key=lambda s: at.find(_plain(s)))
     start = offered[template]
     units = blank_units(template, [c for c, _ in changes], sentence)
     if units:
