@@ -341,7 +341,8 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
             ratio[new] = wanted
             too_long[new] = wanted <= 1.0  # the line would snap back: the element is too long for the mode's energy
             longest[new] = length[np.nonzero(new)[0]] * wanted  # the element length at which the line would snap back
-            onset[new] = trigger[new]
+            # under loads a mode first reached on a dip, as cracks run on at the load the part holds, is reached at that load
+            onset[new] = trigger[new] if loads_moves else np.maximum(trigger[new], largest)
             reach[new] = 1.0
         at = np.zeros_like(trigger)
         at[now] = delta_at[now] * factor / np.maximum(delta0[now], 1e-300)  # where each tooth taken is, over its onset
