@@ -111,47 +111,56 @@
   {
    "id": "im7-8552",
    "name": "IM7 / 8552",
-   "strengths": true
+   "strengths": true,
+   "woven": false
   },
   {
    "id": "t650-5320-1",
    "name": "T650 / 5320-1",
-   "strengths": true
+   "strengths": true,
+   "woven": false
   },
   {
    "id": "im7-bt250e-6",
    "name": "IM7 / BT250E-6",
-   "strengths": true
+   "strengths": true,
+   "woven": false
   },
   {
    "id": "t1100gc-tc380",
    "name": "T1100GC / TC380",
-   "strengths": true
+   "strengths": true,
+   "woven": false
   },
   {
    "id": "ims65-ep2190",
    "name": "IMS65 / EP2190",
-   "strengths": true
+   "strengths": true,
+   "woven": false
   },
   {
    "id": "as4-8552s-pw",
    "name": "AS4 PW / 8552S",
-   "strengths": false
+   "strengths": false,
+   "woven": true
   },
   {
    "id": "t650-5320-1-pw",
    "name": "T650 PW / 5320-1",
-   "strengths": true
+   "strengths": true,
+   "woven": true
   },
   {
    "id": "hts40-tc250",
    "name": "HTS40 PW / TC250",
-   "strengths": true
+   "strengths": true,
+   "woven": true
   },
   {
    "id": "7781-ea9396",
    "name": "7781 / EA 9396",
-   "strengths": true
+   "strengths": true,
+   "woven": true
   }
  ]
 }

@@ -31,7 +31,7 @@ from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler
 
 from ..units import UNIT_SYSTEMS, to_si
 from .description import GAUGE_FACES, PANEL_HOLDS, PATCH_SHAPES, REPAIR_KINDS, RepairError
-from .repair_file import ENERGIES, STRENGTHS, THROUGH
+from .repair_file import EVERY_ENERGY, STRENGTHS, THROUGH
 
 # What a change may set: the table and key of the repair file, the kind of quantity (units.py) and its name in a sentence.
 QUANTITIES: dict[str, tuple[str, str, str, str]] = {
@@ -70,7 +70,7 @@ CHOICES = {"units": tuple(UNIT_SYSTEMS), "kind": REPAIR_KINDS, "patch.shape": PA
            **{f"{table}.isotropic": ("in its plane", "in every direction") for table in MATERIAL_TABLES}}
 # The kind of every number a repair file may hold, so a change of units converts what it keeps (None: a ratio or a count).
 MATERIAL_KINDS = {**{key: "modulus" for key in ("E1", "E2", "G12", "E3", "G13", "G23")}, "ply_thickness": "length",
-                  **{key: "stress" for key in STRENGTHS}, **{key: "N" for key in ENERGIES}}
+                  **{key: "stress" for key in STRENGTHS}, **{key: "N" for key in EVERY_ENERGY}}
 FILE_KINDS: dict[str, dict[str, str]] = {
     **{table: dict(MATERIAL_KINDS) for table in MATERIAL_TABLES},
     "damage": {"diameter": "length"}, "steps": {"length": "length"},
@@ -80,7 +80,7 @@ FILE_KINDS: dict[str, dict[str, str]] = {
 }
 FILE_KINDS["cover"] |= {"overlap": "length"}
 FILE_KINDS["patch"] |= {"overlap": "length"}
-MATERIAL_KEYS = {"library", "dataset", "name", "E1", "E2", "G12", "nu12", "ply_thickness", *THROUGH, *STRENGTHS, *ENERGIES}
+MATERIAL_KEYS = {"library", "dataset", "name", "weave", "E1", "E2", "G12", "nu12", "ply_thickness", *THROUGH, *STRENGTHS, *EVERY_ENERGY}
 
 
 class Stated(BaseModel):
