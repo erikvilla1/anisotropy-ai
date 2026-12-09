@@ -74,6 +74,8 @@ Not built yet: the reading of a statement into this description and a setup (the
 
 **Evidence.** `cd api && uv run pytest -q tests/test_part_start.py tests/test_part_start_bank.py`: the checks, the route with a scripted model, and twelve made-up statements (`tests/assistant-questions/part-start.json`) whose plainest right answer passes the guards and comes to the description the bank wants. With the real model: no evidence yet; `scripts/assistant-live.py --features part-start` asks the bank, and it runs before this merges (ADR-0121).
 
+**After the first real-model run (2026-12-09).** Nine of the bank's twelve statements held. Two were marked down because the plan's lines said a size only in millimetres when the statement wrote inches, metres or centimetres: a line now says the size as written with the drawn size beside it ("12 in (304.8 mm)"). The third was the judge's own contradiction, not the plan's.
+
 ## Amendment 2, 2026-12-09 (the start box sends a statement of sizes to the start of a part, and the part's page opens the drawn part with the whole statement)
 
 **Context.** Amendment 1 built the start of a part and no page sent a statement there. The start box (ADR-0124, ADR-0163) routes a sentence by fixed words to a section, a kind of work or a template's first draft, and a whole problem that names none of them was offered the three sections, its sizes unread. The part's page (ADR-0172) holds a file the engineer drops and nothing of a part stated in words.

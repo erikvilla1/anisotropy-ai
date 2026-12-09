@@ -99,7 +99,9 @@ def test_inches_become_millimetres_exactly_by_the_table_and_a_stated_place_is_ke
     description = checked.steps[0]["change"]["description"]
     assert description["panel"] == {"length_mm": 304.8, "width_mm": 76.2}
     assert description["holes"] == [{"diameter_mm": 6.35, "at_mm": [38.1, 101.6]}]
-    assert checked.steps[1]["line"] == "With a round hole 6.35 mm across, 38.1 mm across the width and 101.6 mm along the length"
+    assert checked.steps[0]["line"] == "Draw a flat panel 12 in (304.8 mm) long and 3 in (76.2 mm) wide", "as written, with the size drawn beside it"
+    assert checked.steps[1]["line"] == ("With a round hole 0.25 in (6.35 mm) across, 1.5 in (38.1 mm) across the width and 4 in (101.6 mm) "
+                                        "along the length")
 
 
 def test_a_hole_with_no_place_is_asked_back_by_the_server_and_never_placed():

@@ -95,15 +95,30 @@ def _length(value: Any, unit: Any, statement: str, what: str, quote: str) -> tup
         return None, None, f"the unit {unit!r} of its {what} is not written in its quote"
     if number <= 0:
         return None, None, f"its {what} {value!r} is not a size"
-    return number * LENGTH_MM[named], named, None
+    return _Stated(number * LENGTH_MM[named], f"{str(value).strip()} {named}"), named, None
 
 
 def _mm(value: Decimal) -> int | float:
     return int(value) if value == value.to_integral_value() else float(value)
 
 
+class _Stated(Decimal):
+    """A length in millimetres that keeps how the statement wrote it ("12 in"), for the plan's line."""
+
+    written: str
+
+    def __new__(cls, value: Decimal, written: str) -> "_Stated":
+        made = super().__new__(cls, value)
+        made.written = written
+        return made
+
+
 def _said(value: Decimal) -> str:
-    return f"{_mm(value):g} mm"
+    """A length as the plan's line says it: as the statement wrote it, and in millimetres beside it when it was written in another unit,
+    so the engineer sees both their own number and the size that is drawn."""
+    mm = f"{_mm(value):g} mm"
+    written = getattr(value, "written", mm)
+    return mm if written.endswith(" mm") else f"{written} ({mm})"
 
 
 def check_start(raw: dict[str, Any], statement: str, draw: Drawer | None = None) -> Checked:
