@@ -689,16 +689,12 @@ def headline(report: dict) -> str:
     line += (f" {off}" if off else "") + (f" {loose}" if loose else "")
     panel = report.get("unrepaired")
     if panel is None:
-        return line + " " + BEING_CORRECTED
+        return line
     u = report["units"]
     held = (f"at least {panel['held']:.4g} {u['force']}" if panel["not_held"] is None or panel["why"] == "solves"
             else f"{panel['held']:.4g} {u['force']} and not {panel['not_held']:.4g}")
-    return f"{line} The same panel without its repair carries {held} in this model; the repair carries {panel['share']:.1%} of it. {BEING_CORRECTED}"
+    return f"{line} The same panel without its repair carries {held} in this model; the repair carries {panel['share']:.1%} of it."
 
-
-# said with every run's loads until the reading of a crack beside a cut's tip is corrected (a fix follows)
-BEING_CORRECTED = ("These loads are being corrected and can read high (the first fibre break by up to about a third near step edges): "
-                   "do not size a repair on them until they are corrected.")
 
 
 def patch_off_words(report: dict) -> str:

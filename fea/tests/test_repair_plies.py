@@ -19,7 +19,6 @@ from anisotropy_fea.bond_solver import BondModel
 from anisotropy_fea.ply_damage import Damage, Held, Holder, PlyDamage, largest_load
 from anisotropy_fea.repair_bond import build_bond_model, run_bond
 from anisotropy_fea.repair_plies import (
-    BEING_CORRECTED,
     CRACKS,
     BREAK_EVENTS,
     EVENTS,
@@ -219,7 +218,6 @@ def test_what_failed_is_given_as_numbers_too_and_its_words_in_the_files_units(an
     line = headline(report)
     assert f"carries {report['load']['held']:.4g} N/mm in this model and not {report['load']['not_held']:.4g}" in line
     assert "per mm" not in line and "strength" not in line
-    assert line.endswith(BEING_CORRECTED)  # until the reading beside a cut's tip is corrected
 
 
 def test_a_hold_whose_time_has_come_says_time_and_finds_nothing() -> None:
@@ -660,7 +658,7 @@ def test_the_report_gives_the_repairs_load_and_modulus_as_shares_of_the_panels_w
     assert panel["held"] < panel["not_held"] and panel["onset"]["what"].startswith("a crack along the fibres of the laminate")
     assert panel["modulus_share"] == pytest.approx(load["chord"]["modulus"] / panel["modulus"]) and load["chord"]["modulus_unit"] == "MPa"
     assert 50e3 < panel["modulus"] < 150e3  # MPa
-    assert report["headline"].endswith(f"in this model; the repair carries {panel['share']:.1%} of it. {BEING_CORRECTED}")
+    assert report["headline"].endswith(f"in this model; the repair carries {panel['share']:.1%} of it.")
     assert f"The same panel without its repair carries {panel['held']:.4g} N/mm and not {panel['not_held']:.4g}" in report["headline"]
 
 

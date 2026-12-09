@@ -8,7 +8,7 @@
  * with what it does give. Nothing here computes a result. Pure: no React, no browser, so `tests/repair-chat.test.ts` runs it.
  */
 import {
-  ADHESIVE_FIELDS, answerWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, PLIES_BEING_CORRECTED, COVER_FIELDS, DAMAGE_FIELDS, EXTERNAL_PATCH_FIELDS, FIRST_WORDS, inSentence, kindOf, LET_GO_IS_NOT_THE_STRENGTH,
+  ADHESIVE_FIELDS, answerWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, COVER_FIELDS, DAMAGE_FIELDS, EXTERNAL_PATCH_FIELDS, FIRST_WORDS, inSentence, kindOf, LET_GO_IS_NOT_THE_STRENGTH,
   NOT_THE_STRENGTH, PANEL_FIELDS, peakPlace, pliesNeedsWords, pliesWords, plyBefore, plyName, REPAIR_UNIT_LABELS, repairVerdict, shown, sliceWords, unitsOf, unitText, valueAt,
   type BondReport, type PliesPlace, type PliesReport, type RepairDescription, type RepairField, type RepairKind, type RepairReport, type SliceReport, type SolveNeed,
 } from "./repair";
@@ -801,7 +801,7 @@ function resultAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held:
       const fell = held.bond?.let_go ?? null, carried = held.plies ?? null;
       if (fell && held.bond) lines.push(`With the bond followed, it lets go at ${shown(fell.load)} ${unitText(held.bond.units.force)} in this model.`);
       if (carried) {
-        lines.push(`With the plies damaging as well, ${pliesWords(carried).card.replace(/ Not the repair's strength\.$/, "")} ${PLIES_BEING_CORRECTED}`);
+        lines.push(`With the plies damaging as well, ${pliesWords(carried).card.replace(/ Not the repair's strength\.$/, "")}`);
         lines.push("None of these is the repair's strength: plies parting from each other are not followed, and what the analysis leaves out is listed under the results.");
       } else if (fell) lines.push("None of these is the repair's strength: the plies are not checked for damage, and what the analysis leaves out is listed under the results.");
       else lines.push("Neither is a failure load: the adhesive yields before it fails, and what the analysis leaves out is listed under the results.");
@@ -836,7 +836,7 @@ function analysisAnswer(held: RepairHeld, report: RepairReport): RepairSaid {
       held.needs.length ? `The solved slice adds the peel stress and each ply; it still needs ${held.needs.map((n) => n.words).join("; ")}.` : "The solved slice adds the peel stress and each ply: a few seconds.");
   }
   if (bond) lines.push(`With the bond followed, it first softens at ${shown(bond.onset.load)} ${unitText(bond.units.force)}${bond.let_go ? ` and lets go at ${shown(bond.let_go.load)} ${unitText(bond.units.force)}` : ""} in this model.`);
-  if (plies) lines.push(`With the plies damaging as well, ${pliesWords(plies).card.replace(/ Not the repair's strength\.$/, "")} ${PLIES_BEING_CORRECTED}`);
+  if (plies) lines.push(`With the plies damaging as well, ${pliesWords(plies).card.replace(/ Not the repair's strength\.$/, "")}`);
   lines.push(bond || plies ? "None of these is the repair's strength: what the analysis leaves out is listed under the results." : NOT_THE_STRENGTH);
   const read = ["the hand calculation", ...(slice ? ["the solved slice"] : []), ...(bond ? ["the bond followed"] : []), ...(plies ? ["the plies damaging"] : [])];
   const steps = [`Read ${read.length > 1 ? `${read.slice(0, -1).join(", ")} and ${read[read.length - 1]}` : read[0]}`,
@@ -917,7 +917,6 @@ function carriedFirst(plies: PliesReport, slice: SliceReport | null): RepairSaid
     ...(worst.length ? [`At the most it carries, ${shown(plies.load.held)} ${force}, ${worst.map((row) => `the worst ${DAMAGE_NOUN[row.crack]} is in ${inSentence(plyName(row.worst))}, ${shown(row.worst.r)} ${length} from the middle`).join("; ")}.`] : []),
     ...(slice?.first_ply ? [`The elastic slice, which follows no damage, has ${inSentence(slice.first_ply.name)} reach a strength first, at ${shown(slice.first_ply.load)} ${force}.`] : []),
     CARRIES_IS_NOT_THE_STRENGTH,
-    PLIES_BEING_CORRECTED,
   ];
   const most = worst.reduce<(typeof worst)[number] | null>((a, b) => (!a || b.elements > a.elements ? b : a), null);
   const place = cracked ?? most?.worst ?? null;
@@ -961,7 +960,7 @@ function whyFacts(topic: RepairTopic, held: RepairHeld): string[] {
   }
   if (topic === "carries") {
     const plies = held.plies ?? null;
-    return plies ? [`Here, with the plies damaging: ${pliesWords(plies).card.replace(/ Not the repair's strength\.$/, "")} ${PLIES_BEING_CORRECTED}`] : [];
+    return plies ? [`Here, with the plies damaging: ${pliesWords(plies).card.replace(/ Not the repair's strength\.$/, "")}`] : [];
   }
   const report = held.report;
   const answer = report?.lap.answer;

@@ -875,10 +875,6 @@ function flippedWords(count: number | undefined): string {
   return ` ${holds} with a crack at the point of closing passing between open and closed, the damage growing in neither and the two alike within 1 %.`;
 }
 
-/** Said wherever a ply run's loads are shown until the reading of a crack beside a cut's tip is corrected: today
- * the run reads its cracks from each element's mean strain, which beside a step edge reads the strain low. */
-export const PLIES_BEING_CORRECTED = "These loads are being corrected and can read high (the first fibre break by up to about a third near step edges): do not size a repair on them until they are corrected.";
-
 /** A ply run in the page's words (ADR-0141): the load the slice carries in this model as the short form, with the load it does not
  * carry beside it; what first softens; what had failed at the largest load held, from the run's own counts; what gives; and how far
  * the load moves on a finer mesh when a second run was made (`finer`, for the same repair). The load is never called the repair's
