@@ -1,0 +1,146 @@
+/**
+ * The one model tree (ADR-0206 amendment 4): a model listed as groups of rows, whatever kind of problem it is. A group is there only
+ * when the model holds something of it, every row says where its value came from, a change an agent proposes and nobody approved yet is
+ * a row of its own (drawn dashed), and what a solve still needs is listed in words. `partTree` reads a part's map, setup and check into
+ * it; a reader for each other record follows. Nothing here computes a result (ADR-0001). Pure, so `tests/one-tree.test.ts` holds it.
+ */
+import { setupRows, wallList } from "./part-page";
+import type { PartCheck, PartMap, PartSetup, Plan, PlanStep } from "./studio-api";
+
+/** Where a row's value came from: the engineer's own words, the file brought, an agent's proposal, or a written rule of ours. */
+export type RowSource = "said" | "file" | "agent" | "rule";
+export const SOURCE_WORDS: Record<RowSource, string> = { said: "you said", file: "from the file", agent: "agent", rule: "our rule" };
+
+/** The groups, in the order a model is built and read: solver-neutral, the same for every kind of problem. */
+export const TREE_GROUPS = ["geometry", "materials", "layups", "supports", "loads", "reads", "analysis"] as const;
+export type TreeGroupId = (typeof TREE_GROUPS)[number];
+export const GROUP_TITLES: Record<TreeGroupId, string> = { geometry: "Geometry", materials: "Materials", layups: "Layups", supports: "Supports",
+  loads: "Loads", reads: "Points read", analysis: "Analysis" };
+
+export type TreeRow = {
+  /** the model's own id of the thing (W1, R1, S1), or a name of ours for a row the model does not number */
+  id: string;
+  /** shown before the label when the model numbers the thing */
+  numbered: boolean;
+  label: string; value: string; detail: string | null;
+  source: RowSource;
+  /** the engineer's words the value was read from, when it was */
+  quote: string | null;
+  /** true while an agent proposes it and nobody approved it: not part of the model yet */
+  proposed: boolean;
+};
+export type TreeGroup = { id: TreeGroupId; title: string; caption: string | null; says: string | null; rows: TreeRow[] };
+export type OneTree = { groups: TreeGroup[]; needed: string[] };
+
+/** Where each thing of the setup came from, by its id (R1, S1, L1, P1, M1, `criterion`). */
+export type Sources = Record<string, { source: RowSource; quote: string | null }>;
+
+const GROUP_OF_ACTION: Record<string, TreeGroupId> = { material: "materials", layup: "layups", hold: "supports", free: "supports", force: "loads",
+  "point force": "loads", pressure: "loads", unload: "loads", probe: "reads", criterion: "analysis" };
+
+type Effect = { made: string[]; changed: string[] };
+function effectOf(step: PlanStep): Effect {
+  const effect = (step.change as { effect?: { made?: unknown; changed?: unknown } } | null)?.effect;
+  const ids = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+  return { made: ids(effect?.made), changed: ids(effect?.changed) };
+}
+
+/** A step's source: the engineer's words when the step quotes them, else the agent that wrote it. */
+const stepSource = (step: PlanStep): { source: RowSource; quote: string | null } => (step.quote ? { source: "said", quote: step.quote } : { source: "agent", quote: null });
+
+/** The sources once a plan is approved: each thing a step made takes the step's source; a thing a step only took walls or edges from
+ * keeps its own. Things no longer in the setup are dropped by `partTree`, which lists the setup alone. */
+export function sourcesAfter(before: Sources, plan: Plan): Sources {
+  const after = { ...before };
+  for (const step of plan.steps) {
+    if (!step.change) continue;
+    const from = stepSource(step);
+    for (const id of effectOf(step).made) after[id] = from;
+    if (step.change.action === "criterion") after.criterion = from;
+  }
+  return after;
+}
+
+/** The sources once a layup an agent designed is taken: every region is the agent's. */
+export function sourcesDesigned(before: Sources, setup: PartSetup): Sources {
+  const after = { ...before };
+  for (const region of setup.regions) after[region.id] = { source: "agent", quote: null };
+  return after;
+}
+
+/** The rows the plans still waiting for an approval would add, by group: one a step that changes the model, in the plan's own line. */
+export function proposedRows(plans: readonly Plan[]): Partial<Record<TreeGroupId, TreeRow[]>> {
+  const rows: Partial<Record<TreeGroupId, TreeRow[]>> = {};
+  for (const plan of plans) {
+    if (plan.state !== "proposed") continue;
+    for (const step of plan.steps) {
+      const group = typeof step.change?.action === "string" ? GROUP_OF_ACTION[step.change.action] : undefined;
+      if (!group) continue;
+      const made = effectOf(step).made;
+      (rows[group] ??= []).push({ id: made.length ? made.join(", ") : `step ${step.n}`, numbered: made.length > 0, label: "Proposed", value: step.line, detail: null,
+        ...stepSource(step), proposed: true });
+    }
+  }
+  return rows;
+}
+
+export type PartModel = {
+  map: PartMap; setup: PartSetup; check: PartCheck | null;
+  /** the file's name as the page shows it, and whether the part was drawn from the engineer's words (ADR-0206) and not brought */
+  fileName: string | null; drawn: boolean;
+  sources: Sources; proposals: readonly Plan[];
+};
+
+const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+const NONE_STATED = " (none stated)";
+
+/** What a solve still needs: the check's own problems once a check ran, else what the setup plainly lacks. */
+function needed(model: PartModel): string[] {
+  const { map, setup, check } = model;
+  if (check && check.state !== "ready" && check.problems.length) return check.problems.map((p) => p.says);
+  if (check?.state === "ready") return [];
+  const out: string[] = [];
+  const laid = new Set(setup.regions.flatMap((r) => r.walls));
+  const bare = map.walls.map((w) => w.id).filter((id) => !laid.has(id));
+  if (bare.length) out.push(bare.length === map.walls.length ? "A layup on the walls" : `A layup on ${wallList(bare)}`);
+  if (!setup.supports.length) out.push("A support");
+  if (!setup.loads.length) out.push("A load");
+  return out;
+}
+
+/** A part's model as the one tree: the walls as the file was read (or as the part was drawn from the engineer's words), then what the
+ * approved plans left, each with its source, then each change proposed and not approved. The words of a row are `setupRows`' own, so
+ * every row of the tree before still appears. */
+export function partTree(model: PartModel): OneTree {
+  const { map, setup, check, sources, drawn } = model;
+  const rows = setupRows(setup, check);
+  const from = (id: string): Pick<TreeRow, "source" | "quote" | "proposed"> => ({ ...(sources[id] ?? { source: "agent" as const, quote: null }), proposed: false });
+  const shape: RowSource = drawn ? "said" : "file";
+  const stated = Boolean(setup.criterion);
+  const ruled = !stated && Boolean(check?.criterion);
+  const found: Record<TreeGroupId, TreeRow[]> = {
+    geometry: map.walls.map((w) => ({ id: w.id, numbered: true, label: w.name ?? "", value: capital(w.role.is), detail: null, source: shape, quote: null, proposed: false })),
+    materials: rows.materials.map((m) => ({ id: m.id, numbered: true, label: m.name, value: m.constants, detail: null, ...from(m.id) })),
+    layups: rows.regions.map((r) => ({ id: r.id, numbered: true, label: r.walls, value: r.layup, detail: r.detail, ...from(r.id) })),
+    supports: rows.supports.map((s) => ({ id: s.id, numbered: true, label: s.holds, value: s.on, detail: null, ...from(s.id) })),
+    loads: rows.loads.map((l) => ({ id: l.id, numbered: true, label: l.is, value: l.on, detail: null, ...from(l.id) })),
+    reads: rows.probes.map((p) => ({ id: p.id, numbered: true, label: "Point read", value: p.on, detail: null, ...from(p.id) })),
+    analysis: stated || ruled ? [{ id: "criterion", numbered: false, label: "Criterion", value: ruled ? rows.criterion.replace(NONE_STATED, "") : rows.criterion, detail: null,
+      ...(ruled ? { source: "rule" as const, quote: null, proposed: false } : from("criterion")) }] : [],
+  };
+  const proposed = proposedRows(model.proposals);
+  const groups: TreeGroup[] = [];
+  for (const id of TREE_GROUPS) {
+    const all = [...found[id], ...(proposed[id] ?? [])];
+    if (!all.length) continue;
+    groups.push({ id, title: GROUP_TITLES[id], caption: id === "geometry" ? model.fileName ?? "The part" : null,
+      says: id === "geometry" ? `${capital(map.kind.says)}.` : null, rows: all });
+  }
+  return { groups, needed: needed(model) };
+}
+
+/** The words beside a row for its source: an agent's row says whether it still waits for the engineer's word. */
+export function sourceWords(row: Pick<TreeRow, "source" | "proposed">): string {
+  if (row.proposed) return row.source === "said" ? "you said, proposed" : "agent proposes";
+  return row.source === "agent" ? "agent, approved" : SOURCE_WORDS[row.source];
+}

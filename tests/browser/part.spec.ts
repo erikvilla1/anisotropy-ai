@@ -129,7 +129,10 @@ test("a STEP file dropped is drawn with each wall's role; a sentence is planned,
   await expect(page.getByTestId("part-open").locator("li").first()).toContainText("Which end is the root is not in the shape");
   await expect(page.getByTestId("part-tree-walls").locator("[data-wall]")).toHaveCount(9);
   await expect(page.getByTestId("part-tree-walls").locator("[data-wall=W5]")).toHaveText("W5 · Rib 1Rib");
-  await expect(page.getByTestId("panel-part-layup")).toHaveAttribute("data-state", "missing");
+  // the one tree (ADR-0206 amendment 4): only what the model holds, from the file, and what a solve still needs
+  await expect(page.getByTestId("part-rail").locator("details")).toHaveCount(1);
+  await expect(page.getByTestId("panel-tree-geometry")).toContainText("9 walls · from the file");
+  await expect(page.getByTestId("tree-needed").locator("li")).toHaveText(["A layup on the walls", "A support", "A load"]);
 
   // a wall clicked names itself: its id, the file's name and its role. The view's middle may fall between two walls, so the click goes
   // round it until one is picked; a pick stays where a hover would follow a pointer the camera moves under, so each spot is waited on
@@ -161,6 +164,13 @@ test("a STEP file dropped is drawn with each wall's role; a sentence is planned,
   expect(asked.plans[0].setup).toEqual({ schema: "anisotropy.part-setup.v1", regions: [], supports: [], loads: [] });
   expect(Object.keys(asked.plans[0]).sort()).toEqual(["ask", "part_map", "setup"]);
   await expect(page.getByTestId("plan-approve")).toHaveText("Approve and solve");
+  // what the plan would change is listed in the tree, dashed, with the words it was read from, and fills nothing yet
+  const proposedHold = page.getByTestId("part-tree-supports").locator("[data-proposed=true]");
+  await expect(proposedHold).toHaveAttribute("data-source", "said");
+  await expect(proposedHold).toHaveAttribute("title", "You said: “clamp the root at y = 0”");
+  await expect(proposedHold.locator(".ws-tree-source")).toHaveAttribute("data-words", "you said, proposed");
+  await expect(page.getByTestId("part-tree-regions").locator("[data-region]")).toHaveCount(0);
+  await expect(page.getByTestId("tree-needed").locator("li")).toHaveCount(3);
 
   // approved: the setup the plan leaves is the part's, read-only in the tree, and what it touched is lit on the model
   await page.getByTestId("plan-approve").click();
@@ -171,7 +181,11 @@ test("a STEP file dropped is drawn with each wall's role; a sentence is planned,
     "R1 · W1 to W4IM7 / 8552 [45/−45/0/90]s 8 plies, 1.463 mm", "R2 · W5 to W9IM7 / 8552 [45/−45/0/90]s 8 plies, 1.463 mm"]);
   await expect(page.getByTestId("part-tree-supports")).toHaveText("S1 · ClampedW1 E4, W2 E4, W3 E4, W4 E4");
   await expect(page.getByTestId("part-tree-loads")).toHaveText("L1 · Pressure 0.5 kPa, pushing on side AW2");
-  await expect(page.getByTestId("part-tree-criterion")).toHaveText("Maximum stress (none stated)");
+  await expect(page.getByTestId("part-tree-analysis").locator("dd")).toHaveText("Maximum stress");
+  await expect(page.getByTestId("part-tree-analysis").locator("[data-row=criterion]")).toHaveAttribute("data-source", "rule");
+  await expect(page.getByTestId("part-rail").locator("[data-proposed=true]")).toHaveCount(0);
+  await expect(page.getByTestId("panel-tree-supports")).toContainText("you said");
+  await expect(page.getByTestId("tree-needed")).toHaveCount(0);
   await expect(model).toHaveAttribute("data-touched", "W1 W2 W3 W4 W5 W6 W7 W8 W9");
 
   // the solve started with the file as it was dropped, the map and the setup the plan left; followed stage by stage in plain words
@@ -493,7 +507,7 @@ test("a layup designed: planned, approved, its rounds ticking in plain words, it
   await expect(model).toHaveAttribute("data-colours", usedBy(DESIGN_DONE.result.part_result));
   await expect(page.getByTestId("part-tree-supports")).toHaveText(supports!);
   await expect(page.getByTestId("part-tree-loads")).toHaveText(loads!);
-  await expect(page.getByTestId("part-tree-criterion")).toHaveText("Maximum stress (none stated)");
+  await expect(page.getByTestId("part-tree-analysis").locator("dd")).toHaveText("Maximum stress");
   await expect(page.getByTestId("card-verdict")).toHaveText("Designed. Every region reaches 1.5.");
   await expect(page.getByTestId("part-design-card-choice")).toHaveText("Applied: the model tree holds this layup.");
   await expect(page.getByTestId("project-status")).toHaveText("Designed layup applied. Tell the assistant what to change, and approve to solve again.");
@@ -881,7 +895,7 @@ test("the example part is fetched from the site's own files and read as a droppe
   await page.getByTestId("part-example").click();
   await expect(page.getByTestId("part-read")).toBeVisible();
   expect(asked.maps).toHaveLength(1); // the service read it: the page knows nothing of the example ahead
-  await expect(page.getByTestId("part-file-name")).toHaveText(EXAMPLE_PART.name);
+  await expect(page.getByTestId("part-rail-caption")).toHaveText(EXAMPLE_PART.name);
   // the file sent is the site's own, a STEP file whole
   const sent = readFileSync("public/examples/c-channel.step", "utf8");
   expect(sent.startsWith("ISO-10303-21;")).toBe(true);

@@ -1,0 +1,77 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { EMPTY_PART_SETUP, readPartRead, readPlanOutput, type PartMap, type PartSetup, type Plan } from "../lib/studio-api";
+import { setupRows } from "../lib/part-page";
+import { partTree, proposedRows, sourcesAfter, sourcesDesigned, sourceWords, TREE_GROUPS, type OneTree } from "../lib/one-tree";
+
+// The one model tree (ADR-0206 amendment 4) on the API's own answers: a part's map as it was read (tests/fixtures/part-page/) and the
+// plans and approvals of the API's contract (tests/fixtures/planner/part-*.json).
+const recorded = (name: string) => JSON.parse(readFileSync(`tests/fixtures/part-page/${name}.json`, "utf8"));
+const planner = (name: string) => JSON.parse(readFileSync(`tests/fixtures/planner/${name}.json`, "utf8"));
+const read = readPartRead(recorded("product-wing").read);
+assert.equal(read.state, "read");
+const MAP = (read as { map: PartMap }).map;
+const bare = { map: MAP, setup: EMPTY_PART_SETUP, check: null, fileName: "wing.step", drawn: false, sources: {}, proposals: [] };
+const group = (tree: OneTree, id: string) => tree.groups.find((g) => g.id === id);
+const texts = (tree: OneTree): string => tree.groups.flatMap((g) => g.rows.flatMap((r) => [r.id, r.label, r.value, r.detail ?? ""])).join(" | ");
+
+test("a part just read lists its geometry alone, from the file, and says what a solve still needs", () => {
+  const tree = partTree(bare);
+  assert.deepEqual(tree.groups.map((g) => g.id), ["geometry"], "a group is there only when the model holds something of it");
+  const geometry = group(tree, "geometry")!;
+  assert.equal(geometry.rows.length, 9);
+  assert.ok(geometry.rows.every((r) => r.source === "file" && !r.proposed));
+  assert.equal(geometry.caption, "wing.step");
+  assert.deepEqual(tree.needed, ["A layup on the walls", "A support", "A load"]);
+  assert.ok(partTree({ ...bare, drawn: true }).groups[0].rows.every((r) => r.source === "said"), "a part drawn from the engineer's words is theirs");
+});
+
+test("a plan proposed adds its changes as rows of their own, not part of the model, each with the words it quotes", () => {
+  const plan = readPlanOutput(planner("part-plan-proposed")) as Plan;
+  const tree = partTree({ ...bare, proposals: [plan] });
+  assert.deepEqual(tree.groups.map((g) => g.id), ["geometry", "layups", "supports", "loads"]);
+  const support = group(tree, "supports")!.rows[0];
+  assert.deepEqual([support.id, support.proposed, support.source, support.quote], ["S1", true, "said", "clamp the root at y = 0"]);
+  assert.equal(support.value, plan.steps[1].line, "in the plan's own line");
+  assert.equal(sourceWords(support), "you said, proposed");
+  assert.deepEqual(tree.needed, ["A layup on the walls", "A support", "A load"], "a proposal fills nothing until it is approved");
+  assert.deepEqual(proposedRows([{ ...plan, state: "approved" }]), {}, "an approved plan proposes nothing more");
+  assert.equal(sourceWords({ source: "agent", proposed: true }), "agent proposes");
+});
+
+test("an approved plan's setup is listed with every row of the tree before, each from the words its step quoted", () => {
+  const approval = planner("part-approve");
+  const plan = readPlanOutput(approval.plan) as Plan;
+  const setup = approval.setup as PartSetup;
+  const sources = sourcesAfter({}, plan);
+  assert.deepEqual(sources.R1, { source: "said", quote: "Put IM7/8552 [45/-45/0/90]s on every wall" });
+  assert.deepEqual(Object.keys(sources).sort(), ["L1", "R1", "R2", "S1"]);
+  const tree = partTree({ ...bare, setup, check: approval.check.check, sources });
+  assert.deepEqual(tree.groups.map((g) => g.id), ["geometry", "layups", "supports", "loads", "analysis"]);
+  assert.deepEqual(tree.groups.map((g) => g.id), TREE_GROUPS.filter((id) => group(tree, id)), "in the one order");
+  const before = setupRows(setup, approval.check.check);
+  const all = texts(tree);
+  for (const r of before.regions) for (const word of [r.id, r.walls, r.layup, r.detail]) assert.ok(all.includes(word), word);
+  for (const s of before.supports) for (const word of [s.id, s.holds, s.on]) assert.ok(all.includes(word), word);
+  for (const l of before.loads) for (const word of [l.id, l.is, l.on]) assert.ok(all.includes(word), word);
+  const criterion = group(tree, "analysis")!.rows[0];
+  assert.deepEqual([criterion.value, criterion.source, sourceWords(criterion)], ["Maximum stress", "rule", "our rule"], "a criterion nobody stated is our rule's, said so by its source");
+  assert.deepEqual(tree.needed, [], "a setup the check passed needs nothing");
+  assert.ok(group(tree, "layups")!.rows.every((r) => r.source === "said" && sourceWords(r) === "you said"));
+  const designed = partTree({ ...bare, setup, check: approval.check.check, sources: sourcesDesigned(sources, setup) });
+  assert.ok(group(designed, "layups")!.rows.every((r) => sourceWords(r) === "agent, approved"), "a designed layup taken is the agent's");
+  assert.equal(group(designed, "supports")!.rows[0].source, "said");
+});
+
+test("a setup the check found incomplete says the check's own problems, and a stated criterion is the engineer's", () => {
+  const approval = planner("part-approve");
+  const setup = { ...(approval.setup as PartSetup), criterion: "tsai_wu", supports: [] };
+  const check = { ...approval.check.check, state: "incomplete", problems: [{ says: "Nothing holds the part." }] };
+  const tree = partTree({ ...bare, setup, check, sources: { criterion: { source: "said", quote: "use Tsai-Wu" } } });
+  assert.deepEqual(tree.needed, ["Nothing holds the part."]);
+  assert.equal(group(tree, "supports"), undefined);
+  assert.deepEqual([group(tree, "analysis")!.rows[0].source, group(tree, "analysis")!.rows[0].quote], ["said", "use Tsai-Wu"]);
+  const half = partTree({ ...bare, setup: { ...EMPTY_PART_SETUP, regions: [{ ...(approval.setup as PartSetup).regions[0] }] } });
+  assert.match(half.needed[0], /^A layup on W5/);
+});
