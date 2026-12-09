@@ -54,7 +54,14 @@ jobs:
         # step needs the fallback.
         run: ../scripts/ci-apt-install.sh ~/apt-debs calculix-ccx libglu1-mesa && (ccx -v || true)
       - run: uv sync --locked --extra mesh   # Gmsh (the wheel needs libGLU, installed above)
-      - run: uv run pytest tests ../engine/tests
+      - name: The finite element and engine tests, on every core of the runner (ADR-0114 amendment 7)
+        # One worker per core, each taking whole test files: on one core they took 30 of the job's 31 minutes on 2026-12-08. Each worker's
+        # NumPy keeps to one thread: four workers each starting a thread per core ran the engine's tests ten times slower in a trial.
+        env:
+          OMP_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
+        run: uv run pytest -n auto --dist loadfile tests ../engine/tests
       - name: The model file's route, the STEP readers' routes, the part setup's route and the wing's shape routes with the real tool behind them (ADR-0146, ADR-0147, ADR-0150, ADR-0167, ADR-0168)
         # The api job has no Gmsh, so its tests that draw a STEP file through the route, read one, or build a wing's shape, skip there. This job's
         # environment holds Gmsh, so they run here: the api project gets its own environment, and the files need no secret
@@ -63,7 +70,7 @@ jobs:
         # reader that need the database skip here and run in the api job.
         env:
           ANISOTROPY_TESTS_REQUIRE_GMSH: "on"
-        run: uv run --locked --project ../api pytest ../api/tests/test_coupon_step_api.py ../api/tests/test_step_read_api.py ../api/tests/test_part_map_api.py ../api/tests/test_part_setup_api.py ../api/tests/test_wing_shape_api.py -rs
+        run: uv run --locked --project ../api pytest ../api/tests/test_coupon_step_api.py ../api/tests/test_step_read_api.py ../api/tests/test_part_map_api.py ../api/tests/test_part_setup_api.py ../api/tests/test_part_reading_api.py ../api/tests/test_wing_shape_api.py -rs
 
   api:
     runs-on: ubuntu-latest
@@ -259,6 +266,10 @@ jobs:
         run: |
           docker run --rm --network none -v "$PWD/tests/fixtures/abaqus:/check/abaqus:ro" anisotropy-solver:ci sh -c \
             '/app/fea/.venv/bin/python /app/docs/models/upload.py /check/abaqus/another-mesh.json --out /tmp/upload-document && test -s /tmp/upload-document/comparison.pdf && ls -l /tmp/upload-document/comparison.pdf'
+      - name: A project's report as the Report agent's PDF, network off, from the example wing's report (ADR-0192 amendment 5)
+        run: |
+          docker run --rm --network none -v "$PWD/tests/fixtures/report:/check/report:ro" anisotropy-solver:ci sh -c \
+            '/app/api/.venv/bin/python -m anisotropy_api.report_document /check/report/coupon-report.json --out /tmp/report && test -s /tmp/report/report.pdf'
       - name: The API's log and the container's end
         if: always()
         run: |
@@ -345,7 +356,10 @@ jobs:
           key: apt-${{ steps.image.outputs.name }}-calculix-ccx-libglu1-mesa-2  # -2: the set saved before 2026-12-01 no longer installs
       - name: Install CalculiX and libGLU, as the fea job does (the manual's build runs the fea tests, which need the solver and Gmsh)
         run: scripts/ci-apt-install.sh ~/apt-debs calculix-ccx libglu1-mesa && (ccx -v || true)
-      - run: uv run --project fea --extra mesh python docs/manual/build.py
+      - name: Build the manual (on a pull request it names the fea job's run of the tests instead of running them again, ADR-0114 amendment 7)
+        env:
+          ANISOTROPY_MANUAL_TESTS_RUN_BY: ${{ github.event_name == 'pull_request' && 'fea job of this pull request' || '' }}
+        run: uv run --project fea --extra mesh python docs/manual/build.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: engine-manual

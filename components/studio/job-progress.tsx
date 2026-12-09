@@ -18,8 +18,8 @@ export function JobProgress({ job, brief = false, apiBase, beside = null, thickn
    *  that differ (ADR-0137 amendment 1); the development view keeps the job's own line */
   beside?: CalculixBeside | null;
   /** the product's view: the second solver's check without its counts */ brief?: boolean;
-  /** the study's first mesh, the second solver's, where the run refined the hole's rows past it (`firstMeshOf`, ADR-0030 amendment 13) */
-  firstMesh?: number | null;
+  /** the study's first mesh, the second solver's, where the run refined it (`firstMeshOf`, ADR-0030 amendments 13 and 16) */
+  firstMesh?: string | null;
   /** the API to read a done run's quality checks from (ADR-0137); without it, no quality line */ apiBase?: string;
 }) {
   const steps = runSteps(job);

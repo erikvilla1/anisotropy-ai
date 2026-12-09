@@ -95,14 +95,18 @@ def test_the_page_of_reasons_names_no_program_and_writes_no_value_of_a_result():
 def test_the_sections_of_a_part_read_from_a_step_file_are_read_but_kept_out_of_a_coupons_search():
     # ADR-0102 amendment 7: the part's solve (ADR-0169) added Section 15 to the finite element page, whose heading names `part_solve.py`,
     # and its layup design (ADR-0173) Section 16, whose heading names `part_design.py`, and a repair on any of its walls (ADR-0175)
-    # Section 17, whose heading names `part_repair.py`; no chat answers a question about such a part yet, and "holds" (a support holds
-    # an edge) is a coupon's word too
+    # Section 17, whose heading names `part_repair.py`; the mesh study (ADR-0189) Section 21, whose heading names `part_mesh_study.py`,
+    # and the shape of a part's elements (ADR-0190) Section 22, whose heading names `part_mesh_quality.py`; no chat answers a question
+    # about such a part yet, and "holds" (a support holds an edge) is a coupon's word too
     part = of_subject("part")
-    # every heading of Sections 15 to 17 on the page is one section, counted from the page so that a new subsection needs no edit here
-    headings = re.findall(r"^#{2,3} 1[5-7][. ]", (REPO / "fea" / "docs" / "theory.md").read_text(encoding="utf-8"), flags=re.MULTILINE)
-    assert len(headings) >= 23 and len(part) == len(headings) and all(s.source == "fea" and s.id.startswith(("fea:15-a-part-s-surfaces-solved-in-calculix",
+    # every heading of Sections 15 to 17, 21 and 22 on the page is one section, counted from the page so that a new subsection needs no
+    # edit here
+    headings = re.findall(r"^#{2,3} (?:1[5-7]|2[12])[. ]", (REPO / "fea" / "docs" / "theory.md").read_text(encoding="utf-8"), flags=re.MULTILINE)
+    assert len(headings) >= 25 and len(part) == len(headings) and all(s.source == "fea" and s.id.startswith(("fea:15-a-part-s-surfaces-solved-in-calculix",
                                                                           "fea:16-a-part-s-layup-designed-for-its-loads",
-                                                                          "fea:17-a-repair-on-any-wall-of-a-part")) for s in part)
+                                                                          "fea:17-a-repair-on-any-wall-of-a-part",
+                                                                          "fea:21-a-part-s-mesh-study",
+                                                                          "fea:22-the-shape-of-a-part-s-elements")) for s in part)
     assert find("why are the support reactions taken from the elements' forces?", among=part)[0][0].id.endswith("15-6-the-supports-reactions")
     for question in ("explain why the coupon holds", "why is the stress read on a ply's faces?"):
         assert all(s.subject == "" for s, _ in find(question, limit=10)), question

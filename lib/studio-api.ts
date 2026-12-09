@@ -125,11 +125,40 @@ export type HoleMesh = { nodes: number; rings: number; elements: number };
  * rows it began on (the second solver's mesh), how many meshes were solved, whether the last series is the finest the element limit
  * allows, and the series the estimate is made on. The rows the answer is on carry their rings' growth, which the run's files are
  * written with (ADR-0129 amendment 7). */
-export type HoleStudy = { settled: boolean; left: number | null; mark: number; rows: HoleMesh & { growth?: number }; first: HoleMesh; meshes: number;
+export type HoleStudy = { settled: boolean; left: number | null; mark: number; rows: HoleMesh & { growth?: number; ring?: number }; first: HoleMesh; meshes: number;
   at_the_limit: boolean; most: number; series: (HoleMesh & { factor: number })[];
   /** What settled (ADR-0030 amendment 14): the answer's factor, or with no criterion the peak stress at the hole, in the result's stress
    * unit; absent on a result written before it, which is the factor. */
-  on?: "factor" | "peak" };
+  on?: "factor" | "peak";
+  /** The refined ring round the hole (ADR-0030 amendment 15), in hole radii: as built and as used, the wider ring of the last check
+   * (null where the ring reached the plate's sides or no check was made), how far the answer moved there (a fraction, signed; null
+   * where it was not solved), whether that held, and how many checks were made. Absent on a result solved before it. */
+  ring?: HoleRing };
+export type HoleRing = { built: number; used: number; checked: number | null; moved: number | null; held: boolean | null; checks: number };
+
+/** A mesh of a bending coupon (ADR-0030 amendment 16): its element size, its columns across the width, its rows in each span between the
+ * partition lines (the supports' and the nose's), those lines, and its elements; lengths in the result's length unit. */
+export type BendMesh = { size: number; nx: number; y_seeds: number[]; partitions: number[]; elements: number };
+/** The study of a bending coupon's mesh (ADR-0030 amendment 16), as `fields.bend_summary` writes it: what it settled (`on`: the answer's
+ * factor, or with no criterion the largest sigma_1 on the loading nose's line; `bend`: the deflection under the nose, or under a set
+ * travel the force the nose carries), whether both settled, the larger estimated error left (a fraction; null where a series did not move
+ * one way with shrinking steps), the mesh the answer is on and the one it began on (the second solver's), how many meshes were solved,
+ * whether the last series is the finest the element limit allows, and the series the estimates are made on. */
+export type BendStudy = { on: "factor" | "peak"; bend: "deflection" | "force"; settled: boolean; left: number | null; mark: number; mesh: BendMesh;
+  first: BendMesh; meshes: number; at_the_limit: boolean; most: number; series: { size: number; elements: number; factor: number; bend_value: number }[] };
+
+/** A mesh of a plate (ADR-0030 amendment 17): its element size, its columns across the width and rows along the length, and its elements;
+ * the size in the result's length unit. */
+export type PlateMesh = { size: number; nx: number; ny: number; elements: number };
+/** The study of a plate's mesh (ADR-0030 amendment 17), as `fields.plate_summary` writes it: what it settled (`on`: the answer's factor, or
+ * with no criterion the largest sigma_1 over the plate), whether the answer and the largest deflection both settled, whether the answer
+ * grows at a corner of the supports (`corner`, where the plate model's stress has no finite value, ADR-0108 amendment 8) and where it was
+ * read on the last mesh, the larger estimated error left and each quantity's own (fractions; null where a series did not settle one way),
+ * the mesh the answer is on and the one it began on (the second solver's), how many meshes were solved, whether the last series is the
+ * finest the element limit allows, and the series the estimates are made on. */
+export type PlateStudy = { on: "factor" | "peak"; settled: boolean; corner: boolean; where: number[] | null; left: number | null;
+  left_each: { answer: number | null; deflection: number | null }; mark: number; mesh: PlateMesh; first: PlateMesh; meshes: number;
+  at_the_limit: boolean; most: number; series: { size: number; elements: number; factor: number; deflection: number }[] };
 
 export type Fields = {
   units: string; labels: Record<string, string>; coupon: Partial<Preview["coupon"]>; kernel?: string;
@@ -189,6 +218,12 @@ export type Fields = {
     /** A run's study of an open-hole coupon's hole rows, refined until the answer settled or to the finest the element limit allows
      * (ADR-0030 amendment 13); absent on a quick solve and on a run of before it. */
     hole_study?: HoleStudy | null;
+    /** A run's study of a bending coupon's mesh, refined until its answer and its bend settled or to the finest the element limit allows
+     * (ADR-0030 amendment 16); absent on a quick solve and on a run of before it. */
+    bend_study?: BendStudy | null;
+    /** A run's study of a plate's mesh, refined until its answer and its largest deflection settled or to the finest the element limit
+     * allows (ADR-0030 amendment 17); absent on a quick solve and on a run of before it. */
+    plate_study?: PlateStudy | null;
     /** An open-hole coupon's peak stress at its hole (ADR-0030 amendment 14): the laminate's stress along the hole's edge, its plies'
      * mean through the thickness, read where the strength check reads the edge; null where no point lies on a hole. */
     hole_edge?: { value: number; element: number; label: string; xy: number[] } | null;
@@ -306,6 +341,10 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 function base(url: string): string { return url.replace(/\/+$/, ""); }
+/** A path of the API, for a module beside this one that calls it (`lib/agent-requests.ts`). */
+export const apiPath = (apiBase: string, path: string): string => `${base(apiBase)}${path}`;
+/** A call to the API as this module makes its own: its headers, its outage and refusal words (`StudioError`). */
+export const studioCall = (url: string, init: RequestInit & { signal?: AbortSignal }, what: string): Promise<unknown> => call(url, { ...init, headers }, what);
 
 /** A call to the API: its answer, or a `StudioError` in words the page may show. `what` names the request in the product's words
  * ("starting the analysis"); it heads a refusal that is not a sentence of its own and picks the words of a failure (`failedText`). */
@@ -1162,7 +1201,9 @@ export type ProposalAnswer = {
   conditions: { id: string; title: string; quote: string }[]; question: string | null; dropped: { key: string; reason: string }[]; reason: string | null;
   unread: UnreadPart[]; supports: SupportProposal[]; loads: LoadProposal[];
 };
-export type AssistantInfo = { proposes: boolean; provider: string | null; model: string | null };
+export type AssistantInfo = { proposes: boolean; provider: string | null; model: string | null;
+  /** the API works a sentence as stages of agents (ADR-0191); absent or false, a sentence is planned as before */
+  stages?: boolean };
 
 const isText = (v: unknown): v is string => typeof v === "string";
 const isTextOrNull = (v: unknown): v is string | null => v === null || typeof v === "string";
@@ -1384,14 +1425,15 @@ export type Plan = {
 };
 /** A run an approval carried (ADR-0144, step 5): the step's number, its tool, and what that tool's own route answers. On a wing:
  * `analyze` (as `/v1/wings/analyze`) and `check` (as `/v1/wings/checks`, queued). On a repair: `sweep` (as `/v1/repairs/sweeps`),
- * `solve` (`{headline, report}`, and after the sweep's pick its `check`) and `bond` (`{headline, report}`). Read with the tool's reader. */
+ * `solve` (`{headline, report}`, and after the sweep's pick its `check`) and `bond` (`{headline, report}`); a repair's `plies` is a job
+ * the page starts after the approval, never one of these. Read with the tool's reader. */
 export type PlanRun = { n: number; tool: string; answer: unknown };
 /** An approval's answer: the plan as it now stands, the project with its new setup, the version kept, the run started and the check; on
  * a wing, the runs it carried. */
 export type PlanApproval = { plan: Plan; project: ProjectRecord; version: unknown; job: JobStatus | null; check: Checklist | null; runs: PlanRun[] };
 
 const wholeNumber = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v);
-const SOLVER_TOOLS = new Set(["check", "run", "analyze", "sweep", "solve", "bond", "design", "repair"]);
+const SOLVER_TOOLS = new Set(["check", "run", "analyze", "sweep", "solve", "bond", "plies", "design", "repair"]);
 
 function readPlanStep(value: unknown): PlanStep | null {
   if (!isObject(value) || !wholeNumber(value.n) || !isText(value.tool) || !isText(value.line)) return null;
@@ -1497,9 +1539,12 @@ const REPAIR_PLANS = "/v1/workspace/repair-plans";
 const repairPlanOf = (apiBase: string, plan: string) => `${base(apiBase)}${REPAIR_PLANS}/${encodeURIComponent(plan)}`;
 
 /** The engineer's sentence planned on the repair the page holds (ADR-0144, step 5): a repair is not a kept project, so the description
- * goes with the sentence. A 422 says, in the engine's words, why the repair cannot be read. */
-export async function askRepairPlan(apiBase: string, ask: string, repair: RepairDescription, signal?: AbortSignal): Promise<Plan> {
-  return readPlanOutput(await call(`${base(apiBase)}${REPAIR_PLANS}`, { method: "POST", headers, body: JSON.stringify({ ask, repair }), signal }, "the plan"));
+ * goes with the sentence. For the next case of a sentence of several (two adhesives, one at a time), `casesDone` names the words of each
+ * case planned before (ADR-0144 amendment 7). A 422 says, in the engine's words, why the repair cannot be read. */
+export async function askRepairPlan(apiBase: string, ask: string, repair: RepairDescription, signal?: AbortSignal,
+  casesDone: readonly string[] = []): Promise<Plan> {
+  const body = casesDone.length ? { ask, repair, cases_done: casesDone } : { ask, repair };
+  return readPlanOutput(await call(`${base(apiBase)}${REPAIR_PLANS}`, { method: "POST", headers, body: JSON.stringify(body), signal }, "the plan"));
 }
 
 /** A repair's plan as it stands, its steps' states with it. */
@@ -1582,7 +1627,8 @@ export type PartRead = { state: "read"; map: PartMap; drawing: PartDrawing | nul
 export type PartPly = { material: string; angle_degrees: number; thickness_mm: number };
 export type PartRegion = { id: string; name?: string | null; walls: string[]; plies: PartPly[]; zero_degrees?: number[] };
 export type PartEdgeRef = { wall: string; edge: string };
-export type PartSupport = { id: string; on: PartEdgeRef[]; holds: string };
+/** A support (ADR-0168): clamped, pinned, held in the freedoms it names, or a symmetry plane by its normal (ADR-0193). */
+export type PartSupport = { id: string; on: PartEdgeRef[]; holds: string; freedoms?: string[]; normal?: string };
 /** A load: an edge force or a pressure acts `on` edges or walls, a point force on one `wall` at its point `at_mm` (ADR-0168 amendment 1). */
 export type PartLoad = { id: string; is: string; on?: (string | PartEdgeRef)[]; wall?: string; at_mm?: number[]; pressure_kPa?: number; pushes_on?: string; distribution?: "uniform" | "sine";
   force_N?: number[] } & Record<string, unknown>;
@@ -1604,13 +1650,29 @@ export type PartCheck = { state: string; problems: { where?: string; says: strin
  * single value (ADR-0182 amendment 14). */
 export type PartResultWall = { id: string; name: string | null; lowest_strength_ratio: number | null; ply: number | null; angle_degrees: number | null;
   at_mm: number[] | null; criterion: string; mode: string | null; region: string; at_hole_edge?: string | null; at_held_edge?: boolean;
-  not_known?: PartNotKnown | null };
+  not_known?: PartNotKnown | null;
+  /** The wall's largest ply stresses over every face it reads (ADR-0198 amendment 3): each null where no face has that sign. */
+  largest_stress?: Partial<Record<PartStressKey, PartStressAt | null>> | null;
+  /** The face at the wall's lowest strength ratio, with its three stresses (ADR-0198 amendment 3). */
+  lowest_face?: { ply: number; angle_degrees: number; face: string; height_mm?: number; stress_MPa: number[]; strength_ratio: number; mode: string | null;
+    value_known?: boolean; why?: string } | null };
 /** The point beside a wall's lowest strength ratio where the model's stress has no single value (`part_shell.SINGULAR`, ADR-0182
  * amendment 14): a point force, where a clamp ends beside a free edge, where other walls (`walls`) meet a clamped edge, or a corner of
  * clamped edges. */
 export type PartNotKnown = { is: (typeof SINGULAR_KINDS)[number]; walls: string[] };
 /** The kinds of point where the model's stress has no finite value (`part_shell.SINGULAR`). */
 export const SINGULAR_KINDS = ["point force", "support end", "held joint", "held corner"] as const;
+/** The stresses a wall's `largest_stress` holds (ADR-0198 amendment 3): along the fibres and across them, each sign, and in-plane shear. */
+export const PART_STRESS_KEYS = ["sigma1_tension", "sigma1_compression", "sigma2_tension", "sigma2_compression", "tau12"] as const;
+export type PartStressKey = (typeof PART_STRESS_KEYS)[number];
+/** One of a wall's largest ply stresses: its value, ply, face and place; `value_known` false at a singular place, `why` naming it. */
+export type PartStressAt = { MPa: number; ply: number; angle_degrees: number; face: string; at_mm: number[]; at_hole_edge?: string | null;
+  value_known: boolean; why?: string };
+/** The loads at which the part's first ply fails (ADR-0198 amendment 3): every load and support movement times the lowest ratio, each
+ * in its own kind; null without a ratio or for an answer that is not static. */
+export type PartFirstPlyFailure = { ratio: number; wall: string; ply: number; angle_degrees: number; mode: string | null;
+  loads: { id: string; is: string; force_N?: number[]; pressure_kPa?: number; acceleration_m_s2?: number[]; moment_N_mm?: number[] }[];
+  supports_moved: { id: string; moves_mm: number[] }[]; value_known: boolean; why?: string; says: string };
 /** A point read in a part solved (ADR-0169 amendment 2): where on its wall's mesh it was read, how far the point stated lies from there,
  * and its displacement. */
 export type PartResultProbe = { id: string; name: string | null; wall: string; at_mm: number[]; off_mm: number; displacement_mm: number[] };
@@ -1624,16 +1686,25 @@ export type PartResult = {
     rows_across?: Record<string, number> };
   displacement: { largest_mm: number; at_mm: number[]; wall: string; vector_mm: number[] };
   walls: PartResultWall[];
+  /** The loads at which the first ply fails (ADR-0198 amendment 3); absent in a result made before it. */
+  first_ply_failure?: PartFirstPlyFailure | null;
   /** Why some plies have no strength ratio: their material states no strengths (ADR-0169 amendment 4); null when every ply has one. */
   strength_ratios_missing?: string | null;
   /** The walls of a part solved as shells beside whose holes and free edges each ply's stress can differ from laminate theory: those
    * with a ply at other than 0 and 90 degrees (ADR-0169 amendment 7). Null when no wall is one, or the part was solved as one layer. */
   edge_plies?: { walls: string[]; holes: string[]; free_edges: string[]; says: string } | null;
-  supports: { id: string; holds: string; force_N: number[]; moment_N_mm: number[]; about_mm: number[] }[];
+  supports: { id: string; holds: string; force_N: number[]; moment_N_mm: number[]; about_mm: number[]; freedoms?: string[] }[];
   loads: { id: string; force_N: number[]; at_mm?: number[]; off_mm?: number }[];
   probes?: PartResultProbe[];
   checks: PartResultCheck[];
+  /** The answer's own checks read into one standing (`anisotropy.part-standing.v1`, ADR-0186 amendment 1): absent in a result made
+   * before it. Read through `standingOf`, which leaves out one it cannot read. */
+  standing?: PartStanding;
 };
+/** One check of a part's standing: its name, its verdict, what it says and the walls it touches (ADR-0186 amendment 1). */
+export type PartStandingCheck = { name: string; verdict: "pass" | "warn" | "fail" | "not run"; says: string; walls: string[] };
+/** A part's answer judged by its own checks: whether it is to be trusted, and each check (ADR-0186 amendment 1). */
+export type PartStanding = { schema: string; trusted: boolean; checks: PartStandingCheck[]; opening: string; situations?: string[] };
 /** A check on a part's answer: its name, whether it passed and what it says. The mesh check (`mesh at small features`, ADR-0169
  * amendment 3) also lists each small feature the mesh is too coarse beside and the walls whose strength ratio that leaves untrusted,
  * and the check of the stress at the holes its series (below). The second solver's (`twin`, ADR-0182 amendment 4) says where the two are not compared and why (`not_compared`), or, when it could not

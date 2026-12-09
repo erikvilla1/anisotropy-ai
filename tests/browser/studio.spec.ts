@@ -320,9 +320,19 @@ test("the studio checks a setup, solves it, shows the fields as soon as our engi
   await expect(probe.getByTestId("probe-table").locator("thead")).toContainText("Tresca");
   await expect(probe).toContainText("S13 and S23 are not modelled (membrane state)");
   await expect(probe.getByTestId("probe-csv")).toHaveAttribute("download", /^probe-element-\d+\.csv$/);
+  // the same plies in the laminate axes x and y, which do not turn with the ply (ADR-0066 amendment 3)
+  await probe.getByTestId("probe-axes").selectOption("laminate");
+  await expect(probe.getByTestId("probe-table").locator("thead")).toContainText("Stress, laminate axes");
+  await expect(probe.getByTestId("probe-table").locator("thead")).not.toContainText("Tresca");
+  await expect(probe).toContainText("τxz and τyz are not modelled (membrane state)");
+  await probe.getByTestId("probe-axes").selectOption("fibre");
+  await expect(probe.getByTestId("probe-table").locator("thead")).toContainText("Tresca");
   await openView(page);
   await page.getByLabel("Field", { exact: true }).selectOption("tresca");
   await expect(page.getByLabel("Shown as", { exact: true })).toHaveCount(0); // element values only: no display averages for an invariant
+  await page.getByLabel("Field", { exact: true }).selectOption("SX");
+  await expect(page.getByTestId("legend")).toContainText("Ply stress σx (ply 4, 90°)"); // the answer's ply, chosen by its row above
+  await expect(page.getByLabel("Shown as", { exact: true })).toHaveCount(0); // element values only, as the invariants
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
   await page.screenshot({ path: ".local/website/screenshots/studio-results.png", fullPage: true });
   expect(browserErrors).toEqual([]);
@@ -1545,6 +1555,11 @@ test("a coupon solved under a test standard shows the quantities the standard re
   await expect(card).toContainText(`laminate theory ${formatNumber(tm.laminate_theory.modulus, { figures: 3 })} GPa`);
   await expect(card).toContainText("not ultimate strength");
   await expect(page.getByTestId("explanation")).toContainText("chord modulus between 1000 and 3000 microstrain");
+  // every criterion's stress at first-ply failure beside its R and load, the test quantities' own numbers (ADR-0085 amendment 3)
+  for (const c of ["tsai_hill", "max_stress"]) {
+    await expect(page.getByTestId(`answer-stress-${c}`)).toHaveText(`${printed(tm.fpf[c].stress)} MPa gross`);
+  }
+  await expect(page.getByTestId("answer-rule")).toContainText("The stress at failure is R times the applied stress over the test standard's area.");
 });
 
 test("a fresh form's choices start blank, not on their first word", async ({ page }) => {
