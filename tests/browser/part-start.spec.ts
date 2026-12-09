@@ -1,0 +1,91 @@
+import { readFileSync } from "node:fs";
+import { test, expect, type Page } from "@playwright/test";
+
+// The start of a part from words (ADR-0206 amendment 2): a whole problem typed in the start box with no file is read for the shape of
+// its part, the plan is shown under the box, and on the engineer's word the part is drawn and opened on the part's page, where the whole
+// statement goes to the part's agents. Played from the contract's fixtures (tests/fixtures/planner/part-start-proposed.json, written
+// from the API's own answer) and the part page's recorded panel.
+
+const planner = (name: string) => JSON.parse(readFileSync(`tests/fixtures/planner/${name}.json`, "utf8"));
+const PROPOSED = planner("part-start-proposed");
+const STATEMENT: string = PROPOSED.ask;
+const PANEL = JSON.parse(readFileSync("tests/fixtures/part-page/skin-panel-surface.json", "utf8"));
+const FILE = Buffer.from("ISO-10303-21;\nHEADER;\nFILE_NAME('drawn');\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n");
+
+type Sent = { starts: string[]; drawings: Record<string, unknown>[]; maps: Record<string, unknown>[]; plans: Record<string, unknown>[] };
+
+async function api(page: Page, starts: (ask: string) => unknown, drawing: unknown = { ...PANEL.read, run_id: null, state: "drawn", file_base64: FILE.toString("base64") }): Promise<Sent> {
+  const sent: Sent = { starts: [], drawings: [], maps: [], plans: [] };
+  await page.route(/\/v1\/.*/, (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/wake") return json({ waking: false }, 202);
+    if (path === "/v1/coupons" || (path === "/v1/projects" && request.method() === "GET")) return json([]);
+    if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in" });
+    if (path === "/v1/workspace/part-starts") { const { ask } = request.postDataJSON() as { ask: string }; sent.starts.push(ask); return json(starts(ask)); }
+    if (path === "/v1/part-drawings") { sent.drawings.push(request.postDataJSON()); return json(drawing); }
+    if (path === "/v1/part-maps") { sent.maps.push(request.postDataJSON()); return json(PANEL.read); }
+    if (path === "/v1/part-plans") { sent.plans.push(request.postDataJSON()); return json(planner("part-plan-proposed")); }
+    return json({ detail: "not in this scenario" }, 404);
+  });
+  return sent;
+}
+
+async function startWith(page: Page, sentence: string) {
+  await page.goto("/workspace");
+  const box = page.getByRole("textbox", { name: "What do you want to work on?" });
+  await box.fill(sentence);
+  await box.press("Enter");
+  return box;
+}
+
+test("a whole problem with no file is read for its part, shown as a plan, drawn on the engineer's word and handed whole to the part's page", async ({ page }) => {
+  const sent = await api(page, () => PROPOSED);
+  await startWith(page, STATEMENT);
+  const plan = page.getByTestId("workspace-part-start");
+  await expect(plan).toContainText("The part, as read from your words");
+  await expect(plan.locator("li")).toHaveText(PROPOSED.steps.map((s: { line: string }) => s.line));
+  await expect(page).toHaveURL(/\/workspace\/?$/); // nothing is drawn or opened before the engineer says so
+  expect(sent.starts).toEqual([STATEMENT]);
+  expect(sent.drawings).toEqual([]);
+
+  await plan.getByTestId("workspace-part-start-draw").click();
+  await expect(page).toHaveURL(/\/workspace\/part\/?$/);
+  expect(sent.drawings).toEqual([{ description: PROPOSED.steps[0].change.description }]); // the description as the server made it
+  // the drawn file is opened as a file brought in: read by the same route, and nothing else of it is sent
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-drawn", "true");
+  expect(sent.maps).toEqual([{ file_base64: FILE.toString("base64") }]);
+  // the statement goes whole to the part's agents, once, as if typed on the page
+  await expect(page.getByTestId("ws-assistant").locator(".chat-user")).toHaveText([STATEMENT]);
+  await expect.poll(() => sent.plans.length).toBe(1);
+  expect(sent.plans[0].ask).toBe(STATEMENT);
+  expect(sent.plans[0].part_map).toEqual(PANEL.read.map);
+  // taken once: the page reloaded starts from no part, and asks nothing again
+  await page.reload();
+  await expect(page.getByTestId("part-drop")).toBeVisible();
+  expect(sent.maps).toHaveLength(1);
+});
+
+test("a question back is answered in the same box with its statement; what is no part to draw is answered as before", async ({ page }) => {
+  const question = "Where is the hole of “8 mm diameter hole”: at the centre of the panel, or how far across the width and along the length?";
+  const sent = await api(page, (ask) => ask === STATEMENT ? { ...PROPOSED, state: "question", steps: [], question }
+    : { ...PROPOSED, ask, state: "refused", steps: [], question: null, reason: "No flat panel is stated." });
+  const box = await startWith(page, STATEMENT);
+  const said = page.getByTestId("workspace-draft");
+  await expect(said).toHaveAttribute("data-state", "question");
+  await expect(said).toContainText(question);
+  await box.fill("at the centre");
+  await box.press("Enter");
+  await expect(page.getByTestId("workspace-pick")).toBeVisible(); // as the start box answers a statement that names no section
+  expect(sent.starts).toEqual([STATEMENT, `${STATEMENT.replace(/[.\s]+$/, "")}. at the centre`]);
+  await expect(page.getByTestId("workspace-part-start")).toHaveCount(0);
+});
+
+test("a part the drawing refuses says why under the plan and opens nothing", async ({ page }) => {
+  await api(page, () => PROPOSED, { run_id: null, state: "refused", problem: "The hole reaches outside the panel." });
+  await startWith(page, STATEMENT);
+  await page.getByTestId("workspace-part-start-draw").click();
+  await expect(page.getByTestId("workspace-part-start-problem")).toHaveText("The hole reaches outside the panel.");
+  await expect(page).toHaveURL(/\/workspace\/?$/);
+});

@@ -4,6 +4,8 @@ the plans, with no project, and holds it to a part the fea package can draw. A s
 api/tests/test_planner.py does; nothing here calls one. The statements are made up."""
 
 import json
+import os
+from pathlib import Path
 
 import pytest
 from sqlalchemy import text
@@ -18,6 +20,21 @@ PANEL = ("A flat laminate panel 320 mm long and 48 mm wide with a 8 mm diameter 
          "plies 0.125 mm thick, clamped at one end and pulled with 12 kN at the other. Report the peak stress at the hole.")
 INCHES = "a plate 12 in by 3 in with a 0.25 in hole 1.5 in across the width and 4 in along the length, [0/90]4s, pull it with 2000 lbf"
 WING = "a 5 m wing with a carbon skin, check it at 4 g"
+
+
+FIXTURES = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "planner"
+
+
+def contract(name: str, body: dict) -> None:
+    """The contract with the page (`tests/fixtures/planner/part-start-*.json`, read by tests/part-start.test.ts and the browser's test):
+    the answer carries the fixture's keys and its steps' tools and changes; ANISOTROPY_WRITE_PLANNER_FIXTURES=1 writes it from the answer."""
+    path = FIXTURES / f"{name}.json"
+    if os.environ.get("ANISOTROPY_WRITE_PLANNER_FIXTURES") == "1":
+        path.write_text(json.dumps(body, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    kept = json.loads(path.read_text(encoding="utf-8"))
+    assert set(kept) == set(body)
+    assert (kept["kind"], kept["state"], kept["ask"], kept["question"]) == (body["kind"], body["state"], body["ask"], body["question"])
+    assert [(s["tool"], s["line"], s["change"]) for s in kept["steps"]] == [(s["tool"], s["line"], s["change"]) for s in body["steps"]]
 
 
 def args(**given):
@@ -166,6 +183,7 @@ def test_a_start_is_proposed_kept_as_a_draft_with_no_project_drawn_once_and_its_
     assert (body["kind"], body["state"], body["project"]) == ("draft", "proposed", None) and body["base"] == part_start.base_digest()
     assert [s["tool"] for s in body["steps"]] == ["panel", "hole", "carry"] and body["steps"][2]["change"]["words"] == PANEL
     assert seen == [body["steps"][0]["change"]["description"]], "held to a part that can be drawn, once"
+    contract("part-start-proposed", body)
     (asked,) = model.asked
     system = asked["system"][0]["text"] if isinstance(asked["system"], list) else asked["system"]
     assert system == part_start.SPECIALIST.instructions

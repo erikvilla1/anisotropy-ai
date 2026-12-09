@@ -1535,6 +1535,28 @@ export async function askDraft(apiBase: string, ask: string, signal?: AbortSigna
   return readPlanOutput(await call(`${base(apiBase)}/v1/workspace/drafts`, { method: "POST", headers, body: JSON.stringify({ ask }), signal }, "the draft"));
 }
 
+/** The start of a part from words (ADR-0206 amendment 1): a whole problem with no file read for the shape of its part, checked by the
+ * server and counted with the day's planned requests. Its first step's change holds the drawn part's description, its last the statement
+ * whole. It names no project and no kind. */
+export async function askPartStart(apiBase: string, ask: string, signal?: AbortSignal): Promise<Plan> {
+  return readPlanOutput(await call(`${base(apiBase)}/v1/workspace/part-starts`, { method: "POST", headers, body: JSON.stringify({ ask }), signal }, "the part's start"));
+}
+
+/** A part drawn from its description (ADR-0206): the STEP file the part's page then opens as one brought in, or the sentence of why
+ * it cannot be drawn. */
+export type PartDrawn = { state: "drawn"; file_base64: string } | { state: "refused"; problem: string };
+
+export function readPartDrawn(payload: unknown): PartDrawn {
+  if (!isObject(payload)) throw unreadable("the drawn part");
+  if (payload.state === "refused") return { state: "refused", problem: isText(payload.problem) ? payload.problem : "This part could not be drawn." };
+  if (payload.state !== "drawn" || !isText(payload.file_base64)) throw unreadable("the drawn part");
+  return { state: "drawn", file_base64: payload.file_base64 };
+}
+
+export async function drawPart(apiBase: string, description: Record<string, unknown>, signal?: AbortSignal): Promise<PartDrawn> {
+  return readPartDrawn(await call(`${base(apiBase)}/v1/part-drawings`, { method: "POST", headers, body: JSON.stringify({ description }), signal }, "drawing the part"));
+}
+
 const REPAIR_PLANS = "/v1/workspace/repair-plans";
 const repairPlanOf = (apiBase: string, plan: string) => `${base(apiBase)}${REPAIR_PLANS}/${encodeURIComponent(plan)}`;
 
