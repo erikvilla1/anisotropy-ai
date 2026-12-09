@@ -401,6 +401,10 @@ computed by `ShellSolution.shear_share`, and none where bending and shear togeth
 
 <!-- code: ShellSolution.shear_share -->
 
+On a thick laminate the line also says what the shell's one shear stiffness cannot follow. The plies' rule (Sections 8.1 and 8.6) with the plate bent cylindrically along a direction $`\mathbf{n}`$ gives a shear flexibility $`c(\mathbf{n})`$ with harmonics 0, 2, 4 and 6 of its angle; a stiffness $`\mathbf{H}`$ keeps only the first two, $`\mathbf{n}^{\mathsf{T}}\mathbf{H}^{-1}\mathbf{n}`$, so the fourth and sixth are the shell element's own uncertainty in any axes. Their largest sum over the mean, from 24 directions, is computed by `shear_direction_spread` and `section_shear_spread`; its largest over the sections is computed by `direction_spread`. It is none for one material, 5.3 % for [0/90]s and 9.9 % for [0/45/-45/90]s of IM7. From 1 % the shell's thickness line adds that figure, as the share of the shear's part of the answer that is uncertain. A frame-free rule meant to remove it did worse on a clamped angle-ply (ADR-0053 amendment 7).
+
+<!-- code: shear_direction_spread, section_shear_spread, direction_spread -->
+
 ## 9. The quantities of a test standard (`test_quantities.py`)
 
 A coupon that names a test standard, or states a strain measurement, gets the numbers the standard reduces a test to (ADR-0072), each from the solved model by the standard's own formula. The cross-section the standards divide by disregards a hole, computed by `gross_area`, and through the hole of an open-hole coupon it is the net section, computed by `net_area`:

@@ -294,7 +294,7 @@ export type CltCheck = { Ny: number; width: number; strain: number[]; plies: { p
 export type FrdPly = { ply: number; angle: number; fibre: number; nodes: number; s1_max?: number; s1_max_node?: number; s1_max_xyz?: number[]; s2_max?: number; s2_max_node?: number;
   s1_max_abs?: number; s1_max_abs_node?: number; s1_max_abs_xyz?: number[]; s2_max_abs?: number; s2_max_abs_node?: number; s2_max_abs_xyz?: number[];
   t12_max_abs?: number; t12_max_abs_node?: number; gauge_s1_max?: number; gauge_s1_max_node?: number };
-export type ShellThickness = { shear_share: number; limit: number; thick: boolean };
+export type ShellThickness = { shear_share: number; limit: number; thick: boolean; direction_spread?: number | null };
 export type CalculixBeside = {
   record: string; units: string; tolerance: number; agree: string;
   /** The values that differ, in one sentence: each quantity and where, the two solvers' furthest-apart values and that difference against
