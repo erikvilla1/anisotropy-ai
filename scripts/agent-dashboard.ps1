@@ -4,9 +4,11 @@ The agents' trace viewer on this Windows machine, in one command (ADR-0191 amend
     scripts\agent-dashboard              # start the viewer if it is not running, send the latest 20 requests, open the page
     scripts\agent-dashboard -Latest 50   # more requests
     scripts\agent-dashboard -Setup       # once: make the login that can only read traces and store its address for this Windows user
+    scripts\agent-dashboard -Stop        # stop the viewer
 
 The viewer is Arize Phoenix, run on this machine alone (`uvx arize-phoenix serve`, http://localhost:6006); what it shows rests in
-%LOCALAPPDATA%\Anisotropy\phoenix and goes nowhere else. The requests are read from the hosted database with a login that can call
+%LOCALAPPDATA%\Anisotropy\phoenix and goes nowhere else. It runs with no window (a click in a console window pauses the program in
+it, and the viewer then answers nothing); its lines go to %LOCALAPPDATA%\Anisotropy\phoenix.log. The requests are read from the hosted database with a login that can call
 one function and read no table (scripts/create-trace-reader.py): names, states, times, token counts and cost, never a sentence, an
 email, a prompt or an answer. Its address is stored encrypted for this Windows user (DPAPI) in %LOCALAPPDATA%\Anisotropy, outside the
 repository, and is never printed.
@@ -14,7 +16,7 @@ repository, and is never printed.
 -Setup needs the owner's address for this one run: DATABASE_URL_UNPOOLED in this window, else the Neon CLI signed in
 (`neon connection-string production`). Run it again to replace the login's password.
 #>
-param([int]$Latest = 20, [switch]$Setup, [switch]$NoBrowser)
+param([int]$Latest = 20, [switch]$Setup, [switch]$Stop, [switch]$NoBrowser)
 
 $ErrorActionPreference = "Stop"
 $repo = Split-Path -Parent $PSScriptRoot
@@ -24,6 +26,14 @@ $page = "http://localhost:6006"
 New-Item -ItemType Directory -Force -Path $home_ | Out-Null
 
 function Stop-With([string]$words) { Write-Host $words -ForegroundColor Red; exit 1 }
+
+if ($Stop) {
+    $owners = @(Get-NetTCPConnection -LocalPort 6006 -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique)
+    if (-not $owners) { Write-Host "The viewer is not running."; exit 0 }
+    foreach ($owner in $owners) { Stop-Process -Id $owner -Force }
+    Write-Host "The viewer is stopped. What it held stays in $home_\phoenix."
+    exit 0
+}
 
 if (-not (Get-Command uv -ErrorAction SilentlyContinue)) { Stop-With "uv is not installed: https://docs.astral.sh/uv/" }
 
@@ -54,10 +64,11 @@ function Test-Viewer {
 if (-not (Test-Viewer)) {
     Write-Host "Starting the viewer (the first start downloads it, a few minutes) ..."
     $env:PHOENIX_WORKING_DIR = Join-Path $home_ "phoenix"
-    Start-Process -FilePath "uvx" -ArgumentList "arize-phoenix", "serve" -WindowStyle Minimized
+    $log = Join-Path $home_ "phoenix.log"
+    Start-Process -FilePath "uvx" -ArgumentList "arize-phoenix", "serve" -WindowStyle Hidden -RedirectStandardOutput $log -RedirectStandardError "$log.err"
     $until = (Get-Date).AddMinutes(10)
     while (-not (Test-Viewer)) {
-        if ((Get-Date) -gt $until) { Stop-With "The viewer did not start in 10 minutes. Look at its minimized window for why." }
+        if ((Get-Date) -gt $until) { Stop-With "The viewer did not start in 10 minutes. Read $home_\phoenix.log.err for why." }
         Start-Sleep -Seconds 3
     }
 }
@@ -72,4 +83,4 @@ try {
 } finally { Remove-Item Env:TRACE_READER_DATABASE_URL -ErrorAction SilentlyContinue }
 
 if (-not $NoBrowser) { Start-Process "$page/projects" }
-Write-Host "The viewer is at $page. It keeps running in its own window; close that window to stop it."
+Write-Host "The viewer is at $page. It keeps running with no window; to stop it: scripts\agent-dashboard -Stop"

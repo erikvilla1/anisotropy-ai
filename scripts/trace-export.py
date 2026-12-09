@@ -86,7 +86,7 @@ def send(spans, request_id: uuid.UUID, endpoint: str) -> None:
     from anisotropy_api.trace_spans import SERVICE, span_id_of, trace_id_of
 
     trace = trace_id_of(request_id)
-    resource = Resource.create({"service.name": SERVICE})
+    resource = Resource.create({"service.name": SERVICE, "openinference.project.name": "anisotropy"})  # the viewer's project, not its "default"
 
     def context(row_id: uuid.UUID) -> SpanContext:
         return SpanContext(trace_id=trace, span_id=span_id_of(row_id), is_remote=False, trace_flags=TraceFlags(TraceFlags.SAMPLED))
