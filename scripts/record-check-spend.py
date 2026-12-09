@@ -17,7 +17,6 @@ import os
 import sys
 from decimal import Decimal
 from pathlib import Path
-from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "api" / "src"))
@@ -69,7 +68,7 @@ def main(argv: list[str] | None = None) -> int:
     engine = connect(address)
     try:
         written = record_model_calls(engine, calls, actor="check", user_email=None, run_id=None, source="check")
-    except Exception as exc:  # noqa: BLE001: a cost record that cannot be written must not fail the check
+    except Exception as exc:  # a cost record that cannot be written must not fail the check
         print(f"::warning::The run's {len(calls)} call(s) could not be kept in model_calls: {type(exc).__name__}")
         return 0
     finally:
