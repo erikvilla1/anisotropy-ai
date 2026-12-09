@@ -49,7 +49,7 @@ def test_the_bank_asks_enough_in_enough_ways_on_every_kind_of_project_the_orches
 
 @pytest.mark.parametrize("question", STAGES, ids=ids(STAGES))
 def test_each_expectation_is_of_this_project_and_this_sentence_and_the_plainest_list_that_meets_it_passes_the_guards(question):
-    offered = {a["name"]: a for a in orchestrator.offer(question["project"])}
+    offered = {a["name"]: a for a in orchestrator.offer(question["project"], question["part_held"])}
     want = question["live"]["stages"]
     for reading in [want, *want.get("also", [])]:
         assert reading["state"] in ("staged", "question")
@@ -62,7 +62,7 @@ def test_each_expectation_is_of_this_project_and_this_sentence_and_the_plainest_
             for span in [*stage.get("carries", []), *stage.get("leaves", [])]:
                 assert bank.plain(span) in bank.plain(question["ask"]), f"“{span}” is not words of the sentence"
         raw = bank.reference_list(reading)
-        checked = orchestrator.check_stages(raw, question["ask"], question["project"])
+        checked = orchestrator.check_stages(raw, question["ask"], question["project"], question["part_held"])
         assert checked.ok, f"the guards refuse what the bank expects: {checked.reasons}"
         got = {"state": "question" if checked.question else "staged", "question": checked.question, "reason": None, "stages": checked.stages}
         assert bank.stages_faults(want, got) == []
