@@ -22,8 +22,11 @@ from .theory import Section
 from .verdict_guard import verdict_guard
 
 # The kinds of FEA work the page may offer to set up, with the words the model reads them by (ADR-0124); the wing is offered since it joined FEA (ADR-0118 amendment 1).
+# A plate is set up on the coupon's page, as its Test (ADR-0088 amendment 9), so the coupon's words name it.
 KIND_WORDS = {
-    "coupon": "a test coupon (tension, compression, shear or bending; open-hole or unnotched), set up from its material and layup",
+    "coupon": ("a test coupon (tension, compression, shear or bending; open-hole or unnotched), or a laminated plate held and loaded where "
+               "the engineer says, on its edges or its face (as a plate simply supported on its edges under a pressure), set up from its "
+               "material and layup"),
     "wing": "a wing: its skins, spars and ribs under flight loads",
 }
 NONE = "none"

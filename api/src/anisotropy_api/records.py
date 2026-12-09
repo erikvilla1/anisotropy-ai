@@ -166,7 +166,7 @@ class QACheckRow(Base):
                       UniqueConstraint("job_id", "position", name="qa_checks_one_per_place"))
 
 
-PROJECT_KINDS = ("fea", "laminate", "wing")  # a wing since migration 0014 (ADR-0122)
+PROJECT_KINDS = ("fea", "laminate", "wing", "model")  # a wing since migration 0014 (ADR-0122), a model since 0030 (ADR-0206 amendment 6)
 
 
 class ProjectRow(Base):
@@ -784,6 +784,13 @@ def update_project(engine: Engine, project_id: uuid.UUID, **fields) -> ProjectRo
             setattr(row, name, value)
         session.commit()
         return row
+
+
+def delete_project(engine: Engine, project_id: uuid.UUID) -> None:
+    """A project gone, with its versions and whatever else is kept under it and deleted with it (the tables' own `ON DELETE CASCADE`)."""
+    with Session(engine) as session:
+        session.execute(delete(ProjectRow).where(ProjectRow.id == project_id))
+        session.commit()
 
 
 def project_jobs(engine: Engine, project_id: uuid.UUID, limit: int = 50) -> list[JobRow]:

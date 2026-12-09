@@ -15,7 +15,7 @@ import { isConditionOrLoad, termLines, type FeaTerm, type TermQuestion } from "@
 import { appliedOf } from "@/lib/applied";
 import { workingFor, workingOf, type FoundWorking } from "@/lib/result-working";
 import dynamic from "next/dynamic";
-import { couponOffer, couponRowsFrom, plateLines, proposalLabel, plateOffer, plateWith, unreadLines } from "@/lib/proposals";
+import { alreadySet, couponOffer, couponRowsFrom, plateLater, plateLines, proposalLabel, proposalNote, plateOffer, plateWith, unreadLines } from "@/lib/proposals";
 import { plateValues, regionsHere, type PlateLists } from "@/lib/studio-plate";
 import { ownWords, plateFromCoupon, readPlateEdit } from "@/lib/plate-edits";
 import { followedAnswer, type FollowedAsk } from "@/lib/followed-ask";
@@ -25,7 +25,7 @@ import { ProposalCard, SuggestionCard, UnreadList, type ProposalLine, type Sugge
 import { asksSuggestion, NO_RESULT_YET, suggestionLines, suggestionOnApply, type Suggestion } from "@/lib/result-suggestion";
 import { CheckIssues } from "./check-fix";
 import {
-  blankForm, buildValues, exampleForm, fieldByLabel, followedRow, formFromValues, libraryOptions, mergeRows, OPEN_HOLE_TEST, PLATE_TEST, UNIT_SYSTEMS, unitLabels, unitsOf, unitWords, withTest, type StudioForm,
+  asPlate, blankForm, buildValues, exampleForm, fieldByLabel, followedRow, formFromValues, libraryOptions, mergeRows, OPEN_HOLE_TEST, PLATE_TEST, UNIT_SYSTEMS, unitLabels, unitsOf, unitWords, withTest, type StudioForm,
 } from "@/lib/studio-form";
 import {
   applyMessage, COMMON_MATERIALS, couponLines, isBending, unitsNamed, labelOf, libraryConstants, LAYUP_CHOICES, layupNotation, layupRows, libraryThickness, LOAD_CHIPS,
@@ -71,7 +71,7 @@ type Entry = { stage?: boolean } & (
   | { id: number; role: "assistant"; kind: "check"; answer: CheckAnswer; asked?: boolean }
   | { id: number; role: "assistant"; kind: "job"; job: string }
   | { id: number; role: "assistant"; kind: "result"; job: string }
-  | { id: number; role: "assistant"; kind: "proposal"; answer: ProposalAnswer; suggest?: boolean; asked?: string | null } // suggest: the message also asked for a change to try; asked: its ask of the result
+  | { id: number; role: "assistant"; kind: "proposal"; answer: ProposalAnswer; suggest?: boolean; asked?: string | null; said?: string } // suggest: the message also asked for a change to try; asked: its ask of the result; said: the message read
   // a value read from the results on the page (ADR-0099): the answer as read, the fields it was read from, and whether they were a preview
   | { id: number; role: "assistant"; kind: "values"; answer: ResultValues; from: Fields; preview: boolean; verdict?: string | null }
   // where a quantity is largest in those results (ADR-0100): stored values picked out, by the page's patterns or a model's reading
@@ -243,6 +243,9 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   // on, and the number of the element last spoken of, which "it" stands for
   const thread = useRef<ResultQuestion | null>(null);
   const about = useRef<number | null>(null);
+  // the question the last card of proposals asked, which the next message answers (ADR-0088 amendment 9): sent with it, so "3 mm" after
+  // "Which total thickness?" is that thickness
+  const proposalAsked = useRef<string | null>(null);
   const onStage = useRef(false); // whether an imported model or a past run has the stage, for the entries said while it does
   useEffect(() => { onStage.current = shown.readOnly; }, [shown.readOnly]);
   const add = useCallback((...items: NewEntry[]) => {
@@ -910,6 +913,8 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const current = entries.find((e) => e.id === active);
     const asked = planAsking.current; // a plan's question back is answered by this message, or by none
     planAsking.current = null;
+    const answering = proposalAsked.current; // and so is a card's question
+    proposalAsked.current = null;
     // who answers is the page's fixed order (ADR-0121), in one place the question banks try (lib/chat-route.ts)
     const routed = routeMessage(text, {
       form: formRef.current, readOnly: shown.readOnly, results: !!shown.fields, facts: !!factsOf(shown.explanation), api: !!apiBaseUrl,
@@ -958,7 +963,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       case "section": add({ role: "user", text }); openSection(routed.target, text); return; // at once when the coupon holds no work, else one tap (ADR-0124)
       case "name": answer(text, { filled_by: text }); return;
       case "general": void answerMeaning(text); return;
-      case "model": void readWithModel(text); return;
+      case "model": void readWithModel(text, answering); return;
       case "unread": unread(text); return;
       case "patterns": readWithPatterns(text); return;
     }
@@ -985,7 +990,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
 
   /** The model reads the message into the rows on offer (ADR-0088); what the source guard keeps waits in a card for the engineer's tick.
    * With nothing kept, or no answer, the page's own patterns read it, as they do with no model. */
-  async function readWithModel(text: string) {
+  async function readWithModel(text: string, answering: string | null = null) {
     add({ role: "user", text });
     setReading(true);
     let answer: ProposalAnswer | null = null;
@@ -993,11 +998,15 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     try { if (await readQuestionWithModel(text)) { setReading(false); return; } } catch { /* the setup's reading goes on */ }
     // a plate also offers its regions and the place clicked, so "hold this edge" and "10 kN in tension here" can be read (ADR-0101)
     const onPlate = plateHere() ? { plate: plateOffer(formRef.current, plateRef.current, here().map((r) => r.name)) } : {};
-    try { answer = await proposeRows(apiBaseUrl, { product: "coupon", message: text, conditions: [], ...couponOffer(formRef.current, offersAll()), ...onPlate }); }
+    try {
+      answer = await proposeRows(apiBaseUrl, { product: "coupon", message: text, conditions: [], ...couponOffer(formRef.current, offersAll(), allTests || platesRef.current),
+        ...onPlate, ...(answering ? { asked: answering } : {}) });
+    }
     catch (error) { failed = error instanceof StudioError ? error.message : "the model did not answer"; }
     finally { setReading(false); }
     if (answer && (answer.proposals.length || answer.question || answer.supports.length || answer.loads.length)) {
-      add({ role: "assistant", kind: "proposal", answer, suggest: asksSuggestion(text), asked: askedOfResult(text) });
+      add({ role: "assistant", kind: "proposal", answer, suggest: asksSuggestion(text), asked: askedOfResult(text), said: text });
+      proposalAsked.current = answer.question;
       // a plate's proposed boundary conditions and loads are drawn dashed on the model until they are applied (ADR-0110)
       setProposed(answer.supports.length || answer.loads.length ? { supports: answer.supports, loads: answer.loads } : null);
       return;
@@ -1013,8 +1022,43 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         body: <p className="chat-note">Free-text reading is unavailable right now, so short phrases like the examples are read from here on. Reload to try again.</p> });
     }
     const parts = answer?.unread ?? [];
+    // what the model read and the guard refused is said, each with why, before the page's own patterns read the message (ADR-0101
+    // amendment 6): a support the words placed where the guard could not follow is not dropped in silence
+    if (answer?.dropped.length) notApplied(answer.dropped);
     if (asksUnread(text, !!shown.fields)) unread(text, true); // a question nothing read is not a row of the setup (ADR-0121 amendment 2)
     else readWithPatterns(text, true, parts.length ? () => notUsed(parts) : undefined);
+  }
+
+  /** A message that made the coupon a plate, read again on the plate (ADR-0088 amendment 9): its supports and loads have edges and a face
+   * to go on now, which the coupon did not offer. Rows the plate already holds as the message writes them are left off the card, and what
+   * was read and not kept is said, never dropped in silence. */
+  async function readOnPlate(text: string) {
+    if (!modelRef.current?.proposes || !apiBaseUrl || !plateHere()) return;
+    add({ role: "assistant", kind: "text", title: "Now a plate",
+      body: <p className="chat-note" data-testid="chat-plate-reread">Reading your message again for the edges it holds and the loads on it.</p> });
+    setReading(true);
+    let answer: ProposalAnswer | null = null;
+    try {
+      answer = await proposeRows(apiBaseUrl, { product: "coupon", message: text, conditions: [], ...couponOffer(formRef.current, offersAll(), true),
+        plate: plateOffer(formRef.current, plateRef.current, []) });
+    } catch { /* the engineer can still say them */ } finally { setReading(false); }
+    if (!answer) return;
+    const fresh: ProposalAnswer = { ...answer, proposals: answer.proposals.filter((p) => !alreadySet(formRef.current, p)) };
+    if (fresh.proposals.length || fresh.question || fresh.supports.length || fresh.loads.length) {
+      add({ role: "assistant", kind: "proposal", answer: fresh, said: text });
+      proposalAsked.current = fresh.question;
+      setProposed(fresh.supports.length || fresh.loads.length ? { supports: fresh.supports, loads: fresh.loads } : null);
+      return;
+    }
+    if (fresh.dropped.length) notApplied(fresh.dropped);
+    if (fresh.unread.length) notUsed(fresh.unread);
+  }
+
+  /** What the model read and the guard refused, each with why (ADR-0101 amendment 6): never dropped in silence. */
+  function notApplied(dropped: ProposalAnswer["dropped"]) {
+    add({ role: "assistant", kind: "text", tone: "problem", title: "Read, but not applied",
+      body: <ul className="chat-understood" data-testid="chat-dropped">{dropped.map((d) => (
+        <li key={`${d.key}:${d.reason}`}>{labelOf(d.key, unitsOf(formRef.current)).replace(/ \([^)]*\)$/, "")}: {d.reason}</li>))}</ul> });
   }
 
   /** What the model could not use of a message the patterns read nothing of (ADR-0088 amendment 1): the engineer's words, each with why. */
@@ -1033,7 +1077,10 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const lists = plateWith(plateRef.current, answer, ticked);
     const onPlate = lists.supports.length > plateRef.current.supports.length || lists.loads.length > plateRef.current.loads.length;
     if (!Object.keys(rows).length && !onPlate) return null;
-    const next: StudioForm = Object.keys(rows).length ? mergeRows(formRef.current, rows) : formRef.current; // a new test clears a standard it is not under (ADR-0072)
+    // a new test clears a standard it is not under (ADR-0072); a plate is made as the tree's Plate makes it (ADR-0088 amendment 9)
+    const { test: made, ...rest } = rows;
+    const next: StudioForm = !Object.keys(rows).length ? formRef.current
+      : made === PLATE_TEST && formRef.current.test !== PLATE_TEST ? mergeRows(asPlate(formRef.current), rest) : mergeRows(formRef.current, rows);
     versions.attribute("assistant", lastSaid.current); // applied from the message, ticked by the engineer
     if (next !== formRef.current) setForm(next);
     if (onPlate) setPlate(lists);
@@ -1309,8 +1356,8 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   function proposalLines(answer: ProposalAnswer): ProposalLine[] {
     return [...answer.proposals.map((p) => ({
       id: p.key, label: proposalLabel(p), value: p.key === "library" ? materialName(p.value) : p.value, unit: p.unit ?? "", quote: p.quote,
-      // a force written per unit of width says the width it was multiplied by (ADR-0088 amendment 8)
-      note: p.written_unit && p.written_unit !== p.unit ? `written ${p.written_value} ${p.written_unit}${p.across ? ` across the ${p.across} width` : ""}` : undefined,
+      // how it was written where the API changed it: a converted unit, a total force, a total thickness, angles from x (ADR-0088 amendments 8 and 9)
+      note: proposalNote(p),
     })), ...plateLines(answer)];
   }
 
@@ -1876,8 +1923,15 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     else if (entry.kind === "proposal") {
       content = <ProposalCard lines={proposalLines(entry.answer)} conditions={entry.answer.conditions} question={entry.answer.question}
         dropped={entry.answer.dropped.map((d) => ({ ...d, key: labelOf(d.key, unitsOf(form)).replace(/ \([^)]*\)$/, "") }))}
-        unread={resultOnceSolved(entry.suggest ? suggestionOnApply(unreadLines(entry.answer.unread)) : unreadLines(entry.answer.unread), entry.asked ?? null)}
-        onApply={(ticked) => { const applied = applyProposals(entry.answer, ticked); if (applied && entry.suggest) void suggestFor(null, applied); }} />;
+        unread={resultOnceSolved(entry.suggest ? suggestionOnApply(unreadLines(entry.answer.unread)) : plateLater(unreadLines(entry.answer.unread), entry.answer, form),
+          entry.asked ?? null)}
+        onApply={(ticked) => {
+          const before = formRef.current.test;
+          const applied = applyProposals(entry.answer, ticked);
+          if (applied && entry.suggest) void suggestFor(null, applied);
+          // a message that made the coupon a plate is read again on the plate, whose edges and face can now hold what it says (ADR-0088 amendment 9)
+          else if (applied && entry.said && before !== PLATE_TEST && applied.form.test === PLATE_TEST) void readOnPlate(entry.said);
+        }} />;
     }
     else content = resultMessage(entry.job);
     return (
