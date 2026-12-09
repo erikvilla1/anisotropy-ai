@@ -1,7 +1,7 @@
 /** A project's report, written by the Report agent from the project's runs (ADR-0192): the API's answer read and checked, the three calls
  * the page makes, and the words the page puts around it. The API writes and keeps every report; the page shows one as it was kept and
  * never works it again. Every number, equation and the verdict in it was placed by the API's code from the project's runs. */
-import { apiPath, StudioError, studioCall } from "./studio-api";
+import { ACTOR, apiPath, StudioError, studioCall } from "./studio-api";
 
 export const REPORT_KINDS = ["wing", "coupon", "plate"] as const;
 export type ReportKind = (typeof REPORT_KINDS)[number];
@@ -92,6 +92,22 @@ export async function listReports(apiBase: string, project: string, signal?: Abo
 /** One report of the project as it was written. */
 export async function fetchReport(apiBase: string, project: string, report: string, signal?: AbortSignal): Promise<Report> {
   return readReport(await studioCall(`${reportsOf(apiBase, project)}/${encodeURIComponent(report)}`, { method: "GET", signal }, "reading the report"));
+}
+
+/** The report typeset as an engineering report (ADR-0192 amendment 5): the API lays out the report as it was kept and typesets it on the
+ * server, so the paper and the file saved are one. A `StudioError` when it cannot (503: no typesetter there; the page prints instead). */
+export async function fetchReportPdf(apiBase: string, project: string, report: string, signal?: AbortSignal): Promise<Blob> {
+  const url = `${reportsOf(apiBase, project)}/${encodeURIComponent(report)}/pdf`;
+  let response: Response;
+  try {
+    response = await fetch(url, { headers: { "X-Anisotropy-Actor": ACTOR }, credentials: "same-origin", cache: "no-store", signal });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new StudioError("The report's PDF could not be fetched. Print the report instead.");
+  }
+  const blob = response.ok ? await response.blob() : null;
+  if (!blob || blob.type !== "application/pdf") throw new StudioError("The report's PDF could not be typeset. Print the report instead.", response.status);
+  return blob;
 }
 
 /** True when an answer means no report is written here: the page shows no Report row. */

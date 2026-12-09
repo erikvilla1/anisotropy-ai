@@ -12,6 +12,8 @@ import { StepPanel } from "./panels/step-panel";
 /** The page's reports of its project (ADR-0192, slice 4d): whether reports are written here, the newest, the one open in the middle,
  * and the calls that write and open one. */
 type Reports = {
+  /** the API the reports come from, for the report's PDF */
+  apiBaseUrl: string;
   latest: Report | null;
   shown: Report | null;
   working: boolean;
@@ -104,8 +106,8 @@ export function ReportsProvider({ apiBaseUrl, project, offered = true, keep, chi
     return () => window.removeEventListener(REPORT_EVENT, onReport);
   }, [on, project, apiBaseUrl, reload]);
 
-  const value = useMemo<Reports | null>(() => (on ? { latest, shown, working, problem, write, open, close } : null),
-    [on, latest, shown, working, problem, write, open, close]);
+  const value = useMemo<Reports | null>(() => (on ? { apiBaseUrl, latest, shown, working, problem, write, open, close } : null),
+    [on, apiBaseUrl, latest, shown, working, problem, write, open, close]);
   return <ReportsContext.Provider value={value}>{children}</ReportsContext.Provider>;
 }
 
