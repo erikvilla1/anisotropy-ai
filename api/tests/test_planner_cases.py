@@ -129,7 +129,7 @@ def test_a_sentence_of_several_layups_asked_of_each_with_no_cases_listed_is_plan
     """The real-model check of 2026-12-05: the model planned the first layup of a sentence of two, asked "for each", and listed no
     cases, so the second would never have been planned. Two layups written whole and an "each" are cases; one layup changed into
     another is not."""
-    reason = ("the sentence writes 2 layups ([0/45/90]s, [45/-45]s) and asks the same of each: list the words that state each case under "
+    reason = ("the sentence writes 2 layups ([0/45/90]s, [45/-45]s), each its own case: list the words that state each case under "
               "cases, in the sentence's order, and plan the first alone")
     unlisted = {**PLAN_A, "cases": [], "case": None}
     assert planner.check_plan(unlisted, SENTENCE, COUPON).reasons == [reason]
@@ -140,6 +140,24 @@ def test_a_sentence_of_several_layups_asked_of_each_with_no_cases_listed_is_plan
     both = "run [0/45/90]s and [45/-45]s, both pulled with 10 kN"
     assert planner.unlisted_cases_reason(both, []) is not None and planner.unlisted_cases_reason(both, ["[0/45/90]s", "[45/-45]s"]) is None
     assert planner.unlisted_cases_reason("run each of them with [0/45/90]s", []) is None  # one layup is one case
+
+
+def test_several_layups_are_cases_however_they_are_listed_and_one_changed_into_another_is_not():
+    """Amendment 12: the cases are the layups stated, not the word "each": "for all three", "layups a to d", a table. The page's
+    `caseLayups` reads the same sentences the same way (tests/studio-chat.test.ts)."""
+    listed = {
+        "Pull [0/90]2s, [30/-30]2s and [0/±45/90]s with 5 kN and give me the largest stress for all three.": 3,
+        "Layups a to d: a [0/90]2s, b [30/-30]2s, c [0/±45/90]s, d [90/0]2s. Report the largest stress.": 4,
+        "| Layup | Force |\n| --- | --- |\n| [0/90]2s | 5 kN |\n| [30/-30]2s | 4 kN |\nGive the largest stress.": 2,
+        "[0/90]2s and [45/-45]2s, both pulled with 5 kN": 2,
+    }
+    for sentence, count in listed.items():
+        assert len(planner.case_layups(sentence)) == count, sentence
+        assert planner.unlisted_cases_reason(sentence, []) is not None, sentence
+    for change in ("change the layup from [0/90]2s to [45/-45]2s", "make it [45/-45]2s instead of [0/90]2s", "[0/90]2s -> [45/-45]2s",
+                   "replace [0/90]2s with [45/-45]2s and run it", "make it [0/90]2s, that is [0/90/0/90]s, and run it"):
+        assert planner.case_layups(change) == [], change
+        assert planner.unlisted_cases_reason(change, []) is None, change
 
 
 def test_the_real_model_check_reads_the_cases_as_the_route_answers_them(monkeypatch):
