@@ -87,8 +87,10 @@ from .part_solve import (
     refined_mesh,
     small_features,
     solver_refusal,
+    first_ply_failure,
     support_named,
     wall_hot_spots,
+    wall_stresses,
 )
 from .part_mesh_quality import mesh_quality
 from .part_setup import FREEDOMS as FREEDOM_NAMES
@@ -770,13 +772,14 @@ def solve_solid(model: PartModel, setup: Setup, part_map: dict, stage, began: fl
         finite = chosen[np.isfinite(ratio[chosen])]
         if finite.size:
             k = int(finite[np.argmin(ratio[finite])])
-            _, modes = scaled_strength_ratios(setup.criterion, laminae[material_of[k]], points.stress_12[k:k + 1], None)
+            _, modes = scaled_strength_ratios(setup.criterion, laminae[material_of[k]], points.stress_12[k:k + 1], setup.f12_star)
             entry.update({"lowest_strength_ratio": _round(ratio[k]), "ply": int(points.ply[k]) + 1,
                           "angle_degrees": region.plies[int(points.ply[k])].angle_deg, "at_mm": _mm_point(points.place[k]),
                           "mode": modes[0]})
         walls_out.append(entry)
     supports_out, checks = solid_reactions(model, solid, setup, applied, printed, solid_holds(model, solid, setup).owning)
     wall_hot_spots(model, setup, points, walls_out)
+    wall_stresses(model, setup, part_map, [(points, None)], walls_out)
     between = interlaminar(model, setup, points, tensor)
     for entry in walls_out:
         entry["interlaminar"] = between.get(entry["id"])
@@ -798,6 +801,7 @@ def solve_solid(model: PartModel, setup: Setup, part_map: dict, stage, began: fl
         "displacement": {"largest_mm": _round(size_u[worst] / MM), "at_mm": _mm_point(mesh.nodes[worst]), "wall": str(model.wall_of[first]),
                          "vector_mm": _mm_point(u[worst])},
         "walls": walls_out,
+        "first_ply_failure": first_ply_failure(setup, walls_out),
         "strength_ratios_missing": None if not unrated else
             f"{_and(unrated)} {'states' if len(unrated) == 1 else 'state'} no strengths, so {'its plies have' if len(unrated) == 1 else 'their plies have'} "
             "no strength ratio",

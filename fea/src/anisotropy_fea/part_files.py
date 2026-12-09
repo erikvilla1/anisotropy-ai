@@ -368,8 +368,9 @@ def write_files(solved: Solved, folder: Path, title: str = "A part's surfaces") 
     loads as that deck's nodal forces (`part_solve.applied_forces`), whichever shell answered: our shell puts the loads on the
     corners alone (ADR-0182 amendment 4), which on an eight-node element is another load. A part solved as solid layers (ADR-0201)
     has no files yet: a shell model's would state another model, so none is written; nor has a part's natural frequencies (ADR-0202),
-    whose files would state a frequency step the files do not write yet."""
-    if solved.setup.elements == "solid" or solved.setup.analysis == "frequencies":
+    whose files would state a frequency step the files do not write yet, nor its buckling (amendment 1), whose files would state a buckle
+    step."""
+    if solved.setup.elements == "solid" or solved.setup.analysis != "static":
         return {}
     folder.mkdir(parents=True, exist_ok=True)
     written = {}

@@ -13,6 +13,13 @@ interpolation of its corners, so the element's mass is the integral of N_i N_j t
 rule, which is exact for it. The rotation about the normal, which has no stiffness of its own in a plate, takes the rotary inertia I2
 as well, so that every free dof has mass; it moves nothing a plate's mode moves. The element's mass is turned into the global axes
 by the same links as its stiffness (`facet_links`), so a warped element is massed at its plane.
+
+Buckling (ADR-0202 amendment 1). A wall carrying membrane forces N = (Nx, Ny, Nxy) in its plane stiffens or softens as it bends
+sideways: the energy of the forces over the rotation of its fibres, 1/2 integral of grad(w)^T [[Nx, Nxy], [Nxy, Ny]] grad(w) over its
+area, and likewise for its in-plane displacements u and v, is the geometric stiffness K_G of a linear static solve's forces. The loads
+times a factor lambda buckle the part where (K + lambda K_G) phi = 0 has a solution; the lowest positive lambda is its buckling load
+factor. Each element's forces are its centroid's (`FacetSolution.section_force`), its gradients its bilinear functions' at the 2 by 2
+Gauss points; it is turned into the global axes by the links of its stiffness, its in-plane rows the u, v and w of its plane.
 """
 
 from __future__ import annotations
@@ -22,17 +29,19 @@ from dataclasses import dataclass
 
 import numpy as np
 from scipy.sparse import coo_matrix, csr_matrix
-from scipy.sparse.linalg import ArpackNoConvergence, eigsh
+from scipy.sparse.linalg import ArpackNoConvergence, LinearOperator, eigsh, splu
 
 from anisotropy_engine.laminate import Ply, ply_interfaces
 
-from .facet_shell import DOFS, ELEMENT_DOFS, PICK, PLATE, FacetShell, assemble_facet, element_frames, facet_dofs, facet_links
-from .membrane import GAUSS_POINTS, GAUSS_WEIGHTS
+from .facet_shell import (DOFS, ELEMENT_DOFS, PICK, PLATE, FacetShell, FacetSolution, Glued, Tie, assemble_facet, assemble_glue, element_frames, facet_dofs,
+                          facet_links, tied_space)
+from .membrane import GAUSS_POINTS, GAUSS_WEIGHTS, shape_derivatives
 from .mesh import KernelError
 from .shell import jacobians_all
 
 MOST_MODES = 20  # the most modes one solve finds
 CHUNK = 20_000
+MOST_SEARCHED = 80  # the most buckling modes of either sign one search holds, where the loads both press and pull
 
 
 @dataclass(frozen=True)
@@ -130,10 +139,13 @@ def assemble_mass(shell: FacetShell, inertias: Sequence[Inertia]) -> csr_matrix:
     return M
 
 
-def natural_modes(shell: FacetShell, inertias: Sequence[Inertia], held: Sequence[tuple[int, int]], count: int = 6) -> Modes:
+def natural_modes(shell: FacetShell, inertias: Sequence[Inertia], held: Sequence[tuple[int, int]], count: int = 6,
+                  ties: Sequence[Tie] = (), glued: Sequence[Glued] = ()) -> Modes:
     """The `count` lowest natural modes of the shell with the dofs in `held` ((node, dof) pairs, dof 0 to 5 in the global axes) held
     at nothing: K phi = omega^2 M phi on the free dofs, solved by shift and invert about zero (ARPACK), so the lowest come first. A shell
-    that can move as a rigid body has a zero frequency and is refused, as a static solve refuses it."""
+    that can move as a rigid body has a zero frequency and is refused, as a static solve refuses it. `ties` bond walls as the static
+    solve bonds them (`facet_shell.Tie`, ADR-0204): K and M are taken on the dofs kept, T' K T and T' M T; `glued`, walls bonded
+    through an adhesive layer (`facet_shell.Glued`), add the layer's springs to K."""
     if not 1 <= count <= MOST_MODES:
         raise KernelError(f"the number of modes must be 1 to {MOST_MODES}")
     n = shell.node_count
@@ -141,15 +153,19 @@ def natural_modes(shell: FacetShell, inertias: Sequence[Inertia], held: Sequence
     fixed = np.array(sorted({DOFS * node + dof for node, dof in held}), dtype=int)
     if fixed.size and (fixed.min() < 0 or fixed.max() >= size):
         raise KernelError("a held dof is not a dof of the shell")
-    free = np.setdiff1d(np.arange(size), fixed)
+    T, kept, fixed = tied_space(n, fixed, ties)
+    free = np.setdiff1d(np.arange(kept.size), fixed)
     if count >= free.size:
         raise KernelError("the shell has fewer free dofs than modes asked for")
-    K = assemble_facet(shell)[free][:, free].tocsc()
-    M = assemble_mass(shell, inertias)
-    M_ff = M[free][:, free].tocsc()
+    K_all, M = assemble_facet(shell), assemble_mass(shell, inertias)
+    if glued:
+        K_all = K_all + assemble_glue(n, glued)  # the adhesive layer's springs (F5b); its own mass is left out
+    K_kept, M_kept = ((T.T @ K_all @ T).tocsr(), (T.T @ M @ T).tocsr()) if T is not None else (K_all, M)
+    K = K_kept[free][:, free].tocsc()
+    M_ff = M_kept[free][:, free].tocsc()
     diagonal = K.diagonal()
     if (diagonal <= 0).any():
-        node, dof = divmod(int(free[np.flatnonzero(diagonal <= 0)[0]]), DOFS)
+        node, dof = divmod(int(kept[free[np.flatnonzero(diagonal <= 0)[0]]]), DOFS)
         raise KernelError(f"node {node} dof {dof + 1} has no stiffness; a wall can move as a rigid body. Hold it somewhere")
     # Each dof scaled by its own stiffness, as the static solve scales them, so translations and rotations are of one size.
     scale = 1.0 / np.sqrt(diagonal)
@@ -164,9 +180,9 @@ def natural_modes(shell: FacetShell, inertias: Sequence[Inertia], held: Sequence
     if (values <= 0).any() or not np.all(np.isfinite(values)):
         raise KernelError("a mode has no stiffness: a wall can move as a rigid body. Hold it somewhere")
     hz = np.sqrt(values) / (2 * np.pi)
-    shapes = np.zeros((count, size))
+    shapes = np.zeros((count, kept.size))
     shapes[:, free] = vectors.T
-    shapes = shapes.reshape(count, n, DOFS)
+    shapes = (shapes if T is None else (T @ shapes.T).T).reshape(count, n, DOFS)
     # Effective mass along each axis: (phi^T M r)^2 / (phi^T M phi), r a unit translation of every node that way.
     effective = np.zeros((count, 3))
     mass = np.zeros(3)
@@ -181,3 +197,106 @@ def natural_modes(shell: FacetShell, inertias: Sequence[Inertia], held: Sequence
     largest = np.abs(shapes[:, :, :3]).reshape(count, -1).max(axis=1)
     shapes = shapes / largest[:, None, None]
     return Modes(hz=hz, shapes=shapes, effective_mass_kg=effective, mass_kg=mass)
+
+
+@dataclass(frozen=True)
+class Buckling:
+    """The lowest buckling load factors of a static solve's loads: each factor (the loads times it buckle the part), its shape (n, 6) in
+    the global axes scaled so that its largest translation is 1; and whether the loads reversed would buckle it at a lower factor."""
+
+    factors: np.ndarray  # (k,), positive, lowest first: none when the loads as stated never buckle the part
+    shapes: np.ndarray  # (k, n, 6)
+    reversed_lowest: float | None  # the lowest factor of the loads reversed, where it is found among the modes searched
+
+
+def element_geometric_facet(shell: FacetShell, elements: np.ndarray, section_force: np.ndarray) -> np.ndarray:
+    """k_G (k, 24, 24) in the global axes: L^T P^T k_plate P L, k_plate the integral of dN^T S dN on each of u, v and w of the
+    element's plane, S = [[Nx, Nxy], [Nxy, Ny]] its centroid's membrane forces (N/m, its axes), by the 2 by 2 Gauss rule."""
+    frames = element_frames(shell, elements)
+    points = [(float(xi), float(eta)) for xi, eta in GAUSS_POINTS]
+    J, det = jacobians_all(frames.xy, points)
+    N = np.asarray(section_force, dtype=float)[elements]
+    S = np.stack([np.stack([N[:, 0], N[:, 2]], axis=1), np.stack([N[:, 2], N[:, 1]], axis=1)], axis=1)  # (k, 2, 2)
+    k_plate = np.zeros((len(elements), 4 * PLATE, 4 * PLATE))
+    for g, ((xi, eta), weight) in enumerate(zip(points, GAUSS_WEIGHTS, strict=True)):
+        dN = np.linalg.solve(J[g], np.broadcast_to(shape_derivatives(xi, eta), (len(elements), 2, 4)))  # (k, 2, 4) physical
+        core = (weight * det[g])[:, None, None] * (dN.transpose(0, 2, 1) @ S @ dN)  # (k, 4, 4)
+        for a in range(3):  # u, v and w of the plane
+            k_plate[:, a::PLATE, a::PLATE] += core
+    L = facet_links(frames)
+    return L.transpose(0, 2, 1) @ (PICK.T @ k_plate @ PICK) @ L
+
+
+def assemble_geometric(shell: FacetShell, section_force: np.ndarray) -> csr_matrix:
+    """The global geometric stiffness (6 n by 6 n) of the membrane forces `section_force` (ne, 3), `CHUNK` elements at a time."""
+    size = DOFS * shell.node_count
+    G = csr_matrix((size, size))
+    for start in range(0, shell.element_count, CHUNK):
+        chosen = np.arange(start, min(start + CHUNK, shell.element_count))
+        k = element_geometric_facet(shell, chosen, section_force)
+        r = facet_dofs(shell.elements[chosen])
+        rows = np.repeat(r, ELEMENT_DOFS, axis=1).ravel()
+        cols = np.tile(r, (1, ELEMENT_DOFS)).ravel()
+        G = G + coo_matrix((k.ravel(), (rows, cols)), shape=(size, size)).tocsr()
+    return G
+
+
+def buckling_modes(solution: FacetSolution, held: Sequence[tuple[int, int]], count: int = 4, ties: Sequence[Tie] = (),
+                   glued: Sequence[Glued] = ()) -> Buckling:
+    """The `count` lowest buckling load factors of the loads `solution` solved (see the module), the dofs in `held` held at nothing.
+    K_G phi = mu K phi is solved for its most negative mu (Lanczos, K factored once), lambda = -1 / mu, so the factors closest to zero
+    come first and the ones of the loads reversed (mu > 0) are told apart. A shell free to move as a rigid body is refused. `ties`, the
+    static solve's (ADR-0204), and `glued` are taken as `natural_modes` takes them."""
+    if not 1 <= count <= MOST_MODES:
+        raise KernelError(f"the number of modes must be 1 to {MOST_MODES}")
+    shell = solution.shell
+    n = shell.node_count
+    fixed = np.array(sorted({DOFS * node + dof for node, dof in held}), dtype=int)
+    T, kept, fixed = tied_space(n, fixed, ties)
+    free = np.setdiff1d(np.arange(kept.size), fixed)
+    if 2 * count >= free.size:
+        raise KernelError("the shell has fewer free dofs than modes asked for")
+    K_all, G_all = assemble_facet(shell), assemble_geometric(shell, solution.section_force)
+    if glued:
+        K_all = K_all + assemble_glue(n, glued)  # the layer stiffens, its own stress does not soften (springs carry no membrane force)
+    if T is not None:
+        K_all, G_all = (T.T @ K_all @ T).tocsr(), (T.T @ G_all @ T).tocsr()
+    K = K_all[free][:, free].tocsc()
+    diagonal = K.diagonal()
+    if (diagonal <= 0).any():
+        node, dof = divmod(int(kept[free[np.flatnonzero(diagonal <= 0)[0]]]), DOFS)
+        raise KernelError(f"node {node} dof {dof + 1} has no stiffness; a wall can move as a rigid body. Hold it somewhere")
+    scale = 1.0 / np.sqrt(diagonal)
+    Ks = (K.multiply(scale[:, None]).multiply(scale[None, :])).tocsc()
+    Gs = (G_all[free][:, free].multiply(scale[:, None]).multiply(scale[None, :])).tocsc()
+    if abs(Gs).max() == 0:
+        return Buckling(factors=np.zeros(0), shapes=np.zeros((0, n, DOFS)), reversed_lowest=None)
+    try:
+        factor = splu(Ks)
+    except RuntimeError as exc:
+        raise KernelError(f"the stiffness matrix is singular ({exc}); a wall can move as a rigid body. Hold it somewhere") from None
+    # K_G phi = mu K phi, K positive definite: ARPACK's generalized mode with K^-1 from its one factor, the largest mu in size first.
+    # Where the loads both press and pull, the largest mu in size can all be the loads reversed: the search widens until it holds
+    # `count` of the loads as stated, or `MOST_SEARCHED` modes of either sign.
+    inverse = LinearOperator(Ks.shape, matvec=factor.solve, dtype=float)
+    wanted = min(2 * count + 2, free.size - 2)
+    while True:
+        try:
+            mu, vectors = eigsh(Gs, k=wanted, M=Ks, Minv=inverse, which="LM")
+        except (RuntimeError, ArpackNoConvergence) as exc:
+            raise KernelError(f"the buckling modes could not be found ({exc})") from None
+        if (mu < 0).sum() >= count or not (mu > 0).any() or wanted >= min(MOST_SEARCHED, free.size - 2):
+            break
+        wanted = min(2 * wanted, MOST_SEARCHED, free.size - 2)
+    negative, positive = mu < 0, mu > 0
+    order = np.argsort(mu[negative])  # the most negative mu, the lowest lambda, first
+    lam = -1.0 / mu[negative][order]
+    shapes_free = vectors[:, negative][:, order][:, :count] * scale[:, None]
+    reversed_lowest = float(1.0 / mu[positive].max()) if positive.any() else None
+    shapes = np.zeros((shapes_free.shape[1], kept.size))
+    shapes[:, free] = shapes_free.T
+    shapes = (shapes if T is None else (T @ shapes.T).T).reshape(-1, n, DOFS)
+    if len(shapes):
+        largest = np.abs(shapes[:, :, :3]).reshape(len(shapes), -1).max(axis=1)
+        shapes = shapes / largest[:, None, None]
+    return Buckling(factors=lam[:count], shapes=shapes, reversed_lowest=reversed_lowest)

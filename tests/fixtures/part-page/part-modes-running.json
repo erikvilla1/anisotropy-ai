@@ -8,7 +8,8 @@
   "check",
   "mesh",
   "solve",
-  "read"
+  "read",
+  "twin"
  ],
  "stages": [
   "check",

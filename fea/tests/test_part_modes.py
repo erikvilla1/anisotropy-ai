@@ -81,7 +81,52 @@ def test_what_a_frequencies_setup_does_not_take_is_said_by_name(strip):
                                                             "G12_MPa": 5000, "nu12": 0.3}])
     words = " ".join(p["says"] for p in check_part_setup(mapped, frequencies(unknown))["problems"])
     assert "W1's mass is not known" in words and "natural frequencies" in words
-    with pytest.raises(part_solve.PartSolveRefused, match="modes are a frequencies analysis's"):
+    with pytest.raises(part_solve.PartSolveRefused, match="modes are a frequencies or a buckling analysis's"):
         part_solve.setup_ready(mapped, {**setup(mapped, []), "modes": 3})
     with pytest.raises(part_solve.PartSolveRefused, match="whole number from 1 to 20"):
         part_solve.setup_ready(mapped, frequencies(setup(mapped, []), modes=21))
+
+
+DAT = """
+                    E I G E N V A L U E   O U T P U T
+
+ MODE NO    EIGENVALUE                       FREQUENCY
+                                     REAL PART            IMAGINARY PART
+                           (RAD/TIME)      (CYCLES/TIME     (RAD/TIME)
+
+      1   0.9787889E+05   0.3128560E+03   0.4979258E+02   0.0000000E+00
+      2   0.3829717E+07   0.1956966E+04   0.3114608E+03   0.0000000E+00
+
+     P A R T I C I P A T I O N   F A C T O R S
+
+MODE NO.   X-COMPONENT     Y-COMPONENT     Z-COMPONENT     X-ROTATION      Y-ROTATION      Z-ROTATION
+
+      1  -0.1319300E-16   0.2656830E-14   0.2381120E-02   0.2381120E-01  -0.3459463E+00   0.3850564E-12
+"""
+
+
+def test_calculixs_frequencies_and_buckling_factors_are_read_as_it_prints_them():
+    from anisotropy_fea.part_modes import read_buckling_factors, read_frequencies
+
+    assert read_frequencies(DAT) == [49.79258, 311.4608]
+    assert read_buckling_factors(" B U C K L I N G   F A C T O R   O U T P U T\n\n MODE NO       BUCKLING\n                FACTOR\n\n"
+                                 "      1   0.3613526E+01\n      2  -0.3243462E+02\n") == [3.613526, -32.43462]
+    assert read_frequencies("no output") == [] and read_buckling_factors("") == []
+
+
+def test_the_second_solver_finds_the_strips_frequencies_mode_by_mode(strip):
+    from anisotropy_fea.calculix import find_ccx
+    from anisotropy_fea.part_modes import TWIN_MODES, modes_twin_check
+
+    if find_ccx() is None:
+        pytest.skip("CalculiX is not available")
+    path, mapped = strip
+    solved = part_solve.solve(path, mapped, frequencies(setup(mapped, []), modes=4), element_size_mm=5.0)
+    checked = modes_twin_check(solved)
+    assert checked["name"] == "twin" and checked["run"] and checked["passed"], checked
+    assert checked["compared"] == 4 and checked["difference"] <= TWIN_MODES
+    assert checked["theirs"][0] == pytest.approx(solved.answer["modes"][0]["hz"], rel=0.002)  # the first bend, 0.1 % apart
+    standing = part_standing({**solved.answer, "checks": [*solved.answer["checks"], checked]}, mapped,
+                             frequencies(setup(mapped, []), modes=4))
+    line = next(c for c in standing["checks"] if c["name"] == "second solver")
+    assert line["verdict"] == "pass" and line["says"].startswith("a second solver, on the same mesh, finds the natural frequencies")

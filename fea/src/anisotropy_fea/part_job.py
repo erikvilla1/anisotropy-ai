@@ -16,7 +16,8 @@ machine could not solve the part (no Gmsh, no CalculiX, a fault of ours), in wor
 The part is answered by the shell `part_solve.answering_shell` names (ADR-0182 amendment 4): our own (`part_shell`), except a part with
 a hole, which CalculiX's composite shell answers. When ours answers, CalculiX solves the same mesh as its twin once the answer is
 written (`part_shell.second_solver_check`, the stage `twin`), and the answer's checks gain the twin check: passed, failed, or not run
-with why. The answer stands whatever the twin does, and a job that stops during the twin leaves the answer written. Last, the answer's
+with why; a part's natural frequencies, and a buckling answer's factors beside its static twin, are checked by CalculiX's frequency or
+buckle step on the same mesh (`part_modes.modes_twin_check`, ADR-0202 amendment 2). The answer stands whatever the twin does, and a job that stops during the twin leaves the answer written. Last, the answer's
 checks are read into one standing (`part_standing`, ADR-0186 amendment 1), `standing` in the part-result, that every answer about the
 result opens with: whether it is to be trusted, its governing value, and each check's verdict; an answer whose standing cannot be read
 is written without one.
@@ -42,6 +43,7 @@ from .calculix import CalculixError
 from .part_files import write_files
 from .part_hole_study import SETTLE_STAGE, settle
 from .part_mesh_study import STUDY_STAGE, study
+from .part_modes import BUCKLING_TWIN, modes_twin_check
 from .part_shell import SOLVER, second_solver_check, twin_not_run
 from .part_solve import HOLE_CHECK, MESH_CHECK, PartSolveRefused
 from .part_standing import standing_of
@@ -94,6 +96,17 @@ def headline(answer: dict) -> str:
     if answer.get("analysis") == "frequencies":  # ADR-0202
         hz = ", ".join(f"{mode['hz']:.4g}" for mode in answer["modes"])
         return f"Solved: the lowest natural frequencies are {hz} Hz"
+    if answer.get("analysis") == "buckling":  # the static answer's line, and its lowest buckling factor (ADR-0202 amendment 1)
+        lowest = (answer.get("buckling") or {}).get("lowest_factor")
+        said = (f"the lowest buckling factor is {lowest:.4g}" if lowest is not None
+                else "no buckling factor of the loads as stated: they pull more than they press")
+        return f"{headline({**answer, 'analysis': 'static'})}; {said}"
+    if answer.get("analysis") == "progressive":  # the static answer's line, and its plies followed to failure (ADR-0205)
+        found = answer.get("progressive") or {}
+        first, ultimate = found.get("first_failure_factor"), found.get("ultimate_factor")
+        said = ("no ply failed" if first is None else f"the first ply fails at {first:.4g} times the loads"
+                + ("" if ultimate is None else f" and the part carries at most {ultimate:.4g} times them"))
+        return f"{headline({**answer, 'analysis': 'static'})}; {said}"
     rated = [wall for wall in answer["walls"] if wall.get("lowest_strength_ratio") is not None]
     displaced = f"the largest displacement is {answer['displacement']['largest_mm']:.4g} mm on wall {answer['displacement']['wall']}"
     if not rated:
@@ -175,15 +188,27 @@ def main(argv: list[str] | None = None) -> int:
         answer["mesh_study"] = found
     report = args.out / REPORT
     _write(report, answer)
-    if answer.get("analysis") == "frequencies":  # no second solver finds a part's modes here yet (ADR-0202)
-        answer["checks"].append(twin_not_run("a part's natural frequencies have no second solver here yet"))
-    elif answer["solver"]["name"] == SOLVER:  # our shell answered: CalculiX checks it on the same mesh (ADR-0182 amendment 4)
+    if answer.get("analysis") == "frequencies":  # CalculiX's frequency step on the same mesh (ADR-0202 amendment 2)
         progress("twin")
         try:
-            answer["checks"].append(second_solver_check(solved, step, part_map, setup, args.most))
+            answer["checks"].append(modes_twin_check(solved))
+        except Exception:
+            traceback.print_exc()
+            answer["checks"].append(twin_not_run("it stopped on a fault of its own"))
+    elif answer["solver"]["name"] == SOLVER:  # our shell answered: CalculiX checks it on the same mesh (ADR-0182 amendment 4)
+        progress("twin")
+        static = {key: value for key, value in setup.items() if key not in ("analysis", "modes")}  # a buckling solve's static answer
+        try:
+            answer["checks"].append(second_solver_check(solved, step, part_map, static, args.most))
         except Exception:  # a fault of the twin's own: the answer stands, and the check says it was not run
             traceback.print_exc()
             answer["checks"].append(twin_not_run("it stopped on a fault of its own"))
+        if answer.get("analysis") == "buckling":  # and CalculiX's buckle step checks the factors (ADR-0202 amendment 2)
+            try:
+                answer["checks"].append(modes_twin_check(solved))
+            except Exception:
+                traceback.print_exc()
+                answer["checks"].append({**twin_not_run("it stopped on a fault of its own"), "name": BUCKLING_TWIN})
     standing = standing_of(answer, part_map, setup)  # the answer's own checks read into one standing (ADR-0186 amendment 1)
     if standing is not None:
         answer["standing"] = standing
