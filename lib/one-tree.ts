@@ -12,10 +12,10 @@ export type RowSource = "said" | "file" | "agent" | "rule";
 export const SOURCE_WORDS: Record<RowSource, string> = { said: "you said", file: "from the file", agent: "agent", rule: "our rule" };
 
 /** The groups, in the order a model is built and read: solver-neutral, the same for every kind of problem. */
-export const TREE_GROUPS = ["geometry", "materials", "layups", "supports", "loads", "reads", "analysis"] as const;
+export const TREE_GROUPS = ["geometry", "materials", "layups", "supports", "loads", "reads", "analysis", "mesh", "record"] as const;
 export type TreeGroupId = (typeof TREE_GROUPS)[number];
 export const GROUP_TITLES: Record<TreeGroupId, string> = { geometry: "Geometry", materials: "Materials", layups: "Layups", supports: "Supports",
-  loads: "Loads", reads: "Points read", analysis: "Analysis" };
+  loads: "Loads", reads: "Points read", analysis: "Analysis", mesh: "Mesh", record: "Record" };
 
 export type TreeRow = {
   /** the model's own id of the thing (W1, R1, S1), or a name of ours for a row the model does not number */
@@ -31,6 +31,29 @@ export type TreeRow = {
 };
 export type TreeGroup = { id: TreeGroupId; title: string; caption: string | null; says: string | null; rows: TreeRow[] };
 export type OneTree = { groups: TreeGroup[]; needed: string[] };
+
+/** The groups that hold a row, in the one order: what every reader ends with. */
+export function groupsOf(found: Partial<Record<TreeGroupId, TreeRow[]>>, about: Partial<Record<TreeGroupId, { caption?: string | null; says?: string | null }>> = {}): TreeGroup[] {
+  return TREE_GROUPS.filter((id) => found[id]?.length)
+    .map((id) => ({ id, title: GROUP_TITLES[id], caption: about[id]?.caption ?? null, says: about[id]?.says ?? null, rows: found[id]! }));
+}
+
+/** A row of the model as it stands (not proposed), with no words quoted. */
+export const modelRow = (id: string, label: string, value: string, source: RowSource, detail: string | null = null, numbered = false): TreeRow =>
+  ({ id, numbered, label, value, detail, source, quote: null, proposed: false });
+
+/** A description written as tables of values (a wing's, a repair's), and every value it holds by its path ("steps.count",
+ * "skin.zones.0.start"), in the description's order: a table inside a table or a list is walked, a list of plain values is one value. */
+export type Described = string | number | boolean | Described[] | { [key: string]: Described };
+const isTableValue = (value: Described | undefined): value is { [key: string]: Described } => typeof value === "object" && value !== null && !Array.isArray(value);
+export function leavesOf(table: { [key: string]: Described }, under = ""): [string, Described][] {
+  return Object.entries(table).flatMap(([key, value]): [string, Described][] => {
+    const path = under ? `${under}.${key}` : key;
+    if (isTableValue(value)) return leavesOf(value, path);
+    if (Array.isArray(value) && value.some(isTableValue)) return value.flatMap((entry, i) => (isTableValue(entry) ? leavesOf(entry, `${path}.${i}`) : [[`${path}.${i}`, entry] as [string, Described]]));
+    return value === undefined ? [] : [[path, value]];
+  });
+}
 
 /** Where each thing of the setup came from, by its id (R1, S1, L1, P1, M1, `criterion`). */
 export type Sources = Record<string, { source: RowSource; quote: string | null }>;
@@ -127,6 +150,7 @@ export function partTree(model: PartModel): OneTree {
     reads: rows.probes.map((p) => ({ id: p.id, numbered: true, label: "Point read", value: p.on, detail: null, ...from(p.id) })),
     analysis: stated || ruled ? [{ id: "criterion", numbered: false, label: "Criterion", value: ruled ? rows.criterion.replace(NONE_STATED, "") : rows.criterion, detail: null,
       ...(ruled ? { source: "rule" as const, quote: null, proposed: false } : from("criterion")) }] : [],
+    mesh: [], record: [],
   };
   const proposed = proposedRows(model.proposals);
   const groups: TreeGroup[] = [];
