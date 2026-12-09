@@ -151,12 +151,14 @@ def _too_many(elements: int, most: int, size_m: float, units: str, at_least: boo
 
 
 def build_plies_model(repair: Repair, *, element_size_m: float | None = None, fine_m: float | None = None, units: str = "SI",
-                      most_elements: int | None = None, unrepaired: bool = False) -> RepairPliesModel:
+                      most_elements: int | None = None, unrepaired: bool = False, hold: str | None = None) -> RepairPliesModel:
     """The model of a repair's slice whose plies may damage. `element_size_m` is the longest element along the slice, cut
     down to what lets every crack soften (`longest_element`); `fine_m` and `units` are as in `build_bond_model`. With
     `most_elements`, a slice with more elements than that is refused, one far larger before it is meshed. With `unrepaired`
     it is the same panel with no repair (`unrepaired_regions`): its laminate's plies whole, each ply's laws as in the repair,
-    and its fibres free to break only across the middle column, where a strip pulled evenly breaks (its band by symmetry)."""
+    and its fibres free to break only across the middle column, where a strip pulled evenly breaks (its band by symmetry).
+    `hold` is `build_bond_model`'s: the panel without its repair gripped at its ends (`"ends"`) is for checks, the run holds it
+    flat."""
     if unrepaired and repair.panel_held == "ends" and tuple(repair.parent_angles) != tuple(reversed(repair.parent_angles)):
         raise BondRunError("Its laminate is not symmetric, so pulled while gripped at its ends it would bend; the panel without its "
                            "repair is carried only held flat, as a symmetric laminate stays when pulled. The repair itself is carried")
@@ -168,7 +170,7 @@ def build_plies_model(repair: Repair, *, element_size_m: float | None = None, fi
     size = longest if element_size_m is None else min(element_size_m, longest)
     if most_elements is not None and size > 0 and repair.panel_length_m / 2 / size > most_elements:  # at least this many columns
         raise _too_many(int(repair.panel_length_m / 2 / size), most_elements, size, units, at_least=True)
-    built = build_bond_model(repair, element_size_m=size, fine_m=fine_m, units=units, delamination=True, unrepaired=unrepaired)
+    built = build_bond_model(repair, element_size_m=size, fine_m=fine_m, units=units, delamination=True, unrepaired=unrepaired, hold=hold)
     if most_elements is not None and len(built.model.elements) > most_elements:
         raise _too_many(len(built.model.elements), most_elements, size, units)
     mesh, old = built.mesh, built.model
@@ -208,6 +210,10 @@ def build_plies_model(repair: Repair, *, element_size_m: float | None = None, fi
                       # a strip pulled evenly breaks across one section, not along its whole length at once: its middle, where
                       # the half slice's band lies by symmetry (the panel without its repair)
                       breaks=mesh.cell[:, 0] == 0 if unrepaired else True,
+                      # a strip, and the panel without its repair, are free across the width station by station: as their plies
+                      # crack and yield, each station's width strain follows its stack; a round repair's panel holds it
+                      **(dict(stations=mesh.cell[:, 0], heights=np.diff(mesh.z_lines_m)[mesh.cell[:, 1]])
+                         if unrepaired or repair.patch_shape == "strip" else {}),
                       **({} if not (bend[:, 0].any() or bend[:, 3].any()) else dict(zip(("shear_yield", "shear_hardening", "shear_power", "shear_onset", "shear_rate",
                                                                   "shear_most"), bend.T))))
     try:
@@ -277,6 +283,7 @@ class PliesAnswer:
     # a gripped strip's gauge read with the plies' own laws: the chord modulus over `GAUGE_CHORD` (`gauge_chord`); None without a gauge
     chord: dict | None = None
     unrepaired: bool = False  # the panel with no repair (`unrepaired_regions`), carried as the repair is
+    flips: int = 0  # holds ended with a crack flipping open and closed, its two states at rest and alike (`Holder.hold`)
 
     @property
     def load(self) -> float:
@@ -305,8 +312,10 @@ def _forces_along(built: RepairPliesModel, held: Held) -> np.ndarray:
     """The force along the load the plies carry across every station (N/m), at a state with its damage: each element's mean
     stress along the load times its height, summed through the thickness."""
     plies, mesh = built.plies, built.built.mesh
-    own = plies.own_strain(held.displacement, held.load)
-    pulled = plies.pulled(own, held.damage.plies, (np.ones(len(own), dtype=bool),) * 2)
+    whole = (np.ones(len(plies.angle_deg), dtype=bool),) * 2
+    ways = held.pulled if held.pulled is not None else whole
+    own = plies.own_strain(held.displacement, held.load, held.damage.plies, ways)
+    pulled = held.pulled if held.pulled is not None else plies.pulled(own, held.damage.plies, whole)
     stress = plies.stress(own, held.damage.plies, pulled)
     slice_stress = plies.in_slice_axes(stress)[:, 0]
     if built.built.flat is not None:  # a gripped strip: the stress turned with the element (ADR-0195, `repair_grips.along_load`)
@@ -346,7 +355,7 @@ def gauge_chord(built: RepairPliesModel, holder: Holder, solves: int, until: flo
 
 
 def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: float | None = None, most: int = 60,
-              solves: int = 400, units: str = "SI", seconds: float | None = None, most_elements: int | None = None,
+              solves: int = 1000, units: str = "SI", seconds: float | None = None, most_elements: int | None = None,
               on_stage=None, unrepaired: bool = False) -> PliesAnswer:
     """Build the repair's slice with its plies able to damage and raise the load until it cannot hold it. Before any load is
     raised the elastic slice is held to ADR-0140's far-field check, so a panel too short round its repair is refused in the
@@ -383,7 +392,7 @@ def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: fl
     if not first.held:
         raise BondRunError("The slice does not hold the load at which it first softens: the model cannot be carried from there")
     plies = built.plies
-    each = plies.nearness_each(plies.own_strain(holder.unit, 1.0), damage.plies)
+    each = plies.nearness_each(plies.own_strain(holder.unit, 1.0, damage.plies), damage.plies)
     nearest = max(float(near.max()) for near in each.values())
     # the first softening is a ply's when a ply reaches its onset at the load the whole model first softens at
     ply_first = holder.onset_load >= 1.0 / max(nearest, 1e-300) * (1 - 1e-9)
@@ -429,7 +438,7 @@ def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: fl
                            f"(off by {error:.2e} of it)")
     return PliesAnswer(built, time.perf_counter() - started, holder.onset_load, onset_words, _state(built, top),
                        None if not_held is None else float(not_held), why, tuple(_state(built, one) for one in held), holder.solves, error,
-                       ended, place, crack, event, pair, chord, unrepaired)
+                       ended, place, crack, event, pair, chord, unrepaired, holder.flips)
 
 
 # the firsts the order follows: a woven ply's weft breaks and its crack in shear too (ADR-0197), and the patch's plies softening
@@ -565,7 +574,7 @@ def plies_report(answer: PliesAnswer, units: str, study: list[PliesAnswer] | Non
         "units": {"system": units, "length": system["length"][1], "force": system["N"][1], "stress": system["stress"][1]},
         "model": {"elements": len(built.model.elements), "pairs": len(built.model.weight), "element_size": answer.built.element_size_m * length,
                   "fine_size": built.built.fine_m * length, "bond_length": built.built.bond_length_m * length,
-                  "longest_element": longest_element(repair) * length, "solves": answer.solves, "seconds": answer.seconds,
+                  "longest_element": longest_element(repair) * length, "solves": answer.solves, "flipped_holds": answer.flips, "seconds": answer.seconds,
                   "width": across(repair)} | ({"hold": "ends"} if built.built.hold == "ends" else {}) | gauge_words(repair, units)
                  | strip_width(repair, units) | ({"interface_length": built.built.interface_length_m * length} if built.built.interfaces else {}),
         "onset": {"load": answer.onset * force, "what": answer.onset_words, "crack": answer.onset_crack,
@@ -611,8 +620,9 @@ ENDED_WORDS = {"levels": "the run's limit of loads tried came before the two wer
 def headline(report: dict) -> str:
     """The run in one line, in the report's units: the load held and the load not held to four figures, so the two can be
     told apart, and never as the repair's strength. With the panel without its repair, the share of its load the repair
-    carries follows."""
-    line = _headline(report)
+    carries follows, and where the bond parts first, the load at which the patch starts to come off (`patch_off_words`)."""
+    off = patch_off_words(report)
+    line = _headline(report) + (f" {off}" if off else "")
     panel = report.get("unrepaired")
     if panel is None:
         return line
@@ -620,6 +630,24 @@ def headline(report: dict) -> str:
     held = (f"at least {panel['held']:.4g} {u['force']}" if panel["not_held"] is None or panel["why"] == "solves"
             else f"{panel['held']:.4g} {u['force']} and not {panel['not_held']:.4g}")
     return f"{line} The same panel without its repair carries {held} in this model; the repair carries {panel['share']:.1%} of it."
+
+
+def patch_off_words(report: dict) -> str:
+    """When the bond first parts before the largest load held, the patch starts to come off there: that load, between the two
+    loads held it was found between, and how much of the bond has parted at the largest load held; where all of it has, the load
+    held is what the panel carries at its cut with the patch off, not the repair's. Empty when the bond never parts first."""
+    u, model = report["units"], report.get("model", {})
+    parts = next((one for one in report.get("order", []) if one["what"] == "bond_parts"), None)
+    if parts is None or not report.get("levels") or model.get("bond_length") is None:
+        return ""
+    when = (f"at {parts['load']:.4g} {u['force']}" if parts["after"] is None
+            else f"between {parts['after']:.4g} and {parts['load']:.4g} {u['force']}")
+    parted, length = report["levels"][-1]["bond_parted"], model["bond_length"]
+    if parted >= length * (1 - 1e-9):
+        return (f"The patch starts to come off {when}, where the bond first parts; at the largest load held all of its bond has parted, "
+                f"so that load is what the panel carries at its cut with the patch off, not the repair's.")
+    return (f"The patch starts to come off {when}, where the bond first parts; at the largest load held {parted:.3g} {u['length']} of its "
+            f"{length:.3g} {u['length']} of bond has parted.")
 
 
 def _headline(report: dict) -> str:

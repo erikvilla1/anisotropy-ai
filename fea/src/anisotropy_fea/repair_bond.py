@@ -222,7 +222,9 @@ def build_bond_model(repair: Repair, *, element_size_m: float | None = None, fin
     hold = own if hold is None else hold
     if hold not in HOLDS:
         raise BondRunError(f"hold must be one of {', '.join(HOLDS)}, got {hold!r}")
-    if (hold == "ends") != (own == "ends"):
+    # the panel without its repair may be gripped as its strip is, for checks (`build_plies_model`)
+    gripped_alike = unrepaired and hold == "ends" and repair.panel_held == "ends"
+    if (hold == "ends") != (own == "ends") and not gripped_alike:
         raise BondRunError("A strip gripped at its ends is solved gripped, and a panel held flat is solved held: the hold must be the repair's own")
     needs = [] if unrepaired else bond_needs(repair)
     if needs:

@@ -528,7 +528,7 @@ export type PliesEvent = { what: "bond_softens" | "bond_parts" | "delamination_s
  * how the search `ended` ("closed", "levels" or "time"), what had failed at the largest load held, and every load held on the way. */
 export type PliesReport = {
   units: { system: string; length: string; force: string; stress: string };
-  model: { elements: number; pairs: number; element_size: number; fine_size: number; bond_length: number; longest_element: number; solves: number; seconds: number;
+  model: { elements: number; pairs: number; element_size: number; fine_size: number; bond_length: number; longest_element: number; solves: number; flipped_holds?: number; seconds: number;
     width?: "far_field" | "free"; hold?: "ends"; gauge?: RunGauge; strip_width?: number;
     /** Where the patch's plies may part (ADR-0200): the length along which two of them lie one on the other, all such lengths together. */
     interface_length?: number };
@@ -782,11 +782,27 @@ export function orderWords(report: PliesReport): string[] {
       : `${inSentence(plyName(place))} ${EVENT_WORDS[event.what]}${from}`;
     return event.after === null ? `At ${shown(event.load)} ${force}, ${what}.` : `Between ${shown(event.after)} and ${shown(event.load)} ${force}, ${what}.`;
   });
+  const off = patchOffWords(report);
+  if (off) lines.push(off);
   const notHeld = report.load.not_held;
   const why = NOT_HELD_WORDS[report.load.why];
   if (notHeld !== null && report.load.why === "solves") lines.push(`At ${shown(notHeld)} ${force}, ${CUT_OFF_WORDS}.`);
   else if (notHeld !== null) lines.push(`It does not hold ${shown(notHeld)} ${force}${why ? `: ${why}` : ""}.`);
   return lines;
+}
+
+/** When the bond first parts before the largest load held, the patch starts to come off there, an engineer's design load for a
+ * repair: that load, and how much of the bond has parted at the largest load held; where all of it has, the load held is what the
+ * panel carries at its cut with the patch off, not the repair's. The fea report's `patch_off_words`, in the page's numbers. */
+export function patchOffWords(report: PliesReport): string {
+  const force = unitText(report.units.force), length = unitText(report.units.length);
+  const parts = report.order?.find((event) => event.what === "bond_parts");
+  const last = report.levels.at(-1);
+  if (!parts || !last || report.model.bond_length === undefined) return "";
+  const when = parts.after === null ? `at ${shown(parts.load)} ${force}` : `between ${shown(parts.after)} and ${shown(parts.load)} ${force}`;
+  if (last.bond_parted >= report.model.bond_length * (1 - 1e-9))
+    return `The patch starts to come off ${when}, where the bond first parts; at the largest load held all of its bond has parted, so that load is what the panel carries at its cut with the patch off, not the repair's.`;
+  return `The patch starts to come off ${when}, where the bond first parts; at the largest load held ${shown(last.bond_parted, 3)} ${length} of its ${shown(report.model.bond_length, 3)} ${length} of bond has parted.`;
 }
 
 /** How the slice is held, when the run says: a strip gripped at its ends and free to bend between them, stiffened by its own pull
@@ -807,7 +823,16 @@ export function pliesModelWords(report: PliesReport): string {
   return `Carried as ${m.elements.toLocaleString("en-US")} eight-node plane elements ${heldWords(m.hold)}${acrossWords(m.width)}, none longer than ${shown(m.element_size, 3)} ${length} `
     + `(a crack can soften in an element up to ${shown(m.longest_element, 3)} ${length}), with the bond as ${m.pairs.toLocaleString("en-US")} pairs of points, `
     + `through ${report.levels.length} loads held and ${m.solves.toLocaleString("en-US")} solves, in ${shown(m.seconds, 3)} s. `
-    + `At the largest load held the forces along the load add up to the load within ${report.checks.equilibrium.toExponential(1)} of it.`;
+    + `At the largest load held the forces along the load add up to the load within ${report.checks.equilibrium.toExponential(1)} of it.`
+    + flippedWords(m.flipped_holds);
+}
+
+/** How many holds ended with a crack at the point of closing passing between open and closed, both states at rest and alike
+ * (`Holder.hold`, ADR-0141 amendment 4); nothing when none did, or for a run made before it was counted. */
+function flippedWords(count: number | undefined): string {
+  if (!count) return "";
+  const holds = count === 1 ? "One load was held" : `${count.toLocaleString("en-US")} loads were held`;
+  return ` ${holds} with a crack at the point of closing passing between open and closed, the damage growing in neither and the two alike within 1 %.`;
 }
 
 /** A ply run in the page's words (ADR-0141): the load the slice carries in this model as the short form, with the load it does not
