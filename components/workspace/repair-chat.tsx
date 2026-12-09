@@ -16,7 +16,7 @@ import {
 import { pointsAtPick } from "@/lib/ask-words";
 import { newKindFlow, repairRuns, type KindFlow } from "@/lib/plan-kinds";
 import { planCase } from "@/lib/plan-steps";
-import { bondWords, CARRIES_IS_NOT_THE_STRENGTH, inSentence, kindOf, LET_GO_IS_NOT_THE_STRENGTH, NOT_THE_STRENGTH, PLIES_NO_ANSWER, pliesProgress, pliesWords, sameRepair, sliceWords,
+import { bondWords, CARRIES_IS_NOT_THE_STRENGTH, PLIES_BEING_CORRECTED, inSentence, kindOf, LET_GO_IS_NOT_THE_STRENGTH, NOT_THE_STRENGTH, PLIES_NO_ANSWER, pliesProgress, pliesWords, sameRepair, sliceWords,
   type RepairDescription } from "@/lib/repair";
 import { bannedIn, sectionProse as prose } from "@/lib/studio-copy";
 import { REPAIR_HREF } from "@/lib/workspaces";
@@ -578,6 +578,7 @@ function Carried({ entry }: { entry: Said }) {
       <p>{keepUnits(words.softens)}</p>
       {words.gives ? <p>{keepUnits(words.gives)}</p> : null}
       <p className="chat-note">{CARRIES_IS_NOT_THE_STRENGTH}</p>
+      <p className="chat-problem" role="status" data-testid="repair-chat-correcting">{PLIES_BEING_CORRECTED}</p>
     </div>
   );
 }

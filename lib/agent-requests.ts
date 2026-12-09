@@ -206,6 +206,13 @@ export function reportOf(stage: Stage): string | null {
 }
 
 /** Why a request ended with nothing more to do, in words the page may show; null when it simply finished. */
+/** A stage's note as its row says it: none once the stage is done, and none where the card's last line says the same words (a
+ * question back, why the request stopped), which are said once, there. */
+export function stageNote(request: AgentRequest, stage: Stage): string | null {
+  if (!stage.note || stage.state === "done" || stage.note === endedWords(request)) return null;
+  return `${stage.state === "skipped" ? "Skipped: " : ""}${stage.note}`;
+}
+
 export function endedWords(request: AgentRequest): string | null {
   if (request.state === "done" || !requestEnded(request)) return null;
   if (request.state === "question") return customerText(request.question) ?? "Which part do you mean?";
