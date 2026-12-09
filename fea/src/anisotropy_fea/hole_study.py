@@ -63,7 +63,9 @@ FORMAL_ORDERS: dict[str, float] = {
     # study has not shown for its own elements: its test for a singular point watches the ratio where the order does not hold
     "part lowest strength ratio": FORMAL_ORDER,
     "part largest displacement": FORMAL_ORDER,
-    "part value at a point": FORMAL_ORDER,  # and a point read's displacement and stresses in that study (ADR-0189 amendment 2), alike
+    "part displacement at a point": FORMAL_ORDER,  # a point read's displacement in that study (ADR-0189 amendment 2), a node's as the largest
+    # is; a point read's stress ("part stress at a point") is left out: no order has been shown for it on a part's mesh, so it takes
+    # SAFETY_UNSURE, and `oscillating` where its last step turns back (ADR-0182 amendment 16)
 }
 ORDER_AGREES = 0.1  # the order a series shows agrees with the formal order when within this share of it
 SAFETY = 1.25  # then the estimate is the grid convergence index with the formal order and this factor of safety; otherwise

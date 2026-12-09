@@ -143,6 +143,25 @@ def test_the_skin_panel_pulled_along_its_length_settles_its_displacement_on_thre
     assert last.answer["mesh"]["element"] == "MITC4" and not found["shells_may_differ"]
 
 
+def test_a_point_stress_has_no_shown_order_and_takes_the_unsure_safety_while_the_point_displacement_beside_it_keeps_order_two():
+    """ADR-0182 amendment 16: on three meshes whose point stress and point displacement both close at order 2, the displacement is
+    judged at its formal order 2 with the factor of safety 1.25, and the stress, whose order no one has shown on a part's mesh, with
+    the unsure factor 3."""
+    def probes(h):
+        return [{"id": "P1", "name": None, "wall": "W1", "displacement_mm": [0.0, 0.0, 1.0 + 0.001 * h**2],
+                 "at_heights": [{"asked": "0.5 of the thickness", "height_mm": 0.73, "on_interface": False,
+                                 "plies": [{"ply": 1, "angle_degrees": 0.0, "stress_MPa": [0, 0, 0],
+                                            "stress_wall_MPa": [500.0 + 0.2 * h**2, 20.0 + 0.01 * h**2, 3.0 + 0.01 * h**2]}]}]}]
+    solve_at, _ = stand_in(lambda h: 2.0 + 0.001 * h**2, lambda h: 0.5 + 0.0001 * h**2, probes_at=probes)
+    _, found = part_mesh_study.study("part.step", PART_MAP, {}, solve_at=solve_at)
+    read = {(n["name"], n["where"]): n for n in found["read"]}
+    moves = read[("how far P1 moves", "P1 on W1")]["estimate"]
+    sigma_x = read[("sigma_x of ply 1", "P1 on W1, 0.5 of the thickness")]["estimate"]
+    assert moves["order"] == pytest.approx(2.0, abs=1e-6) and sigma_x["order"] == pytest.approx(2.0, abs=1e-6)
+    assert moves["safety"] == hole_study.SAFETY == 1.25
+    assert sigma_x["safety"] == hole_study.SAFETY_UNSURE == 3.0
+
+
 def test_each_value_read_at_a_point_is_followed_in_one_shape_and_the_model_says_what_the_mesh_cannot():
     """ADR-0189 amendment 2: every value a point read gives (how far it moves, and at each height each ply's stress in the wall's
     directions and the transverse shear) is followed over the meshes in the shape the two numbers have, with where it is, its unit

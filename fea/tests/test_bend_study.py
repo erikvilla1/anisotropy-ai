@@ -190,12 +190,13 @@ def test_the_formal_order_of_each_quantity_is_stated_in_one_place_and_a_quantity
     """ADR-0030 amendment 16: the hole's edge, the deflection under a nose and the force on it close at the elements' second order; the
     answer on a nose's line is not named, so it has none, and neither has any quantity no one has shown an order for. A part's mesh study
     (ADR-0189) keeps the order 2 its two numbers took before the amendment, so its verdicts do not change. Amendment 17 adds
-    a plate's largest deflection; a part's value at a point keeps the order 2 its study was built with (ADR-0189 amendment 2, ADR-0182
-    amendment 16)."""
+    a plate's largest deflection; a part's displacement at a point closes at order 2 as its largest does, and a stress at a point,
+    whose order no one has shown on a part's mesh, has none (ADR-0189 amendment 2, ADR-0182 amendment 16)."""
     assert hs.FORMAL_ORDERS == {"hole edge": 2.0, "nose deflection": 2.0, "nose force": 2.0, "plate deflection": 2.0,
-                                "part lowest strength ratio": 2.0, "part largest displacement": 2.0, "part value at a point": 2.0}
+                                "part lowest strength ratio": 2.0, "part largest displacement": 2.0, "part displacement at a point": 2.0}
     from anisotropy_fea import part_mesh_study as pms
     assert set(pms.QUANTITY.values()) <= set(hs.FORMAL_ORDERS)
+    assert pms.POINT_DISPLACEMENT in hs.FORMAL_ORDERS and pms.POINT_STRESS not in hs.FORMAL_ORDERS
     assert bs.ANSWER not in hs.FORMAL_ORDERS and set(bs.BENDS.values()) <= set(hs.FORMAL_ORDERS)
     steady = [1.10, 1.04, 1.04 - 0.06 / 2.25]  # steps shrinking by 1.5^2: order 2
     assert hs.estimate(steady, quantity=hs.HOLE_EDGE)["safety"] == hs.SAFETY

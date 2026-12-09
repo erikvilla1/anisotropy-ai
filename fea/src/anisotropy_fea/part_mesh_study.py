@@ -60,7 +60,10 @@ TRANSVERSE_LIMIT = ("The transverse shear at a point is estimated from its eleme
                     "and a model with each ply as a solid is the check.")
 # the quantity each followed number is in `hole_study.FORMAL_ORDERS`, the one table of the orders a study settles at (ADR-0030 amendment 16)
 QUANTITY = {"lowest_strength_ratio": "part lowest strength ratio", "largest_displacement_mm": "part largest displacement"}
-POINT_QUANTITY = "part value at a point"  # and each value read at a point (`point_values`, ADR-0189 amendment 2)
+# each value read at a point (`point_values`, ADR-0189 amendment 2): a displacement closes at the elements' second order; a stress at a
+# point has shown no order on a part's mesh, so it is estimated as a quantity with none (`hole_study.FORMAL_ORDERS`, ADR-0182 amendment 16)
+POINT_DISPLACEMENT = "part displacement at a point"
+POINT_STRESS = "part stress at a point"
 
 
 def study(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: float | None = None, workdir: Path | str | None = None,
@@ -201,7 +204,7 @@ def point_numbers(meshes: list[dict]) -> list[dict]:
         found = meshes[-1]["read"][key]
         small = found["unit"] == "MPa" and abs(found["value"]) < SMALL * largest.get(found["where"], 0.0)
         out.append(followed_values([entry["read"][key]["value"] for entry in meshes], meshes, found["name"], found["where"], found["unit"],
-                                   small, quantity=POINT_QUANTITY))
+                                   small, quantity=POINT_DISPLACEMENT if found["unit"] == "mm" else POINT_STRESS))
     return out
 
 
