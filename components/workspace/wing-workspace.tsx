@@ -1,8 +1,12 @@
 "use client";
 
+import { isUuid, uploadOf } from "@/lib/project-store";
+import { putProject } from "@/lib/studio-api";
 import { feaKind, workspace } from "@/lib/workspaces";
 import { CanvasShell } from "./canvas-shell";
 import { ModelMarksProvider } from "./model-mark";
+import { ReportsProvider } from "./report-row";
+import { ReportView } from "./report-view";
 import { WingAssistant } from "./wing-assistant";
 import { useWing, WingProvider } from "./wing-context";
 import { WingRail } from "./wing-rail";
@@ -23,10 +27,12 @@ export function WingWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
 }
 
 function WingColumns() {
-  const { wing, setValue, answer } = useWing();
+  const { apiBaseUrl, project, wing, setValue, answer } = useWing();
   return (
     // the wing is worked on every change, so its steps stay open beside the drawings on a wide screen; on a phone its first answer
-    // turns the sheet under the drawings to the card, as a coupon's first results do
+    // turns the sheet under the drawings to the card, as a coupon's first results do; its report is written of the wing as it stands
+    // (ADR-0192), so the wing goes to the server first, as the chat sends it before it plans
+    <ReportsProvider apiBaseUrl={apiBaseUrl} project={isUuid(project.id) ? project.id : null} keep={() => putProject(apiBaseUrl, project.id, uploadOf(project))}>
     <CanvasShell
       results={answer !== null}
       keepTree
@@ -36,7 +42,9 @@ function WingColumns() {
       tree={<WingRail />}
       stage={<WingStage />}
       assistant={<WingAssistant />}
+      report={<ReportView />}
     />
+    </ReportsProvider>
   );
 }
 

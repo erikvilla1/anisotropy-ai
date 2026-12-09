@@ -5,7 +5,8 @@
   "route": "joint-plan"
  },
  "banks": [
+  "core-questions.json",
   "joint.json"
  ],
- "count": 7
+ "count": 8
 }

@@ -19,6 +19,7 @@ import { LayupEditor } from "./panels/layup-editor";
 import { StandardSize } from "./panels/standard-size";
 import { SetupLine, StepStandard } from "./panels/step-standard";
 import { showPanel, StepPanel } from "./panels/step-panel";
+import { ReportPanel } from "./report-row";
 import { TestStep } from "./panels/test-step";
 import { StepFile } from "./step-file";
 import { stepControlShown } from "@/lib/step-file";
@@ -258,6 +259,8 @@ export function FeaRail({ apiBaseUrl }: { apiBaseUrl: string }) {
           <JobFiles apiBase={apiBaseUrl} job={job} naming={namingOf(fields, form, layupNotation(form))} all />
         ) : <p className="studio-hint">Files appear here when the analysis finishes.</p>}
       </StepPanel>
+
+      <ReportPanel id="report" />
 
       <StepPanel id="advanced" title="Advanced" open={false} note="names and codes">
         <p className="studio-hint">Optional inputs. Codes left blank are derived.</p>

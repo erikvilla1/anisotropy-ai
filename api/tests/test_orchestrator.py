@@ -34,6 +34,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CONTRACT = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "orchestrator" / "wing-request.json"
 PLATE_CONTRACT = CONTRACT.with_name("plate-request.json")
 CHANGE_CONTRACT = CONTRACT.with_name("wing-change.json")
+REPAIR_CONTRACT = CONTRACT.with_name("repair-request.json")
 WRITE_CONTRACT = "ANISOTROPY_WRITE_PLANNER_FIXTURES"
 WORDS = ROOT / "tests" / "fixtures" / "specialists" / "orchestrator-words.json"
 WRITE = "ANISOTROPY_WRITE_SPECIALIST_FIXTURES"
@@ -81,14 +82,15 @@ def test_the_model_sees_the_sentence_the_kind_and_the_agents_with_their_tools_an
     assert (view["sentence"], view["project"], view["most_stages"]) == (ASK, "wing", 6)
     assert [(a["name"], a["only_reads"], [t["name"] for t in a["tools"]]) for a in view["agents"]] == [
         ("fea", False, ["analyze", "check", "answer"]), ("layup", False, ["add_plies", "remove_plies"]),
-        ("optimization", True, ["suggest_wing_change"])]
+        ("optimization", True, ["suggest_wing_change"]), ("report", True, ["write_report"])]
     words = tool_list.step_words("wing_planner", kinds.WING_TOOLS, "wing")
     assert view["agents"][1]["tools"][0]["does"] == words["add_plies"][0], "a tool's sentence is the one its planner shows"
     coupon = orchestrator.stages_view("clamp it", "plate")
-    assert [a["name"] for a in coupon["agents"]] == ["fea", "layup"], "no read tool runs on a plate yet, so no read-only agent is offered"
+    assert [(a["name"], a["only_reads"]) for a in coupon["agents"]] == [("fea", False), ("layup", False), ("report", True)], \
+        "on a plate the one read-only agent offered is the Report agent (ADR-0192 amendment 2)"
     assert [t["name"] for t in coupon["tools_of_any_working_stage"]] == ["row"], "the planner's own tool is any working stage's"
     schema = orchestrator.stages_schema("wing")
-    assert schema["properties"]["stages"]["items"]["properties"]["agents"]["items"]["enum"] == ["fea", "layup", "optimization"]
+    assert schema["properties"]["stages"]["items"]["properties"]["agents"]["items"]["enum"] == ["fea", "layup", "optimization", "report"]
     for made in (schema, orchestrator.next_schema()):
         assert_within_limits(made)
         assert "minimum" not in json.dumps(made) and "maxItems" not in json.dumps(made)  # structured outputs take neither
@@ -523,3 +525,58 @@ def test_a_waiting_stage_is_planned_again_with_the_engineers_change_and_the_plan
     new = client.post(f"/v1/projects/{pid}/plans/{two['plan']['id']}/approve", json={"base": two["plan"]["base"]})
     assert new.status_code == 200, new.text
     assert client.post(f"{at}/stages/2/change", json={"change": more}).status_code == 409, "an approved stage is not changed"
+
+
+@needs_test_database
+def test_a_repairs_sentence_is_worked_as_stages_on_the_description_the_page_sends_and_the_request_is_the_askers(staged, monkeypatch):
+    from test_planner_kinds import REPAIR_ASK, REPAIR_GOOD, repair
+    words = ["find the smallest repair that stays elastic at 300 N/mm", "then solve it"]
+    model = scripted(monkeypatch, listed(stage(["repair"], "Find the smallest repair that stays elastic, then solve it", words)), REPAIR_GOOD)
+    client = staged.client
+    at = "/v1/workspace/repair-requests"
+    asked = client.post(at, json={"ask": REPAIR_ASK, "repair": repair()})
+    assert asked.status_code == 200, asked.text
+    body = asked.json()
+    rid = body["id"]
+    assert (body["state"], body["kind"], body["project"], len(body["stages"])) == ("staged", "repair", None, 1)
+    assert [a["name"] for a in json.loads(model.asked[0]["messages"][0]["content"])["agents"]] == ["repair"]
+    assert set(json.loads(model.asked[0]["messages"][0]["content"])) == {"sentence", "project", "most_stages", "agents", "tools_of_any_working_stage"}, \
+        "nothing of the repair is shown to list the stages"
+
+    # the stage is planned on the description sent with the step, as a repair's plan, under the request's trace
+    moved = client.post(f"{at}/{rid}/advance", json={"repair": repair()})
+    assert moved.status_code == 200, moved.text
+    one = moved.json()["stages"][0]
+    assert moved.json()["state"] == "waiting" and one["plan"]["state"] == "proposed" and one["plan"]["kind"] == "repair"
+    assert one["plan"]["base"] == kinds.repair_digest(repair()) and set(one["step_agents"].values()) == {"Repair"}
+    [plan_row] = rows(staged.engine, "agent_plans", rid)
+    assert (str(plan_row["id"]), str(plan_row["parent_id"]), plan_row["project_id"]) == (one["plan"]["id"], one["id"], None)
+    assert client.get(f"{at}/{rid}").json()["stages"][0]["plan"]["id"] == one["plan"]["id"]
+    # the contract the repair's page plays (tests/browser/stage-card.spec.ts): the request listed, and its one stage planned and waiting
+    ours = {"staged": body, "planned": moved.json()}
+    if os.environ.get(WRITE_CONTRACT) == "1":
+        REPAIR_CONTRACT.write_text(json.dumps(ours, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    kept = json.loads(REPAIR_CONTRACT.read_text(encoding="utf-8"))
+    for name in ours:
+        assert set(kept[name]) == set(ours[name]) and (kept[name]["state"], kept[name]["project"]) == (ours[name]["state"], None), f"{name}: run with {WRITE_CONTRACT}=1"
+        assert [(set(s), s["agents"], s["state"], s["words"], s["step_agents"]) for s in kept[name]["stages"]] == \
+            [(set(s), s["agents"], s["state"], s["words"], s["step_agents"]) for s in ours[name]["stages"]], f"{name}: run with {WRITE_CONTRACT}=1"
+
+    # a description the engine cannot read is refused in its words, and another person has no such request
+    assert client.post(f"{at}/{rid}/advance", json={"repair": {"title": "x"}}).status_code == 422
+    from access_tokens import token
+    from anisotropy_api import access
+    stranger = {access.HEADER: token(email="someone.else@example.com")}
+    assert client.get(f"{at}/{rid}", headers=stranger).status_code == 404
+    assert client.post(f"{at}/{rid}/advance", json={"repair": repair()}, headers=stranger).status_code == 404
+    assert client.post(f"{at}/{rid}/stages/1/change", json={"repair": repair(), "change": "then solve it"}, headers=stranger).status_code == 404
+
+
+@needs_test_database
+def test_a_repairs_routes_do_not_exist_with_the_switch_off(kinds_api):  # noqa: F811
+    from test_planner_kinds import REPAIR_ASK, repair
+    client = kinds_api.client
+    at = "/v1/workspace/repair-requests"
+    for answered in (client.post(at, json={"ask": REPAIR_ASK, "repair": repair()}), client.get(f"{at}/{uuid.uuid4()}"),
+                     client.post(f"{at}/{uuid.uuid4()}/advance", json={"repair": repair()})):
+        assert answered.status_code == 404 and answered.json() == {"detail": "Not Found"}
