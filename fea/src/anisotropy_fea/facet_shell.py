@@ -19,9 +19,14 @@ membrane cannot bend in its own plane without shearing, so a web bent in its pla
 across; with the modes a rectangle bends in its plane exactly (ADR-0182 amendment 3). The rotation
 about the normal (the drilling rotation) has no stiffness in a plate, but where walls meet at an angle it is another wall's bending
 rotation, so it is tied to the in-plane rotation of the membrane by the penalty of Hughes and Brezzi (Comput. Methods Appl. Mech. Engrg.
-72, 1989, 105-121): the energy DRILLING * A66 / 2 times the square of theta_z - (v,x - u,y) / 2 over the element, at the same four
-Gauss points, the rotation of the nodes' own displacements (the incompatible modes, inside the element, are not in it). A rigid
-rotation makes it vanish, so the element keeps exactly its six rigid motions.
+72, 1989, 105-121): the energy DRILLING * shear_mean(A) / 2 times the square of theta_z - (v,x - u,y) / 2 over the element, at the same four
+Gauss points, the rotation of the nodes' own displacements (the incompatible modes, inside the element, are not in it), with
+shear_mean(A) the laminate's in-plane shear stiffness A66 averaged over every direction in its plane (`shear_mean`), so the same plies
+however their zero is stated are tied alike (ADR-0182 amendment 13); an isotropic sheet's is its own A66. A rigid
+rotation makes it vanish, so the element keeps exactly its six rigid motions. Beside a fold, where two elements' planes meet at more
+than FOLD_DEGREES, the tie is FOLD_GRIP times the laminate's bending stiffness averaged over every direction in its plane
+(`rotational_mean`) over the element's area instead (`fold_elements`): a tie of a fixed stiffness per area loosens a joint between walls
+as its elements shrink, and this one holds it the same at every mesh, however the laminate's zero is stated (ADR-0182 amendment 11).
 
 Loads are nodal forces and moments in the global axes, and pressures and tractions on elements as their consistent nodal forces.
 Supports hold a node's dofs in the global axes at given values. The reactions are K u - f at the held dofs, moments included, so a
@@ -30,6 +35,7 @@ support's forces and moments come out of the solve itself.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -47,10 +53,19 @@ from .shell import factor_stiffness, first_inverted, jacobians_all, shell_rows_a
 DOFS = 6  # u_x, u_y, u_z, theta_x, theta_y, theta_z per node, in the global axes: Abaqus dofs 1 to 6
 PLATE = 5  # the flat shell's dofs, u, v, w, theta_x, theta_y in the element's axes
 ELEMENT_DOFS = 4 * DOFS
-DRILLING = 0.01  # the drilling penalty per unit area, as a share of the laminate's in-plane shear stiffness A66 (Hughes and Brezzi's
-# gamma, G h for a homogeneous sheet). At 0.01 a flat sheet pulled in its plane reads
+DRILLING = 0.01  # the drilling penalty per unit area, as a share of the laminate's in-plane shear stiffness averaged over every direction
+# in its plane, `shear_mean(A)` (Hughes and Brezzi's gamma, G h for a homogeneous sheet, whose A66 it is). At 0.01 a flat sheet pulled in its plane reads
 # the membrane kernel's stresses within 3e-5 beside a hole (A66 itself stiffened them by 2e-3), and the curved and folded checks of
 # `tests/test_facet_shell.py` move by 0.3 % or less when it is ten times larger or smaller.
+FOLD_DEGREES = 20.0  # a node where two elements' planes lie more than this apart is on a fold: where walls meet at an angle, not
+# where a curved wall's facets turn a little (the curved checks' facets turn 11 degrees at the most at their coarsest meshes)
+FOLD_GRIP = 0.01  # beta of the tie beside a fold, gamma = beta rotational_mean(D) over the element's area: a model parameter for how
+# firmly a fold holds, not a numerical device (theory Section 19.3, where its sweep is)
+CURVED_TIE_SHARE = 0.005  # s: inside a curved wall the tie is raised until the softening it lets go, about rotational_mean(D) k^2 / gamma
+# for a wall turning k per length, is this share of what the membrane carries, gamma >= rotational_mean(D) k^2 / (s shear_mean(A)) ...
+CURVED_TIE_TURN = 3.7e-4  # a: ... but never past a / turn^2 times shear_mean(A), turn the angle (rad) between an element's normal and its
+# neighbour's, so a coarse facet, whose own turn the tie would hold against the membrane's rigid rotation, is not locked ...
+CURVED_TIE_MOST = 0.1  # ... and never past this share of shear_mean(A), the ceiling where the curved checks stop moving (Section 19.3)
 INCOMPATIBLE = True  # the membrane carries the four incompatible modes of Wilson and Taylor (`incompatible_stiffness`): a wall bent in
 # its own plane is then read within 1 % with one element across it, where the bilinear membrane alone read a [+-45] web 52 % stiff
 # with two (ADR-0182 amendment 3). False gives the flat kernels' bilinear membrane, element for element (`tests/test_facet_shell.py`).
@@ -84,6 +99,9 @@ class FacetShell:
     section_of: np.ndarray  # (ne,) index into `sections`
     sections: tuple[Laminate, ...]
     reference: np.ndarray  # (ne, 3) or (3,): the laminate's x direction, projected onto each element's plane
+    drilling: float | None = None  # the drilling penalty's share of `shear_mean(A)` for this shell; `DRILLING` when None (the displacement study's
+    # check of a part's corners solves its finest mesh with the penalty its first mesh had, `part_settle.corner_check`); beside a
+    # fold the tie is FOLD_GRIP's whatever this is
 
     @property
     def node_count(self) -> int:
@@ -248,11 +266,121 @@ def facet_links(frames: Frames) -> np.ndarray:
     return L
 
 
-def element_stiffness_facet(shell: FacetShell, elements: np.ndarray, frames: Frames) -> np.ndarray:
+def rotational_mean(M: np.ndarray) -> np.ndarray:
+    """A laminate stiffness's 11 term averaged over every direction in its plane, (3 M11 + 3 M22 + 2 M12 + 4 M66) / 8, of each (..., 3, 3)
+    matrix: the same however the laminate's zero is stated, where M11 + M22 is not (an isotropic sheet's is its own M11)."""
+    return (3.0 * M[..., 0, 0] + 3.0 * M[..., 1, 1] + 2.0 * M[..., 0, 1] + 4.0 * M[..., 2, 2]) / 8.0
+
+
+def shear_mean(M: np.ndarray) -> np.ndarray:
+    """A laminate stiffness's 66 term averaged over every direction in its plane, (M11 + M22 - 2 M12 + 4 M66) / 8, of each (..., 3, 3)
+    matrix: the same however the laminate's zero is stated, where M66 is not (an isotropic sheet's is its own M66)."""
+    return (M[..., 0, 0] + M[..., 1, 1] - 2.0 * M[..., 0, 1] + 4.0 * M[..., 2, 2]) / 8.0
+
+
+def fold_elements(shell: FacetShell) -> np.ndarray:
+    """(ne,) True for each element with a node where two elements' planes lie more than FOLD_DEGREES apart, whichever way their
+    normals point: the elements beside a fold. At a fold one wall's rotation about its normal is the other wall's bending rotation,
+    and the drilling tie is what holds the joint; a tie of a fixed stiffness per area loosens there as the elements shrink, so these
+    elements take a tie that keeps its grip (Section 19.3)."""
+    e3 = element_frames(shell).rotation[:, 2, :]
+    elements = np.asarray(shell.elements, dtype=int)
+    apart = math.cos(math.radians(FOLD_DEGREES))
+    order = np.argsort(elements.ravel(), kind="stable")
+    nodes, owners = elements.ravel()[order], np.repeat(np.arange(len(elements)), 4)[order]
+    starts = np.flatnonzero(np.r_[True, nodes[1:] != nodes[:-1]])
+    on_fold = np.zeros(shell.node_count, dtype=bool)
+    for first, last in zip(starts, np.r_[starts[1:], len(nodes)]):
+        if last - first > 1:
+            normals = e3[owners[first:last]]
+            on_fold[nodes[first]] = bool((np.abs(normals @ normals.T) < apart).any())
+    return on_fold[elements].any(axis=1)
+
+
+def smooth_neighbours(shell: FacetShell, e3: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Each pair of elements that share an edge and lie within FOLD_DEGREES of each other, once each: (a, b) indices."""
+    elements = np.asarray(shell.elements, dtype=int)
+    edges = np.sort(np.stack([elements, np.roll(elements, -1, axis=1)], axis=2).reshape(-1, 2), axis=1)
+    owner = np.repeat(np.arange(len(elements)), 4)
+    order = np.lexsort((edges[:, 1], edges[:, 0]))
+    edges, owner = edges[order], owner[order]
+    pair = np.flatnonzero((edges[1:] == edges[:-1]).all(axis=1))
+    a, b = owner[pair], owner[pair + 1]
+    smooth = np.abs(np.einsum("ij,ij->i", e3[a], e3[b])) >= math.cos(math.radians(FOLD_DEGREES))
+    return a[smooth], b[smooth]
+
+
+def element_bends(shell: FacetShell) -> tuple[np.ndarray, np.ndarray]:
+    """(ne,) twice: each element's largest turn per length to an edge-neighbour across no fold, the angle between their normals over
+    the distance between their centres (1/m, about the wall's curvature), and that largest angle (rad); 0 on a flat wall."""
+    e3 = element_frames(shell).rotation[:, 2, :]
+    a, b = smooth_neighbours(shell, e3)
+    turn = np.arccos(np.clip(np.abs(np.einsum("ij,ij->i", e3[a], e3[b])), -1.0, 1.0))
+    centre = shell.nodes[np.asarray(shell.elements, dtype=int)].mean(axis=1)
+    rate = turn / np.linalg.norm(centre[a] - centre[b], axis=1)
+    k, largest = np.zeros(shell.element_count), np.zeros(shell.element_count)
+    for side in (a, b):
+        np.maximum.at(k, side, rate)
+        np.maximum.at(largest, side, turn)
+    return k, largest
+
+
+def drilling_tie(shell: FacetShell, elements: np.ndarray, A: np.ndarray, D: np.ndarray, area: np.ndarray,
+                 at_fold: np.ndarray | None = None, bends: tuple[np.ndarray, np.ndarray] | None = None) -> np.ndarray:
+    """gamma (k,) of the elements listed, per unit area: beside a fold (`fold_elements`; `at_fold`, which of those listed are, else found)
+    FOLD_GRIP `rotational_mean(D)` over the element's area, so the fold holds the same at every mesh; elsewhere c `shear_mean(A)`, c the
+    base DRILLING (the shell's own `drilling` when given) where the wall is flat, raised where it curves to rotational_mean(D) k^2 /
+    (CURVED_TIE_SHARE shear_mean(A)) but never past CURVED_TIE_TURN / turn^2 nor CURVED_TIE_MOST, nor below the base (Section 19.3;
+    k and turn from `element_bends`, `bends` the whole shell's when given, else found)."""
+    base = DRILLING if shell.drilling is None else shell.drilling
+    k, turn = (element_bends(shell) if bends is None else bends)
+    k, turn = k[elements], turn[elements]
+    need = rotational_mean(D) * k**2 / (CURVED_TIE_SHARE * shear_mean(A))
+    share = np.maximum(base, np.minimum(need, np.minimum(CURVED_TIE_MOST, CURVED_TIE_TURN / np.maximum(turn, 1e-12) ** 2)))
+    gamma = share * shear_mean(A)
+    at_fold = fold_elements(shell)[elements] if at_fold is None else np.asarray(at_fold, dtype=bool)
+    return np.where(at_fold, FOLD_GRIP * rotational_mean(D) / area, gamma) if at_fold.any() else gamma
+
+
+def tie_softening(solution: FacetSolution) -> np.ndarray:
+    """The energy each element's tie lets go where its wall's normal turns (theory Section 19.3), twice the strain energy's own measure
+    (J), so its sum over twice the part's strain energy estimates how much larger the displacement reads than with a firm tie. A free
+    drilling rotation theta_n adds theta_n beta to the element's curvature, beta = (b12, -b12, b22 - b11) from the wall's curvature b in
+    the element's axes; the tie gamma (`drilling_tie`) then lets go (beta . M)^2 / (gamma + beta^T D beta) of it per unit area, nothing
+    where the wall turns alike every way (a sphere) or bends only along its curve. b is found from each element's edge-neighbours,
+    dn = -b dr from the turn of their normals over the distance between their centres in the element's plane (least squares), a
+    neighbour across a fold left out: a fold's joint is the fold's grip's own question."""
+    shell, frames = solution.shell, solution.frames
+    elements = np.asarray(shell.elements, dtype=int)
+    count = len(elements)
+    e3 = frames.rotation[:, 2, :]
+    centre = shell.nodes[elements].mean(axis=1)
+    a, b = smooth_neighbours(shell, e3)
+    a, b = np.r_[a, b], np.r_[b, a]  # each element and a neighbour, both ways
+    turned = np.where((np.einsum("ij,ij->i", e3[b], e3[a]) < 0.0)[:, None], -e3[b], e3[b])
+    dn = np.einsum("kij,kj->ki", frames.rotation[a], turned - e3[a])[:, :2]
+    dr = np.einsum("kij,kj->ki", frames.rotation[a], centre[b] - centre[a])[:, :2]
+    rows = np.zeros((len(a), 2, 3))  # dn = -b dr in the unknowns (b11, b12, b22)
+    rows[:, 0, 0], rows[:, 0, 1], rows[:, 1, 1], rows[:, 1, 2] = dr[:, 0], dr[:, 1], dr[:, 0], dr[:, 1]
+    normal = np.zeros((count, 3, 3))
+    right = np.zeros((count, 3))
+    np.add.at(normal, a, np.einsum("kri,krj->kij", rows, rows))
+    np.add.at(right, a, np.einsum("kri,kr->ki", rows, -dn))
+    b11, b12, b22 = np.einsum("kij,kj->ki", np.linalg.pinv(normal), right).T
+    beta = np.stack([b12, -b12, b22 - b11], axis=1)
+    A, _, D, _ = facet_sections(shell, np.arange(count))
+    J, det = jacobians_all(frames.xy, [(float(xi), float(eta)) for xi, eta in GAUSS_POINTS])
+    area = sum(weight * det[g] for g, weight in enumerate(GAUSS_WEIGHTS))
+    gamma = drilling_tie(shell, np.arange(count), A, D, area)
+    return (np.einsum("ki,ki->k", beta, solution.moment) ** 2 / (gamma + np.einsum("ki,kij,kj->k", beta, D, beta)) * area)
+
+
+def element_stiffness_facet(shell: FacetShell, elements: np.ndarray, frames: Frames, at_fold: np.ndarray | None = None,
+                            bends: tuple[np.ndarray, np.ndarray] | None = None) -> np.ndarray:
     """k (k, 24, 24) in the global axes: L^T (P^T k_plate P + k_drill) L, with k_plate the flat shell's stiffness on the element's
     corners in its plane (`shell.shell_rows_all`, the operations of `shell.element_stiffness_shell`) less the incompatible modes'
-    k_au^T k_aa^-1 k_au (`incompatible_stiffness`), and k_drill the sum over the Gauss points of w det J DRILLING A66 B_d^T B_d
-    (`drilling_rows_all`)."""
+    k_au^T k_aa^-1 k_au (`incompatible_stiffness`), and k_drill the sum over the Gauss points of w det J gamma B_d^T B_d
+    (`drilling_rows_all`): gamma is `drilling_tie`'s, `at_fold` and `bends` passed on to it."""
     points = [(float(xi), float(eta)) for xi, eta in GAUSS_POINTS]
     J, det = jacobians_all(frames.xy, points)
     inverted = first_inverted(det)
@@ -262,7 +390,7 @@ def element_stiffness_facet(shell: FacetShell, elements: np.ndarray, frames: Fra
     A, B, D, H = facet_sections(shell, elements)
     Bm, Bb, Bs = shell_rows_all(frames.xy, points, J)
     Bd = drilling_rows_all(frames.xy, points, J)
-    gamma = DRILLING * A[:, 2, 2]
+    gamma = drilling_tie(shell, elements, A, D, sum(weight * det[g] for g, weight in enumerate(GAUSS_WEIGHTS)), at_fold, bends)
     k_plate = np.zeros((len(elements), 4 * PLATE, 4 * PLATE))
     k_drill = np.zeros((len(elements), ELEMENT_DOFS, ELEMENT_DOFS))
     for g, weight in enumerate(GAUSS_WEIGHTS):
@@ -287,9 +415,10 @@ def assemble_facet(shell: FacetShell) -> csr_matrix:
     """The global stiffness (6 n by 6 n), the elements formed and scattered `CHUNK` at a time."""
     size = DOFS * shell.node_count
     K = csr_matrix((size, size))
+    folds, bends = fold_elements(shell), element_bends(shell)
     for start in range(0, shell.element_count, CHUNK):
         chosen = np.arange(start, min(start + CHUNK, shell.element_count))
-        k = element_stiffness_facet(shell, chosen, element_frames(shell, chosen))
+        k = element_stiffness_facet(shell, chosen, element_frames(shell, chosen), folds[chosen], bends)
         r = facet_dofs(shell.elements[chosen])
         rows = np.repeat(r, ELEMENT_DOFS, axis=1).ravel()
         cols = np.tile(r, (1, ELEMENT_DOFS)).ravel()
