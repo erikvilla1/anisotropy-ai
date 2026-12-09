@@ -16,7 +16,7 @@ import { summaryAnswer } from "../../lib/result-summary";
 import { isConditionOrLoad, termLines } from "../../lib/fea-terms";
 import { workingFor } from "../../lib/result-working";
 import { applyMessage, unitsNamed } from "../../lib/studio-chat";
-import { blankForm, exampleForm, followedRow, OPEN_HOLE_TEST, PLATE_TEST, type StudioForm } from "../../lib/studio-form";
+import { blankForm, exampleForm, followedRow, OPEN_HOLE_TEST, PLATE_TEST, withTest, type StudioForm } from "../../lib/studio-form";
 import { TOW_TEST } from "../../lib/studio-tow";
 import { followedAnswer } from "../../lib/followed-ask";
 import { printed } from "../../lib/studio-colors";
@@ -785,7 +785,7 @@ export type ModelRequest = { reader: "result-questions" | "proposals" | "result-
  * answers the question itself. The real-model run (`scripts/assistant-live.py`) sends these to the API's own readers. */
 export function modelRequests(question: Question): ModelRequest[] {
   const s = scene(question, true);
-  const { route } = talk(question, true);
+  const { route, routed } = talk(question, true);
   // the FEA assistant of a blank project sends a question to the theory pages' reader, with the kinds of work it can set up (ADR-0124);
   // the coupon chat sends one of meaning with no kind, since its work is set up (ADR-0121 amendment 5)
   if (route === "general") return [{ reader: "questions", body: { question: question.ask, kinds: question.page === "start" ? [...ASKED_KINDS] : [] } }];
@@ -800,7 +800,10 @@ export function modelRequests(question: Question): ModelRequest[] {
     const ask = asked ? `${asked.replace(/[.\s]+$/, "")}. ${question.ask}` : question.ask;
     // a part is not a kept project: its map and the setup the page holds go with the sentence (askPartPlan in lib/studio-api.ts)
     if (question.page === "part") return [{ reader: "part-plans", body: { ask, part_map: partMap(question), setup: partSetup(question) } }];
-    return [{ reader: "plans", body: { ask, content: { form: s.form, plate: s.state.plate ?? emptyPlate() } } }];
+    // a blank coupon takes the test its statement names before the plan is made, as the coupon chat sets it (ADR-0144 amendment 11)
+    const test = "test" in routed && typeof routed.test === "string" ? routed.test : null;
+    const form = test ? withTest(s.form, test).form : s.form;
+    return [{ reader: "plans", body: { ask, content: { form, plate: s.state.plate ?? emptyPlate() } } }];
   }
   // a repair is not a kept project either: its description as the page holds it goes with the sentence (askRepairPlan, repair-chat.tsx)
   if (route === "repair-plan") {
