@@ -934,7 +934,8 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
   let mesh = "This is one mesh. Carry it on a finer one to see how far the load moves with the mesh.";
   if (finer) {
     const moved = Math.abs(finer.load.held - load.held) / load.held;
-    mesh = `On a mesh a fifth finer (${finer.model.elements.toLocaleString("en-US")} elements against ${report.model.elements.toLocaleString("en-US")}) it carries `
+    const verb = finer.unsettled?.break_set === true ? "that mesh gives" : "it carries"; // a break-set load is what a mesh gives, never an answer
+    mesh = `On a mesh a fifth finer (${finer.model.elements.toLocaleString("en-US")} elements against ${report.model.elements.toLocaleString("en-US")}) ${verb} `
       + `${finer.load.not_held === null ? "at least " : ""}${shown(finer.load.held)} ${force}: the load moves ${shown(100 * moved, 2)} % between the two meshes.`
       + (moved > 0.02 ? " That is more than 2 %: read the load with it in mind." : "");
   }
@@ -949,7 +950,9 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
 
 /** The card's line for a run whose largest load had a break begun by it (ADR-0141 amendment 6): what this mesh gives, never the answer. */
 function breakCard(open: boolean, cutOff: boolean, load: PliesReport["load"], force: string): string {
-  const gives = open || cutOff ? `this mesh gives at least ${shown(load.held)} ${force} in this model` : `this mesh gives ${shown(load.held)} ${force} in this model and not ${shown(load.not_held as number)} ${force}`;
+  const gives = open ? `this mesh gives at least ${shown(load.held)} ${force} in this model`
+    : cutOff ? `this mesh gives at least ${shown(load.held)} ${force} in this model; at ${shown(load.not_held as number)} ${force} the run could not tell`
+      : `this mesh gives ${shown(load.held)} ${force} in this model and not ${shown(load.not_held as number)} ${force}`;
   return `${gives}; a break had begun by then, so it may read high. Not the repair's strength.`;
 }
 
