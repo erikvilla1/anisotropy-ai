@@ -28,7 +28,8 @@ mesh holds more is refused before it is solved. A flat sheet loaded in its plane
 again with its holes' rings refined until its answer settles (`part_hole_study.settle`, ADR-0169 amendment 6: the `settle` stage),
 within the same ceiling. A request that asks for a mesh study (`"mesh_study": true`, ADR-0189) is solved instead on three meshes, each
 finer everywhere by one factor (`part_mesh_study.study`: the `study` stage), within the same ceiling; the answer is the finest mesh's,
-with the study as its `mesh_study`. Nothing here computes a result: `part_solve`, `part_shell` and the study do.
+with the study as its `mesh_study`. A request with a sweep (`"sweep"`, ADR-0171 amendment 7) is solved once for each of its values
+(`part_cases.solve_cases`: the `cases` stage); the answer is the first case's, with every case's numbers as its `cases`. Nothing here computes a result: `part_solve`, `part_shell` and the study do.
 """
 
 from __future__ import annotations
@@ -41,6 +42,7 @@ from pathlib import Path
 
 from .calculix import CalculixError
 from .part_files import write_files
+from .part_cases import CASES_STAGE, solve_cases
 from .part_hole_study import SETTLE_STAGE, settle
 from .part_mesh_study import STUDY_STAGE, study
 from .part_modes import BUCKLING_TWIN, modes_twin_check
@@ -49,10 +51,11 @@ from .part_solve import HOLE_CHECK, MESH_CHECK, PartSolveRefused
 from .part_standing import standing_of
 from .wing_shape import ShapeError
 
-STAGES = ("check", "mesh", "solve", "read", SETTLE_STAGE, STUDY_STAGE, "twin")  # what `part_solve.solve` tells as it goes
+STAGES = ("check", "mesh", "solve", "read", SETTLE_STAGE, STUDY_STAGE, CASES_STAGE, "twin")  # what `part_solve.solve` tells as it goes
 # (`on_stage`), then the study of a flat sheet's holes (`part_hole_study.settle`, ADR-0169 amendment 6), which a part solved as shells
 # or by our shell never reaches, or the mesh study when the request asks for one (`part_mesh_study.study`, ADR-0189), or the second
-# solver's check of a part our shell answers, which a part with a hole never reaches
+# solver's check of a part our shell answers, which a part with a hole never reaches; a request with a sweep solves its cases after the
+# first (`part_cases.solve_cases`, ADR-0171 amendment 7: the `cases` stage)
 REPORT = "part-result.json"
 OUTPUT_KEY = "part_result"  # the key the outcome lists the part-result under, as a wing's check lists its report
 # The most elements a part's solve takes as a hosted job, for laminates of 8 plies or fewer; thicker ones take fewer
@@ -86,6 +89,17 @@ def read_request(path: Path) -> tuple[Path, dict, dict, object]:
 def study_asked(path: Path) -> bool:
     """Whether the request asks for a mesh study (`"mesh_study": true`, ADR-0189); read after `read_request` has read it whole."""
     return json.loads(path.read_text(encoding="utf-8")).get("mesh_study") is True
+
+
+def sweep_asked(path: Path) -> dict | None:
+    """The request's sweep (`"sweep"`, ADR-0171 amendment 7), or None; read after `read_request` has read it whole. A request that asks
+    for a sweep and a mesh study is refused: the study solves three meshes of each case, past one job's ceiling."""
+    request = json.loads(path.read_text(encoding="utf-8"))
+    if request.get("sweep") is None:
+        return None
+    if request.get("mesh_study") is True:
+        raise PartSolveRefused("A request asks for a mesh study or a sweep of cases, not both: run the study on one case")
+    return request["sweep"]
 
 
 def headline(answer: dict) -> str:
@@ -167,8 +181,11 @@ def main(argv: list[str] | None = None) -> int:
     progress(None)
     try:
         step, part_map, setup, size = read_request(args.request)
-        found = None
-        if study_asked(args.request):
+        found = cases = None
+        swept = sweep_asked(args.request)
+        if swept is not None:
+            solved, cases = solve_cases(step, part_map, setup, swept, size, most_elements=args.most, on_stage=progress)
+        elif study_asked(args.request):
             solved, found = study(step, part_map, setup, size, most_elements=args.most, on_stage=progress)
         else:
             solved = settle(step, part_map, setup, size, most_elements=args.most, on_stage=progress)
@@ -186,6 +203,8 @@ def main(argv: list[str] | None = None) -> int:
     answer = solved.answer
     if found is not None:
         answer["mesh_study"] = found
+    if cases is not None:  # the first case's answer, whole, and every case's numbers beside it (ADR-0171 amendment 7)
+        answer["cases"] = cases
     report = args.out / REPORT
     _write(report, answer)
     if answer.get("analysis") == "frequencies":  # CalculiX's frequency step on the same mesh (ADR-0202 amendment 2)
@@ -220,7 +239,8 @@ def main(argv: list[str] | None = None) -> int:
         traceback.print_exc()
     summary = {"elements": answer["mesh"]["elements"], "nodes": answer["mesh"]["nodes"], "walls": len(answer["walls"]),
                "element_size_mm": answer["mesh"]["element_size_mm"], "seconds": answer["seconds"], "round_a_hole": solved.model.round_a_hole,
-               **({"meshes": len(found["meshes"]), "settled": found["settled"]} if found is not None else {})}
+               **({"meshes": len(found["meshes"]), "settled": found["settled"]} if found is not None else {}),
+               **({"cases": len(cases["cases"])} if cases is not None else {})}
     return end("done", headline(answer), outputs, summary)
 
 

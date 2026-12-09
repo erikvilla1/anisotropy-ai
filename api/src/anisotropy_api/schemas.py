@@ -1732,11 +1732,40 @@ class PartJobRequest(Contract):
         return self._file
 
 
+class PartSweep(Contract):
+    """A part solved once for each of listed values of one quantity, as cases (ADR-0171 amendment 7), as
+    `anisotropy_fea.part_cases.read_sweep` reads it: a total thickness in mm on the walls named, or a load's size (N for a force, kPa
+    for a pressure) by the load's id; two to eight values, each above 0, none twice."""
+
+    what: Literal["total_thickness", "load"]
+    walls: list[Annotated[str, Field(min_length=1, max_length=64)]] | None = Field(default=None, max_length=200)
+    load: Annotated[str, Field(min_length=1, max_length=64)] | None = None
+    values: list[Annotated[FiniteFloat, Field(gt=0)]] = Field(min_length=2, max_length=8)
+
+    @model_validator(mode="after")
+    def names_what_it_changes(self) -> Self:
+        if self.what == "total_thickness" and not self.walls:
+            raise ValueError("a sweep of a total thickness names its walls")
+        if self.what == "load" and not self.load:
+            raise ValueError("a sweep of a load names the load, by its id")
+        if len(set(self.values)) != len(self.values):
+            raise ValueError("a sweep lists each value once")
+        return self
+
+
 class PartSolveRequest(PartJobRequest):
     """A part's solve started as a job (ADR-0170): what every job on a part is sent, and `mesh_study`: true solves the part on three
-    meshes, each finer everywhere by 1.5, and answers with the study (ADR-0189). A design or a repair is not sent it."""
+    meshes, each finer everywhere by 1.5, and answers with the study (ADR-0189), or `sweep`: the part solved once for each value listed,
+    the cases' numbers in its answer (ADR-0171 amendment 7); not both. A design or a repair is not sent either."""
 
     mesh_study: bool = False
+    sweep: PartSweep | None = None
+
+    @model_validator(mode="after")
+    def a_study_or_cases(self) -> Self:
+        if self.mesh_study and self.sweep is not None:
+            raise ValueError("a solve asks for a mesh study or a sweep of cases, not both: run the study on one case")
+        return self
 
 
 class PartJobReceipt(Contract):
@@ -1951,13 +1980,14 @@ class PlanStep(Contract):
     design: dict[str, Any] | None = None
     repair: dict[str, Any] | None = None
     mesh_study: bool | None = None  # a part's solve the page asks on three meshes (ADR-0189 amendment 2): true on that step alone
+    sweep: dict[str, Any] | None = None  # a part's solve the page asks once per value listed (ADR-0171 amendment 7): on that step alone
 
     @model_serializer(mode="wrap")
     def _design_only_where_it_is(self, handler: SerializerFunctionWrapHandler):
         """Every step but a part's design or repair, or its solve as a mesh study, is written as before, with no `design`, `repair` or
-        `mesh_study` key, so no other kind's contract changes."""
+        `mesh_study` key (or `sweep`, ADR-0171 amendment 7), so no other kind's contract changes."""
         out = handler(self)
-        for key in ("design", "repair", "mesh_study"):
+        for key in ("design", "repair", "mesh_study", "sweep"):
             if out.get(key) is None:
                 out.pop(key, None)
         return out
