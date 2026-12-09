@@ -212,7 +212,7 @@ export function RepairFromCad() {
     ["plies_per_step", kind === "external" ? "Patch plies in each step" : "Plies in each step", count("steps.plies", "1 unless said")],
     kind === "external" ? ["patch_overlap", "Overlap past the hole", length("patch.overlap")]
       : ["cover_overlap", "Cover plies past the widest cut", valueAt(repair, "cover") === undefined ? "No cover plies" : length("cover.overlap")],
-    ...(kind === "external" ? [["outline", "Outline", valueAt(repair, "patch.shape") === "strip" ? "A strip across the panel" : "Round"] as [string, string, string]] : []),
+    ["outline", "Outline", valueAt(repair, "patch.shape") === "strip" ? (kind === "external" ? "A strip across the panel" : "A strip cut straight across the panel") : "Round"],
     ["bondline", "Bondline thickness", length("adhesive.thickness")],
   ];
   return (

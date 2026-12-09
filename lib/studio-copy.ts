@@ -295,8 +295,9 @@ export const followedJob = (job: MaybeFollowed): boolean =>
  * the report (ADR-0064 amendment 1). */
 const STAGE_STEP: Record<string, RunStepId> = {
   "the setup check": "meshing", "the input": "meshing", "the decks": "meshing", "the attempt": "meshing",
-  // an open-hole coupon's rows round the hole, refined by solving until the answer settles (ADR-0030 amendment 13): its outcome is the mesh
-  "the mesh round the hole": "meshing",
+  // an open-hole coupon's rows round the hole, refined by solving until the answer settles (ADR-0030 amendment 13): its outcome is the mesh;
+  // a bending coupon's mesh, the same (amendment 16), and a plate's (amendment 17)
+  "the mesh round the hole": "meshing", "the mesh along the strip": "meshing", "the plate's mesh": "meshing",
   "our engine": "solving", "the convergence study": "solving", "CalculiX": "solving",
   "the CalculiX record": "post", "the result": "post",
   // a plate with nonlinear geometry (ADR-0142): solved once more with its shape followed, after the linear check of the model
@@ -442,14 +443,21 @@ export function thickShellLine(thickness: { shear_share: number; limit: number; 
     + `(above ${shareWords(thickness.limit)}), so its ply stresses can be off by several percent; a model with each ply as a solid is the check.`;
 }
 
-/** What the second solver's warning adds on a thick shell: it is a shell model too, so its difference from ours does not say which is right. */
-export const BOTH_SHELLS = "Both are shell models: on a laminate this thick neither is the three-dimensional answer.";
+/** What the second solver's differences are on a laminate thick for a shell (ADR-0053 amendment 6): expected, not a warning. Its shell, one
+ * brick through the laminate, is stiffer through the thickness than the first-order theory ours keeps, so the two differ there by design
+ * (the part flow's twin says the same since ADR-0182 amendment 7). It never says which is nearer the three-dimensional answer. */
+export const BY_DESIGN = "A second solver differs, as expected on a laminate this thick: its shell is stiffer through the thickness than the "
+  + "shell theory this answer uses, so the two differ by design.";
 
-/** The second solver's line as the run shows it: on a thick shell a warning (neither verified nor a note) adds that both are shell models
- * (ADR-0053 amendment 5), so "22 of 53 agree" is not read as a verdict on which is right. The warning's own line ends with no full stop,
- * so one is put before the sentence that follows it. */
-export function checkLineOf(check: Verification, thick: string | null): string {
-  return thick && !check.verified && !check.note ? `${check.line.replace(/[.\s]*$/, "")}. ${BOTH_SHELLS}` : check.line;
+/** The second solver's line as the run shows it, its tone, and what goes one tap down. On a thick shell (ADR-0053 amendment 6) a warning
+ * (neither verified nor a note) becomes a plain note that says the two differ by design, shown after the thickness line, and the values
+ * that differ go under it; otherwise the line as `verificationOf` gives it: verified, a note, or a warning. */
+export type CheckShown = { line: string; tone: "ok" | "note" | "warn"; differences: string | null };
+export function checkShownOf(check: Verification, thick: string | null): CheckShown {
+  if (check.verified) return { line: check.line, tone: "ok", differences: null };
+  if (check.note) return { line: check.line, tone: "note", differences: null };
+  if (thick) return { line: BY_DESIGN, tone: "note", differences: `${check.line.replace(/[.\s]*$/, "")}.` };
+  return { line: check.line, tone: "warn", differences: null };
 }
 
 /** The reference solver's check in one line, from the summary the package wrote when it is there, else from the result line the
@@ -460,49 +468,69 @@ export function checkLineOf(check: Verification, thick: string | null): string {
  * verify"), only whether a second solver agrees and, where it does not, which values differ and their share of the largest of their kind
  * (the founder, 2026-12-02: "Name the values in the warning"; ADR-0137 amendment 1). */
 export function verificationOf(result: string | null | undefined, beside?: { agree: string; tolerance: number; differs?: string | null; differs_brief?: string | null } | null,
-  brief = false, firstMesh: number | null = null): Verification | null {
+  brief = false, firstMesh: string | null = null): Verification | null {
   const found = verificationLine(result, beside, brief);
-  // an open-hole coupon whose hole rows were refined until its answer settled (ADR-0030 amendment 13): the second solver solved the study's
-  // first mesh, so the line says so and never reads as a check of the mesh the answer is on
+  // an open-hole coupon whose hole rows were refined until its answer settled (ADR-0030 amendment 13), or a bending coupon whose mesh was
+  // (amendment 16): the second solver solved the study's first mesh, so the line says so and never reads as a check of the mesh the answer is on
   if (!found || firstMesh === null || found.note) return found;
-  const where = ` on the first mesh round the hole (${firstMesh} nodes), not the finer one the answer is on`;
+  const where = ` on the first mesh ${firstMesh}, not the finer one the answer is on`;
   return { ...found, line: found.line.replace(/^(Checked by a second solver|A second solver differs|Verified against reference solver|Reference solver check)/, `$1${where}`) };
 }
 
 /** What a preview's answer says of itself (ADR-0086): run the analysis to verify it. An open-hole coupon's preview is on the rows round its
  * hole as built, and the run refines them until the answer settles before it answers (ADR-0030 amendment 13), or with no criterion until
- * the peak stress at the hole settles (amendment 14), so its own words say which. */
-type Couponed = { coupon?: { kind?: string | null } | null; summary?: { verdict?: unknown } | null } | null | undefined;
+ * the peak stress at the hole settles (amendment 14); a bending coupon's preview is on its mesh as built, and the run refines it until the
+ * answer and how the strip bends settle (amendment 16). Their own words say which. */
+type Couponed = { coupon?: { kind?: string | null } | null; summary?: { verdict?: unknown; applied?: { control?: string } | null } | null } | null | undefined;
 export const PREVIEW_NOTE = "preview, run the analysis to verify";
+const BENDING_KINDS = ["three_point_bending", "four_point_bending"];
 /** What a run settles on an open-hole coupon by refining the rows round its hole: the answer where a criterion gives one, the peak stress at
  * the hole where none does (a result with no verdict, ADR-0030 amendment 14); null for any other coupon. */
 export function holeSettles(fields: Couponed): string | null {
   if (fields?.coupon?.kind !== "open_hole_tension") return null;
   return fields.summary && !fields.summary.verdict ? "the peak stress at the hole" : "the answer";
 }
+/** The mesh a preview is on where the run refines it, and what the run settles there, with its verb: an open-hole coupon's (`holeSettles`)
+ * or a bending coupon's, whose answer (with no criterion, the largest stress along the fibres under the nose) and deflection under the nose
+ * (under a set travel, the force on the nose) settle together (ADR-0030 amendment 16); null for any other coupon. */
+function refinedBy(fields: Couponed): { mesh: string; until: string } | null {
+  const hole = holeSettles(fields);
+  if (hole) return { mesh: "the first mesh round the hole", until: `${hole} settles` };
+  if (!BENDING_KINDS.includes(fields?.coupon?.kind ?? "")) return null;
+  const answer = fields?.summary && !fields.summary.verdict ? "the largest stress along the fibres under the loading nose" : "the answer";
+  const bend = fields?.summary?.applied?.control === "displacement" ? "the force on the loading nose" : "the deflection under the loading nose";
+  return { mesh: "the first mesh", until: `${answer} and ${bend} settle` };
+}
 export function previewNote(fields: Couponed): string {
-  const what = holeSettles(fields);
-  return what ? `preview on the first mesh round the hole: the run refines it until ${what} settles` : PREVIEW_NOTE;
+  const by = refinedBy(fields);
+  return by ? `preview on ${by.mesh}: the run refines it until ${by.until}` : PREVIEW_NOTE;
 }
 /** The same as a sentence, as the working's note ends: "Preview: run the analysis to verify." */
 export function previewSentence(fields: Couponed): string {
-  const what = holeSettles(fields);
-  return what ? `Preview on the first mesh round the hole: the run refines it until ${what} settles.` : "Preview: run the analysis to verify.";
+  const by = refinedBy(fields);
+  return by ? `Preview on ${by.mesh}: the run refines it until ${by.until}.` : "Preview: run the analysis to verify.";
 }
 
 /** What the preview's banner says after its time: a linear preview of a plate with nonlinear geometry that the run's answer will differ from
- * (ADR-0142), an open-hole coupon's preview on the first mesh round its hole (ADR-0030 amendment 13), else that the run verifies it. */
+ * (ADR-0142), a preview on a mesh the run refines (ADR-0030 amendments 13 and 16), else that the run verifies it. */
 export function previewBanner(fields: Couponed, linear: boolean): string {
   if (linear) return "Nonlinear geometry is on: Run analysis follows the plate's shape, and its answer will differ from this one.";
-  const what = holeSettles(fields);
-  if (what) return `This is on the first mesh round the hole: Run analysis refines it until ${what} settles, then verifies it and writes the report.`;
+  const by = refinedBy(fields);
+  if (by) return `This is on ${by.mesh}: Run analysis refines it until ${by.until}, then verifies it and writes the report.`;
   return "Run the analysis to verify it and write the report.";
 }
 
-/** The study's first mesh, where the run refined an open-hole coupon's hole rows past it (ADR-0030 amendment 13): the nodes round the hole
- * the second solver solved; null otherwise. */
-export const firstMeshOf = (summary: { hole_study?: { first: { nodes: number }; rows: { nodes: number } } | null } | null | undefined): number | null =>
-  summary?.hole_study && summary.hole_study.first.nodes !== summary.hole_study.rows.nodes ? summary.hole_study.first.nodes : null;
+/** The study's first mesh, the second solver's, where the run refined past it, in words that follow "on the first mesh": an open-hole
+ * coupon's nodes round its hole (ADR-0030 amendment 13), "round the hole (64 nodes)", or a bending coupon's elements (amendment 16),
+ * "(384 elements)"; null otherwise. */
+type Meshed = { first: { elements: number }; mesh: { elements: number } } | null;
+type Studied = { hole_study?: { first: { nodes: number }; rows: { nodes: number } } | null; bend_study?: Meshed; plate_study?: Meshed };
+export function firstMeshOf(summary: Studied | null | undefined): string | null {
+  const hole = summary?.hole_study, mesh = summary?.bend_study ?? summary?.plate_study; // a plate's, as a bending coupon's (amendment 17)
+  if (hole && hole.first.nodes !== hole.rows.nodes) return `round the hole (${hole.first.nodes} nodes)`;
+  if (mesh && mesh.first.elements !== mesh.mesh.elements) return `(${mesh.first.elements} elements)`;
+  return null;
+}
 
 function verificationLine(result: string | null | undefined, beside: { agree: string; tolerance: number; differs?: string | null; differs_brief?: string | null } | null | undefined,
   brief: boolean): Verification | null {

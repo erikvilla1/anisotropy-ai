@@ -4,7 +4,7 @@ import test from "node:test";
 import {
   bannedIn, checkText, CUSTOMER_DOWNLOADS, customerText, downloadable, downloadName, DOWNLOAD_LABELS, downloadsFor, FILE_URL_KEY, heldWords, loadWords, queueAhead,
   holeSettles, previewBanner, previewNote, previewSentence, REPORT_WORDS, reportOnRequest, rowProblems, RUN_STEPS, runDetail, runHeadline, runProblem, runStatus, runSteps, runTook, secondsText, setWords, shownSentence, stepSeconds, verificationOf, NOT_RUN, withSymbols,
-  BOTH_SHELLS, checkLineOf, shareWords, thickShellLine,
+  BY_DESIGN, checkShownOf, shareWords, thickShellLine,
 } from "../lib/studio-copy";
 
 const fixture = (name: string, dir = "studio") => JSON.parse(readFileSync(`tests/fixtures/${dir}/${name}.json`, "utf8"));
@@ -33,6 +33,9 @@ test("the pipeline's stages fold into five steps, and a job's state says which i
   assert.equal(states({ state: "running", stage: "the convergence study" }), "done done current waiting waiting");
   // an open-hole coupon's rows refined until the answer settles (ADR-0030 amendment 13): its outcome is the mesh, so it is meshing
   assert.equal(states({ state: "running", stage: "the mesh round the hole" }), "done current waiting waiting waiting");
+  // a bending coupon's mesh refined until its answer and its deflection settle (ADR-0030 amendment 16): meshing too
+  assert.equal(states({ state: "running", stage: "the mesh along the strip" }), "done current waiting waiting waiting");
+  assert.equal(states({ state: "running", stage: "the plate's mesh" }), "done current waiting waiting waiting"); // a plate's (ADR-0030 amendment 17)
   const missing = { state: "done", stage: "the outputs", documents: "the package was written without its document", outputs: { package: "p" } };
   assert.equal(runSteps(missing as Parameters<typeof runSteps>[0]).map((s) => s.state).join(" "), "done done done done stopped"); // the hosted row's word
 });
@@ -138,6 +141,20 @@ test("a preview says the run verifies it, and an open-hole coupon's that the run
   assert.equal(previewBanner({ coupon: { kind: "open_hole_tension" } }, false),
     "This is on the first mesh round the hole: Run analysis refines it until the answer settles, then verifies it and writes the report.");
   assert.match(previewBanner({ coupon: { kind: "tension" } }, true), /^Nonlinear geometry is on: Run analysis follows the plate's shape/);
+});
+
+test("a bending coupon's preview says the run refines its mesh until the answer and how the strip bends settle, which is what it then does (ADR-0030 amendment 16)", () => {
+  const pushed = { coupon: { kind: "three_point_bending" }, summary: { verdict: {}, applied: { control: "force" } } };
+  assert.equal(previewNote(pushed), "preview on the first mesh: the run refines it until the answer and the deflection under the loading nose settle");
+  assert.equal(previewSentence(pushed), "Preview on the first mesh: the run refines it until the answer and the deflection under the loading nose settle.");
+  assert.equal(previewBanner(pushed, false),
+    "This is on the first mesh: Run analysis refines it until the answer and the deflection under the loading nose settle, then verifies it and writes the report.");
+  // a nose moved by a set travel fixes the deflection: the force on it settles; with no criterion the largest stress along the fibres does
+  const moved = { coupon: { kind: "three_point_bending" }, summary: { verdict: null, applied: { control: "displacement" } } };
+  assert.equal(previewNote(moved), "preview on the first mesh: the run refines it until the largest stress along the fibres under the loading nose and the force on the loading nose settle");
+  assert.equal(previewNote({ coupon: { kind: "four_point_bending" }, summary: { verdict: {} } }),
+    "preview on the first mesh: the run refines it until the answer and the deflection under the loading nose settle");
+  for (const fields of [pushed, moved]) assert.deepEqual(bannedIn(previewBanner(fields, false)), []);
 });
 
 test("with no failure criterion an open-hole coupon's preview says the run refines its hole's mesh until the peak stress at the hole settles, which is what it then does (ADR-0030 amendment 14)", () => {
@@ -308,7 +325,7 @@ test("what is held and loaded reads in words, one line per set (audit fea-run-16
   for (const words of [heldWords("Grip-Top", [1], ["x"]), loadWords(preview.loaded)]) assert.deepEqual(bannedIn(words), [], words);
 });
 
-test("a laminate thick for a shell is said in one line, with the check that settles it; a thin one says nothing (ADR-0053 amendment 5)", () => {
+test("a laminate thick for a shell is said in one line, with the check that settles it, and the second solver differs there by design; a thin one says nothing (ADR-0053 amendments 5 and 6)", () => {
   // the same words, by the site's one number rule, as the quality check and the explanation (share_words in fea/src/anisotropy_fea/qa.py)
   assert.deepEqual([0.0078, 0.05, 0.1872, 0.6549, 2.4563].map(shareWords), ["0.78 %", "5 %", "18.72 %", "65.49 %", "2.456 times"]);
   assert.equal(thickShellLine(null), null);
@@ -318,25 +335,24 @@ test("a laminate thick for a shell is said in one line, with the check that sett
   assert.equal(line, "Thick for a shell: the shear through the laminate's thickness stores 2.456 times as much energy as its bending (above 5 %), "
     + "so its ply stresses can be off by several percent; a model with each ply as a solid is the check.");
   assert.ok(line.endsWith("a model with each ply as a solid is the check."), line);
-  // the second solver's warning beside it says that both are shells, never that the second is nearer
-  for (const words of [line, BOTH_SHELLS]) {
+  // the second solver's differences beside it are by design, never that either is nearer (ADR-0053 amendment 6)
+  for (const words of [line, BY_DESIGN]) {
     assert.deepEqual(bannedIn(words), [], words);
     assert.doesNotMatch(words, /\b(nearer|closer|more accurate|CalculiX)\b/, words);
   }
-  assert.match(BOTH_SHELLS, /^Both are shell models/);
-  // the second solver's warning on a thick shell adds it; a verified line, a note and a thin shell's warning stay as they are
+  assert.match(BY_DESIGN, /^A second solver differs, as expected on a laminate this thick/);
+  // on a thick shell the warning becomes a note by design, and the values that differ go one tap down, ending their sentence
   const warn = verificationOf("22 of 53 recorded values agree with the second solver") ?? { line: "", verified: true };
   assert.equal(warn.verified, false);
-  assert.equal(checkLineOf(warn, line), `${warn.line}. ${BOTH_SHELLS}`);
-  // the product's brief warning names the values that differ and ends with no full stop: one goes before the sentence that follows
+  assert.deepEqual(checkShownOf(warn, line), { line: BY_DESIGN, tone: "note", differences: `${warn.line}.` });
   const brief = verificationOf("7 of 53 recorded values agree with the second solver", { agree: "7 of 53", tolerance: 0.03,
     differs_brief: "the deflection at node 8321, at most 28 % of the largest deflection compared" }, true) ?? { line: "", verified: true };
-  assert.equal(checkLineOf(brief, line), "A second solver differs on the deflection at node 8321, at most 28 % of the largest deflection compared. "
-    + BOTH_SHELLS);
-  assert.equal(checkLineOf({ ...brief, line: `${brief.line}.` }, line), checkLineOf(brief, line)); // never two
-  assert.equal(checkLineOf(warn, null), warn.line);
+  assert.equal(checkShownOf(brief, line).differences, "A second solver differs on the deflection at node 8321, at most 28 % of the largest deflection compared.");
+  assert.equal(checkShownOf({ ...brief, line: `${brief.line}.` }, line).differences, checkShownOf(brief, line).differences); // never two
+  // a thin shell's warning stays a warning; a verified line and a note stay as they are
+  assert.deepEqual(checkShownOf(warn, null), { line: warn.line, tone: "warn", differences: null });
   const verified = verificationOf("53 of 53 recorded values agree with the second solver") ?? { line: "", verified: false };
   assert.equal(verified.verified, true);
-  assert.equal(checkLineOf(verified, line), verified.line);
-  assert.equal(checkLineOf({ line: "a note", verified: false, note: true }, line), "a note");
+  assert.deepEqual(checkShownOf(verified, line), { line: verified.line, tone: "ok", differences: null });
+  assert.deepEqual(checkShownOf({ line: "a note", verified: false, note: true }, line), { line: "a note", tone: "note", differences: null });
 });

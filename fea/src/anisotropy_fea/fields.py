@@ -46,7 +46,7 @@ from .cases import element_name
 from .mesh import KernelError
 from .model import Deck, all_boundaries, node_name, resolve_elements, resolve_nodes
 from .quality import QualityField, quality_summary
-from .free_edges import EdgeStates, edge_states
+from .free_edges import EdgeStates, edge_states, held_states, line_states, merged
 from .recovery import (FACES, TRANSVERSE_SHEAR, FailureField, PlyField, at_edges, deck_f12_star, element_ply_states, laminate_stress, ply_invariants, ply_mises,
                        ply_ratio_per_ply, strength_ratios, transverse_shear_stresses)
 from .report import PLATE_EDGES, edge_widths, fpf_place, gauge_element, gripped_groups, held_nodes, plate_without_grips
@@ -485,9 +485,32 @@ def failures_of(deck: Deck, solution: Solution, field: PlyField, criteria: tuple
     return out
 
 
+NOSE_SETS = ("Nose", "Nose-1", "Nose-2")  # a bending coupon's loading nose lines, as the mesher names them (`spec.node_lines`)
+
+
+def nose_sets(deck: Deck, solution: Solution) -> tuple[str, ...]:
+    """The node sets of a bending coupon's loading nose(s), in a shell solve of a deck with both support lines; none otherwise."""
+    if not isinstance(solution, ShellSolution) or _lines_y(deck, solution.mesh, ("Support-Left", "Support-Right")) is None:
+        return ()
+    return tuple(name for name in NOSE_SETS if deck.nsets.get(name))
+
+
 def answer_edges(deck: Deck, solution: Solution) -> EdgeStates:
-    """The free-edge points the answer is read at too (ADR-0085 amendment 2), past the elements clamped inside a grip."""
-    return edge_states(deck, solution, held_in_grips(deck, solution))
+    """The free-edge points the answer is read at too (ADR-0085 amendment 2), past the elements clamped inside a grip; on a bending
+    coupon the points on its loading nose's line, from each side of it (amendment 4), where the moment peaks and every centroid reads
+    it half an element short; and on a plate without grips the points on its edges held across them, as a clamped edge is (ADR-0108
+    amendment 7, `free_edges.held_states`), where the bending moment peaks and every centroid reads it half an element in; never beside
+    a node where a held edge ends at a free one (`held_runs`). A plate loaded in its plane (`loaded_in_plane`) keeps its centroid
+    reading there: the stress where such an edge ends has no single value (amendment 6), and its field reaches along the edge, so a
+    point carried to the edge near the end reads the mesh."""
+    edges = edge_states(deck, solution, held_in_grips(deck, solution))
+    noses = nose_sets(deck, solution)
+    if noses:
+        edges = merged(edges, line_states(deck, solution, noses))
+    if not plate_without_grips(deck) or loaded_in_plane(deck):
+        return edges
+    ends = {node for node, _ in held_runs(deck, solution.mesh)[1]}
+    return merged(edges, held_states(deck, solution, ends))
 
 
 def answer_of(factor: float, applied: dict[str, Any], reaction: float, force_unit: str, every_load: bool) -> dict[str, Any]:
@@ -557,6 +580,10 @@ def run_answer(summary: dict[str, Any]) -> dict[str, Any] | None:
         answer["followed"] = True
     if hole_not_known(summary):  # the hole's rows did not settle the answer, or a quick solve past the peak its rows are measured for
         answer["not_known"] = True
+    if bend_not_known(summary):  # a bending coupon's mesh did not settle the answer (ADR-0030 amendment 16)
+        answer["not_known"] = True
+    if plate_not_known(summary):  # a plate's mesh did not settle the answer, or it grows at a corner of the supports (amendment 17)
+        answer["not_known"] = True
     return answer
 
 
@@ -565,15 +592,22 @@ def hole_summary(study: dict[str, Any]) -> dict[str, Any] | None:
     (`on`: the answer's factor, or with no criterion the peak stress at the hole, amendment 14), whether that settled, the estimated
     error left (a fraction, or None where the series did not move one way with shrinking steps), the rows the answer is on, the rows
     the study began on (the second solver's mesh), the series the estimate is made on, how many meshes were solved, and whether the
-    last series is the finest the element limit allows. None where the study did not apply."""
+    last series is the finest the element limit allows, and the ring (amendment 15): as built and as used, and the last check of it, its
+    wider ring, how far the answer moved there (a fraction, signed; None where the ring reached the plate's side or the wider ring would
+    pass the element limit) and whether it held. None where the study did not apply."""
     if not study.get("applies"):
         return None
     found = study.get("estimate") or {}
     first = study["solves"][0]
-    return {"on": study.get("on", "factor"), "settled": bool(study["settled"]), "left": found.get("left"), "mark": study["mark"], "rows": study["rows"],
-            "first": {key: first[key] for key in ("nodes", "rings", "elements")}, "meshes": len(study["solves"]),
-            "at_the_limit": bool(study["at_the_limit"]), "most": study["most"],
-            "series": [{key: entry[key] for key in ("nodes", "rings", "elements", "factor")} for entry in study["series"]]}
+    summary = {"on": study.get("on", "factor"), "settled": bool(study["settled"]), "left": found.get("left"), "mark": study["mark"], "rows": study["rows"],
+               "first": {key: first[key] for key in ("nodes", "rings", "elements")}, "meshes": len(study["solves"]),
+               "at_the_limit": bool(study["at_the_limit"]), "most": study["most"],
+               "series": [{key: entry[key] for key in ("nodes", "rings", "elements", "factor")} for entry in study["series"]]}
+    if study.get("ring"):  # a study written before amendment 15 has none
+        last = (study.get("ring_checks") or [{}])[-1]
+        summary["ring"] = {**study["ring"], "checked": last.get("wider"), "moved": last.get("move"), "held": last.get("held"),
+                           "checks": len(study.get("ring_checks") or [])}
+    return summary
 
 
 def hole_not_known(summary: dict[str, Any]) -> bool:
@@ -590,8 +624,87 @@ def hole_not_known(summary: dict[str, Any]) -> bool:
             return False
         factors = [entry["factor"] for entry in study["series"]]
         falling = len(factors) > 1 and all(b < a for a, b in zip(factors, factors[1:]))
+        ring = study.get("ring") or {}
+        if ring.get("held") is not None and not ring["held"]:  # the rows settled but a wider ring moved the answer (amendment 15)
+            falling = falling and (ring.get("moved") or 0.0) < 0.0
+        elif ring.get("checks") and ring.get("held") is None:  # the wider ring would pass the element limit: unchecked either way
+            falling = False
         return not (fails and falling)
     return not fails and bool((summary.get("hole_peak") or {}).get("beyond"))
+
+
+def bend_summary(study: dict[str, Any], units: str) -> dict[str, Any] | None:
+    """The study of a bending coupon's mesh (`bend_study.settle`, ADR-0030 amendment 16) as the fields carry it, in the result's units: what
+    it settled (`on`: the answer's factor, or with no criterion the largest sigma_1 on the nose's line; `bend`: the deflection under the
+    nose, or under a set travel the force the noses carry), whether both settled, the larger estimated error left (a fraction, or None
+    where a series neither moved one way with shrinking steps nor closed by turns), the mesh the answer is on and the one the study began on (the second
+    solver's), each with its element size, columns, rows per span, partition lines and elements, how many meshes were solved, whether the
+    last series is the finest the element limit allows, and the series the estimates are made on. None where the study did not apply."""
+    if not study.get("applies"):
+        return None
+    length = lambda v: float(f"{float(from_si(v, 'length', units)):.9g}")  # noqa: E731  (a size or line as the form would type it)
+    partitions = [length(v) for v in study.get("partitions", [])]
+
+    def mesh(m: dict[str, Any]) -> dict[str, Any]:
+        return {"size": length(m["size"]), "nx": int(m["nx"]), "y_seeds": [int(n) for n in m["y_seeds"]], "partitions": partitions,
+                "elements": int(m["elements"])}
+
+    return {"on": study["on"], "bend": study["bend"], "settled": bool(study["settled"]), "left": study.get("left"), "mark": study["mark"],
+            "mesh": mesh(study["mesh"]), "first": mesh(study["first"]), "meshes": len(study["solves"]), "at_the_limit": bool(study["at_the_limit"]),
+            "most": study["most"], "series": [{"size": length(e["size"]), "elements": int(e["elements"]), "factor": float(e["factor"]),
+                                               "bend_value": float(e["bend_value"])} for e in study["series"]]}
+
+
+def bend_not_known(summary: dict[str, Any]) -> bool:
+    """Whether a bending coupon's answer is not known from its mesh (ADR-0030 amendment 16): its run's study of the mesh did not settle,
+    except where a ply fails at the applied loading and every step of the series lowered the factor, since a finer mesh fails it all the
+    same. False without such a study."""
+    study = summary.get("bend_study")
+    if study is None or study["settled"]:
+        return False
+    fails = bool((summary.get("verdict") or {}).get("fails"))
+    factors = [entry["factor"] for entry in study["series"]]
+    falling = len(factors) > 1 and all(b < a for a, b in zip(factors, factors[1:]))
+    return not (fails and falling)
+
+
+def plate_summary(study: dict[str, Any], units: str) -> dict[str, Any] | None:
+    """The study of a plate's mesh (`plate_study.settle`, ADR-0030 amendment 17) as the fields carry it, in the result's units: what it
+    settled (`on`: the answer's factor, or with no criterion the largest sigma_1 over the plate), whether the answer and the largest
+    deflection both settled, whether the answer grows at a corner of the supports (`corner`) and where it was read on the last mesh, the
+    larger estimated error left (a fraction, or None), each quantity's own error left, the mesh the answer is on and the one the study
+    began on (the second solver's), each with its element size, columns, rows and elements, how many meshes were solved, whether the last
+    series is the finest the element limit allows, and the series the estimates are made on. None where the study did not apply."""
+    if not study.get("applies"):
+        return None
+    length = lambda v: float(f"{float(from_si(v, 'length', units)):.9g}")  # noqa: E731  (a size as the form would type it)
+
+    def mesh(m: dict[str, Any]) -> dict[str, Any]:
+        return {"size": length(m["size"]), "nx": int(m["nx"]), "ny": int(m["ny"]), "elements": int(m["elements"])}
+
+    found = study.get("estimate") or {}
+    each = {name: None if found.get(name) is None else found[name].get("left") for name in ("answer", "deflection")}
+    return {"on": study["on"], "settled": bool(study["settled"]), "corner": bool(study.get("corner")), "where": study.get("where"),
+            "left": study.get("left"), "left_each": each, "mark": study["mark"], "mesh": mesh(study["mesh"]), "first": mesh(study["first"]),
+            "meshes": len(study["solves"]), "at_the_limit": bool(study["at_the_limit"]), "most": study["most"],
+            "series": [{"size": length(e["size"]), "elements": int(e["elements"]), "factor": float(e["factor"]),
+                        "deflection": float(e["deflection"])} for e in study["series"]]}
+
+
+def plate_not_known(summary: dict[str, Any]) -> bool:
+    """Whether a plate's answer is not known (ADR-0030 amendment 17): its run's study of the mesh did not settle it. Where it grows at a
+    corner of the supports (`corner`) it is not known from this model, failing or not, since the model's stress there has no finite
+    value (ADR-0108 amendment 8). Elsewhere, as a bending coupon's (`bend_not_known`): except where a ply fails at the applied loading
+    and every step of the series lowered the factor, since a finer mesh fails it all the same. False without such a study."""
+    study = summary.get("plate_study")
+    if study is None or study["settled"]:
+        return False
+    if study.get("corner"):
+        return True
+    fails = bool((summary.get("verdict") or {}).get("fails"))
+    factors = [entry["factor"] for entry in study["series"]]
+    falling = len(factors) > 1 and all(b < a for a, b in zip(factors, factors[1:]))
+    return not (fails and falling)
 
 
 def hole_edge_stress(solution: Solution, edges: EdgeStates) -> dict[str, Any] | None:
@@ -605,7 +718,12 @@ def hole_edge_stress(solution: Solution, edges: EdgeStates) -> dict[str, Any] | 
     mesh = solution.mesh
     low, high = mesh.xy.min(axis=0), mesh.xy.max(axis=0)
     tolerance = 1e-6 * float(np.max(high - low))
-    points = np.flatnonzero(np.all((edges.xy > low + tolerance) & (edges.xy < high - tolerance), axis=1))
+    inside = np.all((edges.xy > low + tolerance) & (edges.xy < high - tolerance), axis=1)
+    free = np.ones(edges.count, dtype=bool)
+    for flags in (edges.on_held, edges.on_nose):  # a plate's held edge (ADR-0108 amendment 7) and a loading nose's line (ADR-0085
+        if flags is not None:  # amendment 4) are no free edge
+            free &= ~flags
+    points = np.flatnonzero(inside & free)
     if not points.size:
         return None
     section = np.asarray(mesh.element_section)[edges.element[points]]
@@ -763,7 +881,35 @@ def flexure_readings(deck: Deck, solution: Solution, stress_12: np.ndarray, angl
     shear = _shear_spans(solution, centroids, x, supports, noses, angles, length, stress)
     if shear is not None:
         out["shear"] = shear
+    line = nose_line_extremes(line_states(deck, solution, nose_sets(deck, solution)), angles, length, stress)
+    if line is not None:
+        out["nose_line"] = line
     return out
+
+
+def nose_line_extremes(line: EdgeStates, angles: np.ndarray, length: Any, stress: Any) -> dict[str, Any] | None:
+    """The largest ply stresses on a bending coupon's loading nose line, across its whole width and through every ply and face, each ply in
+    its own fibre axes (ADR-0085 amendment 4): sigma_1 and sigma_2 at their largest tension and compression apart and tau_12 at its largest
+    magnitude, each with its ply, face and point (the middle of an element side on the line, read from the side of it that gives the
+    value). Where the moment peaks in a kink these are the values the centroids beside the line read half an element short; the strength
+    check reads the same points. None when no point is read on the line."""
+    if not line.count:
+        return None
+    values = np.stack(line.stress_12)  # (points, plies, 2 faces, 3), Pa
+
+    def entry(component: np.ndarray, pick: str) -> dict[str, Any] | None:
+        flat = int(np.argmax(component) if pick == "tension" else np.argmin(component) if pick == "compression" else np.argmax(np.abs(component)))
+        value = float(component.reshape(-1)[flat])
+        tiny = 1e-9 * float(np.max(np.abs(component)))
+        if (pick == "tension" and value <= tiny) or (pick == "compression" and value >= -tiny) or (pick == "largest" and abs(value) <= tiny):
+            return None
+        p, k, f = (int(v) for v in np.unravel_index(flat, component.shape))
+        return {"value": float(stress(value)), "ply": k + 1, "angle": float(angles[k]), "face": FACES[f],
+                "xy": [float(length(v)) for v in line.xy[p]], "element": int(line.element[p])}
+
+    picks = {"S11": ("tension", "compression"), "S22": ("tension", "compression"), "S12": ("largest",)}
+    return {"points": int(line.count),
+            **{name: {pick: entry(values[..., i], pick) for pick in picks[name]} for i, name in enumerate(STRESS_NAMES)}}
 
 
 def _shear_spans(solution: ShellSolution, centroids: np.ndarray, x: float, supports: list[float], noses: list[float], angles: np.ndarray,
@@ -795,10 +941,12 @@ def _shear_spans(solution: ShellSolution, centroids: np.ndarray, x: float, suppo
 
 
 def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, ...] | None = None, quality: QualityField | None = None,
-               coupon: dict[str, Any] | None = None, method: MethodInputs | None = None) -> dict[str, Any]:
+               coupon: dict[str, Any] | None = None, method: MethodInputs | None = None, hole: float | None = None) -> dict[str, Any]:
     """The solved deck as the viewer reads it. `criteria` names the first-ply-failure criteria to report (default: every one the deck
     allows); `coupon` is the identity the preview carries, passed through; `method`, from `test_quantities.method_inputs(spec)`, adds the
-    test-method quantities as `summary["test_method"]` (ADR-0072) for a coupon that names a standard or states a strain measurement."""
+    test-method quantities as `summary["test_method"]` (ADR-0072) for a coupon that names a standard or states a strain measurement.
+    `hole` is an open-hole coupon's hole diameter (`spec.geometry.hole_diameter`, in SI), so the peak stress at the hole is read whether
+    or not the coupon names a standard: `method` carries the diameter only where it does, and a coupon typed with no standard had none."""
     mesh = solution.mesh
     shell = isinstance(solution, ShellSolution)
     n, ne = mesh.node_count, mesh.element_count
@@ -941,8 +1089,8 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
     centre = gauge_element(deck, solution) if reading is not None else None
     summary["gauge_centre"] = None if centre is None or centre.centre_in_hole else {
         "element": int(centre.index), "label": centre.name, "xy": [float(length(v)) for v in centre.xy], "basis": centre.basis}
-    def read_at(found: FailureField, e: int) -> dict[str, Any]:  # where the first ply to fail is read: the centroid, or a free edge's point
-        if found.point is None:
+    def read_at(found: FailureField, e: int) -> dict[str, Any]:  # where the first ply to fail is read: the centroid, a free edge's point,
+        if found.point is None:                                      # or a point on a loading nose's line (amendment 4)
             return {"xy": length(centroids[e]).tolist(), "edge_point": None}
         return {"xy": length(found.edges.xy[found.point]).tolist(), "edge_point": int(found.point)}
 
@@ -976,7 +1124,7 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
         # an open-hole coupon: its laminate's peak beside the hole, and whether the default hole mesh is measured for one so sharp
         peak = hole_peak(mesh.sections[0].plies)
         summary["hole_peak"] = {"peak": round(peak, 4), "measured_to": HOLE_PEAK_MEASURED, "beyond": bool(peak > HOLE_PEAK_MEASURED)}
-    if method is not None and method.hole_diameter:  # the peak stress at the hole, read at its edge (ADR-0030 amendment 14)
+    if hole or (method is not None and method.hole_diameter):  # the peak stress at the hole, read at its edge (ADR-0030 amendment 14)
         edge = hole_edge_stress(solution, edges)
         summary["hole_edge"] = None if edge is None else {
             "value": float(stress(edge["value"])), "element": edge["element"], "label": element_name(mesh.element_keys[edge["element"]]),

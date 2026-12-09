@@ -158,6 +158,19 @@ def test_the_reader_is_told_a_plys_load_is_its_fibre_stress_by_size_and_a_thresh
     assert "a ply's tension or compression with no direction named is both S11 and S22, sense 'largest' for tension" in QUESTION_SYSTEM
 
 
+
+def test_the_reader_is_told_a_stress_along_the_laminates_x_axis_in_plies_named_by_angle_is_an_extreme_of_sx_over_them():
+    """ADR-0066 amendment 4, the real-model check of 2026-12-08: "the stress along the laminate x axis in the 45 degree plies" was read
+    as no question of the results, and the proposals reader said it could not be set. The instructions now say that a stress along the
+    laminate's x or y axis is SX or SY, never the fibres', and that a quantity in plies named with no element or place is an extreme over
+    them; that reading is kept."""
+    assert "a stress named along the laminate's x or y axis, in x or in y, or in the laminate axes" in QUESTION_SYSTEM
+    assert "the laminate's axes and never the fibres' S11, S22 or S12" in QUESTION_SYSTEM
+    assert "a quantity in some plies with no element or place named (the stress along x in the 45 degree plies)" in QUESTION_SYSTEM
+    asked = kept("the stress along the laminate x axis in the 45 degree plies", answer(quantities=("SX",), plies=(1, 8), sense="magnitude"))
+    assert asked.request is not None and asked.dropped == []
+    assert asked.request["kind"] == "extreme" and asked.request["quantities"] == ["SX"] and asked.request["plies"] == [1, 8]
+
 def test_the_endpoint_returns_a_question_of_failure(monkeypatch):
     stub = StubClient(json.dumps(answer(kind="failure", quantities=(), sense=None)))
     monkeypatch.setattr(app.state, "assistant", ClaudeAssistant("claude-opus-5-5", client=stub), raising=False)

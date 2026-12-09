@@ -35,6 +35,16 @@ How it is built (`solve_part`):
   theta turns from it about the normal out of side A (right hand). A wall where the direction comes within `ZERO_LEANS_DEGREES` of an
   element's normal is refused by name. Elements of one region whose normals agree within half of `ANGLE_STEP_DEG` share an orientation
   (`wing_model.fibre_axes`), as the wing's curved skins do, so a fibre lies within a degree of where the rule puts it.
+- Pieces (ADR-0187). A setup may name a piece of an edge or a hole, the part of it inside a box, and hold or load only that piece, as
+  an Abaqus partition with its set or an Ansys named selection does. Where each box's faces cross its edge's or hole's curves (found
+  along each curve and closed in on by halving), a point is put and the surfaces are cut with the points in the same fragment as the
+  seams, so the mesh has a node there and the piece's own element edges begin and end on the box. A piece's curves are the cut model's
+  curves along its edge or hole whose ends and middle lie in its box; together they must be the length of the edge or hole the box
+  holds, as the file's own curve gives it, within 1 %, and a box that holds none of it is refused by name.
+- Local refinement (ADR-0188). A setup's `refine` makes the mesh finer along an edge, a hole or a piece, as an Abaqus local seed or an
+  Ansys edge sizing does: a Gmsh size field gives the elements `size_mm` within `REFINE_BAND` of their size of the curves, growing
+  back to the solve's size over `REFINE_GROWTH` of the solve's elements, the finest of every field where two meet. The count a mesh
+  is taken at (`COUNT_WITHIN`) is the area's at the solve's size and the bands' at theirs (`_refined_count`).
 - Supports hold an edge's nodes: clamped, all six freedoms; pinned, the three translations; simply supported, the displacement out of
   the wall's plane and along the edge, and the turning about the wall's in-plane normal to the edge, so that every point through the
   laminate's thickness keeps its place along the edge while the edge turns about its own line and slides across it in the wall's plane
@@ -53,11 +63,17 @@ How it is built (`solve_part`):
   as each of the element's eight nodes' shape function there times the force (`place_on_wall`): the forces add up to the force, and
   their moment about any point is the force's at its point, since the element maps its nodes' places the same way. A point of the wall
   lies on the element's mid-surface within half the wall's laminate thickness and `POINT_REACH` of the element size (a curved wall's
-  straight-edged elements stand off the surface drawn); a point farther from every element of its wall is refused. A pressure goes on as the consistent nodal forces of a uniform
-  pressure on each element's mid-surface, pushing toward side B when it pushes on side A. Every load is written to CalculiX as these
+  straight-edged elements stand off the surface drawn); a point farther from every element of its wall is refused. A pressure goes on
+  as the consistent nodal forces of the pressure on each element's mid-surface, pushing toward side B when it pushes on side A: uniform,
+  or a sine, its value at the middle of the walls it presses falling as a double half-sine to nothing on their sides,
+  p = p0 sin(pi s) sin(pi t), with s and t the place's share of the walls' extent along the first wall's length (the map's `along`) and
+  across it in their plane (`sine_shape`). A sine goes on flat walls that lie in one plane, as a plate's load does (ADR-0169 amendment 9).
+  The nodal forces are integrated at each element's three by three Gauss points with the pressure there, so the sine is resolved within
+  each element. Every load is written to CalculiX as these
   nodal forces (`*CLOAD`), so the load solved is the load the answer states: CalculiX's own shell pressure (`*DLOAD` P) put 422.40 N
   on the example wing whose lower skin's 0.5 kPa makes 422.75 N over its mid-surface, and the answer balanced neither (ADR-0169).
-- The ply's out-of-plane constants follow the rule the wing uses (ADR-0090): E3 = E2, G13 = G12, G23 = E2 / 3, nu13 = nu23 = 0.
+- The ply's out-of-plane constants follow the rule the wing uses (ADR-0090): E3 = E2, G13 = G12, G23 = E2 / 3, nu13 = nu23 = 0; a
+  material of the setup's own that states G13 or G23 is solved with its own (`out_of_plane`, ADR-0168 amendment 3).
 - A sheet loaded in its plane (`membrane_axis`, ADR-0169 amendment 5) is solved as laminate theory takes it. The model says when it is
   one, never a name: every element lies in one plane across an axis of the drawing, every load is a force in that plane, and every
   region's plies read the same from either side. The one brick through the laminate that CalculiX makes of a composite shell lets plies
@@ -102,6 +118,8 @@ What is read back:
 
 - Probes. A setup's probes are points of walls, placed as a point force is; each one's displacement is its element's nodal
   displacements times the shape functions there, and the answer states where it was read and how far the stated point lies from it.
+  Each also reads the laminate through its thickness there (`probe_reading`, ADR-0198): every ply's stress on both faces, its strength
+  ratio, the lowest, and the force and moment resultants, on either shell.
 
 Units: the map, the setup and the result are in millimetres, newtons, kilopascals and degrees; the model is built in SI (metres,
 pascals, ADR-0002) and the deck written in millimetres, newtons and megapascals. A refusal (`PartSolveRefused`) is a plain sentence that
@@ -124,11 +142,13 @@ import numpy as np
 
 from anisotropy_engine.failure import scaled_strength_ratios
 from anisotropy_engine.lamina import Lamina
+from anisotropy_engine.rotation import stress_transformation
 
 from .calculix import TWIN_MEMORY_FIT, CalculixError, parse_dat, run_calculix
 from .part_map import SCHEMA as MAP_SCHEMA
 from .part_map import TOUCH_MM
-from .part_setup import PartSetupRefused, check_part_setup
+from .part_setup import FREEDOMS, HOLDS, PartSetupRefused, check_part_setup, held_freedoms
+from .part_mesh_quality import mesh_quality
 from .plate_step import HEADER, NOT_READ, PlateStepRefused, _plain, _refuse_numbers
 from .wing_model import (
     ANGLE_STEP_DEG,
@@ -176,13 +196,15 @@ POINT_REACH = 0.1  # a point stated on a wall may lie this share of the element 
 # a curved wall's straight-edged element stands up to h^2 / 8R off the surface drawn, under a tenth of h where the radius R is 1.25 h or more
 PROBLEMS_SAID = 3  # a setup that is not ready is refused naming this many of its problems, and how many more the check lists
 SIMPLY_SUPPORTED = "simply supported"
-HOLDS = ("clamped", "pinned", SIMPLY_SUPPORTED)  # what a support holds (see the module)
 AXIS_ALIGNED = 1e-9  # a held direction lies along an axis of the part when its other two components are this small
 SPAN_RANK = 1e-6  # held directions span a dimension when its singular value is this share of the largest
 # Above this ratio of a wall's laminate thickness to the length of an edge held in its own axes, the edge's sinking through the thickness
 # (see the module) is past about 1 % of the deflection: 1.1 % at a tenth on the plate measured
 THICK_FOR_OWN_AXES = 0.1
 AXES_CHECK = "edges held in their own axes"
+DISTRIBUTIONS = ("uniform", "sine")  # how a pressure varies over its walls (see the module)
+SAME_PLANE = 1e-6  # a sine pressure's walls lie in one plane: their normals within this sine of each other
+SAME_PLANE_MM = 1e-3  # and their middles within this of the first wall's plane
 SIDES = ("side_a", "side_b")
 SOLVER_TIMEOUT_S = 600.0
 MESHINGS = ((8, 3, 0), (8, 1, 0), (6, 1, 0), (6, 1, 1))  # Gmsh's Mesh.Algorithm, RecombinationAlgorithm, SubdivisionAlgorithm (`_generate`)
@@ -269,6 +291,14 @@ class Ply:
     lamina: Lamina
     angle_deg: float
     thickness_m: float
+    shear_moduli: tuple[float | None, float | None] = (None, None)  # G13 and G23, Pa, as the setup's own material states them
+
+
+def out_of_plane(ply: Ply) -> tuple[float, float]:
+    """A ply's transverse shear moduli G13 and G23, Pa: each as the setup's own material states it (ADR-0168 amendment 3), and
+    otherwise by the rule the wing uses (ADR-0090), G13 = G12 and G23 = E2 / 3."""
+    G13, G23 = ply.shear_moduli
+    return (ply.lamina.G12 if G13 is None else G13, ply.lamina.E2 / 3 if G23 is None else G23)
 
 
 @dataclass(frozen=True)
@@ -284,10 +314,35 @@ class Region:
 
 
 @dataclass(frozen=True)
+class Piece:
+    """A named piece of an edge or a hole (ADR-0187): the part of it inside a box (mm), or the whole of it."""
+
+    id: str
+    wall: str
+    edge: str | None
+    hole: str | None
+    low_mm: tuple[float, float, float] | None
+    high_mm: tuple[float, float, float] | None
+
+
+@dataclass(frozen=True)
+class Refine:
+    """Where the mesh is made finer (ADR-0188): along an edge or a hole of a wall, or a piece, at `size_mm`."""
+
+    id: str
+    wall: str
+    edge: str | None
+    hole: str | None
+    piece: str | None
+    size_mm: float
+
+
+@dataclass(frozen=True)
 class Support:
     id: str
-    on: tuple[tuple[str, str], ...]  # (wall, edge)
+    on: tuple[tuple[str, str], ...]  # (wall, edge), or (wall, piece) for a piece
     holds: str
+    freedoms: tuple[int, ...] = (0, 1, 2, 3, 4, 5)  # the freedoms held, 0 to 2 the translations, 3 to 5 the turns (ADR-0193)
 
 
 @dataclass(frozen=True)
@@ -298,6 +353,8 @@ class Load:
     force_N: np.ndarray | None = None
     pressure_Pa: float | None = None
     pushes_on: str | None = None
+    distribution: str = "uniform"  # a pressure's: "uniform", or "sine" (see the module)
+    axes: np.ndarray | None = None  # a sine pressure's two directions in its walls' plane: the first wall's length and across it
     at_m: np.ndarray | None = None  # a point force's point
 
 
@@ -316,6 +373,9 @@ class Setup:
     loads: tuple[Load, ...]
     criterion: str  # the engine's name: "max_stress", ...
     probes: tuple[Probe, ...] = ()
+    pieces: tuple[Piece, ...] = ()
+    refine: tuple[Refine, ...] = ()
+    refine: tuple[Refine, ...] = ()
 
 
 @dataclass
@@ -335,6 +395,8 @@ class PartModel:
     holes: list[dict] = field(default_factory=list)  # each map hole as meshed: its wall, id, shape, span, elements round it and nodes on it
     round_a_hole: int = 64  # the elements round a round hole the mesh was made with (`ring_edge`; ROUND_A_HOLE unless a study refined it)
     layered: bool = False  # whether the elements next to its holes lie in layers along them (`RING_LAYERS`)
+    pieces: tuple[Piece, ...] = ()  # the pieces the surfaces were cut for
+    refine: tuple[Refine, ...] = ()  # where the mesh was made finer
     laid_across: dict[str, int] = field(default_factory=dict)  # each narrow wall laid in rows across its narrowest span: its rows (`_lay_across`)
 
 
@@ -486,6 +548,11 @@ def _same_mesh(model: PartModel, setup: Setup) -> None:
     named |= {pair for load in setup.loads if load.kind == "edge force" for pair in load.on}
     if not named <= set(model.edge_lines):
         raise ValueError("The mesh was made for supports and loads on other edges")
+    cut = {piece.id: piece for piece in model.pieces}
+    if any(cut.get(piece.id) != piece for piece in setup.pieces if (piece.wall, piece.id) in named):
+        raise ValueError("The mesh was made for other pieces")
+    if model.refine != setup.refine:
+        raise ValueError("The mesh was made finer in other places")
 
 
 def expected_elements(part_map: dict, element_size_mm: float, round_a_hole: int = ROUND_A_HOLE) -> int:
@@ -503,7 +570,8 @@ def ring_edge(hole: dict, round_a_hole: int = ROUND_A_HOLE) -> float:
     return math.pi * across / round_a_hole
 
 
-def ring_elements(part_map: dict, element_size_mm: float, round_a_hole: int = ROUND_A_HOLE) -> float:
+def ring_elements(part_map: dict, element_size_mm: float, round_a_hole: int = ROUND_A_HOLE,
+                  finer: dict[tuple[str, str], float] | None = None) -> float:
     """About how many more elements the map's holes take than their area at the solve's size: round each hole, elements of its own
     size (`ring_edge`) growing by `RING_GROWTH` of their distance from it, h = e + g s, out to the solve's size h0. A band of length
     P + 2 pi s at distance s holds 1/h^2 elements per unit area where the rest holds 1/h0^2, so the hole of perimeter P adds
@@ -511,11 +579,12 @@ def ring_elements(part_map: dict, element_size_mm: float, round_a_hole: int = RO
         integral from 0 to (h0 - e)/g of (P + 2 pi s)(1/h^2 - 1/h0^2) ds
           = [(P - 2 pi e/g)(1/e - 1/h0) + (2 pi/g) ln(h0/e)]/g - [P r + pi r^2]/h0^2, r = (h0 - e)/g,
 
-    a round hole's perimeter its own, another shape's the rectangle's round it."""
-    h0, g, extra = float(element_size_mm), RING_GROWTH, 0.0
+    a round hole's perimeter its own, another shape's the rectangle's round it. A hole a setup makes finer (`finer`, `hole_refined`) is
+    ringed at that size where it is the smaller."""
+    h0, g, extra, finer = float(element_size_mm), RING_GROWTH, 0.0, finer or {}
     for wall in part_map["walls"]:
         for hole in wall.get("holes") or []:
-            e = ring_edge(hole, round_a_hole)
+            e = min(ring_edge(hole, round_a_hole), finer.get((wall["id"], hole["id"]), math.inf))
             if e >= h0:
                 continue
             perimeter = math.pi * float(hole["diameter_mm"]) if hole.get("is") == "round" else 2.0 * sum(float(v) for v in hole["size_mm"])
@@ -666,12 +735,13 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
     (`setup_ready`) pass the setup first, so a fault here is one only the solve meets."""
     from anisotropy_engine.library import find_dataset, library_material
 
-    from anisotropy_fea.part_setup import MATERIAL_ID, PartSetupRefused, own_material, read_material
+    from anisotropy_fea.part_setup import MATERIAL_ID, PartSetupRefused, own_material, read_material, read_piece, read_refine
 
     walls = surface_walls(part_map)
     if not isinstance(setup, dict) or setup.get("schema") != SETUP_SCHEMA:
         raise PartSolveRefused(f"The setup is not a part setup ({SETUP_SCHEMA})")
     own: dict[str, Lamina] = {}
+    shear: dict[str, tuple[float | None, float | None]] = {}
     for k, stated in enumerate(setup.get("materials") or [], start=1):
         try:
             material = read_material(stated, k)
@@ -681,6 +751,7 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
         if isinstance(made, str):
             raise PartSolveRefused(f"Material {material.id} ({material.name}) cannot be a ply: {made}")
         own[material.id] = made.lamina
+        shear[material.id] = tuple(None if value is None else value * MPA for value in (material.G13_MPa, material.G23_MPa))
 
     regions, owner = [], {}
     for k, region in enumerate(_listed(setup, "regions")):
@@ -712,7 +783,7 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
                 thickness = _number(ply.get("thickness_mm"), f"{where}'s thickness")
                 if thickness <= 0:
                     raise PartSolveRefused(f"{where}'s thickness must be more than zero")
-                plies.append(Ply(material, own[material], angle, thickness * MM))
+                plies.append(Ply(material, own[material], angle, thickness * MM, shear[material]))
                 continue
             try:
                 record = find_dataset(material, dataset)
@@ -740,7 +811,49 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
     if bare:
         raise PartSolveRefused(f"{_and(bare)} {'has' if len(bare) == 1 else 'have'} no layup: put {'it' if len(bare) == 1 else 'them'} in a region")
 
+    pieces: dict[str, Piece] = {}
+    for k, stated in enumerate(setup.get("pieces") or [], start=1):
+        try:
+            read = read_piece(stated, k)
+        except PartSetupRefused as refused:
+            raise PartSolveRefused(str(refused)) from None
+        if read.id in pieces:
+            raise PartSolveRefused(f"Two pieces are called {read.id}")
+        if read.wall not in walls:
+            raise PartSolveRefused(f"Piece {read.id} is on wall {read.wall}, which the part map does not have as a surface")
+        if read.edge is not None and read.edge not in {e["id"] for e in walls[read.wall]["edges"]}:
+            raise PartSolveRefused(f"Piece {read.id} is cut from edge {read.edge} of wall {read.wall}, which has no such edge")
+        if read.hole is not None and read.hole not in {h["id"] for h in walls[read.wall].get("holes") or []}:
+            raise PartSolveRefused(f"Piece {read.id} is cut from hole {read.hole} of wall {read.wall}, which has no such hole")
+        low, high = read.within_mm if read.within_mm is not None else (None, None)
+        pieces[read.id] = Piece(read.id, read.wall, read.edge, read.hole, low, high)
+
+    refine = []
+    for k, stated in enumerate(setup.get("refine") or [], start=1):
+        try:
+            read = read_refine(stated, k)
+        except PartSetupRefused as refused:
+            raise PartSolveRefused(str(refused)) from None
+        if read.piece is not None:
+            if read.piece not in pieces:
+                raise PartSolveRefused(f"{read.id} names piece {read.piece}, which the setup's pieces do not state")
+            wall = pieces[read.piece].wall
+        else:
+            wall = read.wall
+            if wall not in walls:
+                raise PartSolveRefused(f"{read.id} is on wall {wall}, which the part map does not have as a surface")
+            if read.edge is not None and read.edge not in {e["id"] for e in walls[wall]["edges"]}:
+                raise PartSolveRefused(f"{read.id} names edge {read.edge} of wall {wall}, which has no such edge")
+            if read.hole is not None and read.hole not in {h["id"] for h in walls[wall].get("holes") or []}:
+                raise PartSolveRefused(f"{read.id} names hole {read.hole} of wall {wall}, which has no such hole")
+        refine.append(Refine(read.id, wall, read.edge, read.hole, read.piece, read.size_mm))
+
     def edge(item, where: str) -> tuple[str, str]:
+        if isinstance(item, dict) and set(item) == {"piece"}:
+            piece = pieces.get(item["piece"]) if isinstance(item["piece"], str) else None
+            if piece is None:
+                raise PartSolveRefused(f"{where} names piece {item['piece']}, which the setup's pieces do not state")
+            return piece.wall, piece.id
         if not isinstance(item, dict) or set(item) != {"wall", "edge"}:
             raise PartSolveRefused(f"{where} names an edge as {{\"wall\": ..., \"edge\": ...}}")
         wall, ident = item["wall"], item["edge"]
@@ -757,15 +870,17 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
             raise PartSolveRefused(f"Two supports are called {ident}")
         seen.add(ident)
         holds = support.get("holds")
-        if holds not in HOLDS:
-            raise PartSolveRefused(f"Support {ident} holds its edges clamped, pinned or simply supported, not {holds!r}")
+        freedoms = held_freedoms(support)
+        if holds not in HOLDS or (holds != SIMPLY_SUPPORTED and not freedoms):
+            raise PartSolveRefused(f"Support {ident} holds its edges clamped, pinned, simply supported, held in chosen freedoms or as a "
+                                   f"symmetry plane, not {holds!r}")
         on = support.get("on")
         if not isinstance(on, list) or not on:
             raise PartSolveRefused(f"Support {ident} names no edge")
         pairs = tuple(edge(item, f"Support {ident}") for item in on)
         if len(set(pairs)) != len(pairs):
             raise PartSolveRefused(f"Support {ident} names an edge twice")
-        supports.append(Support(ident, pairs, holds))
+        supports.append(Support(ident, pairs, holds, freedoms))
     if not supports:
         raise PartSolveRefused("The setup holds the part nowhere: a solve needs at least one support")
 
@@ -809,7 +924,12 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
                 raise PartSolveRefused(f"Load {ident}'s pressure must be more than zero; pushes_on says which side it pushes")
             if load.get("pushes_on") not in SIDES:
                 raise PartSolveRefused(f"Load {ident} pushes on side_a or side_b")
-            loads.append(Load(ident, kind, tuple(on), pressure_Pa=pressure * KPA, pushes_on=load["pushes_on"]))
+            distribution = load.get("distribution", "uniform")
+            if distribution not in DISTRIBUTIONS:
+                raise PartSolveRefused(f"Load {ident}'s pressure is uniform or a sine, not {distribution!r}")
+            axes = _sine_axes(ident, [walls[w] for w in on]) if distribution == "sine" else None
+            loads.append(Load(ident, kind, tuple(on), pressure_Pa=pressure * KPA, pushes_on=load["pushes_on"], distribution=distribution,
+                              axes=axes))
         else:
             raise PartSolveRefused(f"Load {ident} is an edge force, a point force or a pressure, not {kind!r}")
     if not loads:
@@ -836,7 +956,7 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
             if criterion == "max_strain" and ply.lamina.strain_limits is None:
                 raise PartSolveRefused(f"Region {region.id}'s ply {n}: maximum strain needs each ply's strain limits, which the library "
                                        f"does not state for {ply.material}: choose max-stress or tsai-hill")
-    return Setup(tuple(regions), tuple(supports), tuple(loads), criterion, tuple(probes))
+    return Setup(tuple(regions), tuple(supports), tuple(loads), criterion, tuple(probes), tuple(pieces.values()), tuple(refine))
 
 
 def _point_m(value, what: str, unit: float = MM) -> np.ndarray:
@@ -986,29 +1106,55 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
     low, high = np.split(np.asarray(model.getBoundingBox(-1, -1), dtype=float), 2)
     near = max(TOUCH_MM, 1e-6 * float(np.linalg.norm(high - low)))  # a point this close to a face or a curve lies on it
 
-    # Cut every surface where another meets it, so that the mesh shares nodes along each seam.
+    # The pieces a support or a load names: where each box's faces cross its edge or hole, on the drawn model's curves (ADR-0187).
+    wanted = {pair for support in setup.supports for pair in support.on}
+    wanted |= {pair for load in setup.loads if load.kind == "edge force" for pair in load.on}
+    refined_pieces = {item.piece for item in setup.refine if item.piece is not None}
+    used_pieces = tuple(piece for piece in setup.pieces if (piece.wall, piece.id) in wanted or piece.id in refined_pieces)
+    piece_length, cuts = {}, []
+    model.setCurrent("part-as-drawn")
+    for piece in used_pieces:
+        base = _piece_base(walls, piece)
+        length = float(base["length_mm"])
+        if piece.low_mm is not None:
+            length = 0.0
+            for curve in base["curves"]:
+                spans, points = _inside_spans(model, curve, piece, near)
+                length += sum(_curve_length(model, curve, a, b) for a, b in spans)
+                cuts += [p for p in points if all(float(np.linalg.norm(p - q)) > near for q in cuts)]
+        if length <= near:
+            raise PartSolveRefused(f"Piece {piece.id}'s box holds none of {_base_words(piece)}: state a box round the part of it the piece is")
+        piece_length[piece.id] = length
+
+    # Cut every surface where another meets it, so that the mesh shares nodes along each seam, and at each piece's ends.
     model.setCurrent("part-solved")
-    if len(face_of) > 1:
-        occ.fragment([(2, tag) for tag in sorted(face_of)], [])
+    if len(face_of) > 1 or cuts:
+        occ.fragment([(2, tag) for tag in sorted(face_of)], [(0, occ.addPoint(*p)) for p in cuts])
         occ.synchronize()
     pieces = [tag for _, tag in model.getEntities(2)]
     curve_points = {}
     for _, curve in model.getEntities(1):
         lo, hi = model.getParametrizationBounds(1, curve)
         curve_points[curve] = np.asarray(model.getValue(1, curve, [lo[0], (lo[0] + hi[0]) / 2, hi[0]]), dtype=float).reshape(3, 3)
+    finer = hole_refined(setup)
     model.setCurrent("part-as-drawn")
-    rings = {curve: ring_edge(hole, round_a_hole) for wall in walls.values() for hole in wall.get("holes") or []
-             for curve in _hole_curves(model, hole, curve_points, near) if ring_edge(hole, round_a_hole) < element_size_mm}
+    rings = {}
+    for wall_id, wall in walls.items():
+        for hole in wall.get("holes") or []:
+            edge = min(ring_edge(hole, round_a_hole), finer.get((wall_id, hole["id"]), math.inf))
+            if edge < element_size_mm:
+                rings.update(dict.fromkeys(_hole_curves(model, hole, curve_points, near), edge))
+    places = _refined_curves(model, walls, setup, used_pieces, piece_length, near, curve_points)
     model.setCurrent("part-solved")
     laid, laid_extra = _lay_across(gmsh, _pieces_of(model, pieces, face_of, near), part_map, element_size_mm, across) if across else ({}, 0.0)
     try:
-        layered = _generate(gmsh, element_size_mm, rings, ring_elements(part_map, element_size_mm, round_a_hole) + laid_extra)
+        layered = _generate(gmsh, element_size_mm, rings, ring_elements(part_map, element_size_mm, round_a_hole, finer) + laid_extra, places)
     except PartSolveRefused:
         if not laid:
             raise
         model.mesh.removeConstraints([])  # the rows' counts, the only constraints set: the walls are meshed at the size alone
         laid = {}
-        layered = _generate(gmsh, element_size_mm, rings, ring_elements(part_map, element_size_mm, round_a_hole))
+        layered = _generate(gmsh, element_size_mm, rings, ring_elements(part_map, element_size_mm, round_a_hole, finer), places)
 
     node_tags, coords, _ = model.mesh.getNodes()
     index = {int(tag): k for k, tag in enumerate(node_tags)}
@@ -1057,17 +1203,18 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
         out_of_a = kernel if walls[wall]["side_a"]["along_normal"] else -kernel
         if float(normal[k] @ out_of_a) < 0:
             quads[k] = quads[k][::-1]
-    # Each loaded or supported edge: the curves of the cut model that lie along its own curves.
-    wanted = {pair for support in setup.supports for pair in support.on}
-    wanted |= {pair for load in setup.loads if load.kind == "edge force" for pair in load.on}
+    # Each loaded or supported edge or piece: the curves of the cut model that lie along its own curves (and in its box).
+    by_id = {piece.id: piece for piece in used_pieces}
     edge_curves = {}
     for wall, ident in sorted(wanted):
-        edge = next(e for e in walls[wall]["edges"] if e["id"] == ident)
-        found = [curve for curve, points in curve_points.items()
-                 if any(all(_distance(model, 1, original, p) <= near for p in points) for original in edge["curves"])]
+        piece = by_id.get(ident)
+        edge = _piece_base(walls, piece) if piece is not None else next(e for e in walls[wall]["edges"] if e["id"] == ident)
+        found = _along(model, curve_points, edge["curves"], piece, near)
         total = sum(float(np.linalg.norm(np.diff(nodes_mm[lines[c]], axis=1), axis=2).sum()) for c in found)
-        if not found or abs(total - float(edge["length_mm"])) > 0.01 * float(edge["length_mm"]):
-            raise PartSolveRefused(f"Edge {ident} of wall {wall} could not be followed through the mesh")
+        length = piece_length[ident] if piece is not None else float(edge["length_mm"])
+        if not found or abs(total - length) > 0.01 * length:
+            raise PartSolveRefused(f"{'Piece ' + ident if piece is not None else f'Edge {ident} of wall {wall}'} could not be followed "
+                                   "through the mesh")
         edge_curves[(wall, ident)] = found
     holes = _holes_meshed(model, walls, curve_points, lines, nodes_mm, near)
     model.setCurrent("part-solved")
@@ -1102,7 +1249,140 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
     groups, group_of = orientation_groups(normals, region_of, wall_of, setup.regions)
     return PartModel(mesh=mesh, wall_of=wall_of, region_of=region_of, group_of=group_of, groups=groups, normals=normals,
                      edge_lines=edge_lines, element_size_mm=float(element_size_mm), size_rule=size_rule,
-                     centre=mesh.nodes.mean(axis=0), holes=holes, round_a_hole=int(round_a_hole), layered=bool(layered), laid_across=laid)
+                     centre=mesh.nodes.mean(axis=0), holes=holes, round_a_hole=int(round_a_hole), layered=bool(layered),
+                     pieces=used_pieces, refine=setup.refine, laid_across=laid)
+
+
+REFINE_BAND = 2.0  # a refined curve's elements keep their size this many of them away from it
+REFINE_GROWTH = 3.0  # and grow back to the solve's size over this many of the solve's elements
+
+
+def _along(model, curve_points: dict, originals, piece: Piece | None, near: float) -> list[int]:
+    """The cut model's curves, each by its ends and middle (`curve_points`), that lie along the drawn curves `originals`, and in the
+    piece's box when there is one. The drawn model is current."""
+    return [curve for curve, points in curve_points.items()
+            if any(all(_distance(model, 1, original, p) <= near for p in points) for original in originals)
+            and (piece is None or piece.low_mm is None or _in_box(points, piece, 2 * near).all())]
+
+
+def _refined_curves(model, walls: dict, setup: Setup, pieces: tuple[Piece, ...], piece_length: dict, near: float,
+                    curve_points: dict) -> list[tuple[list[int], float, float]]:
+    """Each place the setup makes the mesh finer along an edge or a piece (ADR-0188) as the cut model's curves along it (`curve_points`,
+    each curve's ends and middle), its size and its length (mm); a whole hole made finer is a ring of that size instead
+    (`hole_refined`). The drawn model is current, and stays so."""
+    by_id = {piece.id: piece for piece in pieces}
+    places = []
+    for item in setup.refine:
+        piece = by_id.get(item.piece) if item.piece is not None else None
+        if piece is not None:
+            base, length = _piece_base(walls, piece), piece_length[piece.id]
+        elif item.edge is not None:
+            base = next(e for e in walls[item.wall]["edges"] if e["id"] == item.edge)
+            length = float(base["length_mm"])
+        else:
+            continue
+        found = _along(model, curve_points, base["curves"], piece, near)
+        if not found:
+            raise PartSolveRefused(f"{item.id}'s place could not be followed through the cut surfaces")
+        places.append((found, item.size_mm, length))
+    return places
+
+
+def hole_refined(setup: Setup) -> dict[tuple[str, str], float]:
+    """The size each whole hole a setup makes finer is made (ADR-0188 amendment 1), by its wall and hole: the solve rings that hole with
+    elements of that size where it is finer than the ring's own (`ring_edge`), so the hole is meshed as the rings mesh every hole, in
+    layers and growing to the size elsewhere."""
+    out: dict[tuple[str, str], float] = {}
+    for item in setup.refine:
+        if item.piece is None and item.hole is not None:
+            out[(item.wall, item.hole)] = min(item.size_mm, out.get((item.wall, item.hole), math.inf))
+    return out
+
+
+def refined_mesh(model: PartModel) -> dict:
+    """Where the mesh was made finer, for a result's `mesh` (ADR-0188): `refined`, each place's id, where and size; nothing for a mesh of
+    one size everywhere, whose result is as it was."""
+    if not model.refine:
+        return {}
+    return {"refined": [{"id": item.id, "on": f"piece {item.piece}" if item.piece is not None else
+                         f"edge {item.edge} of {item.wall}" if item.edge is not None else f"hole {item.hole} of {item.wall}",
+                         "size_mm": item.size_mm} for item in model.refine]}
+
+
+def refined_count(area: float, size: float, places: list[tuple[list[int], float, float]]) -> float:
+    """About how many elements of `size` the area holds with each place made finer (`_ring_fields`): within the band d of a curve
+    of length L the elements are s across, then grow linearly to S over T, which holds L*T/(s*S) of them; the bands are taken on one
+    side of each curve and apart from each other, as an estimate the count's check is loose enough to take."""
+    count = area / size**2
+    for _, s, length in places:
+        if s >= size:
+            continue
+        band, growth = REFINE_BAND * s, REFINE_GROWTH * size
+        count += length * (band / s**2 + growth / (s * size) - (band + growth) / size**2)
+    return count
+
+
+
+CUT_SAMPLES = 512  # points along each curve where a piece's box is looked for: a box face crossed twice within 1/512 of it is missed
+BOX_TOLERANCE_MM = 1e-6  # a point a nanometre outside a piece's box is in it, as the setup's sizes are rounded (`part_setup.SIZE_TOLERANCE_MM`)
+CUT_HALVINGS = 60  # halvings of the parameter step that closes in on a crossing: far below a nanometre on any part
+
+
+def _piece_base(walls: dict, piece: Piece) -> dict:
+    """The map's edge or hole a piece is cut from, as {"curves", "length_mm"}: a hole's length is its curves' together, measured on the
+    drawn model by `_inside_spans` when the piece has a box, so a hole's own length is needed only for a piece without one."""
+    wall = walls[piece.wall]
+    if piece.edge is not None:
+        return next(e for e in wall["edges"] if e["id"] == piece.edge)
+    hole = next(h for h in wall.get("holes") or [] if h["id"] == piece.hole)
+    if hole.get("is") == "round":
+        length = math.pi * float(hole["diameter_mm"])
+    else:
+        length = float(hole.get("perimeter_mm") or 2 * sum(float(v) for v in hole.get("size_mm") or []))
+    return {"curves": hole["curves"], "length_mm": length}
+
+
+def _base_words(piece: Piece) -> str:
+    return f"edge {piece.edge} of wall {piece.wall}" if piece.edge is not None else f"hole {piece.hole} of wall {piece.wall}"
+
+
+def _in_box(points: np.ndarray, piece: Piece, tolerance: float) -> np.ndarray:
+    low, high = np.asarray(piece.low_mm, dtype=float) - tolerance, np.asarray(piece.high_mm, dtype=float) + tolerance
+    return ((points >= low) & (points <= high)).all(axis=-1)
+
+
+def _inside_spans(model, curve: int, piece: Piece, near: float) -> tuple[list[tuple[float, float]], list[np.ndarray]]:
+    """The parameter spans of a drawn curve that lie in a piece's box, and the points where the curve crosses the box's faces, other
+    than its own ends: sampled at `CUT_SAMPLES` points and each crossing closed in on by halving. A point within `BOX_TOLERANCE_MM` of
+    the box is in it, so a curve lying in a box's face is in the box, and the cut lies that close to the face; a crossing within `near`
+    of a curve's end is the end itself, and needs no cut."""
+    lo, hi = (float(b[0]) for b in model.getParametrizationBounds(1, curve))
+    t = np.linspace(lo, hi, CUT_SAMPLES + 1)
+
+    def at(values) -> np.ndarray:
+        return np.asarray(model.getValue(1, curve, list(values)), dtype=float).reshape(-1, 3)
+
+    inside = _in_box(at(t), piece, BOX_TOLERANCE_MM)
+    crossings = []
+    for k in np.nonzero(inside[:-1] != inside[1:])[0]:
+        a, b = float(t[k]), float(t[k + 1])
+        for _ in range(CUT_HALVINGS):
+            middle = (a + b) / 2
+            if _in_box(at([middle]), piece, BOX_TOLERANCE_MM)[0] == inside[k]:
+                a = middle
+            else:
+                b = middle
+        crossings.append((a + b) / 2)
+    edges = [lo, *crossings, hi]
+    spans = [(a, b) for n, (a, b) in enumerate(zip(edges[:-1], edges[1:], strict=True)) if bool(inside[0]) == (n % 2 == 0)]
+    ends = at([lo, hi])
+    points = [p for p in at(crossings) if np.linalg.norm(ends - p, axis=1).min() > near] if crossings else []
+    return spans, points
+
+
+def _curve_length(model, curve: int, a: float, b: float, samples: int = 256) -> float:
+    points = np.asarray(model.getValue(1, curve, list(np.linspace(a, b, samples + 1))), dtype=float).reshape(-1, 3)
+    return float(np.linalg.norm(np.diff(points, axis=0), axis=1).sum())
 
 
 def _holes_meshed(model, walls: dict, curve_points: dict, lines: dict, nodes_mm: np.ndarray, near: float) -> list[dict]:
@@ -1148,7 +1428,8 @@ def _distance(model, dim: int, tag: int, point: np.ndarray) -> float:
     return float(np.linalg.norm(np.asarray(reached, dtype=float) - point))
 
 
-def _generate(gmsh, size_mm: float, rings: dict[int, float] | None = None, ring_extra: float = 0.0) -> bool:
+def _generate(gmsh, size_mm: float, rings: dict[int, float] | None = None, ring_extra: float = 0.0,
+              places: list[tuple[list[int], float, float]] | None = None) -> bool:
     """Quadrilaterals of about `size_mm`, the first of `MESHINGS` that makes them well: frontal-Delaunay for quadrilaterals with
     full-quad Blossom recombination, then with plain Blossom; then frontal-Delaunay with Blossom, which meshes a closed surface such as
     a tube's that the first two cannot (the first refuses one, the second leaves a few elements wrapped round it); last, the wing's way
@@ -1158,22 +1439,24 @@ def _generate(gmsh, size_mm: float, rings: dict[int, float] | None = None, ring_
     `rings`, the cut model's curves along a hole each with its hole's element size (`ring_edge`, smaller than `size_mm`), are meshed at
     that size, the elements beside them growing by `RING_GROWTH` of their distance to `size_mm` (ADR-0169 amendment 5), the first of them
     in layers along the hole (`RING_LAYERS`, amendment 6); where no way meshes the layers well, the rings are meshed freely. Answers
-    whether the rings were laid in layers."""
+    whether the rings were laid in layers. `places` are the curves a setup makes finer, each with its size and length (ADR-0188), each
+    held to its size by a field of its own (`_ring_fields`) and counted as `refined_count` counts it."""
     option, mesh = gmsh.option, gmsh.model.mesh
     option.setNumber("Mesh.MeshSizeFromPoints", 0)
     option.setNumber("Mesh.MeshSizeFromCurvature", 0)
     option.setNumber("Mesh.RecombineAll", 1)
     area = sum(float(gmsh.model.occ.getMass(2, tag)) for _, tag in gmsh.model.getEntities(2))
-    expected = area / size_mm**2 + ring_extra
-    rings = rings or {}
-    finest = min([size_mm, *rings.values()])
+    rings, places = rings or {}, places or []
+    expected = refined_count(area, size_mm, places) + ring_extra
+    finest = min([size_mm, *rings.values(), *(s for _, s, _ in places)])
     extend = option.getNumber("Mesh.MeshSizeExtendFromBoundary")
     try:
         for layered, (algorithm, recombination, subdivision) in [(layered, way) for layered in ((True, False) if rings else (False,))
                                                                  for way in MESHINGS]:
             mesh.clear()
             coarse = 2.0 if subdivision else 1.0
-            fields = _ring_fields(gmsh, coarse * size_mm, {curve: coarse * edge for curve, edge in rings.items()}, layered)
+            fields = _ring_fields(gmsh, coarse * size_mm, {curve: coarse * edge for curve, edge in rings.items()}, layered,
+                                  [(curves, coarse * s, length) for curves, s, length in places])
             option.setNumber("Mesh.MeshSizeExtendFromBoundary", 0 if fields else extend)
             option.setNumber("Mesh.Algorithm", algorithm)
             option.setNumber("Mesh.MeshSizeMin", coarse * finest)
@@ -1279,16 +1562,33 @@ def _lay_across(gmsh, pieces_of: dict[str, list[int]], part_map: dict, size_mm: 
     return laid, extra
 
 
-def _ring_fields(gmsh, size_mm: float, rings: dict[int, float], layered: bool = False) -> list[int]:
+def _ring_fields(gmsh, size_mm: float, rings: dict[int, float], layered: bool = False,
+                 places: list[tuple[list[int], float, float]] | None = None) -> list[int]:
     """The background size round the rings' curves (`_generate`): for each hole's element size, the distance from its curves, the size
     growing from it by `RING_GROWTH` of that distance to `size_mm`, and the least of them. The distance is measured to points along each
     curve, at least `RING_SAMPLES` and `SAMPLES_AN_ELEMENT` to each of its elements, so the size between them is the ring's own. With
     `layered`, the curves' first elements lie in `ring_layers` layers of quadrilaterals along them, as deep as they are long and each
-    deeper by `RING_GROWTH`: a boundary layer, which reaches as far as the growing size would. Answers the fields' tags, to be removed."""
-    if not rings:
+    deeper by `RING_GROWTH`: a boundary layer, which reaches as far as the growing size would. Each of `places`, the curves a setup makes
+    finer (ADR-0188), keeps its own size `REFINE_BAND` of its elements from them and grows to `size_mm` over `REFINE_GROWTH` of the
+    solve's. Answers the fields' tags, to be removed."""
+    places = [place for place in places or [] if place[1] < size_mm]
+    if not rings and not places:
         return []
     field = gmsh.model.mesh.field
     tags, thresholds = [], []
+    for curves, s, _ in places:
+        distance = field.add("Distance")
+        field.setNumbers(distance, "CurvesList", curves)
+        field.setNumber(distance, "Sampling", max(RING_SAMPLES, math.ceil(SAMPLES_AN_ELEMENT * max(
+            float(gmsh.model.occ.getMass(1, curve)) for curve in curves) / s)))
+        threshold = field.add("Threshold")
+        field.setNumber(threshold, "InField", distance)
+        field.setNumber(threshold, "SizeMin", s)
+        field.setNumber(threshold, "SizeMax", size_mm)
+        field.setNumber(threshold, "DistMin", REFINE_BAND * s)
+        field.setNumber(threshold, "DistMax", REFINE_BAND * s + REFINE_GROWTH * size_mm)
+        tags += [distance, threshold]
+        thresholds.append(threshold)
     for edge in sorted(set(rings.values())):
         curves = sorted(curve for curve, e in rings.items() if e == edge)
         longest = max(float(gmsh.model.occ.getMass(1, curve)) for curve in curves)
@@ -1404,7 +1704,8 @@ def applied_forces(model: PartModel, setup: Setup) -> Applied:
             before = nodal.sum(axis=0)
             signed = np.zeros(mesh.elements.shape[0])
             signed[on] = -load.pressure_Pa if load.pushes_on == "side_a" else load.pressure_Pa
-            nodal += consistent_pressure(mesh, signed)
+            shape = None if load.axes is None else sine_shape(mesh.nodes[np.unique(mesh.elements[on])], load.axes)
+            nodal += consistent_pressure(mesh, signed, shape)
             by_load[load.id] = nodal.sum(axis=0) - before
     return Applied(nodal, by_load, points)
 
@@ -1457,10 +1758,11 @@ def place_on_wall(model: PartModel, wall: str, point_m: np.ndarray, reach_m: flo
     return best
 
 
-def consistent_pressure(mesh, pressure: np.ndarray) -> np.ndarray:
+def consistent_pressure(mesh, pressure: np.ndarray, shape: Callable[[np.ndarray], np.ndarray] | None = None) -> np.ndarray:
     """The nodal forces of a pressure `pressure` (Pa per element, positive along the element normal) on the eight-node elements: the
     integral of each shape function times the pressure times the normal over the element, by three by three Gauss points, exact for
-    the straight-sided element."""
+    the straight-sided element under a uniform pressure. A `shape` scales the pressure at each Gauss point by its value at the point's
+    place (m), (k, 3) to (k,)."""
     out = np.zeros(mesh.nodes.shape)
     points, weights = GAUSS_3
     for xi, wx in zip(points, weights):
@@ -1470,8 +1772,40 @@ def consistent_pressure(mesh, pressure: np.ndarray) -> np.ndarray:
             X = mesh.nodes[mesh.elements[chosen]]  # (k, 8, 3)
             area_normal = np.cross(np.einsum("a,kai->ki", dxi, X), np.einsum("a,kai->ki", deta, X))
             force = pressure[chosen, None] * area_normal * wx * we
+            if shape is not None:
+                force = force * shape(np.einsum("a,kai->ki", n, X))[:, None]
             np.add.at(out, mesh.elements[chosen], n[None, :, None] * force[:, None, :])
     return out
+
+
+def sine_shape(nodes: np.ndarray, axes: np.ndarray) -> Callable[[np.ndarray], np.ndarray]:
+    """A double half-sine over the extent of `nodes` (m) along the two `axes`: 1 at its middle and 0 on its sides,
+    sin(pi s) sin(pi t), s and t a place's share of the extent along each axis."""
+    along = nodes @ axes.T
+    low, span = along.min(axis=0), np.ptp(along, axis=0)
+
+    def shape(points: np.ndarray) -> np.ndarray:
+        share = np.clip((points @ axes.T - low) / span, 0.0, 1.0)
+        return np.sin(np.pi * share[:, 0]) * np.sin(np.pi * share[:, 1])
+    return shape
+
+
+def _sine_axes(ident: str, walls: list[dict]) -> np.ndarray:
+    """A sine pressure's two directions: the first wall's length (the map's `along`) and across it in its plane; its walls must be flat
+    and lie in that one plane (the setup's check says so first, `part_setup`)."""
+    flat = [w for w in walls if (w.get("shape") or {}).get("is") == "flat" and w.get("normal") and w.get("along") and w.get("centre_mm")]
+    if len(flat) != len(walls):
+        raise PartSolveRefused(f"Load {ident}'s sine pressure goes on flat walls; {_and([w['id'] for w in walls if w not in flat])} "
+                               f"{'is' if len(walls) - len(flat) == 1 else 'are'} not flat")
+    normal, along = (np.asarray(walls[0][key], dtype=float) for key in ("normal", "along"))
+    centre = np.asarray(walls[0]["centre_mm"], dtype=float)
+    for wall in walls[1:]:
+        if (np.linalg.norm(np.cross(normal, np.asarray(wall["normal"], dtype=float))) > SAME_PLANE
+                or abs(float((np.asarray(wall["centre_mm"], dtype=float) - centre) @ normal)) > SAME_PLANE_MM):
+            raise PartSolveRefused(f"Load {ident}'s walls do not lie in one plane: a sine pressure falls to nothing on the sides of one "
+                                   "flat surface")
+    across = np.cross(normal, along)
+    return np.array([along / np.linalg.norm(along), across / np.linalg.norm(across)])
 
 
 # ------------------------------------------------------------------------------------------------------------------------- the deck
@@ -1505,13 +1839,15 @@ def held_directions(model: PartModel, support: Support) -> dict[int, tuple[list[
     """The directions a support holds at each node of its edges, the displacements' and the turnings': clamped, every one; pinned, every
     displacement; simply supported, the wall's normal and the edge's tangent, and the turning about the wall's in-plane normal to the edge
     (their cross product). The tangent at a node is the quadratic segment's own there, averaged over the segments that meet at it."""
-    every = list(np.eye(3))
+    axes = np.eye(3)
+    # clamped, pinned, held in chosen freedoms and a symmetry plane hold freedoms of the part's own axes (`Support.freedoms`, ADR-0193)
+    stated = ([axes[d] for d in support.freedoms if d < 3], [axes[d - 3] for d in support.freedoms if d >= 3])
     out: dict[int, tuple[list, list]] = {}
     for pair in support.on:
         segments = model.edge_lines[pair]
         if support.holds != SIMPLY_SUPPORTED:
             for node in np.unique(segments).tolist():
-                out[node] = (every, every if support.holds == "clamped" else [])
+                out[node] = stated
             continue
         along: dict[int, np.ndarray] = {}
         for first, middle, last in segments.tolist():
@@ -1550,6 +1886,12 @@ def node_hold(moves: list[np.ndarray], turns: list[np.ndarray], node: int = -1) 
     turning about one or two directions: those directions first. A displacement in two directions held (a simply supported edge): the
     free one first, so that the freedoms are the second and third, and the turning about the free one, the first."""
     held_moves, held_turns = _span(moves), _span(turns)
+    along = [[int(np.argmax(np.abs(row))) for row in rows] if all(np.abs(row).max() > 1 - AXIS_ALIGNED for row in rows) else None
+             for rows in (held_moves, held_turns)]
+    if along[0] is not None and along[1] is not None and (along[0] or along[1]):
+        # every held direction lies along an axis of the part: the node is held in every freedom any of its supports names (ADR-0193),
+        # whatever their kinds, as a roller that stops one displacement or a pinned edge that meets a symmetry plane
+        return Hold(tuple(sorted({k + 1 for k in along[0]} | {k + 4 for k in along[1]})))
     if held_moves.shape[0] == 3:
         if held_turns.shape[0] in (0, 3):
             return Hold((1, 2, 3, 4, 5, 6) if held_turns.shape[0] else (1, 2, 3))
@@ -1579,6 +1921,12 @@ def _in_part_axes(hold: Hold) -> Hold:
         return hold
     part_axis = lying.argmax(axis=1)
     return Hold(tuple(sorted(int(part_axis[(f - 1) % 3]) + 1 + (3 if f > 3 else 0) for f in hold.freedoms)))
+
+
+def support_named(support: Support) -> dict:
+    """What a part-result's support says beyond how it holds: the freedoms a held edge or a symmetry plane holds, named (ADR-0193);
+    nothing for clamped and pinned, whose answers stay as they were."""
+    return {"freedoms": [FREEDOMS[d] for d in support.freedoms]} if support.holds in ("held", "symmetry") else {}
 
 
 def membrane_axis(model: PartModel, setup: Setup) -> int | None:
@@ -1625,13 +1973,15 @@ def write_deck(model: PartModel, setup: Setup, applied: Applied, plane: bool = T
     out.append("*ELEMENT, TYPE=S8R, ELSET=EALL")
     out += [f"{k + 1}, " + ", ".join(str(n + 1) for n in nodes) for k, nodes in enumerate(mesh.elements.tolist())]
     materials = material_names(setup)
-    out.append("** The ply's out-of-plane constants by the rule the wing uses (ADR-0090): E3 = E2, G13 = G12, G23 = E2 / 3, nu13 = nu23 = 0.")
+    out.append("** The ply's out-of-plane constants by the rule the wing uses (ADR-0090): E3 = E2, G13 = G12, G23 = E2 / 3, nu13 = nu23 = 0;"
+               " G13 and G23 as a material of the setup's own states them.")
     for key, name in materials.items():
-        lamina = next(ply.lamina for region in setup.regions for ply in region.plies if ply.material == key)
+        ply = next(ply for region in setup.regions for ply in region.plies if ply.material == key)
+        lamina, (G13, G23) = ply.lamina, out_of_plane(ply)
         out += [f"** {name}: the library's {key}", f"*MATERIAL, NAME={name}", "*ELASTIC, TYPE=ENGINEERING CONSTANTS",
                 ", ".join(_num(v) for v in (lamina.E1 / MPA, lamina.E2 / MPA, lamina.E2 / MPA, lamina.nu12, 0.0, 0.0, lamina.G12 / MPA,
-                                            lamina.G12 / MPA)),
-                f"{_num(lamina.E2 / 3 / MPA)}, 293."]
+                                            G13 / MPA)),
+                f"{_num(G23 / MPA)}, 293."]
     for group in model.groups:
         region = setup.regions[group.section]
         out.append(f"*ELSET, ELSET={group.name}")
@@ -2121,13 +2471,16 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
     if peaks is not None:
         checks.append(peaks)
     probed = probe_places(model, setup) if probes is None else probes
+    read = Points(element, ply, places, heights, local, ratio, under)
     nodes = mesh.elements.shape[0]
     answer = {
         "schema": SCHEMA,
         "state": "solved",
         "mesh": {"elements": int(nodes), "nodes": int(mesh.nodes.shape[0]), "element_size_mm": model.element_size_mm,
                  "element": "S8R" if axis is None else "CPS8R",
-                 "element_size_from": "the request" if model.size_rule is None else model.size_rule, "digest": mesh_digest(mesh)},
+                 "element_size_from": "the request" if model.size_rule is None else model.size_rule, "digest": mesh_digest(mesh),
+                 **refined_mesh(model),
+                 "quality": mesh_quality(mesh.nodes / MM, mesh.elements, model.wall_of, {w["id"]: w["at_mm"] for w in walls_out})},
         "displacement": {"largest_mm": _round(size_u[worst] / MM), "at_mm": _mm_point(mesh.nodes[worst]), "wall": str(model.wall_of[first]),
                          "vector_mm": _mm_point(u[worst])},
         "walls": walls_out,
@@ -2139,11 +2492,70 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
         "loads": [{"id": load_id, "force_N": [_round(v) for v in force], **_where(applied.points.get(load_id))}
                   for load_id, force in applied.by_load.items()],
         "probes": [{"id": probe.id, "name": probe.name, "wall": probe.wall, **_where(probed[probe.id]),
-                    "displacement_mm": _mm_point(probed[probe.id].shape @ u[mesh.elements[probed[probe.id].element]])}
+                    "displacement_mm": _mm_point(probed[probe.id].shape @ u[mesh.elements[probed[probe.id].element]]),
+                    **probe_reading(model, setup, read, probed[probe.id])}
                    for probe in setup.probes],
         "checks": checks,
     }
-    return answer, u, Points(element, ply, places, heights, local, ratio, under)
+    return answer, u, read
+
+
+PROBE_POINTS = ((-1, -1), (1, -1), (-1, 1), (1, 1))  # the corners of the square of an element's 2 by 2 in-plane points, xi counted first
+PROBE_READ_FROM = ("its element's four in-plane integration points, taken to the probe's place by the bilinear field through them")
+
+
+def probe_reading(model: PartModel, setup: Setup, points: Points, placed: Placed) -> dict:
+    """What a probe reads through the laminate at its place (ADR-0198, slice F8a of the FEA agent), as an Abaqus probe of a section
+    point or an Ansys path through the layers does: every ply's stress in its fibre axes on both its faces, its strength ratio and mode
+    there, the point's lowest, and the laminate's force and moment resultants. Each value is taken from the four in-plane points of the
+    element that holds the probe (`Points.point`, xi counted first, at xi, eta = +-1/sqrt 3 on both shells) by the bilinear field
+    through them, evaluated at the probe's place: the stress at the points themselves where the probe stands on one, and on a field
+    that varies linearly across the element, its value anywhere. A strength ratio is the criterion's on the stress so found, never a
+    blend of the points' ratios. The resultants are part_design's, from the faces: N = sum of t (sigma_b + sigma_t) / 2 and M = sum of
+    t / 6 [sigma_b (2 z_b + z_t) + sigma_t (z_b + 2 z_t)], each face's stress turned from its ply's fibre axes into the wall's 0 and
+    90 degree directions, z the height along the normal out of side A; N in N/mm and M in N mm/mm."""
+    rows = np.flatnonzero(points.element == placed.element)
+    region = setup.regions[int(model.region_of[placed.element])]
+    root3 = math.sqrt(3.0)
+    weights = np.array([(1 + s * placed.xi * root3) * (1 + t * placed.eta * root3) / 4 for s, t in PROBE_POINTS])
+    plies_out, lowest = [], None
+    N, M = np.zeros(3), np.zeros(3)
+    for k, ply in enumerate(region.plies):
+        faces = np.zeros((2, 3))  # the face toward side B, then toward side A: the lower height first
+        heights = np.zeros(2)
+        for p in range(4):
+            under = rows[(points.ply[rows] == k) & (points.point[rows] == p)]
+            if under.size != 2:
+                raise PartSolveRefused("The solve did not give both faces of every ply under every point, so a probe cannot be read there")
+            under = under[np.argsort(points.height[under])]
+            faces += weights[p] * points.stress_12[under]
+            heights += weights[p] * points.height[under]
+        if ply.lamina.strengths is not None and np.abs(faces).max() > 0:
+            ratios, modes = scaled_strength_ratios(setup.criterion, ply.lamina, faces, None)
+        else:
+            ratios, modes = np.full(2, np.inf), [None, None]
+        back = stress_transformation(-float(ply.angle_deg))  # [sigma_x, sigma_y, tau_xy] = T(-theta) [sigma1, sigma2, tau12]
+        (z_b, z_t), (s_b, s_t) = heights, faces @ back.T
+        t = z_t - z_b
+        N += t * (s_b + s_t) / 2
+        M += t / 6 * (s_b * (2 * z_b + z_t) + s_t * (z_b + 2 * z_t))
+        out = []
+        for face, side in ((1, "toward side A"), (0, "toward side B")):
+            ratio = float(ratios[face])
+            entry = {"face": side, "height_mm": round(float(heights[face]) / MM, 6) + 0.0,
+                     "stress_MPa": [_round(v / MPA) for v in faces[face]],
+                     "strength_ratio": _round(ratio) if math.isfinite(ratio) else None,
+                     "mode": modes[face] if math.isfinite(ratio) else None}
+            out.append(entry)
+            if math.isfinite(ratio) and (lowest is None or ratio < lowest[0]):
+                lowest = (ratio, k + 1, side)
+        plies_out.append({"ply": k + 1, "angle_degrees": ply.angle_deg, "material": ply.material, "faces": out})
+    return {"plies": plies_out,
+            "lowest_strength_ratio": None if lowest is None else _round(lowest[0]),
+            "lowest_at": None if lowest is None else {"ply": lowest[1], "face": lowest[2]},
+            "resultants": {"N_N_per_mm": [round(float(v) * MM, 6) + 0.0 for v in N], "M_N_mm_per_mm": [round(float(v), 6) + 0.0 for v in M],
+                           "axes": "the wall's 0 and 90 degree directions"},
+            "read_from": PROBE_READ_FROM}
 
 
 def _to_segments(points: np.ndarray, a: np.ndarray, b: np.ndarray) -> np.ndarray:
@@ -2394,7 +2806,7 @@ def support_reactions(model: PartModel, setup: Setup, applied: Applied, printed,
         for n in mine:
             gap = float(np.abs(expanded[n][0] - rf[n]).max()) / max(expanded[n][2], 1e-300)
             if gap > apart:
-                apart, curved = gap, support.holds == "clamped" and _bent_at(model, n)
+                apart, curved = gap, any(d >= 3 for d in support.freedoms) and _bent_at(model, n)
         segments = np.vstack([model.edge_lines[pair] for pair in support.on])
         lengths = np.linalg.norm(mesh.nodes[segments[:, 2]] - mesh.nodes[segments[:, 0]], axis=1)
         about = (lengths[:, None] * mesh.nodes[segments[:, 1]]).sum(axis=0) / lengths.sum()
@@ -2405,7 +2817,7 @@ def support_reactions(model: PartModel, setup: Setup, applied: Applied, printed,
         moment_sum = moment_sum + moment + np.cross(about - centre, force)
         moment_scale += float(np.abs(np.cross(mesh.nodes[mine] - centre, reaction)).sum()) + float(np.abs(couples).sum())
         out.append({"id": support.id, "holds": support.holds, "force_N": [_round(v) for v in force],
-                    "moment_N_mm": [_round(v / MM) for v in moment], "about_mm": _mm_point(about)})
+                    "moment_N_mm": [_round(v / MM) for v in moment], "about_mm": _mm_point(about), **support_named(support)})
     balance, turn = float(np.abs(force_sum).max()), float(np.abs(moment_sum).max())
     checks = [
         {"name": "equilibrium", "passed": bool(balance <= PRINTED_DIGITS * force_scale),

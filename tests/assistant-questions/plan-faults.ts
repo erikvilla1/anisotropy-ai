@@ -77,13 +77,14 @@ export function planHeading(plan: PlanSeen): string {
 }
 
 /** What the contract says of any plan seen before approval: the order of its steps, its roles and states, and a reason or a question
- * where it has no steps. A part's question asked back on a setup not ready keeps the steps read (ADR-0171 amendment 1): they keep the
+ * where it has no steps. A part's question asked back on a setup not ready keeps the steps read (ADR-0171 amendment 1), and so does a
+ * repair's asked back on a value its solve or bond needs that the sentence does not give (ADR-0144 amendment 7, as built): they keep the
  * order and the states of a proposed plan's. */
 export function contractFaults(plan: PlanSeen): string[] {
   const out: string[] = [];
   const tools = plan.steps.map((s) => s.tool);
   if (!(UNAPPROVED as readonly string[]).includes(plan.state)) out.push(`the plan is ${plan.state}, though nobody approved it`);
-  const read = plan.state === "question" && plan.kind === "part" && plan.steps.length > 0;
+  const read = plan.state === "question" && (plan.kind === "part" || plan.kind === "repair") && plan.steps.length > 0;
   if (plan.state !== "proposed") {
     if (plan.steps.length && !read) out.push(`the ${plan.state} plan shows ${plan.steps.length} steps`);
     if (plan.state === "question" && !/\?\s*$/.test(plan.question ?? "")) out.push("the question back is no question");
@@ -97,8 +98,10 @@ export function contractFaults(plan: PlanSeen): string[] {
     if (s.state !== "planned") out.push(`step ${s.tool} is ${s.state} before the approval`);
   }
   // a repair's sweep, solve of its slice and bond followed are each a run, in the order the repair's own planner checks
-  // (`planner_kinds.py`, ADR-0144 build step 5): its plan has no server check or QA step, so only the roles and states above hold here
-  if (plan.kind === "repair") return out;
+  // (`planner_kinds.py`, ADR-0144 build step 5): its plan has no server check or QA step, so only the roles and states above hold here;
+  // a bonded joint's plan describes the joint, then answers: the page works it by hand once the plan is approved (ADR-0184 amendment 2),
+  // with no run step
+  if (plan.kind === "repair" || plan.kind === "joint") return out;
   // a part's solve is its run (ADR-0171, ADR-0172), or its layup design in the solve's place, which ends with its own solve (ADR-0174), or
   // a repair on one of its walls, which starts with one (slice 6): the server's check before it and the page's answers after it, with no
   // QA step, since the part-result carries its own checks that it balances

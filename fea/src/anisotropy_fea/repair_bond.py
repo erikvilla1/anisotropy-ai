@@ -33,7 +33,10 @@ from anisotropy_engine.repair import FarField, Repair, RepairError, adhesive_sti
 from anisotropy_engine.units import UNIT_SYSTEMS
 
 from .bond_solver import FACTOR, BondError, BondLaw, BondModel, Path, element_strains, follow, solid_stiffness, stress_load
-from .repair_model import HOLDS, MOST_ELEMENTS, SliceModel, SliceResults, _eight_node, _stress_in_slice_axes, _without_cut_faces, held_nodes, region_stiffness
+from .repair_model import (
+    HOLDS, MOST_ELEMENTS, SliceModel, SliceResults, _eight_node, _stress_in_slice_axes, _without_cut_faces, across, held_nodes,
+    region_stiffness, width_strains,
+)
 from .repair_shape import MM, REFUSED, SliceMesh, read_repair_file, slice_mesh
 from .wing_shape import ShapeError
 
@@ -76,6 +79,7 @@ class RepairBondModel:
     pair_r_m: np.ndarray
     solid: tuple[np.ndarray, ...]
     end_load: np.ndarray
+    width: np.ndarray  # each element's strain across the width under the unit load (`repair_model.width_strains`)
 
     @property
     def bond_length_m(self) -> float:
@@ -190,6 +194,7 @@ def build_bond_model(repair: Repair, *, element_size_m: float | None = None, fin
                            "check the patch's plies, the steps and the overlap")
 
     keep = kinds != "adhesive"
+    width = width_strains(repair, whole, tuple(solid), far, 1.0)[keep]  # each station's stack with its adhesive, as the elastic solve's
     if most_elements is not None and int(keep.sum()) > most_elements:
         raise _too_many(int(keep.sum()), most_elements)
     used = np.unique(elements[keep])
@@ -205,7 +210,7 @@ def build_bond_model(repair: Repair, *, element_size_m: float | None = None, fin
     stiffness = np.array([solid[index][np.ix_(PLANE, PLANE)] for index in mesh.region])
 
     end = end_forces(mesh, nodes, elements, far)
-    unit = end - width_forces(mesh, nodes, elements, solid, far)
+    unit = end - width_forces(mesh, nodes, elements, solid, width)
     middle, bottom = held_nodes(nodes)
     fixed = np.concatenate([2 * middle, 2 * (np.arange(len(nodes)) if hold == "everywhere" else bottom) + 1])
     try:
@@ -214,7 +219,7 @@ def build_bond_model(repair: Repair, *, element_size_m: float | None = None, fin
         raise BondRunError(str(error)) from error
     owners = np.array([owner[key] for key in pairs])
     stretches = tuple(BondStretch(part.name, part.step, np.flatnonzero(owners == index)) for index, part in found)
-    return RepairBondModel(repair, mesh, model, far, law, stretches, nodes[under, 0].copy(), tuple(solid), end)
+    return RepairBondModel(repair, mesh, model, far, law, stretches, nodes[under, 0].copy(), tuple(solid), end, width)
 
 
 def end_forces(mesh: SliceMesh, nodes: np.ndarray, elements: np.ndarray, far: FarField) -> np.ndarray:
@@ -231,10 +236,11 @@ def end_forces(mesh: SliceMesh, nodes: np.ndarray, elements: np.ndarray, far: Fa
     return load
 
 
-def width_forces(mesh: SliceMesh, nodes: np.ndarray, elements: np.ndarray, solid: list[np.ndarray], far: FarField) -> np.ndarray:
-    """The nodal forces of the stress the far-field width strain makes in every element. The nodes must balance them, so
-    they come off the load. `solid` is each rectangle's stiffness, six by six."""
-    return stress_load(nodes, elements, np.array([solid[index][PLANE, 1] * far.strain_width for index in mesh.region]))
+def width_forces(mesh: SliceMesh, nodes: np.ndarray, elements: np.ndarray, solid: list[np.ndarray], width: np.ndarray) -> np.ndarray:
+    """The nodal forces of the stress the width strain makes in every element (the far field's, or a strip's station's own,
+    ADR-0132 amendment 3). The nodes must balance them, so they come off the load. `solid` is each rectangle's stiffness, six
+    by six, and `width` each element's width strain."""
+    return stress_load(nodes, elements, np.array([solid[index][PLANE, 1] for index in mesh.region]) * np.asarray(width, dtype=float)[:, None])
 
 
 def elastic_slice(model: SliceModel) -> SliceResults:
@@ -245,7 +251,7 @@ def elastic_slice(model: SliceModel) -> SliceResults:
     nodes, elements, mesh = model.nodes_m, model.elements, model.mesh
     solid = list(model.stiffness)
     matrix = solid_stiffness(nodes, elements, np.array([solid[index][np.ix_(PLANE, PLANE)] for index in mesh.region]))
-    load = end_forces(mesh, nodes, elements, model.far) - width_forces(mesh, nodes, elements, solid, model.far)
+    load = end_forces(mesh, nodes, elements, model.far) - width_forces(mesh, nodes, elements, solid, model.width)
     middle, bottom = held_nodes(nodes)
     fixed = np.concatenate([2 * middle, 2 * (np.arange(len(nodes)) if model.hold == "everywhere" else bottom) + 1])
     free = np.setdiff1d(np.arange(2 * len(nodes)), fixed)
@@ -344,7 +350,7 @@ def _force_along(built: RepairBondModel, load: float, displacement: np.ndarray) 
     stress = np.empty(len(strain))
     for index, matrix in enumerate(built.solid):
         rows = mesh.region == index
-        stress[rows] = strain[rows] @ matrix[0, PLANE] + matrix[0, 1] * built.far.strain_width * load
+        stress[rows] = strain[rows] @ matrix[0, PLANE] + matrix[0, 1] * built.width[rows] * load
     height = np.diff(mesh.z_lines_m)[mesh.cell[:, 1]]
     return np.bincount(mesh.cell[:, 0], weights=stress * height, minlength=len(mesh.r_lines_m) - 1)
 
@@ -454,7 +460,7 @@ def bond_report(answer: BondAnswer, units: str) -> dict:
                   "elements": int(len(model.elements)), "nodes": int(len(model.nodes)), "pairs": int(len(model.weight)),
                   "bond_length": built.bond_length_m / length, "element_size": float(np.max(np.diff(built.mesh.r_lines_m))) / length,
                   "fine_size": built.fine_m / length, "seconds": round(answer.seconds, 2), "states": len(path.points), "solves": path.solves,
-                  "steps_cut": path.cuts},
+                  "steps_cut": path.cuts, "width": across(built.repair)},
         "law": {"peel_stiffness": law.peel_stiffness / (stress / length), "shear_stiffness": law.shear_stiffness / (stress / length),
                 "peel_strength": law.peel_strength / stress, "shear_strength": law.shear_strength / stress,
                 "peel_energy": law.peel_energy / force, "shear_energy": law.shear_energy / force,

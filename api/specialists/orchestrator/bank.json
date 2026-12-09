@@ -1,0 +1,14 @@
+{
+ "agent": "orchestrator",
+ "about": "Questions the orchestrator answers: every sentence it lists as stages of agents (route stages) and every stage that waited on a result (route next).",
+ "questions": {
+  "routes": [
+   "stages",
+   "next"
+  ]
+ },
+ "banks": [
+  "orchestrator.json"
+ ],
+ "count": 62
+}
