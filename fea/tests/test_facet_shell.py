@@ -487,13 +487,14 @@ def stored_twice(solved) -> float:
                    + (solved.shear_strain * solved.shear_force).sum(axis=1)) * area).sum())
 
 
-def test_the_tie_inside_a_wall_whose_normal_turns_lets_it_go_soft_as_estimated():
+def test_the_tie_inside_a_wall_whose_normal_turns_lets_it_go_soft_as_estimated(monkeypatch):
     """Where a wall's normal turns along it, the drilling tie enters its bending as a stiffness that stays as the elements shrink
-    (Section 19.3), so the wall reads soft by about D k^2 / gamma: MacNeal and Harder's twisted beam 0.32 thick (t k = 0.042) reads
-    3.29 % softer with the shipped tie than with one a hundred times firmer at 48 by 8 elements, and `tie_softening` estimates 3.17 %
-    (within 5 %); quadratic bricks read the beam within 0.05 % of the published values, the firm tie's side. The same strip round a
-    quarter circle pushed along its axis lets go 0.95 % (about 1.0 % measured refined), and pushed out from its centre, bending only
-    along its curve, nothing; the thin twisted beam (0.0032) nothing either."""
+    (Section 19.3), so the wall reads soft by about D k^2 / gamma: with the tie at DRILLING everywhere (its curved raise held at the
+    base), MacNeal and Harder's twisted beam 0.32 thick (t k = 0.042) reads 3.29 % softer than with one a hundred times firmer at 48 by
+    8 elements, and `tie_softening` estimates 3.17 % (within 5 %); quadratic bricks read the beam within 0.05 % of the published values,
+    the firm tie's side. The same strip round a quarter circle pushed along its axis lets go 0.95 % (about 1.0 % measured refined), and
+    pushed out from its centre, bending only along its curve, nothing; the thin twisted beam (0.0032) nothing either."""
+    monkeypatch.setattr(facet_shell, "CURVED_TIE_MOST", facet_shell.DRILLING)
     shipped, solved = twisted_beam(48, 8, 0.32, "z")
     firm, _ = twisted_beam(48, 8, 0.32, "z", drilling=1.0)
     estimate = facet_shell.tie_softening(solved).sum() / stored_twice(solved)
@@ -505,6 +506,53 @@ def test_the_tie_inside_a_wall_whose_normal_turns_lets_it_go_soft_as_estimated()
     assert facet_shell.tie_softening(along).sum() / stored_twice(along) == pytest.approx(0.0095, abs=0.0005)
     assert facet_shell.tie_softening(across).sum() / stored_twice(across) < 1e-4
     assert facet_shell.tie_softening(thin).sum() / stored_twice(thin) < 1e-4
+
+
+def test_the_tie_raised_where_a_wall_curves_lets_go_a_tenth_as_much():
+    """ADR-0182 amendment 15. Inside a curved wall the tie is raised until what it lets go, about rotational_mean(D) k^2 / gamma, is
+    CURVED_TIE_SHARE of the membrane's shear_mean(A) (Section 19.3): the twisted beam 0.32 thick then reads 0.42 % softer than with the
+    firm tie at 48 by 8 (3.29 % at DRILLING), `tie_softening` estimating it within 10 % (6 % measured), and the quarter circle pushed
+    along its axis lets go 0.13 % (0.95 %); what let go nothing still lets go nothing."""
+    shipped, solved = twisted_beam(48, 8, 0.32, "z")
+    firm, _ = twisted_beam(48, 8, 0.32, "z", drilling=1.0)
+    estimate = facet_shell.tie_softening(solved).sum() / stored_twice(solved)
+    assert shipped / firm - 1.0 == pytest.approx(0.0042, abs=0.0005)
+    assert estimate == pytest.approx(shipped / firm - 1.0, rel=0.1)
+    _, along = twisted_beam(48, 8, 0.32, "z", arc=True)
+    _, across = twisted_beam(48, 8, 0.32, "y", arc=True)
+    _, thin = twisted_beam(48, 8, 0.0032, "z")
+    assert facet_shell.tie_softening(along).sum() / stored_twice(along) == pytest.approx(0.0013, abs=0.0003)
+    assert facet_shell.tie_softening(across).sum() / stored_twice(across) < 1e-4
+    assert facet_shell.tie_softening(thin).sum() / stored_twice(thin) < 1e-4
+
+
+def tie_shares(shell: FacetShell) -> np.ndarray:
+    """Each element's tie over shear_mean(A) of its laminate."""
+    everyone = np.arange(shell.element_count)
+    A, _, D, _ = facet_shell.facet_sections(shell, everyone)
+    return facet_shell.drilling_tie(shell, everyone, A, D, np.ones(shell.element_count)) / facet_shell.shear_mean(A)
+
+
+def test_the_tie_is_raised_only_where_a_wall_curves_and_never_past_its_ceilings():
+    """ADR-0182 amendment 15. A flat wall keeps DRILLING exactly (k = 0); in a curved one the raise stays between DRILLING and the
+    smaller of CURVED_TIE_MOST and CURVED_TIE_TURN / turn^2, turn the angle between neighbouring elements' normals, so a coarse facet is
+    not locked against its own turn: the twisted beam at 12 by 2 (7.5 degrees between elements) is held by that turn's ceiling, at 96
+    by 16 it is raised to what its curvature asks."""
+    plate, cells, _ = grid(8, 4, lambda a, b: (0.6 * a, 0.3 * b, 0.0))
+    flat = FacetShell(plate, cells, np.zeros(len(cells), dtype=int), (laminate([45, -45, 0, 90], 0.25e-3),), np.array([1.0, 0.0, 0.0]))
+    assert (facet_shell.element_bends(flat)[0] == 0.0).all() and (tie_shares(flat) == facet_shell.DRILLING).all()
+    for along, across in ((12, 2), (96, 16)):
+        _, solved = twisted_beam(along, across, 0.32, "z")
+        share = tie_shares(solved.shell)
+        k, turn = facet_shell.element_bends(solved.shell)
+        ceiling = np.minimum(facet_shell.CURVED_TIE_MOST, facet_shell.CURVED_TIE_TURN / turn**2)
+        A, _, D, _ = facet_shell.facet_sections(solved.shell, np.arange(solved.shell.element_count))
+        need = facet_shell.rotational_mean(D) * k**2 / (facet_shell.CURVED_TIE_SHARE * facet_shell.shear_mean(A))
+        assert (share >= facet_shell.DRILLING).all() and (share <= np.maximum(facet_shell.DRILLING, ceiling) * (1 + 1e-12)).all()
+        assert share.max() > facet_shell.DRILLING
+        assert np.allclose(share, np.clip(need, facet_shell.DRILLING, np.maximum(facet_shell.DRILLING, ceiling)), rtol=1e-12)
+        if along == 12:
+            assert np.allclose(share[need > ceiling], ceiling[need > ceiling], rtol=1e-12) and (need > ceiling).any()
 
 
 def test_a_fold_holds_the_same_plies_alike_however_their_zero_is_stated():
@@ -548,7 +596,8 @@ def test_the_tie_inside_a_curved_wall_holds_the_same_plies_alike_however_their_z
     """ADR-0182 amendment 13. The tie inside a wall is DRILLING times the laminate's in-plane shear stiffness averaged over every direction
     in its plane (`facet_shell.shear_mean`), so a curved panel of [0/90/0/90]s plies, its zero along the axis, and the same plies stated
     as [-45/45/-45/45]s from a zero turned 45 degrees toward the hoop move the same to 1e-9 (5e-13 measured), and the tie lets go the
-    same of them, 0.16 %. A66 itself, eight times smaller as first stated, read them 0.63 % apart. The second laminate's transverse shear stiffness is the first's
+    same of them, 0.019 % with its curved raise (amendment 15, which reads the same invariants) and 0.16 % at DRILLING. A66 itself, eight
+    times smaller as first stated, read them 0.63 % apart at DRILLING. The second laminate's transverse shear stiffness is the first's
     turned as a tensor: the plies' rule for it is read along the stated axes (Section 19.3)."""
     first = laminate([0, 90, 0, 90, 90, 0, 90, 0], 0.25e-3)
     stated = laminate([-45, 45, -45, 45, 45, -45, 45, -45], 0.25e-3)
@@ -557,6 +606,10 @@ def test_the_tie_inside_a_curved_wall_holds_the_same_plies_alike_however_their_z
     second = Laminate(A=stated.A, B=stated.B, D=stated.D, H=turn.T @ first.H @ turn)
     assert facet_shell.shear_mean(first.A) == pytest.approx(facet_shell.shear_mean(second.A), rel=1e-12)
     assert facet_shell.shear_mean(first.A) == pytest.approx(4.8 * first.A[2, 2], rel=0.1)
+    (moved, let_go), (moved_turned, let_go_turned) = curved_panel(first), curved_panel(second, zero_turned=45.0)
+    assert moved_turned == pytest.approx(moved, rel=1e-9)
+    assert let_go_turned == pytest.approx(let_go, rel=1e-6) and let_go == pytest.approx(0.00019, abs=0.00003)
+    monkeypatch.setattr(facet_shell, "CURVED_TIE_MOST", facet_shell.DRILLING)
     (moved, let_go), (moved_turned, let_go_turned) = curved_panel(first), curved_panel(second, zero_turned=45.0)
     assert moved_turned == pytest.approx(moved, rel=1e-9)
     assert let_go_turned == pytest.approx(let_go, rel=1e-6) and let_go == pytest.approx(0.0016, abs=0.0001)

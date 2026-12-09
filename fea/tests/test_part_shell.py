@@ -120,17 +120,21 @@ def beam_d11(angles) -> float:
 
 def test_walls_that_curve_tightly_for_their_thickness_are_said_to_read_large(parts):
     """ADR-0182 amendment 12. The curved walls' check estimates how much larger the displacement reads from the tie inside walls whose
-    normal turns (`facet_shell.tie_softening`): the thick twisted beam, one wall, past the 1 % mark at 3.2 % and named; the thin one
-    passes, under 0.01 %; and a flat strip solved as a part passes with nothing to let go."""
+    normal turns (`facet_shell.tie_softening`): the thick twisted beam, one wall, at 12 by 2 elements (7.5 degrees between them, where
+    the tie's raise is held by the turn's ceiling, amendment 15) past the 1 % mark at 1.5 % and named, at 48 by 8 within it at 0.45 %
+    (3.2 % before amendment 15); the thin one passes, under 0.01 %; and a flat strip solved as a part passes with nothing to let go."""
     from test_facet_shell import twisted_beam
 
     one_wall = lambda solved: SimpleNamespace(wall_of=np.array(["W1"] * solved.shell.element_count))  # noqa: E731
+    _, coarse = twisted_beam(12, 2, 0.32, "z")
+    check = curved_walls_check(one_wall(coarse), coarse)
+    assert check["name"] == CURVED_CHECK and not check["passed"] and check["walls"] == ["W1"] and check["rise"] == pytest.approx(0.0150, abs=0.0005)
+    assert check["says"] == ("W1 curves tightly for its thickness, so how our shell joins rotations inside a curved wall may let this answer's "
+                             "displacement read about 1.5 % larger than the part's: an estimate from the walls' curvature, which the second "
+                             "solver's check measures")
     _, thick = twisted_beam(48, 8, 0.32, "z")
     check = curved_walls_check(one_wall(thick), thick)
-    assert check["name"] == CURVED_CHECK and not check["passed"] and check["walls"] == ["W1"] and check["rise"] == pytest.approx(0.0317, abs=0.0005)
-    assert check["says"] == ("W1 curves tightly for its thickness, so how our shell joins rotations inside a curved wall may let this answer's "
-                             "displacement read about 3.2 % larger than the part's: an estimate from the walls' curvature, which the second "
-                             "solver's check measures")
+    assert check["passed"] and check["rise"] == pytest.approx(0.0045, abs=0.0005)
     _, thin = twisted_beam(48, 8, 0.0032, "z")
     assert curved_walls_check(one_wall(thin), thin)["passed"]
     path, mapped = part(parts, "strip")
