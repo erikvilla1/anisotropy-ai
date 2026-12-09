@@ -139,8 +139,11 @@ def library() -> dict[str, str]:
     return {str(entry["Id"]): str(entry.get("Name") or entry["Id"]) for entry in setup_tools.form_definition().get("library", [])}
 
 
-# What a row takes beyond one value of its kind, said to the model with the row: plies that differ in thickness (ADR-0046 amendment 10)
-ROW_TAKES = {"ply_thickness": "one thickness for every ply, or, when the plies differ, one per ply row, bottom first, split by commas"}
+# What a row takes beyond one value of its kind, said to the model with the row: plies that differ in thickness (ADR-0046 amendment 10),
+# and a load per unit of width as the sentence writes it, which the tools multiply by the width (ADR-0088 amendment 8, ADR-0144 amendment 11)
+ROW_TAKES = {"ply_thickness": "one thickness for every ply, or, when the plies differ, one per ply row, bottom first, split by commas",
+             "value": "the amount of the Loading type's displacement or force; a load given per unit of width is given as written with its "
+                      "unit, such as 4 with N/mm, after the width is set and with the Loading type force, and is multiplied by the width"}
 
 
 def offered_rows(content: dict[str, Any]) -> list[dict[str, Any]]:
