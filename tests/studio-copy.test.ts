@@ -35,6 +35,7 @@ test("the pipeline's stages fold into five steps, and a job's state says which i
   assert.equal(states({ state: "running", stage: "the mesh round the hole" }), "done current waiting waiting waiting");
   // a bending coupon's mesh refined until its answer and its deflection settle (ADR-0030 amendment 16): meshing too
   assert.equal(states({ state: "running", stage: "the mesh along the strip" }), "done current waiting waiting waiting");
+  assert.equal(states({ state: "running", stage: "the plate's mesh" }), "done current waiting waiting waiting"); // a plate's (ADR-0030 amendment 17)
   const missing = { state: "done", stage: "the outputs", documents: "the package was written without its document", outputs: { package: "p" } };
   assert.equal(runSteps(missing as Parameters<typeof runSteps>[0]).map((s) => s.state).join(" "), "done done done done stopped"); // the hosted row's word
 });

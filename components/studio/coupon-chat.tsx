@@ -104,7 +104,7 @@ type NewEntry = Without<Entry>;
 /** What another page handed over: a message typed on the home page, the start screen or another section (session storage, or ?prompt=
  * when storage is blocked), the message that set a blank FEA project up as a coupon (ADR-0124), and a library material (?material=),
  * each used once. */
-function readHandoff(): { prompt: string; setUp: string; material: string } {
+function readHandoff(): { prompt: string; setUp: string; material: string; rows: Record<string, string> } {
   const params = new URLSearchParams(window.location.search);
   const carried = takeHandoff(tabStorage());
   const prompt = carried.prompt || params.get("prompt") || "";
@@ -113,7 +113,24 @@ function readHandoff(): { prompt: string; setUp: string; material: string } {
     params.delete("prompt"); params.delete("material");
     window.history.replaceState(null, "", window.location.pathname + (params.size ? `?${params}` : ""));
   }
-  return { prompt: prompt.trim().slice(0, MAX_MESSAGE), setUp: carried.setUp, material };
+  return { prompt: prompt.trim().slice(0, MAX_MESSAGE), setUp: carried.setUp, material, rows: carried.rows };
+}
+
+/** The rows a hand-off states (ADR-0172 amendment 10) laid on the coupon: only the form's own keys, in the units they were stated in; a
+ * coupon in other units is restated in those first, which clears its dimensioned rows, as switching units does (the page converts nothing). */
+function withCarriedRows(form: StudioForm, rows: Record<string, string>): StudioForm {
+  const blank = blankForm();
+  const known = Object.fromEntries(Object.entries(rows).filter(([key]) => key in blank));
+  if (!Object.keys(known).length) return form;
+  const units = known.units && UNIT_SYSTEMS.includes(known.units) ? known.units : unitsOf(form);
+  return mergeRows(units === unitsOf(form) ? form : switchUnits(form, units).form, known);
+}
+
+/** The size a hand-off set, in the words of the chat's first message: "1440 × 240 mm, with a 6 mm hole"; empty when it set none. */
+function carriedSize(form: StudioForm, rows: Record<string, string>): string {
+  if (!rows["length"] || !rows.width) return "";
+  const unit = unitLabels(unitsOf(form)).length;
+  return `${form.length} × ${form.width} ${unit}` + (rows.hole_diameter ? `, with a ${form.hole_diameter} ${unit} hole` : "");
 }
 
 function today(): string { return new Date().toISOString().slice(0, 10); }
@@ -257,15 +274,20 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     }
     // a library material sent from its page, or a message typed on the home page, starts the conversation
     const handoff = readHandoff();
+    // the test and sizes a plan stated as numbers go in as rows before the message is read (ADR-0172 amendment 10)
+    const carried = withCarriedRows(start, handoff.rows);
+    if (carried !== start) setForm(carried);
+    const size = carried !== start ? carriedSize(carried, handoff.rows) : "";
     if (handoff.setUp) { // a blank FEA project set up as a coupon (ADR-0124): the message that did it heads the talk, which reads on
       add(...(handoff.setUp === handoff.prompt ? [] : [{ role: "user", text: handoff.setUp } as NewEntry]),
-        { role: "assistant", kind: "text", title: "Coupon test set up", body: <p data-testid="chat-set-up">The model tree on the left now holds a coupon&apos;s tabs. Ask anything about FEA here too.</p> });
+        { role: "assistant", kind: "text", title: "Coupon test set up", body: <p data-testid="chat-set-up">The model tree on the left now holds a coupon&apos;s tabs{size ? `, sized from the part: ${size}` : ""}. Ask anything about FEA here too.</p> });
     }
     if (handoff.material) {
-      setForm({ ...start, library: handoff.material });
+      setForm({ ...carried, library: handoff.material });
       add({ role: "assistant", kind: "text", title: `Material: ${materialName(handoff.material)}`, body: <p>From the material library. Change it any time.</p> });
     }
-    ask(simpleRef.current ? nextStep(start, true) : "test");
+    // a hand-off that set the test asks what is missing next; otherwise the chat starts where it always does
+    ask(simpleRef.current ? nextStep(carried, true) : carried.test && carried !== start ? nextStep(carried) : "test");
     if (handoff.prompt) send(handoff.prompt);
   }
 
@@ -1521,6 +1543,11 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         {stat?.bendSeries.length ? <details className="chat-details" data-testid="chat-result-bend-series"><summary>Details</summary>
           <table><thead><tr><th>Element size ({lab.length})</th><th>Elements</th><th>R</th><th>{s.bend_study?.bend === "force" ? `Force on the nose (${lab.force})` : `Deflection under the nose (${lab.length})`}</th></tr></thead>
             <tbody>{stat.bendSeries.map((m) => <tr key={m.elements}><td>{printed(m.size)}</td><td>{m.elements.toLocaleString("en-US")}</td><td>{printed(m.factor)}</td><td>{printed(m.bend_value)}</td></tr>)}</tbody></table>
+          <p className="chat-note">The answer is on the last mesh. The estimates are made on the last three.</p></details> : null}
+        {stat?.plate ? <p className="chat-note" data-testid="chat-result-plate">{stat.plate}</p> : null}
+        {stat?.plateSeries.length ? <details className="chat-details" data-testid="chat-result-plate-series"><summary>Details</summary>
+          <table><thead><tr><th>Element size ({lab.length})</th><th>Elements</th><th>{s.plate_study?.on === "peak" ? `Largest σ₁ (${lab.stress})` : "R"}</th><th>Largest deflection ({lab.length})</th></tr></thead>
+            <tbody>{stat.plateSeries.map((m) => <tr key={m.elements}><td>{printed(m.size)}</td><td>{m.elements.toLocaleString("en-US")}</td><td>{printed(m.factor)}</td><td>{printed(m.deflection)}</td></tr>)}</tbody></table>
           <p className="chat-note">The answer is on the last mesh. The estimates are made on the last three.</p></details> : null}
         {stat ? (stat.outside ? <p className="chat-note" data-testid="chat-result-outside">{stat.outside}</p>
           : stat.held ? <p className="chat-note" data-testid="chat-result-held">{stat.held}</p> : null)
