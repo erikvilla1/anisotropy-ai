@@ -144,3 +144,95 @@ def test_behind_access_a_project_belongs_to_the_signed_in_email(behind_access):
     assert behind_access.get(f"/v1/projects/{pid}", headers=mine).json()["name"] == "OHT study"
     # the same actor with no email, locally, is not the owner either: ownership is the email once there is one
     assert behind_access.get("/v1/projects", headers={access.HEADER: token(email="someone-else@example.com")}).json() == []
+
+
+# ------------------------------------------------------------------------------------------- a model, kept with its file (ADR-0206 amendment 6)
+
+MODEL = {"model": {"schema": "anisotropy.model.v1", "part_map": {"schema": "anisotropy.part-map.v1", "walls": [{"id": "W1"}]},
+                   "setup": {"schema": "anisotropy.part-setup.v1", "regions": [], "supports": [{"id": "S1", "on": [{"wall": "W1", "edge": "E4"}], "holds": "clamped"}], "loads": []},
+                   "sources": {"S1": {"source": "said", "quote": "clamp the end at y = 0"}}, "drawn": None}}
+STEP = b"ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n"
+
+
+@pytest.fixture
+def kept_files(recording, tmp_path, monkeypatch):
+    """The store a model's file is kept in, as a folder of this test's own."""
+    from anisotropy_api.storage import FolderStore
+    store = FolderStore(tmp_path / "kept")
+    monkeypatch.setattr(app.state.uploads, "store", store)
+    return store
+
+
+@needs_test_database
+def test_a_model_is_a_project_of_its_own_kind_and_its_file_receipt_is_the_servers(recording, kept_files):
+    import base64
+    import hashlib
+    pid = str(uuid.uuid4())
+    forged = {"model": {**MODEL["model"], "file": {"name": "x.step", "bytes": 1, "sha256": "0" * 64}}}
+    made = recording.put(f"/v1/projects/{pid}", json=body(kind="model", name="bracket.step", content=forged))
+    assert made.status_code == 201 and made.json()["kind"] == "model"
+    assert made.json()["content"] == {"model": {**MODEL["model"], "file": None}}  # a receipt the page sent is not taken
+    assert recording.get(f"/v1/projects/{pid}/part-file").status_code == 404
+
+    kept = recording.put(f"/v1/projects/{pid}/part-file", json={"file_base64": base64.b64encode(STEP).decode(), "name": "bracket.step"})
+    receipt = {"name": "bracket.step", "bytes": len(STEP), "sha256": hashlib.sha256(STEP).hexdigest()}
+    assert kept.status_code == 200 and kept.json()["content"]["model"]["file"] == receipt
+    assert kept_files.keys("models/") == [f"models/{pid}/part.step"]
+    back = recording.get(f"/v1/projects/{pid}/part-file")
+    assert back.status_code == 200 and base64.b64decode(back.json()["file_base64"]) == STEP and back.json()["name"] == "bracket.step"
+
+    # the page saves the model again as plans are approved: the receipt stays
+    later = {"model": {**MODEL["model"], "sources": {}}}
+    saved = recording.put(f"/v1/projects/{pid}", json=body(kind="model", name="bracket.step", content=later))
+    assert saved.status_code == 200 and saved.json()["content"]["model"]["file"] == receipt and saved.json()["content"]["model"]["sources"] == {}
+    # its last done solve is kept by its job and the setup it was solved on; anything else under `solve` is refused
+    solved = {"model": {**MODEL["model"], "solve": {"job": str(uuid.uuid4()), "setup": MODEL["model"]["setup"]}}}
+    assert recording.put(f"/v1/projects/{pid}", json=body(kind="model", name="bracket.step", content=solved)).json()["content"]["model"]["solve"] == solved["model"]["solve"]
+    for bad in ({"job": 3, "setup": {}}, {"job": "x"}, "done"):
+        assert recording.put(f"/v1/projects/{pid}", json=body(kind="model", name="bracket.step", content={"model": {**MODEL["model"], "solve": bad}})).status_code == 422
+    # the other routes of a project say what a model is not
+    assert recording.post(f"/v1/projects/{pid}/setup-changes", json={"changes": [], "base": None}).status_code == 422
+
+    # a file kept that is not the one the model names is not given back
+    kept_files.path(f"models/{pid}/part.step").write_bytes(b"another file")
+    assert recording.get(f"/v1/projects/{pid}/part-file").status_code == 503
+
+    assert recording.delete(f"/v1/projects/{pid}").status_code == 204
+    assert kept_files.keys("models/") == [] and recording.get(f"/v1/projects/{pid}").status_code == 404
+    assert recording.get("/v1/projects").json() == []
+
+
+@needs_test_database
+def test_only_a_model_keeps_a_file_or_is_deleted_and_only_by_its_owner(recording, kept_files):
+    import base64
+    coupon, model = str(uuid.uuid4()), str(uuid.uuid4())
+    assert recording.put(f"/v1/projects/{coupon}", json=body()).status_code == 201
+    assert recording.put(f"/v1/projects/{model}", json=body(kind="model", content=MODEL)).status_code == 201
+    sent = {"file_base64": base64.b64encode(STEP).decode()}
+    assert recording.put(f"/v1/projects/{coupon}/part-file", json=sent).status_code == 422
+    assert recording.delete(f"/v1/projects/{coupon}").status_code == 422
+    assert recording.get(f"/v1/projects/{coupon}").status_code == 200
+    stranger = {"X-Anisotropy-Actor": "founder-agent"}
+    assert recording.put(f"/v1/projects/{model}/part-file", json=sent, headers=stranger).status_code == 404
+    assert recording.get(f"/v1/projects/{model}/part-file", headers=stranger).status_code == 404
+    assert recording.delete(f"/v1/projects/{model}", headers=stranger).status_code == 404
+    assert recording.put(f"/v1/projects/{model}/part-file", json={"file_base64": "not base64!"}).status_code == 422
+    assert recording.get(f"/v1/projects/{model}").status_code == 200
+    # the list gives a model without its part's map, which the model read by its id gives whole
+    listed = {p["id"]: p for p in recording.get("/v1/projects").json()}
+    assert listed[model]["content"]["model"] == {**MODEL["model"], "part_map": None, "file": None}
+    assert recording.get(f"/v1/projects/{model}").json()["content"]["model"]["part_map"] == MODEL["model"]["part_map"]
+
+
+@needs_test_database
+@pytest.mark.parametrize("bad, reason", [
+    ({"part_map": {}, "setup": {}}, "under `model`"),
+    ({"model": {**MODEL["model"], "schema": "anisotropy.model.v0"}}, "schema"),
+    ({"model": {**MODEL["model"], "result": {}}}, "not result"),
+    ({"model": {**MODEL["model"], "setup": []}}, "each an object"),
+    ({"model": {**MODEL["model"], "sources": {"S1": {"source": "guess", "quote": None}}}}, "sources"),
+    ({"model": MODEL["model"], "wing": {}}, "nothing beside it"),
+])
+def test_a_model_outside_its_record_is_refused(recording, bad, reason):
+    refused = recording.put(f"/v1/projects/{uuid.uuid4()}", json=body(kind="model", content=bad))
+    assert refused.status_code == 422 and reason in str(refused.json()["detail"]).lower()

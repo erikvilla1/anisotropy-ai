@@ -38,12 +38,17 @@ const NO_PLANS = "Plans are not available on this page right now, so nothing was
  * from our reference pages instead, as the wing's chat answers its own (`readPartAsk`, ADR-0127 amendment 1). It computes nothing:
  * every number it shows is the result's. */
 export function PartChat() {
-  const { apiBaseUrl, map, file, setup, adopt, startSolve, startDesign, startRepair, open: openFile } = usePart();
+  const { apiBaseUrl, map, file, setup, kept_as, adopt, propose, startSolve, startDesign, startRepair, open: openFile } = usePart();
   const router = useRouter();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
   const [planning, setPlanning] = useState(false);
   const next = useRef(1);
+  // the plans waiting for an approval are told to the page, whose tree lists what they would change (ADR-0206 amendment 4)
+  useEffect(() => {
+    const flows = entries.flatMap((e) => (e.role === "plan" ? [e.flow] : e.role === "request" ? Object.values(e.flows) : []));
+    propose(flows.filter((f) => f.stage === "proposed" || f.stage === "approving").map((f) => f.plan));
+  }, [entries, propose]);
   const composer = useRef<HTMLTextAreaElement>(null);
   const planAsking = useRef<string | null>(null); // the sentence a plan's question back belongs to
   const [stages, setStages] = useState(false); // the API works a sentence as stages of agents (ADR-0191)
@@ -68,8 +73,8 @@ export function PartChat() {
     carried.current = drawn.statement;
     void openFile(new File([bytes as BlobPart], DRAWN_FILE_NAME, { type: "model/step" }));
   }, [openFile]);
-  const live = useRef({ entries, map, setup });
-  live.current = { entries, map, setup };
+  const live = useRef({ entries, map, setup, kept_as });
+  live.current = { entries, map, setup, kept_as };
   const nextId = () => { next.current += 1; return next.current; };
   /** A plan's flow changed on its entry: the plan's own entry, or (with `stage`) the plan of that stage of a request's entry. */
   const updateFlow = useCallback((id: number, change: (flow: KindFlow) => KindFlow, stage?: number) =>
@@ -130,7 +135,7 @@ export function PartChat() {
     // orchestrator does not list is planned as before
     if (stages && !stagesOff.current) {
       let request: AgentRequest | null = null;
-      try { request = await partRequests.ask(apiBaseUrl, ask, held()); }
+      try { request = await partRequests.ask(apiBaseUrl, ask, live.current.kept_as ? { ...held(), project: live.current.kept_as } : held()); } // with the kept model, the request is deleted with it
       catch (error) { if (noStages(error)) stagesOff.current = true; }
       if (request && (request.stages.length || request.state === "question")) {
         setPlanning(false);

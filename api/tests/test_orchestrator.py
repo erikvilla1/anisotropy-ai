@@ -719,6 +719,50 @@ def test_a_parts_sentence_is_worked_as_stages_on_the_map_and_setup_the_page_send
 
 
 @needs_test_database
+def test_a_parts_request_asked_on_a_kept_model_goes_with_it_and_is_deleted_with_it_its_plans_too(parts_api, monkeypatch, tmp_path):  # noqa: F811
+    from anisotropy_api.storage import FolderStore
+    from part_check import empty, part_map
+    from test_part_planner import WING_ASK, WING_PLAN
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, orchestrator=True))
+    monkeypatch.setattr(app.state.uploads, "store", FolderStore(tmp_path / "kept"))
+    words = [step["quote"] for step in WING_PLAN["steps"]]
+    stages = listed(stage(["layup", "fea"], "Lay up every wall, hold the root, load the lower skin and solve", words))
+    scripted(monkeypatch, stages, WING_PLAN, stages)
+    client = parts_api.client
+    at = "/v1/part-requests"
+    held = {"part_map": part_map("product-wing"), "setup": empty()}
+    content = {"model": {"schema": "anisotropy.model.v1", **held, "sources": {}, "drawn": None}}
+    model, coupon = str(uuid.uuid4()), str(uuid.uuid4())
+    assert client.put(f"/v1/projects/{model}", json={"kind": "model", "name": "wing.step", "content": content}).status_code == 201
+    assert client.put(f"/v1/projects/{coupon}", json={"kind": "fea", "name": "a coupon", "content": {"form": {}}}).status_code == 201
+
+    # a project that is not a model, or not the asker's, takes no part's request: nothing is listed and no model is asked
+    assert client.post(at, json={"ask": WING_ASK, **held, "project": coupon}).status_code == 422
+    assert client.post(at, json={"ask": WING_ASK, **held, "project": str(uuid.uuid4())}).status_code == 404
+
+    asked = client.post(at, json={"ask": WING_ASK, **held, "project": model})
+    assert asked.status_code == 200, asked.text
+    rid = asked.json()["id"]
+    assert (asked.json()["project"], asked.json()["kind"]) == (model, "part")
+    moved = client.post(f"{at}/{rid}/advance", json=held)  # read, advanced and planned as a part's request with no model is
+    assert moved.status_code == 200 and moved.json()["stages"][0]["plan"]["state"] == "proposed", moved.text
+    plan = moved.json()["stages"][0]["plan"]["id"]
+    assert client.get(f"{at}/{rid}").json()["project"] == model
+    assert [str(r["id"]) for r in rows(parts_api.engine, "agent_plans", rid)] == [plan]
+    assert client.get(f"/v1/projects/{model}/requests/{rid}").status_code == 404, "a part's request is not read as a kept project's"
+    other = client.post(at, json={"ask": WING_ASK, **held})  # one asked on no model stays when the model goes
+    assert other.status_code == 200 and other.json()["project"] is None
+
+    assert client.delete(f"/v1/projects/{model}").status_code == 204
+    assert client.get(f"{at}/{rid}").status_code == 404
+    assert rows(parts_api.engine, "agent_plans", rid) == []
+    with parts_api.engine.connect() as connection:
+        assert connection.execute(text("SELECT count(*) FROM agent_requests WHERE id = :id"), {"id": rid}).scalar() == 0
+    assert client.get(f"/v1/part-plans/{plan}").status_code == 404
+    assert client.get(f"{at}/{other.json()['id']}").status_code == 200
+
+
+@needs_test_database
 def test_a_parts_routes_do_not_exist_with_the_switch_off(parts_api):  # noqa: F811
     from part_check import empty, part_map
     from test_part_planner import WING_ASK

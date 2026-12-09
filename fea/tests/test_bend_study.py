@@ -234,6 +234,35 @@ def test_where_the_next_mesh_passes_the_limit_the_series_ends_at_the_finest_that
     assert bs.settle(spec, slow, most=100)["applies"] is False
 
 
+def test_at_the_limit_an_answer_that_closes_by_turns_takes_one_coarser_mesh_and_its_turns_are_bounded(tmp_path):
+    """A made-up answer that turns by a few hundredths of a percent on the three meshes the limit allows (ADR-0030 amendment 18): three
+    cannot show where it turns (`hole_study.TURNS_FROM`), so the series takes one mesh a step coarser than its first, and the turns are
+    bounded by the range of the last three. An answer that closes one way too slowly takes no such mesh."""
+    spec, _ = spec_of(dict(CROSS, **PULLED), tmp_path)
+    most = 3000
+
+    def slow(level):
+        h = 1.0 / bs.elements(level) ** 0.5
+        return {"factor": 1.0 + 0.5 * h ** 0.5, "bend": "deflection", "bend_value": 1.0}
+
+    three = [e["elements"] for e in bs.settle(spec, slow, most=most)["series"]]
+    turns = dict(zip(three, (1.00040, 1.00020, 1.00037)))
+    asked = []
+
+    def turning(level):
+        asked.append((level.mesh.nx, tuple(level.mesh.y_seeds)))
+        return {**slow(level), "factor": turns.get(bs.elements(level), slow(level)["factor"])}
+
+    study = bs.settle(spec, turning, most=most)
+    coarser = bs.mesh_at(spec, study["series"][1]["size"] * bs.RATIO)
+    assert [e["elements"] for e in study["series"]] == [bs.elements(coarser), *three]
+    assert study["at_the_limit"] and study["settled"] and study["estimate"]["answer"]["oscillating"]
+    assert study["estimate"]["answer"]["left"] == pytest.approx(hs.SAFETY_UNSURE * 0.0002 / 1.00037)
+    assert study["mesh"]["elements"] == three[-1] and len(asked) == len(set(asked))
+    assert hs.turns_unbounded({"oscillating": True, "left": None}, 3) and not hs.turns_unbounded({"oscillating": True, "left": None}, 4)
+    assert not hs.turns_unbounded({"oscillating": False, "left": None}, 3) and not hs.turns_unbounded(None, 3)
+
+
 def test_the_mesh_the_answer_settled_on_is_written_into_the_spec_and_nothing_else_changes(tmp_path):
     spec, text = spec_of(dict(CROSS, **PULLED), tmp_path)
     written = bs.with_mesh(text, {"nx": 18, "y_seeds": [18, 36, 36, 18]})
