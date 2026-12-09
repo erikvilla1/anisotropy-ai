@@ -35,6 +35,13 @@ const IN_PLANE = /(?<![a-z0-9])(?:e1|e2|e11|e22|g12|g13|g23|nu12|ν12|v12)(?![a-
 export const NOT_USED_THROUGH = "not used: each ply is taken in plane stress, which needs no modulus or Poisson's ratio through the thickness";
 export const unreadLines = (parts: UnreadPart[]): UnreadLine[] => parts.map((p) => ({ quote: p.quote,
   words: p.reason === "not_offered" && THROUGH_THICKNESS.test(p.quote) && !IN_PLANE.test(p.quote) ? NOT_USED_THROUGH : UNREAD_WORDS[p.reason] }));
+/** What a card that makes the coupon a plate says of the words it could not set yet (ADR-0088 amendment 9): once the plate is applied the
+ * message is read again, and the plate's edges and face take the supports and loads a coupon has no place for. */
+export const PLATE_LATER = "read again once you apply the plate: its edges and its face take the supports and loads";
+export function plateLater(lines: UnreadLine[], answer: Pick<ProposalAnswer, "proposals">, form: { test?: string }): UnreadLine[] {
+  const becomes = form.test !== PLATE_TEST && answer.proposals.some((p) => p.key === "test" && p.value === PLATE_TEST);
+  return becomes ? lines.map((l) => (l.words === UNREAD_WORDS.not_offered ? { ...l, words: PLATE_LATER } : l)) : lines;
+}
 
 // ----------------------------------------------------------------------------------------------- the coupon
 

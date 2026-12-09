@@ -337,19 +337,38 @@ def _across_rows(kept: Kept, message: str, offered: dict[str, dict[str, Any]], f
 # those that call it one ply's. Only such words make a total: "0.125 mm thick" alone stays one ply's thickness, as written.
 _STACK = r"(?:total|overall|whole|laminate|plate|panel|skin|wall|stack|coupon|specimen)"
 TOTAL_THICKNESS = re.compile(rf"\b{_STACK}(?:'s)?\s+thickness\b|\bthickness\s+(?:of\s+the\s+{_STACK}\b|h\b)|(?<![a-z0-9_])h\s*="
-                             rf"|\bthick\s+{_STACK}\b|\b{_STACK}\s+(?:is\s+)?\d+(?:\.\d+)?\s*[a-z]*\s+thick\b")
+                             rf"|\bthick\s+{_STACK}\b|\b{_STACK}\s+(?:is\s+)?\d+(?:\.\d+)?\s*[a-z]*\s+thick\b"
+                             r"|\b(?:in\s+total|in\s+all|altogether|all\s+told)\b|\ba\s+total\s+of\b|\d\s*[a-z]*\s+(?:thick\s+)?total\b")
 ONE_PLY = re.compile(r"\bply(?:'s)?\s+thickness\b|\bthickness\s+(?:of\s+)?(?:each|every|one|a)\s+ply\b|\b(?:per|each|every|one)\s+ply\b"
                      r"|\bplies\s+(?:are\s+|of\s+)?\d+(?:\.\d+)?\s*[a-z]*\s+(?:thick|each)\b")
 
 
-def thickness_is_total(quote: str, asked: str | None = None) -> bool:
+def _clause_of(message: str, quote: str) -> str | None:
+    """The clause of the message the quote stands in: from the last full stop, semicolon, comma or line before it to the first after it
+    (a decimal point is no full stop); None when the quote is not words of the message."""
+    m, q = _plain(message), _plain(quote)
+    at = m.find(q)
+    if not q or at < 0:
+        return None
+    ends = [e.end() for e in re.finditer(r"[;,\n]|\.(?!\d)", m[:at])]
+    after = re.search(r"[;,\n]|\.(?!\d)", m[at + len(q):])
+    return m[ends[-1] if ends else 0: at + len(q) + (after.start() if after else len(m))]
+
+
+def thickness_is_total(quote: str, asked: str | None = None, message: str | None = None) -> bool:
     """Whether a ply thickness proposed is the laminate's total: its quoted words call it the whole stack's and not one ply's; or they call
-    it neither, and the chat's own question the message answers asked first for the total (a bare "3 mm" after "Which total thickness
+    it neither and the clause of the message they stand in does ("the laminate is 2 mm thick in total", quoted "2 mm thick"); or none of
+    these say, and the chat's own question the message answers asked first for the total (a bare "3 mm" after "Which total thickness
     h ...?")."""
     q = _plain(quote)
     if ONE_PLY.search(q):
         return False
     if TOTAL_THICKNESS.search(q):
+        return True
+    clause = _clause_of(message, quote) if message else None
+    if clause and ONE_PLY.search(clause):
+        return False
+    if clause and TOTAL_THICKNESS.search(clause):
         return True
     if not asked:
         return False
@@ -437,7 +456,7 @@ def _angles_and_thickness(kept: Kept, message: str, form: dict[str, str], asked:
                 kept.dropped.append({"key": p["key"], "reason": "the layup could not be turned from x into the page's count from y"})
                 continue
             p.update(value=turned, from_axis="x")
-    for p in [p for p in kept.proposals if p["key"] == "ply_thickness" and "," not in p["value"] and thickness_is_total(p["quote"], asked)]:
+    for p in [p for p in kept.proposals if p["key"] == "ply_thickness" and "," not in p["value"] and thickness_is_total(p["quote"], asked, message)]:
         layup = next((q["value"] for q in kept.proposals if q["key"] == "layup"), None) or str(form.get("layup") or "")
         built, stated = _plies_built(layup), plies_stated(message)
         count = built or stated

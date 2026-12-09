@@ -193,3 +193,21 @@ def test_a_stack_of_every_pair_of_angles_turns_back_to_its_fibres():
         out = kept(f"[{first}/{second}] with 0 along x", [proposal("layup", f"[{first}/{second}]", None, f"[{first}/{second}]")])
         page = [int(a) for a in out.proposals[0]["value"].strip("[]").split("/")]
         assert [(a + 90 - s) % 180 for a, s in zip(page, (first, second))] == [0, 0]
+
+
+@pytest.mark.parametrize(("message", "quote"), [("The laminate is 2 mm thick in total.", "2 mm thick"),
+                                                ("The laminate is 2 mm thick in total.", "2 mm thick in total"),
+                                                ("Make it 2 mm thick overall, same layup.", "2 mm thick"),
+                                                ("A panel of 2 mm total, quasi-isotropic.", "2 mm"),
+                                                ("The stack comes to a total of 2 mm.", "a total of 2 mm")])
+def test_a_total_said_in_the_clause_around_the_quote_is_the_total(message, quote):
+    out = kept(message, [proposal("ply_thickness", "2", "mm", quote)], form={"layup": "[0/45/-45/90]s"})
+    assert out.dropped == [] and rows_of(out)["ply_thickness"] == ("0.25", 8, None)
+
+
+@pytest.mark.parametrize(("message", "quote"), [("Plies 0.125 mm thick, total thickness 1 mm.", "0.125 mm thick"),
+                                                ("0.125 mm thick each ply; the force in total is 2 kN.", "0.125 mm thick"),
+                                                ("Use 0.125 mm thick plies.", "0.125 mm thick")])
+def test_a_total_said_in_another_clause_or_beside_one_plys_words_leaves_the_ply_thickness_as_written(message, quote):
+    out = kept(message, [proposal("ply_thickness", "0.125", "mm", quote)], form={"layup": "[0/45/-45/90]s"})
+    assert rows_of(out)["ply_thickness"] == ("0.125", None, None)

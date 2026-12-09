@@ -15,7 +15,7 @@ import { isConditionOrLoad, termLines, type FeaTerm, type TermQuestion } from "@
 import { appliedOf } from "@/lib/applied";
 import { workingFor, workingOf, type FoundWorking } from "@/lib/result-working";
 import dynamic from "next/dynamic";
-import { alreadySet, couponOffer, couponRowsFrom, plateLines, proposalLabel, proposalNote, plateOffer, plateWith, unreadLines } from "@/lib/proposals";
+import { alreadySet, couponOffer, couponRowsFrom, plateLater, plateLines, proposalLabel, proposalNote, plateOffer, plateWith, unreadLines } from "@/lib/proposals";
 import { plateValues, regionsHere, type PlateLists } from "@/lib/studio-plate";
 import { ownWords, plateFromCoupon, readPlateEdit } from "@/lib/plate-edits";
 import { followedAnswer, type FollowedAsk } from "@/lib/followed-ask";
@@ -1915,7 +1915,8 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     else if (entry.kind === "proposal") {
       content = <ProposalCard lines={proposalLines(entry.answer)} conditions={entry.answer.conditions} question={entry.answer.question}
         dropped={entry.answer.dropped.map((d) => ({ ...d, key: labelOf(d.key, unitsOf(form)).replace(/ \([^)]*\)$/, "") }))}
-        unread={resultOnceSolved(entry.suggest ? suggestionOnApply(unreadLines(entry.answer.unread)) : unreadLines(entry.answer.unread), entry.asked ?? null)}
+        unread={resultOnceSolved(entry.suggest ? suggestionOnApply(unreadLines(entry.answer.unread)) : plateLater(unreadLines(entry.answer.unread), entry.answer, form),
+          entry.asked ?? null)}
         onApply={(ticked) => {
           const before = formRef.current.test;
           const applied = applyProposals(entry.answer, ticked);

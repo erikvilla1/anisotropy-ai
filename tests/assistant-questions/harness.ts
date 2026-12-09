@@ -20,7 +20,7 @@ import { blankForm, exampleForm, followedRow, OPEN_HOLE_TEST, PLATE_TEST, type S
 import { TOW_TEST } from "../../lib/studio-tow";
 import { followedAnswer } from "../../lib/followed-ask";
 import { printed } from "../../lib/studio-colors";
-import { couponOffer, plateLines, plateOffer, unreadLines } from "../../lib/proposals";
+import { couponOffer, plateLater, plateLines, plateOffer, proposalLabel, proposalNote, unreadLines } from "../../lib/proposals";
 import { planCase } from "../../lib/plan-steps";
 import { factsOf, generalLines, headed, readAt, whyLines } from "../../lib/result-why";
 import { emptyPlate, plateValues } from "../../lib/studio-plate";
@@ -912,10 +912,14 @@ export function modelAnswer(question: Question, readings: Reading[]): Said {
     }
     const answer = r.response as unknown as ProposalAnswer | null;
     if (answer && (answer.proposals.length || answer.question || answer.supports.length || answer.loads.length)) {
-      const lines = [...answer.proposals.map((p) => ({ label: p.label.replace(/ \([^)]*\)$/, ""), value: p.value, unit: p.unit ?? "" })), ...plateLines(answer)]
-        .map((l) => `${l.label}: ${l.value}${l.unit ? ` ${l.unit}` : ""}`);
-      // as the proposal card shows them: the ask for a change to try, said as answered once the rows are applied (ADR-0152 amendment 1)
-      const unread = resultOnceSolved(asksSuggestion(text) ? suggestionOnApply(unreadLines(answer.unread)) : unreadLines(answer.unread), askedOfResult(text));
+      // as the proposal card shows them (proposalLines in coupon-chat.tsx): the label, the value, and how it was written where the API changed it
+      const lines = [...answer.proposals.map((p) => ({ label: proposalLabel(p), value: p.value, unit: p.unit ?? "", note: proposalNote(p) })),
+        ...plateLines(answer)]
+        .map((l) => `${l.label}: ${l.value}${l.unit ? ` ${l.unit}` : ""}${l.note ? ` (${l.note})` : ""}`);
+      // as the proposal card shows them: the ask for a change to try, said as answered once the rows are applied (ADR-0152 amendment 1);
+      // what a card making the coupon a plate cannot set yet is read again on the plate (ADR-0088 amendment 9)
+      const unread = resultOnceSolved(asksSuggestion(text) ? suggestionOnApply(unreadLines(answer.unread)) : plateLater(unreadLines(answer.unread), answer, s.form),
+        askedOfResult(text));
       return said("proposal", "Read from your message", [...lines, ...(answer.question ? [answer.question] : []), ...unread.map((u) => `“${u.quote}”: ${u.words}`)],
         { proposals: Object.fromEntries(answer.proposals.map((p) => [p.key, p.value])), supports: answer.supports.map((x) => x.region), loads: answer.loads.map((x) => x.region) });
     }

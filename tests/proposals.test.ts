@@ -5,7 +5,7 @@ import { blankDraft, type LaminateDraft } from "../lib/laminate-chat";
 import { expandLayup } from "../lib/layup";
 import { parseWrittenLayup } from "../lib/studio-chat";
 import {
-  NOT_USED_THROUGH, PLY_THICKNESS_TAKES, TEST_TAKES, alreadySet, couponOffer, couponRowsFrom, laminateDraftFrom, laminateOffer, laminateUnit, laminateUnitNeeded,
+  NOT_USED_THROUGH, PLATE_LATER, PLY_THICKNESS_TAKES, TEST_TAKES, alreadySet, plateLater, couponOffer, couponRowsFrom, laminateDraftFrom, laminateOffer, laminateUnit, laminateUnitNeeded,
   proposalLabel, proposalNote, unreadLines,
 } from "../lib/proposals";
 import { readProposalAnswer, type Proposal } from "../lib/studio-api";
@@ -243,4 +243,14 @@ test("every row offered to the model fits the API's limits on its words, for eve
   check("laminate", laminateOffer(blankDraft()).rows);
   assert.deepEqual(over, []);
   assert.ok(TEST_TAKES.length <= limit && PLY_THICKNESS_TAKES.length <= limit);
+});
+
+test("a card that makes the coupon a plate says that what it cannot set yet is read again on the plate; another card does not (ADR-0088 amendment 9)", () => {
+  const lines = unreadLines([{ quote: "all four edges simply supported", reason: "not_offered" }, { quote: "E3 = 9 GPa", reason: "not_offered" },
+    { quote: "make it thicker", reason: "no_value" }]);
+  const making = { proposals: [p("test", PLATE_TEST)] };
+  assert.deepEqual(plateLater(lines, making, { test: "unnotched tension" }).map((l) => l.words),
+    [PLATE_LATER, NOT_USED_THROUGH, "says what to change but not what to set it to; say that too"]);
+  assert.deepEqual(plateLater(lines, making, { test: PLATE_TEST }), lines); // already a plate: its regions were offered
+  assert.deepEqual(plateLater(lines, { proposals: [p("width", "25", "mm")] }, { test: "unnotched tension" }), lines);
 });
