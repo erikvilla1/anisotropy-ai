@@ -280,6 +280,48 @@ def trace_tree(engine, request_id: uuid.UUID) -> list:
                                     list(session.scalars(select(ModelCallRow).where(ModelCallRow.trace_id == request_id))))
 
 
+def read_as_the_trace_reader(engine) -> tuple[list, str]:
+    """The latest requests as `scripts/create-trace-reader.py`'s login reads them, and what it was handed as text. The login can call
+    the one function: it reads no table, writes nothing, and nobody else may call the function."""
+    import importlib.util
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.engine import make_url
+    from sqlalchemy.exc import DBAPIError
+
+    from conftest import TEST_URL
+
+    spec = importlib.util.spec_from_file_location("create_trace_reader", ROOT / "scripts" / "create-trace-reader.py")
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    role = "trace_reader_test"  # not the hosted name, so a test never touches a real reader on a shared server
+    try:
+        script.grant_reader(engine, role)
+        password = script.grant_reader(engine, role)  # a second run replaces the password and the function
+        reader = create_engine(make_url(TEST_URL).set(drivername="postgresql+psycopg", username=role, password=password))
+        try:
+            with reader.connect() as connection:
+                found = connection.execute(text("SELECT agent_traces(5)")).scalar_one()
+                assert connection.execute(text("SELECT jsonb_array_length(agent_traces(0)), jsonb_array_length(agent_traces(-3))")).one() == (0, 0)
+            for table in ("agent_requests", "agent_plans", "runs", "model_calls", "projects", "model_costs_by_person"):
+                with reader.connect() as connection, pytest.raises(DBAPIError, match="permission denied"):
+                    connection.execute(text(f"SELECT * FROM {table}"))  # noqa: S608
+            for statement in ("CREATE TABLE reader_was_here (a int)", "DELETE FROM agent_requests"):
+                with reader.connect() as connection, pytest.raises(DBAPIError, match="read-only transaction|permission denied"):
+                    connection.execute(text(statement))
+        finally:
+            reader.dispose()
+        with engine.connect() as connection:
+            assert connection.execute(text("SELECT has_function_privilege('public', 'agent_traces(integer)', 'EXECUTE')")).scalar_one() is False
+        return found, json.dumps(found)
+    finally:
+        with engine.begin() as connection:
+            if connection.execute(text("SELECT 1 FROM pg_roles WHERE rolname = :role"), {"role": role}).first():
+                connection.execute(text(f"DROP OWNED BY {role}"))
+                connection.execute(text(f"DROP ROLE {role}"))
+            connection.execute(text("DROP FUNCTION IF EXISTS agent_traces(integer)"))
+
+
 def rows(engine, table: str, trace: str) -> list:
     with engine.connect() as connection:
         return list(connection.execute(text(f"SELECT * FROM {table} WHERE trace_id = :trace"), {"trace": trace}).mappings())  # noqa: S608
@@ -379,6 +421,13 @@ def test_the_founders_wing_request_end_to_end(staged, monkeypatch):
     assert len({trace_spans.span_id_of(s.id) for s in spans}) == len(spans) and trace_spans.trace_id_of(root.id) == uuid.UUID(rid).int
     told = json.dumps([[s.name, s.attributes] for s in spans], default=str)
     assert ASK not in told and EMAIL not in told and CHANGE not in told and "spar" not in told, "no sentence, email or content leaves in a span"
+    # the same request read by the login that can only read traces (amendment 12): the same spans, and nothing else of the rows
+    read_back, handed = read_as_the_trace_reader(staged.engine)
+    assert [r["request"]["id"] for r in read_back] == [rid]
+    again_spans = trace_spans.spans_of(*trace_spans.rows_of(read_back[0]))
+    assert [dataclasses.astuple(s) for s in again_spans] == [dataclasses.astuple(s) for s in spans], "both ways of reading give the same spans"
+    assert ASK not in handed and EMAIL not in handed and CHANGE not in handed and "spar" not in handed and "governs" not in handed, (
+        "what the reader is handed holds no sentence, email, stage's words, step or note")
 
     # the contract the page's tests play (tests/browser/stage-card.spec.ts): each answer of this request, in its keys
     ours = {"staged": body, "read": read.json(), "planned": planned.json(), "approved": approved.json(), "running": shown_now, "done": ended_}
