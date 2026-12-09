@@ -440,6 +440,9 @@ class Solved:
     answer: dict
     shear_share: float | None = None  # our shell's: the energy stored in shear through the thickness over that in bending, the part's
     wall_shear_shares: dict[str, float | None] = field(default_factory=dict)  # and each wall's (`part_shell.shear_shares`)
+    # our shell's: every ply face it reads at an edge, a free edge's corners, a hole's sides and a clamped edge's sides (ADR-0182
+    # amendments 3, 8 and 14), `point` the index of the place read (each place's faces taken through the thickness together)
+    edges: Points | None = None
 
 
 def answering_shell(part_map: dict) -> str:
@@ -469,7 +472,7 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
     `plane` False, CalculiX solves a sheet loaded in its plane as its composite shells all the same, the model its Abaqus and Ansys files
     state (`part_files`, ADR-0180 amendment 1). `across`, the rows our shell lays across a narrow wall (`ACROSS_OURS` when not given,
     ADR-0182 amendment 9), is what the study of the displacement refines with the size (`part_settle`); a ceiling lowers it as it
-    lowers the default. `drilling`, our shell's drilling penalty as a share of A66 (`facet_shell.DRILLING` when None), is what the
+    lowers the default. `drilling`, our shell's drilling penalty as a share of `facet_shell.shear_mean(A)` (`facet_shell.DRILLING` when None), is what the
     study's check of a part's corners changes (`part_settle.corner_check`, ADR-0182 amendment 10)."""
     stage = on_stage or (lambda _: None)
     stage("check")

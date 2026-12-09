@@ -19,6 +19,7 @@ import json
 import os
 import subprocess
 import sys
+from types import SimpleNamespace
 from pathlib import Path
 
 import numpy as np
@@ -54,6 +55,7 @@ sys.path.insert(0, str(Path(__file__).parents[1] / "tools"))
 from lekhnitskii_hole import field  # noqa: E402
 
 from anisotropy_engine.failure import first_ply_failure
+from anisotropy_engine.library import library_material
 from anisotropy_engine.laminate import Ply, abd_matrices
 from anisotropy_engine.response import Loads, abd_compliance, midplane_response
 from anisotropy_engine.rotation import stress_transformation, transformed_reduced_stiffness
@@ -61,14 +63,21 @@ from anisotropy_fea.mesher import gmsh_available
 from anisotropy_fea.part_design import resultants
 from anisotropy_fea.part_map import read_part_map
 from anisotropy_fea.facet_shell import DOFS, FacetShell, facet_ply_faces, facet_strength_ratios, solve_facet
+from anisotropy_fea.free_edges import carried_weights
 from anisotropy_fea import part_hole_study, part_settle, part_shell, part_solve
 from anisotropy_fea.part_shell import (
+    CURVED_CHECK,
     ELEMENT,
     PEAK_MEASURED,
     SOLVER,
     edge_faces,
     free_edge_nodes,
+    held_edge_nodes,
+    held_edge_states,
+    held_weights,
     hole_of,
+    our_holds,
+    curved_walls_check,
     second_solver_check,
     section_of,
     solve_on_our_shell,
@@ -91,11 +100,11 @@ def parts(tmp_path_factory) -> dict[str, tuple[Path, dict]]:
 
 def ours_balanced(answer: dict) -> None:
     """The part flow's answer, solved on our shell: the supports' forces and moments balance the loads' to roundoff, and the mesh check
-    beside small features comes next, then the stress at holes for a part with a hole."""
+    beside small features comes next, then the curved walls' check, then the stress at holes for a part with a hole."""
     assert answer["schema"] == SCHEMA and answer["state"] == "solved"
     assert answer["solver"]["name"] == SOLVER and answer["mesh"]["element"] == ELEMENT
     names = [check["name"] for check in answer["checks"]]
-    assert names in (["equilibrium", "moment equilibrium", MESH_CHECK], ["equilibrium", "moment equilibrium", MESH_CHECK, HOLE_CHECK])
+    assert names in (["equilibrium", "moment equilibrium", MESH_CHECK, CURVED_CHECK], ["equilibrium", "moment equilibrium", MESH_CHECK, CURVED_CHECK, HOLE_CHECK])
     for check in answer["checks"][:2]:
         assert check["passed"], check["says"]
 
@@ -107,6 +116,32 @@ def nearest(solved, point_mm) -> int:
 def beam_d11(angles) -> float:
     _, _, d = abd_compliance(engine_laminate(angles))
     return float(d[0, 0])
+
+
+def test_walls_that_curve_tightly_for_their_thickness_are_said_to_read_large(parts):
+    """ADR-0182 amendment 12. The curved walls' check estimates how much larger the displacement reads from the tie inside walls whose
+    normal turns (`facet_shell.tie_softening`): the thick twisted beam, one wall, at 12 by 2 elements (7.5 degrees between them, where
+    the tie's raise is held by the turn's ceiling, amendment 15) past the 1 % mark at 1.5 % and named, at 48 by 8 within it at 0.45 %
+    (3.2 % before amendment 15); the thin one passes, under 0.01 %; and a flat strip solved as a part passes with nothing to let go."""
+    from test_facet_shell import twisted_beam
+
+    one_wall = lambda solved: SimpleNamespace(wall_of=np.array(["W1"] * solved.shell.element_count))  # noqa: E731
+    _, coarse = twisted_beam(12, 2, 0.32, "z")
+    check = curved_walls_check(one_wall(coarse), coarse)
+    assert check["name"] == CURVED_CHECK and not check["passed"] and check["walls"] == ["W1"] and check["rise"] == pytest.approx(0.0150, abs=0.0005)
+    assert check["says"] == ("W1 curves tightly for its thickness, so how our shell joins rotations inside a curved wall may let this answer's "
+                             "displacement read about 1.5 % larger than the part's: an estimate from the walls' curvature, which the second "
+                             "solver's check measures")
+    _, thick = twisted_beam(48, 8, 0.32, "z")
+    check = curved_walls_check(one_wall(thick), thick)
+    assert check["passed"] and check["rise"] == pytest.approx(0.0045, abs=0.0005)
+    _, thin = twisted_beam(48, 8, 0.0032, "z")
+    assert curved_walls_check(one_wall(thin), thin)["passed"]
+    path, mapped = part(parts, "strip")
+    answer = solve_on_our_shell(path, mapped, setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), pulled((0, 0, 1.0), ("W1", "E2"))),
+                                element_size_mm=5.0).answer
+    (flat,) = [c for c in answer["checks"] if c["name"] == CURVED_CHECK]
+    assert flat["passed"] and flat["rise"] == 0.0 and flat["walls"] == [] and "(under 0.01 % estimated)" in flat["says"]
 
 
 @needs_gmsh
@@ -134,20 +169,160 @@ def test_a_strip_clamped_and_bent_by_a_force_at_its_end_deflects_as_the_engines_
 
 @needs_gmsh
 @needs_ccx
-@pytest.mark.parametrize("size, within", [(10.0, 0.015), (5.0, 0.01)], ids=["10 mm", "5 mm"])
-def test_the_clamped_strips_lowest_ratio_at_its_root_is_read_where_and_nearly_as_calculix_reads_it(parts, size, within):
-    """The strip clamped and pushed at its end, both shells on one mesh, the wall's lowest strength ratio by maximum stress: at the
-    same Gauss point of the root's elements, ours within 1.5 % of CalculiX's at 10 mm and 1 % at 5 mm, above it (+1.2 % and +0.8 %
-    measured; +1.9 % and +1.2 % with the element's own curvature, the moment of its middle, before it was recovered across the
-    elements, theory Section 19.8). Both fall as the mesh is refined: the clamp also holds the strip's bending across."""
+@pytest.mark.parametrize("size, below", [(10.0, (0.012, 0.026)), (5.0, (0.005, 0.017))], ids=["10 mm", "5 mm"])
+def test_the_clamped_strips_lowest_ratio_is_read_at_its_root_below_calculixs_first_gauss_point(parts, size, below):
+    """ADR-0182 amendment 14. The strip clamped and pushed at its end, both shells on one mesh, the wall's lowest strength ratio by
+    maximum stress: ours is read at the clamped edge itself, the middle of the root, carried there from the three element middles
+    behind it (`held_edge_states`); CalculiX's at its first Gauss point, a fifth of an element in, where the moment is less. Ours
+    reads 1.9 % below it at 10 mm and 1.1 % at 5 mm (measured), closing as that point nears the edge; ours is steady (37.27, 37.20)."""
     path, mapped = part(parts, "strip")
     stated = setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), pulled((0, 0, 1.0), ("W1", "E2")), criterion="max_stress")
     ours = solve_on_our_shell(path, mapped, stated, element_size_mm=size)
     theirs = solve(path, mapped, stated, model=ours.model, shell="calculix")
     (wall,), (their_wall,) = ours.answer["walls"], theirs.answer["walls"]
-    (x, y, z), (their_x, their_y, their_z) = wall["at_mm"], their_wall["at_mm"]
-    assert (x, abs(y - WIDTH / 2), z) == pytest.approx((their_x, abs(their_y - WIDTH / 2), their_z), abs=1e-6)  # the strip is symmetric
-    assert 0.0 < wall["lowest_strength_ratio"] / their_wall["lowest_strength_ratio"] - 1.0 < within
+    x, y, _ = wall["at_mm"]
+    assert wall["at_held_edge"] and x == 0.0 and abs(y - WIDTH / 2) <= size and "not_known" not in wall and wall["ply"] == 7
+    assert their_wall["at_mm"][0] == pytest.approx((1 - 1 / 3**0.5) / 2 * size, abs=1e-6)
+    assert below[0] < 1.0 - wall["lowest_strength_ratio"] / their_wall["lowest_strength_ratio"] < below[1]
+
+
+@needs_gmsh
+def test_the_clamped_strips_root_carries_the_engines_beam_moment_peaking_where_the_clamp_holds_its_bending_across(parts, monkeypatch):
+    """ADR-0182 amendment 14. The engine's beam at the root: the moment across the root, M = D kappa of the state carried to each held
+    side, adds up over the width to the force times the length, F L, the solve balancing it. It is not even across: the clamp holds the
+    strip's bending across (kappa_y = 0), which a free edge does not, so it peaks 2.1 % above F L / b at mid-width and falls 3.1 % below
+    at the sides read nearest the edges, and the lowest ratio, read at the middle, is 2.0 % below the engine's root held across (M_y = D12 / D11
+    M_x): 37.27, 37.20 and 37.23 at 10, 5 and 2.5 mm against 38.00."""
+    kept = {}
+    reading = part_shell.read_our_answer
+
+    def spy(*given):
+        kept["given"] = given
+        return reading(*given)
+
+    monkeypatch.setattr(part_shell, "read_our_answer", spy)
+    path, mapped = part(parts, "strip")
+    stated = setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), pulled((0, 0, 1.0), ("W1", "E2")), criterion="max_stress")
+    answer = solve_on_our_shell(path, mapped, stated, element_size_mm=5.0).answer
+    model, setup_, _, ours, loads, _, solution, _ = kept["given"]
+    read, singular = held_edge_nodes(model, setup_, ours.shell, our_holds(model, setup_, ours)[1], loads.points)
+    held = held_edge_states(solution, read, singular, model.wall_of)
+    nodes = ours.shell.nodes
+    ends = nodes[ours.shell.elements[held.element, held.side]], nodes[ours.shell.elements[held.element, (held.side + 1) % 4]]
+    width = np.linalg.norm(ends[1] - ends[0], axis=1)
+    moment = (held.curvature @ ours.shell.sections[0].D.T)[:, 0]  # M_x, N m / m, the strip's own axes along x
+    beam = 1.0 * LENGTH * 1e-3 / (WIDTH * 1e-3)
+    # 22 rows across; the two sides beside the root's corners, where the clamp meets the free edges, are not read
+    assert np.all(np.abs(held.middle[:, 0]) < 1e-12) and width.sum() == pytest.approx(WIDTH * 1e-3 * 20 / 22)
+    # the sides read carry F L but for the two left out, each a 22nd of the width at about 0.96 of F L / b: 1.0038 of it on average,
+    # and with those two read the same way, 1.000000000 (2026-12-08)
+    assert -(moment * width).sum() / (beam * width.sum()) == pytest.approx(1.0038, abs=0.0005)
+    assert -moment.min() / beam == pytest.approx(1.021, abs=0.001) and -moment.max() / beam == pytest.approx(0.969, abs=0.001)
+    plies = engine_laminate(CROSS_PLY)
+    _, _, D = abd_matrices(plies)
+    held_across = first_ply_failure(plies, Loads(Mx=-beam, My=-beam * D[0, 1] / D[0, 0]), "max_stress").strength_ratio
+    (wall,) = answer["walls"]
+    assert wall["lowest_strength_ratio"] / held_across == pytest.approx(0.980, abs=0.003)
+
+
+def test_a_held_sides_column_that_bends_is_cut_to_the_middles_that_step_in():
+    """ADR-0182 amendment 14, the guard (`held_weights`). Three middles evenly spaced carry the quadratic's weights 1.875, -1.25 and
+    0.375 (sizes 3.5); the example wing's skin at 30 mm has a column whose second and third middles lie side by side, 11.96, 29.02 and
+    29.15 mm in, whose quadratic weighs them 2.9, -151.9 and 150.0: it is cut to its first two, a straight line. A column whose third
+    middle steps in less than the first's depth (9.33, 25.73, 34.43 mm on the wing's root rib, sizes 5.5) is cut too; one middle carries
+    nothing."""
+    assert held_weights(np.array([1.0, 3.0, 5.0])) == pytest.approx([1.875, -1.25, 0.375])
+    assert np.abs(carried_weights(np.array([11.96, 29.02, 29.15]))).sum() > 300
+    assert held_weights(np.array([11.96, 29.02, 29.15])) == pytest.approx([29.02 / 17.06, -11.96 / 17.06])
+    assert len(held_weights(np.array([9.33, 25.73, 34.43]))) == 2
+    assert held_weights(np.array([12.0])) is None and held_weights(np.array([12.0, 18.0])) is None
+
+
+def clamped_square(tmp_path: Path, plies: list[dict], material: dict, criterion: str) -> tuple[Path, dict, dict]:
+    """A flat 200 mm square part of our own clamped on its four edges under 30 kPa on side A."""
+    plate = Drawn(tmp_path).write(lambda occ: occ.addRectangle(0, 0, 0, 200.0, 200.0), "plate.step")
+    mapped = read_part_map(plate)
+    edges = [{"wall": "W1", "edge": edge["id"]} for edge in mapped["walls"][0]["edges"]]
+    stated = {"schema": "anisotropy.part-setup.v1", "materials": [{"id": "M1", **material}],
+              "regions": [{"id": "R1", "name": "Plate", "walls": ["W1"], "zero_degrees": [1, 0, 0],
+                           "plies": [{"material": "M1", **ply} for ply in plies]}],
+              "supports": [{"id": "S1", "on": edges, "holds": "clamped"}],
+              "loads": [{"id": "L1", "is": "pressure", "on": ["W1"], "pressure_kPa": 30.0, "pushes_on": "side_a"}],
+              "criterion": criterion}
+    return plate, mapped, stated
+
+
+@needs_gmsh
+@pytest.mark.parametrize("size, high", [(25.0, (0.016, 0.022)), (None, (0.0, 0.003))], ids=["25 mm", "the part flow's size"])
+def test_a_square_clamped_on_its_edges_is_read_at_their_middle_as_timoshenkos_moment(tmp_path, size, high):
+    """ADR-0182 amendment 14, theory Section 20.5. A 200 mm square of 2 mm, an isotropic material stated as four plies (E 70 GPa, nu
+    0.3, every strength 1000 MPa, so the face stress is 1000 MPa over the ratio), clamped on its four edges under 30 kPa: the moment at
+    the middle of an edge is 0.0513 q a^2 (Timoshenko and Woinowsky-Krieger, Table 35), a face stress of 92.34 MPa. Read at the edge,
+    the part reads it 1.9 % high at 25 mm (8 elements a side) and 0.1 % at the part flow's size (46 a side); at the Gauss points, 12.7 %
+    and 4.0 % low (measured 2026-12-08). The square's corners are not read and the lowest is not beside them."""
+    E, nu = 70000.0, 0.3
+    material = {"name": "Isotropic check", "E1_MPa": E, "E2_MPa": E, "G12_MPa": E / (2 * (1 + nu)), "nu12": nu,
+                "strengths_MPa": {key: 1000.0 for key in ("F1t", "F1c", "F2t", "F2c", "F6")}}
+    path, mapped, stated = clamped_square(tmp_path, [{"angle_degrees": a, "thickness_mm": 0.5} for a in (0, 90, 90, 0)], material,
+                                          "max_stress")
+    answer = solve_on_our_shell(path, mapped, stated, **({"element_size_mm": size} if size else {})).answer
+    (wall,) = answer["walls"]
+    edge = 6 * 0.0513 * 0.03 * 200.0**2 / 2.0**2  # MPa
+    assert high[0] < 1000.0 / wall["lowest_strength_ratio"] / edge - 1 < high[1]
+    assert wall["at_held_edge"] and "not_known" not in wall and min(wall["at_mm"][:2]) == 0.0
+    assert abs(max(wall["at_mm"][:2]) - 100.0) < 0.06 * 200.0
+    assert answer["mesh"]["elements"] == (176 if size else 2116)
+
+
+@needs_gmsh
+def test_a_laminated_square_clamped_on_its_edges_reads_its_lowest_there_as_bricks_through_each_ply(tmp_path):
+    """ADR-0182 amendment 14. IM7/8552 [45/0/-45/90]s of 0.25 mm, the same square clamped under 30 kPa, Tsai-Hill: one quadratic brick
+    through each ply, 48 by 48 graded to 0.25 mm at the edge (`tools/clamped_plate_layered_solid.py`, CalculiX 2.21, 2026-12-08), reads
+    the lowest along an edge 4.9264, from the moments across it. The part flow reads 4.9380 at its default size (+0.24 %), off the
+    edge's middle as the bricks do, and within 0.7 % on every mesh from 25 mm; at the Gauss points it read 6.5 % high there and 43.7 %
+    at 25 mm."""
+    lamina = library_material("im7-8552").lamina
+    strengths = lamina.strengths
+    material = {"name": "IM7/8552", "E1_MPa": lamina.E1 / 1e6, "E2_MPa": lamina.E2 / 1e6, "G12_MPa": lamina.G12 / 1e6, "nu12": lamina.nu12,
+                "strengths_MPa": {key: getattr(strengths, key) / 1e6 for key in ("F1t", "F1c", "F2t", "F2c", "F6")}}
+    path, mapped, stated = clamped_square(tmp_path, [{"angle_degrees": a, "thickness_mm": 0.25} for a in (45, 0, -45, 90, 90, -45, 0, 45)],
+                                          material, "tsai_hill")
+    (wall,) = solve_on_our_shell(path, mapped, stated).answer["walls"]
+    assert wall["lowest_strength_ratio"] / 4.9264 - 1 == pytest.approx(0.0024, abs=0.002)
+    (along,) = [v for v in wall["at_mm"][:2] if 0.0 < v < 200.0]  # on an edge, 20 mm off its middle as the bricks' lowest (x 79.2 mm)
+    assert wall["at_held_edge"] and "not_known" not in wall and 10.0 < abs(along - 100.0) < 30.0
+
+
+@needs_gmsh
+def test_the_example_wings_root_meets_its_spar_where_the_stress_has_no_single_value_so_its_lowest_there_is_not_known(tmp_path):
+    """ADR-0182 amendment 14. The example wing clamped at its root: where a spar meets a skin at the clamped root the stress has no
+    single value and grows as the mesh is refined (the lower skin's lowest 20.41, 18.96 and 17.39 at 30 mm, 15 mm and the part flow's
+    size, measured 2026-12-08). Those skins' and that spar's lowest are kept where they are, unmoved, and said not known from this model with the walls
+    that meet there; the rear spar's, read away from it, is not. Every side of the root read at the edge passes the guard
+    (`held_weights`), so none reads a column that bends."""
+    step = tmp_path / "wing.step"
+    mapped, stated = clamped_wing(step)
+    walls = {wall["id"]: wall for wall in solve_on_our_shell(step, mapped, stated, element_size_mm=30.0).answer["walls"]}
+    assert [walls[w]["lowest_strength_ratio"] for w in ("W1", "W2", "W3", "W4")] == pytest.approx([27.3039, 20.4141, 27.5366, 26.8692],
+                                                                                                  abs=2e-4)
+    assert walls["W1"]["not_known"] == walls["W2"]["not_known"] == {"is": "held joint", "walls": ["W3", "W5"]}
+    assert walls["W3"]["not_known"] == {"is": "held joint", "walls": ["W2", "W5"]}
+    assert "not_known" not in walls["W4"] and not any(walls[w].get("at_held_edge") for w in walls)
+
+
+@needs_gmsh
+def test_the_boxs_lowest_beside_its_point_force_is_not_known_and_its_root_is_read_at_the_edge(tmp_path):
+    """ADR-0182 amendment 14. The rib-less box clamped at its root and pushed up at a tip corner: the front web's lowest is beside the
+    point force, where the stress has no single value, kept and said not known from this model; the rear web's is read at the clamped root, 1.3 %
+    below its Gauss point (23.38 against 23.68 at 7.5 mm), and the part's lowest, the lower cover's at its tip, does not move."""
+    drawn = Drawn(tmp_path).write(open_box, "box.step")
+    mapped = read_part_map(drawn)
+    walls = {wall["id"]: wall for wall in solve_on_our_shell(drawn, mapped, box_setup(mapped)).answer["walls"]}
+    assert walls["W4"]["not_known"] == {"is": "point force", "walls": []}
+    assert walls["W1"]["at_held_edge"] and walls["W1"]["at_mm"][0] == 0.0
+    assert walls["W1"]["lowest_strength_ratio"] == pytest.approx(23.3764, abs=2e-4)
+    assert min(wall["lowest_strength_ratio"] for wall in walls.values()) == pytest.approx(5.76108, abs=2e-5)
+
 
 @needs_gmsh
 def test_a_point_force_between_nodes_bends_the_strip_as_a_cantilever_loaded_there_and_probes_read_it(parts):
@@ -567,21 +742,22 @@ def box_setup(mapped: dict) -> dict:
 
 
 @needs_gmsh
-def test_the_box_s_displacement_is_not_known_to_better_than_its_corners_and_a_plates_settles(tmp_path):
-    """ADR-0182 amendment 10, Section 20.11. Refined whole, the element size and the rows across its narrow walls together, the box's
-    largest displacement away from the point force moves 0.33 % and 0.27 % a step, at order 0.45, an error left of about 3.6 %, rough.
-    But solved again with each fold tied as on the first mesh, its finest moves by 0.68 %: the series mixed its joints with the mesh,
-    so no error left is stated, and the displacement is not known to better than how the box's corners are modelled. Pinned under a
-    pressure, a plate of our own, which has no fold, settles within the same study, the corners' check moving it by nothing."""
+def test_the_box_s_displacement_settles_with_its_folds_held_and_a_plates_too(tmp_path):
+    """ADR-0182 amendments 10 and 11, Sections 19.3 and 20.11. Refined whole, the element size and the rows across its narrow walls
+    together, the box's largest displacement away from the point force moves 0.24 % and 0.12 % a step, at order 1.6, an error left of
+    0.41 %: settled, since beside its folds the tie keeps its grip as the elements shrink; with the penalty per area there it closed at
+    order 0.45 and its corners' check moved it 0.68 %. Solved again with the penalty per area as on the first mesh, its finest moves by
+    less than 0.01 %. Pinned under a pressure, a plate of our own, which has no fold, settles within the same study, the corners' check
+    moving it by nothing."""
     drawn = Drawn(tmp_path).write(open_box, "box.step")
     mapped = read_part_map(drawn)
     solved = part_settle.settle(drawn, mapped, box_setup(mapped), most_elements=30_000)
     (check,) = [c for c in solved.answer["checks"] if c["name"] == part_settle.DISPLACEMENT_CHECK]
-    assert [(m["size_mm"], m["rows"]) for m in check["meshes"]] == [(7.5, 22), (5.0, 32), (3.33333, 48)] and check["at_the_limit"]
+    assert [(m["size_mm"], m["rows"]) for m in check["meshes"]] == [(7.5, 22), (5.0, 32), (3.33333, 48)]
     largest = [m["largest_mm"] for m in check["meshes"]]
-    assert [round(100 * (b / a - 1), 2) for a, b in zip(largest, largest[1:])] == [0.33, 0.27]
-    assert not check["passed"] and 0.4 < check["order"] < 0.5 and 0.03 < check["corners"]["left"] < 0.04 and check["left"] is None
-    assert not check["corners"]["passed"] and 0.006 < check["corners"]["moved"] < 0.008 and not check["rough"]
+    assert [round(100 * (b / a - 1), 2) for a, b in zip(largest, largest[1:])] == [0.24, 0.12]
+    assert check["passed"] and 1.5 < check["order"] < 1.7 and 0.003 < check["left"] < 0.005 and not check["rough"], check["says"]
+    assert check["corners"]["passed"] and check["corners"]["moved"] < 1e-3
     assert check["clear_mm"] == 15.0 and solved.model.element_size_mm == 3.33333
     plate = Drawn(tmp_path).write(lambda occ: occ.addRectangle(0, 0, 0, SIDE, SIDE), "plate.step")
     pinned = read_part_map(plate)

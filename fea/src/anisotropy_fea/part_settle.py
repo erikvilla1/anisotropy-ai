@@ -22,12 +22,13 @@ or, before three are, the three ending at the finest that fits, going coarser. T
 it (a rough estimate where the series closes at an order below 1), or, where it cannot estimate one, says the displacement is not
 known from this mesh.
 
-Our shell ties each wall's rotation about its normal to its rotation in its plane by a penalty per unit area (`facet_shell.DRILLING`);
-where walls meet, that rotation is the other wall's bending rotation, so each fold's tie loosens as the elements shrink, and on a part
-whose joints carry its load the meshes judged differ in their joints as well as their size (theory Section 20.11). So the finest
-mesh is solved once more with each fold tied as firmly as on the first judged (`corner_check`); where that moves the largest
-displacement past the mark, the estimate measures no mesh error, and the check says the displacement is not known to better than how
-the part's corners are modelled, with no error left (`joined`).
+Our shell ties each wall's rotation about its normal to its rotation in its plane; where walls meet, that rotation is the other
+wall's bending rotation. Beside a fold the tie keeps its grip as the elements shrink (`facet_shell.FOLD_GRIP`, ADR-0182 amendment
+11); elsewhere it is a penalty per unit area (`facet_shell.DRILLING`), which would loosen a joint the fold finder did not see, one
+whose walls meet at a shallow angle, so that the meshes judged differ in their joints as well as their size (theory Section 20.11).
+So the finest mesh is solved once more with the penalty per area as firm as on the first judged (`corner_check`); where that moves
+the largest displacement past the mark, the estimate measures no mesh error, and the check says the displacement is not known to
+better than how the part's corners are modelled, with no error left (`joined`).
 
 A part's holes keep the study of their rings: its check is carried to the finest mesh, which reads them with the same elements round
 each hole and finer ones beyond; where the finest reads a lowest strength ratio at a hole more than `hole_study.SETTLED` from the
@@ -185,12 +186,13 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
 
 
 def corner_check(made: dict, points: list[np.ndarray], clear_mm: float, tighter: float, again: Callable[[], Solved]) -> dict:
-    """Whether the series judged one model on its meshes (ADR-0182 amendment 10, fea/docs/theory.md Section 20.11). Our shell ties
-    a wall's rotation about its normal, which at a fold is the other wall's bending rotation, to the wall's own rotation in its plane by
-    a penalty per unit area (`facet_shell.DRILLING`), so each fold's tie loosens as the elements shrink. The finest mesh (`made`, its
-    entry in the series) is solved again by `again` with the penalty `tighter` times larger, the square of the first judged size over
-    the finest, which ties each fold as firmly as on the first; the share its largest displacement, read where the study reads it, moves
-    by. A part without folds hardly moves; one that moves by more than `hole_study.SETTLED` mixed the mesh with the joint."""
+    """Whether the series judged one model on its meshes (ADR-0182 amendments 10 and 11, fea/docs/theory.md Section 20.11). Our
+    shell ties a wall's rotation about its normal, which at a fold is the other wall's bending rotation, to the wall's own rotation in
+    its plane: beside a fold by a grip that holds as the elements shrink (`facet_shell.FOLD_GRIP`), elsewhere by a penalty per unit
+    area (`facet_shell.DRILLING`), which loosens a joint as they shrink. The finest mesh (`made`, its entry in the series) is solved
+    again by `again` with the penalty `tighter` times larger, the square of the first judged size over the finest, which ties any joint
+    the penalty holds as firmly as on the first; the share its largest displacement, read where the study reads it, moves by. A part
+    whose joints are all folds hardly moves; one that moves by more than `hole_study.SETTLED` mixed the mesh with the joint."""
     started = time.perf_counter()
     largest, _ = largest_away(made, points, clear_mm)
     solved = again()

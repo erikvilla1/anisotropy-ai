@@ -198,6 +198,8 @@ export function PartStage() {
               <p className="cv-answer-note studio-alert" role="status" data-testid="part-holes" data-walls={words.holes.walls.join(" ")}>{words.holes.line}</p>
             ) : null}
             {words.settle?.note ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-settle">{words.settle.note}</p> : null}
+            {words.curved ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-curved" data-walls={words.curved.walls.join(" ")}>{words.curved.note}</p> : null}
+            {words.singular ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-not-known" data-walls={words.singular.walls.join(" ")}>{words.singular.line}</p> : null}
             {words.edges ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-edge-plies" data-walls={words.edges.walls.join(" ")}>{words.edges.line}</p> : null}
             {words.second ? <p className="cv-answer-note" data-testid="part-second" data-verified={words.second.verified ? "true" : "false"}>{words.second.line}</p> : null}
             {standing?.alerts.map((line) => <p key={line} className="cv-answer-note studio-alert" role="status" data-testid="part-standing">{line}</p>)}
@@ -228,8 +230,8 @@ export function PartStage() {
                 <tbody>{words.walls.map((w) => (
                   <tr key={w.id} data-wall={w.id} data-lowest={w.lowest ? "true" : undefined}>
                     <th scope="row" className="studio-text-cell">{w.id}{w.name ? ` · ${w.name}` : ""}</th>
-                    <td className="studio-num" data-coarse={w.coarse ? "true" : undefined} data-unknown={w.unknown ? "true" : undefined}>
-                      {w.ratio}{w.unknown ? " (not known yet)" : w.coarse ? " (can read high)" : ""}</td><td>{w.ply}</td><td>{w.mode}</td>
+                    <td className="studio-num" data-coarse={w.coarse ? "true" : undefined} data-unknown={w.unknown ? "true" : undefined} data-not-known={w.notKnown ? "true" : undefined}>
+                      {w.ratio}{w.unknown ? " (not known yet)" : w.coarse ? " (can read high)" : w.notKnown ? " (not known from this model)" : ""}</td><td>{w.ply}</td><td>{w.mode}</td>
                   </tr>
                 ))}</tbody>
               </table>
