@@ -154,8 +154,16 @@ export function unitsNamed(text: string): string | null {
   return null;
 }
 
-/** "switch to inches", "use psi", "restate in m-Pa": a request to change the system, which clears the dimensioned rows. */
-export const isSwitchRequest = (text: string): boolean => /\b(switch|use|restate|change|work|state)\b/i.test(text) && unitsNamed(text) !== null;
+/** The words `unitsNamed` reads a system by. */
+const SYSTEM_WORD = String.raw`(?:in-ksi|ksi|in-psi|psi|imperial|us\s+(?:customary\s+)?units|inch(?:es)?|pounds?|lbf|lbs?|m-pa|met(?:re|er)s?|pascals?|si\s+units|mm-mpa|millimet(?:re|er)s?|mpa|metric)`;
+/** A verb of switching with the system a few words after it: "switch to inches", "change the units to psi", "work in US units". */
+const SWITCHES = new RegExp(String.raw`\b(?:switch|use|restate|change|convert|work|state)\b(?:\s+[^\s\d]+){0,4}?\s+${SYSTEM_WORD}\b`, "i");
+
+/** "switch to inches", "use psi", "restate in m-Pa": a request to change the system, which clears the dimensioned rows. It is short: the
+ * verb names the system a few words after it, with a number at most. A setup stated with a unit in it ("Use IM7/8552 at 100 MPa, a 300 mm
+ * by 25 mm strip", a long statement that says "change" anywhere) is not one, and is read into rows (ADR-0055 amendment 4). */
+export const isSwitchRequest = (text: string): boolean =>
+  unitsNamed(text) !== null && SWITCHES.test(text) && (text.match(/\d+(?:\.\d+)?/g) ?? []).length <= 1;
 
 /** The form restated in another system: the Units row set, every filled dimensioned row cleared (a number typed in mm is not a number in
  * inches, and the page converts nothing), the element size back to the system's default. Returns the rows cleared, by key. */
@@ -184,6 +192,17 @@ export function parseLayup(text: string): { plies: number[]; symmetric: boolean 
   const all = Array.from({ length: repeat }, () => plies).flat();
   if (!all.length || all.length > PLY_KEYS.length) return null;
   return { plies: all, symmetric: match[3].toLowerCase() === "s" };
+}
+
+/** A layup as written, whole, with or without its brackets: "[0/90]2s", "0/90/90/0", "0, 90, 0, 90, 0" (the plies listed bottom first,
+ * none mirrored). The same reading as the API's `setup_tools.layup_parts`, which keeps a model's proposed layup only when it reads it, so a
+ * layup the API keeps is one the page applies (ADR-0088 amendment 7). Null for anything else, and past the form's ply rows. */
+export function parseWrittenLayup(text: string): { plies: number[]; symmetric: boolean } | null {
+  const written = text.trim().replace(/−/g, "-");
+  if (!written) return null;
+  const bracketed = written.startsWith("[") ? written : `[${written}]`;
+  const whole = /^\[([^\]]+)\]\s*(\d*)\s*(s?)$/i.test(bracketed);
+  return whole ? parseLayup(bracketed) : null;
 }
 
 /** The rows a layup fills: every ply row, the ones past the stack cleared. */
@@ -269,24 +288,58 @@ export function readMessage(text: string, units: string = DEFAULT_UNITS): { rows
     set("length", String(Math.max(a, b)), `length ${Math.max(a, b)} ${u.length}`);
     set("width", String(Math.min(a, b)), `width ${Math.min(a, b)} ${u.length}`);
   }
+  // the size in plain words (ADR-0055 amendment 4): "250 mm long and 25 mm wide", "a length of 200 mm", "width 30 mm"; not a narrow
+  // section's, a tab's or a hole's, which are read above
+  const NOT_PART = String.raw`(?<!(?:narrow|section|tabs?|hole|fillet|gauge|gage)[^,.;]{0,24})`;
+  if (!/\bnarrow\b/.test(t)) { // a dog-bone's sizes are its narrow section's as often as its own: only "x by y" reads them there
+    readOne("length", "length", `${NOT_PART}(?<![\\w.])${NUM}\\s*${L}\\s*long\\b(?!\\s*tabs?)|${NOT_PART}\\blength${NAMED}${NUM}\\s*${L}`);
+    readOne("width", "width", `${NOT_PART}(?<![\\w.])${NUM}\\s*${L}\\s*wide\\b|${NOT_PART}\\bwidth${NAMED}${NUM}\\s*${L}`);
+  }
   const single = named;
   const tab = /no tabs?|without tabs?|tabless/.test(t) ? "0" : single(`${NUM}\\s*${L}\\s*tabs?|tabs?\\s*(?:of|=|:)?\\s*${NUM}`);
   if (tab !== undefined) set("tab_length", tab, tab === "0" ? "no tabs" : `${tab} ${u.length} tabs`);
   const hole = single(`${NUM}\\s*${L}\\s*(?:diameter\\s*)?hole|hole\\s*(?:diameter\\s*)?(?:of|=|:|ø)?\\s*${NUM}|[øØ]\\s*${NUM}`);
   if (hole) set("hole_diameter", hole, `hole ${hole} ${u.length}`);
-  const span = single(`(?:support\\s*)?span\\s*(?:of|=|:)?\\s*${NUM}|${NUM}\\s*${L}\\s*(?:support\\s*)?span`);
+  // the supports' distance in plain words too (ADR-0055 amendment 4): "two supports 80 mm apart", "rollers 60 mm apart"
+  const span = single(`(?:support\\s*)?span\\s*(?:of|=|:)?\\s*${NUM}|${NUM}\\s*${L}\\s*(?:support\\s*)?span|(?:supports?|rollers?)\\b[^.;]{0,80}?\\b${NUM}\\s*${L}\\s*apart\\b`);
   if (span) set("span", span, `span ${span} ${u.length}`);
   const thickness = single(`${NUM}\\s*${L}\\s*(?:per\\s*)?ply|ply\\s*thickness\\s*(?:of|=|:)?\\s*${NUM}`);
   if (thickness) set("ply_thickness", thickness, `ply thickness ${thickness} ${u.length}`);
 
-  const force = new RegExp(`${SIGNED}\\s*(${F})\\b`).exec(t);
+  const force = forceOf(t, F, L, rows.width);
   const travel = single(`${SIGNED}\\s*${L}\\s*(?:of\\s*)?(?:displacement|pull(?:ed)?|push(?:ed)?|stroke|travel|deflection|extension)|(?:displacement|pull(?:ed)?|push(?:ed)?|stroke|travel|deflection|extension|displaced?)\\s*(?:of|by|=|:)?\\s*${SIGNED}\\s*${L}`);
   if (travel) { rows.control = "displacement"; set("value", travel, `${travel} ${u.length} displacement`); }
   else if (force) {
-    const amount = THOUSANDS.test(force[2]) ? Number((Number(force[1]) * 1000).toPrecision(12)) : Number(force[1]);
-    rows.control = "force"; set("value", String(amount), `${amount} ${u.force} force`);
+    rows.control = "force";
+    const line = force.per === undefined ? ""
+      : ` (${force.per} ${u.force} per ${u.length} of width${force.across ? ` times the ${force.across} ${u.length} width` : ", the total written"})`;
+    set("value", String(force.amount), `${force.amount} ${u.force} force${line}`);
   }
   return { rows, understood };
+}
+
+/** The force a message states (ADR-0055 amendment 4). A force per unit of width ("10 N per mm of width", "5 N/mm") is a line load, not
+ * the force: the total the message writes beside it ("100 N in total") is taken, or else the line load times the width it states; with
+ * neither, no force is read, rather than a total a width too small. `per` (and `across`, the width it was multiplied by) say a line load
+ * was turned into the total. */
+function forceOf(t: string, F: string, L: string, width: string | undefined): { amount: number; per?: number; across?: number } | null {
+  const amountOf = (value: string, unit: string) => (THOUSANDS.test(unit) ? Number((Number(value) * 1000).toPrecision(12)) : Number(value));
+  const PER = new RegExp(String.raw`^\s*(?:per|/|an?|each)\s*(?:${L}|unit)\b`);
+  const TOTAL_AFTER = /^\s*(?:in\s+(?:total|all)|total(?:led)?|overall|altogether|all\s+told)\b/;
+  const TOTAL_BEFORE = /(?:\btotal(?:\s+(?:force|load))?|\bin\s+all)\s*(?:of|is|=|:)?\s*$/;
+  const found = [...t.matchAll(new RegExp(`${SIGNED}\\s*(${F})\\b`, "g"))].map((m) => {
+    const after = t.slice((m.index ?? 0) + m[0].length);
+    const before = t.slice(Math.max(0, (m.index ?? 0) - 24), m.index ?? 0);
+    return { amount: amountOf(m[1], m[2]), per: PER.test(after), total: TOTAL_AFTER.test(after) || TOTAL_BEFORE.test(before) };
+  });
+  const line = found.find((f) => f.per);
+  if (!line) return found.length ? { amount: found[0].amount } : null;
+  const total = found.find((f) => f.total && !f.per);
+  if (total) return { amount: total.amount, per: line.amount };
+  const across = Number(width);
+  if (width && Number.isFinite(across) && across > 0)
+    return { amount: Number((line.amount * across).toPrecision(12)), per: line.amount, across };
+  return null;
 }
 
 /** How much "finer" and "coarser" change the element size (ADR-0088 amendment 2): half and twice. The engineer sees the size before and

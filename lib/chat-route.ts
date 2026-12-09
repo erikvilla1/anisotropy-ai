@@ -15,7 +15,7 @@ import { emptyPlate, namesPlateEdit, PLATE_TEST, type PlateLists } from "./studi
 import { asksPlateEdit, canBecomePlate, namesOffAxis, readPlateEdit } from "./plate-edits";
 import { modelFileAsked } from "./model-file";
 import { stepControlShown } from "./step-file";
-import { ANSWERS, isQuestion } from "./ask-words";
+import { ANSWERS, isQuestion, REPORTS } from "./ask-words";
 import { followedAsked, type FollowedAsk } from "./followed-ask";
 import type { ModelProgram } from "./studio-api";
 
@@ -124,6 +124,9 @@ export type ChatState = {
   /** The project is kept on the server and holds a setup, so the API can plan a change to it (ADR-0144); false for a blank coupon, which
    * the setup's readers fill, and where no planner answers. */
   kept?: boolean;
+  /** The project is kept on the server and holds no setup yet: a problem stated whole that asks for a run or an answer is planned on it
+   * all the same, as one sentence of changes and a run (ADR-0144 amendment 10); anything less is filled by the setup's readers. */
+  blank?: boolean;
   /** The last plan asked a question back, which the next message answers (ADR-0144). */
   planAsks?: boolean;
 };
@@ -145,6 +148,13 @@ export function asksPlan(typed: string, form: StudioForm, plate: PlateLists = em
   if (CHANGES.test(text) || applyMessage(form, text).understood.length > 0) return true;
   return form.test === PLATE_TEST ? readPlateEdit(text, form, plate, here) !== null : asksPlateEdit(text, form);
 }
+
+/** A problem stated whole that lists what to work out at its end ("... Please report: 1. the largest stress"), with no run asked in
+ * words: planned on a blank coupon alone (ADR-0144 amendment 10). */
+const asksReport = (typed: string): boolean => {
+  const text = spelled(typed);
+  return !isQuestion(text) && !TELLS.test(text) && REPORTS.test(text);
+};
 
 /** A question of what something is or means ("what is the ABD matrix?", "explain first ply failure", "what does tsai-hill mean"), with
  * no number in it: a number makes it a value or a change. */
@@ -247,6 +257,11 @@ export function routeMessage(typed: string, s: ChatState): ChatRoute {
     if (asksPlan(text, s.form, s.plate, s.here)) return { route: "plan", reply: false };
     if (s.planAsks && !isQuestion(text) && !DROPS.test(text)) return { route: "plan", reply: true };
   }
+  // a problem stated whole on a blank coupon, with what to run or report, is planned too: the planner sets it up and runs it as one
+  // request, where row by row it stopped at the first row the page could not take (ADR-0144 amendment 10)
+  if (s.blank && s.modelReads && s.api && !s.readOnly && statesSetup(text, s.form, s.results) && (asksPlan(text, s.form, s.plate, s.here) || asksReport(text)))
+    return { route: "plan", reply: false };
+  if (s.blank && s.planAsks && s.modelReads && s.api && !s.readOnly && !isQuestion(text) && !DROPS.test(text)) return { route: "plan", reply: true };
   // a message that states a setup is read as one before anything reads it as a question of results (ADR-0100 amendment 2): a problem
   // stated whole, with what to report at its end, goes to the model that reads a message into rows, where a model reads; with none it
   // goes on to the page's own patterns, never to "No results to read yet"; on an imported model or a past run it is said read-only, never

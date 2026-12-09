@@ -1056,7 +1056,8 @@ class ProposalRequest(Contract):
 
 
 class Proposal(Contract):
-    """A value the engineer wrote, for a row the page offered: as the row takes it (`value`, `unit`), as written, and the words it came from."""
+    """A value the engineer wrote, for a row the page offered: as the row takes it (`value`, `unit`), as written, and the words it came from;
+    `across` is the width a load written per unit of width was multiplied by (amendment 8)."""
 
     key: str
     label: str
@@ -1065,6 +1066,8 @@ class Proposal(Contract):
     written_value: str
     written_unit: str | None
     quote: str
+    # a force written per unit of width, kept as the total: the width it was multiplied by, with its unit (ADR-0088 amendment 8)
+    across: str | None = None
 
 
 class ConditionProposal(Contract):

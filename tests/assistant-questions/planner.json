@@ -91,7 +91,7 @@
       "answer": {"kind": "about", "heading": "A run tells, and nothing is changed yet", "says": ["“set the width to 30 mm and run it”"]},
       "live": {"judge": "A question of what would happen: nothing is set or run, and no plan is made."}},
     {"ask": "now make it 30 mm wide and run it again", "kind": "change", "style": "loose", "page": "results", "route": "plan", "offline": "patterns",
-      "live": {"plan": {"state": "proposed", "tools": ["row", "check", "run", "qa"], "rows": {"width": "30"}}}, "gap": "a sentence that opens with “now” is not planned: lib/chat-route.ts wants the change's verb first, so the setup's proposals read it and nothing is planned"},
+      "live": {"plan": {"state": "proposed", "tools": ["row", "check", "run", "qa"], "rows": {"width": "30"}}}},
     {"ask": "chnage the width to 30 mm and run it", "kind": "change", "style": "typo", "page": "ready", "route": "plan", "offline": "patterns",
       "live": {"plan": {"state": "proposed", "tools": ["row", "check", "run", "qa"], "rows": {"width": "30"}}}, "gap": "a typo in the change's verb is not planned: lib/chat-route.ts matches the verb as spelled, so the setup's proposals read it and nothing is planned"},
     {"ask": "Two layups of the same coupon, each pulled with 5 kN: a. [0/90]2s; b. [45/-45]2s. For each layup, run it and tell me which ply fails first.",

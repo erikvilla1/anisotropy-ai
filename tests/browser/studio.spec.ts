@@ -2282,6 +2282,47 @@ test("with a model on, a message is read into a card the engineer ticks: what is
   expect(calls.checks).toHaveLength(0);
 });
 
+test("a problem typed in the start box waits for the assistant's status and is read whole; a plain list of plies goes in as listed (ADR-0144 amendment 10, ADR-0088 amendment 7)", async ({ page }) => {
+  const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+  const asked: string[] = [];
+  const statement = "Three-point bending of a strip 180 mm long and 30 mm wide, plies bottom first 0, 45, -45, 90, 90, -45, 45, 0, rollers "
+    + "120 mm apart, pushed with 300 N at mid-span. Please report: 1. the largest bending stress, 2. the mid-span deflection.";
+  await mockApi(page, calls, { allTests: true });
+  await page.route(API, async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") { // a status slower than the page's first drawing, as on the live site
+      await new Promise((done) => setTimeout(done, 1500));
+      return json({ proposes: true, provider: "anthropic", model: "claude-stand-in" });
+    }
+    if (path !== "/v1/workspace/proposals" || request.method() !== "POST") return route.fallback();
+    asked.push((request.postDataJSON() as { message: string }).message);
+    const take = (key: string, label: string, value: string, unit: string | null, quote: string) =>
+      ({ key, label, value, unit, written_value: value, written_unit: unit, quote });
+    const plies = "0, 45, -45, 90, 90, -45, 45, 0";
+    return json({ run_id: "run-p", writer: "anthropic", model: "claude-stand-in", conditions: [], question: null, reason: null, dropped: [],
+      proposals: [take("test", "Test", "three-point bending", null, "Three-point bending"), take("symmetric", "Symmetric", "yes", null, plies),
+        take("layup", "Layup", plies, null, plies), take("length", "Length (mm)", "180", "mm", "180 mm long")] });
+  });
+  await page.addInitScript((prompt) => {
+    if (sessionStorage.getItem("seeded")) return;
+    sessionStorage.setItem("seeded", "1");
+    sessionStorage.setItem("composite-scope-handoff", JSON.stringify({ prompt, setUp: "" }));
+  }, statement);
+  await page.goto("/workspace/fea?for=coupon");
+  const card = page.getByTestId("proposal-card");
+  await expect(card).toBeVisible({ timeout: 15_000 });
+  expect(asked).toEqual([statement]); // the model read the statement whole, once, where the page's patterns read a word or two before
+  await card.getByTestId("proposal-apply").click();
+  await expect(card.getByTestId("proposal-done")).toContainText("Applied 4 of 4");
+  await expect(page.getByLabel("Ply 3", { exact: true })).toHaveValue("-45");
+  await expect(page.getByLabel("Ply 8", { exact: true })).toHaveValue("0");
+  await expect(page.getByLabel("Symmetric", { exact: true })).toHaveValue("no"); // listed whole: not mirrored into sixteen plies
+  await expect(page.getByLabel("Length (mm)", { exact: true })).toHaveValue("180");
+  expect(calls.checks).toHaveLength(0);
+});
+
 test("a model that does not answer leaves the message to the page's patterns, and is not asked again that session (ADR-0088)", async ({ page }) => {
   const calls = { checks: [] as unknown[], solves: [] as unknown[] };
   let asked = 0;

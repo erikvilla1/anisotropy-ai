@@ -74,3 +74,13 @@
 **As built (2026-12-02).** `api/src/anisotropy_api/draft.py` (`blank_units`, `blank_share`, `left_out`, `blank_content`'s units, the coupon's view), `DRAFT_SYSTEM` in `assistant.py`, `lib/draft.ts` (`Draft.units`), `components/workspace/cad-context.tsx` and `cad-chat.tsx`. Tests: `api/tests/test_draft.py` (three new), `tests/draft.test.ts` (one new).
 
 **Evidence.** `cd api && uv run pytest -q tests/test_draft.py tests/test_planner.py tests/test_planner_kinds.py tests/test_model_costs.py tests/test_assistant_questions.py`: 136 passed. `npx tsx --test tests/draft.test.ts`: 6 passed. No evidence yet of a real model's answers to the two questions under these checks: the Assistant check runs again before the merge.
+
+## Amendment 2, 2026-12-09 (FEA's words are carried as the sentence writes them, marks and all, and of any length; not yet confirmed by the founder)
+
+**Context.** Found on the live site, 2026-12-09: a problem of about 2,000 characters, written as a list with emphasis, typed in the start box, was refused twice with "No first draft for that: FEA's words its quote is not words of the sentence". FEA's words were checked as a card's quote is: at most 400 characters, and written exactly as the sentence writes them. A model copies a long list without its bullets and emphasis, or as one span longer than a quote, and the customer was told nothing they could act on, in words that do not read.
+
+**Options.** (1) Raise the quote's length. Rejected: it does not mend a span copied without its marks, and a card's quote should stay short. (2) Carry the whole sentence to FEA when its words fail. Rejected: the shape's words would be read again as FEA's. (3) Find the span in the sentence with the marks left out on both sides and carry the sentence's own text for it, of any length (chosen); words the sentence does not write are still refused.
+
+**Decision.** `own_span` and `_fea_words` in `api/src/anisotropy_api/draft.py`: emphasis and code marks and a list's bullets and numbers are left out of both before the span is found, spaces count as one, and the span carried is the sentence's own text. The reason for words the sentence does not write reads "words given to FEA are not words of the sentence".
+
+**Evidence.** `api/tests/test_draft.py::test_feas_words_are_carried_as_the_sentence_writes_them_marks_and_all_and_of_any_length`: passed. No real-model evidence yet.

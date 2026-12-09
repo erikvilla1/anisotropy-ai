@@ -9,10 +9,17 @@ The guard, per proposal:
 - a number is one the quote writes (its sign may be read from the words: "cooled by 150" is -150), and a written unit is in the quote;
 - the unit is one the row takes: for a coupon, a unit of the row's own system, converted to the row's unit; for a laminate, any unit of the
   row's dimension, kept as written (the engine converts, ADR-0060);
-- a choice is one of the row's choices; a notation is written in the quote;
+- a choice is one of the row's choices; a notation is written in the quote and is one whole layup as the setup reads it, brackets or
+  none (`setup_tools.layup_parts`), so the page can apply every layup kept (amendment 7);
 - a list of numbers (a ply thickness per ply row) is numbers split by commas, each one the quote writes, all in the one unit given;
 - a positive row (a coupon's force or travel, whose direction the test sets) keeps the amount: a minus sign read from the words ("push it
   down") is dropped, and one the quote writes drops the proposal (amendment 5).
+Across the rows (amendment 7): "Symmetric: yes" is kept only where its quote says the stack is mirrored ("symmetric", "mirrored", a
+notation ending in s), never for plies listed whole; a layup is dropped where the message states one count of plies and the layup
+builds another, or lists more plies than the form has ply rows (both pages read a layup up to that many plies before its mirror).
+A coupon's force written as a load per unit of width ("4 N per mm of width", "20 lbf/in"; amendment 8) is a line load, not the force: it
+is kept as the total, the line load times the width the message gives or the coupon holds, with the line load as written beside it, and
+dropped where there is no width.
 A condition must be offered and asked for in the quote; a question may hold only numbers the message holds.
 What the model could not use (amendment 1) is kept as the engineer's own words and a reason by name, nothing the model phrased.
 """
@@ -163,6 +170,8 @@ def _row_value(row: dict[str, Any], value: str, unit_text: str | None, quote: st
     if kind == "notation":
         if not value.strip() or _squash(value) not in _squash(quote):
             return "the notation is not written in the quoted words"
+        if _layup_parts(value) is None:  # what the page could not apply: one whole layup, brackets or none (amendment 7)
+            return "the notation is not one whole layup: the ply angles bottom first, such as [0/90]2s or 0, 90, 90, 0"
         return value.strip(), None
     if kind == "numbers":  # one number per item, split by commas, each one the quote writes, all in one unit (ADR-0088 amendment 4)
         parts = [part.strip() for part in value.split(",")]
@@ -195,6 +204,11 @@ def _row_value(row: dict[str, Any], value: str, unit_text: str | None, quote: st
         return _plain(value).lstrip("+"), None
     if unit_text and _squash(unit_text) not in _squash(quote):
         return f"the unit {unit_text!r} is not written in the quoted words"
+    if row.get("unit") in COUPON_UNITS and COUPON_UNITS[row["unit"]][0] == "force":
+        # a load per unit of width, by the unit given or the one the quote writes after the number: made the total across the rows
+        line = (line_load_unit(unit_text) if unit_text else None) or line_load_after(quote, number)
+        if line:
+            return _plain(value).lstrip("+"), f"{line[0]}/{line[1]}"
     unit = unit_named(unit_text) if unit_text else None
     if unit_text and unit is None:
         return f"{unit_text!r} is not a unit the engine knows"
@@ -217,9 +231,107 @@ def _row_value(row: dict[str, Any], value: str, unit_text: str | None, quote: st
     return _plain(value).lstrip("+"), None
 
 
-def source_guard(raw: dict[str, Any], message: str, rows: list[dict[str, Any]], conditions: list[dict[str, Any]]) -> Kept:
+# A load per unit of width as typed after a number (amendment 8): "N/mm", "N per mm", "N per mm of width", "lbf/in", "kN per m".
+_LINE_LOAD = re.compile(r"^\s*([a-z]+)\s*(?:/|per\s+(?:unit\s+of\s+)?)\s*([a-z]+)\b")
+
+
+def line_load_unit(text: str) -> tuple[str, str] | None:
+    """A load per unit of width as typed: its force unit and its length unit, by their names; None for any other unit."""
+    match = _LINE_LOAD.match(_plain(text))
+    if not match:
+        return None
+    force, length = unit_named(match.group(1)), unit_named(match.group(2))
+    if force in COUPON_UNITS and length in COUPON_UNITS and COUPON_UNITS[force][0] == "force" and COUPON_UNITS[length][0] == "length":
+        return force, length
+    return None
+
+
+def line_load_after(text: str, number: Decimal) -> tuple[str, str] | None:
+    """The load per unit of width the text writes right after the number ("4 N per mm of width"), where it writes one there."""
+    plain = _plain(text)
+    for match in _NUMBER.finditer(plain):
+        value = _decimal(match.group())
+        if value is not None and abs(value) == abs(number) and (found := line_load_unit(plain[match.end():])):
+            return found
+    return None
+
+
+def line_load_total(per: Decimal, line: tuple[str, str], width: Decimal, width_unit: str, force_unit: str) -> Decimal | str:
+    """A load per unit of width times the width: the total force in `force_unit` (the width in `width_unit`); or why it cannot be one,
+    a line load in the other system's units than the coupon's."""
+    force, length = line
+    if COUPON_UNITS[force][1] != COUPON_UNITS[force_unit][1] or COUPON_UNITS[length][1] != COUPON_UNITS[width_unit][1]:
+        return (f"{force}/{length} belongs to {SYSTEM_WORDS[COUPON_UNITS[force][1]]}, and this coupon is stated in "
+                f"{SYSTEM_WORDS[COUPON_UNITS[force_unit][1]]}: give it in {force_unit}/{width_unit}, or switch the coupon's units")
+    return per * COUPON_UNITS[force][2] / COUPON_UNITS[length][2] * width * COUPON_UNITS[width_unit][2] / COUPON_UNITS[force_unit][2]
+
+
+def _layup_parts(value: str) -> tuple[list[float], bool] | None:
+    """The setup's own reading of a layup as written (`setup_tools.layup_parts`, which imports this module)."""
+    from .setup_tools import layup_parts
+    return layup_parts(value)
+
+
+MIRRORED = re.compile(r"symmetr|mirror|\]\s*\d*\s*s(?![a-z])", re.IGNORECASE)
+COUNT_WORDS = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11,
+               "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16, "eighteen": 18, "twenty": 20, "twenty-four": 24,
+               "thirty-two": 32}
+PLY_COUNT = re.compile(r"\b(\d+|" + "|".join(sorted(COUNT_WORDS, key=len, reverse=True)) + r")(?:\s+plies\b|-ply\s+(?:laminate|layup|lay-up|stack|panel|coupon|plate|strip|skin)\b)",
+                       re.IGNORECASE)
+
+
+def plies_stated(message: str) -> int | None:
+    """The one count of plies a message states ("seven plies", "a 16-ply laminate"), or None where it states none or several."""
+    counts = {int(m.group(1)) if m.group(1).isdigit() else COUNT_WORDS[m.group(1).lower()] for m in PLY_COUNT.finditer(message)}
+    counts.discard(0)
+    return counts.pop() if len(counts) == 1 else None
+
+
+def _ply_rows() -> int:
+    """The form's ply rows, the most plies either page reads in a layup before its mirror (`setup_tools`, which imports this module)."""
+    from .setup_tools import _ply_keys
+    return len(_ply_keys())
+
+
+def _across_rows(kept: Kept, message: str, offered: dict[str, dict[str, Any]], form: dict[str, str]) -> None:
+    """What the rows kept say together (amendment 7): a Symmetric row is kept only where its words say the stack is mirrored, so plies
+    listed whole are not mirrored into twice as many; a layup that builds another count of plies than the message states is dropped; and
+    one that lists more plies than the form's ply rows is dropped, since neither page could apply it. A coupon's force given per unit of
+    width is made the total with the width proposed beside it, or else the coupon's own (amendment 8)."""
+    for p in [p for p in kept.proposals if "/" in (p["unit"] or "") and offered[p["key"]].get("unit") in COUPON_UNITS]:
+        force_unit = offered[p["key"]]["unit"]
+        width_unit = "mm" if COUPON_UNITS[force_unit][1] == "SI" else "in"
+        proposed = next((q for q in kept.proposals if q["key"] == "width"), None)
+        width = _decimal(proposed["value"] if proposed else str(form.get("width") or ""))
+        force, length = p["unit"].split("/")
+        total = line_load_total(Decimal(p["value"]), (force, length), width, width_unit, force_unit) if width and width > 0 else None
+        if not isinstance(total, Decimal):
+            kept.proposals.remove(p)
+            kept.dropped.append({"key": p["key"], "reason": total or f"{p['value']} {force}/{length} is a load per unit of width: the force is "
+                                 f"that times the width, and no width is stated; give the width, or the total force"})
+            continue
+        p.update(value=_written(total), unit=force_unit, written_value=p["value"], written_unit=f"{force}/{length}",
+                 across=f"{_written(width)} {width_unit}")
+    for p in [p for p in kept.proposals if p["key"] == "symmetric" and p["value"] == "yes" and not MIRRORED.search(p["quote"])]:
+        kept.proposals.remove(p)
+        kept.dropped.append({"key": "symmetric", "reason": "the quoted words do not say the stack is mirrored: plies listed whole are not mirrored again"})
+    stated = plies_stated(message)
+    for p in [p for p in kept.proposals if p["key"] == "layup"]:
+        parts = _layup_parts(p["value"])
+        built = len(parts[0]) * (2 if parts[1] else 1) if parts else None
+        if stated is not None and built is not None and built != stated:
+            kept.proposals.remove(p)
+            kept.dropped.append({"key": "layup", "reason": f"the layup builds {built} plies and the message says {stated}"})
+        elif parts and len(parts[0]) > _ply_rows():
+            kept.proposals.remove(p)
+            kept.dropped.append({"key": "layup", "reason": f"the layup lists {len(parts[0])} plies and the page has {_ply_rows()} ply rows"})
+
+
+def source_guard(raw: dict[str, Any], message: str, rows: list[dict[str, Any]], conditions: list[dict[str, Any]],
+                 form: dict[str, str] | None = None) -> Kept:
     """What of the model's reading the engineer's words hold: the proposals kept, each with the value and unit the row takes, and those
-    dropped with the reason. `raw` is the model's answer as parsed; `rows` and `conditions` are what the page offered."""
+    dropped with the reason. `raw` is the model's answer as parsed; `rows` and `conditions` are what the page offered; `form` is the
+    page's setup as it stands (a line load is made a total with its width)."""
     kept = Kept()
     plain_message = _plain(message)
     offered = {row["key"]: row for row in rows}
@@ -250,6 +362,7 @@ def source_guard(raw: dict[str, Any], message: str, rows: list[dict[str, Any]], 
         row_value, unit = outcome
         kept.proposals.append({"key": key, "label": offered[key]["label"], "value": row_value, "unit": unit,
                                "written_value": value, "written_unit": unit_text, "quote": quote.strip()})
+    _across_rows(kept, message, offered, form or {})
     on_offer = {c["id"]: c for c in conditions}
     for item in list(raw.get("conditions") or [])[:len(on_offer) + 5]:
         if not isinstance(item, dict):

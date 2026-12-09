@@ -424,6 +424,8 @@ export function scene(question: Question, modelReads: boolean): Scene {
       // the project is kept on the server, as on the hosted site, so a sentence of a change and a run is planned there once it holds a
       // setup (ADR-0144); a blank coupon is filled by the setup's readers first
       kept: hasWork(newProject(form)), planAsks: question.asking === "plan",
+      // a blank one is planned only for a problem stated whole that asks for a run or an answer (ADR-0144 amendment 10)
+      blank: !hasWork(newProject(form)),
     },
   };
 }

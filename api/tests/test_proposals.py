@@ -3,6 +3,7 @@ writer behind a stand-in client (the schema it asks for, what it sees, a refusal
 Nothing here calls a model."""
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -11,11 +12,14 @@ from pydantic import ValidationError
 
 from anisotropy_api.assistant import PROPOSAL_SCHEMA, ClaudeAssistant, TemplateAssistant
 from anisotropy_api.main import app
-from anisotropy_api.proposals import model_view_of_form, source_guard, unit_named
+from anisotropy_api.proposals import model_view_of_form, plies_stated, source_guard, unit_named
 from anisotropy_api.schemas import OfferedRow
+from anisotropy_api.setup_tools import layup_parts
 from anisotropy_api.settings import DATABASE_VARIABLE, RECORDING_VARIABLE
 
 from conftest import TEST_URL, needs_test_database
+
+WRITTEN_LAYUPS = json.loads((Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "layups" / "written.json").read_text(encoding="utf-8"))["layups"]
 
 COUPON_ROWS = [
     {"key": "test", "label": "Test", "kind": "choice", "choices": [{"value": "unnotched tension", "label": "Unnotched tension"},
@@ -104,6 +108,78 @@ def test_a_proposal_the_message_does_not_hold_is_dropped_with_its_reason(item, r
     message = "A 250 mm long strip, 1 in wide, three-point, 6 mm hole"
     out = kept(message, [item])
     assert out.proposals == [] and out.dropped == [{"key": item["key"], "reason": reason}]
+
+
+@pytest.mark.parametrize("layup", WRITTEN_LAYUPS, ids=lambda layup: layup["written"] or "blank")
+def test_a_layup_is_kept_only_where_the_setup_reads_it_whole_as_the_pages_do(layup):
+    # the shared table the pages read too (tests/proposals.test.ts): a layup kept is one the page applies (amendment 7)
+    written, plies = layup["written"], layup["plies"]
+    parts = layup_parts(written)
+    assert (parts is None) if plies is None else (parts == (plies, layup["symmetric"])), written
+    if not written.strip():
+        return
+    message = f"A strip laid up as {written}, 200 mm long"
+    out = kept(message, [proposal("layup", written.strip(), None, f"laid up as {written.strip()}")])
+    assert [p["value"] for p in out.proposals] == ([] if plies is None else [written.strip()])
+    if plies is None:
+        assert out.dropped == [{"key": "layup", "reason": "the notation is not one whole layup: the ply angles bottom first, such as [0/90]2s or 0, 90, 90, 0"}]
+
+
+SYMMETRIC_ROWS = [*COUPON_ROWS, {"key": "symmetric", "label": "Symmetric", "kind": "choice",
+                                 "choices": [{"value": "yes", "label": "Yes"}, {"value": "no", "label": "No"}]}]
+
+
+def test_symmetric_is_kept_only_where_the_words_say_the_stack_is_mirrored_and_a_layup_must_build_the_plies_the_message_counts():
+    listed = "Six plies, bottom first: 0, 60, -60, -60, 60, 0. Find the stiffness."
+    out = kept(listed, [proposal("layup", "0, 60, -60, -60, 60, 0", None, "0, 60, -60, -60, 60, 0"),
+                        proposal("symmetric", "yes", None, "0, 60, -60, -60, 60, 0")], rows=SYMMETRIC_ROWS)
+    assert [p["key"] for p in out.proposals] == ["layup"], "plies listed whole are not mirrored again"
+    assert out.dropped == [{"key": "symmetric", "reason": "the quoted words do not say the stack is mirrored: plies listed whole are not mirrored again"}]
+    said = "A symmetric layup [0/60/-60]s"
+    assert [p["key"] for p in kept(said, [proposal("layup", "[0/60/-60]s", None, "[0/60/-60]s"),
+                                          proposal("symmetric", "yes", None, "A symmetric layup")], rows=SYMMETRIC_ROWS).proposals] == ["layup", "symmetric"]
+    assert [p["key"] for p in kept(said, [proposal("symmetric", "yes", None, "[0/60/-60]s")], rows=SYMMETRIC_ROWS).proposals] == ["symmetric"]
+    # the count the message states is a check on the layup: a half read as the whole, or a whole mirrored, builds another count
+    counted = "A six-ply laminate, plies 0/60/-60 mirrored about the middle: [0/60/-60]s"
+    assert [p["key"] for p in kept(counted, [proposal("layup", "[0/60/-60]s", None, "[0/60/-60]s")]).proposals] == ["layup"]
+    doubled = kept("6 plies: [0/60/-60/-60/60/0]s", [proposal("layup", "[0/60/-60/-60/60/0]s", None, "[0/60/-60/-60/60/0]s")])
+    assert doubled.proposals == [] and doubled.dropped == [{"key": "layup", "reason": "the layup builds 12 plies and the message says 6"}]
+
+
+def test_a_layup_longer_than_the_forms_ply_rows_is_dropped():
+    many = ", ".join(["0", "90"] * 15)
+    out = kept(f"plies {many}", [proposal("layup", many, None, f"plies {many}")])
+    assert out.proposals == [] and out.dropped[0]["key"] == "layup" and "the layup lists 30 plies" in out.dropped[0]["reason"]
+
+
+@pytest.mark.parametrize("message, count", [
+    ("a laminate of seven plies", 7), ("a 16-ply laminate", 16), ("Twelve plies of tape", 12), ("an eight-ply stack", 8),
+    ("the 90 degree ply", None), ("a 0.125 mm ply", None), ("4 plies here and 8 plies there", None), ("plies 1 to 4", None),
+    ("a twenty-four-ply skin", 24), ("a ply count of 8", None),
+])
+def test_the_count_of_plies_a_message_states(message, count):
+    assert plies_stated(message) == count
+
+
+FORCE_ROWS = [*COUPON_ROWS, {"key": "displacement", "label": "Displacement (mm)", "kind": "number", "unit": "mm", "positive": True}]
+
+
+def test_a_force_written_per_unit_of_width_is_kept_as_the_total_across_the_width_given_or_held():
+    """Amendment 8: "3 N per mm of width" is a line load. Read as 3 N it was a force the width times too small; it is kept as the total, by
+    the unit the model gives or the one the quote writes after the number, with the width it was multiplied by."""
+    message = "A strip 40 mm wide, pushed down with 3 N per mm of width"
+    quote = "pushed down with 3 N per mm of width"
+    for unit in ("N", "N per mm", None):
+        out = kept(message, [proposal("force", "3", unit, quote), proposal("width", "40", "mm", "40 mm wide")], rows=FORCE_ROWS)
+        force = next(p for p in out.proposals if p["key"] == "force")
+        assert (force["value"], force["unit"], force["written_value"], force["written_unit"], force["across"]) == ("120", "N", "3", "N/mm", "40 mm"), unit
+    held = source_guard({"proposals": [proposal("force", "3", "N", quote)]}, message, FORCE_ROWS, [], {"width": "25"})
+    assert [(p["value"], p["across"]) for p in held.proposals] == [("75", "25 mm")]
+    alone = kept(message, [proposal("force", "3", "N", quote)], rows=FORCE_ROWS)
+    assert alone.proposals == [] and alone.dropped == [{"key": "force", "reason": "3 N/mm is a load per unit of width: the force is that times the "
+                                                                               "width, and no width is stated; give the width, or the total force"}]
+    total = kept("pushed with 120 N, 3 N per mm of width", [proposal("force", "120", "N", "pushed with 120 N")], rows=FORCE_ROWS)
+    assert [(p["value"], p.get("across")) for p in total.proposals] == [("120", None)], "a total written as a total is kept as it is"
 
 
 def test_a_plys_angle_is_kept_in_degrees_and_anything_else_is_dropped():

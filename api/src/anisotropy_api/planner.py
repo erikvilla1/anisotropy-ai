@@ -35,8 +35,8 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from . import setup_tools, specialists, tool_list
-from .proposals import (_NUMBER, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, MAX_QUOTE, UNREAD_REASONS, _plain, _squash, numbers_written,
-                        unit_named)
+from .proposals import (_NUMBER, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, MAX_QUOTE, UNREAD_REASONS, _plain, _squash, line_load_unit,
+                        numbers_written, unit_named)
 from .verdict_guard import APPROVAL, FAILS, HOLDS, PLACES_FAILURE, SUPPOSES
 
 MAX_STEPS = 24  # a plan's steps, the server's check and qa among them: a whole problem stated in one message (ADR-0144 amendment 5)
@@ -361,8 +361,9 @@ def units_beside(sentence: str, number: Decimal, angle: bool = False) -> list[st
         value = _decimal(match.group())
         if value is None or abs(value) != abs(number):
             continue
+        line = None if angle else line_load_unit(text[match.end():])  # "4 N per mm of width": a load per unit of width, not a force
         after = _UNIT_AFTER.match(text, match.end())
-        found.append(_unit_word(after.group(1), angle) if after else None)
+        found.append(f"{line[0]}/{line[1]}" if line else _unit_word(after.group(1), angle) if after else None)
     return found
 
 
@@ -391,8 +392,10 @@ def _value_reasons(change: dict[str, Any], sentence: str) -> list[str]:
         if not str(unit).strip() or _squash(str(unit)) not in _squash(sentence):
             reasons.append(f"the unit {shown(unit, 'given')} is not written in the sentence")
             return reasons
-        named = unit_named(str(unit).strip())
-        if named in COUPON_UNITS:  # a length, a force or a stress: the one written right after the number (ADR-0144, step 4)
+        line = line_load_unit(str(unit))
+        named = f"{line[0]}/{line[1]}" if line else unit_named(str(unit).strip())
+        if named in COUPON_UNITS or line:  # a length, a force, a stress or a load per unit of width: the one written right after the number
+            # (ADR-0144, step 4); a force read from "4 N per mm" is not the 4 N it starts with (ADR-0088 amendment 8)
             for number in numbers_written(str(value)):
                 beside = units_beside(sentence, number)
                 if beside and named not in beside:
@@ -457,8 +460,8 @@ def _free_value_reason(change: dict[str, Any], sentence: str) -> str | None:
         return material_reason(text, library(), sentence)
     f = setup_tools._field(str(key)) or {}
     words = list(f.get("words") or [])
-    forced = key == "control" and text == "force" and any(COUPON_UNITS.get(unit or "", ("",))[0] == "force" for number in
-                                                          numbers_written(sentence) for unit in units_beside(sentence, number))
+    forced = key == "control" and text == "force" and any(COUPON_UNITS.get(unit or "", ("",))[0] == "force" or line_load_unit(unit or "")
+                                                          for number in numbers_written(sentence) for unit in units_beside(sentence, number))
     if words and set(words) != {"yes", "no"} and text in words and not forced and not choice_named(text, words, sentence):
         return f"the sentence does not name {text} for {f.get('label', key)}; a choice is set only when the sentence names it"
     if (f.get("kind") == "text" or (f.get("kind") == "list" and not words)) and _letters(text) not in _letters(sentence):

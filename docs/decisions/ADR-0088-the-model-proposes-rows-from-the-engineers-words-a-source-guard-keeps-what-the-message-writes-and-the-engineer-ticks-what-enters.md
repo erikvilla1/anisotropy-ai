@@ -187,3 +187,23 @@
 **Decision.** `UNREAD_WORDS.no_value` in `lib/proposals.ts` is "says what to change but not what to set it to; say that too". The reason's name and when the model gives it are unchanged.
 
 **Evidence.** `npx tsx --test tests/proposals.test.ts` and the assistant-question checks pass (2026-12-05); the browser scenario of amendment 1 reads the new words.
+
+## Amendment 7, 2026-12-09 (a layup kept is one the page applies: one whole layup, brackets or none; a stack listed whole is not mirrored; a stated ply count is a check; not yet confirmed by the founder)
+
+**Context.** Found on the live site, 2026-12-09, from a statement that listed its plies bottom first ("0, 90, ..."). The guard kept any notation written in the quote, and the page applied only bracketed notation, so the layup it kept was refused at Apply; the chat then looped. The model also proposed "Symmetric: yes" for a stack listed whole, which would have mirrored it into twice the plies.
+
+**Options.** (1) Tell the model to write brackets. Rejected: a rule the model may miss, and the engineer wrote no brackets. (2) Read a layup the same way in the guard and on both pages, as the setup's tools already read it (`setup_tools.layup_parts`, brackets optional), and keep only what reads whole (chosen). For the mirror: (a) trust the model; (b) keep "Symmetric: yes" only where its quote says the stack is mirrored ("symmetric", "mirrored", a notation ending in s), and apply a layup after the Symmetric row so its own mirror wins (chosen).
+
+**Decision.** `_row_value` keeps a notation only where `layup_parts` reads it whole; `_across_rows` drops a "Symmetric: yes" whose quote says no mirror, a layup that builds another count of plies than the message states ("seven plies", "a 16-ply laminate", `plies_stated`), and one that lists more plies than the form's ply rows. The coupon page reads a kept layup with `parseWrittenLayup` (`lib/studio-chat.ts`), the laminate page with `expandLayup`, which now reads a typeset minus as the API does. The layup row tells the model what it takes (`LAYUP_TAKES`).
+
+**Evidence.** `tests/fixtures/layups/written.json`, a table of layups as a model may write them, read by `api/tests/test_proposals.py` (the guard's reader) and by `tests/proposals.test.ts` (both pages), plus a property over 200 made-up stacks written five ways each: passed. The table found the laminate page's typeset minus. No real-model evidence yet.
+
+## Amendment 8, 2026-12-09 (a coupon's force written per unit of width is made the total with the width, and said so; not yet confirmed by the founder)
+
+**Context.** Found on the live site, 2026-12-09: "a load of N newtons per millimetre of width" was read as a force of N newtons, a width's worth too small. The guard keeps a number the quote writes, and the planner's check takes a force whose unit is written right after the number; "4 N per mm" writes "4 N".
+
+**Options.** (1) Drop a per-width load and ask for the total. Rejected as the only rule: the engineer stated the load as the problem states it. (2) Read it as a line load, and make the total with the width the message gives, or else the coupon's own, saying both (chosen); with no width, drop it and say why.
+
+**Decision.** `line_load_unit`, `line_load_after` and `line_load_total` in `api/src/anisotropy_api/proposals.py`. The guard keeps a coupon force given as a line load, by the unit the model gives or the one the quote writes after the number, as the total, with `written_unit` the line load's and `across` the width; the card says "written 4 N/mm across the 30 mm width". `setup_tools._row_change` takes a line load for Value under force loading, times the coupon's width, and its line says both. The planner's `units_beside` reads "4 N per mm" as N/mm, so a step that gives it in N is refused with what the sentence writes, and one that gives it with its unit is kept. The force row tells the model what it takes (`FORCE_TAKES`).
+
+**Evidence.** `api/tests/test_proposals.py::test_a_force_written_per_unit_of_width_is_kept_as_the_total_across_the_width_given_or_held`, `api/tests/test_setup_tools.py::test_a_load_per_unit_of_width_is_the_force_across_the_coupons_width`, `api/tests/test_planner.py::test_a_load_per_unit_of_width_is_given_as_written_never_as_the_force_it_starts_with`: passed. No real-model evidence yet.

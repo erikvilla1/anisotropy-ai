@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { aboutAnswer, whatIfAsked } from "../lib/chat-about";
 import { asksPlan, routeMessage, type ChatState } from "../lib/chat-route";
-import { exampleForm, PLATE_TEST } from "../lib/studio-form";
+import { blankForm, exampleForm, PLATE_TEST } from "../lib/studio-form";
 import { emptyPlate } from "../lib/studio-plate";
 
 // Which sentences go to the planner (ADR-0144): a change and a run or an answer in one sentence, where a model reads and the project is
@@ -41,6 +41,23 @@ test("the planner takes the sentence only where a model reads, the project is ke
   assert.equal(routeMessage("fix the left edge", state()).route, "plate-edit");
   assert.equal(routeMessage("set the width to 30 mm and run it", state({ form: coupon, onPlate: false })).route, "plan");
   assert.equal(routeMessage("set the width to 30 mm and run it", state({ form: coupon, onPlate: false, kept: false })).route, "model");
+});
+
+test("on a blank coupon a problem stated whole with what to report is planned; anything less is read into rows (ADR-0144 amendment 10)", () => {
+  const blank = (over: Partial<ChatState> = {}) => state({ form: { ...blankForm(), date: "2026-12-09" }, onPlate: false, ready: false, kept: false, blank: true, ...over });
+  const whole = "Three-point bending of a carbon/epoxy strip 180 mm long and 30 mm wide, layup [0/45/-45/90]s, on rollers 120 mm apart, pushed "
+    + "down with 300 N at mid-span. Please report: 1. the largest bending stress, 2. the mid-span deflection.";
+  assert.deepEqual(routeMessage(whole, blank()), { route: "plan", reply: false });
+  assert.deepEqual(routeMessage("three-point bending, span 120, 300 N, run it", blank()), { route: "plan", reply: false });
+  // where the project is not kept, no model reads, or the page is read-only, it goes where it went before
+  assert.equal(routeMessage(whole, blank({ blank: false })).route, "model");
+  assert.equal(routeMessage(whole, blank({ modelReads: false })).route, "patterns");
+  assert.equal(routeMessage(whole, blank({ readOnly: true })).route, "read-only");
+  // a setup alone is read into rows, a question is answered, and a reply to the plan's question goes back to the planner
+  for (const text of ["set the width to 30 mm", "180 mm long and 30 mm wide"]) assert.equal(routeMessage(text, blank()).route, "model", text);
+  assert.equal(routeMessage("what is first ply failure?", blank()).route, "failure");
+  assert.deepEqual(routeMessage("the supports are 120 mm apart", blank({ planAsks: true })), { route: "plan", reply: true });
+  assert.notEqual(routeMessage("what is a span?", blank({ planAsks: true })).route, "plan");
 });
 
 test("a reply to the plan's question is planned again with it; a question, a new plan or a drop is not a reply", () => {
