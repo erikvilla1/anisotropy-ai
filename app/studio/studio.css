@@ -507,6 +507,18 @@ details summary { cursor: pointer; font-size: 12px; color: var(--muted); }
 .studio-followed-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; font-size: 12px; color: var(--text); }
 .studio-followed-key { display: inline-block; width: 18px; border-top: 2px solid var(--text); vertical-align: middle; margin-right: 4px; }
 .studio-followed-key-linear { border-top: 2px dashed var(--muted); }
+/* a ply stress through the thickness at the picked element (ADR-0066 amendment 5) */
+.studio-through { margin: 12px 0 4px; max-width: 460px; }
+.studio-through svg { display: block; width: 100%; height: auto; overflow: visible; }
+.studio-through-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 12.5px; color: var(--text); }
+.studio-through-band { fill: rgba(255, 255, 255, 0.03); stroke: var(--line); stroke-width: 0.5; }
+.studio-through-band-alt { fill: rgba(255, 255, 255, 0.07); }
+.studio-through-zero { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.studio-through-tick, .studio-through-axis { fill: var(--muted); font-size: 10.5px; font-family: var(--font); }
+.studio-through-line { fill: none; stroke: var(--text); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.studio-through-dot { fill: var(--text); stroke: var(--panel); stroke-width: 1.5; }
+.studio-through-hit { fill: transparent; cursor: default; }
+.studio-through-hit:hover { fill: rgba(255, 255, 255, 0.08); }
 .studio-followed tr[data-reached="true"] td:last-child { color: #f6bba9; }
 /* One change to try after a result (ADR-0152): the card's Details, as quiet as the checks under "All checks". */
 .suggestion-details { list-style: none; padding: 8px 0 0; margin: 0; display: grid; gap: 6px; font-size: 12px; line-height: 1.45; color: var(--muted); }

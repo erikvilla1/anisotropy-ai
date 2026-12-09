@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { X } from "lucide-react";
 import { explainJob, sameResults, StudioError, type Convergence, type ExplainAnswer, type Explanation, type CalculixBeside, type Extreme, type Fields, type FirstPlyFailure, type JobStatus,
   type Preview } from "@/lib/studio-api";
+import { throughColumns, throughLayout, throughProfile, type ThroughColumn } from "@/lib/through-thickness";
 import { DEFAULT_CHOICE, elementReadout, fieldOptions, LAMINATE_COLUMNS, PROBE_COLUMNS, probeCsv, probeScales, probeTable, shownValue, valuesFor, type FieldChoice, type ProbeTable } from "@/lib/studio-fields";
 import { answerOf, answerStat, BASIS_WORDS, bendNotKnown, bendStudyWords, holeEdgeStat, plateNotKnown, plateStudyWords, CRITERION_NAMES, extremeRows, heldOf, modeWords, outsideWhere, peaksNote, peakWhere, percentOf, type AnswerRow } from "@/lib/studio-answer";
 import { FollowedPanel } from "./followed-panel";
@@ -658,7 +659,7 @@ const LAMINATE_GROUPS: { title: string; span: number; heads: string[] }[] = [
 
 /** Every ply of the picked element (ADR-0066 amendment 2): the element's number, the centroid, no averaging, each ply in its fibre axes,
  * or in the laminate axes when the engineer chooses them (amendment 3); with a CSV of the same numbers, both axes. */
-function ProbePanel({ fields, table }: { fields: import("@/lib/studio-api").Fields; table: ProbeTable }) {
+function ProbePanel({ fields, table, element }: { fields: import("@/lib/studio-api").Fields; table: ProbeTable; element: number }) {
   const lab = fields.labels;
   const faces = table.rows.some((r) => r.face);
   const [axes, setAxes] = useState<"fibre" | "laminate">("fibre");
@@ -705,7 +706,54 @@ function ProbePanel({ fields, table }: { fields: import("@/lib/studio-api").Fiel
       <p className="studio-muted">{laminate ? "Mises, Tresca and the principal stresses do not change with the axes: they are on the fibre axes' table."
         : "Mises, Tresca and the principal stresses are for comparison, not composite failure criteria."}
         {" "}<a href={href} download={`probe-element-${table.label}.csv`} data-testid="probe-csv">Export CSV</a></p>
+      <ThroughThickness fields={fields} element={element} laminate={laminate} />
     </details>
+  );
+}
+
+/** A ply stress through the laminate's thickness at the picked element (ADR-0066 amendment 5), in the ply table's axes: the table's own
+ * values at the height of each ply's faces, joined as the shell's theory joins them, z upward with ply 1 at the bottom. */
+function ThroughThickness({ fields, element, laminate }: { fields: Fields; element: number; laminate: boolean }) {
+  const columns = throughColumns(fields, laminate);
+  const [chosen, setChosen] = useState<ThroughColumn | null>(null);
+  const column = chosen && columns.includes(chosen) ? chosen : columns[0];
+  const profile = column ? throughProfile(fields, element, column) : null;
+  if (!profile) return null;
+  const layout = throughLayout(profile, printed);
+  const unit = profile.unit ? ` (${profile.unit})` : "";
+  return (
+    <figure className="studio-through" data-testid="through-thickness" data-column={profile.column}>
+      <figcaption className="studio-through-head">
+        <span>Through the thickness</span>
+        <select aria-label="Quantity through the thickness" value={profile.column} onChange={(e) => setChosen(e.target.value as ThroughColumn)} data-testid="through-quantity">
+          {columns.map((c) => <option key={c} value={c}>{throughProfile(fields, element, c)?.symbol ?? c}</option>)}
+        </select>
+      </figcaption>
+      <svg viewBox={`0 0 ${layout.width} ${layout.height}`} role="img" data-testid="through-graph"
+        aria-label={`${profile.symbol} through the thickness at element ${probeTable(fields, element).label}, ${layout.dots.length} values`}>
+        {layout.bands.map((b) => (
+          <g key={b.ply} data-ply={b.ply}>
+            <rect x={layout.left} y={b.y1} width={layout.width - layout.left - layout.right} height={Math.max(b.y0 - b.y1, 0)}
+              className={b.ply % 2 ? "studio-through-band" : "studio-through-band studio-through-band-alt"} />
+            {b.label ? <text x={layout.width - layout.right + 6} y={(b.y0 + b.y1) / 2 + 3.5} className="studio-through-tick">{b.label}</text> : null}
+          </g>
+        ))}
+        {layout.zero !== null ? <line x1={layout.zero} x2={layout.zero} y1={layout.top} y2={layout.height - layout.bottom} className="studio-through-zero" /> : null}
+        {layout.xTicks.map((t) => <text key={t.label} x={t.x} y={layout.height - layout.bottom + 14} textAnchor="middle" className="studio-through-tick">{t.label}</text>)}
+        {layout.yTicks.map((t) => <text key={t.label} x={layout.left - 6} y={t.y + 3.5} textAnchor="end" className="studio-through-tick">{t.label}</text>)}
+        <text x={(layout.left + layout.width - layout.right) / 2} y={layout.height - 4} textAnchor="middle" className="studio-through-axis">{profile.symbol}{unit}</text>
+        <text x={12} y={(layout.top + layout.height - layout.bottom) / 2} textAnchor="middle" className="studio-through-axis"
+          transform={`rotate(-90 12 ${(layout.top + layout.height - layout.bottom) / 2})`}>{profile.scaled ? `z (${profile.length})` : "plies"}</text>
+        <path d={layout.path} className="studio-through-line" />
+        {layout.dots.map((d) => (
+          <g key={`${d.ply}-${d.where}`} data-ply={d.ply} data-where={d.where}>
+            <circle cx={d.x} cy={d.y} r={2.5} className="studio-through-dot" />
+            <circle cx={d.x} cy={d.y} r={8} className="studio-through-hit"><title>{d.title}</title></circle>
+          </g>
+        ))}
+      </svg>
+      <p className="studio-muted" data-testid="through-note">{profile.note}</p>
+    </figure>
   );
 }
 
@@ -972,7 +1020,7 @@ export function ResultsView({ fields, explanation, job, apiBase, preview, live =
           <X size={14} aria-hidden={true} /><span className="sr-only">Close the readout</span></button> : null}</h3>
       <dl>{readout.rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
       <p className="studio-muted">Click another element to read it, or the background to clear.</p>
-      {picked !== null ? <ProbePanel fields={fields} table={probeTable(fields, picked)} /> : null}
+      {picked !== null ? <ProbePanel fields={fields} table={probeTable(fields, picked)} element={picked} /> : null}
     </div>
   ) : null;
   const rest = (

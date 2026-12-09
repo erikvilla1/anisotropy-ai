@@ -325,7 +325,15 @@ test("the studio checks a setup, solves it, shows the fields as soon as our engi
   await expect(probe.getByTestId("probe-table").locator("thead")).toContainText("Stress, laminate axes");
   await expect(probe.getByTestId("probe-table").locator("thead")).not.toContainText("Tresca");
   await expect(probe).toContainText("τxz and τyz are not modelled (membrane state)");
+  // a ply stress through the thickness in the table's axes (ADR-0066 amendment 5): a membrane's ply carries one value through it
+  const through = probe.getByTestId("through-thickness");
+  await expect(through).toHaveAttribute("data-column", "SX");
+  await through.getByTestId("through-quantity").selectOption("SY");
+  await expect(through).toHaveAttribute("data-column", "SY");
+  await expect(through.locator("[data-where='ply']")).toHaveCount(8);
+  await expect(through.getByTestId("through-note")).toContainText("A membrane ply carries one value through its thickness");
   await probe.getByTestId("probe-axes").selectOption("fibre");
+  await expect(through).toHaveAttribute("data-column", "S11");
   await expect(probe.getByTestId("probe-table").locator("thead")).toContainText("Tresca");
   await openView(page);
   await page.getByLabel("Field", { exact: true }).selectOption("tresca");
