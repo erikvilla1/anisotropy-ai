@@ -14,7 +14,7 @@ These rules apply to AI coding assistants and to people. `next dev` rewrites onl
 
 ## Changes
 
-- Deliver work in small, reviewable chunks. After each chunk, explain what was implemented, what its functions and libraries do, how data flows between components, how it was checked, and what remains. Stop for the founder's walkthrough before starting the next chunk.
+- Deliver work in small, reviewable chunks. After each chunk, explain what was implemented, what its functions and libraries do, how data flows between components, how it was checked, and what remains. Do not wait for a walkthrough between chunks (the founder lifted that rule on 2026-11-08): open the pull request, hand it to the merge desk and start the next chunk on a branch stacked on it (`docs/agents/loops/build-and-ship.md`). Stop only for a decision that changes the goal or cannot be undone.
 - Work on a branch and open a pull request. Do not commit to `main` directly. Every pull request needs the founder's approval (`.github/CODEOWNERS`), except one that touches only `docs/brain/` (see Shared brain below).
 - Before opening a pull request, run the tests that cover the change: `cd engine && uv run pytest` for the engine; `cd fea && uv run pytest -q -ra tests ../engine/tests` for the finite element code; `npm test` and `npm run typecheck` for the website.
 
@@ -34,6 +34,13 @@ The full method is in `docs/documentation-guide.md`; the index is `docs/README.m
 
 - Skills for AI agents live in `docs/agents/skills/` (ADR-0023). Read `project-rules` first. Change a skill only through a pull request.
 - Subagents live in `docs/agents/subagents/` (ADR-0047). Change one only through a pull request.
+- A development role (benchmark researcher, benchmark runner, report writer, FEA solver developer, CAD developer, agent developer, answer checker, merge desk) is a subagent file there (ADR-0047 amendment 2). A session given a role reads this file, then its role's file, before it starts.
+- How work moves between the roles is in `docs/agents/loops/`. `docs/agents/README.md` is the map of instructions, skills, roles and loops.
+
+## General abilities, nothing for one case
+
+- The product is to solve any composites problem a customer brings. When a benchmark or a customer's part shows something the product or its AI cannot do, build the ability in general and prove it on other cases (`docs/agents/loops/benchmark-to-general-fix.md`).
+- Never hard-code: no branch on a benchmark's name, numbers, shape or wording, no setting tuned to match a reference, and no reference value, pass mark or hint anywhere the product's AI can read.
 
 ## Shared brain
 

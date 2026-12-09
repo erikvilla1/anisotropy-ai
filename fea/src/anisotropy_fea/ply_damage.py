@@ -23,7 +23,8 @@ pulled along one axis alone carries (1 - d) times its elastic stress, the two-li
 stays one an elastic solid may have. A matrix crack pressed shut carries the pressure with the whole stiffness. Damage only
 grows. Nothing is done about a ply parting from its neighbour (delamination) or crushing across its fibres.
 
-SI units throughout. A slice's width strain is the load factor times `width_strain`.
+SI units throughout. A slice's width strain is the load factor times `width_strain`, one value for every element (a strip's
+stations each have their own, ADR-0132 amendment 3) or one for all.
 """
 
 from __future__ import annotations
@@ -79,7 +80,7 @@ class PlyDamage:
     matrix_tension_energy: np.ndarray
     matrix_shear_energy: np.ndarray
     damages: np.ndarray
-    width_strain: float = 0.0
+    width_strain: np.ndarray | float = 0.0
     band: float = BAND
     _b: list = field(init=False, repr=False, default_factory=list)
 
@@ -91,11 +92,11 @@ class PlyDamage:
         if self.compliance.shape != (m, 6, 6):
             raise BondError("The plies' compliance must be six by six for every element")
         names = ("angle_deg", "fibre_tension", "fibre_compression", "matrix_tension", "matrix_shear", "fibre_tension_energy",
-                 "fibre_compression_energy", "matrix_tension_energy", "matrix_shear_energy")
+                 "fibre_compression_energy", "matrix_tension_energy", "matrix_shear_energy", "width_strain")
         for name in names:
             setattr(self, name, np.broadcast_to(np.asarray(getattr(self, name), dtype=float), (m,)).copy())
         self.damages = np.broadcast_to(np.asarray(self.damages, dtype=bool), (m,)).copy()
-        for name in names[1:]:
+        for name in names[1:-1]:
             if np.any(~(getattr(self, name)[self.damages] > 0)):
                 raise BondError(f"A ply's {name.replace('_', ' ')} must be a positive number")
         self._b = [(b, weight) for b, weight in _strain_matrices(nodes, elements)]
@@ -309,7 +310,7 @@ class Holder:
         plane = [0, 2, 4]
         six = np.stack([full[:, plane[k], plane[m]] for k, m in SIX], axis=1)
         values = [np.einsum("ep,epij->eij", six, self._pieces).ravel()[self._solid_in]]
-        load = model.unit_load - stress_load(model.nodes, model.elements, full[:, plane, 1] * plies.width_strain)
+        load = model.unit_load - stress_load(model.nodes, model.elements, full[:, plane, 1] * plies.width_strain[:, None])
         if len(model.weight):
             law = model.law
             shear = model.weight * (1 - damage.bond) * law.shear_stiffness

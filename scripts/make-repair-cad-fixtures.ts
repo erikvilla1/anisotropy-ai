@@ -28,6 +28,7 @@ const cases: { name: string; repair: RepairDescription; changes: unknown[] }[] =
   { name: "two-steps", repair: flush, changes: [{ action: "add_steps", count: 2 }] },
   { name: "thick-bondline", repair: flush, changes: [{ action: "set", size: "bondline", value: 0.2, unit: "mm" }] },
   { name: "strip", repair: external, changes: [{ action: "feature", feature: "strip", on: true }] },
+  { name: "flush-strip", repair: flush, changes: [{ action: "feature", feature: "strip", on: true }] },
   { name: "hole-dragged", repair: flush, changes: [{ action: "set", size: "damage", value: 30 }] },
 ];
 

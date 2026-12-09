@@ -20,12 +20,17 @@ adhesive lies on the top face from the hole's edge to the edge of the patch's lo
 stacked on it, group j (1 on the bondline) out to its own radius. Under the patch the hole is empty. A strip patch is not
 round: its rectangles are bands across the panel's width, as a laminate ply is.
 
+A flush strip (ADR-0131 amendment 4) has the same rectangles as a round flush repair: the slice through its middle cannot tell
+them apart. In the panel every one of them is a band across the whole width, and the middle of a band is cut out straight
+across the width, not as a disc: a laminate ply a step cuts is two bands, one each side of the cut.
+
 `regions` lists the rectangles from these rules; `region_at` answers the same question for one point by a different route
 (first the level, then the radius), so that one can check the other, and a mesh can ask it cell by cell.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import math
 from dataclasses import dataclass
 
@@ -52,6 +57,9 @@ class Region:
     # A ring or a disc about the repair's middle. Otherwise a band across the panel's whole width, twice r1 long, less a
     # round hole of radius r0: a laminate ply, and the plies and the adhesive of a strip patch.
     round: bool = True
+    # Of a band: its middle, from -r0 to r0 along the load, cut out straight across the panel's whole width, not as a round
+    # hole. Every rectangle of a flush strip (ADR-0131 amendment 4).
+    cut_across: bool = False
 
     @property
     def area(self) -> float:
@@ -87,6 +95,15 @@ def regions(repair: Repair) -> tuple[Region, ...]:
                 z0 = h + eta + (step - 1) * g + k * tp
                 out.append(Region("patch", f"Patch ply {number} ({_angle_name(angle)})", 0.0, radius(step), z0, z0 + tp, angle, number, step, round=ring))
         return tuple(out)
+    flush = _flush(repair, t, g, eta, h, edge, n, radius)
+    if repair.patch_shape == "strip":
+        return tuple(dataclasses.replace(region, round=False, cut_across=True) for region in flush)
+    return tuple(flush)
+
+
+def _flush(repair: Repair, t: float, g: float, eta: float, h: float, edge: float, n: int, radius) -> list[Region]:
+    """The rectangles of a flush repair, as `regions` lists them."""
+    out: list[Region] = []
     for ply, angle in enumerate(repair.parent_angles, 1):
         step = repair.parent_ply_step(ply)
         out.append(Region("parent", f"Laminate ply {ply} ({_angle_name(angle)})", radius(step) if step else 0.0, edge, (ply - 1) * t, ply * t,
@@ -113,7 +130,7 @@ def regions(repair: Repair) -> tuple[Region, ...]:
     for k, angle in enumerate(repair.cover_angles):
         z0 = h + eta + k * tc
         out.append(Region("cover", f"Cover ply {k + 1} ({_angle_name(angle)})", 0.0, repair.cover_radius_m, z0, z0 + tc, angle, k + 1))
-    return tuple(out)
+    return out
 
 
 def region_at(repair: Repair, r: float, z: float) -> str | None:
@@ -164,11 +181,13 @@ def areas(repair: Repair) -> dict[str, float]:
 def volumes(repair: Repair) -> dict[str, float]:
     """The volume of each kind of part in the whole panel, m^3: a round part of the repair is its rectangle swept about the
     middle; a laminate ply, or a part of a strip patch, is a band across the panel's width, twice its r1 long, less the
-    disc of its r0 (the disc a step cuts, or the hole)."""
+    disc of its r0 (the disc a step cuts, or the hole); a part of a flush strip is the band less the straight cut of its r0."""
     total = dict.fromkeys(KINDS, 0.0)
     for region in regions(repair):
         if region.round:
             total[region.kind] += region.revolved_volume
+        elif region.cut_across:
+            total[region.kind] += 2 * (region.r1 - region.r0) * repair.panel_width_m * (region.z1 - region.z0)
         else:
             total[region.kind] += (2 * region.r1 * repair.panel_width_m - math.pi * region.r0**2) * (region.z1 - region.z0)
     return total

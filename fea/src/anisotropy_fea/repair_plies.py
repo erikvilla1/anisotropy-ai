@@ -40,7 +40,7 @@ from anisotropy_engine.units import UNIT_SYSTEMS
 from .bond_solver import BondError, BondModel
 from .ply_damage import Held, Holder, PlyDamage
 from .repair_bond import BondRunError, RepairBondModel, build_bond_model, check_far_field, unit_system
-from .repair_model import MOST_ELEMENTS
+from .repair_model import MOST_ELEMENTS, across
 from .repair_shape import MM, REFUSED, ShapeError, read_repair_file
 
 REPORT = "repair-plies.json"
@@ -171,7 +171,7 @@ def build_plies_model(repair: Repair, *, element_size_m: float | None = None, fi
         energy[element] = material_energies(material)
         kind.append(part.kind)
     plies = PlyDamage(compliance, angle, strength[:, 0], strength[:, 1], strength[:, 2], strength[:, 3], energy[:, 0], energy[:, 1],
-                      energy[:, 2], energy[:, 3], np.ones(count, dtype=bool), built.far.strain_width)
+                      energy[:, 2], energy[:, 3], np.ones(count, dtype=bool), built.width)
     try:
         model = BondModel(old.nodes, old.elements, old.stiffness, old.under, old.over, old.weight, old.law, old.fixed, built.end_load,
                           plies=plies)
@@ -374,7 +374,8 @@ def plies_report(answer: PliesAnswer, units: str, study: list[PliesAnswer] | Non
         "units": {"system": units, "length": system["length"][1], "force": system["N"][1], "stress": system["stress"][1]},
         "model": {"elements": len(built.model.elements), "pairs": len(built.model.weight), "element_size": answer.built.element_size_m * length,
                   "fine_size": built.built.fine_m * length, "bond_length": float(built.model.weight.sum()) * length,
-                  "longest_element": longest_element(repair) * length, "solves": answer.solves, "seconds": answer.seconds},
+                  "longest_element": longest_element(repair) * length, "solves": answer.solves, "seconds": answer.seconds,
+                  "width": across(repair)},
         "onset": {"load": answer.onset * force, "what": answer.onset_words, "crack": answer.onset_crack,
                   "place": None if answer.onset_place is None else {**answer.onset_place, "r": answer.onset_place["r"] * length}},
         "load": {"held": state.load * force, "not_held": None if answer.not_held is None else answer.not_held * force, "spread": answer.spread,
