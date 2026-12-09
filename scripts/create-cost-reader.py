@@ -25,6 +25,7 @@ import sys
 
 from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import DBAPIError
 
 from anisotropy_api.settings import database_url_for_migrations
 
@@ -55,16 +56,29 @@ def set_login(connection: Connection, role: str, password: str) -> None:
     off, and Neon's owner is not one ("permission denied to alter role", 2026-11-20). The role was made without the other powers,
     and the check at the end refuses it if it has any of them now."""
     exists = connection.execute(text("SELECT 1 FROM pg_roles WHERE rolname = :role"), {"role": role}).first() is not None
-    if exists:
-        connection.execute(text(f"ALTER ROLE {role} WITH LOGIN NOINHERIT PASSWORD '{password}'"))
-    else:
-        connection.execute(text(f"CREATE ROLE {role} WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT PASSWORD '{password}'"))
+    try:
+        if exists:
+            connection.execute(text(f"ALTER ROLE {role} WITH LOGIN NOINHERIT PASSWORD '{password}'"))
+        else:
+            connection.execute(text(f"CREATE ROLE {role} WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT PASSWORD '{password}'"))
+    except DBAPIError as error:
+        # The driver's error quotes the statement, and with it the new password; the transaction rolls back, so that password
+        # never works, but it must not be printed either (2026-12-09). Only the database's own message goes on.
+        raise ValueError(refusal(error, f"{'change' if exists else 'create'} the role {role}")) from None
     connection.execute(text(f"ALTER ROLE {role} SET default_transaction_read_only = on"))
     powers = connection.execute(text("SELECT rolsuper, rolcreatedb, rolcreaterole, rolbypassrls FROM pg_roles WHERE rolname = :role"),
                                 {"role": role}).one()
     if any(powers):
         raise ValueError(f"the role {role} can do more than read (superuser, create databases or roles, or bypass row security); "
                          "drop it in Neon and run this again")
+
+
+def refusal(error: DBAPIError, what: str) -> str:
+    """The database's reason for refusing, from the server's own message fields, never the statement that was sent."""
+    diag = getattr(error.orig, "diag", None)
+    reason = (getattr(diag, "message_primary", None) or "refused").rstrip(".")
+    detail = getattr(diag, "message_detail", None)
+    return f"the database would not {what}: {reason}" + (f". {detail}" if detail else "")
 
 
 def reader_address(owner_url: str, role: str, password: str) -> str:
