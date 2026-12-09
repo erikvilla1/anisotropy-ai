@@ -198,6 +198,32 @@ def test_a_break_is_one_element_wide_along_the_load() -> None:
     assert begun[first] == 0.2 and begun[above] == 0.2
 
 
+def test_two_plies_break_apart_and_a_break_stops_at_the_next_ply() -> None:
+    """ADR-0141 amendment 6: the one-band rule keeps one band in each ply, never one band across plies. In a bar of two plies
+    (column i, row j is element 2 i + j; the lower row at 0 degrees, the upper at 90), a break in the lower ply does not keep
+    the upper ply from breaking beside it, diagonally or straight above; two breaks begun at one turn in the two plies, side
+    by side, both begin; and a break that has reached the other ply goes no further into it than that ply's own strength takes it."""
+    model, _ = bar(count=10, rows=2)
+    plies = model.plies
+    plies.angle_deg = np.where(np.arange(20) % 2 == 1, 90.0, 0.0)
+    plies.setup(model.nodes, model.elements)
+    assert set(plies.touching[8][plies.touching[8] >= 0]) == {6, 10}, "only its own ply's elements touch it"
+    whole = np.zeros(20)
+    lower = whole.copy()
+    lower[8] = 1.0
+    for other in (9, 11, 7):  # the upper ply straight above the break and diagonally beside it
+        now = lower.copy()
+        now[other] = 0.4
+        assert plies.one_band(lower, now)[other] == 0.4, other
+    now = whole.copy()
+    now[[8, 11]] = 0.2  # two breaks at one turn, one in each ply, side by side
+    begun = plies.one_band(whole, now)
+    assert begun[8] == 0.2 and begun[11] == 0.2
+    assert not plies.band_beside(lower)[[9, 11, 7]].any() and plies.band_beside(lower)[[6, 10]].all()
+    # whether the upper ply breaks is its own: a whole upper ply that has not reached its strength stays whole beside the break
+    now = lower.copy()
+    assert (plies.one_band(lower, now)[1::2] == 0).all()
+
 def test_a_crack_is_driven_from_the_point_that_takes_it_furthest() -> None:
     """ADR-0141 amendment 6: a bar bent in its plane strains its fibres more at one face than at its middle. The fibre break's
     nearness is that of the integration point most strained along the fibres, above the mean's; in a bar pulled evenly the
