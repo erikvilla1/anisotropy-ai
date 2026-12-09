@@ -46,7 +46,7 @@ from .access import CONNECTOR_PAIR, CONNECTOR_RUNS, CONNECTOR_UPLOADS, AccessMid
 from .access import verifier as access_verifier
 from .assistant import CHECKED_MODELS, PROPOSAL_SCHEMA, Assistant, LimitedAssistant, TemplateAssistant, assistant_for, model_view_of_facts
 from .laminate_problems import case_of, facts_of, sentences_of, unit_labels
-from .plate_proposals import PLATE_SYSTEM, KeptPlate, plate_guard, plate_schema, plate_view
+from .plate_proposals import PLATE_SYSTEM, KeptPlate, plate_guard, plate_schema, plate_size, plate_view
 from .proposals import model_view_of_form, source_guard
 from .general_answers import general_guard, general_schema, general_view
 from .result_answers import SECTIONS_SHOWN, answer_guard, answer_schema, answer_view
@@ -5665,7 +5665,7 @@ def propose_rows(proposal: ProposalRequest, actor: Actor, request: Request, resp
         rows = [row.model_dump(mode="json", exclude_none=True) for row in proposal.rows]
         conditions = [c.model_dump(mode="json") for c in proposal.conditions]
         view = {"product": proposal.product, "message": proposal.message, "rows": rows, "conditions": conditions,
-                "form": model_view_of_form(proposal.form)}
+                "form": model_view_of_form(proposal.form), **({"asked": proposal.asked} if proposal.asked else {})}
         plate = proposal.plate.model_dump(mode="json") if proposal.plate is not None else None
         if plate is None:
             reading = _billed(calls, assistant.propose(view))
@@ -5675,8 +5675,9 @@ def propose_rows(proposal: ProposalRequest, actor: Actor, request: Request, resp
         if reading.raw is None:
             return ProposalResponse(run_id=None, writer=reading.writer, model=None, proposals=[], conditions=[], question=None, dropped=[],
                                     reason=reading.reason)
-        kept = source_guard(reading.raw, proposal.message, rows, conditions, proposal.form)
-        on_plate = plate_guard(reading.raw, proposal.message, plate) if plate is not None else KeptPlate()
+        kept = source_guard(reading.raw, proposal.message, rows, conditions, proposal.form, proposal.asked)
+        on_plate = (plate_guard(reading.raw, proposal.message, {**plate, "size": plate_size(proposal.form, kept.proposals)})
+                    if plate is not None else KeptPlate())
         return ProposalResponse(run_id=None, writer=reading.writer, model=reading.model, proposals=kept.proposals, conditions=kept.conditions,
                                 question=kept.question, dropped=[*kept.dropped, *on_plate.dropped], reason=None,
                                 unread=on_plate.not_taken(kept.unread), supports=on_plate.supports, loads=on_plate.loads)

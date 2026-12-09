@@ -62,7 +62,7 @@ export const PART_ENTRY = "Bring a part (STEP)";
 export type FeaKindId = Exclude<FeaAnalysis, "none"> | "wing" | "repair" | "joint";
 export type FeaKind = { id: FeaKindId; title: string; detail: string; href?: string };
 export const FEA_KINDS: readonly FeaKind[] = [
-  { id: "coupon", title: "Coupon test", detail: "A test coupon in tension, compression, shear or bending, set up from its material and layup." },
+  { id: "coupon", title: "Coupon test", detail: "A test coupon in tension, compression, shear or bending, or a plate held on its edges under a load, set up from its material and layup." },
   { id: "wing", title: "Wing analysis", detail: "A composite wing over its flight envelope: every case's margins, stiffness and mass as you change it.", href: WING_HREF },
   { id: "repair", title: "Patch repair", detail: "A stepped patch bonded to a laminate: the bondline's stresses by hand as you change it, and its slice solved on request.", href: REPAIR_HREF },
   { id: "joint", title: "Bonded joint", detail: "Two parts bonded along a stepped lap: each adhesive's shear stress and the adherends' forces by hand as you change it.", href: JOINT_HREF },

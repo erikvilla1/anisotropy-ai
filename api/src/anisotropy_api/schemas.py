@@ -1044,6 +1044,8 @@ class ProposalRequest(Contract):
     conditions: Annotated[list[OfferedCondition], Field(max_length=20)] = []
     form: Annotated[dict[str, Annotated[str, Field(max_length=400)]], Field(max_length=400)] = {}
     plate: PlateOffer | None = None
+    # the chat's own question this message answers, as the page showed it (ADR-0088 amendment 9): what a bare value is for
+    asked: Annotated[str, Field(min_length=1, max_length=400)] | None = None
 
     @model_validator(mode="after")
     def _distinct(self) -> Self:
@@ -1057,7 +1059,8 @@ class ProposalRequest(Contract):
 
 class Proposal(Contract):
     """A value the engineer wrote, for a row the page offered: as the row takes it (`value`, `unit`), as written, and the words it came from;
-    `across` is the width a load written per unit of width was multiplied by (amendment 8)."""
+    `across` is the width a load written per unit of width was multiplied by (amendment 8); `over_plies` the plies a total thickness was
+    split over and `from_axis` the axis angles written from another axis than the page's were counted from (amendment 9)."""
 
     key: str
     label: str
@@ -1068,6 +1071,10 @@ class Proposal(Contract):
     quote: str
     # a force written per unit of width, kept as the total: the width it was multiplied by, with its unit (ADR-0088 amendment 8)
     across: str | None = None
+    # a laminate's total thickness split over its plies: the count of plies (ADR-0088 amendment 9)
+    over_plies: int | None = None
+    # ply angles written counted from x, turned into the page's count from y (ADR-0088 amendment 9)
+    from_axis: Literal["x"] | None = None
 
 
 class ConditionProposal(Contract):
@@ -1092,7 +1099,8 @@ class SupportProposal(Contract):
 class LoadProposal(Contract):
     """A load the engineer's words or click hold (ADR-0101): a force along a direction (1 to 3), the total over the region, or a pressure
     on an area; the value as the plate takes it, signed, and as written. `sense` says a force was stated as tension or compression, so
-    its direction and sign came from the edge."""
+    its direction and sign came from the edge. `distribution` is "sine" for a pressure spread as a double half-sine, the value the one
+    at the area's middle (ADR-0101 amendment 5); a uniform pressure leaves it out."""
 
     region: PlateRegion
     kind: Literal["force", "pressure"]
@@ -1103,6 +1111,7 @@ class LoadProposal(Contract):
     written_unit: str | None
     sense: Literal["tension", "compression", "as_signed"] | None
     quote: str
+    distribution: Literal["sine"] | None = None
 
 
 class UnreadPart(Contract):

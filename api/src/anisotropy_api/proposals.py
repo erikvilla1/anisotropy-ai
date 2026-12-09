@@ -20,6 +20,12 @@ builds another, or lists more plies than the form has ply rows (both pages read 
 A coupon's force written as a load per unit of width ("4 N per mm of width", "20 lbf/in"; amendment 8) is a line load, not the force: it
 is kept as the total, the line load times the width the message gives or the coupon holds, with the line load as written beside it, and
 dropped where there is no width.
+A laminate's total thickness proposed for the ply thickness (amendment 9), by quoted words that call it the whole stack's ("total
+thickness h = 2 mm", "a 2 mm thick laminate") or as the answer to the chat's own question for the total, is split over the plies the
+layup builds (beside it, else on the coupon, else the count the message states), with the total as written beside it; with no count of
+plies it is dropped. Ply angles counted from another axis than the page's (amendment 9): where the message names the axis its angles
+count from ("0 along x", "angles from the x axis"), angles from x are turned by 90 degrees into the page's count from y, the length, and
+the card says so; where the message sets its own x and y and names no such axis, the angles are dropped with a question.
 A condition must be offered and asked for in the quote; a question may hold only numbers the message holds.
 What the model could not use (amendment 1) is kept as the engineer's own words and a reason by name, nothing the model phrased.
 """
@@ -327,11 +333,153 @@ def _across_rows(kept: Kept, message: str, offered: dict[str, dict[str, Any]], f
             kept.dropped.append({"key": "layup", "reason": f"the layup lists {len(parts[0])} plies and the page has {_ply_rows()} ply rows"})
 
 
+# A laminate's total thickness where the row takes one ply's (amendment 9): the words that call a number the whole stack's thickness, and
+# those that call it one ply's. Only such words make a total: "0.125 mm thick" alone stays one ply's thickness, as written.
+_STACK = r"(?:total|overall|whole|laminate|plate|panel|skin|wall|stack|coupon|specimen)"
+TOTAL_THICKNESS = re.compile(rf"\b{_STACK}(?:'s)?\s+thickness\b|\bthickness\s+(?:of\s+the\s+{_STACK}\b|h\b)|(?<![a-z0-9_])h\s*="
+                             rf"|\bthick\s+{_STACK}\b|\b{_STACK}\s+(?:is\s+)?\d+(?:\.\d+)?\s*[a-z]*\s+thick\b"
+                             r"|\b(?:in\s+total|in\s+all|altogether|all\s+told)\b|\ba\s+total\s+of\b|\d\s*[a-z]*\s+(?:thick\s+)?total\b")
+ONE_PLY = re.compile(r"\bply(?:'s)?\s+thickness\b|\bthickness\s+(?:of\s+)?(?:each|every|one|a)\s+ply\b|\b(?:per|each|every|one)\s+ply\b"
+                     r"|\bplies\s+(?:are\s+|of\s+)?\d+(?:\.\d+)?\s*[a-z]*\s+(?:thick|each)\b")
+
+
+def _clause_of(message: str, quote: str) -> str | None:
+    """The clause of the message the quote stands in: from the last full stop, semicolon, comma or line before it to the first after it
+    (a decimal point is no full stop); None when the quote is not words of the message."""
+    m, q = _plain(message), _plain(quote)
+    at = m.find(q)
+    if not q or at < 0:
+        return None
+    ends = [e.end() for e in re.finditer(r"[;,\n]|\.(?!\d)", m[:at])]
+    after = re.search(r"[;,\n]|\.(?!\d)", m[at + len(q):])
+    return m[ends[-1] if ends else 0: at + len(q) + (after.start() if after else len(m))]
+
+
+def thickness_is_total(quote: str, asked: str | None = None, message: str | None = None) -> bool:
+    """Whether a ply thickness proposed is the laminate's total: its quoted words call it the whole stack's and not one ply's; or they call
+    it neither and the clause of the message they stand in does ("the laminate is 2 mm thick in total", quoted "2 mm thick"); or none of
+    these say, and the chat's own question the message answers asked first for the total (a bare "3 mm" after "Which total thickness
+    h ...?")."""
+    q = _plain(quote)
+    if ONE_PLY.search(q):
+        return False
+    if TOTAL_THICKNESS.search(q):
+        return True
+    clause = _clause_of(message, quote) if message else None
+    if clause and ONE_PLY.search(clause):
+        return False
+    if clause and TOTAL_THICKNESS.search(clause):
+        return True
+    if not asked:
+        return False
+    total, one = TOTAL_THICKNESS.search(_plain(asked)), ONE_PLY.search(_plain(asked))
+    return total is not None and (one is None or total.start() < one.start())
+
+
+def _plies_built(layup: str) -> int | None:
+    """The plies a layup as written builds, its mirror counted; None for a layup the setup does not read whole."""
+    parts = _layup_parts(layup) if layup.strip() else None
+    return len(parts[0]) * (2 if parts[1] else 1) if parts else None
+
+
+# The axis a message counts its ply angles from (amendment 9), as the page's axes name it: x across the width, y along the length (ADR-0065).
+_AXIS = r"(x|y|length|width|load|loading direction|pull|span)"
+_REFERENCE = (
+    re.compile(rf"(?<![a-z0-9.])0\s*(?:°|º|deg(?:rees?)?)?\s+(?:is\s+|runs\s+|lies\s+|points\s+)?(?:along|parallel\s+to)\s+(?:the\s+)?{_AXIS}(?![a-z0-9])"),
+    re.compile(rf"\b(?:angles?|plies|orientations?|fibre\s+angles?|fiber\s+angles?)\b[^.;:]{{0,40}}?\b(?:from|relative\s+to|with\s+respect\s+to)"
+               rf"\s+(?:the\s+)?{_AXIS}(?:[\s-]*axis)?(?![a-z0-9])"),
+)
+_AXIS_OF = {"x": "x", "width": "x", "y": "y", "length": "y", "load": "y", "loading direction": "y", "pull": "y", "span": "y"}
+# A message whose x runs along the length or the load: its axes are the page's turned, so x there is the page's y.
+X_ALONG_LENGTH = re.compile(r"(?<![a-z0-9])x(?:[\s-]*axis)?\s+(?:runs\s+|is\s+|lies\s+|points\s+)?(?:along|parallel\s+to)\s+(?:the\s+)?"
+                            r"(?:length|load|loading direction|pull|span)\b")
+# A message that sets its own x and y ("take x and y along two edges", "the x axis along ...", "x runs along"): its angles may count
+# from its x, so a layup with no axis named is asked about, not copied.
+OWN_AXES = re.compile(r"\b(?:take|let|choose|define|put|place)\s+(?:the\s+)?(?:axes\s+)?x\b|(?<![a-z0-9])x(?:\s+and\s+y)?(?:[\s-]*ax[ie]s)?\s+"
+                      r"(?:runs?\s+|lies?\s+|is\s+|are\s+|points?\s+)?(?:along|parallel\s+to)\b|\bx[\s-]*axis\b")
+
+
+def angle_reference(message: str) -> str | None:
+    """The page's axis the message counts its ply angles from, "x" or "y"; "both" where it names both; None where it names neither. A
+    message whose x runs along the length has its x and y read as the page's y and x."""
+    plain = _plain(message)
+    named = {_AXIS_OF[m.group(1)] for pattern in _REFERENCE for m in pattern.finditer(plain)}
+    if X_ALONG_LENGTH.search(plain):
+        named = {"y" if axis == "x" else "x" if axis == "y" else axis for axis in named}
+    return "both" if len(named) > 1 else named.pop() if named else None
+
+
+def turned_from_x(angle: Decimal) -> Decimal:
+    """A ply's angle counted from x as the page counts it, from y (ADR-0065: the fibre lies at the stated angle plus 90 degrees from x):
+    the angle less 90 degrees, brought into (-90, 90] since a fibre has no arrow. 0 becomes 90, 90 becomes 0, 45 becomes -45."""
+    turned = angle - 90
+    while turned <= -90:
+        turned += 180
+    while turned > 90:
+        turned -= 180
+    return turned
+
+
+def _angle_text(angle: Decimal) -> str:
+    return _written(angle) if angle != 0 else "0"
+
+
+def _turn_layup(layup: str) -> str | None:
+    """A layup as written, counted from x, written again counted from y: every ply turned, its mirror kept ("[0/90]2s" -> "[90/0/90/0]s")."""
+    parts = _layup_parts(layup)
+    if parts is None:
+        return None
+    angles, mirrored = parts
+    return "[" + "/".join(_angle_text(turned_from_x(Decimal(str(a)))) for a in angles) + "]" + ("s" if mirrored else "")
+
+
+def _angles_and_thickness(kept: Kept, message: str, form: dict[str, str], asked: str | None) -> None:
+    """Amendment 9: a total thickness split over the plies, and ply angles counted from another axis turned into the page's or asked about."""
+    angle_rows = [p for p in kept.proposals if p["key"] == "layup" or re.fullmatch(r"ply_\d+", p["key"])]
+    reference = angle_reference(message)
+    if angle_rows and reference == "both":
+        for p in angle_rows:
+            kept.proposals.remove(p)
+            kept.dropped.append({"key": p["key"], "reason": "the message counts the ply angles from x and from y: say which one"})
+    elif angle_rows and reference is None and OWN_AXES.search(_plain(message)):
+        for p in angle_rows:
+            kept.proposals.remove(p)
+            kept.dropped.append({"key": p["key"], "reason": "the message sets its own x and y and does not say which one the ply angles count "
+                                 "from; this page counts them from y, along the length"})
+        kept.question = kept.question or ("Do your ply angles count from x or from y? This page counts them from y, along the length, so an "
+                                          "angle from x is turned by 90 degrees.")
+    elif reference == "x":
+        for p in angle_rows:
+            turned = _turn_layup(p["value"]) if p["key"] == "layup" else _angle_text(turned_from_x(Decimal(p["value"])))
+            if turned is None:
+                kept.proposals.remove(p)
+                kept.dropped.append({"key": p["key"], "reason": "the layup could not be turned from x into the page's count from y"})
+                continue
+            p.update(value=turned, from_axis="x")
+    for p in [p for p in kept.proposals if p["key"] == "ply_thickness" and "," not in p["value"] and thickness_is_total(p["quote"], asked, message)]:
+        layup = next((q["value"] for q in kept.proposals if q["key"] == "layup"), None) or str(form.get("layup") or "")
+        built, stated = _plies_built(layup), plies_stated(message)
+        count = built or stated
+        written = f"{p['written_value']} {p['written_unit'] or p['unit'] or ''}".strip()
+        if count is None:
+            kept.proposals.remove(p)
+            kept.dropped.append({"key": p["key"], "reason": f"{written} is the laminate's total thickness: each ply's is that over the count of "
+                                 "plies, and no layup is given; give the layup, or one ply's thickness"})
+            continue
+        if built is not None and stated is not None and built != stated:
+            kept.proposals.remove(p)
+            kept.dropped.append({"key": p["key"], "reason": f"{written} is the laminate's total thickness, the layup builds {built} plies and "
+                                 f"the message says {stated}"})
+            continue
+        p.update(value=_written((Decimal(p["value"]) / count).quantize(Decimal("1e-9")).normalize()), over_plies=count)
+
+
 def source_guard(raw: dict[str, Any], message: str, rows: list[dict[str, Any]], conditions: list[dict[str, Any]],
-                 form: dict[str, str] | None = None) -> Kept:
+                 form: dict[str, str] | None = None, asked: str | None = None) -> Kept:
     """What of the model's reading the engineer's words hold: the proposals kept, each with the value and unit the row takes, and those
     dropped with the reason. `raw` is the model's answer as parsed; `rows` and `conditions` are what the page offered; `form` is the
-    page's setup as it stands (a line load is made a total with its width)."""
+    page's setup as it stands (a line load is made a total with its width); `asked` is the chat's own question the message answers, which
+    says what a bare value is for (amendment 9)."""
     kept = Kept()
     plain_message = _plain(message)
     offered = {row["key"]: row for row in rows}
@@ -363,6 +511,7 @@ def source_guard(raw: dict[str, Any], message: str, rows: list[dict[str, Any]], 
         kept.proposals.append({"key": key, "label": offered[key]["label"], "value": row_value, "unit": unit,
                                "written_value": value, "written_unit": unit_text, "quote": quote.strip()})
     _across_rows(kept, message, offered, form or {})
+    _angles_and_thickness(kept, message, form or {}, asked)
     on_offer = {c["id"]: c for c in conditions}
     for item in list(raw.get("conditions") or [])[:len(on_offer) + 5]:
         if not isinstance(item, dict):

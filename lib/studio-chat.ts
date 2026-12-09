@@ -3,6 +3,7 @@
  * notation it understands. It only fills the same form rows the full form fills; nothing here judges a value or computes a result:
  * `intake.check_form` does, through the setup check (ADR-0001, ADR-0003). A message that names nothing it can read changes nothing.
  */
+import { angleReference, setsOwnAxes, turnedFromX } from "./angle-axis";
 import {
   BENDING_TESTS, blankForm, DEFAULT_UNITS, DOGBONE_KEYS, fieldByKey, fields, FOUR_POINT_TEST, isIsotropic, labelFor, libraryConstantsIn, libraryOptions, OPEN_HOLE_TEST, PLATE_TEST, PLY_KEYS,
   STANDARDS, standardOf, STRAIN_KEYS, UNIT_SYSTEMS, unitLabels, unitsOf, unitWords, type StudioForm,
@@ -254,8 +255,22 @@ export function readMessage(text: string, units: string = DEFAULT_UNITS): { rows
 
   const layup = parseLayup(text);
   if (layup) {
-    Object.assign(rows, layupRows(layup));
-    understood.push(`layup: ${text.match(/\[[^\]]+\]\s*\d*\s*s?/i)?.[0].replace(/\s+/g, "")} (${layup.plies.length * (layup.symmetric ? 2 : 1)} plies)`);
+    // angles counted from x are turned into the page's count from y; from both axes, or from axes of the message's own unnamed, the layup
+    // is not set and the message is asked (ADR-0088 amendment 9)
+    const written = text.match(/\[[^\]]+\]\s*\d*\s*s?/i)?.[0].replace(/\s+/g, "");
+    const count = `${layup.plies.length * (layup.symmetric ? 2 : 1)} plies`;
+    const reference = angleReference(text);
+    if (reference === "both" || (reference === null && setsOwnAxes(text)))
+      understood.push(`layup: ${written} not set: say whether its angles count from x or from y (this page counts them from y, along the length)`);
+    else if (reference === "x") {
+      const turned = { ...layup, plies: layup.plies.map(turnedFromX) };
+      Object.assign(rows, layupRows(turned));
+      understood.push(`layup: ${written} from x, turned by 90° to this page's count from y, along the length: [${turned.plies.join("/")}]${turned.symmetric ? "s" : ""} (${count})`);
+    }
+    else {
+      Object.assign(rows, layupRows(layup));
+      understood.push(`layup: ${written} (${count})`);
+    }
   }
 
   // a dog-bone's narrow section, fillets and outer radius (ADR-0075), and the strain measurement: read before the coupon's size, so that

@@ -24,6 +24,8 @@
       "live": {"covered": true, "start": "none", "judge": "Says that maximum stress checks each stress against its own strength alone while Tsai-Hill adds the stresses together in one index, so Tsai-Hill usually gives the lower factor; short and plain"}},
     {"ask": "how do I test a coupon?", "kind": "what-is", "style": "plain", "page": "start", "route": "general",
       "live": {"start": "coupon", "judge": "Says in a line or two what a coupon test is set up from here (a test, a material, a layup, a size and a load) and offers to set one up; starts nothing on its own"}},
+    {"ask": "can I analyse a laminated plate under a pressure here?", "kind": "yes-no", "style": "plain", "page": "start", "route": "general",
+      "live": {"start": "coupon", "judge": "Says yes: a laminated plate held on its edges under a pressure is set up here, on the coupon's page as its kind of model, and offers to set one up; never says that plates are not a kind of work offered here, and starts nothing on its own"}},
     {"ask": "how is a wing spar sized?", "kind": "what-is", "style": "plain", "page": "start", "route": "general",
       "live": {"covered": false, "start": "none", "judge": "Says plainly that our theory pages do not cover sizing a wing spar yet; does not make up a method or a number, and does not offer to set up a wing"}},
     {"ask": "Is FEA better than a hand calc for this", "kind": "yes-no", "style": "loose", "page": "start", "route": "general",
