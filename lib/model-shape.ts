@@ -2,7 +2,7 @@
  * and how the page states what the file cannot hold. Each part is one solid at its thickness, so the layup comes as a part table with
  * the file, and the page prints it. Every value is the fea package's; nothing here computes one. */
 import { formatNumber } from "./number-format";
-import type { HoleMesh, HoleStudy, ModelProgram } from "./studio-api";
+import type { BendMesh, BendStudy, HoleMesh, HoleStudy, ModelProgram, PlateMesh, PlateStudy } from "./studio-api";
 import type { StudioValues } from "./studio-form";
 
 /** What "Download model" saves: a file for the engineer's own solver (ADR-0129), or the shape for a CAD program. */
@@ -91,18 +91,65 @@ export function shapePartLines(table: ShapeParts): string[] {
  * values' own rows are the ones the run began on (left to the default, or typed as they were), so a file asked for after the rows were
  * changed is the model as it now stands. `study` is the hole study of the answer the page shows, null for a live answer, which is on the
  * rows as they stand. `rows` is null where nothing was put in. The page computes nothing: the rows are the run's. */
-export function withSettledRows(values: StudioValues, study: HoleStudy | null | undefined): { values: StudioValues; rows: HoleMesh | null } {
+export function withSettledRows(values: StudioValues, study: HoleStudy | null | undefined): { values: StudioValues; rows: (HoleMesh & { ring?: number }) | null } {
   const rows = study?.rows;
   if (!study || !rows || typeof rows.growth !== "number") return { values, rows: null };
-  if (rows.nodes === study.first.nodes && rows.rings === study.first.rings) return { values, rows: null }; // it settled where it began
+  // the study can widen the refined ring round the hole as well (ADR-0030 amendment 15): its ring then goes into the values too
+  const widened = study.ring && typeof rows.ring === "number" && rows.ring !== study.ring.built ? rows.ring : null;
+  if (rows.nodes === study.first.nodes && rows.rings === study.first.rings && widened === null) return { values, rows: null }; // it settled where it began
   const began = (key: string, first: number) => values[key] === undefined || values[key] === first;
   if (!began("hole_circumferential", study.first.nodes) || !began("hole_radial", study.first.rings)) return { values, rows: null };
-  return { values: { ...values, hole_circumferential: rows.nodes, hole_radial: rows.rings, hole_growth: rows.growth }, rows };
+  if (widened !== null && !began("hole_ring", study.ring!.built)) return { values, rows: null };
+  const { ring: _ring, ...kept } = rows; // the ring is named in the saved line only where the study widened it
+  return { values: { ...values, hole_circumferential: rows.nodes, hole_radial: rows.rings, hole_growth: rows.growth, ...(widened !== null ? { hole_ring: widened } : {}) },
+    rows: widened !== null ? { ...kept, ring: widened } : kept };
 }
 
-/** What the page adds once such a file is saved: that its mesh round the hole is the one the answer was found on. */
-export function settledLine(rows: HoleMesh): string {
-  return `Its mesh round the hole is the one the answer settled on: ${rows.nodes} nodes round it, ${rows.rings} rings.`;
+/** The same for a bending coupon (ADR-0030 amendment 16): its run refines the whole mesh until its answer and its bend settle, so the
+ * columns across the width and the rows in each span between the supports and the nose it ends on go into the values as "Your Abaqus mesh"
+ * (`mesh_nx`, `mesh_partitions`, `mesh_seeds`), with the element size left out, since the form takes one of the two and a size alone could
+ * round to other rows. Only where the values give no mesh of their own or the one the run began on. `mesh` is null where nothing was put in. */
+export function withSettledMesh(values: StudioValues, study: BendStudy | null | undefined): { values: StudioValues; mesh: BendMesh | null } {
+  const mesh = study?.mesh, first = study?.first;
+  if (!study || !mesh || !first || mesh.elements === first.elements) return { values, mesh: null }; // no study, or it settled where it began
+  const numbers = (v: unknown): number[] | null => (v === undefined || v === null || String(v).trim() === "" ? null
+    : (Array.isArray(v) ? v : String(v).split(/[\s,]+/).filter(Boolean)).map(Number));
+  const nx = numbers(values.mesh_nx), seeds = numbers(values.mesh_seeds);
+  const same = (a: number[] | null, b: number[]) => a === null || (a.length === b.length && a.every((v, i) => v === b[i]));
+  if (!same(nx, [first.nx]) || !same(seeds, first.y_seeds)) return { values, mesh: null }; // a mesh of their own since: the model as it stands
+  const { element_size: _size, ...rest } = values; // eslint-disable-line @typescript-eslint/no-unused-vars
+  return { values: { ...rest, mesh_nx: mesh.nx, mesh_partitions: mesh.partitions.join(", "), mesh_seeds: mesh.y_seeds.join(", ") }, mesh };
+}
+
+/** The same for a plate (ADR-0030 amendment 17): its run refines the whole mesh until its answer and its largest deflection settle, so the
+ * columns across the width and the rows along the length it ends on go into the values as "Your Abaqus mesh", the rows in two equal
+ * segments either side of a partition line at mid-length (the study's counts are even, so the line is a node row of that mesh anyway),
+ * with the element size left out. Only where the values give no mesh of their own. `mesh` is null where nothing was put in. */
+export function withSettledPlateMesh(values: StudioValues, study: PlateStudy | null | undefined): { values: StudioValues; mesh: PlateMesh | null } {
+  const mesh = study?.mesh, first = study?.first;
+  if (!study || !mesh || !first || mesh.elements === first.elements || mesh.ny % 2 !== 0) return { values, mesh: null };
+  const given = ["mesh_nx", "mesh_partitions", "mesh_seeds"].some((key) => values[key] !== undefined && values[key] !== null && String(values[key]).trim() !== "");
+  const length = Number(values.length);
+  if (given || !Number.isFinite(length) || length <= 0) return { values, mesh: null }; // a mesh of their own: the model as it stands
+  const { element_size: _size, ...rest } = values; // eslint-disable-line @typescript-eslint/no-unused-vars
+  return { values: { ...rest, mesh_nx: mesh.nx, mesh_partitions: String(length / 2), mesh_seeds: `${mesh.ny / 2}, ${mesh.ny / 2}` }, mesh };
+}
+
+/** What the page adds once a plate's file is saved: that its mesh is the one the answer was found on. */
+export function settledPlateLine(mesh: PlateMesh): string {
+  return `Its mesh is the one the answer settled on: ${mesh.nx} elements across the width, ${mesh.ny} along the length.`;
+}
+
+/** What the page adds once a bending coupon's file is saved: that its mesh is the one the answer was found on. */
+export function settledMeshLine(mesh: BendMesh): string {
+  return `Its mesh is the one the answer settled on: ${mesh.nx} elements across the width, ${mesh.y_seeds.reduce((a, b) => a + b, 0)} along the strip.`;
+}
+
+/** What the page adds once such a file is saved: that its mesh round the hole is the one the answer was found on, with its refined ring
+ * where the study widened it (ADR-0030 amendment 15). */
+export function settledLine(rows: HoleMesh & { ring?: number }): string {
+  return `Its mesh round the hole is the one the answer settled on: ${rows.nodes} nodes round it, ${rows.rings} rings`
+    + (typeof rows.ring === "number" ? `, a refined ring of ${rows.ring} hole radii.` : ".");
 }
 
 /** What the page says once a file is saved: the file's kind, not its name (the name carries the coupon's). */

@@ -1,9 +1,9 @@
 # ADR-0194: A bonded single-lap joint is solved in CalculiX as two shells tied through a solid adhesive, followed as it turns, with peel and shear read along the bond
 
-- Status: Proposed
+- Status: Proposed; a command and its JSON report since amendment 1
 - Date: 2026-12-08
 - Decided by: Founder, 2026-12-08 (asked that the agents be able to recreate a team's model and that missing abilities be built as general features). The model's form, the tie, the checks and what is left for later are the drafter's | Drafted by: Claude Code
-- Related: [ADR-0003](ADR-0003-reject-invalid-input.md), [ADR-0004](ADR-0004-sign-and-stacking-conventions.md), [ADR-0067](ADR-0067-we-build-on-open-source-solvers-our-kernel-stays-the-fast-path-for-flat-linear-laminates-and-new-physics-comes-from-calculix-under-our-composite-layer.md), [ADR-0142](ADR-0142-a-plate-that-deflects-far-is-followed-by-calculix-alone-under-our-composite-layer-proven-first-on-problems-with-exact-or-published-answers-and-the-tension-coupon-stays-linear.md), [ADR-0184](ADR-0184-a-bonded-joint-is-an-analysis-of-its-own-worked-by-hand-on-the-stepped-laps-shear-lag-model-two-adherends-of-any-material-steps-of-their-own-and-each-adhesive-answered.md), `fea/src/anisotropy_fea/lap_joint.py`, `fea/tests/test_lap_joint.py`, `fea/docs/theory.md` Section 21
+- Related: [ADR-0003](ADR-0003-reject-invalid-input.md), [ADR-0004](ADR-0004-sign-and-stacking-conventions.md), [ADR-0067](ADR-0067-we-build-on-open-source-solvers-our-kernel-stays-the-fast-path-for-flat-linear-laminates-and-new-physics-comes-from-calculix-under-our-composite-layer.md), [ADR-0142](ADR-0142-a-plate-that-deflects-far-is-followed-by-calculix-alone-under-our-composite-layer-proven-first-on-problems-with-exact-or-published-answers-and-the-tension-coupon-stays-linear.md), [ADR-0184](ADR-0184-a-bonded-joint-is-an-analysis-of-its-own-worked-by-hand-on-the-stepped-laps-shear-lag-model-two-adherends-of-any-material-steps-of-their-own-and-each-adhesive-answered.md), `fea/src/anisotropy_fea/lap_joint.py`, `fea/tests/test_lap_joint.py`, `fea/docs/theory.md` Section 23
 - Area: fea
 
 ## Context
@@ -42,3 +42,15 @@
 
 - A tied model and its all-brick twin differ by more than 3 % at mid-thickness on any joint, or a followed solve and its brick twin part at large rotation.
 - A team's model, set up the same, differs from ours by more than the difference their own bonded-contact formulation explains.
+
+## Amendment 1, 2026-12-08 (a command and a report)
+
+**Context.** The API and the agents start fea tools as processes of their own (ADR-0051) and read a JSON answer; the joint had only a Python call.
+
+**Options.**
+- An API route that imports the module and solves in the request. Rejected: a followed joint takes minutes, and the API runs solves as tools it can stop whole.
+- A command, `python -m anisotropy_fea.lap_joint joint.toml out/`, writing `lap-joint.json`. Chosen.
+
+**Decision.** `joint_report` gives the answer in N, mm and MPa: the load and average shear, the loaded end's displacement at every fraction of the load, the held end's force, the shear carried over each adhesive face, and along the bond at each height the stations, peel and shear in both axes and the largest of each with its place, with a note that the ends are singular. The command writes it and prints one sentence; a table it cannot build is refused in its words with exit code 2. A route, a job and the agent's tool come next, each its own pull request.
+
+**Evidence.** `test_the_command_solves_a_table_and_writes_the_answer_in_millimetres_and_megapascals`: the command's answer is the Python call's to 1e-6.

@@ -1,0 +1,463 @@
+{
+ "written": {
+  "id": "754086b9-74f0-423e-98ca-e314fee7047c",
+  "project": "3eef1246-a2e0-4ffc-8f1e-4532ed30bdc9",
+  "kind": "coupon",
+  "title": "Bracket for the north site",
+  "written_at": "2026-12-08T18:40:01.882758+00:00",
+  "sections": [
+   {
+    "key": "problem",
+    "heading": "The problem",
+    "verdict": [],
+    "stated": [],
+    "paragraphs": [],
+    "theory": [],
+    "rows": [
+     {
+      "id": "test",
+      "label": "Test",
+      "value": "unnotched tension",
+      "unit": ""
+     },
+     {
+      "id": "material",
+      "label": "Ply material",
+      "value": "IM7 / 8552",
+      "unit": ""
+     },
+     {
+      "id": "layup",
+      "label": "Layup, bottom ply first",
+      "value": "[45/0/-45/90]s",
+      "unit": ""
+     },
+     {
+      "id": "length",
+      "label": "Length",
+      "value": "250",
+      "unit": "mm"
+     },
+     {
+      "id": "width",
+      "label": "Width",
+      "value": "25",
+      "unit": "mm"
+     },
+     {
+      "id": "loading",
+      "label": "Loading",
+      "value": "displacement of 1 mm along the coupon",
+      "unit": ""
+     },
+     {
+      "id": "criteria",
+      "label": "Ply failure criteria",
+      "value": "Maximum stress, Tsai-Hill",
+      "unit": ""
+     }
+    ]
+   },
+   {
+    "key": "method",
+    "heading": "How it was analysed",
+    "verdict": [],
+    "stated": [],
+    "paragraphs": [],
+    "theory": [
+     {
+      "id": "fea:1-what-the-membrane-model-represents-and-when-it-refuses",
+      "cited": "Finite element theory, 1. What the membrane model represents, and when it refuses",
+      "equations": [
+       "\\lVert \\mathbf{B} \\rVert \\le 10^{-9}\\, \\lVert \\mathbf{A} \\rVert\\, h ,"
+      ]
+     },
+     {
+      "id": "fea:7-first-ply-failure",
+      "cited": "Finite element theory, 7. First-ply failure",
+      "equations": [
+       "\\lambda_{\\mathrm{FPF}} = \\min_{e,\\,k} R^{(e,k)} ,",
+       "\\boldsymbol{\\varepsilon}_{\\mathrm{edge}} = \\sum_{i=1}^{3} w_i\\,\\boldsymbol{\\varepsilon}^{(i)}, \\qquad w_i = \\prod_{j \\neq i} \\frac{-d_j}{d_i - d_j} ,",
+       "u_{\\mathrm{FPF}} = \\lambda_{\\mathrm{FPF}}\\,u_{\\mathrm{applied}}, \\qquad F_{\\mathrm{FPF}} = \\lambda_{\\mathrm{FPF}}\\,F_{\\mathrm{reaction}} ,"
+      ]
+     },
+     {
+      "id": "engine:5-failure",
+      "cited": "Laminate theory, 5. Failure",
+      "equations": [
+       "R = \\min\\left\\{ \\frac{F_{1t}}{\\sigma_1}\\Big|_{\\sigma_1>0},\\; \\frac{F_{1c}}{-\\sigma_1}\\Big|_{\\sigma_1<0},\\; \\frac{F_{2t}}{\\sigma_2}\\Big|_{\\sigma_2>0},\\; \\frac{F_{2c}}{-\\sigma_2}\\Big|_{\\sigma_2<0},\\; \\frac{F_6}{|\\tau_{12}|} \\right\\}",
+       "R = \\min\\left\\{ \\frac{\\varepsilon_{1t}^{u}}{\\varepsilon_1}\\Big|_{\\varepsilon_1>0},\\; \\frac{\\varepsilon_{1c}^{u}}{-\\varepsilon_1}\\Big|_{\\varepsilon_1<0},\\; \\frac{\\varepsilon_{2t}^{u}}{\\varepsilon_2}\\Big|_{\\varepsilon_2>0},\\; \\frac{\\varepsilon_{2c}^{u}}{-\\varepsilon_2}\\Big|_{\\varepsilon_2<0},\\; \\frac{\\gamma_{12}^{u}}{|\\gamma_{12}|} \\right\\}",
+       "\\mathrm{FI} = \\left(\\frac{\\sigma_1}{X}\\right)^2 - \\frac{\\sigma_1\\sigma_2}{X^2} + \\left(\\frac{\\sigma_2}{Y}\\right)^2 + \\left(\\frac{\\tau_{12}}{F_6}\\right)^2,\n\\qquad X = \\begin{cases} F_{1t} & \\sigma_1 \\ge 0 \\\\ F_{1c} & \\sigma_1 < 0 \\end{cases},\\quad\nY = \\begin{cases} F_{2t} & \\sigma_2 \\ge 0 \\\\ F_{2c} & \\sigma_2 < 0 \\end{cases},\n\\qquad R = \\frac{1}{\\sqrt{\\mathrm{FI}}}",
+       "f_1\\sigma_1 + f_2\\sigma_2 + f_{11}\\sigma_1^2 + f_{22}\\sigma_2^2 + f_{66}\\tau_{12}^2 + 2f_{12}\\sigma_1\\sigma_2 = 1",
+       "\\begin{gathered}\nf_1 = \\frac{1}{F_{1t}} - \\frac{1}{F_{1c}}, \\qquad\nf_2 = \\frac{1}{F_{2t}} - \\frac{1}{F_{2c}}, \\qquad\nf_{66} = \\frac{1}{F_6^2},\\\\[6pt]\nf_{11} = \\frac{1}{F_{1t}F_{1c}}, \\qquad\nf_{22} = \\frac{1}{F_{2t}F_{2c}}, \\qquad\nf_{12} = f_{12}^{*}\\sqrt{f_{11}f_{22}}\n\\end{gathered}",
+       "aR^2 + bR - 1 = 0, \\qquad\na = f_{11}\\sigma_1^2 + f_{22}\\sigma_2^2 + f_{66}\\tau_{12}^2 + 2f_{12}\\sigma_1\\sigma_2, \\qquad\nb = f_1\\sigma_1 + f_2\\sigma_2",
+       "R = \\frac{-b + \\sqrt{b^2 + 4a}}{2a} = \\frac{2}{b + \\sqrt{b^2 + 4a}}",
+       "MS = \\frac{R}{FS} - 1, \\qquad \\text{pass when } MS \\ge 0",
+       "R_{\\text{FPF}} = \\min_{k,\\ \\text{faces}} R\\big(\\boldsymbol{\\sigma}_{12}\\big),\n\\qquad\n\\mathbf{N}_{\\text{FPF}} = R_{\\text{FPF}}\\,\\mathbf{N},\n\\qquad\n\\mathbf{M}_{\\text{FPF}} = R_{\\text{FPF}}\\,\\mathbf{M}"
+      ]
+     }
+    ],
+    "rows": []
+   },
+   {
+    "key": "results",
+    "heading": "Results",
+    "verdict": [
+     "Holds, R = 1.032.",
+     "Tsai-Hill, ply 4 · 90°, the gauge section.",
+     "At a grip edge R = 1.013, reported apart: stress there grows with a finer mesh."
+    ],
+    "stated": [],
+    "paragraphs": [],
+    "theory": [],
+    "rows": [
+     {
+      "id": "reaction",
+      "label": "Reaction at the top grip, in tension",
+      "value": "16220",
+      "unit": "N"
+     },
+     {
+      "id": "max_displacement",
+      "label": "Largest displacement",
+      "value": "1",
+      "unit": "mm"
+     },
+     {
+      "id": "first_ply",
+      "label": "Load factor R at first-ply failure, Tsai-Hill, in the gauge section",
+      "value": "1.032",
+      "unit": ""
+     },
+     {
+      "id": "first_ply_where",
+      "label": "Where the first ply fails",
+      "value": "ply 4 at 90°, by the combined stresses, 12 mm from the nearer tab line",
+      "unit": ""
+     },
+     {
+      "id": "first_ply_applied",
+      "label": "Applied displacement at first-ply failure",
+      "value": "1.032",
+      "unit": "mm"
+     },
+     {
+      "id": "first_ply_reaction",
+      "label": "Reaction at first-ply failure",
+      "value": "16740",
+      "unit": "N"
+     },
+     {
+      "id": "factor_max_stress",
+      "label": "Load factor R at first-ply failure, Maximum stress",
+      "value": "1.057",
+      "unit": ""
+     },
+     {
+      "id": "ext_S11_tension",
+      "label": "Largest tension along the fibres, ply 2 at 0°",
+      "value": "1203",
+      "unit": "MPa"
+     },
+     {
+      "id": "ext_S11_compression",
+      "label": "Largest compression along the fibres, ply 4 at 90°",
+      "value": "-364.8",
+      "unit": "MPa"
+     },
+     {
+      "id": "ext_S22_tension",
+      "label": "Largest tension across the fibres, ply 4 at 90°",
+      "value": "60.6",
+      "unit": "MPa"
+     },
+     {
+      "id": "ext_S22_compression",
+      "label": "Largest compression across the fibres, ply 2 at 0°",
+      "value": "-0.351",
+      "unit": "MPa"
+     },
+     {
+      "id": "ext_S12_largest",
+      "label": "Largest in-plane shear, ply 1 at 45°",
+      "value": "-45.86",
+      "unit": "MPa"
+     },
+     {
+      "id": "gauge_stand_off",
+      "label": "Distance inside each tab line the gauge section is read from",
+      "value": "6.25",
+      "unit": "mm"
+     }
+    ]
+   },
+   {
+    "key": "checks",
+    "heading": "Checks",
+    "verdict": [],
+    "stated": [],
+    "paragraphs": [],
+    "theory": [],
+    "rows": [
+     {
+      "id": "second_solver",
+      "label": "Second solver",
+      "value": "No second solver's check is recorded for this run.",
+      "unit": ""
+     }
+    ]
+   },
+   {
+    "key": "limits",
+    "heading": "Limits",
+    "verdict": [],
+    "stated": [
+     "R is the load factor at first-ply failure, the onset of damage. The analysis is linear, so R scales the loading as applied, and no ply damage is modelled: past the first ply's failure the stresses are those of a laminate with every ply whole.",
+     "The material's strengths and stiffnesses are the material library's values as the run read them."
+    ],
+    "paragraphs": [],
+    "theory": [],
+    "rows": []
+   }
+  ],
+  "writer": "template",
+  "model": null,
+  "withheld": false,
+  "reason": null,
+  "agent_version": "82ef2e90f46d",
+  "record_sha256": "9c0b949624f7d8ed58dbdc0270237ab0fc460258e0ea289dae49f0394728dcbb",
+  "runs": [
+   {
+    "what": "finite element analysis",
+    "job": "8faaf10d-6725-497a-b777-55409dd38513",
+    "run": null,
+    "finished_at": null
+   }
+  ],
+  "record": {
+   "kind": "coupon",
+   "title": "Bracket for the north site",
+   "facts": [
+    {
+     "id": "test",
+     "part": "problem",
+     "label": "Test",
+     "shown": "unnotched tension",
+     "value": null,
+     "unit": "",
+     "key": false
+    },
+    {
+     "id": "material",
+     "part": "problem",
+     "label": "Ply material",
+     "shown": "IM7 / 8552",
+     "value": null,
+     "unit": "",
+     "key": false
+    },
+    {
+     "id": "layup",
+     "part": "problem",
+     "label": "Layup, bottom ply first",
+     "shown": "[45/0/-45/90]s",
+     "value": null,
+     "unit": "",
+     "key": false
+    },
+    {
+     "id": "length",
+     "part": "problem",
+     "label": "Length",
+     "shown": "250",
+     "value": 250.0,
+     "unit": "mm",
+     "key": false
+    },
+    {
+     "id": "width",
+     "part": "problem",
+     "label": "Width",
+     "shown": "25",
+     "value": 25.0,
+     "unit": "mm",
+     "key": false
+    },
+    {
+     "id": "loading",
+     "part": "problem",
+     "label": "Loading",
+     "shown": "displacement of 1 mm along the coupon",
+     "value": 1.0,
+     "unit": "",
+     "key": false
+    },
+    {
+     "id": "criteria",
+     "part": "problem",
+     "label": "Ply failure criteria",
+     "shown": "Maximum stress, Tsai-Hill",
+     "value": null,
+     "unit": "",
+     "key": false
+    },
+    {
+     "id": "reaction",
+     "part": "results",
+     "label": "Reaction at the top grip, in tension",
+     "shown": "16220",
+     "value": 16220.0,
+     "unit": "N",
+     "key": true
+    },
+    {
+     "id": "max_displacement",
+     "part": "results",
+     "label": "Largest displacement",
+     "shown": "1",
+     "value": 1.0,
+     "unit": "mm",
+     "key": true
+    },
+    {
+     "id": "first_ply",
+     "part": "results",
+     "label": "Load factor R at first-ply failure, Tsai-Hill, in the gauge section",
+     "shown": "1.032",
+     "value": 1.032,
+     "unit": "",
+     "key": true
+    },
+    {
+     "id": "first_ply_where",
+     "part": "results",
+     "label": "Where the first ply fails",
+     "shown": "ply 4 at 90°, by the combined stresses, 12 mm from the nearer tab line",
+     "value": null,
+     "unit": "",
+     "key": true
+    },
+    {
+     "id": "first_ply_applied",
+     "part": "results",
+     "label": "Applied displacement at first-ply failure",
+     "shown": "1.032",
+     "value": 1.032,
+     "unit": "mm",
+     "key": false
+    },
+    {
+     "id": "first_ply_reaction",
+     "part": "results",
+     "label": "Reaction at first-ply failure",
+     "shown": "16740",
+     "value": 16740.0,
+     "unit": "N",
+     "key": false
+    },
+    {
+     "id": "factor_max_stress",
+     "part": "results",
+     "label": "Load factor R at first-ply failure, Maximum stress",
+     "shown": "1.057",
+     "value": 1.057,
+     "unit": "",
+     "key": false
+    },
+    {
+     "id": "ext_S11_tension",
+     "part": "results",
+     "label": "Largest tension along the fibres, ply 2 at 0°",
+     "shown": "1203",
+     "value": 1203.0,
+     "unit": "MPa",
+     "key": false
+    },
+    {
+     "id": "ext_S11_compression",
+     "part": "results",
+     "label": "Largest compression along the fibres, ply 4 at 90°",
+     "shown": "-364.8",
+     "value": -364.8,
+     "unit": "MPa",
+     "key": false
+    },
+    {
+     "id": "ext_S22_tension",
+     "part": "results",
+     "label": "Largest tension across the fibres, ply 4 at 90°",
+     "shown": "60.6",
+     "value": 60.6,
+     "unit": "MPa",
+     "key": false
+    },
+    {
+     "id": "ext_S22_compression",
+     "part": "results",
+     "label": "Largest compression across the fibres, ply 2 at 0°",
+     "shown": "-0.351",
+     "value": -0.351,
+     "unit": "MPa",
+     "key": false
+    },
+    {
+     "id": "ext_S12_largest",
+     "part": "results",
+     "label": "Largest in-plane shear, ply 1 at 45°",
+     "shown": "-45.86",
+     "value": -45.86,
+     "unit": "MPa",
+     "key": false
+    },
+    {
+     "id": "gauge_stand_off",
+     "part": "results",
+     "label": "Distance inside each tab line the gauge section is read from",
+     "shown": "6.25",
+     "value": 6.25,
+     "unit": "mm",
+     "key": false
+    },
+    {
+     "id": "second_solver",
+     "part": "checks",
+     "label": "Second solver",
+     "shown": "No second solver's check is recorded for this run.",
+     "value": null,
+     "unit": "",
+     "key": false
+    }
+   ],
+   "verdict": [
+    "Holds, R = 1.032.",
+    "Tsai-Hill, ply 4 · 90°, the gauge section.",
+    "At a grip edge R = 1.013, reported apart: stress there grows with a finer mesh."
+   ],
+   "limits": [
+    "R is the load factor at first-ply failure, the onset of damage. The analysis is linear, so R scales the loading as applied, and no ply damage is modelled: past the first ply's failure the stresses are those of a laminate with every ply whole.",
+    "The material's strengths and stiffnesses are the material library's values as the run read them."
+   ],
+   "theory": [
+    "fea:1-what-the-membrane-model-represents-and-when-it-refuses",
+    "fea:2-the-bilinear-quadrilateral",
+    "fea:4-solution-and-reactions",
+    "fea:6-ply-stresses-in-material-axes",
+    "fea:7-first-ply-failure",
+    "engine:5-failure",
+    "engine:6-laminate-engineering-constants"
+   ],
+   "runs": [
+    {
+     "what": "finite element analysis",
+     "job": "8faaf10d-6725-497a-b777-55409dd38513",
+     "run": null,
+     "finished_at": null
+    }
+   ]
+  },
+  "run_id": "2eb3e917-bcce-43db-bf21-c265b20da45f"
+ },
+ "refused": {
+  "detail": "A report is written from a finished analysis of the model as it stands. Run the analysis, then ask for the report."
+ }
+}

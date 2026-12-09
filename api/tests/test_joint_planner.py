@@ -16,7 +16,6 @@ from sqlalchemy import text
 from anisotropy_engine.joint import describe_joint, joint_from_dict, joint_report
 from anisotropy_api import access
 from anisotropy_api import joint_planner as jp
-from anisotropy_api.assistant import JOINT_PLAN_SYSTEM
 from anisotropy_api.main import JOINT_PLANS, RUN_ID_HEADER, app
 from anisotropy_api.records import STALE_JOINT
 from anisotropy_api.settings import ACCESS_AUDIENCE_VARIABLE, ACCESS_TEAM_DOMAIN_VARIABLE, DATABASE_VARIABLE, RECORDING_VARIABLE, AccessSettings
@@ -97,7 +96,7 @@ def test_the_model_sees_the_joints_values_and_never_its_names():
     assert schema["properties"]["steps"]["items"]["properties"]["args"]["required"] == list(jp.JOINT_ARGS)
     assert "minimum" not in json.dumps(schema) and "maxItems" not in json.dumps(schema)  # structured outputs take neither
     for words in ("load comes in through", "numbered from the joint's start", "never convert", "plies"):
-        assert words in JOINT_PLAN_SYSTEM
+        assert words in jp.SPECIALIST.instructions
 
 
 # ------------------------------------------------------------------------------------------- the checks a plan passes
@@ -220,6 +219,10 @@ def test_a_joint_is_planned_approved_and_worked_and_its_answer_reported_by_the_p
     assert body["done"] == [body["steps"][0]["line"]] and body["base"] == jp.joint_digest(held())
     assert len(model.asked) == 1 and len(calls(joints_api.engine)) == 1
     assert json.loads(model.asked[0]["messages"][0]["content"])["joint"]["units"] == "mm-MPa"
+    assert model.asked[0]["system"] == jp.SPECIALIST.instructions  # the planner's file (ADR-0185 amendment 5)
+    with joints_api.engine.connect() as connection:  # the words its model was given, named on the plan's row (amendment 4)
+        named = connection.execute(text("SELECT planner, planner_version, agents FROM agent_plans WHERE id = :id"), {"id": body["id"]}).one()
+    assert tuple(named) == tuple(jp.SPECIALIST.record().values()) and named[0] == "joint"
 
     theirs = {access.HEADER: token(email="other@example.com")}
     assert client.get(f"{JOINT_PLANS}/{body['id']}", headers=theirs).status_code == 404

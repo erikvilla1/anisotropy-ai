@@ -17,6 +17,7 @@ const planner = (name: string) => JSON.parse(readFileSync(`tests/fixtures/planne
 const REFERENCES: Record<string, unknown> = JSON.parse(readFileSync("tests/fixtures/part-page/part-references.json", "utf8")).answers;
 const WING = recorded("product-wing");
 const PANEL = recorded("skin-panel-surface");
+const WING_STRESSES = recorded("product-wing-stresses");
 // any bytes do: the API is played, and the page sends the file back as it was dropped
 const FILE = Buffer.from("ISO-10303-21;\nHEADER;\nFILE_NAME('example wing');\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n");
 
@@ -208,6 +209,23 @@ test("a STEP file dropped is drawn with each wall's role; a sentence is planned,
   expect(asked.models).toEqual(["abaqus"]);
   // nothing of the solver's own checks is shown: their sentences name the tool
   await expect(page.locator("body")).not.toContainText("CalculiX");
+  expect(errors).toEqual([]);
+});
+
+test("the largest fibre stress is marked on the part apart from where it fails first, its value said not known where it lies at a joint (ADR-0172 amendment 9)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  await api(page, WING_STRESSES, [planner("part-plan-proposed")], planner("part-approve"));
+  await drop(page, "example-wing.step");
+  const model = page.getByTestId("part-model");
+  await expect(model).toHaveAttribute("data-drawn", "true");
+  await say(page, "Lay up IM7/8552 [0/90]2s on every wall, clamp the root, 0.5 kPa of lift on the lower skin, and solve");
+  await page.getByTestId("plan-approve").click();
+  await expect(page.getByTestId("plan-heading")).toHaveText("Plan done · 5 of 5 steps", { timeout: 30_000 });
+  await expect(model).toHaveAttribute("data-spot", "110.801239,1.759548,-15.455181");
+  await expect(model).toHaveAttribute("data-peak", "171.628489,1.742768,32.004101");
+  await expect(page.getByTestId("part-spot")).toHaveText("Fails first: W2, ply 4 (90°), ratio 17.3");
+  await expect(page.getByTestId("part-peak")).toHaveText("Largest fibre stress: not known here, W1, ply 3 (0°)");
   expect(errors).toEqual([]);
 });
 
@@ -870,5 +888,65 @@ test("the example part is fetched from the site's own files and read as a droppe
   expect(JSON.stringify(asked.maps[0])).toContain(Buffer.from(sent).toString("base64").slice(0, 64));
   await page.getByTestId("part-example-request").click();
   await expect(page.getByLabel("Message the part assistant", { exact: true })).toHaveValue(EXAMPLE_PART.request);
+  expect(errors).toEqual([]);
+});
+
+test("a part's sentence is worked as a stage on the map and the setup the page holds, approved once, solved, and closed on the setup the plan left (ADR-0191 amendment 11)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  // the request as the API answered it (tests/fixtures/orchestrator/part-request.json, written by api/tests/test_orchestrator.py), its
+  // stage carrying the planner's own plan and approval of the same sentence
+  const contract = JSON.parse(readFileSync("tests/fixtures/orchestrator/part-request.json", "utf8"));
+  const proposed = planner("part-plan-proposed"), approval = planner("part-approve");
+  const at = (state: string, stage: string, plan: unknown) => ({ ...contract.planned, state, stages: [{ ...contract.planned.stages[0], state: stage, plan }] });
+  const asked = await api(page, WING, [proposed], approval);
+  const sent = { requested: [] as Record<string, unknown>[], advanced: [] as Record<string, unknown>[] };
+  const job = String(WING.polls[0].job_id);
+  const solved = () => asked.steps.some((s) => s.n === 5 && s.body.state === "done");
+  await page.route(/\/v1\/(workspace\/assistant|part-requests.*)$/, (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in", stages: true });
+    if (path === "/v1/part-requests") { sent.requested.push(request.postDataJSON()); return json(contract.staged); }
+    sent.advanced.push(request.postDataJSON());
+    if (!asked.approvals.length) return json(at("waiting", "waiting", proposed));
+    const plan = { ...approval.plan, state: solved() ? "done" : "running", steps: approval.plan.steps.map((s: { n: number }) => (s.n === 5 && solved() ? { ...s, state: "done" } : s)) };
+    return json(solved() ? at("done", "done", plan) : at("waiting", "waiting", plan));
+  });
+  await drop(page, "example-wing.step");
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-drawn", "true");
+  await say(page, contract.staged.ask);
+
+  // the sentence is listed as stages with the map and the setup the page holds, and its stage planned on them; no plan is asked beside it
+  const empty = { schema: "anisotropy.part-setup.v1", regions: [], supports: [], loads: [] };
+  const card = page.getByTestId("stage-card");
+  await expect(card).toHaveAttribute("data-state", "waiting", { timeout: 15_000 });
+  expect(sent.requested).toEqual([{ ask: contract.staged.ask, part_map: WING.read.map, setup: empty }]);
+  expect(sent.advanced).toEqual([{ part_map: WING.read.map, setup: empty }]);
+  expect(asked.plans).toEqual([]);
+  await expect(card.getByTestId("stage-heading")).toHaveText("One stage");
+  await expect(card.getByTestId("stage-agent")).toHaveText(["Layup", "FEA"]);
+  const plan = card.getByTestId("plan-card");
+  await expect(plan).toHaveAttribute("data-in-stage", "true");
+  await expect(plan.getByTestId("plan-step-under")).toHaveText(["Layup", "FEA", "FEA", "Solver", "FEA"]);
+  await expect(plan.getByTestId("plan-approve")).toHaveText("Approve");
+  await expect(plan.getByTestId("plan-edit")).toHaveText("Change");
+  await card.scrollIntoViewIfNeeded();
+  await card.screenshot({ path: `${process.env.PLANNER_SHOTS ?? ".local/website/screenshots"}/stage-card-part-waiting.png`, style: ".chat-studio-composer { visibility: hidden !important; }" });
+
+  // approved once: the server makes the changes and checks the setup, the page solves and reports, and the stage is closed with the
+  // setup the plan left
+  await plan.getByTestId("plan-approve").click();
+  await expect.poll(() => asked.solves.length).toBe(1);
+  expect(asked.approvals).toEqual([{ part_map: WING.read.map, setup: empty, base: proposed.base }]);
+  await expect(card).toHaveAttribute("data-state", "done", { timeout: 40_000 });
+  await expect.poll(() => asked.steps.map((s) => `${s.n} ${s.body.state} ${s.body.job}`)).toEqual([`5 running ${job}`, `5 done ${job}`]);
+  expect(sent.advanced.at(-1)).toEqual({ part_map: WING.read.map, setup: approval.setup });
+  await expect(card.getByTestId("stage-heading")).toHaveText("Done");
+  await expect(card.locator("li[data-stage='1']")).toHaveAttribute("data-mark", "done");
+  await expect(card.locator("li[data-step='5']")).toContainText("Solved: lowest strength ratio 16.9 on W2");
+  await expect(page.getByTestId("card-verdict")).toHaveText("Holds. Lowest strength ratio 16.9, on W2 (Lower skin): no ply fails under the loads stated.");
+  await expect(page.locator("body")).not.toContainText("CalculiX");
   expect(errors).toEqual([]);
 });

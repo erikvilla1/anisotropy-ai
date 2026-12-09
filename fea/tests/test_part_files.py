@@ -23,7 +23,7 @@ from anisotropy_fea.part_files import (
     ABAQUS_FILE, ANSYS_FILE, FIRST_SYSTEM, PartFilesError, abaqus_file, ansys_file, compare, main, read_abaqus, read_ansys, system_angles,
     system_axes,
 )
-from anisotropy_fea.part_mesh_study import settle
+from anisotropy_fea.part_settle import settle
 from anisotropy_fea.part_solve import MM, MPA, held_nodes, solve
 
 PLIES = [45, -45, 0, 90, 90, 30, -45, 45]  # unsymmetric on purpose: the order through the thickness shows in every file

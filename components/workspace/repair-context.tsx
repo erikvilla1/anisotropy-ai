@@ -133,8 +133,10 @@ export type RepairContextValue = {
   pliesProblem: string;
   /** What the run still needs, by the engine's last answer; null before the first answer, or where the service makes no such run. */
   pliesNeeds: readonly SolveNeed[] | null;
-  /** Start the run for the repair as it stands, or (`finer` 1) the same on a finer mesh beside a run that is done. */
-  carryPlies(finer?: 0 | 1): Promise<void>;
+  /** Start the run for the repair as it stands, or (`finer` 1) the same on a finer mesh beside a run that is done: the job started, the
+   * words of why it was not (also set as `pliesProblem`), or null when a finer run has no done run of this repair beside it. A plan's
+   * plies step (ADR-0144 amendment 8) starts it here and follows the job it names. */
+  carryPlies(finer?: 0 | 1): Promise<{ job: RepairPliesJob } | { problem: string } | null>;
   /** A plan's approval taken (ADR-0144, step 5): the repair it leaves becomes the page's, and the slice it solved and the bond it followed,
    * each of that repair, are kept as the page keeps its own. */
   adoptPlan(next: { repair: RepairDescription; solve: { cutFaces: CutFaces; solve: RepairSolve } | null; bond: RepairBond | null }): void;
@@ -308,17 +310,24 @@ export function RepairProvider({ apiBaseUrl, children }: { apiBaseUrl: string; c
     }
     return () => { timers.forEach((timer) => window.clearTimeout(timer)); controller.abort("replaced"); };
   }, [apiBaseUrl, underWay, keepPlies]);
-  const carryPlies = useCallback(async (finer: 0 | 1 = 0) => {
-    if (!apiBaseUrl) { setPliesProblem("The analysis service is not set up on this page."); return; }
+  const carryPlies = useCallback(async (finer: 0 | 1 = 0): Promise<{ job: RepairPliesJob } | { problem: string } | null> => {
+    if (!apiBaseUrl) {
+      const problem = "The analysis service is not set up on this page.";
+      setPliesProblem(problem);
+      return { problem };
+    }
     const started = finer && keptPlies ? keptPlies.repair : repair; // a finer run is of the repair the first run carried
-    if (finer && (!keptPlies || keptPlies.run.state !== "done" || !sameRepair(keptPlies.repair, repair))) return;
+    if (finer && (!keptPlies || keptPlies.run.state !== "done" || !sameRepair(keptPlies.repair, repair))) return null;
     setPliesProblem(""); setCarrying(true);
     try {
       const job = await startRepairPlies(apiBaseUrl, started, finer);
       const next: KeptPlies = finer && keptPlies ? { ...keptPlies, finer: job } : { repair: started, run: job, finer: null };
       setKeptPlies(next); setKeep(true); keepPlies(next);
+      return { job };
     } catch (error) {
-      setPliesProblem(error instanceof StudioError ? error.message : "The run could not be started. Try again.");
+      const problem = error instanceof StudioError ? error.message : "The run could not be started. Try again.";
+      setPliesProblem(problem);
+      return { problem };
     } finally {
       setCarrying(false);
     }

@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  bondModelWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, CRITERION_WORDS, inSentence, LET_GO_IS_NOT_THE_STRENGTH, LIMITS, modelWords, PART_WORDS, pliesModelWords,
+  bondModelWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, PLIES_BEING_CORRECTED, CRITERION_WORDS, inSentence, LET_GO_IS_NOT_THE_STRENGTH, LIMITS, modelWords, PART_WORDS, pliesModelWords,
   pliesWords, plyBefore, shown, sliceWords, unitText, type BondReport, type PliesReport, type RegionKind, type RepairReport, type SliceReport,
 } from "@/lib/repair";
 
@@ -20,15 +20,17 @@ const BOND_WORDS: Record<string, string> = {
 /** What the repair is, as the engine measured it: its sizes, each kind of part's area in the slice and volume in the panel, and the
  * bondline's lengths in the half slice. */
 export function SizesTable({ report }: { report: RepairReport }) {
-  const u = report.units, s = report.sizes, length = unitText(u.length);
+  const u = report.units, s = report.sizes, length = unitText(u.length), strip = report.patch_shape === "strip";
   const rows: [string, string][] = report.kind === "external" ? [
     ["Laminate thickness", `${shown(s.thickness)} ${length}`], ["Patch thickness", `${shown(s.patch_thickness)} ${length}`],
-    [report.patch_shape === "strip" ? "Patch length" : "Patch diameter", `${shown(s.patch_diameter)} ${length}`],
+    [strip ? "Patch length" : "Patch diameter", `${shown(s.patch_diameter)} ${length}`],
     ["Steps reach, from the middle", `${s.cut_radii.map((r) => shown(r)).join(", ")} ${length}`],
   ] : [
     ["Laminate thickness", `${shown(s.thickness)} ${length}`], ["Depth of the cut", `${shown(s.depth)} ${length}${s.through ? ", through every ply" : ""}`],
-    ["Plies removed, plies left", `${s.plies_removed}, ${s.plies_left}`], ["Cuts at radius", `${s.cut_radii.map((r) => shown(r)).join(", ")} ${length}`],
-    ["Patch diameter", `${shown(s.patch_diameter)} ${length}`], ["Repair diameter, with the cover plies", `${shown(s.repair_diameter)} ${length}`],
+    ["Plies removed, plies left", `${s.plies_removed}, ${s.plies_left}`],
+    [strip ? "Cuts reach, from the middle" : "Cuts at radius", `${s.cut_radii.map((r) => shown(r)).join(", ")} ${length}`],
+    [strip ? "Patch length" : "Patch diameter", `${shown(s.patch_diameter)} ${length}`],
+    [strip ? "Repair length, with the cover plies" : "Repair diameter, with the cover plies", `${shown(s.repair_diameter)} ${length}`],
   ];
   return (
     <div className="repair-tables">
@@ -179,6 +181,7 @@ export function PliesResults({ plies, finer = null, stale }: { plies: PliesRepor
   return (
     <div className="repair-slice-results" data-testid="repair-plies-results" data-stale={stale ? "true" : "false"}>
       {stale ? <p className="studio-alert" role="status" data-testid="repair-plies-stale">This is the repair as it was when it was carried. It has changed since: carry it again.</p> : null}
+      <p className="studio-alert" role="status" data-testid="repair-plies-correcting">{PLIES_BEING_CORRECTED}</p>
       <p className="studio-muted" data-testid="repair-plies-model">{pliesModelWords(plies)}</p>
       <ul className="repair-lines" data-testid="repair-plies-lines">
         <li>{words.softens}</li>

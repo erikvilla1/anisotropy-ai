@@ -93,7 +93,7 @@ class FacetShell:
     sections: tuple[Laminate, ...]
     reference: np.ndarray  # (ne, 3) or (3,): the laminate's x direction, projected onto each element's plane
     drilling: float | None = None  # the drilling penalty's share of A66 for this shell; `DRILLING` when None (the displacement study's
-    # check of a part's corners solves its finest mesh with the penalty its first mesh had, `part_mesh_study.corner_check`); beside a
+    # check of a part's corners solves its finest mesh with the penalty its first mesh had, `part_settle.corner_check`); beside a
     # fold the tie is FOLD_GRIP's whatever this is
 
     @property
