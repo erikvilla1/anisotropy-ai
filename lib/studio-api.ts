@@ -1680,7 +1680,9 @@ export type PartDrawing = {
   edges: { wall: string; edge: string; points: number[] }[];
   triangles: number; size_mm: number; complete: boolean;
 };
-export type PartRead = { state: "read"; map: PartMap; drawing: PartDrawing | null } | { state: "refused"; problem: string };
+/** `shape`: the CAD agent's own checks of the part's shape (ADR-0208 amendment 1), which the part's chat says as warnings (amendment 2);
+ * read by `readOwnChecks`, null when the API sent none. */
+export type PartRead = { state: "read"; map: PartMap; drawing: PartDrawing | null; shape: unknown } | { state: "refused"; problem: string };
 export type PartPly = { material: string; angle_degrees: number; thickness_mm: number };
 export type PartRegion = { id: string; name?: string | null; walls: string[]; plies: PartPly[]; zero_degrees?: number[] };
 export type PartEdgeRef = { wall: string; edge: string };
@@ -1875,7 +1877,7 @@ export function readPartRead(payload: unknown): PartRead {
   const drawing = isObject(d) && Array.isArray(d.walls) && Array.isArray(d.edges)
     && d.walls.every((w) => isObject(w) && isText(w.id) && numbers(w.positions) && numbers(w.triangles))
     && d.edges.every((e) => isObject(e) && isText(e.wall) && isText(e.edge) && numbers(e.points)) ? d as unknown as PartDrawing : null;
-  return { state: "read", map: map as unknown as PartMap, drawing };
+  return { state: "read", map: map as unknown as PartMap, drawing, shape: payload.shape ?? null };
 }
 
 const partResult = (r: unknown): PartResult | null =>

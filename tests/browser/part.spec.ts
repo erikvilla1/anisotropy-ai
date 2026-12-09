@@ -363,6 +363,18 @@ test("a model the API does not keep leaves the page as it was: the part is read,
   expect(new URL(page.url()).searchParams.get("project")).toBeNull();
 });
 
+test("the part's shape checks that stand against it are said in the chat as a warning when the file is read (ADR-0208 amendment 2)", async ({ page }) => {
+  const shape = JSON.parse(readFileSync("tests/fixtures/cad/exam/hole-near-edge-read.json", "utf8")).shape;
+  await api(page, { ...WING, read: { ...(WING.read as Record<string, unknown>), shape } } as Recorded, [planner("part-plan-proposed")], planner("part-approve"));
+  await drop(page, "example-wing.step");
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-walls", "9");
+  const warning = page.getByTestId("part-chat-checks");
+  await expect(warning).toHaveCount(1);
+  await expect(warning.locator("h4")).toHaveText("The part's shape: one thing to look at");
+  await expect(warning).toContainText("Hole H1 on W1 (10 mm across) has its centre 12 mm from edge E1");
+  await expect(warning).toContainText("They do not change any result.");
+});
+
 test("the largest fibre stress is marked on the part apart from where it fails first, its value said not known where it lies at a joint (ADR-0172 amendment 9)", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", pageErrors(errors));

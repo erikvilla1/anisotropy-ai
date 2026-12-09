@@ -455,7 +455,9 @@ export type SolveNeed = { path: string; words: string };
  * yet leaves it out, and the page then offers no such run. `ply_needs` is the same for carrying the repair until its plies and its
  * bond cannot hold the load (ADR-0141). */
 export type RepairAnswer = { run_id: string | null; engine_version: string; repair: RepairDescription; report: RepairReport; views: RepairViews; needs: SolveNeed[];
-  bond_needs?: SolveNeed[]; ply_needs?: SolveNeed[] };
+  bond_needs?: SolveNeed[]; ply_needs?: SolveNeed[];
+  /** the Repair agent's own checks of the hand calculation (ADR-0208), which the chat says as warnings (amendment 2); read by `readOwnChecks` */
+  standing?: unknown };
 
 export type SlicePeak = { value: number; r: number; part: string };
 export type SlicePly = { name: string; kind: RegionKind; angle: number; strength_ratio: number | null; mode: string | null; r: number | null; stress: number[] | null };
