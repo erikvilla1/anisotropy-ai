@@ -424,3 +424,10 @@
 .cad-change .ws-tree-lines { margin: 0; }
 .chat-lines { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; line-height: 1.5; }
 .chat-lines li + li { margin-top: 2px; }
+
+/* The one model tree (ADR-0206 amendment 4): where a row's value came from, and a change proposed and not approved yet. */
+.ws-tree-source::after { content: attr(data-words); margin-left: 6px; padding: 0 5px; border: 1px solid var(--line); border-radius: 8px; font-size: 10px; color: var(--muted); white-space: nowrap; }
+.ws-tree-values > div[data-proposed="true"] { border: 1px dashed var(--line); border-radius: 6px; padding: 3px 6px; flex-wrap: wrap; }
+.ws-tree-values > div[data-proposed="true"] dd { white-space: normal; font-weight: 400; }
+.ws-tree-needed { padding: 4px 14px 12px; font-size: 13px; }
+.ws-tree-needed ul { margin: 0 0 6px; padding-left: 18px; }

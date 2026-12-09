@@ -1,5 +1,6 @@
 """A synchronous local API. It adapts HTTP to the engine and to our coupon tool; it contains no laminate math."""
 
+import base64
 import datetime as dt
 import hashlib
 import json
@@ -46,7 +47,7 @@ from .access import CONNECTOR_PAIR, CONNECTOR_RUNS, CONNECTOR_UPLOADS, AccessMid
 from .access import verifier as access_verifier
 from .assistant import CHECKED_MODELS, PROPOSAL_SCHEMA, Assistant, LimitedAssistant, TemplateAssistant, assistant_for, model_view_of_facts
 from .laminate_problems import case_of, facts_of, sentences_of, unit_labels
-from .plate_proposals import PLATE_SYSTEM, KeptPlate, plate_guard, plate_schema, plate_view
+from .plate_proposals import PLATE_SYSTEM, KeptPlate, plate_guard, plate_schema, plate_size, plate_view
 from .proposals import model_view_of_form, source_guard
 from .general_answers import general_guard, general_schema, general_view
 from .result_answers import SECTIONS_SHOWN, answer_guard, answer_schema, answer_view
@@ -90,8 +91,8 @@ from .schemas import (
     AdvanceReceipt, AgentRequestIn, AgentRequestOutput, StageChangeIn, StageOutput,
     MAX_REPORT_ASK, ReportOutput, ReportReceipt, ReportRequest, ReportRow, ReportSection, ReportSummary, ReportTheory,
 )
-from .records import fetch_projectless_request
-from .schemas import JointAdvanceIn, JointStageChangeIn, PartAdvanceIn, PartStageChangeIn, RepairAdvanceIn, RepairStageChangeIn
+from .records import delete_project, fetch_projectless_request
+from .schemas import ModelFileInput, PartRequestIn, ModelFileOutput, JointAdvanceIn, JointStageChangeIn, PartAdvanceIn, PartStageChangeIn, RepairAdvanceIn, RepairStageChangeIn
 from . import planner, planner_kinds, setup_tools, shape_tools, suggestions, wing_shape_tools
 from . import account, draft, joint_planner, orchestrator, part_planner, part_start, part_tools, repair_shape_tools, specialists, tool_list
 from . import report as report_agent
@@ -1770,7 +1771,15 @@ def list_projects_endpoint(actor: Actor, request: Request, limit: Annotated[int,
         rows = list_projects(engine, actor=actor, user_email=getattr(request.state, "user_email", None), limit=limit)
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
-    return [ProjectOutput.of(row) for row in rows]
+    return [_listed(ProjectOutput.of(row)) for row in rows]
+
+
+def _listed(project: ProjectOutput) -> ProjectOutput:
+    """A project as the list gives it: a model without its part's map (ADR-0206 amendment 6), which can be megabytes and which the
+    project read by its id gives whole."""
+    if project.kind != "model" or not isinstance(project.content.get("model"), dict):
+        return project
+    return project.model_copy(update={"content": {**project.content, "model": {**project.content["model"], "part_map": None}}})
 
 
 @app.put(PROJECTS + "/{project_id}", response_model=ProjectOutput)
@@ -1778,6 +1787,13 @@ def put_project(project_id: uuid.UUID, project: ProjectInput, actor: Actor, requ
     """The project as the page states it now (ADR-0062 part 6): created with 201 when the id is new, replaced with 200 when it is the
     requester's own; 404 when it is someone else's, 409 when its kind would change."""
     engine = _records_engine(request)
+    if project.kind == "model":  # the kept file's receipt is the server's to write (ADR-0206 amendment 6): what the page sent there is not taken
+        try:
+            before = fetch_project(engine, project_id)
+        except SQLAlchemyError as exc:
+            raise _database_error(exc) from exc
+        kept = before.content.get("model", {}).get("file") if before is not None and before.kind == "model" else None
+        project.content["model"] = {**project.content["model"], "file": kept}
     try:
         row, created = upsert_project(engine, project_id=project_id, kind=project.kind, name=project.name, actor=actor,
                                       user_email=getattr(request.state, "user_email", None), content=project.content, form_version=project.form_version,
@@ -1812,6 +1828,87 @@ def rename_project(project_id: uuid.UUID, change: ProjectRename, actor: Actor, r
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
     return ProjectOutput.of(row)
+
+
+# ----------------------------------------------------------------------------- a model's kept file, and a model deleted (ADR-0206 amendment 6)
+
+MODEL_FILE = PROJECTS + "/{project_id}/part-file"
+
+
+def model_file_key(project_id: uuid.UUID) -> str:
+    """Where a model's STEP file is kept in the store: under its project's id, which only its owner's requests reach."""
+    return f"models/{project_id}/part.step"
+
+
+def _requesters_model(request: Request, actor: str, project_id: uuid.UUID):
+    engine, row = _requesters_project(request, actor, project_id)
+    if row.kind != "model":
+        raise HTTPException(status_code=422, detail=f"a {row.kind} project keeps no part's file; a model does")
+    return engine, row
+
+
+async def _read_model_file(request: Request) -> ModelFileInput:
+    return await _step_request(request, ModelFileInput)
+
+
+@app.put(MODEL_FILE, response_model=ProjectOutput)
+def put_model_file(project_id: uuid.UUID, actor: Actor, request: Request, sent: Annotated[ModelFileInput, Depends(_read_model_file)]) -> ProjectOutput:
+    """The STEP file a model's part was read from, kept with the model (ADR-0206 amendment 6), so the model opens again with it: stored
+    under the project's id, in place of the one before, and its name, size and SHA-256 written into the model as `file`. The file is
+    not read here: the map the model holds was read from it at `/v1/part-maps`. Its owner alone; 413 past the size a STEP file may have."""
+    engine, row = _requesters_model(request, actor, project_id)
+    data = sent.file_bytes()
+    receipt = {"name": sent.name, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    store = _uploads(request).store
+    try:
+        with tempfile.TemporaryDirectory(prefix="anisotropy-model-") as folder:
+            held = Path(folder) / "part.step"
+            held.write_bytes(data)
+            store.put(model_file_key(row.id), held, "application/step")
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"The file could not be kept: {str(exc).splitlines()[0] if str(exc) else type(exc).__name__}") from exc
+    content = {**row.content, "model": {**row.content["model"], "file": receipt}}
+    try:
+        row = update_project(engine, row.id, content=content, updated_at=dt.datetime.now(dt.timezone.utc))
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    return ProjectOutput.of(row)
+
+
+@app.get(MODEL_FILE, response_model=ModelFileOutput)
+def get_model_file(project_id: uuid.UUID, actor: Actor, request: Request) -> ModelFileOutput:
+    """A model's kept file, to its owner alone: the bytes as they were sent, checked against the SHA-256 kept with the model. 404 when
+    the model keeps none."""
+    _engine, row = _requesters_model(request, actor, project_id)
+    receipt = row.content["model"].get("file")
+    if not isinstance(receipt, dict):
+        raise HTTPException(status_code=404, detail="This model keeps no file")
+    try:
+        with tempfile.TemporaryDirectory(prefix="anisotropy-model-") as folder:
+            held = Path(folder) / "part.step"
+            _uploads(request).store.get(model_file_key(row.id), held)
+            data = held.read_bytes()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"The file could not be read back: {str(exc).splitlines()[0] if str(exc) else type(exc).__name__}") from exc
+    if hashlib.sha256(data).hexdigest() != receipt.get("sha256"):
+        raise HTTPException(status_code=503, detail="The file kept is not the one this model was read from, so it is not given back")
+    return ModelFileOutput(name=str(receipt.get("name") or "part.step"), bytes=len(data), sha256=receipt["sha256"], file_base64=base64.b64encode(data).decode("ascii"))
+
+
+@app.delete(PROJECTS + "/{project_id}", status_code=204)
+def delete_model(project_id: uuid.UUID, actor: Actor, request: Request) -> Response:
+    """A model deleted by its owner (ADR-0206 amendment 6): its kept file from the store first, then its row with its versions; nothing
+    of it is kept. Only a model is deleted here: the other kinds' projects have jobs and records that name them."""
+    engine, row = _requesters_model(request, actor, project_id)
+    try:
+        _uploads(request).store.delete(model_file_key(row.id))
+    except Exception as exc:  # the row stays while the file may still be there, so the delete can be asked again
+        raise HTTPException(status_code=503, detail=f"The file could not be deleted, so the model stands: {str(exc).splitlines()[0] if str(exc) else type(exc).__name__}") from exc
+    try:
+        delete_project(engine, row.id)
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    return Response(status_code=204)
 
 
 # ----------------------------------------------------------------------------- the workspace's tools and a model's versions (ADR-0143)
@@ -4176,7 +4273,7 @@ def _plan_repair_stage(request: Request, actor: str, engine, repair: dict[str, A
 
 
 def _list_a_request(request: Request, response: Response, actor: str, kind: str, ask: str, kept_input: BaseModel, read: Callable[[], None],
-                    endpoint: str) -> AgentRequestOutput:
+                    endpoint: str, project_id: uuid.UUID | None = None) -> AgentRequestOutput:
     """A sentence listed as stages on what the page holds, with no kept project (a repair's, a part's): `read` refuses what was sent
     before any call to the model; then as a project's request. `kept_input` is what the run record keeps of the body."""
     _orchestrator_on(request)
@@ -4195,7 +4292,7 @@ def _list_a_request(request: Request, response: Response, actor: str, kind: str,
         now = dt.datetime.now(dt.timezone.utc)
         settings = getattr(request.app.state, "settings", None)
         try:
-            kept = add_request(engine, id=request_id, project_id=None, kind=kind, user_email=_email(request), actor=actor, ask=ask,
+            kept = add_request(engine, id=request_id, project_id=project_id, kind=kind, user_email=_email(request), actor=actor, ask=ask,
                                state=made.state, stages=made.stages, question=made.question, reason=made.reason, writer=made.writer,
                                model=made.model, orchestrator_version=specialists.orchestrator().version if calls else None,
                                cost_cap_usd=getattr(settings, "orchestrator_cost_cap_usd", orchestrator.COST_CAP_DEFAULT),
@@ -5498,8 +5595,8 @@ def report_part_plan_step(plan_id: uuid.UUID, n: int, report: PartStepReport, ac
 PART_REQUESTS = "/v1/part-requests"
 
 
-async def _read_part_request(request: Request) -> PartPlanRequest:
-    return await _read_with_a_map(request, PartPlanRequest, "A part's request with its part map and setup")
+async def _read_part_request(request: Request) -> PartRequestIn:
+    return await _read_with_a_map(request, PartRequestIn, "A part's request with its part map and setup")
 
 
 async def _read_part_advance(request: Request) -> PartAdvanceIn:
@@ -5534,19 +5631,21 @@ def _plan_part_stage(request: Request, actor: str, engine, part_map: dict[str, A
 
 @app.post(PART_REQUESTS, response_model=AgentRequestOutput)
 def work_a_part_request(actor: Actor, request: Request, response: Response,
-                        problem: Annotated[PartPlanRequest, Depends(_read_part_request)]) -> AgentRequestOutput:
+                        problem: Annotated[PartRequestIn, Depends(_read_part_request)]) -> AgentRequestOutput:
     """An engineer's sentence on a part read from a STEP file listed as stages (ADR-0191 amendment 11), as a repair's request is: a part
     is no kept project, so its map and setup come with the sentence and with every later call, read with the part plan's size limit
     (413) and checked first as the part's plan route checks them (422). Nothing of the map or the setup is shown to the model that
     lists the stages, and the run record keeps their size and SHA-256 alone. The request is the asker's. Nothing is planned, changed or
-    run here."""
+    run here. With `project`, the requester's kept model the part is of (ADR-0206 amendment 7; 404 when it is not theirs, 422 when
+    it is no model), the request goes with that model and is deleted with it, its stages' plans too."""
+    model_id = _requesters_model(request, actor, problem.project)[1].id if problem.project is not None else None
     data = _map_and_setup(problem.part_map, problem.setup)
     receipt = PartPlanReceipt(ask=problem.ask, bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
 
     def read() -> None:
         _read_part(request, problem.part_map, problem.setup)
 
-    return _list_a_request(request, response, actor, "part", problem.ask, receipt, read, PART_REQUESTS)
+    return _list_a_request(request, response, actor, "part", problem.ask, receipt, read, PART_REQUESTS, project_id=model_id)
 
 
 @app.get(PART_REQUESTS + "/{request_id}", response_model=AgentRequestOutput)
@@ -5665,7 +5764,7 @@ def propose_rows(proposal: ProposalRequest, actor: Actor, request: Request, resp
         rows = [row.model_dump(mode="json", exclude_none=True) for row in proposal.rows]
         conditions = [c.model_dump(mode="json") for c in proposal.conditions]
         view = {"product": proposal.product, "message": proposal.message, "rows": rows, "conditions": conditions,
-                "form": model_view_of_form(proposal.form)}
+                "form": model_view_of_form(proposal.form), **({"asked": proposal.asked} if proposal.asked else {})}
         plate = proposal.plate.model_dump(mode="json") if proposal.plate is not None else None
         if plate is None:
             reading = _billed(calls, assistant.propose(view))
@@ -5675,8 +5774,9 @@ def propose_rows(proposal: ProposalRequest, actor: Actor, request: Request, resp
         if reading.raw is None:
             return ProposalResponse(run_id=None, writer=reading.writer, model=None, proposals=[], conditions=[], question=None, dropped=[],
                                     reason=reading.reason)
-        kept = source_guard(reading.raw, proposal.message, rows, conditions, proposal.form)
-        on_plate = plate_guard(reading.raw, proposal.message, plate) if plate is not None else KeptPlate()
+        kept = source_guard(reading.raw, proposal.message, rows, conditions, proposal.form, proposal.asked)
+        on_plate = (plate_guard(reading.raw, proposal.message, {**plate, "size": plate_size(proposal.form, kept.proposals)})
+                    if plate is not None else KeptPlate())
         return ProposalResponse(run_id=None, writer=reading.writer, model=reading.model, proposals=kept.proposals, conditions=kept.conditions,
                                 question=kept.question, dropped=[*kept.dropped, *on_plate.dropped], reason=None,
                                 unread=on_plate.not_taken(kept.unread), supports=on_plate.supports, loads=on_plate.loads)

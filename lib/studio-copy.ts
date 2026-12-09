@@ -38,6 +38,8 @@ export const FAILED_WORDS: Record<string, string> = {
   "approving the plan": "The plan could not be approved",
   "reporting the plan's step": "The step could not be noted in the plan",
   "the project": "This project could not be opened",
+  "keeping the file": "The file could not be kept with the project",
+  "the kept file": "The project's file could not be read back",
   "renaming the project": "The project could not be renamed",
   "the coupons": "The coupons could not be loaded",
   "the import": "The model could not be imported",

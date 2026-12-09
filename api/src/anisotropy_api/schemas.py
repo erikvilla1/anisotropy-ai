@@ -1044,6 +1044,8 @@ class ProposalRequest(Contract):
     conditions: Annotated[list[OfferedCondition], Field(max_length=20)] = []
     form: Annotated[dict[str, Annotated[str, Field(max_length=400)]], Field(max_length=400)] = {}
     plate: PlateOffer | None = None
+    # the chat's own question this message answers, as the page showed it (ADR-0088 amendment 9): what a bare value is for
+    asked: Annotated[str, Field(min_length=1, max_length=400)] | None = None
 
     @model_validator(mode="after")
     def _distinct(self) -> Self:
@@ -1057,7 +1059,8 @@ class ProposalRequest(Contract):
 
 class Proposal(Contract):
     """A value the engineer wrote, for a row the page offered: as the row takes it (`value`, `unit`), as written, and the words it came from;
-    `across` is the width a load written per unit of width was multiplied by (amendment 8)."""
+    `across` is the width a load written per unit of width was multiplied by (amendment 8); `over_plies` the plies a total thickness was
+    split over and `from_axis` the axis angles written from another axis than the page's were counted from (amendment 9)."""
 
     key: str
     label: str
@@ -1068,6 +1071,10 @@ class Proposal(Contract):
     quote: str
     # a force written per unit of width, kept as the total: the width it was multiplied by, with its unit (ADR-0088 amendment 8)
     across: str | None = None
+    # a laminate's total thickness split over its plies: the count of plies (ADR-0088 amendment 9)
+    over_plies: int | None = None
+    # ply angles written counted from x, turned into the page's count from y (ADR-0088 amendment 9)
+    from_axis: Literal["x"] | None = None
 
 
 class ConditionProposal(Contract):
@@ -1092,7 +1099,8 @@ class SupportProposal(Contract):
 class LoadProposal(Contract):
     """A load the engineer's words or click hold (ADR-0101): a force along a direction (1 to 3), the total over the region, or a pressure
     on an area; the value as the plate takes it, signed, and as written. `sense` says a force was stated as tension or compression, so
-    its direction and sign came from the edge."""
+    its direction and sign came from the edge. `distribution` is "sine" for a pressure spread as a double half-sine, the value the one
+    at the area's middle (ADR-0101 amendment 5); a uniform pressure leaves it out."""
 
     region: PlateRegion
     kind: Literal["force", "pressure"]
@@ -1103,6 +1111,7 @@ class LoadProposal(Contract):
     written_unit: str | None
     sense: Literal["tension", "compression", "as_signed"] | None
     quote: str
+    distribution: Literal["sine"] | None = None
 
 
 class UnreadPart(Contract):
@@ -1336,6 +1345,67 @@ class CouponSummary(Contract):
 
 
 PROJECT_KINDS = ("fea", "laminate")
+MODEL_SCHEMA = "anisotropy.model.v1"
+MODEL_KEYS = ("schema", "part_map", "setup", "sources", "drawn", "file", "solve")
+MODEL_LIMIT_BYTES = 2_000_000  # a part map lists every wall and edge: a nine-wall wing's is 15 kB, a part of hundreds of walls far more
+MODEL_SOURCES = ("said", "file", "agent", "rule")
+
+
+def model_problem(content: dict[str, Any]) -> None:
+    """A model project's content (ADR-0206 amendment 6): under `model`, the one general model as the page holds it, a part map
+    (ADR-0167), the setup on it (ADR-0168) and where each thing of the setup came from, by its id. The map and the setup are checked
+    by the fea package where they are used (`/v1/part-setups`, a plan, a solve), never here; here only the shape of the record. `drawn`
+    holds the description a part stated in words was drawn from (`anisotropy.drawn-part.v1`), or null; `file` is the kept file's
+    receipt, written by the server alone."""
+    model = content.get("model")
+    if not isinstance(model, dict) or set(content) != {"model"}:
+        raise ValueError("a model project's content holds the model as an object under `model`, and nothing beside it (ADR-0206)")
+    if model.get("schema") != MODEL_SCHEMA:
+        raise ValueError(f"a model's `schema` is {MODEL_SCHEMA}")
+    unknown = sorted(set(model) - set(MODEL_KEYS))
+    if unknown:
+        raise ValueError(f"a model holds {', '.join(MODEL_KEYS)}; not {', '.join(unknown)}")
+    if not isinstance(model.get("part_map"), dict) or not isinstance(model.get("setup"), dict):
+        raise ValueError("a model holds its `part_map` and its `setup`, each an object")
+    sources = model.get("sources", {})
+    if not isinstance(sources, dict) or any(
+            not isinstance(entry, dict) or entry.get("source") not in MODEL_SOURCES or not isinstance(entry.get("quote"), (str, type(None)))
+            for entry in sources.values()):
+        raise ValueError(f"a model's `sources` name, by a setup id, a `source` ({', '.join(MODEL_SOURCES)}) and the `quote` it was read from or null")
+    if model.get("drawn") is not None and not isinstance(model["drawn"], dict):
+        raise ValueError("a model's `drawn` is the description its part was drawn from, or null")
+    solve = model.get("solve")
+    if solve is not None and not (isinstance(solve, dict) and set(solve) == {"job", "setup"} and isinstance(solve["job"], str) and isinstance(solve["setup"], dict)):
+        raise ValueError("a model's `solve` is its last done solve, the `job` and the `setup` it was solved on, or null (ADR-0206 amendment 8)")
+
+
+class ModelFileInput(Contract):
+    """The STEP file a model's part was read from, kept with its project (ADR-0206 amendment 6): the file as base64 and the name it is
+    shown under. Its owner alone reads it back; it is deleted with the project."""
+
+    file_base64: Annotated[str, Field(min_length=1, max_length=4 * ((FORM_LIMIT_BYTES + 2) // 3))]
+    name: Annotated[str, Field(min_length=1, max_length=200)] = "part.step"
+    _file: bytes = PrivateAttr(default=b"")
+
+    @model_validator(mode="after")
+    def a_file(self) -> Self:
+        try:
+            self._file = base64.b64decode(self.file_base64, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise ValueError(f"file_base64 is not base64: {exc}") from None
+        return self
+
+    def file_bytes(self) -> bytes:
+        return self._file
+
+
+class ModelFileOutput(Contract):
+    """A model's kept file, read back by its owner: the bytes as base64, the name it was kept under, its size and SHA-256."""
+
+    name: str
+    bytes: int
+    sha256: str
+    file_base64: str
 
 
 class ProjectInput(Contract):
@@ -1344,7 +1414,7 @@ class ProjectInput(Contract):
     system the content was stated in. The API keeps it; the fea package judges a coupon's rows at check time (ADR-0051). PUT
     /v1/projects/{id} creates or replaces it."""
 
-    kind: Literal["fea", "laminate", "wing"]
+    kind: Literal["fea", "laminate", "wing", "model"]
     name: Annotated[str, Field(max_length=200)] = ""
     content: dict[str, Any]
     form_version: Annotated[str, Field(max_length=20)] | None = None
@@ -1356,9 +1426,12 @@ class ProjectInput(Contract):
             raise ValueError("content must hold the project as the page states it; the object is empty")
         if self.kind == "wing" and not isinstance(self.content.get("wing"), dict):
             raise ValueError("a wing project's content holds the wing's description as an object under `wing` (ADR-0122)")
+        if self.kind == "model":
+            model_problem(self.content)
         size = len(json.dumps(self.content, ensure_ascii=False).encode("utf-8"))
-        if size > VALUES_LIMIT_BYTES:
-            raise ValueError(f"the content is {size} bytes; a project's rows are far below {VALUES_LIMIT_BYTES}")
+        limit = MODEL_LIMIT_BYTES if self.kind == "model" else VALUES_LIMIT_BYTES
+        if size > limit:
+            raise ValueError(f"the content is {size} bytes; a project's rows are far below {limit}")
         return self
 
 
@@ -1389,7 +1462,7 @@ class ProjectOutput(Contract):
     """A project as the API keeps it (ADR-0062 part 6), with its jobs when read by its id."""
 
     id: str
-    kind: Literal["fea", "laminate", "wing"]
+    kind: Literal["fea", "laminate", "wing", "model"]
     name: str
     actor: str
     user_email: str | None
@@ -2207,6 +2280,13 @@ class PartPlanRequest(PlanRequest):
 
     part_map: dict[str, Any]
     setup: dict[str, Any]
+
+
+class PartRequestIn(PartPlanRequest):
+    """A part's sentence to be worked as stages (ADR-0191 amendment 11), with the kept model it is asked on when the page keeps one
+    (ADR-0206 amendment 7): the request then goes with that model and is deleted with it."""
+
+    project: uuid.UUID | None = None
 
 
 class PartAdvanceIn(Contract):
