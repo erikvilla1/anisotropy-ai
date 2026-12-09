@@ -109,3 +109,17 @@ test("a repair's request is read with no project (ADR-0191 amendment 10), and on
   const { project: _, ...none } = contract.planned;
   assert.throws(() => readAgentRequest(none));
 });
+
+test("a part's request is read with no project and its steps under Layup, FEA and the check's own role (ADR-0191 amendment 11)", () => {
+  const contract = JSON.parse(readFileSync("tests/fixtures/orchestrator/part-request.json", "utf8"));
+  const planned = readAgentRequest(contract.planned);
+  assert.deepEqual([planned.kind, planned.project, planned.state, planned.stages[0].shown, planned.stages[0].plan?.kind], ["part", null, "waiting", ["Layup", "FEA"], "part"]);
+  assert.deepEqual(Object.values(planned.stages[0].stepAgents), ["Layup", "FEA", "FEA", "Solver", "FEA"]);
+});
+
+test("a bonded joint's request is read with no project and its steps under FEA (ADR-0191 amendment 11)", () => {
+  const contract = JSON.parse(readFileSync("tests/fixtures/orchestrator/joint-request.json", "utf8"));
+  const planned = readAgentRequest(contract.planned);
+  assert.deepEqual([planned.kind, planned.project, planned.state, planned.stages[0].shown, planned.stages[0].plan?.kind], ["joint", null, "waiting", ["FEA"], "joint"]);
+  assert.deepEqual(Object.values(planned.stages[0].stepAgents), ["FEA", "FEA"]);
+});

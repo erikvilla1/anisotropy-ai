@@ -91,7 +91,7 @@ from .schemas import (
     MAX_REPORT_ASK, ReportOutput, ReportReceipt, ReportRequest, ReportRow, ReportSection, ReportSummary, ReportTheory,
 )
 from .records import fetch_projectless_request
-from .schemas import RepairAdvanceIn, RepairStageChangeIn
+from .schemas import JointAdvanceIn, JointStageChangeIn, PartAdvanceIn, PartStageChangeIn, RepairAdvanceIn, RepairStageChangeIn
 from . import planner, planner_kinds, setup_tools, shape_tools, suggestions, wing_shape_tools
 from . import draft, joint_planner, orchestrator, part_planner, part_tools, repair_shape_tools, specialists, tool_list
 from . import report as report_agent
@@ -4043,11 +4043,12 @@ def change_a_stage(project_id: uuid.UUID, request_id: uuid.UUID, n: int, problem
 REPAIR_REQUESTS = "/v1/workspace/repair-requests"
 
 
-def _requesters_repair_request(request: Request, actor: str, request_id: uuid.UUID):
-    """A repair's request when it is the requester's (`owns_plan`); 404 otherwise, in the same words for another's as for none."""
+def _requesters_repair_request(request: Request, actor: str, request_id: uuid.UUID, kind: str = "repair"):
+    """A repair's request, or a part's (`kind`), when it is the requester's (`owns_plan`); 404 otherwise, in the same words for another's
+    as for none."""
     engine = _records_engine(request)
     try:
-        kept = fetch_projectless_request(engine, request_id, "repair")
+        kept = fetch_projectless_request(engine, request_id, kind)
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
     if kept is None or not owns_plan(kept, actor, _email(request)):
@@ -4070,30 +4071,27 @@ def _plan_repair_stage(request: Request, actor: str, engine, repair: dict[str, A
         specialist=planner_kinds.REPAIR)
 
 
-@app.post(REPAIR_REQUESTS, response_model=AgentRequestOutput)
-def work_a_repair_request(problem: RepairPlanRequest, actor: Actor, request: Request, response: Response) -> AgentRequestOutput:
-    """An engineer's sentence on a repair listed as stages (ADR-0191 amendment 10), as a project's request is: one call to the model,
-    one more with the reasons, then `staged`, `question` or `refused`; `unavailable` with no model, `capped` past the day's planned
-    requests. A repair is no kept project, so the description comes with the sentence and with every later call; the engine reads it
-    first and refuses it in its words (422). The request is the asker's. Nothing is planned, changed or run here."""
+def _list_a_request(request: Request, response: Response, actor: str, kind: str, ask: str, kept_input: BaseModel, read: Callable[[], None],
+                    endpoint: str) -> AgentRequestOutput:
+    """A sentence listed as stages on what the page holds, with no kept project (a repair's, a part's): `read` refuses what was sent
+    before any call to the model; then as a project's request. `kept_input` is what the run record keeps of the body."""
     _orchestrator_on(request)
     engine = _records_engine(request)
-    repair = dict(problem.repair)
     calls: list[ModelCall] = []
     request_id = uuid.uuid4()
     request.state.trace = Trace(request_id, request_id)
 
     def compute() -> AgentRequestOutput:
-        _read_repair(repair)
+        read()
         left = _plans_left(request, engine, _email(request))
         if left is not None and left <= 0:
             made = orchestrator.Staged("capped", reason=planner.PLAN_LIMIT_REASON)
         else:
-            made = orchestrator.make_stages(_assistant(request, actor), problem.ask, "repair", calls)
+            made = orchestrator.make_stages(_assistant(request, actor), ask, kind, calls)
         now = dt.datetime.now(dt.timezone.utc)
         settings = getattr(request.app.state, "settings", None)
         try:
-            kept = add_request(engine, id=request_id, project_id=None, kind="repair", user_email=_email(request), actor=actor, ask=problem.ask,
+            kept = add_request(engine, id=request_id, project_id=None, kind=kind, user_email=_email(request), actor=actor, ask=ask,
                                state=made.state, stages=made.stages, question=made.question, reason=made.reason, writer=made.writer,
                                model=made.model, orchestrator_version=specialists.orchestrator().version if calls else None,
                                cost_cap_usd=getattr(settings, "orchestrator_cost_cap_usd", orchestrator.COST_CAP_DEFAULT),
@@ -4102,7 +4100,17 @@ def work_a_repair_request(problem: RepairPlanRequest, actor: Actor, request: Req
             raise _database_error(exc) from exc
         return _request_output(request, engine, kept).model_copy(update={"calls": len(calls)})
 
-    return _deliver(request, response, actor, problem, compute, llm_of=_request_llm, calls=calls, endpoint=REPAIR_REQUESTS, recorded=_request_summary)
+    return _deliver(request, response, actor, kept_input, compute, llm_of=_request_llm, calls=calls, endpoint=endpoint, recorded=_request_summary)
+
+
+@app.post(REPAIR_REQUESTS, response_model=AgentRequestOutput)
+def work_a_repair_request(problem: RepairPlanRequest, actor: Actor, request: Request, response: Response) -> AgentRequestOutput:
+    """An engineer's sentence on a repair listed as stages (ADR-0191 amendment 10), as a project's request is: one call to the model,
+    one more with the reasons, then `staged`, `question` or `refused`; `unavailable` with no model, `capped` past the day's planned
+    requests. A repair is no kept project, so the description comes with the sentence and with every later call; the engine reads it
+    first and refuses it in its words (422). The request is the asker's. Nothing is planned, changed or run here."""
+    repair = dict(problem.repair)
+    return _list_a_request(request, response, actor, "repair", problem.ask, problem, lambda: _read_repair(repair), REPAIR_REQUESTS)
 
 
 @app.get(REPAIR_REQUESTS + "/{request_id}", response_model=AgentRequestOutput)
@@ -4423,6 +4431,7 @@ def approve_a_joint_plan(plan_id: uuid.UUID, approval: JointApproveRequest, acto
     engine, plan = _requesters_joint_plan(request, actor, plan_id)
     if plan.state != "proposed":
         raise HTTPException(status_code=409, detail="This plan was approved already, or it is not a plan to approve. Ask again for a new one.")
+    _stage_names_plan(engine, None, plan)
     if approval.base != plan.base or joint_planner.joint_digest(approval.joint) != plan.base:
         raise HTTPException(status_code=409, detail=STALE_JOINT)
     steps = [dict(step) for step in plan.steps]
@@ -4486,6 +4495,73 @@ def report_joint_plan_step(plan_id: uuid.UUID, n: int, report: StepReport, actor
     if edited is None:
         raise HTTPException(status_code=404, detail=f"No plan {plan_id} of yours")
     return _plan_output(request, engine, edited)
+
+
+# ----------------------------------------------------------------------------- a joint's requests (ADR-0191 amendment 11)
+
+JOINT_REQUESTS = "/v1/workspace/joint-requests"
+
+
+def _read_joint(joint: dict[str, Any]) -> None:
+    try:
+        joint_from_dict(joint)
+    except (ValueError, TypeError, KeyError, AttributeError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc) or exc.__class__.__name__) from exc
+
+
+def _plan_joint_stage(request: Request, actor: str, engine, joint: dict[str, Any]) -> Callable[[str, list[ModelCall]], PlanOutput]:
+    """A stage's sentence planned on the table the page holds, as the joint's own plan route plans one."""
+    def plan(sentence: str, calls: list[ModelCall]) -> PlanOutput:
+        _read_joint(joint)
+        return _plan_and_keep(request, actor, engine, sentence, kind="joint", project_id=None, base=joint_planner.joint_digest(joint),
+                              make=lambda assistant: joint_planner.make_joint_plan(assistant, sentence, joint, calls), calls=calls,
+                              specialist=joint_planner.SPECIALIST)
+
+    return plan
+
+
+@app.post(JOINT_REQUESTS, response_model=AgentRequestOutput)
+def work_a_joint_request(problem: JointPlanRequest, actor: Actor, request: Request, response: Response) -> AgentRequestOutput:
+    """An engineer's sentence on a bonded joint listed as stages (ADR-0191 amendment 11), as a repair's request is: a joint is no kept
+    project, so its table comes with the sentence and with every later call; the engine reads it first and refuses it in its words
+    (422). The request is the asker's. Nothing is planned, changed or run here."""
+    joint = dict(problem.joint)
+    return _list_a_request(request, response, actor, "joint", problem.ask, problem, lambda: _read_joint(joint), JOINT_REQUESTS)
+
+
+@app.get(JOINT_REQUESTS + "/{request_id}", response_model=AgentRequestOutput)
+def read_joint_request(request_id: uuid.UUID, actor: Actor, request: Request) -> AgentRequestOutput:
+    """A joint's request as it stands: its stages, each with its plan as the joint's plan route answers it now."""
+    _orchestrator_on(request)
+    engine, kept = _requesters_repair_request(request, actor, request_id, "joint")
+    return _request_output(request, engine, kept)
+
+
+@app.post(JOINT_REQUESTS + "/{request_id}/advance", response_model=AgentRequestOutput)
+def advance_a_joint_request(request_id: uuid.UUID, problem: JointAdvanceIn, actor: Actor, request: Request, response: Response) -> AgentRequestOutput:
+    """One step of a joint's request, as a repair's (`advance_a_repair_request`), on the table the page holds now: a stage not started
+    is planned on it by the joint's planner, as a joint's plan, approved and carried through the joint plan's own routes; a stage whose
+    plan is open is read, and ends as its plan ended. No stage of a joint only reads today."""
+    _orchestrator_on(request)
+    engine, kept = _requesters_repair_request(request, actor, request_id, "joint")
+    joint = dict(problem.joint)
+    _read_joint(joint)
+    return _advance_request(request, response, actor, engine, kept, None, JOINT_REQUESTS + "/{request_id}/advance", {},
+                            _plan_joint_stage(request, actor, engine, joint))
+
+
+@app.post(JOINT_REQUESTS + "/{request_id}/stages/{n}/change", response_model=AgentRequestOutput)
+def change_a_joint_stage(request_id: uuid.UUID, n: int, problem: JointStageChangeIn, actor: Actor, request: Request,
+                         response: Response) -> AgentRequestOutput:
+    """A joint's stage that waits for approval planned again with the engineer's change (`change_a_stage`), on the table the page
+    holds now."""
+    _orchestrator_on(request)
+    engine, kept = _requesters_repair_request(request, actor, request_id, "joint")
+    joint = dict(problem.joint)
+    _read_joint(joint)
+    return _change_stage(request, response, actor, engine, kept, n, problem.change, JOINT_REQUESTS + "/{request_id}/stages/{n}/change",
+                         _plan_joint_stage(request, actor, engine, joint))
+
 
 
 def _repair_tool_report(command: list[str] | None, data: dict, options: list[str], report_name: str, what: str, timeout_s: float) -> tuple[str, Any]:
@@ -5184,6 +5260,7 @@ def approve_a_part_plan(plan_id: uuid.UUID, actor: Actor, request: Request, resp
     engine, plan = _requesters_part_plan(request, actor, plan_id)
     if plan.state != "proposed":
         raise HTTPException(status_code=409, detail="This plan was approved already, or it is not a plan to approve. Ask again for a new one.")
+    _stage_names_plan(engine, None, plan)
     if approval.base != plan.base or part_planner.part_digest(approval.part_map, approval.setup) != plan.base:
         raise HTTPException(status_code=409, detail=STALE_PART)
     data = _map_and_setup(approval.part_map, approval.setup)
@@ -5259,6 +5336,95 @@ def report_part_plan_step(plan_id: uuid.UUID, n: int, report: PartStepReport, ac
     if edited is None:
         raise HTTPException(status_code=404, detail=f"No plan {plan_id} of yours")
     return _plan_output(request, engine, edited)
+
+
+# ----------------------------------------------------------------------------- a part's requests (ADR-0191 amendment 11)
+
+PART_REQUESTS = "/v1/part-requests"
+
+
+async def _read_part_request(request: Request) -> PartPlanRequest:
+    return await _read_with_a_map(request, PartPlanRequest, "A part's request with its part map and setup")
+
+
+async def _read_part_advance(request: Request) -> PartAdvanceIn:
+    return await _read_with_a_map(request, PartAdvanceIn, "A step of a part's request with its part map and setup")
+
+
+async def _read_part_stage_change(request: Request) -> PartStageChangeIn:
+    return await _read_with_a_map(request, PartStageChangeIn, "A change of a part's stage with its part map and setup")
+
+
+def _read_part(request: Request, part_map: dict[str, Any], setup: dict[str, Any]):
+    """The map and the setup read as the part's plan route reads them: checked on the map with no name in it, and the offer the
+    planner is shown; 422 in the check's or the planner's words. The checker, for the planner to use again, and the offer."""
+    checker = _part_checker(request)
+    try:
+        checker(part_planner.nameless(part_map), setup)
+        return checker, part_planner.read_offer(part_map, setup)
+    except (part_planner.CheckRefused, part_planner.PartPlanRefused) as exc:
+        raise HTTPException(status_code=422, detail=f"{str(exc).rstrip('.')}.") from exc
+
+
+def _plan_part_stage(request: Request, actor: str, engine, part_map: dict[str, Any], setup: dict[str, Any]) -> Callable[[str, list[ModelCall]], PlanOutput]:
+    """A stage's sentence planned on the map and the setup the page holds, as the part's own plan route plans one."""
+    def plan(sentence: str, calls: list[ModelCall]) -> PlanOutput:
+        checker, offer = _read_part(request, part_map, setup)
+        return _plan_and_keep(request, actor, engine, sentence, kind="part", project_id=None, base=part_planner.part_digest(part_map, setup),
+                              make=lambda assistant: part_planner.make_part_plan(assistant, sentence, offer, checker, calls), calls=calls,
+                              specialist=part_planner.SPECIALIST)
+
+    return plan
+
+
+@app.post(PART_REQUESTS, response_model=AgentRequestOutput)
+def work_a_part_request(actor: Actor, request: Request, response: Response,
+                        problem: Annotated[PartPlanRequest, Depends(_read_part_request)]) -> AgentRequestOutput:
+    """An engineer's sentence on a part read from a STEP file listed as stages (ADR-0191 amendment 11), as a repair's request is: a part
+    is no kept project, so its map and setup come with the sentence and with every later call, read with the part plan's size limit
+    (413) and checked first as the part's plan route checks them (422). Nothing of the map or the setup is shown to the model that
+    lists the stages, and the run record keeps their size and SHA-256 alone. The request is the asker's. Nothing is planned, changed or
+    run here."""
+    data = _map_and_setup(problem.part_map, problem.setup)
+    receipt = PartPlanReceipt(ask=problem.ask, bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+
+    def read() -> None:
+        _read_part(request, problem.part_map, problem.setup)
+
+    return _list_a_request(request, response, actor, "part", problem.ask, receipt, read, PART_REQUESTS)
+
+
+@app.get(PART_REQUESTS + "/{request_id}", response_model=AgentRequestOutput)
+def read_part_request(request_id: uuid.UUID, actor: Actor, request: Request) -> AgentRequestOutput:
+    """A part's request as it stands: its stages, each with its plan as the part's plan route answers it now."""
+    _orchestrator_on(request)
+    engine, kept = _requesters_repair_request(request, actor, request_id, "part")
+    return _request_output(request, engine, kept)
+
+
+@app.post(PART_REQUESTS + "/{request_id}/advance", response_model=AgentRequestOutput)
+def advance_a_part_request(request_id: uuid.UUID, actor: Actor, request: Request, response: Response,
+                           problem: Annotated[PartAdvanceIn, Depends(_read_part_advance)]) -> AgentRequestOutput:
+    """One step of a part's request, as a repair's (`advance_a_repair_request`), on the map and the setup the page holds now: a stage
+    not started is planned on them by the part's planner, as a part's plan, which the engineer approves and the page carries through
+    the part plan's own routes (its solve, design and repair are the page's jobs, reported there); a stage whose plan is open is read,
+    and ends as its plan ended. No stage of a part only reads today."""
+    _orchestrator_on(request)
+    engine, kept = _requesters_repair_request(request, actor, request_id, "part")
+    return _advance_request(request, response, actor, engine, kept, None, PART_REQUESTS + "/{request_id}/advance", {},
+                            _plan_part_stage(request, actor, engine, problem.part_map, problem.setup))
+
+
+@app.post(PART_REQUESTS + "/{request_id}/stages/{n}/change", response_model=AgentRequestOutput)
+def change_a_part_stage(request_id: uuid.UUID, n: int, actor: Actor, request: Request, response: Response,
+                        problem: Annotated[PartStageChangeIn, Depends(_read_part_stage_change)]) -> AgentRequestOutput:
+    """A part's stage that waits for approval planned again with the engineer's change (`change_a_stage`), on the map and the setup
+    the page holds now."""
+    _orchestrator_on(request)
+    engine, kept = _requesters_repair_request(request, actor, request_id, "part")
+    return _change_stage(request, response, actor, engine, kept, n, problem.change, PART_REQUESTS + "/{request_id}/stages/{n}/change",
+                         _plan_part_stage(request, actor, engine, problem.part_map, problem.setup))
+
 
 
 @app.get("/v1/workspace/assistant", response_model=AssistantInfo)

@@ -2091,6 +2091,23 @@ def _joint_held(joint: dict[str, Any]) -> None:
         raise ValueError(f"the joint is {size} bytes; a joint's table is far below {VALUES_LIMIT_BYTES}")
 
 
+class JointAdvanceIn(Contract):
+    """One step of a joint's request (ADR-0191 amendment 11): the table as the page holds it now."""
+
+    joint: dict[str, Any]
+
+    @model_validator(mode="after")
+    def stated(self) -> Self:
+        _joint_held(self.joint)
+        return self
+
+
+class JointStageChangeIn(JointAdvanceIn):
+    """What the engineer wants changed in a joint's stage that waits for approval, with the table as the page holds it now."""
+
+    change: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
+
+
 class JointApproveRequest(Contract):
     """A joint's plan approved: the table as the page holds it now, whose digest must be the plan's `base`, and that `base`."""
 
@@ -2151,6 +2168,19 @@ class PartPlanRequest(PlanRequest):
 
     part_map: dict[str, Any]
     setup: dict[str, Any]
+
+
+class PartAdvanceIn(Contract):
+    """One step of a part's request (ADR-0191 amendment 11): the map and the setup as the page holds them now."""
+
+    part_map: dict[str, Any]
+    setup: dict[str, Any]
+
+
+class PartStageChangeIn(PartAdvanceIn):
+    """A part's waiting stage planned again: what the engineer wants changed, in their words, with the map and the setup."""
+
+    change: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
 
 
 class PartPlanReceipt(Contract):
@@ -2861,7 +2891,7 @@ class AgentRequestOutput(Contract):
     how many calls to the model it has made of the most it may, and how many planned requests the person has left today."""
 
     id: str
-    kind: Literal["coupon", "plate", "wing", "repair"]
+    kind: Literal["coupon", "plate", "wing", "repair", "part", "joint"]
     project: str | None  # none for a repair's request: a repair is no kept project
     ask: str
     state: Literal["staged", "working", "waiting", "question", "refused", "unavailable", "capped", "done", "stopped"]

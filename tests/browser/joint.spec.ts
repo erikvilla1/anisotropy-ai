@@ -264,3 +264,72 @@ test("a question at a place is worked out there by hand on the joint the page ho
   expect(errors).toEqual([]);
 });
 
+test("a joint stated in words is worked as a stage on the table the page holds, approved once, answered, and closed on the joint the plan left (ADR-0191 amendment 11)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  // the request as the API answered it (tests/fixtures/orchestrator/joint-request.json, written by api/tests/test_orchestrator.py), its
+  // stage carrying the planner's own plan and approval of the same sentence
+  const contract = JSON.parse(readFileSync("tests/fixtures/orchestrator/joint-request.json", "utf-8"));
+  const proposed = planner("joint-plan-proposed"), approval = planner("joint-approve");
+  const example = JSON.parse(readFileSync("lib/joint-example.json", "utf-8"));
+  const at = (state: string, stage: string, plan: unknown) => ({ ...contract.planned, state, stages: [{ ...contract.planned.stages[0], state: stage, plan }] });
+  const sent = { requested: [] as unknown[], advanced: [] as { joint: unknown }[], planned: 0, approved: [] as unknown[], reported: [] as string[] };
+  await page.route(/\/v1\/.*/, (route: Route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const reply = (status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") return reply(200, { proposes: true, provider: "anthropic", model: "claude-stand-in", stages: true });
+    if (path === "/v1/joints/analyze") {
+      const body = request.postDataJSON() as { joint: { units?: string } };
+      return reply(200, { ...LOADED, joint: body.joint, report: body.joint.units === "US" ? approval.report : LOADED.report });
+    }
+    if (path === "/v1/workspace/joint-requests") { sent.requested.push(request.postDataJSON()); return reply(200, contract.staged); }
+    if (path === `/v1/workspace/joint-requests/${contract.staged.id}/advance`) {
+      sent.advanced.push(request.postDataJSON());
+      if (!sent.approved.length) return reply(200, at("waiting", "waiting", proposed));
+      const ended = sent.reported.includes("2 done");
+      const plan = { ...approval.plan, state: ended ? "done" : "running", steps: approval.plan.steps.map((s: { n: number }) => (s.n === 2 && ended ? { ...s, state: "done" } : s)) };
+      return reply(200, ended ? at("done", "done", plan) : at("waiting", "waiting", plan));
+    }
+    const plans = /^\/v1\/workspace\/joint-plans(?:\/([^/]+))?(\/approve|\/steps\/(\d+))?$/.exec(path);
+    if (plans) {
+      const [, planId, tail, n] = plans;
+      if (!planId) { sent.planned += 1; return reply(200, proposed); }
+      if (tail === "/approve") { sent.approved.push(request.postDataJSON()); return reply(200, approval); }
+      if (n) { sent.reported.push(`${n} ${(request.postDataJSON() as { state: string }).state}`); return reply(200, approval.plan); }
+      return reply(200, sent.approved.length ? approval.plan : proposed);
+    }
+    return reply(404, { detail: "not in this scenario" });
+  });
+  await page.goto("/workspace/joint");
+  await expect(page.getByTestId("joint-headline")).toBeVisible();
+  const chat = page.getByTestId("joint-chat");
+  const box = chat.getByLabel("Message the joint assistant");
+  await box.fill(contract.staged.ask);
+  await box.press("Enter");
+
+  // the sentence is listed as stages with the table the page holds, and its stage planned on it; no plan is asked beside it
+  const card = chat.getByTestId("stage-card");
+  await expect(card).toHaveAttribute("data-state", "waiting", { timeout: 15_000 });
+  expect(sent.requested).toEqual([{ ask: contract.staged.ask, joint: example }]);
+  expect(sent.advanced).toEqual([{ joint: example }]);
+  expect(sent.planned).toBe(0);
+  await expect(card.getByTestId("stage-heading")).toHaveText("One stage");
+  await expect(card.getByTestId("stage-agent")).toHaveText(["FEA"]);
+  const plan = card.getByTestId("plan-card");
+  await expect(plan).toHaveAttribute("data-in-stage", "true");
+  await expect(plan.getByTestId("plan-step-under")).toHaveText(["FEA", "FEA"]);
+  await expect(plan.getByTestId("plan-edit")).toHaveText("Change");
+
+  // approved once: the joint the server described becomes the page's, the page answers and reports, and the stage is closed with it
+  await plan.getByTestId("plan-approve").click();
+  await expect(card).toHaveAttribute("data-state", "done", { timeout: 20_000 });
+  expect(sent.approved).toEqual([{ joint: example, base: proposed.base }]);
+  expect(sent.reported).toEqual(["2 done"]);
+  expect(sent.advanced.at(-1)).toEqual({ joint: approval.joint });
+  await expect(page.getByTestId("joint-step")).toHaveCount(3);
+  await expect(card.getByTestId("stage-heading")).toHaveText("Done");
+  await expect(card.getByTestId("plan-answer-heading")).toContainText(/ksi, at the (?:start|end) of step \d/);
+  expect(bannedIn(await chat.innerText())).toEqual([]);
+  expect(errors).toEqual([]);
+});
