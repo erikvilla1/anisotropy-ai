@@ -109,8 +109,9 @@ const NOT_WORK = new Set(["filled_by", "date", "units"]);
 
 /** Whether a project holds work of the engineer's (ADR-0124): a row changed from where a blank one starts, a plate's support or load, a
  * tow's specimen, a laminate's material, layup, thickness or loads, or a wing changed from the example it starts as (ADR-0122). A switch
- * to another section asks first only when it does. */
-export function hasWork(project: Project): boolean {
+ * to another section asks first only when it does. `carried`: rows a part's plan put in before the engineer wrote anything (ADR-0172
+ * amendment 10), which are no work of the engineer's: a coupon holding only them is planned as a blank one (ADR-0172 amendment 11). */
+export function hasWork(project: Project, carried: Record<string, string> = {}): boolean {
   if (project.kind === "wing") return JSON.stringify(project.wing) !== JSON.stringify(EXAMPLE_WING);
   if (project.kind === "laminate") {
     const d = project.draft;
@@ -118,7 +119,9 @@ export function hasWork(project: Project): boolean {
   }
   if (project.plate.supports.length || project.plate.loads.length || project.specimens.length) return true;
   const blank = blankForm(project.form.units || undefined);
-  return Object.entries(project.form).some(([key, value]) => !NOT_WORK.has(key) && (value ?? "").trim() !== (blank[key] ?? "").trim());
+  const differs = (value: string | undefined, from: string | undefined) => (value ?? "").trim() !== (from ?? "").trim();
+  return Object.entries(project.form).some(([key, value]) => !NOT_WORK.has(key) && differs(value, blank[key])
+    && (!(key in carried) || differs(value, carried[key])));
 }
 
 export function reduce(project: CouponProject, action: ProjectAction, now: string = new Date().toISOString()): CouponProject {

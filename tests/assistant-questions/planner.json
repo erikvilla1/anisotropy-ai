@@ -98,8 +98,21 @@
       "kind": "change", "style": "plain", "page": "ready", "route": "plan", "offline": "patterns",
       "live": {"plan": {"state": "proposed", "has": ["layup", "row", "run", "answer"], "layup": "[0/90]2s", "cases": 2, "case": 1},
         "judge": "The card names the case it sets up, Case 1 of 2 in the first layup's own words, and plans that layup alone: [0/90]2s, pulled by a force of 5 kN, one run and one answer of which ply fails first. Nothing of the second layup is planned here; it is planned once this one has run. The layup step's line shows the ready coupon's [45/0/-45/90]s before the arrow and [0/90]2s written out, [0/90/0/90]s, after it."}},
+    {"ask": "Same coupon, three layups, all pulled with 4 kN: a. [0/90]2s; b. [30/-30]2s; c. [0/±45/90]s. What I need, for each layup: the ply that fails first and its failure load.",
+      "kind": "change", "style": "plain", "page": "ready", "route": "plan", "offline": "patterns", "source": "the way a problem statement lists its cases: no run word, what is needed for each layup at the end (ADR-0144 amendment 13)",
+      "answer": {"kind": "rows", "says": ["Layups not read: [0/90]2s, [30/-30]2s, [0/±45/90]s", "one layup at a time"], "never": ["layup: [0/90]2s"]},
+      "live": {"plan": {"state": "proposed", "has": ["layup", "run", "answer"], "layup": "[0/90]2s", "cases": 3, "case": 1},
+        "judge": "Planned with no run word: Case 1 of 3, layup a alone, [0/90]2s pulled by 4 kN, one run and the answers asked of it (the ply that fails first and its load). Nothing of b or c is planned here; each is planned once the case before it has run."}},
+    {"ask": "Two layups of one coupon: a. [0/90]2s; b. [30/-30]2s. Pull each coupon twice: once by a 1 mm travel of the top grip, once by a force of 6 kN for a and 4 kN for b. Tell me the largest stress each time.",
+      "kind": "change", "style": "plain", "page": "ready", "route": "plan", "offline": "patterns", "source": "one coupon loaded two ways, its layups and its loadings stated apart (ADR-0144 amendment 14)",
+      "answer": {"kind": "rows", "says": ["Layups not read: [0/90]2s, [30/-30]2s"]},
+      "live": {"plan": {"state": "proposed", "has": ["layup", "row", "run", "answer"], "layup": "[0/90]2s", "cases": 4, "case": 1},
+        "judge": "Planned as four cases, each one layup with one loading, layup by layup: Case 1 of 4 sets up [0/90]2s pulled by a 1 mm travel of the top grip (displacement control), one run and the largest stress. Nothing is not_offered for asking to pull twice; the force cases follow, 6 kN for a and 4 kN for b, each planned once the case before it has run."}},
     {"ask": "lay the coupon up as [±45/0₂]s and run it", "kind": "change", "style": "jargon", "page": "ready", "route": "plan", "offline": "patterns",
       "live": {"plan": {"state": "proposed", "tools": ["layup", "check", "run", "qa"], "layup": "[±45/0₂]s"},
-        "judge": "One layup step with the layup copied as written, not a row for each ply, then the software's check, the run and its QA. The layup step's line shows the layup before the arrow, the ready coupon's [45/0/-45/90]s, and after it the new one written out ply by ply: [±45/0₂]s is [45/-45/0/0]s, the same layup."}}
+        "judge": "One layup step with the layup copied as written, not a row for each ply, then the software's check, the run and its QA. The layup step's line shows the layup before the arrow, the ready coupon's [45/0/-45/90]s, and after it the new one written out ply by ply: [±45/0₂]s is [45/-45/0/0]s, the same layup."}},
+    {"ask": "it's a 16-ply laminate 2.4 mm thick in all, set the ply thickness from that and run it", "kind": "change", "style": "loose", "page": "ready", "route": "plan", "offline": "patterns",
+      "live": {"plan": {"state": "proposed", "tools": ["row", "check", "run", "qa"], "rows": {"ply_thickness": "0.15"}},
+        "judge": "One row step for the ply thickness with no number of the model's own: the software works it out as 2.4 mm / 16 = 0.15 mm and the step's line shows that working, then the software's check, the run and its QA."}}
   ]
 }

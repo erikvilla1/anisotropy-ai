@@ -43,7 +43,7 @@ from anisotropy_engine.laminate import ply_interfaces
 from anisotropy_engine.response import Loads, midplane_response, ply_surface_arrays, ply_surfaces
 
 from .cases import element_name
-from .mesh import KernelError
+from .mesh import KernelError, section_shear_spread
 from .model import Deck, all_boundaries, node_name, resolve_elements, resolve_nodes
 from .quality import QualityField, quality_summary
 from .free_edges import EdgeStates, edge_states, held_states, line_states, merged
@@ -779,6 +779,14 @@ def ply_extremes(stress_12: np.ndarray, mises: np.ndarray, elements: np.ndarray,
     return {"plies": plies, "overall": overall}
 
 
+def direction_spread(deck: Deck) -> float | None:
+    """The largest share, over the deck's sections, of how their plies' shear flexibility changes with direction that the shell's one
+    shear stiffness cannot hold (`mesh.section_shear_spread`, ADR-0053 amendment 8); None when no section's plies state G13 and G23."""
+    spreads = [spread for part in deck.parts.values() for k, section in enumerate(part.sections)
+               if (spread := section_shear_spread(section, deck.materials, f"{part.name}-{k}")) is not None]
+    return max(spreads) if spreads else None
+
+
 def isotropic_only(deck: Deck) -> bool:
     """Every section is one layer of an isotropic material (ADR-0075): a plastic, whose "ply" is the coupon itself, axis 1 along its length."""
     sections = [section for part in deck.parts.values() for section in part.sections]
@@ -1038,7 +1046,8 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
         summary["deflection"] = {"value": float(length(out_of_plane.max())), "thickness": float(length(thickness)), "ratio": ratio,
                                  "past_linear": ratio > FOLLOW_FROM}
         share = solution.shear_share()  # how thick the laminate is for a shell, from its own result (ADR-0053 amendment 5)
-        summary["shell_thickness"] = None if share is None else {"shear_share": share, "limit": THICK_FROM, "thick": share > THICK_FROM}
+        summary["shell_thickness"] = None if share is None else {"shear_share": share, "limit": THICK_FROM, "thick": share > THICK_FROM,
+                                                                 "direction_spread": direction_spread(deck)}
     summary["isotropic"] = isotropic_only(deck)
 
     def place_of(flat_index: int, array: np.ndarray) -> dict[str, Any]:
