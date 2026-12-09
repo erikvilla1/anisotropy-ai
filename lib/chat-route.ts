@@ -178,10 +178,15 @@ const general = (text: string, s: ChatState): boolean => s.api && !s.results && 
  * the page anything that opens as a question of them (ADR-0100), and anywhere a question (ADR-0121 amendment 2). */
 export const asksUnread = (text: string, results: boolean): boolean => (results && ASKING.test(text)) || isQuestion(text);
 
+/** Whether the setup's patterns read a change in a message: a row it names as the setup already holds it changes nothing ("the deflection
+ * at the centre of the plate" on a plate names the test as it is). */
+export const changesRows = (form: StudioForm, text: string): boolean =>
+  Object.entries(applyMessage(form, text).rows).some(([key, value]) => form[key] !== value);
+
 /** Whether a model reads a message as a question of the results before it reads it as rows of the setup (ADR-0100): with results on the
- * page, unless the message does not open as a question and the setup's patterns read something in it. */
+ * page, unless the message does not open as a question and the setup's patterns read a change in it. */
 export const modelAsksResults = (text: string, form: StudioForm, results: boolean): boolean =>
-  results && (ASKING.test(text) || applyMessage(form, text).understood.length === 0);
+  results && (ASKING.test(text) || !changesRows(form, text));
 
 /** A value with its unit as an engineer writes one: "300 mm", "2.5 kN", "70 GPa", "0.25 in", "45°". */
 const VALUE_WITH_UNIT = /\d(?:[\d,]*\d)?(?:\.\d+)?\s*(?:mm|cm|m|in(?:ch(?:es)?)?|ft|kN|N|lbf?|lbs|kips?|MPa|GPa|kPa|Pa|psi|ksi|Msi|°|deg(?:rees?)?)(?![A-Za-z])/g;
@@ -304,7 +309,7 @@ export function routeMessage(typed: string, s: ChatState): ChatRoute {
   // for the setup's lowest margin, as the card after a run shows it (ADR-0152); with no result yet the chat says to run it first. A change
   // the message names ("make it 30 mm wider") is the setup's readers' (a row it names as it already is, "the plate", changes nothing), and an
   // imported model or a past run has no setup to change
-  if (!s.readOnly && s.api && asksSuggestion(text) && !Object.entries(applyMessage(s.form, text).rows).some(([key, value]) => s.form[key] !== value)) {
+  if (!s.readOnly && s.api && asksSuggestion(text) && !changesRows(s.form, text)) {
     return { route: "suggest" };
   }
   // a value at a place named in words, a hole's above all ("the stress concentration factor", "the hoop stress at 45 degrees", "the stress

@@ -68,6 +68,18 @@ def number(value: float) -> str:
     return f"{mantissa.rstrip('0').rstrip('.')}e{int(exponent):+03d}"
 
 
+# On a thick laminate, the share of its plies' shear flexibility that one shear stiffness cannot follow is said from 1 % of its mean
+# (`mesh.shear_direction_spread`, ADR-0053 amendment 8): one material and a unidirectional stack have none.
+SPREAD_FROM = 0.01
+
+
+def spread_sentence(percent: float) -> str:
+    """The limit of the shell's one shear stiffness on a thick laminate, in the words the explanation, the check and the report say."""
+    return (f"The shell carries the shear through the thickness in one stiffness, taken in the laminate's own axes; this laminate's plies "
+            f"change their shear flexibility with direction by up to {number(percent)} % more than one stiffness can follow, so the shear's "
+            "part of the answer is uncertain by about that much.")
+
+
 def printed(value: float) -> float:
     """A measured value as the sheet keeps it: DIGITS significant figures, the same digits `number` prints (ADR-0052 amendment 1).
     Zero and a value that is not finite pass through."""
@@ -175,6 +187,9 @@ def fact_sheet(summary: dict[str, Any], coupon: dict[str, Any], units: str, labe
         share = float(thickness["shear_share"])
         facts.update({"shear_share_times": printed(share)} if share >= 1.0 else {"shear_share_percent": printed(100.0 * share)},
                      shear_share_limit_percent=printed(100.0 * float(thickness["limit"])))
+        spread = thickness.get("direction_spread")
+        if spread is not None and float(spread) >= SPREAD_FROM:  # what one shear stiffness cannot follow (ADR-0053 amendment 8)
+            facts["shear_spread_percent"] = printed(100.0 * float(spread))
     followed = summary.get("followed")
     if followed:  # the shape followed as the load rose (ADR-0142): what a linear solve of the same plate gives, and how far the two are apart
         linear = abs(float(followed["linear"]["largest"]))
@@ -285,6 +300,8 @@ def result_sentences(facts: dict[str, Any]) -> list[str]:
                        f"energy as its bending, above {number(facts['shear_share_limit_percent'])} %. A shell keeps each ply's in-plane stress "
                        "straight through its thickness, so on a laminate this thick its stresses can be off by several percent; a model with "
                        "each ply as a solid is the check.")
+        if "shear_spread_percent" in facts:
+            context.append(spread_sentence(facts["shear_spread_percent"]))
     if facts.get("followed"):
         context = followed_sentences(facts) + context
     if facts["isotropic"]:
