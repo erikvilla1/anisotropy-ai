@@ -1181,17 +1181,25 @@ export type PlateOffer = {
 export type ProposalRequest = {
   product: "coupon" | "laminate"; message: string; rows: OfferedRow[];
   conditions: { id: string; title: string; detail: string }[]; form: Record<string, string>; plate?: PlateOffer;
+  /** the chat's own question this message answers, as the page showed it (ADR-0088 amendment 9): what a bare value is for */
+  asked?: string;
 };
 /** A support and a load the engineer's words or click hold (ADR-0101), as the plate's lists take them. */
 export type SupportProposal = { region: string; dofs: number[]; quote: string };
 export type LoadProposal = {
   region: string; kind: "force" | "pressure"; dof: number | null; value: string; unit: string; written_value: string; written_unit: string | null;
   sense: "tension" | "compression" | "as_signed" | null; quote: string;
+  /** a pressure spread as a double half-sine, the value at the area's middle (ADR-0101 amendment 6); absent for a uniform one */
+  distribution?: "sine";
 };
 /** A value the engineer wrote, for an offered row: as the row takes it, as written, and the words it came from. */
 export type Proposal = { key: string; label: string; value: string; unit: string | null; written_value: string; written_unit: string | null; quote: string;
   /** A force written per unit of width, kept as the total: the width it was multiplied by, with its unit (ADR-0088 amendment 8). */
-  across?: string | null };
+  across?: string | null;
+  /** A laminate's total thickness split over its plies: the count of plies (ADR-0088 amendment 9). */
+  over_plies?: number | null;
+  /** Ply angles written counted from x, turned into the page's count from y, along the length (ADR-0088 amendment 9). */
+  from_axis?: "x" | null };
 /** Words of the message the model proposed nothing for, and why, by name (ADR-0088 amendment 1); the page writes the sentence. */
 export const UNREAD_REASONS = ["not_offered", "no_value", "refers_back"] as const;
 /** The reason a reader gives when the person's calls to the model today reached the day's cap (ADR-0139), as the API writes it
@@ -1216,7 +1224,9 @@ export function readProposalAnswer(payload: unknown): ProposalAnswer {
     || !Array.isArray(payload.proposals) || !Array.isArray(payload.conditions) || !Array.isArray(payload.dropped)) throw bad();
   for (const p of payload.proposals) {
     if (!isObject(p) || !isText(p.key) || !isText(p.label) || !isText(p.value) || !isTextOrNull(p.unit) || !isText(p.written_value) || !isTextOrNull(p.written_unit)
-      || !isText(p.quote) || !(p.across === undefined || isTextOrNull(p.across))) throw bad();
+      || !isText(p.quote) || !(p.across === undefined || isTextOrNull(p.across))
+      || !(p.over_plies === undefined || p.over_plies === null || (typeof p.over_plies === "number" && Number.isInteger(p.over_plies) && p.over_plies > 0))
+      || !(p.from_axis === undefined || p.from_axis === null || p.from_axis === "x")) throw bad();
   }
   for (const c of payload.conditions) if (!isObject(c) || !isText(c.id) || !isText(c.title) || !isText(c.quote)) throw bad();
   for (const d of payload.dropped) if (!isObject(d) || !isText(d.key) || !isText(d.reason)) throw bad();
@@ -1234,6 +1244,8 @@ export function readProposalAnswer(payload: unknown): ProposalAnswer {
       || !Number.isFinite(Number(l.value)) || l.value.trim() === "") throw bad();
     if (l.kind === "force" ? !(whole(l.dof) && l.dof >= 1 && l.dof <= 3) : l.kind !== "pressure" || l.dof !== null) throw bad();
     if (l.sense !== null && !["tension", "compression", "as_signed"].includes(l.sense as string)) throw bad();
+    if (l.distribution != null && !(l.distribution === "sine" && l.kind === "pressure")) throw bad();
+    if (l.distribution == null) delete l.distribution; // an API that writes null for a uniform pressure: the page's lists leave it out
   }
   return { ...payload, unread, supports, loads } as unknown as ProposalAnswer;
 }
