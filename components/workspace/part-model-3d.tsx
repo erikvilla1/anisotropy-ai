@@ -8,13 +8,15 @@ import type { PartDrawing } from "@/lib/studio-api";
 import { FitCamera } from "@/components/studio/fit-camera";
 import { WebGLMissing, webglAvailable } from "@/components/studio/webgl-missing";
 import { useCanvasSlots } from "./canvas-slots";
-import { Drawn, niceStep } from "./model-3d-parts";
+import { Drawn, niceStep, PinSync } from "./model-3d-parts";
 
 const EDGE = "#3a3e46"; // every edge, a quiet line round each wall
 const TOUCHED = "#93c5fd"; // what the plan approved touches: the wing's picked blue
 const POINTED = "#ffffff";
 const RING = "#f4f4f5"; // a repair's site (ADR-0172 amendment 3): drawn over the walls, so a site on a hidden side still shows
 const RING_SEGMENTS = 96;
+const SPOT = "#f5a524"; // where it fails first (ADR-0172 amendment 8): the wing's amber of its lowest margin
+const PEAK = "#7cb7ff"; // where the largest fibre stress is (ADR-0172 amendment 9), apart from where it fails first
 
 type Pointer = { x: number; y: number };
 
@@ -85,18 +87,25 @@ export function ringPoints(drawing: PartDrawing, ring: PartRing): [number, numbe
 
 /** Any part in 3D (ADR-0172): the walls' side A as the reader drew them beside the map (ADR-0167 amendment 3), each in the colour the
  * page gives it (its role's quiet tone, or once solved its strength used), its edges as quiet lines, and what an approved plan touched
- * lit: its walls tinted and its edges drawn wide. A repair's site is ringed, as wide as the repair (amendment 3). Point at a wall to
- * name it; click it to keep it named. Drag to turn, scroll to zoom. */
-export function PartModel3D({ drawing, colours, touched, pointed, picked, ring = null, onPoint, onPick }: {
+ * lit: its walls tinted and its edges drawn wide. A repair's site is ringed, as wide as the repair (amendment 3). Once solved, where it
+ * fails first is marked, its words beside the mark (amendment 7). Point at a wall to name it; click it to keep it named. Drag to turn,
+ * scroll to zoom. */
+export function PartModel3D({ drawing, colours, touched, pointed, picked, ring = null, spot = null, peak = null, onPoint, onPick }: {
   drawing: PartDrawing;
   colours: Map<string, readonly [number, number, number]>;
   touched: { walls: Set<string>; edges: Set<string> } | null;
   pointed: string | null; picked: string | null;
   ring?: PartRing | null;
+  /** where it fails first, once solved: the point in the part's millimetres and its words */
+  spot?: { at: [number, number, number]; words: string } | null;
+  /** where the largest fibre stress is, once solved with it: its point and words (ADR-0172 amendment 9) */
+  peak?: { at: [number, number, number]; words: string } | null;
   onPoint: (id: string | null, pointer: Pointer | null) => void;
   onPick: (id: string | null, pointer: Pointer | null) => void;
 }) {
   const frame = useRef<HTMLDivElement>(null);
+  const spotLabel = useRef<HTMLDivElement>(null);
+  const peakLabel = useRef<HTMLDivElement>(null);
   const [webgl, setWebgl] = useState<boolean | null>(null);
   useEffect(() => { setWebgl(webglAvailable()); }, []);
   useEffect(() => () => { document.body.style.cursor = ""; }, []);
@@ -123,7 +132,7 @@ export function PartModel3D({ drawing, colours, touched, pointed, picked, ring =
     <div ref={frame} className="studio-canvas part-model" data-testid="part-model" data-drawn="false" data-walls={drawing.walls.filter((w) => w.triangles.length).length}
       data-picked={picked ?? ""} data-pointed={pointed ?? ""} data-touched={touched ? [...touched.walls].sort().join(" ") : ""}
       data-colours={[...colours].map(([id, rgb]) => `${id} ${rgb.join(",")}`).join("; ")}
-      data-ring={ring && circle ? `${ring.wall} ${ring.at.join(",")} ${ring.diameter}` : ""}>
+      data-ring={ring && circle ? `${ring.wall} ${ring.at.join(",")} ${ring.diameter}` : ""} data-spot={spot ? spot.at.join(",") : ""} data-peak={peak ? peak.at.join(",") : ""}>
       <Canvas frameloop="demand" dpr={[1, 2]} gl={{ toneMapping: THREE.ACESFilmicToneMapping }}
         camera={{ position: [centre[0] + size, centre[1] - size, centre[2] + size], up: [0, 0, 1], fov: 32, near: size / 1000, far: size * 40 }}
         onPointerMissed={() => onPick(null, null)}>
@@ -142,10 +151,25 @@ export function PartModel3D({ drawing, colours, touched, pointed, picked, ring =
           ? <Line key={`${e.wall}:${e.edge}`} points={pointsOf(e.points)} color={TOUCHED} lineWidth={3} raycast={() => null} />
           : <EdgeLine key={`${e.wall}:${e.edge}`} points={e.points} />))}
         {circle ? <Line points={circle} color={RING} lineWidth={2.5} depthTest={false} renderOrder={10} transparent raycast={() => null} /> : null}
+        {spot ? (
+          <mesh position={spot.at} raycast={() => null} renderOrder={11}>
+            <sphereGeometry args={[0.012 * size, 16, 12]} /><meshBasicMaterial color={SPOT} depthTest={false} transparent />
+          </mesh>
+        ) : null}
+        <PinSync at={spot?.at ?? null} label={spotLabel} />
+        {peak ? (
+          <mesh position={peak.at} raycast={() => null} renderOrder={11}>
+            <sphereGeometry args={[0.01 * size, 16, 12]} /><meshBasicMaterial color={PEAK} depthTest={false} transparent />
+          </mesh>
+        ) : null}
+        <PinSync at={peak?.at ?? null} label={peakLabel} />
         <OrbitControls makeDefault target={centre} enableDamping={false} />
         <FitCamera at={`${drawing.walls.length}|${size}`} view="home" min={min} max={max} free={canvas?.free ?? null} />
         <Drawn frame={frame} />
       </Canvas>
+      {/* where it fails first, in words beside its mark: a page element moved with the view at every frame drawn */}
+      {spot ? <div ref={spotLabel} className="wing-spot part-spot" aria-hidden="true"><span data-testid="part-spot">{spot.words}</span></div> : null}
+      {peak ? <div ref={peakLabel} className="wing-spot part-spot part-peak" aria-hidden="true"><span data-testid="part-peak">{peak.words}</span></div> : null}
     </div>
   );
 }

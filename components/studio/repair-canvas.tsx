@@ -21,6 +21,9 @@ const DRAG_COLOR = "#f2f2f2"; // the size a dot is dragged to (ADR-0155 amendmen
 type P = [number, number, number];
 /** One ply of the patch or the cover in the drawing: a disc (or, for a strip, a band across the panel) from `z0` to `z1`. */
 type Layer = { radius: number; z0: number; z1: number; cover: boolean };
+/** A layer drawn as a band across the panel: a strip patch's plies, and every part of a flush strip, cover plies too (ADR-0131
+ * amendment 4). */
+const isBand = (s: RepairSketch, l: Layer): boolean => s.strip && (!l.cover || s.kind === "flush");
 
 /** The repair's parts in the drawing's frame: x along the load, y across the panel, z up from the laminate's bottom face, the panel's
  * middle at x = y = 0. The heights are the thickness drawn `scale` times over, shared out among the plies: a drawing only. */
@@ -71,7 +74,7 @@ function RepairGhost({ ghost, scale }: { ghost: RepairSketch; scale: number }) {
   return (
     <group name="repair-ghost">
       <Line points={[[-L, -W, top], [L, -W, top], [L, W, top], [-L, W, top], [-L, -W, top]]} {...dash} />
-      {layers.map((l, i) => (ghost.strip && !l.cover
+      {layers.map((l, i) => (isBand(ghost, l)
         ? <Line key={i} points={[[-l.radius, -W, z], [-l.radius, W, z], [l.radius, W, z], [l.radius, -W, z], [-l.radius, -W, z]]} {...dash} />
         : <Line key={i} points={circle(l.radius, z)} {...dash} />))}
     </group>
@@ -86,7 +89,7 @@ function RepairDragged({ sketch, drag, z }: { sketch: RepairSketch; drag: Handle
   const L = (drag.key === "panel_length" ? drag.value : sketch.length) / 2, W = (drag.key === "panel_width" ? drag.value : sketch.width) / 2;
   if (drag.key === "panel_length" || drag.key === "panel_width") return <Line name="repair-dragged" points={[[-L, -W, z], [L, -W, z], [L, W, z], [-L, W, z], [-L, -W, z]]} {...line} />;
   const radius = drag.key === "damage" ? drag.value / 2 : Math.abs(drag.at[drag.axis]);
-  if (sketch.strip && drag.key !== "damage") return <Line name="repair-dragged" points={[[-radius, -W, z], [-radius, W, z], [radius, W, z], [radius, -W, z], [-radius, -W, z]]} {...line} />;
+  if (sketch.strip && (drag.key !== "damage" || sketch.kind === "flush")) return <Line name="repair-dragged" points={[[-radius, -W, z], [-radius, W, z], [radius, W, z], [radius, -W, z], [-radius, -W, z]]} {...line} />;
   return <Line name="repair-dragged" points={circle(radius, z)} {...line} />;
 }
 
@@ -122,11 +125,11 @@ export function RepairCanvas({ sketch, ghost = null, handles = null, drag = null
             <meshPhysicalMaterial {...PRESENTATION_MATERIAL} color="#c3cad3" transparent opacity={0.25} depthWrite={false} side={THREE.DoubleSide} />
             <Edges color={EDGE_COLOR} threshold={25} />
           </mesh>
-          {layers.map((l, i) => (sketch.strip && !l.cover ? (
-            <mesh key={i} position={[0, 0, (l.z0 + l.z1) / 2]} name={`patch-step-${i + 1}`}>
+          {layers.map((l, i) => (isBand(sketch, l) ? (
+            <mesh key={i} position={[0, 0, (l.z0 + l.z1) / 2]} name={l.cover ? "cover" : `patch-step-${i + 1}`}>
               <boxGeometry args={[2 * l.radius, sketch.width, l.z1 - l.z0]} />
-              <meshStandardMaterial color={PATCH_COLOR} roughness={0.7} />
-              <Edges color="#6f6345" threshold={25} />
+              <meshStandardMaterial color={l.cover ? COVER_COLOR : PATCH_COLOR} roughness={0.7} transparent={l.cover} opacity={l.cover ? 0.6 : 1} />
+              <Edges color={l.cover ? "#5d7486" : "#6f6345"} threshold={25} />
             </mesh>
           ) : (
             <mesh key={i} position={[0, 0, (l.z0 + l.z1) / 2]} rotation={[Math.PI / 2, 0, 0]} name={l.cover ? "cover" : `patch-step-${i + 1}`}>

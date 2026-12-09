@@ -83,7 +83,7 @@ def followed(call, kind: str, job_id: str, most: int = 10) -> list[dict]:
 
 def test_each_tool_of_the_list_is_registered_with_its_words_and_its_input_exactly_and_listing_asks_the_api_nothing(fake):
     tools = {tool.name: tool for tool in tools_of(build(Api("http://127.0.0.1:8000", transport=httpx.MockTransport(fake))))}
-    assert list(ENTRIES) == ["read_part", "check_part_setup", "solve_part", "design_part_layup", "repair_part_wall", "part_job",
+    assert list(ENTRIES) == ["read_part", "check_part_setup", "read_part_model", "solve_part", "study_part_mesh", "design_part_layup", "repair_part_wall", "part_job",
                              "search_part_references"]
     for name, entry in ENTRIES.items():
         tool = tools[name]
@@ -110,7 +110,7 @@ def test_a_tool_added_to_the_list_is_a_tool_of_the_server_with_no_code_and_a_lis
     path = tmp_path / "list.json"
     path.write_text(json.dumps(grown), encoding="utf-8")
     names = [tool.name for tool in tools_of(build(Api("http://127.0.0.1:8000", transport=httpx.MockTransport(fake)), tools_path=path))]
-    assert names[:8] == [*ENTRIES, "part_job_again"]
+    assert names[:len(ENTRIES) + 1] == [*ENTRIES, "part_job_again"]
     grown["tools"][-1]["input"]["properties"]["job_id"]["format"] = "uuid"
     path.write_text(json.dumps(grown), encoding="utf-8")
     with pytest.raises(ValueError, match="format"):
@@ -173,6 +173,18 @@ def test_a_part_not_held_is_refused_with_the_ids_held_and_the_oldest_of_five_goe
 
 
 # --------------------------------------------------------------------------------------------------------- checking, running, following
+
+def test_a_parts_whole_model_is_read_with_its_held_map_and_the_reading_passed_on_as_the_api_answered_it(call, fake, tmp_path):
+    """read_part_model (ADR-0186) is generated from the list with no code of its own: the held map and the setup go to the route, and
+    the reading comes back as the API answered it."""
+    panel = parts()["skin-panel-surface"]
+    read, = call(("read_part", {"step_path": step(tmp_path)}))
+    reading, = call(("read_part_model", {"part_id": read["part_id"], "setup": panel["setup"]}))
+    sent = {route: body for _, route, body, _ in fake.calls}
+    assert sent["/v1/part-readings"] == {"part_map": panel["read"]["map"], "setup": panel["setup"]}
+    assert reading["state"] == "read" and reading["reading"]["says"].startswith("The part is a flat panel")
+    assert not MACHINERY.search(json.dumps(reading))
+
 
 def test_a_panel_is_checked_solved_and_followed_to_its_result_with_no_program_named(call, fake, tmp_path):
     panel = parts()["skin-panel-surface"]
@@ -388,3 +400,33 @@ def test_a_file_entry_that_names_no_suffixes_or_no_size_reads_nothing(tmp_path):
         with pytest.raises(ToolError, match="names no file type or no largest size"):
             part_tools.step_file(str(kept), how)
     assert part_tools.step_file(str(kept), {"suffixes": [".step"], "most_bytes": 100}) == b"ISO-10303-21;"
+
+
+def test_a_done_solve_whose_result_has_a_standing_is_told_to_open_with_it_and_one_without_is_told_nothing_new():
+    """The part-result's standing (ADR-0186 amendment 1) reads the answer's own checks: the client's model opens with it, and says first
+    what is not to be trusted. A result with no standing (a design's or a repair's, or one written before it) keeps its note as it was."""
+    standing = {"schema": "anisotropy.part-standing.v1", "trusted": False, "governing": {"wall": "W1", "ratio": 2.4},
+                "checks": [{"name": "singular point", "verdict": "warn", "says": "W1's lowest strength ratio lies at the point force L1",
+                            "walls": ["W1"]}],
+                "opening": "Lowest strength ratio 2.4 on W1, ply 3. Not to be trusted yet: W1's lowest strength ratio lies at the point force L1."}
+    found = {"job_id": "j", "state": "done", "result": {"schema": "anisotropy.part-result.v1", "walls": [], "standing": standing}}
+    told = part_tools.job_answer(found, "part_job")
+    assert told["result"]["standing"] == standing
+    assert "your first sentences are its opening, word for word" in told["note"] and "not to be trusted yet" in told["note"]
+    bare = part_tools.job_answer({**found, "result": {"schema": "anisotropy.part-result.v1", "walls": []}}, "part_job")
+    assert "standing" not in bare["note"] and bare["note"] == told["note"].split(" The result's standing")[0]
+
+
+def test_a_reading_or_a_standing_that_carries_skills_tells_the_model_to_follow_them_and_one_without_is_passed_on_as_it_came():
+    """ADR-0186 amendment 2: the API adds the FEA agent's skills for the situations a reading or a standing names."""
+    skill = {"name": "enough-support", "when": "the supports leave the part free to move", "says": "... Say: \"As set up ...\""}
+    reading = {"state": "read", "reading": {"schema": "anisotropy.part-reading.v1", "situations": ["free-to-move"], "skills": [skill]}}
+    told = part_tools.reading_answer(reading)
+    assert told["reading"]["skills"] == [skill] and "follow each" in told["note"]
+    calm = {"state": "read", "reading": {"schema": "anisotropy.part-reading.v1", "situations": [], "skills": []}}
+    assert part_tools.reading_answer(calm) == part_tools.plain(calm)
+    standing = {"schema": "anisotropy.part-standing.v1", "trusted": False, "opening": "...", "checks": [], "skills": [skill]}
+    found = {"job_id": "j", "state": "done", "result": {"schema": "anisotropy.part-result.v1", "walls": [], "standing": standing}}
+    assert part_tools.job_answer(found, "part_job")["note"].endswith(part_tools.SKILLS_NOTE)
+    found["result"]["standing"]["skills"] = []
+    assert part_tools.SKILLS_NOTE not in part_tools.job_answer(found, "part_job")["note"]

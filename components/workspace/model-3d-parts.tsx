@@ -15,6 +15,7 @@ export function PinSync({ at, label }: { at: readonly [number, number, number] |
     if (!el || !at) return;
     v.set(at[0], at[1], at[2]).project(camera);
     el.style.transform = `translate(${((v.x + 1) / 2) * size.width}px, ${((1 - v.y) / 2) * size.height}px)`;
+    el.dataset.side = v.x > 0 ? "left" : "right"; // which side of its mark a label may take and stay in view (the part's spot reads it)
     el.style.visibility = v.z > 1 ? "hidden" : "visible";
   });
   return null;

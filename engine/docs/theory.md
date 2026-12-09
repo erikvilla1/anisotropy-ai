@@ -1167,7 +1167,7 @@ The rectangles are computed by `regions`. What lies at one point is computed by 
 
 <!-- code: regions, region_at, check_regions -->
 
-The repair is round, so in the panel a part of the repair is its rectangle swept about the middle, of volume $`\pi (r_1^2 - r_0^2)(z_1 - z_0)`$, and a laminate ply is the panel's slab less the disc its step cuts. The area of each kind of part in the half slice, its volume in the panel and the lengths of the bondline are computed by `areas`, `volumes` and `bond_lengths`. With $`a`$ the half length of the panel and $`t_c`$ the thickness of the cover plies, the areas are
+A round repair's part in the panel is its rectangle swept about the middle, of volume $`\pi (r_1^2 - r_0^2)(z_1 - z_0)`$, and a laminate ply is the panel's slab less the disc its step cuts. A flush repair may instead be a strip (ADR-0131 amendment 4): the slice through its middle is the same rectangles, and in the panel every one is a band across the whole width $`W`$ with its middle cut out straight across it, of volume $`2 (r_1 - r_0) W (z_1 - z_0)`$; a laminate ply a step cuts is two slabs, one each side of the cut, and the panel need only be longer than the strip. The area of each kind of part in the half slice, its volume in the panel and the lengths of the bondline are computed by `areas`, `volumes` and `bond_lengths`. With $`a`$ the half length of the panel and $`t_c`$ the thickness of the cover plies, the areas are
 
 ```math
 A_{\text{laminate}} = a\,h - \sum_j R_j\,g, \qquad A_{\text{patch}} = \sum_j (R_j - \eta)\,g, \qquad A_{\text{cover}} = (R_1 + c)\,t_c

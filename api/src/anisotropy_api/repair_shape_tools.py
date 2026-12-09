@@ -6,7 +6,7 @@ holds a geometry or a rule of its own.
 
 - `repair_shape_map`: what the shape is made of, for a reader with no page (the AI among them): each size with its key, its label, the
   words it is asked by, its unit and its value as written; the counts (steps, plies in each step) with the changes that change them; the
-  features the kind may have (cover plies on a flush repair, a strip patch on one bonded on top); the plies, which FEA fills; what the
+  features the kind may have (cover plies on a flush repair, a strip on either kind); the plies, which FEA fills; what the
   sizes work out to by the engine (the patch's width, the cut's depth, the plies cut and left, each step's radius); the zones; what the
   description cannot state; and what the engine says of the shape (`judged`).
 - `change_repair_shape`: typed shape changes made in order on a copy, every one or none. A size is set, scaled or added to; steps are
@@ -71,21 +71,25 @@ COUNTS: dict[str, dict[str, Any]] = {
                        "names": ("plies in each step", "plies per step", "plies in a step"), "changed_by": ["regroup"]},
 }
 FEATURES = {
-    "cover": {"kind": "flush", "title": "Cover plies", "sizes": ["cover_overlap"], "needs": ["cover_overlap", "angles"],
+    "cover": {"kinds": ("flush",), "title": "Cover plies", "sizes": ["cover_overlap"], "needs": ["cover_overlap", "angles"],
               "detail": "plies laid over the filled cut and a ring of the laminate around it; turned on with their angles, lowest first, and "
                         "how far they reach past the widest cut"},
-    "strip": {"kind": "external", "title": "Strip patch", "sizes": [], "needs": [],
-              "detail": "the patch is a band across the panel's whole width, stepped along the load only; turned off, it is round"},
+    "strip": {"kinds": REPAIR_KINDS, "title": "Strip patch", "sizes": [], "needs": [],
+              "detail": "the patch is a band across the panel's whole width, stepped along the load only; turned off, it is round",
+              # a flush strip (ADR-0131 amendment 4): every cut runs straight across the panel's width
+              "details": {"flush": "the cut and its patch run straight across the panel's whole width, stepped along the load only; "
+                                   "turned off, the repair is round"}},
 }
 NOT_A_FEATURE = {
     ("cover", "external"): "A patch bonded on top has no cover plies: its longest plies are its first step",
-    ("strip", "flush"): "A flush repair is round: a strip patch belongs to a patch bonded on top",
 }
 KIND_TITLES = {"flush": "Flush, in a stepped cut", "external": "Bonded on top, over a hole"}  # lib/repair.ts, REPAIR_KINDS
 # What the description cannot state yet (engine/src/anisotropy_engine/repair/description.py), so a reader can say so in one line.
 CANNOT = [
     "a scarf, a taper with no ledges",
-    "a flush repair that is not round, or a flush patch whose plies are thicker or thinner than the laminate's",
+    "a flush repair that is neither round nor a strip cut straight across the panel, or a flush patch whose plies are thicker or "
+    "thinner than the laminate's",
+    "a round repair wider than its panel",
     "a curved laminate",
     "a backing under a cut that goes through every ply",
     "an external patch laid shortest ply first, or a patch on both faces",
@@ -283,10 +287,11 @@ def _counts(data: dict[str, Any], kind: str) -> list[dict[str, Any]]:
 def _features(data: dict[str, Any], kind: str) -> list[dict[str, Any]]:
     out = []
     for fid, spec in FEATURES.items():
-        if spec["kind"] != kind:
+        if kind not in spec["kinds"]:
             continue
         on = isinstance(data.get("cover"), dict) if fid == "cover" else _table(data, "patch").get("shape") == "strip"
-        out.append({"id": fid, "title": spec["title"], "on": on, "sizes": spec["sizes"], "needs": spec["needs"], "detail": spec["detail"]})
+        out.append({"id": fid, "title": spec["title"], "on": on, "sizes": spec["sizes"], "needs": spec["needs"],
+                    "detail": spec.get("details", {}).get(kind, spec["detail"])})
     return out
 
 
@@ -328,7 +333,8 @@ def _worked_out(report: dict[str, Any], kind: str, strip: bool) -> list[dict[str
     else:
         rows = [("thickness", "Laminate thickness", unit), ("depth", "Depth of the cut", unit), ("plies_removed", "Laminate plies cut", None),
                 ("plies_left", "Laminate plies left under the patch", None), ("through", "Cut through every ply", None),
-                ("patch_diameter", "Widest cut, across", unit), ("repair_diameter", "Repair, across (to the cover plies' edge)", unit)]
+                ("patch_diameter", "Widest cut, along the load" if strip else "Widest cut, across", unit),
+                ("repair_diameter", "Repair, along the load (to the cover plies' edge)" if strip else "Repair, across (to the cover plies' edge)", unit)]
     return [{"key": key, "label": label, "value": _tidy(sizes[key]) if isinstance(sizes[key], float) else sizes[key], "unit": u} for key, label, u in rows]
 
 
@@ -522,7 +528,7 @@ def _angles(given: Any) -> list[float | int]:
 
 def _change_feature(data: dict[str, Any], change: dict[str, Any], kind: str) -> tuple[dict[str, Any], str]:
     fid, on = change.get("feature"), change.get("on")
-    offered = [f for f, spec in FEATURES.items() if spec["kind"] == kind]
+    offered = [f for f, spec in FEATURES.items() if kind in spec["kinds"]]
     if (fid, kind) in NOT_A_FEATURE:
         raise RepairError(NOT_A_FEATURE[(fid, kind)])
     if fid not in offered:
@@ -531,13 +537,24 @@ def _change_feature(data: dict[str, Any], change: dict[str, Any], kind: str) -> 
         raise RepairError("a feature is turned on (true) or off (false)")
     after = copy.deepcopy(data)
     if fid == "strip":
-        if not isinstance(after.get("patch"), dict):
+        if kind == "external" and not isinstance(after.get("patch"), dict):
             raise RepairError("An external repair needs [patch]: its layup, overlap and shape")
-        strip = after["patch"].get("shape") == "strip"
+        if kind == "flush" and "patch" in after and not isinstance(after["patch"], dict):
+            raise RepairError("[patch] of a flush repair is a table: the patch's material, its angles, its shape")
+        strip = _table(after, "patch").get("shape") == "strip"
         if on == strip:
-            raise RepairError(f"the patch is already {'a strip' if on else 'round'}")
-        after["patch"]["shape"] = "strip" if on else "round"
-        return after, "Patch outline: round → strip across the panel's width" if on else "Patch outline: strip → round"
+            raise RepairError(f"the {'patch' if kind == 'external' else 'repair'} is already {'a strip' if on else 'round'}")
+        if kind == "external":
+            after["patch"]["shape"] = "strip" if on else "round"
+            return after, "Patch outline: round → strip across the panel's width" if on else "Patch outline: strip → round"
+        # a flush repair is round unless its [patch] says strip (ADR-0131 amendment 4); a [patch] left empty is left out
+        if on:
+            after.setdefault("patch", {})["shape"] = "strip"
+        else:
+            del after["patch"]["shape"]
+            if not after["patch"]:
+                del after["patch"]
+        return after, "Outline: round → strip cut straight across the panel's width" if on else "Outline: strip → round"
     has = isinstance(data.get("cover"), dict)
     if on == has:
         raise RepairError(f"the cover plies are already {'there: change their overlap instead' if on else 'off'}")
@@ -584,7 +601,7 @@ def change_repair_shape(data: Any, changes: list[dict[str, Any]]) -> RepairShape
     - add: `size`, `value` (and `unit`): a signed amount added to the size ("5 mm bigger" is 5 mm).
     - add_steps, remove_steps, set_steps (`count`, and `angles` for a new step where the patch's plies are listed), regroup (`count` plies
       in each step) and regroup_steps (the same plies in `count` steps): the engine's changes of steps (ADR-0136).
-    - feature: `feature` (cover on a flush repair, strip on one bonded on top) and `on`; the cover plies are turned on with their `angles`,
+    - feature: `feature` (cover on a flush repair, strip on either kind) and `on`; the cover plies are turned on with their `angles`,
       lowest first, and `sizes` {"cover_overlap": value} (in `unit`); none is chosen for the engineer (ADR-0003).
 
     Whether the repair after can be made is `judged`'s to say; what is refused here is a change that cannot be written."""

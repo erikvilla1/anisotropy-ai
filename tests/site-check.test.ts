@@ -149,8 +149,9 @@ test("a quick run asks only what the page answers itself, a full run the model's
   assert.equal(quick.asked.length + quick.skipped.length, total);
   assert.equal(full.asked.length + full.skipped.length, total);
   assert.ok(quick.asked.every((p) => !p.modelRead) && full.asked.some((p) => p.modelRead));
-  assert.ok(full.skipped.every((s) => s.question.page !== "results" || s.question.picked !== undefined || s.reason.includes("Ansys file") || s.question.route === "plan"),
-    "every results question is asked unless it needs a click, is of a page without the Ansys file, or asks for a plan");
+  assert.ok(full.skipped.every((s) => s.question.page !== "results" || s.question.picked !== undefined || s.reason.includes("Ansys file") || s.question.route === "plan"
+    || s.reason.startsWith("the bank waits for its feature")),
+    "every results question is asked unless it needs a click, is of a page without the Ansys file, asks for a plan, or is in a bank that waits for its feature");
   for (const page of Object.keys(NOT_OFFERED)) assert.ok(full.asked.every((p) => p.question.page !== page), `${page} is a founder's page`);
   // each page's questions together, those that move the page on last
   const pages = full.asked.map((p) => p.question.page);
