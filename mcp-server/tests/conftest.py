@@ -29,6 +29,25 @@ def repair_case(name: str) -> Path:
     return REPAIR / "exam" / f"{name}.toml"
 
 
+OPTIMIZATION = REPO / "tests" / "fixtures" / "optimization"  # the Optimization agent's exam (ADR-0209), by scripts/make-optimization-exam-fixtures.py
+
+
+def search_case(toml: str) -> str | None:
+    """The case of the Optimization agent's exam a repair or wing file is, by its text, or None: the stand-in answers its search with
+    the API's answer to that case."""
+    examples = REPO / "engine" / "examples"
+    files = {"repair-example": examples / "example-patch-repair.toml", "repair-external": examples / "example-external-patch-repair.toml",
+             "repair-past-limit": REPAIR / "exam" / "past-limit.toml", "repair-no-strength": REPAIR / "exam" / "no-strength.toml",
+             "wing-example": examples / "example-wing.toml", "wing-fails": OPTIMIZATION / "wing-fails.toml",
+             "wing-far-short": OPTIMIZATION / "wing-far-short.toml"}
+    return next((name for name, path in files.items() if path.read_text(encoding="utf-8") == toml), None)
+
+
+def optimization_case(name: str) -> Path:
+    """A wing of the Optimization agent's exam (ADR-0209), as a file on this machine."""
+    return OPTIMIZATION / f"{name}.toml"
+
+
 def exam_case(toml: str) -> str | None:
     """The exam case a repair file is, by its text, or None: the stand-in answers it with the API's answer to that case
     (`scripts/make-repair-exam-fixtures.py`)."""
@@ -237,6 +256,11 @@ class FakeApi:
             if case is not None:
                 return httpx.Response(200, json=fixture(f"{case}-answer.json", REPAIR / "exam"))
             return httpx.Response(200, json=fixture("external-answer.json" if 'kind = "external"' in body["toml"] else "example-answer.json", REPAIR))
+        if path in ("/v1/repairs/search", "/v1/wings/search"):  # a case of the Optimization agent's exam by its file (ADR-0209)
+            case = search_case(body["toml"])
+            if case is None or case.startswith("wing") != (path == "/v1/wings/search"):
+                return httpx.Response(422, json={"detail": "not in this stand-in"})
+            return httpx.Response(200, json=fixture(f"{case}-search.json", OPTIMIZATION))
         if path == "/v1/repairs/solve":
             if self.no_solver:
                 return httpx.Response(503, json={"detail": "The slice cannot be solved right now. Try again in a minute."})

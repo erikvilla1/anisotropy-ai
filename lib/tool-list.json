@@ -4196,6 +4196,78 @@
    "takes_for": {}
   },
   {
+   "id": "materials.search_repair_designs",
+   "name": "search_repair_designs",
+   "group": "materials",
+   "kind": "reads",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Search for better repairs within set bounds: the written rules of one suggestion (longer steps, one more step, a longer overlap, a thicker bondline up to 0.25 mm) applied round after round to the best repairs found, at most 40 worked by hand in at most 3 rounds, and the 3 best offered in rank (with a load, those still elastic at it first, the smallest across first), each with its changes in sentences, its first limit and its width; or none with the reason. Nothing is applied.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "repair": {
+      "description": "The repair file (.toml) on this machine, by its full path, or example for Anisotropy's example of a flush stepped repair, or example-external for its example of a patch bonded on top",
+      "type": "string"
+     }
+    },
+    "required": [
+     "repair"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/repairs/search",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.search_wing_designs",
+   "name": "search_wing_designs",
+   "group": "materials",
+   "kind": "reads",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Search for better wings within set bounds: pairs of plies at the angle the governing check needs, on the part it names, over a stretch from the root, applied round after round to the best wings found (each round reads its own governing check), at most 40 worked by the hand calculation in at most 3 rounds, and the 3 best offered in rank (a failing wing: those that pass first, the lightest first; a passing wing: the most margin per unit of mass), each with its ply changes in sentences, the mass and margin it adds; or none with the reason. Several seconds. Nothing is applied.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "wing": {
+      "description": "The wing file (.toml) on this machine, by its full path, or example for Anisotropy's example wing",
+      "type": "string"
+     }
+    },
+    "required": [
+     "wing"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/wings/search",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
    "id": "materials.set",
    "name": "set",
    "group": "materials",

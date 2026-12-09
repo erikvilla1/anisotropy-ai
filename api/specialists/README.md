@@ -30,7 +30,7 @@ project it plans for, its tools in the order the model is shown them, the agents
 | `repair/` | every step of the repair page, the repair's step changes on the CAD page, a repair on a part's wall; eight skills on its repair's own checks (ADR-0208) | repair, part |
 | `cad/` | the first draft's shape changes: sizes, features, ribs; the panel and holes of a part stated in words | first-draft, part-start |
 | `composite/` | reads only: the material library, a material's values, laminate theory (response, solve, moments for a curvature) | none yet |
-| `optimization/` | reads only: what to try next after a coupon, wing or repair result, a repair sweep's table | none yet |
+| `optimization/` | reads only: what to try next after a coupon, wing or repair result, a bounded search for better repairs and wings, a repair sweep's table; six skills on a search's answer (ADR-0209) | none yet |
 | `report/` | reads only: a project's report written from its runs, and a report as it was written | its own call, `write` |
 
 - `specialist.md`: front matter `name`, `shown_as`, `does`, `model`, `effort`, `tools` (ids), `skills`; then its words for each

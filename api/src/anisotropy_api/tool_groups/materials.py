@@ -21,6 +21,8 @@ from __future__ import annotations
 from typing import Any
 
 from ..tool_list import Route, Tool
+from .repair import REPAIR as REPAIR_FILE  # the searches' files, as the MCP server's repair and wing tools take them
+from .wing import WING_FILE
 
 ALL = ("coupon", "plate", "wing", "repair", "part")
 
@@ -152,6 +154,22 @@ SUGGESTIONS: tuple[Tool, ...] = (
                "smallest repair; elastic, the largest rise) or none with the reason; nothing is applied.",
          input={"type": "object", "properties": {"repair": REPAIR}, "required": ["repair"]},
          route=Route(method="POST", path="/v1/repairs/suggestion", body={"repair": {"from": "repair"}})),
+    # the bounded searches (ADR-0209): the MCP server's, written by hand there, so the list names its route and not the body it makes
+    Tool(group="materials", name="search_repair_designs", kind="reads", fits=("repair",), doors=("mcp",),
+         words="Search for better repairs within set bounds: the written rules of one suggestion (longer steps, one more step, a longer "
+               "overlap, a thicker bondline up to 0.25 mm) applied round after round to the best repairs found, at most 40 worked by hand "
+               "in at most 3 rounds, and the 3 best offered in rank (with a load, those still elastic at it first, the smallest across "
+               "first), each with its changes in sentences, its first limit and its width; or none with the reason. Nothing is applied.",
+         input={"type": "object", "properties": {"repair": REPAIR_FILE}, "required": ["repair"]},
+         route=Route(method="POST", path="/v1/repairs/search")),
+    Tool(group="materials", name="search_wing_designs", kind="reads", fits=("wing",), doors=("mcp",),
+         words="Search for better wings within set bounds: pairs of plies at the angle the governing check needs, on the part it names, "
+               "over a stretch from the root, applied round after round to the best wings found (each round reads its own governing "
+               "check), at most 40 worked by the hand calculation in at most 3 rounds, and the 3 best offered in rank (a failing wing: "
+               "those that pass first, the lightest first; a passing wing: the most margin per unit of mass), each with its ply changes in "
+               "sentences, the mass and margin it adds; or none with the reason. Several seconds. Nothing is applied.",
+         input={"type": "object", "properties": {"wing": WING_FILE}, "required": ["wing"]},
+         route=Route(method="POST", path="/v1/wings/search")),
 )
 
 # ------------------------------------------------------------------------------------------------- the first draft's steps

@@ -28,7 +28,7 @@ TOOLS = [*PART_TOOLS, "list_materials", "material_values", "describe_coupon_form
          "read_repair", "repair_results", "preview_repair_change", "sweep_repair", "follow_repair_bond", "carry_repair_plies",
          "repair_plies_job", "search_repair_references", "show_working",
          "read_wing_shape", "preview_wing_shape_change", "read_repair_shape", "preview_repair_shape_change",
-         "suggest_change"]
+         "suggest_change", "search_repair_designs", "search_wing_designs"]
 EXAMPLE_WING = (Path(__file__).resolve().parents[2] / "engine" / "examples" / "example-wing.toml").read_text(encoding="utf-8")
 
 

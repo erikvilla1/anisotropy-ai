@@ -29,7 +29,7 @@ sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "mcp-server" / "tests"), str(R
 from assistant_live_common import AT_ONCE, OverBudget, Spend, Store, key_of, reply, resolve  # noqa: E402
 from anisotropy_api import theory  # noqa: E402  (the standard library only: no API package is installed here)
 from anisotropy_api.theory import find  # noqa: E402
-from conftest import PANEL_DESIGN, STEP_FILES, FakeApi, parts, repair_case, setup_of  # noqa: E402
+from conftest import PANEL_DESIGN, STEP_FILES, FakeApi, optimization_case, parts, repair_case, setup_of  # noqa: E402
 from same_request import plain_args, same_rows  # noqa: E402
 from test_server import VALUES  # noqa: E402
 
@@ -201,6 +201,9 @@ async def talk(question: dict[str, Any], model: str, store: Store, spend: Spend,
         if question.get("repair_case"):  # a case of the Repair agent's exam: a repair file on this machine (ADR-0208)
             opening = (f"I am working on a flush stepped patch repair. Its repair file is on this machine at "
                        f"{repair_case(question['repair_case'])}: give the repair tools that path as the repair.")
+        if question.get("wing_case"):  # a wing of the Optimization agent's exam: a wing file on this machine (ADR-0209)
+            opening = (f"I am working on a straight wing. Its wing file is on this machine at "
+                       f"{optimization_case(question['wing_case'])}: give the wing tools that path as the wing.")
         before = SETUP + " Solve it." if context == "solved" else opening
         if context == "part-job":
             held, messages = await part_started(session, question, path)

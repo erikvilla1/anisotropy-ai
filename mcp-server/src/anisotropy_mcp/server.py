@@ -1252,6 +1252,44 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
                              "same mesh. Give the title, R before and after, and the reason; with state none, the reason. Nothing is applied: the "
                              "engineer applies the change on the workspace page."})
 
+    def searched(found: dict, row_of) -> str:
+        """A bounded search's answer for the client (ADR-0209): the best designs in rank in sentences and numbers, never the design files;
+        what was worked; the situations and, only when they load, the Optimization agent's skills with a note."""
+        answer = {"state": found.get("state"), "reason": found.get("reason"), "ranked_by": found.get("ranked_by"),
+                  "before": row_of(found.get("before") or {}),
+                  "best": [{"rank": row.get("rank"), "changes": row.get("words"), **row_of(row.get("judged") or {}),
+                            **{key: row[key] for key in ("carries", "passes", "mass_added", "margin_added") if key in row}}
+                           for row in found.get("best") or []],
+                  "worked": found.get("worked"), "rounds": found.get("rounds"), "capped": found.get("capped"), "bounds": found.get("bounds"),
+                  "situations": found.get("situations"), "applied": False}
+        if found.get("skills"):
+            answer["skills"] = found["skills"]
+            answer["note"] = ("Each skill is the Optimization agent's rule for a situation this search is in (ADR-0209): follow it, and say what "
+                              "its Say line says, filled from this answer's own numbers and sentences, never one of your own. Nothing is "
+                              "applied: the engineer picks a design, or none, on the page or in the file.")
+        return said(four(answer))
+
+    @server.tool(annotations=ASKS, structured_output=False)
+    def search_repair_designs(repair: Annotated[str, Field(description=REPAIR)]) -> str:
+        """Search for better repairs within set bounds: the written rules of one suggestion (longer steps, one more step, a longer overlap, a
+        thicker bondline up to 0.25 mm) applied round after round to the best repairs found, at most 40 worked by hand in at most 3 rounds,
+        and the 3 best offered in rank (with a load, those still elastic at it first, the smallest across first), each with its changes in
+        sentences, its first limit and its width; or none with the reason. Nothing is applied."""
+        found = ask(api.post, "/v1/repairs/search", repair_sent(repair))
+        return searched(found, lambda judged: {key: judged.get(key) for key in ("steps", "repair_diameter", "load", "elastic_limit_load")})
+
+    @server.tool(annotations=ASKS, structured_output=False)
+    def search_wing_designs(wing: Annotated[str, Field(description=WING)]) -> str:
+        """Search for better wings within set bounds: pairs of plies at the angle the governing check needs, on the part it names, over a
+        stretch from the root, applied round after round to the best wings found (each round reads its own governing check), at most 40
+        worked by the hand calculation in at most 3 rounds, and the 3 best offered in rank (a failing wing: those that pass first, the
+        lightest first; a passing wing: the most margin per unit of mass), each with its ply changes in sentences, the mass and margin it
+        adds; or none with the reason. Several seconds. Nothing is applied."""
+        found = ask(api.post, "/v1/wings/search", {"toml": wing_text(wing)})
+        return searched(found, lambda judged: {"passes": judged.get("passes"), "mass": judged.get("mass"),
+                                               "lowest_margin": (judged.get("governing") or {}).get("margin_ultimate"),
+                                               "governs": {key: (judged.get("governing") or {}).get(key) for key in ("check", "case", "label")}})
+
     return server
 
 

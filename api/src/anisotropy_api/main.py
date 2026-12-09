@@ -39,7 +39,9 @@ from anisotropy_engine.summary import first_ply_failure_summary, laminate_summar
 from anisotropy_engine.wing.analysis import analyze_wing
 from anisotropy_engine.wing.changes import preview_change
 from anisotropy_engine.repair.suggestion import suggest as suggest_repair
+from anisotropy_engine.wing.design_search import search_wing
 from anisotropy_engine.wing.suggestion import suggest as suggest_wing
+from anisotropy_engine.repair.design_search import search_repair
 from anisotropy_engine.wing.shape_changes import change_wing_shape, wing_digest, wing_shape_map
 from anisotropy_engine.wing.wing_file import wing_from_dict, wing_report, wing_views
 
@@ -74,6 +76,7 @@ from .uploads import (CONNECTOR_NOTE, LOCAL_UPLOADS, MAX_BUNDLE_BYTES, MAX_TOKEN
                       token_digest)
 from .uploads import tool_command as upload_command
 from .schemas import (
+    DesignSearch,
     AbaqusExchange, AnalysisRequest, AnalysisResponse, AssistantInfo, CaseRequest, CouponTests, CaseResponse, ComparisonOutput, CouponCheckRequest, CouponCheckResponse, CouponJobOutput,
     CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartDrawingReceipt, PartDrawingRequest, PartDrawingResponse, PartMapReceipt, PartMapRequest, PartMapResponse, PartReadingRequest, PartReadingResponse, PartSetupReceipt, PartSetupRequest, PartSetupResponse, PartDesignOutput, PartDesignReceipt, PartDesignRequest, PartRepairOutput, PartRepairReceipt, PartRepairRequest, PartSolveOutput, PartSolveReceipt, PartSolveRequest, PartJobRequest, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
     WingRequest, WingShapeAnswer, JointAnswer, JointRequest, RepairAnswer, RepairBondAnswer, RepairChangePreview, RepairChangeRequest, RepairPliesOutput, RepairPliesRequest, RepairRequest, RepairShapeAnswer, RepairSolveAnswer, RepairSolveRequest,
@@ -5038,6 +5041,59 @@ def suggest_repair_change(problem: RepairRequest, actor: Actor, request: Request
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
     return RepairSuggestion(run_id=None if run_id is None else str(run_id), engine_version=version("anisotropy-engine"), **answer)
+
+
+REPAIR_SEARCH = "/v1/repairs/search"
+WING_SEARCH = "/v1/wings/search"
+
+
+def _searched(kind: str, found: dict[str, Any], run_id: uuid.UUID | None) -> DesignSearch:
+    """A search's answer with the Optimization agent's skills for its situations (ADR-0209)."""
+    return DesignSearch(run_id=None if run_id is None else str(run_id), engine_version=version("anisotropy-engine"), kind=kind, **found,
+                        skills=specialists.skills_for("optimization", found.get("situations") or []))
+
+
+def _search_record(found: dict[str, Any], measure: str) -> dict[str, Any]:
+    """What a search's run keeps: its state, counts and the best designs' titles and judged measure, not the designs."""
+    return {"state": found["state"], "reason": found.get("reason"), "worked": found["worked"], "rounds": found["rounds"], "capped": found["capped"],
+            "situations": found.get("situations"), "seconds": found.get("seconds"),
+            "best": [{"titles": [c["title"] for c in row["changes"]], measure: row["judged"].get(measure)} for row in found["best"]]}
+
+
+@app.post(REPAIR_SEARCH, response_model=DesignSearch)
+def search_repair_endpoint(problem: RepairRequest, actor: Actor, request: Request, response: Response) -> DesignSearch:
+    """A bounded search for a better repair (ADR-0209): the written rules of one suggestion applied round after round to the best repairs
+    found, at most 40 worked by hand in at most 3 rounds, and the 3 best offered (with a load, those still elastic at it first, the
+    smallest across first). Well under a second. Nothing is kept or applied. Recorded with its actor: the state, the counts and the best
+    designs' changes and first limits, not the repairs."""
+    found = _repair_worked(request, actor, problem, search_repair)
+    run_id = _record(request, actor, problem, response=_search_record(found, "elastic_limit_load"))
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return _searched("repair", found, run_id)
+
+
+@app.post(WING_SEARCH, response_model=DesignSearch)
+def search_wing_endpoint(problem: WingRequest, actor: Actor, request: Request, response: Response) -> DesignSearch:
+    """A bounded search for a better wing (ADR-0209): the written rules of one suggestion (pairs of plies on the governing part, over a
+    stretch from the root) applied round after round to the best wings found, each round reading its own governing check, at most 40
+    worked by the hand calculation in at most 3 rounds, and the 3 best offered (a failing wing: those that pass first, the lightest first;
+    a passing wing: the most margin per unit of mass). Several seconds. Nothing is kept or applied. Recorded with its actor: the state,
+    the counts and the best designs' changes and margins, not the wings."""
+    try:
+        data = tomllib.loads(problem.toml) if problem.toml is not None else problem.wing
+        found = search_wing(data)
+        if not _finite({key: found.get(key) for key in ("before", "best", "tried")}):
+            raise FloatingPointError("Non-finite result")
+    except (ValueError, TypeError, KeyError, np.linalg.LinAlgError, FloatingPointError, OverflowError, ZeroDivisionError) as exc:
+        detail = (str(exc) or exc.__class__.__name__) if not isinstance(exc, (FloatingPointError, OverflowError, ZeroDivisionError, np.linalg.LinAlgError)) \
+            else "These values do not give a finite, solvable wing. Check the values and their units."
+        run_id = _record(request, actor, problem, error=detail)
+        raise HTTPException(status_code=422, detail=detail, headers=_run_header(run_id)) from exc
+    run_id = _record(request, actor, problem, response=_search_record(found, "mass"))
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return _searched("wing", found, run_id)
 
 
 @app.post(REPAIR_SWEEPS, response_model=RepairSweepAnswer)

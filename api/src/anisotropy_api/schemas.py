@@ -2794,6 +2794,37 @@ class RepairChangeRequest(RepairRequest):
     change: RepairChange
 
 
+class DesignSearch(Contract):
+    """A bounded search for a better design (ADR-0209), a repair's or a wing's: `found` with up to three designs, `none` with the reason.
+    The design as stated, judged (`before`); the best designs in rank, each with its chain of changes (rule, title, why, the change as the
+    kind's tools state it), the sentences of those changes, the design file they make and its judgement (with, for a repair, whether it
+    carries the load stated; for a wing, the mass and margin it adds and whether it passes); every design tried, in order, refused or
+    worked; how many were worked and in how many rounds, whether the bound on tries stopped it, the bounds, the situations the answer is
+    in and the Optimization agent's skills for them. Every number is the engine's hand calculation, in the file's units. Nothing is
+    applied: picking one is the engineer's."""
+
+    run_id: str | None = None
+    engine_version: str
+    kind: Literal["repair", "wing"]
+    state: Literal["found", "none"]
+    before: dict[str, Any]
+    best: list[dict[str, Any]]
+    tried: list[dict[str, Any]]
+    worked: int
+    rounds: int
+    capped: bool
+    bounds: dict[str, int] | None = None
+    seconds: float | None = None
+    reason: str | None = None
+    ranked_by: str | None = None
+    past: bool | None = None
+    any_carries: bool | None = None
+    fails: bool | None = None
+    any_passes: bool | None = None
+    situations: list[str] = []
+    skills: list[dict[str, str]] = []
+
+
 class RepairSuggestion(Contract):
     """One change to try after a repair's result (ADR-0165 amendment 1): `found` with the change, `none` with the reason. The summary
     of the repair as it is (its first limit by hand at `elastic_limit_load`, the load, its width across), whether it is past its first
