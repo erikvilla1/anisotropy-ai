@@ -334,12 +334,13 @@ def _across_rows(kept: Kept, message: str, offered: dict[str, dict[str, Any]], f
 
 
 # A laminate's total thickness where the row takes one ply's (amendment 9): the words that call a number the whole stack's thickness, and
-# those that call it one ply's. Only such words make a total: "0.125 mm thick" alone stays one ply's thickness, as written.
+# those that call it one ply's, in the singular or the plural ("five total thicknesses"). Only such words make a total: "0.125 mm thick"
+# alone stays one ply's thickness, as written.
 _STACK = r"(?:total|overall|whole|laminate|plate|panel|skin|wall|stack|coupon|specimen)"
-TOTAL_THICKNESS = re.compile(rf"\b{_STACK}(?:'s)?\s+thickness\b|\bthickness\s+(?:of\s+the\s+{_STACK}\b|h\b)|(?<![a-z0-9_])h\s*="
+TOTAL_THICKNESS = re.compile(rf"\b{_STACK}(?:'s)?\s+thickness(?:es)?\b|\bthickness(?:es)?\s+(?:of\s+the\s+{_STACK}\b|h\b)|(?<![a-z0-9_])h\s*="
                              rf"|\bthick\s+{_STACK}\b|\b{_STACK}\s+(?:is\s+)?\d+(?:\.\d+)?\s*[a-z]*\s+thick\b"
                              r"|\b(?:in\s+total|in\s+all|altogether|all\s+told)\b|\ba\s+total\s+of\b|\d\s*[a-z]*\s+(?:thick\s+)?total\b")
-ONE_PLY = re.compile(r"\bply(?:'s)?\s+thickness\b|\bthickness\s+(?:of\s+)?(?:each|every|one|a)\s+ply\b|\b(?:per|each|every|one)\s+ply\b"
+ONE_PLY = re.compile(r"\bply(?:'s)?\s+thickness(?:es)?\b|\bthickness(?:es)?\s+(?:of\s+)?(?:each|every|one|a)\s+ply\b|\b(?:per|each|every|one)\s+ply\b"
                      r"|\bplies\s+(?:are\s+|of\s+)?\d+(?:\.\d+)?\s*[a-z]*\s+(?:thick|each)\b")
 
 

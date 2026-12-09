@@ -526,7 +526,7 @@ A stepped patch repair's slice (the engine's theory, Section 17) is solved in Ca
 
 **Mesh.** The grid of `repair_shape.py`'s `slice_mesh`, graded along $`r`$: the elements beside every end of every rectangle (a step's end, a cut, the patch's edge, the hole's edge) are an eighth of the bondline's thickness long, each next one 1.3 times longer, up to an eighth of the step length. Through the thickness there are two elements in the bondline and one in each ply. Each four-node cell becomes an eight-node plane element with reduced integration (CalculiX's CPE8R) by a node at the middle of every edge.
 
-**Materials.** Each ply is an orthotropic solid turned to its angle and the adhesive an isotropic one; a rectangle's stiffness in the slice's axes is computed by `region_stiffness`. The deck holds the nine terms CalculiX's `*ELASTIC, TYPE=ORTHO` takes. A turned ply has four more, which tie its shear in the laminate's plane and across the width to the rest; the slice has neither of those two shear strains, so they make no stress in the slice's plane, and the engine puts them back when it works out the ply's own stresses (Section 11.2).
+**Materials.** Each ply is an orthotropic solid turned to its angle, and the adhesive an isotropic one, as is a pocket's resin (ADR-0199); a rectangle's stiffness in the slice's axes is computed by `region_stiffness`. The deck holds the nine terms CalculiX's `*ELASTIC, TYPE=ORTHO` takes. A turned ply has four more, which tie its shear in the laminate's plane and across the width to the rest; the slice has neither of those two shear strains, so they make no stress in the slice's plane, and the engine puts them back when it works out the ply's own stresses (Section 11.2).
 
 **Across the width.** A plane-strain element has no strain across the width, which would hold the laminate from its Poisson contraction and put a stress across the width into every ply that the panel does not have. The slice is instead given the strain across the width the laminate has far from the repair, $`\varepsilon_y^{\infty}`$ of the engine's far field: every material gets a thermal expansion of $`-1`$ across the width and none in the plane, and the whole slice a temperature $`T = \varepsilon_y^{\infty}`$. The strain that makes stress across the width is the total less the thermal one,
 
@@ -548,7 +548,7 @@ the far field's own rule for a laminate's plies, so a station of laminate alone 
 
 **Supports and load.** The middle is a plane of symmetry: no movement along $`r`$ there. The laminate's bottom face is held flat: no movement along $`z`$. The load is put on the panel's end as each ply's far-field stress $`\sigma_x^{(k)}`$, so the end is the laminate theory's and their sum is the load $`N`$ per unit width.
 
-**The cut faces.** In a flush repair the adhesive also lies up each cut face, a butt joint one bondline wide between the end of a laminate ply and the patch ply that fills its place; whether a rectangle is one is computed by `is_cut_face`. By default those elements are left out (`cut_faces = "open"`): the butt joint carries nothing, as the hand calculation takes it and as a joint in tension across a thin layer of adhesive is the first thing to crack. With `cut_faces = "bonded"` they are solved as bonded and the mean stress across each is reported. The model is computed by `build_slice_model`.
+**The cut faces.** In a flush repair the adhesive also lies up each cut face, a butt joint one bondline wide between the end of a laminate ply and the patch ply that fills its place; whether a rectangle is one is computed by `is_cut_face`. By default those elements are left out (`cut_faces = "open"`): the butt joint carries nothing, as the hand calculation takes it and as a joint in tension across a thin layer of adhesive is the first thing to crack. With `cut_faces = "bonded"` they are solved as bonded and the mean stress across each is reported. A pocket filled with resin (ADR-0199) has no adhesive up its cut face: its resin is cast against the cut, and the resin's last bondline's width against the face is a rectangle of its own, read as the adhesive's are: left out unless the cut faces are bonded. The resin rests on the plies under it in both readings. Its share along the load is of the order of its modulus over the laminate's, and the answer reports it. The model is computed by `build_slice_model`.
 
 <!-- code: region_stiffness, is_cut_face, build_slice_model -->
 
@@ -556,7 +556,7 @@ the far field's own rule for a laminate's plies, so a station of laminate alone 
 
 CalculiX prints the stress and the strain at every integration point; each element's mean is taken, in the slice's axes, with CalculiX's tensor shear strain doubled to the engineering one, computed by `read_results`. Every quantity below is a sum or a mean of those over the elements of one column of the grid, a station $`r`$, with $`\Delta z`$ an element's height.
 
-A bond is a flat stretch of adhesive with the patch or the cover plies on it and the laminate under it. The corner of adhesive under a cut face or over one joins nothing and is not read. The force per unit width along the load in a set of parts (the patch with the cover plies, the laminate, the adhesive), and at each station of a bond of thickness $`\eta`$ the adhesive's shear stress and its peel stress, are
+A bond is a flat stretch of adhesive with the patch or the cover plies on it and the laminate, or a pocket's resin, under it. The corner of adhesive under a cut face or over one joins nothing and is not read. The force per unit width along the load in a set of parts (the patch with the cover plies, the laminate, the adhesive, and a pocket's resin), and at each station of a bond of thickness $`\eta`$ the adhesive's shear stress and its peel stress, are
 
 ```math
 P(r) = \sum \sigma_x\,\Delta z, \qquad \bar\tau(r) = -\frac{1}{\eta}\sum \tau_{xz}\,\Delta z, \qquad \bar\sigma_{\text{peel}}(r) = \frac{1}{\eta}\sum \sigma_z\,\Delta z
@@ -586,7 +586,7 @@ The lowest of the three is what happens first as the load grows. $`N_{\text{shea
 
 ### 11.3 Checks made on every solve
 
-A solve is refused unless all three hold. CalculiX's stress in every element equals the engine's stiffness times CalculiX's strain, so the materials solved are the ones the answer is worked out with: within $`10^{-6}`$ of the largest product of a stiffness and a strain in its kind of part (the laminate, the patch, the cover plies, the adhesive). The products are the terms a stress is the sum of. For a ply they are the size of its largest stress; in a nearly incompressible adhesive, where they cancel, they are the size that the digits CalculiX prints of a strain can be held to. At every station the forces in the patch, the laminate and the adhesive add up to the load within $`10^{-4}`$ of it. Midway between the repair and the panel's end, every ply's strain along the load is the far field's within 1 %; a panel too short for that is refused with those words. A slice of more than 40,000 elements is refused before it is solved, with what makes it large: its elements are an eighth of a step long over half the panel's length. The solve itself, CalculiX run on the deck and its result read, is computed by `run_slice_model`.
+A solve is refused unless all three hold. CalculiX's stress in every element equals the engine's stiffness times CalculiX's strain, so the materials solved are the ones the answer is worked out with: within $`10^{-6}`$ of the largest product of a stiffness and a strain in its kind of part (the laminate, the patch, the cover plies, the adhesive). The products are the terms a stress is the sum of. For a ply they are the size of its largest stress; in a nearly incompressible adhesive, where they cancel, they are the size that the digits CalculiX prints of a strain can be held to. At every station the forces in the patch, the laminate and the adhesive (and a pocket's resin) add up to the load within $`10^{-4}`$ of it. Midway between the repair and the panel's end, every ply's strain along the load is the far field's within 1 %; a panel too short for that is refused with those words. A slice of more than 40,000 elements is refused before it is solved, with what makes it large: its elements are an eighth of a step long over half the panel's length. The solve itself, CalculiX run on the deck and its result read, is computed by `run_slice_model`.
 
 <!-- code: run_slice_model -->
 
@@ -594,11 +594,11 @@ A solve is refused unless all three hold. CalculiX's stress in every element equ
 
 The stepped lap assumes that each adherend strains alike through its thickness and that nothing moves through the thickness. The model is brought to those assumptions by three changes: every node is held from moving along $`z`$ (`hold = "everywhere"`), every Poisson's ratio is zero, and the plies' shear moduli through the thickness are ten thousand times their in-plane one. It then returns the lap's closed form for a strip patch bonded on top (case `constructed-external-strip-held-to-the-stepped-laps-assumptions` of `fea/checks/repair_cases/`, its numbers worked without the engine by `external_patch_repair` in `engine/validation/closed_forms.py`): the patch's force at every boundary within 0.5 % of the load and the adhesive's shear stress along the whole bondline within 0.5 % of its peak (0.16 % and 0.23 % on 2,744 elements), with no peel stress; its largest shear stress, a mean over a square, is the closed form's curve averaged over the same length within 0.5 %.
 
-With the bottom face alone held, the answer differs from the lap's where the lap's assumptions do not hold. On that strip patch with its real constants the patch's forces at the boundaries stay within a tenth of the load of the lap's, but the largest shear stress, at the hole's edge, is about 0.6 of the lap's: the patch bends where it takes the whole load and its plies shear through their thickness, which spreads the transfer. The bondline is pressed together at the hole's edge and pulled apart at the patch's tip. On the flush example repair with its cut faces open, the patch's forces are within a hundredth of the load of the lap's and the largest shear stress, on the same ledge, is 0.91 of it. The lap's own largest is the value at one point of its curve; averaged over the same square it would be a few percent lower.
+With the bottom face alone held, the answer differs from the lap's where the lap's assumptions do not hold. On that strip patch with its real constants the patch's forces at the boundaries stay within a tenth of the load of the lap's, but the largest shear stress, at the hole's edge, is about 0.6 of the lap's: the patch bends where it takes the whole load and its plies shear through their thickness, which spreads the transfer. The bondline is pressed together at the hole's edge and pulled apart at the patch's tip. On the flush example repair with its cut faces open, the patch's forces are within a hundredth of the load of the lap's and the largest shear stress, on the same ledge, is 0.91 of it. With its deepest step filled with resin (ADR-0199) the patch's forces stay within a hundredth of the load of the lap's, whose last stretch shears the resin in series with the adhesive and leaves out the resin's own stretch. The lap's own largest is the value at one point of its curve; averaged over the same square it would be a few percent lower.
 
 ### 11.5 What the slice is not
 
-The slice is the strip through the repair's middle, of unit width. It does not hold the laminate beside a hole narrower than the panel, which carries load past the hole, nor the load that flows around a round repair; both need the panel in three dimensions. It is elastic: past the adhesive's elastic limit and past the first ply's strength it says nothing. The laminate's bottom face is held flat, as a panel on its structure nearly is; a one-sided patch on a panel free to bend also bends the panel, which needs a large-deflection solution and is not solved. The strain across the width is the far field's everywhere, and the laminate is kept from shearing in its plane, so a laminate that is not balanced is stiffer here than free.
+The slice is the strip through the repair's middle, of unit width. It does not hold the laminate beside a hole narrower than the panel, which carries load past the hole, nor the load that flows around a round repair; both need the panel in three dimensions. It is elastic: past the adhesive's elastic limit and past the first ply's strength it says nothing. The laminate's bottom face is held flat, as a panel on its structure nearly is; a strip gripped at its ends and free to bend is the slice of Section 11.7. A round repair on a panel free to bend is not solved: its panel bends in three dimensions. The strain across the width is the far field's everywhere, and the laminate is kept from shearing in its plane, so a laminate that is not balanced is stiffer here than free.
 
 ### 11.6 The same slice in Abaqus and in Ansys
 
@@ -618,6 +618,74 @@ and the three shear moduli are the three shear terms themselves. They are comput
 **Reading back.** What Abaqus printed and the table the Ansys file wrote are turned into the same element means CalculiX gives, computed by `read_abaqus` and `read_ansys`; each goes through the refusal of Section 11.3 (the program's stress is the engine's stiffness times the program's own strain) and then through the reading of Section 11.2, unchanged. Abaqus prints four or five figures and Mechanical APDL keeps an element table to seven, so the refusals are set to those figures: $`10^{-3}`$ of the largest stress for Abaqus, $`10^{-5}`$ for Ansys, and Ansys's elastic strain across the width must be the slice's own (the far field's, or a strip station's) within $`10^{-6}`$ of it. Every reported number of the two answers, side by side with CalculiX's, and the largest gap in any element's stress and at any station of a bond, are computed by `compare_answers`.
 
 <!-- code: abaqus_file, engineering_constants, ansys_file, read_abaqus, read_ansys, compare_answers -->
+
+### 11.7 A strip gripped at its ends (`repair_grips.py`)
+
+A coupon in a test machine is a strip gripped at its two ends and pulled (ADR-0195). A patch on one side, or a flush repair's cover plies, moves the strip's neutral axis off the line the grips pull along, so the load bends it, and the pull straightens it again. A repair that states `[panel] held = "ends"` (a strip only) is solved so, the panel's length being its free length between the grips.
+
+**Supports and load.** The middle is a plane of symmetry, as before. The bottom face is free. The panel's end is the grip's edge: its nodes (computed by `grip_nodes`) are held from moving through the thickness and move along the load as one, so the grip holds the end straight and square; the load $`N`$ per unit width is one force on that movement, and each ply at the end takes its share by its stiffness.
+
+**The pull's stiffening.** A solid that carries a stress $`\mathbf{S}^0`$ and turns carries its stress round with it. To first order in the turn this adds to the solids' matrix the initial-stress (geometric) matrix, for each movement alike,
+
+```math
+\mathbf{K}_\sigma = \sum_e \sum_{p} w_p \, \mathbf{G}_p^{\mathsf T} \begin{bmatrix} S^0_{xx} & S^0_{xz} \\ S^0_{xz} & S^0_{zz} \end{bmatrix} \mathbf{G}_p ,
+```
+
+with $`\mathbf{G}_p`$ the shape functions' derivatives along $`x`$ and $`z`$ at integration point $`p`$ and $`w_p`$ its area weight, computed by `stress_stiffness`; the displacement's gradient and the stress at every integration point are computed by `point_gradients` and `point_stresses`. $`\mathbf{S}^0`$ is the stress of the slice held flat (Section 11.1) under a load $`N_0`$, the stress the pull leaves before the strip bends, computed by `flat_stress`. It grows with the load, so the gripped strip under $`N`$ solves
+
+```math
+\left(\mathbf{K} + \frac{N}{N_0}\,\mathbf{K}_\sigma\right)\mathbf{u} = \frac{N}{N_0}\,\mathbf{f}_0 ,
+```
+
+with $`\mathbf{f}_0`$ the load on the grip less the width strain's forces, on the movements left free and the grip's as one; the matrices are computed by `gripped_slice`. The answer does not grow in proportion to the load.
+
+**What is read.** The answer is read as in Section 11.2, from each element's strains and the engine's stiffness. The force a cut across the slice carries along the load is the stress along the load plus the stress turned with the element, the stiffening's own share,
+
+```math
+P_{x}(r) = \sum \left( \sigma_x + \frac{N}{N_0}\left( S^0_{xx}\,\frac{\partial u_x}{\partial x} + S^0_{xz}\,\frac{\partial u_x}{\partial z} \right) \right) \Delta z ,
+```
+
+computed by `along_load`; the forces then add up to the load at every station. Midway between the repair and the grip a bent strip's strain is not the far field's: there the strain along the load must lie on one straight line through the thickness, a stretch and a curvature fitted to the plies' strains weighed by their heights, within 1 % of the far-field strain, so that the section is plane as laminate theory's is, computed by `laminate_strain`. The deflection reported is the middle's movement through the thickness on the bottom face.
+
+**The limit loads.** Each of the three loads of Section 11.2 is where its stress reaches its strength, $`v(N) = 1`$ with $`v`$ the strength over the stress (for a ply, its lowest strength ratio). Each is found by solving again: from the load at which the stress would reach the strength if it grew with the load, each next load moves $`\ln N`$ by $`-\ln v`$ over the slope of $`\ln v`$ against $`\ln N`$ between the last two solves (1 at first), until $`|\ln v| < 10^{-5}`$, computed by `gripped_limits`. The whole answer is computed by `gripped_answer`.
+
+**The twin.** CalculiX solves the same mesh following the strip's turns (`*STEP, NLGEOM`, the grip's nodes tied by `*EQUATION`, one `*CLOAD`). It prints the stress in the turned element, Cauchy's $`\boldsymbol{\sigma}`$, and the Lagrange strain $`\mathbf{E}`$. With $`\mathbf{F} = \mathbf{I} + \nabla\mathbf{u}`$ from the printed movements at each integration point and $`J = \det\mathbf{F}`$, the stress in the element's axes before it turned is
+
+```math
+\mathbf{S} = J\,\mathbf{F}^{-1}\boldsymbol{\sigma}\,\mathbf{F}^{-\mathsf T} ,
+```
+
+which a solid answers by $`\mathbf{S} = \mathbf{C}\,\mathbf{E}`$, held within $`10^{-3}`$ of the largest product of a stiffness and a strain; the force along the load on a cut is the first row of $`\mathbf{F}\mathbf{S}`$. Across the width nothing turns. How far the twin's largest shear, largest peel and deflection are from ours is computed by `twin_differences`. On the example repair made a strip 26 mm wide and gripped, at 100 N/mm, the two are 0.11 %, 0.17 % and 0.12 % apart.
+
+**The bond and the plies.** The bond followed to failure (Section 12) and the plies carried to failure (Section 13) hold the strip the same way: the grip's movements tied, the stiffening per unit of load factor from the held-flat stress of the unit load, added at each state's load factor. The energy that leads the path is worked out as for a stiffness that does not change with the load: with the stiffening it is the size of a step, no longer exactly the energy the bond spends; every state reached is in equilibrium.
+
+**A bond's slip as its bondline turns.** The bond's pairs (Section 12.2) stand a bondline's thickness $`t`$ apart, the laminate's node under the patch's. The adhesive's shear strain is $`\gamma = \partial u_x/\partial z + \partial u_z/\partial x`$, so a bondline that turns by $`\theta`$ without straining moves its two faces apart along it by $`-\theta t`$ and strains nothing. A pair's slip is therefore taken as
+
+```math
+s = u_x^{\text{over}} - u_x^{\text{under}} + t\,\frac{\partial \bar u_z}{\partial x} ,
+```
+
+with $`\bar u_z`$ the mean of the two faces' movements across the bondline, its slope from the quadratic edge each face's three nodes make, weighed over the edges a pair stands for as its weight is (computed by `bondline_turn`). The pair's forces are the slip's row times its traction, and its stiffness the law's slopes between the rows of the opening and of this slip. A gripped strip turns as it bends: without the slope its bond slid as it turned, and the bond's model bent the example strip at 100 N/mm 0.0513 mm against the slice's 0.0975 mm; with it, 0.0967 mm. What is left is not traced; pairs carry no stress along the bondline, which the slice's solid adhesive does. A slice held flat turns little, but the ends of its ledges do: there the slope moves the bond's first softening (on the example, from 182.8 to 209.0 N/mm), and the load at which it lets go hardly (1,330.5 to 1,320.8 N/mm).
+
+**What it leaves out.** The width strain is each station's own and the same through the thickness: a narrow strip's curl across its width as it bends is not modelled. The stiffening is linear in the turn: past small turns the twin measures what it leaves out. A strip pressed between its grips may buckle and is not solved.
+
+<!-- code: grip_nodes, stress_stiffness, point_gradients, point_stresses, flat_stress, gripped_slice, along_load, laminate_strain, gripped_limits, gripped_answer, twin_differences, bondline_turn -->
+
+**A gripped strip read as its test reads it.** A coupon's test reads the strain over a gauge on one of its faces, an extensometer's or a strain gauge's, and gives the load over the laminate's cross-section against it (ADR-0196). A gripped strip may state a gauge of length $`L_g`$, centred on the repair, on its back face (the laminate's bottom) or its front (the highest solid there that is not adhesive). The middle is a plane of symmetry, so the gauge's two ends move apart by twice the movement along the load at $`r = L_g/2`$ on that face, read on the element's edge there by its three nodes' quadratic shapes $`N(\xi) = (\xi(\xi-1)/2,\ 1-\xi^2,\ \xi(\xi+1)/2)`$:
+
+```math
+\varepsilon_g = \frac{2}{L_g} \sum_{i=1}^{3} N_i(\xi)\, u_{x,i} ,
+```
+
+one row times the movements (computed by `gauge_row`). The modulus a test reads is a chord between two of the gauge's strains, $`\varepsilon_1 = 0.1\,\%`$ and $`\varepsilon_2 = 0.3\,\%`$ (the range ASTM D3039 gives a tensile chord modulus, UNVERIFIED against the standard's own text), the load per unit width $`N`$ over the laminate's thickness $`h`$:
+
+```math
+E_{\text{chord}} = \frac{(N_2 - N_1)/h}{\varepsilon_2 - \varepsilon_1} ,
+```
+
+each $`N_k`$ the load at which the gauge reads $`\varepsilon_k`$, found by solving again as a limit load is, since the pull straightens the strip and the strain does not grow in proportion to the load (computed by `gauge_reading`). On the example made a strip 26 mm wide, its 50 mm gauge reads 0.1117 % on the back face and 0.1042 % on the front under 100 N/mm, chord moduli 63,150 and 63,700 MPa; CalculiX's large-rotation solve reads the same strain from its own movements within 0.07 % on either face. The bond's and the plies' runs read the same row on their own movements at every state they hold (`RepairBondModel.gauge_strain`), within 0.6 % of the slice's while the bond is whole (its adhesive pairs against the slice's solids), so their load against the gauge's strain is the curve a test draws.
+
+<!-- code: gauge_row, gauge_reading -->
 
 ## 12. A repair's bond followed to failure (`repair_bond.py`)
 
@@ -650,7 +718,7 @@ Damage only grows; unloaded, a point returns along a straight line to nothing. I
 
 ### 12.2 The model
 
-The grid, the eight-node elements with four integration points, the holds, the strain across the width and the load on the panel's end are those of Section 11.1. Two things differ. Along every flat bond the adhesive's elements are left out, and each node on the laminate's side is paired with the node over it on the patch's side, one bondline higher. Where the bondline is thicker than a ply the grid gives it more than one element through its thickness; the bond is the whole stack, from the laminate's top to the patch's bottom. A pair is one integration point of the bond, weighted by Simpson's rule along each element's edge (a sixth, four sixths and a sixth of the edge for its two corners and its middle). Its law has the adhesive's stiffness over the bondline's thickness $`\eta`$, computed by `bond_law`:
+The grid, the eight-node elements with four integration points, the holds, the strain across the width and the load on the panel's end are those of Section 11.1. Two things differ. Along every flat bond the adhesive's elements are left out, and each node on the laminate's side (or on a pocket's resin, ADR-0199) is paired with the node over it on the patch's side, one bondline higher. Where the bondline is thicker than a ply the grid gives it more than one element through its thickness; the bond is the whole stack, from the laminate's top to the patch's bottom. A pair is one integration point of the bond, weighted by Simpson's rule along each element's edge (a sixth, four sixths and a sixth of the edge for its two corners and its middle). Its law has the adhesive's stiffness over the bondline's thickness $`\eta`$, computed by `bond_law`:
 
 ```math
 K_s = \frac{G}{\eta}, \qquad K_n = \frac{\lambda + 2G}{\eta}, \qquad \lambda = \frac{2G\nu}{1 - 2\nu}
@@ -723,6 +791,10 @@ So a ply pulled along one axis alone carries $`(1 - d)`$ of its elastic stress t
 
 <!-- code: PlyDamage.stiffness, PlyDamage.stress -->
 
+**A woven ply** (ADR-0197) has fibres both ways, its warp along 1 and its weft along 2, so a crack along its warp is held shut by the weft. Its weft breaks as its warp does: it begins when $`E_2 \varepsilon_{22}`$ reaches the weft's tensile strength $`F_{2t}`$, or $`-E_2 \varepsilon_{22}`$ its compressive one $`F_{2c}`$, softens over the weft's own fracture energy in the band of a crack whose normal is 2, and lowers $`S_{22}`$, $`S_{44}`$ and $`S_{66}`$ as the warp's break lowers $`S_{11}`$, $`S_{55}`$ and $`S_{66}`$. Its crack between warp and weft only slides: the matrix crack's law with no opening, beginning when $`G_{12}|\gamma_{12}|`$ reaches $`F_6`$, spending the shear energy, and lowering $`S_{66}`$ alone. A woven ply's weft breaks, and how near each of an element's five damages is to growing, are computed by `PlyDamage.damage` and `PlyDamage.nearness_each`.
+
+<!-- code: PlyDamage.damage, PlyDamage.nearness_each -->
+
 ### 13.2 The band a crack softens in
 
 After onset the stress falls in a straight line with the strain. A matrix crack is the bond's own law of Section 12.1 with the strain times a width $`b`$ as the opening and the slip, the stiffnesses $`E_2/b`$ and $`G_{12}/b`$, and the ply's two matrix energies; a fibre break is that law in one direction. The width $`b`$ is what makes the answer the same on any mesh: a crack spends
@@ -739,7 +811,7 @@ b_f = \ell\,|\cos\theta| \quad \text{(a fibre break)}, \qquad b_m = \ell\,|\sin\
 
 An element damages as one, from its mean strains, so its four integration points cannot soften apart and spend the energy twice over. A crack whose plane holds the load's direction cannot form in a slice along the load and is not followed: the matrix crack of a 0° ply, the fibre break of a 90° ply.
 
-A crack softens only where its fracture energy is above the energy the ply holds when it reaches its strength, which bounds the band and so the element:
+A crack softens only where its fracture energy is above the energy the ply holds when it reaches its strength, which bounds the band and so how long an element may be:
 
 ```math
 \ell \le \frac{2\,G_c\,E}{X^2}
@@ -761,15 +833,83 @@ and every element and every pair then takes the damage of the strains found, nev
 
 <!-- code: Holder.hold, largest_load -->
 
+A strip, and the panel without its repair, are free across their width (Section 12.2), and as their plies are damaged and yield a station narrows more under the same pull. So there each station's strain across the width follows its own stack with its damage (ADR-0141 amendment 4). With $`a_{ij}`$ the sums over the station's plies of their stiffnesses free through their thickness, with their damage, times their heights, and $`p_i`$ those of the stress its plastic shear strain takes out (Section 13.6), the in-plane shear held at none as a balanced laminate's,
+
+```math
+a_{11}\,\varepsilon_x + a_{12}\,\varepsilon_y = \lambda_N + p_x, \qquad a_{12}\,\varepsilon_x + a_{22}\,\varepsilon_y = p_y
+```
+
+and the width strain the run uses is the undamaged one plus the change in $`\varepsilon_y`$ from the undamaged stack to the damaged, so that with no damage nothing moves. It is found at every turn of a hold, in the strains the damage grows by and in the load of each solve. A strip of ±45° plies alone, pulled past yield, then returns its plies' stated shear law within 1e-4 (held at the undamaged width strain it read 0.37 of the law's shear strain at 184 MPa), and a $`[0/45/-45/90]_s`$ strip held while all its plies are whole matches laminate theory with each 45° ply's secant shear modulus within 1e-6 (`tests/test_repair_plies.py`). It is computed by `PlyDamage.width_now`.
+
+<!-- code: PlyDamage.width_now -->
+
 ### 13.4 What is read back
 
 The load at which anything first softens and what it was; the largest load the slice holds and the smallest it does not, so the load it carries lies between them; what had failed at the largest load held, as lengths of bond past its strength and parted and as counts of elements broken across the fibres, crushed or cracked along them with the worst one's place; and the loads held in order with the movement of the panel's end. One check is made on every run: at the largest load held the plies' forces along the load add up to the load at every station within $`10^{-3}`$ of it. A mesh study, the same repair on meshes each four fifths of the one before, is run beside the answer and its spread reported with the load. The answer, the study and the report in the file's units are computed by `run_plies`, `mesh_study` and `plies_report`.
 
 <!-- code: run_plies, mesh_study, plies_report -->
 
-### 13.5 What the run leaves out
+**The order in which it fails** (ADR-0141 amendment 2). Five firsts are followed as the load is raised: the bond softens, a ply cracks along its fibres, the bond parts, a ply's fibres break, and a ply's fibres are crushed. The first softening of anything is given at its own load, the run's onset: a ply's element, or the bond's pair whose law's index is highest just under it. Every other first is given at the first load held at which it shows, after the load held before it (not below the onset), at the element most damaged that way or, for the bond, at its most damaged pair or its first parted one. No load is solved for it alone, so a first is known to lie between those two loads, up to 15 % apart while the load is raised and within the closing half percent near the end. A first that shows only at the load the slice does not hold is not given, since that load leaves no state that rests. The order is computed by `failure_order`.
 
-A ply parting from its neighbour is not modelled, so a laminate that splits between its plies at a ledge is not seen. A ply crushing across its fibres is not followed ($`F_{2c}`$ is unused). Nothing saturates matrix cracking, so where the panel's far field itself cracks the number of cracked elements grows with the mesh; the mesh study is what says whether a load may be read, and a repair whose load does not settle has none to report. The strain across the width stays the undamaged laminate's. What the slice leaves out it still leaves out: the cut faces carry nothing, the slice is held flat, no load flows round the repair, and fatigue, heat, moisture and cure stress are absent. The load carried is "the load the repair carries in this model", never its strength: no test of a repair has been compared.
+<!-- code: failure_order -->
+
+Where the bond first parts before the largest load held, the patch starts to come off there, a repair's own design point, so the run says so beside the load it carries: the two loads held the parting lies between, and how much of the bond has parted at the largest load held; where all of it has parted, that load is what the panel carries at its cut with the patch off, not the repair's (ADR-0141 amendment 5). It is computed by `patch_off_words`.
+
+<!-- code: patch_off_words -->
+
+### 13.5 The patch's plies parting from each other
+
+Where the repair says the patch's plies may part (ADR-0200), the slice is cut along every line the engine gives for it (`engine/docs/theory.md`, Section 17): between every two of the patch's plies and cover plies that lie one on the other, or only between groups. Every node on such a line gets a twin; the elements above the line take the twins, the elements below keep the nodes, and each node and its twin are a pair as the bond's are (Section 12.2), with no gap between them and Simpson's weights along each element's edge. A line's last node, where it ends, is split as well and held by its own pair. The pairs of the plies follow the law the repair states, its stiffness in peel and in shear as stated or, left out, fifty times the plies' modulus through their thickness, and their shear modulus through it, over the thickness beside the line (`engine/docs/theory.md`, Section 17; ADR-0200 amendment 1); the bond's pairs follow the adhesive's. One model holds both, each pair on its own law: the six numbers of the law are kept as arrays, one value a pair, and the index, the tractions and the damage of Section 12.1 are worked pair by pair. The cut, the law and the laws for each pair are computed by `split_interfaces`, `interface_law` and `PairLaws`.
+
+<!-- code: split_interfaces, interface_law, PairLaws -->
+
+A law stiff enough leaves the two sides as one until they soften: on a small repair with a cover ply, its plies on a law far stiffer and stronger than anything else in the slice, the run holds the same loads within a tenth of a percent and fails in the same order as the run without lines (`tests/test_repair_plies.py`). The pairs are counted apart from the bond's: what had failed lists the length of those lines softening and parted, the first softening may be the plies parting, and the order follows two more firsts, the plies first softening between two of them and first parting. A line ends where the shorter of its two plies ends, which is a corner of the slice; the stress there grows as the mesh is refined, so the load at which the plies first soften moves with the mesh, as the bond's onset does (on the example, 78.9, 79.6, 78.2 and 77.2 N/mm on four meshes each a fifth finer), and the page says it is not a settled value; how far they part under a load is set by their fracture energies. In `tests/test_ply_damage.py` a lap whose two halves follow two laws holds until the stronger half's crack runs, at $`P = 2\sqrt{G S}`$ with $`G`$ that half's fracture energy and $`S`$ a strip's stiffness along the pull, within half a percent; in `tests/test_bond_solver.py` the same two laws followed along the path part each half at the load its own energy gives, within a tenth of a percent.
+
+A crack held at one load spreads from pair to pair over turns, and a crack between plies may run a long way before it stops. A hold cut off before it stops reads a load the slice holds as one it does not: on the example repair with lines between every two plies and a law made up for it, holds of 400 turns gave at least 1,067 N/mm where holds of 1,200 found 1,122 N/mm held and 1,127 not, the slice coming apart. So the repair's run holds each load for one turn a pair, and never fewer than 1,000 (400 before ADR-0141 amendment 4, when plies that yield in shear slowed some holds past it; the page's time still bounds the whole run): the example's 1,477 pairs give 1,477 turns, and its run then holds 1,122 N/mm and not 1,127, the slice coming apart, in 1,362 solves; without lines the example's run is unchanged, solve for solve. A hold that still runs out of turns with its damage growing is no finding about its load: the run then says the slice carries at least the load held.
+
+A crack at the point of closing may open under one way and close under the other, turn after turn, while nothing grows. Where the ways come back to those of two turns before, the damage grows under neither and the movement under the load is the same in both within 1 % (`FLIP_TOLERANCE`), the hold ends held, in the state whose ways its answer was solved with; the run counts such holds and the page gives their number (ADR-0141 amendment 4). Where the two differ by more, the hold turns on, and runs out of turns as any hold that does not settle.
+
+### 13.6 A ply whose shear yields and softens
+
+A fabric's resin carries its in-plane shear on a curve, not a line: it yields, hardens and softens long before any crack runs, and a ply kept linear there carries more than it can. A ply may say so (ADR-0203), in the form of Johnson's model of fabrics (Johnson, 2001) that Abaqus offers as its ply fabric material. The ply's effective shear stress is the undamaged one,
+
+```math
+\tilde\tau = G_{12}\,(\gamma_{12} - \gamma_p)
+```
+
+with $`\gamma_p`$ the plastic part of the engineering shear strain. It yields where $`|\tilde\tau|`$ reaches
+
+```math
+\sigma_y = \sigma_{y0} + C\,\bar\varepsilon_p^{\,n}
+```
+
+with $`\bar\varepsilon_p`$ the plastic strain so far as the tensor's shear, half of $`|\gamma_p|`$ summed; on yielding $`\gamma_p`$ grows until $`|\tilde\tau|`$ is on $`\sigma_y`$ again, the one $`\Delta\bar\varepsilon_p`$ with $`|\tilde\tau_{trial}| - 2 G_{12} \Delta\bar\varepsilon_p = \sigma_{y0} + C (\bar\varepsilon_p + \Delta\bar\varepsilon_p)^n`$, found by halving since the left side falls and the right rises as it grows. Its shear damage begins where $`|\tilde\tau|`$ reaches $`S`$ and grows as
+
+```math
+d_{12} = \min\big(\alpha \ln r,\ d_{max}\big), \qquad r = \max_{\text{so far}} \frac{|\tilde\tau|}{S}
+```
+
+and the shear the ply carries is $`(1 - d_{12})\,\tilde\tau`$, times what any crack leaves of it. Its six numbers are stated, none derived, in two groups each stated whole or left out: the yield ($`\sigma_{y0}, C, n`$) and the damage ($`S, \alpha, d_{max}`$). A ply with only the yield never softens, one with only the damage never yields (ADR-0203 amendment 1). The plastic strain enters the solve as a strain of its own, as the width strain does: each turn solves the slice with the stiffness the damage leaves and the stress $`G_{12}(1 - d_{12})\gamma_p`$ taken out of each element, and each element then takes the plastic strain and the shear damage of the strains found. Neither falls. A matrix crack, or a woven ply's crack in shear, slides by the elastic part $`\gamma_{12} - \gamma_p`$ with the stiffness $`(1 - d_{12})G_{12}`$, so it begins where the shear the ply carries reaches $`F_6`$. A load is held until neither the damage nor the plastic strain grows: the effective stress within the tolerance of the stress at which it would yield further, and of $`S e^{d_{12}/\alpha}`$ while $`d_{12}`$ is below its largest. The first softening may be the ply's shear softening or yielding, and the order follows both; what had failed counts the elements that have yielded and softened, none of them "through". A ply that states no such law is followed as before, with five damages an element; with it, every element carries eight. The law and its state are computed by `PlyDamage.shear_state` and `PlyDamage.plastic_stress`.
+
+<!-- code: PlyDamage.shear_state, PlyDamage.plastic_stress -->
+
+Sheared along a rising path, a ply follows its law worked by hand from the effective stress, $`\gamma = \tilde\tau/G + 2((\tilde\tau - \sigma_{y0})/C)^{1/n}`$ and $`(1 - d_{12})\tilde\tau`$, within two parts in a million; a 45° bar pulled and held across its width, whose fibres and the direction across them each carry $`E\varepsilon/2`$ and whose shear strain is the strain along it, is held at the strain $`P = (E_1 + E_2)\varepsilon/4 + \tau(\varepsilon)`$ gives, within a part in ten thousand (`tests/test_ply_damage.py`). A law stated far above any shear the slice reaches gives the run without it, the same loads within a tenth of a percent and the same order (`tests/test_repair_plies.py`).
+
+### 13.7 The panel without its repair
+
+A repair is judged against the panel it mends: the run carries the same panel with no repair too, first, so the load the repair carries can be given as a share of the panel's (ADR-0141 amendment 3). Its slice is the laminate's plies whole from the middle to the panel's end, none cut and nothing bonded on, meshed, loaded and read as the repair's: each ply's cracks, its fibre breaks and its shear law are the repair's, and the load is raised until it cannot be held. Pulled evenly, a strip's plies reach a fibre's strength along its whole length at once, and a band of one element along it does not soften alone where every element is the same: so its fibres, a woven ply's warp and weft, may break only across the middle column, where the half slice's band lies by symmetry, and the strip comes apart there as a coupon breaks across one section. Its cracks along the fibres and its shear may grow anywhere. A strip gripped at its ends is carried held flat on its back face: with nothing bonded on, a symmetric laminate pulled does not bend, and the stiffening by the pull would hold it together where its plies have broken through; an unsymmetric laminate gripped at its ends is not carried without its repair. Its rectangles are the engine's (`unrepaired_regions`, `engine/docs/theory.md` Section 17); the slice and the fibres that may break are computed by `build_plies_model`.
+
+<!-- code: build_plies_model -->
+
+A gripped strip's gauge is read in both runs with the plies' own laws, as its test reads it: the load at which the gauge reads each of two strains is held from no damage, and the chord modulus is the change of the load over the laminate's thickness over the change of strain (ADR-0196's strains). It is computed by `gauge_chord`.
+
+<!-- code: gauge_chord -->
+
+On a $`[0/90]_s`$ strip held flat and gripped with a gauge, the panel without its repair first cracks at the first ply failure of the laminate solver by maximum strain (each limit a strength over its modulus, as the run's cracks begin), and its gauge reads laminate theory's modulus, both within a part in a million (`tests/test_repair_plies.py`), so the product gives one answer for one coupon.
+
+### 13.8 What the run leaves out
+
+A pocket's resin (ADR-0199) stays elastic: it is not a ply, no strength of it is stated, and the plies' counts leave it out. The laminate's own plies never part from each other, so a laminate that splits between its plies at a ledge is not seen, and the patch's plies part only where the repair says they may. A ply crushing across its fibres is not followed ($`F_{2c}`$ is unused). A ply's shear yields and softens only where its repair says, and only in the run that follows the plies: the hand calculation, the elastic solve and the bond run keep it linear, and no ply's shear unloads along any line but its own. Nothing saturates matrix cracking, so where the panel's far field itself cracks the number of cracked elements grows with the mesh; the mesh study is what says whether a load may be read, and a repair whose load does not settle has none to report. A round repair's strain across the width stays the far field's undamaged laminate's, held by the panel round it. What the slice leaves out it still leaves out: the cut faces carry nothing, the slice is held flat, no load flows round the repair, and fatigue, heat, moisture and cure stress are absent. The load carried is "the load the repair carries in this model", never its strength: no test of a repair has been compared.
 
 ## 14. A plate followed as its shape changes (`large_displacement.py`)
 
