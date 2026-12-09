@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ANSWERED_ONCE_SOLVED, askedOfResult, resultOnceSolved, routeMessage, statesSetup, type ChatState } from "../lib/chat-route";
-import { exampleForm } from "../lib/studio-form";
+import { ANSWERED_ONCE_SOLVED, askedOfResult, changesRows, modelAsksResults, resultOnceSolved, routeMessage, statesSetup, type ChatState } from "../lib/chat-route";
+import { blankForm, exampleForm, PLATE_TEST } from "../lib/studio-form";
 
 // A message that states a setup is read as one before it is read as a question of results (ADR-0100 amendment 2): a problem stated whole,
 // with what to report at its end, was answered "No results to read yet", or with the largest stress of the coupon already solved.
@@ -52,4 +52,17 @@ test("what a stated setup asks of the result is said as read once the coupon is 
   assert.deepEqual(resultOnceSolved(kept, askedOfResult(STATED[2])), [{ quote: "whats the stres in ply 2", words: ANSWERED_ONCE_SOLVED }, kept[1]]);
   assert.deepEqual(resultOnceSolved(kept, null), kept, "a message that asks nothing of the result keeps its lines");
   assert.ok(ANSWERED_ONCE_SOLVED.includes("once the coupon is solved") && ANSWERED_ONCE_SOLVED.includes("run it"));
+});
+
+test("a question of a result that names a row as it already is goes to the result's reader, never to the setup (criteria 1 and 9)", () => {
+  const plate = { ...blankForm(), test: PLATE_TEST, width: "100", length: "100" };
+  const asked = "the deflection at the centre of the plate (x = 50 mm, y = 50 mm) on the mid-plane (z = 0)";
+  assert.equal(changesRows(plate, asked), false); // "the plate" names the test the setup already holds
+  assert.equal(modelAsksResults(asked, plate, true), true);
+  assert.equal(modelAsksResults("the normal stress sigma_x at the centre of the plate on the top surface (z = +h/2)", plate, true), true);
+  // a row it changes is still the setup's: on a tension coupon "make it a plate" is a change, and so is a new width on the plate
+  assert.equal(changesRows(coupon, "make it a plate"), true);
+  assert.equal(modelAsksResults("make it a plate", coupon, true), false);
+  assert.equal(changesRows(plate, "width 200 mm"), true);
+  assert.equal(modelAsksResults("the deflection of the plate", plate, false), false); // no results: nothing to ask of them
 });
