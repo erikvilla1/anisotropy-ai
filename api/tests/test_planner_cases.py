@@ -143,7 +143,7 @@ def test_a_sentence_of_several_layups_asked_of_each_with_no_cases_listed_is_plan
 
 
 def test_several_layups_are_cases_however_they_are_listed_and_one_changed_into_another_is_not():
-    """Amendment 12: the cases are the layups stated, not the word "each": "for all three", "layups a to d", a table. The page's
+    """Amendment 13: the cases are the layups stated, not the word "each": "for all three", "layups a to d", a table. The page's
     `caseLayups` reads the same sentences the same way (tests/studio-chat.test.ts)."""
     listed = {
         "Pull [0/90]2s, [30/-30]2s and [0/±45/90]s with 5 kN and give me the largest stress for all three.": 3,

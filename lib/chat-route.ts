@@ -161,7 +161,7 @@ const asksReport = (typed: string): boolean => {
 
 /** A message of several cases, two layups or more written whole with the same asked of each ("What I need, for each layup: ..."): only the
  * planner sets up more than one case, one at a time, so such a message is planned whether or not it names a run, on a kept coupon or a blank
- * one; the setup's readers would keep one layup (ADR-0144 amendment 12). A question about two layups is answered, never planned. */
+ * one; the setup's readers would keep one layup (ADR-0144 amendment 13). A question about two layups is answered, never planned. */
 const statesCases = (typed: string): boolean => {
   const text = spelled(typed);
   return !isQuestion(text) && !TELLS.test(text) && caseLayups(text).length > 0;
@@ -281,7 +281,7 @@ export function routeMessage(typed: string, s: ChatState): ChatRoute {
   // request, where row by row it stopped at the first row the page could not take (ADR-0144 amendment 10)
   // The planner sets no test (a test decides which rows there are), so a test the statement names is set by the page first and the plan is
   // made on that test's rows: a bending strip's span and its load are rows only once the coupon is a bending one (ADR-0144 amendment 11)
-  // A message of several layups is planned on a blank coupon too, run word or none (ADR-0144 amendment 12)
+  // A message of several layups is planned on a blank coupon too, run word or none (ADR-0144 amendment 13)
   if (s.blank && s.modelReads && s.api && !s.readOnly
     && ((statesSetup(text, s.form, s.results) && (asksPlan(text, s.form, s.plate, s.here) || asksReport(text))) || statesCases(text))) {
     const test = statedTest(text, s.form);

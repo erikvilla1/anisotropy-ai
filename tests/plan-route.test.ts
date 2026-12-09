@@ -69,7 +69,7 @@ test("on a blank coupon a problem stated whole with what to report is planned; a
   assert.notEqual(routeMessage("what is a span?", blank({ planAsks: true })).route, "plan");
 });
 
-test("a message of several layups is planned, however they are listed and whether or not it names a run, on a kept or a blank coupon (ADR-0144 amendment 12)", () => {
+test("a message of several layups is planned, however they are listed and whether or not it names a run, on a kept or a blank coupon (ADR-0144 amendment 13)", () => {
   const kept = (over: Partial<ChatState> = {}) => state({ form: coupon, onPlate: false, ...over });
   const blank = (over: Partial<ChatState> = {}) => kept({ form: { ...blankForm(), date: "2026-12-09" }, ready: false, kept: false, blank: true, ...over });
   const cases = "A strip of carbon/epoxy tape 200 mm long and 20 mm wide, pulled along its length with 10 kN. Layups: a. [0/90]2s, 8 plies; b. [30/-30]2s; "
