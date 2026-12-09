@@ -64,6 +64,20 @@ def test_a_shells_shear_through_the_thickness_is_offered_in_words_and_kept_when_
     assert reading.request["quantities"] == ["S13", "S23"] and reading.request["element"] == 12
 
 
+def test_the_laminate_axes_are_offered_by_their_own_names_and_the_fibre_axes_claim_no_mapping_to_them():
+    """ADR-0066 amendment 4: τxz is the laminate axes' SXZ. The words for S13 and S23 say they are the ply's fibre axes and point to SXZ and
+    SYZ, and name no angle on which they would be τxz: the page counts angles from the length axis y, so on a 0° ply τ₁₃ is τyz and τ₂₃ is
+    −τxz. A reading of "τxz" as SXZ is kept."""
+    view = model_view("τxz in ply 2 at element 12", ["S11", "S13", "S23", "SX", "SY", "SXY", "SXZ", "SYZ"], [{"ply": 1, "angle": 90}, {"ply": 2, "angle": 0}],
+                      gauge=False, picked=False)
+    words = {q["key"]: q["words"] for q in view["quantities"]}
+    assert "τxz" in words["SXZ"] and "laminate axes" in words["SXZ"] and "τyz" in words["SYZ"] and "σx" in words["SX"]
+    assert "fibre axes" in words["S13"] and "SXZ" in words["S13"] and "0°" not in words["S13"] + words["S23"]
+    reading = question_guard({"kind": "values", "quantities": ["SXZ"], "plies": [2], "element": 12, "here": False, "sense": None,
+                              "region": "default", "place": None, "question": None}, "τxz in ply 2 at element 12", view)
+    assert reading.request["quantities"] == ["SXZ"] and reading.request["plies"] == [2]
+
+
 # --------------------------------------------------------------------------------------------- the guard
 
 def test_a_reading_inside_the_offer_is_kept_in_the_offers_order():
@@ -143,6 +157,19 @@ def test_the_reader_is_told_a_plys_load_is_its_fibre_stress_by_size_and_a_thresh
     # the re-check: "where does the 90 ply see the most tension" read the fibres' stress alone, compressed in a 90 ply; it is both
     assert "a ply's tension or compression with no direction named is both S11 and S22, sense 'largest' for tension" in QUESTION_SYSTEM
 
+
+
+def test_the_reader_is_told_a_stress_along_the_laminates_x_axis_in_plies_named_by_angle_is_an_extreme_of_sx_over_them():
+    """ADR-0066 amendment 4, the real-model check of 2026-12-08: "the stress along the laminate x axis in the 45 degree plies" was read
+    as no question of the results, and the proposals reader said it could not be set. The instructions now say that a stress along the
+    laminate's x or y axis is SX or SY, never the fibres', and that a quantity in plies named with no element or place is an extreme over
+    them; that reading is kept."""
+    assert "a stress named along the laminate's x or y axis, in x or in y, or in the laminate axes" in QUESTION_SYSTEM
+    assert "the laminate's axes and never the fibres' S11, S22 or S12" in QUESTION_SYSTEM
+    assert "a quantity in some plies with no element or place named (the stress along x in the 45 degree plies)" in QUESTION_SYSTEM
+    asked = kept("the stress along the laminate x axis in the 45 degree plies", answer(quantities=("SX",), plies=(1, 8), sense="magnitude"))
+    assert asked.request is not None and asked.dropped == []
+    assert asked.request["kind"] == "extreme" and asked.request["quantities"] == ["SX"] and asked.request["plies"] == [1, 8]
 
 def test_the_endpoint_returns_a_question_of_failure(monkeypatch):
     stub = StubClient(json.dumps(answer(kind="failure", quantities=(), sense=None)))

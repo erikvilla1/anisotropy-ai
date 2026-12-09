@@ -31,7 +31,8 @@ def test_with_nothing_named_every_ply_and_every_quantity_the_result_holds_comes_
     found = results.values_at(FIELDS, 1)
     assert [row["ply"] for row in found["rows"]] == list(range(1, 9)) and list(found["rows"][0]["values"]) == list(results.COLUMNS)
     assert found["rows"][0]["values"]["Tresca"] == FIELDS["element"]["ply"]["invariants"]["tresca"][0][0]
-    assert results.offer(FIELDS)["quantities"] == list(results.COLUMNS[:-2]) and results.offer(FIELDS)["element_numbers"] == [1, 250]  # a membrane: no S13, S23
+    held = [c for c in results.COLUMNS if c not in ("S13", "S23", "SXZ", "SYZ")]  # a membrane: no shear through the thickness in either axes
+    assert results.offer(FIELDS)["quantities"] == held and results.offer(FIELDS)["element_numbers"] == [1, 250]
     assert results.offer(FIELDS)["gauge_section"] is True and results.offer(FIELDS)["plies"][3] == {"ply": 4, "angle": 90.0}
 
 
@@ -203,7 +204,7 @@ def test_a_shells_shear_through_the_thickness_is_read_as_s13_and_s23_where_the_r
     plies = len(shell["mesh"]["angles"])
     shell["element"]["ply"]["transverse_shear_12"] = [[[[0.0, 0.0], [e + 0.5, -(k + 0.25)]] for k in range(plies)]
                                                       for e in range(len(shell["mesh"]["element_labels"]))]
-    assert results.offer(shell)["quantities"][-2:] == ["S13", "S23"]
+    assert [q for q in results.offer(shell)["quantities"] if q in ("S13", "S23", "SXZ", "SYZ")] == ["S13", "S23"]  # no laminate axes' written here
     number = int(results.number_of(shell["mesh"]["element_labels"][2]))
     rows = results.values_at(shell, number, [1], ["S13", "S23"])["rows"]
     assert [(r["face"], r["values"]) for r in rows] == [("bottom", {"S13": 0.0, "S23": 0.0}), ("top", {"S13": 2.5, "S23": -0.25})]
@@ -212,3 +213,25 @@ def test_a_shells_shear_through_the_thickness_is_read_as_s13_and_s23_where_the_r
         results.values_at(FIELDS, 183, [4], ["S13"])
     with pytest.raises(results.NotInResult, match="Run the analysis again"):
         results.extremes(BENDING, ["S13", "S23"])
+
+
+def test_a_plys_stress_in_the_laminate_axes_is_read_beside_its_fibre_axes():
+    """ADR-0066 amendment 4: SX, SY and SXY are each ply's stress_xy as the package wrote it, SXZ and SYZ a shell's transverse_shear_xy;
+    on a 0 deg ply, whose fibres run along the coupon's length y, SY is S11. A membrane does not offer SXZ or SYZ and says why when asked
+    for them alone."""
+    import copy
+    found = results.values_at(FIELDS, 125, [2], ["S11", "SX", "SY"])
+    row = found["rows"][0]
+    at = results.element_index(FIELDS, 125)
+    assert row["values"]["SX"] == FIELDS["element"]["ply"]["stress_xy"][at][1][0] and row["values"]["SY"] == row["values"]["S11"]
+    assert "laminate axes" in found["note"]
+    with pytest.raises(results.NotInResult, match="membrane result"):
+        results.values_at(FIELDS, 125, None, ["SXZ"])
+    shell = copy.deepcopy(BENDING)
+    plies = len(shell["mesh"]["angles"])
+    shell["element"]["ply"]["transverse_shear_12"] = [[[[0.0, 0.0], [0.0, 0.0]] for _ in range(plies)] for _ in shell["mesh"]["element_labels"]]
+    shell["element"]["ply"]["transverse_shear_xy"] = [[[[0.0, 0.0], [-(e + 0.5), e + 0.25]] for _ in range(plies)]
+                                                      for e in range(len(shell["mesh"]["element_labels"]))]
+    assert results.offer(shell)["quantities"][-5:] == ["SX", "SY", "SXY", "SXZ", "SYZ"]
+    top, = results.extremes(shell, ["SXZ"], "largest", "whole")["extremes"]
+    assert top["sense"] == "magnitude" and top["value"] == -(len(shell["mesh"]["element_labels"]) - 0.5) and top["face"] == "top"
