@@ -65,7 +65,7 @@ import numpy as np
 from anisotropy_engine.failure import CRITERIA, scaled_strength_ratios
 from anisotropy_engine.repair import (
     FarField, Region, Repair, RepairError, StepLap, adhesive_stiffness, far_field, lap_steps, ply_axis_stress, ply_stiffness, repair_from_dict,
-    repair_lap,
+    repair_lap, resin_stiffness,
 )
 from anisotropy_engine.repair.solid import plane_stress_stiffness
 from anisotropy_engine.units import UNIT_SYSTEMS
@@ -82,6 +82,7 @@ HOLDS = ("bottom", "everywhere", "ends")  # "ends": a strip gripped at its ends,
 CUT_FACES = ("open", "bonded")
 CHECKED_CRITERIA = ("max_stress", "tsai_hill")  # the two the slice's plies are checked by; both need only the five ply strengths
 EQUILIBRIUM_TOLERANCE = 1e-4  # of the load: how far the forces at a station may be from adding up to it
+BONDED_TO = ("parent", "resin")  # what a flat bondline joins the patch to: the laminate, or a pocket's resin (ADR-0199)
 FAR_FIELD_TOLERANCE = 0.01  # of the far-field strain: how far the strain midway to the panel's end may be from it
 MATCH_TOLERANCE = 1e-6  # of the largest product of a stiffness and a strain in a kind of part: how far CalculiX's stress may be from the engine's stiffness times CalculiX's strain
 TURNED_MATCH_TOLERANCE = 1e-3  # the same for CalculiX's large-rotation solve of a gripped strip, its stress turned back by the printed movements (ADR-0195)
@@ -162,12 +163,13 @@ def _eight_node(mesh: SliceMesh) -> tuple[np.ndarray, np.ndarray]:
 
 def is_cut_face(repair: Repair, part: Region) -> bool:
     """An adhesive rectangle up a cut face, one bondline wide, not along the slice (a ledge, the floor, under the cover
-    plies or under an external patch)."""
-    return part.kind == "adhesive" and part.r1 - part.r0 <= repair.adhesive.thickness_m * (1 + 1e-6)
+    plies or under an external patch); or a pocket's resin against its cut face, as wide (ADR-0199)."""
+    return part.kind in ("adhesive", "resin") and part.r1 - part.r0 <= repair.adhesive.thickness_m * (1 + 1e-6)
 
 
 def _without_cut_faces(repair: Repair, mesh: SliceMesh) -> SliceMesh:
-    """The mesh less the elements of the adhesive on the cut faces, and less the nodes only they used."""
+    """The mesh less the elements of the adhesive on the cut faces (and of a pocket's resin against its cut face), and less
+    the nodes only they used."""
     keep = np.array([not is_cut_face(repair, mesh.regions[index]) for index in mesh.region])
     quads = mesh.quads[keep]
     used = np.unique(quads)
@@ -178,10 +180,13 @@ def _without_cut_faces(repair: Repair, mesh: SliceMesh) -> SliceMesh:
 
 
 def region_stiffness(repair: Repair, part: Region) -> np.ndarray:
-    """A rectangle's stiffness in the slice's axes, Pa: the adhesive's, or its ply's material turned to the ply's angle (a
-    cover ply is of the patch's material unless the repair gives the cover plies one of their own, ADR-0131 amendment 3)."""
+    """A rectangle's stiffness in the slice's axes, Pa: the adhesive's, a pocket's resin's (ADR-0199), or its ply's material
+    turned to the ply's angle (a cover ply is of the patch's material unless the repair gives the cover plies one of their
+    own, ADR-0131 amendment 3)."""
     if part.kind == "adhesive":
         return adhesive_stiffness(repair.adhesive)
+    if part.kind == "resin":
+        return resin_stiffness(repair.pocket)
     return ply_stiffness(repair.material(part.kind), part.angle_deg)
 
 
@@ -268,6 +273,42 @@ def grip_nodes(nodes: np.ndarray) -> np.ndarray:
     along = nodes[:, 0]
     found = np.flatnonzero(along > float(along.max()) * (1 - 1e-9))
     return found[np.argsort(nodes[found, 1], kind="stable")]
+
+
+def gauge_row(nodes: np.ndarray, elements: np.ndarray, kinds: np.ndarray, length_m: float, face: str) -> np.ndarray:
+    """A gauge centred on the repair (ADR-0196): the row that, times every node's two movements (along r, then z), is how far the
+    gauge's two ends move apart. The middle is a plane of symmetry, so that is twice the movement along the load at half the
+    gauge's length from it, on the face: the laminate's bottom ("back"), or the highest solid that is not adhesive there
+    ("front"), read on that element's edge by its three nodes' quadratic shapes."""
+    r = length_m / 2
+    start, end = nodes[elements[:, 0], 0], nodes[elements[:, 1], 0]
+    close = 1e-9 * float(nodes[:, 0].max())
+    inside = (start <= r + close) & (end >= r - close) & (kinds != "adhesive")
+    if face == "back":
+        inside &= nodes[elements[:, 0], 1] < 1e-9 * float(nodes[:, 1].max())
+    if not inside.any():
+        raise SliceModelError(f"No solid of the slice lies at the gauge's end, {r:g} m from the repair's middle, on its {face} face")
+    if face == "back":
+        element = int(np.flatnonzero(inside)[0])
+        edge = elements[element, [0, 4, 1]]
+    else:
+        element = int(np.argmax(np.where(inside, nodes[elements[:, 3], 1], -np.inf)))
+        edge = elements[element, [3, 6, 2]]
+    xi = 2 * (r - start[element]) / (end[element] - start[element]) - 1
+    row = np.zeros(2 * len(nodes))
+    np.add.at(row, 2 * edge, 2 * np.array([xi * (xi - 1) / 2, 1 - xi**2, xi * (xi + 1) / 2]))
+    return row
+
+
+def strip_width(repair: Repair, units: str) -> dict:
+    """A strip's width in a unit system's length, for a page to give a load per unit width as the force on the whole strip, as a
+    test machine reads it (ADR-0196); nothing for a round repair, whose panel's width is not where the load is read."""
+    return {"strip_width": repair.panel_width_m / UNIT_SYSTEMS[units]["length"][0]} if repair.patch_shape == "strip" else {}
+
+
+def element_kinds(mesh: SliceMesh) -> np.ndarray:
+    """The kind of part ("parent", "patch", "cover", "adhesive" or "resin") of every element of the mesh."""
+    return np.array([part.kind for part in mesh.regions])[mesh.region]
 
 
 def end_pressures(mesh: SliceMesh, far: FarField) -> list[tuple[int, float]]:
@@ -564,8 +605,8 @@ class BondLine:
 
 @dataclass(frozen=True)
 class CutFace:
-    """The adhesive on one cut face: the mean stress across it (along the load, tension positive) and the mean shear stress
-    along it, Pa."""
+    """The adhesive on one cut face, or a pocket's resin against its cut face (ADR-0199): the mean stress across it (along
+    the load, tension positive) and the mean shear stress along it, Pa."""
 
     name: str
     step: int | None
@@ -586,7 +627,8 @@ class Peak:
 @dataclass(frozen=True)
 class Boundary:
     """One boundary of the repair's lap: where it is, and the force per unit width (N/m) the patch, the laminate and the
-    adhesive carry across that station by the model, with the patch's force by the hand calculation."""
+    adhesive carry across that station by the model, with the patch's force by the hand calculation; and a pocket's resin's
+    (ADR-0199), when the repair has one."""
 
     name: str
     r_m: float
@@ -594,6 +636,7 @@ class Boundary:
     laminate: float
     adhesive: float
     hand_patch: float
+    resin: float | None = None
 
 
 @dataclass(frozen=True)
@@ -622,7 +665,7 @@ class SliceAnswer:
     patch_force: np.ndarray  # the patch's plies and the cover plies
     laminate_force: np.ndarray
     adhesive_force: np.ndarray
-    equilibrium_error: float  # the largest gap between the three forces' sum and the load, as a fraction of the load
+    equilibrium_error: float  # the largest gap between the forces' sum (the resin's too) and the load, as a fraction of the load
     far_field_error: float  # the largest gap between a ply's strain midway to the panel's end and the far-field strain, as a fraction of it
     bond: tuple[BondLine, ...]
     cut_faces: tuple[CutFace, ...]
@@ -635,6 +678,10 @@ class SliceAnswer:
     # load: the three loads below are then each found by solving again (`repair_grips.gripped_limits`), "adhesive", "peel"
     # and "ply" with the name of the first ply under "ply_name". None: the stresses scale with the load.
     found_limits: dict | None = None
+    # A gripped strip's gauge (ADR-0196), in SI: its "length" and "face", its "strain" under the model's load, and the chord
+    # "modulus" between the strains "from" and "to", the load over the laminate's "thickness", with the two "loads" it is found at.
+    gauge: dict | None = None
+    resin_force: np.ndarray | None = None  # a pocket's resin (ADR-0199); None when the deepest step holds patch plies
 
     @property
     def elastic_limit_load(self) -> float | None:
@@ -727,7 +774,8 @@ def slice_answer(model: SliceModel, results: SliceResults, criterion: str = "max
         return np.bincount(column[rows], weights=(along * height)[rows], minlength=columns)
 
     patch, laminate, adhesive = force("patch", "cover"), force("parent"), force("adhesive")
-    equilibrium = float(np.max(np.abs(patch + laminate + adhesive - load))) / abs(load)
+    resin = force("resin") if repair.pocket is not None else None
+    equilibrium = float(np.max(np.abs(patch + laminate + adhesive + (0.0 if resin is None else resin) - load))) / abs(load)
     if not equilibrium < equilibrium_tolerance:
         raise SliceModelError(f"The forces along the load do not add up to the load at every station (off by {equilibrium:.2e} of it)")
     outer = repair.patch_radius_m if repair.external else repair.cover_radius_m
@@ -741,17 +789,17 @@ def slice_answer(model: SliceModel, results: SliceResults, criterion: str = "max
     kind_at = {(int(c), int(k)): str(kind) for c, k, kind in zip(column, layer, kinds)}
     bond, faces = [], []
     for index, part in enumerate(mesh.regions):
-        if part.kind != "adhesive":
+        if part.kind != "adhesive" and not (part.kind == "resin" and is_cut_face(repair, part)):  # a pocket's resin against its cut face (ADR-0199)
             continue
         rows = mesh.region == index
         if not rows.any():
             continue  # a cut face left open
         if not is_cut_face(repair, part):
-            # the bond is where the adhesive has the patch on it and the laminate under it: not its end under an open cut face
-            # or over one, a corner of adhesive that joins nothing
+            # the bond is where the adhesive has the patch on it and the laminate, or a pocket's resin (ADR-0199), under it: not
+            # its end under an open cut face or over one, a corner of adhesive that joins nothing
             low, high = int(layer[rows].min()), int(layer[rows].max())
             inside = np.array([c for c in np.unique(column[rows])
-                               if kind_at.get((int(c), high + 1)) in ("patch", "cover") and kind_at.get((int(c), low - 1)) == "parent"], dtype=int)
+                               if kind_at.get((int(c), high + 1)) in ("patch", "cover") and kind_at.get((int(c), low - 1)) in BONDED_TO], dtype=int)
             if inside.size == 0:
                 continue
             thickness = np.bincount(column[rows], weights=height[rows], minlength=columns)[inside]
@@ -779,12 +827,13 @@ def slice_answer(model: SliceModel, results: SliceResults, criterion: str = "max
         r -= step.length_m
         at = r if r > 1e-9 * outer else 0.0  # the sum of the steps ends at the middle but for rounding
         boundaries.append(Boundary(name, at, float(np.interp(at, stations, patch)), float(np.interp(at, stations, laminate)),
-                                   float(np.interp(at, stations, adhesive)), float(hand)))
+                                   float(np.interp(at, stations, adhesive)), float(hand),
+                                   None if resin is None else float(np.interp(at, stations, resin))))
 
     full = _strain_in_slice_axes(model, results.strain)
     plies = []
     for index, part in enumerate(mesh.regions):
-        if part.kind == "adhesive":
+        if part.kind in ("adhesive", "resin"):  # not a ply: no ply's criterion reads it
             continue
         material = repair.material(part.kind)
         if material.lamina.strengths is None:
@@ -800,7 +849,8 @@ def slice_answer(model: SliceModel, results: SliceResults, criterion: str = "max
         plies.append(PlyCheck(part.name, part.kind, part.angle_deg, float(ratios[k]), modes[k], float(stations[inside][k]),
                               tuple(float(v) for v in own[k])))
     return SliceAnswer(model, results, criterion, stations, patch, laminate, adhesive, equilibrium, far_error, tuple(bond), tuple(faces),
-                       peak("shear_pa", np.abs), peak("peel_pa", lambda values: values), tuple(boundaries), lap, tuple(plies))
+                       peak("shear_pa", np.abs), peak("peel_pa", lambda values: values), tuple(boundaries), lap, tuple(plies),
+                       resin_force=resin)
 
 
 def solve_slice(repair: Repair, load_n_per_m: float, *, criterion: str = "max_stress", workdir: Path | str | None = None, ccx: str | None = None,
@@ -841,6 +891,8 @@ def slice_report(answer: SliceAnswer, units: str, twin: dict | None = None) -> d
     strength = repair.adhesive.shear_strength_pa
     first, first_ply = answer.first, answer.first_ply
     gripped = {} if answer.deflection_m is None else {"deflection": answer.deflection_m / length}
+    if answer.gauge is not None:
+        gripped["gauge"] = gauge_report(answer.gauge, units)
     if twin is not None:
         gripped["twin"] = twin
     solver = results.solver if model.hold == "ends" else "CalculiX" + (f" {results.solver}" if results.solver else "")
@@ -850,7 +902,7 @@ def slice_report(answer: SliceAnswer, units: str, twin: dict | None = None) -> d
         "model": {"solver": solver, "element": "CPE8R", "elements": int(len(model.elements)),
                   "nodes": int(len(model.nodes_m)), "equations": results.equations, "seconds": round(results.seconds, 2),
                   "element_size": float(np.max(np.diff(model.mesh.r_lines_m))) / length, "fine_size": model.fine_m / length, "hold": model.hold,
-                  "cut_faces": model.cut_faces, "width": across(repair)},
+                  "cut_faces": model.cut_faces, "width": across(repair)} | strip_width(repair, units),
         "checks": {"equilibrium": answer.equilibrium_error, "far_field": answer.far_field_error},
         "far_field": {"strain_x": model.far.strain_x, "strain_width": model.far.strain_width,
                       "ply_stress_x": [value / stress for value in model.far.ply_stress_x]},
@@ -862,9 +914,10 @@ def slice_report(answer: SliceAnswer, units: str, twin: dict | None = None) -> d
                           for face in answer.cut_faces],
         },
         "forces": {"r": (answer.stations_m / length).tolist(), "patch": (answer.patch_force / force).tolist(),
-                   "laminate": (answer.laminate_force / force).tolist(), "adhesive": (answer.adhesive_force / force).tolist()},
+                   "laminate": (answer.laminate_force / force).tolist(), "adhesive": (answer.adhesive_force / force).tolist()}
+        | ({} if answer.resin_force is None else {"resin": (answer.resin_force / force).tolist()}),
         "boundaries": [{"name": b.name, "r": b.r_m / length, "patch": b.patch / force, "laminate": b.laminate / force, "adhesive": b.adhesive / force,
-                        "hand_patch": b.hand_patch / force} for b in answer.boundaries],
+                        "hand_patch": b.hand_patch / force} | ({} if b.resin is None else {"resin": b.resin / force}) for b in answer.boundaries],
         "hand": {"peak_shear": abs(hand_peak) / stress,
                  "elastic_limit_load": None if strength is None else abs(model.load_n_per_m) * strength / abs(hand_peak) / force},
         "elastic_limit_load": None if answer.elastic_limit_load is None else answer.elastic_limit_load / force,
@@ -874,6 +927,16 @@ def slice_report(answer: SliceAnswer, units: str, twin: dict | None = None) -> d
         "first_ply": None if first_ply is None else ply(first_ply) | {"load": answer.first_ply_load / force},
         "first": None if first is None else {"what": first[0], "load": first[1] / force},
     } | gripped
+
+
+def gauge_report(gauge: dict, units: str) -> dict:
+    """A gauge's reading in a unit system: its length and face, its strain, and the chord modulus with the two strains it is taken
+    between, the laminate's thickness the load is divided by and the two loads per unit width it is found at."""
+    system = UNIT_SYSTEMS[units]
+    length, modulus, force = system["length"][0], system["modulus"][0], system["N"][0]
+    return {"length": gauge["length"] / length, "face": gauge["face"], "strain": gauge["strain"], "modulus": gauge["modulus"] / modulus,
+            "modulus_unit": system["modulus"][1], "from": gauge["from"], "to": gauge["to"], "thickness": gauge["thickness"] / length,
+            "loads": [load / force for load in gauge["loads"]]}
 
 
 FIRST_WORDS = {"adhesive": "the adhesive reaches its elastic limit in shear", "peel": "the bondline's peel stress reaches the peel strength",
@@ -887,6 +950,10 @@ def headline(report: dict) -> str:
             f"(hand calculation {report['hand']['peak_shear']:.4g}), largest peel {bond['peak_peel']['value']:.4g} {u['stress']}")
     if report.get("deflection") is not None:
         line += f"; gripped at its ends, it bends {abs(report['deflection']):.3g} {u['length']} at its middle"
+    if report.get("gauge") is not None:
+        gauge = report["gauge"]
+        line += (f"; its {gauge['length']:g} {u['length']} gauge on the {gauge['face']} face reads {gauge['strain']:.4%}, a modulus of "
+                 f"{gauge['modulus']:.4g} {gauge['modulus_unit']} from {gauge['from']:.1%} to {gauge['to']:.1%}")
     if report["first"] is not None:
         line += f"; first, {FIRST_WORDS[report['first']['what']]} at {report['first']['load']:.4g} {u['force']}"
     return line
@@ -960,14 +1027,23 @@ def main(argv: list[str] | None = None) -> int:
     if report.get("twin") is not None:
         twin = report["twin"]
         print(f"{twin['solver']}: largest shear {twin['peak_shear']:.2%}, largest peel {twin['peak_peel']:.2%} and the deflection "
-              f"{twin['deflection']:.2%} from ours, in {twin['seconds']:.1f} s")
+              f"{twin['deflection']:.2%} from ours" + (f", the gauge's strain {twin['gauge']:.2%}" if "gauge" in twin else "")
+              + f", in {twin['seconds']:.1f} s")
+    if report.get("gauge") is not None:
+        gauge = report["gauge"]
+        print(f"Gauge {gauge['length']:g} {length} on the {gauge['face']} face: {gauge['strain']:.4%} under this load; chord modulus "
+              f"{gauge['modulus']:.5g} {gauge['modulus_unit']} from {gauge['from']:.1%} to {gauge['to']:.1%} (the load over the laminate's "
+              f"{gauge['thickness']:.4g} {length})")
     if not repair.external:
         print("The adhesive on the cut faces " + ("is bonded" if model["cut_faces"] == "bonded" else "carries nothing (a gap one bondline wide)"))
     print(f"Checks: forces add up to the load within {report['checks']['equilibrium']:.1e} of it; far-field strain within "
           f"{report['checks']['far_field']:.1e} of the laminate theory's")
-    print(f"\n{'boundary of the lap':<22} {'r':>9} {'patch':>10} {'laminate':>10} {'adhesive':>10} {'patch by hand':>14}   ({length}, {force})")
+    resin = "resin" in report["forces"]  # a pocket's resin (ADR-0199)
+    print(f"\n{'boundary of the lap':<22} {'r':>9} {'patch':>10} {'laminate':>10} {'adhesive':>10}" + (f" {'resin':>10}" if resin else "")
+          + f" {'patch by hand':>14}   ({length}, {force})")
     for b in report["boundaries"]:
-        print(f"{b['name']:<22} {b['r']:>9.4g} {b['patch']:>10.4g} {b['laminate']:>10.4g} {b['adhesive']:>10.4g} {b['hand_patch']:>14.4g}")
+        print(f"{b['name']:<22} {b['r']:>9.4g} {b['patch']:>10.4g} {b['laminate']:>10.4g} {b['adhesive']:>10.4g}" + (f" {b['resin']:>10.4g}" if resin else "")
+              + f" {b['hand_patch']:>14.4g}")
     print(f"\nBondline under {report['load']:g} {force}, each stress the mean over a square of adhesive as long as the bondline is thick:")
     print(f"  largest shear {abs(bond['peak_shear']['value']):.4g} {stress} at r = {bond['peak_shear']['r']:.4g} {length} ({bond['peak_shear']['part']}); "
           f"the hand calculation's is {report['hand']['peak_shear']:.4g}")
