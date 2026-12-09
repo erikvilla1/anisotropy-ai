@@ -1,9 +1,12 @@
 """A repair carried until its plies and its bond cannot hold the load (ADR-0141): the element a crack can soften in, what
-the run refuses, the answer's own check, and the same run with the plies kept whole, which must give ADR-0140's loads."""
+the run refuses, the answer's own check, and the same run with the plies kept whole, which must give ADR-0140's loads. And
+a patch whose plies may part from each other (ADR-0200): held strongly together it is the same run, and held weakly its
+plies part first and the run says where."""
 
 from __future__ import annotations
 
 import copy
+import dataclasses
 import json
 import tomllib
 from pathlib import Path
@@ -17,15 +20,20 @@ from anisotropy_fea.ply_damage import Damage, Held, Holder, PlyDamage, largest_l
 from anisotropy_fea.repair_bond import build_bond_model, run_bond
 from anisotropy_fea.repair_plies import (
     BEING_CORRECTED,
+    CRACKS,
+    EVENTS,
     MESH_STEP,
     OUTPUT_KEY,
     SHORTEN,
     STAGES,
     BondRunError,
     build_plies_model,
+    failed_table,
+    failure_order,
     headline,
     longest_element,
     main,
+    patch_off_words,
     plies_report,
     run_plies,
     what_failed,
@@ -152,10 +160,10 @@ def test_the_panels_end_moves_as_one_so_a_ply_cracked_through_there_leaves_no_lo
     for name, tied in (("free", None), ("tied", built.end)):
         holder = Holder(model, tied=tied)
         whole = holder.begin()
-        fibre_tension, fibre_compression, matrix = (one.copy() for one in whole.plies)
+        fibre_tension, fibre_compression, matrix, *weft = (one.copy() for one in whole.plies)  # and the weft's two (ADR-0197)
         matrix[cracked] = 1.0
         load = 0.5 * holder.onset_load
-        held = holder.hold(load, Damage(whole.bond, (fibre_tension, fibre_compression, matrix)), solves=1)
+        held = holder.hold(load, Damage(whole.bond, (fibre_tension, fibre_compression, matrix, *weft)), solves=1)
         found[name] = held, held.displacement[built.end] / (load * holder.elastic_movement)
     held, moved = found["free"]  # the fault: the cracked plies' faces move thousands of times what the laminate does
     assert held.why == "parted" and moved.max() > 1000.0 and moved.min() < 1.1
@@ -220,6 +228,36 @@ def test_a_hold_whose_time_has_come_says_time_and_finds_nothing() -> None:
     late = holder.hold(holder.onset_load * 0.5, holder.begin(), 50, time.perf_counter() - 1.0)
     assert (late.held, late.why, late.solves) == (False, "time", 1)
     assert holder.hold(holder.onset_load * 0.5, holder.begin(), 50, time.perf_counter() + 3600.0).held
+
+
+def test_a_hold_whose_crack_flips_open_and_closed_with_nothing_growing_ends_held_and_is_counted(monkeypatch) -> None:
+    """A crack at the point of closing may open under one way and close under the other, turn after turn. Where the ways come
+    back to those of two turns before, the damage grows under neither and the movement is the same in both within
+    `FLIP_TOLERANCE`, the hold ends held, keeps the ways its answer was solved with, and the holder counts it; where the two
+    movements differ by more, it turns on until its turns run out."""
+    import anisotropy_fea.ply_damage as ply_damage
+
+    repair, _ = repair_from_dict(SMALL)
+    built = build_plies_model(repair, unrepaired=True)
+    first = Holder(built.model, tied=built.end)
+    load = 0.5 * first.onset_load
+    ways = Holder._ways
+
+    def flipping(self, displacement, factor, damage):  # one element's way turns over every turn, as a closing crack's does
+        opened, pulled = ways(self, displacement, factor, damage)
+        pulled = (pulled[0].copy(), pulled[1].copy())
+        pulled[1][0] = not self._pulled[1][0]
+        return opened, pulled
+
+    monkeypatch.setattr(Holder, "_ways", flipping)
+    holder = Holder(built.model, tied=built.end)
+    held = holder.hold(load, holder.begin(), 50)
+    assert held.held and held.flipped and held.why == "stopped" and held.solves == 2 and holder.flips == 1
+    assert held.pulled is not None and len(held.pulled) == 2
+    monkeypatch.setattr(ply_damage, "FLIP_TOLERANCE", -1.0)
+    holder = Holder(built.model, tied=built.end)
+    held = holder.hold(load, holder.begin(), 50)
+    assert not held.held and held.why == "solves" and holder.flips == 0
 
 
 def test_a_run_out_of_its_time_answers_with_the_largest_load_it_held(answer, monkeypatch) -> None:
@@ -315,7 +353,7 @@ def test_with_the_plies_kept_whole_the_bonds_own_load_lies_in_the_bracket() -> N
     plies = PlyDamage(compliance, angles, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
                       np.zeros(len(built.model.elements), dtype=bool), built.width)
     whole = BondModel(built.model.nodes, built.model.elements, built.model.stiffness, built.model.under, built.model.over,
-                      built.model.weight, built.model.law, built.model.fixed, built.end_load, plies=plies)
+                      built.model.weight, built.model.law, built.model.fixed, built.end_load, plies=plies, turn=built.model.turn)
     held, failed, holder = largest_load(whole, within=0.004)
     assert holder.onset_load == pytest.approx(bond.onset.load, rel=1e-6)
     assert bond.let_go is not None
@@ -329,3 +367,400 @@ def test_the_example_repair_carries_less_once_its_plies_may_damage(answer) -> No
     bond = run_bond(repair, element_size_m=answer.built.element_size_m, fine_m=answer.built.built.fine_m)
     assert answer.held.load < bond.largest.load
     assert any("cracked along the fibres" in line for line in what_failed(answer))
+
+
+def _seen(state, what: str, woven: np.ndarray, own: np.ndarray) -> np.ndarray:
+    """Where a state shows a first of the order (ADR-0141 amendment 2); `woven` marks the elements of a woven ply, whose crack
+    between warp and weft is "shear" (ADR-0197), and `own` the pairs that are the bond's, the rest being between the patch's
+    plies (ADR-0200)."""
+    if what in ("bond_softens", "bond_parts", "delamination_softens", "delamination_parts"):
+        damage = state.bond[own if what.startswith("bond") else ~own]
+        return damage >= 1 if what.endswith("parts") else damage > 0
+    return state.crack(what, woven) > 0
+
+
+def _check_order(answer) -> list[dict]:
+    """The order's own rules: the first softening at its own load and place, then each first at the load held at which it is
+    first seen, after the load held before (or the onset), where it is worst; each at most once, the loads rising."""
+    order, levels, built = failure_order(answer), answer.levels, answer.built
+    woven, own = built.plies.woven, built.built.bond
+    assert order[0]["what"] == answer.onset_event and order[0]["load"] == answer.onset and order[0]["after"] is None
+    assert len({event["what"] for event in order}) == len(order) and all(event["what"] in EVENTS for event in order)
+    assert [event["load"] for event in order] == sorted(event["load"] for event in order)
+    for event in order[1:]:
+        index = next(i for i, state in enumerate(levels) if state.load == event["load"])
+        assert _seen(levels[index], event["what"], woven, own).any() and not any(_seen(state, event["what"], woven, own).any() for state in levels[:index])
+        assert event["after"] == max(levels[index - 1].load, answer.onset) < event["load"]
+        if event["what"] in CRACKS:
+            assert event["place"] == built.place(int(np.argmax(levels[index].crack(event["what"], woven))))
+    missing = [what for what in EVENTS if what not in {event["what"] for event in order}]
+    assert not any(_seen(state, what, woven, own).any() for state in levels for what in missing if what != answer.onset_event)
+    return order
+
+
+def test_the_failure_order_begins_with_a_plys_crack_at_its_own_load_and_follows_each_first_seen(answer) -> None:
+    """The small repair's 90 degree ply cracks along its fibres before its bond softens: the order starts there, at the load
+    and the element the run's onset gives, and the bond's softening follows between two loads held."""
+    order = _check_order(answer)
+    assert [event["what"] for event in order][:2] == ["matrix", "bond_softens"]
+    assert order[0]["place"] == answer.onset_place and answer.onset_crack == "matrix"
+    stretch = next(one for one in answer.built.built.stretches if order[1]["place"]["part"] == one.name)
+    assert order[1]["place"]["step"] == stretch.step
+
+
+def test_a_bond_that_softens_first_is_placed_at_the_pair_nearest_its_strength() -> None:
+    """A weak bond softens first: at the run's onset, at the pair whose law's index is highest there, which has softened by
+    the next load held; the plies' cracks follow, and the fibres' break is seen in tension."""
+    answer = run_plies(repair_from_dict(small(adhesive={"shear_strength": 10.0, "peel_strength": 12.0}))[0])
+    order = _check_order(answer)
+    built = answer.built.built
+    assert answer.onset_crack == "bond" and order[0]["what"] == "bond_softens"
+    assert not answer.levels[0].bond.any() and answer.levels[1].bond[answer.onset_pair] > 0
+    assert order[0]["place"]["r"] == pytest.approx(float(built.pair_r_m[answer.onset_pair]), rel=1e-12)
+    assert [event["what"] for event in order] == ["bond_softens", "matrix", "fibre_tension"]
+
+
+def test_a_bond_parted_at_a_load_held_is_in_the_order_at_its_first_parted_pair(answer) -> None:
+    """When some of the bond has parted at a load the slice holds, the order says so there, at the first pair parted."""
+    levels = list(answer.levels)
+    bond = levels[-1].bond.copy()
+    bond[[3, 5]] = 1.0
+    levels[-1] = dataclasses.replace(levels[-1], bond=bond)
+    order = _check_order(dataclasses.replace(answer, levels=tuple(levels)))
+    parts = next(event for event in order if event["what"] == "bond_parts")
+    assert parts["load"] == levels[-1].load and parts["after"] == levels[-2].load
+    assert parts["place"]["r"] == pytest.approx(float(answer.built.built.pair_r_m[3]), rel=1e-12)
+
+
+def test_the_report_gives_the_order_in_the_files_units(answer) -> None:
+    report, order = plies_report(answer, "mm-MPa"), failure_order(answer)
+    assert len(report["order"]) == len(order)
+    for kept, event in zip(report["order"], order):
+        assert kept["what"] == event["what"] and kept["load"] == pytest.approx(event["load"] / 1e3, rel=1e-12)
+        assert kept["after"] is None if event["after"] is None else kept["after"] == pytest.approx(event["after"] / 1e3, rel=1e-12)
+        assert kept["place"]["r"] == pytest.approx(event["place"]["r"] * 1e3, rel=1e-12)
+    json.dumps(report)
+
+
+def test_a_pockets_resin_carries_load_through_the_whole_run_and_never_cracks() -> None:
+    """ADR-0199: the resin cast into a pocket is not a ply. It has no strength stated and no crack of a ply's: it stays
+    elastic to the end, while the plies around it crack, and the plies' count leaves it out."""
+    repair, _ = repair_from_dict({**SMALL, "pocket": {"fill": "resin", "E": 3800.0, "nu": 0.35}})
+    built = build_plies_model(repair)
+    resin = np.array(built.kind) == "resin"
+    assert resin.any() and not built.plies.damages[resin].any() and built.plies.damages[~resin].all()
+    answer = run_plies(repair)
+    for state in (answer.held, *answer.levels):
+        for crack in CRACKS:
+            assert not state.crack(crack, built.plies.woven)[resin].any(), crack
+    assert any(state.crack(crack, built.plies.woven)[~resin].any() for crack in CRACKS for state in (answer.held,))
+    assert failed_table(answer)["elements"] == int((~resin).sum()) and answer.equilibrium_error < 1e-6
+
+
+# ---------------------------------------------------------------- the patch's plies parting (ADR-0200)
+
+COVERED = {**SMALL, "cover": {"layup": [0], "overlap": 5.0}}
+WEAKLY = {"between": "plies", "peel_stiffness": 1e6, "shear_stiffness": 1e6, "peel_strength": 20.0, "shear_strength": 30.0, "peel_energy": 0.2,
+          "shear_energy": 0.5}
+
+
+def test_held_strongly_together_the_patchs_plies_give_the_run_without_them() -> None:
+    """Plies that may part, on a law far stiffer and stronger than anything else in the slice, are one solid again: the run
+    holds the same loads and fails in the same order as the run of the plies cured together. Its pairs are the only change."""
+    plain = run_plies(repair_from_dict(COVERED)[0])
+    strong = {"between": "plies", "peel_stiffness": 1e8, "shear_stiffness": 1e8, "peel_strength": 1e4, "shear_strength": 1e4,
+              "peel_energy": 1e3, "shear_energy": 1e3}
+    held = run_plies(repair_from_dict({**COVERED, "delamination": strong})[0])
+    assert held.load == pytest.approx(plain.load, rel=1e-3) and held.not_held == pytest.approx(plain.not_held, rel=1e-3)
+    assert [(event["what"], pytest.approx(event["load"], rel=1e-3)) for event in failure_order(held)] == [
+        (event["what"], event["load"]) for event in failure_order(plain)]
+    assert held.built.built.bond_length_m == pytest.approx(plain.built.built.bond_length_m, rel=1e-12)
+    assert len(held.built.model.weight) > len(plain.built.model.weight) and not plain.built.built.interfaces
+    assert held.held.plies_softening_m == held.held.plies_parted_m == 0.0
+
+
+@pytest.fixture(scope="module")
+def parting():
+    repair, _ = repair_from_dict({**COVERED, "delamination": WEAKLY})
+    return run_plies(repair)
+
+
+def test_held_weakly_together_the_patchs_plies_part_first_and_the_run_says_where(parting) -> None:
+    """On a weak law the patch's plies soften from each other before the bond does: the run's first softening is theirs,
+    placed on the length between the two plies, and what had failed says how much of that length."""
+    built = parting.built.built
+    assert [stretch.name for stretch in built.interfaces] == ["Between patch plies 1 and 2", "Between patch ply 2 and cover ply 1"]
+    assert parting.onset_event == "delamination_softens" and parting.onset_crack == "delamination"
+    assert parting.onset_words.startswith("the patch's plies parting, between ")
+    order = _check_order(parting)
+    assert order[0]["what"] == "delamination_softens" and order[0]["place"]["part"] in {stretch.name for stretch in built.interfaces}
+    assert order[0]["place"]["step"] is None and 0 <= order[0]["place"]["r"] <= max(built.pair_r_m[stretch.pairs].max() for stretch in built.interfaces)
+    assert any(event["what"] == "bond_softens" for event in order[1:])
+    assert parting.held.plies_softening_m + parting.held.plies_parted_m > 0
+    table = failed_table(parting)
+    assert table["delamination"]["length"] == pytest.approx(built.interface_length_m) and table["bond"]["length"] == pytest.approx(built.bond_length_m)
+    assert any("between the patch's plies" in line for line in what_failed(parting))
+    assert parting.equilibrium_error < 1e-3
+
+
+def test_the_report_of_plies_that_may_part_gives_their_length_and_their_state_in_the_files_units(parting, answer) -> None:
+    report = plies_report(parting, "mm-MPa")
+    built = parting.built.built
+    assert report["model"]["interface_length"] == pytest.approx(built.interface_length_m * 1e3)
+    assert report["model"]["bond_length"] == pytest.approx(built.bond_length_m * 1e3)
+    assert report["at_held"]["delamination"]["length"] == pytest.approx(built.interface_length_m * 1e3)
+    assert all("delamination_parted" in level and "delamination_softening" in level for level in report["levels"])
+    assert report["onset"]["crack"] == "delamination" and report["order"][0]["what"] == "delamination_softens"
+    plain = plies_report(answer, "mm-MPa")  # a repair whose plies may not part says nothing of it
+    assert "interface_length" not in plain["model"] and "delamination" not in plain["at_held"]
+    assert not any(key.startswith("delamination") for level in plain["levels"] for key in level)
+    assert "delamination_softens" in EVENTS and "delamination_parts" in EVENTS
+    json.dumps(report)
+
+
+def test_a_load_is_held_for_a_turn_a_pair_at_the_least_since_a_crack_spreads_from_pair_to_pair(monkeypatch) -> None:
+    """ADR-0200: a crack held at one load spreads from pair to pair over turns, so a hold shorter than the pairs it may run
+    along cuts it off while it still runs and a load the slice holds reads as not held. A model with more pairs than the run's
+    fewest turns is given one turn a pair."""
+    given = []
+
+    class Seen(Exception):
+        pass
+
+    def hold(self, load, damage, solves=200, until=None):
+        given.append((solves, len(self.model.weight)))
+        raise Seen
+
+    monkeypatch.setattr(Holder, "hold", hold)
+    for table, fewest in ((COVERED, 400), ({**COVERED, "delamination": WEAKLY}, 400), ({**COVERED, "delamination": WEAKLY}, 10)):
+        with pytest.raises(Seen):
+            run_plies(repair_from_dict(table)[0], solves=fewest)
+    (plain, pairs), (split, more), (few, same) = given
+    assert pairs < plain == 400 and more == same > pairs
+    assert split == max(400, more) and few == same
+
+
+def test_a_load_whose_hold_ran_out_of_turns_is_no_finding_so_the_load_held_is_a_least(answer) -> None:
+    """ADR-0200: when the smallest load not held is one whose damage was still growing as its hold's turns ran out, the run
+    found no load the slice cannot hold, and its headline says the load held is a least."""
+    report = plies_report(dataclasses.replace(answer, why="solves"), "mm-MPa")
+    line = headline(report)
+    assert line.startswith(f"The slice carries at least {report['load']['held']:.4g} N/mm in this model: at {report['load']['not_held']:.4g} its damage")
+    assert "turns ran out" in line and " and not " not in line
+    assert " and not " in headline(plies_report(answer, "mm-MPa"))
+
+
+# ---------------------------------------------------------------- a ply whose shear yields and softens (ADR-0203)
+
+ANGLED = small(parent={"layup": [0, 45, 45, 0]})
+NEVER = {"shear_yield": 1e5, "shear_hardening": 1e3, "shear_hardening_power": 0.5, "shear_damage_onset": 1e5, "shear_damage_rate": 0.3,
+         "shear_damage_most": 0.6}
+SOFT = {"shear_yield": 30.0, "shear_hardening": 800.0, "shear_hardening_power": 0.5, "shear_damage_onset": 20.0, "shear_damage_rate": 0.3,
+        "shear_damage_most": 0.6}
+
+
+@pytest.fixture(scope="module")
+def angled():
+    return run_plies(repair_from_dict(ANGLED)[0])
+
+
+def test_a_shear_law_that_is_never_reached_gives_the_run_without_it(angled) -> None:
+    """Stated far above any shear the slice reaches, the plies' shear stays linear: the same loads within a tenth of a percent
+    and the same order as the run whose plies state no shear law. Only the state the run keeps is larger."""
+    never = run_plies(repair_from_dict(small(parent={"layup": [0, 45, 45, 0], **NEVER}))[0])
+    assert len(never.built.plies.begin()) == 8 and len(angled.built.plies.begin()) == 5
+    assert never.load == pytest.approx(angled.load, rel=1e-3) and never.not_held == pytest.approx(angled.not_held, rel=1e-3)
+    assert [(event["what"], pytest.approx(event["load"], rel=1e-3)) for event in failure_order(never)] == [
+        (event["what"], event["load"]) for event in failure_order(angled)]
+    assert not never.held.shear_yield.any() and not never.held.shear_softening.any()
+
+
+@pytest.fixture(scope="module")
+def yielding():
+    return run_plies(repair_from_dict(small(parent={"layup": [0, 45, 45, 0], **SOFT}))[0])
+
+
+def test_a_ply_whose_shear_softens_early_softens_first_and_the_slice_carries_less(yielding, angled) -> None:
+    """A low shear law in the 45 degree plies: the first softening is their shear's, at the load and place the run says, the
+    order has their shear yielding later, what had failed counts them, and the slice carries less than with linear plies."""
+    assert yielding.onset_event == "shear_softening" and yielding.onset_crack == "shear_softening"
+    assert yielding.onset_words.startswith("the shear softening of ") and yielding.onset_place["angle"] == 45.0
+    assert yielding.onset < angled.onset
+    order = _check_order(yielding)
+    whats = [event["what"] for event in order]
+    assert whats[0] == "shear_softening" and "shear_yield" in whats[1:]
+    rows = {row["crack"]: row for row in failed_table(yielding)["plies"]}
+    assert rows["shear_yield"]["elements"] > 0 and rows["shear_softening"]["elements"] >= rows["shear_yield"]["elements"]
+    assert any(line.startswith(f"{rows['shear_softening']['elements']} of the ") and "softened in shear, the worst in" in line for line in what_failed(yielding))
+    assert yielding.load < angled.load and yielding.equilibrium_error < 1e-3
+    json.dumps(plies_report(yielding, "mm-MPa"))
+
+
+def _laminate(repair):
+    """The repair's laminate as the laminate solver takes it, each ply's strain limits its strengths over its moduli."""
+    from anisotropy_engine.lamina import strain_limits_from_strengths
+    from anisotropy_engine.laminate import Ply
+
+    material = repair.parent_material.lamina
+    material = material.model_copy(update={"strain_limits": strain_limits_from_strengths(material)})
+    return [Ply(material=material, angle_deg=angle, thickness_m=repair.ply_thickness_m) for angle in repair.parent_angles]
+
+
+def _gripped(**changes) -> dict:
+    case = small(**changes)
+    case["patch"], case["panel"] = {"shape": "strip"}, {**case["panel"], "width": 26.0, "held": "ends", "gauge": 25.0}
+    return case
+
+
+@pytest.mark.parametrize("case", [SMALL, _gripped()], ids=["held flat", "gripped, with a gauge"])
+def test_the_panel_without_its_repair_first_cracks_and_reads_its_gauge_as_laminate_theory_does(case) -> None:
+    """The panel with no repair, carried as the repair is: its first softening is the first ply failure the laminate solver
+    gives (maximum strain, each limit a strength over its modulus, as the run's cracks begin), and its gauge's chord modulus is
+    laminate theory's, both within a part in a million, so the product gives one answer for one coupon. Its fibres break only
+    across the middle, and the strip comes apart there."""
+    from anisotropy_engine.failure import first_ply_failure
+    from anisotropy_engine.response import Loads, midplane_response
+
+    repair, _ = repair_from_dict(case)
+    panel = run_plies(repair, unrepaired=True)
+    plies = _laminate(repair)
+    assert panel.unrepaired and len(panel.built.model.weight) == 0 and panel.built.built.hold == "bottom"
+    assert panel.onset == pytest.approx(first_ply_failure(plies, Loads(Nx=1.0), "max_strain").strength_ratio, rel=1e-6)
+    assert panel.onset_words.startswith("a crack along the fibres of the laminate, ply 2 at 90 degrees")
+    strain, _ = midplane_response(plies, Loads(Nx=1.0))
+    if repair.gauge_length_m is None:
+        assert panel.chord is None
+    else:
+        assert panel.chord["modulus"] == pytest.approx(1 / (repair.thickness_m * strain[0]), rel=1e-6)
+    breaks = panel.built.plies.breaks
+    assert breaks.any() and (panel.built.built.mesh.cell[breaks, 0] == 0).all()
+    assert panel.why == "parted" and panel.equilibrium_error < 1e-3
+
+
+def test_an_unsymmetric_laminate_gripped_at_its_ends_is_not_carried_without_its_repair() -> None:
+    """Held flat, the panel without its repair is what a symmetric strip pulled at its ends is; an unsymmetric one would bend."""
+    repair, _ = repair_from_dict(_gripped(parent={"layup": [0, 90, 0, 90]}))
+    with pytest.raises(BondRunError, match="not symmetric"):
+        build_plies_model(repair, unrepaired=True)
+
+
+def test_the_report_gives_the_repairs_load_and_modulus_as_shares_of_the_panels_without_it(tmp_path) -> None:
+    """With --unrepaired the command carries the panel without its repair first, then the repair, and the report and its line
+    give the repair's load and gauge modulus as shares of the panel's, in the file's units."""
+    path = tmp_path / "strip.json"
+    path.write_text(json.dumps(_gripped()), encoding="utf-8")
+    assert main([str(path), "--out", str(tmp_path), "--unrepaired", "--seconds", "600"]) == 0
+    report = json.loads((tmp_path / "repair-plies.json").read_text(encoding="utf-8"))
+    panel, load = report["unrepaired"], report["load"]
+    assert panel["share"] == pytest.approx(load["held"] / panel["held"]) and 0 < panel["share"] < 1
+    assert panel["held"] < panel["not_held"] and panel["onset"]["what"].startswith("a crack along the fibres of the laminate")
+    assert panel["modulus_share"] == pytest.approx(load["chord"]["modulus"] / panel["modulus"]) and load["chord"]["modulus_unit"] == "MPa"
+    assert 50e3 < panel["modulus"] < 150e3  # MPa
+    assert report["headline"].endswith(f"in this model; the repair carries {panel['share']:.1%} of it. {BEING_CORRECTED}")
+    assert f"The same panel without its repair carries {panel['held']:.4g} N/mm and not {panel['not_held']:.4g}" in report["headline"]
+
+
+YIELD_ONLY = {"shear_yield": 30.0, "shear_hardening": 800.0, "shear_hardening_power": 0.5}
+
+
+def _held_states(repair, loads, tolerance=1e-5, hold=None):
+    """The panel without its repair held at each load in turn, from the damage the last left: the model, the holder, and each
+    load's state (load, damage, displacement). `hold="ends"` grips it at its ends, free to bend, as a repaired strip is."""
+    built = build_plies_model(repair, unrepaired=True, hold=hold)
+    holder = Holder(built.model, tolerance=tolerance, tied=built.end)
+    damage, states = holder.begin(), []
+    for load in loads:
+        held = holder.hold(load, damage, 3000)
+        assert held.held
+        damage = held.damage
+        states.append((load, damage, held.displacement))
+    return built, holder, states
+
+
+def _shear_of(strain: float) -> float:
+    """The shear stress the stated yield law gives at an engineering shear strain, rising (the law's inverse, by halving)."""
+    g, y0, c, n = SMALL_G12, 30e6, 800e6, 0.5
+    low, high = 0.0, g * strain
+    for _ in range(200):
+        tau = 0.5 * (low + high)
+        reached = tau / g + (2 * ((tau - y0) / c) ** (1 / n) if tau > y0 else 0.0)
+        low, high = (tau, high) if reached < strain else (low, tau)
+    return tau
+
+
+SMALL_G12 = repair_from_dict(SMALL)[0].parent_material.lamina.G12
+
+
+def _strip(layup, hold):
+    """The small repair's laminate with the made-up yield law, held flat (`hold=None`), or a strip gripped at its ends."""
+    case = small(parent={"layup": layup, **YIELD_ONLY})
+    if hold == "ends":
+        case["patch"], case["panel"] = {"shape": "strip"}, {**case["panel"], "width": 26.0, "held": "ends"}
+    return repair_from_dict(case)[0]
+
+
+# Gripped at its ends, the strip is stiffened by its pull (ADR-0195), on its stretch as well as on its bending, as a
+# large-rotation solve is: what it reads departs from small-strain laminate theory by a part of the order of its strain.
+GRIPS = pytest.mark.parametrize("hold", [None, "ends"], ids=["held flat", "gripped at its ends"])
+
+
+@GRIPS
+def test_a_strip_of_plies_at_45_degrees_alone_pulled_returns_the_plies_shear_law(hold) -> None:
+    """ADR-0141 amendment 4: a strip is free across its width station by station, and as its plies yield its width strain
+    follows them. A [45/-45]s strip pulled is the standard test of a ply's shear: its plies' shear stress is half the stress
+    along the strip, and their shear strain the strain along it less the strain across it. Its run returns the stated law,
+    the elastic line and then the yield's curve, within the hold's tolerance held flat, and within three times its shear strain
+    gripped at its ends (measured: about twice it). Held at the width strain of the undamaged
+    laminate, as it was before, its plies read 0.37 of the law's shear strain at a shear stress of 184 MPa."""
+    repair = _strip([45, -45, -45, 45], hold)
+    built, holder, states = _held_states(repair, np.linspace(10e3, 80e3, 8), hold=hold)
+    plies = built.plies
+    assert plies.follows_width and built.built.hold == (hold or "bottom")
+    for load, damage, displacement in states:
+        own = plies.own_strain(displacement, load, damage.plies, holder._pulled)
+        tau, shear = load / repair.thickness_m / 2, float(np.abs(own[:, 5]).mean())
+        # pulled evenly: every element alike (gripped, the stiffening's share at the grip's edge differs by a part in 10^4)
+        assert np.abs(own[:, 5]).std() < (1e-9 if hold is None else 1e-4) * shear
+        assert tau == pytest.approx(_shear_of(shear), rel=1e-4 if hold is None else 3 * shear)
+    assert np.abs(damage.plies[5]).max() > 0.1 * np.abs(own[:, 5]).max()  # into the yield: more than a tenth of the strain is plastic
+
+
+@GRIPS
+def test_a_strip_of_plies_at_0_90_and_45_degrees_follows_laminate_theory_with_the_45s_secant_stiffness(hold) -> None:
+    """Before any ply cracks, a [0/90/45/-45]s strip whose 45s yield strains along the load, and its 45s shear, as laminate
+    theory gives them with the 45s' shear modulus their secant one on the stated law at that strain, within a part in a million
+    held flat; gripped at its ends, within one and a half times its strain (measured: 0.92 of it)."""
+    from anisotropy_engine.laminate import Ply
+    from anisotropy_engine.response import Loads, midplane_response
+
+    repair = _strip([0, 90, 45, -45, -45, 45, 90, 0], hold)
+    built, holder, states = _held_states(repair, np.linspace(450e3, 600e3, 4), hold=hold)
+    plies, material = built.plies, repair.parent_material.lamina
+    for load, damage, displacement in states:
+        assert not any(np.any(crack > 0) for crack in plies.five(damage.plies))
+        own = plies.own_strain(displacement, load, damage.plies, holder._pulled)
+        shear = float(np.abs(own[plies.angle_deg == 45, 5]).mean())
+        secant = _shear_of(shear) / shear
+        laminate = [Ply(material=material.model_copy(update={"G12": secant}) if abs(angle) == 45 else material, angle_deg=angle,
+                        thickness_m=repair.ply_thickness_m) for angle in repair.parent_angles]
+        strain, _ = midplane_response(laminate, Loads(Nx=load))
+        within = 1e-6 if hold is None else 1.5 * strain[0]
+        assert float(own[plies.angle_deg == 0, 0].mean()) == pytest.approx(strain[0], rel=within)
+        assert shear == pytest.approx(abs(strain[0] - strain[1]), rel=within)
+    assert np.abs(damage.plies[5]).max() > 0  # the 45s have yielded
+
+
+def test_the_patch_starting_to_come_off_is_said_with_its_load_and_the_bond_parted_at_the_end() -> None:
+    """ADR-0141 amendment 5: where the bond first parts before the largest load held, the run says the patch starts to come off
+    there, between the two loads held it was found between, and how much of the bond has parted at the largest load held; where
+    all of it has, that load is the panel's at its cut with the patch off, not the repair's. Nothing where the bond never parts."""
+    report = {"units": {"force": "N/mm", "length": "mm"}, "model": {"bond_length": 62.1},
+              "order": [{"what": "bond_softens", "load": 208.0, "after": None}, {"what": "bond_parts", "load": 485.0, "after": 480.0}],
+              "levels": [{"bond_parted": 0.0}, {"bond_parted": 20.5}]}
+    assert patch_off_words(report) == ("The patch starts to come off between 480 and 485 N/mm, where the bond first parts; at the "
+                                       "largest load held 20.5 mm of its 62.1 mm of bond has parted.")
+    report["levels"][-1]["bond_parted"] = 62.1
+    assert patch_off_words(report).endswith("all of its bond has parted, so that load is what the panel carries at its cut with the patch "
+                                            "off, not the repair's.")
+    assert patch_off_words({**report, "order": report["order"][:1]}) == ""
+

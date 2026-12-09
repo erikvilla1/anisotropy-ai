@@ -243,7 +243,7 @@
       "route": "repair-result",
       "answer": {
         "kind": "result",
-        "heading": "The bond softens first, at 183.1 N/mm",
+        "heading": "The bond softens first, at 208 N/mm",
         "says": [
           "laminate ply 4 (90°)",
           "460.3 N/mm"
@@ -329,7 +329,7 @@
       "answer": {
         "kind": "result",
         "says": [
-          "1,188 N/mm"
+          "1,185 N/mm"
         ]
       }
     },
