@@ -241,7 +241,9 @@ MCP_TOOLS: tuple[Tool, ...] = (
     Tool(group=GROUP, name='result_values', kind='reads', fits=('coupon', 'plate'), doors=MCP, route=None,
          words=("The stresses and strains of one element, ply by ply, in each ply's fibre axes, as the solve stored them, with what each "
                 'failure criterion says of that ply there. S11, S22, S12: stress along the fibres, across them, and in-plane shear. E11, '
-                'E22, E12: the strains.'),
+                "E22, E12: the strains. S13, S23: a shell's shear through the thickness in the fibre axes. SX, SY, SXY, SXZ, SYZ: the same "
+                "ply's stress in the laminate axes x and y, which do not turn with the ply; a drawing's or a paper's τxz is SXZ, never S13 "
+                'or S23.'),
          input={'type': 'object',
                 'properties': {'result_id': {'description': RESULT_ID, 'type': 'string'},
                                'element': {'description': "The element's number as the model labels it, e.g. 183", 'type': 'integer'},
@@ -261,7 +263,12 @@ MCP_TOOLS: tuple[Tool, ...] = (
                                                                             'E22',
                                                                             'E12',
                                                                             'S13',
-                                                                            'S23'],
+                                                                            'S23',
+                                                                            'SX',
+                                                                            'SY',
+                                                                            'SXY',
+                                                                            'SXZ',
+                                                                            'SYZ'],
                                                                    'type': 'string'},
                                                          'type': 'array'},
                                                         {'type': 'null'}],
@@ -287,7 +294,12 @@ MCP_TOOLS: tuple[Tool, ...] = (
                                                                  'E22',
                                                                  'E12',
                                                                  'S13',
-                                                                 'S23'],
+                                                                 'S23',
+                                                                 'SX',
+                                                                 'SY',
+                                                                 'SXY',
+                                                                 'SXZ',
+                                                                 'SYZ'],
                                                         'type': 'string'},
                                               'minItems': 1,
                                               'type': 'array'},

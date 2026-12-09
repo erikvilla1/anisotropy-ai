@@ -543,6 +543,39 @@ test.describe("the planner (ADR-0144)", () => {
       expect(browserErrors).toEqual([]);
     });
   });
+  test("a bending problem stated whole on a blank coupon takes its test first, then the plan is asked on that test's rows (ADR-0144 amendment 11)", async ({ page }) => {
+    const store: Record<string, Record<string, unknown>> = {};
+    await quietApi(page, store);
+    delete store[SERVER_PROJECT.id]; // no project kept yet: the page opens a blank coupon of its own
+    const proposed = JSON.parse(readFileSync("tests/fixtures/planner/plan-proposed.json", "utf8"));
+    const asked: { ask: string; test: string | undefined }[] = [];
+    await page.route(API, async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+      if (path === "/v1/coupon-tests") return json({ all: false, plates: true, ansys_model: false });
+      if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in" });
+      if (path === "/v1/wake") return json({ waking: false }, 202);
+      const plans = /^\/v1\/projects\/([^/]+)\/plans$/.exec(path);
+      if (plans && request.method() === "POST") { // the planner reads the project as the page saved it just before
+        const kept = store[plans[1]] as { content?: { form?: Record<string, string> } } | undefined;
+        asked.push({ ask: (request.postDataJSON() as { ask: string }).ask, test: kept?.content?.form?.test });
+        return json({ ...proposed, project: plans[1] });
+      }
+      return route.fallback();
+    });
+    await page.goto("/workspace/fea?for=coupon");
+    await expect(page.getByTestId("tension-screen")).toBeVisible();
+    const statement = "Three-point bending of a strip 160 mm long and 24 mm wide, plies bottom first 0, 90, 0, 90, 0, on rollers 110 mm apart, "
+      + "pushed down at mid-span with 2 N per mm of width. Please report the deflection under the load.";
+    const message = page.getByLabel("Message the coupon assistant", { exact: true });
+    await message.fill(statement);
+    await message.press("Enter");
+    await expect(page.getByTestId("plan-card").last()).toBeVisible({ timeout: 15_000 });
+    expect(asked).toEqual([{ ask: statement, test: "three-point bending" }]); // saved with its test before the plan was asked
+    await expect(page.getByTestId("chat-stated-test")).toBeVisible();
+    await expect(page.getByText("Test: Three-point bending", { exact: true })).toBeVisible();
+  });
 
   test("where the API works a sentence as stages, the plate's sentence is one stage on the stage card: approved once, run, answered, and the request closed (ADR-0191 amendment 5)", async ({ page }) => {
     const browserErrors: string[] = [];

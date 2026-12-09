@@ -21,6 +21,7 @@ extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Header", 
 [lint.per-file-ignores]
 # These import shared pytest fixtures by name from other test modules, and a test asks for a fixture by naming it as an argument.
 "api/tests/test_draft.py" = ["F811"]
+"api/tests/test_part_start.py" = ["F811"]
 "api/tests/test_planner_cases.py" = ["F811"]
 "fea/tests/test_abaqus_tools.py" = ["F811"]
 "fea/tests/test_anisotropy_menu.py" = ["F811"]

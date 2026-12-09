@@ -27,6 +27,10 @@ STAGED_REPAIR = any(q["page"] == "repair" and q["route"] in ("stages", "next") f
 STAGED_JOINT = any(q["page"] == "joint" and q["route"] in ("stages", "next") for bank in ALL if bank["feature"] == "orchestrator"
                    for q in bank["questions"])
 
+# The bank of the start of a part from words waits for the start box to send a statement there (ADR-0206 amendment 1); it is graded by
+# its own (`scripts/part_start_bank.py`), and its questions reach the route.
+STARTED = any(q["route"] == "start" for bank in ALL if bank["feature"] == "part-start" for q in bank["questions"])
+
 # Every route under /v1/workspace/ and the questions that reach it. A new route fails the last test below until a bank asks something
 # that reaches it and a line here says which.
 REACHED_BY = {
@@ -63,6 +67,7 @@ REACHED_BY = {
     "/v1/workspace/joint-plans/{plan_id}/steps/{n}": lambda q: q["route"] == "joint-plan",
     # a first draft of a part from one sentence (ADR-0163): the start box, with a model reading, sends a part a template makes and more
     "/v1/workspace/drafts": lambda q: q["route"] == "draft",
+    "/v1/workspace/part-starts": lambda q: STARTED,  # a whole problem with no file, read for the shape of its part
     # one change to try after a result (ADR-0152): the card after each run, asked for in the chat, or the MCP server's tool
     "/v1/workspace/suggestion": lambda q: q["route"] == "suggest" or q.get("mcp", {}).get("tool") == "suggest_change",
 }

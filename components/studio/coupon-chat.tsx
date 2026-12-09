@@ -25,7 +25,7 @@ import { ProposalCard, SuggestionCard, UnreadList, type ProposalLine, type Sugge
 import { asksSuggestion, NO_RESULT_YET, suggestionLines, suggestionOnApply, type Suggestion } from "@/lib/result-suggestion";
 import { CheckIssues } from "./check-fix";
 import {
-  asPlate, blankForm, buildValues, exampleForm, fieldByLabel, followedRow, formFromValues, libraryOptions, mergeRows, OPEN_HOLE_TEST, PLATE_TEST, UNIT_SYSTEMS, unitLabels, unitsOf, unitWords, type StudioForm,
+  asPlate, blankForm, buildValues, exampleForm, fieldByLabel, followedRow, formFromValues, libraryOptions, mergeRows, OPEN_HOLE_TEST, PLATE_TEST, UNIT_SYSTEMS, unitLabels, unitsOf, unitWords, withTest, type StudioForm,
 } from "@/lib/studio-form";
 import {
   applyMessage, COMMON_MATERIALS, couponLines, isBending, unitsNamed, labelOf, libraryConstants, LAYUP_CHOICES, layupNotation, layupRows, libraryThickness, LOAD_CHIPS,
@@ -933,7 +933,13 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       case "about": answerAbout(text, routed.topic); return;
       case "followed": answerFollowed(text, routed.ask); return;
       // a reply to the plan's question is planned again with the sentence it answers
-      case "plan": void planFor(text, routed.reply && asked ? `${asked.replace(/[.\s]+$/, "")}. ${text}` : text); return;
+      case "plan":
+        // a blank coupon takes the test the statement names first, since the planner sets no test (ADR-0144 amendment 11)
+        if (routed.test) setForm(withTest(formRef.current, routed.test).form);
+        void planFor(text, routed.reply && asked ? `${asked.replace(/[.\s]+$/, "")}. ${text}` : text);
+        if (routed.test) add({ role: "assistant", kind: "text", stage: false, title: `Test: ${TEST_CHOICES.find((c) => c.test === routed.test)?.title ?? routed.test}`,
+          body: <p data-testid="chat-stated-test">Set from your message, so the plan below can take its rows.</p> });
+        return;
       case "working": showWorking(text); return;
       case "why": void answerWhy(text, factsOf(shown.explanation)!, shown.live && previewSentence(shown.fields)); return;
       case "suggest": void suggestFor(text); return;
@@ -1145,7 +1151,9 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const id = projectRef.current.id;
     let plan: Plan;
     try {
-      await putProject(apiBaseUrl, id, uploadOf(projectRef.current));
+      // the rows as the chat last set them: a test set just before this plan is not in the page's project until it draws again
+      const kept = projectRef.current;
+      await putProject(apiBaseUrl, id, uploadOf(kept.kind === "fea" ? { ...kept, form: formRef.current } : kept));
       // where requests are worked as stages (ADR-0191 amendment 5), the sentence is listed as stages of agents first; a sentence that
       // cannot be listed, an API that lists none, and the next case of a sentence of several are planned as before
       if (modelRef.current?.stages === true && !stagesOff.current && !casesDone.length) {

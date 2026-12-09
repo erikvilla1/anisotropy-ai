@@ -196,7 +196,7 @@ class WingShapeChange(BaseModel):
 
 Step = Literal["strain", "stress", "criterion", "loading"]  # the steps of the fea package's working, in order (ADR-0103)
 Quantity = Literal["S11", "S22", "S12", "Mises", "Tresca", "Max. Principal", "Mid. Principal", "Min. Principal", "Pressure", "E11", "E22", "E12",
-                   "S13", "S23"]
+                   "S13", "S23", "SX", "SY", "SXY", "SXZ", "SYZ"]
 READS = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 ASKS = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False)  # a run record is written when the API keeps records
 STARTS = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False)  # each call starts a run
@@ -831,7 +831,9 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
         quantities: Annotated[list[Quantity] | None, Field(description=tool_list.argument("coupon_plate.result_values", "quantities"))] = None,
     ) -> str:
         """The stresses and strains of one element, ply by ply, in each ply's fibre axes, as the solve stored them, with what each failure
-        criterion says of that ply there. S11, S22, S12: stress along the fibres, across them, and in-plane shear. E11, E22, E12: the strains."""
+        criterion says of that ply there. S11, S22, S12: stress along the fibres, across them, and in-plane shear. E11, E22, E12: the strains.
+        S13, S23: a shell's shear through the thickness in the fibre axes. SX, SY, SXY, SXZ, SYZ: the same ply's stress in the laminate axes
+        x and y, which do not turn with the ply; a drawing's or a paper's τxz is SXZ, never S13 or S23."""
         try:
             return said(results.values_at(fields_of(result_id), element, plies, list(quantities) if quantities else None))
         except results.NotInResult as exc:

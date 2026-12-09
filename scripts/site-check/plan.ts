@@ -33,6 +33,7 @@ export const NOT_OFFERED: Partial<Record<Page, string>> = {
   imported: "a model is imported on a founder's sign-in only, and the check signs in as a customer",
   "plate-linear": "a plate is set up on a founder's sign-in only, and the check signs in as a customer",
   "plate-followed": "a plate is set up on a founder's sign-in only, and the check signs in as a customer",
+  "plate-shear": "a plate is set up on a founder's sign-in only, and the check signs in as a customer",
   "cad-sized": "a coupon is given its plies in FEA first, and the check sets up the CAD page from a coupon just started",
   "cad-plate": "a plate is set up on a founder's sign-in only, and the check signs in as a customer",
   "cad-tabs": "a coupon with bonded tabs is a founder's test only, and the check signs in as a customer",

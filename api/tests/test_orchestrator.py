@@ -280,6 +280,48 @@ def trace_tree(engine, request_id: uuid.UUID) -> list:
                                     list(session.scalars(select(ModelCallRow).where(ModelCallRow.trace_id == request_id))))
 
 
+def read_as_the_trace_reader(engine) -> tuple[list, str]:
+    """The latest requests as `scripts/create-trace-reader.py`'s login reads them, and what it was handed as text. The login can call
+    the one function: it reads no table, writes nothing, and nobody else may call the function."""
+    import importlib.util
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.engine import make_url
+    from sqlalchemy.exc import DBAPIError
+
+    from conftest import TEST_URL
+
+    spec = importlib.util.spec_from_file_location("create_trace_reader", ROOT / "scripts" / "create-trace-reader.py")
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    role = "trace_reader_test"  # not the hosted name, so a test never touches a real reader on a shared server
+    try:
+        script.grant_reader(engine, role)
+        password = script.grant_reader(engine, role)  # a second run replaces the password and the function
+        reader = create_engine(make_url(TEST_URL).set(drivername="postgresql+psycopg", username=role, password=password))
+        try:
+            with reader.connect() as connection:
+                found = connection.execute(text("SELECT agent_traces(5)")).scalar_one()
+                assert connection.execute(text("SELECT jsonb_array_length(agent_traces(0)), jsonb_array_length(agent_traces(-3))")).one() == (0, 0)
+            for table in ("agent_requests", "agent_plans", "runs", "model_calls", "projects", "model_costs_by_person"):
+                with reader.connect() as connection, pytest.raises(DBAPIError, match="permission denied"):
+                    connection.execute(text(f"SELECT * FROM {table}"))  # noqa: S608
+            for statement in ("CREATE TABLE reader_was_here (a int)", "DELETE FROM agent_requests"):
+                with reader.connect() as connection, pytest.raises(DBAPIError, match="read-only transaction|permission denied"):
+                    connection.execute(text(statement))
+        finally:
+            reader.dispose()
+        with engine.connect() as connection:
+            assert connection.execute(text("SELECT has_function_privilege('public', 'agent_traces(integer)', 'EXECUTE')")).scalar_one() is False
+        return found, json.dumps(found)
+    finally:
+        with engine.begin() as connection:
+            if connection.execute(text("SELECT 1 FROM pg_roles WHERE rolname = :role"), {"role": role}).first():
+                connection.execute(text(f"DROP OWNED BY {role}"))
+                connection.execute(text(f"DROP ROLE {role}"))
+            connection.execute(text("DROP FUNCTION IF EXISTS agent_traces(integer)"))
+
+
 def rows(engine, table: str, trace: str) -> list:
     with engine.connect() as connection:
         return list(connection.execute(text(f"SELECT * FROM {table} WHERE trace_id = :trace"), {"trace": trace}).mappings())  # noqa: S608
@@ -379,6 +421,13 @@ def test_the_founders_wing_request_end_to_end(staged, monkeypatch):
     assert len({trace_spans.span_id_of(s.id) for s in spans}) == len(spans) and trace_spans.trace_id_of(root.id) == uuid.UUID(rid).int
     told = json.dumps([[s.name, s.attributes] for s in spans], default=str)
     assert ASK not in told and EMAIL not in told and CHANGE not in told and "spar" not in told, "no sentence, email or content leaves in a span"
+    # the same request read by the login that can only read traces (amendment 12): the same spans, and nothing else of the rows
+    read_back, handed = read_as_the_trace_reader(staged.engine)
+    assert [r["request"]["id"] for r in read_back] == [rid]
+    again_spans = trace_spans.spans_of(*trace_spans.rows_of(read_back[0]))
+    assert [dataclasses.astuple(s) for s in again_spans] == [dataclasses.astuple(s) for s in spans], "both ways of reading give the same spans"
+    assert ASK not in handed and EMAIL not in handed and CHANGE not in handed and "spar" not in handed and "governs" not in handed, (
+        "what the reader is handed holds no sentence, email, stage's words, step or note")
 
     # the contract the page's tests play (tests/browser/stage-card.spec.ts): each answer of this request, in its keys
     ours = {"staged": body, "read": read.json(), "planned": planned.json(), "approved": approved.json(), "running": shown_now, "done": ended_}
@@ -590,6 +639,26 @@ def test_a_repairs_routes_do_not_exist_with_the_switch_off(kinds_api):  # noqa: 
 # ------------------------------------------------------------------------------------------- a part's request (amendment 11)
 
 @needs_test_database
+def test_a_number_the_statement_writes_and_no_stage_or_step_holds_is_listed_beside_the_request_and_a_size_of_the_part_is_the_parts(parts_api, monkeypatch):  # noqa: F811
+    """ADR-0206 amendment 3: found by code from the quotes, and nothing is refused or changed on it."""
+    from part_check import empty, part_map
+    from test_part_planner import WING_ASK, WING_PLAN
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, orchestrator=True))
+    words = [step["quote"] for step in WING_PLAN["steps"]]
+    said = f"{WING_ASK} The wing is 2000 mm long. Then pull the tip with 37.5 kN."
+    scripted(monkeypatch, listed(stage(["layup", "fea"], "Lay up every wall, hold the root, load the lower skin and solve", words)), WING_PLAN)
+    client = parts_api.client
+    held = {"part_map": part_map("product-wing"), "setup": empty()}
+    asked = client.post("/v1/part-requests", json={"ask": said, **held})
+    assert asked.status_code == 200, asked.text
+    assert asked.json()["not_placed"] == ["37.5 kN"], "no stage carries the second load; the 2000 mm is the part's own length"
+    moved = client.post(f"/v1/part-requests/{asked.json()['id']}/advance", json=held)
+    assert moved.status_code == 200 and moved.json()["stages"][0]["plan"]["state"] == "proposed", moved.text
+    assert moved.json()["not_placed"] == ["37.5 kN"]
+    read = client.get(f"/v1/part-requests/{asked.json()['id']}").json()
+    assert read["not_placed"] is None, "read without the part's map, it is not counted"
+
+
 def test_a_parts_sentence_is_worked_as_stages_on_the_map_and_setup_the_page_sends_and_the_request_is_the_askers(parts_api, monkeypatch):  # noqa: F811
     from part_check import empty, part_map
     from test_part_planner import WING_ASK, WING_PLAN
@@ -630,6 +699,8 @@ def test_a_parts_sentence_is_worked_as_stages_on_the_map_and_setup_the_page_send
         assert set(kept[name]) == set(ours[name]) and (kept[name]["state"], kept[name]["project"]) == (ours[name]["state"], None), f"{name}: run with {WRITE_CONTRACT}=1"
         assert [(set(s), s["agents"], s["state"], s["words"], s["step_agents"]) for s in kept[name]["stages"]] == \
             [(set(s), s["agents"], s["state"], s["words"], s["step_agents"]) for s in ours[name]["stages"]], f"{name}: run with {WRITE_CONTRACT}=1"
+
+    assert body["not_placed"] == [] and moved.json()["not_placed"] == [], "every number of the sentence is in a step's quote or waits in the stage"
 
     # the stage's plan is approved through the part plan's own route, and the request then reads the stage as its plan stands
     approved = client.post(f"/v1/part-plans/{one['plan']['id']}/approve", json={**held, "base": one["plan"]["base"]})
