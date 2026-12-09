@@ -365,7 +365,7 @@ test("a model the API does not keep leaves the page as it was: the part is read,
 
 test("the part's shape checks that stand against it are said in the chat as a warning when the file is read (ADR-0208 amendment 2)", async ({ page }) => {
   const shape = JSON.parse(readFileSync("tests/fixtures/cad/exam/hole-near-edge-read.json", "utf8")).shape;
-  await api(page, { ...WING, read: { ...(WING.read as Record<string, unknown>), shape } } as Recorded, [planner("part-plan-proposed")], planner("part-approve"));
+  await api(page, { ...WING, read: { ...(WING.read as Record<string, unknown>), shape } } as unknown as Recorded, [planner("part-plan-proposed")], planner("part-approve"));
   await drop(page, "example-wing.step");
   await expect(page.getByTestId("part-model")).toHaveAttribute("data-walls", "9");
   const warning = page.getByTestId("part-chat-checks");
