@@ -419,6 +419,10 @@ def test_a_panels_lowest_ratio_beside_its_hole_is_read_at_the_hole_and_named(tmp
     assert wall["at_free_edge"] and wall["at_hole_edge"] == "H2"
     assert np.linalg.norm(np.array(wall["at_mm"][:2]) - [150.0, 40.0]) == pytest.approx(8.0, abs=1e-3)
     assert wall["lowest_strength_ratio"] < solved.points.ratio[np.isfinite(solved.points.ratio)].min()
+    largest = wall["largest_stress"]["sigma1_tension"]  # the 0 degree plies' pull peaks at a hole's edge (ADR-0198 amendment 3)
+    assert largest["at_hole_edge"] in ("H1", "H2") and largest["angle_degrees"] == 0.0 and largest["value_known"]
+    assert largest["MPa"] * 1e6 > solved.points.stress_12[:, 0].max()
+    assert wall["lowest_face"]["strength_ratio"] == wall["lowest_strength_ratio"]
 
 @needs_gmsh
 @needs_ccx

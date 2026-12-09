@@ -40,3 +40,52 @@
 
 - A team's file whose support cannot be written as freedoms in the part's axes (a skewed roller, a local system on a curved edge): a support's own axes would be needed.
 - A symmetry model whose answer differs from the whole model's by more than the mesh study's estimate: the plane's hold would be wrong for that shell.
+
+## Amendment 1 (2026-12-08): an acceleration of the part's own mass, gravity among them
+
+- Status: Proposed; slice F4b of the FEA agent
+- Context: a team's model often carries its own weight (gravity) or an inertia load (a part on an accelerating vehicle). The setup had no load that follows the part's mass; the engineer would have to work out a pressure per wall by hand, which is wrong on a wall not square to gravity.
+- Decision:
+  - A load `{"is": "acceleration", "on": [walls], "acceleration_m_s2": [x, y, z]}` loads each element of those walls by its region's mass per area (every ply's density times its thickness) times the acceleration.
+  - It goes on as the consistent forces of a force per area (`part_solve.acceleration_traction`, `consistent_traction`, three by three Gauss points). On our shell, each element puts a quarter of its share on each corner.
+  - The deck, the Abaqus file and the Ansys file carry it as nodal forces, as every load.
+  - The setup's check refuses it where a wall's plies' densities are not all known, naming whose is missing. The solve refuses the same.
+  - The reading sums it as each wall's mass times the acceleration at the wall's middle.
+  - The MCP door's setup words name it "only when the engineer loads the part by its own weight or an acceleration". The page's planner does not offer it. The part page lists it as "Acceleration (0, 0, −9.81) m/s²".
+  - The FEA exam gains the panel under its own weight (its sum, 0.356 N, is the reading's).
+- Why: `cd fea && uv run --extra mesh pytest -q tests/test_part_loads.py`: 5 passed (2026-12-08).
+  - On a flat strip, gravity's nodal forces equal those of a pressure of its weight per area to 1e-12, and add up to its weight.
+  - A cantilever under its own weight moves on both shells as under that pressure, to 1e-6. Its root carries the weight, and equilibrium passes.
+  - The check names a stated ply with no density.
+  - The reading sums a sideways and downward acceleration to the mass times it.
+- Consequences: weight and steady inertia loads are stated as the engineer states them. A rotation's centrifugal load (an acceleration that varies over the part) is not yet possible.
+
+## Amendment 2 (2026-12-08): a support that moves its edges by a set amount
+
+- Status: Proposed; slice F4c of the FEA agent
+- Context: a team's model is often loaded by a set displacement: a test fixture pushing an edge down, a part pulled by a set stretch, an assembly's mismatch. The setup held every edge at zero, so such a model could not be recreated, and a model with no force was refused.
+- Decision:
+  - Any support may give `moves_mm` [x, y, z]: the translations it holds are set to those values instead of zero. A non-zero value along a translation it does not hold is refused in a plain sentence, and so are all-zero values.
+  - The decks write each moving support's values in the step (`*BOUNDARY SUPPORTk, d, d, value`), after the held sets' zeros, so they replace them on that support's own nodes. The Abaqus file does the same (`*Boundary` in the step) and the Ansys file adds `D,N_SUPPORTk,UZ,value` after the zeros (`part_solve.moved_lines`). Our shell holds those freedoms at the values.
+  - A node two supports share keeps the first-listed support's hold value, as it keeps its set.
+  - A setup whose only load is a moving support is solved: the check and the solve accept no loads when a support moves.
+  - The result's support carries `moves_mm`. The reading says "S2 held in z only and moved by (0, 0, -2) mm on ..." and "No load is stated: S2 moving its edges loads the part". The part page says "Held in z, moved (0, 0, −2) mm".
+  - The MCP door's setup words name `moves_mm`. The page's planner does not offer it. The FEA exam gains the panel whose far edge is pushed 2 mm.
+- Why: `cd fea && uv run --extra mesh pytest -q tests/test_part_loads.py`: 10 passed (2026-12-08), on both shells.
+  - A cantilever strip whose tip is pushed 2 mm down, with no load stated, takes the cantilever's shape: its middle at 5/16 of the tip, within 1 %. Its tip carries 3EIδ/L³ within 2 %, balanced by the root.
+  - A strip pinned at one end and pulled 0.1 mm at the other carries Ex t b δ/L within 2 %.
+  - The deck, both files and the reading carry the move, and the check refuses a move along a freedom not held.
+- Consequences: a set displacement is a load the agent can state as the engineer does. A turn set to a value (a set rotation) is not yet possible.
+
+## Amendment 3 (2026-12-08): a moment on edges
+
+- Status: Proposed; slice F4d of the FEA agent
+- Context: a team's model often carries a moment on an edge: a bracket's bolt line, a cut through a larger structure where the rest is replaced by its forces and moments. The setup had forces and pressures only.
+- Decision:
+  - A load `{"is": "edge moment", "on": [edges or pieces], "moment_N_mm": [x, y, z]}` is a couple in the part's axes. It is spread along its edges' length as an edge force is (1/6, 4/6, 1/6 of each element edge's share), onto the nodes' rotations.
+  - CalculiX's deck and the Abaqus file put it as `*CLOAD` on freedoms 4 to 6 in N mm; the Ansys file uses `F,n,MX|MY|MZ`. Our shell puts half of each segment's share on each end's rotations.
+  - The supports' reactions take off a couple put straight onto a held node, and the moment balance counts the loads' couples.
+  - The result's load carries `moment_N_mm`. The reading sums it as a couple (no force, the same moment about any point). The part page says "Edge moment (0, 600, 0) N·mm".
+  - The MCP door's setup words name it. The page's planner does not offer it. The FEA exam gains the panel bent by a moment on its far edge.
+- Why: `cd fea && uv run --extra mesh pytest -q tests/test_part_loads.py`: 13 passed (2026-12-08). A cantilever strip bent by a 2000 N mm moment on its tip edge bends into a circle of curvature d11 M / b on both shells: its middle and its tip are within 1 % of κx²/2. Its root takes back the moment to 1e-4, with no force, and both balances pass. The deck, both files and the reading carry the moment.
+- Consequences: an edge moment is stated as the engineer states it. A moment at one point (a concentrated couple) is not yet possible; spread it over a short piece of edge.
