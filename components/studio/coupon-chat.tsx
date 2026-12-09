@@ -223,6 +223,9 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   const [planning, setPlanning] = useState(false);
   const [suggesting, setSuggesting] = useState(false); // one change to try is being worked out after a result (ADR-0152)
   const plannerOff = useRef(false);
+  /** The rows a part's plan put in before the engineer wrote anything (ADR-0172 amendment 10): no work of theirs, so a coupon holding only
+   * them is planned as a blank one, and a problem stated whole from a part is planned as one typed on a blank coupon (amendment 11). */
+  const carriedRows = useRef<Record<string, string>>({});
   const stagesOff = useRef(false); // requests are not worked as stages here: a sentence is planned as before
   const driving = useRef(new Set<number>()); // the requests the page is asking the next step of
   // the waiting stage the next message changes (ADR-0191 amendment 7): its request's entry and the stage's number
@@ -283,6 +286,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     // the test and sizes a plan stated as numbers go in as rows before the message is read (ADR-0172 amendment 10)
     const carried = withCarriedRows(start, handoff.rows);
     if (carried !== start) setForm(carried);
+    carriedRows.current = Object.fromEntries(Object.entries(carried).filter(([key, value]) => value !== start[key]));
     const size = carried !== start ? carriedSize(carried, handoff.rows) : "";
     if (handoff.setUp) { // a blank FEA project set up as a coupon (ADR-0124): the message that did it heads the talk, which reads on
       add(...(handoff.setUp === handoff.prompt ? [] : [{ role: "user", text: handoff.setUp } as NewEntry]),
@@ -461,6 +465,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     setProposed(null);
     const fresh = { ...blankForm(unitsOf(formRef.current)), date: today(), filled_by: formRef.current.filled_by };
     versions.attribute("you", "Start over");
+    carriedRows.current = {};
     setForm(fresh); runner.reset();
     setEntries([]);
     ask(simpleRef.current ? "material" : "test");
@@ -923,8 +928,8 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       step: current && current.role === "assistant" && current.kind === "ask" ? current.step : null,
       // a sentence of a change and a run is planned by the API on a project it keeps, once the project holds a setup (ADR-0144); a blank
       // one is planned only for a problem stated whole that asks for a run or an answer (`blank`, ADR-0144 amendment 10)
-      kept: !usual && !plannerOff.current && isUuid(projectRef.current.id) && hasWork(projectRef.current), planAsks: asked !== null,
-      blank: !usual && !plannerOff.current && isUuid(projectRef.current.id) && !hasWork(projectRef.current),
+      kept: !usual && !plannerOff.current && isUuid(projectRef.current.id) && hasWork(projectRef.current, carriedRows.current), planAsks: asked !== null,
+      blank: !usual && !plannerOff.current && isUuid(projectRef.current.id) && !hasWork(projectRef.current, carriedRows.current),
     });
     switch (routed.route) {
       case "start-over": add({ role: "user", text }); startOver(); return;
@@ -1367,7 +1372,10 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const you: NewEntry[] = echoed ? [] : [{ role: "user", text }];
     const read = applyMessage(formRef.current, text);
     const { rows, notes: hiddenNotes, dropped } = withoutHidden(read.rows, offersAll()); // what the studio does not offer yet stays out (ADR-0089)
-    const understood = understoodWithout(read.understood, dropped);
+    // rows named as the setup already holds them change nothing, and with results shown they leave the results as they are: "the
+    // deflection at the centre of the plate" on a plate is no new setup
+    const unchanged = !!shown.fields && Object.entries(rows).every(([key, value]) => formRef.current[key] === value);
+    const understood = unchanged ? [] : understoodWithout(read.understood, dropped);
     const note = read.note;
     if (hiddenNotes.length) {
       add(...you, { role: "assistant", kind: "text", tone: "problem", title: "Not offered yet",

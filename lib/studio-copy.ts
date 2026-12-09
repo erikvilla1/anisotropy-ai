@@ -443,10 +443,21 @@ export function shareWords(share: number): string {
 }
 
 /** A shell that is thick for its first-order theory, in one line (ADR-0053 amendment 5); null when it is not, or the result says nothing. */
-export function thickShellLine(thickness: { shear_share: number; limit: number; thick: boolean } | null | undefined): string | null {
+export function thickShellLine(thickness: { shear_share: number; limit: number; thick: boolean; direction_spread?: number | null } | null | undefined): string | null {
   if (!thickness?.thick) return null;
+  const spread = thickness.direction_spread;
   return `Thick for a shell: the shear through the laminate's thickness stores ${shareWords(thickness.shear_share)} as much energy as its bending `
-    + `(above ${shareWords(thickness.limit)}), so its ply stresses can be off by several percent; a model with each ply as a solid is the check.`;
+    + `(above ${shareWords(thickness.limit)}), so its ply stresses can be off by several percent; a model with each ply as a solid is the check.`
+    + (spread != null && spread >= SPREAD_FROM ? ` ${spreadSentence(spread)}` : "");
+}
+
+/** On a thick laminate, the share of its plies' shear flexibility that the shell's one shear stiffness cannot follow is said from 1 % of
+ * its mean (ADR-0053 amendment 8), in the words of the explanation and the check (`spread_sentence` in fea/src/anisotropy_fea/explain.py). */
+export const SPREAD_FROM = 0.01;
+export function spreadSentence(spread: number): string {
+  return "The shell carries the shear through the thickness in one stiffness, taken in the laminate's own axes; this laminate's plies change "
+    + `their shear flexibility with direction by up to ${formatNumber(100 * spread, { zeros: false })} % more than one stiffness can follow, so `
+    + "the shear's part of the answer is uncertain by about that much.";
 }
 
 /** What the second solver's differences are on a laminate thick for a shell (ADR-0053 amendment 6): expected, not a warning. Its shell, one

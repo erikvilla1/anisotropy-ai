@@ -397,3 +397,20 @@ def test_the_plate_pages_the_question_banks_ask_on_are_the_products_own_results(
         assert kept["verdict"]["factor"] == pytest.approx(today["verdict"]["factor"], rel=1e-6)
     assert pinned["explanation"]["sentences"] == explanation["sentences"]
     assert (study["settled"], study["corner"]) == ((True, False) if page == "settled" else (False, True))
+
+
+def test_a_mesh_as_built_one_step_short_of_the_limit_takes_its_series_in_even_steps_and_settles(tmp_path):
+    """A plate typed with an element size whose next step passes the limit (ADR-0030 amendment 20): the three that end at the finest
+    size that fits are in the study's own steps, the first coarser than the mesh as built, so an answer that closes at the second order
+    settles. Clamped at the mesh as built the series was two meshes here, and the answer was said not to settle."""
+    spec, _ = spec_of(PLATE, tmp_path)  # 8 by 8 on the form's 25 mm elements; the next step, 12 by 12, passes 100
+
+    def smooth(level):
+        h = 1.0 / ps.elements(level) ** 0.5
+        return {"factor": 1.0 + 0.05 * h**2, "deflection": 1.0 + 0.05 * h**2, "xy": [100.0, 100.0], "corner": False}
+
+    study = ps.settle(spec, smooth, most=100)
+    series = [e["elements"] for e in study["series"]]
+    assert study["at_the_limit"] and study["settled"] and not study["corner"]
+    assert len(series) == 3 and series[0] < ps.elements(spec) < series[-1] <= 100
+    assert study["mesh"]["elements"] == series[-1]

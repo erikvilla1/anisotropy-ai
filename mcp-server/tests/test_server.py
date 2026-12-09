@@ -420,14 +420,14 @@ def test_the_bond_and_the_plies_are_run_past_the_elastic_limit_and_their_loads_a
                                     ("repair_plies_job", {"job_id": "00000000-0000-4000-8000-000000000007"}),
                                     ("repair_plies_job", {"job_id": "../wings/analyze"}))
     assert fake.calls[0][:3] == ("POST", "/v1/repairs/bond", {"toml": EXAMPLE_REPAIR}), "the repair goes as its file, as every repair tool sends it"
-    assert bond["headline"].startswith("The bond first softens at 182.8 N/mm") and bond["let_go"]["load"] == 1330
+    assert bond["headline"].startswith("The bond first softens at 209 N/mm") and bond["let_go"]["load"] == 1321
     assert bond["applied"] is False and bond["not_a_strength"].startswith("The load at which the bond lets go is what the slice carries in this model")
     assert fake.calls[1][:3] == ("POST", "/v1/repairs/plies", {"toml": EXAMPLE_REPAIR, "finer": 1})
     assert started["state"] == "queued" and started["job_id"] == "00000000-0000-4000-8000-000000000007" and "report" not in started
     assert started["follow"].startswith("Call repair_plies_job again")
     assert fake.calls[2][:2] == ("GET", "/v1/repairs/plies/00000000-0000-4000-8000-000000000007")
-    assert done["state"] == "done" and done["headline"].startswith("The slice carries 1188 N/mm in this model and not 1194")
-    assert done["load"]["held"] == 1188 and done["load"]["not_held"] == 1194 and done["failed"] and "follow" not in done
+    assert done["state"] == "done" and done["headline"].startswith("The slice carries 1185 N/mm in this model and not 1190")
+    assert done["load"]["held"] == 1185 and done["load"]["not_held"] == 1190 and done["failed"] and "follow" not in done
     assert done["load"]["apart"] == "0.44 % of the load held" and "spread" not in done["load"], "the bracket in words a reader reads, not a bare fraction"
     assert done["basis"].startswith("Our own solver of the slice through the repair's middle, on one mesh of")
     assert bond["basis"].startswith("Our own solver of the slice through the repair's middle:") and "the plies elastic" in bond["basis"]

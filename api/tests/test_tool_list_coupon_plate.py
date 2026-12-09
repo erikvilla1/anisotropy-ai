@@ -26,6 +26,9 @@ def _schema_of_tools(content: dict) -> dict:
     schema = copy.deepcopy(planner.plan_schema(content))
     args = schema["properties"]["steps"]["items"]["properties"]["args"]["properties"]
     args["region"], args["key"] = "(the model's regions)", "(the form's rows)"
+    step = schema["properties"]["steps"]["items"]  # a derived value is the plan's, no tool's word (ADR-0207, after the move)
+    step["properties"].pop("derived")
+    step["required"].remove("derived")
     return schema
 
 

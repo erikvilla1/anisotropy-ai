@@ -212,14 +212,15 @@ def plate_sets(mesh: Mesh2D, spec: CouponSpec) -> Mesh2D:
 def section_shear_stiffness(model: "FEModel") -> np.ndarray:
     """The section's transverse shear stiffness H (2, 2) for [gamma_xz, gamma_yz] in global axes, SI, by the rule the kernel applies to a
     section that states none (`mesh.shear_stiffness_of_plies`, ADR-0053 amendment 3): the decks write it, so the files state the
-    shell we solve. An isotropic material takes G13 = G23 = G."""
+    shell we solve. An isotropic material takes G13 = G23 = G. The rule is evaluated in the laminate's own axes, its 0 degree direction
+    along the coupon's length (ADR-0065, ADR-0053 amendment 7), a quarter turn from global x."""
     from .mesh import ply_shear_moduli, shear_stiffness_of_plies  # the kernel's own rule; mesh imports nothing from here
-    from .spec import spec_plies
+    from .spec import LENGTH_AXIS_ROTATION_DEG, spec_plies
 
     plies = spec_plies(model.spec)
     m = model.material
     moduli = (m.G12, m.G12) if m.isotropic else (m.G13, m.G23)
-    return shear_stiffness_of_plies(plies, [ply_shear_moduli(moduli, ply.angle_deg) for ply in plies])
+    return shear_stiffness_of_plies(plies, [ply_shear_moduli(moduli, ply.angle_deg) for ply in plies], LENGTH_AXIS_ROTATION_DEG)
 
 
 def laminate_section(spec: CouponSpec) -> tuple[MaterialDefinition, SectionDefinition]:

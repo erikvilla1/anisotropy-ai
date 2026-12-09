@@ -25,7 +25,7 @@ from decimal import Decimal
 from typing import Any
 
 from . import specialists, tool_list
-from .planner import MAX_QUESTION, _billed, _quote_reason, asked_back_reason, reason_of, stray_numbers, verdict_stated
+from .planner import MAX_QUESTION, _billed, _quote_reason, asked_back_reason, quotes, reason_of, stray_numbers, verdict_stated
 from .proposals import _plain
 
 MAX_STAGES = 6
@@ -285,9 +285,39 @@ def _twice(assistant: Any, calls: list, view: Callable[[dict[str, Any] | None], 
     return reading, checked, None
 
 
-def make_stages(assistant: Any, sentence: str, kind: str, calls: list, part_held: bool = True) -> Staged:
+def answer_of(earlier: str, sentence: str) -> str | None:
+    """The engineer's answer to a question back, when `sentence` is the earlier sentence with the answer written after it (as each
+    page sends an answer: the sentence the question belongs to, a full stop, the answer): the words after it, or None when the
+    sentence is not that one continued, or the answer is longer than a quote may be."""
+    base = earlier.strip().rstrip(".").rstrip()
+    said = sentence.strip()
+    if not base or not said.startswith(base):
+        return None
+    rest = said[len(base):]
+    if rest[:1] not in (".", " ", "\n", "\t"):
+        return None
+    answer = rest.lstrip(". \n\t").strip()
+    return answer if answer and len(answer) <= 400 else None
+
+
+def carry_answer(stages: list[dict[str, Any]], answer: str | None) -> list[dict[str, Any]]:
+    """The answer to a stage's question carried to the stage that is planned first (amendment 14): the first stage that works takes
+    the answer as its last words, unless a stage already quotes it. The list is the model's, and it may leave the answer out, a few
+    words that say nothing alone; the planner that asked would then be given the same words as before and ask again. The answer is
+    the engineer's own words, written in the sentence, so the stage still carries quotes alone; it may be one more than `MAX_QUOTES`."""
+    if not answer or any(quotes(answer, word) for stage in stages for word in stage["words"]):
+        return stages
+    for stage in stages:
+        if not stage["only_reads"]:
+            stage["words"] = [*stage["words"], answer]
+            break
+    return stages
+
+
+def make_stages(assistant: Any, sentence: str, kind: str, calls: list, part_held: bool = True, answer: str | None = None) -> Staged:
     """The stages for a sentence on a project of that kind: `staged`, a `question` asked back, `refused` with why, or `unavailable`
-    with no model (the page then asks the open page's planner as before)."""
+    with no model (the page then asks the open page's planner as before). `answer` is the part of the sentence that answers a stage's
+    question back, when it does (`answer_of`): the first working stage carries it (`carry_answer`)."""
     system = specialists.orchestrator().instructions("stages")
     reading, checked, reason = _twice(assistant, calls, lambda refused: stages_view(sentence, kind, refused, part_held),
                                       stages_schema(kind, part_held), system, lambda raw: check_stages(raw, sentence, kind, part_held), "list")
@@ -297,7 +327,7 @@ def make_stages(assistant: Any, sentence: str, kind: str, calls: list, part_held
         return Staged("refused", reason=reason_of(checked.reasons))
     if checked.question is not None:
         return Staged("question", question=checked.question, writer=reading.writer, model=reading.model)
-    return Staged("staged", stages=checked.stages, writer=reading.writer, model=reading.model)
+    return Staged("staged", stages=carry_answer(checked.stages, answer), writer=reading.writer, model=reading.model)
 
 
 # ----------------------------------------------------------------------------------------------- what a stage found, and the next one
@@ -353,7 +383,7 @@ class Next:
 
 
 def _quoted_from(quote: Any, sources: list[str]) -> bool:
-    return isinstance(quote, str) and bool(quote.strip()) and len(quote) <= 400 and any(_plain(quote) in _plain(source) for source in sources)
+    return isinstance(quote, str) and bool(quote.strip()) and len(quote) <= 400 and any(quotes(quote, source) for source in sources)
 
 
 def check_next(raw: dict[str, Any], sentence: str, stages: list[dict[str, Any]], n: int) -> Next:

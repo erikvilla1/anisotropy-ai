@@ -57,6 +57,30 @@ LENGTH_WORDS = {"mm": "mm", "millimetre": "mm", "millimetres": "mm", "millimeter
                 "inches": "in"}
 DISTRIBUTIONS = ("uniform", "sine")
 SINE_WORDS = re.compile(r"\bsin\b|\bsine\b|\bsinus|half-sine|\bsinusoid")
+EVEN_WORDS = re.compile(r"\buniform(?:ly)?\b|\bconstant\b|\beven(?:ly)?\b|\bthe same (?:everywhere|all over)\b")
+
+
+def sentence_of(message: str, quote: str) -> str | None:
+    """The sentence of the message the quote stands in: from the last full stop, semicolon or blank line before it to the first after it (a
+    decimal point is no full stop, and one line break inside a sentence does not end it); None when the quote is not words of the message."""
+    m, q = _plain(message), _plain(quote)
+    at = m.find(q)
+    if not q or at < 0:
+        return None
+    end = r";|\.(?!\d)|\n\s*\n"
+    ends = [e.end() for e in re.finditer(end, m[:at])]
+    after = re.search(end, m[at + len(q):])
+    return m[ends[-1] if ends else 0: at + len(q) + (after.start() if after else len(m))]
+
+
+def writes_sine(quote: str, message: str) -> bool:
+    """Whether the words of a pressure spread as a sine write the sine: its quote does, or the sentence it stands in does and calls no
+    pressure even ("A pressure on the top face, pushing down, that varies over the plate as p(x, y) = p0 sin(...) sin(...), with p0 = 1 kPa"
+    quoted "p0 = 1 kPa")."""
+    if SINE_WORDS.search(_plain(quote)):
+        return True
+    sentence = sentence_of(message, quote)
+    return sentence is not None and SINE_WORDS.search(sentence) is not None and EVEN_WORDS.search(sentence) is None
 
 
 def _word(word: str, text: str) -> bool:
@@ -316,7 +340,7 @@ def plate_guard(raw: dict[str, Any], message: str, offer: dict[str, Any]) -> Kep
             continue
         dof: int | None = None
         sine = str(item.get("distribution") or "uniform") == "sine"
-        if sine and (kind != "pressure" or not SINE_WORDS.search(_plain(quote))):
+        if sine and (kind != "pressure" or not writes_sine(quote, message)):
             drop("a sine spreads a pressure whose quoted words write the sine" if kind == "pressure" else "only a pressure is spread as a sine")
             continue
         if kind == "pressure":

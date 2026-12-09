@@ -35,6 +35,8 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from . import setup_tools, specialists, tool_list
+from .derived import INPUTS as DERIVED_INPUTS
+from .derived import Derived, NotDerived, derive, inputs_of
 from .proposals import (_NUMBER, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, MAX_QUOTE, UNREAD_REASONS, _plain, _squash, line_load_unit,
                         numbers_written, unit_named)
 from .verdict_guard import APPROVAL, FAILS, HOLDS, PLACES_FAILURE, SUPPOSES
@@ -229,8 +231,14 @@ def plan_schema(content: dict[str, Any]) -> dict[str, Any]:
         "required": list(ARGS),
         "additionalProperties": False,
     }
-    step = {"type": "object", "properties": {"tool": {"type": "string", "enum": tool_names(content)}, "args": args, "quote": text},
-            "required": ["tool", "args", "quote"], "additionalProperties": False}
+    # a value the sentence fixes by a relation of values it writes: the relation and the quotes of its inputs, in its order; the server
+    # computes the value and shows the working (ADR-0207)
+    derived = {"type": "object", "properties": {"relation": {"type": "string", "enum": list(DERIVED_INPUTS)},
+                                                "inputs": {"type": "array", "items": text}},
+               "required": ["relation", "inputs"], "additionalProperties": False}
+    step = {"type": "object", "properties": {"tool": {"type": "string", "enum": tool_names(content)}, "args": args, "quote": text,
+                                             "derived": _nullable(derived)},
+            "required": ["tool", "args", "quote", "derived"], "additionalProperties": False}
     unread = {"type": "object", "properties": {"quote": text, "reason": {"type": "string", "enum": list(UNREAD_REASONS)}},
               "required": ["quote", "reason"], "additionalProperties": False}
     # the cases first, so the model says whether the sentence states several before it writes a step (ADR-0144 amendment 5)
@@ -450,6 +458,20 @@ def material_reason(material: str, materials: dict[str, str], sentence: str) -> 
     return None
 
 
+# the words of a travel ("a 1 mm grip travel", "displaced by 0.5 mm", "a stroke of 2 mm"): beside a length, they name displacement
+# control as a force's unit names force (ADR-0144 amendment 14)
+TRAVEL_WORDS = re.compile(r"\b(?:travel(?:led|s)?|stroke|displace(?:d|ment)|extension|elongat(?:ed|ion))\b", re.IGNORECASE)
+
+
+def travel_written(sentence: str) -> bool:
+    """Whether the sentence writes a travel: a length within a few words of a word of travel."""
+    for found in TRAVEL_WORDS.finditer(sentence):
+        near = sentence[max(0, found.start() - 24):found.end() + 24]
+        if any(COUPON_UNITS.get(unit or "", ("",))[0] == "length" for number in numbers_written(near) for unit in units_beside(near, number)):
+            return True
+    return False
+
+
 def _free_value_reason(change: dict[str, Any], sentence: str) -> str | None:
     """Why a row cannot take the value the plan gives it from the sentence: a material not in the library, or one the sentence does not
     name by its id or its name ("AS4/8552" names as4-8552); a choice the sentence does not name ("skip the checks" names no failure
@@ -465,17 +487,37 @@ def _free_value_reason(change: dict[str, Any], sentence: str) -> str | None:
     words = list(f.get("words") or [])
     forced = key == "control" and text == "force" and any(COUPON_UNITS.get(unit or "", ("",))[0] == "force" or line_load_unit(unit or "")
                                                           for number in numbers_written(sentence) for unit in units_beside(sentence, number))
-    if words and set(words) != {"yes", "no"} and text in words and not forced and not choice_named(text, words, sentence):
+    travelled = key == "control" and text == "displacement" and travel_written(sentence)
+    if words and set(words) != {"yes", "no"} and text in words and not forced and not travelled and not choice_named(text, words, sentence):
         return f"the sentence does not name {text} for {f.get('label', key)}; a choice is set only when the sentence names it"
     if (f.get("kind") == "text" or (f.get("kind") == "list" and not words)) and _letters(text) not in _letters(sentence):
         return f"{f.get('label', key)} takes only words the sentence writes"
     return None
 
 
+_MARKS = re.compile(r"\*\*|__|`|^[ \t]*#{1,6}[ \t]+", re.MULTILINE)  # bold, code and a heading's mark
+_ITEMS = re.compile(r"^[ \t]*(?:[-*+•]|\d{1,2}[.)])[ \t]+", re.MULTILINE)  # a bullet's or a numbered item's mark at the start of a line
+
+
+def quoted_plain(text: str, items: bool = False) -> str:
+    """Text as a quote is compared with the sentence it is taken from: as the guard compares any text (`proposals._plain`), and
+    without the marks a pasted statement is laid out with, which are no words of the engineer's: bold, code and heading marks, and
+    with `items` a bullet's or a numbered item's mark at the start of a line too (ADR-0191 amendment 15). A number inside a line
+    is untouched."""
+    text = _MARKS.sub(" ", text)
+    return _plain(_ITEMS.sub(" ", text) if items else text)
+
+
+def quotes(quote: str, sentence: str) -> bool:
+    """Whether the quote is the sentence's words: with a list's marks as the sentence writes them, or with none on either side, so
+    a quote that runs from one item of a list into the next is still the sentence's words."""
+    return any(quoted_plain(quote, items) in quoted_plain(sentence, items) for items in (False, True))
+
+
 def _quote_reason(quote: Any, sentence: str) -> str | None:
     if not isinstance(quote, str) or not quote.strip():
         return "it quotes no words of the sentence"
-    if len(quote) > MAX_QUOTE or _plain(quote) not in _plain(sentence):
+    if len(quote) > MAX_QUOTE or not quotes(quote, sentence):
         return "its quote is not words of the sentence"
     return None
 
@@ -625,6 +667,16 @@ def _span_of(words: str, sentence: str) -> tuple[int, int] | None:
     return found.span() if found else None
 
 
+# a case stated in two places of the sentence, its layup and one of its loadings ("a. [0/90]2s … once by a 1 mm travel"): its words, each
+# copied as written, joined by an ellipsis (ADR-0144 amendment 14)
+CASE_JOIN = re.compile(r"\s*(?:…|\.\.\.)\s*")
+
+
+def case_parts(case: str) -> list[str]:
+    """The words of the sentence one case is stated by: one span, or several joined by an ellipsis (ADR-0144 amendment 14)."""
+    return [part.strip() for part in CASE_JOIN.split(case.strip()) if part.strip()]
+
+
 def read_cases(raw: dict[str, Any], sentence: str, done: list[str]) -> tuple[list[str], str | None, list[str]]:
     """The sentence's cases as the model lists them, when it asks the same of several (layups, sizes, loads), and the one this plan sets
     up: the first not planned before (`done`, the words of each), in the sentence's order (ADR-0144 amendment 5). Each case is words of
@@ -635,8 +687,9 @@ def read_cases(raw: dict[str, Any], sentence: str, done: list[str]) -> tuple[lis
     for n, item in enumerate(given if isinstance(given, list) else [], start=1):
         if not isinstance(item, str) or not item.strip():
             continue
-        if _quote_reason(item, sentence):
-            reasons.append(f"case {n} is not words of the sentence: each case is the words that state it, copied as written")
+        if any(_quote_reason(part, sentence) for part in case_parts(item)):
+            reasons.append(f"case {n} is not words of the sentence: each case is the words that state it, copied as written (its parts "
+                           "joined by …, when the sentence states them apart)")
         elif _plain(item) not in {_plain(c) for c in cases}:
             cases.append(item.strip())
     if len(cases) > MAX_CASES:
@@ -659,23 +712,42 @@ def read_cases(raw: dict[str, Any], sentence: str, done: list[str]) -> tuple[lis
     return cases, left[0], reasons
 
 
-# words that ask the same of each of several things (ADR-0144 amendment 5): with two layups or more written whole, the sentence states cases
-EACH_WORDS = re.compile(r"\b(?:each|every|both|respectively|in turn|one (?:at a time|after (?:the )?other))\b", re.IGNORECASE)
+# words that change one layup into another rather than state two (ADR-0144 amendment 13): between the two ("from [0/90]2s to [45/-45]2s",
+# "[0/90]2s -> [45/-45]2s", "replace [0/90]2s with [45/-45]2s"), or just before one ("[45/-45]2s instead of [0/90]2s"); the page reads
+# them the same (`lib/studio-chat.ts`, caseLayups)
+LAYUP_CHANGED = re.compile(r"\s*(?:to|into|with|by|→|->|=>)\s*", re.IGNORECASE)
+LAYUP_INSTEAD = re.compile(r"\b(?:instead\s+of|rather\s+than|in\s+place\s+of)\s*$", re.IGNORECASE)
+
+
+def case_layups(sentence: str) -> list[str]:
+    """The layups of a sentence that states several cases: two or more written whole, none changed into another, however they are listed
+    ("for each layup", "for all three", "layups a to d", a table). Empty for one layup, or one changed into another (ADR-0144
+    amendment 13; amendment 5 asked for an "each")."""
+    found = [m for m in setup_tools.LAYUP_WRITTEN.finditer(sentence) if setup_tools.layup_parts(m.group(0))]
+    for i, match in enumerate(found):
+        if i and LAYUP_CHANGED.fullmatch(sentence[found[i - 1].end():match.start()]):
+            return []
+        if LAYUP_INSTEAD.search(sentence[max(0, match.start() - 24):match.start()]):
+            return []
+    written: list[str] = []
+    seen: set[tuple] = set()
+    for match in found:
+        parts = setup_tools.layup_parts(match.group(0))
+        key = (tuple(parts[0]), parts[1]) if parts else None
+        if key is not None and key not in seen:
+            seen.add(key)
+            written.append(match.group(0).strip())
+    return written if len(written) >= 2 else []
 
 
 def unlisted_cases_reason(sentence: str, listed: list[str]) -> str | None:
-    """A sentence that writes two layups or more whole and asks the same of each, planned with fewer than two cases listed: the model is
-    asked again to list them and plan the first. A sentence that changes one layup into another ("from [0/90]2s to [45/-45]2s") names
-    no "each", so it is planned as one case; cases listed but not the sentence's words are `read_cases`' to refuse."""
-    if len(listed) >= 2 or not EACH_WORDS.search(sentence):
+    """A sentence that states several layups, planned with fewer than two cases listed: the model is asked again to list them and plan
+    the first. A sentence that changes one layup into another ("from [0/90]2s to [45/-45]2s") is planned as one case; cases listed but
+    not the sentence's words are `read_cases`' to refuse."""
+    written = [] if len(listed) >= 2 else case_layups(sentence)
+    if not written:
         return None
-    written: list[str] = []
-    for found in setup_tools.LAYUP_WRITTEN.finditer(sentence):
-        if setup_tools.layup_parts(found.group(0)) and _plain(found.group(0)) not in {_plain(w) for w in written}:
-            written.append(found.group(0).strip())
-    if len(written) < 2:
-        return None
-    return (f"the sentence writes {len(written)} layups ({', '.join(written)}) and asks the same of each: list the words that state each "
+    return (f"the sentence writes {len(written)} layups ({', '.join(written)}), each its own case: list the words that state each "
             "case under cases, in the sentence's order, and plan the first alone")
 
 
@@ -683,11 +755,44 @@ def own_words(sentence: str, cases: list[str], case: str | None) -> str:
     """The sentence as one case's plan reads it: the other cases' words blanked, so a step takes a value that differs between the cases
     from its own case's words, or from words every case shares (ADR-0144 amendment 5)."""
     out = sentence
-    for other in (c for c in cases if case is not None and _plain(c) != _plain(case)):
-        span = _span_of(other, out)
-        if span:
-            out = out[:span[0]] + " " * (span[1] - span[0]) + out[span[1]:]
+    if case is None:
+        return out
+    # a case stated in two places keeps both, and the words it shares with another case (a layup pulled two ways) are its own too
+    mine = {_plain(part) for part in case_parts(case)}
+    for other in (c for c in cases if _plain(c) != _plain(case)):
+        for part in case_parts(other):
+            span = None if _plain(part) in mine else _span_of(part, out)
+            if span:
+                out = out[:span[0]] + " " * (span[1] - span[0]) + out[span[1]:]
     return out
+
+
+DERIVED_NAMES = {"force": "Force", "move": "Displacement", "pressure": "Pressure"}
+
+
+def _derived(raw: Any, tool: str, change: dict[str, Any], sentence: str, known: dict[str, Derived],
+             content: dict[str, Any]) -> tuple[str | None, Derived | None]:
+    """A step's value worked out from the sentence's words by `derived.derive`, never by the model (ADR-0207): the step names the relation
+    and the quotes of its inputs and gives no value of its own; the value is named by the row's label or the load it is. Returns why it
+    cannot stand (a question for the engineer when the words leave it open), or the value worked out."""
+    if "value" not in CHANGE_ARGS.get(tool, ()):
+        return f"{tool} takes no value, so nothing of it is derived", None
+    if change.get("value") is not None or change.get("unit") is not None:
+        return "a derived value is the software's to work out: give the step's value and unit as null", None
+    if not isinstance(raw, dict):
+        return "derived names a relation and its inputs", None
+    if tool == "row":
+        row = next((r for r in offered_rows(content) if r["key"] == change.get("key")), None)
+        if row is None or row.get("kind") != "number":
+            return "a derived value fills a number row", None
+        name = _LABEL_UNIT.sub("", str(row.get("label") or change["key"])).strip()
+    else:
+        name = DERIVED_NAMES[tool]
+    try:
+        return None, derive(raw.get("relation"), inputs_of(raw.get("relation"), raw.get("inputs")), sentence, name=name, known=known,
+                            quoted=quotes)
+    except NotDerived as refused:
+        return (f"{refused.why}: plan nothing and ask the engineer" if refused.ask else refused.why), None
 
 
 def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], cases_done: list[str] | None = None) -> Checked:
@@ -730,6 +835,8 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
     rows = {r["key"] for r in offered_rows(content)}
     planned: list[tuple[int, str, dict[str, Any] | None, str, str | None]] = []  # (step, tool, change, quote, question)
     ran_at: int | None = None
+    known: dict[str, Derived] = {}  # the plan's derived values so far, by name: a later one may take one of them by "@name"
+    working: dict[int, str] = {}  # each derived value's line, by its step
     for index, step in enumerate(steps, start=1):
         def refuse(reason: str, index: int = index) -> None:
             out.reasons.append(f"step {index}: {reason}")
@@ -770,6 +877,16 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
         if ran_at is not None:
             refuse("a change after the run would not be in it: the changes come before the run")
             continue
+        worked: Derived | None = None
+        if step.get("derived") is not None:  # a value the sentence fixes by a relation of values it writes (ADR-0207)
+            reason, worked = _derived(step["derived"], tool, change, own, known, content)
+            if reason:
+                refuse(reason)
+                continue
+            assert worked is not None
+            known[worked.name] = worked
+            change["value"], change["unit"] = worked.text, worked.unit
+            working[index] = worked.line
         if tool == "layup":  # the layup as written, read by the setup's own reader when it is previewed (ADR-0144 amendment 5)
             value = change.get("value")
             if not isinstance(value, str) or not value.strip() or len(value) > MAX_QUOTE:
@@ -788,8 +905,8 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
             refuse(f"{named} is not a region of this model; it has {', '.join(sorted(regions)) or 'none'}")
             continue
         material = tool == "row" and change.get("key") == "library"  # an id's digits are its name ("as4-8552"), not a number written
-        value_reasons = [] if material else _value_reasons(change, own)
-        free = _free_value_reason(change, own) if tool == "row" and not value_reasons else None
+        value_reasons = [] if material or worked else _value_reasons(change, own)
+        free = _free_value_reason(change, own) if tool == "row" and not value_reasons and not worked else None
         if value_reasons or free:
             for reason in [*value_reasons, *([free] if free else [])]:
                 refuse(reason)
@@ -821,7 +938,7 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
 
     kept: list[dict[str, Any]] = []
     lines = iter(done)
-    for _, tool, change, quote, asked in planned:
+    for index, tool, change, quote, asked in planned:
         if tool == "run":
             kept.append(_step(0, "check", LINES["check"]))
             kept.append(_step(0, "run", LINES["run"], quote=quote))
@@ -829,7 +946,10 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
         elif tool == "answer":
             kept.append(_step(0, "answer", answer_line(asked), quote=quote, question=asked))
         else:
-            kept.append(_step(0, tool, next(lines), quote=quote, change=change))
+            line = next(lines)
+            kept.append(_step(0, tool, f"{line} ({working[index]})" if index in working else line, quote=quote, change=change))
+            if index in working:
+                kept[-1]["derived"] = working[index]
     for n, step in enumerate(kept, start=1):
         step["n"] = n
     out.steps = kept

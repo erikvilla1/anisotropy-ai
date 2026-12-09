@@ -280,7 +280,7 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
             <h3>The repair carried until it cannot hold the load</h3>
             <PliesResults plies={carried} finer={carriedFiner} stale={pliesStale} />
             <figure className="wing-figure">
-              <h4>The loads held against the movement of the panel&apos;s end</h4>
+              <h4>{carried.model.gauge ? "The loads held against the strain the gauge reads" : <>The loads held against the movement of the panel&apos;s end</>}</h4>
               <HeldCurve plies={carried} />
             </figure>
           </section>

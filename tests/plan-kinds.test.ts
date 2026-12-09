@@ -141,7 +141,7 @@ test("a repair's plies' run is the page's: planned at the approval, then followe
   assert.deepEqual(kindReports("repair", running, {}), [{ n: 4, state: "running", note: null }], "the job is the page's own: no note while it runs");
   const ended = at(done);
   assert.equal(ended[3].state, "done");
-  assert.equal(ended[3].note, "The slice carries 1,188 N/mm in this model. Not the repair's strength.");
+  assert.equal(ended[3].note, "The slice carries 1,185 N/mm in this model. Not the repair's strength.");
   assert.ok(readyToAnswer(ended, 5));
   assert.deepEqual(kindReports("repair", ended, { 4: "running" }), [{ n: 4, state: "done", note: ended[3].note }]);
   const refused = at({ ...done, state: "refused", report: null, headline: null, message: "To carry the repair it needs: the laminate ply's fracture energies." });

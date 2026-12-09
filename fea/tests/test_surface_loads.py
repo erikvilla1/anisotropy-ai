@@ -10,7 +10,9 @@ from anisotropy_fea import paths
 from anisotropy_fea.abaqus_reader import DeckError, parse_deck
 from anisotropy_fea.imported import import_model
 from anisotropy_fea.kernel import solve_deck
+from anisotropy_fea.mesh import own_axes
 from anisotropy_fea.model import to_si, validate_deck
+from anisotropy_fea.recovery import transverse_shear_stresses
 
 UNITS = "mm-MPa"
 E, NU, SIDE, H = 70000.0, 0.3, 40.0, 1.0
@@ -117,6 +119,26 @@ def test_an_instance_turned_in_its_plane_carries_its_loads_and_its_stated_orient
     assert default[1][2] > 10 * default[0][2]  # turned, the fibres stay along x and now run across the cantilever
     about = plate(pressure, "0., 0., 0.\n10., 0., 0., 10., 0., -1., 90.\n")  # the axis pointing along -z: the turn is clockwise
     assert solved(about)[0].mesh.xy[solved(about)[1]] * 1e3 == pytest.approx([30.0, -30.0], abs=1e-9)
+
+
+CROSS_PLY = ("*Orientation, name=ORI\n1., 0., 0., 0., 1., 0.\n3, 0.\n*Shell Section, elset=ALL, composite, orientation=ORI\n"
+             + "".join(f"2., 3, UD, {a}.\n" for a in (0, 90, 90, 0)))  # 8 mm thick, so the shear through the thickness counts
+
+
+@pytest.mark.parametrize("turn", [30.0, 45.0])
+def test_an_instance_turned_by_any_angle_in_its_plane_reads_the_same_shear_through_its_plies(turn):
+    """The plies' transverse shear rule is evaluated in the laminate's own axes, the orientation the part states, and turned with it
+    (ADR-0053 amendment 7): the thick cross-ply cantilever turned 30 or 45 degrees moves and carries the shear through its plies as it does
+    unturned, to round-off. Evaluated in the assembly's axes instead, it moved 1.1 % more and read 5 % less shear in a ply."""
+    pressure = "*Dload\nALLE, P, 0.01"
+    still, k = solved(plate(pressure, "", CROSS_PLY, LAMINA))
+    moved, j = solved(plate(pressure, f"0., 0., 0.\n0., 0., 0., 0., 0., 1., {turn:g}\n", CROSS_PLY, LAMINA))
+    assert moved.displacement[j][2] == pytest.approx(still.displacement[k][2], rel=1e-9)
+    R = own_axes(turn)
+    H = still.mesh.sections[0].H
+    assert R @ moved.mesh.sections[0].H @ R.T == pytest.approx(H, rel=1e-9, abs=1e-12 * float(H.max()))
+    for a, b in zip(transverse_shear_stresses(moved)["xy"], transverse_shear_stresses(still)["xy"], strict=True):
+        assert np.einsum("ij,kfj->kfi", R, a) == pytest.approx(b, rel=1e-7, abs=1e-9 * float(np.abs(b).max()))
 
 
 @pytest.mark.parametrize(("load", "instance", "message"), [

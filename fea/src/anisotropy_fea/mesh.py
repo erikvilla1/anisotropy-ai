@@ -33,6 +33,7 @@ class Section:
     B: np.ndarray | None = None  # (3, 3), N: the coupling stiffness; set for a shell mesh (ADR-0053), None for the membrane
     D: np.ndarray | None = None  # (3, 3), N m: the bending stiffness
     H: np.ndarray | None = None  # (2, 2), N/m: the shear-corrected transverse shear stiffness for [gamma_xz, gamma_yz]
+    rotation_deg: float = 0.0  # the laminate's own 0 degree direction from global x (the deck's orientation), the frame H is evaluated in
 
 
 @dataclass(frozen=True)
@@ -84,7 +85,7 @@ def section_stiffness(section: ShellSection, materials: dict[str, Material], nam
         raise KernelError(f"section {name!r}: layup is not symmetric (||B|| / (||A|| h) = {ratio:.2g}); the membrane model needs "
                           "B = 0. Add `symmetric` to the shell section or mirror the layers.")
     A, _, _ = abd_matrices(plies)
-    return Section(name=name, plies=plies, angles_deg=stated_angles(section), A=A)
+    return Section(name=name, plies=plies, angles_deg=stated_angles(section), A=A, rotation_deg=section.rotation_deg)
 
 
 def stated_angles(section: ShellSection) -> tuple[float, ...]:
@@ -124,11 +125,41 @@ def layer_shear_stiffness(section: ShellSection, materials: dict[str, Material],
     return out
 
 
-def shear_through_thickness(plies: list[Ply]) -> np.ndarray:
+def own_axes(rotation_deg: float) -> np.ndarray:
+    """R (2, 2), taking [x, y] components in global axes to the laminate's own axes, its 0 degree direction at `rotation_deg` from global x
+    and its 90 degree direction a quarter turn on: v_own = R v."""
+    c, s = np.cos(np.radians(rotation_deg)), np.sin(np.radians(rotation_deg))
+    return np.array([[c, s], [-s, c]])
+
+
+def _quarter_turns(rotation_deg: float) -> bool:
+    """The laminate's own axes are global x and y, in some order and sense: the plies' equilibrium bends the plate cylindrically about the
+    same two lines, so it gives the same T and H in either and nothing need be turned."""
+    turns = rotation_deg / 90.0
+    return abs(turns - round(turns)) <= 1e-12
+
+
+def _plies_in_own_axes(plies: list[Ply], rotation_deg: float) -> list[Ply]:
+    """The plies with each angle counted from the laminate's own 0 degree direction, the layer angles the deck states."""
+    return [ply.model_copy(update={"angle_deg": ply.angle_deg - rotation_deg}) for ply in plies]
+
+
+def shear_through_thickness(plies: list[Ply], rotation_deg: float = 0.0) -> np.ndarray:
+    """T (plies + 1, 2, 2) in global axes for the plies' fibre angles from global x, evaluated once in the laminate's own axes
+    (`rotation_deg`, the deck's orientation, ADR-0053 amendment 7) and turned to global, T = R^T T_own R with R = `own_axes`: the plies'
+    equilibrium assumes cylindrical bending about two lines, which must be the laminate's own and not wherever the model happens to lie, so
+    the same part turned in its plane reads the same stresses (`_shear_in_axes_of`)."""
+    if _quarter_turns(rotation_deg):
+        return _shear_in_axes_of(plies)
+    R = own_axes(rotation_deg)
+    return np.einsum("ji,kjl,lm->kim", R, _shear_in_axes_of(_plies_in_own_axes(plies, rotation_deg)), R)
+
+
+def _shear_in_axes_of(plies: list[Ply]) -> np.ndarray:
     """T (plies + 1, 2, 2): the transverse shear stresses [tau_xz, tau_yz] at each ply interface, bottom face first, per unit of the shear
-    forces [Q_x, Q_y], so tau = T Q. From the equilibrium of the plies through the thickness, d tau_xz/dz = -(d sigma_x/dx + d tau_xy/dy)
-    and d tau_yz/dz = -(d tau_xy/dx + d sigma_y/dy), with the in-plane stress of each ply Qbar(z) (b + z d) times the moments' gradient
-    and the plate taken to bend cylindrically about each axis: d M/dx = (Q_x, 0, 0) and d M/dy = (0, Q_y, 0), the in-plane forces
+    forces [Q_x, Q_y], so tau = T Q, in the axes the plies' angles are counted from. From the equilibrium of the plies through the
+    thickness, d tau_xz/dz = -(d sigma_x/dx + d tau_xy/dy) and d tau_yz/dz = -(d tau_xy/dx + d sigma_y/dy), with the in-plane stress of
+    each ply Qbar(z) (b + z d) times the moments' gradient and the plate taken to bend cylindrically about each axis: d M/dx = (Q_x, 0, 0) and d M/dy = (0, Q_y, 0), the in-plane forces
     constant (Rolfes and Rohwer 1997; the estimate Abaqus and Nastran print for a composite shell). Integrated up from the free bottom
     face; the top face comes back to zero, since the integral of Qbar (b + z d) through the laminate is A b + B d = 0, and the stress
     integrates to Q, since the integral of z Qbar (b + z d) is B b + D d = I. Both free faces are set to exactly zero."""
@@ -168,12 +199,18 @@ def _shear_profile(plies: list[Ply]):
     return out
 
 
-def shear_stiffness_of_plies(plies: list[Ply], moduli: list[np.ndarray]) -> np.ndarray:
+def shear_stiffness_of_plies(plies: list[Ply], moduli: list[np.ndarray], rotation_deg: float = 0.0) -> np.ndarray:
     """H (2, 2) for [gamma_xz, gamma_yz] from the plies' equilibrium (ADR-0053 amendment 3): the shear force Q sets the shear through the
     thickness tau(z) = T(z) Q (`shear_through_thickness`, quadratic inside each ply), and H is the stiffness whose shear energy per unit area,
     Q^T H^-1 Q / 2, equals that of the plies, the integral of tau^T C(z)^-1 tau / 2 through the thickness, with C the ply's shear stiffness in
     the laminate axes (`ply_shear_moduli`): H^-1 = the integral of T(z)^T C(z)^-1 T(z) dz. A homogeneous plate gives 5/6 G h; this is
-    the common rule for a composite shell's transverse shear stiffness. `moduli` holds each ply's C, bottom first."""
+    the common rule for a composite shell's transverse shear stiffness. `moduli` holds each ply's C, bottom first, and `plies` their fibre
+    angles, both in global axes; the rule is evaluated once in the laminate's own axes (`rotation_deg`, the deck's orientation, ADR-0053
+    amendment 7) and H turned to global, H = R^T H_own R with R = `own_axes`, so the same part turned in its plane is as stiff."""
+    if not _quarter_turns(rotation_deg):
+        R = own_axes(rotation_deg)
+        H_own = shear_stiffness_of_plies(_plies_in_own_axes(plies, rotation_deg), [R @ C @ R.T for C in moduli])
+        return R.T @ H_own @ R
     compliance = np.zeros((2, 2))
     for (z0, z1, F), C in zip(_shear_profile(plies), moduli):
         S = np.linalg.inv(C)
@@ -184,24 +221,55 @@ def shear_stiffness_of_plies(plies: list[Ply], moduli: list[np.ndarray]) -> np.n
     return 0.5 * (H + H.T)
 
 
+SPREAD_DIRECTIONS = 24  # directions over half a turn: c(n) holds harmonics up to the sixth, which 24 points sample without aliasing
+
+
+def shear_direction_spread(plies: list[Ply], moduli: list[np.ndarray]) -> float:
+    """What one shear stiffness cannot hold of how the plies' shear flexibility changes with direction (ADR-0053 amendment 8): c(n), the
+    compliance of the plies' rule with the plate bent cylindrically along the direction n, is a sextic in n, harmonics 0, 2, 4 and 6
+    of its angle, and a stiffness H holds only the mean and the second, n^T H^-1 n. Answers the largest departure of c(n) from those
+    two, its fourth and sixth harmonics found from `SPREAD_DIRECTIONS` directions and read every quarter degree, as a share of its
+    mean: none for one material or a unidirectional stack, 5.3 % for [0/90]s and 9.9 % for [0/45/-45/90]s of IM7. The same in any axes, since every direction is taken. `plies` and
+    `moduli` as `shear_stiffness_of_plies` takes them."""
+    turns = np.arange(SPREAD_DIRECTIONS) * 180.0 / SPREAD_DIRECTIONS
+    c = np.empty(SPREAD_DIRECTIONS)
+    for i, turn in enumerate(turns):
+        R = own_axes(float(turn))
+        c[i] = np.linalg.inv(shear_stiffness_of_plies(_plies_in_own_axes(plies, float(turn)), [R @ C @ R.T for C in moduli]))[0, 0]
+    t = np.radians(turns)
+    left = [(2.0 * (c * np.cos(k * t)).mean(), 2.0 * (c * np.sin(k * t)).mean(), k) for k in (4, 6)]  # exact: c holds no higher harmonic
+    every = np.radians(np.arange(720) / 4.0)
+    return float(np.abs(sum(a * np.cos(k * every) + b * np.sin(k * every) for a, b, k in left)).max() / c.mean())
+
+
+def section_shear_spread(section: ShellSection, materials: dict[str, Material], name: str) -> float | None:
+    """`shear_direction_spread` of a section's plies, whether the shell's stiffness comes from them or the deck states its own (one
+    stiffness, either way, follows no more of it); None when a ply states no G13 and G23."""
+    try:
+        moduli = [stiffness for _, stiffness in layer_shear_stiffness(section, materials, name)]
+    except KernelError:
+        return None
+    return shear_direction_spread(section_plies(section, materials), moduli)
+
+
 def transverse_shear_stiffness(section: ShellSection, materials: dict[str, Material], name: str) -> np.ndarray:
     """H (2, 2) for [gamma_xz, gamma_yz] in the laminate axes: the section's own *Transverse Shear Stiffness when the deck states it, turned
     from the section's local axes (direction 1 at `rotation_deg` from global x) to global, H = R^T K R; else from the plies' equilibrium
-    (`shear_stiffness_of_plies`)."""
+    (`shear_stiffness_of_plies`), evaluated in the same local axes and turned the same way."""
     if section.transverse_shear is not None:
         k11, k22, k12 = section.transverse_shear
-        c, s = np.cos(np.radians(section.rotation_deg)), np.sin(np.radians(section.rotation_deg))
-        R = np.array([[c, s], [-s, c]])
+        R = own_axes(section.rotation_deg)
         return R.T @ np.array([[k11, k12], [k12, k22]]) @ R
     plies = section_plies(section, materials)
-    return shear_stiffness_of_plies(plies, [stiffness for _, stiffness in layer_shear_stiffness(section, materials, name)])
+    return shear_stiffness_of_plies(plies, [stiffness for _, stiffness in layer_shear_stiffness(section, materials, name)], section.rotation_deg)
 
 
 def shell_section_stiffness(section: ShellSection, materials: dict[str, Material], name: str) -> Section:
     """The engine plies of a section with A, B, D and the transverse shear stiffness H: the laminate's full law, B included (ADR-0053)."""
     plies = section_plies(section, materials)
     A, B, D = abd_matrices(plies)
-    return Section(name=name, plies=plies, angles_deg=stated_angles(section), A=A, B=B, D=D, H=transverse_shear_stiffness(section, materials, name))
+    return Section(name=name, plies=plies, angles_deg=stated_angles(section), A=A, B=B, D=D, H=transverse_shear_stiffness(section, materials, name),
+                   rotation_deg=section.rotation_deg)
 
 
 def mesh_from_deck(deck: Deck, shell: bool = False) -> Mesh:

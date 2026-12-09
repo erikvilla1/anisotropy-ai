@@ -159,9 +159,9 @@ test("the patch analysis: the card's verdict, short, as the heading, the numbers
   assert.equal(readRepairAsk(solved.suggest!.message).route, "repair-change");
   // with the bond followed, the card's first limit is its onset, as the founder chose (2026-12-01)
   const followed = repairAnswer(ask, FOLLOWED);
-  assert.equal(followed.heading, "Elastic at 100 N/mm; first limit at 182.8 N/mm");
-  assert.equal(followed.lines[0], "The bond starts to soften first, at 182.8 N/mm.");
-  assert.ok(followed.lines.some((l) => l === "With the bond followed, it first softens at 182.8 N/mm and lets go at 1,330 N/mm in this model."));
+  assert.equal(followed.heading, "Elastic at 100 N/mm; first limit at 209 N/mm");
+  assert.equal(followed.lines[0], "The bond starts to soften first, at 209 N/mm.");
+  assert.ok(followed.lines.some((l) => l === "With the bond followed, it first softens at 209 N/mm and lets go at 1,321 N/mm in this model."));
   assert.equal(followed.lines.at(-1), "None of these is the repair's strength: what the analysis leaves out is listed under the results.");
   for (const said of [hand, solved, followed]) {
     assert.deepEqual(bannedIn([said.heading, ...said.lines, ...(said.steps ?? [])].join("\n")), []);

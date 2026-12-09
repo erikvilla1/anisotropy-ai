@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from .case_pages import reaction_row, record_rows
-from .explain import number
+from .explain import SPREAD_FROM, number, printed, spread_sentence
 from .report import differing, differing_words
 
 LAYERS = ("data", "physics", "fea", "output", "software")
@@ -368,14 +368,21 @@ def shell_thickness_check(thickness: dict[str, Any] | None) -> dict[str, Any] | 
     layer, check_id, basis = SHELL_THICKNESS
     label = "Thin enough for a shell"
     share, limit = float(thickness["shear_share"]), float(thickness["limit"])
-    evidence = {"shear_share": share, "limit": limit}
+    evidence = {"shear_share": share, "limit": limit} | ({"direction_spread": float(thickness["direction_spread"])}
+                                                          if thickness.get("direction_spread") is not None else {})
     said = f"The shear through the laminate's thickness stores {share_words(share)} as much energy as its bending"
     if share <= limit:
         return check(layer, check_id, "pass", label, f"{said}, below {share_words(limit)}.", evidence, basis)
     return check(layer, check_id, "warn", label, f"{said}, above {share_words(limit)}: the laminate is thick for a shell, which keeps each "
                  "ply's in-plane stress straight through its thickness, so its stresses can be off by several percent. The second solver "
                  "is a shell model too, so where the two differ neither is the three-dimensional answer; a model with each ply as a solid "
-                 "is the check.", evidence, basis)
+                 "is the check." + spread_words(thickness), evidence, basis)
+
+
+def spread_words(thickness: dict[str, Any]) -> str:
+    """The thick laminate's shear flexibility that one shear stiffness cannot follow, after a space, or nothing below `SPREAD_FROM`."""
+    spread = thickness.get("direction_spread")
+    return "" if spread is None or float(spread) < SPREAD_FROM else " " + spread_sentence(printed(100.0 * float(spread)))
 
 
 def run_checks(checklist: dict[str, Any] | None, record: Path | None, study: dict[str, Any] | None,
