@@ -248,3 +248,27 @@ Amendment 6 is the bond's limit in a repair's plan (PR #412); this one follows i
   - With no model, the patterns read none of the layups and the note names them.
 - The planner bank has the same kind of question with no run word (`tests/assistant-questions/planner.json`, offline: the note; live: Case 1 of 3).
 - No real-model evidence yet.
+
+## Amendment 12, 2026-12-09 (one coupon loaded more than one way is a case for each loading; a case may be stated in two places of the sentence; a travel written as a length names displacement control; not yet confirmed by the founder)
+
+**Context.** Found in a live AI exam, 2026-12-09. A statement gave three layups and said to pull each coupon twice: once by a grip travel of a length, once by a force written for each layup. The coupon planner marked both pulls not_offered, since it was told that words asking to run more than once are not offered, and kept no cases. Two more limits stood behind that:
+- A case was one span of the sentence. A layup pulled two ways is stated in two places, the layup in one list and the loading in another.
+- Displacement control was set only when the sentence wrote the word. "A 1 mm grip travel" does not.
+
+**Options.** (1) One plan that runs a coupon twice. Rejected for the reasons of amendment 5. (2) Cases by layup alone, each pulled one way. Rejected: the second loading is then dropped with no word. (3) A case for each layup with each loading, listed layup by layup. A case may be its layup's words and its loading's words, each copied as written and joined by " … ". Chosen.
+
+**Decision.**
+- **What the coupon planner is told** (`api/specialists/planners/coupon-plate/specialist.md`):
+  - one coupon loaded more than one way is a case for each loading;
+  - when the layups and the loadings are stated apart, each case is one layup with one loading, joined by " … ";
+  - words that ask for more than one run are cases, never not_offered.
+- **What the server checks** (`planner.case_parts`, `read_cases`, `own_words`):
+  - each part of a case must be words of the sentence;
+  - a case's plan reads its own parts, and the parts of the other cases that are not its own are blanked, so another case's loading is refused whichever words a step quotes.
+- **Displacement control.** Displacement control is named by a length written within a few words of a word of travel ("travel", "stroke", "displaced", "displacement", "extension", "elongation"; `planner.travel_written`), as a force's unit already names force control.
+
+**Evidence.**
+- `cd api && uv run pytest -q tests/test_planner_cases.py` (made-up coupon of two layups each pulled two ways): case 1 (layup a, travel) and case 2 (layup a, force) are planned in order, and a plan of case 2 that quotes layup b's force is refused. A case part not in the sentence is refused. A travel written as a length names displacement control; a length alone or a travel with no length does not.
+- `tests/test_specialists.py` holds the planner's new words (`tests/fixtures/specialists/words.json`, rewritten by its switch).
+- The planner bank has the question offline and live (Case 1 of 4).
+- No real-model evidence yet.
