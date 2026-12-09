@@ -225,3 +225,26 @@ Amendment 6 is the bond's limit in a repair's plan (PR #412); this one follows i
 **Decision.** `ChatState.blank` (`lib/chat-route.ts`) is a kept, blank coupon's; `routeMessage` plans its message under option 3 (`statesSetup` and `asksPlan`, or `asksReport` with `REPORTS` of `lib/ask-words.ts`), and a reply to the plan's question goes back to the planner as on a kept one. The words that list what to work out are read on a blank coupon only: on one that holds a setup a statement with them is read into rows, as its bank asks. The coupon chat's carried message waits for `assistantInfo`, and the model's status is kept in a ref beside the state, so the message sent from the first drawing sees it.
 
 **Evidence.** `tests/plan-route.test.ts` ("on a blank coupon a problem stated whole ..."), the bank harness's `blank` state, and the browser scenario "a problem typed in the start box waits for the assistant's status and is read whole" (status answered 1.5 s late; the model was sent the statement whole, once). The planner bank's "now make it 30 mm wide and run it again" is planned now (amendment 4 of ADR-0055 reads "30 mm wide"), and its gap mark is off. No real-model evidence yet.
+
+## Amendment 11, 2026-12-09 (a message of several layups is planned case by case, run word or none, however the layups are listed; the page's own readers take none of its layups; not yet confirmed by the founder)
+
+**Context.** Found in the live AI exams of 2026-12-09, on the coupon page reached from a part and from the start box. Problems are stated with several layups and the same asked of each: "Layups: a. ...; b. ...; c. ... What I need, for each layup: 1. ...". No run word is written, so the planner (the only reader that sets up several cases, amendment 5) was not asked. The page's patterns or the model reading rows took the first layup and dropped the others, and the chat did not say so. Amendment 5's server check asked for the cases only where the sentence wrote "each", "both" or the like, while statements list cases in other words too ("for all three", "layups a to d", a table).
+
+**Options.** (1) Leave the route as it is. Rejected: the first case is set up as if it were the only one, and the engineer is not told. (2) Read each layup into a case on the page itself. Rejected: only the planner plans cases, one approval each (amendment 5), and a second way would differ from it. (3) Plan a message that writes two or more layups whole, whether or not it names a run, on a kept coupon or a blank one. A message that changes one layup into another is one case, as before. Where no model reads, the page's readers read none of the layups and name them. Chosen. (4) Keep amendment 5's "each" as the test. Rejected: it is one phrasing of several, and the ability is several layups stated.
+
+**Decision.**
+- **What counts as several cases.** The page (`caseLayups`, `lib/studio-chat.ts`) and the server (`planner.case_layups`) use one rule. Two or more distinct layups are written whole: `writtenLayups`, the API's `LAYUP_WRITTEN` read by `layup_parts`, so a layup longer than the form's rows still counts. None of them is changed into another:
+  - no "to", "into", "with", "by" or an arrow alone between two of them ("from [0/90]2s to [45/-45]2s", "replace ... with ...");
+  - no "instead of", "rather than" or "in place of" just before one.
+- **Route.** `routeMessage` (`lib/chat-route.ts`) sends such a message to the planner (`statesCases`) on a kept coupon or a blank one, where a model reads and the API is there. A question about two layups is answered, not planned. Words to be said are not planned.
+- **Server.** The server's `unlisted_cases_reason` asks the model to list the cases by the same rule, with no "each" needed.
+- **Where no model reads.** `readMessage` reads none of the layups. `applyMessage` adds the note "Layups not read: [0/90]2s, [30/-30]2s, ..., each its own case. This coupon holds one layup at a time: give the one to set up first, run it, then give the next." The rest of the message is read as before.
+
+**Evidence.**
+- `npx tsx --test tests/plan-route.test.ts tests/studio-chat.test.ts` and `cd api && uv run pytest -q tests/test_planner_cases.py`, on made-up statements:
+  - Three layups with "What I need, for each layup" are planned on a kept coupon and a blank one. So are "both at 5 kN", "for all three" and "layups a to d".
+  - A table of layups counts its layups.
+  - A change from one layup to another ("from ... to", "instead of", an arrow, "replace ... with") is not planned, nor is one layup written twice or a question.
+  - With no model, the patterns read none of the layups and the note names them.
+- The planner bank has the same kind of question with no run word (`tests/assistant-questions/planner.json`, offline: the note; live: Case 1 of 3).
+- No real-model evidence yet.
