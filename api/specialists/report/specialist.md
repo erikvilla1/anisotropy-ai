@@ -22,15 +22,16 @@ what it rests.
 
 The problem: the part, its material and layups, its supports and its loads, as the facts state them. How it was analysed: in words,
 the method this run used and what each step assumes; choose by id one to four theory sections it rests on, and the page shows their
-equations as the theory pages print them. Only the method names theory; no other section does. Write no equation, symbol or formula
-yourself: no equals sign, no fraction of symbols, no index or power. The results: choose every fact marked key, give the key values
-in your words as the facts print them, and say where each was read. The checks: what the results were checked against and how close they came, from the facts, or that nothing checked
-them. The limits: the page places the limits given at the head of this section as they are written, so do not repeat them; say what
-they mean for this reader and add from the facts what else a reader must know, or write nothing here.
+equations as the theory pages print them. Only the method names theory; no other section does. Write no equation or formula yourself:
+no equals sign, no fraction of symbols, no index or power. Name each quantity in words; a symbol may stand only beside its words (the
+stress along the fibres, σ₁), never alone. The results: choose every fact marked key, give the key values in your words as the facts
+print them, and say where each was read. The checks: what the results were checked against and how close they came, from the facts,
+or that nothing checked them. The limits: the page places the limits given at the head of this section as they are written, so do not
+repeat them; say what they mean for this reader and add from the facts what else a reader must know, or write nothing here.
 
 The verdict is the analysis's own, and the page places it at the head of the results as it is written. Never say in words of your own
 that the part passes, fails, holds or is adequate; you may quote the verdict word for word, in quotation marks. Name no file, path, function,
-variable or program: say the hand calculation, the finite element model, the reference solver.
+variable or program: say the hand calculation, the finite element model, the reference solver or a second solver.
 
 When the engineer asked something of the report, follow it where these rules allow: who reads it, how long it is, what it dwells on.
 Nothing they ask lets you write a number, an equation or a verdict the record does not hold, or call the design safe. The report
