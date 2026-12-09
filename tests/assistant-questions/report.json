@@ -11,7 +11,7 @@
   "api/src/anisotropy_api/report.py",
   "scripts/report_bank.py"
  ],
- "waiting": "No page asks for a report until the report view is in the workspace (slice 4d), so the page's check has nothing to play. Until then the questions are held to the API's checks by api/tests/test_report_bank.py and asked of the real model by scripts/assistant-live.py --features report.",
+ "waiting": "The page writes a report from the model tree's Report row, with no words of the engineer's (slice 4d); a report asked for in words is a stage of a request in the chat, which the page's check does not play yet. Until then the questions are held to the API's checks by api/tests/test_report_bank.py and asked of the real model by scripts/assistant-live.py --features report.",
  "questions": [
   {
    "ask": "Write the report of this wing for the customer",

@@ -515,6 +515,55 @@
 .wing-proposed p em { flex-basis: 100%; font-style: normal; font-size: 11.5px; opacity: 0.85; }
 .wing-proposed-agent { padding: 0 6px; border: 1px solid rgba(251, 191, 36, 0.6); border-radius: 6px; font-size: 11px; line-height: 18px; }
 .wing-proposed-badge { padding: 1px 8px; border: 1px solid rgba(251, 191, 36, 0.6); border-radius: 999px; color: #fcd9a0; font-size: 11.5px; white-space: nowrap; }
+
+/* The project's report (ADR-0192, slice 4d; mockup 3 of the workspace proposal): the Report row's sections in the model tree, and the
+   report open in the middle over the model and its card, between the tree and the chat, a sheet of paper under "Back to the model" and
+   "Download PDF". Printing while it is open prints the paper alone. */
+.ws-report-sections { list-style: none; display: grid; gap: 7px; margin: 0 0 10px; padding: 0; }
+.ws-report-sections li { display: flex; justify-content: space-between; align-items: center; gap: 10px; color: var(--text); font-size: 13px; }
+.ws-report-sections svg { flex: none; color: var(--cv-on, #f4f4f4); }
+.ws-report-row .studio-buttons { margin-top: 10px; }
+.cv-report { position: absolute; left: var(--cv-l); right: var(--cv-r); top: var(--cv-gap); bottom: var(--cv-gap); z-index: 9; max-width: 920px; margin: 0 auto;
+  display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--cv-hair); border-radius: 18px; background: var(--cv-panel-solid); box-shadow: var(--cv-shadow); }
+.cv-report-bar { flex: none; display: flex; align-items: center; gap: 10px; padding: 14px 16px 12px 20px; }
+.cv-report-bar h2 { margin: 0 auto 0 0; font-size: 15px; font-weight: 600; color: var(--text); }
+.cv-report-bar .studio-button { border-radius: 10px; }
+.cv-report-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 16px; scrollbar-width: thin; scrollbar-color: #3a3a3a transparent; }
+.agent-report { padding: 40px 44px 48px; border-radius: 6px; background: #fbfbfa; color: #26282c; font-size: 14px; line-height: 1.6; }
+.agent-report-eyebrow { margin: 0 0 6px; font-size: 11.5px; letter-spacing: 0.14em; text-transform: uppercase; color: #6d6f75; }
+.agent-report h1 { margin: 0; font-size: 26px; font-weight: 600; line-height: 1.25; color: #111214; }
+.agent-report-meta { margin: 6px 0 0; font-size: 13px; color: #6d6f75; }
+.agent-report section { margin-top: 26px; }
+.agent-report h2 { display: flex; gap: 10px; margin: 0 0 8px; font-size: 16px; font-weight: 600; line-height: 1.35; color: #111214; }
+.agent-report p { margin: 0 0 10px; }
+.agent-report-verdict { margin: 0 0 12px; padding: 10px 14px; border-left: 3px solid #111214; background: #f0f0ee; }
+.agent-report-verdict p { margin: 0; }
+.agent-report-stated { margin: 0 0 12px; padding: 0 0 0 18px; }
+.agent-report-stated li { margin: 0 0 6px; }
+.agent-report-theory { margin: 8px 0 14px; }
+.agent-report-theory figcaption { font-size: 12.5px; color: #6d6f75; }
+.agent-report-equation .katex-display { margin: 6px 0; overflow-x: auto; overflow-y: hidden; }
+.agent-report-table { width: 100%; border-collapse: collapse; margin: 6px 0 4px; font-size: 13.5px; }
+.agent-report-table th, .agent-report-table td { padding: 7px 6px; border-top: 1px solid #e2e2df; vertical-align: top; text-align: left; font-weight: 400; }
+.agent-report-table tr:last-child > * { border-bottom: 1px solid #e2e2df; }
+.agent-report-table td { width: 38%; text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 899px) {
+  .cv-report { position: fixed; inset: 0; z-index: 45; max-width: none; border: 0; border-radius: 0; }
+  .cv-report-scroll { padding: 0 8px 8px; }
+  .agent-report { padding: 24px 18px 32px; }
+}
+@media print {
+  body:has(.cv-report) .site-header, body:has(.cv-report) .site-footer, body:has(.cv-report) .skip-link,
+  body:has(.cv-report) .cv-shell > :not(.cv-report), .cv-report-bar { display: none !important; }
+  html:has(.cv-report), body:has(.cv-report), body:has(.cv-report) .cv-shell { background: #ffffff !important; }
+  body:has(.cv-report) .cv-shell { height: auto; min-height: 0; overflow: visible; }
+  .cv-report { position: static; display: block; max-width: none; margin: 0; border: 0; border-radius: 0; background: #ffffff; box-shadow: none; }
+  .cv-report-scroll { overflow: visible; padding: 0; }
+  .agent-report { padding: 0; border-radius: 0; background: #ffffff; font-size: 10.5pt; }
+  .agent-report h2 { break-after: avoid; }
+  .agent-report table, .agent-report figure, .agent-report-verdict, .agent-report tr, .agent-report-stated li { break-inside: avoid; }
+  .agent-report-equation .katex-display { overflow: visible; }
+}
 /* the largest fibre stress (ADR-0172 amendment 8): blue, apart from the amber of where it fails first, its words under its mark so the two
  * labels do not cover each other when the marks are near */
 .part-peak span { border-color: rgba(124, 183, 255, 0.6); transform: translate(12px, 75%); }
