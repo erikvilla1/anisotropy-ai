@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { blankForm, buildValues, exampleForm, type StudioForm } from "../lib/studio-form";
 import {
   applyMessage, couponLines, DIMENSIONED_KEYS, labelOf, layupNotation, layupRows, libraryConstants, libraryThickness, LOAD_CHIPS, missingIn, nextStep, parseLayup,
-  isSwitchRequest, parseWrittenLayup, PUSH_CHIPS, readMessage, SIZE_CHIPS, stepOfKey, switchUnits, unitsNamed,
+  isSwitchRequest, otherSystemValues, parseWrittenLayup, PUSH_CHIPS, readMessage, SIZE_CHIPS, stepOfKey, switchUnits, unitsNamed,
 } from "../lib/studio-chat";
 
 test("the laminate notation expands repeats, ± pairs and subscripts, and marks the lower half of a symmetric stack", () => {
@@ -54,6 +54,31 @@ test("forces convert kN to the form's N, tabs, spans and standards are read, and
   assert.equal(readMessage("AS4/8552S PW").rows.library, "as4-8552s-pw");
   assert.equal(readMessage("AS4/8552").rows.library, "as4-8552");
   assert.deepEqual(readMessage("hello there"), { rows: {}, understood: [] });
+});
+
+test("a length or force typed in the other system's units is never read as the coupon's, and the chat says so (ADR-0061 amendment 1)", () => {
+  // a coupon stated in mm: a ply thickness in inches stays unread, 25.4 times thin otherwise; the rest of the message is read
+  const mm = applyMessage({ ...blankForm(), test: "open-hole tension" }, "IM7/8552 [0/90]2s, cured ply thickness 0.0072 in., 300 x 36 mm, 6 mm hole, 10 kN");
+  assert.equal(mm.rows.ply_thickness, undefined);
+  assert.deepEqual([mm.rows.length, mm.rows.width, mm.rows.hole_diameter, mm.rows.value], ["300", "36", "6", "10000"]);
+  assert.equal(mm.note, "Not read: 0.0072 in (US units). This coupon is stated in mm, MPa and N, and the page converts nothing: give it in those units, "
+    + "or say “switch to in, psi and lbf” to restate the coupon.");
+  // the inch mark and "inches" are inches; a bare "in" only where it ends the number's phrase, so "4 in the middle" is no length
+  assert.deepEqual(otherSystemValues('plies 0.0055 in thick, a 0.25" hole, 2 inches of tab, 4 in the middle, 45 in ply 3, 3 in', "mm-MPa").values,
+    ["0.0055 in", '0.25"', "2 inches", "3 in"]);
+  assert.equal(readMessage("ply thickness 0.0055 in thick").rows.ply_thickness, undefined);
+  assert.equal(readMessage("ply thickness 0.18 mm").rows.ply_thickness, "0.18");
+  // a coupon stated in inches: millimetres and kN stay unread, a size written "250 x 25 mm" as one value; its own units are read
+  const inch = applyMessage({ ...blankForm("in-psi"), units: "in-psi" }, "a 250 x 25 mm strip, 10 x 1 in, ply thickness 0.0072 in, 2000 lbf, 10 kN");
+  assert.deepEqual([inch.rows.length, inch.rows.width, inch.rows.ply_thickness, inch.rows.value], ["10", "1", "0.0072", "2000"]);
+  assert.match(inch.note ?? "", /^Not read: 250 x 25 mm, 10 kN \(SI units\)\. This coupon is stated in in, psi and lbf/);
+  // a message that switches a blank coupon to inches says what it left unread
+  const switched = applyMessage(blankForm(), "a 10 x 1 inch strip of IM7/8552 [0/90]2s with a 6 mm hole");
+  assert.equal(switched.rows.units, "in-psi");
+  assert.equal(switched.rows.hole_diameter, undefined);
+  assert.match(switched.note ?? "", /Not read: 6 mm \(SI units\)/);
+  // nothing in the other system's units: no note, as before
+  assert.equal(applyMessage(blankForm(), "Open-hole tension, IM7/8552, [45/0/-45/90]s, 36 x 250 mm, 6 mm hole, 1 mm pull").note, null);
 });
 
 test("a dog-bone's narrow section, fillets and outer radius and the strain measurement are read without a model (ADR-0062 amendment 2)", () => {

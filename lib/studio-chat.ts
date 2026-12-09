@@ -222,12 +222,35 @@ const LENGTH_WORDS: Record<string, string> = { "mm-MPa": "mm", "m-Pa": "m", "in-
 const FORCE_WORDS: Record<string, string> = { "mm-MPa": "kn|n", "m-Pa": "kn|n", "in-psi": "kips?|lbf|lbs?", "in-ksi": "kips?|lbf|lbs?" };
 const THOUSANDS = /^(kn|kips?)$/;
 
+/** The lengths and forces of the other system than a coupon's, as typed: SI's in a coupon stated in inches, US's in one stated in mm or m.
+ * A bare "in" is inches only where it ends the number's phrase (before punctuation, the end, or a length word: "0.0072 in.", "0.25 in
+ * thick"), since "in" is too common a word ("4 in the middle"). */
+const OTHER_SYSTEM_WORDS: Record<"SI" | "US", string> = {
+  SI: String.raw`mm|millimet(?:re|er)s?|cm|centimet(?:re|er)s?|met(?:re|er)s?|m|kn|kilonewtons?|newtons?|n`,
+  US: String.raw`inch(?:es)?|"|in(?=\s*(?:[.,;:)]|$|thick|wide|long|deep|diameter|dia\b|hole|tabs?|span|per\s+ply))|ft|feet|foot|kips?|lbf|lbs?`,
+};
+const isUsUnits = (units: string): boolean => units.startsWith("in-");
+
+/** The numbers a message writes with a length or force unit of the other system than the coupon's ("0.0072 in" in a coupon stated in mm),
+ * each as typed, and the text with them blanked out. The page converts nothing (ADR-0061), so such a number is never read as if it were in
+ * the coupon's units: it is left unread, and the chat says so (ADR-0061 amendment 1). */
+export function otherSystemValues(text: string, units: string = DEFAULT_UNITS): { values: string[]; text: string } {
+  const words = OTHER_SYSTEM_WORDS[isUsUnits(units) ? "SI" : "US"];
+  const number = String.raw`-?(?:\d+(?:\.\d+)?|\.\d+)`;
+  const unit = String.raw`(?:${words})(?![a-z0-9])`;
+  // a size written as "250 x 25 mm" is one value: the first number takes the unit after the second
+  const pattern = new RegExp(String.raw`(?<![\w.])(?:${number}\s*(?:${unit})?\s*(?:x|×|by)\s*)?${number}\s*${unit}`, "gi");
+  const values: string[] = [];
+  const blanked = text.replace(pattern, (found) => { values.push(found.replace(/\s+/g, " ").trim()); return " ".repeat(found.length); });
+  return { values, text: blanked };
+}
+
 /** What a typed message states, as form rows, with a few words for each thing understood; the numbers are read in the coupon's units
  * (mm-MPa unless another is given). Unknown words are left alone. */
 export function readMessage(text: string, units: string = DEFAULT_UNITS): { rows: StudioForm; understood: string[] } {
   const rows: StudioForm = {};
   const understood: string[] = [];
-  const t = ` ${text.toLowerCase()} `;
+  const t = ` ${otherSystemValues(text.toLowerCase(), units).text} `; // a number in the other system's units is not read (ADR-0061 amendment 1)
   const set = (key: string, value: string, words: string) => { rows[key] = value; understood.push(words); };
   const u = unitLabels(units);
   const L = `(?:${LENGTH_WORDS[units] ?? LENGTH_WORDS[DEFAULT_UNITS]})`;
@@ -419,7 +442,7 @@ export function applyMessage(form: StudioForm, text: string): { rows: StudioForm
     const mesh = readMesh(text, form); // the mesh is read against the form: "finer" starts from the size it holds (ADR-0088 amendment 2)
     const ply = readPlyAngle(text, form);
     return { rows: { ...read.rows, ...mesh?.rows, ...ply?.rows }, understood: [...read.understood, ...(mesh?.understood ?? []), ...(ply?.understood ?? [])],
-      note: mesh?.note ?? unlistedStandard(text) };
+      note: mesh?.note ?? unlistedStandard(text) ?? otherSystemNote(text, current) };
   }
   const stated = statedDimensioned(form);
   if (stated.length && !isSwitchRequest(text)) {
@@ -430,8 +453,19 @@ export function applyMessage(form: StudioForm, text: string): { rows: StudioForm
   const read = readMessage(text, named);
   const rows: StudioForm = { units: named, element_size: switched.form.element_size, ...Object.fromEntries(switched.cleared.map((key) => [key, ""])), ...read.rows };
   const labels = switched.cleared.map((key) => labelOf(key, current).replace(/ \(.*\)$/, ""));
-  const note = switched.cleared.length ? `Now stated in ${unitWords(named)}; cleared ${labels.join(", ")}: give them again in ${unitWords(named)}.` : null;
+  const cleared = switched.cleared.length ? `Now stated in ${unitWords(named)}; cleared ${labels.join(", ")}: give them again in ${unitWords(named)}.` : null;
+  const note = [cleared, otherSystemNote(text, named)].filter(Boolean).join(" ") || null;
   return { rows, understood: [`units: ${unitWords(named)}`, ...read.understood], note };
+}
+
+/** What the chat says of numbers typed in the other system's units (ADR-0061 amendment 1): which were not read, and the two ways on. */
+export function otherSystemNote(text: string, units: string): string | null {
+  const { values } = otherSystemValues(text, units);
+  if (!values.length) return null;
+  const other = isUsUnits(units) ? "mm-MPa" : "in-psi";
+  const listed = [...new Set(values)];
+  return `Not read: ${listed.join(", ")} (${isUsUnits(units) ? "SI" : "US"} units). This coupon is stated in ${unitWords(units)}, and the page converts `
+    + `nothing: give ${listed.length === 1 ? "it" : "them"} in those units, or say “switch to ${unitWords(other)}” to restate the coupon.`;
 }
 
 /** The example sizes, loads and nose travels the chat offers as one click, per system: stated figures, not conversions. */
