@@ -74,9 +74,16 @@ export function proposalNote(p: Proposal): string | undefined {
   return undefined;
 }
 
+/** An own material's constants in words beside their symbols, so the card says what "F1t" is (criterion 8 of ADR-0121). */
+const OWN_WORDS: Record<string, string> = {
+  own_E1: "stiffness along the fibres", own_E2: "stiffness across the fibres", own_G12: "in-plane shear stiffness",
+  own_nu12: "Poisson's ratio", own_F1t: "tensile strength along the fibres", own_F1c: "compressive strength along the fibres",
+  own_F2t: "tensile strength across the fibres", own_F2c: "compressive strength across the fibres", own_F6: "in-plane shear strength",
+};
 /** The name a proposal's line goes by on the card: its row's label without the unit; a ply thickness per ply row says so. */
 export function proposalLabel(p: { key: string; label: string; value: string }): string {
   const label = p.label.replace(/ \([^)]*\)$/, "");
+  if (OWN_WORDS[p.key]) return `${label}, ${OWN_WORDS[p.key]}`;
   return p.key === "ply_thickness" && p.value.includes(",") ? `${label}, each ply row from the bottom` : label;
 }
 

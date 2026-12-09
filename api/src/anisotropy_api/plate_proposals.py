@@ -8,7 +8,7 @@ The guard, per proposal:
   where the plate's width or length is the number at the far side) or one of the regions clicked;
 - the quote is copied from the message;
 - a support holds directions from the six a plate has, each once;
-- a load's value is a number the quote writes, in a unit of the plate's own system, converted to the row's unit as a coupon's is;
+- a load's value is a number the quote writes, in a unit of either system, converted to the row's unit as a coupon's is (ADR-0061 amendment 2);
 - a pressure acts on an area, the face when the plate has no other; a force names a direction (x, y or z); a pressure spread as
   a sine is one whose quoted words write a sine, its value the one at the area's middle;
 - a force stated as tension or compression takes its direction and its sign from the edge it acts on, here and not from the model:

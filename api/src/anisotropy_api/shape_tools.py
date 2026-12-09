@@ -234,6 +234,15 @@ def _in_row_units(key: str, number: Decimal, unit: Any, form: dict[str, str]) ->
     return setup_tools._converted(number, written, unit_labels(form)[f["unit"]])
 
 
+def _given(key: str, number: Decimal, unit: Any, form: dict[str, str]) -> str | None:
+    """What a size given in the other system's unit was given as ("56 mm as given"), for its line (ADR-0061 amendment 2); else None."""
+    f = _field(key) or {}
+    written = _row_unit(key, unit)
+    if written is None or not f.get("unit"):
+        return None
+    return setup_tools._given(number, written, unit_labels(form)[f["unit"]]).strip(" ()") or None
+
+
 def _label(key: str, form: dict[str, str]) -> str:
     """A row's label in the model's own unit system, as the page and the setup check name it."""
     f = _field(key) or {}
@@ -276,7 +285,8 @@ def change_shape(content: dict[str, Any], changes: list[dict[str, Any]], every: 
       with it); a coupon's tabs with a material written are not, for that name is the engineer's to clear.
 
     `checklist` is a setup check of the setup as given, when one ran: a relative change of a row left blank starts from the size the fea
-    package chose for it. The model's own units unless a unit of its own system is given; another system's is refused, never converted.
+    package chose for it. The model's own units unless a unit is given; another system's is converted by the engine's constants and the
+    line says what was given (ADR-0061 amendment 2).
     """
     out = ShapeChanged(content=content)
     if not isinstance(changes, list) or not changes:
@@ -393,7 +403,7 @@ def change_shape(content: dict[str, Any], changes: list[dict[str, Any]], every: 
             if (problem := _keeps_rule(key, converted, form)) is not None:
                 refuse(problem)
                 continue
-            put(key, _number_text(converted), index)
+            put(key, _number_text(converted), index, _given(key, number, change.get("unit"), form))
             continue
         base = _base(key, form, chosen)
         if isinstance(base, str):

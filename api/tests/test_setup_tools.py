@@ -67,8 +67,10 @@ def test_a_coupons_value_takes_its_unit_by_the_loading_type():
     wrong = tools.change_setup(COUPON, [{"action": "row", "key": "value", "value": "2", "unit": "kN"}])
     assert wrong.refused == [{"change": 1, "reason": "Value (mm or N) is a travel under displacement loading, and kN is not: set the Loading type "
                                                     "to force first, or give the value in mm"}]
+    # a travel in the other system's unit is converted by the engine's constants, and the line says what was given (ADR-0061 amendment 2)
     inches = tools.change_setup(COUPON, [{"action": "row", "key": "value", "value": "0.02", "unit": "in"}])
-    assert not inches.ok and "US units" in inches.refused[0]["reason"]
+    assert inches.ok and inches.content["form"]["value"] == "0.508"
+    assert inches.done == ["Value (mm or N): 1 → 0.508 (0.02 in as given)"]
 
 
 def test_a_load_per_unit_of_width_is_the_force_across_the_coupons_width():
@@ -86,8 +88,10 @@ def test_a_load_per_unit_of_width_is_the_force_across_the_coupons_width():
     narrowless = {**COUPON, "form": {**COUPON["form"], "width": "", "control": "force"}}
     assert tools.change_setup(narrowless, [{"action": "row", "key": "value", "value": "3", "unit": "N/mm"}]).refused == [
         {"change": 1, "reason": "3 N/mm is a load per unit of width, and the coupon has no width: set the width first"}]
-    assert "US units" in tools.change_setup(COUPON, [{"action": "row", "key": "control", "value": "force"},
-                                                     {"action": "row", "key": "value", "value": "3", "unit": "lbf/in"}]).refused[0]["reason"]
+    # a line load in the other system's units: its force and its length each converted by the engine's constants (ADR-0061 amendment 2),
+    # 3 lbf/in = 3 x 4.4482216152605 N / 25.4 mm, times the 25 mm width
+    us = tools.change_setup(COUPON, [{"action": "row", "key": "control", "value": "force"}, {"action": "row", "key": "value", "value": "3", "unit": "lbf/in"}])
+    assert us.ok and us.content["form"]["value"] == "13.1345126434857"
 
 
 def test_the_ply_thickness_row_takes_one_thickness_or_one_per_ply_row():
@@ -104,7 +108,8 @@ def test_the_ply_thickness_row_takes_one_thickness_or_one_per_ply_row():
         {"change": 1, "reason": "'thick' is not a number: give one thickness per ply row, bottom first, split by commas"}]
     assert "greater than 0" in tools.change_setup(PLATE, [{"action": "row", "key": "ply_thickness", "value": "0.1, 0"}]).refused[0]["reason"]
     inches = tools.change_setup(PLATE, [{"action": "row", "key": "ply_thickness", "value": "0.005, 0.01", "unit": "in"}])
-    assert not inches.ok and "US units" in inches.refused[0]["reason"]
+    assert inches.ok and inches.content["form"]["ply_thickness"] == "0.127, 0.254"
+    assert inches.done == ["Ply thickness (mm): blank → 0.127, 0.254 (0.005, 0.01 in as given)"]
 
 
 def test_a_coupons_values_are_not_a_plates():
@@ -191,11 +196,9 @@ def test_one_refused_change_makes_none():
     ({"action": "force", "region": "Face", "sense": "tension", "value": "5"}, "tension has no one direction on Face"),
     ({"action": "force", "region": "Edge-Top", "dof": 4, "value": "5"}, "a force acts along a direction: 1, 2 or 3"),
     ({"action": "force", "region": "Edge-Top", "dof": 2, "sense": "tension", "value": "5"}, "a direction or a sense"),
-    ({"action": "force", "region": "Edge-Top", "sense": "tension", "value": "5", "unit": "kip"}, "kip belongs to US units"),
     ({"action": "force", "region": "Edge-Top", "sense": "tension", "value": "5", "unit": "MPa"}, "MPa is not a unit of this value, which the model states in N"),
     ({"action": "force", "region": "Edge-Top", "sense": "tension", "value": "0"}, "a value of zero changes nothing"),
     ({"action": "force", "region": "Edge-Top", "sense": "tension", "value": "ten"}, "ten is not a number"),
-    ({"action": "move", "region": "Edge-Top", "dof": 2, "value": "1", "unit": "in"}, "in belongs to US units"),
     ({"action": "move", "region": "Edge-Top", "dof": 6, "value": "1", "unit": "mm"}, "mm is not an angle's unit"),
     ({"action": "pressure", "region": "Face", "value": "1", "distribution": "triangle"}, "a pressure is spread uniform or sine over its area"),
     ({"action": "free", "region": "Edge-Top"}, "nothing is held on Edge-Top"),
@@ -208,7 +211,6 @@ def test_one_refused_change_makes_none():
     ({"action": "row", "key": "hole_circumferential", "value": "32.5"}, "takes a whole number"),
     ({"action": "row", "key": "criteria", "value": "hashin"}, "'hashin' is not one of Failure criterion's choices"),
     ({"action": "row", "key": "length", "value": ""}, "Length (mm) is required"),
-    ({"action": "row", "key": "length", "value": "250"}, "Length (mm) is already 250"),
     ({"action": "row", "key": "own_nu12", "value": "0.3", "unit": "mm"}, "is a pure number and carries no unit"),
     ({"action": "row", "key": "bogus", "value": "1"}, "bogus is not a row of the form"),
 ])
@@ -394,3 +396,101 @@ def test_an_applied_change_follows_the_pages_versions(recording):
     page = recording.post(f"/v1/projects/{pid}/versions", json={"changes": ["Added: ..."], "form": applied["content"]["form"],
                                                                 "plate": applied["content"]["plate"]})
     assert page.status_code == 200 and page.json()["n"] == 2  # the page settling the same setup adds nothing
+
+
+# ------------------------------------------------------------------------------------------- units as a property (ADR-0061 amendment 2)
+
+from anisotropy_engine.units import INCH, LBF, PSI  # noqa: E402  the engine's floats: an independent check of the tools' exact factors
+
+SYSTEMS = ("mm-MPa", "m-Pa", "in-psi", "in-ksi")
+UNITS_OF = {"length": ("mm", "cm", "m", "in"), "force": ("N", "kN", "lbf", "kip"),
+            "stress": ("Pa", "kPa", "MPa", "GPa", "psi", "ksi", "Msi")}
+IN_SI = {"mm": 1e-3, "cm": 1e-2, "m": 1.0, "in": INCH, "N": 1.0, "kN": 1e3, "lbf": LBF, "kip": 1e3 * LBF,
+         "Pa": 1.0, "kPa": 1e3, "MPa": 1e6, "GPa": 1e9, "psi": PSI, "ksi": 1e3 * PSI, "Msi": 1e6 * PSI}
+US = {"in", "lbf", "kip", "psi", "ksi", "Msi"}
+# forms that between them show every number row with a length or a stress: each test, the own material, the isotropic sheet
+FORMS = [{"test": t, "library": "", "material_kind": "", "ply_1": "0"} for t in
+         ("unnotched tension", "open-hole tension", "three-point bending", "four-point bending", "plate")] + [
+        {"test": "unnotched tension", "material_kind": "isotropic", "library": ""}]
+
+
+def _unit_rows(form: dict) -> list[tuple[str, str]]:
+    return [(f["key"], f["unit"]) for f in tools._fields() if f["kind"] == "number" and f.get("unit") in ("length", "stress")
+            and f["key"] not in tools.FIXED_ROWS and tools._visible(f["key"], form)]
+
+
+@pytest.mark.parametrize("system", SYSTEMS)
+def test_every_row_takes_a_value_in_any_unit_of_its_quantity_converted_once_and_shown_as_given(system):
+    """Every number row with a length or a stress, in every system, given 56 in every unit of its quantity of both systems: the row holds
+    56 times the factor (checked against the engine's own floats), never 56 relabelled; the line shows the value as given when it crossed
+    the systems; and the same value given again, in its unit or in the row's, agrees and changes nothing."""
+    seen = set()
+    for extra in FORMS:
+        form = {"units": system, "length": "", "width": "", **extra}
+        for key, quantity in _unit_rows(form):
+            seen.add(key)
+            target = tools.unit_labels(form)[quantity]
+            for unit in UNITS_OF[quantity]:
+                content = {"form": dict(form), "plate": {"supports": [], "loads": [], "regions": []}}
+                changed = tools.change_setup(content, [{"action": "row", "key": key, "value": "56", "unit": unit}])
+                assert changed.ok, (key, unit, changed.refused)
+                held = changed.content["form"][key]
+                assert float(held) == pytest.approx(56 * IN_SI[unit] / IN_SI[target], rel=1e-13), (key, unit, target, held)
+                if unit != target:
+                    assert held != "56", (key, unit, target)  # 56 of one unit never becomes 56 of another
+                across = (unit in US) != (target in US)
+                assert (f"(56 {unit} as given)" in changed.done[0]) is across, changed.done
+                again = tools.change_setup(changed.content, [{"action": "row", "key": key, "value": "56", "unit": unit}])
+                assert again.ok and again.content["form"] == changed.content["form"], again.refused
+                assert "as the setup has it" in again.done[0]
+                own = tools.change_setup(changed.content, [{"action": "row", "key": key, "value": held, "unit": target}])
+                assert own.ok and "as the setup has it" in own.done[0]
+    assert {"length", "width", "tab_length", "ply_thickness", "own_E1", "own_F6", "G13", "span", "hole_diameter", "own_E"} <= seen
+
+
+@pytest.mark.parametrize("system", SYSTEMS)
+def test_a_grip_travel_or_force_in_any_unit_is_converted_and_a_plates_loads_too(system):
+    """A coupon's Value by its Loading type, and a plate's move, force and pressure, in every unit of both systems."""
+    labels = tools.unit_labels({"units": system})
+    for control, quantity in (("displacement", "length"), ("force", "force")):
+        for unit in UNITS_OF[quantity]:
+            content = {"form": {**COUPON["form"], "units": system, "control": control, "value": ""}, "plate": PLATE["plate"]}
+            changed = tools.change_setup(content, [{"action": "row", "key": "value", "value": "2", "unit": unit}])
+            assert changed.ok, changed.refused
+            assert float(changed.content["form"]["value"]) == pytest.approx(2 * IN_SI[unit] / IN_SI[labels[quantity]], rel=1e-13)
+            assert ("(2 " + unit + " as given)" in changed.done[0]) is ((unit in US) != (labels[quantity] in US))
+    plate = with_form(PLATE, units=system)
+    for action, quantity, extra in (("move", "length", {"region": "Edge-Top", "dof": 2}),
+                                    ("force", "force", {"region": "Edge-Top", "sense": "tension"}),
+                                    ("pressure", "stress", {"region": "Face"})):
+        for unit in UNITS_OF[quantity]:
+            changed = tools.change_setup(plate, [{"action": action, "value": "3", "unit": unit, **extra}])
+            assert changed.ok, changed.refused
+            entry = (changed.content["plate"]["supports"] if action == "move" else changed.content["plate"]["loads"])[-1]
+            held = entry["value"] if action == "move" else entry["total"] if action == "force" else entry["pressure"]
+            assert float(held) == pytest.approx(3 * IN_SI[unit] / IN_SI[labels[quantity]], rel=1e-11)
+            assert ("(3 " + unit + " as given)" in changed.done[0]) is ((unit in US) != (labels[quantity] in US))
+
+
+def test_a_statement_in_mixed_units_sets_the_coupon_in_one_system_and_restating_it_changes_nothing():
+    """A made-up coupon stated as a customer may: sizes in mm, a force in kN, the ply in inches and the plies' modulus in Msi, on a coupon
+    in mm: every value is held in mm, N and MPa, each crossed value says what was given, and the same plan again agrees throughout."""
+    content = {"form": {"test": "unnotched tension", "units": "mm-MPa", "length": "", "width": "", "library": "", "ply_1": "0",
+                        "control": "displacement", "value": "1"}, "plate": PLATE["plate"]}
+    plan = [{"action": "row", "key": "length", "value": "180", "unit": "mm"}, {"action": "row", "key": "width", "value": "20", "unit": "mm"},
+            {"action": "row", "key": "tab_length", "value": "1.5", "unit": "in"}, {"action": "row", "key": "ply_thickness", "value": "0.0055", "unit": "in"},
+            {"action": "row", "key": "own_E1", "value": "21.4", "unit": "Msi"}, {"action": "row", "key": "control", "value": "force"},
+            {"action": "row", "key": "value", "value": "12", "unit": "kN"}]
+    changed = tools.change_setup(content, plan)
+    assert changed.ok, changed.refused
+    form = changed.content["form"]
+    assert (form["length"], form["width"], form["tab_length"], form["ply_thickness"], form["value"]) == ("180", "20", "38.1", "0.1397", "12000")
+    assert float(form["own_E1"]) == pytest.approx(21.4e6 * PSI / 1e6, rel=1e-13)
+    assert changed.done == ["Length (mm): blank → 180", "Width (mm): blank → 20", "Tab length (mm): blank → 38.1 (1.5 in as given)",
+                            "Ply thickness (mm): blank → 0.1397 (0.0055 in as given)",
+                            "Own material: E1 (MPa): blank → 147547.806073803 (21.4 Msi as given)", "Loading type: displacement → force",
+                            "Value (mm or N): 1 → 12000"]
+    again = tools.change_setup(changed.content, plan)
+    assert again.ok and again.content["form"] == form
+    assert again.done[2] == "Tab length (mm): 38.1 (1.5 in as given), as the setup has it"
+    assert all(line.endswith(", as the setup has it") for line in again.done)

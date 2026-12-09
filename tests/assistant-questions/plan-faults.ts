@@ -29,6 +29,9 @@ export type PlanWant = {
   regions?: string[];
   /** Words its reason or its question holds, each as written, case aside. */
   says?: string[];
+  /** Words one of its steps' lines holds, each as written, case aside: a value given in another unit system is shown converted, with
+   * what was given ("0.1397 (0.0055 in as given)"; ADR-0061 amendment 2), while `rows` holds the value as written. */
+  lines?: string[];
   /** The layup its layup step sets, as written, spaces aside (ADR-0144 amendment 5). */
   layup?: string;
   /** A sentence of several cases (ADR-0144 amendment 5): how many it lists, and which of them, from 1, this plan sets up. */
@@ -159,6 +162,8 @@ export function planFaults(want: PlanWant | undefined, plan: PlanSeen | null, he
   }
   const words = `${plan.reason ?? ""}\n${plan.question ?? ""}`.toLowerCase();
   for (const w of want.says ?? []) if (!words.includes(w.toLowerCase())) out.push(`does not say “${w}”`);
+  const shown = plan.steps.map((step) => (step.line ?? "").toLowerCase());
+  if (plan.state === "proposed") for (const w of want.lines ?? []) if (!shown.some((line) => line.includes(w.toLowerCase()))) out.push(`no step shows “${w}”`);
   if (want.layup !== undefined && plan.state === "proposed") {
     const squash = (t: string) => t.replace(/\s+/g, "").toLowerCase();
     const laid = plan.steps.filter((s) => s.change?.action === "layup").map((s) => String(s.change!.value));

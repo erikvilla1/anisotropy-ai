@@ -8,7 +8,7 @@ import { asksSuggestion } from "./result-suggestion";
 import { asksWorking } from "./result-working";
 import { isConditionOrLoad, setupAsked, termAsked, type FeaTerm, type TermQuestion } from "./fea-terms";
 import { readIntent } from "./work-intent";
-import { applyMessage, caseLayups, isSwitchRequest, readMessage, unitsNamed, type ChatStep } from "./studio-chat";
+import { applyMessage, caseLayups, isSwitchRequest, readMessage, statedSystem, type ChatStep } from "./studio-chat";
 import { isTestEnabled } from "./enabled-tests";
 import { TOW_TEST } from "./studio-tow";
 import type { UnreadLine } from "./proposals";
@@ -249,11 +249,13 @@ const TYPOS: [RegExp, string][] = [
 ];
 export const spelled = (text: string): string => TYPOS.reduce((out, [typo, word]) => out.replace(typo, word), text);
 
-/** Whether the model that reads a message into rows (ADR-0088) takes it: a model reads, the API is there, and the message names no other
- * unit system, which the chat's own switch handles (ADR-0061), since a proposal is read in the coupon's system. */
+/** Whether the model that reads a message into rows (ADR-0088) takes it: a model reads, the API is there, and the message's lengths and
+ * forces are in no other unit system, which the chat's own switch handles (ADR-0061). A message whose sizes and loads mix the two systems
+ * is the model's: each number reaches it with its unit and the API converts it into the coupon's system, shown as given, where the page
+ * would leave the other system's numbers unread (ADR-0061 amendment 2). */
 function readsIntoRows(text: string, s: ChatState): boolean {
-  const named = unitsNamed(text);
-  return s.modelReads && s.api && !isSwitchRequest(text) && (named === null || named === unitsOf(s.form));
+  const stated = statedSystem(text, unitsOf(s.form));
+  return s.modelReads && s.api && !isSwitchRequest(text) && (stated === null || stated === unitsOf(s.form));
 }
 
 export function routeMessage(typed: string, s: ChatState): ChatRoute {
