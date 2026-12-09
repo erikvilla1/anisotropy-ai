@@ -2141,6 +2141,7 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
         forces = plane_node_forces(model, setup, axis, held, printed_element, printed_point, stresses.values[:, :6])
         supports_out, checks = support_reactions(model, setup, applied, printed, printed_element, printed_point, stresses.values[:, :6],
                                                  forces, list(PLANE_COLUMNS[axis]))
+    wall_hot_spots(model, setup, Points(element, ply, places, heights, local, ratio, under), walls_out)
     checks.append(small_features(model, part_map, walls_out))
     if axis is not None:
         checks.append(plane_check(u, axis))
@@ -2180,6 +2181,61 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
 
 
 PATH_POINTS = 21  # the points read along a path that states none (part_setup.PATH_POINTS)
+HOT_SPOTS = 5  # a wall's lowest strength ratios named, each a place of its own (ADR-0198 amendment 2)
+HOT_SPOT_APART = 3.0  # element sizes between two of them: nearer, they are one place
+RATIO_BANDS = (1.0, 1.5, 2.0, 3.0)  # the ratios a wall's area is measured below: 1 fails, the others are common design margins
+OF_LOWEST = (1.1, 1.5, 2.0)  # and the multiples of its lowest it is measured within: a small share is a local peak, a large one broad
+
+
+def wall_hot_spots(model: PartModel, setup: Setup, points: Points, walls_out: list[dict]) -> None:
+    """Each wall's places of low strength ratio and how much of it is highly stressed (ADR-0198 amendment 2), what an analyst reads off
+    a contour plot: `hot_spots`, the wall's lowest ratio (as `walls_out` has it, a hole's edge included) and then the lowest of its
+    elements' own lowest ratios (every ply face under its four points) that lie `HOT_SPOT_APART` element sizes or more from every
+    place already named, up to `HOT_SPOTS`, each with its ply, angle, mode and place; and `ratio_area`, the wall's area and the share
+    of it whose elements' lowest ratio is below each of `RATIO_BANDS` and within each of `OF_LOWEST` times the wall's lowest. An
+    element's area is its corners' quadrilateral's, half the cross product of its diagonals. Added to each entry of `walls_out`."""
+    mesh = model.mesh
+    corners = mesh.nodes[mesh.elements[:, :4]]
+    area = 0.5 * np.linalg.norm(np.cross(corners[:, 2] - corners[:, 0], corners[:, 3] - corners[:, 1]), axis=1)
+    rows = np.flatnonzero(np.isfinite(points.ratio))
+    rows = rows[np.lexsort((points.ratio[rows], points.element[rows]))]
+    first = rows[np.r_[True, points.element[rows][1:] != points.element[rows][:-1]]] if rows.size else rows  # each element's lowest row
+    lowest_row = np.full(mesh.elements.shape[0], -1)
+    lowest_row[points.element[first]] = first
+    apart = HOT_SPOT_APART * model.element_size_mm * MM
+    for entry in walls_out:
+        elements = np.flatnonzero(model.wall_of == entry["id"])
+        wall_area = float(area[elements].sum())
+        rated = elements[lowest_row[elements] >= 0]
+        element_lowest = np.full(elements.size, np.inf)
+        element_lowest[lowest_row[elements] >= 0] = points.ratio[lowest_row[rated]]
+        spots, taken = [], []
+        if entry.get("lowest_strength_ratio") is not None:
+            spots.append({key: entry[key] for key in ("lowest_strength_ratio", "ply", "angle_degrees", "mode", "at_mm")}
+                         | ({"at_hole_edge": entry["at_hole_edge"]} if "at_hole_edge" in entry else {}))
+            taken.append(np.asarray(entry["at_mm"]) * MM)
+            region_of = setup.regions
+            for row in lowest_row[rated][np.argsort(points.ratio[lowest_row[rated]], kind="stable")]:
+                if len(spots) >= HOT_SPOTS:
+                    break
+                place = points.place[row]
+                if min(float(np.linalg.norm(place - other)) for other in taken) < apart:
+                    continue
+                region = region_of[int(model.region_of[points.element[row]])]
+                ply = region.plies[int(points.ply[row])]
+                _, modes = scaled_strength_ratios(setup.criterion, ply.lamina, points.stress_12[row:row + 1], None)
+                spots.append({"lowest_strength_ratio": _round(points.ratio[row]), "ply": int(points.ply[row]) + 1,
+                              "angle_degrees": ply.angle_deg, "mode": modes[0], "at_mm": _mm_point(place)})
+                taken.append(place)
+        lowest = entry.get("lowest_strength_ratio")
+        areas = area[elements] / wall_area if wall_area > 0 else np.zeros(elements.size)
+        entry["hot_spots"] = spots
+        entry["ratio_area"] = {
+            "wall_area_mm2": round(wall_area / MM**2, 3) + 0.0,
+            "below": [{"ratio": band, "share": _share(areas, element_lowest < band)} for band in RATIO_BANDS],
+            "within_of_lowest": [] if lowest is None else
+                [{"times": times, "ratio": _round(times * lowest), "share": _share(areas, element_lowest <= times * lowest)} for times in OF_LOWEST],
+            "read_from": "each element's lowest ratio over every ply face under its four in-plane points, its area its corners'"}
 
 
 def path_places(model: PartModel, setup: Setup) -> dict[str, list[Placed | None]]:
@@ -2234,6 +2290,10 @@ def path_reading(model: PartModel, setup: Setup, points: Points, path: PathLine,
             "lowest_strength_ratio": None if lowest is None else {"value": lowest[0], "distance_mm": lowest[1], **lowest[2]},
             "off_wall": off,
             "axes": "N and M in the wall's 0 and 90 degree directions; distances from the path's start"}
+
+
+def _share(areas: np.ndarray, chosen: np.ndarray) -> float:
+    return round(float(areas[chosen].sum()), 4) + 0.0
 
 
 PROBE_POINTS = ((-1, -1), (1, -1), (-1, 1), (1, 1))  # the corners of the square of an element's 2 by 2 in-plane points, xi counted first

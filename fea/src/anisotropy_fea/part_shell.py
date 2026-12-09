@@ -93,6 +93,7 @@ from .part_solve import (
     path_places,
     path_reading,
     probe_reading,
+    wall_hot_spots,
     read_setup,
     refined_mesh,
     setup_ready,
@@ -521,6 +522,7 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
     worst = int(np.argmax(size_u))
     first = int(np.flatnonzero((mesh.elements == worst).any(axis=1))[0])
     supports_out, checks = our_reactions(model, setup, ours, loads, owned, solution)
+    wall_hot_spots(model, setup, points, walls_out)
     checks.append(small_features(model, part_map, walls_out))
     answer = {
         "schema": SCHEMA,

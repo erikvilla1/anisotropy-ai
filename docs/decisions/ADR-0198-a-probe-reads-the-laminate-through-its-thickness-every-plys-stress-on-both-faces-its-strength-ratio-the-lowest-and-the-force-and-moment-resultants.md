@@ -59,3 +59,16 @@
   - Across the skin panel at x = 100 mm, 41 points: Nx summed over the width is the 2 kN pull within 1 %. Along its holes' line, the points inside the holes are off the wall and those clear of them on it.
   - The check refuses a path that starts where it ends, one with 500 points and one off its wall's plane; the solve refuses one that misses its wall.
 - Consequences: the agent can show how a value varies, and where along a line it peaks, from one run. A path follows a straight line; a path along a curved edge or across walls is not yet possible.
+
+## Amendment 2 (2026-12-08): each wall's places of low strength ratio, and how much of it is highly stressed
+
+- Status: Proposed; slice F8c of the FEA agent
+- Context: a wall's answer named only its single lowest ratio. An analyst reads a contour plot for more: the other places near failing (the other side of a hole, a second hole, a corner), and whether the peak is a small local spot or spread over the wall, which decides whether a mesh study, a local fix or a thicker laminate is the answer. A full field per element is a picture for the page (the founder's call) and too long for the agent to read; these few numbers are what it reads off the picture.
+- Decision:
+  - `part_solve.wall_hot_spots` adds to each wall's entry `hot_spots`: the wall's lowest (as before, a hole's edge included) and then the lowest of its elements' own lowest ratios (every ply face under the four in-plane points) that lie at least 3 element sizes from every place already named, up to 5, each with ratio, ply, angle, mode and place.
+  - And `ratio_area`: the wall's area (each element's corners' quadrilateral), and the share of it whose elements' lowest ratio is below 1, 1.5, 2 and 3, and within 1.1, 1.5 and 2 times the wall's lowest.
+  - Both shells. The MCP door's solve_part words name them. The page's planner and the part page do not change. The FEA exam gains a question on the solved panel's hot spots.
+- Why: `cd fea && uv run --extra mesh pytest -q tests/test_part_hot_spots.py`: 3 passed (2026-12-08).
+  - The skin panel at 2.8 mm: its places are its lowest at the 16 mm hole's edge (6.23), the hole's other side (6.92), both sides of the 10 mm hole (7.85 each) and a 0 degree ply in shear beside the big hole (20.2), each at least 8.4 mm from the others; under 0.03 % of the panel lies within 1.5 times its lowest, a local peak.
+  - A strip pulled to a uniform stress whose ratio laminate theory puts at 1.75: on both shells nearly all of its area lies within 1.1 times its lowest, none below 1 or 1.5 and all of it below 2 and 3, within 10 % of the area.
+- Consequences: the agent can say where else a wall is near failing and whether its peak is local or broad, from one run. Shares are of a wall's area, not of its volume: a peak in one ply counts the element's whole area.

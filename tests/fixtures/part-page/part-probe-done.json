@@ -31,7 +31,7 @@
    "element_size_mm": 2.8,
    "element": "CPS8R",
    "element_size_from": "the part's 15720.4 mm2 over about 2000 elements, and at least 4 across its narrowest wall (80 mm), to two figures",
-   "digest": "3642d87b21a6f2bb",
+   "digest": "beb43e06a351bdb1",
    "quality": {
     "elements": 15900,
     "corner_angle_degrees": {
@@ -78,7 +78,7 @@
    {
     "id": "W1",
     "name": "Skin panel",
-    "lowest_strength_ratio": 6.07123,
+    "lowest_strength_ratio": 6.07124,
     "ply": 2,
     "angle_degrees": 90.0,
     "at_mm": [
@@ -89,7 +89,104 @@
     "criterion": "max_stress",
     "mode": "transverse tension",
     "region": "R1",
-    "at_hole_edge": "H2"
+    "at_hole_edge": "H2",
+    "hot_spots": [
+     {
+      "lowest_strength_ratio": 6.07124,
+      "ply": 2,
+      "angle_degrees": 90.0,
+      "mode": "transverse tension",
+      "at_mm": [
+       150.077901,
+       47.999621,
+       0.36576
+      ],
+      "at_hole_edge": "H2"
+     },
+     {
+      "lowest_strength_ratio": 6.25338,
+      "ply": 7,
+      "angle_degrees": 90.0,
+      "mode": "transverse tension",
+      "at_mm": [
+       150.045002,
+       31.984283,
+       -0.54864
+      ]
+     },
+     {
+      "lowest_strength_ratio": 7.09282,
+      "ply": 7,
+      "angle_degrees": 90.0,
+      "mode": "transverse tension",
+      "at_mm": [
+       49.971685,
+       34.990178,
+       -0.54864
+      ]
+     },
+     {
+      "lowest_strength_ratio": 7.09286,
+      "ply": 7,
+      "angle_degrees": 90.0,
+      "mode": "transverse tension",
+      "at_mm": [
+       49.971687,
+       45.009823,
+       -0.54864
+      ]
+     },
+     {
+      "lowest_strength_ratio": 20.2069,
+      "ply": 8,
+      "angle_degrees": 0.0,
+      "mode": "in-plane shear",
+      "at_mm": [
+       159.419363,
+       46.830041,
+       -0.73152
+      ]
+     }
+    ],
+    "ratio_area": {
+     "wall_area_mm2": 15720.416,
+     "below": [
+      {
+       "ratio": 1.0,
+       "share": 0.0
+      },
+      {
+       "ratio": 1.5,
+       "share": 0.0
+      },
+      {
+       "ratio": 2.0,
+       "share": 0.0
+      },
+      {
+       "ratio": 3.0,
+       "share": 0.0
+      }
+     ],
+     "within_of_lowest": [
+      {
+       "times": 1.1,
+       "ratio": 6.67836,
+       "share": 0.0
+      },
+      {
+       "times": 1.5,
+       "ratio": 9.10686,
+       "share": 0.0002
+      },
+      {
+       "times": 2.0,
+       "ratio": 12.1425,
+       "share": 0.0009
+      }
+     ],
+     "read_from": "each element's lowest ratio over every ply face under its four in-plane points, its area its corners'"
+    }
    }
   ],
   "strength_ratios_missing": null,
@@ -727,25 +824,25 @@
       "round": 64,
       "elements_round": 64,
       "elements": 4360,
-      "ratio": 6.23134,
+      "ratio": 6.23107,
       "wall": "W1",
-      "seconds": 2.79
+      "seconds": 2.7
      },
      {
       "round": 96,
       "elements_round": 96,
       "elements": 6016,
-      "ratio": 6.1696,
+      "ratio": 6.16933,
       "wall": "W1",
-      "seconds": 4.56
+      "seconds": 3.72
      },
      {
       "round": 144,
       "elements_round": 144,
       "elements": 8290,
-      "ratio": 6.12032,
+      "ratio": 6.12029,
       "wall": "W1",
-      "seconds": 5.59
+      "seconds": 5.27
      },
      {
       "round": 216,
@@ -753,24 +850,24 @@
       "elements": 11442,
       "ratio": 6.08673,
       "wall": "W1",
-      "seconds": 8.12
+      "seconds": 7.91
      },
      {
       "round": 324,
       "elements_round": 322,
       "elements": 15900,
-      "ratio": 6.07123,
+      "ratio": 6.07124,
       "wall": "W1",
-      "seconds": 13.01
+      "seconds": 11.54
      }
     ],
     "solves": null,
     "estimate": {
-     "ratio": 0.4614468591842865,
-     "order": 1.907410438613314,
+     "ratio": 0.46156138259833046,
+     "order": 1.9067984191724392,
      "order_used": 2.0,
      "safety": 1.25,
-     "left": 0.002553024675395314,
+     "left": 0.002551373360301978,
      "monotone": true
     },
     "settled": true,
@@ -782,21 +879,21 @@
     "swung": false,
     "capped": false,
     "fails_all_the_same": false,
-    "seconds": 31.3
+    "seconds": 28.4
    }
   ],
   "solver": {
    "name": "CalculiX",
    "version": "2.21",
-   "seconds": 8.402
+   "seconds": 7.575
   },
-  "seconds": 13.01,
+  "seconds": 11.536,
   "standing": {
    "schema": "anisotropy.part-standing.v1",
    "trusted": true,
    "governing": {
     "wall": "W1",
-    "ratio": 6.07123,
+    "ratio": 6.07124,
     "ply": 2,
     "at_mm": [
      150.077901,
