@@ -323,6 +323,28 @@ def read_as_the_trace_reader(engine) -> tuple[list, str]:
             connection.execute(text("DROP FUNCTION IF EXISTS agent_traces(integer)"))
 
 
+def test_a_request_that_did_not_end_well_is_marked_failed_in_its_trace():
+    """A stopped, refused, capped or unavailable request is failed at its root (amendment 13); done, a question back and one still
+    going are not. A plan never approved, or read through a function made before the amendment, has no parts."""
+    import datetime as dt
+    from types import SimpleNamespace
+
+    at = dt.datetime(2026, 12, 9, 3, 12, tzinfo=dt.timezone.utc)
+
+    def root(state: str, plans=()):
+        request = SimpleNamespace(id=uuid.uuid4(), kind="coupon", state=state, stages=[], writer="model", model=None, orchestrator_version="1",
+                                  cost_cap_usd=Decimal("0.30"), created_at=at, updated_at=at + dt.timedelta(seconds=5))
+        return trace_spans.spans_of(request, list(plans), [], [])
+
+    assert {state: root(state)[0].failed for state in orchestrator.STATES} == {
+        "staged": False, "working": False, "waiting": False, "question": False, "done": False,
+        "stopped": True, "refused": True, "unavailable": True, "capped": True}
+    for approved_at in (None, True):
+        plan = SimpleNamespace(id=uuid.uuid4(), parent_id=None, kind="coupon", planner="coupon-plate", planner_version="1", state="proposed",
+                               model=None, steps=[], approved_at=approved_at, created_at=at, updated_at=at)
+        assert [s.name for s in root("waiting", [plan])] == ["request coupon", "plan coupon-plate"]
+
+
 def rows(engine, table: str, trace: str) -> list:
     with engine.connect() as connection:
         return list(connection.execute(text(f"SELECT * FROM {table} WHERE trace_id = :trace"), {"trace": trace}).mappings())  # noqa: S608
@@ -415,6 +437,10 @@ def test_the_founders_wing_request_end_to_end(staged, monkeypatch):
     assert names(stage_one) == ["run /v1/projects/{project_id}/requests/{request_id}/advance", "run /v1/wings/suggestion"], "the step, and its read"
     assert "plan wing" in names(stage_two) and any(n.endswith("/advance") for n in names(stage_two))
     assert not [s.name for s in spans if s.failed], "a request that ended done has no failed span: a solved run is not a failure"
+    the_plan_span = next(s for s in spans if s.name == "plan wing")
+    wait, work = (next(s for s in spans if s.parent == the_plan_span.id and s.name == name) for name in (trace_spans.WAIT, trace_spans.WORK))
+    assert the_plan_span.start == wait.start <= wait.end == work.start <= work.end == the_plan_span.end, (
+        "an approved plan's time is its wait for the approval and then the work on its steps, each a span of its own (amendment 13)")
     models = [s for s in spans if s.name.startswith("model ")]
     assert sorted(s.name for s in models) == ["model plan_stages", "model plan_stages", "model plan_steps"]
     assert all(by_id[s.parent].name.startswith("run ") and s.attributes["llm.model_name"] == "claude-opus-5-5" for s in models)
@@ -458,6 +484,68 @@ def test_a_list_refused_twice_is_refused_with_the_reasons_and_a_question_is_aske
     assert (asked["state"], asked["question"], asked["stages"]) == ("question", "Which part should carry the plies?", [])
     moved = client.post(f"/v1/projects/{pid}/requests/{asked['id']}/advance").json()
     assert moved["state"] == "question" and len(model.asked) == 3
+
+
+def test_a_quote_is_the_sentences_words_whatever_marks_the_statement_is_laid_out_with():
+    """A pasted statement with bold labels and a numbered list (amendment 15): a quote that leaves a mark out, or runs from one item
+    into the next, is still its words; words it does not write, and a number it does not write, are still refused."""
+    statement = ("# A wing panel\n\n**Layup.** Add 2 plies to the spar caps\n(at 0° along the span).\n\n**What I need:**\n"
+                 "1. check it with the finite element model;\n2. tell me what governs.\n- and `how sure` you are")
+
+    def reasons(*words):
+        return orchestrator.check_stages(listed(stage(["layup", "fea"], "Add the plies and check", list(words))), statement, "wing").reasons
+
+    assert reasons("Layup. Add 2 plies to the spar caps (at 0° along the span)", "check it with the finite element model; tell me what governs",
+                   "What I need: 1. check it", "and how sure you are", "**Layup.** Add 2 plies") == []
+    assert reasons("Add 3 plies to the spar caps") == ["stage 1: its quote is not words of the sentence"]
+    assert reasons("check it with the finite element model; 3. tell me what governs") == ["stage 1: its quote is not words of the sentence"]
+    assert reasons("tell me what fails") == ["stage 1: its quote is not words of the sentence"]
+
+
+def test_an_answer_is_the_words_after_the_earlier_sentence_and_the_first_working_stage_carries_it():
+    earlier = "Solve the plate at total thicknesses of 25 mm, 10 mm and 5 mm."
+    assert orchestrator.answer_of(earlier, "Solve the plate at total thicknesses of 25 mm, 10 mm and 5 mm. 25 mm") == "25 mm"
+    assert orchestrator.answer_of(earlier + " 25 mm", earlier + " 25 mm. 25 mm") == "25 mm", "a second answer to a second question"
+    assert orchestrator.answer_of(earlier, earlier) is None and orchestrator.answer_of(earlier, "Solve the plate.") is None
+    assert orchestrator.answer_of("Add 2 plies", "Add 20 plies") is None, "a sentence that only begins alike is not that one continued"
+    assert orchestrator.answer_of(earlier, earlier + " " + "x" * 401) is None, "longer than a quote may be"
+
+    def stages():
+        return [{"n": 1, "only_reads": True, "words": []}, {"n": 2, "only_reads": False, "words": ["Solve the plate"]},
+                {"n": 3, "only_reads": False, "words": ["tell me what governs"]}]
+
+    assert [s["words"] for s in orchestrator.carry_answer(stages(), "25 mm")] == [[], ["Solve the plate", "25 mm"], ["tell me what governs"]]
+    assert orchestrator.carry_answer(stages(), None) == stages() and orchestrator.carry_answer(stages(), "the PLATE") == stages(), (
+        "no answer, or one a stage already quotes, changes nothing")
+
+
+@needs_test_database
+def test_the_answer_to_a_stages_question_reaches_the_planner_that_asked(staged, monkeypatch):
+    """Found on the live site (2026-12-09): a stage's plan asked back, the engineer answered, the sentence was listed again with the
+    answer after it, the list left the answer out of the stage's words, and the planner asked the same question again."""
+    sentence = "Add 2 0° plies from the root to 25 % span and check it with the finite element model."
+    words = ["Add 2 0° plies from the root to 25 % span", "check it with the finite element model"]
+    one = listed(stage(["layup", "fea"], "Add the plies and run the finite element check", words))
+    asks_back = {**plan(), "question": "Which part do you mean?"}
+    answered = plan(wing_step("add_plies", "Add 2 0° plies from the root to 25 % span", part="spar_caps", angle="0", count="2", **{"from": "root", "to": "25"}),
+                    wing_step("check", "check it with the finite element model"))
+    model = scripted(monkeypatch, one, asks_back, one, answered, one)
+    client = staged.client
+    pid = project(client, {"wing": capped()}, kind="wing")
+    first = client.post(f"/v1/projects/{pid}/requests", json={"ask": sentence}).json()
+    assert first["stages"][0]["words"] == words, "a sentence that answers nothing is listed as the model listed it"
+    asked = client.post(f"/v1/projects/{pid}/requests/{first['id']}/advance").json()
+    assert (asked["state"], asked["question"]) == ("question", "Which part do you mean?")
+
+    again = client.post(f"/v1/projects/{pid}/requests", json={"ask": f"{sentence.rstrip('.')}. the spar caps"}).json()
+    assert again["state"] == "staged" and again["stages"][0]["words"] == [*words, "the spar caps"], "the answer, which the list left out"
+    planned = client.post(f"/v1/projects/{pid}/requests/{again['id']}/advance").json()
+    assert planned["state"] == "waiting" and planned["stages"][0]["plan"]["state"] == "proposed", planned
+    assert "the spar caps." in model.asked[3]["messages"][0]["content"], "the planner that asked is given the answer"
+
+    # a sentence that continues the first one after its question was answered carries nothing: the latest request asked nothing
+    other = client.post(f"/v1/projects/{pid}/requests", json={"ask": f"{sentence.rstrip('.')}. the spar caps. and the skins"}).json()
+    assert other["stages"][0]["words"] == words, "the earlier question was answered: its request did not end with a question"
 
 
 @needs_test_database
