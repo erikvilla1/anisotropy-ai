@@ -357,3 +357,26 @@ def test_each_trap_of_the_fea_exam_carries_the_skills_its_situations_load():
         assert reading["skills"] == specialists.skills_for("fea", reading["situations"]), path.name
         # the panel as the page holds it sets no trap, nor the bolted one now each hole is ringed (ADR-0169 amendment 6)
         assert reading["situations"] or path.stem in ("exam-panel-sound", "exam-panel-bolted"), path.name
+
+
+def test_a_stage_of_some_of_a_planners_agents_is_given_their_words_and_tools_alone_and_the_whole_planner_when_it_names_them_all():
+    whole = specialists.load("part")
+    assert specialists.staged("part", ["repair", "layup", "fea"]) is whole, "every agent, in any order: the planner itself, to the byte"
+    owners = whole.owners()
+    two = specialists.staged("part", ["layup", "fea"])
+    assert two.agents == ("fea", "layup"), "in the frame's order"
+    assert two.tools == tuple(t for t in whole.tools if owners[t] != "repair") and "repair" not in two.tools_offered("part")
+    for name in ("fea", "layup"):
+        assert specialists.agent(name).words["part"] in two.own
+    assert specialists.agent("repair").words["part"] not in two.own and specialists.agent("repair").words["part"] in whole.own
+    # the frame's own words are all there: taking the placed agents' words out of each leaves the same text but for the one left out
+    assert two.own == whole.own.replace(" " + specialists.agent("repair").words["part"], "", 1)
+    one = specialists.staged("part", ("layup",))
+    assert one.tools_offered("part") == tuple(t for t in whole.tools if owners[t] in (None, "layup")), "its own tools and the frame's unowned"
+    assert set(one.owners().values()) <= {None, "layup"}
+    # what a plan's row keeps lets the words be made again: the planner's version, and the agents placed with theirs
+    assert one.record() == {"planner": "part", "planner_version": whole.version, "agents": {"layup": specialists.agent("layup").version}}
+    assert one.instructions.endswith(whole.instructions[len(whole.own):]), "the shared rules follow, as ever"
+    for wrong in (["cad"], ["layup", "report"], []):
+        with pytest.raises(SpecialistFileError, match="is not made of its agents"):
+            specialists.staged("part", wrong)
