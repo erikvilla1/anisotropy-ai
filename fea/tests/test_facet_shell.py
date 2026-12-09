@@ -414,6 +414,33 @@ def test_a_box_beam_bends_as_a_beam_and_reads_the_same_turned_in_space():
     assert turned == pytest.approx(straight, rel=1e-9)
 
 
+def thick_cross_ply(turn: np.ndarray, roll: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """A [0/90/90/0] plate 100 mm square and 20 mm thick whose 0 degree direction lies 30 degrees from its edges, clamped along one edge
+    and pushed across its plane at the far one, 8 by 8 elements, turned in space by `turn` and each element's corners listed from its
+    `roll`-th. Answers the far corner's movement turned back, and every element's shear forces and moments, in its laminate's axes."""
+    nodes, elements, index = grid(8, 8, lambda s, t: (0.1 * s, 0.1 * t, 0.0))
+    reference = np.array([np.cos(np.radians(30.0)), np.sin(np.radians(30.0)), 0.0])
+    shell = FacetShell(nodes @ turn.T, np.roll(elements, roll, axis=1), np.zeros(len(elements), dtype=int), (laminate([0, 90, 90, 0], 5e-3),),
+                       turn @ reference)
+    held = {(index(0, j), d): 0.0 for j in range(9) for d in range(DOFS)}
+    forces = np.zeros((len(nodes), DOFS))
+    forces[[index(8, j) for j in range(9)], :3] = turn @ np.array([0.0, 0.0, -1000.0])
+    solved = solve_facet(shell, held, forces)
+    return turn.T @ solved.displacement[index(8, 8), :3], solved.shear_force, solved.moment
+
+
+def test_a_laminates_shear_stiffness_is_its_own_wherever_the_part_lies_and_however_its_elements_are_listed():
+    """The plies' transverse shear rule is evaluated once, in the laminate's own axes, and the element's axes are those axes projected
+    onto its plane (ADR-0053 amendment 7): the same thick cross-ply part turned in space, with every element's corners listed from another
+    corner, moves the same and carries the same shear forces and moments to round-off."""
+    corner, shear, moment = thick_cross_ply(np.eye(3), 0)
+    for turn, roll in ((TURN, 0), (np.eye(3), 1), (TURN, 3)):
+        c, q, m = thick_cross_ply(turn, roll)
+        assert c == pytest.approx(corner, rel=1e-9, abs=1e-15)
+        assert q == pytest.approx(shear, rel=1e-8, abs=1e-6 * float(np.abs(shear).max()))
+        assert m == pytest.approx(moment, rel=1e-8, abs=1e-6 * float(np.abs(moment).max()))
+
+
 @pytest.mark.parametrize("factor", [0.1, 10.0], ids=["tenth", "ten times"])
 def test_the_curved_and_folded_answers_hardly_depend_on_the_drilling_penalty(monkeypatch, factor):
     """The drilling penalty is a numerical device: a tenth of it or ten times it moves the roof, the hemisphere and the box beam by
