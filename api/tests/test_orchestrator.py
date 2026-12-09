@@ -793,13 +793,15 @@ def test_before_a_part_is_held_the_cad_agent_is_offered_first_and_its_stage_is_f
 
 
 @needs_test_database
-def test_a_statement_with_no_part_is_staged_with_the_shape_first_drawn_on_the_engineers_word_and_then_worked_on_the_drawn_part(parts_api, monkeypatch):  # noqa: F811
+def test_a_statement_with_no_part_is_staged_with_the_shape_first_drawn_on_the_engineers_word_and_then_worked_on_the_drawn_part(parts_api, monkeypatch, tmp_path):  # noqa: F811
     from anisotropy_api.schemas import PartDrawingResponse
+    from anisotropy_api.storage import FolderStore
     from part_check import empty, part_map
     from test_part_planner import WING_ASK, WING_PLAN
     from test_part_start import PANEL, PANEL_GOOD
     monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, orchestrator=True))
     monkeypatch.setattr("anisotropy_api.main._part_drawer", lambda request: (lambda description: None))
+    monkeypatch.setattr(app.state.uploads, "store", FolderStore(tmp_path / "kept"))
     drawn: list[dict] = []
 
     def draw(actor, request, response, problem):
@@ -843,8 +845,19 @@ def test_a_statement_with_no_part_is_staged_with_the_shape_first_drawn_on_the_en
     assert drawn == [one["plan"]["steps"][0]["change"]["description"]]
     assert client.post(f"{at}/{rid}/stages/1/draw").status_code == 409, "a part is drawn once"
     held = {"part_map": part_map("product-wing"), "setup": empty()}
-    after = client.post(f"{at}/{rid}/advance", json=held)
-    assert after.status_code == 200, after.text
+    # the page keeps the drawn part as a model and names it with the next step: the request goes with that model from here on
+    kept_as, another, coupon = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
+    content = {"model": {"schema": "anisotropy.model.v1", **held, "sources": {}, "drawn": None}}
+    for model_id in (kept_as, another):
+        assert client.put(f"/v1/projects/{model_id}", json={"kind": "model", "name": "drawn.step", "content": content}).status_code == 201
+    assert client.put(f"/v1/projects/{coupon}", json={"kind": "fea", "name": "a coupon", "content": {"form": {}}}).status_code == 201
+    assert client.post(f"{at}/{rid}/advance", json={"project": kept_as}).status_code == 422, "a kept model has its part"
+    assert client.post(f"{at}/{rid}/advance", json={**held, "project": coupon}).status_code == 422
+    assert client.post(f"{at}/{rid}/advance", json={**held, "project": str(uuid.uuid4())}).status_code == 404
+    assert client.get(f"{at}/{rid}").json()["project"] is None
+    after = client.post(f"{at}/{rid}/advance", json={**held, "project": kept_as})
+    assert after.status_code == 200 and after.json()["project"] == kept_as, after.text
+    assert client.post(f"{at}/{rid}/advance", json={**held, "project": another}).status_code == 409, "a request goes with one model"
     assert [s["state"] for s in after.json()["stages"]] == ["done", "planned"] and after.json()["stages"][0]["facts"]["plan"] == "done"
 
     # the next stage is planned on the drawn part's map, as a part's plan; without the map it is not planned
@@ -854,6 +867,7 @@ def test_a_statement_with_no_part_is_staged_with_the_shape_first_drawn_on_the_en
     two = planned.json()["stages"][1]
     assert (two["state"], two["plan"]["kind"], [s["tool"] for s in two["plan"]["steps"]][:3]) == ("waiting", "part", ["layup", "hold", "pressure"])
     assert len(model.asked) == 3, "one call for the stages, one for the shape, one for the part's plan"
+    assert planned.json()["project"] == kept_as
 
     # the contract the part's page plays (tests/browser/part-start.spec.ts): listed, the shape waiting, the shape drawn, the next stage waiting
     ours = {"staged": body, "shape": moved.json(), "drawn": after.json(), "planned": planned.json()}
@@ -864,6 +878,11 @@ def test_a_statement_with_no_part_is_staged_with_the_shape_first_drawn_on_the_en
         assert set(kept[name]) == set(ours[name]) and kept[name]["state"] == ours[name]["state"], f"{name}: run with {WRITE_CONTRACT}=1"
         assert [(set(s), s["agents"], s["state"], s["words"], s["step_agents"], (s["plan"] or {}).get("kind")) for s in kept[name]["stages"]] == \
             [(set(s), s["agents"], s["state"], s["words"], s["step_agents"], (s["plan"] or {}).get("kind")) for s in ours[name]["stages"]], f"{name}: run with {WRITE_CONTRACT}=1"
+
+    # deleted with its model, the shape's plan and the part's plan too
+    assert len(rows(parts_api.engine, "agent_plans", rid)) == 2
+    assert client.delete(f"/v1/projects/{kept_as}").status_code == 204
+    assert client.get(f"{at}/{rid}").status_code == 404 and rows(parts_api.engine, "agent_plans", rid) == []
 
 
 @needs_test_database

@@ -5695,6 +5695,16 @@ def advance_a_part_request(request_id: uuid.UUID, actor: Actor, request: Request
     and ends as its plan ended. No stage of a part only reads today."""
     _orchestrator_on(request)
     engine, kept = _requesters_repair_request(request, actor, request_id, "part")
+    if problem.project is not None and kept.project_id != problem.project:
+        # a request asked before its part (ADR-0206 amendment 10) is named once on the requester's model its drawn part was kept as,
+        # so it is deleted with it; a request that names a model keeps it
+        if kept.project_id is not None:
+            raise HTTPException(status_code=409, detail="This request goes with another kept model.")
+        model_id = _requesters_model(request, actor, problem.project)[1].id
+        try:
+            kept = edit_request(engine, kept.id, lambda stages: {"project_id": model_id}, dt.datetime.now(dt.timezone.utc)) or kept
+        except SQLAlchemyError as exc:
+            raise _database_error(exc) from exc
     return _advance_request(request, response, actor, engine, kept, None, PART_REQUESTS + "/{request_id}/advance", {},
                             _plan_stage_of_a_part(request, actor, engine, kept, problem))
 

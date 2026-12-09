@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowUp, MessagesSquare } from "lucide-react";
 import { MAX_MESSAGE, approvePartPlan, askPartPlan, assistantInfo, noPlanner, partReferences, readPartPlan, reportPartPlanStep, StudioError, type Plan, type ReferenceSection } from "@/lib/studio-api";
-import { approvedOnward, currentStage, drawPartStage, movesOn, noStages, partRequests, statesShape, type AgentRequest } from "@/lib/agent-requests";
+import { approvedOnward, currentStage, drawPartStage, modelToName, movesOn, noStages, partRequests, statesShape, type AgentRequest } from "@/lib/agent-requests";
 import { newKindFlow, type KindFlow } from "@/lib/plan-kinds";
 import { couponHandoff, partReferenceAnswer, readPartAsk } from "@/lib/part-chat";
 import { customerText } from "@/lib/studio-copy";
@@ -92,6 +92,11 @@ export function PartChat() {
   const updateFlowAt = updateFlow;
   /** what the page holds of the part now, as it goes with every call of a request */
   const held = () => (live.current.map ? { part_map: live.current.map, setup: live.current.setup } : {});
+  /** what goes with a step of that request: what the page holds, and once, the kept model a part drawn for it became */
+  const heldFor = (request: AgentRequest) => {
+    const model = modelToName(request, live.current.kept_as, !!live.current.map);
+    return model ? { ...held(), project: model } : held();
+  };
   // a new part starts a new conversation: the plans before were of another part. The part a request's own first stage drew is that
   // request's part: its conversation stays, and its later stages are asked for on the map just read
   useEffect(() => {
@@ -313,7 +318,7 @@ export function PartChat() {
     try {
       // `first`: one step is asked for whatever the request says, as after a shape was drawn, whose stage waits to be closed
       for (let steps = 0; ((first && steps === 0) || movesOn(request)) && steps < 24; steps += 1) {
-        try { request = await partRequests.advance(apiBaseUrl, request.id, held()); }
+        try { request = await partRequests.advance(apiBaseUrl, request.id, heldFor(request)); }
         catch (error) {
           if (!(error instanceof StudioError && error.status === 409)) throw error;
           request = await partRequests.read(apiBaseUrl, request.id);
@@ -378,7 +383,7 @@ export function PartChat() {
       if (statesShape(currentStage(entry.request) ?? undefined)) return; // a shape's stage goes on once its drawn part is read (`drawStage`)
       if (driving.current.has(id)) return;
       let request: AgentRequest;
-      try { request = await partRequests.advance(apiBaseUrl, entry.request.id, held()); }
+      try { request = await partRequests.advance(apiBaseUrl, entry.request.id, heldFor(entry.request)); }
       catch { await new Promise((resolve) => window.setTimeout(resolve, 1500)); continue; }
       if (request.state !== "waiting" || currentStage(request)?.n !== n) {
         const now = request;

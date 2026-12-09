@@ -134,6 +134,11 @@ export const partRequests = heldRequests("/v1/part-requests");
  * Its plan is not approved as a setup's is: it is drawn (`drawPartStage`). */
 export const statesShape = (stage: Stage | undefined): boolean => !!stage && stage.agents.length === 1 && stage.agents[0] === "cad";
 
+/** The kept model a request asked before its part is named on (ADR-0206 amendment 10): the model the drawn part became, sent with
+ * the request's next step once the page holds the part and knows the model, until the request says it goes with one. Null otherwise. */
+export const modelToName = (request: AgentRequest, keptAs: string | null, partHeld: boolean): string | null =>
+  keptAs && partHeld && request.project === null && statesShape(request.stages[0]) ? keptAs : null;
+
 /** The shape a request's first stage states, drawn on the engineer's word: the STEP file the page then opens as one brought in, or why
  * it cannot be drawn. The stage's plan ends done with it. A 409 means no shape of the request waits to be drawn. */
 export async function drawPartStage(apiBase: string, request: string, n: number, signal?: AbortSignal): Promise<PartDrawn> {

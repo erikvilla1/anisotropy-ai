@@ -1,6 +1,6 @@
 {
  "staged": {
-  "id": "758528c2-c53b-48ff-8c7a-fb2a1c1f6b62",
+  "id": "507acc94-080a-4f94-9ae1-6d96e382025e",
   "kind": "part",
   "project": null,
   "ask": "A flat laminate panel 320 mm long and 48 mm wide with a 8 mm diameter hole at its centre, layup [45/0/-45/90]s of IM7/8552 plies 0.125 mm thick, clamped at one end and pulled with 12 kN at the other. Report the peak stress at the hole. Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side and run the static check",
@@ -8,7 +8,7 @@
   "stages": [
    {
     "n": 1,
-    "id": "da62b6b0-fca3-434e-86c8-2009d401752a",
+    "id": "cb70acb1-9344-415c-9c5f-dc3a644f3498",
     "agents": [
      "cad"
     ],
@@ -34,7 +34,7 @@
    },
    {
     "n": 2,
-    "id": "c779c886-7322-4a4c-a57c-5560258020c4",
+    "id": "854e5f7a-b800-457d-ba09-9860ac451432",
     "agents": [
      "layup",
      "fea"
@@ -71,13 +71,13 @@
   "most_calls": 12,
   "most_stages": 6,
   "requests_left": 30,
-  "created_at": "2026-12-09T08:16:03.514689+00:00",
+  "created_at": "2026-12-09T08:25:03.646479+00:00",
   "withheld": false,
-  "run_id": "c3e2cb90-cbcf-4f70-bd20-5d0c1b01877b",
+  "run_id": "ee43fb4d-4dee-4d0a-ad5d-8057c72ed862",
   "not_placed": null
  },
  "shape": {
-  "id": "758528c2-c53b-48ff-8c7a-fb2a1c1f6b62",
+  "id": "507acc94-080a-4f94-9ae1-6d96e382025e",
   "kind": "part",
   "project": null,
   "ask": "A flat laminate panel 320 mm long and 48 mm wide with a 8 mm diameter hole at its centre, layup [45/0/-45/90]s of IM7/8552 plies 0.125 mm thick, clamped at one end and pulled with 12 kN at the other. Report the peak stress at the hole. Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side and run the static check",
@@ -85,7 +85,7 @@
   "stages": [
    {
     "n": 1,
-    "id": "da62b6b0-fca3-434e-86c8-2009d401752a",
+    "id": "cb70acb1-9344-415c-9c5f-dc3a644f3498",
     "agents": [
      "cad"
     ],
@@ -102,7 +102,7 @@
     "approval": "engineer",
     "state": "waiting",
     "plan": {
-     "id": "a006199c-4a97-4ec3-8bc8-6e5d1b1c2f68",
+     "id": "338df32e-4878-4614-83e3-aecd43f97e52",
      "kind": "draft",
      "project": null,
      "ask": "A flat laminate panel 320 mm long and 48 mm wide with a 8 mm diameter hole at its centre, layup [45/0/-45/90]s of IM7/8552 plies 0.125 mm thick, clamped at one end and pulled with 12 kN at the other. Report the peak stress at the hole. Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side and run the static check",
@@ -170,7 +170,7 @@
      "job": null,
      "version": null,
      "requests_left": 29,
-     "created_at": "2026-12-09T08:16:03.543398+00:00",
+     "created_at": "2026-12-09T08:25:03.671915+00:00",
      "approved_at": null,
      "withheld": false,
      "run_id": null,
@@ -189,7 +189,7 @@
    },
    {
     "n": 2,
-    "id": "c779c886-7322-4a4c-a57c-5560258020c4",
+    "id": "854e5f7a-b800-457d-ba09-9860ac451432",
     "agents": [
      "layup",
      "fea"
@@ -226,21 +226,21 @@
   "most_calls": 12,
   "most_stages": 6,
   "requests_left": 29,
-  "created_at": "2026-12-09T08:16:03.514689+00:00",
+  "created_at": "2026-12-09T08:25:03.646479+00:00",
   "withheld": false,
-  "run_id": "a33989e5-6177-482b-b78c-013860b4fa1f",
+  "run_id": "06944277-8ea4-40b8-80f8-a3caeef7dd77",
   "not_placed": null
  },
  "drawn": {
-  "id": "758528c2-c53b-48ff-8c7a-fb2a1c1f6b62",
+  "id": "507acc94-080a-4f94-9ae1-6d96e382025e",
   "kind": "part",
-  "project": null,
+  "project": "ac98ecde-8234-4e2a-b341-655a15e8d012",
   "ask": "A flat laminate panel 320 mm long and 48 mm wide with a 8 mm diameter hole at its centre, layup [45/0/-45/90]s of IM7/8552 plies 0.125 mm thick, clamped at one end and pulled with 12 kN at the other. Report the peak stress at the hole. Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side and run the static check",
   "state": "working",
   "stages": [
    {
     "n": 1,
-    "id": "da62b6b0-fca3-434e-86c8-2009d401752a",
+    "id": "cb70acb1-9344-415c-9c5f-dc3a644f3498",
     "agents": [
      "cad"
     ],
@@ -257,7 +257,7 @@
     "approval": "engineer",
     "state": "done",
     "plan": {
-     "id": "a006199c-4a97-4ec3-8bc8-6e5d1b1c2f68",
+     "id": "338df32e-4878-4614-83e3-aecd43f97e52",
      "kind": "draft",
      "project": null,
      "ask": "A flat laminate panel 320 mm long and 48 mm wide with a 8 mm diameter hole at its centre, layup [45/0/-45/90]s of IM7/8552 plies 0.125 mm thick, clamped at one end and pulled with 12 kN at the other. Report the peak stress at the hole. Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side and run the static check",
@@ -325,7 +325,7 @@
      "job": null,
      "version": null,
      "requests_left": 29,
-     "created_at": "2026-12-09T08:16:03.543398+00:00",
+     "created_at": "2026-12-09T08:25:03.671915+00:00",
      "approved_at": null,
      "withheld": false,
      "run_id": null,
@@ -360,7 +360,7 @@
    },
    {
     "n": 2,
-    "id": "c779c886-7322-4a4c-a57c-5560258020c4",
+    "id": "854e5f7a-b800-457d-ba09-9860ac451432",
     "agents": [
      "layup",
      "fea"
@@ -397,9 +397,9 @@
   "most_calls": 12,
   "most_stages": 6,
   "requests_left": 29,
-  "created_at": "2026-12-09T08:16:03.514689+00:00",
+  "created_at": "2026-12-09T08:25:03.646479+00:00",
   "withheld": false,
-  "run_id": "9d461998-7e69-4d49-87c6-ef408e5b975c",
+  "run_id": "eac8373a-cdda-4ced-9157-d7e64caa1440",
   "not_placed": [
    "[45/0/-45/90]s",
    "0.125 mm",
@@ -407,15 +407,15 @@
   ]
  },
  "planned": {
-  "id": "758528c2-c53b-48ff-8c7a-fb2a1c1f6b62",
+  "id": "507acc94-080a-4f94-9ae1-6d96e382025e",
   "kind": "part",
-  "project": null,
+  "project": "ac98ecde-8234-4e2a-b341-655a15e8d012",
   "ask": "A flat laminate panel 320 mm long and 48 mm wide with a 8 mm diameter hole at its centre, layup [45/0/-45/90]s of IM7/8552 plies 0.125 mm thick, clamped at one end and pulled with 12 kN at the other. Report the peak stress at the hole. Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side and run the static check",
   "state": "waiting",
   "stages": [
    {
     "n": 1,
-    "id": "da62b6b0-fca3-434e-86c8-2009d401752a",
+    "id": "cb70acb1-9344-415c-9c5f-dc3a644f3498",
     "agents": [
      "cad"
     ],
@@ -432,7 +432,7 @@
     "approval": "engineer",
     "state": "done",
     "plan": {
-     "id": "a006199c-4a97-4ec3-8bc8-6e5d1b1c2f68",
+     "id": "338df32e-4878-4614-83e3-aecd43f97e52",
      "kind": "draft",
      "project": null,
      "ask": "A flat laminate panel 320 mm long and 48 mm wide with a 8 mm diameter hole at its centre, layup [45/0/-45/90]s of IM7/8552 plies 0.125 mm thick, clamped at one end and pulled with 12 kN at the other. Report the peak stress at the hole. Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side and run the static check",
@@ -500,7 +500,7 @@
      "job": null,
      "version": null,
      "requests_left": 28,
-     "created_at": "2026-12-09T08:16:03.543398+00:00",
+     "created_at": "2026-12-09T08:25:03.671915+00:00",
      "approved_at": null,
      "withheld": false,
      "run_id": null,
@@ -535,7 +535,7 @@
    },
    {
     "n": 2,
-    "id": "c779c886-7322-4a4c-a57c-5560258020c4",
+    "id": "854e5f7a-b800-457d-ba09-9860ac451432",
     "agents": [
      "layup",
      "fea"
@@ -556,7 +556,7 @@
     "approval": "engineer",
     "state": "waiting",
     "plan": {
-     "id": "49321ce6-3d39-4ddb-8ab2-040040285512",
+     "id": "ab72f465-602c-4962-8535-d7137e229522",
      "kind": "part",
      "project": null,
      "ask": "Put IM7/8552 [45/-45/0/90]s on every wall. clamp the root at y = 0. put 0.5 kPa on the lower skin pushing on its outer side. run the static check.",
@@ -747,7 +747,7 @@
      "job": null,
      "version": null,
      "requests_left": 28,
-     "created_at": "2026-12-09T08:16:04.010298+00:00",
+     "created_at": "2026-12-09T08:25:04.093060+00:00",
      "approved_at": null,
      "withheld": false,
      "run_id": null,
@@ -776,9 +776,9 @@
   "most_calls": 12,
   "most_stages": 6,
   "requests_left": 28,
-  "created_at": "2026-12-09T08:16:03.514689+00:00",
+  "created_at": "2026-12-09T08:25:03.646479+00:00",
   "withheld": false,
-  "run_id": "bfc74673-c749-4364-80ca-0947fbd217d4",
+  "run_id": "9bb133a3-2725-4fc8-a113-78feee656c51",
   "not_placed": [
    "[45/0/-45/90]s",
    "0.125 mm",

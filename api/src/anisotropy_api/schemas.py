@@ -2311,10 +2311,14 @@ class PartAdvanceIn(Contract):
 
     part_map: dict[str, Any] | None = None
     setup: dict[str, Any] | None = None
+    # the kept model the drawn part became (ADR-0206 amendment 10): a request asked before its part is named on it once, from here on
+    project: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def held(self) -> Self:
         _map_with_setup(self.part_map, self.setup)
+        if self.project is not None and self.part_map is None:
+            raise ValueError("a kept model has its part: send its map and its setup with it")
         return self
 
 
