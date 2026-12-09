@@ -102,7 +102,7 @@ def solve_modes(model: PartModel, stated: Setup, part_map: dict, stage: Callable
     stage("solve")
     solving = time.perf_counter()
     try:
-        modes = natural_modes(ours.shell, inertias, list(held), stated.modes, ties=model.ties)
+        modes = natural_modes(ours.shell, inertias, list(held), stated.modes, ties=model.ties, glued=model.glued)
     except KernelError as exc:
         raise solve_refusal(exc) from exc
     seconds = time.perf_counter() - solving
@@ -157,7 +157,7 @@ def solve_buckling(model: PartModel, stated: Setup, part_map: dict, stage: Calla
     solved, solution, held = solve_model_kept(model, stated, part_map, stage, began)
     solving = time.perf_counter()
     try:
-        found = buckling_modes(solution, list(held), stated.modes, ties=model.ties)
+        found = buckling_modes(solution, list(held), stated.modes, ties=model.ties, glued=model.glued)
     except KernelError as exc:
         raise solve_refusal(exc) from exc
     shell = solution.shell

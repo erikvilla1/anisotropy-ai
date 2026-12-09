@@ -28,11 +28,18 @@ material. The setup (`anisotropy.part-setup.v1`) is what the engineer, our consu
   its two `walls`, the wall bonded to first, then the wall bonded on it (a doubler on a skin, a flange on a web): each drawn at its
   mid-surface, flat and parallel, their planes half their layups' thicknesses apart, as an Abaqus tie or an Ansys bonded contact
   joins two shells' faces. The wall bonded on moves with the one under it wherever it lies over it, so it is held through it: a
-  wall bonded on is bonded on once, bonds nothing on itself and holds no support;
+  wall bonded on is bonded on once, bonds nothing on itself and holds no support. With an `adhesive` {"thickness_mm",
+  "shear_modulus_mpa", "poisson_ratio", "name"?, "shear_strength_mpa"?, "peel_strength_mpa"?} the walls are bonded through that
+  layer (ADR-0204 amendment 1): their planes lie half their thicknesses and the layer's apart, and the solve answers the layer's
+  largest shear and peel stress, and its margins where its strengths are stated, as an Abaqus cohesive layer or an Ansys bonded
+  contact with its stiffness stated does;
 - `analysis`, optional: "static" (the answer to the loads, without it); "frequencies", the part's natural frequencies and mode
   shapes with its supports held and no load on it, the lowest `modes` of them (1 to 20, 6 without it), from every wall's mass
   (ADR-0202); or "buckling", the answer to the loads and the lowest `modes` (1 to 20, 4 without it) factors that the loads times
-  each would buckle the part at, with their shapes (ADR-0202 amendment 1);
+  each would buckle the part at, with their shapes (ADR-0202 amendment 1); or "progressive", the answer to the loads and then
+  the loads raised until the part can carry no more, its plies failing one after another by Hashin's modes and each failed ply
+  discounted where it failed: the first ply failure, the ultimate load and the failures between (ADR-0205; shells only, every
+  ply's strengths stated, no support moved);
 - `pieces`, optional: named pieces of an edge or a hole (ADR-0187), each with its id (C1, C2, ...), its `wall`, the `edge` or the
   `hole` it is cut from, an optional `name`, and `within_mm`, the box [[x0, y0, z0], [x1, y1, z1]] in the part's axes whose part of the
   edge or hole it is; with no box it is the whole edge or hole. A support or an edge force holds or loads a piece as {"piece": "C1"} in
@@ -110,8 +117,9 @@ HOLDS = ("clamped", "pinned", "held", "symmetry")
 FREEDOMS = ("x", "y", "z", "rx", "ry", "rz")  # a node's six freedoms in the part's axes, as a support names them (ADR-0193)
 AXES = ("x", "y", "z")
 ELEMENTS = ("shell", "solid")  # how a setup has its walls solved (ADR-0201): shells, or each ply a layer of solid bricks
-ANALYSES = ("static", "frequencies", "buckling")  # what a solve finds (ADR-0202): the answer to the loads, the part's natural
-# frequencies, or the answer to the loads and the factors on them that buckle the part (amendment 1)
+ANALYSES = ("static", "frequencies", "buckling", "progressive")  # what a solve finds (ADR-0202): the answer to the loads, the part's
+# natural frequencies, the answer to the loads and the factors on them that buckle the part (amendment 1), or the loads raised until
+# the plies have failed one after another and the part carries no more (ADR-0205)
 MOST_MODES = 20  # the most modes a setup asks for (`facet_modes.MOST_MODES`)
 DEFAULT_MODES = {"frequencies": 6, "buckling": 4}
 
@@ -158,6 +166,8 @@ MOST_LOADS = 200
 MOST_PROBES = 200
 MOST_PATHS = 20  # paths a setup may state (ADR-0198 amendment 1)
 MOST_CONNECTIONS = 50  # walls bonded on (ADR-0204)
+ADHESIVE_LIMITS = {"thickness_mm": (0.01, 5.0), "shear_modulus_mpa": (1.0, 20000.0), "poisson_ratio": (0.0, 0.49),
+                   "shear_strength_mpa": (0.1, 1000.0), "peel_strength_mpa": (0.1, 1000.0)}  # an adhesive layer's (ADR-0204 am. 1)
 BONDED_GAP_SHARE = 0.05  # bonded walls' planes lie half their thicknesses apart within this share of it, as drawn (ADR-0204)
 PARALLEL_DEGREES = 1.0  # bonded walls' normals agree within this
 PATH_POINTS = 21  # the points read along a path that states none
@@ -311,15 +321,36 @@ class _Path:
     points: int
 
 
+@dataclass(frozen=True)
+class Adhesive:
+    """The layer two bonded walls are bonded through (ADR-0204 amendment 1): its thickness, shear modulus and Poisson's ratio, and
+    the strengths it is checked against where stated."""
+
+    thickness_mm: float
+    shear_modulus_mpa: float
+    poisson_ratio: float
+    name: str | None = None
+    shear_strength_mpa: float | None = None
+    peel_strength_mpa: float | None = None
+
+    def stiffness_pa_m(self) -> tuple[float, float]:
+        """The layer's stiffness per area, Pa/m: in shear G / t, and in peel its modulus kept from spreading sideways by the walls,
+        (lam + 2 G) / t with lam = 2 G nu / (1 - 2 nu), as `repair_bond` takes a bondline's."""
+        g, nu, t = self.shear_modulus_mpa * 1e6, self.poisson_ratio, self.thickness_mm * 1e-3
+        return g / t, (2 * g * nu / (1 - 2 * nu) + 2 * g) / t
+
+
 @dataclass
 class _Connection:
-    """Two walls bonded face to face (ADR-0204): `base`, the wall bonded to, and `on`, the wall bonded on it."""
+    """Two walls bonded face to face (ADR-0204): `base`, the wall bonded to, and `on`, the wall bonded on it; through `adhesive`
+    where one is stated (amendment 1), rigidly otherwise."""
 
     id: str
     name: str | None
     kind: str  # "bonded"
     base: str
     on: str
+    adhesive: Adhesive | None = None
 
 
 @dataclass
@@ -479,6 +510,8 @@ def check_part_setup(part_map: dict, setup: dict) -> dict:
     _connections(stated, walls, thickness_of, problem)
     if stated.analysis == "buckling" and stated.elements == "solid":
         problem("elements", "Buckling is found with the walls as shells only for now: solve the part as shells")
+    if stated.analysis == "progressive":
+        _progressive(stated, layups, problem)
     _probes(stated.probes, walls, thickness_of, problem)
     for path in stated.paths:  # both ends on its wall; points between that fall in a hole are read as off the wall (ADR-0198 am. 1)
         _on_wall(path.id, f"{path.id}'s start", path.wall, path.from_mm, walls, thickness_of, problem)
@@ -895,6 +928,21 @@ def bonded_gap(base: _Wall, on: _Wall) -> float | None:
     return abs(sum((b - a) * n for a, b, n in zip(base.centre_mm, on.centre_mm, base.normal, strict=True)))
 
 
+def bonded_gap_of(connection: _Connection, thickness_of: dict[str, float]) -> float | None:
+    """How far apart a bonded pair's planes should lie, mm: half of each wall's layup thickness, and the adhesive layer's thickness
+    where there is one; None where a layup's thickness is not known."""
+    if connection.base not in thickness_of or connection.on not in thickness_of:
+        return None
+    layer = 0.0 if connection.adhesive is None else connection.adhesive.thickness_mm
+    return (thickness_of[connection.base] + thickness_of[connection.on]) / 2 + layer
+
+
+def adhesive_answer(adhesive: Adhesive) -> dict:
+    return {"name": adhesive.name, "thickness_mm": adhesive.thickness_mm, "shear_modulus_mpa": adhesive.shear_modulus_mpa,
+            "poisson_ratio": adhesive.poisson_ratio, "shear_strength_mpa": adhesive.shear_strength_mpa,
+            "peel_strength_mpa": adhesive.peel_strength_mpa}
+
+
 def _connections_answer(stated: _Setup, walls: dict[str, _Wall], thickness_of: dict[str, float]) -> list[dict]:
     """Each bonded pair as the check read it: its `id`, `name`, `is`, `walls` (bonded to, bonded on), `gap_mm`, how far apart their
     planes lie as drawn, and `bonded_gap_mm`, half their layups' thicknesses, where both are known (null otherwise)."""
@@ -902,14 +950,15 @@ def _connections_answer(stated: _Setup, walls: dict[str, _Wall], thickness_of: d
     for c in stated.connections:
         known = c.base in walls and c.on in walls and walls[c.base].drawn_as != "solid" and walls[c.on].drawn_as != "solid"
         gap = bonded_gap(walls[c.base], walls[c.on]) if known else None
-        should = (thickness_of[c.base] + thickness_of[c.on]) / 2 if c.base in thickness_of and c.on in thickness_of else None
-        answer.append({"id": c.id, "name": c.name, "is": c.kind, "walls": [c.base, c.on], "gap_mm": gap, "bonded_gap_mm": should})
+        should = bonded_gap_of(c, thickness_of)
+        layer = {} if c.adhesive is None else {"adhesive": adhesive_answer(c.adhesive)}
+        answer.append({"id": c.id, "name": c.name, "is": c.kind, "walls": [c.base, c.on], "gap_mm": gap, "bonded_gap_mm": should, **layer})
     return answer
 
 
 def _connections(stated: _Setup, walls: dict[str, _Wall], thickness_of: dict[str, float], problem) -> None:
     """Each bonded pair as the solve ties it (ADR-0204): two walls of the map, drawn as surfaces, flat and parallel, their planes half
-    their layups' thicknesses apart (`BONDED_GAP_SHARE`); the wall bonded on bonded on once, bonding nothing on itself and held by no
+    their layups' thicknesses apart and the adhesive layer's where there is one (`BONDED_GAP_SHARE`); the wall bonded on bonded on once, bonding nothing on itself and held by no
     support, since its nodes move with the wall under it; and the walls solved as shells."""
     if not stated.connections:
         return
@@ -941,14 +990,15 @@ def _connections(stated: _Setup, walls: dict[str, _Wall], thickness_of: dict[str
         if apart > PARALLEL_DEGREES:
             problem(ident, f"{on.id} lies at {apart:.3g} degrees to {base.id}, and walls bonded face to face are parallel")
             continue
-        gap = bonded_gap(base, on)
-        if gap is None or connection.base not in thickness_of or connection.on not in thickness_of:
+        gap, should = bonded_gap(base, on), bonded_gap_of(connection, thickness_of)
+        if gap is None or should is None:
             continue
-        should = (thickness_of[connection.base] + thickness_of[connection.on]) / 2
         if abs(gap - should) > BONDED_GAP_SHARE * should + POINT_ROUNDING_MM:
+            layer = "" if connection.adhesive is None else f" and the adhesive's {connection.adhesive.thickness_mm:.4g} mm"
             problem(ident, f"{on.id}'s mid-surface lies {gap:.4g} mm from {base.id}'s, and walls bonded face to face lie half their "
-                           f"layups' thicknesses apart, {should:.4g} mm ({thickness_of[connection.base]:.4g} and "
-                           f"{thickness_of[connection.on]:.4g} mm thick): draw each wall at its mid-surface, or change the layups")
+                           f"layups' thicknesses apart{' and the adhesive layer between' if layer else ''}, {should:.4g} mm "
+                           f"({thickness_of[connection.base]:.4g} and {thickness_of[connection.on]:.4g} mm thick{layer}): draw each "
+                           "wall at its mid-surface, or change the layups")
     for connection in stated.connections:
         if connection.base in bonded_on:
             problem(connection.id, f"{connection.base} is itself bonded on in {bonded_on[connection.base]}: a wall bonded on bonds nothing "
@@ -1013,6 +1063,27 @@ def _criterion(criterion: str, regions: list[_Region], layups: dict[str, _Layup 
     if refused_by_strain:
         problem("criterion", "Maximum strain needs each ply's strain limits, which the library does not state, and a setup has no place "
                              "yet to take them from the strengths: choose max-stress or tsai-hill")
+
+
+def _progressive(stated: _Setup, layups: dict[str, _Layup | None], problem) -> None:
+    """What a progressive failure analysis needs (ADR-0205): the walls as shells, every ply's strengths (a ply fails by them), a
+    load to raise, and no support moved (a move is not a load the factor raises)."""
+    if stated.elements == "solid":
+        problem("elements", "Plies are followed to failure with the walls as shells only for now: solve the part as shells")
+    for region in stated.regions:
+        layup = layups.get(region.id)
+        if layup is None:
+            continue
+        lacking = sorted({_material_words(m) for m in layup.materials if m.lamina.strengths is None})
+        if lacking:
+            problem(region.id, f"{_and(lacking)} {'states' if len(lacking) == 1 else 'state'} no strengths, and a progressive failure "
+                               "analysis fails each ply by its strengths: state them (strengths_MPa) or choose a material that has them")
+    if not stated.loads:
+        problem("loads", "A progressive failure analysis raises the loads until the part fails: state at least one load")
+    for support in stated.supports:
+        if support.moves_mm:
+            problem(support.id, f"{support.id} moves its edges, and a progressive failure analysis raises only the loads: take moves_mm "
+                                "out, or put the move as a load")
 
 
 # ------------------------------------------------------------------------------------------------------------------------- mass
@@ -1269,7 +1340,7 @@ def _read_setup(setup) -> _Setup:
     if analysis not in ANALYSES:
         raise PartSetupRefused(f"The setup's analysis is {' or '.join(_quoted(a) for a in ANALYSES)}")
     modes = top.get("modes", DEFAULT_MODES.get(analysis, 6))
-    if "modes" in top and analysis == "static":
+    if "modes" in top and analysis in ("static", "progressive"):
         raise PartSetupRefused("The setup's modes are a frequencies or a buckling analysis's: state \"analysis\": \"frequencies\" or "
                                "\"buckling\" with them")
     if isinstance(modes, bool) or not isinstance(modes, int) or not 1 <= modes <= MOST_MODES:
@@ -1403,17 +1474,35 @@ def read_path(entry, n: int) -> _Path:
 
 
 def read_connection(entry, n: int) -> _Connection:
-    """Two walls bonded face to face (ADR-0204): {"id": "J1", "is": "bonded", "walls": ["W1", "W2"], "name"?}, the wall bonded to
-    first, then the wall bonded on it. Whether the map holds them and they lie as bonded walls lie is the check's."""
+    """Two walls bonded face to face (ADR-0204): {"id": "J1", "is": "bonded", "walls": ["W1", "W2"], "name"?, "adhesive"?}, the wall
+    bonded to first, then the wall bonded on it, through the adhesive layer where one is stated (amendment 1). Whether the map holds
+    them and they lie as bonded walls lie is the check's."""
     ident = _first_id(entry, f"The setup's connection {n}", _CONNECTION_ID, "J1")
-    connection = _object(entry, ident, ("id", "is", "walls"), ("name",))
+    connection = _object(entry, ident, ("id", "is", "walls"), ("name", "adhesive"))
     if connection["is"] != "bonded":
         raise PartSetupRefused(f"{ident}'s is \"bonded\": two walls bonded face to face, the one connection a setup states for now")
     walls = connection["walls"]
     if not isinstance(walls, list) or len(walls) != 2:
         raise PartSetupRefused(f"{ident}'s walls are two: the wall bonded to, then the wall bonded on it")
     base, on = (_id(w, _WALL_ID, f"{ident}'s walls", "W1") for w in walls)
-    return _Connection(id=ident, name=_name(connection.get("name"), f"{ident}'s name"), kind="bonded", base=base, on=on)
+    adhesive = None if connection.get("adhesive") is None else read_adhesive(connection["adhesive"], f"{ident}'s adhesive")
+    return _Connection(id=ident, name=_name(connection.get("name"), f"{ident}'s name"), kind="bonded", base=base, on=on,
+                       adhesive=adhesive)
+
+
+def read_adhesive(entry, what: str) -> Adhesive:
+    """An adhesive layer (ADR-0204 amendment 1): {"thickness_mm", "shear_modulus_mpa", "poisson_ratio", "name"?,
+    "shear_strength_mpa"?, "peel_strength_mpa"?}, each number within `ADHESIVE_LIMITS`."""
+    values = _object(entry, what, ("thickness_mm", "shear_modulus_mpa", "poisson_ratio"), ("name", "shear_strength_mpa", "peel_strength_mpa"))
+    read: dict = {}
+    for key, (least, most) in ADHESIVE_LIMITS.items():
+        if values.get(key) is None:
+            continue
+        number = _number(values[key], f"{what}'s {key}")
+        if not least <= number <= most:
+            raise PartSetupRefused(f"{what}'s {key} is {number:g}, and it is read from {least:g} to {most:g}")
+        read[key] = number
+    return Adhesive(name=_name(values.get("name"), f"{what}'s name"), **read)
 
 
 def read_piece(entry, n: int) -> _Piece:

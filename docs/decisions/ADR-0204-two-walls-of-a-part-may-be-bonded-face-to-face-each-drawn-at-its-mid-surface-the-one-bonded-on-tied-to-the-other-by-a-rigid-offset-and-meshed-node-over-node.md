@@ -47,3 +47,37 @@ A part drawn as surfaces could only be one sheet per place: walls met at seams, 
 - A doubler's tip or a skin's strain beside a doubler differs from a solid-layer model by more than the one shell of the stack does.
 - A bonded pair's reactions fail the moment balance.
 - An engineer's Abaqus tie or Ansys MPC bond of the same shells gives a different answer by more than the mesh explains.
+
+## Amendment 1 (2026-12-08): walls bonded through an adhesive layer, its shear and peel answered
+
+- Status: Proposed; slice F5b of the FEA agent. A change to what the solver models: it merges on the founder's word.
+- Decided by: Founder, 2026-12-07 (F5, connections, the bond's own give) | Drafted by: Claude Code
+
+### Context
+
+A rigid bond (the decision above) says where a doubler takes its load but not what the adhesive carries: its stress where the doubler ends has no finite value. An analyst models the bondline as a layer, an Abaqus cohesive layer with its stiffness per area (K = E / t across, G / t along) or an Ansys bonded contact with its normal and tangential stiffness stated, and reads the peel and shear peaks at the doubler's ends against the adhesive's strengths, refining there until they settle.
+
+### Decision
+
+- A bonded connection may state `adhesive`: `{"thickness_mm", "shear_modulus_mpa", "poisson_ratio", "name"?, "shear_strength_mpa"?, "peel_strength_mpa"?}` (`part_setup.ADHESIVE_LIMITS`). The walls are then drawn half their layups' thicknesses and the layer's apart, and the check says so in the gap's words.
+- Our shell holds each node of the wall bonded on to the wall under it by springs (`facet_shell.Glued`, `assemble_glue`): the layer's stiffness per area, G / t along the faces and its modulus kept from spreading, (lambda + 2 G) / t with lambda = 2 G nu / (1 - 2 nu), across them, as the repair's bondline takes it (`repair_bond`), times the node's share of the bonded area. Each side's point is carried to the layer's middle by its wall's turn (levers of half the wall and half the layer), so the two points are one before the load, a rigid motion stretches nothing, and the shear strain includes the layer's own turn. The mesh is the rigid bond's, node over node. The frequencies and buckling solves add the springs to K; the layer's mass is left out.
+- The answer's bond says it is through the adhesive and gives its `layer`: the largest shear, peel (pulling the faces apart) and press, each with its place and `peak_known`, whether the elements there are within 0.4 of the shear lag's transfer length 1 / omega, omega^2 = (G / t)(1 / A1 + 1 / A2), and 0.2 of the peel's 1 / lambda, lambda^4 = k (1 / D1 + 1 / D2) / 4 (each wall's softest stiffness), `element_needed_mm` for each, a sentence, and with strengths stated `first_reaches_strength`, the factor on the loads that brings the layer to one (it is linear). A glued bond's ends are not singular places: the layer spreads the load over its transfer length.
+- The twin (`part_solve.adhesive_brick_lines`): one twenty-node brick through the layer under each element bonded all round, of the isotropic adhesive, its faces' nodes tied to both shells' faces. Twenty-node because the shells' faces are quadratic: eight-node bricks tied to them hold the layer too stiff and come to ours only on a mesh four times finer.
+
+### Why (evidence)
+
+- The springs (`test_facet_glue.py`): doublers glued on both faces of a pulled strip carry its load as Volkersen's shear lag says, the peak 1.7, 0.44 and 0.11 % off at 20, 40 and 80 elements over a doubler (the square of the spacing); a doubler bent at its end peels its layer as Hetenyi's beam on an elastic foundation, 1.9 and 0.5 % at a fifth and a tenth of 1 / lambda; a rigid motion stretches no spring to 1e-15; the layer on a free doubler is in balance and the root carries the pull. Made very stiff, the layer bonds as the rigid tie does within 0.01 % pulled and 0.5 % bent when the walls' transverse shear is made stiff; with the plies' own shear it bends 2.7 % more, each wall shearing on its own near the held end (so the rigid tie stays the bond without a layer).
+- The part flow (`test_part_glued.py`): a doubler over a strip's middle takes its load in at its ends, both peaks there; a 0.01 mm layer at the stiffest modulus read carries as the rigid bond within 1.5 %. The layer's thickness itself moves the doubler off the skin: pulled at the skin's mid-surface, the one-sided pair's share falls about 1 % for each 0.01 mm (a fifth through 0.2 mm), which is why the gap includes it.
+- Against CalculiX's bricks on the same mesh: displacements within 0.5 % at 2.5 mm (1.1 % at 5 mm), ply stresses within 0.11 % at 95 % of faces; frequencies within 1.6 % and buckling factors within 0.85 % at 5 mm. With eight-node bricks the same part was 11, 4.5 and 1.4 % apart at 5, 2.5 and 1.25 mm, CalculiX the stiffer, ours unchanged within 1 %.
+- The peaks need fine elements: for a 0.2 mm film (G 800 MPa) between IM7/8552 walls of 1.46 and 0.73 mm, 0.13 mm for the peel and 0.77 mm for the shear; the answer says so instead of giving an unconverged peak as known.
+
+### Consequences
+
+- An engineer can state the adhesive and read its peak shear and peel, where they are, whether the mesh holds them and, with strengths, the load at which the layer reaches one, beside each wall's plies.
+- The peel peak needs refinement along the doubler's edges, often far below the part's size; the answer names the size.
+- The layer is linear: no softening or failure past the strength (a cohesive law is later work); its mass is not counted.
+
+### How we will know it was wrong
+
+- A doubler's peel or shear peak, refined until `peak_known`, differs from a solid adhesive model of the same joint by more than the mesh explains.
+- A thin, stiff layer's answer moves away from the rigid bond's at the same gap.
