@@ -42,7 +42,8 @@ The loads' sums. An edge force acts at the middle of its edges (each edge's midd
 point force at its point; a pressure on a flat wall is the pressure times the wall's area in the map, at the wall's middle, along its
 normal, pushing from the side named toward the other. A pressure on a curved wall is not summed here (the map gives no normal to
 integrate) and the answer says so. An acceleration is each wall's mass per area (its region's, from the setup's check) times its area
-times the acceleration, at the wall's middle; a wall whose plies' densities are not all known is not summed.
+times the acceleration, at the wall's middle; a wall whose plies' densities are not all known is not summed. An edge moment is a couple:
+no force, and the same moment about any point.
 
 Names. The map keeps the names the file gives its parts; nothing here says one (R-11): a wall is its id, and the part's own words
 (`kind.says`) are left out when a name found its way into them, as the planner leaves them out.
@@ -444,13 +445,18 @@ def _piece_words(piece: dict, line: dict | None) -> dict:
 
 
 def _holds_words(support: dict) -> str:
-    """How a support holds, said: clamped or pinned, or the freedoms it holds (ADR-0193)."""
+    """How a support holds, said: clamped or pinned, or the freedoms it holds (ADR-0193), and where it moves its edges to (amendment 2)."""
     holds, freedoms = support.get("holds"), support.get("freedoms") or []
     if holds == "symmetry":
-        return f"as a symmetry plane (held in {', '.join(freedoms)})"
-    if holds == "held":
-        return f"held in {', '.join(freedoms)} only"
-    return str(holds)
+        said = f"as a symmetry plane (held in {', '.join(freedoms)})"
+    elif holds == "held":
+        said = f"held in {', '.join(freedoms)} only"
+    else:
+        said = str(holds)
+    moves = support.get("moves_mm")
+    if moves:
+        said += " and moved by (" + ", ".join(f"{v:g}" for v in moves) + ") mm"
+    return said
 
 
 def _cross_matrix(p: np.ndarray) -> np.ndarray:
@@ -538,6 +544,9 @@ def _supports_and_loads(part_map: dict, setup: dict, walls: dict[str, dict], mas
         freedoms = held_freedoms(support)
         supports.append({"id": support.get("id"), "holds": support.get("holds"), "freedoms": [FREEDOMS[d] for d in freedoms], "edges": names,
                          "length_mm": None if length is None else _r(length, 6)})
+        moves = _vector(support.get("moves_mm"))
+        if moves is not None and np.any(moves):  # a support that moves its edges (ADR-0193 amendment 2)
+            supports[-1]["moves_mm"] = [float(v) for v in moves]
     loads, total_f, total_m, unsummed = [], np.zeros(3), np.zeros(3), []
     for load in setup.get("loads") or []:
         if not isinstance(load, dict):
@@ -561,6 +570,20 @@ def _supports_and_loads(part_map: dict, setup: dict, walls: dict[str, dict], mas
         elif kind == "point force":
             force, at = _vector(load.get("force_N")), _vector(load.get("at_mm"))
             on_walls = [load.get("wall")]
+        elif kind == "edge moment":  # a couple: no force, the same moment about any point (ADR-0193 amendment 3)
+            for pair in load.get("on") or []:
+                line = held_line(walls, pieces, pair)
+                if line is not None:
+                    on_walls.append(line["wall"])
+            moment = _vector(load.get("moment_N_mm"))
+            if moment is None:
+                unsummed.append(f"{load.get('id')}'s moment")
+            else:
+                total_m += moment
+            touched.update(w for w in on_walls if w)
+            loads.append({"id": load.get("id"), "is": kind, "walls": [w for w in dict.fromkeys(on_walls) if w], "force_N": [0.0, 0.0, 0.0],
+                          "moment_N_mm": None if moment is None else [_at(v) for v in moment]})
+            continue
         elif kind == "acceleration":  # each wall's mass, its mass per area times its area, times the acceleration (ADR-0193 am. 1)
             on_walls = [w for w in load.get("on") or [] if w in walls]
             accel, force, moment_sum = _vector(load.get("acceleration_m_s2")), np.zeros(3), np.zeros(3)
@@ -777,6 +800,8 @@ def says(reading: dict) -> str:
         out.append(f"Loaded: {len(sl['loads'])} load{'s' if len(sl['loads']) != 1 else ''}, in all {_vec_words(sl['total_force_N'], 'N')}"
                    f" and {_vec_words(sl['total_moment_Nmm'], 'N mm')} about the middle of the part"
                    + (f", not counting {_and(sl['not_summed'])}." if sl["not_summed"] else "."))
+    elif any(s.get("moves_mm") for s in sl["supports"]):  # a support that moves its edges is the load (ADR-0193 amendment 2)
+        out.append("No load is stated: " + _and([s["id"] for s in sl["supports"] if s.get("moves_mm")]) + " moving its edges loads the part.")
     else:
         out.append("Nothing loads the part.")
     rigid = sl["rigid_body"]

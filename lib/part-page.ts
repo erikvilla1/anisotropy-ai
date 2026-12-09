@@ -36,10 +36,11 @@ export function usedRgb(wall: PartResultWall | undefined): readonly [number, num
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 /** How a support holds its edges in words: clamped and pinned as named; an edge held in some freedoms, by them ("Held in z"); a
  * symmetry plane by its normal when the setup names it, or by the freedoms the result names (ADR-0193). */
-export function holdWords(s: { holds: string; freedoms?: readonly string[]; normal?: string }): string {
-  if (s.holds === "symmetry") return s.normal ? `Symmetry plane, normal ${s.normal}` : s.freedoms?.length ? `Symmetry plane, held in ${s.freedoms.join(", ")}` : "Symmetry plane";
-  if (s.holds === "held" && s.freedoms?.length) return `Held in ${s.freedoms.join(", ")}`;
-  return capital(s.holds);
+export function holdWords(s: { holds: string; freedoms?: readonly string[]; normal?: string; moves_mm?: readonly number[] }): string {
+  const moved = s.moves_mm?.some((v) => v !== 0) ? `, moved (${s.moves_mm.map((v) => shown(v, 4)).join(", ")}) mm` : ""; // ADR-0193 am. 2
+  if (s.holds === "symmetry") return (s.normal ? `Symmetry plane, normal ${s.normal}` : s.freedoms?.length ? `Symmetry plane, held in ${s.freedoms.join(", ")}` : "Symmetry plane") + moved;
+  if (s.holds === "held" && s.freedoms?.length) return `Held in ${s.freedoms.join(", ")}${moved}`;
+  return capital(s.holds) + moved;
 }
 
 /** A wall as the page names it: its id, and the file's name for it when the file has one. */
@@ -93,6 +94,9 @@ const edgeList = (on: readonly (string | { wall: string; edge: string })[]): str
 function loadWords(load: PartLoad): string {
   if (load.is === "pressure" && typeof load.pressure_kPa === "number") {
     return `Pressure ${shown(load.pressure_kPa, 4)} kPa${load.pushes_on ? `, pushing on ${load.pushes_on === "side_a" ? "side A" : "side B"}` : ""}`;
+  }
+  if (load.is === "edge moment" && Array.isArray(load.moment_N_mm)) { // a couple spread along edges (ADR-0193 amendment 3)
+    return `Edge moment (${(load.moment_N_mm as number[]).map((v) => shown(v, 4)).join(", ")}) N·mm`;
   }
   if (load.is === "acceleration" && Array.isArray(load.acceleration_m_s2)) { // its walls' own mass times it (ADR-0193 amendment 1)
     return `Acceleration (${(load.acceleration_m_s2 as number[]).map((v) => shown(v, 4)).join(", ")}) m/s²`;

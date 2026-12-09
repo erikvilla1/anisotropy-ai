@@ -349,10 +349,11 @@ def test_each_trap_of_the_fea_exam_carries_the_skills_its_situations_load():
     """The FEA exam's readings (tests/fixtures/part-page/exam-*.json, ADR-0186 amendment 3) carry the skills the agent's files give
     for their situations now; write them again with scripts/make-fea-exam-fixtures.py when a skill changes."""
     exams = sorted((Path(__file__).parents[2] / "tests" / "fixtures" / "part-page").glob("exam-*.json"))
-    assert len(exams) == 8
+    assert len(exams) == 10
     for path in exams:
         reading = json.loads(path.read_text(encoding="utf-8"))["reading"]["reading"]
         assert reading["skills"] == specialists.skills_for("fea", reading["situations"]), path.name
         # the panel as the page holds it sets no trap, nor the bolted one now each hole is ringed (ADR-0169 amendment 6), nor the panel
-        # under its own weight, whose question is the weight's sum (ADR-0193 amendment 1)
-        assert reading["situations"] or path.stem in ("exam-panel-sound", "exam-panel-bolted", "exam-panel-weight"), path.name
+        # under its own weight, whose question is the weight's sum (ADR-0193 amendment 1), nor the one whose edge is pushed (amendment 2) or bent (amendment 3)
+        assert reading["situations"] or path.stem in ("exam-panel-sound", "exam-panel-bolted", "exam-panel-weight", "exam-panel-pushed",
+                                                      "exam-panel-bent"), path.name

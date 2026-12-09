@@ -126,7 +126,7 @@ def test_the_reading_is_the_bilinear_field_through_the_four_points_met_exactly_a
     region = part_solve.Region("R1", ("W1",), tuple(part_solve.Ply(MATERIAL, lamina, a, PLY_MM * 1e-3) for a in (0.0, 90.0)),
                                np.array([1.0, 0.0, 0.0]))
     model = SimpleNamespace(region_of=np.array([0]))
-    stated = SimpleNamespace(regions=(region,), criterion="max_stress")
+    stated = SimpleNamespace(regions=(region,), criterion="max_stress", f12_star=None)
     g = 1 / np.sqrt(3.0)
     corners = [(-g, -g), (g, -g), (-g, g), (g, g)]
 

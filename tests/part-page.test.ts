@@ -414,12 +414,15 @@ test("a support says how it holds: clamped and pinned as named, an edge held in 
   assert.equal(holdWords({ holds: "held", freedoms: ["z"] }), "Held in z");
   assert.equal(holdWords({ holds: "symmetry", normal: "x" }), "Symmetry plane, normal x");
   assert.equal(holdWords({ holds: "symmetry", freedoms: ["x", "ry", "rz"] }), "Symmetry plane, held in x, ry, rz"); // as the result names it
+  assert.equal(holdWords({ holds: "held", freedoms: ["z"], moves_mm: [0, 0, -2] }), "Held in z, moved (0, 0, −2) mm"); // ADR-0193 am. 2
 });
 
 test("an acceleration of the part's own mass is listed by its acceleration, as the setup states it (ADR-0193 amendment 1)", () => {
   const setup: PartSetup = { schema: "anisotropy.part-setup.v1", regions: [], supports: [],
     loads: [{ id: "L1", is: "acceleration", on: ["W1"], acceleration_m_s2: [0, 0, -9.81] }] };
   assert.deepEqual(setupRows(setup, null).loads, [{ id: "L1", is: "Acceleration (0, 0, −9.81) m/s²", on: "W1" }]);
+  const bent: PartSetup = { ...setup, loads: [{ id: "L2", is: "edge moment", on: [{ wall: "W1", edge: "E2" }], moment_N_mm: [0, 600, 0] }] };
+  assert.deepEqual(setupRows(bent, null).loads, [{ id: "L2", is: "Edge moment (0, 600, 0) N·mm", on: "W1 E2" }]); // ADR-0193 am. 3
 });
 
 test("the four result questions are answered from the result: where it fails first, by which criterion, at what load, and the largest stress said honestly (ADR-0172 amendment 7)", () => {

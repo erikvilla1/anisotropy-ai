@@ -99,3 +99,121 @@ def test_the_reading_sums_an_acceleration_as_each_walls_mass_times_it_before_a_s
     mass = AREAL_MASS * LENGTH * WIDTH * 1e-6
     assert loads["loads"][0]["force_N"] == pytest.approx([3 * G * mass, 0.0, -G * mass], rel=5e-3)  # the reading rounds to three digits
     assert loads["total_force_N"] == pytest.approx([3 * G * mass, 0.0, -G * mass], rel=5e-3)  # the reading rounds to three digits and not loads["not_summed"]
+
+
+# ---------------------------------------------------------------------------------------------- a support that moves its edges (am. 2)
+
+def tip(mapped: dict) -> dict:
+    return next(e for e in mapped["walls"][0]["edges"] if abs(e["centre_mm"][0] - LENGTH) < 1e-6)
+
+
+def moved(mapped: dict, moves_mm: list[float], freedoms: list[str]) -> dict:
+    made = setup(mapped, [])
+    made["supports"].append({"id": "S2", "on": [{"wall": "W1", "edge": tip(mapped)["id"]}], "holds": "held", "freedoms": freedoms,
+                             "moves_mm": moves_mm})
+    return made
+
+
+def engine_laminate():
+    from anisotropy_engine.library import library_material
+    from anisotropy_fea.part_setup import engine_plies
+
+    return engine_plies([(library_material(MATERIAL).lamina, angle, PLY_MM) for angle in CROSS_PLY])
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_a_cantilever_whose_tip_is_pushed_down_takes_a_cantilevers_shape_and_its_tip_force_with_no_load_stated(strip, shell):
+    from anisotropy_engine.response import abd_compliance
+
+    path, mapped = strip
+    delta_mm = -2.0
+    solved = part_solve.solve(path, mapped, moved(mapped, [0.0, 0.0, delta_mm], ["z"]), element_size_mm=5.0, shell=shell)
+    nodes = solved.model.mesh.nodes
+    middle = int(np.argmin(np.linalg.norm(nodes - np.array([LENGTH / 2, WIDTH / 2, 0.0]) * 1e-3, axis=1)))
+    end = int(np.argmin(np.linalg.norm(nodes - np.array([LENGTH, WIDTH / 2, 0.0]) * 1e-3, axis=1)))
+    assert solved.displacements[end][2] == pytest.approx(delta_mm * 1e-3, rel=1e-9)
+    assert solved.displacements[middle][2] / (delta_mm * 1e-3) == pytest.approx(5 / 16, abs=0.01 * 5 / 16)  # x^2 (3L - x) / 2L^3 at L/2
+    _, _, d = abd_compliance(engine_laminate())
+    force = 3 * abs(delta_mm) * 1e-3 * WIDTH * 1e-3 / (d[0, 0] * (LENGTH * 1e-3) ** 3)  # 3 EI delta / L^3, EI = b / d11
+    reactions = {s["id"]: s for s in solved.answer["supports"]}
+    assert abs(reactions["S2"]["force_N"][2]) == pytest.approx(force, rel=0.02)
+    assert reactions["S2"]["force_N"][2] == pytest.approx(-reactions["S1"]["force_N"][2], rel=1e-5)  # nothing else loads it
+    assert reactions["S2"]["moves_mm"] == [0.0, 0.0, delta_mm] and solved.answer["loads"] == []
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_a_strip_pulled_by_moving_its_end_along_its_length_carries_its_stiffness_times_the_stretch(strip, shell):
+    from anisotropy_engine.engineering import engineering_constants
+
+    path, mapped = strip
+    stretch_mm = 0.1
+    stated = moved(mapped, [stretch_mm, 0.0, 0.0], ["x"])
+    stated["supports"][0]["holds"] = "pinned"
+    solved = part_solve.solve(path, mapped, stated, element_size_mm=5.0, shell=shell)
+    thickness = PLY_MM * len(CROSS_PLY) * 1e-3
+    force = engineering_constants(engine_laminate()).Ex * thickness * WIDTH * 1e-3 * stretch_mm / LENGTH
+    reactions = {s["id"]: s for s in solved.answer["supports"]}
+    assert abs(reactions["S2"]["force_N"][0]) == pytest.approx(force, rel=0.02)
+
+
+def test_the_deck_the_files_and_the_reading_carry_a_support_that_moves_and_the_check_refuses_a_move_it_does_not_hold(strip):
+    from anisotropy_fea.part_files import abaqus_file, ansys_file
+    from anisotropy_fea.part_setup import PartSetupRefused
+
+    path, mapped = strip
+    made = moved(mapped, [0.0, 0.0, -2.0], ["z"])
+    stated = read_setup(mapped, made)
+    model = part_solve.build_model(path, mapped, stated, 10.0)
+    applied = applied_forces(model, stated)
+    assert "SUPPORT2, 3, 3, -2" in part_solve.write_deck(model, stated, applied).splitlines()
+    assert "SUPPORT2, 3, 3, -2." in abaqus_file(model, stated, applied).splitlines()
+    assert "D,N_SUPPORT2,UZ,-2." in ansys_file(model, stated, applied).splitlines()
+    assert not check_part_setup(mapped, made)["problems"]  # a moving support is a load enough
+    reading = read_part_model(mapped, made)
+    assert "S2 held in z only and moved by (0, 0, -2) mm on" in reading["says"]
+    wrong = moved(mapped, [1.0, 0.0, -2.0], ["z"])
+    with pytest.raises(PartSetupRefused, match="moves its edges along x, which it does not hold"):
+        check_part_setup(mapped, wrong)
+
+
+# ------------------------------------------------------------------------------------------------------------- an edge moment (am. 3)
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_a_cantilever_bent_by_a_moment_on_its_tip_edge_bends_into_a_circle_and_its_root_takes_the_moment_back(strip, shell):
+    from anisotropy_engine.response import abd_compliance
+
+    path, mapped = strip
+    moment_n_mm = 2000.0
+    bent = [{"id": "L1", "is": "edge moment", "on": [{"wall": "W1", "edge": tip(mapped)["id"]}], "moment_N_mm": [0.0, moment_n_mm, 0.0]}]
+    solved = part_solve.solve(path, mapped, setup(mapped, bent), element_size_mm=5.0, shell=shell)
+    _, _, d = abd_compliance(engine_laminate())
+    curvature = d[0, 0] * moment_n_mm * 1e-3 / (WIDTH * 1e-3)  # 1/m: the moment per width times d11
+    nodes = solved.model.mesh.nodes
+    for x in (LENGTH / 2, LENGTH):
+        at = int(np.argmin(np.linalg.norm(nodes - np.array([x, WIDTH / 2, 0.0]) * 1e-3, axis=1)))
+        assert abs(solved.displacements[at][2]) / (curvature * (x * 1e-3) ** 2 / 2) == pytest.approx(1.0, abs=0.01), x
+    root_support = solved.answer["supports"][0]
+    assert root_support["moment_N_mm"][1] == pytest.approx(-moment_n_mm, rel=1e-4)
+    assert np.abs(root_support["force_N"]).max() <= 1e-6 * moment_n_mm
+    assert all(check["passed"] for check in solved.answer["checks"] if check["name"] in ("equilibrium", "moment equilibrium"))
+    assert solved.answer["loads"][0]["moment_N_mm"] == pytest.approx([0.0, moment_n_mm, 0.0])
+
+
+def test_an_edge_moment_goes_on_the_rotations_of_the_deck_and_both_files_and_the_reading_sums_it_as_a_couple(strip):
+    from anisotropy_fea.part_files import abaqus_file, ansys_file
+
+    path, mapped = strip
+    bent = [{"id": "L1", "is": "edge moment", "on": [{"wall": "W1", "edge": tip(mapped)["id"]}], "moment_N_mm": [0.0, 600.0, 0.0]}]
+    made = setup(mapped, bent)
+    stated = read_setup(mapped, made)
+    model = part_solve.build_model(path, mapped, stated, 10.0)
+    applied = applied_forces(model, stated)
+    assert applied.couples.sum(axis=0) * 1e3 == pytest.approx([0.0, 600.0, 0.0]) and not applied.nodal.any()
+    deck = part_solve.write_deck(model, stated, applied).splitlines()
+    assert any(line.split(", ")[1:2] == ["5"] for line in deck[deck.index("*CLOAD") + 1:] if line[:1].isdigit())
+    assert any(",MY," in line for line in ansys_file(model, stated, applied).splitlines())
+    abaqus = abaqus_file(model, stated, applied).splitlines()
+    assert any(line.split(", ")[1:2] == ["5"] for line in abaqus[abaqus.index("*Cload") + 1:] if line[:1].isdigit())
+    loads = read_part_model(mapped, made)["supports_and_loads"]
+    assert loads["total_force_N"] == [0.0, 0.0, 0.0] and loads["total_moment_Nmm"] == pytest.approx([0.0, 600.0, 0.0])
+    assert not check_part_setup(mapped, made)["problems"]
