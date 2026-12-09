@@ -250,7 +250,8 @@ export function PartChat() {
       if (e.id !== id || e.role !== "request") return e;
       const flows = { ...e.flows };
       for (const stage of now.stages) if (stage.plan && !flows[stage.n] && stage.plan.state === "proposed") flows[stage.n] = newKindFlow(stage.plan);
-      return { ...e, request: now, flows, problem };
+      // a request read again without the part (after a 409) comes back with its numbers not counted: the count before stands
+      return { ...e, request: now.notPlaced === null ? { ...now, notPlaced: e.request.notPlaced } : now, flows, problem };
     }));
     try {
       for (let steps = 0; movesOn(request) && steps < 24; steps += 1) {

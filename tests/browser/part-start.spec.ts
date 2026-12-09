@@ -89,3 +89,26 @@ test("a part the drawing refuses says why under the plan and opens nothing", asy
   await expect(page.getByTestId("workspace-part-start-problem")).toHaveText("The hole reaches outside the panel.");
   await expect(page).toHaveURL(/\/workspace\/?$/);
 });
+
+test("where requests are worked as stages the statement goes whole to the part's request, and a number no step uses is said under the stages (ADR-0206 amendment 3)", async ({ page }) => {
+  // the request as the API answers one (tests/fixtures/orchestrator/part-request.json), with one number of the statement left over
+  const contract = JSON.parse(readFileSync("tests/fixtures/orchestrator/part-request.json", "utf8"));
+  const sent = await api(page, () => PROPOSED);
+  const requested: Record<string, unknown>[] = [];
+  await page.route(/\/v1\/(workspace\/assistant|part-requests.*)$/, (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in", stages: true });
+    if (path === "/v1/part-requests") { requested.push(request.postDataJSON()); return json({ ...contract.staged, ask: STATEMENT, not_placed: ["0.125 mm"] }); }
+    return json({ ...contract.planned, ask: STATEMENT, not_placed: ["0.125 mm"] });
+  });
+  await startWith(page, STATEMENT);
+  await page.getByTestId("workspace-part-start-draw").click();
+  const card = page.getByTestId("stage-card");
+  await expect(card).toHaveAttribute("data-state", "waiting", { timeout: 15_000 });
+  expect(requested.map((r) => r.ask)).toEqual([STATEMENT]);
+  expect(requested[0].part_map).toEqual(PANEL.read.map);
+  expect(sent.plans).toEqual([]); // listed as stages, not planned beside them
+  await expect(card.getByTestId("stage-not-placed")).toHaveText("Written in your message and used by no step: 0.125 mm. Say what it is for, and it is planned.");
+});
