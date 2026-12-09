@@ -580,6 +580,8 @@ def run_answer(summary: dict[str, Any]) -> dict[str, Any] | None:
         answer["followed"] = True
     if hole_not_known(summary):  # the hole's rows did not settle the answer, or a quick solve past the peak its rows are measured for
         answer["not_known"] = True
+    if bend_not_known(summary):  # a bending coupon's mesh did not settle the answer (ADR-0030 amendment 16)
+        answer["not_known"] = True
     return answer
 
 
@@ -627,6 +629,41 @@ def hole_not_known(summary: dict[str, Any]) -> bool:
             falling = False
         return not (fails and falling)
     return not fails and bool((summary.get("hole_peak") or {}).get("beyond"))
+
+
+def bend_summary(study: dict[str, Any], units: str) -> dict[str, Any] | None:
+    """The study of a bending coupon's mesh (`bend_study.settle`, ADR-0030 amendment 16) as the fields carry it, in the result's units: what
+    it settled (`on`: the answer's factor, or with no criterion the largest sigma_1 on the nose's line; `bend`: the deflection under the
+    nose, or under a set travel the force the noses carry), whether both settled, the larger estimated error left (a fraction, or None
+    where a series neither moved one way with shrinking steps nor closed by turns), the mesh the answer is on and the one the study began on (the second
+    solver's), each with its element size, columns, rows per span, partition lines and elements, how many meshes were solved, whether the
+    last series is the finest the element limit allows, and the series the estimates are made on. None where the study did not apply."""
+    if not study.get("applies"):
+        return None
+    length = lambda v: float(f"{float(from_si(v, 'length', units)):.9g}")  # noqa: E731  (a size or line as the form would type it)
+    partitions = [length(v) for v in study.get("partitions", [])]
+
+    def mesh(m: dict[str, Any]) -> dict[str, Any]:
+        return {"size": length(m["size"]), "nx": int(m["nx"]), "y_seeds": [int(n) for n in m["y_seeds"]], "partitions": partitions,
+                "elements": int(m["elements"])}
+
+    return {"on": study["on"], "bend": study["bend"], "settled": bool(study["settled"]), "left": study.get("left"), "mark": study["mark"],
+            "mesh": mesh(study["mesh"]), "first": mesh(study["first"]), "meshes": len(study["solves"]), "at_the_limit": bool(study["at_the_limit"]),
+            "most": study["most"], "series": [{"size": length(e["size"]), "elements": int(e["elements"]), "factor": float(e["factor"]),
+                                               "bend_value": float(e["bend_value"])} for e in study["series"]]}
+
+
+def bend_not_known(summary: dict[str, Any]) -> bool:
+    """Whether a bending coupon's answer is not known from its mesh (ADR-0030 amendment 16): its run's study of the mesh did not settle,
+    except where a ply fails at the applied loading and every step of the series lowered the factor, since a finer mesh fails it all the
+    same. False without such a study."""
+    study = summary.get("bend_study")
+    if study is None or study["settled"]:
+        return False
+    fails = bool((summary.get("verdict") or {}).get("fails"))
+    factors = [entry["factor"] for entry in study["series"]]
+    falling = len(factors) > 1 and all(b < a for a, b in zip(factors, factors[1:]))
+    return not (fails and falling)
 
 
 def hole_edge_stress(solution: Solution, edges: EdgeStates) -> dict[str, Any] | None:

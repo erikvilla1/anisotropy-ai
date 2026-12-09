@@ -1,0 +1,138 @@
+{
+ "settled": {
+  "on": "factor",
+  "bend": "force",
+  "settled": true,
+  "left": 0.004198527442554364,
+  "mark": 0.005,
+  "mesh": {
+   "size": 0.395061728,
+   "nx": 33,
+   "y_seeds": [
+    15,
+    61,
+    61,
+    15
+   ],
+   "partitions": [
+    6.0,
+    30.0,
+    54.0
+   ],
+   "elements": 5016
+  },
+  "first": {
+   "size": 2.0,
+   "nx": 6,
+   "y_seeds": [
+    3,
+    12,
+    12,
+    3
+   ],
+   "partitions": [
+    6.0,
+    30.0,
+    54.0
+   ],
+   "elements": 180
+  },
+  "meshes": 5,
+  "at_the_limit": false,
+  "most": 40000,
+  "series": [
+   {
+    "size": 2.0,
+    "elements": 180,
+    "factor": 2.169208568776999,
+    "bend_value": 95.0707732791636
+   },
+   {
+    "size": 1.33333333,
+    "elements": 460,
+    "factor": 2.158548816544725,
+    "bend_value": 94.66546336619528
+   },
+   {
+    "size": 0.888888889,
+    "elements": 1020,
+    "factor": 2.150040587869779,
+    "bend_value": 94.4759048932257
+   },
+   {
+    "size": 0.592592593,
+    "elements": 2244,
+    "factor": 2.1530518100470584,
+    "bend_value": 94.37889627479768
+   },
+   {
+    "size": 0.395061728,
+    "elements": 5016,
+    "factor": 2.151627363507868,
+    "bend_value": 94.33027499976258
+   }
+  ]
+ },
+ "unsettled": {
+  "on": "factor",
+  "bend": "force",
+  "settled": false,
+  "left": null,
+  "mark": 0.005,
+  "mesh": {
+   "size": 0.839454355,
+   "nx": 15,
+   "y_seeds": [
+    7,
+    29,
+    29,
+    7
+   ],
+   "partitions": [
+    6.0,
+    30.0,
+    54.0
+   ],
+   "elements": 1080
+  },
+  "first": {
+   "size": 2.0,
+   "nx": 6,
+   "y_seeds": [
+    3,
+    12,
+    12,
+    3
+   ],
+   "partitions": [
+    6.0,
+    30.0,
+    54.0
+   ],
+   "elements": 180
+  },
+  "meshes": 6,
+  "at_the_limit": true,
+  "most": 1100,
+  "series": [
+   {
+    "size": 1.8887723,
+    "elements": 224,
+    "factor": 2.1444118706106425,
+    "bend_value": 94.94659714643151
+   },
+   {
+    "size": 1.25918153,
+    "elements": 480,
+    "factor": 2.1582479651867956,
+    "bend_value": 94.6466164821644
+   },
+   {
+    "size": 0.839454355,
+    "elements": 1080,
+    "factor": 2.149949505250323,
+    "bend_value": 94.46335323661879
+   }
+  ]
+ }
+}

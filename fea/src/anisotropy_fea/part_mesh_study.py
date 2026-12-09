@@ -52,6 +52,8 @@ SLOW_ORDER = 1.0  # a series closing at an order below this, half the elements' 
 # point's does: a stress growing as the element size to a power under one (a point force's, a held edge's end), not the mesh's error
 RATIO_NAME = "lowest strength ratio"
 DISPLACEMENT_NAME = "largest displacement"
+# the quantity each followed number is in `hole_study.FORMAL_ORDERS`, the one table of the orders a study settles at (ADR-0030 amendment 16)
+QUANTITY = {"lowest_strength_ratio": "part lowest strength ratio", "largest_displacement_mm": "part largest displacement"}
 
 
 def study(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: float | None = None, workdir: Path | str | None = None,
@@ -111,7 +113,7 @@ def followed(meshes: list[dict], key: str, name: str) -> dict | None:
     values = [entry[key] for entry in meshes]
     if any(value is None for value in values):
         return None
-    found = hole_study.estimate(values, [entry["element_size_mm"] for entry in meshes]) if len(values) >= 3 else None
+    found = hole_study.estimate(values, [entry["element_size_mm"] for entry in meshes], quantity=QUANTITY[key]) if len(values) >= 3 else None
     steps = [abs(b - a) for a, b in zip(values, values[1:])]
     growing = len(steps) >= 2 and steps[-1] > steps[-2] > hole_study.STILL * (abs(values[-1]) or 1.0)
     slow = found is not None and found.get("order") is not None and found["order"] < SLOW_ORDER

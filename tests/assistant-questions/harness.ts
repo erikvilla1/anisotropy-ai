@@ -59,7 +59,7 @@ export const KINDS = ["value", "which", "yes-no", "what-is", "why", "change", "c
  * program's words, units, or a bare word or two. */
 export const STYLES = ["plain", "typo", "fragment", "loose", "jargon", "units", "terse"] as const;
 /** What is on the page when it is asked. */
-export const PAGES = ["blank", "setup", "ready", "results", "hole-settled", "hole-unsettled", "imported", "past", "plate", "plate-results", "plate-linear", "plate-followed", "start", "wing", "wing-caps",
+export const PAGES = ["blank", "setup", "ready", "results", "hole-settled", "hole-unsettled", "bend-settled", "bend-unsettled", "imported", "past", "plate", "plate-results", "plate-linear", "plate-followed", "start", "wing", "wing-caps",
   "repair", "repair-solved", "repair-external", "repair-bond", "repair-plies", "cad-new", "cad", "cad-sized", "cad-plate", "cad-tabs", "cad-open-hole", "cad-wing",
   "cad-repair", "cad-repair-external", "workspace", "part", "hole-results", "joint"] as const;
 /** Every way a message is answered: the coupon chat's routes (`lib/chat-route.ts`), then those of the FEA assistant of a blank project
@@ -364,6 +364,17 @@ const holed = (study: unknown) => ({ ...RESULTS, fields: { ...RESULTS.fields, su
 const HOLE_SETTLED = holed(STUDIES.settled);
 const HOLE_UNSETTLED = holed(STUDIES.unsettled);
 const HOLE_FORM = { test: OPEN_HOLE_TEST, length: "300", width: "36", tab_length: "50", hole_diameter: "6" };
+/** A bending coupon's results (ADR-0030 amendment 16), as the page reads them: the public IM7/8552 three-point bending coupon's results
+ * (tests/fixtures/studio-bending) with a study of its mesh in their summary, from tests/fixtures/studio-bending/bend-studies.json, both
+ * run by the product's path on that coupon. Page "bend-settled": the study that settled on its fifth mesh; page "bend-unsettled": the
+ * same coupon held to 1,100 elements, which did not settle. Everything the page says of the study is read from the study alone. */
+const bendingFixture = (name: string) => JSON.parse(readFileSync(`tests/fixtures/studio-bending/${name}`, "utf8"));
+const BEND_STUDIES = bendingFixture("bend-studies.json");
+const bent = (study: unknown) => ({ fields: { ...bendingFixture("fields.json"), summary: { ...bendingFixture("fields.json").summary, bend_study: study } } as Fields,
+  facts: !!bendingFixture("explanation.json").facts, explanation: bendingFixture("explanation.json") });
+const BEND_SETTLED = bent(BEND_STUDIES.settled);
+const BEND_UNSETTLED = bent(BEND_STUDIES.unsettled);
+const BEND_FORM = { test: "three-point bending", length: "60", width: "13", span: "48" };
 /** A plate's results (page "plate-results"): a strip clamped at its bottom end and pulled along its top, answered over its whole model, its first
  * failure where the clamped end meets a free side (ADR-0108 amendment 6). */
 const clamped = (name: string) => JSON.parse(readFileSync(`tests/fixtures/studio-plate-clamped/${name}`, "utf8"));
@@ -391,12 +402,14 @@ export type Scene = { form: StudioForm; fields: Fields | null; facts: Record<str
 
 export function scene(question: Question, modelReads: boolean): Scene {
   const example = exampleForm("2026-11-19");
-  const results = question.page === "results" || question.page === "past" ? RESULTS : question.page === "hole-settled" ? HOLE_SETTLED : question.page === "hole-unsettled" ? HOLE_UNSETTLED : question.page === "imported" ? IMPORTED
+  const results = question.page === "results" || question.page === "past" ? RESULTS : question.page === "hole-settled" ? HOLE_SETTLED : question.page === "hole-unsettled" ? HOLE_UNSETTLED
+    : question.page === "bend-settled" ? BEND_SETTLED : question.page === "bend-unsettled" ? BEND_UNSETTLED : question.page === "imported" ? IMPORTED
     : question.page === "plate-results" ? PLATE_RESULTS : question.page === "plate-linear" ? PLATE_LINEAR : question.page === "plate-followed" ? PLATE_FOLLOWED
     : question.page === "hole-results" ? HOLE_RESULTS : null;
   const solved = question.page === "plate-linear" || question.page === "plate-followed"; // the clamped plate, as its run's values reopen it
   const form = question.page === "blank" ? blankForm() : question.page === "plate" ? { ...example, test: PLATE_TEST, hole_diameter: "6" } // a plate with a hole, so the hole can be held
     : question.page === "plate-results" ? { ...example, test: PLATE_TEST } : question.page === "hole-settled" || question.page === "hole-unsettled" ? { ...example, ...HOLE_FORM }
+    : question.page === "bend-settled" || question.page === "bend-unsettled" ? { ...example, ...BEND_FORM }
     : question.page === "hole-results" ? { ...example, test: "open-hole tension", length: "150", width: "36", hole_diameter: "6" }
     : solved ? { ...example, test: PLATE_TEST, length: "200", width: "200", ...followedRow(question.page === "plate-followed") } : example;
   const fields = results?.fields ?? null;

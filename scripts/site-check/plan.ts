@@ -26,6 +26,8 @@ export const NOT_OFFERED: Partial<Record<Page, string>> = {
   "plate-results": "a plate is set up and run on a founder's sign-in only, and the check signs in as a customer",
   "hole-settled": "the check runs the example coupon only; an open-hole coupon's run, with the solves that settle the mesh round its hole, would be a second job each run",
   "hole-unsettled": "a study that does not settle within the element limit cannot be set up on purpose from the page",
+  "bend-settled": "the check runs the example coupon only; a bending coupon's run, with the solves that settle its mesh, would be a second job each run",
+  "bend-unsettled": "a study that does not settle within the element limit cannot be set up on purpose from the page",
   imported: "a model is imported on a founder's sign-in only, and the check signs in as a customer",
   "plate-linear": "a plate is set up on a founder's sign-in only, and the check signs in as a customer",
   "plate-followed": "a plate is set up on a founder's sign-in only, and the check signs in as a customer",

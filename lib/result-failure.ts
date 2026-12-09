@@ -3,7 +3,7 @@
  * `failure` (ADR-0100 amendment 1); either way the answer is the package's own first-ply failure (ADR-0085), picked and put in words. No
  * model writes a word of it and the page computes nothing (ADR-0051). */
 import { criterionNamed } from "./result-working";
-import { answerOf, CRITERION_NAMES, holePeakWords, holeStudyWords, modeWords, percentOf, type Answer, type AnswerRow } from "./studio-answer";
+import { answerOf, bendStudyWords, CRITERION_NAMES, holePeakWords, holeStudyWords, modeWords, percentOf, type Answer, type AnswerRow } from "./studio-answer";
 import type { Fields } from "./studio-api";
 
 const FAILS = "(?:fail(?:s|ed|ing|ure|ures)?|break(?:s|ing)?|broke|breakage|give(?:s)? (?:out|way)|go(?:es)? first)";
@@ -161,7 +161,8 @@ export type FailureLines = {
   confirmed: string | null;
   /** What it rests on, as short labels: the criterion, the mode, the element, where it is read, the plies tied. */
   facts: string[];
-  /** Why whether it holds is not known from this mesh (`holeStudyWords` or `holePeakWords`, ADR-0030 amendments 12 and 13); null otherwise. */
+  /** Why whether it holds is not known from this mesh (`holeStudyWords`, `bendStudyWords` or `holePeakWords`, ADR-0030 amendments 12, 13 and
+   * 16); null otherwise. */
   notKnown: string | null;
 };
 
@@ -173,7 +174,7 @@ export function failureLines(found: FailureAnswer, print: (value: number) => str
   const facts = [row.name, modeWords(row.mode).replace(/^the /, ""), `element ${row.label.split(".").pop()}`, answer.basisWords.replace(/^the /, "")];
   if (row.tied.length) facts.push(`tied with ${row.tied.length > 1 ? "plies" : "ply"} ${row.tied.join(", ")}`);
   const now = appliedLoading(answer, print);
-  const unknown = answer.notKnown; // the answer beside the hole is not known from its mesh (ADR-0030 amendments 12 and 13)
+  const unknown = answer.notKnown; // the answer is not known from its mesh (ADR-0030 amendments 12, 13 and 16)
   const state = row.fails ? `${plyWords(row)} has already failed: it fails first` : `no ply has failed. ${plyWords(row).replace(/^p/, "P")} fails first`;
   if (answer.followed) {
     // nonlinear geometry (ADR-0142): the answer does not scale, so the load at failure is the share the solve itself passed, or none
@@ -188,6 +189,7 @@ export function failureLines(found: FailureAnswer, print: (value: number) => str
     loading: `At ${print(row.factor)} × ${times}${at ? ` (${at})` : ""}. The ${answer.noun} ${unknown ? `reads as ${row.fails ? "failing" : "holding"}, but whether it holds is not known from this mesh` : row.fails ? "fails" : "holds"}.`,
     applied: now ? `Applied: ${now}.` : null,
     confirmed: now && at ? `At the applied ${now} ${state} at ${print(row.factor)} × that: ${at}.` : null,
-    facts, notKnown: !unknown ? null : answer.holeStudy ? holeStudyWords(answer.holeStudy, true, print) : answer.holePeak ? holePeakWords(answer.holePeak, print) : null,
+    facts, notKnown: !unknown ? null : answer.holeStudy ? holeStudyWords(answer.holeStudy, true, print)
+      : answer.bendStudy ? bendStudyWords(answer.bendStudy, true, print) : answer.holePeak ? holePeakWords(answer.holePeak, print) : null,
   };
 }
