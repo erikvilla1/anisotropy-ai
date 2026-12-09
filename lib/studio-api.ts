@@ -1624,7 +1624,14 @@ export type PartFirstPlyFailure = { ratio: number; wall: string; ply: number; an
   supports_moved: { id: string; moves_mm: number[] }[]; value_known: boolean; why?: string; says: string };
 /** A point read in a part solved (ADR-0169 amendment 2): where on its wall's mesh it was read, how far the point stated lies from there,
  * and its displacement. */
-export type PartResultProbe = { id: string; name: string | null; wall: string; at_mm: number[]; off_mm: number; displacement_mm: number[] };
+/** The plies' stresses at one height asked through a point read (ADR-0198 amendment 4): the ply that holds it, both on an interface, in
+ * the fibre axes and the wall's 0 and 90 degree directions; the transverse shear where the solve gives it. */
+export type PartProbeHeight = {
+  asked: string; height_mm: number; on_interface: boolean; transverse_shear_MPa?: number[];
+  plies: { ply: number; angle_degrees: number; stress_MPa: number[]; stress_wall_MPa: number[] }[];
+};
+export type PartResultProbe = { id: string; name: string | null; wall: string; at_mm: number[]; off_mm: number; displacement_mm: number[];
+  at_heights?: PartProbeHeight[] };
 /** A part solved (`anisotropy.part-result.v1`, ADR-0169): the mesh, the largest displacement and where, each point read, each wall's lowest
  * strength ratio with its ply, angle and mode, each support's force and moment, each load as applied, and the checks that it balances. */
 export type PartResult = {

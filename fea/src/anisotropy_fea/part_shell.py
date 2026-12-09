@@ -672,7 +672,9 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
         "probes": [{"id": probe.id, "name": probe.name, "wall": probe.wall, **_where(probes[probe.id]),
                     "displacement_mm": _mm_point(bilinear(probes[probe.id].xi, probes[probe.id].eta)
                                                  @ u[shell.elements[probes[probe.id].element]]),
-                    **probe_reading(model, setup, points, probes[probe.id])}
+                    **probe_reading(model, setup, points, probes[probe.id], probe.heights,
+                                    solution.shear_force[probes[probe.id].element],
+                                    ours.plies[int(model.region_of[probes[probe.id].element])])}
                    for probe in setup.probes],
         **({"paths": [path_reading(model, setup, points, path, placed, lambda at: bilinear(at.xi, at.eta) @ u[shell.elements[at.element]])
                       for path, placed in zip(setup.paths, path_places(model, setup).values(), strict=True)]} if setup.paths else {}),

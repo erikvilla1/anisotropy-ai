@@ -969,6 +969,10 @@ A cantilever strip under a force on its tip reads $`M_x = F(L - x)/b`$ at the pr
 
 <!-- code: probe_reading -->
 
+A probe may name heights through the thickness (ADR-0198 amendment 4), each a share of the thickness $`s \in [-\tfrac12, \tfrac12]`$ or a length, out of side A from the middle. Inside ply $`k`$, between its faces at $`z_b`$ and $`z_t`$, the in-plane stress of a shell is linear in $`z`$, so it is read as $`\boldsymbol{\sigma}(z) = (1-t)\,\boldsymbol{\sigma}_b + t\,\boldsymbol{\sigma}_t`$ with $`t = (z - z_b)/(z_t - z_b)`$, in the fibre axes and, turned by $`T(-\theta)`$, in the wall's 0 and 90 degree directions; on an interface both plies are given, the in-plane stress jumping between them. On our shell the transverse shear there follows from the element's shear forces $`Q_x, Q_y`$ at its middle by the plies' equilibrium in cylindrical bending (Section 8.6, `shear_through_thickness`): $`\boldsymbol{\tau}(z) = -\left[\int_{-h/2}^{z} \bar{\mathbf{Q}}(\zeta)\,(\mathbf{b} + \zeta\,\mathbf{d})\,d\zeta\right] \mathbf{Q}`$, zero on both free faces and the same on both sides of an interface. A cantilever strip of eight cross plies reads, at seventeen heights two to a ply, a shear whose integral through the thickness is the tip force over the width within 2 %, and at its middle the value of the integral over the lower half worked by hand. The heights are computed by `_at_height`.
+
+<!-- code: _at_height -->
+
 A path (ADR-0198 amendment 1) is a straight line on a wall read the same way at $`n`$ points evenly spaced along it, $`\mathbf{x}_k = \mathbf{a} + \tfrac{k}{n-1}(\mathbf{b} - \mathbf{a})`$, each placed as a probe is. A point no element of the wall comes within a probe's reach of, in a hole or past an edge, is read as off the wall. Along a cantilever under a tip force its moment per width falls as $`F(L - x)/b`$ and its deflection follows $`F x^2 (3L - x)/6EI`$ (`test_part_paths.py`). The points and what they read are computed by `path_places` and `path_reading`.
 
 <!-- code: path_places, path_reading -->

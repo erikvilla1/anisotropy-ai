@@ -423,10 +423,10 @@ def test_a_force_at_a_point_and_a_point_read_are_each_the_sentences_and_the_solv
     assert force["line"] == "A force of 50 N up (+z) at the point x = 200 mm, y = 80 mm, z = 0 of W1"
     assert force["change"] == {"action": "point force", "wall": "W1", "at_mm": [200.0, 80.0, 0.0], "force_N": [0.0, 0.0, 50.0],
                                "effect": {"made": ["L1"], "emptied": [], "changed": []}}
-    assert probe["line"] == "Read how far the point x = 200 mm, y = 0, z = 0 of W1 moves"
+    assert probe["line"] == "Read the point x = 200 mm, y = 0, z = 0 of W1: how far it moves and every ply's stress through the thickness there"
     assert probe["change"] == {"action": "probe", "wall": "W1", "at_mm": [200.0, 0.0, 0.0],
                                "effect": {"made": ["P1"], "emptied": [], "changed": []}}
-    assert out.steps[-1]["line"].startswith("Solve the part: the largest displacement, how far each point read moves, each wall's lowest")
+    assert out.steps[-1]["line"].startswith("Solve the part: the largest displacement, how far each point read moves and its plies' stresses, each")
     setup, _ = pp.change_part_setup(empty(), pp.changes_of(out.steps))
     assert setup["loads"] == [{"id": "L1", "is": "point force", "wall": "W1", "at_mm": [200.0, 80.0, 0.0], "force_N": [0.0, 0.0, 50.0]}]
     assert setup["probes"] == [{"id": "P1", "wall": "W1", "at_mm": [200.0, 0.0, 0.0]}]
@@ -435,13 +435,51 @@ def test_a_force_at_a_point_and_a_point_read_are_each_the_sentences_and_the_solv
     assert view["probes"] == [{"id": "P1", "wall": "W1", "at_mm": [200.0, 0.0, 0.0]}]
 
 
+def test_a_point_read_takes_the_heights_the_sentence_asks_the_stresses_at_by_fixed_patterns():
+    """ADR-0198 amendment 4: a probe's heights are copied from the sentence and read by fixed patterns, the part's z turned to the wall's
+    side A by its normal; a second step at the same point adds its heights to the point already read."""
+    ask = ("clamp the end at x = 0, then give the normal stress at the point (100, 40, 0) mm on the top surface (z = +h/2), at z = +h/4, "
+           "at z = -0.25 mm and on the mid-plane, and solve")
+    raw = plan(step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+               step("probe", "the normal stress at the point (100, 40, 0) mm", walls=["W1"], at=["100 mm", "40 mm", "0"],
+                    quantities=[{"what": "height", "text": "the top surface (z = +h/2)"}, {"what": "height", "text": "z = +h/4"}]),
+               step("probe", "at z = -0.25 mm and on the mid-plane", walls=["W1"], at=["100 mm", "40 mm", "0"],
+                    quantities=[{"what": "height", "text": "z = -0.25 mm"}, {"what": "height", "text": "mid-plane"}]),
+               step("solve", "solve"))
+    out = checked(raw, ask)
+    assert out.ok, out.reasons
+    normal_z = offer("skin-panel-surface").walls["W1"].normal[2]
+    up = 1 if normal_z > 0 else -1
+    first = out.steps[1]
+    assert first["change"]["heights"] == [{"of_thickness": 0.5 * up}, {"of_thickness": 0.25 * up}]
+    assert first["line"].endswith("and the stresses at the top surface (z = +h/2) (side A's face) and z = +h/4 (0.25 of the thickness "
+                                  "toward side A)") if up > 0 else "side B" in first["line"]
+    setup, _ = pp.change_part_setup(empty(), pp.changes_of(out.steps))
+    assert setup["probes"] == [{"id": "P1", "wall": "W1", "at_mm": [100.0, 40.0, 0.0],
+                                "heights": [{"of_thickness": 0.5 * up}, {"of_thickness": 0.25 * up}, {"mm": -0.25 * up},
+                                            {"of_thickness": 0.0}]}]
+
+
+@pytest.mark.parametrize(("text", "reason"), [
+    ("z = +3h/4", "z = +3h/4 lies outside the laminate"),
+    ("x = +h/4", "x = +h/4 is a height along x, and W1's thickness does not lie along x"),
+    ("somewhere inside", "somewhere inside is not a height the reader reads"),
+])
+def test_a_height_the_reader_cannot_place_is_refused_in_words(text, reason):
+    ask = f"read the stress at the point (100, 40, 0) mm at {text}"
+    raw = plan(step("probe", ask, walls=["W1"], at=["100 mm", "40 mm", "0"], quantities=[{"what": "height", "text": text}]))
+    out = checked(raw, ask)
+    assert not out.ok and any(reason in r for r in out.reasons), out.reasons
+
+
 def test_a_point_in_inches_is_converted_by_the_table_and_said_in_millimetres_beside():
     ask = "clamp the end at x = 0 and read how far the point x = 7.874 in, y = 1.5 in, z = 0 moves"
     out = checked(plan(step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
                        step("probe", "read how far the point x = 7.874 in, y = 1.5 in, z = 0 moves", walls=["W1"],
                             at=["7.874 in", "1.5 in", "0"])), ask)
     assert out.ok, out.reasons
-    assert out.steps[1]["line"] == "Read how far the point x = 7.874 in, y = 1.5 in, z = 0 (200, 38.1, 0 mm) of W1 moves"
+    assert out.steps[1]["line"] == ("Read the point x = 7.874 in, y = 1.5 in, z = 0 (200, 38.1, 0 mm) of W1: how far it moves and every ply's "
+                                    "stress through the thickness there")
     assert out.steps[1]["change"]["at_mm"] == pytest.approx([199.9996, 38.1, 0.0])
 
 

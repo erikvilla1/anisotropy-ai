@@ -132,6 +132,7 @@ from anisotropy_engine.rotation import stress_transformation
 from .calculix import TWIN_MEMORY_FIT, CalculixError, parse_dat, run_calculix
 from .part_map import SCHEMA as MAP_SCHEMA
 from .part_map import TOUCH_MM
+from .mesh import _shear_of, _shear_profile
 from .part_setup import FREEDOMS, HOLDS, TSAI_WU_NEEDS, Adhesive, PartSetupRefused, check_part_setup, held_freedoms
 from .part_mesh_quality import mesh_quality
 from .plate_step import HEADER, NOT_READ, PlateStepRefused, _plain, _refuse_numbers
@@ -338,6 +339,7 @@ class Probe:
     name: str | None
     wall: str
     at_m: np.ndarray
+    heights: tuple[tuple[str, float], ...] = ()  # ("mm", v) or ("of_thickness", share) out of side A from the middle (ADR-0198 am. 4)
 
 
 @dataclass(frozen=True)
@@ -962,7 +964,11 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
         wall = probe.get("wall")
         if not isinstance(wall, str) or wall not in walls:
             raise PartSolveRefused(f"Probe {ident} is on wall {wall}, which the part map does not have")
-        probes.append(Probe(ident, probe.get("name"), wall, _point_m(probe.get("at_mm"), f"Probe {ident}'s at_mm")))
+        heights = tuple((next(iter(h)), _number(next(iter(h.values())), f"Probe {ident}'s height")) for h in probe.get("heights") or []
+                        if isinstance(h, dict) and len(h) == 1 and next(iter(h)) in ("mm", "of_thickness"))
+        if len(heights) != len(probe.get("heights") or []):
+            raise PartSolveRefused(f"Probe {ident}'s heights are each {{\"mm\": a height}} or {{\"of_thickness\": a share of the thickness}}")
+        probes.append(Probe(ident, probe.get("name"), wall, _point_m(probe.get("at_mm"), f"Probe {ident}'s at_mm"), heights))
     if len({probe.id for probe in probes}) != len(probes):
         raise PartSolveRefused("Two probes have one id")
     paths = []
@@ -2663,7 +2669,7 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
                   for load_id, force in applied.by_load.items()],
         "probes": [{"id": probe.id, "name": probe.name, "wall": probe.wall, **_where(probed[probe.id]),
                     "displacement_mm": _mm_point(probed[probe.id].shape @ u[mesh.elements[probed[probe.id].element]]),
-                    **probe_reading(model, setup, read, probed[probe.id])}
+                    **probe_reading(model, setup, read, probed[probe.id], probe.heights)}
                    for probe in setup.probes],
         **({"paths": [path_reading(model, setup, read, path, placed, lambda at: at.shape @ u[mesh.elements[at.element]])
                       for path, placed in zip(setup.paths, path_places(model, setup).values(), strict=True)]} if setup.paths else {}),
@@ -2673,14 +2679,14 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
 
 
 PATH_POINTS = 21  # the points read along a path that states none (part_setup.PATH_POINTS)
-HOT_SPOTS = 5  # a wall's lowest strength ratios named, each a place of its own (ADR-0198 amendment 2)
+HOT_SPOTS = 5  # a wall's lowest strength ratios named, each a place of its own (ADR-0198 amendment 4)
 HOT_SPOT_APART = 3.0  # element sizes between two of them: nearer, they are one place
 RATIO_BANDS = (1.0, 1.5, 2.0, 3.0)  # the ratios a wall's area is measured below: 1 fails, the others are common design margins
 OF_LOWEST = (1.1, 1.5, 2.0)  # and the multiples of its lowest it is measured within: a small share is a local peak, a large one broad
 
 
 def wall_hot_spots(model: PartModel, setup: Setup, points: Points, walls_out: list[dict]) -> None:
-    """Each wall's places of low strength ratio and how much of it is highly stressed (ADR-0198 amendment 2), what an analyst reads off
+    """Each wall's places of low strength ratio and how much of it is highly stressed (ADR-0198 amendment 4), what an analyst reads off
     a contour plot: `hot_spots`, the wall's lowest ratio (as `walls_out` has it, a hole's edge included) and then the lowest of its
     elements' own lowest ratios (every ply face under its four points) that lie `HOT_SPOT_APART` element sizes or more from every
     place already named, up to `HOT_SPOTS`, each with its ply, angle, mode and place; and `ratio_area`, the wall's area and the share
@@ -2975,7 +2981,8 @@ PROBE_POINTS = ((-1, -1), (1, -1), (-1, 1), (1, 1))  # the corners of the square
 PROBE_READ_FROM = ("its element's four in-plane integration points, taken to the probe's place by the bilinear field through them")
 
 
-def probe_reading(model: PartModel, setup: Setup, points: Points, placed: Placed) -> dict:
+def probe_reading(model: PartModel, setup: Setup, points: Points, placed: Placed, asked: tuple[tuple[str, float], ...] = (),
+                  shear_force: np.ndarray | None = None, engine_plies: list | None = None) -> dict:
     """What a probe reads through the laminate at its place (ADR-0198, slice F8a of the FEA agent), as an Abaqus probe of a section
     point or an Ansys path through the layers does: every ply's stress in its fibre axes on both its faces, its strength ratio and mode
     there, the point's lowest, and the laminate's force and moment resultants. Each value is taken from the four in-plane points of the
@@ -2984,9 +2991,25 @@ def probe_reading(model: PartModel, setup: Setup, points: Points, placed: Placed
     that varies linearly across the element, its value anywhere. A strength ratio is the criterion's on the stress so found, never a
     blend of the points' ratios. The resultants are part_design's, from the faces: N = sum of t (sigma_b + sigma_t) / 2 and M = sum of
     t / 6 [sigma_b (2 z_b + z_t) + sigma_t (z_b + 2 z_t)], each face's stress turned from its ply's fibre axes into the wall's 0 and
-    90 degree directions, z the height along the normal out of side A; N in N/mm and M in N mm/mm."""
+    90 degree directions, z the height along the normal out of side A; N in N/mm and M in N mm/mm.
+
+    Each face also gives its stress in the wall's 0 and 90 degree directions (`stress_wall_MPa`, sigma_x, sigma_y, tau_xy), and, where the
+    solve gives the element's shear forces (our shell: `shear_force`, N/m in the wall's directions, with `engine_plies`, side B first),
+    the transverse shear stress there (`transverse_shear_MPa`, tau_xz, tau_yz) by the equilibrium of the plies through the thickness in
+    cylindrical bending (`mesh.shear_through_thickness`, the estimate Abaqus and Nastran print for a composite shell). With `asked`,
+    each asked height is read too (ADR-0198 amendment 4): inside a ply its in-plane stress linear between the ply's faces and its
+    transverse shear on the same equilibrium; on an interface both plies, the in-plane stress jumping and the shear the same."""
     rows = np.flatnonzero(points.element == placed.element)
     region = setup.regions[int(model.region_of[placed.element])]
+    shear = None
+    if shear_force is not None and engine_plies is not None:
+        profile = _shear_profile(engine_plies)
+
+        def shear(j: int, t: float, profile=profile) -> np.ndarray:  # engine ply j (side B first), t from its lower face (0) to upper (1)
+            if (j == 0 and t == 0.0) or (j == len(profile) - 1 and t == 1.0):
+                return np.zeros(2)  # the free faces carry none
+            return _shear_of(profile[j][2](t)) @ np.asarray(shear_force, dtype=float)
+    face_stack = []
     root3 = math.sqrt(3.0)
     weights = np.array([(1 + s * placed.xi * root3) * (1 + t * placed.eta * root3) / 4 for s, t in PROBE_POINTS])
     plies_out, lowest = [], None
@@ -3011,22 +3034,60 @@ def probe_reading(model: PartModel, setup: Setup, points: Points, placed: Placed
         N += t * (s_b + s_t) / 2
         M += t / 6 * (s_b * (2 * z_b + z_t) + s_t * (z_b + 2 * z_t))
         out = []
+        wall_faces = (s_b, s_t)
+        face_stack.append((k, ply, faces.copy(), wall_faces, float(z_b), float(z_t)))
         for face, side in ((1, "toward side A"), (0, "toward side B")):
             ratio = float(ratios[face])
             entry = {"face": side, "height_mm": round(float(heights[face]) / MM, 6) + 0.0,
                      "stress_MPa": [_round(v / MPA) for v in faces[face]],
+                     "stress_wall_MPa": [_round(v / MPA) for v in wall_faces[face]],
                      "strength_ratio": _round(ratio) if math.isfinite(ratio) else None,
                      "mode": modes[face] if math.isfinite(ratio) else None}
+            if shear is not None:
+                entry["transverse_shear_MPa"] = [_round(v / MPA) for v in shear(len(region.plies) - 1 - k, float(face))]
             out.append(entry)
             if math.isfinite(ratio) and (lowest is None or ratio < lowest[0]):
                 lowest = (ratio, k + 1, side)
         plies_out.append({"ply": k + 1, "angle_degrees": ply.angle_deg, "material": ply.material, "faces": out})
-    return {"plies": plies_out,
+    read = {"plies": plies_out,
             "lowest_strength_ratio": None if lowest is None else _round(lowest[0]),
             "lowest_at": None if lowest is None else {"ply": lowest[1], "face": lowest[2]},
             "resultants": {"N_N_per_mm": [round(float(v) * MM, 6) + 0.0 for v in N], "M_N_mm_per_mm": [round(float(v), 6) + 0.0 for v in M],
                            "axes": "the wall's 0 and 90 degree directions"},
             "read_from": PROBE_READ_FROM}
+    if shear is not None:
+        read["transverse_shear_from"] = TRANSVERSE_SHEAR_FROM
+    if asked:
+        read["at_heights"] = [_at_height(kind, value, face_stack, shear) for kind, value in asked]
+    return read
+
+
+TRANSVERSE_SHEAR_FROM = ("the element's shear forces at its middle, shared through the thickness by the plies' equilibrium in cylindrical "
+                         "bending, as Abaqus and Nastran estimate it for a composite shell")
+ON_INTERFACE = 1e-9  # m: a height this close to a ply's face is on it
+
+
+def _at_height(kind: str, value: float, stack: list, shear) -> dict:
+    """The plies' stresses at one asked height (`probe_reading`): the ply that holds it, both plies on an interface."""
+    bottom, top = stack[-1][4], stack[0][5]  # the stack is listed from side A: its last ply's lower face is side B's
+    z = value * MM if kind == "mm" else bottom + (value + 0.5) * (top - bottom)
+    z = min(max(z, bottom), top)
+    asked = f"{value:g} mm" if kind == "mm" else f"{value:g} of the thickness"
+    plies, sheared = [], None
+    for k, ply, faces, wall_faces, z_b, z_t in stack:
+        if z < z_b - ON_INTERFACE or z > z_t + ON_INTERFACE:
+            continue
+        t = 0.0 if z <= z_b + ON_INTERFACE else 1.0 if z >= z_t - ON_INTERFACE else (z - z_b) / (z_t - z_b)
+        fibre = (1 - t) * faces[0] + t * faces[1]
+        wall = (1 - t) * wall_faces[0] + t * wall_faces[1]
+        plies.append({"ply": k + 1, "angle_degrees": ply.angle_deg, "stress_MPa": [_round(v / MPA) for v in fibre],
+                      "stress_wall_MPa": [_round(v / MPA) for v in wall]})
+        if shear is not None and sheared is None:
+            sheared = shear(len(stack) - 1 - k, t)
+    out = {"asked": asked, "height_mm": round(z / MM, 6) + 0.0, "on_interface": len(plies) > 1, "plies": plies}
+    if shear is not None:
+        out["transverse_shear_MPa"] = [_round(v / MPA) for v in sheared]
+    return out
 
 
 def _to_segments(points: np.ndarray, a: np.ndarray, b: np.ndarray) -> np.ndarray:

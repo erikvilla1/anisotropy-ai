@@ -329,6 +329,26 @@ test("a force at a point and the points read are listed with their walls and poi
   for (const line of [...both.more, one.heading ?? ""]) assert.deepEqual(bannedIn(line), [], line);
 });
 
+test("the stresses at a height through a point read are answered in the wall's directions, both plies on an interface (ADR-0198 am. 4)", () => {
+  const map = mapOf(PANEL);
+  const result: PartResult = { ...resultOf(PANEL), probes: [
+    { id: "P1", name: null, wall: "W1", at_mm: [100, 40, 0], off_mm: 0, displacement_mm: [0, 0, 1.2],
+      at_heights: [
+        { asked: "0.5 of the thickness", height_mm: 0.7315, on_interface: false, transverse_shear_MPa: [0, 0],
+          plies: [{ ply: 1, angle_degrees: 0, stress_MPa: [512.3, 4.1, 0.2], stress_wall_MPa: [512.3, 4.1, 0.2] }] },
+        { asked: "0.25 of the thickness", height_mm: 0.36575, on_interface: true, transverse_shear_MPa: [1.234, 0.001],
+          plies: [{ ply: 2, angle_degrees: 90, stress_MPa: [3.9, 20.5, -0.1], stress_wall_MPa: [20.5, 3.9, 0.1] },
+            { ply: 3, angle_degrees: 0, stress_MPa: [256.1, 2.0, 0.1], stress_wall_MPa: [256.1, 2.0, 0.1] }] }] }] };
+  const read = partPlanAnswer("what is the normal stress sigma_x at the centre of the plate on the top surface?", result, map);
+  assert.equal(read.state, "done");
+  assert.equal(read.heading, "The stresses at the heights asked, in the wall's 0 and 90 degree directions:");
+  assert.deepEqual(read.more, [
+    "P1 at (100, 40, 0) mm, 0.5 of the thickness (0.7315 mm from the middle), ply 1 (0°): σx 512.3, σy 4.1, τxy 0.2 MPa; τxz 0, τyz 0 MPa.",
+    "P1 at (100, 40, 0) mm, 0.25 of the thickness (0.3658 mm from the middle), between plies 2 (90°) / 3 (0°): σx 20.5 / 256.1, σy 3.9 / 2, τxy 0.1 / 0.1 MPa; τxz 1.234, τyz 0.001 MPa."]);
+  const largest = partPlanAnswer("what is the largest stress?", result, map);
+  assert.notEqual(largest.heading, read.heading, "the largest stress is still the part's, not a point's");
+});
+
 test("a vector is shown to the place of its largest component's fourth figure, so a solver's residue reads 0", () => {
   assert.equal(vectorShown([1.499, 1.271e-6, -422.7]), "1.5, 0.0, −422.7");
   assert.equal(vectorShown([-422700, 1914, -1499]), "−422,700, 1,900, −1,500");

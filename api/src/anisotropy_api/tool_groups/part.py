@@ -92,12 +92,19 @@ STEPS: tuple[Tool, ...] = (
                 'edges, every load on those walls and their edges).'),
          takes={'edges': 'the edge groups, by id, or null', 'walls': 'the walls, by id, or null'}),
     Tool(group=GROUP, name='probe', kind='changes', fits=PART, doors=PART_PLANNER, carries='probe',
-         words=('Read how far one point of a wall moves when the part is solved: its displacement along x, y and z, given beside the '
-                'largest displacement. One step for each point the sentence asks about.'),
-         takes={'walls': 'the one wall the point is on, by id', 'at': AT_WORDS}),
+         words=('Read one point of a wall when the part is solved: how far it moves along x, y and z, and every ply\'s stress through '
+                'the thickness there (along and across its fibres and in shear, in the wall\'s 0 and 90 degree directions, and the '
+                'transverse shear), and the stresses at each height through the thickness the sentence asks about (a face, the mid-plane, '
+                'a share of the thickness h, or a length). One step for each point the sentence asks about; each value asked of it is '
+                'an answer after the solve.'),
+         takes={'walls': 'the one wall the point is on, by id', 'at': AT_WORDS,
+                'quantities': 'each height through the thickness the sentence asks the stresses at, as {"what": "height", "text": copied '
+                              'exactly as written, such as "z = +h/4", "the top surface (z = +h/2)", "the mid-plane (z = 0)" or '
+                              '"z = 0.5 mm"}; [] when it asks none'}),
     Tool(group=GROUP, name='solve', kind='starts_run', fits=PART, doors=PART_PLANNER, carries='solve', service='static_check',
          words=('Solve the part as the changes before it leave it, the static check: the largest displacement, how far each point read '
-                "moves, each wall's lowest strength ratio and the supports' reactions. The software checks the setup first."),
+                "moves and its plies' stresses, each wall's lowest strength ratio and the supports' reactions. The software checks the "
+                "setup first."),
          takes={}),
     Tool(group=GROUP, name='design', kind='starts_run', fits=PART, doors=PART_PLANNER, carries='design', service='layup_design',
          words=("Design the layup of the walls' regions for the loads on the part (the layup design service): the lightest symmetric, "

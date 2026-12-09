@@ -105,8 +105,8 @@ LINES = {"check": "Check the setup before the solve",
          "check design": "Check the setup before the design",
          "check repair": "Check the setup before the repair",
          "solve": "Solve the part: the largest displacement, each wall's lowest strength ratio and the supports' reactions",
-         "solve probes": "Solve the part: the largest displacement, how far each point read moves, each wall's lowest strength ratio and "
-                         "the supports' reactions",
+         "solve probes": "Solve the part: the largest displacement, how far each point read moves and its plies' stresses, each wall's "
+                         "lowest strength ratio and the supports' reactions",
          # a plan that changes nothing before its solve says so: the setup the page holds is solved as it stands (ADR-0171 amendment 1)
          "solve as it stands": "Solve the part as it is set up, changing nothing: the largest displacement, each wall's lowest strength "
                                "ratio and the supports' reactions"}
@@ -133,7 +133,18 @@ REPAIR_QUANTITIES = ("damage", "at", "steps", "step_length", "plies_per_step", "
 MATERIAL_QUANTITIES = ("name", "E1", "E2", "G12", "nu12", "F1t", "F1c", "F2t", "F2c", "F6", "density")
 MATERIAL_NEEDS = ("E1", "E2", "G12", "nu12")
 MATERIAL_STRENGTHS = ("F1t", "F1c", "F2t", "F2c", "F6")
-QUANTITIES = (*REPAIR_QUANTITIES, *MATERIAL_QUANTITIES[:-1], "density", "total_thickness")
+QUANTITIES = (*REPAIR_QUANTITIES, *MATERIAL_QUANTITIES[:-1], "density", "total_thickness", "height")
+MOST_HEIGHTS = 20  # part_setup.MOST_HEIGHTS: the heights one probe reads the plies' stresses at (ADR-0198 amendment 4)
+# A height through a wall as an engineer writes it (ADR-0198 amendment 4), read by fixed patterns: the middle, a face by its side or by
+# up and down, a share of the thickness h along an axis ("z = +h/4", "-3h/8"), or a length along an axis ("z = 0.5 mm"); an axis is the
+# part's, and a wall's side A is found along it by the wall's normal.
+HEIGHT_MIDDLE = re.compile(r"^(?:(?:the\s+)?(?:mid[\s-]*(?:plane|surface|thickness|height)|middle(?:\s+(?:plane|surface))?|neutral\s+(?:plane|axis|surface))"
+                           r"|([xyz])\s*=\s*0(?:\.0*)?(?:\s*mm)?)$")
+HEIGHT_FACE = re.compile(r"^(?:on\s+|at\s+)?(?:the\s+)?(top|upper|bottom|lower|outer|inner|side\s+a(?:'s)?|side\s+b(?:'s)?)\s+(?:surface|face|side|skin)"
+                         r"(?:\s*\(([xyz])\s*=\s*([-+])?\s*h\s*/\s*2\))?$")
+HEIGHT_SHARE = re.compile(r"^(?:([xyz])\s*=\s*)?([-+])?\s*(\d+(?:\.\d+)?)?\s*\*?\s*h\s*/\s*(\d+(?:\.\d+)?)$")
+HEIGHT_LENGTH = re.compile(r"^([xyz])\s*=\s*([-+]?\s*(?:\d+(?:\.\d*)?|\.\d+))\s*(mm|in|inch(?:es)?|millimet(?:re|er)s?)$")
+FACE_SIGN = {"top": 1, "upper": 1, "bottom": -1, "lower": -1}
 STATED = "stated"  # a layup's material when it is the ply material the sentence states (a material step, or the setup's own)
 _LABEL_END = r"\s*[})]?(?![a-z0-9*])"
 MATERIAL_LABELS: dict[str, re.Pattern] = {
@@ -1201,8 +1212,30 @@ def _at_point(tool: str, args: dict[str, Any], walls: list[str] | None, sentence
     place = ", ".join(words) + (" (" + ", ".join(_number_words(v) for v in mm) + " mm)" if any("mm" not in w and w[-1] != "0" for w in words) else "")
     on = _walls_words([wall], sentence, offer)
     if tool == "probe":
-        out.change = {"action": "probe", "wall": wall, "at_mm": point}
-        out.line = f"Read how far the point {place} of {on} moves"
+        heights, said = [], []
+        for item in args.get("quantities") or []:
+            what = item.get("what") if isinstance(item, dict) else None
+            text = item.get("text") if isinstance(item, dict) else None
+            if what != "height":
+                out.reasons.append(f"{shown(what, 'a value given')} is not a value a probe takes: it takes only height")
+                continue
+            if not isinstance(text, str) or not text.strip():
+                continue
+            if _squash(text) not in _squash(sentence):
+                out.reasons.append(f"its height {shown(text, 'given')} is not words of the sentence: a height is copied as the sentence writes it")
+                continue
+            height, words, reasons = read_height(text, offer.walls[wall], sentence)
+            out.reasons += reasons
+            if height is not None and height not in heights:
+                heights.append(height)
+                said.append(words)
+        if len(heights) > MOST_HEIGHTS:
+            out.reasons.append(f"a probe reads at most {MOST_HEIGHTS} heights")
+        if out.reasons:
+            return out
+        out.change = {"action": "probe", "wall": wall, "at_mm": point, **({"heights": heights} if heights else {})}
+        out.line = (f"Read the point {place} of {on}: how far it moves and every ply's stress through the thickness there"
+                    + (f", and the stresses at {_and_words(said)}" if said else ""))
         return out
     number, newtons, force_words, reasons = _measure(args.get("value"), args.get("unit"), sentence, FORCE_UNITS, "force")
     direction = args.get("direction")
@@ -1221,6 +1254,82 @@ def _at_point(tool: str, args: dict[str, Any], walls: list[str] | None, sentence
     out.change = {"action": "point force", "wall": wall, "at_mm": point, "force_N": force}
     out.line = f"A force of {force_words} {_sense_words(effective, [], sentence, offer)} at the point {place} of {on}"
     return out
+
+
+def _and_words(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def read_height(text: str, wall: Wall, sentence: str) -> tuple[dict[str, float] | None, str, list[str]]:
+    """One height through a wall as a probe step copies it (ADR-0198 amendment 4), by fixed patterns (`HEIGHT_MIDDLE`, `HEIGHT_FACE`,
+    `HEIGHT_SHARE`, `HEIGHT_LENGTH`): the setup's height ({"of_thickness": share} or {"mm": length}, out of side A from the middle), its
+    words for the step's line, or why not. Up and down, and an axis, are the part's; a wall's side A is found along them by its normal,
+    so a height along an axis is read only on a flat wall square to that axis."""
+    plain = _plain(text).strip().rstrip(".")
+    plain = re.sub(r"^(?:at|on|in)\s+", "", plain)
+
+    def along(axis: str) -> tuple[int | None, list[str]]:
+        if wall.normal is None:
+            return None, [f"{text.strip()} is a height along {axis}, and {wall.id} is not a flat wall: give it as a share of the thickness from "
+                          "side A, or a face by its side"]
+        lying = wall.normal[AXES.index(axis)]
+        if abs(lying) < 1 - 1e-6:
+            return None, [f"{text.strip()} is a height along {axis}, and {wall.id}'s thickness does not lie along {axis}"]
+        return (1 if lying > 0 else -1), []
+
+    def toward(share: float) -> str:
+        return "side A" if share > 0 else "side B"
+
+    middle = HEIGHT_MIDDLE.match(plain)
+    if middle:
+        return {"of_thickness": 0.0}, f"{text.strip()} (the middle of the thickness)", []
+    face = HEIGHT_FACE.match(plain)
+    if face:
+        word = face.group(1).replace("'s", "")
+        if word in FACE_SIGN:
+            sign, reasons = along("z")
+            if sign is None:
+                return None, "", [f"{text.strip()}: up and down are along z, and {wall.id}'s thickness does not lie along z"]
+            share = 0.5 * FACE_SIGN[word] * sign
+        elif word in ("outer", "inner"):
+            if wall.side_a != "outer":
+                return None, "", [f"{text.strip()}: the part map does not say which side of {wall.id} is its outer side"]
+            share = 0.5 if word == "outer" else -0.5
+        else:
+            share = 0.5 if word.endswith("a") else -0.5
+        return {"of_thickness": share}, f"{text.strip()} ({toward(share)}'s face)", []
+    shared = HEIGHT_SHARE.match(plain)
+    if shared:
+        axis, sign_word, times, over = shared.groups()
+        share = (float(times) if times else 1.0) / float(over) * (-1 if sign_word == "-" else 1)
+        if abs(share) > 0.5 + 1e-9:
+            return None, "", [f"{text.strip()} lies outside the laminate: a height is at most half the thickness from its middle"]
+        sign = 1
+        if axis is not None:
+            sign, reasons = along(axis)
+            if sign is None:
+                return None, "", reasons
+        share *= sign
+        if share == 0:
+            return {"of_thickness": 0.0}, f"{text.strip()} (the middle of the thickness)", []
+        return ({"of_thickness": round(share, 9)},
+                f"{text.strip()} ({_number_words(Decimal(repr(abs(share))))} of the thickness toward {toward(share)})", [])
+    length = HEIGHT_LENGTH.match(plain)
+    if length:
+        axis, number, unit = length.groups()
+        sign, reasons = along(axis)
+        if sign is None:
+            return None, "", reasons
+        value, reason = _number(re.sub(r"\s+", "", number), sentence, "height")
+        if reason:
+            return None, "", [reason]
+        named = unit_named(unit)
+        if named not in LENGTH_UNITS:
+            return None, "", [f"{text.strip()} has no unit of length"]
+        mm = float(value * LENGTH_UNITS[named]) * sign
+        return {"mm": mm}, f"{text.strip()} ({_number_words(Decimal(repr(abs(mm))))} mm toward {toward(mm)})" if mm else text.strip(), []
+    return None, "", [f"{text.strip()} is not a height the reader reads: the mid-plane, a face (the top surface, side A's face), a share of "
+                      "the thickness h such as z = +h/4, or a length such as z = 0.5 mm"]
 
 
 def _layup(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, out: Typed, stated: dict[str, Any] | None = None) -> Typed:
@@ -2323,7 +2432,8 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
     - `hold`: a support, its edges taken out of every other support (an edge is held one way);
     - `force`: an edge force, in place of a force on the same edges along the same axis;
     - `point force`: a force at a point of one wall, in place of a force at the same point along the same axis;
-    - `probe`: a point of a wall where the solve reads the displacement, unless the setup reads that point already;
+    - `probe`: a point of a wall where the solve reads the displacement and the plies' stresses, at the heights it names too, unless
+      the setup reads that point already (then its heights are added to it);
     - `pressure`: a pressure, its walls taken out of every other pressure;
     - `criterion`: the criterion;
     - `material`: a ply material the sentence states by its constants, in place of the setup's own of the same name; a `layup` of the
@@ -2415,11 +2525,18 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
             made_ids.append(ident)
         elif action == "probe":
             probes = new.setdefault("probes", [])
-            if not any(p.get("wall") == change["wall"] and _same_point(p.get("at_mm"), change["at_mm"]) for p in probes):
+            there = next((p for p in probes if p.get("wall") == change["wall"] and _same_point(p.get("at_mm"), change["at_mm"])), None)
+            asked = [dict(h) for h in change.get("heights") or []]
+            if there is None:
                 ident = _next_id(setup.get("probes") or [], "P", made_ids)
-                probes.append({"id": ident, "wall": change["wall"], "at_mm": list(change["at_mm"])})
+                probes.append({"id": ident, "wall": change["wall"], "at_mm": list(change["at_mm"]), **({"heights": asked} if asked else {})})
                 made.append(ident)
                 made_ids.append(ident)
+            elif asked:  # a point read already reads these heights too
+                kept = list(there.get("heights") or [])
+                kept += [h for h in asked if h not in kept]
+                there["heights"] = kept
+                changed.append(there["id"])
         elif action == "pressure":
             walls = set(change["on"])
             loads[:] = _take(loads, partial(_off_pressed_walls, walls), emptied, changed)

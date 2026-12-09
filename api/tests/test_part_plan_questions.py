@@ -33,6 +33,8 @@ ADHESIVE = "bonded with an adhesive of shear modulus 1000 MPa, 0.1 mm thick, wit
 FLUSH = f"{HOLE} with a flush repair of 4 steps 12.5 mm long"
 POINT = ("Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, push the corner at x = 200 mm, y = 80 mm, z = 0 up with 50 N, tell "
          "me how far the point (200, 0, 0) mm moves and solve")
+HEIGHTS = ("Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, pull the end at x = 200 with 2 kN, solve, and give the stresses "
+           "at the point (100, 40, 0) mm on the top surface (z = +h/2), at z = +h/4 and on the mid-plane")
 OFF_PLANE = "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0 and push up with 50 N at x = 200 mm, y = 80 mm, z = 5 mm"
 
 # What a good model answers for each question of the bank (none where the server answers before any model is asked).
@@ -124,6 +126,16 @@ ANSWERS: dict[str, dict | None] = {
     # a question back names the end by where the file puts it (ADR-0171 amendment 2): 200 here is the sentence's too, mm the file's
     "clamp the end at x = 0 and put 200 N down on the end at x = 200":
         plan(question="Which way is down for the 200 N on the end at x = 200 mm: -y or -z?", service=None),
+    # a point's stresses at heights through the thickness (ADR-0198 amendment 4): each height copied as written, read by the server
+    HEIGHTS: plan(PANEL_LAYUP, step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+                  step("force", "pull the end at x = 200 with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
+                  step("probe", "give the stresses at the point (100, 40, 0) mm on the top surface (z = +h/2), at z = +h/4 and on the mid-plane",
+                       walls=["W1"], at=["100 mm", "40 mm", "0 mm"],
+                       quantities=[{"what": "height", "text": "the top surface (z = +h/2)"}, {"what": "height", "text": "z = +h/4"},
+                                   {"what": "height", "text": "the mid-plane"}]),
+                  step("solve", "solve"),
+                  step("answer", "give the stresses at the point (100, 40, 0) mm on the top surface (z = +h/2), at z = +h/4 and on the mid-plane",
+                       question="What are the stresses at the point (100, 40, 0) mm at those heights?")),
 }
 
 

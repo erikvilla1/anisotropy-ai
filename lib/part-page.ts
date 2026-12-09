@@ -8,7 +8,7 @@ import { shown, WING_MATERIALS } from "./wing";
 import { marginRgb } from "./wing-model";
 import { customerText } from "./studio-copy";
 import { PART_STRESS_KEYS } from "./studio-api";
-import type { PartCheck, PartFirstPlyFailure, PartLoad, PartMap, PartResult, PartResultWall, PartSetup, PartSolve, PartStanding, PartStressAt, PartStressKey, PartWall, Plan } from "./studio-api";
+import type { PartCheck, PartFirstPlyFailure, PartLoad, PartMap, PartProbeHeight, PartResult, PartResultProbe, PartResultWall, PartSetup, PartSolve, PartStanding, PartStressAt, PartStressKey, PartWall, Plan } from "./studio-api";
 import type { PlanAnswer } from "./plan-kinds";
 
 /** The quiet tones the walls are drawn in by role, in the order the roles first appear in the map: greys with a little colour, so the
@@ -556,6 +556,15 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
       : `Yes: the lowest strength ratio is ${ratioText(r)}, on ${where}.`;
     return { state: "done", heading, more: [...checked, ratioLine, ...more], note: FIRST_PLY, mark };
   }
+  // the stresses at a height through a point read (ADR-0198 amendment 4): each height asked, the ply that holds it (both plies on an
+  // interface, where the in-plane stress jumps), in the wall's 0 and 90 degree directions, and the transverse shear there
+  const heightsRead = (result.probes ?? []).filter((p) => (p.at_heights ?? []).length);
+  if (heightsRead.length && /(sigma|σ|\btau\b|τ|stress)/.test(q) && !/\b(largest|highest|maximum|max|peak|biggest|greatest)\b/.test(q)) {
+    const lines = heightsRead.flatMap((p) => (p.at_heights ?? []).map((h) => probeHeightLine(p, h)));
+    return { state: "done", heading: lines.length === 1 ? lines[0] : "The stresses at the heights asked, in the wall's 0 and 90 degree directions:",
+      more: lines.length === 1 ? [] : lines,
+      note: "Static, linear. In-plane stresses from the element's four points, linear through each ply; the transverse shear from the plies' equilibrium in cylindrical bending." };
+  }
   // the largest stress (ADR-0198 amendment 3): the part's largest along the fibres leads, then across them and in shear, each with its
   // wall, ply and place; the one leading is marked. A value at a singular place is said not to be known, with what to read instead.
   const fibre = [largestStress(result, "sigma1_tension"), largestStress(result, "sigma1_compression")].filter((f): f is NonNullable<typeof f> => !!f);
@@ -637,6 +646,17 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
   }
   return { state: "failed", heading: "This is not answered from the result yet",
     more: [`Ask which wall has the lowest strength ratio, where it fails first, by which criterion, at what load, whether it holds, the largest displacement, how far a point read moves, the supports' reactions${standing ? ", or whether its checks hold" : ""}.`], note: null };
+}
+
+/** One height read through a point (ADR-0198 amendment 4) in a line: where, the ply or the two plies of an interface, sigma_x, sigma_y
+ * and tau_xy in the wall's 0 and 90 degree directions (both plies' on an interface, below / above), and tau_xz and tau_yz. */
+export function probeHeightLine(probe: PartResultProbe, h: PartProbeHeight): string {
+  const mpa = (v: number) => `${Number(v.toPrecision(4))}`;
+  const plies = h.plies.map((p) => `${p.ply} (${angle(p.angle_degrees)}°)`).join(" / ");
+  const component = (k: number) => h.plies.map((p) => mpa(p.stress_wall_MPa[k])).join(" / ");
+  const shear = h.transverse_shear_MPa ? `; τxz ${mpa(h.transverse_shear_MPa[0])}, τyz ${mpa(h.transverse_shear_MPa[1])} MPa` : "";
+  return `${probe.id}${probe.name ? ` (${probe.name})` : ""} at ${at(probe.at_mm)}, ${h.asked} (${mpa(h.height_mm)} mm from the middle), `
+    + `${h.on_interface ? "between plies" : "ply"} ${plies}: σx ${component(0)}, σy ${component(1)}, τxy ${component(2)} MPa${shear}.`;
 }
 
 /** The example part the page offers before a file is brought (ADR-0172 amendment 4): a C-channel of our own drawing, 400 mm long, a
