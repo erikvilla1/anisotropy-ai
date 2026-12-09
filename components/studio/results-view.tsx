@@ -734,6 +734,7 @@ function AnswerShort({ fields, onShow, details, onDetails }: {
     );
   }
   const e = a.earliest;
+  const hole = holeEdgeStat(fields, printed); // an open hole's peak stress beside the verdict, on the mesh it was read on (ADR-0030 amendment 18)
   const control = a.control ? a.control[0].toUpperCase() + a.control.slice(1) : "Applied";
   const followed = s.followed ?? null; // nonlinear geometry (ADR-0142): the answer does not scale, so no load at failure is worked from R
   const line = a.followed && a.appliedNow
@@ -757,6 +758,11 @@ function AnswerShort({ fields, onShow, details, onDetails }: {
         </p>
       ) : null}
       {stat.outside ? <p className="cv-answer-note">{stat.outside}</p> : null}
+      {hole ? (
+        <p className={hole.notKnown ? "cv-answer-note studio-alert" : "cv-answer-note"} data-testid="answer-short-hole" data-not-known={hole.notKnown}>
+          Peak stress at the hole {hole.value} {hole.unit}, along its edge{hole.beside ? `, ${hole.beside}` : ""}.
+        </p>
+      ) : null}
       <div className="cv-answer-actions">
         <button type="button" className="studio-text-button" onClick={() => onShow(e.element, e.ply, e.criterion, e.face)}>Show where</button>
         {more}

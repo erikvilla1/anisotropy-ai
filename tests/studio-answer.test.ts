@@ -290,7 +290,25 @@ test("with no failure criterion an open-hole run gives the peak stress at the ho
   // a quick solve has no study: the value alone, which the preview's own words qualify
   const quick = { ...studied(true), summary: { ...studied(true).summary, hole_study: null } } as Fields;
   assert.deepEqual(holeEdgeStat(quick, print), { value: "2251", unit: fields.labels.stress, notKnown: false, line: null });
-  assert.equal(holeEdgeStat(fields, print), null); // a result with a verdict leads with it
+  assert.equal(holeEdgeStat(fields, print), null); // a result with no peak stress at a hole has none to give
+});
+
+test("with a failure criterion an open-hole run gives the peak stress at the hole beside the verdict, saying the mesh it was read on, and leaves the study's words to the verdict (ADR-0030 amendment 18)", () => {
+  const print = (value: number) => String(Number(value.toPrecision(4)));
+  const fields = fixture("studio");
+  const series = [{ nodes: 64, rings: 12, elements: 10556, factor: 1.2 }, { nodes: 96, rings: 18, elements: 13052, factor: 1.18 },
+    { nodes: 144, rings: 27, elements: 17516, factor: 1.175 }];
+  const studied = (settled: boolean | null) => ({ ...fields, summary: { ...fields.summary,
+    hole_edge: { value: 412.66, element: 17000, label: "Coupon-1.17001", xy: [2.5, 150.0] },
+    hole_study: settled === null ? null : { on: "factor", settled, left: settled ? 0.0014 : 0.0071, mark: 0.005,
+      rows: { nodes: 144, rings: 27, elements: 17516 }, first: { nodes: 64, rings: 12, elements: 10556 }, meshes: 3, at_the_limit: !settled,
+      most: 40000, series } } }) as Fields;
+  assert.ok(fields.summary.verdict); // the example's verdict leads
+  assert.deepEqual(holeEdgeStat(studied(true), print), { value: "412.7", unit: fields.labels.stress, line: null, notKnown: false,
+    beside: "on the mesh its answer settled on" });
+  assert.deepEqual(holeEdgeStat(studied(false), print), { value: "412.7", unit: fields.labels.stress, line: null, notKnown: true,
+    beside: "on a mesh round the hole that did not settle" });
+  assert.deepEqual(holeEdgeStat(studied(null), print), { value: "412.7", unit: fields.labels.stress, line: null, notKnown: false, beside: null });
 });
 
 test("each criterion's stress at first-ply failure is the test quantities' own, on the answer's basis and for its R (ADR-0085 amendment 3)", () => {

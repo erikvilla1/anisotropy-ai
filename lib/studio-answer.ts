@@ -199,14 +199,18 @@ export function bendStudyWords(study: BendStudy, notKnown: boolean, print: (valu
     + (notKnown ? "so whether the coupon holds is not known from this mesh." : "but a ply fails and each finer mesh lowered R, so it fails all the same.");
 }
 
-/** An open-hole coupon's peak stress at its hole where no criterion gives an answer (ADR-0030 amendment 14): the package's value, read at
- * the hole's edge, its unit, the run's study of the hole's rows in one line (`holeStudyWords`; null on a quick solve, which has none),
- * and whether that stress is not known from this mesh. Null where the result has a verdict or no such stress. */
-export type HoleEdgeStat = { value: string; unit: string; line: string | null; notKnown: boolean };
+/** An open-hole coupon's peak stress at its hole (ADR-0030 amendments 14 and 18): the package's value, read at the hole's edge, its unit,
+ * and whether that stress is not known from this mesh. Where no criterion gives an answer it is the answer, with the run's study of the
+ * hole's rows in one line (`holeStudyWords`; null on a quick solve, which has none). Beside a verdict (amendment 18) the verdict leads and
+ * carries the study's words, so `line` is null and `beside` says the mesh it was read on: the one the answer settled on, or one that did
+ * not settle (null on a quick solve). Null where the result has no such stress. */
+export type HoleEdgeStat = { value: string; unit: string; line: string | null; notKnown: boolean; beside?: string | null };
 export function holeEdgeStat(fields: Fields, print: (value: number) => string): HoleEdgeStat | null {
   const s = fields.summary, edge = s.hole_edge;
-  if (s.verdict || !edge) return null;
+  if (!edge) return null;
   const study = s.hole_study ?? null, notKnown = Boolean(study && !study.settled);
+  if (s.verdict) return { value: print(edge.value), unit: fields.labels.stress ?? "", line: null, notKnown,
+    beside: study ? (notKnown ? "on a mesh round the hole that did not settle" : "on the mesh its answer settled on") : null };
   return { value: print(edge.value), unit: fields.labels.stress ?? "", line: study ? holeStudyWords(study, notKnown, print) : null, notKnown };
 }
 
