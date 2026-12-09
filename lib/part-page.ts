@@ -94,6 +94,9 @@ function loadWords(load: PartLoad): string {
   if (load.is === "pressure" && typeof load.pressure_kPa === "number") {
     return `Pressure ${shown(load.pressure_kPa, 4)} kPa${load.pushes_on ? `, pushing on ${load.pushes_on === "side_a" ? "side A" : "side B"}` : ""}`;
   }
+  if (load.is === "edge moment" && Array.isArray(load.moment_N_mm)) { // a couple spread along edges (ADR-0193 amendment 3)
+    return `Edge moment (${(load.moment_N_mm as number[]).map((v) => shown(v, 4)).join(", ")}) N·mm`;
+  }
   if (load.is === "acceleration" && Array.isArray(load.acceleration_m_s2)) { // its walls' own mass times it (ADR-0193 amendment 1)
     return `Acceleration (${(load.acceleration_m_s2 as number[]).map((v) => shown(v, 4)).join(", ")}) m/s²`;
   }

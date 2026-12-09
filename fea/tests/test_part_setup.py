@@ -313,7 +313,7 @@ DELETE = object()
     ("loads.1.pressure_kPa", 0, "L2", "L2's pressure is 0 kPa: a pressure is above zero"),
     ("loads.1.pressure_kPa", -3, "L2", "L2's pressure is -3 kPa: a pressure is above zero"),
     ("loads.1.on", ["W1", "W5"], "L2", "L2 pushes on W5, which is not a wall of the part map"),
-    ("criterion", "tsai-wu", "criterion", "Tsai-Wu needs the interaction term f12*, measured or assumed, and a setup has no place to state it yet"),
+    ("criterion", "tsai-wu", "criterion", "Tsai-Wu needs the interaction term f12*, measured or assumed: state it as the setup's f12_star"),
     ("criterion", "max-strain", "criterion", "Maximum strain needs each ply's strain limits, which the library does not state"),
     ("regions.1.plies.0.material", "M2", "R2", "R2 ply 1: M2 is not a material of the setup's own; the setup states none: state it in "
      "materials"),
@@ -514,7 +514,7 @@ def test_a_block_the_part_holds_is_noted_and_left_out_of_the_mass_without_stoppi
 
 @pytest.mark.parametrize(("path", "value", "words"), [
     ("schema", "anisotropy.part-setup.v2", "This is not a part setup this check reads: its schema is not anisotropy.part-setup.v1"),
-    ("colour", "blue", 'The setup has "colour", which it does not take: it takes schema, regions, supports, loads, criterion, probes, materials, pieces, refine'),
+    ("colour", "blue", 'The setup has "colour", which it does not take: it takes schema, regions, supports, loads, criterion, probes, materials, pieces, refine, paths, elements, analysis, modes, f12_star, connections'),
     ("loads", DELETE, "The setup has no loads"),
     ("materials", [{"id": "X1"}], "The setup's material 1's id is not an id of the form M1"),
     ("materials", [{"id": "M1", "name": "Tape", "E1_MPa": 1, "E2_MPa": 1, "G12_MPa": 1}], "M1 has no nu12"),
@@ -548,7 +548,7 @@ def test_a_block_the_part_holds_is_noted_and_left_out_of_the_mass_without_stoppi
      "S1's symmetry plane's normal is x, y or z"),
     ("supports.0", {"id": "S1", "on": [{"wall": "W1", "edge": "E4"}], "holds": "clamped", "freedoms": ["x"]},
      'S1 has "freedoms", which it does not take: it takes id, on, holds, moves_mm'),
-    ("loads.0.is", "moment", "L1 is an edge force, a point force, a pressure or an acceleration"),
+    ("loads.0.is", "moment", "L1 is an edge force, a point force, a pressure, an acceleration or an edge moment"),
     ("loads.0.pressure_kPa", 3.0, 'L1 has "pressure_kPa", which it does not take: it takes id, is, on, force_N'),
     ("loads.1.pushes_on", "top", "L2 pushes_on side_a or side_b"),
     ("criterion", "von-mises", "The setup's criterion is one of max-stress, max-strain, tsai-hill, tsai-wu"),

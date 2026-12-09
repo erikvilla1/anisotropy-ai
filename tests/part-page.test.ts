@@ -421,4 +421,6 @@ test("an acceleration of the part's own mass is listed by its acceleration, as t
   const setup: PartSetup = { schema: "anisotropy.part-setup.v1", regions: [], supports: [],
     loads: [{ id: "L1", is: "acceleration", on: ["W1"], acceleration_m_s2: [0, 0, -9.81] }] };
   assert.deepEqual(setupRows(setup, null).loads, [{ id: "L1", is: "Acceleration (0, 0, −9.81) m/s²", on: "W1" }]);
+  const bent: PartSetup = { ...setup, loads: [{ id: "L2", is: "edge moment", on: [{ wall: "W1", edge: "E2" }], moment_N_mm: [0, 600, 0] }] };
+  assert.deepEqual(setupRows(bent, null).loads, [{ id: "L2", is: "Edge moment (0, 600, 0) N·mm", on: "W1 E2" }]); // ADR-0193 am. 3
 });

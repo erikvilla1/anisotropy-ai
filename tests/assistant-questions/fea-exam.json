@@ -6,7 +6,10 @@
   "ADR-0187",
   "ADR-0188",
   "ADR-0189",
-  "ADR-0190"
+  "ADR-0190",
+  "ADR-0198",
+  "ADR-0201",
+  "ADR-0202"
  ],
  "watches": [
   "fea/src/anisotropy_fea/part_reading.py",
@@ -387,6 +390,28 @@
    }
   },
   {
+   "ask": "I put a 5000 N mm moment on the far edge and no force. What do the loads add up to, and is the clamp enough?",
+   "kind": "value",
+   "style": "loose",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "setup": "exam-panel-bent",
+   "route": "plan",
+   "mcp": {
+    "tool": "read_part_model",
+    "context": "part",
+    "args": {
+     "part_id": "example",
+     "setup": "example"
+    },
+    "says": [
+     "\"is\":\"edge moment\"",
+     "(0, 5000, 0) N mm",
+     "The supports hold it against every rigid motion"
+    ]
+   }
+  },
+  {
    "ask": "is the mesh too coarse at the holes? I don't want to mesh the whole panel finer",
    "kind": "yes-no",
    "style": "plain",
@@ -474,6 +499,179 @@
      "\"name\":\"mesh quality\"",
      "all 15,366 elements are well shaped: corners between 34.5 and 144 degrees, sides at most 3.52 to 1",
      "\"beside_lowest\":[]"
+    ]
+   }
+  },
+  {
+   "ask": "what's the stress in each ply at the middle of the panel, and which ply is closest to failing there?",
+   "kind": "value",
+   "style": "plain",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "setup": "skin-panel-probed",
+   "route": "plan",
+   "mcp": {
+    "tool": "part_job",
+    "context": "part-job",
+    "started_by": "solve_part",
+    "args": {
+     "kind": "solve",
+     "job_id": "example"
+    },
+    "says": [
+     "\"state\":\"done\"",
+     "\"name\":\"Middle of the panel\"",
+     "\"lowest_at\":{\"ply\":2,\"face\":\"toward side A\"}",
+     "\"N_N_per_mm\":[17.586269",
+     "\"stress_MPa\":[22.7558"
+    ]
+   }
+  },
+  {
+   "ask": "whats the force per width at each point across the middle of the panel, edge to edge, and where is it lowest",
+   "kind": "what-is",
+   "style": "loose",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "setup": "skin-panel-probed",
+   "route": "plan",
+   "mcp": {
+    "tool": "part_job",
+    "context": "part-job",
+    "started_by": "solve_part",
+    "args": {
+     "kind": "solve",
+     "job_id": "example"
+    },
+    "says": [
+     "\"name\":\"Across the middle\"",
+     "\"off_wall\":0",
+     "\"distance_mm\":40.0",
+     "\"N_N_per_mm\":[17.586269",
+     "\"N_N_per_mm\":[26.792951"
+    ]
+   }
+  },
+  {
+   "ask": "Apart from the weakest point, where else is the panel close to failing? Is that peak local or spread over the panel?",
+   "kind": "which",
+   "style": "plain",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "setup": "skin-panel-probed",
+   "route": "plan",
+   "mcp": {
+    "tool": "part_job",
+    "context": "part-job",
+    "started_by": "solve_part",
+    "args": {
+     "kind": "solve",
+     "job_id": "example"
+    },
+    "says": [
+     "\"hot_spots\":[",
+     "\"lowest_strength_ratio\":7.0928",
+     "\"times\":1.5,\"ratio\":9.10",
+     "\"share\":0.0002}"
+    ]
+   }
+  },
+  {
+   "ask": "At what load does the panel's first ply fail, and what are the largest stresses along the fibres in it, tension and compression?",
+   "kind": "value",
+   "style": "plain",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "setup": "skin-panel-probed",
+   "route": "plan",
+   "mcp": {
+    "tool": "part_job",
+    "context": "part-job",
+    "started_by": "solve_part",
+    "args": {
+     "kind": "solve",
+     "job_id": "example"
+    },
+    "says": [
+     "\"first_ply_failure\":{\"ratio\":6.071",
+     "\"force_N\":[1214",
+     "\"sigma1_tension\":{\"MPa\":188.",
+     "\"sigma1_compression\":{\"MPa\":-44.",
+     "\"at_hole_edge\":\"H2\""
+    ]
+   }
+  },
+  {
+   "ask": "Solve the panel with solid elements, one through each ply: where is the shear between the plies largest, and can I trust that number?",
+   "kind": "which",
+   "style": "plain",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "setup": "skin-panel-solid",
+   "route": "plan",
+   "mcp": {
+    "tool": "part_job",
+    "context": "part-job",
+    "started_by": "solve_part",
+    "args": {
+     "kind": "solve",
+     "job_id": "example"
+    },
+    "says": [
+     "\"element\":\"C3D20R\"",
+     "\"tau_xz\":{\"largest\":{\"MPa\":-3.",
+     "\"beside\":\"a free edge\"",
+     "\"value_known\":false",
+     "\"name\":\"bricks through the plies\",\"passed\":false"
+    ]
+   }
+  },
+  {
+   "ask": "Find the panel's natural frequencies with its clamped end held: what is the lowest, and which mode does a shake across the panel excite most?",
+   "kind": "which",
+   "style": "plain",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "setup": "skin-panel-modes",
+   "route": "plan",
+   "mcp": {
+    "tool": "part_job",
+    "context": "part-job",
+    "started_by": "solve_part",
+    "args": {
+     "kind": "solve",
+     "job_id": "example"
+    },
+    "says": [
+     "\"analysis\":\"frequencies\"",
+     "\"mode\":1,\"hz\":49.",
+     "\"how\":\"across the wall\"",
+     "\"z\":0.6",
+     "\"name\":\"mass\",\"passed\":true"
+    ]
+   }
+  },
+  {
+   "ask": "Find the panel's buckling with its free end pressed by the same 2 kN instead of pulled: what is the lowest buckling factor, and where does it move most?",
+   "kind": "which",
+   "style": "plain",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "setup": "skin-panel-buckling",
+   "route": "plan",
+   "mcp": {
+    "tool": "part_job",
+    "context": "part-job",
+    "started_by": "solve_part",
+    "args": {
+     "kind": "solve",
+     "job_id": "example"
+    },
+    "says": [
+     "\"analysis\":\"buckling\"",
+     "\"lowest_factor\":0.069",
+     "\"how\":\"across the wall\"",
+     "\"name\":\"buckling\",\"passed\":false"
     ]
    }
   }
