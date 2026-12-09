@@ -209,3 +209,15 @@ test("the peaks are marked where the report puts them, on the cut along the load
   assert.equal(hand[0].at[0], 37.5); // the inner end of the ledge of step 1, as the report says
   assert.deepEqual(peakSpots(FLUSH.report, null, null, frame), []);
 });
+
+test("a pocket's resin is drawn in its own plain colour and named as the resin cast into the deepest step, not as a ply (ADR-0199)", () => {
+  const deepest = FLUSH.report.regions.find((g) => g.name === "Adhesive on the floor")!;
+  const resin = { ...deepest, kind: "resin" as const, name: "Resin in the pocket", z1: deepest.z0 + 0.15 };
+  const report = { ...FLUSH.report, regions: [...FLUSH.report.regions, resin] };
+  const words = partWords(report, null, null, { region: report.regions.length - 1, point: null });
+  assert.equal(words.title, "Resin in the pocket");
+  assert.equal(words.lines[0], `Resin cast into the deepest step, 0.15 mm thick, ${shown(2 * resin.r1)} mm across, with the adhesive over it.`);
+  assert.match(words.lines[1], /not a ply: no ply's criterion reads it/);
+  const meshes = repairMeshes(report, repairFrame(report, FLUSH.views, FLUSH.repair), null);
+  assert.ok(meshes.some((mesh) => mesh.region === report.regions.length - 1 && !mesh.inside));
+});
