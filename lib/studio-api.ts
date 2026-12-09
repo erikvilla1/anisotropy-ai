@@ -694,7 +694,7 @@ export type ProjectJobRecord = { job_id: string; state: JobState; coupon: string
   finished_at: string | null; run_id: string | null };
 /** A workspace project as the API keeps it: the page's own object under `content`, the designation its last check derived, its jobs when read by id. */
 export type ProjectRecord = {
-  id: string; kind: "fea" | "laminate" | "wing"; name: string; content: Record<string, unknown>; form_version: string | null; units: string | null;
+  id: string; kind: "fea" | "laminate" | "wing" | "model"; name: string; content: Record<string, unknown>; form_version: string | null; units: string | null;
   designation: string | null; last_check_run_id: string | null; created_at: string; updated_at: string; jobs: ProjectJobRecord[];
 };
 export type ProjectUpload = Pick<ProjectRecord, "kind" | "name" | "content" | "form_version" | "units">;
@@ -703,7 +703,7 @@ const PROJECTS = "/v1/projects";
 const text = (v: unknown): string | null => (typeof v === "string" ? v : null);
 
 export function readProjectRecord(payload: unknown): ProjectRecord {
-  if (!isObject(payload) || typeof payload.id !== "string" || (payload.kind !== "fea" && payload.kind !== "laminate" && payload.kind !== "wing") || typeof payload.name !== "string"
+  if (!isObject(payload) || typeof payload.id !== "string" || (payload.kind !== "fea" && payload.kind !== "laminate" && payload.kind !== "wing" && payload.kind !== "model") || typeof payload.name !== "string"
     || !isObject(payload.content) || typeof payload.created_at !== "string" || typeof payload.updated_at !== "string") {
     throw unreadable("a project");
   }
@@ -1912,6 +1912,57 @@ export async function readPartFile(apiBase: string, file: Blob, signal?: AbortSi
   if (!file.size) throw new StudioError("This file is empty.");
   const body = JSON.stringify({ file_base64: base64Of(new Uint8Array(await file.arrayBuffer())) });
   return readPartRead(await call(`${base(apiBase)}/v1/part-maps`, { method: "POST", headers, body, signal }, "reading the file"));
+}
+
+// ------------------------------------------------------------------------------------------ a model kept as a project (ADR-0206 amendment 6)
+
+export const MODEL_SCHEMA = "anisotropy.model.v1";
+/** Where a thing of a model's setup came from, by its id, as the one tree shows it (`lib/one-tree.ts`). */
+export type ModelSources = Record<string, { source: "said" | "file" | "agent" | "rule"; quote: string | null }>;
+/** The one general model as the server keeps it: a part's map, the setup on it, where each thing of the setup came from, and the
+ * receipt of the file the part was read from, which the server writes. */
+export type KeptModel = { id: string; name: string; partMap: PartMap; setup: PartSetup; sources: ModelSources; file: { name: string; bytes: number } | null };
+
+const SOURCES = ["said", "file", "agent", "rule"];
+/** A project read as a model, or null when it is another kind or its record does not read: the page then opens nothing. */
+export function readKeptModel(record: ProjectRecord): KeptModel | null {
+  const model = record.kind === "model" && isObject(record.content.model) ? record.content.model : null;
+  if (!model || model.schema !== MODEL_SCHEMA || !isObject(model.part_map) || !Array.isArray(model.part_map.walls) || !isObject(model.setup)) return null;
+  const setup = model.setup as Partial<PartSetup>;
+  if (!Array.isArray(setup.regions) || !Array.isArray(setup.supports) || !Array.isArray(setup.loads)) return null;
+  const sources: ModelSources = {};
+  for (const [id, entry] of Object.entries(isObject(model.sources) ? model.sources : {})) {
+    if (isObject(entry) && SOURCES.includes(String(entry.source))) sources[id] = { source: entry.source as ModelSources[string]["source"], quote: typeof entry.quote === "string" ? entry.quote : null };
+  }
+  const file = isObject(model.file) && typeof model.file.name === "string" && typeof model.file.bytes === "number"
+    ? { name: model.file.name, bytes: model.file.bytes } : null; // the file's digest stays the server's
+  return { id: record.id, name: record.name, partMap: model.part_map as unknown as PartMap, setup: model.setup as unknown as PartSetup, sources, file };
+}
+
+/** The model as the page holds it, kept under its id: created the first time, replaced after. The file's receipt stays the server's. */
+export async function saveModel(apiBase: string, id: string, name: string, model: { partMap: PartMap; setup: PartSetup; sources: ModelSources }, signal?: AbortSignal): Promise<KeptModel | null> {
+  const content = { model: { schema: MODEL_SCHEMA, part_map: model.partMap, setup: model.setup, sources: model.sources, drawn: null } };
+  return readKeptModel(await putProject(apiBase, id, { kind: "model", name, content, form_version: null, units: null }, signal));
+}
+
+/** The STEP file the model's part was read from, kept with it; its owner alone reads it back. */
+export async function keepModelFile(apiBase: string, id: string, file: File, signal?: AbortSignal): Promise<void> {
+  const body = JSON.stringify({ file_base64: base64Of(new Uint8Array(await file.arrayBuffer())), name: file.name.slice(0, 200) || "part.step" });
+  await call(`${base(apiBase)}${PROJECTS}/${encodeURIComponent(id)}/part-file`, { method: "PUT", headers, body, signal }, "keeping the file");
+}
+
+/** The kept file as the file it was: its bytes under the name it was kept by. */
+export async function readModelFile(apiBase: string, id: string, signal?: AbortSignal): Promise<File> {
+  const payload = await call(`${base(apiBase)}${PROJECTS}/${encodeURIComponent(id)}/part-file`, { method: "GET", headers, signal }, "the kept file");
+  if (!isObject(payload) || typeof payload.file_base64 !== "string" || typeof payload.name !== "string") throw unreadable("the kept file");
+  const bytes = Uint8Array.from(atob(payload.file_base64), (c) => c.charCodeAt(0));
+  return new File([bytes], payload.name, { type: "application/step" });
+}
+
+/** The model and its kept file deleted; nothing of them is kept. */
+export async function deleteModel(apiBase: string, id: string, signal?: AbortSignal): Promise<void> {
+  const response = await send(`${base(apiBase)}${PROJECTS}/${encodeURIComponent(id)}`, { method: "DELETE", headers, signal });
+  if (!response.ok) throw new StudioError("The project could not be deleted. Try again.", response.status);
 }
 
 const PART_PLANS = "/v1/part-plans";

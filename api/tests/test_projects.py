@@ -213,6 +213,10 @@ def test_only_a_model_keeps_a_file_or_is_deleted_and_only_by_its_owner(recording
     assert recording.delete(f"/v1/projects/{model}", headers=stranger).status_code == 404
     assert recording.put(f"/v1/projects/{model}/part-file", json={"file_base64": "not base64!"}).status_code == 422
     assert recording.get(f"/v1/projects/{model}").status_code == 200
+    # the list gives a model without its part's map, which the model read by its id gives whole
+    listed = {p["id"]: p for p in recording.get("/v1/projects").json()}
+    assert listed[model]["content"]["model"] == {**MODEL["model"], "part_map": None, "file": None}
+    assert recording.get(f"/v1/projects/{model}").json()["content"]["model"]["part_map"] == MODEL["model"]["part_map"]
 
 
 @needs_test_database

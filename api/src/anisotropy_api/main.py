@@ -1771,7 +1771,15 @@ def list_projects_endpoint(actor: Actor, request: Request, limit: Annotated[int,
         rows = list_projects(engine, actor=actor, user_email=getattr(request.state, "user_email", None), limit=limit)
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
-    return [ProjectOutput.of(row) for row in rows]
+    return [_listed(ProjectOutput.of(row)) for row in rows]
+
+
+def _listed(project: ProjectOutput) -> ProjectOutput:
+    """A project as the list gives it: a model without its part's map (ADR-0206 amendment 6), which can be megabytes and which the
+    project read by its id gives whole."""
+    if project.kind != "model" or not isinstance(project.content.get("model"), dict):
+        return project
+    return project.model_copy(update={"content": {**project.content, "model": {**project.content["model"], "part_map": None}}})
 
 
 @app.put(PROJECTS + "/{project_id}", response_model=ProjectOutput)
