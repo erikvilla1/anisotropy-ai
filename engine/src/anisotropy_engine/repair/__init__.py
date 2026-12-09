@@ -5,11 +5,11 @@ makes (ADR-0131 and its amendment 1); and the plies and the adhesive of that sli
 and one quantity swept with the repair worked by hand at every value (ADR-0136)."""
 
 from .changes import RepairChange, change_repair, preview_change
-from .description import PocketResin, Repair, RepairError, RepairMaterial, ThroughThickness, tape_through_thickness
+from .description import Delamination, PlyShear, PocketResin, Repair, RepairError, RepairMaterial, ThroughThickness, tape_through_thickness
 from .lap_file import lap_from_dict, lap_report
 from .patch_lap import lap_steps, repair_lap, shared_stiffnesses, stretching_matrix
 from .repair_file import bond_needs, ply_needs, repair_from_dict, repair_report, repair_views, solve_needs
-from .section import Region, areas, bond_lengths, check_regions, region_at, regions, volumes
+from .section import Interface, Region, areas, bond_lengths, check_regions, interfaces, region_at, regions, unrepaired_regions, volumes
 from .solid import FarField, adhesive_stiffness, far_field, plane_stress_stiffness, ply_axis_stress, ply_compliance, ply_stiffness, resin_stiffness, turned_stiffness
 from .sweeps import RepairSweep, pick_check, sweep_repair
 from .step_lap import (
@@ -17,9 +17,9 @@ from .step_lap import (
 )
 
 __all__ = [
-    "Adhesive", "FarField", "PocketResin", "Region", "Repair", "RepairChange", "RepairError", "RepairMaterial", "RepairSweep", "Step", "StepLap", "ThroughThickness", "adhesive_stiffness", "areas",
-    "bond_lengths", "bond_needs", "boundary_forces", "change_repair", "check_regions", "double_lap_strength", "elastic_limit_load", "far_field", "lap_from_dict", "lap_report",
-    "lap_steps", "long_overlap_strength", "pick_check", "plane_stress_stiffness", "ply_needs", "ply_axis_stress", "ply_compliance", "ply_stiffness", "resin_stiffness", "preview_change", "region_at", "regions",
+    "Adhesive", "Delamination", "FarField", "PlyShear", "PocketResin", "Interface", "Region", "Repair", "RepairChange", "RepairError", "RepairMaterial", "RepairSweep", "Step", "StepLap", "ThroughThickness", "adhesive_stiffness", "areas",
+    "bond_lengths", "bond_needs", "boundary_forces", "change_repair", "check_regions", "double_lap_strength", "elastic_limit_load", "far_field", "interfaces", "lap_from_dict", "lap_report",
+    "lap_steps", "long_overlap_strength", "pick_check", "plane_stress_stiffness", "ply_needs", "ply_axis_stress", "ply_compliance", "ply_stiffness", "resin_stiffness", "preview_change", "region_at", "regions", "unrepaired_regions",
     "repair_from_dict", "repair_lap", "repair_report", "repair_views", "shared_stiffnesses", "solve_needs", "step_constants", "step_lap",
     "stretching_matrix", "sweep_repair", "tape_through_thickness", "turned_stiffness", "volumes",
 ]

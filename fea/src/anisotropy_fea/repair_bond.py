@@ -12,6 +12,9 @@ each ply's far-field stress. Two things differ.
   straining in its plane over the thickness in peel, its two strengths and its two fracture energies. The bondline's
   thickness stays in the mesh as the gap between the two nodes. The adhesive on the cut faces carries nothing, as in the
   elastic solve's default.
+- Where the repair says its patch's plies may part (ADR-0200, asked for by the plies' run), the slice's nodes along every
+  length where two of them lie one on the other are split in two, one node for the ply under and one for the ply over, and
+  each such pair carries the law the repair states for them, with no gap between the two.
 - The load is not given. Every load and the width strain are those of one newton per metre of width, times a load factor
   that the path finds: the factor is the load per unit width.
 
@@ -30,11 +33,11 @@ from pathlib import Path as FilePath
 import numpy as np
 import scipy.sparse.linalg as spla
 
-from anisotropy_engine.repair import FarField, Repair, RepairError, adhesive_stiffness, bond_needs, far_field, repair_from_dict
+from anisotropy_engine.repair import FarField, Repair, RepairError, adhesive_stiffness, bond_needs, far_field, interfaces, repair_from_dict
 from anisotropy_engine.units import UNIT_SYSTEMS
 
 from .bond_solver import (
-    FACTOR, BondError, BondLaw, BondModel, Path, bondline_turn, element_strains, follow, point_gradients, point_stresses, solid_stiffness, stress_load,
+    FACTOR, BondError, BondLaw, BondModel, PairLaws, Path, bondline_turn, element_strains, follow, point_gradients, point_stresses, solid_stiffness, stress_load,
     stress_stiffness,
 )
 from .repair_model import (
@@ -87,14 +90,30 @@ class RepairBondModel:
     hold: str = "bottom"  # "ends": a strip gripped at its ends, free to bend, stiffened by its pull (ADR-0195)
     flat: list[np.ndarray] | None = None  # then: the held-flat stress at each integration point under the unit load
     gauge: np.ndarray | None = None  # a gripped strip's gauge (ADR-0196): times the displacements, how far its two ends move apart
+    # where the patch's plies may part (ADR-0200): each length's pairs, after the bond's in the model's order, and their law
+    interfaces: tuple[BondStretch, ...] = ()
+    interface_law: BondLaw | None = None
 
     def gauge_strain(self, displacement: np.ndarray) -> float | None:
         """The strain the strip's gauge reads under these displacements; None when it states no gauge."""
         return None if self.gauge is None else float(self.gauge @ displacement) / self.repair.gauge_length_m
 
     @property
+    def bond(self) -> np.ndarray:
+        """Which of the model's pairs are the bond's, not the plies' that may part (ADR-0200)."""
+        own = np.ones(len(self.model.weight), dtype=bool)
+        for stretch in self.interfaces:
+            own[stretch.pairs] = False
+        return own
+
+    @property
     def bond_length_m(self) -> float:
-        return float(self.model.weight.sum())
+        return float(self.model.weight[self.bond].sum())
+
+    @property
+    def interface_length_m(self) -> float:
+        """The length along which the patch's plies may part, m: none unless the repair says they may."""
+        return float(self.model.weight[~self.bond].sum())
 
     @property
     def fine_m(self) -> float:
@@ -138,8 +157,52 @@ def _too_many(elements: int, most: int, at_least: bool = False) -> BondRunError:
                         "Its elements are an eighth of a step long over half the panel's length: lengthen the steps or shorten the panel")
 
 
+def interface_law(repair: Repair) -> BondLaw:
+    """The law between the patch's plies where they may part (ADR-0200), as the repair states it; its stiffness, when the
+    repair leaves it out, set from the plies beside the line (amendment 1)."""
+    law = repair.delamination
+    peel_stiffness, shear_stiffness = repair.delamination_stiffness()
+    try:
+        return BondLaw(peel_stiffness=peel_stiffness, shear_stiffness=shear_stiffness, peel_strength=law.peel_strength_pa,
+                       shear_strength=law.shear_strength_pa, peel_energy=law.peel_energy_j_m2, shear_energy=law.shear_energy_j_m2)
+    except BondError as error:  # pragma: no cover - the description has refused what the law would
+        raise BondRunError(str(error)) from error
+
+
+def split_interfaces(repair: Repair, whole: SliceMesh, nodes: np.ndarray, elements: np.ndarray):
+    """The slice's nodes split along every length where the patch's plies may part (ADR-0200, `interfaces`): each node on such
+    a length is given a twin, and every element over the length takes the twin in its place, so the ply under and the ply over
+    meet at two nodes, one each. Returns the nodes and the elements with the twins, and for each length the faces along it,
+    each its three nodes under and its three twins over, from the middle outward."""
+    found = interfaces(repair)
+    if not found:
+        return nodes, elements, []
+    column, layer = whole.cell[:, 0], whole.cell[:, 1]
+    at = {(int(c), int(k)): e for e, (c, k) in enumerate(zip(column, layer))}
+    nodes, elements = nodes.copy(), elements.copy()
+    lines = []
+    for one in found:
+        level = int(np.argmin(np.abs(whole.z_lines_m - one.z)))
+        lower, upper = whole.regions.index(one.lower), whole.regions.index(one.upper)
+        faces = []
+        for c in range(len(whole.r_lines_m) - 1):
+            under, over = at.get((c, level - 1)), at.get((c, level))
+            if under is not None and over is not None and whole.region[under] == lower and whole.region[over] == upper:
+                faces.append((c, under, over))
+        if not faces:
+            raise BondRunError(f"{one.name}: the slice's grid has no element on either side of it, so the plies there cannot part")
+        on_line = np.unique(np.concatenate([elements[under][[3, 6, 2]] for _, under, _ in faces]))
+        twin = np.arange(len(nodes) + len(on_line))
+        twin[on_line] = np.arange(len(nodes), len(nodes) + len(on_line))
+        nodes = np.vstack([nodes, nodes[on_line]])
+        above = layer >= level  # a node on the length lies on elements of the two layers beside it only
+        elements[above] = twin[elements[above]]
+        lines.append([(elements[under][[3, 6, 2]], elements[over][[0, 4, 1]], float(np.diff(whole.r_lines_m)[c])) for c, under, over in faces])
+    return nodes, elements, lines
+
+
 def build_bond_model(repair: Repair, *, element_size_m: float | None = None, fine_m: float | None = None, hold: str | None = None,
-                     units: str = "SI", most_elements: int | None = None) -> RepairBondModel:
+                     units: str = "SI", most_elements: int | None = None, delamination: bool = False, unrepaired: bool = False) -> RepairBondModel:
     """The model of a repair's slice with its bond as pairs. `element_size_m` is the longest element along the slice and
     `fine_m` the length of the elements beside every step's end, cut and edge (a quarter of the bondline's thickness unless
     said), as in `build_slice_model`. With `hold="everywhere"` no node moves through the thickness: not a repair, the stepped
@@ -148,17 +211,25 @@ def build_bond_model(repair: Repair, *, element_size_m: float | None = None, fin
     `build_slice_model` refuses it. A strip gripped at its ends (the description's `panel_held`, ADR-0195) is held as the
     elastic solve holds it (`repair_grips`): the grip's edge held through the thickness and moving along the load as one, the
     unit load one force on it, the bottom face free, and the solids stiffened by the held-flat stress of the unit load times
-    the load factor."""
-    own = "ends" if repair.panel_held == "ends" else "bottom"
+    the load factor. With `delamination`, where the repair says its patch's plies may part (ADR-0200) the slice's nodes are
+    split along every such length and paired there, on the law it states for them (`split_interfaces`). With `unrepaired` it is
+    the model of the same panel with no repair (`unrepaired_regions`): its laminate's plies whole, no bond and no pairs, loaded
+    and read as the repaired one is, and held flat on its back face (a strip gripped at its ends too: with nothing bonded on, a
+    symmetric laminate pulled does not bend, `build_plies_model` refuses any other)."""
+    # the panel without its repair is held flat on its back face: with nothing bonded on, a strip of a symmetric laminate pulled
+    # at its ends does not bend, and the stiffening by its pull would hold it together where its plies have broken through
+    own = "ends" if repair.panel_held == "ends" and not unrepaired else "bottom"
     hold = own if hold is None else hold
     if hold not in HOLDS:
         raise BondRunError(f"hold must be one of {', '.join(HOLDS)}, got {hold!r}")
-    if (hold == "ends") != (own == "ends"):
+    # the panel without its repair may be gripped as its strip is, for checks (`build_plies_model`)
+    gripped_alike = unrepaired and hold == "ends" and repair.panel_held == "ends"
+    if (hold == "ends") != (own == "ends") and not gripped_alike:
         raise BondRunError("A strip gripped at its ends is solved gripped, and a panel held flat is solved held: the hold must be the repair's own")
-    needs = bond_needs(repair)
+    needs = [] if unrepaired else bond_needs(repair)
     if needs:
         raise BondRunError("To follow the bond until it lets go the repair needs " + "; ".join(need["words"] for need in needs))
-    law = bond_law(repair, units)
+    law = bond = None if unrepaired else bond_law(repair, units)
     try:
         far = far_field(repair, 1.0)
         if fine_m is None:
@@ -168,11 +239,14 @@ def build_bond_model(repair: Repair, *, element_size_m: float | None = None, fin
             columns = repair.panel_length_m / 2 / longest if longest > 0 else 0
             if columns > most_elements:
                 raise _too_many(int(columns), most_elements, at_least=True)
-        whole = _without_cut_faces(repair, slice_mesh(repair, element_size_m, fine_m=fine_m, adhesive_layers=1))
+        whole = _without_cut_faces(repair, slice_mesh(repair, element_size_m, fine_m=fine_m, adhesive_layers=1, unrepaired=unrepaired))
         solid = [region_stiffness(repair, part) for part in whole.regions]
     except (RepairError, ShapeError) as error:
         raise BondRunError(str(error)) from error
     nodes, elements = _eight_node(whole)
+    split = []
+    if delamination and repair.delamination is not None and not unrepaired:
+        nodes, elements, split = split_interfaces(repair, whole, nodes, elements)
     column, layer = whole.cell[:, 0], whole.cell[:, 1]
     kinds = np.array([part.kind for part in whole.regions])[whole.region]
     kind_at = {(int(c), int(k)): str(kind) for c, k, kind in zip(column, layer, kinds)}
@@ -209,9 +283,17 @@ def build_bond_model(repair: Repair, *, element_size_m: float | None = None, fin
                 weight[key] = weight.get(key, 0.0) + share * size
                 owner.setdefault(key, index)
             edges.append((under_nodes[[0, 4, 1]], over_nodes[[3, 6, 2]]))
-    if not weight:
+    if not weight and not unrepaired:
         raise BondRunError("No part of the repair's bondline lies flat between the patch and the laminate, so there is no bond to follow: "
                            "check the patch's plies, the steps and the overlap")
+    between: dict[tuple[int, int], float] = {}  # where the patch's plies may part (ADR-0200): their pairs, with no gap between
+    line_of: dict[tuple[int, int], int] = {}
+    for index, faces in enumerate(split):
+        for under_nodes, over_nodes, size in faces:
+            for under, over, share in zip(under_nodes, over_nodes, (1 / 6, 4 / 6, 1 / 6)):
+                key = (int(under), int(over))
+                between[key] = between.get(key, 0.0) + share * size
+                line_of.setdefault(key, index)
 
     keep = kinds != "adhesive"
     width = width_strains(repair, whole, tuple(solid), far, 1.0)[keep]  # each station's stack with its adhesive, as the elastic solve's
@@ -221,6 +303,10 @@ def build_bond_model(repair: Repair, *, element_size_m: float | None = None, fin
     renumber = np.full(len(nodes), -1)
     renumber[used] = np.arange(len(used))
     pairs = sorted(weight, key=lambda key: (owner[key], nodes[key[0], 0]))
+    plies_pairs = sorted(between, key=lambda key: (line_of[key], nodes[key[0], 0]))
+    weight = weight | between
+    owner = owner | {key: len(whole.regions) + line for key, line in line_of.items()}
+    pairs = pairs + plies_pairs
     under, over = renumber[[key[0] for key in pairs]], renumber[[key[1] for key in pairs]]
     if np.any(under < 0) or np.any(over < 0):
         raise BondRunError("A bond's node belongs to no ply: the slice's grid is not the one this model reads")
@@ -235,15 +321,17 @@ def build_bond_model(repair: Repair, *, element_size_m: float | None = None, fin
     fixed = np.concatenate([2 * middle, 2 * (np.arange(len(nodes)) if hold == "everywhere" else bottom) + 1])
     pair_weight = np.array([weight[key] for key in pairs])
     turn = bondline_turn(nodes, under, over, pair_weight, [(renumber[low], renumber[high]) for low, high in edges])
+    plies_law = interface_law(repair) if plies_pairs else None
+    law = law if plies_law is None else PairLaws.of([bond, plies_law], np.r_[np.zeros(len(pairs) - len(plies_pairs)), np.ones(len(plies_pairs))])
     try:
         model = BondModel(nodes, elements, stiffness, under, over, pair_weight, law, fixed, unit, turn=turn)
         flat = None
         if hold == "ends":  # the held-flat stress of the unit load, then the grips (ADR-0195)
             across = np.array([solid[index][PLANE, 1] for index in mesh.region]) * width[:, None]
             free = np.setdiff1d(np.arange(model.size), fixed)
-            bond = model.bond_forces(np.zeros(model.size), np.zeros(len(pair_weight)))[1]
+            held = model.bond_forces(np.zeros(model.size), np.zeros(len(pair_weight)))[1]  # the pairs' stiffness, all whole
             moved = np.zeros(model.size)
-            moved[free] = spla.splu((model.matrix + bond)[free][:, free].tocsc(), **FACTOR).solve(unit[free])
+            moved[free] = spla.splu((model.matrix + held)[free][:, free].tocsc(), **FACTOR).solve(unit[free])
             flat = point_stresses(nodes, elements, stiffness, moved, across)
             grip = grip_nodes(nodes)
             end = np.zeros(model.size)
@@ -255,13 +343,16 @@ def build_bond_model(repair: Repair, *, element_size_m: float | None = None, fin
         raise BondRunError(str(error)) from error
     owners = np.array([owner[key] for key in pairs])
     stretches = tuple(BondStretch(part.name, part.step, np.flatnonzero(owners == index)) for index, part in found)
+    lines = tuple(BondStretch(one.name, None, np.flatnonzero(owners == len(whole.regions) + index))
+                  for index, one in enumerate(interfaces(repair)) if split)
     gauge = None
     if repair.gauge_length_m is not None:
         try:
             gauge = gauge_row(nodes, elements, element_kinds(mesh), repair.gauge_length_m, repair.gauge_face)
         except SliceModelError as error:
             raise BondRunError(str(error)) from error
-    return RepairBondModel(repair, mesh, model, far, law, stretches, nodes[under, 0].copy(), tuple(solid), end, width, hold, flat, gauge)
+    return RepairBondModel(repair, mesh, model, far, bond, stretches, nodes[under, 0].copy(), tuple(solid), end, width, hold, flat, gauge,
+                           lines, plies_law)
 
 
 def end_forces(mesh: SliceMesh, nodes: np.ndarray, elements: np.ndarray, far: FarField) -> np.ndarray:

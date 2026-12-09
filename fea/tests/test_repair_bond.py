@@ -7,6 +7,8 @@ the answer read from its path.
   closed form (fea/checks/repair_cases/, worked without the engine in engine/validation/closed_forms.py).
 - With the bond whole, the patch carries what it carries in CalculiX's slice, where the adhesive is solid elements.
 - A coarser mesh gives the same loads.
+- Where the patch's plies may part (ADR-0200), asked for by the plies' run, the slice is split along every length the engine
+  gives and paired there with no gap, and the rest of the model is the same.
 
 The path follower itself is held to exact fracture answers in test_bond_solver.py."""
 
@@ -19,12 +21,13 @@ import numpy as np
 import pytest
 
 from anisotropy_engine.repair import regions as repair_regions
-from anisotropy_engine.repair import repair_from_dict, resin_stiffness
+from anisotropy_engine.repair import interfaces, repair_from_dict, resin_stiffness
+from anisotropy_engine.repair.description import DELAMINATION_PENALTY
 from anisotropy_fea.bond_solver import element_strains
 from anisotropy_fea.calculix import find_ccx
 from anisotropy_fea.repair_bond import (
     FINE_PER_BONDLINE, LET_GO_FALL, PLANE, REPORT, BondRunError, bond_answer, bond_law, bond_report, build_bond_model, elastic_slice, follow_bond,
-    headline, main, run_bond,
+    headline, interface_law, main, run_bond,
 )
 from anisotropy_fea.repair_model import build_slice_model, run_slice_model, slice_answer
 
@@ -446,3 +449,71 @@ def test_a_strips_bond_model_strains_across_the_width_as_the_elastic_solve_does_
         theirs = {value for r, value in solved.items() if low < r < high}
         assert len(ours) == 1 and len(theirs) == 1 and next(iter(ours)) == pytest.approx(next(iter(theirs)), rel=1e-9), (low, high)
     assert built.width.min() < built.far.strain_width * 1.01 < built.width.max(), "the stretches are not all the far field's"
+
+
+PARTING = {"between": "plies", "peel_stiffness": 1e6, "shear_stiffness": 1e6, "peel_strength": 60.0, "shear_strength": 90.0, "peel_energy": 0.3,
+           "shear_energy": 1.0}
+
+
+def test_where_the_patchs_plies_may_part_the_slice_is_split_and_paired_along_every_length_the_engine_gives():
+    """ADR-0200: each node along a length where two of the patch's plies lie one on the other has a twin, the ply under keeps
+    the node and the ply over takes the twin, and the two are a pair with no gap, weighted as a bond's pairs are. The lengths
+    add up to the engine's, the bond's pairs are the same, and the bond's own run asks for none of it."""
+    repair, _ = repair_from_dict({**table(), "delamination": PARTING})
+    plain, split = build_bond_model(repair), build_bond_model(repair, delamination=True)
+    assert not plain.interfaces and len(plain.model.weight) == len(split.model.weight[split.bond])
+    model = split.model
+    lengths = {one.name: one.length for one in interfaces(repair)}
+    assert [stretch.name for stretch in split.interfaces] == list(lengths)
+    for stretch in split.interfaces:
+        assert model.weight[stretch.pairs].sum() == pytest.approx(lengths[stretch.name], rel=1e-12)
+        under, over = model.under[stretch.pairs], model.over[stretch.pairs]
+        assert np.array_equal(model.nodes[under], model.nodes[over]) and not np.intersect1d(under, over).size
+        middle = model.nodes[model.elements][:, :4, 1].mean(axis=1)
+        z = model.nodes[under[0], 1]
+        assert (middle[np.isin(model.elements, under).any(axis=1)] < z).all() and (middle[np.isin(model.elements, over).any(axis=1)] > z).all()
+    assert split.bond_length_m == pytest.approx(plain.bond_length_m, rel=1e-12) and split.interface_length_m == pytest.approx(sum(lengths.values()))
+    assert len(model.nodes) - len(plain.model.nodes) == len(np.unique(model.over[~split.bond]))
+    # the patch's middle is held along the load on both sides of every split, as the slice's middle always is
+    middle = np.flatnonzero(model.nodes[:, 0] < 1e-12)
+    assert np.isin(2 * middle, model.fixed).all() and np.isin(model.over[~split.bond][model.nodes[model.over[~split.bond], 0] < 1e-12], middle).all()
+
+
+def test_held_stiffly_together_the_split_slice_answers_as_the_whole_one():
+    """With the law between the plies stiff and strong beyond anything else in the slice, its elastic answer is the whole
+    slice's: the twin nodes move as one and the bond's first softening is at the same load."""
+    stiff = {**PARTING, "peel_stiffness": 1e10, "shear_stiffness": 1e10, "peel_strength": 1e5, "shear_strength": 1e5, "peel_energy": 1e4,
+             "shear_energy": 1e4}
+    repair, _ = repair_from_dict({**table(), "delamination": stiff})
+    plain, split = build_bond_model(repair), build_bond_model(repair, delamination=True)
+    whole, parted = (follow_bond(built, steps=1)[0] for built in (plain, split))
+    assert parted.onset_load == pytest.approx(whole.onset_load, rel=1e-6)
+    unit_whole, unit_split = (path.points[0].displacement / path.points[0].load for path in (whole, parted))
+    assert plain.end_load @ unit_whole == pytest.approx(split.end_load @ unit_split, rel=1e-6)
+    model = split.model
+    twins = ~split.bond
+    assert np.abs(unit_split[2 * model.over[twins]] - unit_split[2 * model.under[twins]]).max() < 1e-6 * np.abs(unit_split).max()
+
+
+def test_left_out_the_stiffness_between_the_plies_is_set_from_them_and_takes_almost_nothing_of_the_slices_stiffness():
+    """ADR-0200 amendment 1: a law that leaves its two stiffnesses out is given fifty times the plies' modulus through their
+    thickness over a ply's thickness, in peel, and their shear modulus through it, in shear (Turon et al., NASA/TM-2005-213547,
+    eq. 13). The slice split along its lines on that law is as stiff as the whole slice within a part in ten thousand, and ten
+    times stiffer moves it less again."""
+    law = {key: value for key, value in PARTING.items() if "stiffness" not in key}
+    repair, _ = repair_from_dict({**table(), "delamination": law})
+    plies = repair.patch_material
+    expected = (DELAMINATION_PENALTY * plies.through.E3 / plies.ply_thickness_m, DELAMINATION_PENALTY * plies.through.G13 / plies.ply_thickness_m)
+    assert repair.delamination_stiffness() == pytest.approx(expected, rel=1e-12)
+    given = interface_law(repair)
+    assert (given.peel_stiffness, given.shear_stiffness) == pytest.approx(expected, rel=1e-12)
+
+    def compliance(built):
+        point = follow_bond(built, steps=1)[0].points[0]
+        return built.end_load @ (point.displacement / point.load)
+
+    whole = compliance(build_bond_model(repair))
+    split = compliance(build_bond_model(repair, delamination=True))
+    stiffer, _ = repair_from_dict({**table(), "delamination": {**law, "peel_stiffness": 10 * expected[0] / 1e9, "shear_stiffness": 10 * expected[1] / 1e9}})
+    split_stiffer = compliance(build_bond_model(stiffer, delamination=True))
+    assert 0 < split / whole - 1 < 1e-4 and 0 < split_stiffer / whole - 1 < (split / whole - 1) / 5

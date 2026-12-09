@@ -35,7 +35,7 @@ from pathlib import Path
 
 import numpy as np
 
-from anisotropy_engine.repair import Region, Repair, region_at, regions
+from anisotropy_engine.repair import Region, Repair, region_at, regions, unrepaired_regions
 from anisotropy_engine.repair.section import KINDS
 
 from .wing_shape import ShapeError, _gmsh, _quiet, name_step_products
@@ -156,11 +156,12 @@ def _graded_lines(edges: list[float], fine: float, coarse: float, growth: float)
 
 
 def slice_mesh(repair: Repair, element_size_m: float | None = None, per_ply: int = 1, *, fine_m: float | None = None, growth: float = 1.3,
-               adhesive_layers: int = 1) -> SliceMesh:
+               adhesive_layers: int = 1, unrepaired: bool = False) -> SliceMesh:
     """The half slice of a repair as quadrilaterals: `element_size_m` long at most along r (an eighth of the step length
     unless said) and `per_ply` elements for each ply's thickness. With `fine_m` the mesh is graded along r: `fine_m` long
     beside every edge of a rectangle, each element further from it `growth` times longer, up to the element size. A layer as
-    thin as the bondline gets `adhesive_layers` elements through its thickness."""
+    thin as the bondline gets `adhesive_layers` elements through its thickness. With `unrepaired` it is the slice of the
+    panel with no repair (`unrepaired_regions`): its laminate's plies whole."""
     if element_size_m is None:
         element_size_m = repair.step_length_m / 8
     if not (isinstance(element_size_m, (int, float)) and math.isfinite(element_size_m) and element_size_m > 0):
@@ -169,7 +170,7 @@ def slice_mesh(repair: Repair, element_size_m: float | None = None, per_ply: int
         raise ShapeError("The elements for each ply's thickness must be a whole number, 1 or more")
     if isinstance(adhesive_layers, bool) or not isinstance(adhesive_layers, int) or adhesive_layers < 1:
         raise ShapeError("The elements through the bondline's thickness must be a whole number, 1 or more")
-    parts = regions(repair)
+    parts = unrepaired_regions(repair) if unrepaired else regions(repair)
     r_edges = sorted({edge for part in parts for edge in (part.r0, part.r1)})
     if fine_m is None:
         r = _lines(r_edges, float(element_size_m))
@@ -195,7 +196,7 @@ def slice_mesh(repair: Repair, element_size_m: float | None = None, per_ply: int
         if np.any(owner[inside] >= 0):
             raise ShapeError(f"{part.name} overlaps another part of the repair")
         owner[inside] = index
-    for i, j in np.ndindex(owner.shape):
+    for i, j in np.ndindex(owner.shape if not unrepaired else (0, 0)):  # the repair's own levels say nothing of the panel without it
         by_rectangle = parts[owner[i, j]].kind if owner[i, j] >= 0 else None
         by_level = region_at(repair, float(rc[i]), float(zc[j]))
         if by_rectangle != by_level:

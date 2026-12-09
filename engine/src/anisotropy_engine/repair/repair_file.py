@@ -14,6 +14,12 @@ units (ADR-0131).
                 in [parent] when the cover plies are not of the patch's material, with a ply thickness of their own
     [adhesive]  shear_modulus, thickness, shear_strength (optional), poisson and peel_strength (optional, for the solve),
                 peel_energy and shear_energy (optional, to follow the bond until it lets go)
+    [delamination] optional (ADR-0200): where the patch's plies may part from each other, `between = "plies"` (every two of
+                the patch's plies and cover plies that lie one on the other) or "groups" (only where one group lies on another,
+                a step's plies and the cover plies each one group), and the law between them: `peel_stiffness` and
+                `shear_stiffness` (the system's stress per length: MPa/mm in "mm-MPa" and "SI", ksi/in in "US"), `peel_strength`,
+                `shear_strength`, `peel_energy` and `shear_energy` (force per length, as the adhesive's). The two stiffnesses may
+                be left out together (amendment 1): the repair sets them to 50 E3 / t and 50 G13 / t of the plies beside the line
     [panel]     length (along the load), width; `held = "ends"` grips a strip at its two ends, free to bend between them, the
                 length then the length free between the grips (ADR-0195); "flat", held flat on its back face, unless said.
                 A gripped strip may state `gauge`, the length of a gauge centred on the repair, and `gauge_face`, "back"
@@ -41,6 +47,14 @@ ply's `F2t` and `F2c` are its weft's strengths, it states all five of its consta
 as it damages its fracture energies are five: `fibre_tension_energy` and `fibre_compression_energy` (its warp's),
 `weft_tension_energy` and `weft_compression_energy`, and `matrix_shear_energy` (a crack slid between the two).
 
+A material may say how its shear yields and softens before any crack (ADR-0203), as a fabric's resin does, for following the
+plies as they damage, in two groups, each all or none (amendment 1): how it yields, `shear_yield`, `shear_hardening`
+(stresses) and `shear_hardening_power`; how it softens, `shear_damage_onset` (a stress), `shear_damage_rate` and
+`shear_damage_most` (at most 1). A ply with only the first yields and never softens; one with only the second softens and
+never yields. The effective shear stress yields at shear_yield and
+hardens as shear_yield + shear_hardening e^power, e the plastic shear strain so far; the shear damage begins at
+shear_damage_onset and grows as min(rate ln(r), most), r the largest effective stress so far over the onset.
+
 A patch bonded on top over a hole (ADR-0131 amendment 1) says so and states its patch in full:
 
     kind = "external"                # "flush", the stepped cut above, unless said
@@ -61,13 +75,14 @@ import re
 from ..lamina import Lamina, Strengths
 from ..library import library_material
 from ..units import UNIT_SYSTEMS
-from .description import PATCH_SHAPES, POCKET_FILLS, REPAIR_KINDS, WEAVES, PlyEnergies, PocketResin, Repair, RepairError, RepairMaterial, ThroughThickness, tape_through_thickness
+from .description import DELAMINATION_PLACES, PATCH_SHAPES, POCKET_FILLS, REPAIR_KINDS, WEAVES, Delamination, PlyEnergies, PlyShear, PocketResin, Repair, RepairError, RepairMaterial, ThroughThickness, tape_through_thickness
 from .lap_file import lap_report
 from .patch_lap import lap_steps, repair_lap
-from .section import areas, bond_lengths, check_regions, regions, volumes
+from .section import areas, bond_lengths, check_regions, interfaces, regions, volumes
 from .step_lap import Adhesive
 
-TABLES = ("parent", "damage", "steps", "patch", "pocket", "cover", "adhesive", "panel", "applied")
+TABLES = ("parent", "damage", "steps", "patch", "pocket", "cover", "adhesive", "delamination", "panel", "applied")
+DELAMINATION_LAW = ("peel_stiffness", "shear_stiffness", "peel_strength", "shear_strength", "peel_energy", "shear_energy")
 TYPED_MATERIAL = ("name", "E1", "E2", "G12", "nu12", "ply_thickness")
 THROUGH = ("E3", "G13", "G23", "nu13", "nu23")  # a ply's constants through the thickness, for the solve of the slice (ADR-0132)
 STRENGTHS = ("F1t", "F1c", "F2t", "F2c", "F6")
@@ -76,6 +91,8 @@ ENERGIES = ("fibre_tension_energy", "fibre_compression_energy", "matrix_tension_
 # a woven ply's (ADR-0197): its warp's and its weft's breaks, each pulled and crushed, and a crack slid between them
 WOVEN_ENERGIES = ("fibre_tension_energy", "fibre_compression_energy", "weft_tension_energy", "weft_compression_energy", "matrix_shear_energy")
 EVERY_ENERGY = tuple(dict.fromkeys(ENERGIES + WOVEN_ENERGIES))
+# how a ply's shear yields and softens, for following the plies as they damage (ADR-0203): three stresses and three numbers
+SHEAR_LAW = ("shear_yield", "shear_hardening", "shear_hardening_power", "shear_damage_onset", "shear_damage_rate", "shear_damage_most")
 
 
 def _keys(table: object, where: str, required: set[str], optional: set[str] = frozenset()) -> dict:
@@ -135,6 +152,25 @@ def _energies(table: dict, where: str, si, woven: bool = False) -> PlyEnergies |
         raise RepairError(f"[{where}]: {error}") from error
 
 
+def _shear(table: dict, where: str, si) -> PlyShear | None:
+    """How a ply's shear yields and softens when the table states it (ADR-0203 amendment 1): its yield (the first three
+    names) and its damage (the last three), each all or none, either or both."""
+    stated = [key for key in SHEAR_LAW if key in table]
+    if not stated:
+        return None
+    for group, what in ((SHEAR_LAW[:3], "yields"), (SHEAR_LAW[3:], "softens")):
+        given = [key for key in group if key in table]
+        if given and len(given) != len(group):
+            raise RepairError(f"[{where}]: give all of {', '.join(group)} for a ply whose shear {what}, or none; the table gives "
+                              f"{', '.join(given)}")
+    try:
+        stress = {key: si(table[key], "stress") for key in ("shear_yield", "shear_hardening", "shear_damage_onset") if key in table}
+        return PlyShear(stress.get("shear_yield"), stress.get("shear_hardening"), table.get("shear_hardening_power"),
+                        stress.get("shear_damage_onset"), table.get("shear_damage_rate"), table.get("shear_damage_most"))
+    except RepairError as error:
+        raise RepairError(f"[{where}]: {error}") from error
+
+
 def _weave(table: dict, where: str, record=None) -> str:
     """How a material's fibres run: as its library record says, or as the table states it (a tape unless said, ADR-0197)."""
     stated = table.get("weave")
@@ -173,7 +209,8 @@ def _material(table: dict, where: str, si) -> RepairMaterial:
         name, thickness, weave = table["name"], si(table["ply_thickness"], "length"), _weave(table, where)
     woven = weave == "woven"
     try:
-        return RepairMaterial(name, lamina, thickness, _through(table, where, lamina, si, woven), _energies(table, where, si, woven), weave)
+        return RepairMaterial(name, lamina, thickness, _through(table, where, lamina, si, woven), _energies(table, where, si, woven), weave,
+                              _shear(table, where, si))
     except RepairError as error:
         raise error if str(error).startswith(f"[{where}]") else RepairError(f"[{where}]: {error}") from error
 
@@ -181,8 +218,8 @@ def _material(table: dict, where: str, si) -> RepairMaterial:
 def _material_keys(table: object, where: str, also: set[str], optional: set[str] = frozenset()) -> dict:
     """The keys of a table that names a material: by the library, or typed in full, never half of each."""
     if isinstance(table, dict) and "library" in table:
-        return _keys(table, where, {"library"} | also, {"dataset", "ply_thickness", "weave"} | set(THROUGH) | set(EVERY_ENERGY) | optional)
-    return _keys(table, where, set(TYPED_MATERIAL) | also, {"weave"} | set(THROUGH) | set(STRENGTHS) | set(EVERY_ENERGY) | optional)
+        return _keys(table, where, {"library"} | also, {"dataset", "ply_thickness", "weave"} | set(THROUGH) | set(EVERY_ENERGY) | set(SHEAR_LAW) | optional)
+    return _keys(table, where, set(TYPED_MATERIAL) | also, {"weave"} | set(THROUGH) | set(STRENGTHS) | set(EVERY_ENERGY) | set(SHEAR_LAW) | optional)
 
 
 def repair_from_dict(data: dict) -> tuple[Repair, float | None]:
@@ -259,6 +296,7 @@ def repair_from_dict(data: dict) -> tuple[Repair, float | None]:
         cover_angles, cover_overlap = cover["layup"], si(cover["overlap"], "length")
     step_length, step_lengths = _step_lengths(steps["length"], si)
     pocket = _pocket(data.get("pocket"), si) if "pocket" in data else None
+    delamination = _delamination(data.get("delamination"), system) if "delamination" in data else None
     load = None
     if "applied" in data:
         load = si(_keys(data["applied"], "applied", {"load"})["load"], "N")
@@ -271,7 +309,7 @@ def repair_from_dict(data: dict) -> tuple[Repair, float | None]:
             patch_angles=patch_angles, cover_angles=cover_angles, cover_overlap_m=cover_overlap, kind=kind, patch_overlap_m=patch_overlap,
             patch_shape=patch_shape, step_lengths_m=step_lengths, cover_material=cover_material, panel_held=panel.get("held", "flat"),
             gauge_length_m=si(panel["gauge"], "length", "gauge length") if "gauge" in panel else None, gauge_face=panel.get("gauge_face", "back"),
-            pocket=pocket,
+            pocket=pocket, delamination=delamination,
         )
         check_regions(repair)
     except RepairError as error:
@@ -295,6 +333,58 @@ def _pocket(table: object, si) -> PocketResin | None:
         return PocketResin(si(stated["E"], "modulus", "Young's modulus"), stated["nu"], stated.get("name", "Resin"))
     except RepairError as error:
         raise RepairError(f"[pocket]: {error}") from error
+
+
+def _delamination(table: object, system: dict) -> Delamination:
+    """[delamination]: where the patch's plies may part from each other (ADR-0200), and the law between them. The two
+    stiffnesses are stated together or left out together (amendment 1: the repair then sets them from the plies beside the
+    line). A fracture energy under the energy the law holds at its strength is refused with the least it may be, in the
+    file's units."""
+    stiffness = DELAMINATION_LAW[:2]
+    stated = _keys(table, "delamination", {"between", *DELAMINATION_LAW[2:]}, set(stiffness))
+    if stated["between"] not in DELAMINATION_PLACES:
+        raise RepairError(f"[delamination]: between must be one of {', '.join(DELAMINATION_PLACES)}, got {stated['between']!r}")
+    given = [key for key in stiffness if key in stated]
+    if len(given) == 1:
+        raise RepairError(f"[delamination]: give both {stiffness[0]} and {stiffness[1]}, or leave both out and the repair sets them from "
+                          f"the plies beside the line; the table gives {given[0]}")
+    scale = {"stiffness": system["stress"][0] / system["length"][0], "strength": system["stress"][0], "energy": system["N"][0]}
+    values = {}
+    for key in DELAMINATION_LAW:
+        if key not in stated:
+            values[key] = None
+            continue
+        value = stated[key]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not value > 0:
+            raise RepairError(f"[delamination]: {key} must be a positive number, got {value!r}")
+        values[key] = value * scale[key.split("_")[1]]
+    for mode in ("peel", "shear") if given else ():
+        least = values[f"{mode}_strength"] ** 2 / (2 * values[f"{mode}_stiffness"])
+        if not values[f"{mode}_energy"] > least:
+            raise RepairError(f"[delamination]: {mode}_energy is under the energy the plies hold when they reach their {mode} strength: "
+                              f"it must be above {least / system['N'][0]:.4g} {system['N'][1]}")
+    try:
+        return Delamination(stated["between"], values["peel_stiffness"], values["shear_stiffness"], values["peel_strength"],
+                            values["shear_strength"], values["peel_energy"], values["shear_energy"])
+    except RepairError as error:  # pragma: no cover - every check is made above, in the file's units
+        raise RepairError(f"[delamination]: {error}") from error
+
+
+def delamination_report(repair: Repair, units: str) -> dict | None:
+    """Where the patch's plies may part and the law between them (ADR-0200), in a unit system: the law's six numbers, with their
+    units, the stiffnesses as stated or as the repair sets them (`stiffness_set`, amendment 1), and every length where two plies
+    may part. None when the repair says nothing of it."""
+    law = repair.delamination
+    if law is None:
+        return None
+    system = UNIT_SYSTEMS[units]
+    length, stress, force = system["length"], system["stress"], system["N"]
+    peel_k, shear_k = repair.delamination_stiffness()
+    return {"between": law.between, "stiffness_set": not law.stated_stiffness, "units": {"stiffness": f"{stress[1]}/{length[1]}", "strength": stress[1], "energy": force[1], "length": length[1]},
+            "peel_stiffness": peel_k / (stress[0] / length[0]), "shear_stiffness": shear_k / (stress[0] / length[0]),
+            "peel_strength": law.peel_strength_pa / stress[0], "shear_strength": law.shear_strength_pa / stress[0],
+            "peel_energy": law.peel_energy_j_m2 / force[0], "shear_energy": law.shear_energy_j_m2 / force[0],
+            "interfaces": [{"name": one.name, "r0": one.r0 / length[0], "r1": one.r1 / length[0], "z": one.z / length[0]} for one in interfaces(repair)]}
 
 
 def _step_lengths(stated, si) -> tuple[float, tuple[float, ...]]:
@@ -335,6 +425,7 @@ def repair_report(repair: Repair, units: str, load_n_per_m: float | None = None)
         "gauge": None if repair.gauge_length_m is None else {"length": repair.gauge_length_m / length, "face": repair.gauge_face},
         "pocket": None if repair.pocket is None else {"fill": "resin", "name": repair.pocket.name, "E": repair.pocket.modulus_pa / modulus,
                                                       "nu": repair.pocket.poisson_ratio},
+        "delamination": delamination_report(repair, units),
         "sizes": {
             "thickness": repair.thickness_m / length, "patch_thickness": repair.patch_thickness_m / length,
             "depth": repair.depth_m / length, "through": repair.through,

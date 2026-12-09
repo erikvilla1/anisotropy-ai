@@ -28,6 +28,9 @@ A flush strip (ADR-0131 amendment 4) has the same rectangles as a round flush re
 them apart. In the panel every one of them is a band across the whole width, and the middle of a band is cut out straight
 across the width, not as a disc: a laminate ply a step cuts is two bands, one each side of the cut.
 
+Where the patch's plies may part from each other (ADR-0200), `interfaces` lists the lengths along which one ply of the patch or a
+cover ply lies on another: each a level line of the half slice, from the middle out to the edge of the shorter of the two.
+
 `regions` lists the rectangles from these rules; `region_at` answers the same question for one point by a different route
 (first the level, then the radius), so that one can check the other, and a mesh can ask it cell by cell.
 """
@@ -103,6 +106,15 @@ def regions(repair: Repair) -> tuple[Region, ...]:
     if repair.patch_shape == "strip":
         return tuple(dataclasses.replace(region, round=False, cut_across=True) for region in flush)
     return tuple(flush)
+
+
+def unrepaired_regions(repair: Repair) -> tuple[Region, ...]:
+    """The panel as it was before the damage, with no repair: the laminate's plies whole, each one rectangle from the
+    middle to the panel's end, none cut and nothing bonded on. The run that carries a repair until it cannot hold its load
+    carries this panel too, on the same plies, holds and gauge, so the repair's load can be given as a share of it."""
+    t, edge = repair.ply_thickness_m, repair.panel_length_m / 2
+    return tuple(Region("parent", f"Laminate ply {ply} ({_angle_name(angle)})", 0.0, edge, (ply - 1) * t, ply * t, angle, ply, round=False)
+                 for ply, angle in enumerate(repair.parent_angles, 1))
 
 
 def _flush(repair: Repair, t: float, g: float, eta: float, h: float, edge: float, n: int, radius) -> list[Region]:
@@ -188,6 +200,51 @@ def region_at(repair: Repair, r: float, z: float) -> str | None:
     if repair.through and z < eta and r < repair.cut_radius_m(repair.steps) - eta:
         return None  # under the deepest patch plies of a cut through every ply
     return "adhesive"
+
+
+@dataclass(frozen=True)
+class Interface:
+    """A length along which a ply of the patch or a cover ply lies on another, where the two may part (ADR-0200): its name,
+    from `r0` to `r1` from the repair's middle at the height `z` (m), and the two plies' rectangles, the lower first."""
+
+    name: str
+    r0: float
+    r1: float
+    z: float
+    lower: Region
+    upper: Region
+
+    @property
+    def length(self) -> float:
+        """Its length in the half slice, m."""
+        return self.r1 - self.r0
+
+
+def _ply_words(region: Region) -> tuple[str, str]:
+    return ("patch", str(region.ply)) if region.kind == "patch" else ("cover", str(region.ply))
+
+
+def interfaces(repair: Repair) -> tuple[Interface, ...]:
+    """Where the patch's plies may part from each other (ADR-0200), as the repair's `delamination` says: every length along
+    which a ply of the patch or a cover ply lies on another, or with `between = "groups"` only where one group lies on
+    another (a step's plies are a group, and the cover plies one more). From the deepest up; none when the repair says
+    nothing of its plies parting."""
+    if repair.delamination is None:
+        return ()
+    plies = [region for region in regions(repair) if region.kind in ("patch", "cover")]
+    tolerance = 1e-9 * repair.thickness_m
+    found = []
+    for lower in plies:
+        for upper in plies:
+            r0, r1 = max(lower.r0, upper.r0), min(lower.r1, upper.r1)
+            if abs(upper.z0 - lower.z1) > tolerance or r1 <= r0:
+                continue
+            if repair.delamination.between == "groups" and lower.kind == upper.kind and (lower.kind == "cover" or lower.step == upper.step):
+                continue
+            (low_kind, low), (high_kind, high) = _ply_words(lower), _ply_words(upper)
+            name = f"Between {low_kind} plies {low} and {high}" if low_kind == high_kind else f"Between {low_kind} ply {low} and {high_kind} ply {high}"
+            found.append(Interface(name, r0, r1, lower.z1, lower, upper))
+    return tuple(sorted(found, key=lambda one: one.z))
 
 
 def kinds(repair: Repair) -> tuple[str, ...]:

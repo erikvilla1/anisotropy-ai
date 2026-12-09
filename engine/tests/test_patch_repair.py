@@ -16,9 +16,10 @@ import pytest
 from anisotropy_engine.lamina import Lamina
 from anisotropy_engine.laminate import Ply, abd_matrices
 from anisotropy_engine.repair import (
-    Adhesive, PocketResin, Repair, RepairError, RepairMaterial, Step, areas, bond_lengths, check_regions, lap_steps, region_at, regions, repair_from_dict,
-    repair_lap, repair_report, resin_stiffness, shared_stiffnesses, step_lap, stretching_matrix, volumes,
+    Adhesive, Delamination, PocketResin, Repair, RepairError, RepairMaterial, Step, areas, bond_lengths, check_regions, lap_steps, region_at, regions, repair_from_dict,
+    interfaces, repair_lap, repair_report, resin_stiffness, shared_stiffnesses, step_lap, stretching_matrix, unrepaired_regions, volumes,
 )
+from anisotropy_engine.repair.description import DELAMINATION_PENALTY
 from anisotropy_engine.units import UNIT_SYSTEMS
 
 ENGINE = Path(__file__).parents[1]
@@ -949,3 +950,172 @@ def test_a_file_fills_the_deepest_step_with_a_stated_resin_or_with_patch_plies()
             repair_from_dict({**case, "pocket": table})
     with pytest.raises(RepairError, match=r"no stepped cut to fill"):
         repair_from_dict({**load(EXTERNAL_EXAMPLE), "pocket": resin})
+
+
+
+# ------------------------------------------------------------------------------------------------- the patch's plies parting
+
+PARTING = Delamination("plies", 1e15, 1e15, 60e6, 90e6, 300.0, 1000.0)
+
+
+def test_where_the_patchs_plies_may_part_is_every_length_where_one_lies_on_another_or_only_where_groups_meet():
+    """ADR-0200: with `between = "plies"` every length where a ply of the patch or a cover ply lies on another, from the
+    middle out to the shorter one's edge; with "groups" only where one step's plies lie on another's or the cover plies on
+    the patch. Without a delamination stated there is none."""
+    assert interfaces(repair(steps=2, plies_per_step=2, cover_angles=(45, -45), cover_overlap_m=10e-3)) == ()
+    made = repair(steps=2, plies_per_step=2, cover_angles=(45, -45), cover_overlap_m=10e-3, delamination=PARTING)
+    t, eta, h = PLY.ply_thickness_m, FILM.thickness_m, made.thickness_m
+    found = interfaces(made)
+    names = [one.name for one in found]
+    assert names == ["Between patch plies 1 and 2", "Between patch plies 2 and 3", "Between patch plies 3 and 4", "Between patch ply 4 and cover ply 1",
+                     "Between cover plies 1 and 2"]
+    r2, r1 = made.cut_radius_m(2) - eta, made.cut_radius_m(1) - eta  # each group's edge, inside the adhesive up its cut face
+    assert [(one.r0, one.r1) for one in found] == [(0.0, pytest.approx(r2)), (0.0, pytest.approx(r2)), (0.0, pytest.approx(r1)),
+                                                   (0.0, pytest.approx(r1)), (0.0, pytest.approx(made.cover_radius_m))]
+    assert [one.z for one in found] == pytest.approx([h - 4 * t + eta + t * k for k in (1, 2, 3, 4)] + [h + eta + t])
+    for one in found:  # each lies on the top of the ply under it and under the bottom of the ply over it
+        assert one.lower.z1 == pytest.approx(one.z) and one.upper.z0 == pytest.approx(one.z) and one.length == one.r1 - one.r0 > 0
+    groups = interfaces(dataclasses.replace(made, delamination=dataclasses.replace(PARTING, between="groups")))
+    assert [one.name for one in groups] == ["Between patch plies 2 and 3", "Between patch ply 4 and cover ply 1"]
+    with_pocket = interfaces(repair(pocket=RESIN, delamination=PARTING))  # the resin is not a ply: the patch's three plies part
+    assert [one.name for one in with_pocket] == ["Between patch plies 1 and 2", "Between patch plies 2 and 3"]
+
+
+def test_on_an_external_patch_the_plies_part_up_its_stack_out_to_each_shorter_ply():
+    case = load(EXTERNAL_EXAMPLE)
+    made, _ = repair_from_dict({**case, "delamination": {"between": "plies", "peel_stiffness": 1e6, "shear_stiffness": 1e6, "peel_strength": 60.0,
+                                                         "shear_strength": 90.0, "peel_energy": 0.3, "shear_energy": 1.0}})
+    found = interfaces(made)
+    assert len(found) == made.patch_plies - 1
+    for one in found:
+        assert one.lower.kind == one.upper.kind == "patch" and one.upper.ply == one.lower.ply + 1
+        assert one.r0 == 0.0 and one.r1 == pytest.approx(min(one.lower.r1, one.upper.r1))
+
+
+@pytest.mark.parametrize("changes, words", [
+    (dict(steps=1), r"one ply and no cover ply, so no two of its plies could part"),
+    (dict(steps=1, plies_per_step=2, delamination=dataclasses.replace(PARTING, between="groups")), r"one group of plies with no cover plies.*between = \"plies\""),
+    (dict(delamination="weak"), r"stated with the law between them"),
+])
+def test_plies_that_may_part_need_two_plies_to_part(changes, words):
+    with pytest.raises(RepairError, match=words):
+        repair(**{"delamination": PARTING, **changes})
+    assert repair(steps=1, cover_angles=(0,), cover_overlap_m=10e-3, delamination=PARTING).delamination == PARTING  # a ply and a cover ply
+
+
+@pytest.mark.parametrize("values, words", [
+    (("layers", 1e15, 1e15, 60e6, 90e6, 300.0, 1000.0), r"part between one of plies, groups"),
+    (("plies", 0.0, 1e15, 60e6, 90e6, 300.0, 1000.0), r"stiffness in peel between them must be a positive"),
+    (("plies", 1e15, 1e15, 60e6, True, 300.0, 1000.0), r"strength in shear between them must be a positive"),
+    (("plies", 1e12, 1e15, 60e6, 90e6, 1.0, 1000.0), r"fracture energy in peel between them is under the energy they hold.*above 1800 J/m\^2"),
+])
+def test_the_law_between_the_plies_is_the_bonds_six_numbers_with_energy_above_what_it_holds_at_its_strength(values, words):
+    with pytest.raises(RepairError, match=words):
+        Delamination(*values)
+    assert PARTING.least_energy_j_m2("shear") == pytest.approx(90e6**2 / 2e15)
+
+
+def test_a_file_states_where_the_plies_may_part_and_the_law_between_them_in_its_own_units():
+    case = load(EXAMPLE)
+    table = {"between": "plies", "peel_stiffness": 1e6, "shear_stiffness": 5e5, "peel_strength": 60.0, "shear_strength": 90.0,
+             "peel_energy": 0.3, "shear_energy": 1.0}
+    made, load_ = repair_from_dict({**case, "delamination": table})
+    assert made.delamination == Delamination("plies", 1e15, 5e14, 60e6, 90e6, 300.0, 1000.0)
+    report = repair_report(made, "mm-MPa", load_)["delamination"]
+    assert report["units"] == {"stiffness": "MPa/mm", "strength": "MPa", "energy": "N/mm", "length": "mm"}
+    assert all(report[key] == (table[key] if key == "between" else pytest.approx(table[key])) for key in table)
+    assert [one["name"] for one in report["interfaces"]][-1] == "Between patch ply 4 and cover ply 1"
+    assert report["interfaces"][0]["r1"] == pytest.approx(12.5 - 0.1) and report["interfaces"][-1]["z"] == pytest.approx(8 * 0.18288 + 0.1)
+    plain = repair_report(*repair_from_dict(case)[:1], "mm-MPa")
+    assert plain["delamination"] is None
+    for change, words in (({"between": "layers"}, r"between must be one of plies, groups"), ({"peel_energy": 0.001}, r"\[delamination\]: peel_energy is under.*above 0\.0018 N/mm"),
+                          ({"shear_strength": -1.0}, r"shear_strength must be a positive number")):
+        with pytest.raises(RepairError, match=words):
+            repair_from_dict({**case, "delamination": {**table, **change}})
+    with pytest.raises(RepairError, match=r"\[delamination\] is missing: shear_energy"):
+        repair_from_dict({**case, "delamination": {key: value for key, value in table.items() if key != "shear_energy"}})
+
+
+@pytest.mark.parametrize("between", ["plies", "groups"])
+def test_left_out_the_stiffness_between_the_plies_is_set_from_the_plies_beside_the_line(between):
+    """ADR-0200 amendment 1: with both stiffnesses left out, the repair sets them as Turon et al. set a cohesive line's
+    stiffness, 50 E3 / t in peel and 50 G13 / t in shear, E3 and G13 of the patch's and cover plies' material and t the
+    thinnest of what lies beside a line: a ply, or a group (a step's plies, the cover plies). The report says it set them."""
+    case = load(EXAMPLE)
+    table = {"between": between, "peel_strength": 60.0, "shear_strength": 90.0, "peel_energy": 0.3, "shear_energy": 1.0}
+    made, load_ = repair_from_dict({**case, "delamination": table})
+    through = made.patch_material.through
+    t = made.patch_material.ply_thickness_m if between == "plies" else min(made.group_thickness_m, made.cover_thickness_m)
+    assert made.delamination.stated_stiffness is False
+    assert made.delamination_stiffness() == (pytest.approx(DELAMINATION_PENALTY * through.E3 / t), pytest.approx(DELAMINATION_PENALTY * through.G13 / t))
+    report = repair_report(made, "mm-MPa", load_)["delamination"]
+    assert report["stiffness_set"] is True and report["peel_stiffness"] == pytest.approx(DELAMINATION_PENALTY * through.E3 / t / 1e9)
+    with pytest.raises(RepairError, match=r"give both peel_stiffness and shear_stiffness, or leave both out"):
+        repair_from_dict({**case, "delamination": {**table, "peel_stiffness": 1e6}})
+    assert repair_report(repair_from_dict({**case, "delamination": {**table, "peel_stiffness": 1e6, "shear_stiffness": 5e5}})[0], "mm-MPa")["delamination"]["stiffness_set"] is False
+
+
+def test_the_stiffness_between_the_plies_cannot_be_set_from_plies_with_no_constants_through_their_thickness():
+    made = repair(steps=2, plies_per_step=2, cover_angles=(45,), cover_overlap_m=10e-3)
+    assert made.patch_material.through is None
+    with pytest.raises(RepairError, match=r"needs its constants through the thickness \(E3 and G13\); or state peel_stiffness and shear_stiffness"):
+        dataclasses.replace(made, delamination=Delamination("plies", None, None, 60e6, 90e6, 300.0, 1000.0))
+    with pytest.raises(RepairError, match=r"in peel and in shear, or leave both out"):
+        Delamination("plies", 1e15, None, 60e6, 90e6, 300.0, 1000.0)
+
+
+# How a ply's shear yields and softens (ADR-0203), round numbers in the example's units.
+SHEARS = {"shear_yield": 40.0, "shear_hardening": 1000.0, "shear_hardening_power": 0.5, "shear_damage_onset": 30.0, "shear_damage_rate": 0.3,
+          "shear_damage_most": 0.6}
+
+
+def test_a_ply_may_state_how_its_shear_yields_and_softens_in_the_files_units():
+    """All six numbers, on a library material or one typed in full; the stresses in the file's units, the rest as numbers.
+    Without them the ply stays linear, as before."""
+    data = load(EXAMPLE)
+    repair, _ = repair_from_dict({**data, "parent": {**data["parent"], **SHEARS}})
+    law = repair.parent_material.shear
+    assert (law.yield_pa, law.hardening_pa, law.power, law.onset_pa, law.rate, law.most) == (
+        pytest.approx(40e6), pytest.approx(1000e6), 0.5, pytest.approx(30e6), 0.3, 0.6)
+    assert repair.patch_material.shear == law  # the patch is the laminate's own ply unless said
+    assert repair_from_dict(data)[0].parent_material.shear is None
+    typed = repair_from_dict(woven_example(**SHEARS))[0].parent_material
+    assert typed.woven and typed.shear.onset_pa == pytest.approx(30e6)
+
+
+@pytest.mark.parametrize(("change", "refusal"), [
+    ({"shear_damage_rate": None}, r"give all of shear_damage_onset, shear_damage_rate, shear_damage_most for a ply whose shear softens, or none"),
+    ({"shear_hardening": None}, r"give all of shear_yield, shear_hardening, shear_hardening_power for a ply whose shear yields, or none"),
+    ({"shear_damage_most": 1.2}, r"The largest shear damage is at most 1"),
+    ({"shear_hardening_power": 0.0}, r"The shear hardening power must be a positive"),
+    ({"shear_yield": -5.0}, r"The shear yield stress must be a positive"),
+])
+def test_a_shear_law_short_of_a_number_or_out_of_its_range_is_refused(change, refusal):
+    """Each group of three is stated whole or left out; a number out of its range is refused."""
+    data = load(EXAMPLE)
+    parent = {key: value for key, value in {**data["parent"], **SHEARS, **change}.items() if value is not None}
+    with pytest.raises(RepairError, match=refusal):
+        repair_from_dict({**data, "parent": parent})
+
+
+@pytest.mark.parametrize("group", [("shear_yield", "shear_hardening", "shear_hardening_power"),
+                                   ("shear_damage_onset", "shear_damage_rate", "shear_damage_most")])
+def test_a_ply_may_state_only_how_its_shear_yields_or_only_how_it_softens(group):
+    """A ply measured for one half of the law states that half: with the yield alone it yields and never softens, with the
+    damage alone it softens and never yields (ADR-0203 amendment 1)."""
+    data = load(EXAMPLE)
+    law = repair_from_dict({**data, "parent": {**data["parent"], **{key: SHEARS[key] for key in group}}})[0].parent_material.shear
+    assert law.yields == ("shear_yield" in group) and law.softens == ("shear_damage_onset" in group)
+    assert (law.yield_pa is None) == (law.power is None) and (law.onset_pa is None) == (law.most is None)
+
+
+@pytest.mark.parametrize("path", [EXAMPLE, ENGINE / "examples" / "example-external-patch-repair.toml"], ids=["flush", "external"])
+def test_the_panel_without_its_repair_is_the_laminates_plies_whole_from_the_middle_to_the_panels_end(path):
+    """ADR-0141 amendment 3: one rectangle a laminate ply, none cut, nothing bonded on, the plies one on the other through the
+    laminate's thickness and as the repair's own laminate plies are named and angled."""
+    repair, _ = repair_from_dict(tomllib.loads(path.read_text(encoding="utf-8")))
+    whole, cut = unrepaired_regions(repair), [part for part in regions(repair) if part.kind == "parent"]
+    assert [(part.kind, part.name, part.angle_deg, part.ply, part.z0, part.z1) for part in whole] == [
+        (part.kind, part.name, part.angle_deg, part.ply, part.z0, part.z1) for part in cut]
+    assert all(part.r0 == 0.0 and part.r1 == repair.panel_length_m / 2 and not part.round for part in whole)
+    assert whole[-1].z1 == pytest.approx(repair.thickness_m) and any(part.r0 > 0 for part in cut)
