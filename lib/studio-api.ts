@@ -2113,6 +2113,26 @@ export async function partModelFile(apiBase: string, job: string, program: Model
   return { name: `${stem || "part"}${MODEL_FILE_ENDINGS[program]}`, text };
 }
 
+/** A part's model as the plate the plate engine takes (`POST /v1/part-plates`, ADR-0206 amendment 13): the plate's values for the same
+ * problem, or the reasons it is no plate, the setup's problems when it is not ready, or why it could not be read. */
+export type PartPlate = { state: "plate" | "no plate" | "incomplete" | "refused"; values: StudioValues | null; reasons: string[]; left_out: string[]; problems: string[] };
+
+export function readPartPlate(payload: unknown): PartPlate {
+  const what = "reading the part as a plate";
+  if (!isObject(payload) || !isText(payload.state) || !["plate", "no plate", "incomplete", "refused"].includes(payload.state)) throw unreadable(what);
+  const texts = (value: unknown): string[] => (Array.isArray(value) ? value.filter(isText) : []);
+  const state = payload.state as PartPlate["state"];
+  if (state === "plate" && !isObject(payload.values)) throw unreadable(what);
+  const check = isObject(payload.check) && Array.isArray(payload.check.problems) ? payload.check.problems : [];
+  const problems = state === "refused" ? texts([payload.problem]) : check.map((p) => (isObject(p) ? p.says : null)).filter(isText);
+  return { state, values: state === "plate" ? (payload.values as StudioValues) : null, reasons: texts(payload.reasons), left_out: texts(payload.left_out), problems };
+}
+
+export async function partAsPlate(apiBase: string, partMap: PartMap, setup: PartSetup, signal?: AbortSignal): Promise<PartPlate> {
+  const body = JSON.stringify({ part_map: partMap, setup });
+  return readPartPlate(await call(`${base(apiBase)}/v1/part-plates`, { method: "POST", headers, body, signal }, "reading the part as a plate"));
+}
+
 /** A part's solve as it stands now. */
 export async function readPartSolveJob(apiBase: string, job: string, signal?: AbortSignal): Promise<PartSolve> {
   return readPartSolve(await call(`${base(apiBase)}/v1/part-solves/${encodeURIComponent(job)}`, { method: "GET", headers, signal }, "reading the solve",

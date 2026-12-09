@@ -7,8 +7,9 @@ area Face. The one model (`part_map`, `part_setup`) states any part: walls with 
 turned from `zero_degrees` about the normal out of side A, supports and loads on edges and walls in the part's own axes.
 
 `plate_of` reads a part map and its setup and answers the values a plate set up on the model tree sends (`tension_input.PLATE_INPUT`)
-for the same problem, or the reasons this model is no plate. It changes nothing: no engine, no page and nothing the product's AI is
-shown reads it yet. It is the proof that the plate flow can be reached from the one model before anything is moved onto it.
+for the same problem, or the reasons this model is no plate. It changes nothing and solves nothing. The setup's check answers a ready
+setup with it (`studio_tool.py part-setup`), and the part's page offers the plate engine on it (`POST /v1/part-plates`, amendment 13);
+nothing the product's AI is shown reads it.
 
 What is carried, and how:
 
@@ -48,7 +49,7 @@ from anisotropy_engine.library import library_material
 
 from .intake import FORM_VERSION, PLIES
 from .part_setup import DEFAULT_CRITERION, MATERIAL_ID, check_part_setup, held_freedoms
-from .tension_input import PLATE_INPUT, transverse_estimates
+from .tension_input import PLATE_INPUT, PLATE_TEST, transverse_estimates
 
 FLAT_TOLERANCE = 1e-6  # a unit vector's component this close to 1 lies along the axis, the map's being rounded to 9 decimals
 SIZE_TOLERANCE_MM = 1e-3  # sizes and places in the map are rounded to a micrometre and beyond
@@ -157,7 +158,7 @@ def plate_of(part_map: dict, setup: dict, element_size_mm: float | None = None) 
     edges = _edge_names(wall, (x0, y0), (x1, y1))
     if edges is None:
         return AsPlate(None, (f"{wall['id']} is not a rectangle whose sides run along x and y",))
-    values: dict[str, Any] = {"form_version": FORM_VERSION, "input": PLATE_INPUT, "length": length, "width": width}
+    values: dict[str, Any] = {"form_version": FORM_VERSION, "input": PLATE_INPUT, "test": PLATE_TEST, "length": length, "width": width}
     holes = wall.get("holes") or []
     hole_area = 0.0
     if holes:

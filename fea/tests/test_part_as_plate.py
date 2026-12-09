@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import copy
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -21,7 +22,7 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
-from test_part_solve import MATERIAL, PLY_MM, clamped, needs_gmsh, part, pulled, setup  # noqa: E402
+from test_part_solve import MATERIAL, PLY_MM, STUDIO, clamped, needs_gmsh, part, pulled, setup  # noqa: E402
 
 from anisotropy_engine.library import library_material
 from anisotropy_fea import convergence
@@ -89,7 +90,7 @@ def test_a_panel_is_stated_in_the_plates_own_words(panels, side_a_up):
     found = plate_of(mapped, stated, element_size_mm=5.0)
     assert found.reasons == () and found.left_out == ("its probes, the points where the part's solve reads a displacement",)
     assert found.values == {
-        "form_version": FORM_VERSION, "input": "plate", "length": LENGTH, "width": WIDTH, "hole_diameter": 20.0,
+        "form_version": FORM_VERSION, "input": "plate", "test": "plate", "length": LENGTH, "width": WIDTH, "hole_diameter": 20.0,
         # a plate lists from the bottom and counts from y: side A up, the stack is turned over and every angle is 90 degrees less;
         # side A down, the stack stands and each angle's turn is the other way seen from above
         "angles": [0.0, 45.0, 90.0, -60.0] if side_a_up else [60.0, 90.0, -45.0, 0.0],
@@ -179,7 +180,7 @@ def test_the_mapped_values_and_the_plate_typed_on_the_plate_page_are_one_solver_
     sides = [edge(mapped, name) for name in ("left", "right", "bottom", "top")]
     on_model = setup(["W1"], half + half[::-1], clamped(*sides, holds="simply supported"), [pressed(5.0, "side_a")], zero=(0, 1, 0))
     found = plate_of(mapped, on_model, element_size_mm=10.0)
-    typed = {"form_version": FORM_VERSION, "input": "plate", "length": LENGTH, "width": WIDTH, "angles": half, "symmetric": "yes",
+    typed = {"form_version": FORM_VERSION, "input": "plate", "test": "plate", "length": LENGTH, "width": WIDTH, "angles": half, "symmetric": "yes",
              "ply_thickness": PLY_MM, "library": MATERIAL, "criteria": "maximum stress", "element_size": 10.0,
              "supports": [{"region": "Edge-Left", "dofs": [2, 3, 4]}, {"region": "Edge-Right", "dofs": [2, 3, 4]},
                           {"region": "Edge-Bottom", "dofs": [1, 3, 5]}, {"region": "Edge-Top", "dofs": [1, 3, 5]}],
@@ -223,3 +224,26 @@ def test_the_parts_own_solve_and_the_plate_engine_move_the_panel_the_same_way(pa
         # two meshes and two shell elements of one problem: within 0.2 % of the largest movement, where a wrong sign is 200 %
         assert ours == pytest.approx(plates, rel=2e-3, abs=2e-3 * largest), (at, ours, plates)
     assert largest > 1.0  # the panel moves by millimetres, so the comparison is of something
+
+
+@needs_gmsh
+def test_the_setups_check_answers_a_ready_panel_with_the_plates_values(panels, tmp_path):
+    """The studio tool's check of a setup (`part-setup`) holds the plate beside the check for a ready setup, and none for one that is
+    not ready or is asked with a design."""
+    _, mapped = part(panels, "panel")
+    ready = setup(["W1"], EVERY, clamped(edge(mapped, "left")), pulled((100, 0, 0), edge(mapped, "right")))
+    request, out = tmp_path / "request.json", tmp_path / "out"
+
+    def asked(stated: dict, **more) -> dict:
+        request.write_text(json.dumps({"part_map": mapped, "setup": stated, **more}), encoding="utf-8")
+        done = subprocess.run([sys.executable, str(STUDIO), "part-setup", str(request), "--out", str(out)], capture_output=True, text=True,
+                              encoding="utf-8", timeout=180)
+        assert done.returncode == 0, done.stdout + done.stderr
+        return json.loads((out / "part-setup.json").read_text(encoding="utf-8"))
+
+    answer = asked(ready)
+    assert answer["state"] == "ready" and answer["plate"] == {"is": True, "values": plate_of(mapped, ready).values, "left_out": []}
+    assert "plate" not in asked(ready | {"loads": []})
+    design = {"target_strength_ratio": 1.5, "material": MATERIAL, "dataset": None, "ply_thickness_mm": PLY_MM, "most_plies": 16,
+              "angles_degrees": None, "regions": ["R1"]}
+    assert "plate" not in asked(ready, design=design)

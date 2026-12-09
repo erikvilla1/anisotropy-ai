@@ -1794,6 +1794,23 @@ class PartSetupResponse(Contract):
     seconds: float
 
 
+class PartPlateResponse(Contract):
+    """A part's model as the plate the plate engine takes (ADR-0206 amendment 13). `state` is `plate`, with `values` the plate's
+    values for the same problem, as a plate set up on the model tree sends them; `no plate`, with `reasons`, a sentence each, why this
+    model is none; `incomplete`, with the setup's `check` (its problems), since only a ready setup is read as a plate; or `refused`,
+    with `problem` saying why the map or the setup is not one. `left_out` names what the setup holds that a plate's values do not.
+    Nothing is kept."""
+
+    run_id: str | None
+    state: Literal["plate", "no plate", "incomplete", "refused"]
+    values: dict[str, Any] | None = None
+    reasons: list[str] = []
+    left_out: list[str] = []
+    problem: str | None = None
+    check: dict[str, Any] | None = None
+    seconds: float
+
+
 class PartReadingRequest(Contract):
     """A part's whole model to read at once (ADR-0186): `part_map` and `setup` as `/v1/part-setups` takes them, and optionally the
     element size in millimetres a solve will be asked for (without it, the solve's own)."""
