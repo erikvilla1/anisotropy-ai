@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- A working stage of a part's request can be planned by its agents alone (ADR-0206 amendment 11, proposed; off unless `ANISOTROPY_AGENTS_PLAN=on`, which the hosted site does not set): the part planner's frame with only the stage's agents' words and tools (`specialists.staged`), a step of another agent's tool refused by the server, and the plan's row naming the agents placed. Nothing the model is shown changes while it is off.
 - A request asked before its part is deleted with the model its drawn part is kept as (ADR-0206 amendment 10, proposed): a step of a part's request may name the requester's model once, and the part's page sends it.
 - A part can be asked for before it exists (ADR-0206 amendment 9, proposed; needs the Assistant check of the orchestrator's questions): a statement of sizes with no file becomes a request whose first stage is the CAD agent's, drawn on the engineer's approval (`POST /v1/part-requests/{id}/stages/{n}/draw`); the later stages are planned on the drawn part. Where requests are worked as stages the start box sends the statement to the part's page and shows no plan of its own.
 - A kept model opens with its last answer (ADR-0206 amendment 8, proposed): the model names its last done solve and the setup it was solved on, and the part's page reads that solve again after a reload, with nothing solved anew.

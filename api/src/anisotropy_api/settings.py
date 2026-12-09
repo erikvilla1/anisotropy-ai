@@ -79,6 +79,10 @@ CONNECTOR_UPLOADS_VARIABLE = "ANISOTROPY_CONNECTOR_UPLOADS"
 # at the price list (ADR-0120), 0.30 unless set.
 ORCHESTRATOR_VARIABLE = "ANISOTROPY_ORCHESTRATOR"
 ORCHESTRATOR_COST_CAP_VARIABLE = "ANISOTROPY_ORCHESTRATOR_COST_CAP_USD"
+# A stage planned by its agents alone (ADR-0206 amendment 11): `on` gives the model that plans a working stage of a part's request the
+# words and the tools of that stage's agents only; unset, blank or `off`, every stage is planned with the part planner whole, as before.
+# It changes what the model is shown, so it is set only after the part's questions were asked of the real model with it on.
+AGENTS_PLAN_VARIABLE = "ANISOTROPY_AGENTS_PLAN"
 ORCHESTRATOR_COST_CAP_DEFAULT = Decimal("0.30")
 ORCHESTRATOR_COST_CAP_MOST = Decimal("5")
 EMAIL = re.compile(r"^[^@\s,]+@[^@\s,]+\.[^@\s,]+$")
@@ -154,6 +158,7 @@ class Settings:
     connector_uploads: bool = False  # behind Access, the connector's route is checked by the upload token alone (ADR-0094 step 5)
     orchestrator: bool = False  # a request worked as stages of agents is offered (ADR-0191); False: its routes answer 404
     orchestrator_cost_cap_usd: Decimal = ORCHESTRATOR_COST_CAP_DEFAULT  # the most one request's calls to the model may cost
+    agents_plan: bool = False  # a working stage of a part's request is planned by its agents alone (ADR-0206 amendment 11)
 
 
 def environment() -> Mapping[str, str]:
@@ -189,7 +194,8 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
                     live_workers=live_workers(environ), all_tests=all_tests(environ),
                     founder_emails=founder_emails(environ, access_on=access_settings(environ).on),
                     connector_uploads=connector_uploads(environ, access_on=access_settings(environ).on),
-                    orchestrator=orchestrator(environ, records_on=switch == "on"), orchestrator_cost_cap_usd=orchestrator_cost_cap(environ))
+                    orchestrator=orchestrator(environ, records_on=switch == "on"), orchestrator_cost_cap_usd=orchestrator_cost_cap(environ),
+                    agents_plan=agents_plan(environ, orchestrator_on=orchestrator(environ, records_on=switch == "on")))
 
 
 def orchestrator(environ: Mapping[str, str], *, records_on: bool) -> bool:
@@ -203,6 +209,20 @@ def orchestrator(environ: Mapping[str, str], *, records_on: bool) -> bool:
     if raw == "on" and not records_on:
         raise RuntimeError(f"{ORCHESTRATOR_VARIABLE} keeps each request in the agent_requests table, which needs run records on; "
                            f"unset it, or set {RECORDING_VARIABLE}=on with {DATABASE_VARIABLE}")
+    return raw == "on"
+
+
+def agents_plan(environ: Mapping[str, str], *, orchestrator_on: bool) -> bool:
+    """Whether a working stage of a part's request is planned by its agents alone (ADR-0206 amendment 11): `on`; unset, blank or `off`
+    plans every stage with the planner whole. Any other word is refused at startup, and so is `on` without the orchestrator, which
+    lists the stages (ADR-0003)."""
+    raw = environ.get(AGENTS_PLAN_VARIABLE, "").strip().lower()
+    if not raw:
+        return False
+    if raw not in {"on", "off"}:
+        raise RuntimeError(f"{AGENTS_PLAN_VARIABLE} must be 'on' or 'off', not {raw!r}; unset it to plan every stage with its planner whole")
+    if raw == "on" and not orchestrator_on:
+        raise RuntimeError(f"{AGENTS_PLAN_VARIABLE} plans the stages the orchestrator lists; unset it, or set {ORCHESTRATOR_VARIABLE}=on")
     return raw == "on"
 
 

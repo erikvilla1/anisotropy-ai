@@ -5620,13 +5620,15 @@ def _read_part(request: Request, part_map: dict[str, Any], setup: dict[str, Any]
         raise HTTPException(status_code=422, detail=f"{str(exc).rstrip('.')}.") from exc
 
 
-def _plan_part_stage(request: Request, actor: str, engine, part_map: dict[str, Any], setup: dict[str, Any]) -> Callable[[str, list[ModelCall]], PlanOutput]:
-    """A stage's sentence planned on the map and the setup the page holds, as the part's own plan route plans one."""
+def _plan_part_stage(request: Request, actor: str, engine, part_map: dict[str, Any], setup: dict[str, Any],
+                     agents: list[str] | None = None) -> Callable[[str, list[ModelCall]], PlanOutput]:
+    """A stage's sentence planned on the map and the setup the page holds, as the part's own plan route plans one. With `agents`
+    (ADR-0206 amendment 11), by those agents alone: their words and their tools, and the plan's row names them as the ones placed."""
     def plan(sentence: str, calls: list[ModelCall]) -> PlanOutput:
         checker, offer = _read_part(request, part_map, setup)
         return _plan_and_keep(request, actor, engine, sentence, kind="part", project_id=None, base=part_planner.part_digest(part_map, setup),
-                              make=lambda assistant: part_planner.make_part_plan(assistant, sentence, offer, checker, calls), calls=calls,
-                              specialist=part_planner.SPECIALIST)
+                              make=lambda assistant: part_planner.make_part_plan(assistant, sentence, offer, checker, calls, agents), calls=calls,
+                              specialist=part_planner.stage_specialist(agents))
 
     return plan
 
@@ -5653,7 +5655,8 @@ def _plan_stage_of_a_part(request: Request, actor: str, engine, kept, problem: P
         return shape
     if problem.part_map is None or problem.setup is None:
         raise HTTPException(status_code=422, detail=PART_NOT_SENT)
-    return _plan_part_stage(request, actor, engine, problem.part_map, problem.setup)
+    alone = stage is not None and bool(getattr(getattr(request.app.state, "settings", None), "agents_plan", False))
+    return _plan_part_stage(request, actor, engine, problem.part_map, problem.setup, list(stage["agents"]) if alone else None)
 
 
 @app.post(PART_REQUESTS, response_model=AgentRequestOutput)

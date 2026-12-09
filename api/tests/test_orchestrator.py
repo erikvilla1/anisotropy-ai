@@ -763,6 +763,51 @@ def test_a_parts_request_asked_on_a_kept_model_goes_with_it_and_is_deleted_with_
     assert client.get(f"{at}/{other.json()['id']}").status_code == 200
 
 
+@needs_test_database
+def test_with_the_setting_on_a_parts_stage_is_planned_by_its_agents_alone_and_without_it_by_the_planner_whole(parts_api, monkeypatch):  # noqa: F811
+    """ADR-0206 amendment 11."""
+    from anisotropy_api import part_planner, specialists
+    from part_check import empty, part_map
+    from test_part_planner import WING_ASK, WING_PLAN
+    words = [step["quote"] for step in WING_PLAN["steps"]]
+    stages = listed(stage(["layup", "fea"], "Lay up every wall, hold the root, load the lower skin and solve", words))
+    held = {"part_map": part_map("product-wing"), "setup": empty()}
+    at = "/v1/part-requests"
+    client = parts_api.client
+    alone = specialists.staged("part", ["layup", "fea"])
+    assert alone.instructions != part_planner.SPECIALIST.instructions
+
+    def system_of(asked: dict) -> str:
+        system = asked["system"]
+        return system if isinstance(system, str) else " ".join(block["text"] for block in system)
+
+    for on, spec in ((False, part_planner.SPECIALIST), (True, alone)):
+        monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, orchestrator=True, agents_plan=on))
+        model = scripted(monkeypatch, stages, WING_PLAN)
+        rid = client.post(at, json={"ask": WING_ASK, **held}).json()["id"]
+        moved = client.post(f"{at}/{rid}/advance", json=held)
+        assert moved.status_code == 200 and moved.json()["stages"][0]["plan"]["state"] == "proposed", moved.text
+        asked = model.asked[1]
+        assert spec.instructions in system_of(asked), f"agents_plan={on}"
+        enum = asked["output_config"]["format"]["schema"]["properties"]["steps"]["items"]["properties"]["tool"]["enum"]
+        assert ("repair" in enum) is (not on)
+        [row] = rows(parts_api.engine, "agent_plans", rid)
+        assert (row["planner"], row["planner_version"]) == ("part", part_planner.SPECIALIST.version)
+        assert sorted(row["agents"]) == (["fea", "layup"] if on else ["fea", "layup", "repair"]), "the agents whose words were placed"
+
+
+def test_agents_plan_alone_only_where_the_deployment_says_on_and_the_orchestrator_is_on():
+    from anisotropy_api.settings import AGENTS_PLAN_VARIABLE
+    base = {RECORDING_VARIABLE: "on", DATABASE_VARIABLE: "postgresql://u:p@localhost/db"}
+    assert load_settings({**base, ORCHESTRATOR_VARIABLE: "on"}).agents_plan is False
+    assert load_settings({**base, ORCHESTRATOR_VARIABLE: "on", AGENTS_PLAN_VARIABLE: "off"}).agents_plan is False
+    assert load_settings({**base, ORCHESTRATOR_VARIABLE: "on", AGENTS_PLAN_VARIABLE: " On "}).agents_plan is True
+    with pytest.raises(RuntimeError, match="must be 'on' or 'off'"):
+        load_settings({**base, ORCHESTRATOR_VARIABLE: "on", AGENTS_PLAN_VARIABLE: "yes"})
+    with pytest.raises(RuntimeError, match="plans the stages the orchestrator lists"):
+        load_settings({**base, AGENTS_PLAN_VARIABLE: "on"})
+
+
 SHAPE_LINE = "State the panel and its hole so the part can be drawn"
 REST_LINE = "Lay it up, hold one end, pull the other and solve"
 
