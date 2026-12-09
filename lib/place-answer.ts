@@ -13,12 +13,13 @@ export function hasHole(fields: Pick<Fields, "mesh">): boolean {
   return Object.keys(fields.mesh.node_sets ?? {}).filter((name) => name.toLowerCase().startsWith("hole")).length === 1;
 }
 
-/** The words that name a place: a hole, its edge or a concentration factor, a point by its coordinates, a line, radii, angles. A message
+/** The words that name a place: a hole, its edge or a concentration factor, a point by its coordinates, the centre, a line, radii, angles,
+ * and a height through the thickness (a z, the mid-plane, the top or bottom surface; ADR-0181 amendment 2). A message
  * with none of them is read as before; one with them is offered to the model as a place first. */
-const PLACE_WORDS = /\bholes?\b|\bedge\b|\bconcentration\b|\bk\s?t\b|\bradi(?:i|us|uses)\b|\bat\s*\(|\bx\s*=|\by\s*=|\balong (?:a|the) line\b|\bline (?:from|through|across)\b|\bdeg(?:rees?)?\b(?!\s*(?:plies|ply|layers?)\b)|°(?!\s*(?:plies|ply|layers?)\b)|\bhoop\b|\btangential\b|\bcircumferential\b|\bnet section\b/i;
+const PLACE_WORDS = /\bholes?\b|\bedge\b|\bconcentration\b|\bk\s?t\b|\bradi(?:i|us|uses)\b|\bat\s*\(|\bx\s*=|\by\s*=|\balong (?:a|the) line\b|\bline (?:from|through|across)\b|\bdeg(?:rees?)?\b(?!\s*(?:plies|ply|layers?)\b)|°(?!\s*(?:plies|ply|layers?)\b)|\bhoop\b|\btangential\b|\bcircumferential\b|\bnet section\b|\bcent(?:re|er)\b|\bmid[- ]?(?:plane|surface)\b|\bz\s*=|\b(?:top|bottom) (?:surface|face of the (?:plate|laminate))\b/i;
 /** What a value at a place is asked of: a stress, a strain, a displacement, a concentration factor. A command on an edge ("fix the left
  * edge") names none, and is the setup's. */
-const OF_VALUE = /\b(?:stress(?:es)?|stres|strains?|sigma|tau|displacements?|move[sd]?|deflect\w*|k\s?t|concentration|hoop|tangential|[se](?:11|22|12)|values?)\b|[στ]/i;
+const OF_VALUE = /\b(?:stress(?:es)?|stres|strains?|sigma|tau|displacements?|move[sd]?|deflect\w*|k\s?t|concentration|hoop|tangential|[se](?:11|22|12)|s(?:13|23)|u[123]|values?)\b|\b(?:sigma|tau)_?[xyz123]{1,2}\b|\bw\b(?=\s+at\b)|[στ]/i;
 export const asksPlace = (text: string): boolean => PLACE_WORDS.test(text) && OF_VALUE.test(text);
 
 /** What the chat shows for a reading at a place: the value as the heading with its place when there is one, the values in the place's
@@ -28,9 +29,15 @@ export type PlaceShown =
   | { kind: "refused"; heading: string; text: string };
 
 const capital = (text: string) => (text ? text[0].toUpperCase() + text.slice(1) : text);
+const withUnit = (value: number, unit: string | null | undefined) => (unit ? `${printed(value)} ${unit}` : printed(value));
+/** A value, or at an interface of two plies with no side named, both: the ply below's top face, then the ply above's bottom face. */
 const valueOf = (a: PlaceAnswer): string => {
-  if (a.value === null) return "two values, one each side of the interface (under Details)";
-  return a.unit ? `${printed(a.value)} ${a.unit}` : printed(a.value);
+  if (a.value !== null) return withUnit(a.value, a.unit);
+  const plies = a.ply?.match(/between ply (\d+) and ply (\d+)/);
+  if (a.values?.length === 2 && plies) {
+    return `${withUnit(a.values[0], a.unit)} on ply ${plies[1]}'s top face, ${withUnit(a.values[1], a.unit)} on ply ${plies[2]}'s bottom face`;
+  }
+  return "two values, one each side of the interface (under Details)";
 };
 
 export function placeShown(reading: PlaceReading): PlaceShown {
@@ -43,7 +50,9 @@ export function placeShown(reading: PlaceReading): PlaceShown {
   const heading = kt ? `The stress concentration factor is ${valueOf(first)}`
     : rows.length === 1 ? `${capital(first.words)}: ${rows[0].value}`
     : `${capital(first.words)}, at ${rows.length} places`;
-  const through = first.ply ? `in ${first.ply}` : /mean through the thickness/.test(first.words) ? "" : null;
+  // a ply is "in ply 3, top face"; a height is "at z = 1.25 mm, ..." (ADR-0181 amendment 2)
+  const through = first.ply ? `${/^(?:z =|the (?:top|bottom) surface)/.test(first.ply) ? "at" : "in"} ${first.ply}`
+    : /mean through the thickness/.test(first.words) ? "" : null;
   const basis = [kt ? `On ${first.place}` : rows.length === 1 ? `At ${first.place}` : null, through, first.axes ? `in ${first.axes}` : null,
     "read from the run's stored result"].filter((part): part is string => !!part).join(", ");
   const details = [first.method, ...(first.off ? [`The point is ${printed(first.off)} from the model's nearest element.`] : []), first.frame]

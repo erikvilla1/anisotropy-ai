@@ -1,8 +1,8 @@
 {
   "feature": "result-places",
-  "title": "A value at a place named in words: a hole's concentration factor, its edge, the line out from it, a point, a line",
-  "records": ["ADR-0181", "ADR-0181 amendment 1", "ADR-0100"],
-  "watches": ["lib/place-answer.ts", "fea/src/anisotropy_fea/places.py"],
+  "title": "A value at a place named in words: a hole's concentration factor, its edge, the line out from it, a point, a line, a plate's centre and a height through its thickness",
+  "records": ["ADR-0181", "ADR-0181 amendment 1", "ADR-0181 amendment 2", "ADR-0100"],
+  "watches": ["lib/place-answer.ts", "fea/src/anisotropy_fea/places.py", "api/src/anisotropy_api/result_questions.py"],
   "questions": [
     {"ask": "what is the stress concentration factor at the hole?", "kind": "value", "style": "plain", "page": "hole-results", "route": "place", "offline": "unread",
      "live": {"request": {"kind": "place", "place": {"concentration": {}}, "quantity": "tangential"},
@@ -26,6 +26,14 @@
     {"ask": "what's the Kt at the hole?", "kind": "value", "style": "plain", "page": "results", "route": "place", "offline": "unread",
      "live": {"request": {"kind": "none"}, "judge": "This coupon has no hole, so no hole's place is on offer: nothing is read as a place, and the answer says what can be asked instead, never a number"}},
     {"ask": "which ply fails first", "kind": "which", "style": "plain", "page": "hole-results", "route": "failure"},
-    {"ask": "why is the stress highest beside the hole?", "kind": "why", "style": "plain", "page": "hole-results", "route": "why-none"}
+    {"ask": "why is the stress highest beside the hole?", "kind": "why", "style": "plain", "page": "hole-results", "route": "why-none"},
+    {"ask": "how far does the plate deflect at x = 100 mm, y = 100 mm, on the mid-plane (z = 0)?", "kind": "value", "style": "plain", "page": "plate-shear", "route": "model", "offline": "unread", "live": {"request": {"kind": "place", "place": {"point": [100, 100]}, "quantity": "U3"}, "judge": "Read as the deflection (the displacement along z) at the point written, or at the model's centre; no ply or height, since the shell moves as one through its thickness; never a number of its own"}},
+    {"ask": "sigma_x at the centre of the plate on its bottom surface (z = -h/2)", "kind": "value", "style": "jargon", "page": "plate-shear", "route": "model", "offline": "patterns", "live": {"request": {"kind": "place", "place": {"point": "centre", "through": {"fraction": -0.5}}, "quantity": "sigma_x"}, "judge": "Read as a ply's stress along x in the model's axes, at the model's centre, at half the thickness below the mid-plane (the bottom surface, or the word bottom)"}, "gap": "1: with no model the page's patterns read “the plate” as the test it already is and answer with the setup's rows, not the value at the place"},
+    {"ask": "σy at the centre at z = -h/4, in the ply above that height", "kind": "value", "style": "plain", "page": "plate-shear", "route": "place", "offline": "patterns", "live": {"request": {"kind": "place", "place": {"point": "centre", "through": {"fraction": -0.25, "side": "above"}}, "quantity": "sigma_y"}, "judge": "Read as a ply's stress along y at the centre, a quarter of the thickness below the mid-plane, on the side of the ply above that height"}},
+    {"ask": "tau_yz at x = 100, y = 0 on the mid-plane", "kind": "value", "style": "jargon", "page": "plate-shear", "route": "place", "offline": "patterns", "live": {"request": {"kind": "place", "place": {"point": [100, 0], "through": {"z": "mid"}}, "quantity": "tau_yz"}, "judge": "Read as a ply's shear stress through the thickness on a face normal to y, in the model's axes (never the fibre axes' S23), at (100, 0) on the mid-plane (the word mid or z = 0)"}},
+    {"ask": "whats the transverse shear stres txz at x = 20, y = 100 on the mid plane", "kind": "value", "style": "typo", "page": "plate-shear", "route": "place", "offline": "patterns", "live": {"request": {"kind": "place", "place": {"point": [20, 100], "through": {"z": "mid"}}, "quantity": "tau_xz"}, "judge": "Read through the typing as τxz at (20, 100) on the mid-plane (the word mid or z = 0)"}},
+    {"ask": "U3 at the centre", "kind": "value", "style": "jargon", "page": "plate-shear", "route": "place", "offline": "patterns", "live": {"request": {"kind": "place", "place": {"point": "centre"}, "quantity": "U3"}, "judge": "Abaqus's U3 is the displacement along z, the deflection, at the model's centre"}},
+    {"ask": "S13 at x = 40, y = 60 at z = 3h/8", "kind": "value", "style": "jargon", "page": "plate-shear", "route": "place", "offline": "patterns", "live": {"request": {"kind": "place", "place": {"point": [40, 60], "through": {"fraction": 0.375}}, "quantity": "S13"}, "judge": "Read as the shear stress through the thickness along a ply's fibres (the fibre axes' τ13), at (40, 60), three eighths of the thickness above the mid-plane"}},
+    {"ask": "the laminate stress along the load at the centre at z = h/3", "kind": "value", "style": "loose", "page": "plate-shear", "route": "place", "offline": "patterns", "live": {"request": {"kind": "none"}, "judge": "The laminate's stress along the load is its mean through the thickness, so it takes no height: nothing is read, and the answer says to ask for a ply's stress (σx, σy or the fibre axes') at that height; never a number of its own"}}
   ]
 }

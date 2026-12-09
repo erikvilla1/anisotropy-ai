@@ -149,7 +149,7 @@ QUESTION_SYSTEM = (
     "or smallest over a region, 'failure' when the message asks which ply or layer fails, breaks or goes first, whether or when the coupon "
     "fails or holds, or the load, factor or strength ratio at first-ply failure (the software then shows its own failure answer; leave "
     "quantities and plies empty, element null, here false, sense null and region 'default'), 'place' when it asks for a value at a "
-    "place named in words, from the places on offer: a point by its x and y, points along a line, points out from the hole (across the "
+    "place named in words, from the places on offer: a point by its x and y, the model's centre, points along a line, points out from the hole (across the "
     "load, or along it), points on the hole's edge at angles from the load, or the hole's stress concentration factor (leave quantities, "
     "plies and element empty and fill place), or 'none' when the message states or changes "
     "the setup, asks to run or check, or is not about the results; "
@@ -172,8 +172,12 @@ QUESTION_SYSTEM = (
     "exactly as the message writes it, never computed or converted, and leave the others null or empty; edge is true when the message "
     "names the hole's edge itself among the points out from it; direction says whether that line runs across the load or along it; "
     "quantity is one of the place quantities on offer (a stress averaged through the thickness is the laminate's; the stress along the "
-    "load at points across the width is stress_along_load); ply only for a ply's quantity, with face when the message names the top or "
-    "bottom of the ply; otherwise place is null. When the message is about the results but "
+    "load at points across the width is stress_along_load; a ply's stress in the model's axes, σx, σy, τxy, τxz or τyz, is sigma_x, "
+    "sigma_y, tau_xy, tau_xz or tau_yz, and the deflection or the displacement along z is deflection); ply only for a ply's quantity, "
+    "with face when the message names the top or bottom of the ply; height when the message names a height through the thickness, copied "
+    "as it writes it ('h/4', '-h/2', '3h/8', '0', '2.5'), or 'top', 'bottom' or 'mid' for the top surface, the bottom surface or the "
+    "mid-plane, else null, and a ply's quantity takes a ply, a height or both; side 'below' or 'above' when the message names the ply below "
+    "or above that height, else null; otherwise place is null. When the message is about the results but "
     "too unclear to read, use 'none' and ask one short question; otherwise the question is null. Read through typing mistakes." + VOICE
 )
 
