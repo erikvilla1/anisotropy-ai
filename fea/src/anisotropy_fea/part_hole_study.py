@@ -179,7 +179,7 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
 def estimate_of(series: list[dict]) -> dict | None:
     """The estimate on the last three of a series (`hole_study.estimate`, the coupon's rule), its sizes one over the elements round a
     hole asked for."""
-    return hole_study.estimate([e["ratio"] for e in series], [1.0 / e["round"] for e in series])
+    return hole_study.estimate([e["ratio"] for e in series], [1.0 / e["round"] for e in series], quantity=hole_study.HOLE_EDGE)
 
 
 def swinging(series: list[dict]) -> bool:

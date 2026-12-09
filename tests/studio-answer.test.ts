@@ -2,8 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Fields, HoleRing } from "../lib/studio-api";
-import { answerOf, answerStat, extremeRows, holeEdgeStat, heldOf, heldSentence, outsideWhere, peaksNote, peakWhere } from "../lib/studio-answer";
+import type { BendStudy, Fields, HoleRing } from "../lib/studio-api";
+import { answerOf, answerStat, bendNotKnown, bendStudyWords, extremeRows, holeEdgeStat, heldOf, heldSentence, outsideWhere, peaksNote, peakWhere } from "../lib/studio-answer";
 import { firstMeshOf, verificationOf } from "../lib/studio-copy";
 
 // The answer card reads what the package wrote (ADR-0085); the fixtures are the package's own output (`studio_tool.py fixtures`).
@@ -232,6 +232,45 @@ test("an open-hole run says how it checked the refined ring round its hole, and 
     + "of 4 radii, to check the one of 2, would pass the element limit, so whether the coupon holds is not known from this mesh.");
 });
 
+test("a run's study of a bending coupon's mesh says in one line how many meshes it tried and that the answer and the deflection settled, with the series under Details; where they did not settle the answer is not known yet, unless a ply fails and each finer mesh lowered R (ADR-0030 amendment 16)", () => {
+  const print = (value: number) => String(Number(value.toPrecision(4)));
+  const fields = fixture("studio");
+  const series = [{ size: 1.25, elements: 384, factor: 1.1006, bend_value: 0.7635 }, { size: 0.8333, elements: 864, factor: 1.0953, bend_value: 0.7639 },
+    { size: 0.5556, elements: 1944, factor: 1.0932, bend_value: 0.7641 }];
+  const mesh = { size: 0.5556, nx: 18, y_seeds: [18, 36, 36, 18], partitions: [10, 30, 50], elements: 1944 };
+  const study = (settled: boolean, factors = series): BendStudy => ({ on: "factor", bend: "deflection", settled, left: settled ? 0.00074 : 0.0071,
+    mark: 0.005, mesh, first: { ...mesh, size: 1.25, nx: 8, y_seeds: [8, 16, 16, 8], elements: 384 }, meshes: 3, at_the_limit: !settled, most: 40000,
+    series: factors });
+  const earliest = fields.summary.verdict!.earliest, table = fields.summary.verdict!.basis === "gauge" ? "fpf_gauge" : "fpf";
+  const studied = (settled: boolean, fails = false, factors = series) => ({ ...fields, summary: { ...fields.summary,
+    verdict: { ...fields.summary.verdict!, fails }, [table]: { ...fields.summary[table], [earliest]: { ...fields.summary[table]![earliest], fails } },
+    bend_study: study(settled, factors) } }) as Fields;
+  const settled = answerStat(studied(true), print)!;
+  assert.equal(settled.verdict, "Holds");
+  assert.equal(settled.notKnown, null);
+  assert.equal(settled.bend, "The mesh was refined until the answer and the deflection under the loading nose settled: 3 meshes, from 384 to 1944 elements, within an estimated 0.074 %.");
+  assert.deepEqual(settled.bendSeries, series);
+  assert.equal(settled.hole, null);
+  const open = answerStat(studied(false), print)!;
+  assert.equal(open.verdict, "Not known yet");
+  assert.equal(open.notKnown, "The mesh was refined to the finest the element limit allows (3 meshes, from 384 to 1944 elements) and the answer and the deflection under the loading nose did not both settle, so whether the coupon holds is not known from this mesh.");
+  assert.equal(open.bend, null);
+  const failing = answerStat(studied(false, true), print)!; // every finer mesh lowered R: a ply that fails fails all the same
+  assert.equal(failing.verdict, "Fails");
+  assert.match(failing.bend!, /but a ply fails and each finer mesh lowered R, so it fails all the same\.$/);
+  assert.equal(answerStat(studied(false, true, [...series].reverse()), print)!.verdict, "Not known yet"); // R rose with the mesh
+  assert.equal(bendNotKnown({ verdict: null, bend_study: null }), false); // a quick solve has no study
+  assert.equal(bendStudyWords({ ...study(true), bend: "force" }, false, print),
+    "The mesh was refined until the answer and the force on the loading nose settled: 3 meshes, from 384 to 1944 elements, within an estimated 0.074 %.");
+  assert.equal(bendStudyWords({ ...study(true), on: "peak" }, false, print),
+    "The mesh was refined until the largest stress along the fibres under the loading nose and the deflection under the loading nose settled: 3 meshes, from 384 to 1944 elements, within an estimated 0.074 %.");
+  // the second solver's line says it solved the first mesh, not the one the answer is on
+  assert.equal(firstMeshOf(studied(true).summary), "(384 elements)");
+  assert.equal(verificationOf("57 of 57 recorded values agree with CalculiX", null, true, firstMeshOf(studied(true).summary))!.line,
+    "Checked by a second solver on the first mesh (384 elements), not the finer one the answer is on");
+  assert.equal(firstMeshOf({ bend_study: { ...study(true), mesh: study(true).first } }), null); // it settled where it began
+});
+
 test("with no failure criterion an open-hole run gives the peak stress at the hole it settled, says it is a stress that settled, and where it did not settle that it is not known from this mesh (ADR-0030 amendment 14)", () => {
   const print = (value: number) => String(Number(value.toPrecision(4)));
   const fields = fixture("studio");
@@ -251,7 +290,25 @@ test("with no failure criterion an open-hole run gives the peak stress at the ho
   // a quick solve has no study: the value alone, which the preview's own words qualify
   const quick = { ...studied(true), summary: { ...studied(true).summary, hole_study: null } } as Fields;
   assert.deepEqual(holeEdgeStat(quick, print), { value: "2251", unit: fields.labels.stress, notKnown: false, line: null });
-  assert.equal(holeEdgeStat(fields, print), null); // a result with a verdict leads with it
+  assert.equal(holeEdgeStat(fields, print), null); // a result with no peak stress at a hole has none to give
+});
+
+test("with a failure criterion an open-hole run gives the peak stress at the hole beside the verdict, saying the mesh it was read on, and leaves the study's words to the verdict (ADR-0030 amendment 18)", () => {
+  const print = (value: number) => String(Number(value.toPrecision(4)));
+  const fields = fixture("studio");
+  const series = [{ nodes: 64, rings: 12, elements: 10556, factor: 1.2 }, { nodes: 96, rings: 18, elements: 13052, factor: 1.18 },
+    { nodes: 144, rings: 27, elements: 17516, factor: 1.175 }];
+  const studied = (settled: boolean | null) => ({ ...fields, summary: { ...fields.summary,
+    hole_edge: { value: 412.66, element: 17000, label: "Coupon-1.17001", xy: [2.5, 150.0] },
+    hole_study: settled === null ? null : { on: "factor", settled, left: settled ? 0.0014 : 0.0071, mark: 0.005,
+      rows: { nodes: 144, rings: 27, elements: 17516 }, first: { nodes: 64, rings: 12, elements: 10556 }, meshes: 3, at_the_limit: !settled,
+      most: 40000, series } } }) as Fields;
+  assert.ok(fields.summary.verdict); // the example's verdict leads
+  assert.deepEqual(holeEdgeStat(studied(true), print), { value: "412.7", unit: fields.labels.stress, line: null, notKnown: false,
+    beside: "on the mesh its answer settled on" });
+  assert.deepEqual(holeEdgeStat(studied(false), print), { value: "412.7", unit: fields.labels.stress, line: null, notKnown: true,
+    beside: "on a mesh round the hole that did not settle" });
+  assert.deepEqual(holeEdgeStat(studied(null), print), { value: "412.7", unit: fields.labels.stress, line: null, notKnown: false, beside: null });
 });
 
 test("each criterion's stress at first-ply failure is the test quantities' own, on the answer's basis and for its R (ADR-0085 amendment 3)", () => {

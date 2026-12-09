@@ -1,4 +1,4 @@
-import type { ExtremeSet, Fields, FirstPlyFailure, HoleMesh, HoleRing, HoleStudy, OutsideEarlier, PlyExtreme, PlyPeak, TestMethod } from "./studio-api";
+import type { BendStudy, ExtremeSet, Fields, FirstPlyFailure, HoleMesh, HoleRing, HoleStudy, OutsideEarlier, PlyExtreme, PlyPeak, TestMethod } from "./studio-api";
 
 /** The answer a coupon's result gives (ADR-0085), as the package wrote it: per criterion, whether a ply fails at the applied loading, the
  * loading at first-ply failure, which ply, by which mode and where, read in the gauge section when the coupon has one. The page computes
@@ -68,7 +68,9 @@ export type Answer = {
   holePeak: { peak: number; measured_to: number } | null;
   /** A run's study of the hole's rows (ADR-0030 amendment 13); null otherwise. */
   holeStudy: HoleStudy | null;
-  /** Whether the answer is not known from this mesh (`holeNotKnown`). */
+  /** A run's study of a bending coupon's mesh (ADR-0030 amendment 16); null otherwise. */
+  bendStudy: BendStudy | null;
+  /** Whether the answer is not known from this mesh (`holeNotKnown`, `bendNotKnown`). */
   notKnown: boolean;
 };
 
@@ -111,7 +113,7 @@ export function answerOf(fields: Fields): Answer | null {
     appliedNow: first?.every_load && !s.followed ? null : { applied: s.applied.value, reaction: s.reaction.value },
     followed: Boolean(s.followed), noun: fields.coupon?.kind === "plate" ? "plate" : "coupon",
     holePeak: !s.hole_study && s.hole_peak?.beyond ? { peak: s.hole_peak.peak, measured_to: s.hole_peak.measured_to } : null,
-    holeStudy: s.hole_study ?? null, notKnown: holeNotKnown(s),
+    holeStudy: s.hole_study ?? null, bendStudy: s.bend_study ?? null, notKnown: holeNotKnown(s) || bendNotKnown(s),
   };
 }
 
@@ -171,14 +173,44 @@ export function holeRingWords(ring: HoleRing | undefined, print: (value: number)
     : `a refined ring round it of ${print(ring.checked)} radii, not ${print(ring.used)}, moved it ${moved} %`;
 }
 
-/** An open-hole coupon's peak stress at its hole where no criterion gives an answer (ADR-0030 amendment 14): the package's value, read at
- * the hole's edge, its unit, the run's study of the hole's rows in one line (`holeStudyWords`; null on a quick solve, which has none),
- * and whether that stress is not known from this mesh. Null where the result has a verdict or no such stress. */
-export type HoleEdgeStat = { value: string; unit: string; line: string | null; notKnown: boolean };
+/** Whether a bending coupon's answer is not known from its mesh, as `fields.bend_not_known` says it (ADR-0030 amendment 16): its run's
+ * study of the mesh did not settle, except where a ply fails and every step of the series lowered the factor, since a finer mesh fails it
+ * all the same. False without such a study (a quick solve). */
+export function bendNotKnown(s: Pick<Fields["summary"], "verdict" | "bend_study">): boolean {
+  const study = s.bend_study;
+  if (!study || study.settled) return false;
+  const f = study.series.map((m) => m.factor);
+  return !(Boolean(s.verdict?.fails) && f.length > 1 && f.every((v, i) => i === 0 || v < f[i - 1]));
+}
+
+/** What a run's study of a bending coupon's mesh says, in one plain line, as `holeStudyWords` says it of a hole's rows: how many meshes
+ * were tried and that the answer and the deflection under the nose (or, under a set travel, the force the nose carries) settled to within
+ * the estimate, or that they did not within the element limit and so whether the coupon holds is not known (or, where a ply fails and each
+ * finer mesh lowered the factor, that it fails all the same). Numbers are the package's, printed by `print`. */
+export function bendStudyWords(study: BendStudy, notKnown: boolean, print: (value: number) => string): string {
+  const meshes = `${study.meshes} meshes, from ${study.first.elements} to ${study.mesh.elements} elements`;
+  const bend = study.bend === "force" ? "the force on the loading nose" : "the deflection under the loading nose";
+  if (study.on === "peak") { // no criterion: the study settled the largest sigma_1 on the nose's line, a stress, not a strength
+    return study.settled ? `The mesh was refined until the largest stress along the fibres under the loading nose and ${bend} settled: ${meshes}, within an estimated ${print(100 * (study.left ?? 0))} %.`
+      : `The mesh was refined to the finest the element limit allows (${meshes}) and the largest stress along the fibres under the loading nose and ${bend} did not both settle, so it is not known from this mesh.`;
+  }
+  if (study.settled) return `The mesh was refined until the answer and ${bend} settled: ${meshes}, within an estimated ${print(100 * (study.left ?? 0))} %.`;
+  return `The mesh was refined to the finest the element limit allows (${meshes}) and the answer and ${bend} did not both settle, `
+    + (notKnown ? "so whether the coupon holds is not known from this mesh." : "but a ply fails and each finer mesh lowered R, so it fails all the same.");
+}
+
+/** An open-hole coupon's peak stress at its hole (ADR-0030 amendments 14 and 18): the package's value, read at the hole's edge, its unit,
+ * and whether that stress is not known from this mesh. Where no criterion gives an answer it is the answer, with the run's study of the
+ * hole's rows in one line (`holeStudyWords`; null on a quick solve, which has none). Beside a verdict (amendment 18) the verdict leads and
+ * carries the study's words, so `line` is null and `beside` says the mesh it was read on: the one the answer settled on, or one that did
+ * not settle (null on a quick solve). Null where the result has no such stress. */
+export type HoleEdgeStat = { value: string; unit: string; line: string | null; notKnown: boolean; beside?: string | null };
 export function holeEdgeStat(fields: Fields, print: (value: number) => string): HoleEdgeStat | null {
   const s = fields.summary, edge = s.hole_edge;
-  if (s.verdict || !edge) return null;
+  if (!edge) return null;
   const study = s.hole_study ?? null, notKnown = Boolean(study && !study.settled);
+  if (s.verdict) return { value: print(edge.value), unit: fields.labels.stress ?? "", line: null, notKnown,
+    beside: study ? (notKnown ? "on a mesh round the hole that did not settle" : "on the mesh its answer settled on") : null };
   return { value: print(edge.value), unit: fields.labels.stress ?? "", line: study ? holeStudyWords(study, notKnown, print) : null, notKnown };
 }
 
@@ -195,6 +227,9 @@ export type AnswerStat = { fails: boolean; verdict: Verdict; factor: string; fac
   /** A run's study of the hole's rows in one line (`holeStudyWords`) where it is no reason the verdict is not known, null otherwise; the
    * series under Details. */
   hole: string | null; holeSeries: (HoleMesh & { factor: number })[];
+  /** A run's study of a bending coupon's mesh in one line (`bendStudyWords`) where it is no reason the verdict is not known, null
+   * otherwise; the series under Details (ADR-0030 amendment 16). */
+  bend: string | null; bendSeries: BendStudy["series"];
   /** The answer's sentence at a plate's held edge or region (`Answer.held`), null otherwise. */
   held: string | null;
   /** The number beside the verdict: "R = 1.033", or with nonlinear geometry "failure index 0.2143", since R is no multiple of the load then. */
@@ -210,8 +245,10 @@ export function answerStat(fields: Fields, print: (value: number) => string): An
   const at = o ? outsideWhere(o, a.basisWords) : null;
   return {
     fails: e.fails, verdict: verdictOf(e.fails, a.notKnown), factor: print(e.factor),
-    notKnown: !a.notKnown ? null : a.holeStudy ? holeStudyWords(a.holeStudy, true, print) : a.holePeak ? holePeakWords(a.holePeak, print) : null,
+    notKnown: !a.notKnown ? null : a.holeStudy ? holeStudyWords(a.holeStudy, true, print) : a.bendStudy ? bendStudyWords(a.bendStudy, true, print)
+      : a.holePeak ? holePeakWords(a.holePeak, print) : null,
     hole: a.holeStudy && !a.notKnown ? holeStudyWords(a.holeStudy, false, print) : null, holeSeries: a.holeStudy?.series ?? [],
+    bend: a.bendStudy && !a.notKnown ? bendStudyWords(a.bendStudy, false, print) : null, bendSeries: a.bendStudy?.series ?? [],
     facts: `${e.name}, ply ${e.ply} · ${e.angle}°, ${a.basisWords}${a.followed ? ", nonlinear geometry" : ""}`,
     measure: a.followed ? `failure index ${print(e.index)}` : `R = ${print(e.factor)}`, followed: a.followed, held: a.held,
     outside: o && at ? `${at.where} ${a.followed && o.index !== null ? `failure index ${print(o.index)}` : `R = ${print(o.factor)}`}${at.singular ? ", reported apart: stress there grows with a finer mesh." : ", reported apart."}` : null,

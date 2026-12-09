@@ -1490,7 +1490,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const s = fields.summary, lab = fields.labels;
     const earliest = s.earliest ? s.fpf[s.earliest] : null;
     const stat = answerStat(fields, printed); // the answer the page leads with (ADR-0085); a result written before it keeps the whole model's first failure
-    const hole = holeEdgeStat(fields, printed); // with no criterion, the peak stress at an open hole the run settled (ADR-0030 amendment 14)
+    const hole = holeEdgeStat(fields, printed); // the peak stress at an open hole: the answer with no criterion (ADR-0030 amendment 14), beside the verdict with one (amendment 18)
     const check = job ? verificationOf(job.result, s.calculix ?? null, !allTests, firstMeshOf(s)) : null;
     const thick = job ? thickShellLine(s.shell_thickness) : null; // as the run's panel says it (ADR-0053 amendment 5)
     const shown = check ? checkShownOf(check, thick) : null; // the second solver's line after it, by design on a thick shell (amendment 6)
@@ -1517,6 +1517,11 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
           <table><thead><tr><th>Nodes round the hole</th><th>Rings</th><th>Elements</th><th>R</th></tr></thead>
             <tbody>{stat.holeSeries.map((m) => <tr key={`${m.nodes}/${m.rings}`}><td>{m.nodes}</td><td>{m.rings}</td><td>{m.elements.toLocaleString("en-US")}</td><td>{printed(m.factor)}</td></tr>)}</tbody></table>
           <p className="chat-note">The answer is on the last mesh. The estimate is made on the last three.</p></details> : null}
+        {stat?.bend ? <p className="chat-note" data-testid="chat-result-bend">{stat.bend}</p> : null}
+        {stat?.bendSeries.length ? <details className="chat-details" data-testid="chat-result-bend-series"><summary>Details</summary>
+          <table><thead><tr><th>Element size ({lab.length})</th><th>Elements</th><th>R</th><th>{s.bend_study?.bend === "force" ? `Force on the nose (${lab.force})` : `Deflection under the nose (${lab.length})`}</th></tr></thead>
+            <tbody>{stat.bendSeries.map((m) => <tr key={m.elements}><td>{printed(m.size)}</td><td>{m.elements.toLocaleString("en-US")}</td><td>{printed(m.factor)}</td><td>{printed(m.bend_value)}</td></tr>)}</tbody></table>
+          <p className="chat-note">The answer is on the last mesh. The estimates are made on the last three.</p></details> : null}
         {stat ? (stat.outside ? <p className="chat-note" data-testid="chat-result-outside">{stat.outside}</p>
           : stat.held ? <p className="chat-note" data-testid="chat-result-held">{stat.held}</p> : null)
           : earliest?.touches_grip ? <p className="chat-note">The first failure is at a grip edge.</p> : null}

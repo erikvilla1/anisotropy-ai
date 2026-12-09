@@ -5,7 +5,7 @@ import { X } from "lucide-react";
 import { explainJob, sameResults, StudioError, type Convergence, type ExplainAnswer, type Explanation, type CalculixBeside, type Extreme, type Fields, type FirstPlyFailure, type JobStatus,
   type Preview } from "@/lib/studio-api";
 import { DEFAULT_CHOICE, elementReadout, fieldOptions, LAMINATE_COLUMNS, PROBE_COLUMNS, probeCsv, probeScales, probeTable, shownValue, valuesFor, type FieldChoice, type ProbeTable } from "@/lib/studio-fields";
-import { answerOf, answerStat, BASIS_WORDS, holeEdgeStat, CRITERION_NAMES, extremeRows, heldOf, modeWords, outsideWhere, peaksNote, peakWhere, percentOf, type AnswerRow } from "@/lib/studio-answer";
+import { answerOf, answerStat, BASIS_WORDS, bendNotKnown, bendStudyWords, holeEdgeStat, CRITERION_NAMES, extremeRows, heldOf, modeWords, outsideWhere, peaksNote, peakWhere, percentOf, type AnswerRow } from "@/lib/studio-answer";
 import { FollowedPanel } from "./followed-panel";
 import { customerText, downloadable, previewBanner, setWords, shownSentence } from "@/lib/studio-copy";
 import { useAllTests, type FieldView, type Place } from "./project-context";
@@ -103,7 +103,9 @@ export function SummaryPanel({ fields, onShow }: { fields: Fields; onShow: (elem
           <PeaksTable s={s} cx={cx} lab={lab} criterion={s.earliest ?? ""} onShow={onShow} />
         </>
       ) : <OlderPeaks fields={fields} onShow={onShow} />}
-      {s.convergence ? <ConvergenceTable study={s.convergence} lab={lab} /> : null}
+      {s.bend_study && !s.convergence?.studied // a bending coupon's mesh is studied by its run, not by the table (ADR-0030 amendment 16)
+        ? <p className="studio-muted" data-testid="convergence-bend">Mesh convergence: {bendStudyWords(s.bend_study, bendNotKnown(s), printed)}</p>
+        : s.convergence ? <ConvergenceTable study={s.convergence} lab={lab} /> : null}
       <details className="studio-fpf-details" data-testid="fpf-details" open={answerOf(fields) === null}>
       <summary>First-ply failure, all criteria</summary>
       <h4>Whole model</h4>
@@ -732,6 +734,7 @@ function AnswerShort({ fields, onShow, details, onDetails }: {
     );
   }
   const e = a.earliest;
+  const hole = holeEdgeStat(fields, printed); // an open hole's peak stress beside the verdict, on the mesh it was read on (ADR-0030 amendment 18)
   const control = a.control ? a.control[0].toUpperCase() + a.control.slice(1) : "Applied";
   const followed = s.followed ?? null; // nonlinear geometry (ADR-0142): the answer does not scale, so no load at failure is worked from R
   const line = a.followed && a.appliedNow
@@ -755,6 +758,11 @@ function AnswerShort({ fields, onShow, details, onDetails }: {
         </p>
       ) : null}
       {stat.outside ? <p className="cv-answer-note">{stat.outside}</p> : null}
+      {hole ? (
+        <p className={hole.notKnown ? "cv-answer-note studio-alert" : "cv-answer-note"} data-testid="answer-short-hole" data-not-known={hole.notKnown}>
+          Peak stress at the hole {hole.value} {hole.unit}, along its edge{hole.beside ? `, ${hole.beside}` : ""}.
+        </p>
+      ) : null}
       <div className="cv-answer-actions">
         <button type="button" className="studio-text-button" onClick={() => onShow(e.element, e.ply, e.criterion, e.face)}>Show where</button>
         {more}
