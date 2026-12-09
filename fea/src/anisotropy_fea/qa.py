@@ -49,6 +49,8 @@ HOLE_STUDY = ("fea", "FEA-HOLE-SETTLED", "ADR-0030")  # amendment 13: the rows r
 HOLE_WATCH = ("fea", "FEA-HOLE-WATCH", "ADR-0030")  # amendment 13: the estimate from three meshes against the step a fourth made
 BEND_STUDY = ("fea", "FEA-BEND-SETTLED", "ADR-0030")  # amendment 16: a bending coupon's mesh, refined until its answer and its bend settle
 BEND_WATCH = ("fea", "FEA-BEND-WATCH", "ADR-0030")  # amendment 16: the same estimate against a fourth mesh, on a bending coupon
+PLATE_STUDY = ("fea", "FEA-PLATE-SETTLED", "ADR-0030")  # amendment 17: a plate's mesh, refined until its answer and its deflection settle
+PLATE_WATCH = ("fea", "FEA-PLATE-WATCH", "ADR-0030")  # amendment 17: the same estimate against a fourth mesh, on a plate
 SHELL_THICKNESS = ("physics", "PHYS-SHELL-THICKNESS", "ADR-0053 amendment 5")
 MESH_WORDS = {"reaction": "the reaction", "gauge_strain": "the strain in the gauge section", "plies": "the plies' shear stress",
               "peaks": "the peak fibre stresses", "fpf": "the first-ply failure load", "fpf_gauge": "the first-ply failure load in the gauge section",
@@ -108,15 +110,16 @@ def setup_checks(checklist: dict[str, Any] | None) -> list[dict[str, Any]]:
 
 
 def second_solver_check(record: Path | None, not_run: str | None = None, hole: dict[str, Any] | None = None,
-                        bend: dict[str, Any] | None = None) -> dict[str, Any]:
+                        bend: dict[str, Any] | None = None, plate: dict[str, Any] | None = None) -> dict[str, Any]:
     """Whether every value compared with the second solver agrees within the record's tolerance: pass, or warn with how many do not.
     `not_run`, why the second solver did not finish: a warning that says so, whatever record is on disk (ADR-0064 amendment 4). `hole`, the
     study of an open-hole coupon's rows (ADR-0030 amendment 13): where the answer is on finer rows than the first, the check says that
     the second solver compared the first mesh, which shows that the two solve one model alike, not that the answer's mesh is fine enough;
-    `bend`, the study of a bending coupon's mesh (amendment 16), the same."""
+    `bend`, the study of a bending coupon's mesh (amendment 16), and `plate`, a plate's (amendment 17), the same."""
     checked = second_solver_words(record, not_run)
-    if bend and bend.get("applies") and bend["first"]["elements"] != bend["mesh"]["elements"]:  # a bending coupon's study (amendment 16)
-        first, answer = bend["first"], bend["mesh"]
+    studied = next((s for s in (bend, plate) if s and s.get("applies") and s["first"]["elements"] != s["mesh"]["elements"]), None)
+    if studied is not None:  # a bending coupon's study (amendment 16) or a plate's (amendment 17)
+        first, answer = studied["first"], studied["mesh"]
         words = (f" It compared the first mesh ({first['elements']} elements), not the finer one the answer is on ({answer['elements']} "
                  "elements); the study of the mesh judges that one.")
         return {**checked, "message": checked["message"] + words,
@@ -165,12 +168,19 @@ def second_solver_words(record: Path | None, not_run: str | None = None) -> dict
                  f"{differing_words(rows, data['units'])} An engineer should look at them before this result is used.", evidence, basis)
 
 
-def mesh_check(study: dict[str, Any] | None, bend: dict[str, Any] | None = None) -> dict[str, Any]:
+def mesh_check(study: dict[str, Any] | None, bend: dict[str, Any] | None = None, plate: dict[str, Any] | None = None) -> dict[str, Any]:
     """Whether the answer settles as the mesh is refined: pass when every quantity the study follows moved by less than its limit on the
     last refinement, warn otherwise or when there was no study. A bending coupon, which the table of quantities does not refine, is judged
-    by its run's study of the mesh (`bend`, ADR-0030 amendment 16): pass when its answer and its bend settled, warn when they did not."""
+    by its run's study of the mesh (`bend`, ADR-0030 amendment 16): pass when its answer and its bend settled, warn when they did not; a
+    plate by its own (`plate`, amendment 17), where the table did not run, the same."""
     layer, check_id, basis = MESH_STUDY
     label = "Mesh converged"
+    if plate and plate.get("applies") and (study is None or not study.get("studied")):
+        settled = bool(plate["settled"])
+        return check(layer, check_id, "pass" if settled else "warn", label,
+                     "The run refined this plate's mesh until its answer and its largest deflection " + ("settled" if settled else "reached the "
+                     "element limit without settling") + "; the row of that study says how far.", {"studied": False, "plate_study": True,
+                                                                                                   "settled": settled}, "ADR-0030")
     if bend and bend.get("applies") and (study is None or not study.get("studied")):
         settled = bool(bend["settled"])
         return check(layer, check_id, "pass" if settled else "warn", label,
@@ -285,13 +295,46 @@ def bend_check(bend: dict[str, Any] | None) -> dict[str, Any] | None:
                  "An engineer should look at it before it is used.", evidence, basis)
 
 
-def bend_watch_check(bend: dict[str, Any] | None) -> dict[str, Any] | None:
+def plate_check(plate: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Whether a plate's answer and its largest deflection settled as its mesh was refined (ADR-0030 amendment 17): pass when both did,
+    warn when they did not within the element limit, and say so where the answer grows at a corner of the supports, whose stress has no
+    finite value in the plate model (ADR-0108 amendment 8). None for a run with no such study."""
+    if not plate or not plate.get("applies"):
+        return None
+    layer, check_id, basis = PLATE_STUDY
+    solves, mesh = plate["solves"], plate["mesh"]
+    left = plate.get("left")
+    what = "the largest sigma_1 over the plate" if plate.get("on") == "peak" else "the answer"
+    evidence = {"on": plate.get("on"), "settled": bool(plate["settled"]), "corner": bool(plate.get("corner")), "where": plate.get("where"),
+                "left": left, "mark": plate["mark"], "at_the_limit": bool(plate["at_the_limit"]), "most": plate["most"], "meshes": len(solves),
+                "mesh": {"nx": mesh["nx"], "ny": mesh["ny"], "elements": mesh["elements"]},
+                "series": [{"elements": e["elements"], "factor": e["factor"], "deflection": e["deflection"]} for e in plate["series"]]}
+    meshes = f"{len(solves)} meshes, from {solves[0]['elements']} to {mesh['elements']} elements"
+    label = "Mesh of the plate settled"
+    if plate["settled"]:
+        return check(layer, check_id, "pass", label, f"The mesh was refined until {what} and the largest deflection settled: {meshes}, the "
+                     f"error left estimated at {100 * left:.2g} %, under {100 * plate['mark']:g} %.", evidence, basis)
+    if plate.get("corner"):
+        return check(layer, check_id, "warn", label, f"The mesh was refined to the finest the element limit allows ({plate['most']:,} elements), "
+                     f"{meshes}: {what} keeps moving at a corner of the supports, where the plate model's stress has no finite value, so it is "
+                     "not known from this model. An engineer should judge that corner from what its real support does.", evidence, basis)
+    return check(layer, check_id, "warn", label, f"The mesh was refined to the finest the element limit allows ({plate['most']:,} elements), "
+                 f"{meshes}, and {what} and the largest deflection did not both settle within {100 * plate['mark']:g} %. An engineer should "
+                 "look at it before it is used.", evidence, basis)
+
+
+def plate_watch_check(plate: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The settle rule watched on a plate's run (ADR-0030 amendment 17), as on a bending coupon's (`bend_watch_check`)."""
+    return bend_watch_check(plate, PLATE_WATCH, "plate's")
+
+
+def bend_watch_check(bend: dict[str, Any] | None, row: tuple[str, str, str] = BEND_WATCH, whose: str = "strip's") -> dict[str, Any] | None:
     """The settle rule watched on a bending coupon's run (ADR-0030 amendment 16), as on an open-hole coupon's (`watch_check`): each estimate
     three meshes in a row made of the error left in the third, of the answer and of the bend, against the step the next mesh made. None
     for a run with fewer than four meshes in the series refined from the mesh as built."""
     if not bend or not bend.get("applies") or not bend.get("watch"):
         return None
-    layer, check_id, basis = BEND_WATCH
+    layer, check_id, basis = row
     windows = bend["watch"]
     evidence = {"windows": [{"quantity": w["quantity"], "elements": [*w["meshes"], w["next"]], "estimate": w["estimate"], "step": w["step"],
                              "one_way": w["one_way"], "covered": w["covered"]} for w in windows],
@@ -299,7 +342,7 @@ def bend_watch_check(bend: dict[str, Any] | None) -> dict[str, Any] | None:
     made = [w for w in windows if w["estimate"] is not None]
     pairs = "; ".join(f"{w['quantity']}: {100 * w['estimate']:.2g} % against {100 * w['step']:.2g} % (from {w['meshes'][0]} elements)" for w in made)
     if not made:
-        return check(layer, check_id, "pass", "Mesh estimate against a further mesh", f"The study refined the strip's mesh {len(windows) // 2 + 3} "
+        return check(layer, check_id, "pass", "Mesh estimate against a further mesh", f"The study refined the {whose} mesh {len(windows) // 2 + 3} "
                      "times from the mesh as built, but no three meshes in a row moved one way, so none made an estimate to compare with the "
                      "next.", evidence, basis)
     if evidence["covered"]:
@@ -337,14 +380,14 @@ def shell_thickness_check(thickness: dict[str, Any] | None) -> dict[str, Any] | 
 
 def run_checks(checklist: dict[str, Any] | None, record: Path | None, study: dict[str, Any] | None,
                not_run: str | None = None, thickness: dict[str, Any] | None = None, hole: dict[str, Any] | None = None,
-               bend: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+               bend: dict[str, Any] | None = None, plate: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Every check of a run that reached its result, in the record's order: the setup, the second solver (`not_run`, why it did not
     finish), the mesh, for an open-hole coupon the rows round its hole (`hole`, its study) and the study's rule watched, for a bending
-    coupon its mesh (`bend`, its study) and the rule watched, and a shell's thickness (`thickness`, the fields' `shell_thickness`; no row
-    without one)."""
-    found = [c for c in (hole_check(hole), watch_check(hole), bend_check(bend), bend_watch_check(bend), shell_thickness_check(thickness))
-             if c is not None]
-    return [*setup_checks(checklist), second_solver_check(record, not_run, hole, bend), mesh_check(study, bend), *found]
+    coupon its mesh (`bend`, its study) and the rule watched, for a plate its mesh (`plate`, its study) and the rule watched, and a
+    shell's thickness (`thickness`, the fields' `shell_thickness`; no row without one)."""
+    found = [c for c in (hole_check(hole), watch_check(hole), bend_check(bend), bend_watch_check(bend), plate_check(plate), plate_watch_check(plate),
+                         shell_thickness_check(thickness)) if c is not None]
+    return [*setup_checks(checklist), second_solver_check(record, not_run, hole, bend, plate), mesh_check(study, bend, plate), *found]
 
 
 def run_verdict(checks: list[dict[str, Any]]) -> str:

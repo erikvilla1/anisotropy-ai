@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { test, expect } from "@playwright/test";
 import { printed } from "../../lib/studio-colors";
+import { HANDOFF_KEY } from "../../lib/handoff";
+import { newProject, PROJECTS_KEY } from "../../lib/project-store";
 
 const API = /\/v1\/.*/;
 const SERVER_PROJECT = {
@@ -381,6 +383,29 @@ test("a switch to another section goes at once from an empty project and asks fi
   await expect(page).toHaveURL(/\/workspace\/fea\/?$/);
   await expect(page.getByTestId("coupon-chat").getByTestId("chat-set-up")).toBeVisible();
   await expect(page.getByTestId("chat-question")).toHaveAttribute("data-step", "material"); // a new coupon: the one with work is kept apart
+});
+
+test("a part opened as the open-hole coupon arrives with its test and sizes as rows, whoever reads its words (ADR-0172 amendment 10)", async ({ page }) => {
+  await quietApi(page);
+  await page.goto("/workspace");
+  // what the part's chat leaves when a plan opens a panel with one hole as the coupon (couponHandoff): the server's sentence and the
+  // engineer's message, which names a unit beside a switch word, so the page's own patterns read it, not a model; and the sizes as rows
+  const prompt = "An open-hole tension coupon 300 mm long and 60 mm wide, with a 10 mm diameter hole at its centre, pulled along its length, "
+    + "with no tabs and no test standard.\n\nPull it along its length to 50 MPa; would a finer mesh change the answer?";
+  const rows = { units: "mm-MPa", test: "open-hole tension", standard: "none", length: "300", width: "60", tab_length: "0", hole_diameter: "10" };
+  // as goTo("coupon", ...) leaves it: a new coupon project first in this browser's list, the hand-off in this tab
+  await page.evaluate(([key, carried, listKey, list]) => { window.sessionStorage.setItem(key, carried); window.localStorage.setItem(listKey, list); },
+    [HANDOFF_KEY, JSON.stringify({ setUp: prompt, prompt, rows }), PROJECTS_KEY, JSON.stringify([newProject()])]);
+  await page.goto("/workspace/fea");
+  const chat = page.getByTestId("coupon-chat");
+  await expect(chat.getByTestId("chat-set-up")).toContainText("sized from the part: 300 × 60 mm, with a 10 mm hole");
+  await expect(chat.locator(".chat-user").first()).toContainText("An open-hole tension coupon 300 mm long"); // shown once, as the message read
+  const kept = () => page.evaluate((key) => {
+    const list = JSON.parse(window.localStorage.getItem(key) ?? "[]") as { form?: Record<string, string> }[];
+    return list.find((p) => p.form?.test === "open-hole tension")?.form ?? null;
+  }, PROJECTS_KEY);
+  await expect.poll(kept).toMatchObject(rows); // the rows as the plan stated them, not as the words were read
+  await expect(page.getByTestId("tension-missing")).not.toContainText("Length");
 });
 
 test.describe("the planner (ADR-0144)", () => {

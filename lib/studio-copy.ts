@@ -296,8 +296,8 @@ export const followedJob = (job: MaybeFollowed): boolean =>
 const STAGE_STEP: Record<string, RunStepId> = {
   "the setup check": "meshing", "the input": "meshing", "the decks": "meshing", "the attempt": "meshing",
   // an open-hole coupon's rows round the hole, refined by solving until the answer settles (ADR-0030 amendment 13): its outcome is the mesh;
-  // a bending coupon's mesh, the same (amendment 16)
-  "the mesh round the hole": "meshing", "the mesh along the strip": "meshing",
+  // a bending coupon's mesh, the same (amendment 16), and a plate's (amendment 17)
+  "the mesh round the hole": "meshing", "the mesh along the strip": "meshing", "the plate's mesh": "meshing",
   "our engine": "solving", "the convergence study": "solving", "CalculiX": "solving",
   "the CalculiX record": "post", "the result": "post",
   // a plate with nonlinear geometry (ADR-0142): solved once more with its shape followed, after the linear check of the model
@@ -523,11 +523,12 @@ export function previewBanner(fields: Couponed, linear: boolean): string {
 /** The study's first mesh, the second solver's, where the run refined past it, in words that follow "on the first mesh": an open-hole
  * coupon's nodes round its hole (ADR-0030 amendment 13), "round the hole (64 nodes)", or a bending coupon's elements (amendment 16),
  * "(384 elements)"; null otherwise. */
-type Studied = { hole_study?: { first: { nodes: number }; rows: { nodes: number } } | null; bend_study?: { first: { elements: number }; mesh: { elements: number } } | null };
+type Meshed = { first: { elements: number }; mesh: { elements: number } } | null;
+type Studied = { hole_study?: { first: { nodes: number }; rows: { nodes: number } } | null; bend_study?: Meshed; plate_study?: Meshed };
 export function firstMeshOf(summary: Studied | null | undefined): string | null {
-  const hole = summary?.hole_study, bend = summary?.bend_study;
+  const hole = summary?.hole_study, mesh = summary?.bend_study ?? summary?.plate_study; // a plate's, as a bending coupon's (amendment 17)
   if (hole && hole.first.nodes !== hole.rows.nodes) return `round the hole (${hole.first.nodes} nodes)`;
-  if (bend && bend.first.elements !== bend.mesh.elements) return `(${bend.first.elements} elements)`;
+  if (mesh && mesh.first.elements !== mesh.mesh.elements) return `(${mesh.first.elements} elements)`;
   return null;
 }
 

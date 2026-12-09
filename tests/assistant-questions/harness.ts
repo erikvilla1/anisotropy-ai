@@ -59,7 +59,7 @@ export const KINDS = ["value", "which", "yes-no", "what-is", "why", "change", "c
  * program's words, units, or a bare word or two. */
 export const STYLES = ["plain", "typo", "fragment", "loose", "jargon", "units", "terse"] as const;
 /** What is on the page when it is asked. */
-export const PAGES = ["blank", "setup", "ready", "results", "hole-settled", "hole-unsettled", "bend-settled", "bend-unsettled", "imported", "past", "plate", "plate-results", "plate-linear", "plate-followed", "start", "wing", "wing-caps",
+export const PAGES = ["blank", "setup", "ready", "results", "hole-settled", "hole-unsettled", "bend-settled", "bend-unsettled", "imported", "past", "plate", "plate-results", "plate-linear", "plate-followed", "plate-settled", "plate-corner", "start", "wing", "wing-caps",
   "repair", "repair-solved", "repair-external", "repair-bond", "repair-plies", "cad-new", "cad", "cad-sized", "cad-plate", "cad-tabs", "cad-open-hole", "cad-wing",
   "cad-repair", "cad-repair-external", "workspace", "part", "hole-results", "joint"] as const;
 /** Every way a message is answered: the coupon chat's routes (`lib/chat-route.ts`), then those of the FEA assistant of a blank project
@@ -384,6 +384,14 @@ const PLATE_RESULTS = { fields: clamped("fields.json") as Fields, facts: !!clamp
 const followed = (name: string) => JSON.parse(readFileSync(`tests/fixtures/studio-followed/${name}`, "utf8"));
 const PLATE_LINEAR = { fields: followed("linear-fields.json") as Fields, facts: !!followed("linear-explanation.json").facts, explanation: followed("linear-explanation.json") };
 const PLATE_FOLLOWED = { fields: followed("fields.json") as Fields, facts: !!followed("explanation.json").facts, explanation: followed("explanation.json") };
+/** A plate whose run refined its mesh (ADR-0030 amendment 17), as a run writes it (`tests/fixtures/studio-plate-settle/<page>.json.gz`, written
+ * by fea/tests/test_plate_study.py, the fields' nodal and element arrays left out): "plate-settled", a made-up [0]8 plate simply supported
+ * under 0.03 MPa, settled on 1,600 elements; "plate-corner", the same plate of [45/0/-45/90]s with its element limit at 3,000, its answer
+ * falling at a corner of the supports, where the plate model's stress has no finite value (ADR-0108 amendment 8). */
+const platePage = (name: string) => JSON.parse(gunzipSync(readFileSync(`tests/fixtures/studio-plate-settle/${name}.json.gz`)).toString("utf8"));
+const plateStudied = (name: string) => { const page = platePage(name); return { fields: page.fields as Fields, facts: !!page.explanation.facts, explanation: page.explanation }; };
+const PLATE_SETTLED = plateStudied("settled");
+const PLATE_CORNER = plateStudied("corner");
 /** An open-hole coupon's results (page "hole-results", ADR-0181 amendment 1): a public IM7/8552 [0/90]s coupon, 150 by 36 mm with a 6 mm
  * hole, solved by the product (`tests/fixtures/studio-open-hole/fields.json.gz`, written by fea/tests/test_places.py), with no fact
  * sheet. A value at a place of it is the API's reader's, which no check here calls: its questions are held to the reading. */
@@ -405,10 +413,11 @@ export function scene(question: Question, modelReads: boolean): Scene {
   const results = question.page === "results" || question.page === "past" ? RESULTS : question.page === "hole-settled" ? HOLE_SETTLED : question.page === "hole-unsettled" ? HOLE_UNSETTLED
     : question.page === "bend-settled" ? BEND_SETTLED : question.page === "bend-unsettled" ? BEND_UNSETTLED : question.page === "imported" ? IMPORTED
     : question.page === "plate-results" ? PLATE_RESULTS : question.page === "plate-linear" ? PLATE_LINEAR : question.page === "plate-followed" ? PLATE_FOLLOWED
-    : question.page === "hole-results" ? HOLE_RESULTS : null;
+    : question.page === "hole-results" ? HOLE_RESULTS : question.page === "plate-settled" ? PLATE_SETTLED : question.page === "plate-corner" ? PLATE_CORNER : null;
   const solved = question.page === "plate-linear" || question.page === "plate-followed"; // the clamped plate, as its run's values reopen it
   const form = question.page === "blank" ? blankForm() : question.page === "plate" ? { ...example, test: PLATE_TEST, hole_diameter: "6" } // a plate with a hole, so the hole can be held
-    : question.page === "plate-results" ? { ...example, test: PLATE_TEST } : question.page === "hole-settled" || question.page === "hole-unsettled" ? { ...example, ...HOLE_FORM }
+    : question.page === "plate-results" ? { ...example, test: PLATE_TEST }
+    : question.page === "plate-settled" || question.page === "plate-corner" ? { ...example, test: PLATE_TEST, length: "200", width: "200" } : question.page === "hole-settled" || question.page === "hole-unsettled" ? { ...example, ...HOLE_FORM }
     : question.page === "bend-settled" || question.page === "bend-unsettled" ? { ...example, ...BEND_FORM }
     : question.page === "hole-results" ? { ...example, test: "open-hole tension", length: "150", width: "36", hole_diameter: "6" }
     : solved ? { ...example, test: PLATE_TEST, length: "200", width: "200", ...followedRow(question.page === "plate-followed") } : example;

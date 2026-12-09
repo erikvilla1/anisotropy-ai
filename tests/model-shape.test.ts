@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { modelFileAnswer } from "../lib/model-file";
-import { modelDownloadsOffered, readShapeParts, savedLine, settledLine, settledMeshLine, shapePartLines, STEP_FILE, STEP_FILE_NOTE, STEP_FILE_NOTE_ALONE, STEP_FILE_NOTE_ONE_MATERIAL, stepFileNote, withSettledMesh, withSettledRows, type ShapeParts } from "../lib/model-shape";
-import { MODEL_FILE_LABELS, modelFile, StudioError, type BendStudy, type HoleStudy } from "../lib/studio-api";
+import { modelDownloadsOffered, readShapeParts, savedLine, settledLine, settledMeshLine, settledPlateLine, shapePartLines, STEP_FILE, STEP_FILE_NOTE, STEP_FILE_NOTE_ALONE, STEP_FILE_NOTE_ONE_MATERIAL, stepFileNote, withSettledMesh, withSettledPlateMesh, withSettledRows, type ShapeParts } from "../lib/model-shape";
+import { MODEL_FILE_LABELS, modelFile, StudioError, type BendStudy, type HoleStudy, type PlateStudy } from "../lib/studio-api";
 import { ANALYSIS_UNAVAILABLE, bannedIn } from "../lib/studio-copy";
 
 /** The part table as the API sends it in `X-Anisotropy-Model-Parts`: JSON in ASCII, so the cubed sign travels escaped. These are the
@@ -206,4 +206,28 @@ test("beside a run's answer a bending coupon's file is on the mesh the answer se
   assert.deepEqual(withSettledMesh(changed, BENT), { values: changed, mesh: null });
   assert.deepEqual(withSettledMesh(STRIP, null), { values: STRIP, mesh: null });
   assert.deepEqual(withSettledMesh(STRIP, { ...BENT, mesh: BENT.first }), { values: STRIP, mesh: null });
+});
+
+/** A run's study of a plate's mesh as the fields' summary writes it (ADR-0030 amendment 17): it began on the size's mesh and settled on a
+ * finer one. */
+const PLATED: PlateStudy = {
+  on: "factor", settled: true, corner: false, where: [42.5, 97.5], left: 0.0043, left_each: { answer: 0.0043, deflection: 0.00029 }, mark: 0.005,
+  meshes: 5, at_the_limit: false, most: 40000, first: { size: 25, nx: 8, ny: 8, elements: 64 }, mesh: { size: 4.938, nx: 40, ny: 40, elements: 1600 },
+  series: [{ size: 11.11, elements: 324, factor: 2.0116, deflection: 14.982 }, { size: 7.407, elements: 784, factor: 2.0012, deflection: 14.992 },
+    { size: 4.938, elements: 1600, factor: 1.9982, deflection: 14.996 }],
+};
+const PLATE_ROWS = { form_version: "0.10", input: "plate", test: "plate", width: 200, length: 200, element_size: 25 };
+
+test("beside a run's answer a plate's file is on the mesh the answer settled on: its columns, and its rows in two halves either side of mid-length, as the run's own spec states them (ADR-0030 amendment 17)", () => {
+  const settled = withSettledPlateMesh(PLATE_ROWS, PLATED);
+  const { element_size: _size, ...rest } = PLATE_ROWS; // eslint-disable-line @typescript-eslint/no-unused-vars
+  assert.deepEqual(settled.values, { ...rest, mesh_nx: 40, mesh_partitions: "100", mesh_seeds: "20, 20" });
+  assert.deepEqual(settled.mesh, PLATED.mesh);
+  assert.equal(settledPlateLine(PLATED.mesh), "Its mesh is the one the answer settled on: 40 elements across the width, 40 along the length.");
+  assert.deepEqual(bannedIn(settledPlateLine(PLATED.mesh)), []);
+  // a mesh of their own, a live answer, or a run that settled where it began: the model as it stands
+  const own = { ...PLATE_ROWS, mesh_nx: 10, mesh_partitions: "50", mesh_seeds: "4, 12" };
+  assert.deepEqual(withSettledPlateMesh(own, PLATED), { values: own, mesh: null });
+  assert.deepEqual(withSettledPlateMesh(PLATE_ROWS, null), { values: PLATE_ROWS, mesh: null });
+  assert.deepEqual(withSettledPlateMesh(PLATE_ROWS, { ...PLATED, mesh: PLATED.first }), { values: PLATE_ROWS, mesh: null });
 });

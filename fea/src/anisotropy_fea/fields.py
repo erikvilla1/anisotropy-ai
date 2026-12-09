@@ -582,6 +582,8 @@ def run_answer(summary: dict[str, Any]) -> dict[str, Any] | None:
         answer["not_known"] = True
     if bend_not_known(summary):  # a bending coupon's mesh did not settle the answer (ADR-0030 amendment 16)
         answer["not_known"] = True
+    if plate_not_known(summary):  # a plate's mesh did not settle the answer, or it grows at a corner of the supports (amendment 17)
+        answer["not_known"] = True
     return answer
 
 
@@ -660,6 +662,45 @@ def bend_not_known(summary: dict[str, Any]) -> bool:
     study = summary.get("bend_study")
     if study is None or study["settled"]:
         return False
+    fails = bool((summary.get("verdict") or {}).get("fails"))
+    factors = [entry["factor"] for entry in study["series"]]
+    falling = len(factors) > 1 and all(b < a for a, b in zip(factors, factors[1:]))
+    return not (fails and falling)
+
+
+def plate_summary(study: dict[str, Any], units: str) -> dict[str, Any] | None:
+    """The study of a plate's mesh (`plate_study.settle`, ADR-0030 amendment 17) as the fields carry it, in the result's units: what it
+    settled (`on`: the answer's factor, or with no criterion the largest sigma_1 over the plate), whether the answer and the largest
+    deflection both settled, whether the answer grows at a corner of the supports (`corner`) and where it was read on the last mesh, the
+    larger estimated error left (a fraction, or None), each quantity's own error left, the mesh the answer is on and the one the study
+    began on (the second solver's), each with its element size, columns, rows and elements, how many meshes were solved, whether the last
+    series is the finest the element limit allows, and the series the estimates are made on. None where the study did not apply."""
+    if not study.get("applies"):
+        return None
+    length = lambda v: float(f"{float(from_si(v, 'length', units)):.9g}")  # noqa: E731  (a size as the form would type it)
+
+    def mesh(m: dict[str, Any]) -> dict[str, Any]:
+        return {"size": length(m["size"]), "nx": int(m["nx"]), "ny": int(m["ny"]), "elements": int(m["elements"])}
+
+    found = study.get("estimate") or {}
+    each = {name: None if found.get(name) is None else found[name].get("left") for name in ("answer", "deflection")}
+    return {"on": study["on"], "settled": bool(study["settled"]), "corner": bool(study.get("corner")), "where": study.get("where"),
+            "left": study.get("left"), "left_each": each, "mark": study["mark"], "mesh": mesh(study["mesh"]), "first": mesh(study["first"]),
+            "meshes": len(study["solves"]), "at_the_limit": bool(study["at_the_limit"]), "most": study["most"],
+            "series": [{"size": length(e["size"]), "elements": int(e["elements"]), "factor": float(e["factor"]),
+                        "deflection": float(e["deflection"])} for e in study["series"]]}
+
+
+def plate_not_known(summary: dict[str, Any]) -> bool:
+    """Whether a plate's answer is not known (ADR-0030 amendment 17): its run's study of the mesh did not settle it. Where it grows at a
+    corner of the supports (`corner`) it is not known from this model, failing or not, since the model's stress there has no finite
+    value (ADR-0108 amendment 8). Elsewhere, as a bending coupon's (`bend_not_known`): except where a ply fails at the applied loading
+    and every step of the series lowered the factor, since a finer mesh fails it all the same. False without such a study."""
+    study = summary.get("plate_study")
+    if study is None or study["settled"]:
+        return False
+    if study.get("corner"):
+        return True
     fails = bool((summary.get("verdict") or {}).get("fails"))
     factors = [entry["factor"] for entry in study["series"]]
     falling = len(factors) > 1 and all(b < a for a, b in zip(factors, factors[1:]))

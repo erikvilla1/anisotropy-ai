@@ -46,7 +46,7 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
-from anisotropy_fea import __version__, bend_study, enabled, hole_study, paths
+from anisotropy_fea import __version__, bend_study, enabled, hole_study, paths, plate_study
 from anisotropy_fea.standards.conformance import conformance
 from anisotropy_fea.test_quantities import STRAIN_PROBES
 from anisotropy_fea.attempts import AttemptError, attempt_number, attempts, start_attempt
@@ -80,6 +80,9 @@ HOLE_STUDY = "hole-study.json"  # the attempt's run/hole-study.json: every solve
 # a bending coupon's mesh refined until its answer and its deflection settle, by our engine alone, before the decks (ADR-0030 amendment 16)
 BEND_STAGE = "the mesh along the strip"
 BEND_STUDY = "bend-study.json"  # the attempt's run/bend-study.json: every solve of that study, its estimates and the mesh the run uses
+# a plate's mesh refined until its answer and its largest deflection settle, by our engine alone, before the decks (ADR-0030 amendment 17)
+PLATE_STAGE = "the plate's mesh"
+PLATE_STUDY = "plate-study.json"  # the attempt's run/plate-study.json: every solve of that study, its estimates and the mesh the run uses
 # a plate with its shape followed (ADR-0142): CalculiX solves it once more after the linear check, and no study or report is made of it
 FOLLOWED_STAGES = (*STAGES[:STAGES.index("the result")], FOLLOWED_STAGE, "the result", "the outputs")
 FOLLOWED = "followed"  # the attempt's run/followed/: a plate solved with its shape followed (ADR-0142)
@@ -442,6 +445,33 @@ def settle_bending(spec: Path, progress: Progress) -> dict | None:
     return study
 
 
+def settle_plate(spec: Path, progress: Progress) -> dict | None:
+    """A plate's mesh refined until its answer and its largest deflection settle (ADR-0030 amendment 17), by our engine alone, before the
+    decks, as a bending coupon's is (`settle_bending`): the main spec then states the columns and rows the study settled on, or the
+    finest the element limit allows when it did not. The twin keeps the mesh as built. None for any other model."""
+    loaded = load_spec(spec)
+    if not plate_study.applies(loaded) or follows_shape(loaded):
+        return None
+    at = progress.stages.index("the decks")
+    progress.stages = (*progress.stages[:at], PLATE_STAGE, *progress.stages[at:])
+    progress.start(PLATE_STAGE)
+    study = plate_study.settle(loaded)
+    what = "the peak stress along the fibres" if study.get("on") == "peak" else "the answer"
+    for entry in study["solves"]:
+        print(f"  {entry['nx']} columns, {entry['ny']} rows, {entry['elements']:,} elements: {'peak stress' if study.get('on') == 'peak' else 'factor'} "
+              f"{entry['factor']:.6g}, largest deflection {entry['deflection']:.6g} ({entry['seconds']:.1f} s)", flush=True)
+    if study.get("applies"):
+        left = study.get("left")
+        print(f"{what} and the largest deflection {'settled' if study['settled'] else 'did not settle'} on {study['mesh']['nx']} columns and "
+              f"{study['mesh']['ny']} rows" + ("" if left is None else f": the error left estimated at {left:.3%}")
+              + ("; the answer grows at a corner of the supports" if study.get("corner") else ""), flush=True)
+        if (study["mesh"]["nx"], study["mesh"]["ny"]) != (int(loaded.mesh.nx), int(loaded.mesh.ny)):
+            write_whole(spec, plate_study.with_mesh(spec.read_text(encoding="utf-8"), study["mesh"]))
+    else:
+        print(f"the plate's mesh is not refined: {study['why']}", flush=True)
+    return study
+
+
 def write_whole(path: Path, text: str) -> None:
     """A file a reader may open while the run goes on (the fields the page shows), written whole: to a neighbour, then moved into
     place, so nobody reads half of it."""
@@ -542,16 +572,16 @@ def mesh_study(name: str, out: Path, spec: Path, progress: Progress) -> Path | N
 
 
 def write_qa(path: Path, checklist, record: Path | None, study: Path | None, not_run: str | None = None, fields: Path | None = None,
-             hole: dict | None = None, bend: dict | None = None) -> Path | None:
+             hole: dict | None = None, bend: dict | None = None, plate: dict | None = None) -> Path | None:
     """The run's quality checks and its verdict (ADR-0137), from the setup checklist, the CalculiX record and the mesh study the run
     made, or why the second solver's check was not run (ADR-0064 amendment 4), a shell's thickness from its fields (ADR-0053 amendment
-    5), an open-hole coupon's study of the rows round its hole (ADR-0030 amendment 13) and a bending coupon's study of its mesh (amendment
-    16); returns the file, or None when it could not be written. A reading beside the result, never a reason to stop the run."""
+    5), an open-hole coupon's study of the rows round its hole (ADR-0030 amendment 13), a bending coupon's study of its mesh (amendment
+    16) and a plate's (amendment 17); returns the file, or None when it could not be written. A reading beside the result, never a reason to stop the run."""
     try:
         data = json.loads(study.read_text(encoding="utf-8")) if study is not None else None
         summary = json.loads(fields.read_text(encoding="utf-8")).get("summary", {}) if fields is not None and fields.is_file() else {}
         written = qa_record(run_checks(None if checklist is None else checklist.as_dict(), record, data if isinstance(data, dict) else None,
-                                       not_run, thickness=summary.get("shell_thickness"), hole=hole, bend=bend))
+                                       not_run, thickness=summary.get("shell_thickness"), hole=hole, bend=bend, plate=plate))
         path.write_text(json.dumps(written, indent=1, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8", newline="\n")
         print(f"written    {rel(path)} (the quality checks: {written['verdict']})")
         return path
@@ -606,6 +636,7 @@ def run(source: str, run_by: str, machine: str | None = None, replace: bool = Fa
         quality = element_quality(model.mesh.xy, model.mesh.corners)
     hole = settle_hole(spec, progress)  # before the decks, so every file of the run is on the rows it settled on (ADR-0030 amendment 13)
     bend = settle_bending(spec, progress)  # before the decks too, so every file of the run is on the mesh it settled on (amendment 16)
+    plate = settle_plate(spec, progress)  # and a plate's (amendment 17)
     progress.start("the decks")
     for path in (spec, twin):
         for line in regenerate(path, ccx=True):
@@ -628,6 +659,11 @@ def run(source: str, run_by: str, machine: str | None = None, replace: bool = Fa
         bend_path = out / BEND_STUDY
         bend_path.write_text(json.dumps(bend, indent=1) + "\n", encoding="utf-8", newline="\n")
         progress.made(bend_study=bend_path)
+    plate_path = None
+    if plate is not None:
+        plate_path = out / PLATE_STUDY
+        plate_path.write_text(json.dumps(plate, indent=1) + "\n", encoding="utf-8", newline="\n")
+        progress.made(plate_study=plate_path)
     rows = rows_of_run(spec, out / STUDIO / "values.json")
     if rows is not None:
         progress.made(values=rows)
@@ -641,7 +677,8 @@ def run(source: str, run_by: str, machine: str | None = None, replace: bool = Fa
         notes += "; the coupon states a force: CalculiX's top grip is moved by the travel our kernel finds for it, and its reaction is what it carries there"
     steps = [
         ("our engine", [str(paths.FEA / "examples/build_model.py"), str(spec), "--out", str(out / "kernel"), "--drawings", "without",
-                        *(["--hole-study", str(hole_path)] if hole_path is not None else []), *(["--bend-study", str(bend_path)] if bend_path is not None else [])],
+                        *(["--hole-study", str(hole_path)] if hole_path is not None else []), *(["--bend-study", str(bend_path)] if bend_path is not None else []),
+                        *(["--plate-study", str(plate_path)] if plate_path is not None else [])],
          {"kernel_summary": out / "kernel" / "summary.txt", "fields": out / "kernel" / f"{name}-fields.json",
           "explanation": out / "kernel" / f"{name}-explanation.json"}),
         ("CalculiX", [str(paths.FEA / "examples/run_calculix.py"), str(twin), "--out", str(out / "calculix")],
@@ -682,6 +719,9 @@ def run(source: str, run_by: str, machine: str | None = None, replace: bool = Fa
     if bend_path is not None:  # the study of the strip's mesh the answer is on (ADR-0030 amendment 16)
         answer.append(("bend_study", "our engine: the mesh along the strip, refined until " + ("the peak stress on the nose's line" if bend.get("on") == "peak"
                        else "the answer") + " and " + ("the force on the nose" if bend.get("bend") == "force" else "the deflection") + " settled", bend_path))
+    if plate_path is not None:  # the study of the plate's mesh the answer is on (ADR-0030 amendment 17)
+        answer.append(("plate_study", "our engine: the plate's mesh, refined until " + ("the peak stress along the fibres" if plate.get("on") == "peak"
+                       else "the answer") + " and the largest deflection settled", plate_path))
     # why the second solver's check was not run: it alone failed (ADR-0064 amendment 4), or it would need more memory than this machine
     # gives it and is not started (amendment 5); a followed plate's answer is CalculiX's own, and its own limits judge it (ADR-0142)
     over = None if followed else twin_too_large(model.mesh.element_count, len(full_angles(load_spec(spec))))
@@ -734,7 +774,7 @@ def run(source: str, run_by: str, machine: str | None = None, replace: bool = Fa
         if study is not None:
             answer.append(("convergence", "our engine: the mesh convergence study", study))
         qa = write_qa(out / "qa.json", checklist, record, study, not_run, fields=out / "kernel" / f"{name}-fields.json", hole=hole,
-                      bend=bend)  # the linear answer's checks, as the study's (ADR-0137)
+                      bend=bend, plate=plate)  # the linear answer's checks, as the study's (ADR-0137)
         if qa is not None:
             answer.append(("qa", "the run's quality checks and its verdict", qa))
             progress.made(qa=qa)
