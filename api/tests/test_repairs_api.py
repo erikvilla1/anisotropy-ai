@@ -100,7 +100,9 @@ def test_the_pages_choices_and_its_tests_answers_are_what_the_script_writes():
     assert module.OUT.read_text(encoding="utf-8") == module.text(), hint
     choices = module.choices()
     assert choices["example"] == example() and choices["external"] == example(EXTERNAL)
-    assert {"id": "im7-8552", "name": "IM7 / 8552", "strengths": True} in choices["materials"]
+    assert {"id": "im7-8552", "name": "IM7 / 8552", "strengths": True, "woven": False} in choices["materials"]
+    # ADR-0197: a library fabric is woven by its record's architecture
+    assert {"id": "as4-8552s-pw", "name": "AS4 PW / 8552S", "strengths": False, "woven": True} in choices["materials"]
     for name, path in (("example", EXAMPLE), ("external", EXTERNAL)):
         kept = json.loads((FIXTURES / f"{name}-answer.json").read_text(encoding="utf-8"))
         assert close(kept, json.loads(json.dumps(module.answer(name)))), hint

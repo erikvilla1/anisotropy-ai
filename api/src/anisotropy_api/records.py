@@ -22,7 +22,7 @@ from pathlib import Path
 from contextlib import contextmanager
 
 from sqlalchemy import (BigInteger, Boolean, CheckConstraint, DateTime, Engine, Float, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint, Uuid,
-                        create_engine, delete, func, inspect, select, text, update)
+                        and_, create_engine, delete, func, inspect, select, text, update)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError, OperationalError
@@ -1030,6 +1030,19 @@ def fetch_projectless_request(engine: Engine, request_id: uuid.UUID, kind: str) 
         row = session.get(AgentRequestRow, request_id)
         # a part's request may name the kept model it was asked on (ADR-0206 amendment 7); it is still the asker's
         return row if row is not None and row.kind == kind and (row.project_id is None or kind == "part") else None
+
+
+def stage_question(engine: Engine, kind: str, user_email: str | None, actor: str, since: dt.datetime) -> str | None:
+    """The sentence of that asker's latest request of that kind, when it ended with a stage's question back (ADR-0191 amendment 14):
+    the request listed stages and one's plan asked, so its state is `question` and it holds stages. None when the latest request ended
+    another way, or was made before `since`. An asker is an email, else the actor with no email, as a request is recorded."""
+    whose = AgentRequestRow.user_email == user_email if user_email else and_(AgentRequestRow.user_email.is_(None), AgentRequestRow.actor == actor)
+    statement = (select(AgentRequestRow.ask, AgentRequestRow.state, AgentRequestRow.stages)
+                 .where(AgentRequestRow.kind == kind, whose, AgentRequestRow.created_at >= since)
+                 .order_by(AgentRequestRow.created_at.desc()).limit(1))
+    with Session(engine) as session:
+        latest = session.execute(statement).first()
+    return latest.ask if latest is not None and latest.state == "question" and latest.stages else None
 
 
 def edit_request(engine: Engine, request_id: uuid.UUID, edit, now: dt.datetime) -> AgentRequestRow | None:

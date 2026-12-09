@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowUp, FileUp, FolderOpen, History, Plus } from "lucide-react";
@@ -151,6 +151,7 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
   const [drafting, setDrafting] = useState<false | "draft" | "start" | "drawing">(false);
   const [draftSaid, setDraftSaid] = useState<{ heading: string; words: string; answers: string | null; sentence: string; from: "draft" | "start" } | null>(null);
   const [partStart, setPartStart] = useState<{ start: PartStart; problem: string | null } | null>(null);
+  const staged = useRef(false); // the API works a sentence as stages of agents (ADR-0191), as it said when the box was last sent
   const [uncarried, setUncarried] = useState<{ target: WorkTarget; text: string } | null>(null);
   function carry(target: WorkTarget, text: string) {
     // every word goes with it (ADR-0124 amendment 1); where this tab cannot carry them, it says so here and opens on a tap
@@ -170,6 +171,9 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
   }
   /** A statement read for the shape of its part: the plan shown, its question asked back, or `otherwise` when it is no part to draw. */
   async function startPart(sentence: string, otherwise: () => void) {
+    // where a sentence is worked as stages of agents, the statement goes whole to the part's page with no file (ADR-0206 amendment 9):
+    // the agents' first stage states the shape there and draws it on the engineer's word
+    if (staged.current && putPartStart(tabStorage(), { statement: sentence, file_base64: null })) { router.push(PART_HREF); return; }
     setDrafting("start");
     try {
       const outcome = startOutcome(await askPartStart(apiBaseUrl, sentence));
@@ -235,7 +239,9 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
       if (answersStart) await startPart(whole, () => asBefore(whole)); else await draft(whole);
       return;
     }
-    const modelReads = !!apiBaseUrl && ((await assistantInfo(apiBaseUrl))?.proposes ?? false);
+    const info = apiBaseUrl ? await assistantInfo(apiBaseUrl) : null;
+    const modelReads = info?.proposes ?? false;
+    staged.current = info?.stages === true;
     const ask = routeWorkspace(text, { modelReads, plates: offered.plates });
     if (ask.route === "draft") await draft(text);
     else if (modelReads && startsAPart(text, ask)) await startPart(text, () => (ask.route === "workspace-open" ? carry(ask.target, text) : setUnplaced(text)));

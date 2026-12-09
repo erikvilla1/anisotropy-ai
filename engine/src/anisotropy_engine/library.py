@@ -88,6 +88,12 @@ class LibraryMaterial:
     density_kg_per_m3: float | None = None  # the composite density the record states, for the areal mass of a stack
     fiber_volume_fraction: float | None = None  # a fraction, from the record's percentage
     extra_values: tuple[CitedValue, ...] = ()  # density and Vf with their pages; stated by the record, used by no analysis
+    architecture: str | None = None  # the record's own words for the reinforcement: "Unidirectional ...", "Woven ...", a core's
+
+    @property
+    def woven(self) -> bool:
+        """Whether the record is a woven fabric, its fibres running both ways in the ply (ADR-0197)."""
+        return (self.architecture or "").strip().lower().startswith("woven")
 
     def value(self, role: str) -> CitedValue:
         """A cited value by its role: one the analysis used, or one the record states beside them."""
@@ -238,7 +244,8 @@ def library_material(material_id: str, dataset_id: str | None = None) -> Library
                            record_revision=d["recordRevision"], rights=source["rights"], citation=citation,
                            lamina=lamina, ply_thickness_m=ply_thickness_m, values=tuple(cited),
                            not_provided=tuple(not_provided), authors=source.get("authors"),
-                           density_kg_per_m3=extras["density"], fiber_volume_fraction=extras["Vf"], extra_values=tuple(extra_values))
+                           density_kg_per_m3=extras["density"], fiber_volume_fraction=extras["Vf"], extra_values=tuple(extra_values),
+                           architecture=d.get("architecture"))
 
 
 _CORE_FAMILY = "Sandwich cores"

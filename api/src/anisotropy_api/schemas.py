@@ -2282,18 +2282,44 @@ class PartPlanRequest(PlanRequest):
     setup: dict[str, Any]
 
 
-class PartRequestIn(PartPlanRequest):
-    """A part's sentence to be worked as stages (ADR-0191 amendment 11), with the kept model it is asked on when the page keeps one
-    (ADR-0206 amendment 7): the request then goes with that model and is deleted with it."""
+def _map_with_setup(part_map: Any, setup: Any) -> None:
+    if (part_map is None) != (setup is None):
+        raise ValueError("a part's map and its setup come together, or neither when no part is held yet")
 
+
+class PartRequestIn(PlanRequest):
+    """A part's sentence to be worked as stages (ADR-0191 amendment 11): with the part's map and setup as the page holds them, or
+    with neither when the part is still to be drawn from the sentence (ADR-0206 amendment 9: a statement in words, no file). `project`
+    is the kept model it is asked on when the page keeps one (amendment 7): the request then goes with that model and is deleted with
+    it. A kept model always has its part."""
+
+    part_map: dict[str, Any] | None = None
+    setup: dict[str, Any] | None = None
     project: uuid.UUID | None = None
+
+    @model_validator(mode="after")
+    def held(self) -> Self:
+        _map_with_setup(self.part_map, self.setup)
+        if self.part_map is None and self.project is not None:
+            raise ValueError("a kept model has its part: send its map and setup with it")
+        return self
 
 
 class PartAdvanceIn(Contract):
-    """One step of a part's request (ADR-0191 amendment 11): the map and the setup as the page holds them now."""
+    """One step of a part's request (ADR-0191 amendment 11): the map and the setup as the page holds them now; neither while the
+    request's part is still to be drawn (ADR-0206 amendment 9)."""
 
-    part_map: dict[str, Any]
-    setup: dict[str, Any]
+    part_map: dict[str, Any] | None = None
+    setup: dict[str, Any] | None = None
+    # the kept model the drawn part became (ADR-0206 amendment 10): a request asked before its part is named on it once, from here on
+    project: uuid.UUID | None = None
+
+    @model_validator(mode="after")
+    def held(self) -> Self:
+        _map_with_setup(self.part_map, self.setup)
+        if self.project is not None and self.part_map is None:
+            raise ValueError("a kept model has its part: send its map and its setup with it")
+        return self
 
 
 class PartStageChangeIn(PartAdvanceIn):

@@ -84,6 +84,16 @@ def test_a_bare_value_answering_the_chats_question_for_the_total_is_the_total():
     assert not thickness_is_total("6 mm", None) and not thickness_is_total("plies 0.2 mm thick", asked)
 
 
+def test_a_question_for_one_of_several_total_thicknesses_in_the_plural_asks_for_the_total():
+    """The chat's own question names the totals in the plural ("five total thicknesses"): the bare answer is the laminate's total, split
+    over the plies the coupon's layup builds, never each ply's thickness."""
+    asked = "Five total thicknesses are given (25, 10, 5, 2 and 1 mm); which one should this model use?"
+    out = kept("25 mm", [proposal("ply_thickness", "25", "mm", "25 mm")], form={"layup": "[90/0/0/90]"}, asked=asked)
+    assert rows_of(out)["ply_thickness"] == ("6.25", 4, None)
+    assert thickness_is_total("25 mm", "Which of the plate thicknesses h, 25 or 10 mm, comes first?")
+    assert not thickness_is_total("0.125 mm", "Which of the ply thicknesses, 0.125 or 0.25 mm, should it use?")
+
+
 def test_the_request_carries_the_chats_question_and_the_model_is_told_what_it_is():
     request = ProposalRequest(product="coupon", message="6 mm", rows=[ROWS[1]], asked="Which total thickness should this run use?")
     assert request.asked == "Which total thickness should this run use?"
