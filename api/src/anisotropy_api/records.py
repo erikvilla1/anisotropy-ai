@@ -22,7 +22,7 @@ from pathlib import Path
 from contextlib import contextmanager
 
 from sqlalchemy import (BigInteger, Boolean, CheckConstraint, DateTime, Engine, Float, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint, Uuid,
-                        create_engine, delete, func, inspect, select, text, update)
+                        and_, create_engine, delete, func, inspect, select, text, update)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError, OperationalError
@@ -166,7 +166,7 @@ class QACheckRow(Base):
                       UniqueConstraint("job_id", "position", name="qa_checks_one_per_place"))
 
 
-PROJECT_KINDS = ("fea", "laminate", "wing")  # a wing since migration 0014 (ADR-0122)
+PROJECT_KINDS = ("fea", "laminate", "wing", "model")  # a wing since migration 0014 (ADR-0122), a model since 0030 (ADR-0206 amendment 6)
 
 
 class ProjectRow(Base):
@@ -786,6 +786,16 @@ def update_project(engine: Engine, project_id: uuid.UUID, **fields) -> ProjectRo
         return row
 
 
+def delete_project(engine: Engine, project_id: uuid.UUID) -> None:
+    """A project gone, with its versions and whatever else is kept under it and deleted with it (the tables' own `ON DELETE CASCADE`)."""
+    with Session(engine) as session:
+        # the plans made for the project's requests name them by trace and no project (a part's plan is projectless): gone with them
+        asked = select(AgentRequestRow.id).where(AgentRequestRow.project_id == project_id)
+        session.execute(delete(AgentPlanRow).where(AgentPlanRow.trace_id.in_(asked)))
+        session.execute(delete(ProjectRow).where(ProjectRow.id == project_id))
+        session.commit()
+
+
 def project_jobs(engine: Engine, project_id: uuid.UUID, limit: int = 50) -> list[JobRow]:
     """The jobs started for a project, newest first."""
     with Session(engine, expire_on_commit=False) as session:
@@ -1010,14 +1020,29 @@ def fetch_request(engine: Engine, project_id: uuid.UUID, request_id: uuid.UUID) 
     """A request of a project, by its id; None when there is none or it is another project's. Whose it is, is its project's."""
     with Session(engine, expire_on_commit=False) as session:
         row = session.get(AgentRequestRow, request_id)
-        return row if row is not None and row.project_id == project_id else None
+        # a part's request on a kept model is read by the part's own routes, with the map and setup it is worked on (ADR-0206 amendment 7)
+        return row if row is not None and row.project_id == project_id and row.kind != "part" else None
 
 
 def fetch_projectless_request(engine: Engine, request_id: uuid.UUID, kind: str) -> AgentRequestRow | None:
     """A request of that kind that goes with no project (a repair's), by its id; None when there is none. Whose it is, `owns_plan` says."""
     with Session(engine, expire_on_commit=False) as session:
         row = session.get(AgentRequestRow, request_id)
-        return row if row is not None and row.kind == kind and row.project_id is None else None
+        # a part's request may name the kept model it was asked on (ADR-0206 amendment 7); it is still the asker's
+        return row if row is not None and row.kind == kind and (row.project_id is None or kind == "part") else None
+
+
+def stage_question(engine: Engine, kind: str, user_email: str | None, actor: str, since: dt.datetime) -> str | None:
+    """The sentence of that asker's latest request of that kind, when it ended with a stage's question back (ADR-0191 amendment 14):
+    the request listed stages and one's plan asked, so its state is `question` and it holds stages. None when the latest request ended
+    another way, or was made before `since`. An asker is an email, else the actor with no email, as a request is recorded."""
+    whose = AgentRequestRow.user_email == user_email if user_email else and_(AgentRequestRow.user_email.is_(None), AgentRequestRow.actor == actor)
+    statement = (select(AgentRequestRow.ask, AgentRequestRow.state, AgentRequestRow.stages)
+                 .where(AgentRequestRow.kind == kind, whose, AgentRequestRow.created_at >= since)
+                 .order_by(AgentRequestRow.created_at.desc()).limit(1))
+    with Session(engine) as session:
+        latest = session.execute(statement).first()
+    return latest.ask if latest is not None and latest.state == "question" and latest.stages else None
 
 
 def edit_request(engine: Engine, request_id: uuid.UUID, edit, now: dt.datetime) -> AgentRequestRow | None:

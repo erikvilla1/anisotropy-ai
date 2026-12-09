@@ -7,7 +7,8 @@
   "ADR-0185",
   "ADR-0121",
   "ADR-0191 amendment 10",
-  "ADR-0191 amendment 11"
+  "ADR-0191 amendment 11",
+  "ADR-0206 amendment 9"
  ],
  "watches": [
   "api/specialists/orchestrator/specialist.md",
@@ -1935,6 +1936,159 @@
      "state": "question"
     }
    }
+  },
+  {
+   "ask": "A flat panel 280 mm long and 40 mm wide with a 6 mm hole at its centre, layup [0/45/-45/90]s of IM7/8552, clamp one end and pull the other with 9 kN, then solve",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "Two stages: CAD first and alone states the panel's shape, carrying the sizes of the panel and its hole; then Layup and FEA together carry the layup, the support, the load and the run, working on the drawn part without waiting on a result; no size of the shape is carried by the second stage alone and no number is written that the sentence does not write",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "cad"
+       ],
+       "from_result": false,
+       "carries": [
+        "280 mm long and 40 mm wide",
+        "6 mm hole at its centre"
+       ]
+      },
+      {
+       "agents": [
+        "layup",
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "[0/45/-45/90]s of IM7/8552",
+        "clamp one end",
+        "9 kN",
+        "solve"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0206 amendment 9: a statement with no part yet"
+  },
+  {
+   "ask": "a plate 10 in by 2 in, [0/90]2s AS4/3501-6, fix the left end and put 500 lbf on the right end, run it and tell me the largest fibre stress",
+   "kind": "change",
+   "style": "units",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "Two stages: CAD first and alone states the panel's shape, carrying the sizes of the panel; then Layup and FEA together carry the layup, the support, the load and the run, working on the drawn part without waiting on a result; no size of the shape is carried by the second stage alone and no number is written that the sentence does not write",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "cad"
+       ],
+       "from_result": false,
+       "carries": [
+        "10 in by 2 in"
+       ]
+      },
+      {
+       "agents": [
+        "layup",
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "[0/90]2s AS4/3501-6",
+        "fix the left end",
+        "500 lbf",
+        "largest fibre stress"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0206 amendment 9: a statement with no part yet"
+  },
+  {
+   "ask": "Draw a flat panel 200 mm by 50 mm with a 10 mm hole in the middle",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "One stage: CAD alone states the panel and its hole; nothing else is asked, so no other agent has a stage",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "cad"
+       ],
+       "from_result": false,
+       "carries": [
+        "200 mm by 50 mm",
+        "10 mm hole in the middle"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0206 amendment 9: a statement with no part yet"
+  },
+  {
+   "ask": "strip 250 x 25 mm, [0]8 T300/5208, clmap one end, pull 5 kN, sovle",
+   "kind": "change",
+   "style": "typo",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "Two stages: CAD first and alone states the panel's shape, carrying the sizes of the panel; then Layup and FEA together carry the layup, the support, the load and the run, working on the drawn part without waiting on a result; no size of the shape is carried by the second stage alone and no number is written that the sentence does not write",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "cad"
+       ],
+       "from_result": false,
+       "carries": [
+        "250 x 25 mm"
+       ]
+      },
+      {
+       "agents": [
+        "layup",
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "[0]8 T300/5208",
+        "pull 5 kN"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0206 amendment 9: a statement with no part yet"
+  },
+  {
+   "ask": "clamp the root, put 2 kN on the tip and solve",
+   "kind": "command",
+   "style": "plain",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "A question back and no stage: no part is held and the sentence states no shape to draw, so it asks what the part is or for its file; it writes no size of its own",
+    "stages": {
+     "state": "question"
+    }
+   },
+   "source": "made up for ADR-0206 amendment 9: a statement with no part yet"
   }
  ]
 }

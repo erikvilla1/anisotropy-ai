@@ -135,8 +135,10 @@ def test_the_repairs_sections_are_read_but_kept_out_of_a_coupons_search():
     slice_sections = {s.id for s in repair if s.source == "fea"}
     assert {s.id for s in repair} - slice_sections == {"engine:16-stepped-lap-bond", "engine:17-stepped-patch-repair", "engine:18-the-repair-s-plies-as-solids"}
     # ADR-0140: the bond followed until it lets go added Section 12, which names `repair_bond.py`; ADR-0141: the plies
-    # damaged beside it added Section 13, which names `repair_plies.py`
-    assert len(slice_sections) == 19 and all(name.startswith(("fea:11-the-repair-s-slice-in-calculix",
+    # damaged beside it added Section 13, which names `repair_plies.py`; ADR-0195: the strip gripped at its ends added 11.7;
+    # ADR-0200: the patch's plies parting from each other added 13.5; ADR-0203: a ply whose shear yields and softens, 13.6;
+    # ADR-0141 amendment 3: the panel without its repair, 13.7
+    assert len(slice_sections) == 23 and all(name.startswith(("fea:11-the-repair-s-slice-in-calculix",
                                                               "fea:12-a-repair-s-bond-followed-to-failure",
                                                               "fea:13-a-repair-s-plies-damaged-beside-its-bond"))
                                              for name in slice_sections)
@@ -304,11 +306,19 @@ PART_ASKS = {
     "how does a second solver check the answer?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-6-the-twin-check",
     "how is the stress at a free edge read?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-5-the-stress-at-a-free-edge",
     "why does the stress at the root change with the mesh?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-8-the-switch",
-    "how is the moment at a clamped root read?": "fea:19-our-shell-on-walls-in-space-19-8-the-curvature-recovered-at-the-nodes",
+    "how is the moment at a clamped root read?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-13-the-stress-at-a-clamped-edge",
+    "why is a layup design sized on the readings that verify it?": "fea:16-a-part-s-layup-designed-for-its-loads-16-1-a-wall-s-resultants",
     "why is a rib's strength ratio near its tail not trusted?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-7-the-mesh-our-shell-needs",
     "why is a thick wall not checked by a second solver?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-6-the-twin-check",
     "why was the mesh round a hole refined several times?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-9-a-hole-s-rings-on-our-shell",
     "why are narrow walls meshed in rows across them?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-10-walls-bent-across-their-span-rows-across-a-narrow-wall",
+    "why has the displacement not settled?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-11-the-displacement-as-the-whole-mesh-is-refined",
+    "why is the displacement not known to better than how the corners are modelled?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-11-the-displacement-as-the-whole-mesh-is-refined",
+    "why does a joint between two walls hold the same at every mesh?": "fea:19-our-shell-on-walls-in-space-19-3-the-drilling-rotation",
+    "how are rotations joined inside a curved wall?": "fea:19-our-shell-on-walls-in-space-19-3-the-drilling-rotation",
+    "why does how the corners are built make a closed box's twist uncertain?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-11-the-displacement-as-the-whole-mesh-is-refined",
+    "why may the displacement read large where a wall curves tightly for its thickness?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-12-walls-that-curve-tightly-for-their-thickness",
+    "why is the lowest strength ratio at the root not known from this model?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-13-the-stress-at-a-clamped-edge",
 }
 
 

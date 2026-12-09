@@ -277,7 +277,11 @@ export function LoadCurve({ bond }: { bond: BondReport }) {
 export function HeldCurve({ plies }: { plies: PliesReport }) {
   const force = unitText(plies.units.force), length = unitText(plies.units.length);
   const levels = plies.levels;
-  const xs = [0, ...levels.map((l) => l.end_movement)], ys = [0, ...levels.map((l) => l.load)];
+  // a gripped strip's gauge (ADR-0196): the curve a test draws, the load against the strain the gauge reads, in percent
+  const gauge = plies.model.gauge && levels.length && levels.every((l) => l.gauge_strain !== undefined) ? plies.model.gauge : null;
+  const along = (l: PliesReport["levels"][number]) => (gauge ? 100 * (l.gauge_strain as number) : l.end_movement);
+  const alongWords = gauge ? `the ${shown(gauge.length)} ${length} gauge on the ${gauge.face} face reads, %` : `the panel's end has moved, ${length}`;
+  const xs = [0, ...levels.map(along)], ys = [0, ...levels.map((l) => l.load)];
   const height = 230, top = 22, bottom = 34;
   const notHeld = plies.load.not_held;
   const xHigh = Math.max(...xs, 0) * 1.12 || 1, yHigh = Math.max(...ys, notHeld ?? 0, 0) * 1.14 || 1;
@@ -287,7 +291,7 @@ export function HeldCurve({ plies }: { plies: PliesReport }) {
     const box = event.currentTarget.getBoundingClientRect();
     const x = ((event.clientX - box.left) / box.width) * WIDTH, y = ((event.clientY - box.top) / box.height) * height;
     let best = 0, gap = Infinity;
-    levels.forEach((l, i) => { const d = Math.hypot(X(l.end_movement) - x, Y(l.load) - y); if (d < gap) { gap = d; best = i; } });
+    levels.forEach((l, i) => { const d = Math.hypot(X(along(l)) - x, Y(l.load) - y); if (d < gap) { gap = d; best = i; } });
     setAt(gap <= 60 ? best : null);
   };
   const first = levels[0], last = levels[levels.length - 1];
@@ -295,7 +299,8 @@ export function HeldCurve({ plies }: { plies: PliesReport }) {
   return (
     <>
       <svg viewBox={`0 0 ${WIDTH} ${height}`} className="wing-svg repair-svg" role="img" data-testid="repair-held-curve" onMouseMove={move} onMouseLeave={() => setAt(null)}
-        aria-label={`Every load per unit width the slice held, in ${force}, against how far the panel's end had moved, in ${length}`}>
+        aria-label={gauge ? `Every load per unit width the slice held, in ${force}, against the strain its gauge read, in percent`
+          : `Every load per unit width the slice held, in ${force}, against how far the panel's end had moved, in ${length}`}>
         {axisTicks(0, yHigh).map((t) => (
           <g key={`y-${t}`}>
             <line x1={LEFT} x2={WIDTH - RIGHT} y1={Y(t)} y2={Y(t)} className={t === 0 ? "repair-zero" : "wing-grid"} />
@@ -309,28 +314,29 @@ export function HeldCurve({ plies }: { plies: PliesReport }) {
           </g>
         ))}
         <text x={12} y={top + (height - top - bottom) / 2} className="wing-label wing-label-small" textAnchor="middle" transform={`rotate(-90 12 ${top + (height - top - bottom) / 2})`}>{force}</text>
-        <text x={WIDTH - RIGHT} y={height - 2} textAnchor="end" className="wing-label wing-label-small">the panel&apos;s end has moved, {length}</text>
+        <text x={WIDTH - RIGHT} y={height - 2} textAnchor="end" className="wing-label wing-label-small">{alongWords}</text>
         {notHeld !== null ? <line x1={LEFT} x2={WIDTH - RIGHT} y1={Y(notHeld)} y2={Y(notHeld)} stroke={CATEGORICAL[0]} strokeWidth={1.5} strokeDasharray="5 4" data-mark="not-held" /> : null}
         <polyline points={xs.map((v, i) => `${X(v).toFixed(1)},${Y(ys[i]).toFixed(1)}`).join(" ")} fill="none" stroke={CATEGORICAL[0]} strokeWidth={2} strokeLinejoin="round" data-series="held" />
-        {levels.map((l, i) => <circle key={i} cx={X(l.end_movement)} cy={Y(l.load)} r={2.5} fill={CATEGORICAL[0]} className="repair-dot" data-mark="level" />)}
+        {levels.map((l, i) => <circle key={i} cx={X(along(l))} cy={Y(l.load)} r={2.5} fill={CATEGORICAL[0]} className="repair-dot" data-mark="level" />)}
         {first ? (
           <g data-mark="onset">
-            <circle cx={X(first.end_movement)} cy={Y(first.load)} r={4.5} fill={CATEGORICAL[0]} className="repair-dot" />
-            <text x={X(first.end_movement) + 10} y={Y(first.load) + 14} className="wing-label wing-label-small">first softens, {shown(plies.onset.load)} {force}</text>
+            <circle cx={X(along(first))} cy={Y(first.load)} r={4.5} fill={CATEGORICAL[0]} className="repair-dot" />
+            <text x={X(along(first)) + 10} y={Y(first.load) + 14} className="wing-label wing-label-small">first softens, {shown(plies.onset.load)} {force}</text>
           </g>
         ) : null}
         {last ? (
           <g data-mark="held">
-            <circle cx={X(last.end_movement)} cy={Y(last.load)} r={4.5} fill={CATEGORICAL[0]} className="repair-dot" />
+            <circle cx={X(along(last))} cy={Y(last.load)} r={4.5} fill={CATEGORICAL[0]} className="repair-dot" />
             <text x={WIDTH - RIGHT} y={Y(notHeld ?? last.load) - 7} textAnchor="end" className="wing-label wing-label-small">
               {notHeld !== null ? `holds ${shown(last.load)}, not ${shown(notHeld)} ${force} (dashed)` : `holds ${shown(last.load)} ${force}; no load it cannot hold was found`}</text>
           </g>
         ) : null}
-        {read ? <circle cx={X(read.end_movement)} cy={Y(read.load)} r={5} fill="none" stroke={CATEGORICAL[0]} strokeWidth={2} /> : null}
+        {read ? <circle cx={X(along(read))} cy={Y(read.load)} r={5} fill="none" stroke={CATEGORICAL[0]} strokeWidth={2} /> : null}
       </svg>
       <p className="wing-legend repair-chart-key" data-testid="repair-held-curve-key">
         <span className="repair-readout" aria-live="off">{read
-          ? `Held at ${shown(read.load)} ${force}: the panel's end has moved ${shown(read.end_movement)} ${length}; ${shown(read.bond_softening)} ${length} of the bond is past its strength and ${shown(read.bond_parted)} ${length} has parted; ${read.matrix_cracked.toLocaleString("en-US")} elements of ply are cracked along the fibres and ${read.fibre_broken.toLocaleString("en-US")} broken across them`
+          ? `Held at ${shown(read.load)} ${force}: the panel's end has moved ${shown(read.end_movement)} ${length}`
+            + (gauge ? ` and the gauge reads ${shown(along(read), 4)} %` : "") + `; ${shown(read.bond_softening)} ${length} of the bond is past its strength and ${shown(read.bond_parted)} ${length} has parted; ${read.matrix_cracked.toLocaleString("en-US")} elements of ply are cracked along the fibres and ${read.fibre_broken.toLocaleString("en-US")} broken across them`
           : "Point at the curve to read a load the slice held."}</span>
       </p>
     </>

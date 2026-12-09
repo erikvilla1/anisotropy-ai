@@ -1345,6 +1345,67 @@ class CouponSummary(Contract):
 
 
 PROJECT_KINDS = ("fea", "laminate")
+MODEL_SCHEMA = "anisotropy.model.v1"
+MODEL_KEYS = ("schema", "part_map", "setup", "sources", "drawn", "file", "solve")
+MODEL_LIMIT_BYTES = 2_000_000  # a part map lists every wall and edge: a nine-wall wing's is 15 kB, a part of hundreds of walls far more
+MODEL_SOURCES = ("said", "file", "agent", "rule")
+
+
+def model_problem(content: dict[str, Any]) -> None:
+    """A model project's content (ADR-0206 amendment 6): under `model`, the one general model as the page holds it, a part map
+    (ADR-0167), the setup on it (ADR-0168) and where each thing of the setup came from, by its id. The map and the setup are checked
+    by the fea package where they are used (`/v1/part-setups`, a plan, a solve), never here; here only the shape of the record. `drawn`
+    holds the description a part stated in words was drawn from (`anisotropy.drawn-part.v1`), or null; `file` is the kept file's
+    receipt, written by the server alone."""
+    model = content.get("model")
+    if not isinstance(model, dict) or set(content) != {"model"}:
+        raise ValueError("a model project's content holds the model as an object under `model`, and nothing beside it (ADR-0206)")
+    if model.get("schema") != MODEL_SCHEMA:
+        raise ValueError(f"a model's `schema` is {MODEL_SCHEMA}")
+    unknown = sorted(set(model) - set(MODEL_KEYS))
+    if unknown:
+        raise ValueError(f"a model holds {', '.join(MODEL_KEYS)}; not {', '.join(unknown)}")
+    if not isinstance(model.get("part_map"), dict) or not isinstance(model.get("setup"), dict):
+        raise ValueError("a model holds its `part_map` and its `setup`, each an object")
+    sources = model.get("sources", {})
+    if not isinstance(sources, dict) or any(
+            not isinstance(entry, dict) or entry.get("source") not in MODEL_SOURCES or not isinstance(entry.get("quote"), (str, type(None)))
+            for entry in sources.values()):
+        raise ValueError(f"a model's `sources` name, by a setup id, a `source` ({', '.join(MODEL_SOURCES)}) and the `quote` it was read from or null")
+    if model.get("drawn") is not None and not isinstance(model["drawn"], dict):
+        raise ValueError("a model's `drawn` is the description its part was drawn from, or null")
+    solve = model.get("solve")
+    if solve is not None and not (isinstance(solve, dict) and set(solve) == {"job", "setup"} and isinstance(solve["job"], str) and isinstance(solve["setup"], dict)):
+        raise ValueError("a model's `solve` is its last done solve, the `job` and the `setup` it was solved on, or null (ADR-0206 amendment 8)")
+
+
+class ModelFileInput(Contract):
+    """The STEP file a model's part was read from, kept with its project (ADR-0206 amendment 6): the file as base64 and the name it is
+    shown under. Its owner alone reads it back; it is deleted with the project."""
+
+    file_base64: Annotated[str, Field(min_length=1, max_length=4 * ((FORM_LIMIT_BYTES + 2) // 3))]
+    name: Annotated[str, Field(min_length=1, max_length=200)] = "part.step"
+    _file: bytes = PrivateAttr(default=b"")
+
+    @model_validator(mode="after")
+    def a_file(self) -> Self:
+        try:
+            self._file = base64.b64decode(self.file_base64, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise ValueError(f"file_base64 is not base64: {exc}") from None
+        return self
+
+    def file_bytes(self) -> bytes:
+        return self._file
+
+
+class ModelFileOutput(Contract):
+    """A model's kept file, read back by its owner: the bytes as base64, the name it was kept under, its size and SHA-256."""
+
+    name: str
+    bytes: int
+    sha256: str
+    file_base64: str
 
 
 class ProjectInput(Contract):
@@ -1353,7 +1414,7 @@ class ProjectInput(Contract):
     system the content was stated in. The API keeps it; the fea package judges a coupon's rows at check time (ADR-0051). PUT
     /v1/projects/{id} creates or replaces it."""
 
-    kind: Literal["fea", "laminate", "wing"]
+    kind: Literal["fea", "laminate", "wing", "model"]
     name: Annotated[str, Field(max_length=200)] = ""
     content: dict[str, Any]
     form_version: Annotated[str, Field(max_length=20)] | None = None
@@ -1365,9 +1426,12 @@ class ProjectInput(Contract):
             raise ValueError("content must hold the project as the page states it; the object is empty")
         if self.kind == "wing" and not isinstance(self.content.get("wing"), dict):
             raise ValueError("a wing project's content holds the wing's description as an object under `wing` (ADR-0122)")
+        if self.kind == "model":
+            model_problem(self.content)
         size = len(json.dumps(self.content, ensure_ascii=False).encode("utf-8"))
-        if size > VALUES_LIMIT_BYTES:
-            raise ValueError(f"the content is {size} bytes; a project's rows are far below {VALUES_LIMIT_BYTES}")
+        limit = MODEL_LIMIT_BYTES if self.kind == "model" else VALUES_LIMIT_BYTES
+        if size > limit:
+            raise ValueError(f"the content is {size} bytes; a project's rows are far below {limit}")
         return self
 
 
@@ -1398,7 +1462,7 @@ class ProjectOutput(Contract):
     """A project as the API keeps it (ADR-0062 part 6), with its jobs when read by its id."""
 
     id: str
-    kind: Literal["fea", "laminate", "wing"]
+    kind: Literal["fea", "laminate", "wing", "model"]
     name: str
     actor: str
     user_email: str | None
@@ -2218,11 +2282,44 @@ class PartPlanRequest(PlanRequest):
     setup: dict[str, Any]
 
 
-class PartAdvanceIn(Contract):
-    """One step of a part's request (ADR-0191 amendment 11): the map and the setup as the page holds them now."""
+def _map_with_setup(part_map: Any, setup: Any) -> None:
+    if (part_map is None) != (setup is None):
+        raise ValueError("a part's map and its setup come together, or neither when no part is held yet")
 
-    part_map: dict[str, Any]
-    setup: dict[str, Any]
+
+class PartRequestIn(PlanRequest):
+    """A part's sentence to be worked as stages (ADR-0191 amendment 11): with the part's map and setup as the page holds them, or
+    with neither when the part is still to be drawn from the sentence (ADR-0206 amendment 9: a statement in words, no file). `project`
+    is the kept model it is asked on when the page keeps one (amendment 7): the request then goes with that model and is deleted with
+    it. A kept model always has its part."""
+
+    part_map: dict[str, Any] | None = None
+    setup: dict[str, Any] | None = None
+    project: uuid.UUID | None = None
+
+    @model_validator(mode="after")
+    def held(self) -> Self:
+        _map_with_setup(self.part_map, self.setup)
+        if self.part_map is None and self.project is not None:
+            raise ValueError("a kept model has its part: send its map and setup with it")
+        return self
+
+
+class PartAdvanceIn(Contract):
+    """One step of a part's request (ADR-0191 amendment 11): the map and the setup as the page holds them now; neither while the
+    request's part is still to be drawn (ADR-0206 amendment 9)."""
+
+    part_map: dict[str, Any] | None = None
+    setup: dict[str, Any] | None = None
+    # the kept model the drawn part became (ADR-0206 amendment 10): a request asked before its part is named on it once, from here on
+    project: uuid.UUID | None = None
+
+    @model_validator(mode="after")
+    def held(self) -> Self:
+        _map_with_setup(self.part_map, self.setup)
+        if self.project is not None and self.part_map is None:
+            raise ValueError("a kept model has its part: send its map and its setup with it")
+        return self
 
 
 class PartStageChangeIn(PartAdvanceIn):

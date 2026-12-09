@@ -398,6 +398,7 @@ class PartModel:
     pieces: tuple[Piece, ...] = ()  # the pieces the surfaces were cut for
     refine: tuple[Refine, ...] = ()  # where the mesh was made finer
     laid_across: dict[str, int] = field(default_factory=dict)  # each narrow wall laid in rows across its narrowest span: its rows (`_lay_across`)
+    across: int = 0  # the rows asked across a narrow wall (`ACROSS_OURS`, fewer under a ceiling, more in the displacement's study); 0, none
 
 
 # ------------------------------------------------------------------------------------------------------------------------- the solve
@@ -439,6 +440,9 @@ class Solved:
     answer: dict
     shear_share: float | None = None  # our shell's: the energy stored in shear through the thickness over that in bending, the part's
     wall_shear_shares: dict[str, float | None] = field(default_factory=dict)  # and each wall's (`part_shell.shear_shares`)
+    # our shell's: every ply face it reads at an edge, a free edge's corners, a hole's sides and a clamped edge's sides (ADR-0182
+    # amendments 3, 8 and 14), `point` the index of the place read (each place's faces taken through the thickness together)
+    edges: Points | None = None
 
 
 def answering_shell(part_map: dict) -> str:
@@ -450,7 +454,7 @@ def answering_shell(part_map: dict) -> str:
 def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: float | None = None, workdir: Path | str | None = None,
           ccx: str | None = None, most_elements: int | None = None, on_stage: Callable[[str], None] | None = None,
           model: PartModel | None = None, round_a_hole: int | None = None, size_rule: str | None = None, shell: str | None = None,
-          plane: bool = True) -> Solved:
+          plane: bool = True, across: int | None = None, drilling: float | None = None) -> Solved:
     """`solve_part`, keeping the model, the displacements and the printed points beside the part-result, solved on the shell `shell`
     names, "ours" or "calculix", and by default the one that answers the part (`answering_shell`, ADR-0182 amendment 4), CalculiX
     when a support holds an edge that runs along none of the part's axes (ADR-0169 amendment 8, which our shell refuses): our shell takes
@@ -466,7 +470,10 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
     after round); its element size is the solve's. `round_a_hole`, the elements round a round hole (`ROUND_A_HOLE` when not given), is
     what the study of the holes' rings refines (`part_hole_study`); `size_rule` says where a size the study passes on came from. With
     `plane` False, CalculiX solves a sheet loaded in its plane as its composite shells all the same, the model its Abaqus and Ansys files
-    state (`part_files`, ADR-0180 amendment 1)."""
+    state (`part_files`, ADR-0180 amendment 1). `across`, the rows our shell lays across a narrow wall (`ACROSS_OURS` when not given,
+    ADR-0182 amendment 9), is what the study of the displacement refines with the size (`part_settle`); a ceiling lowers it as it
+    lowers the default. `drilling`, our shell's drilling penalty as a share of `facet_shell.shear_mean(A)` (`facet_shell.DRILLING` when None), is what the
+    study's check of a part's corners changes (`part_settle.corner_check`, ADR-0182 amendment 10)."""
     stage = on_stage or (lambda _: None)
     stage("check")
     surface_walls(part_map)
@@ -483,7 +490,8 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
                                         or not math.isfinite(element_size_mm) or element_size_mm <= 0):
         raise PartSolveRefused("The element size must be a positive number of millimetres")
     round_a_hole = ROUND_A_HOLE if round_a_hole is None else int(round_a_hole)
-    across = ACROSS_OURS if shell == "ours" else 0  # our shell's rows across narrow walls (ADR-0182 amendment 9); fewer where a ceiling binds
+    across = (ACROSS_OURS if across is None else int(across)) if shell == "ours" else 0  # our shell's rows across narrow walls (ADR-0182
+    # amendment 9); fewer where a ceiling binds
     if most_elements is not None:
         plies_of = {wall: len(region.plies) for region in stated.regions for wall in region.walls}
         plies = [plies_of[wall["id"]] for wall in part_map["walls"]]
@@ -495,7 +503,7 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
         if expected > most:
             raise too_many_elements(expected, most, element_size_mm, about=True, plies=lowered)
         if across:
-            across = narrow_floor(part_map, element_size_mm, most - expected)
+            across = narrow_floor(part_map, element_size_mm, most - expected, most_rows=across)
     began = time.perf_counter()
     stage("mesh")
     if model is None:
@@ -509,7 +517,7 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
         shell = "calculix"  # our shell holds a node only along the part's axes; CalculiX holds an edge in its own (ADR-0169 amendment 8)
     if shell == "ours":
         from .part_shell import solve_model  # it reads this module's model and answer: imported here, so neither imports the other first
-        return solve_model(model, stated, part_map, stage, began)
+        return solve_model(model, stated, part_map, stage, began, drilling)
     forces = applied_forces(model, stated)
     probes = probe_places(model, stated)
     deck = write_deck(model, stated, forces, plane=plane)
@@ -616,11 +624,11 @@ def narrow_elements(part_map: dict, element_size_mm: float, across: int) -> floa
     return max(extra, 0.0)
 
 
-def narrow_floor(part_map: dict, element_size_mm: float, room: float | None = None) -> int:
-    """The rows across their narrowest span our shell lays the narrow walls in (ADR-0182 amendment 9): `ACROSS_OURS`, or, where a
-    solve's ceiling leaves `room` for fewer more elements than that takes, the most that fits; 0 when not even `ACROSS_NARROWEST`
-    fits, and the walls are meshed at the size alone."""
-    for across in range(ACROSS_OURS, ACROSS_NARROWEST - 1, -1):
+def narrow_floor(part_map: dict, element_size_mm: float, room: float | None = None, most_rows: int | None = None) -> int:
+    """The rows across their narrowest span our shell lays the narrow walls in (ADR-0182 amendment 9): `ACROSS_OURS` (or `most_rows`),
+    or, where a solve's ceiling leaves `room` for fewer more elements than that takes, the most that fits; 0 when not even
+    `ACROSS_NARROWEST` fits, and the walls are meshed at the size alone."""
+    for across in range(ACROSS_OURS if most_rows is None else most_rows, ACROSS_NARROWEST - 1, -1):
         if room is None or narrow_elements(part_map, element_size_mm, across) <= room:
             return across
     return 0
@@ -1250,7 +1258,7 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
     return PartModel(mesh=mesh, wall_of=wall_of, region_of=region_of, group_of=group_of, groups=groups, normals=normals,
                      edge_lines=edge_lines, element_size_mm=float(element_size_mm), size_rule=size_rule,
                      centre=mesh.nodes.mean(axis=0), holes=holes, round_a_hole=int(round_a_hole), layered=bool(layered),
-                     pieces=used_pieces, refine=setup.refine, laid_across=laid)
+                     pieces=used_pieces, refine=setup.refine, laid_across=laid, across=int(across or 0))
 
 
 REFINE_BAND = 2.0  # a refined curve's elements keep their size this many of them away from it

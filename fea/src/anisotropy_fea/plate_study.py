@@ -15,7 +15,9 @@ and the largest deflection, which closes at the bilinear element's second order 
 mesh has settled when both are under `hole_study.SETTLED` of their last value. The run then uses the last mesh.
 
 Where the next size would pass the kernel's element limit before both settle, the study solves the series of three that ends at the
-finest size that fits; if the answer has not settled either, it is not known from this mesh and the series is shown, never its last value
+finest size that fits, in the study's own steps even where the first of them is coarser than the mesh as built (amendment 20: a series
+clamped at the mesh as built stepped 1.05 then 1.5 and was said not to settle), and where its answer closes by turns, one mesh a step coarser than the three so that the turns can be bounded
+(`hole_study.turns_unbounded`, ADR-0030 amendment 18); if the answer has not settled either, it is not known from this mesh and the series is shown, never its last value
 as the answer. Where the answer sits at a corner of the supports (`corner_nodes`: a plate corner held out of its plane, a held edge's end
 at a free one, a held region's convex corner) and falls on every finer mesh, the model's stress there has no finite value: a simply
 supported corner of a laminate that bends and twists together (D16 and D26 not zero) grows without limit in this plate theory, with the
@@ -268,7 +270,8 @@ def finest_size(spec: CouponSpec, most: int) -> float | None:
 
 def settle(spec: CouponSpec, solve: Callable[[CouponSpec], dict[str, Any] | None] = answer_and_deflection, most: int = MOST_ELEMENTS) -> dict[str, Any]:
     """The plate's answer and largest deflection as its element size is divided by `RATIO`, from the mesh as built, until both settle;
-    where the next size would pass `most` elements first, the series of three that ends at the finest size that fits. Returns every solve
+    where the next size would pass `most` elements first, the series of three that ends at the finest size that fits (four, one a step
+    coarser, where its answer closes by turns: `hole_study.turns_unbounded`). Returns every solve
     in the order made (its size, columns, rows, elements, answer, deflection, where the answer is read, whether beside a corner of the
     supports, and seconds), what the answer is (`on`: "factor", or "peak" with no criterion), the series the estimates are made on, the
     estimates, whether both settled, whether the answer grows at a corner (`at_a_corner`), the larger error left, the rule watched, and the
@@ -321,14 +324,19 @@ def settle(spec: CouponSpec, solve: Callable[[CouponSpec], dict[str, Any] | None
         level, size = following, size / RATIO
     finest = finest_size(spec, most)
     last: list[dict[str, Any]] = []
-    for step in (RATIO**2, RATIO, 1.0):
+    for step in (RATIO**2, RATIO, 1.0):  # in even steps, a size coarser than the mesh as built included (ADR-0030 amendment 20)
         at = finest * step
-        level = spec if at >= built else mesh_at(spec, at)
-        entry = answer(level, min(at, built))
+        level = mesh_at(spec, at)
+        entry = answer(level, at)
         if entry is None:
             return {"applies": False, "why": "no answer to settle", "solves": order, "series": series}
         if not last or entry is not last[-1]:
             last.append(entry)
+    if hole_study.turns_unbounded(estimates(last)["answer"], len(last)):
+        coarser = last[0]["size"] * RATIO
+        entry = answer(mesh_at(spec, coarser), coarser)
+        if entry is not None and entry is not last[0]:
+            last = [entry, *last]
     return result(last, True)
 
 

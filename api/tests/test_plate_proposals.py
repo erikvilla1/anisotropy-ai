@@ -306,6 +306,27 @@ def test_a_sine_the_words_do_not_write_or_on_a_force_is_refused_and_a_uniform_pr
     assert "distribution" not in uniform.loads[0]
 
 
+STATED_SINE = ("**Load.** A pressure on the top face, pushing down, that varies over the plate as\n"
+               "p(x, y) = p0 sin(pi x / 100 mm) sin(pi y / 100 mm), with p0 = 1 kPa at the centre of the plate and zero along the edges.\n"
+               "Small deflections, linear elastic material.")
+
+
+@pytest.mark.parametrize("quote", ["p0 = 1 kPa", "with p0 = 1 kPa at the centre of the plate and zero along the edges"])
+def test_a_sine_pressure_whose_sentence_writes_the_sine_is_kept_though_its_quote_does_not(quote):
+    raw = {"supports": [], "loads": [dict(load("Face", "pressure", "1", "kPa", quote), distribution="sine")]}
+    kept = plate_guard(raw, STATED_SINE, offer(size=SIZE))
+    assert kept.dropped == []
+    assert [(l["value"], l["unit"], l.get("distribution")) for l in kept.loads] == [("0.001", "MPa", "sine")]
+
+
+def test_a_sine_is_refused_where_its_sentence_writes_none_or_calls_the_pressure_even():
+    for message in ("A pressure of 1 kPa on the top face. The plate is a sine-shaped panel.",
+                    "A uniform pressure of 1 kPa on the face, and the sine of the angle is 0.5."):
+        raw = {"supports": [], "loads": [dict(load("Face", "pressure", "1", "kPa", "pressure of 1 kPa"), distribution="sine")]}
+        kept = plate_guard(raw, message, offer(size=SIZE))
+        assert kept.loads == [] and [d["reason"] for d in kept.dropped] == ["a sine spreads a pressure whose quoted words write the sine"]
+
+
 def test_the_model_is_told_how_an_edge_is_placed_how_a_held_thickness_tilts_and_what_a_sine_is():
     for words in ("x = 0", "Edge-Left", "all four edges", "through the whole thickness", "tilt_x on Edge-Left and Edge-Right",
                   "tilt_y on Edge-Bottom and Edge-Top", "distribution to sine"):

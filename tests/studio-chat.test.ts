@@ -4,7 +4,7 @@ import { blankForm, buildValues, exampleForm, type StudioForm } from "../lib/stu
 import {
   applyMessage, couponLines, DIMENSIONED_KEYS, labelOf, layupNotation, layupRows, libraryConstants, libraryThickness, LOAD_CHIPS, missingIn, nextStep, parseLayup,
   isSwitchRequest, otherSystemNote, otherSystemValues, parseWrittenLayup, PUSH_CHIPS, readMessage, SIZE_CHIPS, statedSystem, stepOfKey, switchUnits,
-  unitsNamed,
+  unitsNamed, caseLayups, writtenLayups,
 } from "../lib/studio-chat";
 
 test("the laminate notation expands repeats, ± pairs and subscripts, and marks the lower half of a symmetric stack", () => {
@@ -360,4 +360,35 @@ test("one ply's angle is read by its number, its mirror with it, and a number th
   assert.deepEqual(applyMessage(form, "ply 6 = -30°").rows, { ply_3: "-30" }); // the mirror of ply 3 in eight
   for (const text of ["stress in ply 3 at element 120", "ply 9 to 30", "ply 3 to 95", "change ply 3 to 30 mm", "show me ply 4"])
     assert.deepEqual(applyMessage(form, text).rows, {}, text);
+});
+
+test("a message of several layups reads none of them, and the chat names them (ADR-0144 amendment 13)", () => {
+  const form = { ...blankForm(), date: "2026-12-09" };
+  const text = "A strip 200 mm long and 20 mm wide. Layups: a. [0/90]2s; b. [30/-30]2s; c. [±45/0₂/±45/0₄/±45/90₂/±45/0₄/±45/0₂]s, "
+    + "a layup longer than the form's rows. What I need, for each layup: the largest stress.";
+  // every layup written whole counts, once each and in the message's order, however many plies it has
+  assert.deepEqual(writtenLayups(text), ["[0/90]2s", "[30/-30]2s", "[±45/0₂/±45/0₄/±45/90₂/±45/0₄/±45/0₂]s"]);
+  assert.deepEqual(writtenLayups("[0/90]2s, that is [0/90/0/90]s"), ["[0/90]2s"]);
+  assert.deepEqual(caseLayups(text), writtenLayups(text));
+  const read = applyMessage(form, text);
+  assert.equal(read.rows.ply_1, undefined);
+  assert.equal(read.rows.symmetric, undefined);
+  assert.equal(read.understood.some((line) => line.startsWith("layup")), false);
+  assert.deepEqual([read.rows.length, read.rows.width], ["200", "20"]); // the rest of the message is read as before
+  assert.match(read.note ?? "", /^Layups not read: \[0\/90\]2s, \[30\/-30\]2s, \[±45/);
+  assert.match(read.note ?? "", /holds one layup at a time/);
+  // several layups are cases however they are listed: with "each" or "both", "for all three", "layups a to d", a table
+  assert.deepEqual(caseLayups("[0/90]2s and [45/-45]2s, both pulled with 5 kN"), ["[0/90]2s", "[45/-45]2s"]);
+  assert.deepEqual(caseLayups("Pull [0/90]2s, [30/-30]2s and [0/±45/90]s with 5 kN and give me the largest stress for all three."),
+    ["[0/90]2s", "[30/-30]2s", "[0/±45/90]s"]);
+  assert.deepEqual(caseLayups("Layups a to d: a [0/90]2s, b [30/-30]2s, c [0/±45/90]s, d [90/0]2s. Report the largest stress."),
+    ["[0/90]2s", "[30/-30]2s", "[0/±45/90]s", "[90/0]2s"]);
+  assert.deepEqual(caseLayups("| Layup | Force |\n| --- | --- |\n| [0/90]2s | 5 kN |\n| [30/-30]2s | 4 kN |\nGive the largest stress."),
+    ["[0/90]2s", "[30/-30]2s"]);
+  // one layup changed into another is one case, and one layup is read as before
+  for (const change of ["change the layup from [0/90]2s to [45/-45]2s", "make it [45/-45]2s instead of [0/90]2s", "[0/90]2s → [45/-45]2s",
+    "replace [0/90]2s with [45/-45]2s and run it"]) assert.deepEqual(caseLayups(change), [], change);
+  assert.equal(applyMessage(form, "change the layup from [0/90]2s to [45/-45]2s").rows.ply_1, "0");
+  assert.equal(applyMessage(form, "[45/0/-45/90]s, each ply 0.125 mm").rows.ply_1, "45");
+  assert.equal(applyMessage(form, "[45/0/-45/90]s, each ply 0.125 mm").note, null);
 });

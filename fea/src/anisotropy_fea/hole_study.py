@@ -77,6 +77,7 @@ TURNS_FROM = 4  # the fewest answers such a series must have before it may say s
 STILL = 1e-9  # a step below this fraction of the answer is no step: the answer does not depend on the hole's rows there
 FEWEST_NODES = 8  # the fewest nodes round a hole the spec takes; a series never goes below them
 ORDER_ITERATIONS = 200  # the most steps of the fixed point that finds the order a series shows
+ORDER_LOWEST, ORDER_HIGHEST, ORDER_GRID = 0.05, 20.0, 400  # where an order is looked for by halving when the fixed point does not settle
 FINEST_STEPS = 400  # how finely the largest rows that fit are searched: the factor in steps of 1/FINEST_STEPS of the rows as built
 RING_STEP = 2.0  # the ring check (amendment 15): the ringed square's half-side, in hole radii, times this, within the plate
 RING_CHECKS = 3  # the most times a study widens its ring and begins again: from the default 2 radii to 16
@@ -217,6 +218,14 @@ def oscillating(three: list[float], ratio: float, scale: float, count: int) -> d
     return {"ratio": float(ratio), "order": None, "safety": SAFETY_UNSURE, "left": float(left), "monotone": False, "oscillating": True}
 
 
+def turns_unbounded(found: dict[str, Any] | None, count: int) -> bool:
+    """Whether a series at the element limit takes one mesh a step coarser than its first (ADR-0030 amendment 18): its answer closes by
+    turns, shorter each time, and the series has too few meshes to bound it (`oscillating`, fewer than `TURNS_FROM`). The coarser mesh
+    costs little beside the finest the limit allows, and without it an answer that has turned by a few thousandths of a percent is said
+    not to be known."""
+    return bool(found and found.get("oscillating") and found.get("left") is None and count < TURNS_FROM)
+
+
 def order_and_safety(order: float, formal: float | None) -> tuple[float, float]:
     """The order the estimate is made with and its factor of safety, from the order a series shows: where it agrees with the formal
     order within `ORDER_AGREES`, the formal order and `SAFETY`; otherwise that order held between `LEAST_ORDER` and the formal order,
@@ -230,15 +239,56 @@ def order_and_safety(order: float, formal: float | None) -> tuple[float, float]:
 
 def observed_order(d1: float, d2: float, r32: float, r21: float) -> float | None:
     """The order the series shows (Celik et al. 2008, equations 3 to 5, for steps one way): the fixed point of
-    p = |ln|d1 / d2| + ln((r21^p - 1) / (r32^p - 1))| / ln r21. None where it is not positive or the iteration does not settle."""
-    order = math.log(abs(d1 / d2)) / math.log(r21)
-    for _ in range(ORDER_ITERATIONS):
-        if order <= 0.0:
-            return None
-        following = abs(math.log(abs(d1 / d2)) + math.log((r21 ** order - 1.0) / (r32 ** order - 1.0))) / math.log(r21)
-        if abs(following - order) < 1e-12 * max(1.0, order):
-            return following if following > 0.0 else None
-        order = following
+    p = |ln|d1 / d2| + ln((r21^p - 1) / (r32^p - 1))| / ln r21. None where it is not positive or none is found.
+    With uneven steps (ADR-0030 amendment 20) a coarse step shorter than the fine one is what a converging series makes when the coarse
+    ratio is the smaller (1.05 then 1.5: d1 / d2 = 0.17 at the second order), and the iteration can circle where the coarse ratio is the
+    larger; so it starts at 1 where the even steps' order ln|d1 / d2| / ln r21 is not positive, and where it does not settle the same
+    equation is solved by halving between orders `ORDER_LOWEST` and `ORDER_HIGHEST`. An order is kept only where the sum inside the bars
+    is positive there, as it is for a series that closes as c h^p does; with even steps that sum is ln|d1 / d2| whatever the order, so a
+    series whose steps grow as the mesh is refined still has none."""
+    ln21 = math.log(r21)
+
+    def inside(p: float) -> float:
+        return math.log(abs(d1 / d2)) + math.log((r21 ** p - 1.0) / (r32 ** p - 1.0))
+
+    def kept(p: float) -> float | None:
+        return p if p > 0.0 and inside(p) > 0.0 else None
+
+    order = math.log(abs(d1 / d2)) / ln21
+    if order <= 0.0:
+        order = 1.0
+    try:
+        for _ in range(ORDER_ITERATIONS):
+            if order <= 0.0:
+                break
+            following = abs(inside(order)) / ln21
+            if abs(following - order) < 1e-12 * max(1.0, order):
+                return kept(following)
+            order = following
+    except (OverflowError, ZeroDivisionError, ValueError):  # an order that runs off without settling
+        pass
+    return _order_by_halving(lambda p: p * ln21 - inside(p), kept)
+
+
+def _order_by_halving(gap: Callable[[float], float], kept: Callable[[float], float | None]) -> float | None:
+    """The lowest order between `ORDER_LOWEST` and `ORDER_HIGHEST` where `gap` (p ln r21 less the sum inside the bars) turns from below
+    zero to above it, found by halving; None where it does not turn there."""
+    grid = [ORDER_LOWEST * (ORDER_HIGHEST / ORDER_LOWEST) ** (k / ORDER_GRID) for k in range(ORDER_GRID + 1)]
+    try:
+        values = [gap(p) for p in grid]
+    except (OverflowError, ZeroDivisionError, ValueError):
+        return None
+    for (low, g_low), (high, g_high) in zip(zip(grid, values), zip(grid[1:], values[1:])):
+        if g_low < 0.0 <= g_high:
+            for _ in range(ORDER_ITERATIONS):
+                middle = 0.5 * (low + high)
+                if gap(middle) < 0.0:
+                    low = middle
+                else:
+                    high = middle
+                if high - low < 1e-12 * high:
+                    break
+            return kept(0.5 * (low + high))
     return None
 
 

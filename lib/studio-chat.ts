@@ -178,8 +178,16 @@ export function switchUnits(form: StudioForm, units: string): { form: StudioForm
 
 /** The laminate notation: [45/0/-45/90]s, [0/90]2s, [±45]3, [0_2/90]s, [0/45/-45/90]; repeat counts and ± expand, s marks the lower half. */
 export function parseLayup(text: string): { plies: number[]; symmetric: boolean } | null {
-  const match = /\[([^\]]+)\]\s*(\d*)\s*(s?)(?![a-z0-9])/i.exec(text);
-  if (!match) return null;
+  const match = new RegExp(LAYUP_WRITTEN.source, "i").exec(text);
+  return match ? layupOf(match, PLY_KEYS.length) : null;
+}
+
+/** A layup in brackets as written: "[45/0/-45/90]s", "[0/90]2s", "[±45/0₄]s". */
+const LAYUP_WRITTEN = /\[([^\]]+)\]\s*(\d*)\s*(s?)(?![a-z0-9])/gi;
+/** The most plies a layup is read with before its mirror when it is only counted, as the API's `setup_tools.MOST_LAYUP_PLIES`. */
+const MOST_LAYUP_PLIES = 500;
+
+function layupOf(match: RegExpExecArray | RegExpMatchArray, most: number): { plies: number[]; symmetric: boolean } | null {
   const plies: number[] = [];
   for (const raw of match[1].split(/[\/,\s]+/).filter(Boolean)) {
     const token = /^(±|\+-|\+\/-|-\+|∓)?\s*(-?\d+(?:\.\d+)?)(?:_?(\d+)|([₀-₉]+))?$/.exec(raw.trim());
@@ -191,8 +199,54 @@ export function parseLayup(text: string): { plies: number[]; symmetric: boolean 
   }
   const repeat = match[2] ? Number(match[2]) : 1;
   const all = Array.from({ length: repeat }, () => plies).flat();
-  if (!all.length || all.length > PLY_KEYS.length) return null;
+  if (!all.length || all.length > most) return null;
   return { plies: all, symmetric: match[3].toLowerCase() === "s" };
+}
+
+/** Each layup a message writes whole, where it writes it: the API's finding (`setup_tools.LAYUP_WRITTEN` read by `layup_parts`), so a
+ * layup longer than the form's rows still counts. */
+function layupsAt(text: string): { written: string; key: string; start: number; end: number }[] {
+  const out: { written: string; key: string; start: number; end: number }[] = [];
+  for (const found of text.replace(/−/g, "-").matchAll(LAYUP_WRITTEN)) {
+    const layup = layupOf(found, MOST_LAYUP_PLIES);
+    if (!layup) continue;
+    const start = found.index ?? 0;
+    out.push({ written: found[0].replace(/\s+/g, ""), key: `${layup.plies.join("/")}${layup.symmetric ? "s" : ""}`, start, end: start + found[0].length });
+  }
+  return out;
+}
+
+/** Each layup a message writes whole, once each and in the message's order, as written ("[0/90]2s"). */
+export function writtenLayups(text: string): string[] {
+  const seen = new Set<string>();
+  return layupsAt(text).filter((l) => !seen.has(l.key) && seen.add(l.key)).map((l) => l.written);
+}
+
+/** Words that change one layup into another rather than state two: between the two ("from [0/90]2s to [45/-45]2s", "[0/90]2s → [45/-45]2s",
+ * "replace [0/90]2s with [45/-45]2s"), or just before one ("[45/-45]2s instead of [0/90]2s"). The API's planner reads them the same
+ * (`planner.LAYUP_CHANGED`). */
+const CHANGED_TO = /^\s*(?:to|into|with|by|→|->|=>)\s*$/i;
+const INSTEAD_OF = /\b(?:instead\s+of|rather\s+than|in\s+place\s+of)\s*$/i;
+
+/** The layups of a message that states several cases (ADR-0144 amendment 13): two or more written whole and none changed into another, in
+ * whatever words they are listed ("for each layup", "for all three", "layups a to d", a table), the rule by which the API's planner asks
+ * a model to list the cases (`planner.unlisted_cases_reason`). Empty for anything else: one layup, or one changed into another. */
+export function caseLayups(text: string): string[] {
+  const at = layupsAt(text);
+  const plain = text.replace(/−/g, "-");
+  const changed = at.some((l, i) => (i > 0 && CHANGED_TO.test(plain.slice(at[i - 1].end, l.start)))
+    || INSTEAD_OF.test(plain.slice(Math.max(0, l.start - 24), l.start)));
+  const written = writtenLayups(text);
+  return !changed && written.length >= 2 ? written : [];
+}
+
+/** What the page's own readers say of a message of several cases: no layup is read, since the coupon holds one at a time and the first is
+ * not the engineer's choice (ADR-0144 amendment 13). Where a model reads, such a message is planned one case at a time instead. */
+export function casesNote(text: string): string | null {
+  const layups = caseLayups(text);
+  if (!layups.length) return null;
+  return `Layups not read: ${layups.join(", ")}, each its own case. This coupon holds one layup at a time: give the one to set up first, `
+    + "run it, then give the next.";
 }
 
 /** A layup as written, whole, with or without its brackets: "[0/90]2s", "0/90/90/0", "0, 90, 0, 90, 0" (the plies listed bottom first,
@@ -333,7 +387,8 @@ export function readMessage(text: string, units: string = DEFAULT_UNITS): { rows
     .find((m) => squashed.includes(squash(m.id)) || squashed.includes(squash(m.name)));
   if (material) set("library", material.id, `material: ${material.name}`);
 
-  const layup = parseLayup(text);
+  // a message of several cases reads none of its layups (ADR-0144 amendment 13): the first is not the one the engineer chose
+  const layup = caseLayups(text).length ? null : parseLayup(text);
   if (layup) {
     // angles counted from x are turned into the page's count from y; from both axes, or from axes of the message's own unnamed, the layup
     // is not set and the message is asked (ADR-0088 amendment 9)
@@ -515,7 +570,7 @@ export function applyMessage(form: StudioForm, text: string): { rows: StudioForm
     const mesh = readMesh(text, form); // the mesh is read against the form: "finer" starts from the size it holds (ADR-0088 amendment 2)
     const ply = readPlyAngle(text, form);
     return { rows: { ...read.rows, ...mesh?.rows, ...ply?.rows }, understood: [...read.understood, ...(mesh?.understood ?? []), ...(ply?.understood ?? [])],
-      note: mesh?.note ?? unlistedStandard(text) ?? otherSystemNote(text, current) };
+      note: mesh?.note ?? unlistedStandard(text) ?? ([otherSystemNote(text, current), casesNote(text)].filter(Boolean).join(" ") || null) };
   }
   const stated = statedDimensioned(form);
   if (stated.length && !isSwitchRequest(text)) {
@@ -527,7 +582,7 @@ export function applyMessage(form: StudioForm, text: string): { rows: StudioForm
   const rows: StudioForm = { units: named, element_size: switched.form.element_size, ...Object.fromEntries(switched.cleared.map((key) => [key, ""])), ...read.rows };
   const labels = switched.cleared.map((key) => labelOf(key, current).replace(/ \(.*\)$/, ""));
   const cleared = switched.cleared.length ? `Now stated in ${unitWords(named)}; cleared ${labels.join(", ")}: give them again in ${unitWords(named)}.` : null;
-  const note = [cleared, otherSystemNote(text, named)].filter(Boolean).join(" ") || null;
+  const note = [cleared, otherSystemNote(text, named), casesNote(text)].filter(Boolean).join(" ") || null;
   return { rows, understood: [`units: ${unitWords(named)}`, ...read.understood], note };
 }
 
