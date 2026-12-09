@@ -20,7 +20,7 @@ import { blankForm, exampleForm, followedRow, OPEN_HOLE_TEST, PLATE_TEST, withTe
 import { TOW_TEST } from "../../lib/studio-tow";
 import { followedAnswer } from "../../lib/followed-ask";
 import { printed } from "../../lib/studio-colors";
-import { couponOffer, plateLines, plateOffer, proposalLabel, unreadLines } from "../../lib/proposals";
+import { couponOffer, plateLater, plateLines, plateOffer, proposalLabel, proposalNote, unreadLines } from "../../lib/proposals";
 import { planCase } from "../../lib/plan-steps";
 import { factsOf, generalLines, headed, readAt, whyLines } from "../../lib/result-why";
 import { emptyPlate, plateValues } from "../../lib/studio-plate";
@@ -194,6 +194,8 @@ export type Question = {
   solved?: boolean;
   /** The element clicked on the model, by its number. */
   picked?: number;
+  /** The question the last card of proposals asked, which this message answers (ADR-0088 amendment 9): sent with it, as the page sends it. */
+  answers?: string;
   /** The step the chat's open question asks ("name" for "Who is running it?", "plan" for a plan's question back, ADR-0144), or on the
    * CAD page "change" for a change shown over the part, waiting for Apply (ADR-0149). */
   asking?: string;
@@ -834,7 +836,10 @@ export function modelRequests(question: Question): ModelRequest[] {
   const out: ModelRequest[] = [];
   if (s.fields && modelAsksResults(question.ask, s.form, true)) out.push({ reader: "result-questions", body: resultOffer(s.fields, question.ask, s.picked) });
   const plate = question.page === "plate" ? { plate: plateOffer(s.form, emptyPlate(), []) } : {};
-  out.push({ reader: "proposals", body: { product: "coupon", message: question.ask, conditions: [], ...couponOffer(s.form, question.page === "plate"), ...plate } });
+  // a plate is offered wherever plates are, as on the hosted site (couponOffer's third argument, ADR-0088 amendment 9); a card's own
+  // question the message answers goes with it (`answers`)
+  out.push({ reader: "proposals", body: { product: "coupon", message: question.ask, conditions: [], ...couponOffer(s.form, question.page === "plate", true), ...plate,
+    ...(question.answers ? { asked: question.answers } : {}) } });
   return out;
 }
 
@@ -926,10 +931,14 @@ export function modelAnswer(question: Question, readings: Reading[]): Said {
     }
     const answer = r.response as unknown as ProposalAnswer | null;
     if (answer && (answer.proposals.length || answer.question || answer.supports.length || answer.loads.length)) {
-      const lines = [...answer.proposals.map((p) => ({ label: proposalLabel(p), value: p.value, unit: p.unit ?? "" })), ...plateLines(answer)]
-        .map((l) => `${l.label}: ${l.value}${l.unit ? ` ${l.unit}` : ""}`);
-      // as the proposal card shows them: the ask for a change to try, said as answered once the rows are applied (ADR-0152 amendment 1)
-      const unread = resultOnceSolved(asksSuggestion(text) ? suggestionOnApply(unreadLines(answer.unread)) : unreadLines(answer.unread), askedOfResult(text));
+      // as the proposal card shows them (proposalLines in coupon-chat.tsx): the label, the value, and how it was written where the API changed it
+      const lines = [...answer.proposals.map((p) => ({ label: proposalLabel(p), value: p.value, unit: p.unit ?? "", note: proposalNote(p) })),
+        ...plateLines(answer)]
+        .map((l) => `${l.label}: ${l.value}${l.unit ? ` ${l.unit}` : ""}${l.note ? ` (${l.note})` : ""}`);
+      // as the proposal card shows them: the ask for a change to try, said as answered once the rows are applied (ADR-0152 amendment 1);
+      // what a card making the coupon a plate cannot set yet is read again on the plate (ADR-0088 amendment 9)
+      const unread = resultOnceSolved(asksSuggestion(text) ? suggestionOnApply(unreadLines(answer.unread)) : plateLater(unreadLines(answer.unread), answer, s.form),
+        askedOfResult(text));
       return said("proposal", "Read from your message", [...lines, ...(answer.question ? [answer.question] : []), ...unread.map((u) => `“${u.quote}”: ${u.words}`)],
         { proposals: Object.fromEntries(answer.proposals.map((p) => [p.key, p.value])), supports: answer.supports.map((x) => x.region), loads: answer.loads.map((x) => x.region) });
     }

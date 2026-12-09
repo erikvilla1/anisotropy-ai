@@ -7,13 +7,13 @@ import { ANALYSIS_UNAVAILABLE, checkText, customerText, downloadable, runStatus,
 import { layupNotation, layupRows, parseLayup } from "@/lib/studio-chat";
 import { appliedOf } from "@/lib/applied";
 import { builtFor, listLine, loadLine, meshLine, PLATE_SIZE_KEYS, plateMissing, sizeLine, tab, tabState, type TabId } from "@/lib/model-tree";
-import { fieldByKey, FOLLOWED_KEY, FOLLOWED_WORDS, followedRow, followsShape, formDefinition, libraryOptions, NO_STANDARD, PLATE_TEST, PLY_KEYS, rowErrorsFrom, unitsOf, withTest,
+import { asPlate, fieldByKey, FOLLOWED_KEY, FOLLOWED_WORDS, followedRow, followsShape, formDefinition, libraryOptions, NO_STANDARD, PLATE_TEST, PLY_KEYS, rowErrorsFrom, unitsOf,
   type StudioForm } from "@/lib/studio-form";
 import { plateValues, type PlateLists } from "@/lib/studio-plate";
 import { canBecomePlate, ownWords, plateFromCoupon } from "@/lib/plate-edits";
 import {
   BENDING_TEST, builtLines, D3039, hintsOf, isOpenHole, isOwnMaterial, isThreePoint, libraryValueLines, LOAD_KEYS, MESH_KEYS, needsPlyThickness, OPEN_HOLE_TEST,
-  ownFromLibrary, OWN_MATERIAL_KEYS, SUPPORT_KEYS, TENSION_HINTS, TENSION_LABELS,
+  ownFromLibrary, OWN_MATERIAL_KEYS, shownForm, SUPPORT_KEYS, TENSION_HINTS, TENSION_LABELS,
   plateTreeValues, tensionMissing, tensionReady, TRANSVERSE_HINTS, TRANSVERSE_KEYS, valuesInUse, tensionValues, underD3039, type BuiltLine, type ValueLine,
 } from "@/lib/tension-screen";
 import { FieldGrid } from "@/components/studio/coupon-form";
@@ -60,14 +60,13 @@ export function TensionScreen({ apiBaseUrl }: { apiBaseUrl: string }) {
   const edit = (rows: StudioForm) => { setForm((f) => ({ ...f, ...rows })); runner.clearChecked(); setMessage(""); setErrors({}); };
   const editPlate = (lists: PlateLists) => { setPlate(lists); runner.clearChecked(); setMessage(""); setErrors({}); };
   /** The kind of model: the tension coupon, its test choosing its boundary conditions, or a plate held and loaded where the engineer says. */
-  // a plate's element size follows its own size: the blank form's figure, a coupon's, is left for the software to choose (amendment 8)
-  const usualSize = String(fieldByKey.element_size?.defaults?.[unitsOf(form)] ?? fieldByKey.element_size?.default ?? "");
   // what came across from the test when the button carried a coupon over, said in the step until another kind is picked (the chat says it in its card)
   const [kept, setKept] = useState("");
   // an open-hole coupon has no standard here (ASTM D5766 is not among ours yet): its size and hole are the engineer's, set in CAD; nor has
   // a bending coupon (ASTM D7264 is not among ours yet): its size is set in CAD, its supports here
+  // a plate's element size follows its own size: the blank form's figure, a coupon's, is left for the software to choose (amendment 8)
   const pickKind = (kind: "tension" | "open-hole" | "bending" | "plate") => { setKept(""); edit(kind === "plate"
-    ? { ...withTest(form, PLATE_TEST).form, ...(form.element_size === usualSize ? { element_size: "" } : {}) }
+    ? asPlate(form)
     : kind === "open-hole" ? { test: OPEN_HOLE_TEST, standard: NO_STANDARD } : kind === "bending" ? { test: BENDING_TEST, standard: NO_STANDARD }
       : { test: TENSION, standard: D3039 }); };
   /** Boundary conditions of the engineer's own, from a tension coupon (ADR-0089 amendment 8): the coupon becomes a plate held and loaded
@@ -140,6 +139,7 @@ export function TensionScreen({ apiBaseUrl }: { apiBaseUrl: string }) {
   const preview = checked?.preview ?? runner.live?.preview ?? null;
   const applied = preview ? appliedOf(preview) : null;
   const inUse = valuesInUse(checklist);
+  const shown = shownForm(form, inUse); // a row left to the software reads as what it chose, not as the blank form's default
   const chosenControl = String(checklist?.built?.find((b) => b.row === "control")?.value ?? "") || null;
   // before the first check, the load the package will apply, in the units it is stated in (audit fea-screens-J1-3)
   const pull = formDefinition.tension && unitsOf(form) === formDefinition.tension.units ? formDefinition.tension : null;
@@ -315,7 +315,7 @@ export function TensionScreen({ apiBaseUrl }: { apiBaseUrl: string }) {
           <div data-testid="bending-supports">
             <p className="studio-hint">The strip rests on two support lines across its width, a span apart; the loading nose pushes it down at
               mid-span, as in a three-point bending fixture.</p>
-            <FieldGrid form={form} keys={SUPPORT_KEYS} errors={errors} disabled={busy} hints={hints} placeholders={inUse}
+            <FieldGrid form={shown} keys={SUPPORT_KEYS} errors={errors} disabled={busy} hints={hints} placeholders={inUse}
               onChange={(key, value) => edit({ [key]: value })} />
           </div>
         ) : (
@@ -357,8 +357,8 @@ export function TensionScreen({ apiBaseUrl }: { apiBaseUrl: string }) {
       </StepPanel>
 
       <StepPanel id="mesh" title="Mesh" step={8} state={state("mesh")} open={false}
-        note={meshLine(form, inUse, preview?.mesh.element_count ?? null) ?? "2 mm elements"}>
-        <FieldGrid form={form} keys={MESH_KEYS} errors={errors} disabled={busy} hints={TENSION_HINTS} placeholders={inUse}
+        note={meshLine(shown, inUse, preview?.mesh.element_count ?? null) ?? "2 mm elements"}>
+        <FieldGrid form={shown} keys={MESH_KEYS} errors={errors} disabled={busy} hints={TENSION_HINTS} placeholders={inUse}
           onChange={(key, value) => edit({ [key]: value })} />
         {preview ? <p className="studio-hint">{preview.mesh.element_count} shell elements, {preview.mesh.node_count} nodes.</p> : null}
         {defaults("mesh")}

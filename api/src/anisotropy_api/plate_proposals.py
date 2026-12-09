@@ -4,11 +4,13 @@ message and proposes supports and loads over them in a fixed schema; the guard h
 the engineer's click hold it; and the page shows what is kept in the card the engineer ticks (ADR-0088). Nothing here computes a result.
 
 The guard, per proposal:
-- the region is one the page offered, and it is either named by the quoted words ("the left edge") or one of the regions clicked;
+- the region is one the page offered, and it is either named by the quoted words ("the left edge", "all four edges", "the edge x = 0"
+  where the plate's width or length is the number at the far side) or one of the regions clicked;
 - the quote is copied from the message;
 - a support holds directions from the six a plate has, each once;
 - a load's value is a number the quote writes, in a unit of either system, converted to the row's unit as a coupon's is (ADR-0061 amendment 2);
-- a pressure acts on an area; a force names a direction (x, y or z);
+- a pressure acts on an area, the face when the plate has no other; a force names a direction (x, y or z); a pressure spread as
+  a sine is one whose quoted words write a sine, its value the one at the area's middle;
 - a force stated as tension or compression takes its direction and its sign from the edge it acts on, here and not from the model:
   tension pulls along the edge's outward normal. A region with no outward normal (the face, a tab, the hole) is refused with the reason.
 The model is shown no result, no file, no name and no region the engineer named (a drawn box is not offered).
@@ -22,7 +24,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
-from .proposals import MAX_QUOTE, _plain, _row_value, _written
+from .proposals import MAX_QUOTE, X_ALONG_LENGTH, _plain, _row_value, _written
 
 # The regions a plate always has or gains from its rows (ADR-0054; `lib/coupon-form-definition.json`, the `plate` block), with their kind.
 REGION_KINDS: dict[str, str] = {
@@ -46,6 +48,15 @@ NAMED_SUPPORTS: dict[str, tuple[int, ...]] = {
 }
 DIRECTION_CODES: dict[str, int] = {"u1": 1, "u2": 2, "u3": 3, "ur1": 4, "ur2": 5, "ur3": 6}
 FORCE_CODES: dict[str, str] = {"cf1": "x", "cf2": "y", "cf3": "z"}
+# An edge named by where it lies (ADR-0101 amendment 6): the axis it lies across and its end, low (0) or high (the width along x, the
+# length along y), as the mesher lays them (EDGE_NORMAL).
+EDGE_AT: dict[str, tuple[str, str]] = {"Edge-Left": ("x", "low"), "Edge-Right": ("x", "high"), "Edge-Bottom": ("y", "low"), "Edge-Top": ("y", "high")}
+ALL_EDGES = re.compile(r"\b(?:all|every|each)(?: (?:four|4|the))?(?: (?:outer|outside|straight))? (?:edges?|sides?)\b"
+                       r"|\bon all sides\b|\ball (?:a)?round\b|\b(?:four|4) (?:edges|sides)\b")
+LENGTH_WORDS = {"mm": "mm", "millimetre": "mm", "millimetres": "mm", "millimeter": "mm", "millimeters": "mm", "in": "in", "inch": "in",
+                "inches": "in"}
+DISTRIBUTIONS = ("uniform", "sine")
+SINE_WORDS = re.compile(r"\bsin\b|\bsine\b|\bsinus|half-sine|\bsinusoid")
 
 
 def _word(word: str, text: str) -> bool:
@@ -84,7 +95,13 @@ PLATE_SYSTEM = (
     "the region is clear, propose rather than ask. A fastening said in everyday words that name no support above (bolted, welded, glued, "
     "screwed, riveted, built into a wall): propose it clamped, all six, and put in the question one short sentence that says you read it "
     "as clamped and that pinned holds x, y and z only. Where the words leave a support's direction open between two readings (up or "
-    "down on an edge): propose the likelier and say in the question which direction you took and how to ask for the other."
+    "down on an edge): propose the likelier and say in the question which direction you took and how to ask for the other. An edge "
+    "may be named by where it lies: x runs along the plate's width from the left edge, x = 0, to the right edge, x = the width, and y "
+    "along its length from the bottom edge, y = 0, to the top edge, y = the length; all four edges, every edge or all round are the four "
+    "of them. Quote the words that place the edge. An edge held from sliding along itself through the whole thickness (or at every "
+    "height) also holds the tilt that would slide its faces along it: tilt_x on Edge-Left and Edge-Right, tilt_y on Edge-Bottom and "
+    "Edge-Top. A pressure is spread uniformly (distribution uniform) unless the words write it as a sine over the area, as in "
+    "p0 sin(pi x / a) sin(pi y / b): then set distribution to sine and give p0, the value at the middle. A force is uniform."
 )
 
 
@@ -104,8 +121,9 @@ def plate_schema(base: dict[str, Any], regions: list[str]) -> dict[str, Any]:
                        "kind": {"type": "string", "enum": ["force", "pressure"]},
                        "direction": {"anyOf": [{"type": "string", "enum": list(FORCE_DIRECTIONS)}, {"type": "null"}]},
                        "sense": {"type": "string", "enum": list(SENSES)},
-                       "value": {"type": "string"}, "unit": text_or_null, "quote": {"type": "string"}},
-        "required": ["region", "kind", "direction", "sense", "value", "unit", "quote"], "additionalProperties": False}}
+                       "value": {"type": "string"}, "unit": text_or_null, "quote": {"type": "string"},
+                       "distribution": {"type": "string", "enum": list(DISTRIBUTIONS)}},
+        "required": ["region", "kind", "direction", "sense", "value", "unit", "quote", "distribution"], "additionalProperties": False}}
     schema["required"] = [*schema["required"], "supports", "loads"]
     return schema
 
@@ -170,6 +188,58 @@ def _names(region: str, quote: str) -> bool:
     return False
 
 
+def _number(text: str) -> float | None:
+    try:
+        return float(text)
+    except ValueError:
+        return None
+
+
+def _placed_at(region: str, quote: str, size: dict[str, Any] | None, by_coordinate: bool = True) -> bool:
+    """Whether the quoted words name the region by where it lies (ADR-0101 amendment 6): "all four edges" (or every edge, all round)
+    names each straight edge; "x = 0" names the edge across x at its low end and "x = 200 mm" the one at its high end when the plate's
+    width is 200 in its own length unit ("y" and the length likewise; "the edges x = 0 and x = 200 mm" and "x = 0 and 200 mm" name both).
+    A number in another length unit than the plate's names none. The plate's axes are the page's: width along x, length along y; with
+    `by_coordinate` off (the message's own x runs along the length) only "all four edges" names an edge."""
+    if region not in EDGE_AT:
+        return False
+    q = _plain(quote)
+    if ALL_EDGES.search(q):
+        return True
+    if not by_coordinate:
+        return False
+    axis, end = EDGE_AT[region]
+    far = (size or {}).get(axis)
+    unit = (size or {}).get("unit", "mm")
+    numbers = r"-?\d+(?:\.\d+)?"
+    for match in re.finditer(rf"(?<![a-z0-9]){axis} ?= ?({numbers})((?: ?(?:,|and|or) ?(?:{axis} ?= ?)?{numbers})*) ?([a-z]+)?", q):
+        written = LENGTH_WORDS.get(match.group(3) or "")
+        if match.group(3) and match.group(3) in LENGTH_WORDS and written != unit:
+            continue  # a number in another length unit than the plate's names no edge
+        for text in [match.group(1), *re.findall(numbers, match.group(2) or "")]:
+            value = _number(text)
+            if value is None:
+                continue
+            if end == "low" and value == 0:
+                return True
+            if end == "high" and isinstance(far, (int, float)) and far > 0 and abs(value - far) <= 1e-9 * far:
+                return True
+    return False
+
+
+def plate_size(form: dict[str, str], proposals: list[dict[str, Any]]) -> dict[str, Any]:
+    """The plate's width (along x) and length (along y), as this message sets them or the form holds them, and their length unit: what
+    the guard matches an edge named by where it lies against (ADR-0101 amendment 6)."""
+    set_now = {p["key"]: p["value"] for p in proposals if p["key"] in ("width", "length")}
+
+    def of(key: str) -> float | None:
+        value = _number(str(set_now.get(key, form.get(key, ""))).strip())
+        return value if value is not None and value > 0 else None
+
+    units = str(form.get("units") or "mm-MPa")
+    return {"x": of("width"), "y": of("length"), "unit": "in" if units.startswith("in") else "mm"}
+
+
 def plate_guard(raw: dict[str, Any], message: str, offer: dict[str, Any]) -> KeptPlate:
     """What of the model's supports and loads the engineer's words and click hold. `raw` is the model's answer as parsed; `offer` is what
     the page offered: the regions, those clicked, and the units a force and a pressure are stated in."""
@@ -178,13 +248,20 @@ def plate_guard(raw: dict[str, Any], message: str, offer: dict[str, Any]) -> Kep
     kinds = {r["name"]: r["kind"] for r in offer["regions"]}
     here = set(offer["here"])
 
-    def placed(region: str, quote: str) -> str | None:
-        """Why the proposal's region or quote does not stand, or None."""
+    only_area = [name for name, kind in kinds.items() if kind == "area"] == ["Face"]
+    # a message whose x runs along the length has turned axes: an edge it places by a coordinate is not the page's (ADR-0088 amendment 9)
+    turned = X_ALONG_LENGTH.search(plain_message) is not None
+
+    def placed(region: str, quote: str, pressure: bool = False) -> str | None:
+        """Why the proposal's region or quote does not stand, or None. A pressure whose words name no area is on the face when the face
+        is the plate's only area (no tabs): a pressure acts on an area, and there is no other."""
         if region not in kinds:
             return "not a region on offer"
         if not quote.strip() or len(quote) > MAX_QUOTE or _plain(quote) not in plain_message:
             return "the quoted words are not in the message"
-        if not _names(region, quote) and region not in here:
+        if pressure and region == "Face" and only_area:
+            return None
+        if not _names(region, quote) and not _placed_at(region, quote, offer.get("size"), by_coordinate=not turned) and region not in here:
             return f"the quoted words do not name {region}, and it is not where you clicked"
         return None
 
@@ -221,7 +298,7 @@ def plate_guard(raw: dict[str, Any], message: str, offer: dict[str, Any]) -> Kep
         def drop(reason: str, key: str = key) -> None:
             kept.dropped.append({"key": key, "reason": reason})
 
-        reason = placed(region, quote)
+        reason = placed(region, quote, pressure=kind == "pressure")
         if reason is not None:
             drop(reason)
             continue
@@ -238,6 +315,10 @@ def plate_guard(raw: dict[str, Any], message: str, offer: dict[str, Any]) -> Kep
             drop("a load of zero is no load")
             continue
         dof: int | None = None
+        sine = str(item.get("distribution") or "uniform") == "sine"
+        if sine and (kind != "pressure" or not SINE_WORDS.search(_plain(quote))):
+            drop("a sine spreads a pressure whose quoted words write the sine" if kind == "pressure" else "only a pressure is spread as a sine")
+            continue
         if kind == "pressure":
             if kinds[region] != "area":
                 drop(f"a pressure acts on an area, and {region} is an edge")
@@ -258,5 +339,6 @@ def plate_guard(raw: dict[str, Any], message: str, offer: dict[str, Any]) -> Kep
                 continue
             dof = DIRECTIONS[direction]
         kept.loads.append({"region": region, "kind": kind, "dof": dof, "value": _written(amount), "unit": target, "written_value": value,
-                           "written_unit": unit_text, "sense": sense if kind == "force" else None, "quote": quote.strip()})
+                           "written_unit": unit_text, "sense": sense if kind == "force" else None, "quote": quote.strip(),
+                           **({"distribution": "sine"} if sine else {})})
     return kept

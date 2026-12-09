@@ -283,9 +283,10 @@ def main() -> int:
 
     logging.getLogger("httpx").setLevel(logging.WARNING)  # the stand-in API's every call is not news
     store, spend = Store(args.store), Spend(args.budget, args.spent)
+    spend.asker = "check_mcp"
     client = anthropic.Anthropic(max_retries=4)
     results, stopped = asyncio.run(talk_all(json.loads(args.questions.read_text(encoding="utf-8")), args.model, store, spend, client))
-    args.out.write_text(json.dumps({"spent": spend.dollars, "sent": len(store.sent), "stored": len(store.used - store.sent), "stopped": stopped,
+    args.out.write_text(json.dumps({"spent": spend.dollars, "sent": len(store.sent), "stored": len(store.used - store.sent), "stopped": stopped, "calls": spend.calls,
                                     "results": results}, ensure_ascii=False, indent=1), encoding="utf-8")
     return 3 if stopped else 0
 
