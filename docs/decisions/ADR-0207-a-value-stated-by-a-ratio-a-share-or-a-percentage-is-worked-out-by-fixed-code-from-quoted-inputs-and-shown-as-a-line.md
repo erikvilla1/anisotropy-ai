@@ -1,8 +1,8 @@
 # ADR-0207: A value stated by a ratio, a share or a percentage is worked out by fixed code from quoted inputs and shown as a line; the model never does arithmetic
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-09
-- Decided by: Founder (pending) | Drafted by: Claude Code
+- Decided by: Founder, 2026-12-09 ("Yes, computed and shown": "The software does the arithmetic and the plan shows it, like h = 100 mm / 4 = 25 mm, for the engineer to approve.", on the benchmark researcher's card) | Drafted by: Claude Code
 - Related: [ADR-0001](ADR-0001-deterministic-engine.md), [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md), [ADR-0139](ADR-0139-the-models-words-may-not-decide-for-the-engineer-its-calls-are-capped-per-person-per-day-and-how-often-the-guards-set-answers-aside-is-read-each-week.md), `api/src/anisotropy_api/derived.py`, `api/src/anisotropy_api/planner.py`, `api/specialists/planners/coupon-plate/specialist.md`, `api/tests/test_derived.py`, `api/tests/test_planner_derived.py`
 - Area: api, assistant
 

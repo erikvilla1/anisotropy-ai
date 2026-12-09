@@ -1,4 +1,4 @@
-"""A value the statement does not write but fixes by a simple relation of values it does write (ADR-0207, proposed).
+"""A value the statement does not write but fixes by a simple relation of values it does write (ADR-0207).
 
 The model never does the arithmetic. It names the stated quantities by quotes of the statement and the relation between them; this
 module, a small fixed set of relations, computes the value at full precision and writes the line the plan shows for approval,
