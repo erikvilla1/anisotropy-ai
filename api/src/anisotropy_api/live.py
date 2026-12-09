@@ -437,6 +437,14 @@ class LiveSolver:
         return self._read_file(content, {}, lambda source, files, out: ["part-setup", str(source), "--out", str(out), "--limit-s", limit],
                                "part-setup.json", source_name="request.json")
 
+    def read_part_model(self, content: bytes) -> StepRead:
+        """A part's whole model read at once (ADR-0186), by `studio_tool.py part-reading`, as `check_part_setup` checks a setup: the
+        request (the map, the setup and an element size, as JSON) is from outside, so it is read by a fresh process with none of the
+        service's keys, in a folder of its own removed whatever happens. Answered `read` with the reading, or `refused` with why."""
+        limit = f"{self.timeout_s + STEP_OWN_LIMIT_OVER_S:g}"
+        return self._read_file(content, {}, lambda source, files, out: ["part-reading", str(source), "--out", str(out), "--limit-s", limit],
+                               "part-reading.json", source_name="request.json")
+
     def _read_file(self, content: bytes, beside: dict[str, bytes], arguments, answer_name: str, source_name: str = "shape.step") -> StepRead:
         """A file from outside read by a fresh `studio_tool.py` command (`read_step`, `read_part`, `check_part_setup`): `content` is
         written as `source_name`, `beside` are the files written next to it by name, `arguments` the command's arguments from the file's

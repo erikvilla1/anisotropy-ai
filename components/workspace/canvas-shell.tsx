@@ -53,8 +53,11 @@ const typing = (target: EventTarget | null) => {
  * while a project is set up and closes once when `results` first turns true; the engineer's own opening or closing stands after that. T
  * opens and closes the tree, / puts the cursor in the chat, Esc closes the details and then the tree. Below 900 px the card and the chat are
  * one sheet under the model, switched between by two buttons; the tree opens over the page. */
-export function CanvasShell({ title, kind, tree, stage, assistant, status, stages = [], results = false, keepTree = false, blankTabs = [] }: {
+export function CanvasShell({ title, kind, tree, stage, assistant, status, stages = [], results = false, keepTree = false, blankTabs = [], report = null }: {
   title: ReactNode; kind: string; tree: ReactNode; stage: ReactNode; assistant: ReactNode;
+  /** the project's report open in the middle, over the model and its card, between the tree and the chat (ADR-0192, slice 4d); it draws
+   * nothing while none is open */
+  report?: ReactNode;
   /** the project's stages, ticked as they are done (ADR-0134 amendment 1) */
   stages?: readonly Stage[];
   /** under the project's name in the card: what the project is at, before the stage's own stages */
@@ -260,6 +263,8 @@ export function CanvasShell({ title, kind, tree, stage, assistant, status, stage
             <div className="cv-details-body" ref={refs.details} />
           </div>
         </section>
+
+        {report}
 
         <div className="cv-sheet" data-sheet={sheet} data-testid="ws-sheet">
         <div className="cv-sheet-tabs" role="group" aria-label="Under the model">

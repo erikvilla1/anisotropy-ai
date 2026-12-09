@@ -4,7 +4,7 @@ import { useMemo, useRef, useState, type DragEvent } from "react";
 import { FileUp, X } from "lucide-react";
 import { STEP_ACCEPT } from "@/lib/step-file";
 import { USED_GRADIENT } from "@/lib/wing-model";
-import { EXAMPLE_PART, partVerdict, resultWords, roleTones, usedRgb, wallWords } from "@/lib/part-page";
+import { EXAMPLE_PART, partPeakSpot, partSpot, partVerdict, resultWords, roleTones, standingWords, usedRgb, wallWords } from "@/lib/part-page";
 import { designAnswer, designRows, designVerdict, massWords, roundRows, stoppedWords } from "@/lib/part-design";
 import { partRepairAnswer, partRepairVerdict, repairCardRows, repairRows, siteRows, type PartRepair } from "@/lib/part-repair";
 import { NOT_THE_STRENGTH } from "@/lib/repair";
@@ -122,6 +122,9 @@ export function PartStage() {
   // a repair worked on a wall (ADR-0172 amendment 3): its site ringed on the part, its answer in the card, its tables in the details
   const repaired = repair?.state === "done" ? repair.result : null;
   const ring = useMemo(() => (repaired ? { wall: repaired.wall.id, at: repaired.site.at_mm, diameter: repaired.repair.width_mm } : null), [repaired]);
+  // where it fails first, marked once solved (ADR-0172 amendment 8); a repair's site takes its place while a repair is shown
+  const spot = useMemo(() => (result && !repaired ? partSpot(result) : null), [result, repaired]);
+  const peak = useMemo(() => (result && !repaired ? partPeakSpot(result) : null), [result, repaired]);
   const stale = solve?.state === "done" ? result !== null && solvedSetup !== JSON.stringify(setup)
     : designed && applied === design?.job_id ? JSON.stringify(designed.setup) !== JSON.stringify(setup) : false;
   const colours = useMemo(() => {
@@ -133,6 +136,7 @@ export function PartStage() {
   }, [map, result]);
   if (!map) return <DropZone />;
   const words = result ? resultWords(result, map) : null;
+  const standing = result ? standingWords(result) : null;
   const shownWall = picked ?? pointed;
   const wall = shownWall ? map.walls.find((w) => w.id === shownWall.id) : undefined;
   const said = wall ? wallWords(wall) : null;
@@ -150,7 +154,7 @@ export function PartStage() {
   return (
     <div className="part-stage" data-testid="part-stage" data-shows={result ? "result" : "roles"}>
       {drawing ? (
-        <PartModel3D drawing={drawing} colours={colours} touched={touched} pointed={pointed?.id ?? null} picked={picked?.id ?? null} ring={ring}
+        <PartModel3D drawing={drawing} colours={colours} touched={touched} pointed={pointed?.id ?? null} picked={picked?.id ?? null} ring={ring} spot={spot} peak={peak}
           onPoint={(id, at) => setPointed(id && at ? { id, at } : null)} onPick={(id, at) => setPicked(id && at ? { id, at } : null)} />
       ) : <p className="studio-muted wing-canvas-empty" data-testid="part-undrawn">The part was read, but not drawn: its walls are listed in the model tree.</p>}
       <Slot name="project">
@@ -195,6 +199,7 @@ export function PartStage() {
             ) : null}
             {words.edges ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-edge-plies" data-walls={words.edges.walls.join(" ")}>{words.edges.line}</p> : null}
             {words.second ? <p className="cv-answer-note" data-testid="part-second" data-verified={words.second.verified ? "true" : "false"}>{words.second.line}</p> : null}
+            {standing?.alerts.map((line) => <p key={line} className="cv-answer-note studio-alert" role="status" data-testid="part-standing">{line}</p>)}
             <div className="cv-answer-actions">{slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null}</div>
           </section>
         ) : (

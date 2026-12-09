@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import re
+from decimal import Decimal, InvalidOperation
 from collections.abc import Mapping
 from dataclasses import dataclass
 from urllib.parse import urlsplit
@@ -72,6 +73,14 @@ FOUNDER_EMAILS_VARIABLE = "ANISOTROPY_FOUNDER_EMAILS"
 # path, or the request never arrives. Unset or `off`: that route needs Access's token like every other, so only a signed-in browser
 # uploads. Without Access (the local API) the route takes an upload token as it is, and the variable is refused.
 CONNECTOR_UPLOADS_VARIABLE = "ANISOTROPY_CONNECTOR_UPLOADS"
+# The orchestrator (ADR-0191): `on` offers a request worked as stages of agents, beside the planner of each page; unset, blank or `off`,
+# its routes answer 404 and nothing asks them. The hosted tier does not set it until the founder says so. It keeps its requests in the
+# agent_requests table, so it needs run records on. The cost cap is the most one request's calls to the model may cost, in US dollars
+# at the price list (ADR-0120), 0.30 unless set.
+ORCHESTRATOR_VARIABLE = "ANISOTROPY_ORCHESTRATOR"
+ORCHESTRATOR_COST_CAP_VARIABLE = "ANISOTROPY_ORCHESTRATOR_COST_CAP_USD"
+ORCHESTRATOR_COST_CAP_DEFAULT = Decimal("0.30")
+ORCHESTRATOR_COST_CAP_MOST = Decimal("5")
 EMAIL = re.compile(r"^[^@\s,]+@[^@\s,]+\.[^@\s,]+$")
 LOCAL_ORIGINS = ("http://localhost:3000", "http://127.0.0.1:3000", "http://localhost:3001", "http://127.0.0.1:3001")
 
@@ -143,6 +152,8 @@ class Settings:
     all_tests: bool = False  # every test offered (ADR-0089); False: the unnotched tension coupon only
     founder_emails: frozenset[str] = frozenset()  # who also sees every upload from Abaqus (ADR-0094 part 6); lower case
     connector_uploads: bool = False  # behind Access, the connector's route is checked by the upload token alone (ADR-0094 step 5)
+    orchestrator: bool = False  # a request worked as stages of agents is offered (ADR-0191); False: its routes answer 404
+    orchestrator_cost_cap_usd: Decimal = ORCHESTRATOR_COST_CAP_DEFAULT  # the most one request's calls to the model may cost
 
 
 def environment() -> Mapping[str, str]:
@@ -177,7 +188,38 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
                     job_role=job_role(environ, records_on=switch == "on", storage_on=storage_settings(environ).on),
                     live_workers=live_workers(environ), all_tests=all_tests(environ),
                     founder_emails=founder_emails(environ, access_on=access_settings(environ).on),
-                    connector_uploads=connector_uploads(environ, access_on=access_settings(environ).on))
+                    connector_uploads=connector_uploads(environ, access_on=access_settings(environ).on),
+                    orchestrator=orchestrator(environ, records_on=switch == "on"), orchestrator_cost_cap_usd=orchestrator_cost_cap(environ))
+
+
+def orchestrator(environ: Mapping[str, str], *, records_on: bool) -> bool:
+    """Whether a request worked as stages of agents is offered (ADR-0191): `on`; unset, blank or `off` offers none. Any other word is
+    refused at startup, not read as off, and so is `on` with run records off: a request is kept as a row (ADR-0003)."""
+    raw = environ.get(ORCHESTRATOR_VARIABLE, "").strip().lower()
+    if not raw:
+        return False
+    if raw not in {"on", "off"}:
+        raise RuntimeError(f"{ORCHESTRATOR_VARIABLE} must be 'on' or 'off', not {raw!r}; unset it to offer no request worked as stages")
+    if raw == "on" and not records_on:
+        raise RuntimeError(f"{ORCHESTRATOR_VARIABLE} keeps each request in the agent_requests table, which needs run records on; "
+                           f"unset it, or set {RECORDING_VARIABLE}=on with {DATABASE_VARIABLE}")
+    return raw == "on"
+
+
+def orchestrator_cost_cap(environ: Mapping[str, str]) -> Decimal:
+    """The most one request's calls to the model may cost (ADR-0191), in US dollars: a number above 0 and at most
+    `ORCHESTRATOR_COST_CAP_MOST`, or the default when unset; anything else is refused, not read as the default (ADR-0003)."""
+    raw = environ.get(ORCHESTRATOR_COST_CAP_VARIABLE, "").strip()
+    if not raw:
+        return ORCHESTRATOR_COST_CAP_DEFAULT
+    try:
+        cap = Decimal(raw)
+    except InvalidOperation:
+        cap = Decimal(0)
+    if not cap.is_finite() or cap <= 0 or cap > ORCHESTRATOR_COST_CAP_MOST:
+        raise RuntimeError(f"{ORCHESTRATOR_COST_CAP_VARIABLE} must be US dollars above 0 and at most {ORCHESTRATOR_COST_CAP_MOST}, not {raw!r}; "
+                           f"unset it for {ORCHESTRATOR_COST_CAP_DEFAULT}")
+    return cap
 
 
 def founder_emails(environ: Mapping[str, str], *, access_on: bool) -> frozenset[str]:

@@ -7,6 +7,7 @@ import Link from "next/link";
 import { ArrowUp, MessagesSquare } from "lucide-react";
 import { MAX_MESSAGE, approveRepairPlan, askRepairPlan, assistantInfo, noPlanner, previewRepairChange, readRepairPlan, repairReferences, StudioError, suggestRepairChange,
   sweepRepair, type AssistantInfo, type Plan, type ReferenceSection } from "@/lib/studio-api";
+import { advanceRepairRequest, approvedOnward, askRepairRequest, changeRepairStage, currentStage, movesOn, noStages, readRepairRequest, type AgentRequest } from "@/lib/agent-requests";
 import { repairSuggestionLines, repairSuggestionPreview, type RepairSuggestion } from "@/lib/repair-suggestion";
 import {
   previewPlace, previewRows, readRepairAsk, repairAnswer, routeRepairAsk, subjectAnswer,
@@ -14,7 +15,8 @@ import {
 } from "@/lib/repair-chat";
 import { pointsAtPick } from "@/lib/ask-words";
 import { newKindFlow, repairRuns, type KindFlow } from "@/lib/plan-kinds";
-import { bondWords, CARRIES_IS_NOT_THE_STRENGTH, inSentence, kindOf, LET_GO_IS_NOT_THE_STRENGTH, NOT_THE_STRENGTH, PLIES_NO_ANSWER, pliesProgress, pliesWords, sameRepair, sliceWords,
+import { planCase } from "@/lib/plan-steps";
+import { bondWords, CARRIES_IS_NOT_THE_STRENGTH, PLIES_BEING_CORRECTED, inSentence, kindOf, LET_GO_IS_NOT_THE_STRENGTH, NOT_THE_STRENGTH, PLIES_NO_ANSWER, pliesProgress, pliesWords, sameRepair, sliceWords,
   type RepairDescription } from "@/lib/repair";
 import { bannedIn, sectionProse as prose } from "@/lib/studio-copy";
 import { REPAIR_HREF } from "@/lib/workspaces";
@@ -24,6 +26,7 @@ import { AnswerWorking } from "./answer-working";
 import { useModelMarks } from "./model-mark";
 import { heldOf, pliesUnderWay, useRepair } from "./repair-context";
 import { RepairPlanCard } from "./repair-plan";
+import { StageCard } from "./stage-card";
 import { Outcome, Sweep, type Worked } from "./repair-sweep";
 import { showPanel } from "./panels/step-panel";
 
@@ -48,6 +51,9 @@ type Entry =
   }
   /** a sentence planned by the API (ADR-0144, step 5), its card and where it stands; `said` is the message as typed */
   | { id: number; role: "plan"; said: string; flow: KindFlow }
+  /** a sentence worked as stages of agents (ADR-0191 amendment 10): the request as the API holds it, each working stage's plan as the
+   * page carries it, by the stage's number, and whether the engineer approved it (one approval a request, amendment 8) */
+  | { id: number; role: "request"; said: string; request: AgentRequest; flows: Record<number, KindFlow>; problem: string | null; approved: boolean }
   /** a plan that could not be made, in the page's words */
   | { id: number; role: "problem"; title: string; text: string };
 type Said = Extract<Entry, { role: "assistant" }>;
@@ -77,6 +83,10 @@ export function RepairChat() {
   const last = useRef<RepairAsk | undefined>(undefined); // what the message before was read as
   const plannerOff = useRef(false); // no planner here, or the day's plans are used: messages are read as before
   const planAsking = useRef<string | null>(null); // the sentence a plan's question back belongs to
+  const stagesOff = useRef(false); // requests are not worked as stages here: a sentence is planned as before
+  const driving = useRef(new Set<number>()); // the requests the page is asking the next step of
+  // the waiting stage the next message changes (ADR-0191 amendment 7): its request's entry and the stage's number
+  const [changing, setChanging] = useState<{ id: number; n: number } | null>(null);
   const live = useRef({ entries, repair });
   live.current = { entries, repair };
   // one selection with the 3D repair (results plan, slice 5; ADR-0159): an answer that points at the bond marks it there, and a part
@@ -98,8 +108,14 @@ export function RepairChat() {
   useEffect(() => { if (asked) newest.current?.scrollIntoView({ block: "start", behavior: "auto" }); }, [asked, arrived]);
   const lastAsked = [...entries].reverse().find((e) => e.role === "user")?.id;
   const update = (id: number, change: Partial<Said>) => setEntries((list) => list.map((e) => (e.id === id && e.role === "assistant" ? { ...e, ...change } : e)));
-  const updateFlow = useCallback((id: number, change: (flow: KindFlow) => KindFlow) =>
-    setEntries((list) => list.map((e) => (e.id === id && e.role === "plan" ? { ...e, flow: change(e.flow) } : e))), []);
+  /** A plan's flow changed on its entry: the plan's own entry, or (with `stage`) the plan of that stage of a request's entry. */
+  const updateFlow = useCallback((id: number, change: (flow: KindFlow) => KindFlow, stage?: number) =>
+    setEntries((list) => list.map((e) => {
+      if (e.id !== id) return e;
+      if (stage === undefined) return e.role === "plan" ? { ...e, flow: change(e.flow) } : e;
+      return e.role === "request" && e.flows[stage] ? { ...e, flows: { ...e.flows, [stage]: change(e.flows[stage]) } } : e;
+    })), []);
+  const updateFlowAt = updateFlow;
   const nextId = () => { next.current += 1; return next.current; };
   const offline = "The analysis service is not set up on this page.";
 
@@ -153,6 +169,7 @@ export function RepairChat() {
     const message = (typed ?? input).trim();
     if (!message) return;
     if (typed === undefined) setInput("");
+    if (changing) { void changeFor(message, changing); return; }
     if (subject && (pointsAtPick(message) || readRepairAsk(message, kindOf(repair), last.current).route === "repair-unread")) { // "the shear here": the part picked
       next.current += 2;
       const id = next.current;
@@ -222,8 +239,9 @@ export function RepairChat() {
 
   /** A sentence planned by the API on the repair the page holds (ADR-0144, step 5): a repair is not a kept project, so the description
    * goes with it. With no planner here the sentence is read as before, and the planner is not asked again this session. `said` is the
-   * message as typed, null when a plan is asked again from its card; `ask` is the sentence planned. */
-  async function planFor(said: string | null, ask: string) {
+   * message as typed, null when a plan is asked again from its card; `ask` is the sentence planned; `casesDone`, for the next case of a
+   * sentence of several, the words of each case planned before (ADR-0144 amendment 7). */
+  async function planFor(said: string | null, ask: string, casesDone: readonly string[] = []) {
     const echo = said === null ? null : nextId();
     if (echo !== null) setEntries((list) => [...list, { id: echo, role: "user", text: said! }]);
     const usual = () => {
@@ -232,9 +250,24 @@ export function RepairChat() {
       answerUsual(said ?? ask);
     };
     setPlanning(true);
+    // where requests are worked as stages (ADR-0191 amendment 10), the sentence is listed as stages of agents first; one the
+    // orchestrator does not list is planned as before
+    if (model?.stages === true && !stagesOff.current && !casesDone.length) {
+      let request: AgentRequest | null = null;
+      try { request = await askRepairRequest(apiBaseUrl, ask, live.current.repair); }
+      catch (error) { if (noStages(error)) stagesOff.current = true; }
+      if (request && (request.stages.length || request.state === "question")) {
+        setPlanning(false);
+        if (request.state === "question") planAsking.current = ask;
+        const id = nextId(), listed = request;
+        setEntries((list) => [...list, { id, role: "request", said: said ?? ask, request: listed, flows: {}, problem: null, approved: false }]);
+        void drive(id, listed);
+        return;
+      }
+    }
     let plan: Plan;
     try {
-      plan = await askRepairPlan(apiBaseUrl, ask, live.current.repair);
+      plan = await askRepairPlan(apiBaseUrl, ask, live.current.repair, undefined, casesDone);
     } catch (error) {
       setPlanning(false);
       if (noPlanner(error)) { usual(); return; }
@@ -252,17 +285,21 @@ export function RepairChat() {
   /** The plan approved (ADR-0144, step 5) with the repair the page holds: the server makes the changes, works the sweep, takes its pick,
    * solves the slice and follows the bond inside the request, seconds up to about two minutes; the repair it leaves becomes the page's,
    * with the solve and the bond kept as the page keeps its own. A repair changed since the plan (409) changes nothing. */
-  async function approve(id: number) {
+  async function approve(id: number, stageN?: number) {
     const entry = live.current.entries.find((e) => e.id === id);
-    if (!entry || entry.role !== "plan" || entry.flow.stage !== "proposed") return;
-    const plan = entry.flow.plan;
+    const flow = entry?.role === "plan" && stageN === undefined ? entry.flow : entry?.role === "request" && stageN !== undefined ? entry.flows[stageN] : undefined;
+    if (!flow || flow.stage !== "proposed") return;
+    // one approval a request (ADR-0191 amendment 8): the stages after this one are approved by the page as their plans arrive
+    if (stageN !== undefined) setEntries((list) => list.map((e) => (e.id === id && e.role === "request" && !e.approved ? { ...e, approved: true } : e)));
+    const plan = flow.plan;
+    const updateFlow = (at: number, change: (flow: KindFlow) => KindFlow) => updateFlowAt(at, change, stageN);
     updateFlow(id, (f) => ({ ...f, stage: "approving", problem: null, since: Date.now() }));
     try {
       const approval = await approveRepairPlan(apiBaseUrl, plan.id, live.current.repair, plan.base);
       const runs = repairRuns(approval.plan, approval.runs);
       adoptPlan({ repair: approval.repair, solve: runs.solve ? { cutFaces: runs.cutFaces, solve: runs.solve } : null, bond: runs.bond });
       updateFlow(id, (f) => ({ ...f, stage: "approved", plan: approval.plan, runs: approval.runs, left: JSON.stringify(approval.repair) }));
-      suggestFor("One change to try", approval.repair, false); // the plan's result, then one change to try (ADR-0165 amendment 1)
+      if (stageN === undefined) suggestFor("One change to try", approval.repair, false); // the plan's result, then one change to try (ADR-0165 amendment 1)
     } catch (error) {
       if (error instanceof StudioError && error.status === 409) {
         let now: Plan | null = null;
@@ -273,6 +310,96 @@ export function RepairChat() {
         return;
       }
       updateFlow(id, (f) => ({ ...f, stage: "proposed", problem: error instanceof StudioError ? error.message : "The plan could not be approved. Try again." }));
+    }
+  }
+
+  /** A request's next steps asked one at a time (ADR-0191), on the repair as the page holds it at each step, until a stage's plan waits
+   * for the engineer or the request has ended. A request that moved on meanwhile (409) is read again. */
+  async function drive(id: number, from: AgentRequest) {
+    if (driving.current.has(id)) return;
+    driving.current.add(id);
+    let request = from;
+    const show = (now: AgentRequest, problem: string | null = null) => setEntries((list) => list.map((e) => {
+      if (e.id !== id || e.role !== "request") return e;
+      const flows = { ...e.flows };
+      for (const stage of now.stages) if (stage.plan && !flows[stage.n] && stage.plan.state === "proposed") flows[stage.n] = newKindFlow(stage.plan);
+      return { ...e, request: now, flows, problem };
+    }));
+    try {
+      for (let steps = 0; movesOn(request) && steps < 24; steps += 1) {
+        try { request = await advanceRepairRequest(apiBaseUrl, request.id, live.current.repair); }
+        catch (error) {
+          if (!(error instanceof StudioError && error.status === 409)) throw error;
+          request = await readRepairRequest(apiBaseUrl, request.id);
+        }
+        show(request);
+      }
+      if (request.state === "question") planAsking.current = request.ask; // a stage's plan asked back: the answer lists the sentence again
+    } catch (error) {
+      show(request, error instanceof StudioError ? error.message : "The next stage could not be started. Try again.");
+    } finally {
+      driving.current.delete(id);
+    }
+  }
+
+  /** A waiting stage planned again with what the engineer typed (ADR-0191 amendment 7), on the repair the page holds: the plan that comes
+   * back takes the place of the one that waited. A change that could not be planned leaves the stage as it was, with the reason. */
+  async function changeFor(text: string, at: { id: number; n: number }) {
+    setChanging(null);
+    const entry = live.current.entries.find((e) => e.id === at.id);
+    if (!entry || entry.role !== "request") return;
+    setEntries((list) => [...list, { id: nextId(), role: "user", text }]);
+    setPlanning(true);
+    try {
+      const request = await changeRepairStage(apiBaseUrl, entry.request.id, at.n, text, live.current.repair);
+      const plan = request.stages.find((s) => s.n === at.n)?.plan;
+      setEntries((list) => list.map((e) => (e.id === at.id && e.role === "request"
+        ? { ...e, request, flows: plan ? { ...e.flows, [at.n]: newKindFlow(plan) } : e.flows, problem: null } : e)));
+    } catch (error) {
+      const problem = error instanceof StudioError ? error.message : "The change could not be planned. Try again.";
+      setEntries((list) => list.map((e) => (e.id === at.id && e.role === "request" ? { ...e, problem } : e)));
+    } finally {
+      setPlanning(false);
+    }
+  }
+
+  // a request the engineer approved goes on: each later working stage's plan is sent for approval once, as it arrives
+  const onward = useRef(new Set<string>());
+  useEffect(() => {
+    for (const e of entries) {
+      if (e.role !== "request") continue;
+      for (const n of approvedOnward(e.request, e.approved, e.flows)) {
+        if (onward.current.has(`${e.id}:${n}`)) continue;
+        onward.current.add(`${e.id}:${n}`);
+        void approve(e.id, n);
+      }
+    }
+  }, [entries]); // eslint-disable-line react-hooks/exhaustive-deps -- each stage once, as the entries change
+
+  /** "Change" on a waiting stage: the next message says what to change in it. */
+  function beginChange(id: number, n: number) {
+    setChanging({ id, n });
+    window.setTimeout(() => composer.current?.focus(), 0);
+  }
+
+  /** A stage's plan has ended on the page, every step reported: the request is asked to close the stage and go on, with the repair the
+   * plan left. The last report may still be on its way, so a stage found open is asked again a few times. */
+  async function closeStage(id: number, n: number) {
+    for (let tries = 0; tries < 6; tries += 1) {
+      const entry = live.current.entries.find((e) => e.id === id);
+      if (!entry || entry.role !== "request") return;
+      if (entry.request.state !== "waiting" || currentStage(entry.request)?.n !== n) return;
+      if (driving.current.has(id)) return;
+      let request: AgentRequest;
+      try { request = await advanceRepairRequest(apiBaseUrl, entry.request.id, live.current.repair); }
+      catch { await new Promise((resolve) => window.setTimeout(resolve, 1500)); continue; }
+      if (request.state !== "waiting" || currentStage(request)?.n !== n) {
+        const now = request;
+        if (movesOn(now)) void drive(id, now);
+        else setEntries((list) => list.map((e) => (e.id === id && e.role === "request" ? { ...e, request: now } : e)));
+        return;
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, 1500));
     }
   }
 
@@ -299,9 +426,20 @@ export function RepairChat() {
               <div className="chat-assistant" key={e.id} data-testid="repair-chat-answer" data-kind={e.role === "assistant" ? e.said.kind : e.role}>
                 <span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
                 <div>
-                  {e.role === "plan" ? (
+                  {e.role === "request" ? (
+                    <StageCard request={e.request} problem={e.problem} approved={e.approved} changing={changing?.id === e.id ? changing.n : null} onKeep={() => setChanging(null)}
+                      planOf={(stage) => (e.flows[stage.n] ? (
+                        <RepairPlanCard flow={e.flows[stage.n]} onFlow={(change) => updateFlow(e.id, change, stage.n)} onApprove={() => void approve(e.id, stage.n)}
+                          onEdit={() => beginChange(e.id, stage.n)} onPlanAgain={() => void planFor(null, e.request.ask)} onUsual={() => answerUsual(e.said)}
+                          stage={{ agents: stage.stepAgents, onEnded: () => void closeStage(e.id, stage.n) }} />
+                      ) : null)} />
+                  ) : e.role === "plan" ? (
                     <RepairPlanCard flow={e.flow} onFlow={(change) => updateFlow(e.id, change)} onApprove={() => void approve(e.id)}
-                      onEdit={() => edit(e.id, e.flow.plan.ask)} onPlanAgain={() => void planFor(null, e.flow.plan.ask)} onUsual={() => answerUsual(e.said)} />
+                      onEdit={() => edit(e.id, e.flow.plan.ask)} onPlanAgain={() => void planFor(null, e.flow.plan.ask, planCase(e.flow.plan)?.done.slice(0, -1))}
+                      onUsual={() => answerUsual(e.said)} onRun={() => { // the next case of a sentence of several, once this one has run (ADR-0144 amendment 7)
+                        const of = planCase(e.flow.plan);
+                        if (of?.next) void planFor(null, e.flow.plan.ask, of.done);
+                      }} />
                   ) : e.role === "problem" ? (
                     <><h4>{e.title}</h4><p className="chat-problem" role="alert" data-testid="plan-failed">{e.text}</p></>
                   ) : (
@@ -323,7 +461,7 @@ export function RepairChat() {
         <ChatSubject subject={subject} whole="the whole repair" onClear={() => marks.setSubject(null)} />
         <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
           <textarea ref={composer} aria-label="Message the repair assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask about the repair, one change, or a sweep, e.g. “add a step” or “make each step 0.5 in”"
+            placeholder={changing ? `Say what to change in stage ${changing.n}` : "Ask about the repair, one change, or a sweep, e.g. “add a step” or “make each step 0.5 in”"}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
           <div className="composer-footer">
             <span className="chat-note">Nothing changes until you tap Apply or Approve</span>
@@ -440,6 +578,7 @@ function Carried({ entry }: { entry: Said }) {
       <p>{keepUnits(words.softens)}</p>
       {words.gives ? <p>{keepUnits(words.gives)}</p> : null}
       <p className="chat-note">{CARRIES_IS_NOT_THE_STRENGTH}</p>
+      <p className="chat-problem" role="status" data-testid="repair-chat-correcting">{PLIES_BEING_CORRECTED}</p>
     </div>
   );
 }

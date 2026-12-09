@@ -13,6 +13,7 @@
     uv run python tools/studio_tool.py step <panel.step> --values <values.json> --out <dir>  # a flat panel read from a STEP file into a plate's size rows
     uv run python tools/studio_tool.py wing-shape <wing.json> --out <dir>   # a wing's shape built from its description, nothing meshed or written
     uv run python tools/studio_tool.py part-setup <request.json> --out <dir> # a part's setup checked against its part map (ADR-0168)
+    uv run python tools/studio_tool.py part-reading <request.json> --out <dir> # a part's whole model read at once (ADR-0186)
     uv run python tools/studio_tool.py part-solve <request.json> --out <dir>  # a part's surfaces solved as the part flow does: part-result.json
     uv run python tools/studio_tool.py part-solve <request.json> --out <dir> --shell calculix  # the same mesh solved in CalculiX (ADR-0169)
     uv run python tools/studio_tool.py part-solve <request.json> --out <dir> --shell twin  # both on one mesh: our answer, twin.json
@@ -638,6 +639,27 @@ def part_setup_check(request_path: Path, out: Path) -> str:
     return answer(checked["state"], check=checked)
 
 
+def part_reading(request_path: Path, out: Path) -> str:
+    """A part's whole model read at once, the FEA agent's first look (ADR-0186): part-reading.json, always. The request is JSON,
+    {"part_map": the map as `part-map` answered it, "setup": the setup, `anisotropy.part-setup.v1`, and optionally "element_size_mm",
+    the size a solve will be asked for}. Returns `read` with the reading (`part_reading.read_part_model`: the shape, the layups, the
+    supports and loads with their sums and the rigid body check, the mesh the solve will make, what is missing, and a few plain sentences)
+    or `refused` with the sentence that says why the request, the map or the setup is not one. Nothing is kept or changed."""
+    from anisotropy_fea.part_reading import PartSetupRefused, read_part_model, read_request
+
+    def answer(state: str, **data) -> str:
+        write_json(out / "part-reading.json", {"state": state, **data})
+        print(f"{state}: {data.get('problem') or data['reading']['state']}")
+        return state
+
+    try:
+        part_map, setup, size = read_request(request_path.read_bytes())
+        reading = read_part_model(part_map, setup, size)
+    except PartSetupRefused as exc:
+        return answer("refused", problem=str(exc))
+    return answer("read", reading=reading)
+
+
 def _design_read(design, setup: dict) -> dict:
     """A layup design asked for on a setup the check has read (ADR-0174), as the design's job will read it (ADR-0173): `read` with the
     target, the material as named, the angles and regions and whether each was stated, the most plies and how many stacks the family
@@ -772,6 +794,10 @@ def main() -> None:
     p.add_argument("request", type=Path)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--limit-s", type=float, help="end this process after this many seconds, or this much processor time (as for step)")
+    p = commands.add_parser("part-reading", help="a part's whole model read at once (JSON: part_map, setup, element_size_mm?); nothing is changed")
+    p.add_argument("request", type=Path)
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--limit-s", type=float, help="end this process after this many seconds, or this much processor time (as for step)")
     p = commands.add_parser("part-solve", help="a part's surfaces solved as the part flow does from a request {step, part_map, setup}: part-result.json")
     p.add_argument("request", type=Path)
     p.add_argument("--out", type=Path, required=True)
@@ -826,6 +852,9 @@ def answer_command(args: argparse.Namespace) -> None:
         elif args.command == "part-setup":
             hold_to(args.limit_s)
             part_setup_check(args.request, args.out)
+        elif args.command == "part-reading":
+            hold_to(args.limit_s)
+            part_reading(args.request, args.out)
         elif args.command == "part-solve":
             hold_to(args.limit_s)
             part_solve(args.request, args.out, args.shell)

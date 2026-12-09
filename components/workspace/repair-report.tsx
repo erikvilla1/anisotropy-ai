@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { analyzeRepair, StudioError } from "@/lib/studio-api";
-import { answerWords, bondWords, EXAMPLE_REPAIR, needsWords, pliesWords, repairFileName, sameRepair, sentence, statedGroups, type RepairAnswer, type RepairDescription } from "@/lib/repair";
+import { answerWords, bondWords, EXAMPLE_REPAIR, needsWords, PLIES_BEING_CORRECTED, pliesWords, repairFileName, sameRepair, sentence, statedGroups, type RepairAnswer, type RepairDescription } from "@/lib/repair";
 import { REPAIR_HREF } from "@/lib/workspaces";
 import { storedBond, storedPlies, storedRepair, storedSolve, type KeptBond, type KeptPlies, type KeptSolve } from "./repair-context";
 import { BondResults, LapTable, Limits, PliesResults, SizesTable, SliceResults } from "./repair-details";
@@ -87,7 +87,7 @@ export function RepairReport({ apiBaseUrl }: { apiBaseUrl: string }) {
                 : <p data-testid="repair-report-solve-line">{staleSolve ? "The slice was solved for an earlier state of this repair, so its results are left out of this report."
                   : answer.needs.length ? `The slice was not solved. ${needsWords(answer.needs)}` : "The slice was not solved for this report; the bondline is worked by hand only."}</p>}
               {bondSaid ? <p data-testid="repair-report-bond-line">Bond followed: {bondSaid.card}</p> : null}
-              {carried ? <p data-testid="repair-report-plies-line">Carried with the plies damaging: {pliesWords(carried).card}</p> : null}
+              {carried ? <p data-testid="repair-report-plies-line">Carried with the plies damaging: {pliesWords(carried).card} {PLIES_BEING_CORRECTED}</p> : null}
               <p className="repair-report-facts">{words.facts.join(" · ")}</p>
             </section>
 

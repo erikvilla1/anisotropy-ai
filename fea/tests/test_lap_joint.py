@@ -1,4 +1,4 @@
-"""A bonded single-lap joint solved in CalculiX (ADR-0194, theory Section 21): the mesh ties every adhesive node to a face node, the
+"""A bonded single-lap joint solved in CalculiX (ADR-0194, theory Section 23): the mesh ties every adhesive node to a face node, the
 deck holds what the joint states, a joint that cannot be built is refused, and, solved, the tied shells give what the same joint
 meshed in bricks throughout gives, the held end and the bond carry the load, and under a ten-thousandth of its load a followed
 solve is the linear one."""

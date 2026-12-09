@@ -5,7 +5,7 @@ import { X } from "lucide-react";
 import { explainJob, sameResults, StudioError, type Convergence, type ExplainAnswer, type Explanation, type CalculixBeside, type Extreme, type Fields, type FirstPlyFailure, type JobStatus,
   type Preview } from "@/lib/studio-api";
 import { DEFAULT_CHOICE, elementReadout, fieldOptions, LAMINATE_COLUMNS, PROBE_COLUMNS, probeCsv, probeScales, probeTable, shownValue, valuesFor, type FieldChoice, type ProbeTable } from "@/lib/studio-fields";
-import { answerOf, answerStat, BASIS_WORDS, holeEdgeStat, CRITERION_NAMES, extremeRows, heldOf, modeWords, outsideWhere, peaksNote, peakWhere, percentOf, type AnswerRow } from "@/lib/studio-answer";
+import { answerOf, answerStat, BASIS_WORDS, bendNotKnown, bendStudyWords, holeEdgeStat, plateNotKnown, plateStudyWords, CRITERION_NAMES, extremeRows, heldOf, modeWords, outsideWhere, peaksNote, peakWhere, percentOf, type AnswerRow } from "@/lib/studio-answer";
 import { FollowedPanel } from "./followed-panel";
 import { customerText, downloadable, previewBanner, setWords, shownSentence } from "@/lib/studio-copy";
 import { useAllTests, type FieldView, type Place } from "./project-context";
@@ -103,7 +103,11 @@ export function SummaryPanel({ fields, onShow }: { fields: Fields; onShow: (elem
           <PeaksTable s={s} cx={cx} lab={lab} criterion={s.earliest ?? ""} onShow={onShow} />
         </>
       ) : <OlderPeaks fields={fields} onShow={onShow} />}
-      {s.convergence ? <ConvergenceTable study={s.convergence} lab={lab} /> : null}
+      {s.bend_study && !s.convergence?.studied // a bending coupon's mesh is studied by its run, not by the table (ADR-0030 amendment 16)
+        ? <p className="studio-muted" data-testid="convergence-bend">Mesh convergence: {bendStudyWords(s.bend_study, bendNotKnown(s), printed)}</p>
+        : s.plate_study && !s.convergence?.studied // a plate's mesh is studied by its run (ADR-0030 amendment 17)
+          ? <p className="studio-muted" data-testid="convergence-plate">Mesh convergence: {plateStudyWords(s.plate_study, plateNotKnown(s), printed)}</p>
+          : s.convergence ? <ConvergenceTable study={s.convergence} lab={lab} /> : null}
       <details className="studio-fpf-details" data-testid="fpf-details" open={answerOf(fields) === null}>
       <summary>First-ply failure, all criteria</summary>
       <h4>Whole model</h4>
@@ -464,6 +468,11 @@ export function AnswerCard({ fields, onShow }: { fields: Fields; onShow: (elemen
   const extremes = fields.summary.ply_extremes;
   const reading = fields.summary.gauge_reading;
   const outside = a.outside ? outsideWhere(a.outside, a.basisWords) : null;
+  // each criterion's stress at first-ply failure, as the test quantities give it (ADR-0085 amendment 3), where the coupon has them
+  const stressed = a.rows.some((r) => r.stress !== null);
+  const stressAt = (r: AnswerRow) => r.stress === null ? "–"
+    : `${printed(Math.abs(r.stress.value))} ${r.stress.unit} ${r.stress.area === "gross area" ? "gross" : `on the ${r.stress.area}`}`
+      + (r.stress.net !== null ? `, ${printed(Math.abs(r.stress.net))} ${r.stress.unit} net` : "");
   return (
     <div className="studio-panel studio-answer" data-testid="answer" data-basis={a.basis} data-fails={e.fails}>
       <h3>First-ply failure <span className="studio-badge">{a.basisWords}</span></h3>
@@ -476,7 +485,7 @@ export function AnswerCard({ fields, onShow }: { fields: Fields; onShow: (elemen
       </p>
       <div className="studio-table-scroll">
         <table className="studio-table studio-table-sticky" data-testid="answer-table">
-          <thead><tr><th scope="col">Criterion</th><th scope="col">Verdict</th><th scope="col" className="studio-num-head">{a.followed ? "Failure index" : "R"}</th><th scope="col">Load at failure</th><th scope="col">First ply, mode</th><th scope="col">Location</th><th scope="col"><span className="sr-only">Show</span></th></tr></thead>
+          <thead><tr><th scope="col">Criterion</th><th scope="col">Verdict</th><th scope="col" className="studio-num-head">{a.followed ? "Failure index" : "R"}</th><th scope="col">Load at failure</th>{stressed ? <th scope="col">Stress at failure</th> : null}<th scope="col">First ply, mode</th><th scope="col">Location</th><th scope="col"><span className="sr-only">Show</span></th></tr></thead>
           <tbody>
             {a.rows.map((r) => (
               <tr key={r.criterion} data-criterion={r.criterion} data-fails={r.fails} className={r.earliest ? "studio-earliest" : undefined}>
@@ -484,6 +493,7 @@ export function AnswerCard({ fields, onShow }: { fields: Fields; onShow: (elemen
                 <td data-testid={`answer-verdict-${r.criterion}`}><span className={`studio-badge studio-badge-${r.fails ? "fail" : "pass"}`}>{r.fails ? "fails" : "holds"}</span></td>
                 <td className="studio-num" data-testid={`answer-factor-${r.criterion}`}>{printed(a.followed ? r.index : r.factor)}</td>
                 <td className="studio-num" data-testid={`answer-loading-${r.criterion}`}>{a.followed && r.fraction !== null ? `${percentOf(r.fraction)}: ${loading(r)}` : a.followed ? "not reached" : loading(r)}</td>
+                {stressed ? <td className="studio-num" data-testid={`answer-stress-${r.criterion}`}>{stressAt(r)}</td> : null}
                 <td>{who(r)}{r.tied.length ? `, tied with ${r.tied.join(", ")}` : ""}; {modeWords(r.mode)}</td>
                 <td>element {r.label.split(".").pop()} {where(r.xy, L)}</td>
                 <td><button type="button" className="studio-text-button" onClick={() => onShow(r.element, r.ply, r.criterion, r.face)}>Show</button></td>
@@ -494,7 +504,7 @@ export function AnswerCard({ fields, onShow }: { fields: Fields; onShow: (elemen
       </div>
       <p className="studio-muted" data-testid="answer-rule">{a.followed
         ? "Nonlinear geometry: the answer does not scale with the load, so the failure index is read at the applied loading (1 or more fails), and a load at failure is given only for a ply that reaches its limit on the way."
-        : "R is the load factor at first-ply failure; R ≤ 1 fails at the applied loading."} First-ply failure is the onset of damage, not ultimate strength.</p>
+        : "R is the load factor at first-ply failure; R ≤ 1 fails at the applied loading."}{stressed ? " The stress at failure is R times the applied stress over the test standard's area." : ""} First-ply failure is the onset of damage, not ultimate strength.</p>
       {a.held ? <p className="studio-muted" data-testid="answer-held-edge">{a.held}</p> : null}
       {a.basis === "gauge" && reading ? (
         <p className="studio-muted" data-testid="answer-gauge-reading">
@@ -726,6 +736,7 @@ function AnswerShort({ fields, onShow, details, onDetails }: {
     );
   }
   const e = a.earliest;
+  const hole = holeEdgeStat(fields, printed); // an open hole's peak stress beside the verdict, on the mesh it was read on (ADR-0030 amendment 18)
   const control = a.control ? a.control[0].toUpperCase() + a.control.slice(1) : "Applied";
   const followed = s.followed ?? null; // nonlinear geometry (ADR-0142): the answer does not scale, so no load at failure is worked from R
   const line = a.followed && a.appliedNow
@@ -749,6 +760,11 @@ function AnswerShort({ fields, onShow, details, onDetails }: {
         </p>
       ) : null}
       {stat.outside ? <p className="cv-answer-note">{stat.outside}</p> : null}
+      {hole ? (
+        <p className={hole.notKnown ? "cv-answer-note studio-alert" : "cv-answer-note"} data-testid="answer-short-hole" data-not-known={hole.notKnown}>
+          Peak stress at the hole {hole.value} {hole.unit}, along its edge{hole.beside ? `, ${hole.beside}` : ""}.
+        </p>
+      ) : null}
       <div className="cv-answer-actions">
         <button type="button" className="studio-text-button" onClick={() => onShow(e.element, e.ply, e.criterion, e.face)}>Show where</button>
         {more}

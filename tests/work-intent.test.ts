@@ -84,15 +84,29 @@ test("a message carried to another page is read once, and nothing is left when t
   const session = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
   assert.equal(putHandoff(session, { setUp: "  I want to test some coupons ", prompt: "" }), true);
   assert.deepEqual(JSON.parse(store.get(HANDOFF_KEY)!), { prompt: "", setUp: "I want to test some coupons" });
-  assert.deepEqual(takeHandoff(session), { prompt: "", setUp: "I want to test some coupons" });
-  assert.deepEqual(takeHandoff(session), { prompt: "", setUp: "" }); // once
+  assert.deepEqual(takeHandoff(session), { prompt: "", setUp: "I want to test some coupons", rows: {} });
+  assert.deepEqual(takeHandoff(session), { prompt: "", setUp: "", rows: {} }); // once
   putHandoff(session, {});
   assert.equal(store.size, 0);
   store.set(HANDOFF_KEY, "{not json");
-  assert.deepEqual(takeHandoff(session), { prompt: "", setUp: "" });
-  assert.deepEqual(takeHandoff(null), { prompt: "", setUp: "" });
+  assert.deepEqual(takeHandoff(session), { prompt: "", setUp: "", rows: {} });
+  assert.deepEqual(takeHandoff(null), { prompt: "", setUp: "", rows: {} });
   putHandoff(session, { prompt: "x".repeat(MAX_MESSAGE + 1000) });
   assert.equal(takeHandoff(session).prompt.length, MAX_MESSAGE);
+});
+
+test("rows a plan stated go with the message, as strings by the form's keys, and nothing else does (ADR-0172 amendment 10)", () => {
+  const store = new Map<string, string>();
+  const session = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
+  putHandoff(session, { prompt: "pull it to 50 MPa", rows: { length: " 300 ", width: "60", hole_diameter: "10" } });
+  assert.deepEqual(takeHandoff(session), { prompt: "pull it to 50 MPa", setUp: "", rows: { length: "300", width: "60", hole_diameter: "10" } });
+  // rows alone are carried; a key that is not a form row's shape, a value that is not a string, or an empty or overlong one is dropped
+  putHandoff(session, { rows: { length: "300" } });
+  assert.deepEqual(takeHandoff(session), { prompt: "", setUp: "", rows: { length: "300" } });
+  store.set(HANDOFF_KEY, JSON.stringify({ prompt: "p", rows: { "Length (mm)": "300", width: 60, tab_length: " ", own_source: "x".repeat(201), test: "open-hole tension" } }));
+  assert.deepEqual(takeHandoff(session), { prompt: "p", setUp: "", rows: { test: "open-hole tension" } });
+  store.set(HANDOFF_KEY, JSON.stringify({ prompt: "p", rows: ["length", "300"] }));
+  assert.deepEqual(takeHandoff(session).rows, {});
 });
 
 test("words a coupon's own chat uses about its setup ask for no other section", () => {

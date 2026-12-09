@@ -70,7 +70,7 @@ jobs:
         # reader that need the database skip here and run in the api job.
         env:
           ANISOTROPY_TESTS_REQUIRE_GMSH: "on"
-        run: uv run --locked --project ../api pytest ../api/tests/test_coupon_step_api.py ../api/tests/test_step_read_api.py ../api/tests/test_part_map_api.py ../api/tests/test_part_setup_api.py ../api/tests/test_wing_shape_api.py -rs
+        run: uv run --locked --project ../api pytest ../api/tests/test_coupon_step_api.py ../api/tests/test_step_read_api.py ../api/tests/test_part_map_api.py ../api/tests/test_part_setup_api.py ../api/tests/test_part_reading_api.py ../api/tests/test_wing_shape_api.py -rs
 
   api:
     runs-on: ubuntu-latest
@@ -266,6 +266,10 @@ jobs:
         run: |
           docker run --rm --network none -v "$PWD/tests/fixtures/abaqus:/check/abaqus:ro" anisotropy-solver:ci sh -c \
             '/app/fea/.venv/bin/python /app/docs/models/upload.py /check/abaqus/another-mesh.json --out /tmp/upload-document && test -s /tmp/upload-document/comparison.pdf && ls -l /tmp/upload-document/comparison.pdf'
+      - name: A project's report as the Report agent's PDF, network off, from the example wing's report (ADR-0192 amendment 5)
+        run: |
+          docker run --rm --network none -v "$PWD/tests/fixtures/report:/check/report:ro" anisotropy-solver:ci sh -c \
+            '/app/api/.venv/bin/python -m anisotropy_api.report_document /check/report/coupon-report.json --out /tmp/report && test -s /tmp/report/report.pdf'
       - name: The API's log and the container's end
         if: always()
         run: |

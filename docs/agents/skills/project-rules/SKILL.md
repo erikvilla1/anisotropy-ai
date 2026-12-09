@@ -1,7 +1,7 @@
 ---
 name: project-rules
 description: Rules for any work in the Anisotropy AI repository (composite laminate engine, material library, website, docs). Load before writing code, documents, data or skills here, and whenever deciding whether something belongs in the engine, the material library, the docs, or nowhere in the repository.
-version: 0.2.7
+version: 0.2.8
 ---
 
 # Project rules
@@ -39,6 +39,9 @@ Before any change in this repository, and whenever you must decide where content
 | Every change | One line in `CHANGELOG.md` under Unreleased | AGENTS.md |
 | A new or changed agent skill | `docs/agents/skills/<name>/SKILL.md`, through a pull request | ADR-0023 |
 | A new or changed subagent | `docs/agents/subagents/<name>.md`, through a pull request | ADR-0047 |
+| A new or changed development role (a session's job, what it reads first, its rules, how its work leaves) | `docs/agents/subagents/<role>.md`, with its row in `docs/agents/README.md`, through a pull request | ADR-0047 amendment 2 |
+| How work moves between roles, and when it stops | `docs/agents/loops/<name>.md`, with its row in `docs/agents/README.md`, through a pull request | ADR-0047 amendment 2 |
+| Anything written for one benchmark or one case: a branch on its name, numbers, shape or wording, a setting tuned to a reference, a reference value or hint where the product's AI reads | Nowhere. Build the ability in general (`docs/agents/loops/benchmark-to-general-fix.md`) | AGENTS.md |
 | A durable fact about the company, its people, its voice or a shared workflow, for every agent to know | `docs/brain/<note>.md`, dated under `## Log`, public-safe only, in a pull request that touches nothing else, commits starting `brain:` | ADR-0057 |
 
 ## Pitfalls

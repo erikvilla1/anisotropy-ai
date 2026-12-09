@@ -1,0 +1,6 @@
+{
+ "coupon_plate.describe_coupon_form": ["API"],
+ "coupon_plate.preview_plate_change.$defs.PlateChange": ["ADR number", "API"],
+ "coupon_plate.preview_shape_change.$defs.ShapeChange": ["ADR number", "API"],
+ "coupon_plate.explain_result": ["engine"]
+}

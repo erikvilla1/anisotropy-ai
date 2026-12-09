@@ -33,6 +33,9 @@ test("the pipeline's stages fold into five steps, and a job's state says which i
   assert.equal(states({ state: "running", stage: "the convergence study" }), "done done current waiting waiting");
   // an open-hole coupon's rows refined until the answer settles (ADR-0030 amendment 13): its outcome is the mesh, so it is meshing
   assert.equal(states({ state: "running", stage: "the mesh round the hole" }), "done current waiting waiting waiting");
+  // a bending coupon's mesh refined until its answer and its deflection settle (ADR-0030 amendment 16): meshing too
+  assert.equal(states({ state: "running", stage: "the mesh along the strip" }), "done current waiting waiting waiting");
+  assert.equal(states({ state: "running", stage: "the plate's mesh" }), "done current waiting waiting waiting"); // a plate's (ADR-0030 amendment 17)
   const missing = { state: "done", stage: "the outputs", documents: "the package was written without its document", outputs: { package: "p" } };
   assert.equal(runSteps(missing as Parameters<typeof runSteps>[0]).map((s) => s.state).join(" "), "done done done done stopped"); // the hosted row's word
 });
@@ -138,6 +141,20 @@ test("a preview says the run verifies it, and an open-hole coupon's that the run
   assert.equal(previewBanner({ coupon: { kind: "open_hole_tension" } }, false),
     "This is on the first mesh round the hole: Run analysis refines it until the answer settles, then verifies it and writes the report.");
   assert.match(previewBanner({ coupon: { kind: "tension" } }, true), /^Nonlinear geometry is on: Run analysis follows the plate's shape/);
+});
+
+test("a bending coupon's preview says the run refines its mesh until the answer and how the strip bends settle, which is what it then does (ADR-0030 amendment 16)", () => {
+  const pushed = { coupon: { kind: "three_point_bending" }, summary: { verdict: {}, applied: { control: "force" } } };
+  assert.equal(previewNote(pushed), "preview on the first mesh: the run refines it until the answer and the deflection under the loading nose settle");
+  assert.equal(previewSentence(pushed), "Preview on the first mesh: the run refines it until the answer and the deflection under the loading nose settle.");
+  assert.equal(previewBanner(pushed, false),
+    "This is on the first mesh: Run analysis refines it until the answer and the deflection under the loading nose settle, then verifies it and writes the report.");
+  // a nose moved by a set travel fixes the deflection: the force on it settles; with no criterion the largest stress along the fibres does
+  const moved = { coupon: { kind: "three_point_bending" }, summary: { verdict: null, applied: { control: "displacement" } } };
+  assert.equal(previewNote(moved), "preview on the first mesh: the run refines it until the largest stress along the fibres under the loading nose and the force on the loading nose settle");
+  assert.equal(previewNote({ coupon: { kind: "four_point_bending" }, summary: { verdict: {} } }),
+    "preview on the first mesh: the run refines it until the answer and the deflection under the loading nose settle");
+  for (const fields of [pushed, moved]) assert.deepEqual(bannedIn(previewBanner(fields, false)), []);
 });
 
 test("with no failure criterion an open-hole coupon's preview says the run refines its hole's mesh until the peak stress at the hole settles, which is what it then does (ADR-0030 amendment 14)", () => {

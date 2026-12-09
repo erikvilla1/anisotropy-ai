@@ -116,6 +116,6 @@ test("a tab that keeps nothing cannot carry words, and says so before it opens a
   // what is carried is what is read, once
   assert.equal(putHandoff(open, carriedTo("repair", "a patch repair of a carbon skin, 3 steps")), true);
   assert.ok(open.kept.has(HANDOFF_KEY));
-  assert.deepEqual(takeHandoff(open), { setUp: "a patch repair of a carbon skin, 3 steps", prompt: "a patch repair of a carbon skin, 3 steps" });
-  assert.deepEqual(takeHandoff(open), { setUp: "", prompt: "" });
+  assert.deepEqual(takeHandoff(open), { setUp: "a patch repair of a carbon skin, 3 steps", prompt: "a patch repair of a carbon skin, 3 steps", rows: {} });
+  assert.deepEqual(takeHandoff(open), { setUp: "", prompt: "", rows: {} });
 });

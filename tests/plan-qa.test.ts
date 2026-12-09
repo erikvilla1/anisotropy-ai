@@ -46,6 +46,30 @@ test("the plate's result: no second solver and no mesh study yet are warnings, t
   assert.equal(qa.headline, "Pass with 2 warnings");
 });
 
+test("a bending coupon's mesh study is its run's study of the mesh, not the table's note that it covers gripped coupons only", () => {
+  const bend = JSON.parse(readFileSync("tests/fixtures/studio-bending/bend-studies.json", "utf8"));
+  const notCovered = { ...coupon.summary.convergence!, studied: false, reason: "these values come from one mesh; the automatic mesh study refines gripped in-plane coupons only" };
+  const settled = readQa(done, withSummary(coupon, { convergence: notCovered, bend_study: bend.settled })).checks.find((c) => c.id === "mesh")!;
+  assert.deepEqual([settled.verdict, settled.line], ["pass", "Mesh study: the mesh was refined until the answer and the force on the loading nose settled: 5 meshes, from 180 to 5016 elements, within an estimated 0.4199 %"]);
+  const open = readQa(done, withSummary(coupon, { convergence: notCovered, bend_study: bend.unsettled })).checks.find((c) => c.id === "mesh")!;
+  assert.equal(open.verdict, "warning");
+  assert.match(open.line, /^Mesh study: the mesh was refined to the finest the element limit allows \(6 meshes, from 180 to 1080 elements\) and the answer and the force on the loading nose did not both settle/);
+});
+
+test("a plate's mesh study is its run's study of the mesh, in its own words; at a corner of the supports it is a warning that says why (ADR-0030 amendment 17)", () => {
+  const notCovered = { ...coupon.summary.convergence!, studied: false, reason: "these values come from one mesh; the automatic mesh study refines gripped in-plane coupons only" };
+  const mesh = { size: 4.938, nx: 40, ny: 40, elements: 1600 }, first = { size: 25, nx: 8, ny: 8, elements: 64 };
+  const series = [{ size: 7.407, elements: 784, factor: 2.0012, deflection: 14.992 }, { size: 4.938, elements: 1600, factor: 1.9982, deflection: 14.996 }];
+  const study = { on: "factor", settled: true, corner: false, where: null, left: 0.0043, left_each: { answer: 0.0043, deflection: 0.00029 }, mark: 0.005,
+    mesh, first, meshes: 5, at_the_limit: false, most: 40000, series };
+  const settled = readQa(done, withSummary(plate, { convergence: notCovered, plate_study: study })).checks.find((c) => c.id === "mesh")!;
+  assert.deepEqual([settled.verdict, settled.line], ["pass", "Mesh study: the mesh was refined until the answer and the plate's largest deflection settled: 5 meshes, from 64 to 1600 elements, within an estimated 0.43 %"]);
+  const corner = readQa(done, withSummary(plate, { convergence: notCovered, plate_study: { ...study, settled: false, corner: true, at_the_limit: true } }))
+    .checks.find((c) => c.id === "mesh")!;
+  assert.equal(corner.verdict, "warning");
+  assert.match(corner.line, /^Mesh study: the mesh was refined to the finest the element limit allows \(5 meshes, from 64 to 1600 elements\): the plate's largest deflection settled, but the answer keeps falling at a corner of the supports/);
+});
+
 test("a result whose forces do not balance stops the plan; a slight imbalance is a warning", () => {
   const off = readQa(done, withSummary(coupon, { equilibrium_residual: 50 }));
   assert.equal(off.verdict, "stop");

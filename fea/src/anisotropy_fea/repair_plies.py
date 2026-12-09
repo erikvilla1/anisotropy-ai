@@ -407,7 +407,17 @@ ENDED_WORDS = {"levels": "the run's limit of loads tried came before the two wer
 
 def headline(report: dict) -> str:
     """The run in one line, in the report's units: the load held and the load not held to four figures, so the two can be
-    told apart, and never as the repair's strength."""
+    told apart, and never as the repair's strength; and, until the reading beside a cut's tip is corrected, that its
+    loads can read high."""
+    return _headline(report) + " " + BEING_CORRECTED
+
+
+# said with every run's loads until the reading of a crack beside a cut's tip is corrected (a fix follows)
+BEING_CORRECTED = ("These loads are being corrected and can read high (the first fibre break by up to about a third near step edges): "
+                   "do not size a repair on them until they are corrected.")
+
+
+def _headline(report: dict) -> str:
     u, load = report["units"], report["load"]
     study = report.get("study")
     spread = f" ({study['spread']:.1%} across {len(study['meshes'])} meshes)" if study else ""

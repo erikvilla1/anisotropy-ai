@@ -19,12 +19,14 @@ from typing import Any
 from anisotropy_engine.joint import ADHEREND_KEYS, ADHESIVE_KEYS, MAX_ADHESIVES, STEP_KEYS, describe_joint, described_words, stated_path
 from anisotropy_engine.units import UNIT_SYSTEMS
 
-from .assistant import JOINT_PLAN_SYSTEM
 from .planner import MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, plan_with, shown_numbers
 from .planner_kinds import REFUSALS, _count, _no_unit, _number, _opened, _schema, _step, _unit, repair_digest
 from .proposals import _squash
+from . import specialists, tool_list
 
-JOINT_TOOLS = ("describe", "answer")
+# The planner of api/specialists/planners/joint (ADR-0185 amendment 5): its instructions, and its tools from the one tool list.
+SPECIALIST = specialists.load("joint")
+JOINT_TOOLS = SPECIALIST.tools_offered("joint")
 JOINT_ARGS = ("stated", "whole", "question")
 JOINT_REPORTED = ("answer",)  # the server makes the description at the approval; the page answers each question
 
@@ -56,23 +58,7 @@ PATH_WORDS = {
                           "asks for each step in that many parts",
 }
 
-JOINT_TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = {
-    "describe": ("State the joint, or any part of it, in values as the sentence writes them: its units, each adherend's modulus and name, "
-                 "the steps (how many, each one's length, and each adherend's thickness there, as a thickness or as a number of plies with "
-                 "the adherend's ply thickness), the adhesives (each one's shear modulus, thickness, shear strength and name), the load per "
-                 "unit width and the stations. A value the sentence leaves out is kept as the joint holds it, unless the sentence states a "
-                 "joint of its own.",
-                 {"stated": "one entry for each value: its path on offer, with the step's or the adhesive's number from 1 or all in place "
-                            "of <n>; the value as the sentence writes it (a number, a count in digits or a word, words for a name, a unit "
-                            "system by its name on offer); and the unit written beside a number, or an empty string",
-                  "whole": "true when the sentence states a joint of its own, so that nothing of the joint as it stands is kept; false "
-                           "for a change to the joint as it stands"}),
-    "answer": ("Answer a question about the joint's result, after the description: the adhesive's shear stress along the joint and its "
-               "largest, the shear stress and each adherend's force at one place (a step's start, middle or end, or a distance from the "
-               "joint's start with its unit), each adherend's force at every step's end, the load each step passes, and each adhesive's "
-               "elastic limit load.",
-               {"question": "the engineer's question about the result, in one short sentence; a question at a place names that one place"}),
-}
+JOINT_TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = tool_list.step_words("joint_planner", JOINT_TOOLS, "joint")
 
 
 def joint_digest(joint: dict[str, Any]) -> str:
@@ -278,7 +264,7 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
 
 def make_joint_plan(assistant: Any, sentence: str, joint: dict[str, Any], calls: list) -> Planned:
     return plan_with(assistant, calls, view=lambda refused: joint_view(sentence, joint, refused), schema=joint_schema(),
-                     check=lambda raw: check_joint_plan(raw, sentence, joint), system=JOINT_PLAN_SYSTEM)
+                     check=lambda raw: check_joint_plan(raw, sentence, joint), system=SPECIALIST.instructions)
 
 
 def described(joint: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, Any]:
