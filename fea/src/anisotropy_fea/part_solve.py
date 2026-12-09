@@ -101,6 +101,8 @@ What is read back:
 
 - Probes. A setup's probes are points of walls, placed as a point force is; each one's displacement is its element's nodal
   displacements times the shape functions there, and the answer states where it was read and how far the stated point lies from it.
+  Each also reads the laminate through its thickness there (`probe_reading`, ADR-0198): every ply's stress on both faces, its strength
+  ratio, the lowest, and the force and moment resultants, on either shell.
 
 Units: the map, the setup and the result are in millimetres, newtons, kilopascals and degrees; the model is built in SI (metres,
 pascals, ADR-0002) and the deck written in millimetres, newtons and megapascals. A refusal (`PartSolveRefused`) is a plain sentence that
@@ -123,11 +125,12 @@ import numpy as np
 
 from anisotropy_engine.failure import scaled_strength_ratios
 from anisotropy_engine.lamina import Lamina
+from anisotropy_engine.rotation import stress_transformation
 
 from .calculix import TWIN_MEMORY_FIT, CalculixError, parse_dat, run_calculix
 from .part_map import SCHEMA as MAP_SCHEMA
 from .part_map import TOUCH_MM
-from .part_setup import PartSetupRefused, check_part_setup
+from .part_setup import FREEDOMS, HOLDS, PartSetupRefused, check_part_setup, held_freedoms
 from .part_mesh_quality import mesh_quality
 from .plate_step import HEADER, NOT_READ, PlateStepRefused, _plain, _refuse_numbers
 from .wing_model import (
@@ -169,7 +172,7 @@ PLACE_STEPS = 50  # Gauss-Newton steps that find a point's place in an element: 
 POINT_REACH = 0.1  # a point stated on a wall may lie this share of the element size off its mesh, besides half the laminate's thickness:
 # a curved wall's straight-edged element stands up to h^2 / 8R off the surface drawn, under a tenth of h where the radius R is 1.25 h or more
 PROBLEMS_SAID = 3  # a setup that is not ready is refused naming this many of its problems, and how many more the check lists
-HOLDS = {"pinned": 3, "clamped": 6}  # the freedoms a support holds
+ALL_HELD, TRANSLATIONS_HELD = 0b111111, 0b000111  # a node's hold as a mask of its six freedoms (bit d: freedom d + 1 held)
 SIDES = ("side_a", "side_b")
 SOLVER_TIMEOUT_S = 600.0
 MESHINGS = ((8, 3, 0), (8, 1, 0), (6, 1, 0), (6, 1, 1))  # Gmsh's Mesh.Algorithm, RecombinationAlgorithm, SubdivisionAlgorithm (`_generate`)
@@ -299,6 +302,7 @@ class Support:
     id: str
     on: tuple[tuple[str, str], ...]  # (wall, edge), or (wall, piece) for a piece
     holds: str
+    freedoms: tuple[int, ...] = (0, 1, 2, 3, 4, 5)  # the freedoms held, 0 to 2 the translations, 3 to 5 the turns (ADR-0193)
 
 
 @dataclass(frozen=True)
@@ -791,15 +795,17 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
             raise PartSolveRefused(f"Two supports are called {ident}")
         seen.add(ident)
         holds = support.get("holds")
-        if holds not in HOLDS:
-            raise PartSolveRefused(f"Support {ident} holds its edges clamped or pinned, not {holds!r}")
+        freedoms = held_freedoms(support)
+        if holds not in HOLDS or not freedoms:
+            raise PartSolveRefused(f"Support {ident} holds its edges clamped, pinned, held in chosen freedoms or as a symmetry plane, "
+                                   f"not {holds!r}")
         on = support.get("on")
         if not isinstance(on, list) or not on:
             raise PartSolveRefused(f"Support {ident} names no edge")
         pairs = tuple(edge(item, f"Support {ident}") for item in on)
         if len(set(pairs)) != len(pairs):
             raise PartSolveRefused(f"Support {ident} names an edge twice")
-        supports.append(Support(ident, pairs, holds))
+        supports.append(Support(ident, pairs, holds, freedoms))
     if not supports:
         raise PartSolveRefused("The setup holds the part nowhere: a solve needs at least one support")
 
@@ -1597,18 +1603,49 @@ def consistent_pressure(mesh, pressure: np.ndarray) -> np.ndarray:
 
 # ------------------------------------------------------------------------------------------------------------------------- the deck
 
+def mask_of(freedoms: tuple[int, ...]) -> int:
+    """The hold of freedoms (indices into `part_setup.FREEDOMS`) as a mask: bit d held for freedom d + 1."""
+    return sum(1 << d for d in freedoms)
+
+
 def held_nodes(model: PartModel, setup: Setup) -> tuple[dict[str, np.ndarray], np.ndarray]:
-    """Each support's nodes (a node on two supports' edges counted with the first that lists it) and every node's hold: 0 free, 3
-    pinned, 6 clamped, the stronger where two supports hold one node."""
+    """Each support's nodes (a node on two supports' edges counted with the first that lists it) and every node's hold, a mask of its
+    six freedoms (`mask_of`): 0 free, `TRANSLATIONS_HELD` pinned, `ALL_HELD` clamped, every freedom any support holds it in where two
+    hold one node (ADR-0193)."""
     hold = np.zeros(model.mesh.nodes.shape[0], dtype=np.int64)
     owned, taken = {}, set()
     for support in setup.supports:
         nodes = np.unique(np.concatenate([model.edge_lines[pair].ravel() for pair in support.on]))
-        hold[nodes] = np.maximum(hold[nodes], HOLDS[support.holds])
+        hold[nodes] = np.bitwise_or(hold[nodes], mask_of(support.freedoms))
         mine = np.array([n for n in nodes.tolist() if n not in taken], dtype=np.int64)
         taken.update(mine.tolist())
         owned[support.id] = mine
     return owned, hold
+
+
+def support_named(support: Support) -> dict:
+    """What a part-result's support says beyond how it holds: the freedoms a held edge or a symmetry plane holds, named (ADR-0193);
+    nothing for clamped and pinned, whose answers stay as they were."""
+    return {"freedoms": [FREEDOMS[d] for d in support.freedoms]} if support.holds in ("held", "symmetry") else {}
+
+
+def held_sets(hold: np.ndarray) -> list[tuple[str, np.ndarray, list[tuple[int, int]]]]:
+    """The held nodes in sets of one hold each, for a deck: each set's name, its nodes (zero-based) and its runs of held freedoms
+    (first, last, one-based). A clamped set is HELD6, held 1 to 6, and a pinned one HELD3, held 1 to 3, as before ADR-0193; any other
+    hold is HELDM and its mask."""
+    out = []
+    for mask in sorted({int(m) for m in np.unique(hold) if m}, key=lambda m: (m != ALL_HELD, m != TRANSLATIONS_HELD, m)):
+        name = {ALL_HELD: "HELD6", TRANSLATIONS_HELD: "HELD3"}.get(mask, f"HELDM{mask}")
+        runs, d = [], 0
+        while d < 6:
+            if mask >> d & 1:
+                first = d
+                while d + 1 < 6 and mask >> (d + 1) & 1:
+                    d += 1
+                runs.append((first + 1, d + 1))
+            d += 1
+        out.append((name, np.nonzero(hold == mask)[0], runs))
+    return out
 
 
 def membrane_axis(model: PartModel, setup: Setup) -> int | None:
@@ -1675,12 +1712,10 @@ def write_deck(model: PartModel, setup: Setup, applied: Applied, plane: bool = T
     for k, support in enumerate(setup.supports, start=1):
         out.append(f"*NSET, NSET=SUPPORT{k}")
         out += _rows(owned[support.id] + 1)
-    for freedoms in (6, 3):
-        chosen = np.nonzero(hold == freedoms)[0]
-        if chosen.size:
-            out.append(f"*NSET, NSET=HELD{freedoms}")
-            out += _rows(chosen + 1)
-            out += ["*BOUNDARY", f"HELD{freedoms}, 1, {freedoms}"]
+    for name, chosen, runs in held_sets(hold):
+        out.append(f"*NSET, NSET={name}")
+        out += _rows(chosen + 1)
+        out += ["*BOUNDARY"] + [f"{name}, {first}, {last}" for first, last in runs]
     out += ["*STEP", "*STATIC"]
     nodal = applied.nodal
     lines = [f"{n + 1}, {d + 1}, {_num(nodal[n, d])}" for n in range(nodal.shape[0]) for d in range(3) if nodal[n, d] != 0.0]
@@ -1758,9 +1793,12 @@ def write_plane_deck(model: PartModel, setup: Setup, applied: Applied, axis: int
     for k, support in enumerate(setup.supports, start=1):
         out.append(f"*NSET, NSET=SUPPORT{k}")
         out += _rows(owned[support.id] + 1)
-    held = np.nonzero(hold > 0)[0]
-    if held.size:
-        out += ["*NSET, NSET=HELD"] + _rows(held + 1) + ["*BOUNDARY", "HELD, 1, 2"]
+    # the sheet's own two freedoms are the drawing's in-plane axes `cols`: a node is held in each of them its support holds
+    plane = (hold >> cols[0] & 1) | (hold >> cols[1] & 1) << 1
+    for mask, name in ((3, "HELD"), (1, "HELD1"), (2, "HELD2")):
+        held = np.nonzero(plane == mask)[0]
+        if held.size:
+            out += [f"*NSET, NSET={name}"] + _rows(held + 1) + ["*BOUNDARY", f"{name}, {1 if mask & 1 else 2}, {2 if mask & 2 else 1}"]
     out += ["*STEP", "*STATIC"]
     nodal = applied.nodal[:, cols]
     lines = [f"{n + 1}, {d + 1}, {_num(nodal[n, d])}" for n in range(nodal.shape[0]) for d in range(2) if nodal[n, d] != 0.0]
@@ -2084,6 +2122,7 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
     if peaks is not None:
         checks.append(peaks)
     probed = probe_places(model, setup) if probes is None else probes
+    read = Points(element, ply, places, heights, local, ratio, under)
     nodes = mesh.elements.shape[0]
     answer = {
         "schema": SCHEMA,
@@ -2104,11 +2143,70 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
         "loads": [{"id": load_id, "force_N": [_round(v) for v in force], **_where(applied.points.get(load_id))}
                   for load_id, force in applied.by_load.items()],
         "probes": [{"id": probe.id, "name": probe.name, "wall": probe.wall, **_where(probed[probe.id]),
-                    "displacement_mm": _mm_point(probed[probe.id].shape @ u[mesh.elements[probed[probe.id].element]])}
+                    "displacement_mm": _mm_point(probed[probe.id].shape @ u[mesh.elements[probed[probe.id].element]]),
+                    **probe_reading(model, setup, read, probed[probe.id])}
                    for probe in setup.probes],
         "checks": checks,
     }
-    return answer, u, Points(element, ply, places, heights, local, ratio, under)
+    return answer, u, read
+
+
+PROBE_POINTS = ((-1, -1), (1, -1), (-1, 1), (1, 1))  # the corners of the square of an element's 2 by 2 in-plane points, xi counted first
+PROBE_READ_FROM = ("its element's four in-plane integration points, taken to the probe's place by the bilinear field through them")
+
+
+def probe_reading(model: PartModel, setup: Setup, points: Points, placed: Placed) -> dict:
+    """What a probe reads through the laminate at its place (ADR-0198, slice F8a of the FEA agent), as an Abaqus probe of a section
+    point or an Ansys path through the layers does: every ply's stress in its fibre axes on both its faces, its strength ratio and mode
+    there, the point's lowest, and the laminate's force and moment resultants. Each value is taken from the four in-plane points of the
+    element that holds the probe (`Points.point`, xi counted first, at xi, eta = +-1/sqrt 3 on both shells) by the bilinear field
+    through them, evaluated at the probe's place: the stress at the points themselves where the probe stands on one, and on a field
+    that varies linearly across the element, its value anywhere. A strength ratio is the criterion's on the stress so found, never a
+    blend of the points' ratios. The resultants are part_design's, from the faces: N = sum of t (sigma_b + sigma_t) / 2 and M = sum of
+    t / 6 [sigma_b (2 z_b + z_t) + sigma_t (z_b + 2 z_t)], each face's stress turned from its ply's fibre axes into the wall's 0 and
+    90 degree directions, z the height along the normal out of side A; N in N/mm and M in N mm/mm."""
+    rows = np.flatnonzero(points.element == placed.element)
+    region = setup.regions[int(model.region_of[placed.element])]
+    root3 = math.sqrt(3.0)
+    weights = np.array([(1 + s * placed.xi * root3) * (1 + t * placed.eta * root3) / 4 for s, t in PROBE_POINTS])
+    plies_out, lowest = [], None
+    N, M = np.zeros(3), np.zeros(3)
+    for k, ply in enumerate(region.plies):
+        faces = np.zeros((2, 3))  # the face toward side B, then toward side A: the lower height first
+        heights = np.zeros(2)
+        for p in range(4):
+            under = rows[(points.ply[rows] == k) & (points.point[rows] == p)]
+            if under.size != 2:
+                raise PartSolveRefused("The solve did not give both faces of every ply under every point, so a probe cannot be read there")
+            under = under[np.argsort(points.height[under])]
+            faces += weights[p] * points.stress_12[under]
+            heights += weights[p] * points.height[under]
+        if ply.lamina.strengths is not None and np.abs(faces).max() > 0:
+            ratios, modes = scaled_strength_ratios(setup.criterion, ply.lamina, faces, None)
+        else:
+            ratios, modes = np.full(2, np.inf), [None, None]
+        back = stress_transformation(-float(ply.angle_deg))  # [sigma_x, sigma_y, tau_xy] = T(-theta) [sigma1, sigma2, tau12]
+        (z_b, z_t), (s_b, s_t) = heights, faces @ back.T
+        t = z_t - z_b
+        N += t * (s_b + s_t) / 2
+        M += t / 6 * (s_b * (2 * z_b + z_t) + s_t * (z_b + 2 * z_t))
+        out = []
+        for face, side in ((1, "toward side A"), (0, "toward side B")):
+            ratio = float(ratios[face])
+            entry = {"face": side, "height_mm": round(float(heights[face]) / MM, 6) + 0.0,
+                     "stress_MPa": [_round(v / MPA) for v in faces[face]],
+                     "strength_ratio": _round(ratio) if math.isfinite(ratio) else None,
+                     "mode": modes[face] if math.isfinite(ratio) else None}
+            out.append(entry)
+            if math.isfinite(ratio) and (lowest is None or ratio < lowest[0]):
+                lowest = (ratio, k + 1, side)
+        plies_out.append({"ply": k + 1, "angle_degrees": ply.angle_deg, "material": ply.material, "faces": out})
+    return {"plies": plies_out,
+            "lowest_strength_ratio": None if lowest is None else _round(lowest[0]),
+            "lowest_at": None if lowest is None else {"ply": lowest[1], "face": lowest[2]},
+            "resultants": {"N_N_per_mm": [round(float(v) * MM, 6) + 0.0 for v in N], "M_N_mm_per_mm": [round(float(v), 6) + 0.0 for v in M],
+                           "axes": "the wall's 0 and 90 degree directions"},
+            "read_from": PROBE_READ_FROM}
 
 
 def _to_segments(points: np.ndarray, a: np.ndarray, b: np.ndarray) -> np.ndarray:
@@ -2347,7 +2445,7 @@ def support_reactions(model: PartModel, setup: Setup, applied: Applied, printed,
         for n in mine:
             gap = float(np.abs(expanded[n][0] - rf[n]).max()) / max(expanded[n][2], 1e-300)
             if gap > apart:
-                apart, curved = gap, support.holds == "clamped" and _bent_at(model, n)
+                apart, curved = gap, any(d >= 3 for d in support.freedoms) and _bent_at(model, n)
         segments = np.vstack([model.edge_lines[pair] for pair in support.on])
         lengths = np.linalg.norm(mesh.nodes[segments[:, 2]] - mesh.nodes[segments[:, 0]], axis=1)
         about = (lengths[:, None] * mesh.nodes[segments[:, 1]]).sum(axis=0) / lengths.sum()
@@ -2358,7 +2456,7 @@ def support_reactions(model: PartModel, setup: Setup, applied: Applied, printed,
         moment_sum = moment_sum + moment + np.cross(about - centre, force)
         moment_scale += float(np.abs(np.cross(mesh.nodes[mine] - centre, reaction)).sum()) + float(np.abs(couples).sum())
         out.append({"id": support.id, "holds": support.holds, "force_N": [_round(v) for v in force],
-                    "moment_N_mm": [_round(v / MM) for v in moment], "about_mm": _mm_point(about)})
+                    "moment_N_mm": [_round(v / MM) for v in moment], "about_mm": _mm_point(about), **support_named(support)})
     balance, turn = float(np.abs(force_sum).max()), float(np.abs(moment_sum).max())
     checks = [
         {"name": "equilibrium", "passed": bool(balance <= PRINTED_DIGITS * force_scale),

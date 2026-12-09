@@ -48,7 +48,7 @@ from pathlib import Path
 import numpy as np
 
 from .abaqus_dat import AbaqusDatError, parse_abaqus_dat
-from .part_solve import MM, MPA, PartModel, PartSolveRefused, Setup, Solved, applied_forces, held_nodes, probe_places
+from .part_solve import MM, MPA, PartModel, PartSolveRefused, Setup, Solved, applied_forces, held_nodes, held_sets, probe_places
 from .write_abaqus import number
 from .write_ansys import _block, _comment, _real, ascii_text
 
@@ -139,15 +139,13 @@ def abaqus_file(model: PartModel, setup: Setup, applied, title: str = "A part's 
         out += _abaqus_comment(f"SUPPORT{k}: support {support.id}, {support.holds}")
         out.append(f"*Nset, nset=SUPPORT{k}")
         out += _labels(owned[support.id] + 1)
-    for freedoms in (6, 3):
-        chosen = np.nonzero(hold == freedoms)[0]
-        if chosen.size:
-            out.append(f"*Nset, nset=HELD{freedoms}")
-            out += _labels(chosen + 1)
+    sets = held_sets(hold)
+    for name, chosen, _ in sets:
+        out.append(f"*Nset, nset={name}")
+        out += _labels(chosen + 1)
     out.append("*Boundary")
-    for freedoms in (6, 3):
-        if (hold == freedoms).any():
-            out.append(f"HELD{freedoms}, 1, {freedoms}")
+    for name, _, runs in sets:
+        out += [f"{name}, {first}, {last}" for first, last in runs]
     out += ["*Step, name=Load, nlgeom=NO", "*Static"]
     lines = [f"{n + 1}, {d + 1}, {number(float(applied.nodal[n, d]))}" for n in range(applied.nodal.shape[0]) for d in range(3)
              if applied.nodal[n, d] != 0.0]
@@ -240,16 +238,19 @@ def ansys_file(model: PartModel, setup: Setup, applied, title: str = "A part's s
     out.append("-1")
     owned, hold = held_nodes(model, setup)
     components = [(f"N_SUPPORT{k}", owned[support.id]) for k, support in enumerate(setup.supports, start=1)]
-    components += [(f"N_HELD{freedoms}", np.nonzero(hold == freedoms)[0]) for freedoms in (6, 3) if (hold == freedoms).any()]
+    sets = held_sets(hold)
+    components += [(f"N_{name}", chosen) for name, chosen, _ in sets]
     for name, indices in components:
         out.append(f"CMBLOCK,{name},NODE,{len(indices):10d}")
         out.append("(8i10)")
         out += _block([int(i) + 1 for i in indices])
-    out += _comment("Supports: clamped holds all six freedoms, pinned the three translations.")
-    if (hold == 6).any():
-        out.append("D,N_HELD6,ALL,0.")
-    if (hold == 3).any():
-        out += ["D,N_HELD3,UX,0.", "D,N_HELD3,UY,0.", "D,N_HELD3,UZ,0."]
+    out += _comment("Supports: clamped holds all six freedoms, pinned the three translations, any other the freedoms it names.")
+    labels_of = ("UX", "UY", "UZ", "ROTX", "ROTY", "ROTZ")
+    for name, _, runs in sets:
+        if name == "HELD6":
+            out.append("D,N_HELD6,ALL,0.")
+        else:
+            out += [f"D,N_{name},{labels_of[d - 1]},0." for first, last in runs for d in range(first, last + 1)]
     labels = ("FX", "FY", "FZ")
     lines = [f"F,{n + 1},{labels[d]},{number(float(applied.nodal[n, d]))}" for n in range(applied.nodal.shape[0]) for d in range(3)
              if applied.nodal[n, d] != 0.0]

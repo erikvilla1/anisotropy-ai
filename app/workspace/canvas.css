@@ -486,6 +486,7 @@
    replaced on the repair page, and the site's tables two columns wide */
 .part-ring-note { display: flex; align-items: center; gap: 7px; margin: 6px 0 0; white-space: normal; }
 .part-ring-swatch { flex: none; width: 10px; height: 10px; border: 1.5px solid #f4f4f5; border-radius: 50%; }
+.part-spot[data-side="left"] span { transform: translate(calc(-100% - 12px), -50%); } /* past the middle, its words to the left of the mark */
 .part-repair-rows div { grid-template-columns: 124px minmax(0, 1fr); }
 .part-repair-answer > p { margin: 4px 0 0; }
 .part-repair-replace { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
@@ -563,3 +564,7 @@
   .agent-report table, .agent-report figure, .agent-report-verdict, .agent-report tr, .agent-report-stated li { break-inside: avoid; }
   .agent-report-equation .katex-display { overflow: visible; }
 }
+/* the largest fibre stress (ADR-0172 amendment 8): blue, apart from the amber of where it fails first, its words under its mark so the two
+ * labels do not cover each other when the marks are near */
+.part-peak span { border-color: rgba(124, 183, 255, 0.6); transform: translate(12px, 75%); }
+.part-peak[data-side="left"] span { transform: translate(calc(-100% - 12px), 75%); }

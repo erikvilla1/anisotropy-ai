@@ -10,7 +10,11 @@ material. The setup (`anisotropy.part-setup.v1`) is what the engineer, our consu
 - `regions`: each gives its walls one layup. Its plies are listed from side A to side B, each a material of the engine's library
   (with an optional dataset) or of the setup's own `materials` (by its id), an angle and a thickness; `zero_degrees` is a direction in the part's axes whose projection on a wall is
   the wall's 0 degree fibre direction, and a positive angle turns from it about the normal out of side A. A wall is in one region;
-- `supports` on edges, `clamped` (every translation and rotation held) or `pinned` (the translations held);
+- `supports` on edges, `clamped` (every translation and rotation held), `pinned` (the translations held), `held` in the
+  `freedoms` it lists alone, of x, y, z (translations) and rx, ry, rz (turns about the part's axes), as an Abaqus boundary condition on
+  chosen degrees of freedom or an Ansys displacement on chosen components (a roller, a simply supported edge, an edge free to slide
+  one way), or `symmetry` across the plane whose `normal` is x, y or z (that translation and the turns about the other two axes held,
+  as XSYMM, YSYMM, ZSYMM do; ADR-0193);
 - `loads`: an `edge force`, a total force spread evenly per unit length over edges, a `point force` at a point of one wall, or a
   `pressure` on walls, pushing from the side `pushes_on` names toward the other;
 - `probes`, optional: points of walls, each with its id (P1, P2, ...), where the solve reads the displacement (ADR-0168 amendment 1);
@@ -85,7 +89,26 @@ MAP_SCHEMA = "anisotropy.part-map.v1"  # the map this reads (`part_map.SCHEMA`);
 # The engine's own default (`failure.first_ply_failure`) and the example wing's choice (engine/examples/example-wing.toml).
 DEFAULT_CRITERION = "max_stress"
 CRITERION_WORDS = {"max_stress": "maximum stress", "max_strain": "maximum strain", "tsai_hill": "Tsai-Hill", "tsai_wu": "Tsai-Wu"}
-HOLDS = ("clamped", "pinned")
+HOLDS = ("clamped", "pinned", "held", "symmetry")
+FREEDOMS = ("x", "y", "z", "rx", "ry", "rz")  # a node's six freedoms in the part's axes, as a support names them (ADR-0193)
+AXES = ("x", "y", "z")
+
+
+def held_freedoms(support: dict) -> tuple[int, ...]:
+    """The freedoms a support as stated holds, as indices into `FREEDOMS` (0 to 2 the translations, 3 to 5 the turns): every one
+    clamped, the translations pinned, its `freedoms` held, or across a symmetry plane the translation along its `normal` and the turns
+    about the other two axes. A support not read yet answers ()."""
+    holds = support.get("holds")
+    if holds == "clamped":
+        return (0, 1, 2, 3, 4, 5)
+    if holds == "pinned":
+        return (0, 1, 2)
+    if holds == "held":
+        return tuple(sorted({FREEDOMS.index(f) for f in support.get("freedoms") or [] if f in FREEDOMS}))
+    if holds == "symmetry" and support.get("normal") in AXES:
+        k = AXES.index(support["normal"])
+        return tuple(sorted({k, *(3 + j for j in range(3) if j != k)}))
+    return ()
 EDGE_FORCE, POINT_FORCE, PRESSURE = "edge force", "point force", "pressure"
 LOAD_KINDS = (EDGE_FORCE, POINT_FORCE, PRESSURE)
 SIDES = ("side_a", "side_b")
@@ -195,6 +218,7 @@ class _Support:
     id: str
     holds: str
     on: list[tuple[str, str]]
+    freedoms: tuple[int, ...] = ()
 
 
 @dataclass
@@ -1028,10 +1052,19 @@ def _read_region(entry, n: int) -> _Region:
 
 def _read_support(entry, n: int) -> _Support:
     ident = _first_id(entry, f"The setup's support {n}", _SUPPORT_ID, "S1")
-    support = _object(entry, ident, ("id", "on", "holds"))
+    holds = entry.get("holds") if isinstance(entry, dict) else None
+    extra = {"held": ("freedoms",), "symmetry": ("normal",)}.get(holds, ()) if isinstance(holds, str) else ()
+    support = _object(entry, ident, ("id", "on", "holds", *extra))
     if support["holds"] not in HOLDS:
-        raise PartSetupRefused(f"{ident} holds its edges clamped or pinned")
-    return _Support(id=ident, holds=support["holds"], on=_pairs(support["on"], ident))
+        raise PartSetupRefused(f"{ident} holds its edges clamped, pinned, held in chosen freedoms or as a symmetry plane")
+    if holds == "held":
+        freedoms = support["freedoms"]
+        if (not isinstance(freedoms, list) or not freedoms or any(not isinstance(f, str) or f not in FREEDOMS for f in freedoms)
+                or len(set(freedoms)) != len(freedoms)):
+            raise PartSetupRefused(f"{ident}'s freedoms are a list of some of x, y, z, rx, ry and rz, each once")
+    if holds == "symmetry" and support["normal"] not in AXES:
+        raise PartSetupRefused(f"{ident}'s symmetry plane's normal is x, y or z")
+    return _Support(id=ident, holds=support["holds"], on=_pairs(support["on"], ident), freedoms=held_freedoms(support))
 
 
 def _read_load(entry, n: int) -> _Load:

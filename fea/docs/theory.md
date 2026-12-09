@@ -910,7 +910,11 @@ A wall where $`|\mathbf{z}_0 \cdot \mathbf{n}| > \cos 10^\circ`$ at any element 
 
 ### 15.4 Supports and loads
 
-A clamped edge holds its nodes' three translations and three rotations, a pinned edge the three translations. An edge force $`\mathbf{F}`$ is spread evenly over the listed edges' total length $`L`$: an element edge of length $`\ell`$ between its corner nodes $`a`$, $`b`$ and its middle node $`m`$ gets the consistent forces of a uniform line load,
+A clamped edge holds its nodes' three translations and three rotations, a pinned edge the three translations. A held edge holds only the freedoms it names, of $`u_x, u_y, u_z`$ and the rotations $`\theta_x, \theta_y, \theta_z`$ about the part's axes: a roller under a panel holds $`u_z`$ alone, and leaves the panel free to slide and turn in its plane. A symmetry plane whose normal is the axis $`i`$ holds the translation along $`i`$ and the rotations about the other two axes, $`u_i = \theta_j = \theta_k = 0`$, since a mirror image's mid-surface cannot cross the plane and its slope across the plane is zero there: a quarter of a plate, its two cut edges held so, deflects as the whole plate does (ADR-0193). Where two supports hold one node it is held in every freedom either names. Each node's hold is a set of the six freedoms, and the nodes held alike go to the solver as one set with the freedoms it holds. The holds are computed by `held_freedoms` and `held_sets`.
+
+<!-- code: held_freedoms, held_sets -->
+
+An edge force $`\mathbf{F}`$ is spread evenly over the listed edges' total length $`L`$: an element edge of length $`\ell`$ between its corner nodes $`a`$, $`b`$ and its middle node $`m`$ gets the consistent forces of a uniform line load,
 
 ```math
 \mathbf{f}_a = \mathbf{f}_b = \tfrac{1}{6}\,\frac{\ell}{L}\,\mathbf{F} , \qquad \mathbf{f}_m = \tfrac{4}{6}\,\frac{\ell}{L}\,\mathbf{F} .
@@ -941,6 +945,23 @@ CalculiX prints each layer's stress at two levels, $`\zeta = \mp 1/\sqrt{3}`$ of
 Each face's stress is turned into the ply's axes, $`\sigma_1 = \mathbf{e}_1 \cdot \boldsymbol{\sigma}\,\mathbf{e}_1`$, $`\sigma_2 = \mathbf{e}_2 \cdot \boldsymbol{\sigma}\,\mathbf{e}_2`$, $`\tau_{12} = \mathbf{e}_1 \cdot \boldsymbol{\sigma}\,\mathbf{e}_2`$, and its strength ratio $`R`$ is the engine's (`failure.scaled_strength_ratios`, Section 7): the factor on every load at which the criterion is reached, 1 at first-ply failure. A ply is checked at its faces, where the engine's laminate check reads it; the two levels lie 21 % of a ply's thickness inside them, so in bending a ratio read there, as the wing reads its own (Section 10), would miss part of the outer face's stress. Each wall's governing point is its lowest $`R`$ (`lowest_strength_ratio`), stated with its ply counted from side A, the ply's angle, its place and its mode. The faces and the answer are computed by `ply_faces` and `read_answer`.
 
 <!-- code: ply_faces, read_answer -->
+
+A probe reads the laminate through its thickness at its place (ADR-0198). Its element's four in-plane points lie at $`\xi, \eta = \pm 1/\sqrt{3}`$ on both shells, so every ply face's stress at the probe's place is the bilinear field through them,
+
+```math
+\boldsymbol{\sigma}(\xi, \eta) = \sum_{p=1}^{4} \tfrac{1}{4}\,(1 + s_p \sqrt{3}\,\xi)(1 + t_p \sqrt{3}\,\eta)\,\boldsymbol{\sigma}_p ,
+```
+
+$`s_p, t_p = \pm 1`$ the point's signs: the value at a point where the probe stands on one, and exact on a stress that varies linearly across the element. The strength ratio there is the criterion's on that stress, never a blend of the points' ratios. The laminate's force and moment per width follow from the faces, each face's stress turned from its ply's fibre axes into the wall's 0 and 90 degree directions, the stress linear through a ply between its faces at $`z_b`$ and $`z_t`$, $`t = z_t - z_b`$:
+
+```math
+\mathbf{N} = \sum_k t_k\,\frac{\boldsymbol{\sigma}_b + \boldsymbol{\sigma}_t}{2}, \qquad
+\mathbf{M} = \sum_k \frac{t_k}{6}\left[\boldsymbol{\sigma}_b (2 z_b + z_t) + \boldsymbol{\sigma}_t (z_b + 2 z_t)\right] .
+```
+
+A cantilever strip under a force on its tip reads $`M_x = F(L - x)/b`$ at the probe and every ply's stress as laminate theory gives it under that moment, on both shells; probes across the skin panel's middle sum to its pull within 1 % (`test_part_probes.py`). The reading is computed by `probe_reading`.
+
+<!-- code: probe_reading -->
 
 ### 15.6 The supports' reactions
 
