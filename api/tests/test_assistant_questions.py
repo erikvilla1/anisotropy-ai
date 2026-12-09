@@ -24,6 +24,8 @@ QUESTIONS = [(bank["feature"], q) for bank in LIVE for q in bank["questions"]]
 # a repair's request routes are reached by its questions on the repair's page.
 STAGED_REPAIR = any(q["page"] == "repair" and q["route"] in ("stages", "next") for bank in ALL if bank["feature"] == "orchestrator"
                     for q in bank["questions"])
+STAGED_JOINT = any(q["page"] == "joint" and q["route"] in ("stages", "next") for bank in ALL if bank["feature"] == "orchestrator"
+                   for q in bank["questions"])
 
 # Every route under /v1/workspace/ and the questions that reach it. A new route fails the last test below until a bank asks something
 # that reaches it and a line here says which.
@@ -45,6 +47,10 @@ REACHED_BY = {
     "/v1/workspace/repair-requests/{request_id}": lambda q: STAGED_REPAIR,
     "/v1/workspace/repair-requests/{request_id}/advance": lambda q: STAGED_REPAIR,
     "/v1/workspace/repair-requests/{request_id}/stages/{n}/change": lambda q: STAGED_REPAIR,
+    "/v1/workspace/joint-requests": lambda q: STAGED_JOINT,  # a joint's sentence worked as stages (ADR-0191 amendment 11)
+    "/v1/workspace/joint-requests/{request_id}": lambda q: STAGED_JOINT,
+    "/v1/workspace/joint-requests/{request_id}/advance": lambda q: STAGED_JOINT,
+    "/v1/workspace/joint-requests/{request_id}/stages/{n}/change": lambda q: STAGED_JOINT,
     "/v1/workspace/repair-plans": lambda q: q["route"] == "repair-plan",
     "/v1/workspace/repair-plans/{plan_id}": lambda q: q["route"] == "repair-plan",
     "/v1/workspace/repair-plans/{plan_id}/approve": lambda q: q["route"] == "repair-plan",

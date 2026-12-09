@@ -36,7 +36,7 @@ MAX_QUOTES = 8  # the quotes one stage carries
 STATES = ("staged", "working", "waiting", "question", "refused", "unavailable", "capped", "done", "stopped")
 ENDED = ("question", "refused", "unavailable", "capped", "done", "stopped")  # a request's states once nothing more will happen to it
 STAGE_STATES = ("planned", "waiting", "done", "skipped", "failed")
-KINDS = ("coupon", "plate", "wing", "repair")  # what a request is taken on today: the kept projects, and a repair, whose description comes with each call (a part and a joint are the page's)
+KINDS = ("coupon", "plate", "wing", "repair", "part", "joint")  # what a request is taken on today: the kept projects, and a repair, a part and a joint, whose description comes with each call
 PLANNER_OF = {"coupon": "coupon-plate", "plate": "coupon-plate", "wing": "wing", "repair": "repair", "part": "part", "joint": "joint"}
 # The read tools a stage of a read-only agent may run, by kind of project and then by agent: ids of the one tool list (ADR-0183),
 # each of the kind `reads`. A tool is here once the API can run it on the kept project with no input from a model (`main.STAGE_READERS`).

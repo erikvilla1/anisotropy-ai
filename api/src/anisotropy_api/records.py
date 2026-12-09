@@ -279,7 +279,7 @@ class AgentPlanRow(Base):
 
 
 REQUEST_STATES = ("staged", "working", "waiting", "question", "refused", "unavailable", "capped", "done", "stopped")  # `orchestrator.STATES`
-REQUEST_KINDS = ("coupon", "plate", "wing", "repair")  # `orchestrator.KINDS`: the kept projects, and a repair, which comes with each call
+REQUEST_KINDS = ("coupon", "plate", "wing", "repair", "part", "joint")  # `orchestrator.KINDS`: the kept projects, and a repair, a part and a joint, which come with each call
 
 
 class AgentRequestRow(Base):

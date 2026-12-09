@@ -72,7 +72,7 @@ def spans_of(request: Any, plans: list[Any], runs: list[Any], calls: list[Any]) 
         spans[run.id] = Span(run.id, run.parent_id, f"run {run.endpoint}", run.created_at, run.created_at,
                              _clean({KIND: "TOOL", "run.endpoint": run.endpoint, "run.status": run.status, "run.engine_version": run.engine_version,
                                      "run.git_commit": run.git_commit}),
-                             failed=run.status != "ok")
+                             failed=run.status == "rejected")  # a run is solved or rejected (records.Run); a solved run is not a failure
     for call in calls:
         began = call.called_at - dt.timedelta(seconds=float(call.seconds or 0.0))
         spans[call.id] = Span(call.id, call.parent_id or call.run_id, f"model {call.feature}", began, call.called_at,
