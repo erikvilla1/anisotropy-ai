@@ -14,13 +14,32 @@ material. The setup (`anisotropy.part-setup.v1`) is what the engineer, our consu
   `freedoms` it lists alone, of x, y, z (translations) and rx, ry, rz (turns about the part's axes), as an Abaqus boundary condition on
   chosen degrees of freedom or an Ansys displacement on chosen components (a roller, a simply supported edge, an edge free to slide
   one way), or `symmetry` across the plane whose `normal` is x, y or z (that translation and the turns about the other two axes held,
-  as XSYMM, YSYMM, ZSYMM do; ADR-0193);
-- `loads`: an `edge force`, a total force spread evenly per unit length over edges, a `point force` at a point of one wall, or a
-  `pressure` on walls, pushing from the side `pushes_on` names toward the other;
+  as XSYMM, YSYMM, ZSYMM do; ADR-0193); any of them may give `moves_mm` [x, y, z], the held translations set to those values instead
+  of zero, as a displacement boundary condition does (ADR-0193 amendment 2; a translation it does not hold must stay 0);
+- `loads`: an `edge force`, a total force spread evenly per unit length over edges, a `point force` at a point of one wall, a
+  `pressure` on walls, pushing from the side `pushes_on` names toward the other, or an `acceleration` of walls' own mass,
+  `acceleration_m_s2` [x, y, z], gravity [0, 0, -9.81] where z is up (ADR-0193 amendment 1: each wall's mass per area times it, so every
+  ply's density must be known);
 - `probes`, optional: points of walls, each with its id (P1, P2, ...), where the solve reads the displacement (ADR-0168 amendment 1);
 - `paths`, optional: straight lines on a wall, each with its id (A1, A2, ...), its `wall`, `from_mm` and `to_mm`, an optional `name`
   and `points` (from 2 to 201, 21 without it), where the solve reads the displacement, each point's lowest strength ratio and the
   force and moment per width at that many points evenly along it, as an Abaqus path or an Ansys path does (ADR-0198 amendment 1);
+- `connections`, optional: walls bonded face to face (ADR-0204), each with its id (J1, J2, ...), `is` "bonded", an optional `name` and
+  its two `walls`, the wall bonded to first, then the wall bonded on it (a doubler on a skin, a flange on a web): each drawn at its
+  mid-surface, flat and parallel, their planes half their layups' thicknesses apart, as an Abaqus tie or an Ansys bonded contact
+  joins two shells' faces. The wall bonded on moves with the one under it wherever it lies over it, so it is held through it: a
+  wall bonded on is bonded on once, bonds nothing on itself and holds no support. With an `adhesive` {"thickness_mm",
+  "shear_modulus_mpa", "poisson_ratio", "name"?, "shear_strength_mpa"?, "peel_strength_mpa"?} the walls are bonded through that
+  layer (ADR-0204 amendment 1): their planes lie half their thicknesses and the layer's apart, and the solve answers the layer's
+  largest shear and peel stress, and its margins where its strengths are stated, as an Abaqus cohesive layer or an Ansys bonded
+  contact with its stiffness stated does;
+- `analysis`, optional: "static" (the answer to the loads, without it); "frequencies", the part's natural frequencies and mode
+  shapes with its supports held and no load on it, the lowest `modes` of them (1 to 20, 6 without it), from every wall's mass
+  (ADR-0202); or "buckling", the answer to the loads and the lowest `modes` (1 to 20, 4 without it) factors that the loads times
+  each would buckle the part at, with their shapes (ADR-0202 amendment 1); or "progressive", the answer to the loads and then
+  the loads raised until the part can carry no more, its plies failing one after another by Hashin's modes and each failed ply
+  discounted where it failed: the first ply failure, the ultimate load and the failures between (ADR-0205; shells only, every
+  ply's strengths stated, no support moved);
 - `pieces`, optional: named pieces of an edge or a hole (ADR-0187), each with its id (C1, C2, ...), its `wall`, the `edge` or the
   `hole` it is cut from, an optional `name`, and `within_mm`, the box [[x0, y0, z0], [x1, y1, z1]] in the part's axes whose part of the
   edge or hole it is; with no box it is the whole edge or hole. A support or an edge force holds or loads a piece as {"piece": "C1"} in
@@ -91,10 +110,18 @@ CHECK_SCHEMA = "anisotropy.part-setup-check.v1"
 MAP_SCHEMA = "anisotropy.part-map.v1"  # the map this reads (`part_map.SCHEMA`); a later map is refused until this reads it
 # The engine's own default (`failure.first_ply_failure`) and the example wing's choice (engine/examples/example-wing.toml).
 DEFAULT_CRITERION = "max_stress"
+TSAI_WU_NEEDS = ("Tsai-Wu needs the interaction term f12*, measured or assumed: state it as the setup's f12_star, a number strictly "
+                 "between -1 and 1 (-0.5 is the value most often assumed when none is measured), or choose max-stress or tsai-hill")
 CRITERION_WORDS = {"max_stress": "maximum stress", "max_strain": "maximum strain", "tsai_hill": "Tsai-Hill", "tsai_wu": "Tsai-Wu"}
 HOLDS = ("clamped", "pinned", "held", "symmetry")
 FREEDOMS = ("x", "y", "z", "rx", "ry", "rz")  # a node's six freedoms in the part's axes, as a support names them (ADR-0193)
 AXES = ("x", "y", "z")
+ELEMENTS = ("shell", "solid")  # how a setup has its walls solved (ADR-0201): shells, or each ply a layer of solid bricks
+ANALYSES = ("static", "frequencies", "buckling", "progressive")  # what a solve finds (ADR-0202): the answer to the loads, the part's
+# natural frequencies, the answer to the loads and the factors on them that buckle the part (amendment 1), or the loads raised until
+# the plies have failed one after another and the part carries no more (ADR-0205)
+MOST_MODES = 20  # the most modes a setup asks for (`facet_modes.MOST_MODES`)
+DEFAULT_MODES = {"frequencies": 6, "buckling": 4}
 
 
 def held_freedoms(support: dict) -> tuple[int, ...]:
@@ -112,8 +139,9 @@ def held_freedoms(support: dict) -> tuple[int, ...]:
         k = AXES.index(support["normal"])
         return tuple(sorted({k, *(3 + j for j in range(3) if j != k)}))
     return ()
-EDGE_FORCE, POINT_FORCE, PRESSURE = "edge force", "point force", "pressure"
-LOAD_KINDS = (EDGE_FORCE, POINT_FORCE, PRESSURE)
+EDGE_FORCE, POINT_FORCE, PRESSURE, ACCELERATION = "edge force", "point force", "pressure", "acceleration"
+EDGE_MOMENT = "edge moment"
+LOAD_KINDS = (EDGE_FORCE, POINT_FORCE, PRESSURE, ACCELERATION, EDGE_MOMENT)
 SIDES = ("side_a", "side_b")
 # A ply's angle, from -90 to 90 degrees: a fibre at 135 degrees is the fibre at -45, and is asked for so.
 ANGLE_DEGREES = 90.0
@@ -126,6 +154,8 @@ SIZE_TOLERANCE_MM = 1e-6
 STANDING_DEGREES = 10.0
 POINT_ROUNDING_MM = 1e-3  # a point typed to a micrometre, as a drawing gives one, may lie this far off a wall's plane and be on it
 UNIT_LENGTH = 1e-3  # the setup's unit vectors may be off by this much from 1, the map's being rounded to 9 decimals
+LARGEST_ACCELERATION_M_S2 = 1e5  # ten thousand g: past any part's service load, so past it an acceleration is a typing error
+LARGEST_MOMENT_N_MM = 1e12  # a thousand meganewton metres: past it a moment is a typing error
 LARGEST_FORCE_N = 1e9  # about the weight of a hundred thousand tonnes: past it a force is a typing error
 LARGEST_PRESSURE_KPA = 1e7  # 10 GPa, past the strength of any ply
 MOST_REGIONS = 500
@@ -135,6 +165,11 @@ MOST_SUPPORTS = 200
 MOST_LOADS = 200
 MOST_PROBES = 200
 MOST_PATHS = 20  # paths a setup may state (ADR-0198 amendment 1)
+MOST_CONNECTIONS = 50  # walls bonded on (ADR-0204)
+ADHESIVE_LIMITS = {"thickness_mm": (0.01, 5.0), "shear_modulus_mpa": (1.0, 20000.0), "poisson_ratio": (0.0, 0.49),
+                   "shear_strength_mpa": (0.1, 1000.0), "peel_strength_mpa": (0.1, 1000.0)}  # an adhesive layer's (ADR-0204 am. 1)
+BONDED_GAP_SHARE = 0.05  # bonded walls' planes lie half their thicknesses apart within this share of it, as drawn (ADR-0204)
+PARALLEL_DEGREES = 1.0  # bonded walls' normals agree within this
 PATH_POINTS = 21  # the points read along a path that states none
 PATH_POINTS_RANGE = (2, 201)  # the fewest and the most points a path may state
 MOST_PIECES = 200
@@ -166,6 +201,7 @@ _SUPPORT_ID = re.compile(r"S[1-9][0-9]{0,5}")
 _LOAD_ID = re.compile(r"L[1-9][0-9]{0,5}")
 _PROBE_ID = re.compile(r"P[1-9][0-9]{0,5}")
 _PATH_ID = re.compile(r"A[1-9][0-9]{0,5}")
+_CONNECTION_ID = re.compile(r"J[1-9][0-9]{0,5}")
 _PIECE_ID = re.compile(r"C[1-9][0-9]{0,5}")
 _HOLE_ID = re.compile(r"H[1-9][0-9]{0,5}")
 _REFINE_ID = re.compile(r"F[1-9][0-9]{0,5}")
@@ -226,6 +262,7 @@ class _Support:
     holds: str
     on: list[tuple[str, str]]
     freedoms: tuple[int, ...] = ()
+    moves_mm: tuple[float, float, float] | None = None  # held translations set to these values, not zero (ADR-0193 am. 2)
 
 
 @dataclass
@@ -238,6 +275,8 @@ class _Load:
     pressure_kPa: float | None
     pushes_on: str | None
     at_mm: tuple[float, float, float] | None = None  # a point force's point
+    acceleration_m_s2: tuple[float, float, float] | None = None  # an acceleration's, of its walls' own mass
+    moment_N_mm: tuple[float, float, float] | None = None  # an edge moment's total, about the part's axes (ADR-0193 am. 3)
 
 
 @dataclass
@@ -282,6 +321,38 @@ class _Path:
     points: int
 
 
+@dataclass(frozen=True)
+class Adhesive:
+    """The layer two bonded walls are bonded through (ADR-0204 amendment 1): its thickness, shear modulus and Poisson's ratio, and
+    the strengths it is checked against where stated."""
+
+    thickness_mm: float
+    shear_modulus_mpa: float
+    poisson_ratio: float
+    name: str | None = None
+    shear_strength_mpa: float | None = None
+    peel_strength_mpa: float | None = None
+
+    def stiffness_pa_m(self) -> tuple[float, float]:
+        """The layer's stiffness per area, Pa/m: in shear G / t, and in peel its modulus kept from spreading sideways by the walls,
+        (lam + 2 G) / t with lam = 2 G nu / (1 - 2 nu), as `repair_bond` takes a bondline's."""
+        g, nu, t = self.shear_modulus_mpa * 1e6, self.poisson_ratio, self.thickness_mm * 1e-3
+        return g / t, (2 * g * nu / (1 - 2 * nu) + 2 * g) / t
+
+
+@dataclass
+class _Connection:
+    """Two walls bonded face to face (ADR-0204): `base`, the wall bonded to, and `on`, the wall bonded on it; through `adhesive`
+    where one is stated (amendment 1), rigidly otherwise."""
+
+    id: str
+    name: str | None
+    kind: str  # "bonded"
+    base: str
+    on: str
+    adhesive: Adhesive | None = None
+
+
 @dataclass
 class _Material:
     """A ply material of the setup's own, as stated: moduli and strengths in MPa, density in kg/m^3."""
@@ -308,6 +379,11 @@ class _Setup:
     pieces: list[_Piece]
     refine: list[_Refine]
     paths: list[_Path] = field(default_factory=list)
+    elements: str = "shell"  # how the walls are solved: "shell", or "solid", each ply a layer of bricks (ADR-0201)
+    analysis: str = "static"  # what the solve finds: "static", the answer to the loads, "frequencies" or "buckling" (ADR-0202)
+    modes: int = 6  # the natural modes a frequencies analysis finds, or the buckling modes a buckling analysis, the lowest first
+    f12_star: float | None = None  # Tsai-Wu's interaction term f12 / sqrt(f11 f22), stated with that criterion (ADR-0198 am. 3)
+    connections: list[_Connection] = field(default_factory=list)  # walls bonded face to face (ADR-0204)
 
 
 @dataclass
@@ -385,7 +461,7 @@ def check_part_setup(part_map: dict, setup: dict) -> dict:
       `supports`, `loads`, `criterion` or `walls` for the setup as a whole; `says` is a plain sentence;
     - `notes`: what the solve leaves out without being stopped by it (a block, faces no wall explains), in the same form;
     - `criterion`: the engine's name of the failure criterion (`max_stress`, `max_strain`, `tsai_hill`, `tsai_wu`), and
-      `criterion_stated`: whether the setup stated it, or it is the engine's default;
+      `criterion_stated`: whether the setup stated it, or it is the engine's default; `f12_star` with Tsai-Wu, its interaction term;
     - `regions`: each region's `id`, `name`, the `walls` it gives its layup, its count of `plies`, `thickness_mm`, `symmetric`,
       `balanced`, the in-plane engineering constants `Ex_MPa`, `Ey_MPa`, `Gxy_MPa`, `nu_xy`, `nu_yx` (x along its 0 degree direction,
       y 90 degrees from it about the normal out of side A), `areal_mass_kg_per_m2` with `areal_mass_missing` (why it is null), and
@@ -425,13 +501,25 @@ def check_part_setup(part_map: dict, setup: dict) -> dict:
     pieces = _pieces(stated.pieces, walls, problem)
     _supports(stated.supports, walls, pieces, problem)
     thickness_of = {wall: layups[region].answer["thickness_mm"] for wall, region in region_of.items() if layups.get(region) is not None}
-    _loads(stated.loads, walls, pieces, thickness_of, problem)
+    mass_of = {wall: (layups[region].areal_mass_kg_m2, layups[region].answer["areal_mass_missing"])
+               for wall, region in region_of.items() if layups.get(region) is not None}
+    if stated.analysis == "frequencies":
+        _frequencies(stated, region_of, mass_of, problem)
+    else:
+        _loads(stated.loads, walls, pieces, thickness_of, problem, mass_of, stated.supports)
+    _connections(stated, walls, thickness_of, problem)
+    if stated.analysis == "buckling" and stated.elements == "solid":
+        problem("elements", "Buckling is found with the walls as shells only for now: solve the part as shells")
+    if stated.analysis == "progressive":
+        _progressive(stated, layups, problem)
     _probes(stated.probes, walls, thickness_of, problem)
     for path in stated.paths:  # both ends on its wall; points between that fall in a hole are read as off the wall (ADR-0198 am. 1)
         _on_wall(path.id, f"{path.id}'s start", path.wall, path.from_mm, walls, thickness_of, problem)
         _on_wall(path.id, f"{path.id}'s end", path.wall, path.to_mm, walls, thickness_of, problem)
     _refinements(stated.refine, walls, pieces, problem)
-    _criterion(criterion, stated.regions, layups, problem, notes)
+    _criterion(criterion, stated.regions, layups, problem, notes, stated.f12_star)
+    if stated.elements == "solid":
+        _solid(part_map, stated, problem)
     for body in bodies:
         if body.kind == "block":
             notes.append({"where": body.id, "says": f"{_named(body)} is a block, with no wall to give a layup to: no region covers it, and "
@@ -460,6 +548,11 @@ def check_part_setup(part_map: dict, setup: dict) -> dict:
         "notes": notes,
         "criterion": criterion,
         "criterion_stated": stated.criterion is not None,
+        **({"f12_star": stated.f12_star} if stated.f12_star is not None else {}),
+        "elements": stated.elements,
+        "analysis": stated.analysis,
+        **({"modes": stated.modes} if stated.analysis != "static" else {}),
+        **({"connections": _connections_answer(stated, walls, thickness_of)} if stated.connections else {}),
         "regions": answered_regions,
         "walls": answered_walls,
         "mass_g": sum(masses) if masses and missing is None else None,
@@ -657,9 +750,11 @@ def _supports(supports: list[_Support], walls: dict[str, _Wall], pieces: dict[st
                 held_by[pair] = support.id
 
 
-def _loads(loads: list[_Load], walls: dict[str, _Wall], pieces: dict[str, _Piece], thickness_of: dict[str, float], problem) -> None:
+def _loads(loads: list[_Load], walls: dict[str, _Wall], pieces: dict[str, _Piece], thickness_of: dict[str, float], problem,
+           mass_of: dict[str, tuple[float | None, str | None]] | None = None, supports: list[_Support] | None = None) -> None:
     if not loads:
-        problem("loads", "The setup loads the part nowhere: state at least one load")
+        if not any(support.moves_mm for support in supports or []):
+            problem("loads", "The setup loads the part nowhere: state at least one load, or a support that moves its edges")
     for load in loads:
         if load.kind in (EDGE_FORCE, POINT_FORCE):
             force = load.force_N
@@ -668,15 +763,41 @@ def _loads(loads: list[_Load], walls: dict[str, _Wall], pieces: dict[str, _Piece
                 problem(load.id, f"{load.id}'s force is zero: state it in newtons along x, y and z")
             elif max(abs(v) for v in force) > LARGEST_FORCE_N:
                 problem(load.id, f"{load.id}'s force is past {LARGEST_FORCE_N:g} N along an axis, the most a part is loaded with here")
+        if load.kind == EDGE_MOMENT:
+            moment = load.moment_N_mm
+            assert moment is not None
+            if math.hypot(*moment) == 0:
+                problem(load.id, f"{load.id}'s moment is zero: state it in N mm about x, y and z")
+            elif max(abs(v) for v in moment) > LARGEST_MOMENT_N_MM:
+                problem(load.id, f"{load.id}'s moment is past {LARGEST_MOMENT_N_MM:g} N mm about an axis, the most a part is loaded with here")
         if load.kind == POINT_FORCE:
             assert load.at_mm is not None
             _on_wall(load.id, f"{load.id}'s point", load.walls[0], load.at_mm, walls, thickness_of, problem)
-        elif load.kind == EDGE_FORCE:
+        elif load.kind in (EDGE_FORCE, EDGE_MOMENT):
             if not load.edges:
                 problem(load.id, f"{load.id} acts on no edge: list the edges it is spread over")
             found = _edges(load.id, load.edges, walls, pieces, problem)
             if found and not any(edge in pieces for _, edge in found) and sum(walls[wall].edges[edge] for wall, edge in found) <= 0:
                 problem(load.id, f"{load.id}'s edges have no length to spread its force over")
+        elif load.kind == ACCELERATION:
+            a = load.acceleration_m_s2
+            assert a is not None
+            if math.hypot(*a) == 0:
+                problem(load.id, f"{load.id}'s acceleration is zero: state it in m/s^2 along x, y and z, gravity as [0, 0, -9.81] where z is up")
+            elif max(abs(v) for v in a) > LARGEST_ACCELERATION_M_S2:
+                problem(load.id, f"{load.id}'s acceleration is past {LARGEST_ACCELERATION_M_S2:g} m/s^2 along an axis, the most a part is "
+                                 "loaded with here")
+            if not load.walls:
+                problem(load.id, f"{load.id} acts on no wall: list the walls whose mass it accelerates")
+            seen_walls: set[str] = set()
+            for wall_id in load.walls:
+                if wall_id in seen_walls:
+                    problem(load.id, f"{load.id} lists {wall_id} twice")
+                elif wall_id not in walls:
+                    problem(load.id, f"{load.id} acts on {wall_id}, which is not a wall of the part map")
+                elif mass_of is not None and wall_id in mass_of and mass_of[wall_id][0] is None:
+                    problem(load.id, f"{load.id} needs {wall_id}'s mass, and {mass_of[wall_id][1]}: state the density of its plies")
+                seen_walls.add(wall_id)
         else:
             pressure = load.pressure_kPa
             assert pressure is not None
@@ -776,17 +897,153 @@ def _edges(owner: str, pairs: list[tuple[str, str]], walls: dict[str, _Wall], pi
     return found
 
 
+# ------------------------------------------------------------------------------------------------------------------- solid walls
+
+def _solid(part_map: dict, stated: _Setup, problem) -> None:
+    """What walls solved as solid layers do not take yet (ADR-0201): a wall that is not flat, or one that joins another, and a moment on
+    edges. A hold of turns alone is the supports' own problem."""
+    for entry in part_map.get("walls") or []:
+        ident = entry.get("id")
+        if (entry.get("shape") or {}).get("is") != "flat":
+            problem(ident, f"{ident} is not flat, and walls are solved as solid layers when flat only for now: solve the part as shells")
+        elif entry.get("joins"):
+            problem(ident, f"{ident} joins another wall, and solid walls that join need connections a solve does not make yet: solve the "
+                           "part as shells")
+    for load in stated.loads:
+        if load.kind == "edge moment":
+            problem(load.id, f"{load.id} is a moment on edges, which a wall solved as solid layers does not take yet: put it on as a "
+                             "pair of edge forces, or solve the part as shells")
+    for support in stated.supports:
+        if support.holds == "held" and support.freedoms and all(f >= 3 for f in support.freedoms):
+            problem(support.id, f"{support.id} holds turns alone, and a solid's nodes do not turn: hold its translations too, or solve "
+                                "the part as shells")
+
+
+# ------------------------------------------------------------------------------------------------------------------- connections
+
+def bonded_gap(base: _Wall, on: _Wall) -> float | None:
+    """How far apart two flat walls' planes lie, in mm, measured along the first's normal; None where the map gives either no plane."""
+    if base.normal is None or base.centre_mm is None or on.centre_mm is None:
+        return None
+    return abs(sum((b - a) * n for a, b, n in zip(base.centre_mm, on.centre_mm, base.normal, strict=True)))
+
+
+def bonded_gap_of(connection: _Connection, thickness_of: dict[str, float]) -> float | None:
+    """How far apart a bonded pair's planes should lie, mm: half of each wall's layup thickness, and the adhesive layer's thickness
+    where there is one; None where a layup's thickness is not known."""
+    if connection.base not in thickness_of or connection.on not in thickness_of:
+        return None
+    layer = 0.0 if connection.adhesive is None else connection.adhesive.thickness_mm
+    return (thickness_of[connection.base] + thickness_of[connection.on]) / 2 + layer
+
+
+def adhesive_answer(adhesive: Adhesive) -> dict:
+    return {"name": adhesive.name, "thickness_mm": adhesive.thickness_mm, "shear_modulus_mpa": adhesive.shear_modulus_mpa,
+            "poisson_ratio": adhesive.poisson_ratio, "shear_strength_mpa": adhesive.shear_strength_mpa,
+            "peel_strength_mpa": adhesive.peel_strength_mpa}
+
+
+def _connections_answer(stated: _Setup, walls: dict[str, _Wall], thickness_of: dict[str, float]) -> list[dict]:
+    """Each bonded pair as the check read it: its `id`, `name`, `is`, `walls` (bonded to, bonded on), `gap_mm`, how far apart their
+    planes lie as drawn, and `bonded_gap_mm`, half their layups' thicknesses, where both are known (null otherwise)."""
+    answer = []
+    for c in stated.connections:
+        known = c.base in walls and c.on in walls and walls[c.base].drawn_as != "solid" and walls[c.on].drawn_as != "solid"
+        gap = bonded_gap(walls[c.base], walls[c.on]) if known else None
+        should = bonded_gap_of(c, thickness_of)
+        layer = {} if c.adhesive is None else {"adhesive": adhesive_answer(c.adhesive)}
+        answer.append({"id": c.id, "name": c.name, "is": c.kind, "walls": [c.base, c.on], "gap_mm": gap, "bonded_gap_mm": should, **layer})
+    return answer
+
+
+def _connections(stated: _Setup, walls: dict[str, _Wall], thickness_of: dict[str, float], problem) -> None:
+    """Each bonded pair as the solve ties it (ADR-0204): two walls of the map, drawn as surfaces, flat and parallel, their planes half
+    their layups' thicknesses apart and the adhesive layer's where there is one (`BONDED_GAP_SHARE`); the wall bonded on bonded on once, bonding nothing on itself and held by no
+    support, since its nodes move with the wall under it; and the walls solved as shells."""
+    if not stated.connections:
+        return
+    if stated.elements == "solid":
+        problem("connections", "Bonded walls are solved as shells only for now: solve the part as shells")
+    bonded_on: dict[str, str] = {}
+    for connection in stated.connections:
+        ident, pair = connection.id, (connection.base, connection.on)
+        if connection.base == connection.on:
+            problem(ident, f"{ident} bonds {connection.base} on itself: name the wall bonded to, then the wall bonded on it")
+            continue
+        missing = [w for w in pair if w not in walls]
+        for wall_id in missing:
+            problem(ident, f"{ident} names {wall_id}, which is not a wall of the part map")
+        if missing:
+            continue
+        base, on = walls[connection.base], walls[connection.on]
+        if connection.on in bonded_on:
+            problem(ident, f"{on.id} is bonded on in both {bonded_on[on.id]} and {ident}: a wall is bonded on one wall")
+        bonded_on.setdefault(on.id, ident)
+        if any(walls[w].drawn_as == "solid" for w in pair):
+            problem(ident, f"{ident} bonds walls drawn as solids: bonded walls are drawn at their mid-surfaces")
+            continue
+        if base.normal is None or on.normal is None:
+            curved = base if base.normal is None else on
+            problem(ident, f"{_named(curved)} is not flat, and walls are bonded when flat only for now")
+            continue
+        apart = math.degrees(math.acos(min(1.0, abs(sum(a * b for a, b in zip(base.normal, on.normal, strict=True))))))
+        if apart > PARALLEL_DEGREES:
+            problem(ident, f"{on.id} lies at {apart:.3g} degrees to {base.id}, and walls bonded face to face are parallel")
+            continue
+        gap, should = bonded_gap(base, on), bonded_gap_of(connection, thickness_of)
+        if gap is None or should is None:
+            continue
+        if abs(gap - should) > BONDED_GAP_SHARE * should + POINT_ROUNDING_MM:
+            layer = "" if connection.adhesive is None else f" and the adhesive's {connection.adhesive.thickness_mm:.4g} mm"
+            problem(ident, f"{on.id}'s mid-surface lies {gap:.4g} mm from {base.id}'s, and walls bonded face to face lie half their "
+                           f"layups' thicknesses apart{' and the adhesive layer between' if layer else ''}, {should:.4g} mm "
+                           f"({thickness_of[connection.base]:.4g} and {thickness_of[connection.on]:.4g} mm thick{layer}): draw each "
+                           "wall at its mid-surface, or change the layups")
+    for connection in stated.connections:
+        if connection.base in bonded_on:
+            problem(connection.id, f"{connection.base} is itself bonded on in {bonded_on[connection.base]}: a wall bonded on bonds nothing "
+                                   "on itself for now; bond both on the wall under them")
+    for support in stated.supports:
+        held_on = sorted({wall for wall, _ in support.on if wall in bonded_on})
+        if held_on:
+            problem(support.id, f"{support.id} holds {held_on[0]}, which is bonded on in {bonded_on[held_on[0]]} and moves with the wall "
+                                "under it: hold the wall it is bonded to instead")
+
+
+# ------------------------------------------------------------------------------------------------------------ natural frequencies
+
+def _frequencies(stated: _Setup, region_of: dict[str, str], mass_of: dict[str, tuple[float | None, str | None]], problem) -> None:
+    """What a frequencies analysis needs and does not take yet (ADR-0202): every wall's mass, the walls as shells, no load, no
+    support that moves, no probe and no path. Its supports hold the part as they would under loads."""
+    for wall, (mass, missing) in mass_of.items():
+        if mass is None:
+            problem(wall, f"{wall}'s mass is not known, and a part's natural frequencies come from its mass: {missing}")
+    if stated.elements == "solid":
+        problem("elements", "Natural frequencies are found with the walls as shells only for now: solve the part as shells")
+    for load in stated.loads:
+        problem(load.id, f"{load.id} is a load, and a part's natural frequencies are found with no load on it (a load that stiffens "
+                         "the part is not taken yet): take the loads out of a frequencies setup")
+    for support in stated.supports:
+        if support.moves_mm:
+            problem(support.id, f"{support.id} moves its edges, and a part's natural frequencies are found with its supports held still: "
+                                "take moves_mm out of a frequencies setup")
+    if stated.probes or stated.paths:
+        problem("probes" if stated.probes else "paths", "A frequencies analysis reads no probes or paths yet: each mode states where it "
+                                                         "moves most; take them out of a frequencies setup")
+
+
 # ---------------------------------------------------------------------------------------------------------------- the criterion
 
-def _criterion(criterion: str, regions: list[_Region], layups: dict[str, _Layup | None], problem, notes: list[dict]) -> None:
+def _criterion(criterion: str, regions: list[_Region], layups: dict[str, _Layup | None], problem, notes: list[dict],
+               f12_star: float | None = None) -> None:
     """The criterion must be one the engine can work for these plies (`failure.check_criterion`): Tsai-Wu needs an interaction term
-    f12* and maximum strain each ply's strain limits, which a setup has no place for yet. The others need each ply's strengths: a region
+    f12*, the setup's `f12_star` (ADR-0198 amendment 3), and maximum strain each ply's strain limits, which a setup has no place for
+    yet. The others need each ply's strengths: a region
     whose plies' material states none is solved all the same, its walls given displacements and no strength ratio, and a note says so
     (ADR-0168 amendment 2)."""
     word = CRITERION_WORDS[criterion]
-    if criterion == "tsai_wu":
-        problem("criterion", "Tsai-Wu needs the interaction term f12*, measured or assumed, and a setup has no place to state it yet: "
-                             "choose max-stress or tsai-hill")
+    if criterion == "tsai_wu" and f12_star is None:
+        problem("criterion", TSAI_WU_NEEDS)
         return
     refused_by_strain = False
     for region in regions:
@@ -794,7 +1051,7 @@ def _criterion(criterion: str, regions: list[_Region], layups: dict[str, _Layup 
         if layup is None:
             continue
         try:
-            check_criterion(layup.plies, criterion, None)
+            check_criterion(layup.plies, criterion, f12_star)
         except ValueError:
             if criterion == "max_strain":
                 refused_by_strain = True
@@ -806,6 +1063,27 @@ def _criterion(criterion: str, regions: list[_Region], layups: dict[str, _Layup 
     if refused_by_strain:
         problem("criterion", "Maximum strain needs each ply's strain limits, which the library does not state, and a setup has no place "
                              "yet to take them from the strengths: choose max-stress or tsai-hill")
+
+
+def _progressive(stated: _Setup, layups: dict[str, _Layup | None], problem) -> None:
+    """What a progressive failure analysis needs (ADR-0205): the walls as shells, every ply's strengths (a ply fails by them), a
+    load to raise, and no support moved (a move is not a load the factor raises)."""
+    if stated.elements == "solid":
+        problem("elements", "Plies are followed to failure with the walls as shells only for now: solve the part as shells")
+    for region in stated.regions:
+        layup = layups.get(region.id)
+        if layup is None:
+            continue
+        lacking = sorted({_material_words(m) for m in layup.materials if m.lamina.strengths is None})
+        if lacking:
+            problem(region.id, f"{_and(lacking)} {'states' if len(lacking) == 1 else 'state'} no strengths, and a progressive failure "
+                               "analysis fails each ply by its strengths: state them (strengths_MPa) or choose a material that has them")
+    if not stated.loads:
+        problem("loads", "A progressive failure analysis raises the loads until the part fails: state at least one load")
+    for support in stated.supports:
+        if support.moves_mm:
+            problem(support.id, f"{support.id} moves its edges, and a progressive failure analysis raises only the loads: take moves_mm "
+                                "out, or put the move as a load")
 
 
 # ------------------------------------------------------------------------------------------------------------------------- mass
@@ -1027,7 +1305,8 @@ def _drawn_thickness(entry: dict, drawn_as: str, what: str) -> tuple[float | Non
 
 def _read_setup(setup) -> _Setup:
     """The setup, refused unless it is one (see the module)."""
-    top = _object(setup, "The setup", ("schema", "regions", "supports", "loads"), ("criterion", "probes", "materials", "pieces", "refine", "paths"))
+    top = _object(setup, "The setup", ("schema", "regions", "supports", "loads"), ("criterion", "probes", "materials", "pieces", "refine", "paths",
+                                                                                 "elements", "analysis", "modes", "f12_star", "connections"))
     if top["schema"] != SCHEMA:
         raise PartSetupRefused(f"This is not a part setup this check reads: its schema is not {SCHEMA}")
     regions = [_read_region(entry, n) for n, entry in enumerate(_list(top["regions"], "The setup's regions", MOST_REGIONS), start=1)]
@@ -1039,8 +1318,10 @@ def _read_setup(setup) -> _Setup:
     pieces = [read_piece(entry, n) for n, entry in enumerate(_list(top.get("pieces", []), "The setup's pieces", MOST_PIECES), start=1)]
     refine = [read_refine(entry, n) for n, entry in enumerate(_list(top.get("refine", []), "The setup's refine", MOST_REFINED), start=1)]
     paths = [read_path(entry, n) for n, entry in enumerate(_list(top.get("paths", []), "The setup's paths", MOST_PATHS), start=1)]
+    connections = [read_connection(entry, n) for n, entry in
+                   enumerate(_list(top.get("connections", []), "The setup's connections", MOST_CONNECTIONS), start=1)]
     for kind, items in (("regions", regions), ("supports", supports), ("loads", loads), ("probes", probes), ("materials", materials),
-                        ("pieces", pieces), ("refine", refine), ("paths", paths)):
+                        ("pieces", pieces), ("refine", refine), ("paths", paths), ("connections", connections)):
         ids = [item.id for item in items]
         twice = sorted({ident for ident in ids if ids.count(ident) > 1})
         if twice:
@@ -1052,8 +1333,28 @@ def _read_setup(setup) -> _Setup:
         if not isinstance(word, str) or word not in known:
             raise PartSetupRefused(f"The setup's criterion is one of {', '.join(name.replace('_', '-') for name in CRITERIA)}")
         criterion = known[word]
+    elements = top.get("elements", ELEMENTS[0])
+    if elements not in ELEMENTS:
+        raise PartSetupRefused(f"The setup's elements is {' or '.join(_quoted(e) for e in ELEMENTS)}")
+    analysis = top.get("analysis", ANALYSES[0])
+    if analysis not in ANALYSES:
+        raise PartSetupRefused(f"The setup's analysis is {' or '.join(_quoted(a) for a in ANALYSES)}")
+    modes = top.get("modes", DEFAULT_MODES.get(analysis, 6))
+    if "modes" in top and analysis in ("static", "progressive"):
+        raise PartSetupRefused("The setup's modes are a frequencies or a buckling analysis's: state \"analysis\": \"frequencies\" or "
+                               "\"buckling\" with them")
+    if isinstance(modes, bool) or not isinstance(modes, int) or not 1 <= modes <= MOST_MODES:
+        raise PartSetupRefused(f"The setup's modes is a whole number from 1 to {MOST_MODES}")
+    f12_star = None
+    if "f12_star" in top:
+        f12_star = _number(top["f12_star"], "The setup's f12_star")
+        if not -1.0 < f12_star < 1.0:
+            raise PartSetupRefused("The setup's f12_star is a number strictly between -1 and 1: Tsai-Wu's interaction term f12 / "
+                                   "sqrt(f11 f22), -0.5 the value most often assumed when none is measured")
+        if criterion != "tsai_wu":
+            raise PartSetupRefused("The setup's f12_star is Tsai-Wu's interaction term: state \"criterion\": \"tsai-wu\" with it")
     return _Setup(regions=regions, supports=supports, loads=loads, criterion=criterion, probes=probes, materials=materials, pieces=pieces, refine=refine,
-                  paths=paths)
+                  paths=paths, elements=elements, analysis=analysis, modes=modes, f12_star=f12_star, connections=connections)
 
 
 def _read_region(entry, n: int) -> _Region:
@@ -1077,7 +1378,7 @@ def _read_support(entry, n: int) -> _Support:
     ident = _first_id(entry, f"The setup's support {n}", _SUPPORT_ID, "S1")
     holds = entry.get("holds") if isinstance(entry, dict) else None
     extra = {"held": ("freedoms",), "symmetry": ("normal",)}.get(holds, ()) if isinstance(holds, str) else ()
-    support = _object(entry, ident, ("id", "on", "holds", *extra))
+    support = _object(entry, ident, ("id", "on", "holds", *extra), ("moves_mm",))
     if support["holds"] not in HOLDS:
         raise PartSetupRefused(f"{ident} holds its edges clamped, pinned, held in chosen freedoms or as a symmetry plane")
     if holds == "held":
@@ -1087,13 +1388,23 @@ def _read_support(entry, n: int) -> _Support:
             raise PartSetupRefused(f"{ident}'s freedoms are a list of some of x, y, z, rx, ry and rz, each once")
     if holds == "symmetry" and support["normal"] not in AXES:
         raise PartSetupRefused(f"{ident}'s symmetry plane's normal is x, y or z")
-    return _Support(id=ident, holds=support["holds"], on=_pairs(support["on"], ident), freedoms=held_freedoms(support))
+    freedoms = held_freedoms(support)
+    moves = None
+    if "moves_mm" in support:
+        moves = _vector(support["moves_mm"], f"{ident}'s moves_mm")
+        free = [FREEDOMS[d] for d in range(3) if moves[d] != 0 and d not in freedoms]
+        if free:
+            raise PartSetupRefused(f"{ident} moves its edges along {' and '.join(free)}, which it does not hold: a support sets only the "
+                                   "translations it holds")
+        if not any(moves):
+            raise PartSetupRefused(f"{ident}'s moves_mm are all zero: leave them out to hold the edges where they are")
+    return _Support(id=ident, holds=support["holds"], on=_pairs(support["on"], ident), freedoms=freedoms, moves_mm=moves)
 
 
 def _read_load(entry, n: int) -> _Load:
     ident = _first_id(entry, f"The setup's load {n}", _LOAD_ID, "L1")
     if not isinstance(entry.get("is"), str) or entry["is"] not in LOAD_KINDS:
-        raise PartSetupRefused(f"{ident} is an {EDGE_FORCE}, a {POINT_FORCE} or a {PRESSURE}")
+        raise PartSetupRefused(f"{ident} is an {EDGE_FORCE}, a {POINT_FORCE}, a {PRESSURE}, an {ACCELERATION} or an {EDGE_MOMENT}")
     if entry["is"] == POINT_FORCE:
         load = _object(entry, ident, ("id", "is", "wall", "at_mm", "force_N"))
         return _Load(id=ident, kind=POINT_FORCE, edges=[], walls=[_id(load["wall"], _WALL_ID, f"{ident}'s wall", "W1")],
@@ -1103,6 +1414,15 @@ def _read_load(entry, n: int) -> _Load:
         load = _object(entry, ident, ("id", "is", "on", "force_N"))
         return _Load(id=ident, kind=EDGE_FORCE, edges=_pairs(load["on"], ident), walls=[], force_N=_vector(load["force_N"], f"{ident}'s force_N"),
                      pressure_kPa=None, pushes_on=None)
+    if entry["is"] == EDGE_MOMENT:
+        load = _object(entry, ident, ("id", "is", "on", "moment_N_mm"))
+        return _Load(id=ident, kind=EDGE_MOMENT, edges=_pairs(load["on"], ident), walls=[], force_N=None, pressure_kPa=None, pushes_on=None,
+                     moment_N_mm=_vector(load["moment_N_mm"], f"{ident}'s moment_N_mm"))
+    if entry["is"] == ACCELERATION:
+        load = _object(entry, ident, ("id", "is", "on", "acceleration_m_s2"))
+        walls = [_id(w, _WALL_ID, f"{ident}'s wall {k}", "W1") for k, w in enumerate(_list(load["on"], f"{ident}'s on", MOST_LISTED), start=1)]
+        return _Load(id=ident, kind=ACCELERATION, edges=[], walls=walls, force_N=None, pressure_kPa=None, pushes_on=None,
+                     acceleration_m_s2=_vector(load["acceleration_m_s2"], f"{ident}'s acceleration_m_s2"))
     load = _object(entry, ident, ("id", "is", "on", "pressure_kPa", "pushes_on"))
     if load["pushes_on"] not in SIDES:
         raise PartSetupRefused(f"{ident} pushes_on side_a or side_b")
@@ -1151,6 +1471,38 @@ def read_path(entry, n: int) -> _Path:
         raise PartSetupRefused(f"{ident}'s points is a whole number from {least} to {most}")
     return _Path(id=ident, name=_name(path.get("name"), f"{ident}'s name"), wall=_id(path["wall"], _WALL_ID, f"{ident}'s wall", "W1"),
                  from_mm=start, to_mm=end, points=points)
+
+
+def read_connection(entry, n: int) -> _Connection:
+    """Two walls bonded face to face (ADR-0204): {"id": "J1", "is": "bonded", "walls": ["W1", "W2"], "name"?, "adhesive"?}, the wall
+    bonded to first, then the wall bonded on it, through the adhesive layer where one is stated (amendment 1). Whether the map holds
+    them and they lie as bonded walls lie is the check's."""
+    ident = _first_id(entry, f"The setup's connection {n}", _CONNECTION_ID, "J1")
+    connection = _object(entry, ident, ("id", "is", "walls"), ("name", "adhesive"))
+    if connection["is"] != "bonded":
+        raise PartSetupRefused(f"{ident}'s is \"bonded\": two walls bonded face to face, the one connection a setup states for now")
+    walls = connection["walls"]
+    if not isinstance(walls, list) or len(walls) != 2:
+        raise PartSetupRefused(f"{ident}'s walls are two: the wall bonded to, then the wall bonded on it")
+    base, on = (_id(w, _WALL_ID, f"{ident}'s walls", "W1") for w in walls)
+    adhesive = None if connection.get("adhesive") is None else read_adhesive(connection["adhesive"], f"{ident}'s adhesive")
+    return _Connection(id=ident, name=_name(connection.get("name"), f"{ident}'s name"), kind="bonded", base=base, on=on,
+                       adhesive=adhesive)
+
+
+def read_adhesive(entry, what: str) -> Adhesive:
+    """An adhesive layer (ADR-0204 amendment 1): {"thickness_mm", "shear_modulus_mpa", "poisson_ratio", "name"?,
+    "shear_strength_mpa"?, "peel_strength_mpa"?}, each number within `ADHESIVE_LIMITS`."""
+    values = _object(entry, what, ("thickness_mm", "shear_modulus_mpa", "poisson_ratio"), ("name", "shear_strength_mpa", "peel_strength_mpa"))
+    read: dict = {}
+    for key, (least, most) in ADHESIVE_LIMITS.items():
+        if values.get(key) is None:
+            continue
+        number = _number(values[key], f"{what}'s {key}")
+        if not least <= number <= most:
+            raise PartSetupRefused(f"{what}'s {key} is {number:g}, and it is read from {least:g} to {most:g}")
+        read[key] = number
+    return Adhesive(name=_name(values.get("name"), f"{what}'s name"), **read)
 
 
 def read_piece(entry, n: int) -> _Piece:

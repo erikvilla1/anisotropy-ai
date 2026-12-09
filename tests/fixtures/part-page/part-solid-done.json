@@ -1,0 +1,776 @@
+{
+ "job_id": "5d1f2c3a-7777-4888-9999-000000000001",
+ "state": "done",
+ "started_at": "2026-11-26T09:00:00+00:00",
+ "finished_at": "2026-11-26T09:00:00+00:00",
+ "stage": null,
+ "stages_done": [
+  "check",
+  "mesh",
+  "solve",
+  "read"
+ ],
+ "stages": [
+  "check",
+  "mesh",
+  "solve",
+  "read",
+  "settle",
+  "study",
+  "twin"
+ ],
+ "message": "Solved: the lowest strength ratio is 5.966 (max_stress) on wall W1, ply 8; the largest displacement is 0.04913 mm on wall W1",
+ "run_id": null,
+ "result": {
+  "schema": "anisotropy.part-result.v1",
+  "state": "solved",
+  "mesh": {
+   "elements": 34880,
+   "nodes": 156899,
+   "element_size_mm": 2.8,
+   "element": "C3D20R",
+   "plies_through": "one brick through each ply",
+   "in_plane_elements": 4360,
+   "element_size_from": "the part's 15720.4 mm2 over about 2000 elements, and at least 4 across its narrowest wall (80 mm), to two figures",
+   "digest": "c1053b066bd0b97c",
+   "quality": {
+    "elements": 4360,
+    "corner_angle_degrees": {
+     "least": 48.68,
+     "least_wall": "W1",
+     "most": 134.7,
+     "most_wall": "W1"
+    },
+    "aspect_ratio": {
+     "most": 2.559,
+     "wall": "W1",
+     "at_mm": [
+      42.58,
+      35.63,
+      0.0
+     ]
+    },
+    "limits": {
+     "aspect_ratio_most": 10.0,
+     "corner_angle_least_degrees": 10.0,
+     "corner_angle_most_degrees": 160.0
+    },
+    "poor": 0,
+    "poor_on": {},
+    "beside_lowest": [],
+    "says": "All 4,360 elements are well shaped: corners between 48.7 and 135 degrees, sides at most 2.56 to 1"
+   }
+  },
+  "displacement": {
+   "largest_mm": 0.0491297,
+   "at_mm": [
+    200.0,
+    40.0,
+    0.0
+   ],
+   "wall": "W1",
+   "vector_mm": [
+    0.04913,
+    0.0,
+    0.0
+   ]
+  },
+  "walls": [
+   {
+    "id": "W1",
+    "name": "Skin panel",
+    "lowest_strength_ratio": 5.96604,
+    "ply": 8,
+    "angle_degrees": 0.0,
+    "at_mm": [
+     151.737068,
+     32.122829,
+     -0.73152
+    ],
+    "criterion": "max_stress",
+    "mode": "in-plane shear",
+    "region": "R1",
+    "hot_spots": [
+     {
+      "lowest_strength_ratio": 5.96604,
+      "ply": 8,
+      "angle_degrees": 0.0,
+      "mode": "in-plane shear",
+      "at_mm": [
+       151.737068,
+       32.122829,
+       -0.73152
+      ]
+     },
+     {
+      "lowest_strength_ratio": 5.96723,
+      "ply": 8,
+      "angle_degrees": 0.0,
+      "mode": "in-plane shear",
+      "at_mm": [
+       151.737173,
+       47.877199,
+       -0.73152
+      ]
+     },
+     {
+      "lowest_strength_ratio": 6.54232,
+      "ply": 8,
+      "angle_degrees": 0.0,
+      "mode": "in-plane shear",
+      "at_mm": [
+       48.914036,
+       35.07687,
+       -0.73152
+      ]
+     },
+     {
+      "lowest_strength_ratio": 6.54314,
+      "ply": 8,
+      "angle_degrees": 0.0,
+      "mode": "in-plane shear",
+      "at_mm": [
+       48.914084,
+       44.923168,
+       -0.73152
+      ]
+     },
+     {
+      "lowest_strength_ratio": 8.47861,
+      "ply": 4,
+      "angle_degrees": 90.0,
+      "mode": "transverse tension",
+      "at_mm": [
+       199.42923,
+       28.759424,
+       0.0
+      ]
+     }
+    ],
+    "ratio_area": {
+     "wall_area_mm2": 15720.847,
+     "below": [
+      {
+       "ratio": 1.0,
+       "share": 0.0
+      },
+      {
+       "ratio": 1.5,
+       "share": 0.0
+      },
+      {
+       "ratio": 2.0,
+       "share": 0.0
+      },
+      {
+       "ratio": 3.0,
+       "share": 0.0
+      }
+     ],
+     "within_of_lowest": [
+      {
+       "times": 1.1,
+       "ratio": 6.56264,
+       "share": 0.0002
+      },
+      {
+       "times": 1.5,
+       "ratio": 8.94906,
+       "share": 0.0145
+      },
+      {
+       "times": 2.0,
+       "ratio": 11.9321,
+       "share": 0.0153
+      }
+     ],
+     "read_from": "each element's lowest ratio over every ply face under its four in-plane points, its area its corners'"
+    },
+    "interlaminar": {
+     "tau_xz": {
+      "largest": {
+       "MPa": -3.49062,
+       "at_mm": [
+        47.818777,
+        44.611685,
+        0.18288
+       ],
+       "between_plies": [
+        3,
+        4
+       ],
+       "beside": "a free edge",
+       "value_known": false,
+       "why": "it lies beside a free edge, where the stresses between plies have no finite value in this model: the number grows as the mesh is refined there; read largest_away, or a probe a short distance off"
+      },
+      "largest_away": {
+       "MPa": 0.249526,
+       "at_mm": [
+        142.025492,
+        48.800138,
+        0.54864
+       ],
+       "between_plies": [
+        1,
+        2
+       ]
+      }
+     },
+     "tau_yz": {
+      "largest": {
+       "MPa": -1.17353,
+       "at_mm": [
+        46.960972,
+        44.097678,
+        0.54864
+       ],
+       "between_plies": [
+        1,
+        2
+       ],
+       "beside": "a free edge",
+       "value_known": false,
+       "why": "it lies beside a free edge, where the stresses between plies have no finite value in this model: the number grows as the mesh is refined there; read largest_away, or a probe a short distance off"
+      },
+      "largest_away": {
+       "MPa": 0.0873738,
+       "at_mm": [
+        57.391071,
+        44.421296,
+        0.54864
+       ],
+       "between_plies": [
+        1,
+        2
+       ]
+      }
+     },
+     "sigma_zz": {
+      "largest": {
+       "MPa": 0.51313,
+       "at_mm": [
+        46.960972,
+        44.097678,
+        0.0
+       ],
+       "between_plies": [
+        4,
+        5
+       ],
+       "beside": "a free edge",
+       "value_known": false,
+       "why": "it lies beside a free edge, where the stresses between plies have no finite value in this model: the number grows as the mesh is refined there; read largest_away, or a probe a short distance off"
+      },
+      "largest_away": {
+       "MPa": 0.0147544,
+       "at_mm": [
+        172.988746,
+        32.821674,
+        0.0
+       ],
+       "between_plies": [
+        4,
+        5
+       ]
+      }
+     },
+     "away_means_mm": {
+      "from_supports_and_loads": 16.247,
+      "from_free_edges": 2.92608
+     },
+     "axes": "x the wall's 0 degree direction, y its 90, z the normal out of side A"
+    }
+   }
+  ],
+  "strength_ratios_missing": null,
+  "supports": [
+   {
+    "id": "S1",
+    "holds": "clamped",
+    "force_N": [
+     -2000.0,
+     4.19036e-08,
+     6.94806e-12
+    ],
+    "moment_N_mm": [
+     -4.20012e-10,
+     -9.67108e-14,
+     -0.000477067
+    ],
+    "about_mm": [
+     0.0,
+     40.0,
+     0.0
+    ]
+   }
+  ],
+  "loads": [
+   {
+    "id": "L1",
+    "force_N": [
+     2000.0,
+     0.0,
+     0.0
+    ]
+   }
+  ],
+  "probes": [
+   {
+    "id": "P1",
+    "name": "Middle of the panel",
+    "wall": "W1",
+    "at_mm": [
+     100.0,
+     40.0,
+     0.0
+    ],
+    "off_mm": 0.0,
+    "displacement_mm": [
+     0.020609,
+     0.0,
+     0.0
+    ],
+    "plies": [
+     {
+      "ply": 1,
+      "angle_degrees": 0.0,
+      "material": "im7-8552",
+      "faces": [
+       {
+        "face": "toward side A",
+        "height_mm": 0.73152,
+        "stress_MPa": [
+         22.7352,
+         0.401663,
+         0.00229875
+        ],
+        "strength_ratio": 109.991,
+        "mode": "longitudinal tension"
+       },
+       {
+        "face": "toward side B",
+        "height_mm": 0.54864,
+        "stress_MPa": [
+         22.7407,
+         0.401,
+         0.00241456
+        ],
+        "strength_ratio": 109.964,
+        "mode": "longitudinal tension"
+       }
+      ]
+     },
+     {
+      "ply": 2,
+      "angle_degrees": 90.0,
+      "material": "im7-8552",
+      "faces": [
+       {
+        "face": "toward side A",
+        "height_mm": 0.54864,
+        "stress_MPa": [
+         0.308288,
+         1.28434,
+         -0.00241613
+        ],
+        "strength_ratio": 49.8717,
+        "mode": "transverse tension"
+       },
+       {
+        "face": "toward side B",
+        "height_mm": 0.36576,
+        "stress_MPa": [
+         0.302806,
+         1.28461,
+         -0.0023292
+        ],
+        "strength_ratio": 49.8614,
+        "mode": "transverse tension"
+       }
+      ]
+     },
+     {
+      "ply": 3,
+      "angle_degrees": 0.0,
+      "material": "im7-8552",
+      "faces": [
+       {
+        "face": "toward side A",
+        "height_mm": 0.36576,
+        "stress_MPa": [
+         22.747,
+         0.400799,
+         0.00232765
+        ],
+        "strength_ratio": 109.934,
+        "mode": "longitudinal tension"
+       },
+       {
+        "face": "toward side B",
+        "height_mm": 0.18288,
+        "stress_MPa": [
+         22.7508,
+         0.400329,
+         0.00231303
+        ],
+        "strength_ratio": 109.915,
+        "mode": "longitudinal tension"
+       }
+      ]
+     },
+     {
+      "ply": 4,
+      "angle_degrees": 90.0,
+      "material": "im7-8552",
+      "faces": [
+       {
+        "face": "toward side A",
+        "height_mm": 0.18288,
+        "stress_MPa": [
+         0.293415,
+         1.28466,
+         -0.00231453
+        ],
+        "strength_ratio": 49.8593,
+        "mode": "transverse tension"
+       },
+       {
+        "face": "toward side B",
+        "height_mm": 0.0,
+        "stress_MPa": [
+         0.286639,
+         1.28517,
+         -0.0025579
+        ],
+        "strength_ratio": 49.8396,
+        "mode": "transverse tension"
+       }
+      ]
+     },
+     {
+      "ply": 5,
+      "angle_degrees": 90.0,
+      "material": "im7-8552",
+      "faces": [
+       {
+        "face": "toward side A",
+        "height_mm": 0.0,
+        "stress_MPa": [
+         0.286639,
+         1.28517,
+         -0.0025579
+        ],
+        "strength_ratio": 49.8396,
+        "mode": "transverse tension"
+       },
+       {
+        "face": "toward side B",
+        "height_mm": -0.18288,
+        "stress_MPa": [
+         0.293415,
+         1.28466,
+         -0.00231453
+        ],
+        "strength_ratio": 49.8593,
+        "mode": "transverse tension"
+       }
+      ]
+     },
+     {
+      "ply": 6,
+      "angle_degrees": 0.0,
+      "material": "im7-8552",
+      "faces": [
+       {
+        "face": "toward side A",
+        "height_mm": -0.18288,
+        "stress_MPa": [
+         22.7508,
+         0.400329,
+         0.00231303
+        ],
+        "strength_ratio": 109.915,
+        "mode": "longitudinal tension"
+       },
+       {
+        "face": "toward side B",
+        "height_mm": -0.36576,
+        "stress_MPa": [
+         22.747,
+         0.400799,
+         0.00232765
+        ],
+        "strength_ratio": 109.934,
+        "mode": "longitudinal tension"
+       }
+      ]
+     },
+     {
+      "ply": 7,
+      "angle_degrees": 90.0,
+      "material": "im7-8552",
+      "faces": [
+       {
+        "face": "toward side A",
+        "height_mm": -0.36576,
+        "stress_MPa": [
+         0.302806,
+         1.28461,
+         -0.0023292
+        ],
+        "strength_ratio": 49.8614,
+        "mode": "transverse tension"
+       },
+       {
+        "face": "toward side B",
+        "height_mm": -0.54864,
+        "stress_MPa": [
+         0.308288,
+         1.28434,
+         -0.00241613
+        ],
+        "strength_ratio": 49.8717,
+        "mode": "transverse tension"
+       }
+      ]
+     },
+     {
+      "ply": 8,
+      "angle_degrees": 0.0,
+      "material": "im7-8552",
+      "faces": [
+       {
+        "face": "toward side A",
+        "height_mm": -0.54864,
+        "stress_MPa": [
+         22.7407,
+         0.401,
+         0.00241456
+        ],
+        "strength_ratio": 109.964,
+        "mode": "longitudinal tension"
+       },
+       {
+        "face": "toward side B",
+        "height_mm": -0.73152,
+        "stress_MPa": [
+         22.7352,
+         0.401663,
+         0.00229875
+        ],
+        "strength_ratio": 109.991,
+        "mode": "longitudinal tension"
+       }
+      ]
+     }
+    ],
+    "lowest_strength_ratio": 49.8396,
+    "lowest_at": {
+     "ply": 4,
+     "face": "toward side B"
+    },
+    "resultants": {
+     "N_N_per_mm": [
+      17.577029,
+      0.511138,
+      0.00347
+     ],
+     "M_N_mm_per_mm": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "axes": "the wall's 0 and 90 degree directions"
+    },
+    "read_from": "its element's four in-plane integration points, taken to the probe's place by the bilinear field through them",
+    "interfaces": [
+     {
+      "between_plies": [
+       1,
+       2
+      ],
+      "height_mm": 0.54864,
+      "tau_xz_MPa": -0.0109749,
+      "tau_yz_MPa": 0.000197942,
+      "sigma_zz_MPa": 0.00012991
+     },
+     {
+      "between_plies": [
+       2,
+       3
+      ],
+      "height_mm": 0.36576,
+      "tau_xz_MPa": -2.67643e-05,
+      "tau_yz_MPa": 6.84428e-06,
+      "sigma_zz_MPa": 0.000129363
+     },
+     {
+      "between_plies": [
+       3,
+       4
+      ],
+      "height_mm": 0.18288,
+      "tau_xz_MPa": -0.0109517,
+      "tau_yz_MPa": 0.000176552,
+      "sigma_zz_MPa": 0.000176709
+     },
+     {
+      "between_plies": [
+       4,
+       5
+      ],
+      "height_mm": 0.0,
+      "tau_xz_MPa": 0.0,
+      "tau_yz_MPa": 0.0,
+      "sigma_zz_MPa": 0.000313736
+     },
+     {
+      "between_plies": [
+       5,
+       6
+      ],
+      "height_mm": -0.18288,
+      "tau_xz_MPa": 0.0109517,
+      "tau_yz_MPa": -0.000176552,
+      "sigma_zz_MPa": 0.000176709
+     },
+     {
+      "between_plies": [
+       6,
+       7
+      ],
+      "height_mm": -0.36576,
+      "tau_xz_MPa": 2.67643e-05,
+      "tau_yz_MPa": -6.84428e-06,
+      "sigma_zz_MPa": 0.000129363
+     },
+     {
+      "between_plies": [
+       7,
+       8
+      ],
+      "height_mm": -0.54864,
+      "tau_xz_MPa": 0.0109749,
+      "tau_yz_MPa": -0.000197942,
+      "sigma_zz_MPa": 0.00012991
+     }
+    ]
+   }
+  ],
+  "checks": [
+   {
+    "name": "equilibrium",
+    "passed": true,
+    "says": "the supports' reactions balance the applied loads to 2.2e-09 of the forces added up (CalculiX prints seven digits, so up to 1e-06 is roundoff)"
+   },
+   {
+    "name": "moment equilibrium",
+    "passed": true,
+    "says": "the supports' moments balance the loads' moments about the part's middle to 3.5e-09 of the moments added up"
+   },
+   {
+    "name": "mesh at small features",
+    "passed": true,
+    "features": [],
+    "walls": [],
+    "says": "at 2.8 mm every hole has the elements round it that reading the stress beside it takes, every curve is followed closely enough, and every wall is wide enough for its elements"
+   },
+   {
+    "name": "bricks through the plies",
+    "passed": false,
+    "size_over_thinnest_ply": 15.31,
+    "says": "each brick is 15.3 times as long as its thinnest ply is thick, more than the 15 within which the stresses between plies were measured: read them on a finer mesh, at most 2.74 mm; the displacements and the plies' own stresses stand"
+   }
+  ],
+  "solver": {
+   "name": "CalculiX",
+   "version": "2.21",
+   "seconds": 307.038
+  },
+  "seconds": 312.032,
+  "standing": {
+   "schema": "anisotropy.part-standing.v1",
+   "trusted": true,
+   "governing": {
+    "wall": "W1",
+    "ratio": 5.96604,
+    "ply": 8,
+    "at_mm": [
+     151.737068,
+     32.122829,
+     -0.73152
+    ],
+    "criterion": "max_stress",
+    "mode": "in-plane shear"
+   },
+   "checks": [
+    {
+     "name": "balance",
+     "verdict": "pass",
+     "says": "the supports' reactions balance the loads in force and in moment",
+     "walls": []
+    },
+    {
+     "name": "held",
+     "verdict": "pass",
+     "says": "the supports hold the part against every rigid motion",
+     "walls": []
+    },
+    {
+     "name": "mesh at small features",
+     "verdict": "pass",
+     "says": "at 2.8 mm every hole has the elements round it that reading the stress beside it takes, every curve is followed closely enough, and every wall is wide enough for its elements",
+     "walls": []
+    },
+    {
+     "name": "mesh quality",
+     "verdict": "pass",
+     "says": "all 4,360 elements are well shaped: corners between 48.7 and 135 degrees, sides at most 2.56 to 1",
+     "walls": []
+    },
+    {
+     "name": "second solver",
+     "verdict": "not run",
+     "says": "the part is solved as solid layers, which no second solver solves here yet",
+     "walls": []
+    },
+    {
+     "name": "singular point",
+     "verdict": "pass",
+     "says": "no wall's lowest strength ratio lies at a point force, the end of a held edge or a joint at an angle",
+     "walls": []
+    },
+    {
+     "name": "linear",
+     "verdict": "pass",
+     "says": "the largest displacement, 0.0491 mm on W1, is small enough for a linear answer",
+     "walls": []
+    },
+    {
+     "name": "bricks through the plies",
+     "verdict": "warn",
+     "says": "each brick is 15.3 times as long as its thinnest ply is thick, more than the 15 within which the stresses between plies were measured: read them on a finer mesh, at most 2.74 mm; the displacements and the plies' own stresses stand",
+     "walls": [
+      "W1"
+     ]
+    },
+    {
+     "name": "hand value",
+     "verdict": "not run",
+     "says": "no hand value is worked for a part of any shape yet",
+     "walls": []
+    },
+    {
+     "name": "solver warnings",
+     "verdict": "not run",
+     "says": "the solvers' own warnings are not read yet",
+     "walls": []
+    }
+   ],
+   "opening": "Lowest strength ratio 5.97 on W1, ply 8. Each brick is 15.3 times as long as its thinnest ply is thick, more than the 15 within which the stresses between plies were measured: read them on a finer mesh, at most 2.74 mm; the displacements and the plies' own stresses stand. The reactions balance the loads; the supports hold the part against every rigid motion; the mesh is fine enough at its small features; its elements are well shaped; no lowest strength ratio sits on a singular point; the deflection is small enough for a linear answer. Not checked: second solver, hand value and solver warnings.",
+   "situations": [],
+   "skills": []
+  }
+ },
+ "problem": null
+}

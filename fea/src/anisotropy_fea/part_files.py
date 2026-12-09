@@ -48,7 +48,7 @@ from pathlib import Path
 import numpy as np
 
 from .abaqus_dat import AbaqusDatError, parse_abaqus_dat
-from .part_solve import MM, MPA, PartModel, PartSolveRefused, Setup, Solved, applied_forces, held_nodes, held_sets, probe_places
+from .part_solve import MM, MPA, PartModel, PartSolveRefused, Setup, Solved, applied_forces, held_nodes, held_sets, moved_lines, probe_places
 from .write_abaqus import number
 from .write_ansys import _block, _comment, _real, ascii_text
 
@@ -147,8 +147,14 @@ def abaqus_file(model: PartModel, setup: Setup, applied, title: str = "A part's 
     for name, _, runs in sets:
         out += [f"{name}, {first}, {last}" for first, last in runs]
     out += ["*Step, name=Load, nlgeom=NO", "*Static"]
+    moved = moved_lines(setup)
+    if moved:  # a support that moves its edges, in mm, replacing the held zeros on its own nodes (ADR-0193 amendment 2)
+        out += ["*Boundary"] + [f"{name}, {d}, {d}, {number(value)}" for name, d, value in moved]
     lines = [f"{n + 1}, {d + 1}, {number(float(applied.nodal[n, d]))}" for n in range(applied.nodal.shape[0]) for d in range(3)
              if applied.nodal[n, d] != 0.0]
+    if applied.couples is not None:  # an edge moment's couples, N mm (ADR-0193 amendment 3)
+        lines += [f"{n + 1}, {d + 4}, {number(float(applied.couples[n, d] / MM))}" for n in range(applied.couples.shape[0]) for d in range(3)
+                  if applied.couples[n, d] != 0.0]
     if lines:
         out += _abaqus_comment("Every load as the nodal forces CalculiX was given, N.")
         out += ["*Cload", *lines]
@@ -251,9 +257,16 @@ def ansys_file(model: PartModel, setup: Setup, applied, title: str = "A part's s
             out.append("D,N_HELD6,ALL,0.")
         else:
             out += [f"D,N_{name},{labels_of[d - 1]},0." for first, last in runs for d in range(first, last + 1)]
+    moved = moved_lines(setup)
+    if moved:
+        out += _comment("A support that moves its edges, mm: these replace its nodes' zeros above.")
+        out += [f"D,N_{name},{labels_of[d - 1]},{number(value)}" for name, d, value in moved]
     labels = ("FX", "FY", "FZ")
     lines = [f"F,{n + 1},{labels[d]},{number(float(applied.nodal[n, d]))}" for n in range(applied.nodal.shape[0]) for d in range(3)
              if applied.nodal[n, d] != 0.0]
+    if applied.couples is not None:  # an edge moment's couples, N mm (ADR-0193 amendment 3)
+        lines += [f"F,{n + 1},{('MX', 'MY', 'MZ')[d]},{number(float(applied.couples[n, d] / MM))}" for n in range(applied.couples.shape[0])
+                  for d in range(3) if applied.couples[n, d] != 0.0]
     if lines:
         out += _comment("Every load as the nodal forces CalculiX was given, N.")
         out += lines
@@ -353,7 +366,12 @@ def compare(solved: Solved, theirs: ReadBack) -> dict:
 def write_files(solved: Solved, folder: Path, title: str = "A part's surfaces") -> dict[str, Path]:
     """Both files of a solve into `folder`, by the job's output keys. They state the eight-node model CalculiX's deck states, its
     loads as that deck's nodal forces (`part_solve.applied_forces`), whichever shell answered: our shell puts the loads on the
-    corners alone (ADR-0182 amendment 4), which on an eight-node element is another load."""
+    corners alone (ADR-0182 amendment 4), which on an eight-node element is another load. A part solved as solid layers (ADR-0201)
+    has no files yet: a shell model's would state another model, so none is written; nor has a part's natural frequencies (ADR-0202),
+    whose files would state a frequency step the files do not write yet, nor its buckling (amendment 1), whose files would state a buckle
+    step."""
+    if solved.setup.elements == "solid" or solved.setup.analysis != "static":
+        return {}
     folder.mkdir(parents=True, exist_ok=True)
     written = {}
     applied = applied_forces(solved.model, solved.setup)
