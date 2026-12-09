@@ -539,3 +539,22 @@ test("a sweep's heading is its pick, its table marks the pick and the repair as 
   assert.equal(sweepHeading(steps), "2 steps of 2 plies: still elastic at 230 N/mm");
   assert.deepEqual([sweepTable(steps).head[0], sweepTable(steps).rows[0].cells[0]], ["Steps", "2 of 2 plies"]);
 });
+
+test("where a repair fails first and in which ply is read from the run that carried it, the plies' stress is a ply's, and each is marked (ADR-0136 amendment)", () => {
+  const first = say("where does the repair fail first and in which ply?", CARRIED);
+  assert.equal(first.heading, "The bond softens first, at 183.1 N/mm", "the carried run's first softening, not the elastic slice's first ply");
+  assert.ok(first.lines.some((l) => l.startsWith("The plies first crack between 278.1 and 319.9 N/mm")), "the loads the plies first crack between, from the run's levels");
+  assert.ok(first.lines.some((l) => /laminate ply 6 \(−45°\) reach a strength first, at 460\.3 N\/mm/.test(l)), "the elastic slice's first ply beside it");
+  assert.deepEqual(first.mark, { ply: { kind: "parent", ply: 4, r: PLIES.at_held.plies[1].worst.r }, words: "Worst crack at 1,188 N/mm: Laminate ply 4 (90°)" });
+  // the elastic slice alone: its first ply, marked
+  const slice = say("which ply fails first", SOLVED);
+  assert.equal(slice.heading, "Laminate ply 6 (−45°) at 460.3 N/mm");
+  assert.ok(slice.mark && "ply" in slice.mark && slice.mark.ply.ply === 6);
+  const plies = say("whats the largest stress in the plies", SOLVED);
+  assert.equal(plies.heading, "13.92 MPa tension across the fibres, laminate ply 6 (−45°)");
+  assert.ok(!plies.lines.join(" ").includes("in the adhesive"));
+  assert.ok(plies.mark && "ply" in plies.mark);
+  assert.equal(say("whats the largest stress in the plies").kind, "none", "by hand the plies are not checked: the slice gives them");
+  assert.deepEqual(say("where is the max stress and how big is it?", SOLVED).mark, { peak: "shear" });
+  assert.deepEqual(say("what is the peel stress?", SOLVED).mark, { peak: "peel" });
+});

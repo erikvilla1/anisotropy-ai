@@ -108,7 +108,7 @@
      "count": 8,
      "thickness_mm": 1.46304,
      "mass_g": 36.33932290922081,
-     "lowest_strength_ratio": 6.89441
+     "lowest_strength_ratio": 6.89486
     },
     "chosen": {
      "angles_degrees": [
@@ -148,13 +148,13 @@
   "rounds": [
    {
     "round": 1,
-    "solve_seconds": 1.3,
+    "solve_seconds": 1.6,
     "regions": [
      {
       "id": "R1",
       "solved_plies": 8,
-      "lowest_strength_ratio": 6.89441,
-      "on_resultants": 6.89441,
+      "lowest_strength_ratio": 6.89486,
+      "on_resultants": 6.89486,
       "chosen_angles_degrees": [
        45.0,
        -45.0,
@@ -171,11 +171,11 @@
       ],
       "chosen_stack": "[45/-45/0/0/90/0]s",
       "chosen_plies": 12,
-      "chosen_ratio": 12.4871,
+      "chosen_ratio": 12.4879,
       "chosen_meets_target": true,
       "chosen_at_mm": [
-       150.166968,
-       48.064774,
+       150.166962,
+       48.064807,
        0.0
       ],
       "stacks_tried": 7,
@@ -186,13 +186,13 @@
    },
    {
     "round": 2,
-    "solve_seconds": 1.3,
+    "solve_seconds": 1.9,
     "regions": [
      {
       "id": "R1",
       "solved_plies": 12,
-      "lowest_strength_ratio": 16.545,
-      "on_resultants": 16.545,
+      "lowest_strength_ratio": 16.5449,
+      "on_resultants": 16.5449,
       "chosen_angles_degrees": [
        45.0,
        -45.0,
@@ -209,11 +209,11 @@
       ],
       "chosen_stack": "[45/-45/0/0/90/0]s",
       "chosen_plies": 12,
-      "chosen_ratio": 16.545,
+      "chosen_ratio": 16.5449,
       "chosen_meets_target": true,
       "chosen_at_mm": [
-       150.623711,
-       31.957874,
+       150.623716,
+       31.957918,
        0.0
       ],
       "stacks_tried": 7,
@@ -347,7 +347,34 @@
     "nodes": 11759,
     "element_size_mm": 2.8,
     "element": "MITC4",
-    "element_size_from": "the part's 15720.4 mm2 over about 2000 elements, and at least 4 across its narrowest wall (80 mm), to two figures"
+    "element_size_from": "the part's 15720.4 mm2 over about 2000 elements, and at least 4 across its narrowest wall (80 mm), to two figures",
+    "quality": {
+     "elements": 11442,
+     "corner_angle_degrees": {
+      "least": 33.05,
+      "least_wall": "W1",
+      "most": 143.3,
+      "most_wall": "W1"
+     },
+     "aspect_ratio": {
+      "most": 3.436,
+      "wall": "W1",
+      "at_mm": [
+       140.0,
+       39.41,
+       0.0
+      ]
+     },
+     "limits": {
+      "aspect_ratio_most": 10.0,
+      "corner_angle_least_degrees": 10.0,
+      "corner_angle_most_degrees": 160.0
+     },
+     "poor": 0,
+     "poor_on": {},
+     "beside_lowest": [],
+     "says": "All 11,442 elements are well shaped: corners between 33 and 143 degrees, sides at most 3.44 to 1"
+    }
    },
    "displacement": {
     "largest_mm": 0.0270624,
@@ -389,13 +416,13 @@
      "holds": "clamped",
      "force_N": [
       -2000.0,
-      2.40874e-12,
-      5.67012e-25
+      2.99316e-12,
+      3.37258e-25
      ],
      "moment_N_mm": [
-      -1.07363e-24,
-      -8.82611e-23,
-      -1.44904e-09
+      7.17358e-25,
+      -5.00337e-23,
+      2.4433e-09
      ],
      "about_mm": [
       0.0,
@@ -419,12 +446,12 @@
     {
      "name": "equilibrium",
      "passed": true,
-     "says": "the supports' reactions balance the applied loads to 3.2e-14 of the forces added up"
+     "says": "the supports' reactions balance the applied loads to 2.3e-14 of the forces added up"
     },
     {
      "name": "moment equilibrium",
      "passed": true,
-     "says": "the supports' moments balance the loads' moments about the part's middle to 2.4e-14 of the moments added up"
+     "says": "the supports' moments balance the loads' moments about the part's middle to 3.0e-14 of the moments added up"
     },
     {
      "name": "mesh at small features",
@@ -445,7 +472,7 @@
        "elements": 4360,
        "ratio": 16.095,
        "wall": "W1",
-       "seconds": 1.33
+       "seconds": 1.88
       },
       {
        "round": 96,
@@ -453,7 +480,7 @@
        "elements": 6016,
        "ratio": 15.9544,
        "wall": "W1",
-       "seconds": 2.24
+       "seconds": 2.74
       },
       {
        "round": 144,
@@ -461,7 +488,7 @@
        "elements": 8290,
        "ratio": 15.9004,
        "wall": "W1",
-       "seconds": 3.58
+       "seconds": 5.06
       },
       {
        "round": 216,
@@ -469,7 +496,7 @@
        "elements": 11442,
        "ratio": 15.877,
        "wall": "W1",
-       "seconds": 5.83
+       "seconds": 7.02
       }
      ],
      "solves": null,
@@ -490,17 +517,17 @@
      "swung": false,
      "capped": false,
      "fails_all_the_same": false,
-     "seconds": 11.6
+     "seconds": 14.8
     }
    ],
    "solver": {
     "name": "our shell",
     "version": "0.1.0",
-    "seconds": 3.416
+    "seconds": 4.204
    },
-   "seconds": 5.827
+   "seconds": 7.015
   },
-  "seconds": 15.2
+  "seconds": 19.4
  },
  "problem": null
 }

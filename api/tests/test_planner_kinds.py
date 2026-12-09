@@ -26,7 +26,6 @@ from anisotropy_engine.wing.changes import PlyChange, change_wing, preview_chang
 from anisotropy_api import access
 from anisotropy_api import planner_kinds as kinds
 from anisotropy_api import setup_tools as tools
-from anisotropy_api.assistant import REPAIR_PLAN_SYSTEM, WING_PLAN_SYSTEM
 from anisotropy_api.planner import MAX_QUESTION
 from anisotropy_api.coupon_jobs import CouponJobs
 from anisotropy_api.main import ENQUEUE_HEADER, RUN_ID_HEADER, SOLVER_ABSENT, STALE_WING, app, job_recorder
@@ -228,11 +227,15 @@ def test_a_repair_number_or_unit_not_in_the_sentence_and_a_solve_that_needs_a_va
         "step 1: the sentence writes 300 N/mm, and the step gives it with no unit"]
     loose = repair()
     loose["adhesive"].pop("poisson")
-    assert kinds.check_repair_plan(REPAIR_GOOD, REPAIR_ASK, loose).reasons == [
+    asked = kinds.check_repair_plan(REPAIR_GOOD, REPAIR_ASK, loose)  # a value the sentence does not name either: asked back, the steps
+    assert asked.ok and asked.question == (  # read kept beside the question (ADR-0144 amendment 7, as built)
+        "The solve of the slice needs: the adhesive's Poisson's ratio, which the sentence does not give. What is it?")
+    assert [step["tool"] for step in asked.steps] == [step["tool"] for step in REPAIR_GOOD["steps"][:2]]
+    assert kinds.check_repair_plan(REPAIR_GOOD, REPAIR_ASK + " with a Poisson's ratio of 0.3", loose).reasons == [
         "step 3: The solve of the slice needs: the adhesive's Poisson's ratio."]
     after = plan(*REPAIR_GOOD["steps"], repair_step("sweep", "find the smallest repair", quantity="bondline"))
     assert kinds.check_repair_plan(after, REPAIR_ASK, repair()).reasons == [
-        "step 4: a change or a sweep after the solve or the bond would not be in it: they come first"]
+        "step 4: a change or a sweep after the solve, the bond or the plies' run would not be in it: they come first"]
 
 
 DESCRIBE_ASK = ("Make the laminate glass-epoxy plies 0.2 mm thick, E = 20 GPa and Poisson's ratio 0.25 in its plane, six plies, cut in "
@@ -291,6 +294,42 @@ def test_the_bond_is_followed_only_when_the_sentence_asks_past_the_adhesives_ela
     assert answered.ok and [step["tool"] for step in answered.steps] == ["describe", "answer"], "the hand calculation answers it after the change"
 
 
+def test_the_plies_are_carried_only_past_the_elastic_limit_once_after_the_changes_and_the_page_carries_them():
+    # ADR-0144 amendment 8: the plies' run (ADR-0141) is planned as the bond is, only past the adhesive's elastic limit, once, after every
+    # change and the sweep; the server leaves it to the page, which starts it as a job and reports it as it starts and ends
+    ask = "steps of 12 mm, then carry the repair until it cannot hold the load and tell me what had failed"
+    describe = repair_step("describe", "steps of 12 mm", stated=[entry("steps.length", "12", "mm")])
+    carried = repair_step("plies", "carry the repair until it cannot hold the load")
+    checked = kinds.check_repair_plan(plan(describe, carried, repair_step("answer", "tell me what had failed", question="What had failed?")), ask, repair())
+    assert checked.ok, checked.reasons
+    assert [(s["role"], s["tool"]) for s in checked.steps] == [("Setup", "describe"), ("Solver", "plies"), ("Report", "answer")]
+    assert checked.steps[1]["line"] == "Carry the repair until its plies and its bond cannot hold the load"
+    assert "plies" in kinds.REPAIR_REPORTED and "plies" in kinds.REPORTED["repair"] and "plies" in kinds.REPAIR_RUNS
+    elastic = kinds.check_repair_plan(plan(describe, repair_step("plies", "steps of 12 mm")), "steps of 12 mm and what load does it stay elastic to",
+                                      repair())
+    assert elastic.reasons == [f"step 2: {kinds.NO_PLIES_ASKED}"]
+    assert kinds.check_repair_plan(plan(describe, carried, carried), ask, repair()).reasons == [
+        "step 3: the plan carries the repair until it cannot hold the load once"]
+    assert kinds.check_repair_plan(plan(carried, describe), ask, repair()).reasons == [
+        "step 2: a change or a sweep after the solve, the bond or the plies' run would not be in it: they come first"]
+    for asked in ("carry it until it cannot hold the load", "what does it carry until it can't hold any more?", "does the bond or the plies fail first?",
+                  "show me the ply damage", "where do the plies crack?", "what is its ultimate load?"):
+        assert kinds.PAST_ELASTIC.search(asked), asked
+    for elastic_only in ("set the damage to 20 mm", "what load does the adhesive stay elastic to?", "how many plies does each step cut?"):
+        assert not kinds.PAST_ELASTIC.search(elastic_only), elastic_only
+
+
+def test_a_plies_run_on_a_new_laminate_asks_back_for_what_the_run_needs_in_the_engines_words():
+    # a laminate described in words has no strengths or fracture energies: the run needs them, so the plan asks for them in the engine's
+    # words (as it asks for a Poisson's ratio), never carrying another material's values over
+    ask = DESCRIBE_ASK.replace(", and what load does it stay elastic to?", ", then carry it until it cannot hold the load")
+    described = repair_step("describe", "Make the laminate glass-epoxy plies 0.2 mm thick", stated=DESCRIBED)
+    asked = kinds.check_repair_plan(plan(described, repair_step("plies", "carry it until it cannot hold the load")), ask, repair())
+    assert asked.question is not None and asked.question.startswith("To carry the repair until its plies and its bond cannot hold the load it needs: ")
+    assert "strengths, all of F1t, F1c, F2t, F2c, F6" in asked.question and asked.question.endswith("which the sentence does not give. What are they?")
+    assert [step["tool"] for step in asked.steps] == ["describe"], "the steps read are kept beside the question"
+
+
 def test_a_question_back_may_name_a_plys_thickness_the_repair_was_shown_with():
     # a flush patch's plies are as thick as the laminate's: the model is shown each material's ply thickness in the repair's units, so
     # the question back that names the rule may write it (ADR-0144 amendment 6); a number the view never showed is still refused
@@ -304,7 +343,7 @@ def test_a_question_back_may_name_a_plys_thickness_the_repair_was_shown_with():
     assert stray.question is None and stray.reasons == ["the question back writes 0.25, which the sentence does not"]
     # the model is told the limit the server checks, so a question back that names the rule and both ways forward is not refused for
     # its length alone (the real-model check of 2026-12-08)
-    assert f"at most {MAX_QUESTION} characters" in REPAIR_PLAN_SYSTEM and len(asked) <= MAX_QUESTION
+    assert f"at most {MAX_QUESTION} characters" in kinds.REPAIR.instructions and len(asked) <= MAX_QUESTION
     long = kinds.check_repair_plan(plan(question=f"{asked[:-1]}, {'or keep the laminate as it is and say so, ' * 4}or something else?"), ask, repair())
     assert long.question is None and long.reasons == [f"the question back is longer than {MAX_QUESTION} characters"]
     unread = {**repair(), "units": "US"}  # the same numbers in inches: a repair the engine refuses shows no thickness rather than a guess
@@ -321,10 +360,10 @@ def test_a_description_writes_only_the_sentences_numbers_units_words_and_the_lib
         "step 1: 21 is not a number the sentence writes; a value is copied as written and the tools convert it"]
     assert reasons(entry("parent.E", "20", "Msi")) == ["step 1: the unit Msi is not written in the sentence"]
     assert reasons(entry("parent.ply_thickness", "0.2")) == ["step 1: the sentence writes 0.2 mm, and the step gives it with no unit"]
-    assert reasons(entry("parent.name", "carbon")) == ["step 1: parent.name 'carbon' is not words the sentence writes"]
-    assert reasons(entry("kind", "bonded")) == ["step 1: kind is one of flush, external, not 'bonded'"]
-    assert reasons(entry("steps.count", "four")) == ["step 1: its steps.count 'four' is not written in the sentence"]
-    assert reasons(entry("parent.nu", "0.25", "MPa")) == ["step 1: parent.nu takes no unit"]
+    assert reasons(entry("parent.name", "carbon")) == ["step 1: the laminate's typed material's name 'carbon' is not words the sentence writes"]
+    assert reasons(entry("kind", "bonded")) == ["step 1: whether the patch is flush or bonded on top is one of flush, external, not 'bonded'"]
+    assert reasons(entry("steps.count", "four")) == ["step 1: the number of steps 'four' is not written in the sentence"]
+    assert reasons(entry("parent.nu", "0.25", "MPa")) == ["step 1: the laminate's Poisson's ratio takes no unit"]
     assert reasons(entry("parent.library", "glass-epoxy")) == [
         "step 1: glass-epoxy is not a material in the library; a material not in it is typed by its constants"]
     assert reasons(entry("parent.E", "20", "GPa"), tool="set") == ["step 1: only a description states values; this step's are an empty list"]
@@ -338,7 +377,7 @@ def test_a_description_writes_only_the_sentences_numbers_units_words_and_the_lib
                                    library, repair()).ok
     lone = plan(repair_step("answer", "what load does it stay elastic to?", question="What load does the adhesive stay elastic to?"))
     assert kinds.check_repair_plan(lone, DESCRIBE_ASK, repair()).reasons == [
-        "step 1: an answer reads the result of a change worked by hand, the sweep, the solve or the bond, so it comes after one of them"]
+        "step 1: an answer reads the result of a change worked by hand, the sweep, the solve, the bond or the plies' run, so it comes after one of them"]
 
 
 PATCH_ASK = "The patch is aluminium plies 0.2 mm thick, isotropic, E 70 GPa and Poisson's ratio 0.33"
@@ -493,11 +532,14 @@ def test_the_founders_wing_example_end_to_end(kinds_api, monkeypatch):
     assert body["base"] == tools.content_digest({"wing": capped()}) and body["requests_left"] == 29 and body["run_id"] == asked.headers[RUN_ID_HEADER]
     assert body["steps"] == kinds.check_wing_plan(WING_GOOD, WING_ASK, capped()).steps and body["done"] == [body["steps"][0]["line"]]
     [request] = model.asked
-    assert request["system"] == WING_PLAN_SYSTEM and request["output_config"]["format"]["schema"] == kinds.wing_schema(capped())
+    assert request["system"] == kinds.WING.instructions and request["output_config"]["format"]["schema"] == kinds.wing_schema(capped())
     shown = request["messages"][0]["content"]
     assert "spar_caps" in shown and capped()["title"] not in shown and EMAIL not in shown and pid not in shown  # R-11
     [call] = calls(kinds_api.engine)
     assert (call.feature, call.user_email, str(call.run_id)) == ("plan_steps", EMAIL, body["run_id"])
+    with kinds_api.engine.connect() as connection:  # the words its model was given (ADR-0185 amendment 4)
+        named = connection.execute(text("SELECT planner, planner_version, agents FROM agent_plans WHERE id = :id"), {"id": body["id"]}).one()
+    assert tuple(named) == tuple(kinds.WING.record().values())
 
     approved = client.post(f"/v1/projects/{pid}/plans/{body['id']}/approve", json={"base": body["base"]})
     assert approved.status_code == 200, approved.text
@@ -644,7 +686,7 @@ def test_the_founders_repair_example_end_to_end(kinds_api, monkeypatch):
     assert body["steps"] == kinds.check_repair_plan(REPAIR_GOOD, REPAIR_ASK, repair()).steps
     assert body["done"] == [body["steps"][1]["line"]], "the pick is the plan's one change"
     [request] = model.asked
-    assert request["system"] == REPAIR_PLAN_SYSTEM and request["output_config"]["format"]["schema"] == kinds.repair_schema()
+    assert request["system"] == kinds.REPAIR.instructions and request["output_config"]["format"]["schema"] == kinds.repair_schema()
     assert repair()["title"] not in request["messages"][0]["content"] and EMAIL not in request["messages"][0]["content"]
     record = run_of(kinds_api.engine, body["run_id"])
     assert (record.endpoint, record.llm_provider) == (PLANS, "anthropic") and record.inputs["ask"] == REPAIR_ASK
@@ -761,6 +803,9 @@ def test_a_repair_plans_answer_is_reported_by_the_page_and_the_plan_is_its_owner
     client = kinds_api.client
     body = a_repair_plan(client, ask=ask).json()
     assert body["state"] == "proposed", body["reason"]
+    with kinds_api.engine.connect() as connection:  # the words its model was given (ADR-0185 amendment 4)
+        named = connection.execute(text("SELECT planner, planner_version, agents FROM agent_plans WHERE id = :id"), {"id": body["id"]}).one()
+    assert tuple(named) == tuple(kinds.REPAIR.record().values())
     theirs = {access.HEADER: token(email="other@example.com")}
     assert client.get(f"{PLANS}/{body['id']}", headers=theirs).status_code == 404
     assert client.post(f"{PLANS}/{body['id']}/approve", json={"repair": repair(), "base": body["base"]}, headers=theirs).status_code == 404
@@ -772,6 +817,31 @@ def test_a_repair_plans_answer_is_reported_by_the_page_and_the_plan_is_its_owner
     assert answered.status_code == 200 and answered.json()["state"] == "done"
     project_route = client.get(f"/v1/projects/{uuid.uuid4()}/plans/{body['id']}")
     assert project_route.status_code == 404, "a repair's plan is read at its own route"
+
+
+@needs_test_database
+def test_a_repair_plans_plies_run_is_left_to_the_page_which_reports_it_as_it_starts_and_ends(kinds_api, monkeypatch):
+    """ADR-0144 amendment 8: the approval makes the change and leaves the plies' run planned, a job of minutes the page starts on the
+    repair the plan left; the page reports it running (no note: its job is its own), then done with its line, then the answer."""
+    ask = "steps of 12 mm, then carry the repair until it cannot hold the load and tell me what had failed"
+    scripted(monkeypatch, plan(repair_step("describe", "steps of 12 mm", stated=[entry("steps.length", "12", "mm")]),
+                               repair_step("plies", "carry the repair until it cannot hold the load"),
+                               repair_step("answer", "tell me what had failed", question="What had failed?")))
+    client = kinds_api.client
+    body = a_repair_plan(client, ask=ask).json()
+    assert body["state"] == "proposed", body["reason"]
+    assert [(s["role"], s["tool"]) for s in body["steps"]] == [("Setup", "describe"), ("Solver", "plies"), ("Report", "answer")]
+    done = client.post(f"{PLANS}/{body['id']}/approve", json={"repair": repair(), "base": body["base"]}).json()
+    assert done["runs"] == [] and done["repair"]["steps"]["length"] == 12.0 and solved(kinds_api.seen) == [], "nothing is solved at the approval"
+    assert [s["state"] for s in done["plan"]["steps"]] == ["done", "planned", "planned"] and done["plan"]["state"] == "running"
+    running = client.post(f"{PLANS}/{body['id']}/steps/2", json={"state": "running"})
+    assert running.status_code == 200 and [s["state"] for s in running.json()["steps"]] == ["done", "running", "planned"]
+    line = "The slice carries 1,188 N/mm in this model. Not the repair's strength."
+    ended = client.post(f"{PLANS}/{body['id']}/steps/2", json={"state": "done", "note": line}).json()
+    assert ended["steps"][1]["state"] == "done" and ended["steps"][1]["note"] == line
+    assert client.post(f"{PLANS}/{body['id']}/steps/1", json={"state": "done"}).status_code == 409, "the change is the server's"
+    answered = client.post(f"{PLANS}/{body['id']}/steps/3", json={"state": "done", "note": "the bond had parted"})
+    assert answered.status_code == 200 and answered.json()["state"] == "done"
 
 
 @needs_test_database

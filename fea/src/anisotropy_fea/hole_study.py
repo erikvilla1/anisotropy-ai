@@ -58,6 +58,10 @@ FORMAL_ORDERS: dict[str, float] = {
     HOLE_EDGE: FORMAL_ORDER,
     "nose deflection": 2.0,  # a bending coupon's deflection under its nose: a bilinear element's displacement (amendment 16)
     "nose force": 2.0,  # the force a bending coupon's nose moved by a set travel carries: those displacements' reactions (amendment 16)
+    # a part's mesh study (ADR-0189) follows these two; both keep the order 2 every study took before amendment 16, which the part's
+    # study has not shown for its own elements: its test for a singular point watches the ratio where the order does not hold
+    "part lowest strength ratio": FORMAL_ORDER,
+    "part largest displacement": FORMAL_ORDER,
 }
 ORDER_AGREES = 0.1  # the order a series shows agrees with the formal order when within this share of it
 SAFETY = 1.25  # then the estimate is the grid convergence index with the formal order and this factor of safety; otherwise

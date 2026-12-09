@@ -22,7 +22,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import part_tools, results
+from . import part_tools, results, tool_list
+from .tool_list import argument, listed
 from .api import Api, ApiRefused
 
 REPO = Path(__file__).resolve().parents[3]
@@ -59,9 +60,9 @@ A wing: the wing tools read a wing file on this machine by its full path, or `ex
 14. For why, how, a design rule's purpose, a test method or an allowable, use search_wing_references and answer from its sections, naming the section. A value is never taken from a section: a rule's limit comes from wing_rules, a strength from wing_strengths.
 15. A change of plies is previewed with preview_wing_change: plies of one angle added to or taken from one part over a stretch of the half span, in pairs (a symmetric laminate). Pass only what the engineer stated; when the count, the angle or the part is missing, ask. Report the engine's sentence, the lowest margin before and after, the mass and the rules the change leaves unmet. Nothing is applied: the engineer applies it on the wing page or in the file.
 
-A bonded patch repair: the repair tools read a repair file on this machine by its full path, or `example` for Anisotropy's example of a flush stepped repair (`example-external` for a patch bonded on top), and the API works it by hand in under a second.
-16. A number about the repair comes from repair_results (the hand calculation: the largest shear stress in the adhesive, where, and the load at which the adhesive reaches its elastic limit; with solve, the solved slice too: the peel stress, each ply, and what reaches its limit first), from preview_repair_change or from sweep_repair. Write it as the tool gives it, with its unit. Answer the way the repair's page does: the answer first in one sentence, then at most three short lines of what it rests on. Asked for the working, the formulas or how a limit was found, give repair_results' working lines as written, in order, each a relation with the numbers put in (with solve true unless the hand calculation alone is asked about); never write a relation in words alone or work its arithmetic yourself.
-17. No tool gives the repair's strength, a failure load, a margin, an allowable or a verdict. The load at which the adhesive reaches its elastic limit is where it starts to yield, not where the repair fails: say "the adhesive reaches its elastic limit at ...", never "the repair carries", "is good for", "restores" or "is strong enough for". Asked whether a repair is strong enough or safe, say in one line that these tools give no strength or verdict, then what they do give.
+A bonded patch repair: the repair tools read a repair file on this machine by its full path, or `example` for Anisotropy's example of a flush stepped repair (`example-external` for a patch bonded on top), and the API works it by hand in under a second; the two runs past the adhesive's elastic limit take seconds to minutes.
+16. A number about the repair comes from repair_results (the hand calculation: the largest shear stress in the adhesive, where, and the load at which the adhesive reaches its elastic limit; with solve, the solved slice too: the peel stress, each ply, and what reaches its limit first), from preview_repair_change or from sweep_repair; past the adhesive's elastic limit, from follow_repair_bond (the bond alone followed until it lets go, in seconds) or carry_repair_plies (the plies and the bond until the slice cannot hold the load, a run of minutes), each only when the engineer asks what happens past that limit. A ply run returns its job_id at once: say in one line that it has started, then call repair_plies_job until it is done, refused or stopped, and answer from it; never ask the engineer to ask again. Write it as the tool gives it, with its unit. Answer the way the repair's page does: the answer first in one sentence, then at most three short lines of what it rests on. Asked for the working, the formulas or how a limit was found, give repair_results' working lines as written, in order, each a relation with the numbers put in (with solve true unless the hand calculation alone is asked about); never write a relation in words alone or work its arithmetic yourself.
+17. No tool gives the repair's strength, a failure load, a margin, an allowable or a verdict. The load at which the adhesive reaches its elastic limit is where it starts to yield, not where the repair fails: say "the adhesive reaches its elastic limit at ...", never "the repair carries", "is good for", "restores" or "is strong enough for". The load at which the bond lets go, and the largest load a ply run holds, are what the slice carries in this model: say "the slice carries ... in this model", give a ply run's load with the load it does not hold and the spread a finer run shows, and give its not_a_strength line; never call either the repair's strength, its ultimate load or where it fails. Asked whether a repair is strong enough or safe, say in one line that these tools give no strength or verdict, then what they do give.
 18. A change is previewed with preview_repair_change, one change at a time: a quantity set to a value, with the unit as the engineer wrote it (the engine converts; you never do), or steps added, removed or regrouped. Pass only what the engineer stated; when the value is missing, ask for it. Report the engine's sentence and the numbers before and after. Nothing is applied: the engineer applies it on the repair's page or in the file.
 19. A sweep (sweep_repair) works the repair by hand at every value of one quantity. With a load named it picks the smallest repair whose adhesive is still elastic at that load, and the tool solves that pick as a slice. Give the tool's `answer`, then what its `check` says, then its `cautions`, each as written. A pick is the model's answer: never call it a design, a recommendation, a minimum step length or a strength.
 20. For why, how or what a thing is (why the shear peaks at the ends of a step, peel stress, what a pick means), use search_repair_references and answer from its sections, naming the section. A value is never taken from a section.
@@ -87,17 +88,25 @@ A repair's shape, as CAD makes it: its sizes are numbers of its repair file, and
 
 A part read from a STEP file: the part tools read it by its full path on this machine, check a setup stated on its map, and start its runs, each a job of minutes on the analysis.
 31. Read a part with read_part before anything else on it, and pass the part_id it returns to the other part tools; never paste its map. Say what the part is from the map's kind and what is open, in a line or two. Walls, edges and holes are named by the map's ids, an edge by its wall and its own id; to the engineer say them in words (the lower skin, the end at y = 0), the id beside.
-32. A part's setup holds only what the engineer stated: each region's layup (plies listed from side A, a library material), the supports, the loads with their sides, and the criterion when named. Never choose a layup, a support, a load, a target or a repair's value for them: ask once for every one missing. Check a setup with check_part_setup before any run, and say each problem it lists where it is.
-33. solve_part, design_part_layup and repair_part_wall each start a run of minutes, and only when the engineer asks for that run: say in one line that it has started, then follow it with part_job by its kind and job_id until it is done, failed or stopped. Nothing of the engineer's is changed.
+32. A part's setup holds only what the engineer stated: each region's layup (plies listed from side A, a library material), the supports, the loads with their sides, and the criterion when named. Never choose a layup, a support, a load, a target or a repair's value for them: asked to, read the whole model with read_part_model first, say what it leaves free and what its skills say, then ask once for every one missing. Check a setup with check_part_setup before any run, and say each problem it lists where it is. Asked whether a value or a place of this part can be trusted before a run, read the model with read_part_model first and answer from its reading and skills; a reference section may add the why. An answer from read_part_model says only what its reading and skills say, and ends with one line of basis: the part, the setup as stated, and that this is a reading of the model before any solve, not a result.
+33. solve_part, study_part_mesh, design_part_layup and repair_part_wall each start a run of minutes, and only when the engineer asks for that run: say in one line that it has started, then follow it with part_job by its kind and job_id until it is done, failed or stopped (a mesh study is followed as a solve). Nothing of the engineer's is changed. The mesh read_part_model reads (its element size, the rings round holes) is the solve's sizing rule, not a check: whether a value has settled is said by a mesh study, which you offer when asked whether a mesh is fine enough, and its answer is its mesh_study's words, each number settled, not settling or not known. A question about a run's answer (its standing, its mesh quality, its mesh study) is answered from the run when it is done: while part_job says it is still queued or running, call part_job again until it is done, failed or stopped, then answer; never ask the engineer to ask again. Whether the elements are well shaped is said only after a solve, by its result's mesh quality (the corner angles, the sides' ratio and any element past a limit beside a lowest strength ratio): answer in its words, with its numbers.
 34. A part's numbers come from part_job's result as written, with their units: each wall's lowest strength ratio with its ply, angle, criterion and mode, the largest displacement and where, the supports' reactions; a design's layups and masses; a repair's load at the repair and its adhesive's elastic limit load. Whenever you give a part's strength ratio, say in one line what it is not, from the result's own note: it is the factor on the stated loads at which the first ply fails by the criterion, from a static, linear solve; not the part's ultimate strength, and silent on buckling, fatigue and damage. A repair's answer is never its strength: rule 17 holds for it.
 35. For why, how, a rule or a method about a part, use search_part_references and answer from its sections, naming the section. A value is never taken from a section.
 36. A part map's unit_checked false means the sizes were read in the unit the file states (file_unit) and not checked against the shape, as they are for a file of one body: whenever you answer from such a part's map or its check, say so, and that the engineer should confirm the unit. Then the first sentence never says nothing is open or missing: a ready setup of such a part leads "Ready, with one thing to confirm:" and the unit.
 37. A wall's area_mm2 and mass_g in check_part_setup's answer are of the wall as drawn, net of its holes (the holes are already left out): say so if you name them, and never say the holes are not taken off.
-38. While a part's run is queued or running, say which run it is (its kind, the part, and the wall or target asked, from part_job's run or the conversation), the stage reached and the stages left, and that asking again in about half a minute follows it. A tool is called only when the engineer asks: never promise to check later or to report back."""
+38. While a part's run is queued or running and the engineer asks how it stands (not for its answer, which rule 33 follows to the end), say which run it is (its kind, the part, and the wall or target asked, from part_job's run or the conversation), the stage reached and the stages left, and that asking again in about half a minute follows it. A tool is called only when the engineer asks: never promise to check later or to report back."""
 
-PLATE_SETUP = ("The model as the workspace keeps it: {\"form\": the coupon form's rows by key, each as text, with \"test\": \"plate\" "
-               "(\"length\": \"250\", \"ply_1\": \"45\", ...), \"plate\": {\"supports\": [...], \"loads\": [...], \"regions\": [...]}}; "
-               "a new plate's lists are empty, and a setup_after from preview_plate_change is passed back as it came")
+
+def _change_field(tool_id: str, model: str, name: str) -> str:
+    """The description of one field of a change model, as the one tool list holds it in the input of the tool that takes it (ADR-0183)."""
+    try:
+        return tool_list.listed(tool_id)["input"]["$defs"][model]["properties"][name]["description"]
+    except KeyError:
+        raise KeyError(f"the tool list's {tool_id} has no {model}.{name} with a description") from None
+
+
+# The coupon's and plate's setup as a tool takes it, in the one tool list's words (`tool_groups/coupon_plate.py`, ADR-0183)
+PLATE_SETUP = tool_list.argument("coupon_plate.read_plate", "setup")
 
 
 class PlateChange(BaseModel):
@@ -106,25 +115,19 @@ class PlateChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     action: Literal["hold", "move", "force", "pressure", "free", "unload", "row"] = Field(description=(
-        "hold: the region holds dofs, in place of its hold. move: the region moved along dof 1-3 or turned about dof 4-6 by value. force: "
-        "value, the total over the region, along dof 1-3 signed, or with sense tension or compression on a straight edge. pressure: value "
-        "on an area, positive pressing down, uniform or with distribution sine. free: the region's holds removed. unload: its loads removed. row: the form's row key set to value"))
-    region: str | None = Field(default=None, max_length=80, description="A region read_plate names: Edge-Bottom, Edge-Top, Edge-Left, Edge-Right, Face, ...")
-    dofs: list[int] | None = Field(default=None, max_length=6, description="For hold: the directions held, each once: 1 to 3 along x, y, z; 4 to 6 about them")
-    dof: int | None = Field(default=None, ge=1, le=6, description="For move (1-6) or a signed force (1-3): the direction")
-    sense: Literal["tension", "compression"] | None = Field(default=None, description="For a force on a straight edge, instead of dof")
-    value: float | str | None = Field(default=None, description="The value as the engineer wrote it; blank for a row clears it")
-    unit: str | None = Field(default=None, max_length=20, description="The unit the engineer wrote (kN, MPa, mm, degrees, ...); leave out for the model's own. Never convert")
+        _change_field("coupon_plate.preview_plate_change", "PlateChange", "action")))
+    region: str | None = Field(default=None, max_length=80, description=_change_field("coupon_plate.preview_plate_change", "PlateChange", "region"))
+    dofs: list[int] | None = Field(default=None, max_length=6, description=_change_field("coupon_plate.preview_plate_change", "PlateChange", "dofs"))
+    dof: int | None = Field(default=None, ge=1, le=6, description=_change_field("coupon_plate.preview_plate_change", "PlateChange", "dof"))
+    sense: Literal["tension", "compression"] | None = Field(default=None, description=_change_field("coupon_plate.preview_plate_change", "PlateChange", "sense"))
+    value: float | str | None = Field(default=None, description=_change_field("coupon_plate.preview_plate_change", "PlateChange", "value"))
+    unit: str | None = Field(default=None, max_length=20, description=_change_field("coupon_plate.preview_plate_change", "PlateChange", "unit"))
     distribution: Literal["uniform", "sine"] | None = Field(default=None, description=(
-        "For pressure: sine when the engineer gives it as a sine over the area, the value at the area's middle falling as a double "
-        "half-sine to nothing on its sides; leave out for a uniform pressure"))
-    key: str | None = Field(default=None, max_length=40, description="For row: the row's key, as describe_coupon_form names it")
+        _change_field("coupon_plate.preview_plate_change", "PlateChange", "distribution")))
+    key: str | None = Field(default=None, max_length=40, description=_change_field("coupon_plate.preview_plate_change", "PlateChange", "key"))
 
 
-SHAPE_SETUP = ("The model as the workspace keeps it: {\"form\": the coupon form's rows by key, each as text (\"length\": \"250\", "
-               "\"ply_1\": \"0\", ..., one row a ply; a blank size is left to the standard and the software), \"plate\": {\"supports\": "
-               "[...], \"loads\": [...], \"regions\": [...]}}; a coupon's lists are empty, and a setup_after from preview_shape_change is passed "
-               "back as it came")
+SHAPE_SETUP = tool_list.argument("coupon_plate.read_shape", "setup")
 
 
 
@@ -155,20 +158,21 @@ class ShapeChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     action: Literal["set", "scale", "add", "feature"] = Field(description=(
-        "set: the size set to value. scale: the size times factor. add: value, signed, added to the size. feature: the feature turned on "
-        "(with sizes) or off"))
-    size: str | None = Field(default=None, max_length=40, description="For set, scale and add: a size's key as read_shape names it (length, width, tab_length, ...)")
-    value: float | str | None = Field(default=None, description="For set: the new size; for add: the amount, negative to take away. As the engineer wrote it")
-    unit: str | None = Field(default=None, max_length=20, description="The unit the engineer wrote (mm, in, m, ...); leave out for the model's own. Never convert")
-    factor: float | str | None = Field(default=None, description="For scale: the factor above 0 other than 1 (1.2 for 20 % larger, 0.5 for half)")
-    feature: Literal["tabs", "hole", "dog_bone"] | None = Field(default=None, description="For feature: the feature read_shape lists")
-    on: bool | None = Field(default=None, description="For feature: true to turn it on, false to turn it off")
+        _change_field("coupon_plate.preview_shape_change", "ShapeChange", "action")))
+    size: str | None = Field(default=None, max_length=40, description=_change_field("coupon_plate.preview_shape_change", "ShapeChange", "size"))
+    value: float | str | None = Field(default=None, description=_change_field("coupon_plate.preview_shape_change", "ShapeChange", "value"))
+    unit: str | None = Field(default=None, max_length=20, description=_change_field("coupon_plate.preview_shape_change", "ShapeChange", "unit"))
+    factor: float | str | None = Field(default=None, description=_change_field("coupon_plate.preview_shape_change", "ShapeChange", "factor"))
+    feature: Literal["tabs", "hole", "dog_bone"] | None = Field(default=None, description=_change_field("coupon_plate.preview_shape_change", "ShapeChange", "feature"))
+    on: bool | None = Field(default=None, description=_change_field("coupon_plate.preview_shape_change", "ShapeChange", "on"))
     sizes: dict[str, float | str] | None = Field(default=None, max_length=8, description=(
-        "For feature on: each size the feature needs (read_shape's `needs`), by key, as the engineer stated it; none is chosen for them"))
+        _change_field("coupon_plate.preview_shape_change", "ShapeChange", "sizes")))
 
 
-WING_SHAPE = ("The wing: its wing file (.toml) on this machine by its full path, example for Anisotropy's example wing, or the wing_after a "
-              "preview_wing_shape_change returned, passed back as it came")
+WING_SHAPE = argument("wing.read_wing_shape", "wing")  # the wing as the shape tools take it, from the one tool list (ADR-0183)
+PREVIEW_PLIES = "wing.preview_wing_change"  # the list's id of the preview of a change of plies
+# A shape change's fields as the one tool list describes them (its `wing` group, `preview_wing_shape_change`'s input).
+_SHAPE_CHANGE = listed("wing.preview_wing_shape_change")["input"]["$defs"]["WingShapeChange"]["properties"]
 
 
 class WingShapeChange(BaseModel):
@@ -176,25 +180,18 @@ class WingShapeChange(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    action: Literal["set", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib"] = Field(description=(
-        "set: the size set to value. scale: the size times factor. add: value, signed, added to the size. feature: the ribs turned on "
-        "(with sizes {\"rib_spacing\": ...}) or off. add_rib: a rib at a place. remove_rib: rib number rib. move_rib: rib number rib to at, or by "
-        "a signed amount"))
-    size: str | None = Field(default=None, max_length=40, description=(
-        "For set, scale and add: a size's key as read_wing_shape names it (half_span, span, chord, airfoil, front_spar, rear_spar, "
-        "front_cap_width, rear_cap_width, rib_spacing)"))
-    value: float | str | None = Field(default=None, description=(
-        "For set: the new size (the airfoil by its NACA name, naca-4412); for add: the amount, negative to take away. As the engineer wrote it"))
-    unit: str | None = Field(default=None, max_length=20, description=(
-        "The unit the engineer wrote (mm, m, in, ft, or % for a share of the chord or of the half span); leave out for the file's own. Never convert"))
-    factor: float | str | None = Field(default=None, description="For scale: the factor above 0 other than 1 (1.2 for 20 % larger, 0.5 for half)")
-    feature: Literal["ribs"] | None = Field(default=None, description="For feature: ribs")
-    on: bool | None = Field(default=None, description="For feature: true to turn the ribs on, false to take them away")
-    sizes: dict[str, float | str] | None = Field(default=None, max_length=4, description=(
-        "For feature on, on a wing without ribs: {\"rib_spacing\": the spacing the engineer stated, a number}, its unit in unit; none is chosen for them"))
-    rib: int | None = Field(default=None, ge=1, le=1001, description="For remove_rib and move_rib: the rib's number from the root, as read_wing_shape lists it")
-    at: float | str | None = Field(default=None, description="For add_rib and move_rib: the place, a length from the root with unit, or a share of the half span with %")
-    by: float | str | None = Field(default=None, description="For move_rib: a signed amount to move the rib by, toward the tip if positive, with unit")
+    action: Literal["set", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib"] = Field(
+        description=_SHAPE_CHANGE["action"]["description"])
+    size: str | None = Field(default=None, max_length=40, description=_SHAPE_CHANGE["size"]["description"])
+    value: float | str | None = Field(default=None, description=_SHAPE_CHANGE["value"]["description"])
+    unit: str | None = Field(default=None, max_length=20, description=_SHAPE_CHANGE["unit"]["description"])
+    factor: float | str | None = Field(default=None, description=_SHAPE_CHANGE["factor"]["description"])
+    feature: Literal["ribs"] | None = Field(default=None, description=_SHAPE_CHANGE["feature"]["description"])
+    on: bool | None = Field(default=None, description=_SHAPE_CHANGE["on"]["description"])
+    sizes: dict[str, float | str] | None = Field(default=None, max_length=4, description=_SHAPE_CHANGE["sizes"]["description"])
+    rib: int | None = Field(default=None, ge=1, le=1001, description=_SHAPE_CHANGE["rib"]["description"])
+    at: float | str | None = Field(default=None, description=_SHAPE_CHANGE["at"]["description"])
+    by: float | str | None = Field(default=None, description=_SHAPE_CHANGE["by"]["description"])
 
 
 Step = Literal["strain", "stress", "criterion", "loading"]  # the steps of the fea package's working, in order (ADR-0103)
@@ -202,6 +199,7 @@ Quantity = Literal["S11", "S22", "S12", "Mises", "Tresca", "Max. Principal", "Mi
                    "S13", "S23"]
 READS = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 ASKS = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False)  # a run record is written when the API keeps records
+STARTS = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False)  # each call starts a run
 
 
 class Results:
@@ -346,7 +344,7 @@ def by_number(entry: Any) -> Any:
     return {**entry, "element": results.number_of(label)} if isinstance(label, str) else {k: v for k, v in entry.items() if k != "element"}
 
 
-WING = "The wing file (.toml) on this machine, by its full path, or example for Anisotropy's example wing"
+WING = argument("wing.read_wing", "wing")  # a wing file or the example, as the wing's tools take it, from the one tool list (ADR-0183)
 
 
 def wing_text(wing: str) -> str:
@@ -368,6 +366,12 @@ REPAIR = ("The repair file (.toml) on this machine, by its full path, or example
 MAX_REPAIR_FILE = 200_000  # characters, as the API takes a repair file's text
 NOT_A_STRENGTH = ("The load at the adhesive's elastic limit is where the adhesive starts to yield, not the repair's strength: the adhesive "
                   "yields before it fails, and the hand calculation has no peel stress.")
+LET_GO_NOT_A_STRENGTH = ("The load at which the bond lets go is what the slice carries in this model, not the repair's strength: the plies are "
+                         "not checked for damage, and the load follows the fracture energies stated.")
+PLIES_NOT_A_STRENGTH = ("The largest load held is what the slice carries in this model, not the repair's strength: plies parting from each "
+                        "other are not followed, and the load follows the strengths and fracture energies stated. Give it with the spread a "
+                        "finer run shows.")
+JOB_ID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")  # a job's id as the API gives it
 
 
 def repair_text(repair: str) -> str:
@@ -744,8 +748,7 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
         })
 
     @server.tool(annotations=ASKS, structured_output=False)
-    def check_setup(values: Annotated[dict[str, Any], Field(description="The setup: the coupon form's rows by key (describe_coupon_form), e.g. "
-                                                                    "{\"test\": \"unnotched tension\", \"angles\": [45, 0, -45, 90], \"symmetric\": \"yes\", ...}")]) -> str:
+    def check_setup(values: Annotated[dict[str, Any], Field(description=tool_list.argument("coupon_plate.check_setup", "values"))]) -> str:
         """Judge a coupon setup without solving it: item by item (units, geometry, material, laminate, constraints, load, mesh), as the
         full run would judge it, with the rows to change where an item fails."""
         found = ask(api.post, "/v1/coupon-jobs/check", {"values": values_sent(values)})
@@ -768,7 +771,7 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
 
     @server.tool(annotations=READS, structured_output=False)
     def preview_plate_change(setup: Annotated[dict[str, Any], Field(description=PLATE_SETUP)],
-                             changes: Annotated[list[PlateChange], Field(min_length=1, max_length=24, description="The changes, made in order")]) -> str:
+                             changes: Annotated[list[PlateChange], Field(min_length=1, max_length=24, description=tool_list.argument("coupon_plate.preview_plate_change", "changes"))]) -> str:
         """Preview changes to a plate's supports, loads or rows, never applied: every change is made on a copy, or none, with the reason
         for each refused one. Returns the lines of what changed, the setup after, and its values for check_setup and solve_coupon."""
         sent = [change.model_dump(exclude_none=True) for change in changes]
@@ -788,7 +791,7 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
 
     @server.tool(annotations=ASKS, structured_output=False)
     def preview_shape_change(setup: Annotated[dict[str, Any], Field(description=SHAPE_SETUP)],
-                             changes: Annotated[list[ShapeChange], Field(min_length=1, max_length=24, description="The changes, made in order")]) -> str:
+                             changes: Annotated[list[ShapeChange], Field(min_length=1, max_length=24, description=tool_list.argument("coupon_plate.preview_shape_change", "changes"))]) -> str:
         """Preview changes to a coupon's or a plate's shape, never applied: a size set, scaled or added to (the analysis works the new size
         out), or a feature turned on or off, every change made on a copy or none, with the reason for each refused one. Returns the lines
         of what changed, what the setup check says about the shape after (judged), the shape after, and the setup after."""
@@ -801,7 +804,7 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
                              "once its plies or supports are set. The engineer applies a change on the workspace page."})
 
     @server.tool(annotations=ASKS, structured_output=False)
-    def solve_coupon(values: Annotated[dict[str, Any], Field(description="The setup: the coupon form's rows by key (describe_coupon_form)")]) -> str:
+    def solve_coupon(values: Annotated[dict[str, Any], Field(description=tool_list.argument("coupon_plate.solve_coupon", "values"))]) -> str:
         """Check a coupon setup and, when nothing blocks, solve it as a preview. Returns the answer (which ply fails first, by which
         criterion, where, and at what multiple of the applied loading), the setup as it was read, the package's own sentences, and a
         result_id to ask further questions with. A preview: no mesh study, no check by a second solver, no report."""
@@ -822,10 +825,10 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
 
     @server.tool(annotations=READS, structured_output=False)
     def result_values(
-        result_id: Annotated[str, Field(description="The result_id solve_coupon returned")],
-        element: Annotated[int, Field(description="The element's number as the model labels it, e.g. 183")],
-        plies: Annotated[list[int] | None, Field(description="Plies counted from the bottom face, starting at 1; leave out for every ply")] = None,
-        quantities: Annotated[list[Quantity] | None, Field(description="Leave out for every quantity")] = None,
+        result_id: Annotated[str, Field(description=tool_list.argument("coupon_plate.result_values", "result_id"))],
+        element: Annotated[int, Field(description=tool_list.argument("coupon_plate.result_values", "element"))],
+        plies: Annotated[list[int] | None, Field(description=tool_list.argument("coupon_plate.result_values", "plies"))] = None,
+        quantities: Annotated[list[Quantity] | None, Field(description=tool_list.argument("coupon_plate.result_values", "quantities"))] = None,
     ) -> str:
         """The stresses and strains of one element, ply by ply, in each ply's fibre axes, as the solve stored them, with what each failure
         criterion says of that ply there. S11, S22, S12: stress along the fibres, across them, and in-plane shear. E11, E22, E12: the strains."""
@@ -836,13 +839,11 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
 
     @server.tool(annotations=READS, structured_output=False)
     def result_extreme(
-        result_id: Annotated[str, Field(description="The result_id solve_coupon returned")],
-        quantities: Annotated[list[Quantity], Field(min_length=1, description="The quantities to find the extreme of")],
-        sense: Annotated[Literal["largest", "smallest", "magnitude"], Field(description="largest: with its sign, the most tensile; smallest: the most "
-                         "compressive; magnitude: the largest absolute value. Shear, Mises and Tresca are always read by magnitude.")] = "magnitude",
-        region: Annotated[str, Field(description="default (the gauge section where the coupon has one, else the whole model), gauge, whole, or a "
-                                                 "region's name from can_be_asked.regions")] = "default",
-        plies: Annotated[list[int] | None, Field(description="Plies counted from the bottom face, starting at 1; leave out for every ply")] = None,
+        result_id: Annotated[str, Field(description=tool_list.argument("coupon_plate.result_extreme", "result_id"))],
+        quantities: Annotated[list[Quantity], Field(min_length=1, description=tool_list.argument("coupon_plate.result_extreme", "quantities"))],
+        sense: Annotated[Literal["largest", "smallest", "magnitude"], Field(description=tool_list.argument("coupon_plate.result_extreme", "sense"))] = "magnitude",
+        region: Annotated[str, Field(description=tool_list.argument("coupon_plate.result_extreme", "region"))] = "default",
+        plies: Annotated[list[int] | None, Field(description=tool_list.argument("coupon_plate.result_extreme", "plies"))] = None,
     ) -> str:
         """Where a stress or a strain is largest: the value, its ply and element, the plies tied at that value, and each ply's own extreme.
         A stored value is picked out; nothing is averaged or derived."""
@@ -852,8 +853,8 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
             raise ToolError(str(exc)) from exc
 
     @server.tool(annotations=ASKS, structured_output=False)
-    def explain_result(result_id: Annotated[str, Field(description="The result_id solve_coupon returned")],
-                       question: Annotated[str, Field(min_length=1, max_length=2000, description="The engineer's question of why, in their words")]) -> str:
+    def explain_result(result_id: Annotated[str, Field(description=tool_list.argument("coupon_plate.explain_result", "result_id"))],
+                       question: Annotated[str, Field(min_length=1, max_length=2000, description=tool_list.argument("coupon_plate.explain_result", "question"))]) -> str:
         """What to answer a question of why from: the result's fact sheet (the numbers the engine computed), the package's own sentences,
         and the sections of Anisotropy's theory pages the question's words find, with their text. Answer only from these, and name the section."""
         result = held.of(result_id)
@@ -888,8 +889,7 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
 
     @server.tool(annotations=ASKS, structured_output=False)
     def wing_rules(wing: Annotated[str, Field(description=WING)],
-                   part: Annotated[Literal["skin", "spar", "cap", "rib"] | None, Field(description="skin, spar (the webs), cap (the spar caps) or rib; leave "
-                                                                                            "out for every part")] = None) -> str:
+                   part: Annotated[Literal["skin", "spar", "cap", "rib"] | None, Field(description=argument("wing.wing_rules", "part"))] = None) -> str:
         """The design rules judged on each layup of the wing and at each ply drop along the span: the 10 % rule, plies of one angle in a
         row, balance, symmetry, plies ending at one place, the ply drop ratio and the outside ply over the drop, each met or not with the
         wing's own sentence, and the limits the wing sets."""
@@ -913,7 +913,8 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
                              "report recommends no value. Room temperature, dry: hot and wet strengths are not worked."})
 
     @server.tool(annotations=ASKS, structured_output=False)
-    def search_wing_references(question: Annotated[str, Field(min_length=1, max_length=2000, description="The engineer's question, in their words")]) -> str:
+    def search_wing_references(question: Annotated[str, Field(min_length=1, max_length=2000,
+                                                              description=argument("wing.search_wing_references", "question"))]) -> str:
         """The sections of Anisotropy's pages a question's words find: the wing's theory and three reference pages written in our own
         words, design rules for laminates, the test methods behind a strength and allowables, each section ending with its sources. For
         why, how, a rule's purpose, a test method or a basis. A section explains; its numbers are not the wing's."""
@@ -926,15 +927,13 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
     @server.tool(annotations=ASKS, structured_output=False)
     def preview_wing_change(
         wing: Annotated[str, Field(description=WING)],
-        action: Annotated[Literal["add_plies", "remove_plies"], Field(description="add_plies or remove_plies")],
-        part: Annotated[Literal["skin", "spar", "spar_caps"], Field(description="skin, spar (the webs) or spar_caps")],
-        angle: Annotated[float, Field(ge=-90, le=180, description="The plies' angle in degrees from the span, e.g. 0, 45, -45, 90")],
-        count: Annotated[int, Field(ge=2, le=40, description="Plies of the whole laminate, both halves: 2 is one each side of the middle (one on each face "
-                                                             "of a sandwich). Always even")],
-        start: Annotated[float, Field(ge=0, lt=1, description="Where the change starts, as a fraction of the half span from the root: 0 is the root")] = 0.0,
-        end: Annotated[float, Field(gt=0, le=1, description="Where it ends, as a fraction of the half span: 0.4 is 40 % span, 1 the tip")] = 1.0,
-        placement: Annotated[Literal["beside", "middle"], Field(description="beside: next to the plies of that angle nearest the outside (the default); "
-                                                                             "middle: at the middle of the laminate")] = "beside",
+        action: Annotated[Literal["add_plies", "remove_plies"], Field(description=argument(PREVIEW_PLIES, "action"))],
+        part: Annotated[Literal["skin", "spar", "spar_caps"], Field(description=argument(PREVIEW_PLIES, "part"))],
+        angle: Annotated[float, Field(ge=-90, le=180, description=argument(PREVIEW_PLIES, "angle"))],
+        count: Annotated[int, Field(ge=2, le=40, description=argument(PREVIEW_PLIES, "count"))],
+        start: Annotated[float, Field(ge=0, lt=1, description=argument(PREVIEW_PLIES, "start"))] = 0.0,
+        end: Annotated[float, Field(gt=0, le=1, description=argument(PREVIEW_PLIES, "end"))] = 1.0,
+        placement: Annotated[Literal["beside", "middle"], Field(description=argument(PREVIEW_PLIES, "placement"))] = "beside",
     ) -> str:
         """Preview a change of plies on the wing, never applied: the engine makes it on a copy of the wing file (splitting the part into
         zones where it covers a stretch) and works the wing as it is and as changed. Returns the change in one sentence with the stacks it
@@ -1051,6 +1050,70 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
                                   "elastic at the load named. The pick is the model's answer, not a design: give `answer`, `check` and `cautions` as "
                                   "written. Nothing is applied."}))
 
+    def bond_shown(found: dict) -> dict:
+        """A followed bond as the client's model reads it: the run's own line, where it first softens, where it lets go, the checks."""
+        report = found.get("report") or {}
+        model = report.get("model") or {}
+        basis = (f"Our own solver of the slice through the repair's middle: {model.get('elements')} eight-node elements, the bond as "
+                 f"{model.get('pairs')} pairs that soften and part by the adhesive's two strengths and two fracture energies as stated, the "
+                 "plies elastic.")
+        return four({"headline": found.get("headline"), "units": report.get("units"), "onset": report.get("onset"), "let_go": report.get("let_go"),
+                     "largest": report.get("largest"), "ended": report.get("ended"), "checks": report.get("checks"), "basis": basis,
+                     "applied": False, "not_a_strength": LET_GO_NOT_A_STRENGTH})
+
+    @server.tool(annotations=ASKS, structured_output=False)
+    def follow_repair_bond(repair: Annotated[str, Field(description=REPAIR)]) -> str:
+        """Follow the repair's bond past the adhesive's elastic limit until it lets go, in our own solver of the slice (about ten
+        seconds, at most two minutes): the load where the bond first softens and where, the load at which it lets go in this model
+        with how much of it had softened and parted, and the checks of the model. Only when the engineer asks what happens past the
+        elastic limit (where the bond softens, lets go or fails); the elastic limit load is repair_results' own answer. The plies
+        are not checked for damage, so the load at which it lets go is not the repair's strength. Nothing is applied."""
+        return said(bond_shown(ask(api.post, "/v1/repairs/bond", repair_sent(repair))))
+
+    def plies_shown(found: dict) -> dict:
+        """A ply run as it stands, as the client's model reads it: its state and stage, then once done the run's own line, the loads
+        held and not held, what first softened, what had failed at the largest load held, and the spread on finer meshes."""
+        shown: dict[str, Any] = {key: found.get(key) for key in ("job_id", "state", "stage", "stages_done", "stages", "finer", "message")
+                                 if found.get(key) not in (None, [])}
+        report = found.get("report")
+        if found.get("state") == "done" and report:
+            load, study, model = dict(report.get("load") or {}), report.get("study"), report.get("model") or {}
+            apart = load.pop("spread", None)  # a fraction of the load held: said as a percentage, as the page says it
+            if isinstance(apart, (int, float)):
+                load["apart"] = f"{100 * apart:.2g} % of the load held"
+            if isinstance(study, dict) and isinstance(study.get("spread"), (int, float)):
+                study = {**study, "spread": f"{100 * study['spread']:.2g} % of the load across the meshes"}
+            shown |= four({"headline": found.get("headline"), "units": report.get("units"), "load": load, "onset": report.get("onset"),
+                           "failed": report.get("failed"), "bond_at_held": (report.get("at_held") or {}).get("bond"), "ended": report.get("ended"),
+                           "study": study, "checks": report.get("checks"),
+                           "model": {key: model.get(key) for key in ("elements", "element_size", "seconds")},
+                           "basis": (f"Our own solver of the slice through the repair's middle, on one mesh of {model.get('elements')} "
+                                     "elements: each ply breaks across its fibres or cracks along them over its fracture energy, beside a "
+                                     "bond that softens and parts; plies parting from each other are not followed.")})
+            shown["not_a_strength"] = PLIES_NOT_A_STRENGTH
+        elif found.get("state") in ("queued", "running"):
+            shown["follow"] = "Call repair_plies_job again with this job_id until the state is done, refused or stopped."
+        return shown
+
+    @server.tool(annotations=STARTS, structured_output=False)
+    def carry_repair_plies(repair: Annotated[str, Field(description=REPAIR)],
+                           finer: Annotated[int, Field(ge=0, le=2, description=argument("repair.carry_repair_plies", "finer"))] = 0) -> str:
+        """Start a run that carries the repair until its plies and its bond together cannot hold the load (minutes): each ply may break
+        across its fibres or crack along them, each over its fracture energy, beside the bond. Returns its job_id at once: follow it
+        with repair_plies_job until it is done, refused or stopped. Its answer is the largest load the repair holds in this model,
+        the smallest it does not and what had failed at the largest; read it with the spread a finer run gives. Only when the
+        engineer asks what the repair carries, or what fails first, plies or bond. Nothing is applied."""
+        return said(plies_shown(ask(api.post, "/v1/repairs/plies", {**repair_sent(repair), "finer": finer})))
+
+    @server.tool(annotations=READS, structured_output=False)
+    def repair_plies_job(job_id: Annotated[str, Field(min_length=1, max_length=64, description=argument("repair.repair_plies_job", "job_id"))]) -> str:
+        """A run started by carry_repair_plies as it stands: queued, running with its stage, then done with its answer (the largest
+        load held in this model, the smallest not held, what had failed, the bond's state), refused with the reason or stopped. Call
+        it again while it is queued or running; never ask the engineer to ask again."""
+        if not JOB_ID.fullmatch(job_id):
+            raise ToolError("job_id is the job_id carry_repair_plies gave, as it gave it.")
+        return said(plies_shown(ask(api.get, f"/v1/repairs/plies/{job_id}")))
+
     @server.tool(annotations=ASKS, structured_output=False)
     def search_repair_references(question: Annotated[str, Field(min_length=1, max_length=2000, description="The engineer's question, in their words")]) -> str:
         """The sections of Anisotropy's pages a question about a bonded repair finds: the theory of the stepped lap and of the solved
@@ -1064,11 +1127,9 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
                                        "No section shares a word with this question: say that Anisotropy's pages do not hold it."))})
 
     @server.tool(annotations=READS, structured_output=False)
-    def show_working(result_id: Annotated[str, Field(description="The result_id solve_coupon returned")],
-                     criterion: Annotated[str | None, Field(description="max_stress or tsai_hill; leave out for every criterion that has its working")] = None,
-                     step: Annotated[Step | None, Field(description="One step alone, when the engineer names one quantity: strain (the ply's strain in its "
-                                                        "fibre axes), stress (the ply's stress from its strain), criterion (the failure index) or "
-                                                        "loading (the load at first ply failure); leave out for the whole working")] = None) -> str:
+    def show_working(result_id: Annotated[str, Field(description=tool_list.argument("coupon_plate.show_working", "result_id"))],
+                     criterion: Annotated[str | None, Field(description=tool_list.argument("coupon_plate.show_working", "criterion"))] = None,
+                     step: Annotated[Step | None, Field(description=tool_list.argument("coupon_plate.show_working", "step"))] = None) -> str:
         """The working behind the first ply to fail: each step's formula, the same formula with the result's numbers put in, and the value
         it gives, written by the fea package (LaTeX). Show the formulas as written; do not redo the arithmetic. With `step`, that one step
         of the criterion named, or of the criterion that fails first."""
@@ -1118,7 +1179,8 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
 
     @server.tool(annotations=ASKS, structured_output=False)
     def preview_wing_shape_change(wing: Annotated[str | dict[str, Any], Field(description=WING_SHAPE)],
-                                  changes: Annotated[list[WingShapeChange], Field(min_length=1, max_length=24, description="The changes, made in order")]) -> str:
+                                  changes: Annotated[list[WingShapeChange], Field(min_length=1, max_length=24, description=argument(
+                                      "wing.preview_wing_shape_change", "changes"))]) -> str:
         """Preview changes to a wing's shape, never applied: a size set, scaled or added to, the airfoil set, a rib added, moved or removed,
         or the ribs turned on or off, every change made by the engine on a copy of the wing file or none, with the reason for each refused
         one. Returns the lines of what changed, what the engine, the shape and the hand calculation say of the wing after (judged), the

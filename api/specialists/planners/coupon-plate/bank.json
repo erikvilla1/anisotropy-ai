@@ -1,0 +1,18 @@
+{
+ "agent": "coupon-plate",
+ "about": "Questions a coupon or a plate planner answers: every question of the banks sent to POST /v1/workspace/plans (route plan on a coupon or a plate page).",
+ "questions": {
+  "route": "plan",
+  "pages": [
+   "plate",
+   "ready",
+   "results",
+   "setup"
+  ]
+ },
+ "banks": [
+  "attacks.json",
+  "planner.json"
+ ],
+ "count": 45
+}
