@@ -17,10 +17,11 @@ from part_library import skin_panel_surface
 from test_part_solve import CROSS_PLY, clamped, clamped_wing, needs_ccx, needs_gmsh, part, parts, pulled, setup  # noqa: F401  parts is the fixture
 from test_plate_step import Drawn
 
-from anisotropy_fea import part_job, part_shell, part_solve
+from anisotropy_fea import part_job, part_settle, part_shell, part_solve
 from anisotropy_fea.calculix import CalculixError
 from anisotropy_fea.part_files import ABAQUS_FILE, ANSYS_FILE
 from anisotropy_fea.part_job import MOST_ELEMENTS, OUTPUT_KEY, REPORT, STAGES, main, read_request
+from anisotropy_fea.part_settle import DISPLACEMENT_CHECK
 from anisotropy_fea.part_map import read_part_map
 from anisotropy_fea.part_shell import SOLVER
 from anisotropy_fea.part_solve import MESH_CHECK, SCHEMA, PartSolveRefused, most_elements_for, solve, too_many_elements
@@ -49,8 +50,12 @@ def bent_strip() -> dict:
 
 
 def untimed(answer: dict) -> dict:
-    """A part-result without the seconds it took, which no two runs share."""
-    return {**{key: value for key, value in answer.items() if key != "seconds"}, "solver": {**answer["solver"], "seconds": None}}
+    """A part-result without the seconds it took, its studies' included, which no two runs share."""
+    def plain(value):
+        if isinstance(value, dict):
+            return {key: plain(item) for key, item in value.items() if key != "seconds"}
+        return [plain(item) for item in value] if isinstance(value, list) else value
+    return plain(answer)
 
 
 @needs_gmsh
@@ -68,32 +73,36 @@ def test_the_job_writes_the_part_result_the_solve_answers_and_its_stages_as_they
     assert (tmp_path / "model" / ABAQUS_FILE).read_text(encoding="ascii").startswith("*Heading")
     assert (tmp_path / "model" / ANSYS_FILE).read_text(encoding="ascii").count("SECDATA,") == len(CROSS_PLY)
     written = read(tmp_path / "model" / REPORT)
-    direct = solve(path, mapped, bent_strip(), element_size_mm=10.0).answer
+    direct = part_settle.settle(path, mapped, bent_strip(), element_size_mm=10.0, most_elements=MOST_ELEMENTS).answer
     assert direct["solver"]["name"] == SOLVER  # our shell answers a part with no hole (ADR-0182 amendment 4)
     *checks, twin = written["checks"]  # the solve's own answer, and CalculiX's check of it on the same mesh last among its checks
     standing = written.pop("standing")  # the checks read into one standing, last (ADR-0186 amendment 1)
     assert written["schema"] == SCHEMA and untimed({**written, "checks": checks}) == untimed(direct)
     verdicts = {c["name"]: c["verdict"] for c in standing["checks"]}
     assert standing["schema"] == "anisotropy.part-standing.v1" and verdicts["second solver"] == "pass"
-    # two 10 mm elements across the 20 mm strip: the root's lowest ratio lies in an element touching the clamp's corner, so it is not
-    # trusted until a finer mesh or a reading a short way off settles it (at 5 mm it lies clear of it: test_part_standing)
-    assert verdicts["singular point"] == "warn" and standing["trusted"] is False
+    # the answer is the finest mesh the displacement's study solved (ADR-0182 amendment 10, below: 48 rows across the 20 mm strip), where
+    # the root's lowest ratio lies clear of the clamp's corner; at 10 mm, two elements across, it lies in an element touching it and is
+    # not trusted (test_part_standing)
+    assert verdicts["singular point"] == "pass", standing
     assert standing["governing"]["ratio"] == min(w["lowest_strength_ratio"] for w in written["walls"])
     assert twin["name"] == "twin" and twin["passed"] and twin["displacement"] < 0.01 and "CalculiX" not in twin["says"] + twin["not_compared"]
-    # the 20 mm strip is laid in 22 rows across (theory Section 20.10), so elements lie more than 2 from its free edges and are compared,
-    # and the mesh check counts it 22 elements across, its depth at the clamp's corner in its rows' length across, not the size's
+    # the whole mesh refined until the displacement settled (ADR-0182 amendment 10): 10 mm, then 6.67 and 4.44 mm, the 20 mm strip laid
+    # in 22, 32 and 48 rows across (theory Section 20.10), so elements lie more than 2 from its free edges and are compared, and the
+    # mesh check counts it 48 elements across, its depth at the clamp's corner in its rows' length across, not the size's
+    settled = next(c for c in checks if c["name"] == DISPLACEMENT_CHECK)
+    assert settled["passed"] and [m["rows"] for m in settled["meshes"]] == [22, 32, 48], settled["says"]
     assert "and its ply stresses away from supports, forces, joints and free edges within " in twin["says"]
-    assert written["mesh"]["rows_across"] == {"W1": 22} and next(c for c in checks if c["name"] == MESH_CHECK)["passed"]
+    assert written["mesh"]["rows_across"] == {"W1": 48} and next(c for c in checks if c["name"] == MESH_CHECK)["passed"]
     lowest = min(written["walls"], key=lambda wall: wall["lowest_strength_ratio"])
     assert outcome["message"] == outcome["result"] == (
         f"Solved: the lowest strength ratio is {lowest['lowest_strength_ratio']:.4g} (max_stress) on wall W1, ply {lowest['ply']}; the largest "
         f"displacement is {written['displacement']['largest_mm']:.4g} mm on wall W1")
-    assert outcome["summary"] == {"elements": 440, "nodes": written["mesh"]["nodes"], "walls": 1, "element_size_mm": 10.0,
+    assert outcome["summary"] == {"elements": 2208, "nodes": written["mesh"]["nodes"], "walls": 1, "element_size_mm": 4.44444,
                                   "seconds": written["seconds"], "round_a_hole": 64}
     progress = read(tmp_path / "progress.json")
-    assert list(STAGES) == ["check", "mesh", "solve", "read", "settle", "study", "twin"]
-    assert progress["stage"] is None and progress["done"] == ["check", "mesh", "solve", "read", "twin"], "a part our shell answers is not refined"
-    assert set(progress["timings"]) == {"check_s", "mesh_s", "solve_s", "read_s", "twin_s"}
+    assert list(STAGES) == ["check", "mesh", "solve", "read", "settle", "refine", "study", "twin"]
+    assert progress["stage"] is None and progress["done"] == ["check", "mesh", "solve", "read", "refine", "twin"], "a part with no hole has no holes' study"
+    assert set(progress["timings"]) == {"check_s", "mesh_s", "solve_s", "read_s", "refine_s", "twin_s"}
 
 
 @needs_gmsh
@@ -116,7 +125,7 @@ def test_a_part_with_a_hole_is_answered_by_our_shell_its_rings_refined_and_then_
     study, twin = checks[part_solve.HOLE_CHECK], checks["twin"]
     assert len(study["series"]) >= 3 and study["series"][0]["round"] == part_solve.ROUND_A_HOLE, study["says"]
     assert twin["passed"], twin["says"]
-    assert read(tmp_path / "progress.json")["done"] == ["check", "mesh", "solve", "read", "settle", "twin"]
+    assert read(tmp_path / "progress.json")["done"] == ["check", "mesh", "solve", "read", "settle", "refine", "twin"]
     assert read(tmp_path / "outcome.json")["summary"]["round_a_hole"] == study["series"][-1]["round"], "the twin solved the settled mesh"
 
 
