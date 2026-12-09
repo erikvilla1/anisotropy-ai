@@ -680,8 +680,8 @@ def read_cases(raw: dict[str, Any], sentence: str, done: list[str]) -> tuple[lis
         if not isinstance(item, str) or not item.strip():
             continue
         if any(_quote_reason(part, sentence) for part in case_parts(item)):
-            reasons.append(f"case {n} is not words of the sentence: each case is the words that state it, copied as written (its layup's "
-                           "and its loading's joined by …, when the sentence states them apart)")
+            reasons.append(f"case {n} is not words of the sentence: each case is the words that state it, copied as written (its parts "
+                           "joined by …, when the sentence states them apart)")
         elif _plain(item) not in {_plain(c) for c in cases}:
             cases.append(item.strip())
     if len(cases) > MAX_CASES:

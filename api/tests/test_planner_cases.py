@@ -107,8 +107,8 @@ def test_a_value_of_another_case_is_refused_whichever_words_the_step_quotes():
 def test_cases_must_be_the_sentences_words_and_hold_those_planned_before():
     made_up = of_case(PLAN_A, CASE_A, (CASE_A, "c. [90]s pulled with 1 kN"))
     assert planner.check_plan(made_up, SENTENCE, COUPON).reasons == [
-        "case 2 is not words of the sentence: each case is the words that state it, copied as written (its layup's and its loading's "
-        "joined by …, when the sentence states them apart)"]
+        "case 2 is not words of the sentence: each case is the words that state it, copied as written (its parts joined by …, "
+        "when the sentence states them apart)"]
     none = {**PLAN_B, "cases": [], "case": None}
     assert planner.check_plan(none, SENTENCE, COUPON, [CASE_A]).reasons[0] == (
         "the sentence's cases were planned one at a time before this plan, and it lists none: list them under cases and plan the next")
