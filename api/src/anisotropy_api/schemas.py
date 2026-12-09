@@ -1649,6 +1649,42 @@ class PartMapResponse(Contract):
     seconds: float
 
 
+DRAWN_PART_LIMIT_BYTES = 65_536  # a part stated in sizes, as sent (ADR-0206): a panel and at most 64 holes are a few kilobytes
+
+
+class PartDrawingRequest(Contract):
+    """A part stated in sizes, to be drawn as the file the part flow reads (ADR-0206): `description`, an `anisotropy.drawn-part.v1`
+    (a flat panel's length and width and its round holes, in millimetres), read and judged by the fea package and by nothing here."""
+
+    description: dict[str, Any]
+
+
+class PartDrawingReceipt(Contract):
+    """What the run record keeps of a part drawn from its sizes (ADR-0206): the description's size and digest. The record's answer holds
+    the drawn file's size and digest and the counts of what was read from it, or the sentence a refusal gave."""
+
+    bytes: int
+    sha256: str
+
+
+class PartDrawingResponse(Contract):
+    """A part drawn from its sizes (ADR-0206). `state` is `drawn`, with `description` as it was read, `file_base64` the STEP file it
+    was drawn as (with `bytes` and `sha256`), and `map` and `drawing` exactly as `/v1/part-maps` answers them for that file: the page
+    holds the file, the map and the drawing as it holds a part brought in. Or `refused`, with `problem` saying what cannot be drawn.
+    Nothing is kept or changed."""
+
+    run_id: str | None
+    state: Literal["drawn", "refused"]
+    problem: str | None = None
+    description: dict[str, Any] | None = None
+    file_base64: str | None = None
+    bytes: int | None = None
+    sha256: str | None = None
+    map: dict[str, Any] | None = None
+    drawing: dict[str, Any] | None = None
+    seconds: float
+
+
 PART_SETUP_LIMIT_BYTES = FORM_LIMIT_BYTES  # a part's setup with its part map, as sent (ADR-0168): a map of 4000 walls is a few megabytes
 
 

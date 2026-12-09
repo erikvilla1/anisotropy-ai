@@ -55,7 +55,10 @@ request is JSON, {"part_map", "setup"} and optionally a layup design asked for o
 reader (ADR-0174), or a repair on one wall, "repair", read by the repair's own reader once the setup is ready (ADR-0176), and
 part-setup.json says `ready` or `incomplete` with the check (`part_setup`) and the design or the repair read or refused, or
 `refused` with the sentence that says why; like `part-map` it is asked for as a process of its own, with `--limit-s`, and never of
-`serve`. `part-solve` solves a part's surfaces as the part flow does (ADR-0169) from a request {"step": <the STEP file's name, in the
+`serve`. `part-draw` draws a part stated in sizes (ADR-0206): the request is JSON, a description `anisotropy.drawn-part.v1`
+(`drawn_part`), and part-drawn.json says `drawn`, with the description as read, the STEP file it was drawn as (base64, with its size
+and SHA-256), and the part map and drawing `part-map` reads from that very file, so a drawn part is from then on a part read from a
+file; `refused` with the sentence that says why; or `unavailable` without Gmsh. As `part-map`, a process of its own. `part-solve` solves a part's surfaces as the part flow does (ADR-0169) from a request {"step": <the STEP file's name, in the
 request's own folder>, "part_map": <the map>, "setup": <the setup>}, and writes part-result.json: `solved` with the part-result,
 `refused` with the reason, or `unavailable` without Gmsh or CalculiX; it is asked for as a process of its own, as `step` is. The part
 flow answers from our own shell, a part with a hole from CalculiX's (`part_solve.answering_shell`, ADR-0182 amendment 4); `--shell
@@ -607,6 +610,43 @@ def part_map_read(step_path: Path, out: Path) -> str:
     return answer("read", map=mapped, drawing=drawing)
 
 
+def part_draw(request_path: Path, out: Path) -> str:
+    """A part stated in sizes drawn as a STEP file and read back into its part map (ADR-0206): part-drawn.json, always. The request is
+    JSON, a description `anisotropy.drawn-part.v1`. Returns `drawn` (the description as read, the file as base64 with its size and
+    SHA-256, and the map and the drawing `part-map` answers for that file), `refused` (what the description states cannot be drawn, in a
+    sentence) or `unavailable` (no Gmsh here). The map is read from the file written, never made from the description: what the part
+    flow knows of a drawn part is what it would know of the same file brought in."""
+    import base64
+
+    from anisotropy_fea.drawn_part import draw_part, read_drawn_part
+    from anisotropy_fea.mesher import gmsh_available
+    from anisotropy_fea.part_map import PartMapRefused, read_part
+    from anisotropy_fea.wing_shape import ShapeError
+
+    def answer(state: str, **data) -> str:
+        write_json(out / "part-drawn.json", {"state": state, **data})
+        print(f"{state}: {data.get('problem') or 'a drawn part'}")
+        return state
+
+    if gmsh_available() is None:
+        return answer("unavailable", problem="Gmsh is not available; from fea/ run `uv sync --extra mesh` (on Linux the wheel also needs libGLU: apt install libglu1-mesa)")
+    try:
+        description = json.loads(request_path.read_bytes())
+    except (ValueError, RecursionError):
+        return answer("refused", problem="The part's description is not JSON")
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / "drawn.step"
+    try:
+        part = read_drawn_part(description)
+        draw_part(part, path)
+        mapped, drawing = read_part(path)
+    except (ShapeError, PartMapRefused) as exc:
+        return answer("refused", problem=str(exc))
+    data = path.read_bytes()
+    return answer("drawn", description=part.stated(), file_base64=base64.b64encode(data).decode("ascii"), bytes=len(data),
+                  sha256=hashlib.sha256(data).hexdigest(), map=mapped, drawing=drawing)
+
+
 def part_setup_check(request_path: Path, out: Path) -> str:
     """A part's setup checked against its part map (ADR-0168): part-setup.json, always. The request is JSON, {"part_map": the map as
     `part-map` answered it, "setup": the setup, `anisotropy.part-setup.v1`, and optionally "design", a layup design asked for on it, or
@@ -790,6 +830,10 @@ def main() -> None:
     p.add_argument("file", type=Path)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--limit-s", type=float, help="end this process after this many seconds, or this much processor time (as for step)")
+    p = commands.add_parser("part-draw", help="a part stated in sizes (JSON: anisotropy.drawn-part.v1) drawn as a STEP file and read into its part map")
+    p.add_argument("request", type=Path)
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--limit-s", type=float, help="end this process after this many seconds, or this much processor time (as for step)")
     p = commands.add_parser("part-setup", help="a part's setup checked against its part map (JSON: part_map and setup); nothing is changed")
     p.add_argument("request", type=Path)
     p.add_argument("--out", type=Path, required=True)
@@ -849,6 +893,9 @@ def answer_command(args: argparse.Namespace) -> None:
         elif args.command == "part-map":
             hold_to(args.limit_s)
             part_map_read(args.file, args.out)
+        elif args.command == "part-draw":
+            hold_to(args.limit_s)
+            part_draw(args.request, args.out)
         elif args.command == "part-setup":
             hold_to(args.limit_s)
             part_setup_check(args.request, args.out)
