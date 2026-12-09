@@ -555,7 +555,7 @@ def test_a_thick_plates_record_says_what_one_shear_stiffness_cannot_follow_in_th
     said = report.coupon_record("plate", content, {**facts, "shear_spread_percent": 5.33}, result=None, materials=planner.library(), title="Bracket")
     thick = [i for i, limit in enumerate(said.limits) if limit.startswith("The laminate is thick for a shell")]
     assert thick and said.limits[thick[0] + 1] == (
-        "The shell holds the shear through the thickness in one stiffness, taken in the laminate's own axes; this laminate's plies change "
+        "The shell carries the shear through the thickness in one stiffness, taken in the laminate's own axes; this laminate's plies change "
         "their shear flexibility with direction by up to 5.33 % more than one stiffness can follow, so the shear's part of the answer is "
         "uncertain by about that much.")
     assert len(said.limits) == len(plain.limits) + 1

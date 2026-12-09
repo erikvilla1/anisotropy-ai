@@ -338,7 +338,7 @@ test("a laminate thick for a shell is said in one line, with the check that sett
   // what one shear stiffness cannot follow of the plies' shear flexibility, from 1 % (ADR-0053 amendment 8)
   assert.equal(thickShellLine({ shear_share: 0.6549, limit: 0.05, thick: true, direction_spread: 0.0533 }),
     "Thick for a shell: the shear through the laminate's thickness stores 65.49 % as much energy as its bending (above 5 %), so its ply "
-    + "stresses can be off by several percent; a model with each ply as a solid is the check. The shell holds the shear through the thickness "
+    + "stresses can be off by several percent; a model with each ply as a solid is the check. The shell carries the shear through the thickness "
     + "in one stiffness, taken in the laminate's own axes; this laminate's plies change their shear flexibility with direction by up to "
     + "5.33 % more than one stiffness can follow, so the shear's part of the answer is uncertain by about that much.");
   assert.ok(thickShellLine({ shear_share: 0.6549, limit: 0.05, thick: true, direction_spread: 0.004 })?.endsWith("is the check."));

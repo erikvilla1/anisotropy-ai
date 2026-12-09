@@ -160,7 +160,7 @@ def test_a_thick_laminate_says_what_one_shear_stiffness_cannot_follow_and_one_ma
     assert spread([0, 0, 0, 0]) < 1e-12 and spread([30, 30]) < 1e-12
     thick = {"shear_share": 0.6549, "limit": THICK_FROM, "thick": True}
     said = shell_thickness_check({**thick, "direction_spread": 0.0533})
-    assert said["message"].endswith("a model with each ply as a solid is the check. The shell holds the shear through the thickness in one "
+    assert said["message"].endswith("a model with each ply as a solid is the check. The shell carries the shear through the thickness in one "
                                     "stiffness, taken in the laminate's own axes; this laminate's plies change their shear flexibility with "
                                     "direction by up to 5.33 % more than one stiffness can follow, so the shear's part of the answer is "
                                     "uncertain by about that much."), said["message"]

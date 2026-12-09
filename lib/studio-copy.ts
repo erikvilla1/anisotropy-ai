@@ -452,7 +452,7 @@ export function thickShellLine(thickness: { shear_share: number; limit: number; 
  * its mean (ADR-0053 amendment 8), in the words of the explanation and the check (`spread_sentence` in fea/src/anisotropy_fea/explain.py). */
 export const SPREAD_FROM = 0.01;
 export function spreadSentence(spread: number): string {
-  return "The shell holds the shear through the thickness in one stiffness, taken in the laminate's own axes; this laminate's plies change "
+  return "The shell carries the shear through the thickness in one stiffness, taken in the laminate's own axes; this laminate's plies change "
     + `their shear flexibility with direction by up to ${formatNumber(100 * spread, { zeros: false })} % more than one stiffness can follow, so `
     + "the shear's part of the answer is uncertain by about that much.";
 }

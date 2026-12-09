@@ -75,7 +75,7 @@ SPREAD_FROM = 0.01
 
 def spread_sentence(percent: float) -> str:
     """The limit of the shell's one shear stiffness on a thick laminate, in the words the explanation, the check and the report say."""
-    return (f"The shell holds the shear through the thickness in one stiffness, taken in the laminate's own axes; this laminate's plies "
+    return (f"The shell carries the shear through the thickness in one stiffness, taken in the laminate's own axes; this laminate's plies "
             f"change their shear flexibility with direction by up to {number(percent)} % more than one stiffness can follow, so the shear's "
             "part of the answer is uncertain by about that much.")
 
