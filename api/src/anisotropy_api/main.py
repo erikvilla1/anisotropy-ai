@@ -1,5 +1,6 @@
 """A synchronous local API. It adapts HTTP to the engine and to our coupon tool; it contains no laminate math."""
 
+import base64
 import datetime as dt
 import hashlib
 import json
@@ -90,8 +91,8 @@ from .schemas import (
     AdvanceReceipt, AgentRequestIn, AgentRequestOutput, StageChangeIn, StageOutput,
     MAX_REPORT_ASK, ReportOutput, ReportReceipt, ReportRequest, ReportRow, ReportSection, ReportSummary, ReportTheory,
 )
-from .records import fetch_projectless_request
-from .schemas import JointAdvanceIn, JointStageChangeIn, PartAdvanceIn, PartStageChangeIn, RepairAdvanceIn, RepairStageChangeIn
+from .records import delete_project, fetch_projectless_request
+from .schemas import ModelFileInput, ModelFileOutput, JointAdvanceIn, JointStageChangeIn, PartAdvanceIn, PartStageChangeIn, RepairAdvanceIn, RepairStageChangeIn
 from . import planner, planner_kinds, setup_tools, shape_tools, suggestions, wing_shape_tools
 from . import account, draft, joint_planner, orchestrator, part_planner, part_start, part_tools, repair_shape_tools, specialists, tool_list
 from . import report as report_agent
@@ -1778,6 +1779,13 @@ def put_project(project_id: uuid.UUID, project: ProjectInput, actor: Actor, requ
     """The project as the page states it now (ADR-0062 part 6): created with 201 when the id is new, replaced with 200 when it is the
     requester's own; 404 when it is someone else's, 409 when its kind would change."""
     engine = _records_engine(request)
+    if project.kind == "model":  # the kept file's receipt is the server's to write (ADR-0206 amendment 6): what the page sent there is not taken
+        try:
+            before = fetch_project(engine, project_id)
+        except SQLAlchemyError as exc:
+            raise _database_error(exc) from exc
+        kept = before.content.get("model", {}).get("file") if before is not None and before.kind == "model" else None
+        project.content["model"] = {**project.content["model"], "file": kept}
     try:
         row, created = upsert_project(engine, project_id=project_id, kind=project.kind, name=project.name, actor=actor,
                                       user_email=getattr(request.state, "user_email", None), content=project.content, form_version=project.form_version,
@@ -1812,6 +1820,87 @@ def rename_project(project_id: uuid.UUID, change: ProjectRename, actor: Actor, r
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
     return ProjectOutput.of(row)
+
+
+# ----------------------------------------------------------------------------- a model's kept file, and a model deleted (ADR-0206 amendment 6)
+
+MODEL_FILE = PROJECTS + "/{project_id}/part-file"
+
+
+def model_file_key(project_id: uuid.UUID) -> str:
+    """Where a model's STEP file is kept in the store: under its project's id, which only its owner's requests reach."""
+    return f"models/{project_id}/part.step"
+
+
+def _requesters_model(request: Request, actor: str, project_id: uuid.UUID):
+    engine, row = _requesters_project(request, actor, project_id)
+    if row.kind != "model":
+        raise HTTPException(status_code=422, detail=f"a {row.kind} project keeps no part's file; a model does")
+    return engine, row
+
+
+async def _read_model_file(request: Request) -> ModelFileInput:
+    return await _step_request(request, ModelFileInput)
+
+
+@app.put(MODEL_FILE, response_model=ProjectOutput)
+def put_model_file(project_id: uuid.UUID, actor: Actor, request: Request, sent: Annotated[ModelFileInput, Depends(_read_model_file)]) -> ProjectOutput:
+    """The STEP file a model's part was read from, kept with the model (ADR-0206 amendment 6), so the model opens again with it: stored
+    under the project's id, in place of the one before, and its name, size and SHA-256 written into the model as `file`. The file is
+    not read here: the map the model holds was read from it at `/v1/part-maps`. Its owner alone; 413 past the size a STEP file may have."""
+    engine, row = _requesters_model(request, actor, project_id)
+    data = sent.file_bytes()
+    receipt = {"name": sent.name, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    store = _uploads(request).store
+    try:
+        with tempfile.TemporaryDirectory(prefix="anisotropy-model-") as folder:
+            held = Path(folder) / "part.step"
+            held.write_bytes(data)
+            store.put(model_file_key(row.id), held, "application/step")
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"The file could not be kept: {str(exc).splitlines()[0] if str(exc) else type(exc).__name__}") from exc
+    content = {**row.content, "model": {**row.content["model"], "file": receipt}}
+    try:
+        row = update_project(engine, row.id, content=content, updated_at=dt.datetime.now(dt.timezone.utc))
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    return ProjectOutput.of(row)
+
+
+@app.get(MODEL_FILE, response_model=ModelFileOutput)
+def get_model_file(project_id: uuid.UUID, actor: Actor, request: Request) -> ModelFileOutput:
+    """A model's kept file, to its owner alone: the bytes as they were sent, checked against the SHA-256 kept with the model. 404 when
+    the model keeps none."""
+    _engine, row = _requesters_model(request, actor, project_id)
+    receipt = row.content["model"].get("file")
+    if not isinstance(receipt, dict):
+        raise HTTPException(status_code=404, detail="This model keeps no file")
+    try:
+        with tempfile.TemporaryDirectory(prefix="anisotropy-model-") as folder:
+            held = Path(folder) / "part.step"
+            _uploads(request).store.get(model_file_key(row.id), held)
+            data = held.read_bytes()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"The file could not be read back: {str(exc).splitlines()[0] if str(exc) else type(exc).__name__}") from exc
+    if hashlib.sha256(data).hexdigest() != receipt.get("sha256"):
+        raise HTTPException(status_code=503, detail="The file kept is not the one this model was read from, so it is not given back")
+    return ModelFileOutput(name=str(receipt.get("name") or "part.step"), bytes=len(data), sha256=receipt["sha256"], file_base64=base64.b64encode(data).decode("ascii"))
+
+
+@app.delete(PROJECTS + "/{project_id}", status_code=204)
+def delete_model(project_id: uuid.UUID, actor: Actor, request: Request) -> Response:
+    """A model deleted by its owner (ADR-0206 amendment 6): its kept file from the store first, then its row with its versions; nothing
+    of it is kept. Only a model is deleted here: the other kinds' projects have jobs and records that name them."""
+    engine, row = _requesters_model(request, actor, project_id)
+    try:
+        _uploads(request).store.delete(model_file_key(row.id))
+    except Exception as exc:  # the row stays while the file may still be there, so the delete can be asked again
+        raise HTTPException(status_code=503, detail=f"The file could not be deleted, so the model stands: {str(exc).splitlines()[0] if str(exc) else type(exc).__name__}") from exc
+    try:
+        delete_project(engine, row.id)
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    return Response(status_code=204)
 
 
 # ----------------------------------------------------------------------------- the workspace's tools and a model's versions (ADR-0143)
