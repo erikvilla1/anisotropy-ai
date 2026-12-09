@@ -138,6 +138,22 @@ def corner_nodes(deck, mesh) -> set[int]:
     return at_corner | {node for node, _ in held_runs(deck, mesh)[1]} | held_region_corners(deck, mesh)
 
 
+TIE = 1e-9  # two values this close, relative to the larger, are the same value: they differ by round-off alone
+
+
+def _peak_of(points: list[tuple[float, int, Any]], nodes: Any) -> tuple[float, int, Any]:
+    """The largest of (value, element, xy) and where it is named. A peak reached at several points to within round-off (`TIE`; a plate
+    bent one way has two whole rows of equal centroids beside its middle line, and which is largest by the last digit differs from one
+    machine to the next) is named at the one nearest the middle of the plate, then the lowest y, then the lowest x, so the same plate
+    names the same place on every machine. The value is the largest found."""
+    top = max(value for value, _, _ in points)
+    middle = (np.min(nodes, axis=0) + np.max(nodes, axis=0)) / 2.0
+    tied = [point for point in points if point[0] >= top * (1.0 - TIE)]
+    _, e, xy = min(tied, key=lambda point: (round(float(np.hypot(*(np.asarray(point[2]) - middle))), 9), round(float(point[2][1]), 9),
+                                            round(float(point[2][0]), 9)))
+    return top, e, xy
+
+
 def answer_and_deflection(spec: CouponSpec) -> dict[str, Any] | None:
     """The run's answer on this spec, as the run reads it (`fields.verdict_factor`: the factor at first-ply failure by the criterion that
     governs, over the whole plate, at its centroids and its edge points), or with no criterion the largest sigma_1 over the same points
@@ -172,12 +188,10 @@ def answer_and_deflection(spec: CouponSpec) -> dict[str, Any] | None:
         factor: float = float(found.factor)
     else:
         centroid = np.abs(np.asarray(field.stress_12)[..., 0]).reshape(len(field.stress_12), -1).max(axis=1)
-        e = int(np.argmax(centroid))
-        peak, xy = float(centroid[e]), mesh.xy[mesh.connectivity[e, :4]].mean(axis=0)
-        for p in range(edges.count):
-            value = float(np.max(np.abs(np.asarray(edges.stress_12[p])[..., 0])))
-            if value > peak:
-                peak, e, xy = value, int(edges.element[p]), edges.xy[p]
+        points = [(float(centroid[k]), k, mesh.xy[mesh.connectivity[k, :4]].mean(axis=0)) for k in range(len(centroid))]
+        points += [(float(np.max(np.abs(np.asarray(edges.stress_12[p])[..., 0]))), int(edges.element[p]), edges.xy[p])
+                   for p in range(edges.count)]
+        peak, e, xy = _peak_of(points, mesh.xy)
         factor = Peak(float(from_si(peak, "stress", spec.units)))
     deflection = float(from_si(float(np.max(np.abs(solution.displacement[:, 2]))), "length", spec.units))
     return {"factor": factor, "deflection": deflection, "xy": [float(from_si(float(v), "length", spec.units)) for v in xy],

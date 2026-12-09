@@ -34,16 +34,18 @@ ONE_WAY = dict(PLATE, angles=[0, 0, 0, 0])  # every ply along the plate: D16 and
 # criterion the largest sigma_1 over the plate, MPa), the largest deflection (mm), where the answer is read (mm) and whether beside a
 # corner of the supports. The first meshes are those the study asks for, in its order; the last of the one-way plate's is 120 by 120,
 # 1.5^3 finer than the mesh it settles on, which the estimates are judged against. The quasi-isotropic plate's are those it asks for
-# with a limit of 3,000 elements: five from the mesh as built, then the three that end at the finest size the limit allows.
+# with a limit of 3,000 elements: five from the mesh as built, then the three that end at the finest size the limit allows. With no
+# criterion the one-way plate's peak is reached at the four centroids round its middle alike, and is named at the lowest of them
+# (`plate_study._peak_of`), which machine solves it.
 CASES = {
     "[0]4s": (ONE_WAY, {
         8: (2.10008275868791, 14.919639340982592, (37.5, 87.5), False), 12: (2.0262996819379056, 14.961878866417848, (41.667, 91.667), False),
         18: (2.0115741504299454, 14.982423916825795, (38.889, 94.444), False), 28: (2.00119863100807, 14.992403240340845, (39.286, 96.429), False),
         40: (1.9982093406218986, 14.996039698885372, (42.5, 97.5), False), 120: (1.9940368291228179, 14.999166717608796, (40.833, 99.167), False)}),
     "[0]4s with no criterion": (dict(ONE_WAY, criteria="none"), {
-        8: (408.3732952974597, 14.919639340982592, (112.5, 112.5), False), 12: (417.0189303121759, 14.961878866417848, (91.667, 91.667), False),
-        18: (420.80409190912553, 14.982423916825795, (105.556, 105.556), False), 28: (422.5675250981919, 14.992403240340845, (103.571, 103.571), False),
-        40: (423.19892516225855, 14.996039698885372, (102.5, 97.5), False), 120: (423.73732421178653, 14.999166717608796, (99.167, 99.167), False)}),
+        8: (408.3732952974597, 14.919639340982592, (87.5, 87.5), False), 12: (417.0189303121759, 14.961878866417848, (91.667, 91.667), False),
+        18: (420.80409190912553, 14.982423916825795, (94.444, 94.444), False), 28: (422.5675250981919, 14.992403240340845, (96.429, 96.429), False),
+        40: (423.19892516225855, 14.996039698885372, (97.5, 97.5), False), 120: (423.73732421178653, 14.999166717608796, (99.167, 99.167), False)}),
     "[45/0/-45/90]s": (PLATE, {
         8: (2.297213304385841, 11.139758210202345, (187.5, 12.5), True), 12: (1.9642790428509618, 11.198262671277414, (191.667, 8.333), True),
         18: (1.7050568851489507, 11.227484438685567, (194.444, 5.556), True), 28: (1.4755017850582748, 11.243440783851849, (196.429, 3.571), True),
@@ -159,6 +161,22 @@ def test_the_kernel_still_gives_each_plate_its_recorded_first_mesh(case, tmp_pat
 
 
 # ------------------------------------------------------------------------------------------------------------- the corner
+
+def test_a_peak_reached_at_mirrored_points_is_named_at_the_same_one_whatever_the_last_digit_says():
+    """Four centroids round a plate's middle with the same largest stress, the last digit of each as round-off left it on one machine
+    or another: the peak is named nearest the middle, then lowest y, then lowest x, in any order and with any of them a hair larger. A
+    value larger by more than round-off is named where it is."""
+    import numpy as np
+
+    nodes = np.array([[0.0, 0.0], [200.0, 200.0]])
+    mirrored = [(408.3732952974597, 1, (112.5, 112.5)), (408.37329529745975, 2, (87.5, 112.5)), (408.3732952974596, 3, (112.5, 87.5)),
+                (408.3732952974597, 4, (87.5, 87.5)), (400.0, 5, (100.0, 100.0))]
+    for order in (mirrored, mirrored[::-1], mirrored[2:] + mirrored[:2]):
+        peak, e, xy = ps._peak_of(order, nodes)
+        assert (e, tuple(xy)) == (4, (87.5, 87.5)) and peak == pytest.approx(408.3732952974597, rel=1e-15)
+    peak, e, xy = ps._peak_of([*mirrored, (408.38, 6, (12.5, 187.5))], nodes)
+    assert (peak, e, tuple(xy)) == (408.38, 6, (12.5, 187.5))
+
 
 def test_a_laminate_that_bends_and_twists_together_grows_without_limit_at_a_simply_supported_corner(tmp_path):
     """ADR-0108 amendment 8. The quasi-isotropic plate, simply supported: its answer is read beside the corner at (200, 0) on every mesh,
