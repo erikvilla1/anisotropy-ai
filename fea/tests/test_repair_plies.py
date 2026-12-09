@@ -413,14 +413,15 @@ def test_the_failure_order_begins_with_a_plys_crack_at_its_own_load_and_follows_
 
 def test_a_bond_that_softens_first_is_placed_at_the_pair_nearest_its_strength() -> None:
     """A weak bond softens first: at the run's onset, at the pair whose law's index is highest there, which has softened by
-    the next load held; the plies' cracks follow, and the fibres' break is seen in tension."""
+    the next load held; the plies' matrix cracks follow, and no fibre break is held before the slice gives way (a hold after a
+    load not held begins from the last load held, so the break that load began is not carried into it)."""
     answer = run_plies(repair_from_dict(small(adhesive={"shear_strength": 10.0, "peel_strength": 12.0}))[0])
     order = _check_order(answer)
     built = answer.built.built
     assert answer.onset_crack == "bond" and order[0]["what"] == "bond_softens"
     assert not answer.levels[0].bond.any() and answer.levels[1].bond[answer.onset_pair] > 0
     assert order[0]["place"]["r"] == pytest.approx(float(built.pair_r_m[answer.onset_pair]), rel=1e-12)
-    assert [event["what"] for event in order] == ["bond_softens", "matrix", "fibre_tension"]
+    assert [event["what"] for event in order] == ["bond_softens", "matrix"]
 
 
 def test_a_bond_parted_at_a_load_held_is_in_the_order_at_its_first_parted_pair(answer) -> None:

@@ -153,8 +153,9 @@ def test_a_bar_breaks_at_its_strength_whatever_the_mesh(angle: float, count: int
 
 def test_a_break_is_one_element_wide_along_the_load() -> None:
     """ADR-0141 amendment 6: of two neighbours along the load that would begin to break at the same turn only the more
-    strained does, the first in order where they are alike; none begins beside one already softening in that way; and
-    neighbours across the load, one above the other, break together, as a crack running across the load must."""
+    strained does, the first in order where they are alike; none begins touching, in a column beside it, one already
+    softening or broken through in that way, so a band neither doubles nor wanders to the other column; and neighbours
+    across the load, one above the other, break together, as a crack running across the load must."""
     plies = bar(count=10, rows=2)[0].plies
     beside = plies.beside
     first = int(np.flatnonzero(beside[:, 1] >= 0)[0])
@@ -172,12 +173,22 @@ def test_a_break_is_one_element_wide_along_the_load() -> None:
     now = softening.copy()
     now[second] = 0.4
     assert plies.one_band(softening, now)[second] == 0.0  # beside one already softening
-    assert plies.softening_beside(softening)[second] and not plies.softening_beside(softening)[first]
+    assert plies.band_beside(softening)[second] and not plies.band_beside(softening)[first]
     broken = whole.copy()
     broken[first] = 1.0
     now = broken.copy()
     now[second] = 0.4
-    assert plies.one_band(broken, now)[second] == 0.4  # beside one broken through, a second crack may begin
+    assert plies.one_band(broken, now)[second] == 0.0  # beside one broken through: still its band
+    # in the bar's two rows (column i, row j is element 2 i + j), with column 4 broken in its lower row, the element diagonally
+    # beside it (column 5, upper row) does not begin: the band does not wander; the one straight above it (column 4, upper
+    # row) does, and so does one two columns away
+    assert set(plies.touching[8][plies.touching[8] >= 0]) == {6, 7, 10, 11}
+    lower = whole.copy()
+    lower[8] = 1.0
+    now = lower.copy()
+    now[[9, 11, 13]] = 0.4
+    begun = plies.one_band(lower, now)
+    assert begun[11] == 0.0 and begun[9] == 0.4 and begun[13] == 0.4
     nodes, elements = bar(count=10, rows=2)[0].nodes, bar(count=10, rows=2)[0].elements
     middles = nodes[elements][:, :4].mean(axis=1)
     above = int(np.flatnonzero(np.isclose(middles[:, 0], middles[first, 0]) & ~np.isclose(middles[:, 1], middles[first, 1]))[0])

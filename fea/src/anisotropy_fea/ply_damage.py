@@ -175,6 +175,23 @@ class PlyDamage:
         other = np.maximum(self.beside, 0)
         same = (self.beside >= 0) & np.isclose(self.angle_deg[other], self.angle_deg[:, None]) & (self.woven[other] == self.woven[:, None])
         self.beside = np.where(same, self.beside, -1)
+        # the elements of the same ply touching each one in the two columns beside it (`band_beside`): its neighbours along the
+        # load and the ones above and below those, across the edges along the load
+        bottoms = {tuple(sorted(edge)): e for e, edge in enumerate(corners[:, [0, 1]].tolist())}
+        tops = {tuple(sorted(edge)): e for e, edge in enumerate(corners[:, [2, 3]].tolist())}
+        above = np.array([bottoms.get(tuple(sorted(edge)), -1) for edge in corners[:, [2, 3]].tolist()], dtype=int)
+        below = np.array([tops.get(tuple(sorted(edge)), -1) for edge in corners[:, [0, 1]].tolist()], dtype=int)
+        def of(index: np.ndarray, at: np.ndarray) -> np.ndarray:
+            return np.where(at >= 0, index[np.maximum(at, 0)], -1)
+        touching = [self.beside[:, 0], self.beside[:, 1]]
+        for side in (self.beside[:, 0], self.beside[:, 1]):
+            touching += [of(above, side), of(below, side)]
+        for over in (above, below):
+            touching += [of(self.beside[:, 0], over), of(self.beside[:, 1], over)]
+        touching = np.stack(touching, axis=1)
+        other = np.maximum(touching, 0)
+        same = (touching >= 0) & np.isclose(self.angle_deg[other], self.angle_deg[:, None]) & (self.woven[other] == self.woven[:, None])
+        self.touching = np.where(same, touching, -1)
         self._size = 2 * len(nodes)
         self._turn = strain_turn(self.angle_deg)
         self._e1, self._e2 = 1 / self.compliance[:, 0, 0], 1 / self.compliance[:, 1, 1]
@@ -369,11 +386,11 @@ class PlyDamage:
         damages, after = [], []
         for k, (old, onset) in enumerate(zip((was[0], was[1], was[3], was[4]), onsets)):
             begins = follows[k] & (onset <= 0) & (most[k] >= 1)
-            onset = np.where(begins, np.clip(mean[k], 1e-6, 1.0), onset)
-            now = np.where(follows[k] & (onset > 0), np.maximum(old, self._line(mean[k], onset, more[k])), old)
-            now = self.one_band(old, now)
+            tried = np.where(begins, np.clip(mean[k], 1e-6, 1.0), onset)
+            grown = np.where(follows[k] & (tried > 0), np.maximum(old, self._line(mean[k], tried, more[k])), old)
+            now = self.one_band(old, grown)
             damages.append(now)
-            after.append(onset)
+            after.append(np.where((grown > 0) & (now <= 0), 0.0, tried))  # a break kept from beginning (`one_band`) has not begun
         five = damages[0], damages[1], mx, damages[2], damages[3]
         if len(before) == 8:
             five = five + self._bend(own, before)
@@ -417,28 +434,31 @@ class PlyDamage:
                             self.matrix_shear_energy, opening, band * g12, mx)
         return ft, fc, np.where(self.matrix_follows, cracked, mx), wt, wc
 
-    def softening_beside(self, amount: np.ndarray) -> np.ndarray:
-        """Whether each element is whole in a way of breaking (`amount` its damage in it) while a neighbour along the load
-        softens in it, neither whole nor broken through."""
-        have = self.beside >= 0
-        theirs = np.where(have, amount[np.maximum(self.beside, 0)], 0.0)
-        return (amount <= 0) & ((theirs > 0) & (theirs < 1)).any(axis=1)
+    def band_beside(self, amount: np.ndarray) -> np.ndarray:
+        """Whether each element is whole in a way of breaking (`amount` its damage in it) while an element of its ply touching
+        it in a column beside it (`touching`) has begun to break in that way, softening or broken through."""
+        have = self.touching >= 0
+        theirs = np.where(have, amount[np.maximum(self.touching, 0)], 0.0)
+        return (amount <= 0) & (theirs > 0).any(axis=1)
 
     def one_band(self, before: np.ndarray, now: np.ndarray) -> np.ndarray:
-        """A fibre (or weft) break's band is one element wide along the load (ADR-0141 am. 6): a break does not begin in an
-        element beside one already softening in that way, and of two neighbours along the load beginning at the same turn only
-        the one strained the more begins (the first of the two in the model's order, where they are strained alike, as two
-        columns either side of a sharp cut are). Otherwise a cut whose tip sits on an element's edge breaks in both columns
-        beside it and spends its fracture energy twice."""
+        """A fibre (or weft) break runs straight through its ply along one column of elements (ADR-0141 am. 6): a break does
+        not begin in an element touching, in a column beside it, one of its ply that has begun to break in that way, softening
+        or broken through, and of two such elements beginning at the same turn only the one strained the more begins (the
+        first of the two in the model's order, where they are strained alike, as two columns either side of a sharp cut are).
+        Otherwise a cut whose tip sits on an element's edge breaks in both columns beside it, or its band wanders from one
+        column to the other as it runs, and spends its fracture energy more than once. A break may begin anywhere else, in
+        another ply above or below it among them."""
         starts = (before <= 0) & (now > 0)
         if not starts.any():
             return now
-        have = self.beside >= 0
-        other = np.maximum(self.beside, 0)
-        theirs, theirs_before = np.where(have, now[other], 0.0), np.where(have, before[other], 0.0)
-        rival = have & (theirs_before <= 0) & (theirs > 0)
-        beaten = (rival & ((theirs > now[:, None]) | ((theirs == now[:, None]) & (self.beside < np.arange(len(now))[:, None])))).any(axis=1)
-        return np.where(starts & (beaten | self.softening_beside(before)), before, now)
+        may = starts & ~self.band_beside(before)  # those not beside a band already begun; of these, rivals touching
+        have = self.touching >= 0
+        other = np.maximum(self.touching, 0)
+        theirs = np.where(have, now[other], 0.0)
+        rival = have & may[other]
+        beaten = (rival & ((theirs > now[:, None]) | ((theirs == now[:, None]) & (self.touching < np.arange(len(now))[:, None])))).any(axis=1)
+        return np.where(starts & ~(may & ~beaten), before, now)
 
     def nearness_each(self, own: np.ndarray, damage, points: np.ndarray | None = None, onsets=None) -> dict[str, np.ndarray]:
         """How near each element is to damaging further in each of its five ways (`five`), whatever damage it has: its
@@ -457,7 +477,7 @@ class PlyDamage:
             most = np.maximum.reduce([one[k] for one in reach])
             begun = onsets[k] > 0
             near = np.where(begun, mean[k] / self._held_at(amount, onsets[k], more), most)
-            each[name] = np.where(follows & (amount < 1) & ~self.softening_beside(amount), near, 0.0)
+            each[name] = np.where(follows & (amount < 1) & ~self.band_beside(amount), near, 0.0)
         return each
 
     def _nearness_at(self, own: np.ndarray, damage) -> dict[str, np.ndarray]:
@@ -477,11 +497,11 @@ class PlyDamage:
             shear = {"shear_yield": np.where(self.yields, size_s / self.shear_yield_now(damage), 0.0),
                      "shear_softening": np.where(self.softens & (softened < self.shear_most), size_s / np.where(self.softens, further, 1.0), 0.0)}
         return shear | {
-            "fibre_tension": np.where(self.fibre_follows & (ft < 1) & ~self.softening_beside(ft), self._e1 * own[:, 0] / (self.fibre_tension * held(ft, self._more_ft)), 0.0),
-            "fibre_compression": np.where(self.fibre_follows & (fc < 1) & ~self.softening_beside(fc), -self._e1 * own[:, 0] / (self.fibre_compression * held(fc, self._more_fc)), 0.0),
+            "fibre_tension": np.where(self.fibre_follows & (ft < 1) & ~self.band_beside(ft), self._e1 * own[:, 0] / (self.fibre_tension * held(ft, self._more_ft)), 0.0),
+            "fibre_compression": np.where(self.fibre_follows & (fc < 1) & ~self.band_beside(fc), -self._e1 * own[:, 0] / (self.fibre_compression * held(fc, self._more_fc)), 0.0),
             "matrix": np.where(self.matrix_follows & (mx < 1), size / (onset * held(mx, final / onset)), 0.0),
-            "weft_tension": np.where(self.weft_follows & (wt < 1) & ~self.softening_beside(wt), self._e2 * own[:, 1] / (self.weft_tension * held(wt, self._more_wt)), 0.0),
-            "weft_compression": np.where(self.weft_follows & (wc < 1) & ~self.softening_beside(wc), -self._e2 * own[:, 1] / (self.weft_compression * held(wc, self._more_wc)), 0.0),
+            "weft_tension": np.where(self.weft_follows & (wt < 1) & ~self.band_beside(wt), self._e2 * own[:, 1] / (self.weft_tension * held(wt, self._more_wt)), 0.0),
+            "weft_compression": np.where(self.weft_follows & (wc < 1) & ~self.band_beside(wc), -self._e2 * own[:, 1] / (self.weft_compression * held(wc, self._more_wc)), 0.0),
         }
 
     def nearness(self, own: np.ndarray, damage, points: np.ndarray | None = None, onsets=None) -> tuple[np.ndarray, np.ndarray]:
@@ -715,6 +735,13 @@ class Holder:
     def hold(self, load: float, damage: Damage, solves: int = 200, until: float | None = None) -> Held:
         """Hold the model under `load` from the given damage until the damage stops growing. `until` is a time by
         `time.perf_counter`: a hold still turning then ends not held, and says "time", which is no finding about the load."""
+        entered = (self._open, self._pulled)
+        held = self._hold(load, damage, solves, until)
+        if not held.held:  # a load not held leaves no ways behind: the next hold begins from those this one began from
+            self._open, self._pulled = entered
+        return held
+
+    def _hold(self, load: float, damage: Damage, solves: int, until: float | None) -> Held:
         model, plies = self.model, self.plies
         unit = model.unit_load
         bends = len(damage.plies) == 8  # a ply whose shear yields (ADR-0203): its plastic strain is a load of its own
