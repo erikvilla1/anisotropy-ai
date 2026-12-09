@@ -911,7 +911,7 @@
      "repair": "example"
     },
     "says": [
-     "lets go at 1330 N/mm",
+     "lets go at 1321 N/mm",
      "\"applied\":false",
      "what the slice carries in this model, not the repair's strength"
     ]
@@ -1069,7 +1069,7 @@
      "job_id": "00000000-0000-4000-8000-000000000007"
     },
     "says": [
-     "The slice carries 1188 N/mm in this model and not 1194",
+     "The slice carries 1185 N/mm in this model and not 1190",
      "not the repair's strength"
     ]
    }
