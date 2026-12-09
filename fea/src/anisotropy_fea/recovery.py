@@ -125,7 +125,7 @@ def transverse_shear_stresses(solution: Solution) -> dict[str, list[np.ndarray]]
         members = np.flatnonzero(element_section == s)
         if not members.size:
             continue
-        T = shear_through_thickness(section.plies)
+        T = shear_through_thickness(section.plies, section.rotation_deg)
         tau = np.einsum("kij,mj->mki", T, solution.shear_force[members])  # (m, plies + 1, 2)
         faces = np.stack([tau[:, :-1], tau[:, 1:]], axis=2)  # (m, plies, 2, 2): each ply's bottom then top face
         angle = np.radians([ply.angle_deg for ply in section.plies])[None, :, None]  # the fibre angle from global x
