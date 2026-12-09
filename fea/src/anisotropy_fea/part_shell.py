@@ -73,6 +73,7 @@ from .fields import THICK_FROM
 from .part_mesh_quality import mesh_quality
 from .mesh import KernelError, ply_shear_moduli, shear_stiffness_of_plies
 from .part_solve import (
+    bonds_answer,
     MM,
     SCHEMA,
     Applied,
@@ -94,7 +95,9 @@ from .part_solve import (
     path_places,
     path_reading,
     probe_reading,
+    first_ply_failure,
     wall_hot_spots,
+    wall_stresses,
     read_setup,
     refined_mesh,
     setup_ready,
@@ -109,6 +112,9 @@ SOLVER = "our shell"
 ELEMENT = "MITC4"
 TWIN_MOVED = 0.01  # the twin check: our displacements within 1 % of CalculiX's largest on the same mesh (0.34 % on the example wing at 30 mm)
 TWIN_STRESS = 0.05  # and the 95th percentile of the ply stresses' difference, away from features, within 5 % of its largest (1.6 % there)
+TWIN_BONDED_MOVED = 0.03  # with walls bonded on (ADR-0204): the second solver ties their faces, not their mid-surfaces by a rigid offset,
+# and its pair bends softer: a strip doubled along its length, its tip 2.0 % past ours and 1.9 % past the stack as solid layers
+# (ours 0.7 % short of those, as the one shell of the stack is); a doubler over the middle, 1.6 % (2026-12-08)
 TWIN_REACH = 2  # the elements left out of the stress comparison: within this many of a support, a force, a joint between walls or a free edge
 # A wall thick for a shell (its shear through the thickness storing `fields.THICK_FROM` of its bending energy or more, ADR-0053 amendment 5)
 # is not compared (amendment 7): CalculiX's composite shell is one twenty-node brick through the laminate, stiffer in that shear than the
@@ -336,7 +342,7 @@ def solve_model_kept(model: PartModel, stated: Setup, part_map: dict, stage: Cal
     stage("solve")
     solving = time.perf_counter()
     try:
-        solution = solve_facet(ours.shell, held, loads.forces, pressure=loads.pressure)
+        solution = solve_facet(ours.shell, held, loads.forces, pressure=loads.pressure, ties=model.ties, glued=model.glued)
     except KernelError as exc:
         raise solve_refusal(exc) from exc
     seconds = time.perf_counter() - solving
@@ -377,7 +383,8 @@ def shear_shares(model: PartModel, solution: FacetSolution) -> tuple[float | Non
 
 def near_features(model: PartModel, setup: Setup, reach: int = TWIN_REACH) -> np.ndarray:
     """Which elements lie within `reach` elements of a feature (bool, one per element): a node a support holds or a force (not a
-    pressure) is put on, a node where two walls meet, and a node on a free edge (`free_edge_nodes`, a hole's edge among them). There the
+    pressure) is put on, a node where two walls meet, a node on a free edge (`free_edge_nodes`, a hole's edge among them) and the nodes
+    under a bonded wall's free edge, where its bond ends (ADR-0204). There the
     two shells differ by design: the stress grows with the mesh at a support's corner and a force's point, CalculiX's expanded brick
     and our facets join walls differently, and beside a hole or a free edge CalculiX's expanded shell departs from laminate theory where
     plies lie at an angle (fea/docs/theory.md, Section 20.7)."""
@@ -391,6 +398,9 @@ def near_features(model: PartModel, setup: Setup, reach: int = TWIN_REACH) -> np
     walls = np.unique(model.wall_of, return_inverse=True)[1].ravel()
     pairs = np.unique(np.column_stack([elements.ravel(), np.repeat(walls, 4)]), axis=0)
     feature[np.bincount(pairs[:, 0], minlength=count) > 1] = True
+    for tie in (*model.ties, *model.glued):  # where a bond ends, the wall under it too (ADR-0204): its outline is a bonded wall's free edge
+        if feature[tie.node]:
+            feature[[node for node, weight in zip(tie.masters, tie.weights, strict=True) if weight > 0]] = True
     near = feature[elements].any(axis=1)
     for _ in range(reach - 1):
         touched = np.zeros(count, dtype=bool)
@@ -413,7 +423,8 @@ def twin_check(ours: Solved, theirs: Solved, reach: int = TWIN_REACH) -> dict:
     """Our shell's solve beside CalculiX's of the same mesh and setup (the twin, ADR-0182 amendment 3): the largest difference of the
     nodes' displacements over CalculiX's largest, and the difference of every ply face's stress at the same Gauss points, its largest
     component over CalculiX's largest stress, away from the features where the two differ by design (`near_features`): its median, 95th
-    percentile and largest. It passes when the displacements are within `TWIN_MOVED` and the 95th percentile within `TWIN_STRESS`.
+    percentile and largest. It passes when the displacements are within `TWIN_MOVED` (`TWIN_BONDED_MOVED` with walls bonded on,
+    ADR-0204) and the 95th percentile within `TWIN_STRESS`.
     Its sentences name no tool (ADR-0091): `says` gives the numbers, `not_compared` where the two are not compared and why, in the
     words of the edge plies' warning (ADR-0169 amendment 7), so a difference there is never read as a fault of the answer."""
     model, setup = theirs.model, theirs.setup
@@ -440,10 +451,17 @@ def twin_check(ours: Solved, theirs: Solved, reach: int = TWIN_REACH) -> dict:
         return {**twin_not_run(walls_thick or THICK_WALLS.format(walls="its walls", verb="are", their="their",
                                                                  share=f"{100 * ours.shear_share:.0f} %")),
                 "shear_share": round(ours.shear_share, 4), "thick": thick}
-    passed = (part_thick or moved <= TWIN_MOVED) and high <= TWIN_STRESS
+    bonded = bool(setup.connections)
+    passed = (part_thick or moved <= (TWIN_BONDED_MOVED if bonded else TWIN_MOVED)) and high <= TWIN_STRESS
     moved_said = (f"its displacements are not compared, the part being thick for a shell (the shear through its walls' thickness stores "
                   f"{100 * ours.shear_share:.0f} % of their bending energy)" if part_thick else
-                  f"this answer's displacements are within {100 * moved:.2f} % of a second solver's largest")
+                  f"this answer's displacements are within {100 * moved:.2f} % of a second solver's largest"
+                  + (f" (walls bonded on: the second solver ties their faces, not their mid-surfaces, and its bonded walls bend about 2 % "
+                     f"more than the same walls as solid layers, so the two are compared within {100 * TWIN_BONDED_MOVED:.0f} %)"
+                     if any(c.adhesive is None for c in setup.connections) else
+                     f" (walls bonded through an adhesive: the second solver solves the layer as bricks between the walls' faces, ours as "
+                     f"springs, and the two come together as the mesh is made finer, so they are compared within "
+                     f"{100 * TWIN_BONDED_MOVED:.0f} %)" if bonded else ""))
     return {"name": "twin", "passed": bool(passed), "displacement": None if part_thick else round(moved, 6), "stress_median": round(median, 6),
             "stress_95th": round(high, 6), "stress_largest": round(most, 6), "faces": int(apart.size),
             "elements_away": int(np.unique(ours.points.element[mine][away]).size), "thick": thick,
@@ -493,6 +511,75 @@ def solve_refusal(exc: KernelError) -> PartSolveRefused:
     return PartSolveRefused("The part's walls could not be solved on our shell")
 
 
+LAYER_RESOLVED = (0.4, 0.2)  # an adhesive layer's peak is known from the mesh where its elements are within these shares of its
+# transfer lengths in shear and in peel (omega h <= 0.4 and lambda h <= 0.2: each peak within about 2 %, fea/tests/test_facet_glue.py)
+
+
+def layer_answers(answer: dict, model: PartModel, setup: Setup, ours: OurShell, solution: FacetSolution) -> dict:
+    """`bonds_answer`'s connections, each bonded through an adhesive with its `layer` (ADR-0204 amendment 1): the layer's largest
+    shear stress and its largest peel (pulling the faces apart) and its largest press (pushing them together), MPa, each with its place;
+    `peak_known`, whether the elements at the place of each are fine enough to hold the peak (`LAYER_RESOLVED` of the transfer lengths,
+    the shear lag's 1 / omega with omega^2 = (G / t)(1 / A1 + 1 / A2) and the peel's 1 / lambda with lambda^4 = k (1 / D1 + 1 / D2) / 4,
+    from each wall's softest in-plane and bending stiffness), `element_needed_mm`, the sizes that would in shear and in peel, and
+    `says`; and where the adhesive's strengths
+    are stated, `first_reaches_strength`: the factor the loads times which bring the layer to its shear or peel strength first, and
+    which and where (the layer is linear)."""
+    if not model.glued or "connections" not in answer:
+        return answer
+    from .facet_shell import glue_stresses
+
+    region_index = {wall: k for k, region in enumerate(setup.regions) for wall in region.walls}
+    corners = ours.shell.elements
+    side = np.linalg.norm(ours.shell.nodes[corners] - ours.shell.nodes[np.roll(corners, -1, axis=1)], axis=2).max(axis=1)
+    biggest = np.zeros(ours.corners)
+    np.maximum.at(biggest, corners.ravel(), np.repeat(side, 4))
+    by_id = {c.id: c for c in model.connections}
+    for entry in answer["connections"]:
+        connection = by_id[entry["id"]]
+        if connection.adhesive is None:
+            continue
+        glued = model.glued[slice(*model.bonds[connection.id]["layer"])]
+        stress = glue_stresses(solution.displacement, glued)
+        normal = np.array([g.normal for g in glued])
+        peel = np.einsum("ki,ki->k", stress, normal)
+        shear = np.linalg.norm(stress - peel[:, None] * normal, axis=1)
+        sections = [ours.shell.sections[region_index[w]] for w in (connection.base, connection.on)]
+        in_plane = [float(np.linalg.eigvalsh(s.A[:2, :2]).min()) for s in sections]
+        bending = [float(np.linalg.eigvalsh(s.D[:2, :2]).min()) for s in sections]
+        k_shear, k_peel = connection.adhesive.stiffness_pa_m()
+        omega, lam = math.sqrt(k_shear * sum(1 / a for a in in_plane)), (k_peel * sum(1 / d for d in bending) / 4) ** 0.25
+        needed = {"shear": LAYER_RESOLVED[0] / omega, "peel": LAYER_RESOLVED[1] / lam}
+        nodes = np.array([g.node for g in glued])
+
+        def peak(values: np.ndarray, sign: float, size: float, nodes: np.ndarray = nodes) -> dict:
+            k = int(np.argmax(sign * values))
+            return {"mpa": _round(float(values[k]) / 1e6), "at_mm": _mm_point(ours.shell.nodes[nodes[k]]),
+                    "peak_known": bool(biggest[nodes[k]] <= size * (1 + 1e-9))}
+
+        layer = {"largest_shear": peak(shear, 1.0, needed["shear"]), "largest_peel": peak(peel, 1.0, needed["peel"]),
+                 "largest_press": peak(peel, -1.0, needed["peel"]), "element_needed_mm": {k: _round(v / MM) for k, v in needed.items()}}
+        unknown = [kind for kind, key in (("shear", "largest_shear"), ("peel", "largest_peel")) if not layer[key]["peak_known"]]
+        where = {kind: ", ".join(f"{v:.4g}" for v in layer[f"largest_{kind}"]["at_mm"]) for kind in ("shear", "peel")}
+        needs = ", ".join(f"the {kind}'s needs elements of {needed[kind] / MM:.2g} mm there" for kind in unknown)
+        layer["says"] = (f"The layer's shear is largest, {layer['largest_shear']['mpa']:.3g} MPa, at ({where['shear']}) mm, and its peel "
+                         f"{layer['largest_peel']['mpa']:.3g} MPa at ({where['peel']}) mm."
+                         + ("" if not unknown else
+                            f" {'Neither peak is' if len(unknown) == 2 else f'Its {unknown[0]} peak is not'} known from these elements: "
+                            f"{needs} (refine along the edges of the wall bonded on)."))
+        strengths = [(by, strength * 1e6, values) for by, strength, values in
+                     (("shear", connection.adhesive.shear_strength_mpa, shear), ("peel", connection.adhesive.peel_strength_mpa, peel))
+                     if strength is not None]
+        if strengths:
+            factors = [(strength / values.max() if values.max() > 0 else math.inf, by, int(np.argmax(values)))
+                       for by, strength, values in strengths]
+            factor, by, k = min(factors)
+            layer["first_reaches_strength"] = None if not math.isfinite(factor) else {
+                "factor": _round(factor), "by": by, "at_mm": _mm_point(ours.shell.nodes[nodes[k]]),
+                "says": f"The loads times {factor:.3g} bring the adhesive to its {by} strength first, where its {by} is largest"}
+        entry["layer"] = layer
+    return answer
+
+
 def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShell, loads: OurLoads, owned: dict[str, np.ndarray],
                     solution: FacetSolution, probes: dict[str, Placed]) -> tuple[dict, np.ndarray, Points]:
     """The part-result from our solve (see the module), every node's displacement (m), the middle nodes' their edges' means, and every
@@ -511,7 +598,7 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
     walls = np.unique(model.wall_of, return_inverse=True)[1].ravel()
     corner_curvature = recovered_curvature(solution, walls)
     faces = facet_ply_faces(solution, ours.plies, corner_curvature=corner_curvature)
-    ratio = facet_strength_ratios(faces, solution, ours.plies, setup.criterion)
+    ratio = facet_strength_ratios(faces, solution, ours.plies, setup.criterion, setup.f12_star)
     counts = np.array([len(stack) for stack in ours.plies])[model.region_of[faces.element]]
     ply = counts - 1 - faces.ply  # counted from side A, as the setup lists them
     points = Points(element=faces.element, ply=ply, place=faces.place, height=faces.height, stress_12=faces.stress_12, ratio=ratio,
@@ -520,7 +607,7 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
     # The stress at the free edges, a hole's among them, read at the edge itself (ADR-0182 amendment 3).
     acted = np.concatenate([*owned.values(), np.flatnonzero(np.abs(loads.forces).sum(axis=1) > 0)]).astype(np.int64)
     edge, edge_node = edge_faces(solution, ours.plies, acted, corner_curvature)
-    edge_ratio = facet_strength_ratios(edge, solution, ours.plies, setup.criterion)
+    edge_ratio = facet_strength_ratios(edge, solution, ours.plies, setup.criterion, setup.f12_star)
     edge_hole = hole_of(model, shell.nodes, edge_node, edge.element)
 
     walls_out = []
@@ -542,7 +629,7 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
             engine_ply = int(rows.ply[k])
             side_a = len(ours.plies[region_index]) - 1 - engine_ply  # counted from side A, as the setup lists them
             lamina = ours.plies[region_index][engine_ply].material
-            _, modes = scaled_strength_ratios(setup.criterion, lamina, rows.stress_12[k:k + 1], None)
+            _, modes = scaled_strength_ratios(setup.criterion, lamina, rows.stress_12[k:k + 1], setup.f12_star)
             entry.update({"lowest_strength_ratio": _round(value), "ply": side_a + 1,
                           "angle_degrees": region.plies[side_a].angle_deg, "at_mm": _mm_point(rows.place[k]), "mode": modes[0]})
             if edge_lowest:
@@ -557,6 +644,11 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
     first = int(np.flatnonzero((mesh.elements == worst).any(axis=1))[0])
     supports_out, checks = our_reactions(model, setup, ours, loads, owned, solution)
     wall_hot_spots(model, setup, points, walls_out)
+    edge_counts = np.array([len(stack) for stack in ours.plies])[model.region_of[edge.element]] if edge.element.size else np.zeros(0, int)
+    wall_stresses(model, setup, part_map, [(points, None),
+                                           (Points(element=edge.element, ply=edge_counts - 1 - edge.ply, place=edge.place,
+                                                   height=edge.height, stress_12=edge.stress_12, ratio=edge_ratio, point=edge.point),
+                                            np.asarray(edge_hole, dtype=object))], walls_out)
     checks.append(small_features(model, part_map, walls_out))
     answer = {
         "schema": SCHEMA,
@@ -568,6 +660,8 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
         "displacement": {"largest_mm": _round(size_u[worst] / MM), "at_mm": _mm_point(mesh.nodes[worst]), "wall": str(model.wall_of[first]),
                          "vector_mm": _mm_point(u[worst])},
         "walls": walls_out,
+        **layer_answers(bonds_answer(model), model, setup, ours, solution),
+        "first_ply_failure": first_ply_failure(setup, walls_out),
         "strength_ratios_missing": None if not unrated else
             f"{_and(unrated)} {'states' if len(unrated) == 1 else 'state'} no strengths, so {'its plies have' if len(unrated) == 1 else 'their plies have'} "
             "no strength ratio",
