@@ -69,6 +69,25 @@ test("on a blank coupon a problem stated whole with what to report is planned; a
   assert.notEqual(routeMessage("what is a span?", blank({ planAsks: true })).route, "plan");
 });
 
+test("a message of several layups is planned, however they are listed and whether or not it names a run, on a kept or a blank coupon (ADR-0144 amendment 13)", () => {
+  const kept = (over: Partial<ChatState> = {}) => state({ form: coupon, onPlate: false, ...over });
+  const blank = (over: Partial<ChatState> = {}) => kept({ form: { ...blankForm(), date: "2026-12-09" }, ready: false, kept: false, blank: true, ...over });
+  const cases = "A strip of carbon/epoxy tape 200 mm long and 20 mm wide, pulled along its length with 10 kN. Layups: a. [0/90]2s, 8 plies; b. [30/-30]2s; "
+    + "c. [±45/0₂]s. What I need, for each layup: 1. the largest stress across the middle; 2. the reaction at the held end.";
+  for (const s of [kept(), blank()]) assert.deepEqual(routeMessage(cases, s), { route: "plan", reply: false });
+  for (const several of ["[0/90]2s and [45/-45]2s, both at 5 kN", "Pull [0/90]2s, [30/-30]2s and [0/±45/90]s with 5 kN; the largest stress for all three.",
+    "Layups a to d: a [0/90]2s, b [30/-30]2s, c [0/±45/90]s, d [90/0]2s, pulled with 5 kN. Report the largest stress."]) {
+    assert.deepEqual(routeMessage(several, kept()), { route: "plan", reply: false }, several);
+  }
+  // the same layup written twice is one; a change from one layup to another names no "each"; a question about two layups is answered
+  assert.notEqual(routeMessage("make it [0/90]2s, each ply as before, as in [0/90/0/90]s", kept()).route, "plan");
+  assert.notEqual(routeMessage("change the layup from [0/90]2s to [45/-45]2s", kept()).route, "plan");
+  assert.notEqual(routeMessage("which is stiffer, [0/90]2s or [45/-45]2s, for each width?", kept()).route, "plan");
+  // with no model, no API or a read-only page it goes where it went before: the page's readers, which read none of the layups
+  assert.equal(routeMessage(cases, blank({ modelReads: false })).route, "patterns");
+  assert.equal(routeMessage(cases, blank({ readOnly: true })).route, "read-only");
+});
+
 test("a reply to the plan's question is planned again with it; a question, a new plan or a drop is not a reply", () => {
   assert.deepEqual(routeMessage("the bottom one", state({ planAsks: true })), { route: "plan", reply: true });
   assert.deepEqual(routeMessage("Edge-Bottom", state({ planAsks: true })), { route: "plan", reply: true });

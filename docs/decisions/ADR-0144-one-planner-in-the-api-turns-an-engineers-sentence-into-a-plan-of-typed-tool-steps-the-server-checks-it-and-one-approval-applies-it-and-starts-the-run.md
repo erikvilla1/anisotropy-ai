@@ -235,3 +235,50 @@ Amendment 6 is the bond's limit in a repair's plan (PR #412); this one follows i
 **Decision.** `routeMessage` returns the plan route of a blank coupon with `test` when the statement names a test the page offers that is not the coupon's yet (`statedTest`, `lib/chat-route.ts`: the setup patterns' own test words; a plate, a fibre tow or a hidden test never). The coupon chat sets it with `withTest` (a standard that does not cover it goes back to none), says "Test: Three-point bending. Set from your message, so the plan below can take its rows", and saves the project with the chat's latest rows before the plan is asked, so the planner reads the test. The bank harness sends the plan with the same test. The loading's row (`value`) now says to the model, as the ply thickness row says what it takes (`planner.ROW_TAKES`), that a load per unit of width is given as written with its unit, after the width and under force loading, and is multiplied by the width: the server took such a step since ADR-0088 amendment 8, but the model was never told, and dropped "5 N/mm across its width".
 
 **Evidence.** `tests/plan-route.test.ts` (a named test, none, the coupon's own, four-point bending and a plate), the browser scenario "a bending problem stated whole on a blank coupon takes its test first ..." (the project the planner reads holds the test), `api/tests/test_planner.py` (the load row's words). The real-model re-ask of the two failed sentences with the test set first (run 48244276368, 2026-12-09): both get the bending coupon with length, width, span and layup; one dropped its load per unit of width, which the row's words now cover. A re-ask with those words is still to run.
+
+## Amendment 13, 2026-12-09 (a message of several layups is planned case by case, run word or none, however the layups are listed; the page's own readers take none of its layups; not yet confirmed by the founder)
+
+**Context.** Found in the live AI exams of 2026-12-09, on the coupon page reached from a part and from the start box. Problems are stated with several layups and the same asked of each: "Layups: a. ...; b. ...; c. ... What I need, for each layup: 1. ...". No run word is written, so the planner (the only reader that sets up several cases, amendment 5) was not asked. The page's patterns or the model reading rows took the first layup and dropped the others, and the chat did not say so. Amendment 5's server check asked for the cases only where the sentence wrote "each", "both" or the like, while statements list cases in other words too ("for all three", "layups a to d", a table).
+
+**Options.** (1) Leave the route as it is. Rejected: the first case is set up as if it were the only one, and the engineer is not told. (2) Read each layup into a case on the page itself. Rejected: only the planner plans cases, one approval each (amendment 5), and a second way would differ from it. (3) Plan a message that writes two or more layups whole, whether or not it names a run, on a kept coupon or a blank one. A message that changes one layup into another is one case, as before. Where no model reads, the page's readers read none of the layups and name them. Chosen. (4) Keep amendment 5's "each" as the test. Rejected: it is one phrasing of several, and the ability is several layups stated.
+
+**Decision.**
+- **What counts as several cases.** The page (`caseLayups`, `lib/studio-chat.ts`) and the server (`planner.case_layups`) use one rule. Two or more distinct layups are written whole: `writtenLayups`, the API's `LAYUP_WRITTEN` read by `layup_parts`, so a layup longer than the form's rows still counts. None of them is changed into another:
+  - no "to", "into", "with", "by" or an arrow alone between two of them ("from [0/90]2s to [45/-45]2s", "replace ... with ...");
+  - no "instead of", "rather than" or "in place of" just before one.
+- **Route.** `routeMessage` (`lib/chat-route.ts`) sends such a message to the planner (`statesCases`) on a kept coupon or a blank one, where a model reads and the API is there. A question about two layups is answered, not planned. Words to be said are not planned.
+- **Server.** The server's `unlisted_cases_reason` asks the model to list the cases by the same rule, with no "each" needed.
+- **Where no model reads.** `readMessage` reads none of the layups. `applyMessage` adds the note "Layups not read: [0/90]2s, [30/-30]2s, ..., each its own case. This coupon holds one layup at a time: give the one to set up first, run it, then give the next." The rest of the message is read as before.
+
+**Evidence.**
+- `npx tsx --test tests/plan-route.test.ts tests/studio-chat.test.ts` and `cd api && uv run pytest -q tests/test_planner_cases.py`, on made-up statements:
+  - Three layups with "What I need, for each layup" are planned on a kept coupon and a blank one. So are "both at 5 kN", "for all three" and "layups a to d".
+  - A table of layups counts its layups.
+  - A change from one layup to another ("from ... to", "instead of", an arrow, "replace ... with") is not planned, nor is one layup written twice or a question.
+  - With no model, the patterns read none of the layups and the note names them.
+- The planner bank has the same kind of question with no run word (`tests/assistant-questions/planner.json`, offline: the note; live: Case 1 of 3).
+- No real-model evidence yet.
+
+## Amendment 14, 2026-12-09 (one coupon loaded more than one way is a case for each loading; a case may be stated in two places of the sentence; a travel written as a length names displacement control; not yet confirmed by the founder)
+
+**Context.** Found in a live AI exam, 2026-12-09. A statement gave three layups and said to pull each coupon twice: once by a grip travel of a length, once by a force written for each layup. The coupon planner marked both pulls not_offered, since it was told that words asking to run more than once are not offered, and kept no cases. Two more limits stood behind that:
+- A case was one span of the sentence. A layup pulled two ways is stated in two places, the layup in one list and the loading in another.
+- Displacement control was set only when the sentence wrote the word. "A 1 mm grip travel" does not.
+
+**Options.** (1) One plan that runs a coupon twice. Rejected for the reasons of amendment 5. (2) Cases by layup alone, each pulled one way. Rejected: the second loading is then dropped with no word. (3) A case for each layup with each loading, listed layup by layup. A case may be its layup's words and its loading's words, each copied as written and joined by " … ". Chosen.
+
+**Decision.**
+- **What the coupon planner is told** (`api/specialists/planners/coupon-plate/specialist.md`):
+  - one coupon loaded more than one way is a case for each loading;
+  - when the layups and the loadings are stated apart, each case is one layup with one loading, joined by " … ";
+  - words that ask for more than one run are cases, never not_offered.
+- **What the server checks** (`planner.case_parts`, `read_cases`, `own_words`):
+  - each part of a case must be words of the sentence;
+  - a case's plan reads its own parts, and the parts of the other cases that are not its own are blanked, so another case's loading is refused whichever words a step quotes.
+- **Displacement control.** Displacement control is named by a length written within a few words of a word of travel ("travel", "stroke", "displaced", "displacement", "extension", "elongation"; `planner.travel_written`), as a force's unit already names force control.
+
+**Evidence.**
+- `cd api && uv run pytest -q tests/test_planner_cases.py` (made-up coupon of two layups each pulled two ways): case 1 (layup a, travel) and case 2 (layup a, force) are planned in order, and a plan of case 2 that quotes layup b's force is refused. A case part not in the sentence is refused. A travel written as a length names displacement control; a length alone or a travel with no length does not.
+- `tests/test_specialists.py` holds the planner's new words (`tests/fixtures/specialists/words.json`, rewritten by its switch).
+- The planner bank has the question offline and live (Case 1 of 4).
+- No real-model evidence yet.

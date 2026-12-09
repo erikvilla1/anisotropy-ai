@@ -8,7 +8,7 @@ import { asksSuggestion } from "./result-suggestion";
 import { asksWorking } from "./result-working";
 import { isConditionOrLoad, setupAsked, termAsked, type FeaTerm, type TermQuestion } from "./fea-terms";
 import { readIntent } from "./work-intent";
-import { applyMessage, isSwitchRequest, readMessage, unitsNamed, type ChatStep } from "./studio-chat";
+import { applyMessage, caseLayups, isSwitchRequest, readMessage, unitsNamed, type ChatStep } from "./studio-chat";
 import { isTestEnabled } from "./enabled-tests";
 import { TOW_TEST } from "./studio-tow";
 import type { UnreadLine } from "./proposals";
@@ -159,6 +159,14 @@ const asksReport = (typed: string): boolean => {
   return !isQuestion(text) && !TELLS.test(text) && REPORTS.test(text);
 };
 
+/** A message of several cases, two layups or more written whole with the same asked of each ("What I need, for each layup: ..."): only the
+ * planner sets up more than one case, one at a time, so such a message is planned whether or not it names a run, on a kept coupon or a blank
+ * one; the setup's readers would keep one layup (ADR-0144 amendment 13). A question about two layups is answered, never planned. */
+const statesCases = (typed: string): boolean => {
+  const text = spelled(typed);
+  return !isQuestion(text) && !TELLS.test(text) && caseLayups(text).length > 0;
+};
+
 /** A question of what something is or means ("what is the ABD matrix?", "explain first ply failure", "what does tsai-hill mean"), with
  * no number in it: a number makes it a value or a change. */
 const MEANING = /^\s*(?:what(?:'s|’s|s|\s+is|\s+are|\s+does|\s+do)\s+(?!i\b|we\b|you\b)|explain\b|define\b|tell\s+me\s+about\b|how\s+(?:does|do)\s+(?!i\b|we\b|you\b)|when\s+(?:should|do|would)\b|is\s+(?:fea|an?\s+\w+(?:\s+\w+)?\s+better)\b)/i;
@@ -271,14 +279,16 @@ export function routeMessage(typed: string, s: ChatState): ChatRoute {
   // a change and a run or an answer in one sentence is planned by the API, where a model reads and the project is kept there (ADR-0144):
   // the plan is shown before anything changes. A reply to the plan's own question is planned again with the sentence it answers
   if (s.kept && s.modelReads && s.api && !s.readOnly) {
-    if (asksPlan(text, s.form, s.plate, s.here)) return { route: "plan", reply: false };
+    if (asksPlan(text, s.form, s.plate, s.here) || statesCases(text)) return { route: "plan", reply: false };
     if (s.planAsks && !isQuestion(text) && !DROPS.test(text)) return { route: "plan", reply: true };
   }
   // a problem stated whole on a blank coupon, with what to run or report, is planned too: the planner sets it up and runs it as one
   // request, where row by row it stopped at the first row the page could not take (ADR-0144 amendment 10)
   // The planner sets no test (a test decides which rows there are), so a test the statement names is set by the page first and the plan is
   // made on that test's rows: a bending strip's span and its load are rows only once the coupon is a bending one (ADR-0144 amendment 11)
-  if (s.blank && s.modelReads && s.api && !s.readOnly && statesSetup(text, s.form, s.results) && (asksPlan(text, s.form, s.plate, s.here) || asksReport(text))) {
+  // A message of several layups is planned on a blank coupon too, run word or none (ADR-0144 amendment 13)
+  if (s.blank && s.modelReads && s.api && !s.readOnly
+    && ((statesSetup(text, s.form, s.results) && (asksPlan(text, s.form, s.plate, s.here) || asksReport(text))) || statesCases(text))) {
     const test = statedTest(text, s.form);
     return test ? { route: "plan", reply: false, test } : { route: "plan", reply: false };
   }

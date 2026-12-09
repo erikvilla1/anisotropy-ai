@@ -216,6 +216,16 @@ def coupon():
     return solve_slice(*coupon_repair())
 
 
+RESIN = {"fill": "resin", "E": 3800.0, "nu": 0.35, "name": "A resin"}  # round numbers of our own, of the order of an epoxy's
+
+
+@pytest.fixture(scope="module")
+def pocket():
+    """The example with its deepest step cast full of resin (ADR-0199)."""
+    data = tomllib.loads(EXAMPLE.read_text(encoding="utf-8"))
+    return solve_slice(*repair_from_dict({**data, "pocket": RESIN}))
+
+
 @needs_ccx
 @pytest.mark.parametrize("name", ["strip", "example", "bonded", "sheet", "coupon"])
 def test_the_forces_add_up_and_the_far_field_is_the_laminate_theorys(name, request):
@@ -351,6 +361,35 @@ def test_the_flush_example_with_its_cut_faces_open_is_near_the_hand_calculation(
     assert np.max(finer.bond[2].peel_pa) > 1.2 * np.max(example.bond[2].peel_pa)  # where the last station's value does change, beside an open cut face
     hill = solve_slice(repair, load, criterion="tsai_hill")
     assert hill.first_ply.ratio <= first.ratio * (1 + 1e-9) and hill.peak_shear.value_pa == pytest.approx(example.peak_shear.value_pa, rel=1e-9)
+
+
+@needs_ccx
+def test_a_pocket_filled_with_resin_is_solved_with_the_bond_running_on_over_it_near_the_hand_calculation(pocket, example):
+    """ADR-0199: the resin is solved cast on the plies under it, and against its cut face only when the cut faces are asked
+    bonded, as the adhesive's are; the adhesive over it is a bond like any other; no ply's criterion reads it. Over the pocket the hand calculation shears the
+    resin in series with the adhesive and leaves out the resin's own stretch, which the slice shows is a small share."""
+    repair, load = pocket.model.repair, pocket.model.load_n_per_m
+    assert pocket.equilibrium_error < 1e-6 and pocket.far_field_error < 1e-5 and example.resin_force is None
+    assert np.allclose(pocket.patch_force + pocket.laminate_force + pocket.adhesive_force + pocket.resin_force, load, rtol=1e-6)
+    inside = pocket.stations_m < repair.cut_radius_m(repair.steps)
+    assert 0 < np.max(pocket.resin_force) < 0.02 * load and not pocket.resin_force[~inside].any()
+    assert [b.name for b in pocket.boundaries] == ["Cover overlap", "Ledge of step 1", "Ledge of step 2", "Ledge of step 3", "Over the resin"]
+    for boundary in pocket.boundaries:
+        assert abs(boundary.patch - boundary.hand_patch) < 0.01 * load  # the patch's force, within a hundredth of the load
+        assert boundary.patch + boundary.laminate + boundary.adhesive + boundary.resin == pytest.approx(load, rel=1e-6)
+    assert pocket.boundaries[-1].resin > 0 and example.boundaries[-1].resin is None
+    assert [line.name for line in pocket.bond] == ["Adhesive over the resin", "Adhesive on the ledge of step 3", "Adhesive on the ledge of step 2",
+                                                   "Adhesive on the ledge of step 1", "Adhesive under the cover plies"]
+    over = pocket.bond[0]  # to the open face's edge, where the resin under it ends, as the floor's bond ends under a cut face's
+    assert over.edges_m[0] == 0.0 and over.edges_m[-1] == pytest.approx(repair.cut_radius_m(repair.steps) - repair.adhesive.thickness_m)
+    # the resin against the pocket's cut face is a butt joint, open unless asked, as the adhesive's on the other cut faces
+    faces = solve_slice(repair, load, cut_faces="bonded").cut_faces
+    assert [(face.step, face.name) for face in faces][:2] == [(4, "Resin against the cut face of step 4"), (3, "Adhesive on the cut face of step 3")]
+    # the laminate's eight plies, the patch's three and the cover's are checked, and the resin is not
+    assert len(pocket.plies) == 8 + 3 + 1 and {ply.kind for ply in pocket.plies} == {"parent", "patch", "cover"}
+    report, plain = slice_report(pocket, "mm-MPa"), slice_report(example, "mm-MPa")
+    assert report["forces"]["resin"] == pytest.approx((pocket.resin_force / 1e3).tolist()) and "resin" not in plain["forces"]
+    assert report["boundaries"][-1]["resin"] == pytest.approx(pocket.boundaries[-1].resin / 1e3) and "resin" not in plain["boundaries"][-1]
 
 
 @needs_ccx
