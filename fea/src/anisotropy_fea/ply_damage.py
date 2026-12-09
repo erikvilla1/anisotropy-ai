@@ -588,7 +588,16 @@ class Holder:
 
     def hold(self, load: float, damage: Damage, solves: int = 200, until: float | None = None) -> Held:
         """Hold the model under `load` from the given damage until the damage stops growing. `until` is a time by
-        `time.perf_counter`: a hold still turning then ends not held, and says "time", which is no finding about the load."""
+        `time.perf_counter`: a hold still turning then ends not held, and says "time", which is no finding about the load. A load
+        not held leaves the ways the cracks were solved in (`_ways`) as they were when it began, so the next hold, from the last
+        load held, begins from that load's ways and not from those of a slice that has already given way."""
+        entered = (self._open, self._pulled)
+        held = self._hold(load, damage, solves, until)
+        if not held.held:
+            self._open, self._pulled = entered
+        return held
+
+    def _hold(self, load: float, damage: Damage, solves: int, until: float | None) -> Held:
         model, plies = self.model, self.plies
         unit = model.unit_load
         bends = len(damage.plies) == 8  # a ply whose shear yields (ADR-0203): its plastic strain is a load of its own
