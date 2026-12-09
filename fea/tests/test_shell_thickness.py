@@ -12,10 +12,13 @@ import numpy as np
 import pytest
 
 from anisotropy_fea.abaqus_reader import read_deck
-from anisotropy_fea.explain import explanation
+from anisotropy_engine.lamina import Lamina
+from anisotropy_engine.laminate import Ply
+from anisotropy_fea.explain import explanation, printed, spread_sentence
 from anisotropy_fea.femodel import build_model
 from anisotropy_fea.fields import THICK_FROM, field_data
 from anisotropy_fea.kernel import solve_deck
+from anisotropy_fea.mesh import ply_shear_moduli, shear_direction_spread
 from anisotropy_fea.qa import run_checks, share_words, shell_thickness_check
 from anisotropy_fea.spec import parse_spec, to_si
 from anisotropy_fea.write_abaqus import write_abaqus
@@ -84,7 +87,9 @@ def test_a_cross_ply_is_thick_for_a_shell_at_a_span_ten_times_its_thickness_and_
         shares[s] = solution.shear_share()
         assert shares[s] == pytest.approx(navier_share(s), rel=0.015), s  # the closed form: 0.6541 and 0.0311
         summary = field_data(deck, solution, "mm-MPa")["summary"]
-        assert summary["shell_thickness"] == {"shear_share": pytest.approx(shares[s]), "limit": THICK_FROM, "thick": s == 10.0}
+        thickness = dict(summary["shell_thickness"])
+        assert 0.01 < thickness.pop("direction_spread") < 0.2  # the plies' own, the same at either span (ADR-0053 amendment 8)
+        assert thickness == {"shear_share": pytest.approx(shares[s]), "limit": THICK_FROM, "thick": s == 10.0}
     assert shares[10.0] > 10 * THICK_FROM and shares[50.0] < THICK_FROM
     # the plies are 25 times stiffer along the fibre than in transverse shear, against 2.6 for one material: about eleven times the share
     _, one = solved(tmp_path, 10.0, ONE_MATERIAL)
@@ -136,3 +141,34 @@ def test_the_explanation_says_a_thick_laminate_and_nothing_of_a_thin_one(tmp_pat
             "bending, above 5 %." in said[10.0]), said[10.0]
     assert "a model with each ply as a solid is the check." in said[10.0]
     assert "thick for a shell" not in said[50.0] and "as a solid" not in said[50.0]
+
+
+def test_a_thick_laminate_says_what_one_shear_stiffness_cannot_follow_and_one_material_says_nothing(tmp_path):
+    """The plies' rule bent along each direction gives a shear flexibility that one stiffness holds only in its mean and second harmonic
+    (ADR-0053 amendment 8): the share it cannot follow is the same in any axes, none for one material or plies all one way, 5.33 % for
+    [0/90]s and 9.88 % for [0/45/-45/90]s of IM7, and a thick laminate's check, explanation and report say it from 1 %."""
+    im7 = Lamina(E1=161e9, E2=11.38e9, G12=5.17e9, nu12=0.32)
+    G = (5.17e9, 11.38e9 / 3.0)
+
+    def spread(angles, turn=0.0):
+        plies = [Ply(material=im7, angle_deg=a + turn, thickness_m=1e-3) for a in angles]
+        return shear_direction_spread(plies, [ply_shear_moduli(G, ply.angle_deg) for ply in plies])
+
+    assert spread([0, 90, 90, 0]) == pytest.approx(0.0533, abs=5e-5)
+    assert spread([0, 45, -45, 90, 90, -45, 45, 0]) == pytest.approx(0.0988, abs=5e-5)
+    assert spread([0, 90, 90, 0], 27.0) == pytest.approx(spread([0, 90, 90, 0]), rel=1e-4)
+    assert spread([0, 0, 0, 0]) < 1e-12 and spread([30, 30]) < 1e-12
+    thick = {"shear_share": 0.6549, "limit": THICK_FROM, "thick": True}
+    said = shell_thickness_check({**thick, "direction_spread": 0.0533})
+    assert said["message"].endswith("a model with each ply as a solid is the check. The shell holds the shear through the thickness in one "
+                                    "stiffness, taken in the laminate's own axes; this laminate's plies change their shear flexibility with "
+                                    "direction by up to 5.33 % more than one stiffness can follow, so the shear's part of the answer is "
+                                    "uncertain by about that much."), said["message"]
+    assert said["evidence"]["direction_spread"] == 0.0533
+    assert shell_thickness_check({**thick, "direction_spread": 0.004})["message"].endswith("is the check.")
+    deck, solution = solved(tmp_path, 10.0, CROSS_PLY)
+    data = field_data(deck, solution, "mm-MPa")
+    spread_of = data["summary"]["shell_thickness"]["direction_spread"]
+    assert 0.01 < spread_of < 0.2
+    sentences = explanation(data["summary"], {"designation": "TST-PLT-L1", "test": "plate"}, "mm-MPa", data["labels"])["sentences"]
+    assert spread_sentence(printed(100.0 * spread_of)) in sentences

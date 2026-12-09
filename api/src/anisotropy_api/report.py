@@ -715,6 +715,10 @@ def coupon_record(kind: str, setup: dict[str, Any], facts: dict[str, Any], *, re
                       f"{number(facts['shear_share_limit_percent'])} %. A shell keeps each ply's in-plane stress straight through its "
                       "thickness, so on a laminate this thick its stresses can be off by several percent; a model with each ply as a solid "
                       "is the check.")
+        if "shear_spread_percent" in facts:
+            limits.append("The shell holds the shear through the thickness in one stiffness, taken in the laminate's own axes; this laminate's "
+                          f"plies change their shear flexibility with direction by up to {number(facts['shear_spread_percent'])} % more than one "
+                          "stiffness can follow, so the shear's part of the answer is uncertain by about that much.")
     if line and not line.startswith("Checked by a second solver"):
         limits.append(line)
     limits.append("The material's strengths and stiffnesses are the material library's values as the run read them." if material != "own material"

@@ -546,6 +546,21 @@ def test_a_plates_record_names_its_supports_and_loads_and_says_where_a_held_edge
     assert bare.verdict == ("No failure criterion was chosen, so first-ply failure is not reported.",) and "first_ply" not in bare.ids
 
 
+def test_a_thick_plates_record_says_what_one_shear_stiffness_cannot_follow_in_the_explanations_words():
+    """ADR-0053 amendment 8: after the thickness line, the share of the plies' shear flexibility one stiffness cannot follow, in the words
+    of `spread_sentence` in fea/src/anisotropy_fea/explain.py."""
+    facts = {**sheet("studio-plate-clamped"), "shear_share_percent": 65.49, "shear_share_limit_percent": 5.0}
+    content = setup_tools.read_setup(PULLED)
+    plain = report.coupon_record("plate", content, facts, result=None, materials=planner.library(), title="Bracket")
+    said = report.coupon_record("plate", content, {**facts, "shear_spread_percent": 5.33}, result=None, materials=planner.library(), title="Bracket")
+    thick = [i for i, limit in enumerate(said.limits) if limit.startswith("The laminate is thick for a shell")]
+    assert thick and said.limits[thick[0] + 1] == (
+        "The shell holds the shear through the thickness in one stiffness, taken in the laminate's own axes; this laminate's plies change "
+        "their shear flexibility with direction by up to 5.33 % more than one stiffness can follow, so the shear's part of the answer is "
+        "uncertain by about that much.")
+    assert len(said.limits) == len(plain.limits) + 1
+
+
 @pytest.mark.parametrize("folder, kind", [("studio", "coupon"), ("studio-standards", "coupon"), ("studio-plate-clamped", "plate"),
                                           ("studio-followed", "plate"), ("studio-plate", "plate")])
 def test_a_coupons_and_a_plates_template_passes_the_checks_and_shows_no_word_a_page_never_shows(folder, kind):

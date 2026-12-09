@@ -18,6 +18,7 @@
   {"question": "when do I need nonlinear geometry for a plate", "subject": "", "section": "fea:14-a-plate-followed-as-its-shape-changes-14-11-when-following-the-shape-matters-and-what-it-leaves-out"},
   {"question": "which element do you mesh the coupon with", "subject": "", "section": "fea:2-the-bilinear-quadrilateral"},
   {"question": "does the shell's transverse shear stiffness depend on which way the laminate is turned", "subject": "", "section": "fea:8-the-flat-shell-bending-transverse-shear-and-pressure-8-6-the-shear-stress-through-the-thickness"},
+  {"question": "why is the shear through the thickness uncertain on a thick laminate", "subject": "", "section": "fea:8-the-flat-shell-bending-transverse-shear-and-pressure-8-7-how-thick-a-laminate-is-for-a-shell"},
   {"question": "how do you get the lift distribution along the span", "subject": "wing", "section": "engine:13-wing-loads-along-the-span"},
   {"question": "what gust and manoeuvre cases are checked", "subject": "wing", "section": "engine:13-wing-load-cases"},
   {"question": "how is dynamic pressure found at altitude", "subject": "wing", "section": "engine:13-wing-air-density-and-dynamic-pressure"},

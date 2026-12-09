@@ -221,6 +221,37 @@ def shear_stiffness_of_plies(plies: list[Ply], moduli: list[np.ndarray], rotatio
     return 0.5 * (H + H.T)
 
 
+SPREAD_DIRECTIONS = 24  # directions over half a turn: c(n) holds harmonics up to the sixth, which 24 points sample without aliasing
+
+
+def shear_direction_spread(plies: list[Ply], moduli: list[np.ndarray]) -> float:
+    """What one shear stiffness cannot hold of how the plies' shear flexibility changes with direction (ADR-0053 amendment 8): c(n), the
+    compliance of the plies' rule with the plate bent cylindrically along the direction n, is a sextic in n, harmonics 0, 2, 4 and 6
+    of its angle, and a stiffness H holds only the mean and the second, n^T H^-1 n. Answers the largest departure of c(n) from those
+    two, its fourth and sixth harmonics found from `SPREAD_DIRECTIONS` directions and read every quarter degree, as a share of its
+    mean: none for one material or a unidirectional stack, 5.3 % for [0/90]s and 9.9 % for [0/45/-45/90]s of IM7. The same in any axes, since every direction is taken. `plies` and
+    `moduli` as `shear_stiffness_of_plies` takes them."""
+    turns = np.arange(SPREAD_DIRECTIONS) * 180.0 / SPREAD_DIRECTIONS
+    c = np.empty(SPREAD_DIRECTIONS)
+    for i, turn in enumerate(turns):
+        R = own_axes(float(turn))
+        c[i] = np.linalg.inv(shear_stiffness_of_plies(_plies_in_own_axes(plies, float(turn)), [R @ C @ R.T for C in moduli]))[0, 0]
+    t = np.radians(turns)
+    left = [(2.0 * (c * np.cos(k * t)).mean(), 2.0 * (c * np.sin(k * t)).mean(), k) for k in (4, 6)]  # exact: c holds no higher harmonic
+    every = np.radians(np.arange(720) / 4.0)
+    return float(np.abs(sum(a * np.cos(k * every) + b * np.sin(k * every) for a, b, k in left)).max() / c.mean())
+
+
+def section_shear_spread(section: ShellSection, materials: dict[str, Material], name: str) -> float | None:
+    """`shear_direction_spread` of a section's plies, whether the shell's stiffness comes from them or the deck states its own (one
+    stiffness, either way, follows no more of it); None when a ply states no G13 and G23."""
+    try:
+        moduli = [stiffness for _, stiffness in layer_shear_stiffness(section, materials, name)]
+    except KernelError:
+        return None
+    return shear_direction_spread(section_plies(section, materials), moduli)
+
+
 def transverse_shear_stiffness(section: ShellSection, materials: dict[str, Material], name: str) -> np.ndarray:
     """H (2, 2) for [gamma_xz, gamma_yz] in the laminate axes: the section's own *Transverse Shear Stiffness when the deck states it, turned
     from the section's local axes (direction 1 at `rotation_deg` from global x) to global, H = R^T K R; else from the plies' equilibrium
