@@ -2618,6 +2618,10 @@ class WingAnswer(Contract):
     wing: dict[str, Any]
     report: dict[str, Any]
     views: dict[str, Any]
+    situations: list[str] = Field(default_factory=list, description=(
+        "The Layup agent's situations of the design rules the wing's layups do not meet (ADR-0210 amendment 1)"))
+    skills: list[dict[str, Any]] = Field(default_factory=list, description=(
+        "The Layup agent's skills that load on them, each {name, when, says, on: the situations it loads on}"))
 
 
 class WingCheckOutput(Contract):

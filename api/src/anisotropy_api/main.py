@@ -47,7 +47,7 @@ from .abaqus_coupon import NotABuildScript, coupon_data
 from .access import CONNECTOR_PAIR, CONNECTOR_RUNS, CONNECTOR_UPLOADS, AccessMiddleware
 from .access import verifier as access_verifier
 from .assistant import CHECKED_MODELS, PROPOSAL_SCHEMA, Assistant, LimitedAssistant, TemplateAssistant, assistant_for, model_view_of_facts
-from .laminate_checks import laminate_checks
+from .laminate_checks import laminate_checks, layup_checks, rule_situations
 from .laminate_problems import case_of, facts_of, sentences_of, unit_labels
 from .plate_proposals import PLATE_SYSTEM, KeptPlate, plate_guard, plate_schema, plate_size, plate_view
 from .proposals import model_view_of_form, source_guard
@@ -1294,7 +1294,9 @@ def read_part_model(actor: Actor, request: Request, response: Response,
             response.headers[RUN_ID_HEADER] = str(run_id)
         return PartReadingResponse(run_id=None if run_id is None else str(run_id), state="refused", problem=words, seconds=seconds)
     missing = reading.get("missing") or {}
-    reading = {**reading, "skills": _skills_on(reading.get("situations"))}  # the FEA agent's rules for the part's situations
+    # the FEA agent's rules for the part's situations, and the Layup agent's for a layup that is not balanced or not symmetric
+    situations = [*(reading.get("situations") or []), *_layup_situations(reading)]
+    reading = {**reading, "situations": situations, "skills": _skills_on(situations)}
     run_id = _record(request, actor, receipt, response={
         "state": "read", "setup": reading.get("state"), "walls": len((reading.get("shape") or {}).get("walls") or []),
         "stops": len(missing.get("stops_the_solve") or []), "to_say": len(missing.get("to_say") or []), "seconds": seconds})
@@ -1394,12 +1396,25 @@ def _part_repair_job(request: Request, jobs: CouponJobs, job_id: uuid.UUID) -> J
     return _part_job_of(request, jobs, job_id, is_part_repair)
 
 
+def _layup_situations(reading: dict[str, Any]) -> list[str]:
+    """The Layup agent's situations of a part's reading (ADR-0210 amendment 1): a region's layup not balanced, or not symmetric, as the
+    reading's `regions` say it."""
+    regions = (reading.get("regions") or {}).get("regions") or []
+    found = {name for region in regions if isinstance(region, dict)
+             for name, fact in (("unbalanced", "balanced"), ("unsymmetric", "symmetric")) if region.get(fact) is False}
+    return [name for name in ("unbalanced", "unsymmetric") if name in found]
+
+
+SKILLED_ON_A_PART = ("fea", "layup")  # the agents whose skills load on a part's reading or standing, in this order (ADR-0210 amendment 1)
+
+
 def _skills_on(situations: Any) -> list[dict[str, str]]:
-    """The FEA agent's skills that load on the situations a reading or a standing names (ADR-0186 amendment 2): each its name, when it
-    loads and what it says. Situations that are not a list of words bring none."""
+    """The skills that load on the situations a reading or a standing names (ADR-0186 amendment 2): the FEA agent's, then the Layup
+    agent's (a wall thick for a shell, ADR-0210 amendment 1), each its name, when it loads and what it says. Situations that are not a
+    list of words bring none."""
     if not isinstance(situations, list) or not all(isinstance(s, str) for s in situations):
         return []
-    return specialists.skills_for("fea", situations)
+    return [skill for agent in SKILLED_ON_A_PART for skill in specialists.skills_for(agent, situations)]
 
 
 def _part_job_output(jobs: CouponJobs, job: Job, *, key: str, stopped: str, unread: str, output: type[PartSolveOutput]) -> PartSolveOutput:
@@ -3448,13 +3463,15 @@ def solve_laminate_problem(problem: LaminateProblem, actor: Actor, request: Requ
         template = sentences_of(facts)
         # the Composite agent's self-checks and the skills they load (ADR-0210); the template and the model's words are unchanged
         judged = laminate_checks(facts, solution.plies, solution.materials["material"], typed=not isinstance(problem.material, LibraryChoice))
+        stacked = layup_checks(facts, solution.plies, summary)  # and the Layup agent's (ADR-0210 amendment 1)
         draft = _billed(calls, assistant.explain_laminate(facts, template))
         return LaminateAnswer(
             run_id=None, engine_version=version("anisotropy-engine"), report_units=problem.report_units, units=unit_labels(problem.report_units),
             case=case, results={key: _json_value(value) for key, (value, _scale) in results.items()}, criteria=list(failures),
             summary=LaminateSummaryOutput.of(summary), material=None if cited is None else MaterialProvenance.of(cited),
             writer=draft.writer, model=draft.model, prose=list(draft.prose), withheld=draft.withheld, reason=draft.reason, facts=facts,
-            checks=judged["checks"], situations=judged["situations"], skills=specialists.skills_for("composite", judged["situations"]),
+            checks=[*judged["checks"], *stacked["checks"]], situations=[*judged["situations"], *stacked["situations"]],
+            skills=[*specialists.skills_for("composite", judged["situations"]), *specialists.skills_for("layup", stacked["situations"])],
         )
 
     return _deliver(request, response, actor, problem, compute, llm_of=lambda body: (body.writer, body.model) if body.model else (None, None),
@@ -3501,8 +3518,11 @@ def analyze_wing_endpoint(problem: WingRequest, actor: Actor, request: Request, 
     run_id = _record(request, actor, problem, response=summary | {"cases_run": len(report["cases"]), "cases_not_run": len(report["not_run"])})
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
+    # the Layup agent's rules for each design rule the wing's layups do not meet (ADR-0210 amendment 1)
+    situations = rule_situations(report.get("rules") or [])
+    skills = [{**skill, "on": list(specialists.skill("layup", skill["name"]).on)} for skill in specialists.skills_for("layup", situations)]
     return WingAnswer(run_id=None if run_id is None else str(run_id), engine_version=version("anisotropy-engine"), wing=data,
-                      report=report, views=views)
+                      report=report, views=views, situations=situations, skills=skills)
 
 
 @app.post(WING_CHANGES, response_model=WingChangePreview)

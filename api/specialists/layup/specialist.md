@@ -5,7 +5,7 @@ does: Chooses and changes ply stacks: a layup written whole, plies added or remo
 model: site
 effort: low
 tools: [coupon_plate.layup, wing.add_plies, wing.remove_plies, part.layup, part.design]
-skills: []
+skills: [balance, symmetry, ten-percent, plies-in-a-row, ply-drops, thick-laminate, bend-twist]
 ---
 
 ## coupon-plate

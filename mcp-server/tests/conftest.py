@@ -275,7 +275,8 @@ class FakeApi:
                     return httpx.Response(200, json=preview["answer"])
             return httpx.Response(422, json={"detail": "not in this stand-in"})
         if path == "/v1/wings/analyze":  # the example wing's answer, whatever wing file is sent
-            return httpx.Response(200, json=fixture("example-answer.json", WING))
+            # with the Layup agent's situations and skills the API adds (ADR-0210 amendment 1; scripts/make-laminate-exam-fixtures.py)
+            return httpx.Response(200, json={**fixture("example-answer.json", WING), **fixture("wing-skills.json", REPO / "tests" / "fixtures" / "laminate-exam")})
         if path == "/v1/wings/changes":  # two 0° plies on the skin, root to 40 %; caps the example does not have are refused as the engine refuses them
             change = body["change"]
             if change["part"] == "spar_caps" and "[spar_caps]" not in body["toml"]:

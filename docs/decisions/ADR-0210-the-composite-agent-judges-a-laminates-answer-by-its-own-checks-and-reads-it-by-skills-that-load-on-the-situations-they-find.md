@@ -1,6 +1,6 @@
 # ADR-0210: The Composite agent judges a laminate's answer by its own checks, and reads it by skills that load on the situations they find
 
-- Status: Proposed; slice C1 of the Composite and Layup agents' skills
+- Status: Proposed; slice C1 of the Composite and Layup agents' skills; amendment 1 (slice C2, the Layup agent's checks and skills)
 - Date: 2026-12-09
 - Decided by: Founder, 2026-12-09 ("ok yes lets make them as smart as possible", his go to give the agents other than FEA skills, self-checks and an exam the way the FEA agent has them) | Drafted by: Claude Code
 - Related: [ADR-0186](ADR-0186-the-fea-agent-reads-a-parts-whole-model-before-it-acts-its-shape-layups-supports-and-loads-with-a-rigid-body-check-the-mesh-a-solve-will-make-and-what-is-missing.md) amendments 1 to 3 (the FEA agent's self-checks, skills and exam: the pattern), [ADR-0185](ADR-0185-each-agent-the-api-asks-a-model-through-is-a-folder-of-files-its-instructions-and-tools-in-a-specialist-md-read-by-one-harness-narrowing-the-one-tool-list-never-adding-to-it.md) (agents as files), [ADR-0183](ADR-0183-every-tool-a-model-may-be-offered-is-defined-once-in-one-list-in-the-api-with-the-words-each-door-shows-the-kinds-of-project-it-fits-and-the-route-or-typed-change-that-carries-it.md) (the one tool list), ADR-0060 (a laminate problem as the chat states it), ADR-0123 (the stack's design rules), `api/src/anisotropy_api/laminate_checks.py`, `api/tests/test_laminate_checks.py`, `tests/assistant-questions/composite-exam.json`
@@ -43,3 +43,44 @@
 
 - A real ply's values warned as unlikely, or a laminate an engineer calls sound warned: widen the span or the rule, with the case as a test.
 - The real-model check of the exam shows the model ignoring the checks or the skills' lines: move the rule into the agent's words or the tool's note.
+
+## Amendment 1 (2026-12-09): the Layup agent's checks and seven skills
+
+- Status: Proposed
+- Decided by: Founder, 2026-12-09 (the same go) | Drafted by: Claude Code
+
+### Context
+
+The Layup agent sets and changes stacks but had no judgment of its own either. The engine already judges a stack's design rules
+(ADR-0123: the 10 % rule, plies of one angle in a row, balance, symmetry) and a wing's ply drops (ADR-0125), in its own words, and the
+summary knows when bending twists a stack (D16, D26). Nothing turned a rule not met into a rule to read it by, and the FEA reading's
+thick wall (`thick-wall`) loaded only the FEA agent's view of it, not what the thickness means for the laminate.
+
+### Decision
+
+- `laminate_checks.layup_checks(facts, plies, summary)` adds five checks after the Composite agent's: `10 % rule`, `plies in a row`,
+  `balance`, `symmetry` (each the engine's rule and its words; a rule not met warns) and `bending twist` (warns where a moment is stated
+  and D16, D26 are not zero; not run with no moment). The situations: `unbalanced`, `unsymmetric`, `few-directions`, `plies-in-a-row`,
+  `ply-drop` (any of the three drop rules) and `bend-twist`; `RULE_SITUATIONS` names a rule's situation, shared by every answer that
+  carries the engine's rules.
+- Seven skills in `api/specialists/layup/skills/`: `balance`, `symmetry`, `ten-percent`, `plies-in-a-row`, `ply-drops`,
+  `thick-laminate` (on the FEA reading's `thick-wall`) and `bend-twist`. Each says when a stack breaks a rule on purpose (a tailored
+  skin, a strap, a doubler) and asks before calling it a fault; none changes a stack.
+- `/v1/laminates/solve` carries both agents' checks, situations and skills. `/v1/wings/analyze` adds `situations` and `skills` (each
+  with `on`, the situations it loads on) for the rules the wing's layups do not meet; the MCP server's `wing_rules` gives the skills of
+  the rules it shows. A part's reading adds `unbalanced` and `unsymmetric` where a region's layup is not, and its skills (`main._skills_on`)
+  are the FEA agent's, then the Layup agent's, for a reading and a standing alike.
+- The Layup agent's exam v1, `tests/assistant-questions/layup-exam.json`: seven made-up stacks, the example wing's skin and ribs, and the
+  FEA exam's thick panel. The Composite exam's sound laminate becomes [0/45/-45/90]s in compression (a [0]4 strip breaks the 10 % rule).
+
+### Evidence
+
+`api/tests/test_laminate_checks.py` (each rule on a made-up stack, the wing's rules, a part's regions, the thick wall's two skills);
+the exam's questions pass the MCP free check; the FEA exam's thick panel reading now carries both skills (fixture rewritten by the same
+rule the route uses).
+
+### Found on the way
+
+On the wing page, "does the wing's skin layup follow good stacking practice?" is routed to the wing's result and "any layup rule the
+ribs break, and why does it matter" to a wing change: only questions naming the design rules reach them. Not fixed here.
+

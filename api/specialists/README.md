@@ -26,7 +26,7 @@ project it plans for, its tools in the order the model is shown them, the agents
 | Agent | Owns (ids in the one tool list) | Its words on |
 | --- | --- | --- |
 | `fea/` | supports, loads, the criterion, the point read, the runs and the answers of the coupon and plate, the wing and the part; the bonded joint's description and answer | part |
-| `layup/` | a whole layup, plies added or removed on the wing, a part's layup and its design | coupon-plate, wing, part |
+| `layup/` | a whole layup, plies added or removed on the wing, a part's layup and its design; seven skills that load on a stack's design rules not met, a bending twist and a thick wall (ADR-0210 amendment 1) | coupon-plate, wing, part |
 | `repair/` | every step of the repair page, the repair's step changes on the CAD page, a repair on a part's wall | repair, part |
 | `cad/` | the first draft's shape changes: sizes, features, ribs; the panel and holes of a part stated in words | first-draft, part-start |
 | `composite/` | reads only: the material library, a material's values, laminate theory (response, solve, moments for a curvature); five skills that load on a laminate's own checks (ADR-0210) | none yet |
