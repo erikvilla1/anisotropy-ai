@@ -30,7 +30,7 @@ from anisotropy_fea.drawn_part import SCHEMA as DRAWN, draw_part, read_drawn_par
 from anisotropy_fea.femodel import build_model
 from anisotropy_fea.intake import FORM_VERSION, check_form, designation_for, read_values, spec_from_values
 from anisotropy_fea.mesher import gmsh_available
-from anisotropy_fea.part_as_plate import part_of, plate_of, setup_of
+from anisotropy_fea.part_as_plate import coupon_as_plate, part_of, plate_of, setup_of
 from anisotropy_fea.part_map import read_part_map
 from anisotropy_fea.part_shell import solve_on_our_shell
 from anisotropy_fea.spec import to_si
@@ -360,3 +360,57 @@ def test_what_the_one_model_cannot_state_of_a_plate_is_said_in_a_sentence_each(t
     every = part_of(spec_of(base | {"criteria": "all"}, tmp_path, "all.json"))
     assert every.drawn is not None and every.left_out == (
         "its criteria but the first the part's own check judges: a part's setup states one, maximum stress or Tsai-Hill",)
+
+
+# ------------------------------------------------------------------------------------------- a coupon, stated as a plate
+
+TAPE = {"form_version": FORM_VERSION, "input": "tension", "angles": [45, 0, -45, 90], "symmetric": "yes", "library": MATERIAL}
+COUPONS = {
+    "the tension coupon as the screen sets it up": {},  # gripped on its whole tabs, the top tab moved
+    "gripped on its end rows": {"region": "line"},
+    "pulled by a force spread along its end row": {"region": "line", "control": "force", "value": 5000.0},
+    "open hole": {"test": "open-hole tension", "standard": "none", "length": 200.0, "width": 36.0, "tab_length": 40.0, "hole_diameter": 6.0},
+    "pushed": {"test": "unnotched compression", "standard": "none", "length": 140.0, "width": 13.0, "tab_length": 63.5, "strain_length": 5.0},
+}
+
+
+@pytest.mark.parametrize("name", list(COUPONS))
+def test_a_coupon_stated_as_a_plate_is_the_same_problem_to_the_last_digit(tmp_path, name):
+    """The coupon and the plate `coupon_as_plate` states are one mesh held and loaded at the same nodes: our kernel moves every node
+    of the two by the same amount, not closely but exactly."""
+    if "hole_diameter" in COUPONS[name] and gmsh_available() is None:
+        pytest.skip("Gmsh is not available")
+    coupon = spec_of(TAPE | COUPONS[name], tmp_path)
+    if coupon.loading.control == "force":  # the screen ties a forced grip to one point; a force spread along the row is the spec's other way
+        coupon = coupon.model_copy(update={"loading": coupon.loading.model_copy(update={"rigid_grip": False})})
+    plate, reasons = coupon_as_plate(coupon)
+    assert reasons == () and plate.kind == "plate" and plate.grips is None and plate.loading is None
+    held = "Tab" if coupon.grips.region == "tabs" else "Edge"
+    assert [(s.region, s.dofs) for s in plate.supports[:2]] == [(f"{held}-Bottom", [1, 2, 3, 4, 5, 6]), (f"{held}-Top", [1, 3, 4, 5, 6])]
+    if coupon.loading.control == "displacement":
+        assert (plate.supports[2].region, plate.supports[2].dofs, plate.supports[2].value) == (f"{held}-Top", [2], coupon.loading.value)
+        assert plate.loads == []
+    else:
+        assert [(ld.region, ld.dof, ld.total) for ld in plate.loads] == [("Edge-Top", 2, 5000.0)] and len(plate.supports) == 2
+    _, _, as_coupon = convergence.solve(coupon)
+    _, _, as_plate = convergence.solve(plate)
+    assert np.array_equal(as_coupon.displacement, as_plate.displacement) and float(np.abs(as_coupon.displacement).max()) > 0.0
+
+
+def test_what_a_plate_cannot_state_of_a_coupon_and_the_one_model_of_that_plate_is_said(tmp_path):
+    """The chain a coupon takes to the one model: what stops it at the plate, and what stops its plate at the part's setup."""
+    rigid = coupon_as_plate(spec_of(TAPE | {"control": "force", "value": 5000.0}, tmp_path, "rigid.json"))
+    assert rigid == (None, ("Its top grip moves as one body, tied to one point that is moved or carries the force, and a plate's supports hold "
+                            "each node by itself",))
+    forced = spec_of(TAPE | {"control": "force", "value": 5000.0}, tmp_path, "spread.json")
+    spread = coupon_as_plate(forced.model_copy(update={"loading": forced.loading.model_copy(update={"rigid_grip": False})}))
+    assert spread == (None, ("Its force is spread along the rows of the whole top tab, and a plate spreads a force on a band over its area",))
+    bent = coupon_as_plate(spec_of(TAPE | {"test": "three-point bending", "standard": "none", "length": 100.0, "width": 13.0, "span": 80.0,
+                                           "overhang": 10.0}, tmp_path, "bent.json"))
+    assert bent[0] is None and bent[1][0].startswith("It is a bending coupon: ")
+    plate, _ = coupon_as_plate(spec_of(TAPE, tmp_path, "screen.json"))
+    assert part_of(plate).reasons == (
+        "Support 1 is on Tab-Bottom, a band of the plate, and a part's supports and forces are on edges and holes",
+        "Support 2 is on Tab-Top, a band of the plate, and a part's supports and forces are on edges and holes",
+        "Support 3 moves Tab-Top by a stated amount, and a part's supports hold still",
+        "Support 3 is on Tab-Top, a band of the plate, and a part's supports and forces are on edges and holes")

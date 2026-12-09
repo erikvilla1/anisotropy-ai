@@ -455,4 +455,43 @@ def _part_material(material, named: str | None) -> tuple[str, list[dict[str, Any
     return "M1", [own]
 
 
-__all__ = ["AsPart", "AsPlate", "part_of", "plate_of", "setup_of"]
+# ------------------------------------------------------------------------------------------- a coupon, stated as a plate
+
+def coupon_as_plate(spec) -> tuple[Any, tuple[str, ...]]:
+    """A coupon pulled or pushed along its length, stated as the plate it is (amendment 15): the same strip, mesh, plies and material,
+    with its grips and its loading written as a plate's supports and loads. Held node by node, the bottom grip is a support of all six
+    freedoms and the top grip one of every freedom but the one along the length, which is moved by the stated amount or carries the
+    force; a grip on the end rows is the plate's end edges and a grip on the whole tabs its tab bands. Answers the plate's spec, or
+    None and what a plate's lists cannot state of this coupon. The coupon's own run, with its standard's checks and its settle rule,
+    is not replaced by it: it says what a general model must hold to state a coupon."""
+    if spec.kind == PLATE_TEST:
+        return spec, ()
+    reasons: list[str] = []
+    grips, loading = spec.grips, spec.loading
+    if grips is None or loading is None:
+        return None, ("It is a bending coupon: its supports and noses are lines across the strip, and a plate's supports are on edges, bands and boxes",)
+    if spec.geometry.dogbone is not None:
+        reasons.append("Its outline is a dog-bone, and a plate is a rectangle")
+    if grips.kind == "coupling" or loading.rigid_grip:
+        reasons.append("Its top grip moves as one body, tied to one point that is moved or carries the force, and a plate's supports hold "
+                       "each node by itself")
+    elif loading.control == "force" and grips.region == "tabs":
+        reasons.append("Its force is spread along the rows of the whole top tab, and a plate spreads a force on a band over its area")
+    if reasons:
+        return None, tuple(reasons)
+    from .spec import Load, Support  # the spec's own records; kept local, as the module reads specs and builds none else
+
+    bottom, top = ("Tab-Bottom", "Tab-Top") if grips.region == "tabs" else ("Edge-Bottom", "Edge-Top")
+    supports = [Support(region=bottom, dofs=[1, 2, 3, 4, 5, 6]), Support(region=top, dofs=[1, 3, 4, 5, 6])]
+    loads = []
+    if loading.control == "displacement":
+        supports.append(Support(region=top, dofs=[2], value=loading.value))
+    else:
+        loads.append(Load(region=top, dof=2, total=loading.value))
+    # the standard's method and its strain measurement are the coupon run's own and no plate's (`spec.validate_spec`)
+    plate = spec.model_copy(update={"kind": PLATE_TEST, "grips": None, "loading": None, "supports": supports, "loads": loads,
+                                    "test_method": None, "strain": None})
+    return plate, ()
+
+
+__all__ = ["AsPart", "AsPlate", "coupon_as_plate", "part_of", "plate_of", "setup_of"]
