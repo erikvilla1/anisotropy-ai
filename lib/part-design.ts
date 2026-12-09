@@ -6,7 +6,7 @@
  */
 import { shown } from "./wing";
 import { customerText } from "./studio-copy";
-import { criterionWords, layupWords, wallList, wallName } from "./part-page";
+import { SINGULAR_PLACES, criterionWords, layupWords, wallList, wallName } from "./part-page";
 import type { CardVerdict } from "./wing";
 import type { PartCheck, PartDesign, PartDesignJob, PartDesignRegion, PartMap } from "./studio-api";
 
@@ -72,11 +72,13 @@ const unchanged = (r: PartDesignRegion) =>
   r.start.count === r.chosen.count && r.start.plies.every((p, i) => p.angle_degrees === r.chosen.angles_degrees[i]);
 
 /** Where a region's lowest strength ratio lies in the verifying solve: the wall by its id and the file's name, the ply from side A with
- * its angle, and how it fails. */
+ * its angle, and how it fails; and, beside a point where the model's stress has no finite value, that it is not known from this model
+ * there, as the part's own solve says it (lib/part-page.ts `SINGULAR_PLACES`, ADR-0173 amendment 1). */
 export function whereWords(r: PartDesignRegion, map: PartMap | null): string {
   if (!r.wall) return "no ply of it is stressed";
   const ply = r.ply === null ? "" : `, ply ${r.ply}${r.angle_degrees === null ? "" : ` at ${angle(r.angle_degrees)}°`}`;
-  return `${wallName(map?.walls.find((w) => w.id === r.wall), r.wall)}${ply}${r.mode ? `, ${r.mode}` : ""}`;
+  const unknown = r.not_known ? `, ${SINGULAR_PLACES[r.not_known.is].place}: not known from this model, the stress there has no finite value` : "";
+  return `${wallName(map?.walls.find((w) => w.id === r.wall), r.wall)}${ply}${r.mode ? `, ${r.mode}` : ""}${unknown}`;
 }
 
 /** Why a region that was designed falls short of the target, read from the design's own fields: no stack within the plies allowed

@@ -4,8 +4,9 @@ import { readFileSync } from "node:fs";
 import { readPartRead, readPartSolve, readPlanOutput, type PartMap, type PartResult, type PartSolve, type PartSetup, type PartStanding, type PartStandingCheck } from "../lib/studio-api";
 import { kindReports, kindViews, readyToAnswer, waitingWords } from "../lib/plan-kinds";
 import {
-  coarseMesh, DISPLACEMENT_CHECK, displacementSettle, HOLE_CHECK, holdWords, holeStress, layupWords, MESH_CHECK, partPeakSpot, partPlanAnswer, partSpot, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, secondSolver,
-  setupRows, solvedLine, solveWords, standingOf, standingWords, TWIN_CHECK, usedRgb, vectorShown, wallList, wallWords,
+  coarseMesh, CURVED_CHECK, curvedWalls, DISPLACEMENT_CHECK, displacementSettle, edgeRead, holdWords, HOLE_CHECK, holeStress, layupWords,
+  MESH_CHECK, notKnown, partPeakSpot, partPlanAnswer, partSpot, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, secondSolver,
+  setupRows, SINGULAR_PLACES, solvedLine, solveWords, standingOf, standingWords, TWIN_CHECK, usedRgb, vectorShown, wallList, wallWords,
 } from "../lib/part-page";
 import { FAILS_RGB } from "../lib/wing-model";
 import { bannedIn } from "../lib/studio-copy";
@@ -61,7 +62,7 @@ test("the results panel: the largest displacement and where, each wall's lowest 
   const words = resultWords(result, map);
   assert.equal(words.displacement, "18.5 mm, on W1 (Upper skin) at (426.5, 2,000, 1.499) mm");
   assert.equal(words.lowest?.id, "W2");
-  assert.deepEqual(words.walls[0], { id: "W2", name: "Lower skin", ratio: "16.9", ply: "Ply 4, 90°", mode: "transverse tension", where: "", lowest: true, coarse: false, unknown: false });
+  assert.deepEqual(words.walls[0], { id: "W2", name: "Lower skin", ratio: "16.9", ply: "Ply 4, 90°", mode: "transverse tension", where: "", lowest: true, coarse: false, unknown: false, notKnown: false });
   assert.equal(words.walls.length, 9);
   const ratios = words.walls.map((w) => result.walls.find((r) => r.id === w.id)!.lowest_strength_ratio!);
   assert.deepEqual(ratios, [...ratios].sort((a, b) => a - b), "lowest first");
@@ -237,6 +238,70 @@ test("the displacement as the whole mesh is refined: one that settled adds nothi
   for (const line of [settled.line, joined.line, joined.note!, open.note!, unknown.note!]) assert.deepEqual(bannedIn(line), [], line);
   assert.equal(solveWords({ ...polls(WING)[0], state: "running", stage: "refine", stages_done: ["check", "mesh", "solve", "read"],
     stages: ["check", "mesh", "solve", "read", "settle", "refine", "twin"] }), "Refining the whole mesh until the displacement settles (6 of 7)");
+});
+
+test("walls that curve tightly for their thickness: the displacement may read large, said beside the answer with the walls; a check that passed adds nothing (ADR-0182 amendment 12)", () => {
+  // The check's own words on the twisted beams of fea/tests/test_facet_shell.py (part_shell.curved_walls_check): 0.32 thick, one wall
+  // and two, past the 1 % mark at 3.2 %; 0.0032 thick, which passes.
+  const curved = JSON.parse(readFileSync("tests/fixtures/part-page/curved-walls.json", "utf8"));
+  const map = mapOf(PANEL);
+  const before = resultOf(PANEL);
+  assert.equal(curvedWalls(before), null, "a result solved before the check says nothing of it");
+  const withCheck = (check: PartResult["checks"][number]): PartResult => ({ ...before, checks: [...before.checks, check] });
+
+  assert.equal(curved.thin.name, CURVED_CHECK);
+  assert.equal(curvedWalls(withCheck(curved.thin)), null);
+  assert.equal(solvedLine(withCheck(curved.thin)), solvedLine(before));
+  assert.equal(resultWords(withCheck(curved.thin), map).curved, null);
+
+  const one = curvedWalls(withCheck(curved.thick))!;
+  assert.deepEqual([one.rise, one.walls], ["about 3.2 %", ["W1"]]);
+  assert.equal(one.note, "The displacement may read about 3.2 % large: W1 curves tightly for its thickness.");
+  assert.match(one.line, /^W1 curves tightly for its thickness, .* about 3\.2 % larger than the part's: an estimate from the walls' curvature, which the second solver's check measures\.$/);
+  assert.match(solvedLine(withCheck(curved.thick)), /; the displacement may read about 3\.2 % large where W1 curves tightly for its thickness$/);
+  assert.equal(resultWords(withCheck(curved.thick), map).curved?.note, one.note);
+  assert.equal(partPlanAnswer("How far does the tip move?", withCheck(curved.thick), map).more[0], one.note);
+  assert.equal(partVerdict(withCheck(curved.thick), map).lead, partVerdict(before, map).lead, "the strength's verdict is the stress's, not the displacement's");
+
+  const two = curvedWalls(withCheck(curved.two))!;
+  assert.equal(two.note, "The displacement may read about 3.2 % large: W1 and W2 curve tightly for their thickness.");
+  assert.match(solvedLine(withCheck(curved.two)), /; the displacement may read about 3\.2 % large where W1 and W2 curve tightly for their thickness$/);
+  for (const line of [one.line, one.note, two.line, two.note]) assert.deepEqual(bannedIn(line), [], line);
+});
+
+test("a ratio read at a clamped edge says so; one beside a point where the stress has no single value is kept, said not known from this model, and the lowest elsewhere given (ADR-0182 amendment 14)", () => {
+  // Our shell's own entries (tests/fixtures/part-page/held-edges.json): the product's example wing at 8.5 mm, its lower skin's lowest
+  // where the front spar and the root rib meet its clamped root, and a square plate clamped all round, read at its clamped edge.
+  const held = JSON.parse(readFileSync("tests/fixtures/part-page/held-edges.json", "utf8"));
+  const map = mapOf(WING);
+  const before = resultOf(WING);
+  assert.equal(notKnown(before), null, "a result solved before the reading says nothing of it");
+  const wing: PartResult = { ...before, walls: held.wing.walls };
+  const said = notKnown(wing)!;
+  assert.deepEqual(said.walls, ["W2", "W3", "W4"]);
+  assert.equal(said.elsewhere?.id, "W1");
+  assert.equal(said.line, "Where walls meet at a held edge, the lowest strength ratios of W2, W3 and W4 (17.2, 19.9, 29.2) are not known from this model: the stress "
+    + "there has no finite value in it and keeps rising as the mesh is refined, so the real joint decides them.");
+  const verdict = partVerdict(wing, map);
+  assert.deepEqual([verdict.lead, verdict.value, verdict.tone], ["Not known from this model.", "17.2", "none"]);
+  assert.equal(verdict.after, ", on W2 (Lower skin), where walls meet at a held edge: the stress there has no finite value. Elsewhere the lowest is 20.4, on W1 (Upper skin).");
+  const words = resultWords(wing, map);
+  assert.equal(words.singular?.line, said.line);
+  assert.deepEqual(words.walls.map((w) => [w.id, w.notKnown, w.where]).slice(0, 4),
+    [["W2", true, ""], ["W3", true, ""], ["W1", false, "at the held edge"], ["W4", true, ""]]);
+  assert.match(solvedLine(wing), /; the lowest strength ratio of W2, W3 and W4 is not known from this model, beside a point where the stress has no finite value$/);
+  const asked = partPlanAnswer("Does it hold?", wing, map);
+  assert.equal(asked.heading, "Not known from this model: the lowest strength ratio, 17.2, is on W2 (Lower skin), where walls meet at a held edge, where the stress has no finite value.");
+  assert.equal(asked.more[0], said.line);
+  for (const line of [said.line, verdict.after, asked.heading]) assert.deepEqual(bannedIn(line), [], line);
+
+  const plate: PartResult = { ...before, walls: held.plate.walls };
+  assert.equal(notKnown(plate), null);
+  assert.equal(edgeRead(held.plate.walls[0]), "at the held edge");
+  assert.equal(partVerdict(plate, mapOf(PANEL)).lead, "Holds.");
+  const point = { ...held.plate.walls[0], at_held_edge: undefined, not_known: { is: "point force", walls: [] } };
+  assert.match(notKnown({ ...before, walls: [point] })!.line, /^Beside a point force, the lowest strength ratio of W1 \(4\.94\) is not known from this model: .* so how the real load is spread decides it\.$/);
+  for (const [is, place] of Object.entries(SINGULAR_PLACES)) assert.deepEqual(bannedIn(place.place), [], is);
 });
 
 test("a ratio read at a hole's edge says so, and a part solved as one layer in its plane says its elements plainly (ADR-0169 amendment 5)", () => {
