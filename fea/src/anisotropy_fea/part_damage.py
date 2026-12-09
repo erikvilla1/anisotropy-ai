@@ -223,7 +223,7 @@ def crack_band_answer(found: Softening, model: PartModel, stated: Setup, shell, 
         "elements_too_long": int(short.any(axis=(1, 2)).sum()),
         "element_needed_mm": None if needed is None else _round(needed),
         "curve": [{"factor": _round(f), "largest_displacement_mm": _round(u / MM)} for f, u, _ in found.curve],
-        "cracks_ran_at": [_round(f) for f in found.ran],
+        "energy_cracks_took_j": _round(found.dissipated),
         "solves": found.solves,
         "says": crack_band_words(first, ultimate, found.stopped, events, settled, needed),
     }
