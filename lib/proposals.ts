@@ -10,10 +10,10 @@ import {
   type LoadName, type Quantity,
 } from "./laminate-chat";
 import { expandLayup } from "./layup";
-import { layupNotation, layupRows, parseLayup, pliesOf, TEST_CHOICES } from "./studio-chat";
-import { fieldByKey, fields, libraryOptions, unitLabels, unitsOf, type StudioForm } from "./studio-form";
+import { layupNotation, layupRows, parseWrittenLayup, pliesOf, TEST_CHOICES } from "./studio-chat";
+import { fieldByKey, fields, libraryOptions, PLATE_TEST, PLY_KEYS, unitLabels, unitsOf, type StudioForm } from "./studio-form";
 import type { OfferedRow, PlateOffer, Proposal, ProposalAnswer, ProposalRequest, UnreadPart } from "./studio-api";
-import { DOF_WORDS, ownRegions, type PlateLists, type PlateLoad } from "./studio-plate";
+import { DOF_WORDS, ownRegions, SINE_WORDS, type PlateLists, type PlateLoad } from "./studio-plate";
 
 /** Rows the model never sees: who filled the form in, notes, sources and names, the team's own model and data (R-11). */
 const HIDDEN = new Set(["filled_by", "date", "notes", "size_from", "team_model", "test_data", "material_code", "layup_code", "tab_material", "own_name",
@@ -28,7 +28,20 @@ const UNREAD_WORDS: Record<UnreadPart["reason"], string> = {
   refers_back: "each message is read on its own, so say the whole change",
 };
 export type UnreadLine = { quote: string; words: string };
-export const unreadLines = (parts: UnreadPart[]): UnreadLine[] => parts.map((p) => ({ quote: p.quote, words: UNREAD_WORDS[p.reason] }));
+/** A ply's properties through the thickness, which no page uses: each ply is taken in plane stress (ADR-0088 amendment 9). The transverse
+ * shear moduli G13 and G23 are not among them: a shell takes them. */
+const THROUGH_THICKNESS = /(?<![a-z0-9])(?:e3|e33|nu13|nu23|ν13|ν23|v13|v23)(?![a-z0-9])/i;
+const IN_PLANE = /(?<![a-z0-9])(?:e1|e2|e11|e22|g12|g13|g23|nu12|ν12|v12)(?![a-z0-9])/i;
+export const NOT_USED_THROUGH = "not used: each ply is taken in plane stress, which needs no modulus or Poisson's ratio through the thickness";
+export const unreadLines = (parts: UnreadPart[]): UnreadLine[] => parts.map((p) => ({ quote: p.quote,
+  words: p.reason === "not_offered" && THROUGH_THICKNESS.test(p.quote) && !IN_PLANE.test(p.quote) ? NOT_USED_THROUGH : UNREAD_WORDS[p.reason] }));
+/** What a card that makes the coupon a plate says of the words it could not set yet (ADR-0088 amendment 9): once the plate is applied the
+ * message is read again, and the plate's edges and face take the supports and loads a coupon has no place for. */
+export const PLATE_LATER = "read again once you apply the plate: its edges and its face take the supports and loads";
+export function plateLater(lines: UnreadLine[], answer: Pick<ProposalAnswer, "proposals">, form: { test?: string }): UnreadLine[] {
+  const becomes = form.test !== PLATE_TEST && answer.proposals.some((p) => p.key === "test" && p.value === PLATE_TEST);
+  return becomes ? lines.map((l) => (l.words === UNREAD_WORDS.not_offered ? { ...l, words: PLATE_LATER } : l)) : lines;
+}
 
 // ----------------------------------------------------------------------------------------------- the coupon
 
@@ -36,10 +49,30 @@ export const unreadLines = (parts: UnreadPart[]): UnreadLine[] => parts.map((p) 
 const COUPON_CHOICES = ["test", "standard", "specimen", "material_kind", "symmetric", "criteria", "strain_device", "grips", "region"];
 /** Number rows the panels hold but a message is not offered: the mesh's own controls and the tab's bevel angle, a pure number in degrees. */
 const COUPON_NUMBERS_LEFT = new Set(["value", "hole_ring", "hole_growth", "tab_bevel"]);
-const testTitle = (word: string) => TEST_CHOICES.find((c) => c.test === word)?.title ?? word;
+const testTitle = (word: string) => word === PLATE_TEST ? PLATE_TITLE : TEST_CHOICES.find((c) => c.test === word)?.title ?? word;
+/** The plate as the Test row offers it to the model, and what the row takes where a plate is among its choices (ADR-0088 amendment 9). */
+const PLATE_TITLE = "Plate, held and loaded on the edges or the face you name";
+export const TEST_TAKES = "the kind of model; a plate is held and loaded where the message says, on its edges or face, such as a plate simply "
+  + "supported on its edges under a pressure";
 
 /** What the Ply thickness row takes, said to the model, as the plan's rows say it (ADR-0046 amendment 10, ADR-0088 amendment 4). */
-export const PLY_THICKNESS_TAKES = "one thickness for every ply, or, when the plies differ, one per ply row, bottom first, split by commas";
+export const PLY_THICKNESS_TAKES = "one thickness for every ply, or one per ply row, bottom first, split by commas; a total thickness is proposed "
+  + "as written, quoting the words that call it the total or answering a question asking for it";
+/** What the layup row takes, said to the model (ADR-0088 amendment 7): one whole layup as written, and a stack listed whole is not mirrored. */
+export const LAYUP_TAKES = "one whole layup as written, bottom ply first: notation such as [0/90]2s, or every ply listed such as 0, 90, 90, 0, which is not symmetric";
+/** What the force row takes, said to the model (ADR-0088 amendment 8): a load per unit of width as written, which the API makes the total. */
+export const FORCE_TAKES = "the total force; a load given per unit of width is proposed as written with its unit, such as 4 with N/mm, and is multiplied by the width";
+
+/** How a proposal was written, said beside it on the card when the API changed it: a unit converted within its system, a force per unit
+ * of width made the total (ADR-0088 amendment 8), a total thickness split over the plies, and angles from x turned into the page's count
+ * from y, the length (amendment 9). Undefined when it stands as written. */
+export function proposalNote(p: Proposal): string | undefined {
+  if (p.from_axis === "x")
+    return `your angles count from x (written ${p.written_value}); this page counts them from y, along the length, so each turns by 90°: 0 becomes 90`;
+  if (p.over_plies) return `written ${p.written_value} ${p.written_unit ?? p.unit ?? ""}`.trimEnd() + `, the total over ${p.over_plies} plies of equal thickness`;
+  if (p.written_unit && p.written_unit !== p.unit) return `written ${p.written_value} ${p.written_unit}${p.across ? ` across the ${p.across} width` : ""}`;
+  return undefined;
+}
 
 /** The name a proposal's line goes by on the card: its row's label without the unit; a ply thickness per ply row says so. */
 export function proposalLabel(p: { key: string; label: string; value: string }): string {
@@ -51,19 +84,21 @@ export function proposalLabel(p: { key: string; label: string; value: string }):
  * loading as a displacement or a force (each sets the loading type with the value). With `all` false (ADR-0089) the choices are the
  * enabled tests, standards and material kinds only, and the hidden tests' own rows are not offered: the API's guard then drops any
  * proposal outside them. */
-export function couponOffer(form: StudioForm, all = true): Pick<ProposalRequest, "rows" | "form"> {
+export function couponOffer(form: StudioForm, all = true, plates = false): Pick<ProposalRequest, "rows" | "form"> {
   const labels = unitLabels(unitsOf(form));
   const rows: OfferedRow[] = [];
   for (const key of COUPON_CHOICES) {
     const field = fieldByKey[key];
     if (!isRowEnabled(key, all)) continue;
     if (!field) continue;
-    const words = enabledWords(key, field.words, all);
+    // a plate is offered wherever the tree offers it (ADR-0089 amendment 8), so a plate stated in words is proposed as one (ADR-0088 amendment 9)
+    const words = [...enabledWords(key, field.words, all), ...(key === "test" && plates && !enabledWords(key, field.words, all).includes(PLATE_TEST) ? [PLATE_TEST] : [])];
     if (!words.length) continue;
-    rows.push({ key, label: field.label, kind: "choice", choices: words.map((w) => ({ value: w, label: key === "test" ? testTitle(w) : w })) });
+    rows.push({ key, label: field.label, kind: "choice", choices: words.map((w) => ({ value: w, label: key === "test" ? testTitle(w) : w })),
+      ...(key === "test" && words.includes(PLATE_TEST) ? { takes: TEST_TAKES } : {}) });
   }
   rows.push({ key: "library", label: "Library material", kind: "choice", choices: libraryOptions.map((m) => ({ value: m.id, label: m.name })) });
-  rows.push({ key: "layup", label: "Layup, in laminate notation, bottom ply first", kind: "notation" });
+  rows.push({ key: "layup", label: "Layup, in laminate notation, bottom ply first", kind: "notation", takes: LAYUP_TAKES });
   // each stated ply's angle, so "change ply 3 to 30 degrees" has a row to fill (ADR-0121 amendment 5); a symmetric layup's mirror follows
   const mirror = form.symmetric === "yes" ? ", its mirror with it" : "";
   pliesOf(form).forEach((_, i) => rows.push({ key: `ply_${i + 1}`, label: `Ply ${i + 1} angle, counted from the bottom${mirror}`, kind: "angle" }));
@@ -78,7 +113,7 @@ export function couponOffer(form: StudioForm, all = true): Pick<ProposalRequest,
   }
   // the loading is an amount; the test sets its direction: the grip pulls, a compression coupon is pushed, a bending nose pushes down (ADR-0088 amendment 5)
   rows.push({ key: "displacement", label: `Displacement applied, the grip's or the nose's travel (${labels.length})`, kind: "number", unit: labels.length, positive: true });
-  rows.push({ key: "force", label: `Force applied (${labels.force})`, kind: "number", unit: labels.force, positive: true });
+  rows.push({ key: "force", label: `Force applied (${labels.force})`, kind: "number", unit: labels.force, positive: true, takes: FORCE_TAKES });
   const view: Record<string, string> = {};
   for (const [key, value] of Object.entries(form)) if (value.trim() && !hidden(key)) view[key] = value;
   const layup = layupNotation(form);
@@ -87,14 +122,24 @@ export function couponOffer(form: StudioForm, all = true): Pick<ProposalRequest,
 }
 
 /** The rows the ticked proposals fill: a layup into the ply rows, a displacement or a force into the loading; and what could not be read. */
+/** Whether a proposal would set only what the coupon already holds: read again on a plate, such a row is left off the card. */
+export function alreadySet(form: StudioForm, p: Proposal): boolean {
+  const { rows, notes } = couponRowsFrom([p]);
+  const keys = Object.keys(rows);
+  return !notes.length && keys.length > 0 && keys.every((key) => (form[key] ?? "") === rows[key]);
+}
+
 export function couponRowsFrom(accepted: Proposal[]): { rows: StudioForm; notes: string[] } {
   const rows: StudioForm = {};
   const notes: string[] = [];
-  for (const p of accepted) {
+  // a layup is applied last, so its own mirror wins over a Symmetric row ticked beside it: a stack listed whole is not mirrored again
+  const layups = accepted.filter((p) => p.key === "layup");
+  for (const p of [...accepted.filter((p) => p.key !== "layup"), ...layups]) {
     if (p.key === "layup") {
-      const layup = parseLayup(p.value);
+      // as written, brackets or none: "[0/90]2s", "0, 90, 90, 0" (ADR-0088 amendment 7), the API's own reading of what it kept
+      const layup = parseWrittenLayup(p.value);
       if (layup) Object.assign(rows, layupRows(layup));
-      else notes.push(`Layup ${p.value}: not laminate notation the page reads; type it as [45/0/-45/90]s.`);
+      else notes.push(`Layup ${p.value}: not a layup the page reads, or more plies than its ${PLY_KEYS.length} rows; write each ply's angle bottom first, such as 0, 90, 90, 0 or [0/90]s.`);
     } else if (p.key === "displacement" || p.key === "force") {
       rows.control = p.key;
       rows.value = p.value;
@@ -125,6 +170,7 @@ export function plateLines(answer: Pick<ProposalAnswer, "supports" | "loads">): 
     ...answer.supports.map((s, i) => ({ id: `support:${i}`, label: `Hold ${s.region}`, value: s.dofs.map(dof).join(", "), unit: "", quote: s.quote })),
     ...answer.loads.map((l, i) => {
       const notes = [written(l.written_value, l.written_unit, l.value, l.unit),
+        l.kind === "pressure" && l.distribution === "sine" ? `the value${SINE_WORDS.replace(/its/g, "the area's")}` : null,
         l.kind === "pressure" ? "positive presses down on the plate" : l.sense === "tension" ? "tension: pulling outward from the edge"
           : l.sense === "compression" ? "compression: pushing in at the edge" : null].filter((n): n is string => n !== null);
       return { id: `load:${i}`, label: l.kind === "pressure" ? `Pressure on ${l.region}` : `Force on ${l.region}`, value: l.value,
@@ -137,7 +183,8 @@ export function plateLines(answer: Pick<ProposalAnswer, "supports" | "loads">): 
 export function plateWith(lists: PlateLists, answer: Pick<ProposalAnswer, "supports" | "loads">, ticked: Set<string>): PlateLists {
   const supports = answer.supports.filter((_, i) => ticked.has(`support:${i}`)).map((s) => ({ region: s.region, dofs: [...s.dofs], value: "" }));
   const loads = answer.loads.filter((_, i) => ticked.has(`load:${i}`)).map((l): PlateLoad => (l.kind === "pressure"
-    ? { region: l.region, kind: "pressure", pressure: l.value } : { region: l.region, kind: "force", dof: l.dof ?? 3, total: l.value }));
+    ? { region: l.region, kind: "pressure", pressure: l.value, ...(l.distribution === "sine" ? { distribution: "sine" as const } : {}) }
+    : { region: l.region, kind: "force", dof: l.dof ?? 3, total: l.value }));
   return { ...lists, supports: [...lists.supports, ...supports], loads: [...lists.loads, ...loads] };
 }
 

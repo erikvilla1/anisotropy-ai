@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { approvedOnward, currentStage, endedWords, laterWork, factLines, movesOn, readAgentRequest, requestEnded, stageHeading, stageMark, stageNote } from "../lib/agent-requests";
+import { approvedOnward, currentStage, endedWords, laterWork, factLines, modelToName, movesOn, notPlacedWords, readAgentRequest, requestEnded, stageHeading, stageMark, stageNote, statesShape } from "../lib/agent-requests";
 import { asksWingPlan, asksWingStages, routeWingAsk } from "../lib/wing-chat";
 import { proposalLabel, proposalOutline, stretchWords, wingProposals } from "../lib/wing-proposal";
 
@@ -124,9 +124,39 @@ test("a part's request is read with no project and its steps under Layup, FEA an
   assert.deepEqual(Object.values(planned.stages[0].stepAgents), ["Layup", "FEA", "FEA", "Solver", "FEA"]);
 });
 
+test("a request asked before its part has the CAD agent's stage first, and is named once on the model its drawn part became (ADR-0206 amendments 9 and 10)", () => {
+  const contract = JSON.parse(readFileSync("tests/fixtures/orchestrator/part-request-before-part.json", "utf8"));
+  const shape = readAgentRequest(contract.shape);
+  assert.deepEqual([shape.project, shape.state, shape.stages.map((s) => statesShape(s)), shape.stages[0].plan?.kind], [null, "waiting", [true, false], "draft"]);
+  assert.deepEqual(Object.values(shape.stages[0].stepAgents), ["CAD", "CAD"]);
+  // named with the next step once the page holds the part and knows the model; not before, and not again once the request says so
+  assert.equal(modelToName(shape, "m-1", true), "m-1");
+  assert.equal(modelToName(shape, "m-1", false), null);
+  assert.equal(modelToName(shape, null, true), null);
+  const named = readAgentRequest(contract.planned);
+  assert.ok(named.project);
+  assert.equal(modelToName(named, "m-1", true), null);
+  // a request asked on a part brought in is named when it is asked (amendment 7), never afterwards
+  const brought = readAgentRequest(JSON.parse(readFileSync("tests/fixtures/orchestrator/part-request.json", "utf8")).planned);
+  assert.equal(modelToName(brought, "m-1", true), null);
+});
+
 test("a bonded joint's request is read with no project and its steps under FEA (ADR-0191 amendment 11)", () => {
   const contract = JSON.parse(readFileSync("tests/fixtures/orchestrator/joint-request.json", "utf8"));
   const planned = readAgentRequest(contract.planned);
   assert.deepEqual([planned.kind, planned.project, planned.state, planned.stages[0].shown, planned.stages[0].plan?.kind], ["joint", null, "waiting", ["FEA"], "joint"]);
   assert.deepEqual(Object.values(planned.stages[0].stepAgents), ["FEA", "FEA"]);
+});
+
+test("a number the sentence writes and no step uses is said under the stages; none, or not counted, says nothing (ADR-0206 amendment 3)", () => {
+  const staged = at("staged");
+  assert.deepEqual(staged.notPlaced, []);
+  assert.equal(notPlacedWords(staged), null);
+  const one = readAgentRequest({ ...CONTRACT.staged, not_placed: ["37.5 kN"] });
+  assert.equal(notPlacedWords(one), "Written in your message and used by no step: 37.5 kN. Say what it is for, and it is planned.");
+  const two = readAgentRequest({ ...CONTRACT.staged, not_placed: ["37.5 kN", "[0/90]4s"] });
+  assert.equal(notPlacedWords(two), "Written in your message and used by no step: 37.5 kN, [0/90]4s. Say what they are for, and they are planned.");
+  const older = readAgentRequest({ ...CONTRACT.staged, not_placed: null });
+  assert.equal(older.notPlaced, null);
+  assert.equal(notPlacedWords(older), null);
 });

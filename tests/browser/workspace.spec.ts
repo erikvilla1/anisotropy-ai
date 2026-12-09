@@ -54,6 +54,24 @@ async function quietApi(page: import("@playwright/test").Page, store: Record<str
   });
 }
 
+test("a model kept on the server is listed with the projects, what it holds counted, and opens on the part's page by its id (ADR-0206 amendment 6)", async ({ page }) => {
+  const id = "9d2e4f60-1a2b-4c3d-8e4f-5a6b7c8d9e0f";
+  const store: Record<string, Record<string, unknown>> = { [id]: { id, kind: "model", name: "bracket.step", actor: "studio", user_email: null, form_version: null, units: null,
+    content: { model: { schema: "anisotropy.model.v1", part_map: null, setup: { schema: "anisotropy.part-setup.v1", regions: [{}, {}], supports: [{}], loads: [] }, sources: {}, drawn: null,
+      file: { name: "bracket.step", bytes: 90, sha256: "0".repeat(64) } } },
+    designation: null, last_check_run_id: null, created_at: "2026-12-09T08:00:00+00:00", updated_at: "2026-12-09T08:00:00+00:00", jobs: [] } };
+  await quietApi(page, store);
+  await page.goto("/workspace");
+  const row = page.getByTestId("workspace-projects").locator(`[data-project="${id}"]`);
+  await expect(row).toHaveAttribute("data-kind", "model");
+  await expect(row.locator("td").nth(0)).toHaveText("bracket.step");
+  await expect(row.locator("td").nth(1)).toHaveText("FEA · Part");
+  await expect(row.locator("td").nth(2)).toHaveText("2 layups, 1 support, 0 loads");
+  await expect(page.getByTestId("workspace-projects")).toContainText("From the server"); // the other kinds' projects stay listed
+  // waited for as the click is made: the part's page takes the id out of its address again when the project cannot be opened
+  await Promise.all([page.waitForURL(new RegExp(`/workspace/part/?\\?project=${id}$`)), row.getByRole("button", { name: "Open" }).click()]);
+});
+
 test("the workspace opens on the start box, three tiles and the projects, the server's among them, and FEA opens blank in three columns (ADR-0062, ADR-0124)", async ({ page }) => {
   const store: Record<string, Record<string, unknown>> = {};
   await quietApi(page, store);
@@ -542,6 +560,39 @@ test.describe("the planner (ADR-0144)", () => {
       await card.screenshot({ path: `${SHOTS}/planner-steps-done.png` });
       expect(browserErrors).toEqual([]);
     });
+  });
+  test("a bending problem stated whole on a blank coupon takes its test first, then the plan is asked on that test's rows (ADR-0144 amendment 11)", async ({ page }) => {
+    const store: Record<string, Record<string, unknown>> = {};
+    await quietApi(page, store);
+    delete store[SERVER_PROJECT.id]; // no project kept yet: the page opens a blank coupon of its own
+    const proposed = JSON.parse(readFileSync("tests/fixtures/planner/plan-proposed.json", "utf8"));
+    const asked: { ask: string; test: string | undefined }[] = [];
+    await page.route(API, async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+      if (path === "/v1/coupon-tests") return json({ all: false, plates: true, ansys_model: false });
+      if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in" });
+      if (path === "/v1/wake") return json({ waking: false }, 202);
+      const plans = /^\/v1\/projects\/([^/]+)\/plans$/.exec(path);
+      if (plans && request.method() === "POST") { // the planner reads the project as the page saved it just before
+        const kept = store[plans[1]] as { content?: { form?: Record<string, string> } } | undefined;
+        asked.push({ ask: (request.postDataJSON() as { ask: string }).ask, test: kept?.content?.form?.test });
+        return json({ ...proposed, project: plans[1] });
+      }
+      return route.fallback();
+    });
+    await page.goto("/workspace/fea?for=coupon");
+    await expect(page.getByTestId("tension-screen")).toBeVisible();
+    const statement = "Three-point bending of a strip 160 mm long and 24 mm wide, plies bottom first 0, 90, 0, 90, 0, on rollers 110 mm apart, "
+      + "pushed down at mid-span with 2 N per mm of width. Please report the deflection under the load.";
+    const message = page.getByLabel("Message the coupon assistant", { exact: true });
+    await message.fill(statement);
+    await message.press("Enter");
+    await expect(page.getByTestId("plan-card").last()).toBeVisible({ timeout: 15_000 });
+    expect(asked).toEqual([{ ask: statement, test: "three-point bending" }]); // saved with its test before the plan was asked
+    await expect(page.getByTestId("chat-stated-test")).toBeVisible();
+    await expect(page.getByText("Test: Three-point bending", { exact: true })).toBeVisible();
   });
 
   test("where the API works a sentence as stages, the plate's sentence is one stage on the stage card: approved once, run, answered, and the request closed (ADR-0191 amendment 5)", async ({ page }) => {

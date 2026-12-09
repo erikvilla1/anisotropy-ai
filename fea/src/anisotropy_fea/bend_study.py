@@ -17,8 +17,9 @@ does, or for the answer on the last three of four or more that close by turns (`
 last mesh.
 
 Where the next size would pass the kernel's element limit before both settle, the study solves the series of three that ends at the
-finest size that fits; if that has not settled either, the answer is not known from this mesh and the series is shown, never its last
-value as the answer. A ply that fails all the same is said to: its factor fell at every finer mesh.
+finest size that fits, and where its answer closes by turns, one mesh a step coarser than the three so that the turns can be bounded
+(`hole_study.turns_unbounded`, amendment 18); if that has not settled either, the answer is not known from this mesh and the series is
+shown, never its last value as the answer. A ply that fails all the same is said to: its factor fell at every finer mesh.
 """
 
 from __future__ import annotations
@@ -193,7 +194,8 @@ def finest_size(spec: CouponSpec, most: int) -> float | None:
 
 def settle(spec: CouponSpec, solve: Callable[[CouponSpec], dict[str, Any] | None] = answer_and_bend, most: int = MOST_ELEMENTS) -> dict[str, Any]:
     """The coupon's answer and bend as its element size is divided by `RATIO`, from the mesh as built, until both settle; where the next
-    size would pass `most` elements first, the series of three that ends at the finest size that fits. Returns every solve in the order
+    size would pass `most` elements first, the series of three that ends at the finest size that fits (four, one a step coarser, where
+    its answer closes by turns: `hole_study.turns_unbounded`). Returns every solve in the order
     made (its size, columns, rows, elements, answer, bend and seconds), what the answer is (`on`: "factor", or "peak" with no criterion)
     and what the bend is (`bend`: "deflection", or "force" under a set travel), the series the estimates are made on, the estimates,
     whether both settled, the larger error left, the rule watched on the series refined from the mesh as built, the partition lines, and
@@ -253,6 +255,11 @@ def settle(spec: CouponSpec, solve: Callable[[CouponSpec], dict[str, Any] | None
             return {"applies": False, "why": "no answer to settle", "solves": order, "series": series}
         if not last or entry is not last[-1]:
             last.append(entry)
+    if hole_study.turns_unbounded(estimates(last)["answer"], len(last)):
+        coarser = last[0]["size"] * RATIO
+        entry = answer(mesh_at(spec, coarser), coarser)
+        if entry is not None and entry is not last[0]:
+            last = [entry, *last]
     return result(last, True)
 
 

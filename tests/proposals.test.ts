@@ -1,9 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { blankDraft, type LaminateDraft } from "../lib/laminate-chat";
-import { PLY_THICKNESS_TAKES, couponOffer, couponRowsFrom, laminateDraftFrom, laminateOffer, laminateUnit, laminateUnitNeeded, proposalLabel, unreadLines } from "../lib/proposals";
+import { expandLayup } from "../lib/layup";
+import { parseWrittenLayup } from "../lib/studio-chat";
+import {
+  NOT_USED_THROUGH, PLATE_LATER, PLY_THICKNESS_TAKES, TEST_TAKES, alreadySet, plateLater, couponOffer, couponRowsFrom, laminateDraftFrom, laminateOffer, laminateUnit, laminateUnitNeeded,
+  proposalLabel, proposalNote, unreadLines,
+} from "../lib/proposals";
 import { readProposalAnswer, type Proposal } from "../lib/studio-api";
-import { blankForm, exampleForm } from "../lib/studio-form";
+import { asPlate, blankForm, exampleForm, PLATE_TEST } from "../lib/studio-form";
 
 const p = (key: string, value: string, unit: string | null = null, label = key): Proposal =>
   ({ key, label, value, unit, written_value: value, written_unit: unit, quote: `${key} ${value}` });
@@ -49,7 +55,59 @@ test("ticked coupon proposals fill the ply rows from the notation and set the lo
   assert.deepEqual(couponRowsFrom([p("displacement", "1", "mm")]).rows, { control: "displacement", value: "1" });
   const bad = couponRowsFrom([p("layup", "quasi-isotropic")]);
   assert.deepEqual(bad.rows, {});
-  assert.match(bad.notes[0], /not laminate notation/);
+  assert.match(bad.notes[0], /not a layup the page reads/);
+});
+
+test("a layup proposed as a plain list of plies fills the rows as listed, and its own mirror wins over a Symmetric row ticked beside it", () => {
+  // the API keeps a layup only when it reads it whole (ADR-0088 amendment 7): a list of angles bottom first, brackets or none
+  const listed = couponRowsFrom([p("symmetric", "yes"), p("layup", "0, 30, -30, 90, 90, -30, 30, 0")]);
+  assert.deepEqual(listed.notes, []);
+  assert.deepEqual(["ply_1", "ply_4", "ply_8", "ply_9", "symmetric"].map((k) => listed.rows[k]), ["0", "90", "0", "", "no"]);
+  // the order of the ticks does not matter: the layup is applied last
+  assert.deepEqual(couponRowsFrom([p("layup", "0/60/-60"), p("symmetric", "yes")]).rows.symmetric, "no");
+  assert.deepEqual(couponRowsFrom([p("layup", "[0/60]s"), p("symmetric", "no")]).rows.symmetric, "yes");
+  const tooMany = couponRowsFrom([p("layup", Array.from({ length: 40 }, () => "0").join(", "))]);
+  assert.deepEqual(tooMany.rows, {});
+  assert.match(tooMany.notes[0], /more plies than its \d+ rows/);
+});
+
+test("the layups the API's guard is tested on read the same on both pages: the coupon fills its rows, the laminate its stack", () => {
+  // the shared table (tests/fixtures/layups/written.json), which api/tests/test_proposals.py reads with the guard's own reader
+  const { layups } = JSON.parse(readFileSync("tests/fixtures/layups/written.json", "utf8")) as
+    { layups: { written: string; plies: number[] | null; symmetric?: boolean }[] };
+  for (const { written, plies, symmetric } of layups) {
+    const read = parseWrittenLayup(written);
+    if (plies === null) {
+      assert.equal(read, null, written);
+      assert.equal(couponRowsFrom([p("layup", written)]).notes.length, 1, written);
+      continue;
+    }
+    assert.deepEqual(read, { plies, symmetric }, written);
+    const { rows, notes } = couponRowsFrom([p("layup", written)]);
+    assert.deepEqual(notes, [], written);
+    assert.deepEqual([...plies.map((_, i) => Number(rows[`ply_${i + 1}`])), rows.symmetric], [...plies, symmetric ? "yes" : "no"], written);
+    const whole = symmetric ? [...plies, ...[...plies].reverse()] : plies;
+    assert.deepEqual(expandLayup(written).layup?.angles, whole, written);
+  }
+});
+
+test("every layup the API may keep is one the page applies: angle lists written each way read back to the same plies", () => {
+  // a property over made-up stacks, not one case: whatever the model writes in a form the API keeps, the page fills the same rows
+  let seed = 7;
+  const next = () => (seed = (seed * 48271) % 2147483647);
+  const ANGLES = [0, 15, -15, 30, -30, 45, -45, 60, -60, 75, -75, 90];
+  for (let n = 0; n < 200; n++) {
+    const plies = Array.from({ length: 1 + (next() % 12) }, () => ANGLES[next() % ANGLES.length]);
+    for (const written of [plies.join(", "), plies.join("/"), `[${plies.join("/")}]`, plies.join(" / "), plies.join(",")]) {
+      const { rows, notes } = couponRowsFrom([p("layup", written)]);
+      assert.deepEqual(notes, [], written);
+      assert.deepEqual(plies.map((_, i) => Number(rows[`ply_${i + 1}`])), plies, written);
+      assert.equal(rows.symmetric, "no", written);
+    }
+    const mirrored = couponRowsFrom([p("layup", `[${plies.join("/")}]s`)]).rows;
+    assert.equal(mirrored.symmetric, "yes");
+    assert.deepEqual(plies.map((_, i) => Number(mirrored[`ply_${i + 1}`])), plies);
+  }
 });
 
 test("a laminate offers each number with the dimension of its units, the conditions that are off, and the problem with no name", () => {
@@ -119,4 +177,80 @@ test("what the model could not use is read with a reason by name, and the page w
   assert.throws(() => readProposalAnswer({ ...good, unread: [{ quote: "compresion", reason: "the workspace is limited" }] }), /could not be read/);
   assert.throws(() => readProposalAnswer({ ...good, unread: [{ reason: "not_offered" }] }), /could not be read/);
   assert.throws(() => readProposalAnswer({ ...good, unread: "compresion" }), /could not be read/);
+});
+
+test("a total thickness split over the plies and angles turned from x say how they were written; a converted unit still does (ADR-0088 amendment 9)", () => {
+  const split: Proposal = { ...p("ply_thickness", "0.25", "mm"), written_value: "2", written_unit: "mm", over_plies: 8 };
+  assert.equal(proposalNote(split), "written 2 mm, the total over 8 plies of equal thickness");
+  const turned: Proposal = { ...p("layup", "[90/-45/0]"), written_value: "[0/45/90]", from_axis: "x" };
+  assert.equal(proposalNote(turned),
+    "your angles count from x (written [0/45/90]); this page counts them from y, along the length, so each turns by 90°: 0 becomes 90");
+  assert.equal(proposalNote({ ...p("force", "120", "N"), written_value: "4", written_unit: "N/mm", across: "30 mm" }), "written 4 N/mm across the 30 mm width");
+  assert.equal(proposalNote(p("width", "25", "mm")), undefined);
+  const answer = { writer: "anthropic", model: "m", question: null, reason: null, conditions: [], dropped: [], proposals: [split, turned] };
+  assert.deepEqual(readProposalAnswer(answer).proposals.map((q) => [q.over_plies, q.from_axis]), [[8, undefined], [undefined, "x"]]);
+  assert.throws(() => readProposalAnswer({ ...answer, proposals: [{ ...split, over_plies: 2.5 }] }));
+  assert.throws(() => readProposalAnswer({ ...answer, proposals: [{ ...turned, from_axis: "z" }] }));
+  assert.match(PLY_THICKNESS_TAKES, /total thickness is proposed as written/);
+});
+
+test("a ply's properties through the thickness are said to be unused, not missing; the transverse shear moduli are not among them", () => {
+  assert.deepEqual(unreadLines([{ quote: "E3 = 9 GPa", reason: "not_offered" }, { quote: "nu13 = 0.3, nu23 = 0.45", reason: "not_offered" },
+    { quote: "G23 = 3 GPa", reason: "not_offered" }, { quote: "E3 = 9 GPa", reason: "no_value" }]).map((l) => l.words), [
+    NOT_USED_THROUGH, NOT_USED_THROUGH, "not something you can set here yet", "says what to change but not what to set it to; say that too"]);
+});
+
+test("a plate is offered to a message wherever plates are, with what the Test row takes; a row the plate already holds is not proposed again", () => {
+  const form = exampleForm("2026-12-09");
+  const closed = Object.fromEntries(couponOffer(form, false).rows.map((r) => [r.key, r]));
+  assert.ok(!closed.test.choices!.some((c) => c.value === PLATE_TEST));
+  assert.equal(closed.test.takes, undefined);
+  const open = Object.fromEntries(couponOffer(form, false, true).rows.map((r) => [r.key, r]));
+  assert.ok(open.test.choices!.some((c) => c.value === PLATE_TEST && c.label === "Plate, held and loaded on the edges or the face you name"));
+  assert.equal(open.test.takes, TEST_TAKES);
+  assert.equal(couponOffer(form, true, true).rows.find((r) => r.key === "test")!.choices!.filter((c) => c.value === PLATE_TEST).length, 1);
+  const plate = asPlate({ ...form, element_size: "" });
+  assert.equal(plate.test, PLATE_TEST);
+  assert.ok(alreadySet({ ...plate, width: "25" }, p("width", "25", "mm")));
+  assert.ok(!alreadySet({ ...plate, width: "25" }, p("width", "30", "mm")));
+  assert.ok(alreadySet(plate, p("layup", "[45/0/-45/90]s")));
+  assert.ok(!alreadySet(plate, p("layup", "[0/90]2s")));
+});
+
+test("every row offered to the model fits the API's limits on its words, for every test a coupon can be and on a laminate (ADR-0088)", () => {
+  // the API refuses the whole request when one row's words are over its limit (ShortText in api/src/anisotropy_api/schemas.py), so a
+  // longer `takes` would break every message the model reads
+  const schemas = readFileSync("api/src/anisotropy_api/schemas.py", "utf8");
+  const limit = Number(/^ShortText = Annotated\[str, Field\(min_length=1, max_length=(\d+)\)\]/m.exec(schemas)![1]);
+  const keyLimit = Number(/^Key = Annotated\[str, Field\(min_length=1, max_length=(\d+),/m.exec(schemas)![1]);
+  assert.ok(limit > 0 && keyLimit > 0);
+  const over: string[] = [];
+  const check = (where: string, rows: ReturnType<typeof couponOffer>["rows"]) => {
+    for (const row of rows) {
+      if (row.key.length > keyLimit) over.push(`${where} ${row.key}: key`);
+      for (const [name, words] of [["label", row.label], ["takes", row.takes ?? ""]] as const) {
+        if (words.length > limit) over.push(`${where} ${row.key}: ${name} has ${words.length} characters`);
+      }
+      for (const c of row.choices ?? []) if (c.value.length > limit || c.label.length > limit) over.push(`${where} ${row.key}: choice ${c.value}`);
+    }
+  };
+  for (const start of [blankForm(), exampleForm("2026-12-09"), asPlate(exampleForm("2026-12-09"))]) {
+    const tests = couponOffer(start, true, true).rows.find((r) => r.key === "test")!.choices!.map((c) => c.value);
+    for (const test of tests) for (const all of [true, false]) for (const plates of [true, false]) {
+      check(`${test} (all ${all}, plates ${plates})`, couponOffer({ ...start, test }, all, plates).rows);
+    }
+  }
+  check("laminate", laminateOffer(blankDraft()).rows);
+  assert.deepEqual(over, []);
+  assert.ok(TEST_TAKES.length <= limit && PLY_THICKNESS_TAKES.length <= limit);
+});
+
+test("a card that makes the coupon a plate says that what it cannot set yet is read again on the plate; another card does not (ADR-0088 amendment 9)", () => {
+  const lines = unreadLines([{ quote: "all four edges simply supported", reason: "not_offered" }, { quote: "E3 = 9 GPa", reason: "not_offered" },
+    { quote: "make it thicker", reason: "no_value" }]);
+  const making = { proposals: [p("test", PLATE_TEST)] };
+  assert.deepEqual(plateLater(lines, making, { test: "unnotched tension" }).map((l) => l.words),
+    [PLATE_LATER, NOT_USED_THROUGH, "says what to change but not what to set it to; say that too"]);
+  assert.deepEqual(plateLater(lines, making, { test: PLATE_TEST }), lines); // already a plate: its regions were offered
+  assert.deepEqual(plateLater(lines, { proposals: [p("width", "25", "mm")] }, { test: "unnotched tension" }), lines);
 });

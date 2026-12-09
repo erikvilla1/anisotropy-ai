@@ -12,6 +12,8 @@ from __future__ import annotations
 import datetime as dt
 import uuid
 from dataclasses import dataclass, field
+from decimal import Decimal
+from types import SimpleNamespace
 from typing import Any
 
 # The kinds the viewer groups spans by (the OpenInference convention, which its LLM views read).
@@ -103,6 +105,35 @@ def spans_of(request: Any, plans: list[Any], runs: list[Any], calls: list[Any]) 
     for span in spans.values():  # a stage with nothing under it sits at its request's start; none ends before it begins
         span.end = max(span.end, span.start)
     return sorted(spans.values(), key=lambda s: (depth[s.id], s.attributes.get("stage.n", 0), s.start, str(s.id)))
+
+
+def rows_of(trace: dict[str, Any]) -> tuple[Any, list[Any], list[Any], list[Any]]:
+    """One trace as the database's function `agent_traces` returns it (`scripts/create-trace-reader.py`, amendment 12) as what `spans_of`
+    takes: the request, its plans, runs and calls. The function gives ids and times as text, a plan's steps as their number and its
+    approval as yes or no; here they become what the rows themselves hold, so both ways of reading give the same spans."""
+    def when(value: str) -> dt.datetime:
+        return dt.datetime.fromisoformat(value)
+
+    def ident(value: str | None) -> uuid.UUID | None:
+        return None if value is None else uuid.UUID(value)
+
+    r = trace["request"]
+    request = SimpleNamespace(id=uuid.UUID(r["id"]), kind=r["kind"], state=r["state"], stages=list(r["stages"]), writer=r["writer"], model=r["model"],
+                              orchestrator_version=r["orchestrator_version"], cost_cap_usd=Decimal(str(r["cost_cap_usd"])),
+                              created_at=when(r["created_at"]), updated_at=when(r["updated_at"]))
+    plans = [SimpleNamespace(id=uuid.UUID(p["id"]), parent_id=ident(p["parent_id"]), kind=p["kind"], planner=p["planner"],
+                             planner_version=p["planner_version"], state=p["state"], model=p["model"], steps=[None] * int(p["steps"]),
+                             approved_at=True if p["approved"] else None, created_at=when(p["created_at"]), updated_at=when(p["updated_at"]))
+             for p in trace["plans"]]
+    runs = [SimpleNamespace(id=uuid.UUID(u["id"]), parent_id=ident(u["parent_id"]), endpoint=u["endpoint"], status=u["status"],
+                            engine_version=u["engine_version"], git_commit=u["git_commit"], created_at=when(u["created_at"]))
+            for u in trace["runs"]]
+    calls = [SimpleNamespace(id=uuid.UUID(c["id"]), parent_id=ident(c["parent_id"]), run_id=ident(c["run_id"]), feature=c["feature"], model=c["model"],
+                             effort=c["effort"], input_tokens=c["input_tokens"], output_tokens=c["output_tokens"],
+                             cache_read_tokens=c["cache_read_tokens"], stop_reason=c["stop_reason"], seconds=c["seconds"],
+                             cost_usd=None if c["cost_usd"] is None else Decimal(str(c["cost_usd"])), called_at=when(c["called_at"]))
+             for c in trace["calls"]]
+    return request, plans, runs, calls
 
 
 def _depth(spans: dict[uuid.UUID, Span], key: uuid.UUID) -> int:

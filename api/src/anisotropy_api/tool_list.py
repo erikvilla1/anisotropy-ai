@@ -42,13 +42,14 @@ Kind = Literal["reads", "checks", "changes", "starts_run", "polls"]
 PROJECT_KINDS = ("coupon", "plate", "wing", "repair", "part", "joint")  # `planner.KINDS`; the test holds the two equal
 ProjectKind = Literal["coupon", "plate", "wing", "repair", "part", "joint"]
 # Who shows a tool to a model: the coupon's and the plate's planner (`planner.py`), the wing's and the repair's (`planner_kinds.py`), the
-# part's (`part_planner.py`), the first draft's (`draft.py`), the bonded joint's (`joint_planner.py`, ADR-0185 amendment 5), and the MCP
+# part's (`part_planner.py`), the first draft's (`draft.py`), the bonded joint's (`joint_planner.py`, ADR-0185 amendment 5), the start of
+# a part stated in words (`part_start.py`, ADR-0206 amendment 1), and the MCP
 # server, the door for outside models.
-DOORS = ("planner", "wing_planner", "repair_planner", "part_planner", "draft", "joint_planner", "mcp")
-Door = Literal["planner", "wing_planner", "repair_planner", "part_planner", "draft", "joint_planner", "mcp"]
-PLANNER_DOORS = ("planner", "wing_planner", "repair_planner", "part_planner", "draft", "joint_planner")
+DOORS = ("planner", "wing_planner", "repair_planner", "part_planner", "draft", "joint_planner", "start", "mcp")
+Door = Literal["planner", "wing_planner", "repair_planner", "part_planner", "draft", "joint_planner", "start", "mcp"]
+PLANNER_DOORS = ("planner", "wing_planner", "repair_planner", "part_planner", "draft", "joint_planner", "start")
 # The groups that define tools, each in its own module `tool_groups/<group>.py`, in the order the list holds them.
-GROUPS = ("part", "coupon_plate", "wing", "repair", "materials", "joint", "report")
+GROUPS = ("part", "coupon_plate", "wing", "repair", "materials", "joint", "report", "start")
 METHODS = ("GET", "POST", "PUT", "PATCH")
 # The ways a route's body is made from a tool's input (ADR-0177): an argument as given, a file at an argument's path, what the caller
 # holds under an id, a fixed value.

@@ -2,7 +2,7 @@
 
 import { useEffect, type ReactNode } from "react";
 import { Check, Circle, LoaderCircle, Minus, X } from "lucide-react";
-import { endedWords, factLines, laterWork, reportOf, stageHeading, stageMark, stageNote, type AgentRequest, type Stage } from "@/lib/agent-requests";
+import { endedWords, factLines, laterWork, notPlacedWords, reportOf, stageHeading, stageMark, stageNote, type AgentRequest, type Stage } from "@/lib/agent-requests";
 import { announceReport } from "@/lib/agent-reports";
 
 function Mark({ state }: { state: ReturnType<typeof stageMark> }) {
@@ -79,6 +79,7 @@ export function StageCard({ request, planOf, problem, changing = null, onKeep, a
           );
         })}
       </ol>
+      {notPlacedWords(request) ? <p className="chat-note" data-testid="stage-not-placed">{notPlacedWords(request)}</p> : null}
       {ended ? <p className={request.state === "question" ? "proposal-question" : "chat-note"} data-testid="stage-ended">{ended}</p> : null}
       {approved && request.state !== "done" && request.stages.some((s) => !s.onlyReads && s.state === "planned")
         ? <p className="chat-note" data-testid="stage-approved">Approved by you: the stages still to come go on by themselves.</p> : null}

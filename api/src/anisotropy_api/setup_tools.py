@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from .plate_proposals import EDGE_NORMAL
-from .proposals import COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, SYSTEM_WORDS, _written, unit_named
+from .proposals import COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, SYSTEM_WORDS, _written, line_load_total, line_load_unit, unit_named
 
 REPO = Path(__file__).resolve().parents[3]
 FORM_DEFINITION = REPO / "lib" / "coupon-form-definition.json"  # written by fea/tools/export_form_definition.py; the page is built from it
@@ -509,6 +509,7 @@ def _row_change(change: dict[str, Any], form: dict[str, str]) -> tuple[str, str]
     raw = change.get("value")
     text = "" if raw is None else _text(raw).strip().replace("−", "-")
     labels = unit_labels(form)
+    per = ""  # a load per unit of width, said beside the force it made
     if text == "":
         if f.get("required"):
             return f"{f['label']} is required and cannot be left blank"
@@ -536,6 +537,19 @@ def _row_change(change: dict[str, Any], form: dict[str, str]) -> tuple[str, str]
                 return f"a ply's angle is in degrees, not {change.get('unit')}"
             if abs(number) > 90:
                 return f"{text} is not an angle from -90 to 90 degrees"
+        elif f.get("unit") == "amount" and (line := line_load_unit(_text(change.get("unit")))) is not None:
+            # a load per unit of width ("4 N/mm", "20 lbf per in") is a force under force loading: the line load times the coupon's width,
+            # which a change before it may set (ADR-0088 amendment 8); the line says both
+            if _text(form.get("control")).strip() != "force":
+                return f"{f['label']} takes a load per unit of width only under force loading: set the Loading type to force first"
+            width = _decimal(_text(form.get("width")))
+            if width is None or width <= 0:
+                return f"{number} {line[0]}/{line[1]} is a load per unit of width, and the coupon has no width: set the width first"
+            total = line_load_total(number, line, width, labels["length"], labels["force"])
+            if isinstance(total, str):
+                return total
+            per = f"{_written(number)} {line[0]}/{line[1]} across the {_written(width)} {labels['length']} width"
+            number = total
         elif f.get("unit") == "amount" and _text(change.get("unit")).strip():
             # a coupon's Value is a travel under displacement and a force under force (the Loading type row, set first)
             control = _text(form.get("control")).strip()
@@ -573,7 +587,7 @@ def _row_change(change: dict[str, Any], form: dict[str, str]) -> tuple[str, str]
     if before == new:
         return f"{label} is already {new or 'blank'}"
     form[key] = new
-    return new, f"{label}: {before or 'blank'} → {new or 'blank'}"
+    return new, f"{label}: {before or 'blank'} → {new or 'blank'}" + (f" ({per})" if per else "")
 
 
 def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Changed:

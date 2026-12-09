@@ -23,6 +23,7 @@ from anisotropy_fea.part_files import (
     ABAQUS_FILE, ANSYS_FILE, FIRST_SYSTEM, PartFilesError, abaqus_file, ansys_file, compare, main, read_abaqus, read_ansys, system_angles,
     system_axes,
 )
+from anisotropy_fea.part_settle import settle
 from anisotropy_fea.part_solve import MM, MPA, held_nodes, solve
 
 PLIES = [45, -45, 0, 90, 90, 30, -45, 45]  # unsymmetric on purpose: the order through the thickness shows in every file
@@ -69,7 +70,7 @@ def test_a_sheet_solved_as_one_layer_has_files_of_its_composite_shells_and_a_run
     (folder / "part.step").write_bytes(path.read_bytes())
     (folder / "request.json").write_text(json.dumps({"step": "part.step", "part_map": mapped, "setup": stated, "element_size_mm": 5.0}),
                                          encoding="utf-8")
-    answered = solve(path, mapped, stated, element_size_mm=5.0)  # the job's mesh: our shell's, the strip laid in rows across it (ADR-0182 am. 9)
+    answered = settle(path, mapped, stated, 5.0)  # the job's mesh: our shell's, in rows across the strip, refined until it settles (ADR-0182)
     run = solve(path, mapped, stated, model=answered.model, shell="calculix", plane=False)  # the files' shells on that mesh
     (tmp_path / "u.txt").write_text(ansys_table(run.displacements), encoding="ascii")
     capsys.readouterr()
@@ -233,7 +234,7 @@ def test_the_command_writes_both_files_reads_a_run_back_and_refuses_files_of_ano
     (folder / "request.json").write_text(json.dumps({"step": "part.step", "part_map": mapped, "setup": tee_setup(), "element_size_mm": SIZE}),
                                          encoding="utf-8")
     assert main([str(folder / "request.json"), "--out", str(tmp_path / "files")]) == 0
-    answered = solve(path, mapped, tee_setup(), element_size_mm=SIZE)  # the job's mesh, on our shell: narrow walls in rows (ADR-0182 am. 9)
+    answered = settle(path, mapped, tee_setup(), SIZE)  # the job's mesh: our shell's, narrow walls in rows, refined until it settles (ADR-0182)
     direct = solve(path, mapped, tee_setup(), model=answered.model, shell="calculix", plane=False)  # the files' shells on that mesh
     assert (tmp_path / "files" / ABAQUS_FILE).read_text(encoding="ascii") == abaqus_file(direct.model, direct.setup, direct.applied)
     assert (tmp_path / "files" / ANSYS_FILE).read_text(encoding="ascii") == ansys_file(direct.model, direct.setup, direct.applied)

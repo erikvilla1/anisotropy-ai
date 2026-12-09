@@ -8,7 +8,9 @@ each wall carries:
 1. The part is solved as it is set up, its starting layup in every region (`part_solve.solve`).
 2. Every element's plies are taken through the thickness into the laminate's resultants N = (Nx, Ny, Nxy) and M = (Mx, My, Mxy), in
    the element's own material axes, x along its 0 degree direction as the solve oriented it and z out of side A (`resultants`). A
-   ply's stress varies linearly through it, so the integrals are exact from the stress on its two faces, which the solve reads.
+   ply's stress varies linearly through it, so the integrals are exact from the stress on its two faces, which the solve reads. On our
+   shell the places it reads at an edge are taken too, a free edge's corners, a hole's sides and a clamped edge's sides, so a layup
+   is sized where the answer reads its lowest ratio (ADR-0173 amendment 1).
 3. For each region to design, every stack of the family (`candidate_stacks`: symmetric, balanced, the angles allowed, the engine's
    design rules met, at most the plies allowed, stacked by one rule, `half_stack`) is given those resultants, and its lowest strength
    ratio over the region's every point is the engine's (`stack_ratios`: the ABD matrix inverted once per stack, every point's plies
@@ -206,15 +208,17 @@ def _quoted(key) -> str:
 
 @dataclass(frozen=True)
 class Resultants:
-    """The laminate's resultants under each in-plane point of every element (`resultants`): the element, its in-plane point (0 to 3),
-    where the point lies on the mid-surface (m), N = [Nx, Ny, Nxy] (N/m) and M = [Mx, My, Mxy] (N m/m) in the element's own axes: x
-    along its 0 degree direction, y 90 degrees from it about the normal out of side A, z along that normal."""
+    """The laminate's resultants under each in-plane point of every element (`resultants`): the element, its in-plane point (0 to 3;
+    a place read at an edge -1 less its index, `Solved.edges`), where the point lies on the mid-surface (m), N = [Nx, Ny, Nxy] (N/m)
+    and M = [Mx, My, Mxy] (N m/m) in the element's own axes: x along its 0 degree direction, y 90 degrees from it about the normal out
+    of side A, z along that normal, and the lowest strength ratio of the plies solved under it."""
 
     element: np.ndarray
     point: np.ndarray
     place: np.ndarray
     N: np.ndarray
     M: np.ndarray
+    lowest: np.ndarray
 
     @cached_property
     def loads(self) -> np.ndarray:
@@ -222,7 +226,7 @@ class Resultants:
         return np.hstack([self.N, self.M])
 
 
-def resultants(solved: Solved) -> Resultants:
+def resultants(solved: Solved, edges: bool = False) -> Resultants:
     """Every element's resultants from the solve's stress on both faces of each ply (`part_solve.ply_faces`): each face's stress is
     turned from the ply's fibre axes into the element's by the engine's transformation (`rotation.stress_transformation` of minus the
     ply's angle), and, the stress varying linearly through a ply between its faces at z_b and z_t, t = z_t - z_b,
@@ -230,8 +234,19 @@ def resultants(solved: Solved) -> Resultants:
         N = sum over the plies of t (sigma_b + sigma_t) / 2,
         M = sum over the plies of t / 6 [sigma_b (2 z_b + z_t) + sigma_t (z_b + 2 z_t)],
 
-    exactly. z is the height along the normal out of side A from the mid-surface, the engine's z for the plies listed side B first."""
-    faces, model, setup = solved.points, solved.model, solved.setup
+    exactly. z is the height along the normal out of side A from the mid-surface, the engine's z for the plies listed side B first.
+    With `edges`, the places our shell reads at an edge (`Solved.edges`) follow the Gauss points, each its own row, `point` -1 less
+    its index: the answer's lowest ratio is read there as well (ADR-0182 amendments 3, 8 and 14; ADR-0173 amendment 1)."""
+    parts = [_resultants_of(solved.points, solved, 0)]
+    if edges and solved.edges is not None and solved.edges.element.size:
+        parts.append(_resultants_of(solved.edges, solved, -1))
+    return Resultants(*(np.concatenate([getattr(part, name) for part in parts]) for name in Resultants.__dataclass_fields__))
+
+
+def _resultants_of(faces, solved: Solved, sign: int) -> Resultants:
+    """`resultants` under each place of these faces, `faces.point` its point within the element (`sign` 0) or its index among the
+    places read at an edge (`sign` -1, given as -1 less it)."""
+    model, setup = solved.model, solved.setup
     order = np.lexsort((faces.height, faces.ply, faces.point, faces.element))
     bottom, top = order[0::2], order[1::2]
     if (bottom.size != top.size or (faces.element[bottom] != faces.element[top]).any() or (faces.point[bottom] != faces.point[top]).any()
@@ -252,15 +267,18 @@ def resultants(solved: Solved) -> Resultants:
     t = z_t - z_b
     n_part = t * (sigma_b + sigma_t) / 2
     m_part = t / 6 * (sigma_b * (2 * z_b + z_t) + sigma_t * (z_b + 2 * z_t))
-    key = element * 4 + faces.point[bottom]
-    keys, slot = np.unique(key, return_inverse=True)
-    N, M = np.zeros((keys.size, 3)), np.zeros((keys.size, 3))
+    keys, slot = np.unique(np.column_stack([element, faces.point[bottom]]), axis=0, return_inverse=True)
+    slot = slot.ravel()
+    N, M = np.zeros((len(keys), 3)), np.zeros((len(keys), 3))
     np.add.at(N, slot, n_part)
     np.add.at(M, slot, m_part)
-    first = np.zeros(keys.size, dtype=np.int64)
+    lowest = np.full(len(keys), np.inf)
+    np.minimum.at(lowest, slot, np.minimum(faces.ratio[bottom], faces.ratio[top]))
+    first = np.zeros(len(keys), dtype=np.int64)
     first[slot[::-1]] = bottom[::-1]  # any face under the point: its place less its height along the normal is the mid-surface's
     place = faces.place[first] - faces.height[first][:, None] * model.normals[faces.element[first]]
-    return Resultants(element=keys // 4, point=keys % 4, place=place, N=N, M=M)
+    point = keys[:, 1] if sign == 0 else -1 - keys[:, 1]
+    return Resultants(element=keys[:, 0], point=point, place=place, N=N, M=M, lowest=lowest)
 
 
 # ---------------------------------------------------------------------------------------------------------------------- the stacks
@@ -532,16 +550,17 @@ def design_part(step_path: Path | str, part_map: dict, setup: dict, design: dict
                        on_stage=lambda step, k=k: tell(f"solve {k}", step))
         seconds.append(time.monotonic() - clock)
         last = (current, solved)
-        face_region = solved.model.region_of[solved.points.element]
+        read = _read(solved)
+        face_region = solved.model.region_of[read.element]
         if k == 1:
-            start_ratios = {index: float(np.min(solved.points.ratio[face_region == index])) for index in range(len(stated.regions))}
+            start_ratios = {index: float(np.min(read.ratio[face_region == index])) for index in range(len(stated.regions))}
         if k == rounds + 1:  # the last choice, verified
             stopped = f"the layups had not settled after {rounds} sizings, so solve {k} verifies the last of them"
             break
         tell(f"size {k}", None)
-        loads = resultants(solved)
+        loads = resultants(solved, edges=True)
         region_rows = solved.model.region_of[loads.element]
-        weakest = _weakest_points(solved, loads)
+        weakest = loads.lowest
         entry = {"round": k, "solve_seconds": round(seconds[-1], 1), "regions": []}
         changed = []
         for index in designed:
@@ -551,7 +570,7 @@ def design_part(step_path: Path | str, part_map: dict, setup: dict, design: dict
             sizing = size_region(candidates, loads.loads[rows], criterion, wanted.target, seed)
             last_sizing[region.id] = sizing
             solved_region = _region_of(current, region.id)
-            solved_ratio = float(np.min(solved.points.ratio[face_region == index]))
+            solved_ratio = float(np.min(read.ratio[face_region == index]))
             solved_plies = engine_plies([(ply.lamina, ply.angle_deg, ply.thickness_m / MM) for ply in solved.setup.regions[index].plies])
             on_resultants = float(np.min(stack_ratios(solved_plies, criterion, loads.loads[rows])[0]))
             change = _plies(wanted, sizing.candidate.angles) != solved_region["plies"]
@@ -564,7 +583,7 @@ def design_part(step_path: Path | str, part_map: dict, setup: dict, design: dict
                 "chosen_ratio": _round(sizing.ratio), "chosen_meets_target": sizing.met, "chosen_at_mm": _mm(loads.place[rows[sizing.row]]),
                 "stacks_tried": sizing.screened, "stacks_tried_everywhere": sizing.everywhere, "changed": change})
         rounds_out.append(entry)
-        del loads, region_rows, weakest, face_region
+        del loads, region_rows, weakest, face_region, read
         if not changed:
             settled = True
             stopped = f"no region's layup changed in sizing {k}, so solve {k} verifies them"
@@ -592,13 +611,13 @@ def design_part(step_path: Path | str, part_map: dict, setup: dict, design: dict
                    part_map, began, candidates)
 
 
-def _weakest_points(solved: Solved, loads: Resultants) -> np.ndarray:
-    """Each resultant row's lowest strength ratio in the solve, of the layup solved: the seed of the screen."""
+def _read(solved: Solved):
+    """Every ply face the answer reads its lowest ratios from: the Gauss points, and on our shell the places read at an edge
+    (`Solved.edges`), as one set of rows with their elements and ratios."""
     faces = solved.points
-    key = faces.element * 4 + faces.point
-    lowest = np.full(int(key.max()) + 1, np.inf)
-    np.minimum.at(lowest, key, faces.ratio)
-    return lowest[loads.element * 4 + loads.point]
+    if solved.edges is None or not solved.edges.element.size:
+        return faces
+    return type(faces)(*(np.concatenate([getattr(faces, name), getattr(solved.edges, name)]) for name in faces.__dataclass_fields__))
 
 
 def _seed(loads: np.ndarray, weakest: np.ndarray) -> np.ndarray:
@@ -660,6 +679,7 @@ def _answer(wanted: Design, stated, start: dict, start_check: dict, last: tuple[
             "wall": None if lowest is None else lowest["id"], "ply": None if lowest is None else lowest["ply"],
             "angle_degrees": None if lowest is None else lowest["angle_degrees"], "mode": None if lowest is None else lowest["mode"],
             "at_mm": None if lowest is None else lowest["at_mm"], "meets_target": meets, "short": why,
+            "not_known": None if lowest is None else lowest.get("not_known"),
         })
     state = "fell short" if short else "designed"
     mass_before, mass_after = start_check["mass_g"], final_check["mass_g"]
@@ -674,6 +694,11 @@ def _answer(wanted: Design, stated, start: dict, start_check: dict, last: tuple[
     unknown = list(holes.get("walls") or []) if holes else []
     if unknown:  # as a part's own solve says it (`part_job.headline`): its ratio there can read high
         says += f"; the stress at the holes of wall{'s' if len(unknown) > 1 else ''} {', '.join(unknown)} is not known from this mesh"
+    for region in regions:  # a lowest beside a point where the model's stress has no finite value (ADR-0182 amendment 14, ADR-0173
+        # amendment 1): sized and verified on the same reading, but the reading falls as the mesh is refined
+        if region["designed"] and region["not_known"]:
+            says += (f"; the lowest strength ratio of {region['id']}, on {region['wall']}, is not known from this model: it lies beside a "
+                     f"{region['not_known']['is']}, where the stress has no finite value")
     return {
         "schema": SCHEMA,
         "state": state,

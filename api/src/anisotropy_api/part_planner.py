@@ -47,6 +47,7 @@ computes a result (ADR-0001) and nothing here calls the model itself: the caller
 from __future__ import annotations
 
 import copy
+import dataclasses
 import math
 import re
 from collections.abc import Callable
@@ -377,6 +378,8 @@ class Offer:
     root_open: bool  # the map says which end is the root is not in the shape
     names: list[tuple[str, list[str]]]  # every wall's and body's name with the walls it names, for `names_in` alone
     panel: "Panel | None" = None  # the part as an open-hole coupon, when it is one flat rectangular panel with one round hole at its middle
+    # the tools of the stage being planned, when a stage's agents plan it alone (ADR-0206 amendment 11); None: every tool of the planner
+    stage_tools: tuple[str, ...] | None = None
 
 
 def nameless(part_map: Any) -> Any:
@@ -520,8 +523,9 @@ def coupon_change(length: float, width: float, hole: float) -> dict[str, Any]:
 
 
 def tools_on_offer(offer: "Offer") -> list[str]:
-    """The tools a plan on this part may name: every one, but the coupon step only on a part that is an open-hole coupon."""
-    return [tool for tool in TOOLS if tool != "coupon" or offer.panel is not None]
+    """The tools a plan on this part may name: every one, or those of the stage's agents when a stage is planned by them alone; the
+    coupon step only on a part that is an open-hole coupon."""
+    return [tool for tool in TOOLS if (tool != "coupon" or offer.panel is not None) and (offer.stage_tools is None or tool in offer.stage_tools)]
 
 
 def coupon_line(length: float, width: float, hole: float) -> str:
@@ -2637,7 +2641,7 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
         return Checked(question=material_asked, unread=out.unread)
     if steps is None:
         return out
-    if offer.panel is not None and any(isinstance(step, dict) and step.get("tool") == "coupon" for step in steps):
+    if "coupon" in tools_on_offer(offer) and any(isinstance(step, dict) and step.get("tool") == "coupon" for step in steps):
         return _coupon_plan(out, steps, sentence, offer)
     root = root_of(sentence, offer)
     root_group = root[1] if root and root[0] == "named" else None
@@ -2818,14 +2822,26 @@ def _coupon_plan(out: Checked, steps: list, sentence: str, offer: Offer) -> Chec
     return out
 
 
-def make_part_plan(assistant: Any, sentence: str, offer: Offer, checker: Checker, calls: list) -> Planned:
+def stage_specialist(agents: list[str] | tuple[str, ...] | None) -> specialists.Specialist:
+    """The words and tools a stage of those agents is planned with (ADR-0206 amendment 11): the planner's frame with only the words of
+    those of its agents placed. None, none of its agents, or all of them: the planner whole, as a part's own plan route plans."""
+    mine = [a for a in agents or () if a in SPECIALIST.agents]
+    return specialists.staged("part", mine) if mine else SPECIALIST
+
+
+def make_part_plan(assistant: Any, sentence: str, offer: Offer, checker: Checker, calls: list,
+                   agents: list[str] | tuple[str, ...] | None = None) -> Planned:
     """The plan for a sentence on a part: the root asked back in the server's words when the sentence says the root or the tip and the
-    part does not show which end it is (no model is asked), else `planner.plan_with` this module's view, schema and checks."""
+    part does not show which end it is (no model is asked), else `planner.plan_with` this module's view, schema and checks. With
+    `agents`, a stage's, the model is given the words of those agents alone and their tools, and a step of another's tool is refused."""
+    specialist = stage_specialist(agents)
+    if specialist is not SPECIALIST:
+        offer = dataclasses.replace(offer, stage_tools=specialist.tools_offered("part"))
     root = root_of(sentence, offer)
     if root is not None and root[0] == "open":
         return Planned("question", question=root_question(offer), writer="template")
     return plan_with(assistant, calls, view=lambda refused: part_view(sentence, offer, refused), schema=part_schema(offer),
-                     check=lambda raw: check_part_plan(raw, sentence, offer, checker), system=SPECIALIST.instructions)
+                     check=lambda raw: check_part_plan(raw, sentence, offer, checker), system=specialist.instructions)
 
 
 def part_digest(part_map: dict[str, Any], setup: dict[str, Any]) -> str:

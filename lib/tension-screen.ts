@@ -115,6 +115,18 @@ export const underD3039 = (form: StudioForm): boolean =>
 /** Rows whose blank-form default is left to the software when unchanged, so the choice and its reason appear under How we built it: the
  * element size, and a bending coupon's overhang, which the package then works out from its length and span (ADR-0089 amendment 10). */
 const LEFT_AT_DEFAULT = ["element_size", "overhang"];
+/** Whether `key` is a row left to the software at its blank-form default, which `tensionValues` does not send. */
+const atDefault = (form: StudioForm, key: string, units: string): boolean => LEFT_AT_DEFAULT.includes(key)
+  && (form[key] ?? "").trim() === String(fieldByKey[key]?.defaults?.[units] ?? fieldByKey[key]?.default ?? "");
+
+/** The form as the model tree shows it (ADR-0090 amendment 1): a row left to the software at its blank-form default, and not sent, reads
+ * blank once the latest check names a different value for it, so its box shows the value in use as its placeholder and its step's line
+ * names it. A bending strip 10 mm wide is meshed at 1 mm, not at the blank form's 2 mm. */
+export function shownForm(form: StudioForm, inUse: Record<string, string>): StudioForm {
+  const units = unitsOf(form);
+  const blanked = LEFT_AT_DEFAULT.filter((key) => atDefault(form, key, units) && inUse[key] && Number(inUse[key]) !== Number(form[key]));
+  return blanked.length ? { ...form, ...Object.fromEntries(blanked.map((key) => [key, ""])) } : form;
+}
 
 /** What is still missing before the screen can build: the material, the layup, and with no standard the size. Empty when ready. */
 export function tensionMissing(form: StudioForm): string[] {
@@ -154,7 +166,7 @@ export function tensionValues(form: StudioForm): StudioValues {
     if (key === "standard" && !(form.test ?? "").trim()) continue; // a new form: the package chooses D3039
     const text = (form[key] ?? "").trim();
     if (!text) continue;
-    if (LEFT_AT_DEFAULT.includes(key) && text === String(fieldByKey[key]?.defaults?.[units] ?? fieldByKey[key]?.default ?? "")) continue;
+    if (atDefault(form, key, units)) continue;
     const kind = fieldByKey[key]?.kind;
     values[key] = (kind === "number" || kind === "whole" || kind === "angle") && NUMBER.test(text) ? Number(text) : text;
   }

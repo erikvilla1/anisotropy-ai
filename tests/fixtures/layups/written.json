@@ -1,0 +1,26 @@
+{
+  "about": "Layups as a model may propose them, with the plies each reads to: bottom ply first, before the mirror, and whether the stack mirrors itself (null where the text is not one whole layup). The API's guard keeps a proposed layup only where its own reader reads it (api/tests/test_proposals.py), and the pages apply every one it keeps (tests/proposals.test.ts), so a layup the API keeps is one the page applies (ADR-0088 amendment 7). Made-up stacks only.",
+  "layups": [
+    {"written": "0, 90, 90, 0", "plies": [0, 90, 90, 0], "symmetric": false},
+    {"written": "0/90/90/0", "plies": [0, 90, 90, 0], "symmetric": false},
+    {"written": "0,30,-30,90", "plies": [0, 30, -30, 90], "symmetric": false},
+    {"written": "45 / -45 / 0", "plies": [45, -45, 0], "symmetric": false},
+    {"written": "22.5, -22.5", "plies": [22.5, -22.5], "symmetric": false},
+    {"written": "−45, 45", "plies": [-45, 45], "symmetric": false},
+    {"written": "[0/45/-45/90]", "plies": [0, 45, -45, 90], "symmetric": false},
+    {"written": "[0/90]2s", "plies": [0, 90, 0, 90], "symmetric": true},
+    {"written": "[0/90] s", "plies": [0, 90], "symmetric": true},
+    {"written": "[±45]2", "plies": [45, -45, 45, -45], "symmetric": false},
+    {"written": "[0_2/90]s", "plies": [0, 0, 90], "symmetric": true},
+    {"written": "[0₂/+-30]", "plies": [0, 0, 30, -30], "symmetric": false},
+    {"written": "  [15/-15]3  ", "plies": [15, -15, 15, -15, 15, -15], "symmetric": false},
+    {"written": "quasi-isotropic", "plies": null},
+    {"written": "cross-ply", "plies": null},
+    {"written": "0 and 90", "plies": null},
+    {"written": "[0/90", "plies": null},
+    {"written": "[0/90]s and [45]", "plies": null},
+    {"written": "[0/90]s with a core", "plies": null},
+    {"written": "[]", "plies": null},
+    {"written": "", "plies": null}
+  ]
+}

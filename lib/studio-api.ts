@@ -694,7 +694,7 @@ export type ProjectJobRecord = { job_id: string; state: JobState; coupon: string
   finished_at: string | null; run_id: string | null };
 /** A workspace project as the API keeps it: the page's own object under `content`, the designation its last check derived, its jobs when read by id. */
 export type ProjectRecord = {
-  id: string; kind: "fea" | "laminate" | "wing"; name: string; content: Record<string, unknown>; form_version: string | null; units: string | null;
+  id: string; kind: "fea" | "laminate" | "wing" | "model"; name: string; content: Record<string, unknown>; form_version: string | null; units: string | null;
   designation: string | null; last_check_run_id: string | null; created_at: string; updated_at: string; jobs: ProjectJobRecord[];
 };
 export type ProjectUpload = Pick<ProjectRecord, "kind" | "name" | "content" | "form_version" | "units">;
@@ -703,7 +703,7 @@ const PROJECTS = "/v1/projects";
 const text = (v: unknown): string | null => (typeof v === "string" ? v : null);
 
 export function readProjectRecord(payload: unknown): ProjectRecord {
-  if (!isObject(payload) || typeof payload.id !== "string" || (payload.kind !== "fea" && payload.kind !== "laminate" && payload.kind !== "wing") || typeof payload.name !== "string"
+  if (!isObject(payload) || typeof payload.id !== "string" || (payload.kind !== "fea" && payload.kind !== "laminate" && payload.kind !== "wing" && payload.kind !== "model") || typeof payload.name !== "string"
     || !isObject(payload.content) || typeof payload.created_at !== "string" || typeof payload.updated_at !== "string") {
     throw unreadable("a project");
   }
@@ -1181,15 +1181,25 @@ export type PlateOffer = {
 export type ProposalRequest = {
   product: "coupon" | "laminate"; message: string; rows: OfferedRow[];
   conditions: { id: string; title: string; detail: string }[]; form: Record<string, string>; plate?: PlateOffer;
+  /** the chat's own question this message answers, as the page showed it (ADR-0088 amendment 9): what a bare value is for */
+  asked?: string;
 };
 /** A support and a load the engineer's words or click hold (ADR-0101), as the plate's lists take them. */
 export type SupportProposal = { region: string; dofs: number[]; quote: string };
 export type LoadProposal = {
   region: string; kind: "force" | "pressure"; dof: number | null; value: string; unit: string; written_value: string; written_unit: string | null;
   sense: "tension" | "compression" | "as_signed" | null; quote: string;
+  /** a pressure spread as a double half-sine, the value at the area's middle (ADR-0101 amendment 6); absent for a uniform one */
+  distribution?: "sine";
 };
 /** A value the engineer wrote, for an offered row: as the row takes it, as written, and the words it came from. */
-export type Proposal = { key: string; label: string; value: string; unit: string | null; written_value: string; written_unit: string | null; quote: string };
+export type Proposal = { key: string; label: string; value: string; unit: string | null; written_value: string; written_unit: string | null; quote: string;
+  /** A force written per unit of width, kept as the total: the width it was multiplied by, with its unit (ADR-0088 amendment 8). */
+  across?: string | null;
+  /** A laminate's total thickness split over its plies: the count of plies (ADR-0088 amendment 9). */
+  over_plies?: number | null;
+  /** Ply angles written counted from x, turned into the page's count from y, along the length (ADR-0088 amendment 9). */
+  from_axis?: "x" | null };
 /** Words of the message the model proposed nothing for, and why, by name (ADR-0088 amendment 1); the page writes the sentence. */
 export const UNREAD_REASONS = ["not_offered", "no_value", "refers_back"] as const;
 /** The reason a reader gives when the person's calls to the model today reached the day's cap (ADR-0139), as the API writes it
@@ -1214,7 +1224,9 @@ export function readProposalAnswer(payload: unknown): ProposalAnswer {
     || !Array.isArray(payload.proposals) || !Array.isArray(payload.conditions) || !Array.isArray(payload.dropped)) throw bad();
   for (const p of payload.proposals) {
     if (!isObject(p) || !isText(p.key) || !isText(p.label) || !isText(p.value) || !isTextOrNull(p.unit) || !isText(p.written_value) || !isTextOrNull(p.written_unit)
-      || !isText(p.quote)) throw bad();
+      || !isText(p.quote) || !(p.across === undefined || isTextOrNull(p.across))
+      || !(p.over_plies === undefined || p.over_plies === null || (typeof p.over_plies === "number" && Number.isInteger(p.over_plies) && p.over_plies > 0))
+      || !(p.from_axis === undefined || p.from_axis === null || p.from_axis === "x")) throw bad();
   }
   for (const c of payload.conditions) if (!isObject(c) || !isText(c.id) || !isText(c.title) || !isText(c.quote)) throw bad();
   for (const d of payload.dropped) if (!isObject(d) || !isText(d.key) || !isText(d.reason)) throw bad();
@@ -1232,6 +1244,8 @@ export function readProposalAnswer(payload: unknown): ProposalAnswer {
       || !Number.isFinite(Number(l.value)) || l.value.trim() === "") throw bad();
     if (l.kind === "force" ? !(whole(l.dof) && l.dof >= 1 && l.dof <= 3) : l.kind !== "pressure" || l.dof !== null) throw bad();
     if (l.sense !== null && !["tension", "compression", "as_signed"].includes(l.sense as string)) throw bad();
+    if (l.distribution != null && !(l.distribution === "sine" && l.kind === "pressure")) throw bad();
+    if (l.distribution == null) delete l.distribution; // an API that writes null for a uniform pressure: the page's lists leave it out
   }
   return { ...payload, unread, supports, loads } as unknown as ProposalAnswer;
 }
@@ -1535,6 +1549,28 @@ export async function askDraft(apiBase: string, ask: string, signal?: AbortSigna
   return readPlanOutput(await call(`${base(apiBase)}/v1/workspace/drafts`, { method: "POST", headers, body: JSON.stringify({ ask }), signal }, "the draft"));
 }
 
+/** The start of a part from words (ADR-0206 amendment 1): a whole problem with no file read for the shape of its part, checked by the
+ * server and counted with the day's planned requests. Its first step's change holds the drawn part's description, its last the statement
+ * whole. It names no project and no kind. */
+export async function askPartStart(apiBase: string, ask: string, signal?: AbortSignal): Promise<Plan> {
+  return readPlanOutput(await call(`${base(apiBase)}/v1/workspace/part-starts`, { method: "POST", headers, body: JSON.stringify({ ask }), signal }, "the part's start"));
+}
+
+/** A part drawn from its description (ADR-0206): the STEP file the part's page then opens as one brought in, or the sentence of why
+ * it cannot be drawn. */
+export type PartDrawn = { state: "drawn"; file_base64: string } | { state: "refused"; problem: string };
+
+export function readPartDrawn(payload: unknown): PartDrawn {
+  if (!isObject(payload)) throw unreadable("the drawn part");
+  if (payload.state === "refused") return { state: "refused", problem: isText(payload.problem) ? payload.problem : "This part could not be drawn." };
+  if (payload.state !== "drawn" || !isText(payload.file_base64)) throw unreadable("the drawn part");
+  return { state: "drawn", file_base64: payload.file_base64 };
+}
+
+export async function drawPart(apiBase: string, description: Record<string, unknown>, signal?: AbortSignal): Promise<PartDrawn> {
+  return readPartDrawn(await call(`${base(apiBase)}/v1/part-drawings`, { method: "POST", headers, body: JSON.stringify({ description }), signal }, "drawing the part"));
+}
+
 const REPAIR_PLANS = "/v1/workspace/repair-plans";
 const repairPlanOf = (apiBase: string, plan: string) => `${base(apiBase)}${REPAIR_PLANS}/${encodeURIComponent(plan)}`;
 
@@ -1645,14 +1681,23 @@ export const EMPTY_PART_SETUP: PartSetup = { schema: "anisotropy.part-setup.v1",
 /** The setup's check (`anisotropy.part-setup-check.v1`): `ready`, or `incomplete` with its problems, each a sentence. */
 export type PartCheck = { state: string; problems: { where?: string; says: string }[]; notes: { where?: string; says: string }[]; criterion: string | null;
   criterion_stated: boolean } & Record<string, unknown>;
-/** A wall's lowest strength ratio, with `at_hole_edge` naming the hole when it was read at that hole's edge (ADR-0169 amendment 5). */
+/** A wall's lowest strength ratio, with `at_hole_edge` naming the hole when it was read at that hole's edge (ADR-0169 amendment 5),
+ * `at_held_edge` when it was read at a clamped edge, and `not_known` when it lies beside a point where the model's stress has no
+ * single value (ADR-0182 amendment 14). */
 export type PartResultWall = { id: string; name: string | null; lowest_strength_ratio: number | null; ply: number | null; angle_degrees: number | null;
-  at_mm: number[] | null; criterion: string; mode: string | null; region: string; at_hole_edge?: string | null;
+  at_mm: number[] | null; criterion: string; mode: string | null; region: string; at_hole_edge?: string | null; at_held_edge?: boolean;
+  not_known?: PartNotKnown | null;
   /** The wall's largest ply stresses over every face it reads (ADR-0198 amendment 3): each null where no face has that sign. */
   largest_stress?: Partial<Record<PartStressKey, PartStressAt | null>> | null;
   /** The face at the wall's lowest strength ratio, with its three stresses (ADR-0198 amendment 3). */
   lowest_face?: { ply: number; angle_degrees: number; face: string; height_mm?: number; stress_MPa: number[]; strength_ratio: number; mode: string | null;
     value_known?: boolean; why?: string } | null };
+/** The point beside a wall's lowest strength ratio where the model's stress has no single value (`part_shell.SINGULAR`, ADR-0182
+ * amendment 14): a point force, where a clamp ends beside a free edge, where other walls (`walls`) meet a clamped edge, or a corner of
+ * clamped edges. */
+export type PartNotKnown = { is: (typeof SINGULAR_KINDS)[number]; walls: string[] };
+/** The kinds of point where the model's stress has no finite value (`part_shell.SINGULAR`). */
+export const SINGULAR_KINDS = ["point force", "support end", "held joint", "held corner"] as const;
 /** The stresses a wall's `largest_stress` holds (ADR-0198 amendment 3): along the fibres and across them, each sign, and in-plane shear. */
 export const PART_STRESS_KEYS = ["sigma1_tension", "sigma1_compression", "sigma2_tension", "sigma2_compression", "tau12"] as const;
 export type PartStressKey = (typeof PART_STRESS_KEYS)[number];
@@ -1710,9 +1755,23 @@ export type PartResultCheck = { name: string; passed: boolean; says: string; wal
   series?: { round: number; elements_round: number; elements: number; ratio: number; wall: string; seconds: number }[];
   estimate?: { ratio: number | null; order: number | null; left: number | null; monotone: boolean } | null;
   settled?: boolean; at_the_limit?: boolean; swung?: boolean; capped?: boolean; fails_all_the_same?: boolean; mark?: number;
+  /** The displacement (`displacement`, ADR-0182 amendment 10): the meshes the study of a part our shell answers judged, its whole mesh
+   * refined (each element size, rows across a narrow wall, elements, the largest displacement read away from point forces and each
+   * probe's), the error it estimates is left in the last as a share of that largest (null when it cannot estimate one), the order the
+   * series showed, whether that estimate is rough (an order below 1), and how far from a point force the largest is read. */
+  meshes?: { size_mm: number; rows: number; elements: number; seconds: number; largest_mm: number; probes_mm: Record<string, number> }[];
+  left?: number | null; order?: number | null; rough?: boolean; clear_mm?: number | null; largest_away_mm?: number | null;
+  /** The corners' check of that study: the finest mesh solved again with each joint between walls held as firmly as on the first,
+   * the share its largest displacement moved; where past the mark, the study's estimate (`left`, kept here) measures no mesh error and
+   * the displacement is not known to better than how the part's corners are modelled (ADR-0182 amendment 10). */
+  corners?: { passed: boolean; moved: number; tighter: number; largest_mm: number; held_mm: number; mark: number; seconds: number; says: string;
+    left?: number | null; rough?: boolean };
+  /** The curved walls' check (`curved walls`, ADR-0182 amendment 12): how much larger the displacement may read from how our shell joins
+   * rotations inside walls that curve or twist, estimated from their curvature, as a share. */
+  rise?: number;
   run?: boolean; why?: string; not_compared?: string };
 export const PART_SOLVE_STATES = ["queued", "running", "done", "failed", "stopped"] as const;
-/** A part's solve as it stands (ADR-0170): its stage while it runs (check, mesh, solve, read, then settle, the study of a flat sheet's holes, or twin, the second solver's check), its result once done, why it was
+/** A part's solve as it stands (ADR-0170): its stage while it runs (check, mesh, solve, read, then settle, the study of a part's holes, refine, the study of its displacement, or twin, the second solver's check), its result once done, why it was
  * refused once failed (`problem`, one sentence), or what to do after a stop (`message`). */
 export type PartSolve = { job_id: string; state: (typeof PART_SOLVE_STATES)[number]; stage: string | null; stages_done: string[]; stages: string[];
   message: string | null; result: PartResult | null; problem: string | null };
@@ -1729,6 +1788,8 @@ export type PartDesignRegion = {
   chosen: { angles_degrees: number[]; stack: string | null; count: number; thickness_mm: number | null; mass_g: number | null };
   lowest_strength_ratio: number | null; wall: string | null; ply: number | null; angle_degrees: number | null; mode: string | null;
   meets_target: boolean | null;
+  /** The verifying solve's lowest lies beside a point where the model's stress has no finite value (ADR-0173 amendment 1). */
+  not_known?: PartNotKnown | null;
 };
 /** One region of one round of the design: the plies solved, the solve's lowest strength ratio and laminate theory's on that solve's
  * resultants, the stack the sizing chose, whether it meets the target there, and whether it changed. */
@@ -1807,6 +1868,8 @@ export function readPartDesign(d: unknown): PartDesign | null {
       lowest_strength_ratio: numberOrNull(r.lowest_strength_ratio), wall: isText(r.wall) ? r.wall : null, ply: wholeNumber(r.ply) ? r.ply : null,
       angle_degrees: numberOrNull(r.angle_degrees), mode: isText(r.mode) ? r.mode : null,
       meets_target: typeof r.meets_target === "boolean" ? r.meets_target : null,
+      not_known: isObject(r.not_known) && (SINGULAR_KINDS as readonly unknown[]).includes(r.not_known.is)
+        ? { is: r.not_known.is as PartNotKnown["is"], walls: Array.isArray(r.not_known.walls) ? r.not_known.walls.filter(isText) : [] } : null,
     });
   }
   const rounds = d.rounds.filter(isObject).map((round) => ({
@@ -1888,6 +1951,61 @@ export async function readPartFile(apiBase: string, file: Blob, signal?: AbortSi
   if (!file.size) throw new StudioError("This file is empty.");
   const body = JSON.stringify({ file_base64: base64Of(new Uint8Array(await file.arrayBuffer())) });
   return readPartRead(await call(`${base(apiBase)}/v1/part-maps`, { method: "POST", headers, body, signal }, "reading the file"));
+}
+
+// ------------------------------------------------------------------------------------------ a model kept as a project (ADR-0206 amendment 6)
+
+export const MODEL_SCHEMA = "anisotropy.model.v1";
+/** Where a thing of a model's setup came from, by its id, as the one tree shows it (`lib/one-tree.ts`). */
+export type ModelSources = Record<string, { source: "said" | "file" | "agent" | "rule"; quote: string | null }>;
+/** The one general model as the server keeps it: a part's map, the setup on it, where each thing of the setup came from, and the
+ * receipt of the file the part was read from, which the server writes. */
+export type KeptModel = { id: string; name: string; partMap: PartMap; setup: PartSetup; sources: ModelSources; file: { name: string; bytes: number } | null;
+  /** the last solve that ended done, and the setup it was solved on: read again when the model is opened */
+  solve: KeptSolve | null };
+export type KeptSolve = { job: string; setup: PartSetup };
+
+const SOURCES = ["said", "file", "agent", "rule"];
+/** A project read as a model, or null when it is another kind or its record does not read: the page then opens nothing. */
+export function readKeptModel(record: ProjectRecord): KeptModel | null {
+  const model = record.kind === "model" && isObject(record.content.model) ? record.content.model : null;
+  if (!model || model.schema !== MODEL_SCHEMA || !isObject(model.part_map) || !Array.isArray(model.part_map.walls) || !isObject(model.setup)) return null;
+  const setup = model.setup as Partial<PartSetup>;
+  if (!Array.isArray(setup.regions) || !Array.isArray(setup.supports) || !Array.isArray(setup.loads)) return null;
+  const sources: ModelSources = {};
+  for (const [id, entry] of Object.entries(isObject(model.sources) ? model.sources : {})) {
+    if (isObject(entry) && SOURCES.includes(String(entry.source))) sources[id] = { source: entry.source as ModelSources[string]["source"], quote: typeof entry.quote === "string" ? entry.quote : null };
+  }
+  const file = isObject(model.file) && typeof model.file.name === "string" && typeof model.file.bytes === "number"
+    ? { name: model.file.name, bytes: model.file.bytes } : null; // the file's digest stays the server's
+  const solved = isObject(model.solve) && typeof model.solve.job === "string" && isObject(model.solve.setup) ? { job: model.solve.job, setup: model.solve.setup as unknown as PartSetup } : null;
+  return { id: record.id, name: record.name, partMap: model.part_map as unknown as PartMap, setup: model.setup as unknown as PartSetup, sources, file, solve: solved };
+}
+
+/** The model as the page holds it, kept under its id: created the first time, replaced after. The file's receipt stays the server's. */
+export async function saveModel(apiBase: string, id: string, name: string, model: { partMap: PartMap; setup: PartSetup; sources: ModelSources; solve?: KeptSolve | null }, signal?: AbortSignal): Promise<KeptModel | null> {
+  const content = { model: { schema: MODEL_SCHEMA, part_map: model.partMap, setup: model.setup, sources: model.sources, drawn: null, solve: model.solve ?? null } };
+  return readKeptModel(await putProject(apiBase, id, { kind: "model", name, content, form_version: null, units: null }, signal));
+}
+
+/** The STEP file the model's part was read from, kept with it; its owner alone reads it back. */
+export async function keepModelFile(apiBase: string, id: string, file: File, signal?: AbortSignal): Promise<void> {
+  const body = JSON.stringify({ file_base64: base64Of(new Uint8Array(await file.arrayBuffer())), name: file.name.slice(0, 200) || "part.step" });
+  await call(`${base(apiBase)}${PROJECTS}/${encodeURIComponent(id)}/part-file`, { method: "PUT", headers, body, signal }, "keeping the file");
+}
+
+/** The kept file as the file it was: its bytes under the name it was kept by. */
+export async function readModelFile(apiBase: string, id: string, signal?: AbortSignal): Promise<File> {
+  const payload = await call(`${base(apiBase)}${PROJECTS}/${encodeURIComponent(id)}/part-file`, { method: "GET", headers, signal }, "the kept file");
+  if (!isObject(payload) || typeof payload.file_base64 !== "string" || typeof payload.name !== "string") throw unreadable("the kept file");
+  const bytes = Uint8Array.from(atob(payload.file_base64), (c) => c.charCodeAt(0));
+  return new File([bytes], payload.name, { type: "application/step" });
+}
+
+/** The model and its kept file deleted; nothing of them is kept. */
+export async function deleteModel(apiBase: string, id: string, signal?: AbortSignal): Promise<void> {
+  const response = await send(`${base(apiBase)}${PROJECTS}/${encodeURIComponent(id)}`, { method: "DELETE", headers, signal });
+  if (!response.ok) throw new StudioError("The project could not be deleted. Try again.", response.status);
 }
 
 const PART_PLANS = "/v1/part-plans";
