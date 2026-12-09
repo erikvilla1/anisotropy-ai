@@ -8,7 +8,8 @@ units (ADR-0131).
     [steps]     count, length, plies (the plies each step removes; 1 unless said). The length is one number, or a list of one
                 length for each ledge, the steps less one, from the widest step inward, when the ledges differ
     [patch]     optional: a material as in [parent], and layup, deepest ply first. Left out, the patch is the laminate's own
-                material in the angles of the plies removed
+                material in the angles of the plies removed. `shape = "strip"` cuts every step straight across the panel's
+                whole width (ADR-0131 amendment 4); "round" unless said
     [cover]     optional: layup (lowest first) and overlap, how far the cover plies reach past the widest cut; and a material as
                 in [parent] when the cover plies are not of the patch's material, with a ply thickness of their own
     [adhesive]  shear_modulus, thickness, shear_strength (optional), poisson and peel_strength (optional, for the solve),
@@ -198,8 +199,12 @@ def repair_from_dict(data: dict) -> tuple[Repair, float | None]:
         patch_angles, patch_overlap, patch_shape = patch["layup"], si(patch["overlap"], "length"), patch["shape"]
     elif "patch" in data:
         patch = data["patch"]
-        if isinstance(patch, dict) and set(patch) == {"layup"}:  # the laminate's material in the patch's own angles
-            patch_angles = patch["layup"]
+        if isinstance(patch, dict) and "shape" in patch:  # a flush strip (ADR-0131 amendment 4)
+            if patch["shape"] not in PATCH_SHAPES:
+                raise RepairError(f"[patch]: shape must be one of {', '.join(PATCH_SHAPES)}, got {patch['shape']!r}")
+            patch_shape, patch = patch["shape"], {key: value for key, value in patch.items() if key != "shape"}
+        if not isinstance(patch, dict) or set(patch) <= {"layup"}:  # the laminate's material, in the patch's own angles when listed
+            patch_angles = _keys(patch, "patch", set(), {"layup"}).get("layup")
         else:
             patch = _material_keys(patch, "patch", set(), {"layup"})
             patch_material, patch_angles = _material(patch, "patch", si), patch.get("layup")

@@ -16,5 +16,5 @@ test("no word of the part tools' list names what the product never names", () =>
     ...Object.entries(tool.input.properties).map(([name, schema]) => [`${tool.name}.${name}`, schema.description ?? ""] as const),
   ])].flatMap(([where, text]) => bannedIn(text).map((term) => `${where}: ${term}`));
   assert.deepEqual(found, []);
-  assert.equal(listed.tools.length, 7);
+  assert.equal(listed.tools.length, 9);
 });

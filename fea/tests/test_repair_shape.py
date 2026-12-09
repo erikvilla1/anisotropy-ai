@@ -49,8 +49,12 @@ EXTERNAL = {
     "a strip patch bonded on top": lambda: stated(STRIP),
     "a round patch bonded on top": lambda: stated(ROUND),
 }
-EVERY = {**REPAIRS, **EXTERNAL}
-SOLIDS = ["the example", "through every ply", "a strip patch bonded on top", "a round patch bonded on top"]
+FLUSH_STRIPS = {  # ADR-0131 amendment 4: cut straight across a coupon far narrower than the repair is long
+    "the example as a strip across a coupon": lambda: stated(**{"patch.shape": "strip", "panel.width": 26.0}),
+    "through every ply as a strip across a coupon": lambda: stated(THROUGH, **{"patch.shape": "strip", "panel.width": 20.0}),
+}
+EVERY = {**REPAIRS, **EXTERNAL, **FLUSH_STRIPS}
+SOLIDS = ["the example", "through every ply", "a strip patch bonded on top", "a round patch bonded on top", *FLUSH_STRIPS]
 
 
 @pytest.mark.parametrize("name", REPAIRS)
@@ -158,10 +162,17 @@ def built(tmp_path_factory):
 def test_the_solids_measure_back_to_the_description(built, name):
     repair, shape, _ = built[name]
     parts = regions(repair)
-    assert [part.name for part in shape.parts] == [step_name(part) for part in parts]
     solid, swept = shape.volumes(), volumes(repair)
     for kind in swept:
         assert solid[kind] == pytest.approx(swept[kind], rel=1e-9, abs=1e-18), kind
+    if repair.kind == "flush" and repair.patch_shape == "strip":  # a slab, or two where the straight cut divides it
+        sides = [(step_name(part) + side, part) for part in parts for side in ((" (x < 0)", " (x > 0)") if part.r0 > 0 else ("",))]
+        assert [made.name for made in shape.parts] == [named for named, _ in sides]
+        for made, (_, part) in zip(shape.parts, sides):
+            long = part.r1 - part.r0 if part.r0 > 0 else 2 * part.r1
+            assert made.volume_m3 == pytest.approx(long * repair.panel_width_m * (part.z1 - part.z0), rel=1e-9), made.name
+        return
+    assert [part.name for part in shape.parts] == [step_name(part) for part in parts]
     for made, part in zip(shape.parts, parts):  # each solid against its own ring, disc or slab with a hole, written out here
         height = part.z1 - part.z0
         slab = 2 * part.r1 * repair.panel_width_m  # a laminate ply is as long as the panel, a strip patch's ply as long as itself

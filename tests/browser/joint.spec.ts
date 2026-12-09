@@ -7,13 +7,14 @@ import { pageErrors } from "./page-errors";
  * written by scripts/joint-fixtures.py and checked against the API by api/tests/test_joints_api.py). What the page sends is recorded,
  * so each test can say what was asked. */
 const read = (name: string) => JSON.parse(readFileSync(`tests/fixtures/joint/${name}.json`, "utf-8"));
-const LOADED = read("example-answer"), UNLOADED = read("example-limit");
+const LOADED = read("example-answer"), UNLOADED = read("example-limit"), TWO = read("example-two-adhesives");
 
 type Sent = { joint?: Record<string, unknown> & { steps?: Record<string, number>[]; adhesives?: Record<string, unknown>[]; applied?: unknown } };
 
-/** Plays the joint's route: the loaded example's answer while a load is stated, the unloaded one's otherwise, each with the table sent
- * as the table read; a refusal when `refuse` says so. */
-async function playJoints(page: Page, refuse: (body: Sent) => string | null = () => null): Promise<Sent[]> {
+/** Plays the joint's route: the loaded example's answer while a load is stated, the unloaded one's otherwise (or `answerFor`'s), each
+ * with the table sent as the table read; a refusal when `refuse` says so. */
+async function playJoints(page: Page, refuse: (body: Sent) => string | null = () => null,
+  answerFor: (body: Sent) => Record<string, unknown> = (body) => (body.joint?.applied ? LOADED : UNLOADED)): Promise<Sent[]> {
   const sent: Sent[] = [];
   await page.route(/\/v1\/.*/, (route: Route) => {
     const path = new URL(route.request().url()).pathname;
@@ -23,8 +24,7 @@ async function playJoints(page: Page, refuse: (body: Sent) => string | null = ()
       sent.push(body);
       const refused = refuse(body);
       if (refused) return reply(422, { detail: refused });
-      const answer = body.joint?.applied ? LOADED : UNLOADED;
-      return reply(200, { ...answer, joint: body.joint });
+      return reply(200, { ...answerFor(body), joint: body.joint });
     }
     return reply(404, { detail: "not in this scenario" });
   });
@@ -78,6 +78,39 @@ test("a change is worked at once, steps and adhesives are added, and with no loa
   await page.reload();
   await expect(page.getByTestId("joint-steps-0-length")).toHaveValue("10");
   await expect(page.getByTestId("joint-step")).toHaveCount(5);
+});
+
+test("Details shows every adhesive's forces at the steps' boundaries and the load each step passes, in the engine's numbers (ADR-0184 amendment 5)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const sent = await playJoints(page, () => null, (body) => ((body.joint?.adhesives?.length ?? 1) > 1 ? TWO : LOADED));
+  await page.goto("/workspace/joint");
+  await expect(page.getByTestId("joint-headline")).toBeVisible();
+  await page.getByTestId("joint-adhesive-add").click();
+  await page.getByTestId("joint-adhesives-1-name").fill("paste adhesive");
+  await page.getByTestId("joint-adhesives-1-shear-modulus").fill("1100");
+  await page.getByTestId("joint-adhesives-1-thickness").fill("0.25");
+  await page.getByTestId("joint-adhesives-1-shear-strength").fill("30");
+  await expect.poll(() => sent.at(-1)?.joint).toEqual(TWO.joint);
+  await page.getByTestId("details-toggle").click();
+  const forces = page.getByTestId("joint-forces");
+  // each adherend heads a group, an adhesive's column under it
+  await expect(forces.locator("thead th")).toHaveText(["From the start (mm)", "Boundary", "left laminate (N/mm)", "right laminate (N/mm)",
+    "film adhesive", "paste adhesive", "film adhesive", "paste adhesive"]);
+  await expect(forces.locator("tbody tr")).toHaveCount(5);
+  await expect(forces.locator("tbody tr").nth(1).locator("td")).toHaveText(["8", "Between steps 1 and 2", "177.8", "177.9", "72.18", "72.13"]);
+  // the table fits the Details column: nothing is hidden sideways
+  expect(await forces.evaluate((el) => el.scrollWidth <= (el.parentElement as HTMLElement).clientWidth + 1)).toBe(true);
+  const loads = page.getByTestId("joint-step-loads");
+  await expect(loads.locator("thead th")).toHaveText(["Step", "film adhesive (N/mm)", "paste adhesive (N/mm)"]);
+  await expect(loads.locator("tbody tr").first().locator("td")).toHaveText(["1", "72.18", "72.13"]);
+  // at each elastic limit (the switch sits on the stage, under Details), both tables change to each adhesive's own limit
+  await page.getByTestId("details-toggle").click();
+  await page.getByTestId("joint-basis-limit").click();
+  await page.getByTestId("details-toggle").click();
+  await expect(forces.locator("caption")).toHaveText("Each adherend's force per unit width at the steps' boundaries, each adhesive at its own elastic limit load.");
+  await expect(forces.locator("tbody tr").first().locator("td").nth(3)).toHaveText("339.8");
+  expect(errors).toEqual([]);
 });
 
 test("a joint the engine refuses says so in its words and keeps the last answer", async ({ page }) => {
@@ -231,3 +264,72 @@ test("a question at a place is worked out there by hand on the joint the page ho
   expect(errors).toEqual([]);
 });
 
+test("a joint stated in words is worked as a stage on the table the page holds, approved once, answered, and closed on the joint the plan left (ADR-0191 amendment 11)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  // the request as the API answered it (tests/fixtures/orchestrator/joint-request.json, written by api/tests/test_orchestrator.py), its
+  // stage carrying the planner's own plan and approval of the same sentence
+  const contract = JSON.parse(readFileSync("tests/fixtures/orchestrator/joint-request.json", "utf-8"));
+  const proposed = planner("joint-plan-proposed"), approval = planner("joint-approve");
+  const example = JSON.parse(readFileSync("lib/joint-example.json", "utf-8"));
+  const at = (state: string, stage: string, plan: unknown) => ({ ...contract.planned, state, stages: [{ ...contract.planned.stages[0], state: stage, plan }] });
+  const sent = { requested: [] as unknown[], advanced: [] as { joint: unknown }[], planned: 0, approved: [] as unknown[], reported: [] as string[] };
+  await page.route(/\/v1\/.*/, (route: Route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const reply = (status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") return reply(200, { proposes: true, provider: "anthropic", model: "claude-stand-in", stages: true });
+    if (path === "/v1/joints/analyze") {
+      const body = request.postDataJSON() as { joint: { units?: string } };
+      return reply(200, { ...LOADED, joint: body.joint, report: body.joint.units === "US" ? approval.report : LOADED.report });
+    }
+    if (path === "/v1/workspace/joint-requests") { sent.requested.push(request.postDataJSON()); return reply(200, contract.staged); }
+    if (path === `/v1/workspace/joint-requests/${contract.staged.id}/advance`) {
+      sent.advanced.push(request.postDataJSON());
+      if (!sent.approved.length) return reply(200, at("waiting", "waiting", proposed));
+      const ended = sent.reported.includes("2 done");
+      const plan = { ...approval.plan, state: ended ? "done" : "running", steps: approval.plan.steps.map((s: { n: number }) => (s.n === 2 && ended ? { ...s, state: "done" } : s)) };
+      return reply(200, ended ? at("done", "done", plan) : at("waiting", "waiting", plan));
+    }
+    const plans = /^\/v1\/workspace\/joint-plans(?:\/([^/]+))?(\/approve|\/steps\/(\d+))?$/.exec(path);
+    if (plans) {
+      const [, planId, tail, n] = plans;
+      if (!planId) { sent.planned += 1; return reply(200, proposed); }
+      if (tail === "/approve") { sent.approved.push(request.postDataJSON()); return reply(200, approval); }
+      if (n) { sent.reported.push(`${n} ${(request.postDataJSON() as { state: string }).state}`); return reply(200, approval.plan); }
+      return reply(200, sent.approved.length ? approval.plan : proposed);
+    }
+    return reply(404, { detail: "not in this scenario" });
+  });
+  await page.goto("/workspace/joint");
+  await expect(page.getByTestId("joint-headline")).toBeVisible();
+  const chat = page.getByTestId("joint-chat");
+  const box = chat.getByLabel("Message the joint assistant");
+  await box.fill(contract.staged.ask);
+  await box.press("Enter");
+
+  // the sentence is listed as stages with the table the page holds, and its stage planned on it; no plan is asked beside it
+  const card = chat.getByTestId("stage-card");
+  await expect(card).toHaveAttribute("data-state", "waiting", { timeout: 15_000 });
+  expect(sent.requested).toEqual([{ ask: contract.staged.ask, joint: example }]);
+  expect(sent.advanced).toEqual([{ joint: example }]);
+  expect(sent.planned).toBe(0);
+  await expect(card.getByTestId("stage-heading")).toHaveText("One stage");
+  await expect(card.getByTestId("stage-agent")).toHaveText(["FEA"]);
+  const plan = card.getByTestId("plan-card");
+  await expect(plan).toHaveAttribute("data-in-stage", "true");
+  await expect(plan.getByTestId("plan-step-under")).toHaveText(["FEA", "FEA"]);
+  await expect(plan.getByTestId("plan-edit")).toHaveText("Change");
+
+  // approved once: the joint the server described becomes the page's, the page answers and reports, and the stage is closed with it
+  await plan.getByTestId("plan-approve").click();
+  await expect(card).toHaveAttribute("data-state", "done", { timeout: 20_000 });
+  expect(sent.approved).toEqual([{ joint: example, base: proposed.base }]);
+  expect(sent.reported).toEqual(["2 done"]);
+  expect(sent.advanced.at(-1)).toEqual({ joint: approval.joint });
+  await expect(page.getByTestId("joint-step")).toHaveCount(3);
+  await expect(card.getByTestId("stage-heading")).toHaveText("Done");
+  await expect(card.getByTestId("plan-answer-heading")).toContainText(/ksi, at the (?:start|end) of step \d/);
+  expect(bannedIn(await chat.innerText())).toEqual([]);
+  expect(errors).toEqual([]);
+});

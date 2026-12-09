@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
-import { answerWords, bondWords, needsWords, pliesLine, pliesWords, repairVerdict, sentence, shown, type RepairAnswer } from "@/lib/repair";
+import { answerWords, bondWords, needsWords, PLIES_BEING_CORRECTED, pliesLine, pliesWords, repairVerdict, sentence, shown, type RepairAnswer } from "@/lib/repair";
 import {
-  bondValues, legendWords, partWords, peakPart, peakSpots, PEEL_GRADIENT, regionTitle, repairFrame, scaleTops, SHEAR_GRADIENT, type RepairPart,
+  bondValues, legendWords, partWords, peakPart, peakSpots, PEEL_GRADIENT, plySpot, regionTitle, repairFrame, scaleTops, SHEAR_GRADIENT, type RepairPart,
 } from "@/lib/repair-model";
 import type { RepairMark, RepairSubject } from "@/lib/repair-chat";
 import { useModelMarks } from "./model-mark";
@@ -92,6 +92,13 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
     const mark = marks.shown?.mark;
     if (!mark) return;
     setShown3d(true);
+    if ("ply" in mark) {
+      // a ply named by the answer (ADR-0136 amendment): picked where the report puts it, the patch shown when the ply is the patch's
+      const spot = plySpot(report, frame, mark.ply);
+      if (mark.ply.kind !== "parent") setInside(false);
+      if (spot) setPicked({ part: spot.part, at: spot.at, place: HOME_PLACE });
+      return;
+    }
     setColour(mark.peak);
     const part = peakPart(report, values, fresh, mark.peak);
     const at = spots.find((s) => s.key === mark.peak)?.at ?? null;
@@ -219,7 +226,7 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
           {plies && carriedLine ? (
             carriedLine.alert ? <p className="studio-alert" role="alert" data-testid="repair-plies-short">{carriedLine.text}</p>
               : <p className="cv-answer-note" data-testid="repair-plies-short">{carried && pliesStale ? "The repair was carried as it was. Carry it again for this one."
-                : carried ? `Carried with the plies damaging: ${pliesWords(carried).card}` : carriedLine.text}</p>
+                : carried ? `Carried with the plies damaging: ${pliesWords(carried).card} ${PLIES_BEING_CORRECTED}` : carriedLine.text}</p>
           ) : null}
           {pliesProblem ? <p className="studio-alert" role="alert" data-testid="repair-plies-problem-here">{pliesProblem}</p> : null}
           <div className="cv-answer-actions">

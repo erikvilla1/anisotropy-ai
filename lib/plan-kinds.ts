@@ -1,7 +1,7 @@
 /**
  * A wing's and a repair's plan as the page shows it while it runs (ADR-0144, step 5): the server makes the changes and carries the runs at
  * the approval (on a wing the hand calculation and the start of the finite element check; on a repair the sweep, its pick, the solve and
- * the bond); the page follows a wing's check and gives each answer, and reports them. Each step's state is read from the plan the approval
+ * the bond); the page follows a wing's check, starts and follows a repair's plies' run (amendment 8), gives each answer, and reports them. Each step's state is read from the plan the approval
  * answered, the check as last read and the answers given. Pure, so `tests/plan-kinds.test.ts` holds it.
  */
 import { bannedIn, customerText, sectionProse } from "./studio-copy";
@@ -10,27 +10,34 @@ import { readRepairBond, readRepairSolve, readRepairSweep, readWingAnswer, readW
 import type { StepView } from "./plan-steps";
 import { readRepairAsk, repairAnswer, type RepairHeld, type RepairSaid, type RepairSweepAnswer, type SweepCheck } from "./repair-chat";
 import { readWingAsk, wingAnswer, type WingSaid } from "./wing-chat";
-import { kindOf, type RepairBond, type RepairSolve } from "./repair";
+import { kindOf, pliesProgress, pliesWords, type RepairBond, type RepairPliesJob, type RepairSolve } from "./repair";
 import { refusedWords, solvedLine, solveWords } from "./part-page";
 import { designedLine, designRefusedWords, designWords } from "./part-design";
 import { repairedLine, repairRefusedWords, repairWords, type PartRepairJob } from "./part-repair";
 import { answerWords, FE_STOPPED, feProgress, feWords, type WingAnswer, type WingDescription, type WingFeCheck, type WingReport } from "./wing";
 
 export type PlannedKind = "wing" | "repair" | "part" | "joint";
-/** The steps the page reports, by kind: on a wing its check as the job ends, and each answer; on a repair and a bonded joint each answer; on a part its
+/** The steps the page reports, by kind: on a wing its check as the job ends, and each answer; on a repair its plies' run, the page's own job,
+ * as it starts and as it ends (ADR-0144 amendment 8), and each answer; on a bonded joint each answer; on a part its
  * solve, its layup's design or a repair on one of its walls, the page's own run, as it starts with its job and as it ends (ADR-0171,
  * ADR-0172, amendments 2 and 3), and each answer. */
 export const REPORTED: Record<PlannedKind, ReadonlySet<string>> = {
-  wing: new Set(["check", "answer"]), repair: new Set(["answer"]), part: new Set(["solve", "design", "repair", "answer"]), joint: new Set(["answer"]),
+  wing: new Set(["check", "answer"]), repair: new Set(["plies", "answer"]), part: new Set(["solve", "design", "repair", "answer"]), joint: new Set(["answer"]),
 };
 /** A part's own runs, the page's to start and follow: its solve, its layup's design (ADR-0173) or a repair on one of its walls (slice 6),
  * which a plan holds in place of a solve. */
 export const PART_RUNS: ReadonlySet<string> = new Set(["solve", "design", "repair"]);
+/** A repair plan's plies' run: a job of minutes the page starts on the repair the plan left, and follows, as a part's runs. */
+export const REPAIR_PAGE_RUNS: ReadonlySet<string> = new Set(["plies"]);
 const ENDED = new Set<StepState>(["done", "failed", "skipped"]);
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** An answer step the page gives: under way, or given in words (`heading` first, the rest under Details), or not given and why. */
-export type PlanAnswer = { state: "running" | "done" | "failed"; heading: string | null; more: string[]; note: string | null };
+export type PlanAnswer = { state: "running" | "done" | "failed"; heading: string | null; more: string[]; note: string | null;
+  /** the place the answer names, marked on the model as it is given: a part's wall and the point on it (ADR-0172 amendment 8) */
+  mark?: PartMark | null };
+/** A place on a part an answer names: the wall, and the point on it in the part's millimetres, as the result gives it. */
+export type PartMark = { wall: string; at_mm: number[] };
 /** What the page holds of a wing's or a repair's plan as it runs. */
 export type KindProgress = {
   approved: boolean;
@@ -50,6 +57,10 @@ export type KindProgress = {
   repairProblem?: string | null;
   /** the part's map, for a design's and a repair's words: its walls by what they are */
   map?: PartMap | null;
+  /** a repair plan's plies' run as last read, once the page started it, and the words of one it could not start (ADR-0144 amendment 8);
+   * given (null before the start) only for a repair's plan */
+  plies?: RepairPliesJob | null;
+  pliesProblem?: string | null;
   /** each answer the page gives, by its step's number */
   answers: Record<number, PlanAnswer>;
 };
@@ -79,6 +90,9 @@ export type KindFlow = {
   /** a repair on a part's wall the page started for the plan, as last read, or the words of one it could not start (ADR-0172 amendment 3) */
   repair?: PartRepairJob | null;
   repairProblem?: string | null;
+  /** a repair plan's plies' run the page started for the plan, as last read, or the words of one it could not start (ADR-0144 amendment 8) */
+  plies?: RepairPliesJob | null;
+  pliesProblem?: string | null;
 };
 
 export const newKindFlow = (plan: Plan): KindFlow => ({ plan, stage: "proposed", problem: null, since: null, runs: [], check: null, left: null, answers: {},
@@ -116,6 +130,15 @@ export function kindViews(plan: Plan, p: KindProgress): StepView[] {
       else if (job.state === "done" && job.result) { state = "done"; note = repairedLine(job.result, p.map ?? null); }
       else if (job.state === "done") { state = "failed"; note = "The repair ended, but its answer could not be read. Approve the plan again to work it again."; }
       else { state = "failed"; note = repairRefusedWords(job); }
+    } else if (p.approved && !ENDED.has(step.state) && step.tool === "plies" && p.plies !== undefined) {
+      const job = p.plies;
+      if (stopped) { state = "skipped"; note = null; }
+      else if (p.pliesProblem) { state = "failed"; note = p.pliesProblem; }
+      else if (!job) { state = "planned"; note = null; }
+      else if (job.state === "queued" || job.state === "running") { state = "running"; note = pliesProgress(job); }
+      else if (job.state === "done" && job.report) { const words = pliesWords(job.report); state = "done"; note = `${words.headline}. Not the repair's strength.`; }
+      else if (job.state === "done") { state = "failed"; note = "The run ended, but its answer could not be read. Carry the repair again from the page."; }
+      else { state = "failed"; note = job.message ?? "The run ended without an answer. Carry the repair again from the page."; }
     } else if (p.approved && !ENDED.has(step.state) && step.tool === "check") {
       const c = p.check;
       if (!c || c.state === "queued" || c.state === "running") { state = "running"; note = c ? feProgress(c) : null; }
@@ -143,7 +166,7 @@ export function readyToAnswer(views: StepView[], n: number): boolean {
  * a wing's check is the server's while it runs. A part's solve is reported as it starts, with its job, and as it ends. */
 export function kindReports(kind: PlannedKind, views: StepView[], reported: Record<number, StepState>): { n: number; state: StepState; note: string | null }[] {
   return views.filter((v) => REPORTED[kind].has(v.tool) && v.state !== "planned" && reported[v.n] !== v.state && !(v.tool === "check" && v.state === "running"))
-    .map((v) => ({ n: v.n, state: v.state, note: PART_RUNS.has(v.tool) && v.state === "running" ? null : v.note }));
+    .map((v) => ({ n: v.n, state: v.state, note: (PART_RUNS.has(v.tool) || REPAIR_PAGE_RUNS.has(v.tool)) && v.state === "running" ? null : v.note }));
 }
 
 
@@ -155,7 +178,7 @@ export function refusalLines(reason: string | null): string[] {
 }
 
 /** What the card says while the approval carries the runs: the runs it waits for, and about how long. A part's approval makes its
- * changes and checks the setup they leave; its solve, or its design, is started by the page after. */
+ * changes and checks the setup they leave; its solve, or its design, is started by the page after; so is a repair's plies' run. */
 export function waitingWords(plan: Plan): string {
   if (plan.kind === "part") return "The changes and the setup's check run now: a moment. Stay on this page.";
   if (plan.kind === "joint") return "The joint is described and worked by hand now: a moment. Stay on this page.";
@@ -164,7 +187,8 @@ export function waitingWords(plan: Plan): string {
     tools.has("analyze") && "the hand calculation", tools.has("check") && "the start of the check"].filter((w): w is string => !!w);
   const listed = runs.length > 1 ? `${runs.slice(0, -1).join(", ")} and ${runs[runs.length - 1]}` : runs[0] ?? "the changes";
   const long = tools.has("solve") || tools.has("bond");
-  return `${capital(listed)} ${runs.length > 1 ? "run" : "runs"} now: ${long ? "a few seconds, up to about two minutes" : "a moment"}. Stay on this page.`;
+  const after = tools.has("plies") ? " The run until it cannot hold the load starts after, and takes minutes." : "";
+  return `${capital(listed)} ${runs.length > 1 ? "run" : "runs"} now: ${long ? "a few seconds, up to about two minutes" : "a moment"}. Stay on this page.${after}`;
 }
 
 const readOr = <T>(read: (payload: unknown) => T, payload: unknown): T | null => { try { return read(payload); } catch { return null; } };

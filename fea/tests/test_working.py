@@ -151,7 +151,9 @@ def test_a_result_with_no_criterion_has_no_working_and_the_explanation_still_rea
 
 
 def test_a_bending_coupon_is_worked_on_the_face_that_fails_first():
-    """A shell state has two faces per ply (ADR-0053): the working is the governing face's, on the whole model."""
+    """A shell state has two faces per ply (ADR-0053): the working is the governing face's, on the whole model. The first ply to fail is
+    read on the loading nose's line, where the moment peaks (ADR-0085 amendment 4): its stress is past the centroid's beside the line,
+    and the strain step says where it was carried."""
     deck = read_deck(paths.deck_path(paths.spec_path("three-point-im7-8552"), "abaqus"), UNITS)
     data = field_data(deck, solve_deck(deck), UNITS)
     working = data["summary"]["working"]
@@ -161,7 +163,9 @@ def test_a_bending_coupon_is_worked_on_the_face_that_fails_first():
         assert chain["face"] == entry["face"] in ("bottom", "top") and chain["where"].endswith(f"{entry['face']} face")
         face = ("bottom", "top").index(entry["face"])
         stress = data["element"]["ply"]["stress_12"][entry["element"]][entry["ply"] - 1][face]
-        assert results(step(chain, "stress"))[r"\sigma_1"] == printed(stress[0])
+        assert entry["edge_point"] is not None and entry["xy"][1] == pytest.approx(30.0), "on the nose's line, at mid-length"
+        assert abs(float(results(step(chain, "stress"))[r"\sigma_1"])) > abs(stress[0]), "the line reads past the centroid beside it"
+        assert "loading nose's line" in step(chain, "strain")["text"]
         assert results(step(chain, "criterion"))["R"] == printed(entry["factor"])
 
 

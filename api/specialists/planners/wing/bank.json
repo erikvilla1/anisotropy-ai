@@ -1,0 +1,11 @@
+{
+ "agent": "wing",
+ "about": "Questions the wing planner answers: every question of the banks sent to the wing's plans (route wing-plan).",
+ "questions": {
+  "route": "wing-plan"
+ },
+ "banks": [
+  "wing.json"
+ ],
+ "count": 5
+}

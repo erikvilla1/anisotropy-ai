@@ -21,11 +21,12 @@ VALUES = {"filled_by": "A. Engineer", "date": "2026-11-17", "test": "unnotched t
 FIELDS = fixture("fields.json")
 EXPLANATION = fixture("explanation.json")
 # the part agent's tools, registered from the shared list first (ADR-0177, `tests/test_part_tools.py`), then the server's own
-PART_TOOLS = ["read_part", "check_part_setup", "solve_part", "design_part_layup", "repair_part_wall", "part_job", "search_part_references"]
+PART_TOOLS = ["read_part", "check_part_setup", "read_part_model", "solve_part", "study_part_mesh", "design_part_layup", "repair_part_wall", "part_job", "search_part_references"]
 TOOLS = [*PART_TOOLS, "list_materials", "material_values", "describe_coupon_form", "check_setup", "read_plate", "preview_plate_change", "read_shape", "preview_shape_change",
          "solve_coupon", "result_values", "result_extreme", "explain_result",
          "read_wing", "wing_results", "wing_rules", "wing_strengths", "search_wing_references", "preview_wing_change",
-         "read_repair", "repair_results", "preview_repair_change", "sweep_repair", "search_repair_references", "show_working",
+         "read_repair", "repair_results", "preview_repair_change", "sweep_repair", "follow_repair_bond", "carry_repair_plies",
+         "repair_plies_job", "search_repair_references", "show_working",
          "read_wing_shape", "preview_wing_shape_change", "read_repair_shape", "preview_repair_shape_change",
          "suggest_change"]
 EXAMPLE_WING = (Path(__file__).resolve().parents[2] / "engine" / "examples" / "example-wing.toml").read_text(encoding="utf-8")
@@ -412,6 +413,29 @@ def test_a_sweep_gives_its_answer_its_check_and_its_cautions_and_never_a_strengt
     assert not re.search(r"calculix|ccx|abaqus", text, re.I)
     refused = call(("sweep_repair", {"repair": "example", "quantity": "bondline"}))[0]
     assert isinstance(refused, Refused)  # what the API refuses is passed on in its words
+
+
+def test_the_bond_and_the_plies_are_run_past_the_elastic_limit_and_their_loads_are_never_a_strength(call, fake):
+    bond, started, done, odd = call(("follow_repair_bond", {"repair": "example"}), ("carry_repair_plies", {"repair": "example", "finer": 1}),
+                                    ("repair_plies_job", {"job_id": "00000000-0000-4000-8000-000000000007"}),
+                                    ("repair_plies_job", {"job_id": "../wings/analyze"}))
+    assert fake.calls[0][:3] == ("POST", "/v1/repairs/bond", {"toml": EXAMPLE_REPAIR}), "the repair goes as its file, as every repair tool sends it"
+    assert bond["headline"].startswith("The bond first softens at 182.8 N/mm") and bond["let_go"]["load"] == 1330
+    assert bond["applied"] is False and bond["not_a_strength"].startswith("The load at which the bond lets go is what the slice carries in this model")
+    assert fake.calls[1][:3] == ("POST", "/v1/repairs/plies", {"toml": EXAMPLE_REPAIR, "finer": 1})
+    assert started["state"] == "queued" and started["job_id"] == "00000000-0000-4000-8000-000000000007" and "report" not in started
+    assert started["follow"].startswith("Call repair_plies_job again")
+    assert fake.calls[2][:2] == ("GET", "/v1/repairs/plies/00000000-0000-4000-8000-000000000007")
+    assert done["state"] == "done" and done["headline"].startswith("The slice carries 1188 N/mm in this model and not 1194")
+    assert done["load"]["held"] == 1188 and done["load"]["not_held"] == 1194 and done["failed"] and "follow" not in done
+    assert done["load"]["apart"] == "0.44 % of the load held" and "spread" not in done["load"], "the bracket in words a reader reads, not a bare fraction"
+    assert done["basis"].startswith("Our own solver of the slice through the repair's middle, on one mesh of")
+    assert bond["basis"].startswith("Our own solver of the slice through the repair's middle:") and "the plies elastic" in bond["basis"]
+    assert done["not_a_strength"].startswith("The largest load held is what the slice carries in this model, not the repair's strength")
+    assert isinstance(odd, Refused) and len(fake.calls) == 3, "a job_id that is not one the API gives is refused before the API is asked"
+    text = json.dumps([bond, done])
+    assert not re.search(r"calculix|ccx|abaqus|\bstrength is\b|\bfails at\b|\bsafe\b", text, re.I)
+    assert "follow_repair_bond" in INSTRUCTIONS and "repair_plies_job until it is done, refused or stopped" in INSTRUCTIONS
 
 
 def test_a_question_finds_the_repairs_reference_sections_and_never_a_value_from_them(call, fake):
