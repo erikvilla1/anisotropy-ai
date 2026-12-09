@@ -540,7 +540,8 @@ def test_a_number_not_in_the_sentence_is_tried_again_then_refused(planning, monk
     model = scripted(monkeypatch, bad, bad)
     body = a_plan(planning.client, project(planning.client)).json()
     assert body["state"] == "refused" and body["steps"] == [] and body["withheld"] is True and body["model"] is None
-    assert body["reason"] == "step 2: 2000 is not a number the sentence writes; a value is copied as written and the tools convert it"
+    # the page never shows the plan's steps, so a refused step is named by its quote (ADR-0144 amendment 12)
+    assert body["reason"] == "“pull the top edge with 2 kN”: 2000 is not a number the sentence writes; a value is copied as written and the tools convert it"
     assert body["requests_left"] == 29  # a model was asked: it counts
     assert len(model.asked) == 2 and "refused" in json.loads(model.asked[1]["messages"][0]["content"])
     assert [c.feature for c in calls(planning.engine)] == ["plan_steps", "plan_steps"]
