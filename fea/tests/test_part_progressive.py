@@ -1,0 +1,112 @@
+"""A part's plies followed to failure as its loads rise (F7a, ADR-0205): the setup's `"analysis": "progressive"`.
+
+A strip pulled or pressed and free to narrow is in one state everywhere, so in the part flow too its plies fail as laminate theory's
+ply discount says (`test_facet_damage.ply_discount`): the same factors, the same plies counted from side A, the same modes. A plate
+with a hole fails first at the hole's edge and carries more than its first failure. The check takes the setup and names what it
+cannot."""
+
+from __future__ import annotations
+
+import copy
+import json
+import math
+from pathlib import Path
+
+import pytest
+from test_facet_damage import ply_discount
+from test_part_probes import CROSS_PLY, MATERIAL, PLY_MM, WIDTH
+from test_part_wall_stresses import PULL, free_to_narrow, strip  # noqa: F401 (the strip fixture)
+
+from anisotropy_engine.library import library_material
+from anisotropy_fea import part_solve
+from anisotropy_fea.part_setup import check_part_setup
+from anisotropy_fea.part_standing import standing_of
+
+PAGE = Path(__file__).resolve().parents[2] / "tests/fixtures/part-page/skin-panel-surface.json"
+
+
+@pytest.mark.parametrize(("sign", "size"), [(1.0, 5.0), (-1.0, 5.0), (1.0, 2.5), (1.0, 10.0)])
+def test_a_strip_free_to_narrow_fails_ply_by_ply_as_laminate_theory_says_on_any_mesh(strip, sign, size):  # noqa: F811
+    path, mapped = strip
+    made = free_to_narrow(mapped, analysis="progressive")
+    made["loads"][0]["force_N"] = [sign * PULL, 0.0, 0.0]
+    solved = part_solve.solve(path, mapped, made, element_size_mm=size)
+    found = solved.answer["progressive"]
+    lamina = library_material(MATERIAL).lamina
+    expected = ply_discount(list(reversed(CROSS_PLY)), sign * PULL / WIDTH * 1e3, lamina, PLY_MM * 1e-3)
+    factors = sorted({round(f, 6) for f, _, _ in expected})
+    assert found["first_failure_factor"] == pytest.approx(factors[0], rel=1e-5)
+    assert found["ultimate_factor"] == pytest.approx(factors[-1], rel=1e-5) and found["stopped"] == "collapse"
+    ours = sorted((e["factor"], e["ply"], e["mode"]) for e in found["events"])
+    theirs = sorted((f, len(CROSS_PLY) - k, mode) for f, k, mode in expected)  # bottom first counted from side A
+    assert [(ply, mode) for _, ply, mode in ours] == [(ply, mode) for _, ply, mode in theirs]
+    assert all(e["elements"] == solved.answer["mesh"]["elements"] for e in found["events"])
+    assert solved.answer["analysis"] == "progressive" and "The first ply fails at" in found["says"]
+    assert found["ultimate_settled"] is True and "does not depend on the mesh" in found["says"]  # every failure took the whole wall
+    ultimate = next(c for c in solved.answer["checks"] if c["name"] == "ultimate load")
+    assert ultimate["passed"] is (found["ultimate_factor"] > 1)
+
+
+def test_the_check_names_what_a_progressive_analysis_needs(strip):  # noqa: F811
+    _, mapped = strip
+    made = free_to_narrow(mapped, analysis="progressive")
+    assert not check_part_setup(mapped, made)["problems"]
+    no_load = copy.deepcopy(made) | {"loads": []}
+    says = {p["where"]: p["says"] for p in check_part_setup(mapped, no_load)["problems"]}
+    assert "raises the loads until the part fails" in says["loads"]
+    moved = copy.deepcopy(made)
+    moved["supports"][0]["moves_mm"] = [0.1, 0.0, 0.0]
+    says = {p["where"]: p["says"] for p in check_part_setup(mapped, moved)["problems"]}
+    assert "raises only the loads" in says["S1"]
+    with_modes = copy.deepcopy(made) | {"modes": 3}
+    with pytest.raises(part_solve.PartSolveRefused):
+        part_solve.read_setup(mapped, with_modes)
+
+
+def test_the_standing_reads_the_ultimate_load(strip):  # noqa: F811
+    path, mapped = strip
+    made = free_to_narrow(mapped, analysis="progressive")
+    solved = part_solve.solve(path, mapped, made, element_size_mm=5.0)
+    standing = standing_of(solved.answer, mapped, made)
+    names = {c["name"]: c["verdict"] for c in standing["checks"]}
+    assert names["ultimate load"] == "pass"
+    assert "ultimate load at" in standing["opening"]
+
+
+def test_a_panel_with_holes_fails_first_at_the_big_holes_edge_and_says_when_it_stops_short(tmp_path, monkeypatch):
+    from part_library import LIBRARY
+    from test_part_map import written
+    from test_plate_step import Drawn
+
+    from anisotropy_fea import facet_damage
+    from anisotropy_fea.mesher import gmsh_available
+
+    if gmsh_available() is None:
+        pytest.skip("Gmsh is needed")
+    monkeypatch.setattr(facet_damage, "MOST_SOLVES", 12)  # the whole path takes about 190 solves (ADR-0205's evidence)
+    page = json.loads(PAGE.read_text(encoding="utf-8"))
+    path = written(Drawn(tmp_path), next(p for p in LIBRARY if p.name == "skin-panel-surface"))
+    made = copy.deepcopy(page["setup"]) | {"analysis": "progressive"}
+    solved = part_solve.solve(path, page["read"]["map"], made, element_size_mm=8.0)
+    found = solved.answer["progressive"]
+    first = found["events"][0]
+    assert first["mode"] == "matrix tension" and first["angle_degrees"] == 90.0
+    assert math.hypot(first["at_mm"][0] - 150.0, first["at_mm"][1] - 40.0) < 8.0 + 3.0  # at the 16 mm hole's edge
+    ratio = solved.answer["walls"][0]["lowest_strength_ratio"]  # the static answer's first failure, by the setup's own criterion
+    assert 0.5 * ratio < found["first_failure_factor"] < 2.0 * ratio
+    factors = [point["factor"] for point in found["curve"]]
+    assert factors == sorted(factors) and found["solves"] == 12
+    assert found["stopped"] == "solves" and found["ultimate_factor"] is None and "at least" in found["says"]
+    check = next(c for c in solved.answer["checks"] if c["name"] == "ultimate load")
+    assert check["passed"] is False and "at least" in check["says"] and found["ultimate_settled"] is False
+
+
+def test_an_ultimate_load_that_gathered_into_some_elements_is_said_not_settled():
+    from anisotropy_fea.part_damage import progressive_words, ultimate_check
+
+    check = ultimate_check(2.5, "collapse", settled=False, first=1.2)
+    assert check["passed"] is True and check["settled"] is False and "not settled" in check["says"]
+    assert ultimate_check(2.5, "collapse", settled=True, first=1.2)["settled"] is True
+    events = [{"factor": 1.2, "walls": ["W1"], "ply": 2, "angle_degrees": 90.0, "mode": "matrix tension"}]
+    said = progressive_words(1.2, 2.5, "collapse", events, settled=False)
+    assert "not settled" in said and "The first ply failure, 1.2 times the loads, is the number to use." in said

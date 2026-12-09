@@ -8,7 +8,8 @@
   "check",
   "mesh",
   "solve",
-  "read"
+  "read",
+  "twin"
  ],
  "stages": [
   "check",
@@ -207,18 +208,27 @@
    },
    {
     "name": "twin",
-    "passed": false,
-    "run": false,
-    "why": "a part's natural frequencies have no second solver here yet",
-    "says": "a second solver could not check this answer: a part's natural frequencies have no second solver here yet"
+    "passed": true,
+    "run": true,
+    "difference": 0.00157892,
+    "compared": 6,
+    "theirs": [
+     49.7153,
+     108.194,
+     308.068,
+     413.293,
+     847.003,
+     968.912
+    ],
+    "says": "a second solver, on the same mesh, finds the natural frequencies 49.72, 108.2, 308.1, 413.3, 847, 968.9 Hz: mode 2 differs most, by 0.16 % (within 3 %)"
    }
   ],
   "solver": {
    "name": "our shell",
    "version": "0.1.0",
-   "seconds": 2.945
+   "seconds": 2.92
   },
-  "seconds": 3.23,
+  "seconds": 3.196,
   "standing": {
    "schema": "anisotropy.part-standing.v1",
    "trusted": true,
@@ -250,8 +260,8 @@
     },
     {
      "name": "second solver",
-     "verdict": "not run",
-     "says": "a part's natural frequencies have no second solver here yet",
+     "verdict": "pass",
+     "says": "a second solver, on the same mesh, finds the natural frequencies 49.72, 108.2, 308.1, 413.3, 847, 968.9 Hz: mode 2 differs most, by 0.16 % (within 3 %)",
      "walls": []
     },
     {
@@ -273,7 +283,7 @@
      "walls": []
     }
    ],
-   "opening": "Lowest natural frequency 49.7 Hz (mode 1; it moves most on W1, across the wall). The modes move the walls' whole mass; the supports hold the part against every rigid motion; the mesh is fine enough at its small features; its elements are well shaped; every wall is thin enough for a shell. Not checked: second solver, hand value and solver warnings.",
+   "opening": "Lowest natural frequency 49.7 Hz (mode 1; it moves most on W1, across the wall). The modes move the walls' whole mass; the supports hold the part against every rigid motion; the mesh is fine enough at its small features; its elements are well shaped; a second solver agrees; every wall is thin enough for a shell. Not checked: hand value and solver warnings.",
    "situations": [],
    "skills": []
   }
