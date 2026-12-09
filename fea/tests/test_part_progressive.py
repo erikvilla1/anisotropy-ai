@@ -120,10 +120,10 @@ def test_a_crack_band_whose_matrix_cracks_gather_says_its_coarse_teeth_may_read_
 
     events = [{"factor": 1.2, "walls": ["W1"], "ply": 2, "angle_degrees": 90.0, "mode": "matrix tension"}]
     said = crack_band_words(1.1, 2.5, "gave way", events, True, None, coarse=True)
-    assert "may read the ultimate load high by about 3 %" in said and "not settled" in said
+    assert "may read the ultimate load high by a few per cent (3 % on the one panel measured)" in said and "not settled" in said
     assert "may read" not in crack_band_words(1.1, 2.5, "gave way", events, True, None)
     check = ultimate_check(2.5, "gave way", settled=False, first=1.1, law="crack band", high_percent=3)
-    assert "not settled" in check["says"] and "may read it high by about 3 %" in check["says"] and "elements of at most" not in check["says"]
+    assert "not settled" in check["says"] and "may read it high by a few per cent" in check["says"] and "not a limit" in check["says"] and "elements of at most" not in check["says"]
 
 
 @pytest.mark.parametrize("size", [5.0, 2.5])

@@ -27,7 +27,8 @@ from .part_solve import MM, PartModel, PartSolveRefused, Setup, Solved, _mm_poin
 MOST_EVENTS = 60  # failures the answer lists, the first ones; the rest are counted
 # The matrix modes soften in coarse teeth (TOOTH, TOGETHER in facet_softening); on a notched panel (ADR-0205 amendment 1) finer
 # matrix teeth moved its ultimate load -3 % to +1.2 % (not one way), the finest measured read 3 % lowest, so the answer says the
-# ultimate load may read high by about this much wherever a matrix crack gathers into part of a wall section
+# ultimate load may read high by a few per cent, this much on the one case measured, wherever a matrix crack gathers into part of a
+# wall section: a measurement, never a bound or a margin
 MATRIX_TEETH_HIGH = 0.03
 STOPPED_WORDS = {
     "collapse": f"the work of the loads grew {COLLAPSE:g} times: a load path is broken and the part carries no more",
@@ -70,7 +71,7 @@ def solve_progressive(model: PartModel, stated: Setup, part_map: dict, stage: Ca
         said = answer["progressive"]
         answer["checks"].append(ultimate_check(found.ultimate_factor, found.stopped, said["ultimate_settled"], found.first_factor,
                                                said["element_needed_mm"], law="crack band",
-                                               high_percent=said["may_read_high_percent"]))
+                                               high_percent=said["may_read_high_measured_percent"]))
         answer["solver"]["seconds"] = round(answer["solver"]["seconds"] + time.perf_counter() - solving, 3)
         answer["seconds"] = round(time.perf_counter() - began, 3)
         return solved
@@ -158,7 +159,8 @@ def ultimate_check(ultimate: float | None, stopped: str, settled: bool = False, 
             why.append("some elements where the failure gathers are longer than their plies can soften in, so they failed at once; "
                        f"it needs elements of at most {needed_mm:.3g} mm there")
         if high_percent:
-            why.append(f"the matrix cracks soften in coarse steps, which may read it high by about {high_percent:g} % whatever the mesh")
+            why.append(f"the matrix cracks soften in coarse steps, which may read it high by a few per cent whatever the mesh ({high_percent:g} % "
+                       "measured on one panel, not a limit)")
         says += "; the ultimate load is not settled: " + "; and ".join(why or ["the failure gathers into some elements"])
     elif not settled:
         says += f"; {UNSETTLED_WORDS[0].lower()}{UNSETTLED_WORDS[1:-1]}"
@@ -236,7 +238,7 @@ def crack_band_answer(found: Softening, model: PartModel, stated: Setup, shell, 
         "ultimate_factor": None if ultimate is None else _round(ultimate),
         "ultimate_settled": settled,
         "mesh_settled": mesh_settled,
-        "may_read_high_percent": round(100 * MATRIX_TEETH_HIGH) if coarse else None,
+        "may_read_high_measured_percent": round(100 * MATRIX_TEETH_HIGH) if coarse else None,
         "stopped": found.stopped,
         "events": events[:MOST_EVENTS],
         "events_not_listed": max(0, len(events) - MOST_EVENTS),
@@ -265,8 +267,8 @@ def crack_band_words(first: float | None, ultimate: float | None, stopped: str, 
         return said + STOPPED_WORDS.get(stopped, stopped) + "."
     said += (f"The plies soften by their fracture energies past it (a crack band), and the part carries at most {ultimate:.4g} times "
              f"the loads: {STOPPED_WORDS.get(stopped, stopped)}.")
-    teeth = (f" The matrix cracks there soften in coarse steps, which may read the ultimate load high by about "
-             f"{round(100 * MATRIX_TEETH_HIGH)} % whatever the mesh, so it is not settled." if coarse else "")
+    teeth = (f" The matrix cracks there soften in coarse steps, which may read the ultimate load high by a few per cent "
+             f"({round(100 * MATRIX_TEETH_HIGH)} % on the one panel measured) whatever the mesh, so it is not settled." if coarse else "")
     if settled:
         return said + (" Each crack takes its fracture energy whatever the element's size, so this ultimate load does not hang on the "
                        "mesh as a ply discount's does; a finer mesh still refines it.") + teeth
