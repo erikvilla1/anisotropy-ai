@@ -910,7 +910,11 @@ A wall where $`|\mathbf{z}_0 \cdot \mathbf{n}| > \cos 10^\circ`$ at any element 
 
 ### 15.4 Supports and loads
 
-A clamped edge holds its nodes' three translations and three rotations, a pinned edge the three translations. An edge force $`\mathbf{F}`$ is spread evenly over the listed edges' total length $`L`$: an element edge of length $`\ell`$ between its corner nodes $`a`$, $`b`$ and its middle node $`m`$ gets the consistent forces of a uniform line load,
+A clamped edge holds its nodes' three translations and three rotations, a pinned edge the three translations. A held edge holds only the freedoms it names, of $`u_x, u_y, u_z`$ and the rotations $`\theta_x, \theta_y, \theta_z`$ about the part's axes: a roller under a panel holds $`u_z`$ alone, and leaves the panel free to slide and turn in its plane. A symmetry plane whose normal is the axis $`i`$ holds the translation along $`i`$ and the rotations about the other two axes, $`u_i = \theta_j = \theta_k = 0`$, since a mirror image's mid-surface cannot cross the plane and its slope across the plane is zero there: a quarter of a plate, its two cut edges held so, deflects as the whole plate does (ADR-0193). Where two supports hold one node it is held in every freedom either names. Each node's hold is a set of the six freedoms, and the nodes held alike go to the solver as one set with the freedoms it holds. The holds are computed by `held_freedoms` and `held_sets`.
+
+<!-- code: held_freedoms, held_sets -->
+
+An edge force $`\mathbf{F}`$ is spread evenly over the listed edges' total length $`L`$: an element edge of length $`\ell`$ between its corner nodes $`a`$, $`b`$ and its middle node $`m`$ gets the consistent forces of a uniform line load,
 
 ```math
 \mathbf{f}_a = \mathbf{f}_b = \tfrac{1}{6}\,\frac{\ell}{L}\,\mathbf{F} , \qquad \mathbf{f}_m = \tfrac{4}{6}\,\frac{\ell}{L}\,\mathbf{F} .

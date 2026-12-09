@@ -33,7 +33,8 @@ export type Stage = {
 export type AgentRequest = {
   id: string;
   kind: string;
-  project: string;
+  /** the kept project it was asked on; null for a repair's, which is no kept project (ADR-0191 amendment 10) */
+  project: string | null;
   ask: string;
   state: RequestState;
   stages: Stage[];
@@ -65,7 +66,7 @@ function readStage(raw: unknown): Stage {
 }
 
 export function readAgentRequest(payload: unknown): AgentRequest {
-  if (!isObject(payload) || !isText(payload.id) || !isText(payload.project) || !isText(payload.ask) || !(REQUEST_STATES as readonly unknown[]).includes(payload.state)) throw unreadable();
+  if (!isObject(payload) || !isText(payload.id) || !(isText(payload.project) || payload.project === null) || !isText(payload.ask) || !(REQUEST_STATES as readonly unknown[]).includes(payload.state)) throw unreadable();
   const stages = (Array.isArray(payload.stages) ? payload.stages : []).map(readStage).sort((a, b) => a.n - b.n);
   return {
     id: payload.id, kind: isText(payload.kind) ? payload.kind : "", project: payload.project, ask: payload.ask, state: payload.state as RequestState, stages,
@@ -98,6 +99,29 @@ export async function advanceRequest(apiBase: string, project: string, request: 
 export async function changeStage(apiBase: string, project: string, request: string, n: number, change: string, signal?: AbortSignal): Promise<AgentRequest> {
   return readAgentRequest(await studioCall(`${requestsOf(apiBase, project)}/${encodeURIComponent(request)}/stages/${n}/change`,
     { method: "POST", body: JSON.stringify({ change }), signal }, "the change"));
+}
+
+/** A repair's requests (ADR-0191 amendment 10): a repair is no kept project, so the description the page holds goes with the sentence
+ * and with every later call, as it goes with a repair's plan (ADR-0144, step 5). The answers are a project's request's. */
+const REPAIR_REQUESTS = "/v1/workspace/repair-requests";
+const repairRequestOf = (apiBase: string, request: string) => apiPath(apiBase, `${REPAIR_REQUESTS}/${encodeURIComponent(request)}`);
+
+export async function askRepairRequest(apiBase: string, ask: string, repair: unknown, signal?: AbortSignal): Promise<AgentRequest> {
+  return readAgentRequest(await studioCall(apiPath(apiBase, REPAIR_REQUESTS), { method: "POST", body: JSON.stringify({ ask, repair }), signal }, "the stages"));
+}
+
+export async function readRepairRequest(apiBase: string, request: string, signal?: AbortSignal): Promise<AgentRequest> {
+  return readAgentRequest(await studioCall(repairRequestOf(apiBase, request), { method: "GET", signal }, "reading the stages"));
+}
+
+/** One step of a repair's request, on the repair as the page holds it now: the stage it stands at is planned on it, or closed. */
+export async function advanceRepairRequest(apiBase: string, request: string, repair: unknown, signal?: AbortSignal): Promise<AgentRequest> {
+  return readAgentRequest(await studioCall(`${repairRequestOf(apiBase, request)}/advance`, { method: "POST", body: JSON.stringify({ repair }), signal }, "the next stage"));
+}
+
+export async function changeRepairStage(apiBase: string, request: string, n: number, change: string, repair: unknown, signal?: AbortSignal): Promise<AgentRequest> {
+  return readAgentRequest(await studioCall(`${repairRequestOf(apiBase, request)}/stages/${n}/change`,
+    { method: "POST", body: JSON.stringify({ repair, change }), signal }, "the change"));
 }
 
 /** True when an answer means no request is worked as stages here: the page plans the sentence as before. */
@@ -146,10 +170,15 @@ const number = (v: unknown): number | null => (typeof v === "number" && Number.i
 const signed = (v: number): string => `${v < 0 ? "−" : "+"}${Math.abs(v).toFixed(3)}`;
 
 /** What a stage that only read found, in the engine's own words and numbers: the change it suggests, then why, the lowest margin before
- * and after and the mass it adds. Empty when it found nothing to show. */
+ * and after and the mass it adds; for the Report agent's stage (ADR-0192), that the report is written and the verdict it carries, as the
+ * analysis gives it. Empty when it found nothing to show. */
 export function factLines(stage: Stage): { found: string | null; more: string[] } {
   const facts = stage.facts;
   if (!facts) return { found: null, more: [] };
+  if (facts.tool === "write_report") {
+    const verdict = Array.isArray(facts.verdict) ? facts.verdict.filter(isText).map((line) => customerText(line)).filter(isText) : [];
+    return { found: "The report is written.", more: verdict.slice(0, 1) };
+  }
   const found = customerText(isText(facts.change) ? facts.change : isText(facts.reason) ? facts.reason : null);
   const more: string[] = [];
   const why = customerText(isText(facts.why) ? facts.why : null);
@@ -160,6 +189,12 @@ export function factLines(stage: Stage): { found: string | null; more: string[] 
   if (mass !== null) parts.push(`${signed(mass)} ${isText(facts.mass_unit) ? facts.mass_unit : "kg"}`);
   if (parts.length) more.push(`${parts.join(", for ")}.`);
   return { found, more };
+}
+
+/** The report a Report agent's stage wrote (ADR-0192), by its id, once the stage is done; null for any other stage. */
+export function reportOf(stage: Stage): string | null {
+  const facts = stage.facts;
+  return stage.state === "done" && facts?.tool === "write_report" && isText(facts.report) ? facts.report : null;
 }
 
 /** Why a request ended with nothing more to do, in words the page may show; null when it simply finished. */

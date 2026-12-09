@@ -8,9 +8,10 @@
   ]
  },
  "banks": [
+  "core-questions.json",
   "fea-exam.json",
   "part-agent.json",
   "part-tools.json"
  ],
- "count": 67
+ "count": 78
 }

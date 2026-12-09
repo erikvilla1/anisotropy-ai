@@ -1105,22 +1105,18 @@ class CouponJobs:
         return "writing"
 
     def _write_document(self, job: Job) -> None:
-        """The background half of `write_document`: typeset, file, and say how it ended. A failure is kept as "failed" for the page and
-        printed with its cause; the next ask tries again."""
+        """The background half of `write_document`: typeset, file, and say how it ended. A written report goes from `reports` as its
+        document is filed (`_file_document`); a failure is kept as "failed" for the page and printed with its cause; the next ask tries
+        again."""
         try:
             with self.typesetting:
                 started = time.monotonic()
                 self._file_document(job, self._typeset(job))
             print(f"coupon job {job.id}: its report was written on request in {time.monotonic() - started:.1f} s", flush=True)
-            ended = None
         except Exception as exc:  # the store, the disk, the zip or Tectonic: the page hears "failed", the log the cause
             print(f"coupon job {job.id}: its report was not written: {(str(exc).splitlines() or [type(exc).__name__])[0]}", flush=True)
-            ended = "failed"
-        with self.lock:
-            if ended is None:
-                self.reports.pop(job.id, None)
-            else:
-                self.reports[job.id] = ended
+            with self.lock:
+                self.reports[job.id] = "failed"
 
     def _typeset(self, job: Job) -> Path:
         """The job's report source unpacked into a folder of the job's own and typeset there; returns the PDF."""
@@ -1169,11 +1165,13 @@ class CouponJobs:
         outputs["document"] = where
         if self.table is not None:
             update_job(self.table, job.id, outputs=outputs, stored=stored)
-        with self.lock:
+        with self.lock:  # the document and the report's going under one lock: a read finds the report being written or written, never both
             live = self.jobs.get(job.id)
             for one in {id(j): j for j in (job, live) if j is not None}.values():
                 one.outcome = {**(one.outcome or {}), "outputs": outputs}
                 one.stored = stored
+                one.report = None
+            self.reports.pop(job.id, None)
 
     # --- the solver (the job queue, ADR-0056 amendment 3) ------------------------------------------------------------------
 
