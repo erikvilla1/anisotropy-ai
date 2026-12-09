@@ -17,8 +17,9 @@ from anisotropy_engine.lamina import Lamina
 from anisotropy_engine.laminate import Ply, abd_matrices
 from anisotropy_engine.repair import (
     Adhesive, Delamination, PocketResin, Repair, RepairError, RepairMaterial, Step, areas, bond_lengths, check_regions, lap_steps, region_at, regions, repair_from_dict,
-    interfaces, repair_lap, repair_report, resin_stiffness, shared_stiffnesses, step_lap, stretching_matrix, volumes,
+    interfaces, repair_lap, repair_report, resin_stiffness, shared_stiffnesses, step_lap, stretching_matrix, unrepaired_regions, volumes,
 )
+from anisotropy_engine.repair.description import DELAMINATION_PENALTY
 from anisotropy_engine.units import UNIT_SYSTEMS
 
 ENGINE = Path(__file__).parents[1]
@@ -1035,6 +1036,34 @@ def test_a_file_states_where_the_plies_may_part_and_the_law_between_them_in_its_
         repair_from_dict({**case, "delamination": {key: value for key, value in table.items() if key != "shear_energy"}})
 
 
+@pytest.mark.parametrize("between", ["plies", "groups"])
+def test_left_out_the_stiffness_between_the_plies_is_set_from_the_plies_beside_the_line(between):
+    """ADR-0200 amendment 1: with both stiffnesses left out, the repair sets them as Turon et al. set a cohesive line's
+    stiffness, 50 E3 / t in peel and 50 G13 / t in shear, E3 and G13 of the patch's and cover plies' material and t the
+    thinnest of what lies beside a line: a ply, or a group (a step's plies, the cover plies). The report says it set them."""
+    case = load(EXAMPLE)
+    table = {"between": between, "peel_strength": 60.0, "shear_strength": 90.0, "peel_energy": 0.3, "shear_energy": 1.0}
+    made, load_ = repair_from_dict({**case, "delamination": table})
+    through = made.patch_material.through
+    t = made.patch_material.ply_thickness_m if between == "plies" else min(made.group_thickness_m, made.cover_thickness_m)
+    assert made.delamination.stated_stiffness is False
+    assert made.delamination_stiffness() == (pytest.approx(DELAMINATION_PENALTY * through.E3 / t), pytest.approx(DELAMINATION_PENALTY * through.G13 / t))
+    report = repair_report(made, "mm-MPa", load_)["delamination"]
+    assert report["stiffness_set"] is True and report["peel_stiffness"] == pytest.approx(DELAMINATION_PENALTY * through.E3 / t / 1e9)
+    with pytest.raises(RepairError, match=r"give both peel_stiffness and shear_stiffness, or leave both out"):
+        repair_from_dict({**case, "delamination": {**table, "peel_stiffness": 1e6}})
+    assert repair_report(repair_from_dict({**case, "delamination": {**table, "peel_stiffness": 1e6, "shear_stiffness": 5e5}})[0], "mm-MPa")["delamination"]["stiffness_set"] is False
+
+
+def test_the_stiffness_between_the_plies_cannot_be_set_from_plies_with_no_constants_through_their_thickness():
+    made = repair(steps=2, plies_per_step=2, cover_angles=(45,), cover_overlap_m=10e-3)
+    assert made.patch_material.through is None
+    with pytest.raises(RepairError, match=r"needs its constants through the thickness \(E3 and G13\); or state peel_stiffness and shear_stiffness"):
+        dataclasses.replace(made, delamination=Delamination("plies", None, None, 60e6, 90e6, 300.0, 1000.0))
+    with pytest.raises(RepairError, match=r"in peel and in shear, or leave both out"):
+        Delamination("plies", 1e15, None, 60e6, 90e6, 300.0, 1000.0)
+
+
 # How a ply's shear yields and softens (ADR-0203), round numbers in the example's units.
 SHEARS = {"shear_yield": 40.0, "shear_hardening": 1000.0, "shear_hardening_power": 0.5, "shear_damage_onset": 30.0, "shear_damage_rate": 0.3,
           "shear_damage_most": 0.6}
@@ -1078,3 +1107,15 @@ def test_a_ply_may_state_only_how_its_shear_yields_or_only_how_it_softens(group)
     law = repair_from_dict({**data, "parent": {**data["parent"], **{key: SHEARS[key] for key in group}}})[0].parent_material.shear
     assert law.yields == ("shear_yield" in group) and law.softens == ("shear_damage_onset" in group)
     assert (law.yield_pa is None) == (law.power is None) and (law.onset_pa is None) == (law.most is None)
+
+
+@pytest.mark.parametrize("path", [EXAMPLE, ENGINE / "examples" / "example-external-patch-repair.toml"], ids=["flush", "external"])
+def test_the_panel_without_its_repair_is_the_laminates_plies_whole_from_the_middle_to_the_panels_end(path):
+    """ADR-0141 amendment 3: one rectangle a laminate ply, none cut, nothing bonded on, the plies one on the other through the
+    laminate's thickness and as the repair's own laminate plies are named and angled."""
+    repair, _ = repair_from_dict(tomllib.loads(path.read_text(encoding="utf-8")))
+    whole, cut = unrepaired_regions(repair), [part for part in regions(repair) if part.kind == "parent"]
+    assert [(part.kind, part.name, part.angle_deg, part.ply, part.z0, part.z1) for part in whole] == [
+        (part.kind, part.name, part.angle_deg, part.ply, part.z0, part.z1) for part in cut]
+    assert all(part.r0 == 0.0 and part.r1 == repair.panel_length_m / 2 and not part.round for part in whole)
+    assert whole[-1].z1 == pytest.approx(repair.thickness_m) and any(part.r0 > 0 for part in cut)
