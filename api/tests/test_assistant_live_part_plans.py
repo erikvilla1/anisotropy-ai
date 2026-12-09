@@ -14,7 +14,6 @@ from pathlib import Path
 import pytest
 
 from anisotropy_api import part_planner as pp
-from anisotropy_api.assistant import PART_PLAN_SYSTEM
 from anisotropy_api.main import app
 
 from part_check import empty, page_setup, part_map
@@ -85,6 +84,6 @@ def test_a_dry_run_counts_a_part_plans_request_and_sends_nothing(tmp_path):
     readings, still = live.ask_readers([question], live.Store(tmp_path), live.Spend(1.0), None, batch=True, dry=True)
     assert readings == {"part-agent#1": []}
     [request] = still.values()
-    assert request["system"] == PART_PLAN_SYSTEM
+    assert request["system"] == pp.SPECIALIST.instructions
     assert json.loads(request["messages"][0]["content"])["sentence"] == WING_ASK
     assert "anisotropy_fea" not in sys.modules, "the setup's check runs from its file, with no fea package"

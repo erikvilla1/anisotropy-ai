@@ -59,6 +59,7 @@ export function ResultsTab({ apiBaseUrl }: { apiBaseUrl: string }) {
       </dl>
       {stat?.notKnown ? <p className="studio-hint studio-alert" role="status" data-testid="tree-results-not-known">{stat.notKnown}</p> : null}
       {stat?.hole ? <p className="studio-hint" data-testid="tree-results-hole">{stat.hole}</p> : null}
+      {stat?.bend ? <p className="studio-hint" data-testid="tree-results-bend">{stat.bend}</p> : null}
       {live ? <p className="studio-hint">From the quick solve. Run analysis checks it with a second solver and writes the report.</p> : null}
       <p className="ws-tree-caption">Show on the model</p>
       {groups.map((g) => (

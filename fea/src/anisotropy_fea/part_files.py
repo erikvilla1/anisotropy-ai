@@ -8,7 +8,7 @@ beside CalculiX's answer (ADR-0180).
 the element size. The first form solves it as the job does and writes `part-abaqus.inp` and `part-ansys.cdb`, the files the job writes
 beside its part-result; the second solves it again and prints what Abaqus and Ansys printed for those files beside CalculiX's answer
 on the model they state. Both forms mesh the part as the job does, a flat sheet's holes' rings refined until its answer settles, then
-a part our shell answers refined whole until its displacement settles, the finest mesh answering (`part_mesh_study.settle`, ADR-0182
+a part our shell answers refined whole until its displacement settles, the finest mesh answering (`part_settle.settle`, ADR-0182
 amendment 10), and the second has CalculiX solve that mesh as the files' composite shells, whichever model answered the part
 (ADR-0180 amendment 1). With `--files`, the files in that folder (the ones downloaded) must be the ones this solve writes,
 character for character, so the numbers read back are of the mesh solved here: a flat sheet's ring round a hole, laid in layers, can
@@ -398,7 +398,7 @@ def write_files(solved: Solved, folder: Path, title: str = "A part's surfaces") 
 
 def main(argv: list[str] | None = None) -> int:
     from .part_job import MOST_ELEMENTS, read_request
-    from .part_mesh_study import settle
+    from .part_settle import settle
     from .part_solve import solve
 
     parser = argparse.ArgumentParser(prog="python -m anisotropy_fea.part_files",

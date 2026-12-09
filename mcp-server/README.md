@@ -85,6 +85,7 @@ The part agent's tools are not written here: the server registers one tool per e
 | --- | --- | --- |
 | `read_part` | Reads a STEP file (`.step` or `.stp`, at most 5 MB) by its full path on this machine into a part map, and holds the file and the map under a `part_id` (`p1`, `p2`, ...). The path and the file are never said back | `POST /v1/part-maps` |
 | `check_part_setup` | Checks a setup stated on the part's map: ready, or each problem where it is, with each region's thickness, stiffness and mass | `POST /v1/part-setups` |
+| `read_part_model` | Reads the part's whole model before acting: shape, layups, supports and loads with their sums and a rigid body check, the mesh a solve will make and where it is too coarse, what is missing | `POST /v1/part-readings` |
 | `solve_part` | Starts the part's static check as a job (not read-only); a setup that is not ready starts nothing and says its problems | `POST /v1/part-solves` |
 | `design_part_layup` | Starts a layup design for a strength ratio and a ply limit as a job (not read-only) | `POST /v1/part-designs` |
 | `repair_part_wall` | Starts a repair on one wall as a job (not read-only) | `POST /v1/part-repairs` |

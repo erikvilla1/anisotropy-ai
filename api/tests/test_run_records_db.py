@@ -36,9 +36,10 @@ def test_migration_creates_the_table_with_every_column(engine):
     assert columns == {
         "id", "created_at", "actor", "endpoint", "status", "inputs", "inputs_sha256", "engine_version", "api_version",
         "git_commit", "response", "error", "supersedes_run_id", "llm_provider", "llm_model_version", "user_email",
+        "trace_id", "parent_id",  # the request worked as stages a run is part of (migration 0024, ADR-0191)
     }
     assert {index["name"] for index in inspect(engine).get_indexes("runs")} == {
-        "runs_created_at_idx", "runs_actor_idx", "runs_endpoint_idx",
+        "runs_created_at_idx", "runs_actor_idx", "runs_endpoint_idx", "runs_trace_idx",
     }
 
 

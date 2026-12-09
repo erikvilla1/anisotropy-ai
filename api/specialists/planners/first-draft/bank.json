@@ -1,0 +1,11 @@
+{
+ "agent": "first-draft",
+ "about": "Questions the first draft answers: every question of the banks sent to the workspace's start box (route draft).",
+ "questions": {
+  "route": "draft"
+ },
+ "banks": [
+  "draft.json"
+ ],
+ "count": 9
+}

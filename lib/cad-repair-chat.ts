@@ -48,7 +48,7 @@ const COUNT = String.raw`(\d+|a|an|one|another|single|two|three|four|five|six|se
 const NOT_IN_TEMPLATE: [RegExp, string][] = [
   [/\bscarf(?:ed)?\b|\btaper(?:ed)?\b|\bsmooth(?:ly)? (?:slope|ramp)\b/, "A scarf isn't in the repair template yet. Every repair here is stepped: a taper with no ledges can't be drawn."],
   [/\bdifferent (?:step )?lengths?\b|\b(?:one|each) step (?:longer|shorter) than\b|\bstep \d+ (?:longer|shorter)\b|\bvary(?:ing)? (?:the )?steps?\b/, "Here every step takes the one length. A drag or a typed size sets them all. Steps of different lengths are stated in the repair file, as a list of step lengths, one for each ledge from the widest step inward."],
-  [/\b(?:oval|elliptic(?:al)?|square|rectangular|not round)\b/, "Only round outlines, or a strip on top, for now. A flush repair is round; a patch on top is round or a strip across the panel."],
+  [/\b(?:oval|elliptic(?:al)?|square|rectangular|not round)\b/, "Only round outlines, or a strip across the panel, for now. A flush repair is round or a strip cut straight across the panel; a patch on top is round or a strip across the panel."],
   [/\bcurved?\b|\bcurvature\b|\bcylinder\b/, "A curved laminate isn't in the template yet. The laminate is flat here."],
   [/\bbacking\b|\bdoubler\b|\bboth (?:faces|sides)\b|\bunderneath\b/, "A backing isn't in the template yet. The repair is made from the top face, with no backing or second patch."],
   [/\boff[- ]?cent(?:re|er)\b|\bmove the (?:repair|patch|hole|damage)\b|\bnear the edge\b|\bat the edge\b/, "The repair stays at the panel's middle for now. Moving it isn't in the template yet."],
@@ -162,15 +162,16 @@ function readCover(clause: string, shape: RepairShapeMap): Read {
   return { changes: [{ action: "feature", feature: "cover", on: true, angles: found, sizes: { cover_overlap: Number(past[1]) }, ...unitPart(past[2]) }] };
 }
 
-/** The outline of a patch bonded on top: round, or a strip across the panel's width. */
+/** The outline of a repair: round, or a strip across the panel's width (a flush strip is cut straight across it, ADR-0131 amendment 4). */
 function readOutline(clause: string, shape: RepairShapeMap): Read {
   const strip = /\bstrip\b|\bband\b|\bacross the (?:whole )?(?:panel|width)\b/.test(clause);
   const round = /\bround\b|\bcircular\b|\bdisc\b/.test(clause);
   if (!strip && !round) return null;
   const feature = featureOf(shape, "strip");
-  if (!feature) return { refused: "A flush repair is round: only a patch bonded on top can be a strip across the panel." };
-  if (strip && !round) return feature.on ? { refused: "The patch is a strip across the panel already." } : { changes: [{ action: "feature", feature: "strip", on: true }] };
-  if (round && !strip) return feature.on ? { changes: [{ action: "feature", feature: "strip", on: false }] } : { refused: "The patch is round already." };
+  if (!feature) return { refused: "This repair's outline can't be changed here." };
+  const what = shape.kind === "external" ? "The patch" : "The repair";
+  if (strip && !round) return feature.on ? { refused: `${what} is a strip across the panel already.` } : { changes: [{ action: "feature", feature: "strip", on: true }] };
+  if (round && !strip) return feature.on ? { changes: [{ action: "feature", feature: "strip", on: false }] } : { refused: `${what} is round already.` };
   return null;
 }
 

@@ -62,7 +62,7 @@ from anisotropy_fea.mesher import gmsh_available
 from anisotropy_fea.part_design import resultants
 from anisotropy_fea.part_map import read_part_map
 from anisotropy_fea.facet_shell import DOFS, FacetShell, facet_ply_faces, facet_strength_ratios, solve_facet
-from anisotropy_fea import part_hole_study, part_mesh_study, part_shell, part_solve
+from anisotropy_fea import part_hole_study, part_settle, part_shell, part_solve
 from anisotropy_fea.part_shell import (
     CURVED_CHECK,
     ELEMENT,
@@ -152,7 +152,8 @@ def test_a_strip_clamped_and_bent_by_a_force_at_its_end_deflects_as_the_engines_
     assert support["moment_N_mm"] == pytest.approx([0.0, force * LENGTH, 0.0], abs=1e-8)  # from the solve's own moments: no roundoff
     # 20 mm wide, the strip is 4 elements of 5 mm across, narrower than 21: laid in 22 rows, 40 along (Section 20.10)
     assert answer["mesh"] == {"elements": 880, "nodes": 943, "element_size_mm": 5.0, "element": ELEMENT, "element_size_from": "the request",
-                              "rows_across": {"W1": 22}}
+                              "rows_across": {"W1": 22}, "quality": answer["mesh"]["quality"]}
+    assert answer["mesh"]["quality"]["elements"] == 880  # the elements' shapes (ADR-0190)
 
 
 
@@ -600,8 +601,8 @@ def test_the_box_s_displacement_settles_with_its_folds_held_and_a_plates_too(tmp
     moving it by nothing."""
     drawn = Drawn(tmp_path).write(open_box, "box.step")
     mapped = read_part_map(drawn)
-    solved = part_mesh_study.settle(drawn, mapped, box_setup(mapped), most_elements=30_000)
-    (check,) = [c for c in solved.answer["checks"] if c["name"] == part_mesh_study.DISPLACEMENT_CHECK]
+    solved = part_settle.settle(drawn, mapped, box_setup(mapped), most_elements=30_000)
+    (check,) = [c for c in solved.answer["checks"] if c["name"] == part_settle.DISPLACEMENT_CHECK]
     assert [(m["size_mm"], m["rows"]) for m in check["meshes"]] == [(7.5, 22), (5.0, 32), (3.33333, 48)]
     largest = [m["largest_mm"] for m in check["meshes"]]
     assert [round(100 * (b / a - 1), 2) for a, b in zip(largest, largest[1:])] == [0.24, 0.12]
@@ -613,8 +614,8 @@ def test_the_box_s_displacement_settles_with_its_folds_held_and_a_plates_too(tmp
     edges = [{"wall": "W1", "edge": edge["id"]} for edge in pinned["walls"][0]["edges"]]
     stated = setup(["W1"], CROSS_PLY, [{"id": "S1", "on": edges, "holds": "pinned"}],
                    [{"id": "L1", "is": "pressure", "on": ["W1"], "pressure_kPa": 10.0, "pushes_on": "side_a"}])
-    (check,) = [c for c in part_mesh_study.settle(plate, pinned, stated, most_elements=30_000).answer["checks"]
-                if c["name"] == part_mesh_study.DISPLACEMENT_CHECK]
+    (check,) = [c for c in part_settle.settle(plate, pinned, stated, most_elements=30_000).answer["checks"]
+                if c["name"] == part_settle.DISPLACEMENT_CHECK]
     assert check["passed"] and len(check["meshes"]) == 3, check["says"]
     assert check["corners"]["passed"] and check["corners"]["moved"] < 1e-9
 

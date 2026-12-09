@@ -1,0 +1,26 @@
+{
+ "job_id": "5d1f2c3a-7777-4888-9999-000000000001",
+ "state": "running",
+ "started_at": "2026-11-26T09:00:00+00:00",
+ "finished_at": null,
+ "stage": "study",
+ "stages_done": [
+  "check",
+  "mesh",
+  "solve",
+  "read"
+ ],
+ "stages": [
+  "check",
+  "mesh",
+  "solve",
+  "read",
+  "settle",
+  "study",
+  "twin"
+ ],
+ "message": null,
+ "run_id": null,
+ "result": null,
+ "problem": null
+}

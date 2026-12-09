@@ -83,6 +83,8 @@ answer = {"schema": "anisotropy.part-result.v1", "state": "solved",
           "displacement": {"largest_mm": 4.552, "at_mm": [200.0, 10.0, 0.0], "wall": "W1", "vector_mm": [0.0, 0.0, 4.552]},
           "walls": [{"id": "W1", "lowest_strength_ratio": 37.62, "ply": 1, "criterion": "max_stress"}], "supports": [], "loads": [],
           "checks": [{"name": "equilibrium", "passed": True, "says": "balanced"}], "seconds": 0.9, "seen": seen}
+if then == "STANDING":  # the answer's own checks read into one standing, as the real job adds it (ADR-0186 amendment 1)
+    answer["standing"] = {"schema": "anisotropy.part-standing.v1", "trusted": False, "situations": ["peak-at-singular-point", "unsettled"]}
 (out / "part-result.json").write_text(json.dumps(answer))
 outputs = {"part_result": str((out / "part-result.json").resolve())}
 if then == "FILES":  # the model as the two files the real tool writes beside its part-result (ADR-0180)
@@ -157,7 +159,8 @@ def test_a_solve_runs_in_the_background_and_its_part_result_comes_back_with_its_
                               "element_size_mm": 10, "map": "anisotropy.part-map.v1"}
     job = jobs.get(uuid.UUID(body["job_id"]))
     assert job.inputs == {"kind": "part_solve", "bytes": len(STEP), "sha256": hashlib.sha256(STEP).hexdigest(),
-                          "setup_sha256": job.inputs["setup_sha256"], "element_size_mm": 10.0, "walls": 2, "regions": 1}
+                          "setup_sha256": job.inputs["setup_sha256"], "element_size_mm": 10.0, "mesh_study": False, "walls": 2,
+                          "regions": 1}
 
 
 def test_the_solve_opens_the_file_with_none_of_the_services_keys(here, monkeypatch):
@@ -347,7 +350,8 @@ def test_through_the_queue_the_file_waits_in_the_store_never_the_row_and_is_gone
     row = fetch_job(table, job_id)
     assert row.state == "queued" and front.jobs == {} and row.source == input_key(str(job_id), "request.json")
     assert row.inputs == {"kind": "part_solve", "bytes": len(STEP), "sha256": hashlib.sha256(STEP).hexdigest(),
-                          "setup_sha256": row.inputs["setup_sha256"], "element_size_mm": 10.0, "walls": 2, "regions": 1}
+                          "setup_sha256": row.inputs["setup_sha256"], "element_size_mm": 10.0, "mesh_study": False, "walls": 2,
+                          "regions": 1}
     written = json.dumps([row.inputs, row.options, row.source, row.message])
     assert "ISO-10303" not in written and base64.b64encode(STEP).decode() not in written and "anisotropy.part-map.v1" not in written
     assert set(store.objects) == {input_key(str(job_id), "part.step"), input_key(str(job_id), "request.json")}
@@ -520,3 +524,15 @@ def test_a_surface_part_is_mapped_set_up_and_solved_as_a_job_by_the_real_tools(t
     assert abaqus.status_code == 200 and abaqus.text.startswith("*Heading") and abaqus.text.count("*Shell Section") == 1
     ansys = client.get(f"{SOLVES}/{status['job_id']}/model", params={"program": "ansys"})
     assert ansys.status_code == 200 and ansys.text.count("SECDATA,") == 4
+
+
+def test_a_done_solves_standing_carries_the_fea_agents_skills_for_the_situations_its_checks_found(here):
+    """ADR-0186 amendment 2: the API adds to a part-result's standing the FEA agent's skills that load on its situations, each as its file
+    says it; a result with no standing is answered as written."""
+    body = client.post(SOLVES, json=sent(then="STANDING")).json()
+    standing = ended(body["job_id"])["result"]["standing"]
+    assert standing["situations"] == ["peak-at-singular-point", "unsettled"]
+    assert [skill["name"] for skill in standing["skills"]] == ["settled", "singular-points"]  # in the order the agent's file lists them
+    assert all(set(skill) == {"name", "when", "says"} and "Say:" in skill["says"] for skill in standing["skills"])
+    plain = ended(client.post(SOLVES, json=sent()).json()["job_id"])["result"]
+    assert "standing" not in plain

@@ -51,7 +51,7 @@ def ansys_table(model, results) -> str:
     """What the Ansys file writes: the element's number, then the columns of ANSYS_COLUMNS, in mm, N and MPa. Mechanical APDL
     keeps an element table as 32-bit numbers and writes them out to fifteen figures ("0.375531406402588E+02"), so the stand-in rounds each value to a 32-bit number first."""
     stress, strain = results.stress / MPA, results.strain
-    width = np.full(len(stress), model.far.strain_width)
+    width = np.asarray(model.width, dtype=float)
     columns = [stress[:, 0], stress[:, 2], stress[:, 1], stress[:, 3], strain[:, 0], strain[:, 1], width, strain[:, 2]]
     columns = [column.astype(np.float32).astype(float) for column in columns]
     return "\n".join(f"{k + 1:9.0f}." + "".join(f"{column[k]:24.15E}" for column in columns) for k in range(len(stress))) + "\n"
@@ -163,7 +163,7 @@ def test_what_ansys_writes_is_read_back_as_the_same_answer(model, solved):
     stress[:, 0] *= 1.001  # stresses that are not this model's stiffness times the strains
     with pytest.raises(SliceModelError, match="Ansys's stresses are not the engine's stiffness"):
         read_ansys(model, ansys_table(model, type(results)(results.strain, stress, 0.0, None, None)))
-    off = type(model)(**{**model.__dict__, "far": type(model.far)(**{**model.far.__dict__, "strain_width": model.far.strain_width * 1.01})})
+    off = type(model)(**{**model.__dict__, "width": model.width * 1.01})
     with pytest.raises(SliceModelError, match="across the width"):
         read_ansys(off, ansys_table(model, results))
 
