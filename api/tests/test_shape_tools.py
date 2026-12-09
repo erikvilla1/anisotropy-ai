@@ -104,6 +104,17 @@ def test_every_test_offers_a_coupons_tabs_and_dog_bone_and_an_open_hole_coupon_k
     assert off.refused == [{"change": 1, "reason": "an open-hole tension coupon always has its hole: choose another test for a coupon without one"}]
 
 
+def test_a_bending_strip_is_said_to_rest_on_supports_not_to_be_gripped():
+    """A strip on two supports has no grips or tabs (ADR-0089 amendment 10): CAD's note says what holds it, and that the span is FEA's."""
+    gripped = "A grip holds one tab length at each end of the coupon; the gauge section is what is left between them."
+    for test, noses in (("three-point bending", "the loading nose pushes"), ("four-point bending", "two loading noses push")):
+        notes = tools.shape_map(with_form(COUPON, test=test, length="50", width="10"))["notes"]
+        assert gripped not in notes
+        assert f"The strip rests on two supports a span apart and {noses} it down between them; the span is set in FEA, under Boundary " \
+               "conditions." in notes
+    assert gripped in tools.shape_map(with_form(COUPON, test="unnotched tension"))["notes"]
+
+
 def test_a_customers_tension_coupon_becomes_the_open_hole_coupon_with_a_hole_and_the_tension_coupon_again_without_it():
     """Offered since ADR-0089 amendment 9: with the list closed, a centre hole added in CAD makes a tension coupon the open-hole coupon,
     under no standard, its size the one the standard chose written so the part keeps it; the open-hole coupon is read by the tension
@@ -153,11 +164,11 @@ def test_a_relative_change_of_a_blank_row_starts_from_the_size_the_package_chose
     assert blind.refused == [{"change": 1, "reason": "Length (mm) is not set yet: set it to a number first"}]
 
 
-def test_units_of_the_models_own_system_are_converted_and_another_systems_refused():
+def test_units_of_either_system_are_converted_and_a_size_from_the_other_says_what_was_given():
     metres = tools.change_shape(PLATE, [{"action": "add", "size": "length", "value": 0.02, "unit": "m"}])
     assert metres.ok and metres.content["form"]["length"] == "270"
-    inches = tools.change_shape(PLATE, [{"action": "set", "size": "width", "value": 1, "unit": "in"}])
-    assert not inches.ok and "give it in mm" in inches.refused[0]["reason"]
+    inches = tools.change_shape(PLATE, [{"action": "set", "size": "width", "value": 1, "unit": "in"}])  # ADR-0061 amendment 2
+    assert inches.ok and inches.content["form"]["width"] == "25.4" and inches.done == ["Width (mm): 25 → 25.4 (1 in as given)"]
     bevel = tools.change_shape(with_form(COUPON, test="unnotched tension"), [{"action": "feature", "feature": "tabs", "on": True,
                                                                               "sizes": {"tab_thickness": 1.5, "tab_bevel": 7}, "unit": "rad"}], every=True)
     assert not bevel.ok  # rad is no unit of a thickness in millimetres
@@ -303,6 +314,7 @@ def test_the_mcp_servers_stand_in_holds_the_apis_own_answers(checked):
     assert checked.post("/v1/workspace/shape", json={"content": held["setup"]}).json() == held["read"]
     for changes, answer in (("changes", "preview"), ("failing_changes", "failing"), ("refused_changes", "refused")):
         assert checked.post("/v1/workspace/shape-changes", json={"content": held["setup"], "changes": held[changes]}).json() == held[answer], changes
+    assert checked.post("/v1/workspace/shape", json={"content": held["bending"]["setup"]}).json() == held["bending"]["read"]
 
 
 def test_without_the_check_a_preview_says_unchecked_and_names_no_folder(tmp_path, monkeypatch, capsys):

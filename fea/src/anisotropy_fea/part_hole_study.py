@@ -20,7 +20,10 @@ fits; if those have not settled either, or the part cannot be meshed finer, the 
 shown, never its last value as the answer. A ply that fails all the same is said to: the series fell at every step, so a finer mesh
 reads it lower still.
 
-A part solved as shells is not refined: elements much smaller than the laminate's thickness change what its expanded shells read
+Our own shell (`part_shell`, ADR-0182 amendment 8) is refined the same way: it takes the laminate's ABD whole, with no brick through
+its thickness, so elements smaller than the laminate's thickness read it as laminate theory does; it reads a hole's edge from the sides
+along it, whose stretch and bending close at second order as the ring is refined (`part_shell.hole_edge_faces`). A part solved as
+CalculiX's shells is not refined: elements much smaller than the laminate's thickness change what its expanded shells read
 (amendment 5), so its series would not settle on laminate theory's answer. Its walls with a hole keep the one mesh's check
 (`part_solve.hole_peaks`): past the peak `ROUND_A_HOLE` is measured for, not known from this mesh.
 """
@@ -32,8 +35,10 @@ from collections.abc import Callable
 from pathlib import Path
 
 from . import hole_study
+from .part_shell import ELEMENT as OUR_ELEMENT
 from .part_solve import GROWN_SPARE, HOLE_CHECK, ROUND_A_HOLE, PartSolveRefused, PartTooLarge, Solved, _and, expected_elements, most_elements_for, solve
 
+REFINED = ("CPS8R", OUR_ELEMENT)  # the elements whose rings are refined: one plane-stress layer, and our shell (ADR-0182 amendment 8)
 RATIO = hole_study.RATIO  # each step of the series: the elements round a hole times this, to the nearest whole element
 STUDY_MOST = 30_000  # the study's ceiling where the solve states none: the hosted job's (`part_job.MOST_ELEMENTS`)
 SETTLE_STAGE = "settle"  # the stage a job is told while the study refines the mesh round the holes
@@ -47,9 +52,11 @@ MOST_MESHES = 6  # the most meshes the study solves below the ceiling, 64 to 486
 
 
 def applies(solved: Solved) -> bool:
-    """Whether the study refines this solve: a part solved as one layer in its plane (CPS8R) with a hole, whose walls with a hole have
-    a strength ratio."""
-    return solved.answer["mesh"]["element"] == "CPS8R" and bool(solved.model.holes) and lowest(solved) is not None
+    """Whether the study refines this solve: a static answer (a part's natural frequencies, buckling and plies followed to failure keep
+    their one mesh, ADR-0202 and ADR-0205) of a part with a hole solved by our shell or as one layer in its plane (CPS8R, `REFINED`),
+    whose walls with a hole have a strength ratio."""
+    return (solved.setup.analysis == "static" and solved.answer["mesh"]["element"] in REFINED and bool(solved.model.holes)
+            and lowest(solved) is not None)
 
 
 def holed_walls(solved: Solved) -> list[str]:
@@ -174,7 +181,7 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
 def estimate_of(series: list[dict]) -> dict | None:
     """The estimate on the last three of a series (`hole_study.estimate`, the coupon's rule), its sizes one over the elements round a
     hole asked for."""
-    return hole_study.estimate([e["ratio"] for e in series], [1.0 / e["round"] for e in series])
+    return hole_study.estimate([e["ratio"] for e in series], [1.0 / e["round"] for e in series], quantity=hole_study.HOLE_EDGE)
 
 
 def swinging(series: list[dict]) -> bool:

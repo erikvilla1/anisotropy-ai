@@ -11,15 +11,18 @@
   "unload",
   "probe",
   "solve",
+  "study",
+  "cases",
   "design",
   "repair",
-  "answer"
+  "answer",
+  "coupon"
  ],
  "TOOL_WORDS": {
   "material": [
-   "State the ply material the sentence gives by its constants rather than by a material listed: its E1, E2, G12 and nu12, and its five strengths and its density when the sentence gives them. A layup step after it names it as its material by \"stated\".",
+   "State the ply material the sentence gives by its constants rather than by a material listed: its E1, E2, G12 and nu12, and its G13 and G23, its five strengths and its density when the sentence gives them. A layup step after it names it as its material by \"stated\".",
    {
-    "quantities": "each value as the sentence writes it, by what it is, copied exactly with the label that says what it is and its unit: E1 (such as \"E11 = 150 GPa\"), E2, G12, nu12, F1t, F1c, F2t, F2c and F6 (the strengths), density, and name (the material's name as written, without its values); leave out what it does not write, and [] for any other tool"
+    "quantities": "each value as the sentence writes it, by what it is, copied exactly with the label that says what it is and its unit: E1 (such as \"E11 = 150 GPa\"), E2, G12, nu12, G13 and G23 (the transverse shear moduli), F1t, F1c, F2t, F2c and F6 (the strengths), density, and name (the material's name as written, without its values); leave out what it does not write, and [] for any other tool"
    }
   ],
   "layup": [
@@ -35,11 +38,11 @@
    }
   ],
   "hold": [
-   "Hold edges, clamped (every translation and turn held) or pinned (the translations held); it takes the place of the support those edges had.",
+   "Hold edges, clamped (every translation and turn held), pinned (the translations held) or simply supported (held out of the wall's plane and along the edge through the thickness, free to turn about the edge and to slide across it); it takes the place of the support those edges had.",
    {
     "edges": "the edge groups, by id",
     "walls": "the walls whose edges in those groups are held, or null for all of them",
-    "holds": "clamped or pinned, as the sentence says"
+    "holds": "clamped, pinned or simply supported, as the sentence says"
    }
   ],
   "force": [
@@ -68,7 +71,8 @@
     "walls": "the walls, by id, or [\"all\"]",
     "value": "the pressure as the sentence writes it, with a minus sign for suction",
     "unit": "the unit written beside it",
-    "side": "side_a or side_b, the side it pushes on"
+    "side": "side_a or side_b, the side it pushes on",
+    "distribution": "sine when the sentence says the pressure varies as a sine over the walls, the value written at their middle and nothing on their sides (flat walls in one plane); uniform otherwise"
    }
   ],
   "criterion": [
@@ -92,15 +96,27 @@
    }
   ],
   "probe": [
-   "Read how far one point of a wall moves when the part is solved: its displacement along x, y and z, given beside the largest displacement. One step for each point the sentence asks about.",
+   "Read one point of a wall when the part is solved: how far it moves along x, y and z, and every ply's stress through the thickness there (along and across its fibres and in shear, in the wall's 0 and 90 degree directions, and the transverse shear), and the stresses at each height through the thickness the sentence asks about (a face, the mid-plane, a share of the thickness h, or a length). One step for each point the sentence asks about; each value asked of it is an answer after the solve.",
    {
     "walls": "the one wall the point is on, by id",
-    "at": "the point's x, y and z in the part's axes, three values each copied exactly as the sentence writes it with its unit (such as [\"250 mm\", \"-40 mm\", \"12.5 mm\"]); a coordinate the sentence writes only in words (the root, a wall's plane) is taken from the part's walls and the sentence's own numbers, never made up; [] for any other tool"
+    "at": "the point's x, y and z in the part's axes, three values each copied exactly as the sentence writes it with its unit (such as [\"250 mm\", \"-40 mm\", \"12.5 mm\"]); a coordinate the sentence writes only in words (the root, a wall's plane) is taken from the part's walls and the sentence's own numbers, never made up; [] for any other tool",
+    "quantities": "each height through the thickness the sentence asks the stresses at, as {\"what\": \"height\", \"text\": copied exactly as written, such as \"z = +h/4\", \"the top surface (z = +h/2)\", \"the mid-plane (z = 0)\" or \"z = 0.5 mm\"}; [] when it asks none"
    }
   ],
   "solve": [
-   "Solve the part as the changes before it leave it, the static check: the largest displacement, how far each point read moves, each wall's lowest strength ratio and the supports' reactions. The software checks the setup first.",
+   "Solve the part as the changes before it leave it, the static check: the largest displacement, how far each point read moves and its plies' stresses, each wall's lowest strength ratio and the supports' reactions. The software checks the setup first.",
    {}
+  ],
+  "study": [
+   "Solve the part as the changes before it leave it on three meshes, each finer everywhere by 1.5, when the sentence asks how far its values can be trusted, whether the mesh is fine enough, or for a mesh or convergence study: the finest mesh's answer, and for each value (the lowest strength ratio, the largest displacement and every value read at a point) whether it settled and the error estimated left in it, with what the model itself leaves out beside the mesh. It stands in place of the solve. The software checks the setup first.",
+   {}
+  ],
+  "cases": [
+   "Solve the part as the changes before it leave it once for each of the values the sentence lists of one quantity, as cases: a layup's total thickness on the walls named, or the size of the one force or pressure it names; each case's lowest strength ratio, largest displacement and every value read at a point, side by side. It stands in place of the solve. The software checks the setup of every case first.",
+   {
+    "walls": "for total thicknesses, the walls whose layup is made thicker or thinner, by id, or [\"all\"]; null for a load",
+    "quantities": "the values listed, as [{\"what\": \"total_thickness\" or \"load_size\", \"text\": ...}], copied as written with their unit (such as \"2, 4, 8 and 16 mm thick\" or \"1, 2 and 5 kN\"), or total thicknesses listed as ratios of one stated size as the ratios' words with {\"what\": \"ratio_size\", \"text\": ...} for that size (such as \"a/h = 4, 10 and 20\" with \"a = 100 mm\"), each worked out by the software and shown; the force or pressure step whose sizes are listed gives one listed size written with its unit beside it, and each case sets its own"
+   }
   ],
   "design": [
    "Design the layup of the walls' regions for the loads on the part (the layup design service): the lightest symmetric, balanced stack of the angles allowed that reaches the lowest strength ratio the sentence states, solved again until it settles. It ends with its own solve, so it stands in place of the solve. The software checks the setup first, and asks the engineer for any value the sentence does not write.",
@@ -126,6 +142,12 @@
    "Answer a question about the result of the solve, from the result's own values, after it.",
    {
     "question": "the engineer's question about the result, in one short sentence"
+   }
+  ],
+  "coupon": [
+   "Open the part as an open-hole tension coupon of its own sizes on the FEA page, where a coupon is worked: the stress round its hole and across its width, the stress concentration factor and each ply's stresses. Only for a part that shows open_hole_coupon, and the plan's only step: the coupon's own assistant there reads the rest of the sentence, its material, layup, load and what to read of the result.",
+   {
+    "direction": "the direction of the pull when the sentence names an axis for it, or null when it says the pull is along the panel's length or names no axis"
    }
   ]
  }

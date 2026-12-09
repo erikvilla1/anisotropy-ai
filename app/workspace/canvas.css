@@ -566,7 +566,7 @@
   .agent-report table, .agent-report figure, .agent-report-verdict, .agent-report tr, .agent-report-stated li { break-inside: avoid; }
   .agent-report-equation .katex-display { overflow: visible; }
 }
-/* the largest fibre stress (ADR-0172 amendment 8): blue, apart from the amber of where it fails first, its words under its mark so the two
+/* the largest fibre stress (ADR-0172 amendment 9): blue, apart from the amber of where it fails first, its words under its mark so the two
  * labels do not cover each other when the marks are near */
 .part-peak span { border-color: rgba(124, 183, 255, 0.6); transform: translate(12px, 75%); }
 .part-peak[data-side="left"] span { transform: translate(calc(-100% - 12px), 75%); }

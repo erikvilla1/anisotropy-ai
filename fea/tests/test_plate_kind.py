@@ -563,20 +563,23 @@ def test_a_strip_pulled_under_a_stray_load_across_it_is_said_to_depend_on_the_me
     assert whole[0] - whole[1] < whole[1] - whole[2] < whole[2] - whole[3]  # the steps never shrink: it does not settle
 
 
-SETTLES = {  # plates loaded only out of their plane, each on three meshes, with main's Tsai-Hill factors by main's code
+SETTLES = {  # plates loaded only out of their plane, each on three meshes, with their Tsai-Hill factors read at the clamped edge itself
+    # (ADR-0108 amendment 7; read at the centroids, half an element in, they were 2.4512, 2.0735, 1.9317; 1.4409, 1.3387, 1.2822; and
+    # 49.6327, 47.9540, 46.5804)
     "a pressure on a plate clamped along two opposite edges": ({**SQUARE, "supports": TWO_ENDS, "loads": [{"region": "Face", "pressure": 0.03}]},
-                                                               (12.5, 6.25, 3.125), (2.4512, 2.0735, 1.9317)),
+                                                               (12.5, 6.25, 3.125), (2.0446, 1.8052, 1.7764)),
     "a pressure on a plate clamped along one edge": ({**SQUARE, "supports": [{"region": "Edge-Left", "dofs": CLAMPED}], "loads": [{"region": "Face", "pressure": 0.003}]},
-                                                     (12.5, 6.25, 3.125), (1.4409, 1.3387, 1.2822)),
-    "a moment": ({"loads": [{"region": "Edge-Top", "dof": 4, "total": 100}]}, (4.2, 2.1, 1.05), (49.6327, 47.9540, 46.5804)),
+                                                     (12.5, 6.25, 3.125), (1.2061, 1.1745, 1.1877)),
+    "a moment": ({"loads": [{"region": "Edge-Top", "dof": 4, "total": 100}]}, (4.2, 2.1, 1.05), (45.9397, 45.3074, 44.9594)),
 }
 
 
 @pytest.mark.parametrize("case", SETTLES)
 def test_a_plate_loaded_only_out_of_its_plane_settles_and_is_never_said_to_have_no_single_value_on_three_meshes(tmp_path, case):
     """Fifth review, S1: each plate has a clamped edge that ends at a free one and carries no load in its plane, so its stress there is
-    finite: its factor settles, each halving taking less off than the one before, and on no mesh is anything marked where a held edge
-    meets a free one; its first failure is said to be at a held edge on every mesh."""
+    finite: its factor settles, each halving moving it less than the one before (read at the edge, a peak some way in from the free edge
+    may be passed by one mesh and met by the next, so the steps need not keep one sign), and on no mesh is anything marked where a held
+    edge meets a free one; its first failure is said to be at a held edge on every mesh."""
     changes, sizes, mains = SETTLES[case]
     whole = []
     for size, main in zip(sizes, mains):
@@ -587,7 +590,7 @@ def test_a_plate_loaded_only_out_of_its_plane_settles_and_is_never_said_to_have_
         words = said_as_marked(data)
         assert HELD_EDGE_SENTENCE in words and "no single value" not in words
         whole.append(s["fpf"]["tsai_hill"]["factor"])
-    assert whole[0] - whole[1] > whole[1] - whole[2] > 0.0
+    assert abs(whole[0] - whole[1]) > abs(whole[1] - whole[2]) > 0.0
 
 
 def test_an_unsymmetric_layup_pulled_in_its_plane_is_said_to_depend_on_the_mesh_as_it_bends(tmp_path):
@@ -670,13 +673,14 @@ def test_a_quarter_model_cut_at_two_symmetry_planes_gives_the_full_plates_answer
 
 def test_the_plate_clamped_along_two_opposite_edges_under_pressure_reads_the_element_on_its_clamped_edge(tmp_path):
     """The second review's plate: the whole model's first failure is on the clamped edge, some way in from the free edge and not in the
-    corner element, and it is the answer."""
+    corner element, read at the edge itself (ADR-0108 amendment 7), and it is the answer."""
     s = answered_whole(solved_plate(tmp_path, **LEAVES_ITS_PLANE["a pressure on a plate clamped along two opposite edges"]))
     first = s["fpf"]["tsai_hill"]
     assert s["verdict"]["earliest"] == "tsai_hill" and s["verdict"]["factor"] == first["factor"]
-    assert first["index"] == pytest.approx(0.4080, abs=5e-5)  # 16 elements a side; 0.3252, 0.4080, 0.4823, 0.5177, 0.5354, 0.5441 on 8 to 200
+    assert first["index"] == pytest.approx(0.4891, abs=5e-5)  # 16 elements a side; 0.4165, 0.4891, 0.5539, 0.5629 on 8 to 64 (at the
+    # centroids, half an element in: 0.3252, 0.4080, 0.4823, 0.5177, 0.5354, 0.5441 on 8 to 200)
     x, y = first["xy"]
-    assert min(y, 200 - y) == pytest.approx(6.25) and min(x, 200 - x) == pytest.approx(18.75)  # the row on a clamped edge, the second element in
+    assert min(y, 200 - y) == pytest.approx(0.0, abs=1e-9) and min(x, 200 - x) == pytest.approx(18.75)  # on a clamped edge, the second element in
 
 
 STRETCH = {"length": 200, "width": 100, "regions": [{"name": "Held", "x0": 25, "x1": 75, "y0": 0, "y1": 0.1}],  # the nodes of the bottom edge from x = 25 to 75 mm
@@ -779,26 +783,28 @@ def on_an_edge(xy, size, length=200.0, width=200.0):
 
 def test_a_plates_first_failure_at_a_held_edge_is_marked_and_said_so(tmp_path):
     """The second review's 200 mm square [45/0/-45/90]s plate clamped all round under 0.03 MPa. On 12.5 mm elements its first failure is in
-    an element on a clamped edge, away from the corners: main called it "at the edge of a gripped tab". The stress there is finite but the
-    element reads it half an element in, so the Tsai-Hill factor falls as the mesh is refined: 3.8646, 3.2520, 2.9768 and 2.8394 on 12.5,
-    6.25, 3.125 and 1.5625 mm, each step about half the one before. It is marked `touches_held`, its place is "at a held edge", never a
-    grip's, and its sentence says the stress there changes as the mesh is refined. Each ply peak is marked where its element touches the
-    clamped edge. No edge meets a free one, so nothing is said to have no single value."""
+    an element on a clamped edge, away from the corners: main called it "at the edge of a gripped tab". The stress there is finite and is
+    read at the edge itself (ADR-0108 amendment 7): the Tsai-Hill factor is 2.8017, 2.7379, 2.7296, 2.7120 and 2.6959 on 25, 12.5, 6.25,
+    3.125 and 1.5625 mm. Read half an element in, at the centroids, it was 3.8646, 3.2520, 2.9768 and 2.8394 on 12.5 to 1.5625 mm, and
+    on 25 mm the first failure was the plate's middle at 5.2878, nothing said. It is marked `touches_held`, its place is "at a held edge",
+    never a grip's, and its sentence says the stress there changes as the mesh is refined. Each ply peak is marked where its element
+    touches the clamped edge. No edge meets a free one, so nothing is said to have no single value."""
     data = solved_plate(tmp_path, **CLAMPED_ALL_ROUND, element_size=12.5)
     s = answered_whole(data)
     first = s["fpf"][s["earliest"]]
-    assert s["verdict"]["factor"] == pytest.approx(3.8646, abs=1e-4)
+    assert s["verdict"]["factor"] == pytest.approx(2.7379, abs=1e-4)
     assert first["touches_held"] is True and first["touches_grip"] is False and first["place"] == "at a held edge"
     assert on_an_edge(first["xy"], 12.5) and min(math.dist(first["xy"], corner) for corner in ([0, 0], [200, 0], [0, 200], [200, 200])) > 50
     assert all(entry["touches_held"] == on_an_edge(entry["xy"], 12.5) and not entry["at_held_corner"] for entry in marked(s))
     words = said_as_marked(data)
     assert words.count(HELD_EDGE_SENTENCE) == len(s["fpf"]) and "at a held edge" in words and "no single value" not in words, words
-    # on 25 mm elements the first failure is at the plate's middle (5.2878), which touches no held node: no mark, and nothing said
+    # on 25 mm elements, the workspace's default, the first failure is at the clamped edge too (2.8017), marked and said so: read at
+    # the centroids it was the plate's middle (5.2878), which touches no held node, with nothing said
     coarse = solved_plate(tmp_path, **CLAMPED_ALL_ROUND, element_size=25)
     c = answered_whole(coarse)
-    assert c["fpf"][c["earliest"]]["touches_held"] is False and c["fpf"][c["earliest"]]["place"] == "in the coupon"
-    words = said_as_marked(coarse)
-    assert "mesh is refined" not in words and "held edge" not in words
+    assert c["verdict"]["factor"] == pytest.approx(2.8017, abs=1e-4)
+    assert c["fpf"][c["earliest"]]["touches_held"] is True and c["fpf"][c["earliest"]]["place"] == "at a held edge"
+    assert HELD_EDGE_SENTENCE in said_as_marked(coarse)
 
 
 def test_a_symmetry_plane_is_no_held_edge(tmp_path):

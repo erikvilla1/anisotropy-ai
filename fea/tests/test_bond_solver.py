@@ -2,14 +2,15 @@
 numbers; the solver against cases with exact answers: a block pulled off a bond, the peel test and the shear test of
 fracture mechanics against beam theory, and a patch pulled off a strip held flat against its energy answer. The shear
 test's largest load is also held to the one MOOSE gives for the same model (version 2026.08.12, input in
-fea/checks/bond_cases/)."""
+fea/checks/bond_cases/). A model may give each pair its own law (ADR-0200): a bond on two laws runs through each part at the
+load its own energy gives."""
 
 import math
 
 import numpy as np
 import pytest
 
-from anisotropy_fea.bond_solver import BondError, BondLaw, BondModel, follow, rectangle, simpson_weights, solid_stiffness, stress_load
+from anisotropy_fea.bond_solver import BondError, BondLaw, BondModel, PairLaws, follow, rectangle, simpson_weights, solid_stiffness, stress_load
 
 # A unidirectional carbon ply, fibres along the first axis, the slice held across its width
 E1, E2, E3, NU12, NU13, NU23, G13 = 150e9, 11e9, 11e9, 0.25, 0.25, 0.45, 6e9
@@ -284,3 +285,55 @@ def test_with_an_adhesives_unequal_numbers_the_bond_runs_between_the_two_pure_an
     assert path.ended == "stopped" and len(steady) > 10
     assert steady.max() / steady.min() - 1 < 0.005
     assert by_peel < steady.mean() < by_shear
+
+
+# ---------------------------------------------------------------- a law for each pair (ADR-0200)
+
+
+def test_a_law_for_each_pair_answers_pair_by_pair_as_each_pairs_own_law():
+    other = BondLaw(peel_stiffness=1e14, shear_stiffness=5e13, peel_strength=60e6, shear_strength=90e6, peel_energy=300.0, shear_energy=1000.0)
+    which = np.array([0, 1, 1, 0, 1])
+    laws = PairLaws.of([LAW, other], which)
+    opening, slip = np.array([1e-7, 5e-7, -2e-7, 0.0, 3e-6]), np.array([2e-7, -1e-6, 4e-7, 3e-6, 1e-6])
+    damage = np.array([0.0, 0.2, 0.0, 0.5, 0.0])
+    peel, shear, after = laws.traction(opening, slip, damage)
+    for pair, law in enumerate(LAW if one == 0 else other for one in which):
+        alone = law.traction(opening[pair:pair + 1], slip[pair:pair + 1], damage[pair:pair + 1])
+        assert (peel[pair], shear[pair], after[pair]) == pytest.approx(tuple(float(value[0]) for value in alone), rel=1e-15)
+        assert laws.index(opening, slip)[pair] == pytest.approx(float(law.index(opening[pair:pair + 1], slip[pair:pair + 1])[0]), rel=1e-15)
+        assert laws.onset_slip[pair] == law.onset_slip and laws.final_opening[pair] == law.final_opening
+    with pytest.raises(BondError, match="one or more bond laws"):
+        PairLaws.of([], which)
+    with pytest.raises(BondError, match="one of the laws given"):
+        PairLaws.of([LAW], which)
+    nodes, elements, lower, upper, under, over, weight = two_parts(np.linspace(0, 8 * MM, 5), np.linspace(-MM, 0, 2), np.linspace(0, MM, 2))
+    with pytest.raises(BondError, match="one law a pair"):
+        BondModel(nodes, elements, np.broadcast_to(ply(), (len(elements), 3, 3)), under, over, weight, laws, [], np.zeros(2 * len(nodes)))
+
+
+def test_a_bond_on_two_laws_runs_through_each_part_at_the_load_its_own_energy_gives():
+    """The patch's first 25 mm of bond on one law and the rest on a law of four times its energy: while the bond runs through
+    each part the load is steady at sqrt(2 G Sa (Sa + Sb) / Sb) with that part's own energy, so it doubles past the change."""
+    weak, strong = (BondLaw(2e13, 2e13, 30e6, 30e6, energy, energy) for energy in (500.0, 2000.0))
+    length, start, change, size = 120 * MM, 20 * MM, 45 * MM, MM
+    lines = np.linspace(0, length, int(round(length / size)) + 1)
+    nodes, elements, lower, upper, under, over, weight = two_parts(lines, np.linspace(-2 * MM, 0, 5), np.linspace(0, MM, 3), over_from=start)
+    place = nodes[under, 0]
+    laws = PairLaws.of([weak, strong], place >= change - 1e-12)
+    fixed = np.concatenate([2 * lower[:, 0] + 1, 2 * column(lower, -1), 2 * column(upper, -1)])
+    load = np.zeros(2 * len(nodes))
+    load[2 * column(lower, 0)] = -face_weights(9)
+    model = BondModel(nodes, elements, np.broadcast_to(ply(), (len(elements), 3, 3)), under, over, weight, laws, fixed, load)
+
+    def front(point) -> float:
+        gone = place[point.damage >= 1.0]
+        return gone.max() - start if len(gone) else 0.0
+
+    path = follow(model, largest_energy=0.5 * weak.shear_energy * size, stop=lambda point, _: front(point) >= 50 * MM)
+    run = np.array([front(point) for point in path.points])
+    strip, patch = BENDING * 2 * MM, BENDING * MM
+    for law, (first, last) in ((weak, (2 * MM, 13 * MM)), (strong, (26 * MM, 48 * MM))):
+        exact = math.sqrt(2 * law.shear_energy * strip * (strip + patch) / patch)
+        steady = path.loads[(run > first) & (run < last)]
+        assert len(steady) > 10
+        assert np.abs(steady / exact - 1).max() < 0.001

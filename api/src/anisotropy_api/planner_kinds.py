@@ -36,7 +36,7 @@ from anisotropy_engine.wing.changes import PARTS, PlyChange, change_wing, previe
 
 from . import setup_tools, specialists, tool_list
 from .planner import (MAX_STEPS, NONE_SHOWN, Checked, Planned, Shown, _nullable, _question_reason, _quote_reason, _unread, answer_line, asked_back_reason,
-                      no_step_reason, own_words, read_cases, said_back, plan_with, shown_numbers, stray_numbers)
+                      no_step_reason, own_words, read_cases, run_leaves_out, said_back, plan_with, shown_numbers, stray_numbers)
 from .proposals import _NUMBER, UNREAD_REASONS, _plain, _squash, numbers_written
 
 # What a refusal of the engine's may raise while it previews a change, works a sweep or reads a description.
@@ -281,6 +281,9 @@ def check_wing_plan(raw: dict[str, Any], sentence: str, wing: dict[str, Any]) ->
         if change is not None:
             planned.append((index, tool, change, quote, None))
 
+    # worked or answered with no change while the sentence asks for one no step makes: the answer would be read as the changed wing's
+    out.reasons += run_leaves_out(out.unread, ran=any(entry[2] is None for entry in planned),
+                                  changes=any(entry[2] is not None for entry in planned), refused=bool(out.reasons))
     if len(planned) > MAX_STEPS:
         out.reasons.append(f"the plan has {len(planned)} steps; a plan has at most {MAX_STEPS}")
     if out.reasons:
@@ -385,7 +388,11 @@ PATH_WORDS = {
     "adhesive.shear_modulus": "the adhesive's shear modulus (a new adhesive)", "adhesive.thickness": "the bondline's thickness",
     "adhesive.shear_strength": "the adhesive's shear strength or allowable shear stress", "adhesive.poisson": "the adhesive's Poisson's ratio",
     "adhesive.peel_strength": "the adhesive's peel strength", "panel.length": "the panel's length along the load",
-    "panel.width": "the panel's width", "applied.load": "the load per unit width",
+    "panel.width": "the panel's width", "panel.held": "how the panel is held under its load: flat (on its back face) or ends (a strip "
+    "gripped at its two ends, as in a test machine, free to bend between them; the panel's length is then its length between the grips)",
+    "panel.gauge": "the length of a gauge centred on the repair of a strip gripped at its ends, as its test reads it (an extensometer's "
+    "or a strain gauge's length)", "panel.gauge_face": "the face the gauge reads: back (the laminate's own face) or front (the repair's side)",
+    "applied.load": "the load per unit width",
 }
 
 
@@ -948,6 +955,9 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
             said[index] = named_tables(args.get("stated"), plies) if tool == "describe" else []
             planned.append((index, tool, change, quote, None))
 
+    # swept, solved or answered with no change while the sentence asks for one no step makes: as a wing's and a coupon's
+    changing = [entry for entry in planned if entry[1] in REPAIR_CHANGES or entry[1] == "use_pick"]
+    out.reasons += run_leaves_out(out.unread, ran=len(planned) > len(changing), changes=bool(changing), refused=bool(out.reasons))
     if len(planned) > MAX_STEPS:
         out.reasons.append(f"the plan has {len(planned)} steps; a plan has at most {MAX_STEPS}")
     if out.reasons:

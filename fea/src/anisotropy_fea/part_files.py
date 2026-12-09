@@ -7,9 +7,10 @@ beside CalculiX's answer (ADR-0180).
 `request.json` is a part solve's request as the job takes it (`part_job`): the STEP file's name, the part map, the setup and optionally
 the element size. The first form solves it as the job does and writes `part-abaqus.inp` and `part-ansys.cdb`, the files the job writes
 beside its part-result; the second solves it again and prints what Abaqus and Ansys printed for those files beside CalculiX's answer
-on the model they state. Both forms mesh the part as the job does, a flat sheet's holes' rings refined until its answer settles
-(`part_hole_study.settle`), and the second has CalculiX solve that mesh as the files' composite shells, whichever model answered the
-part (ADR-0180 amendment 1). With `--files`, the files in that folder (the ones downloaded) must be the ones this solve writes,
+on the model they state. Both forms mesh the part as the job does, a flat sheet's holes' rings refined until its answer settles, then
+a part our shell answers refined whole until its displacement settles, the finest mesh answering (`part_settle.settle`, ADR-0182
+amendment 10), and the second has CalculiX solve that mesh as the files' composite shells, whichever model answered the part
+(ADR-0180 amendment 1). With `--files`, the files in that folder (the ones downloaded) must be the ones this solve writes,
 character for character, so the numbers read back are of the mesh solved here: a flat sheet's ring round a hole, laid in layers, can
 mesh differently on a repeat (ADR-0169 amendment 6), and its downloaded files are then refused.
 
@@ -23,13 +24,16 @@ model's assumptions.
 - Abaqus: S8R, a flat input file (no parts or assembly), in mm, N and MPa. Each orientation group of the solve is an element set with
   its own `*Orientation`: 1 along the region's 0 degree direction projected onto the group's plane, 3 the normal out of side A, and its
   `*Shell Section, composite` lists the plies from side B up, as CalculiX's deck does, each with its angle about that normal. A ply's
-  material is `*Elastic, type=LAMINA` with the out-of-plane rule of the solve: G13 = G12, G23 = E2 / 3. The step prints every node's
-  displacement and each support's reaction with its total (`*Node Print`), and keeps the standard field output with the shells' section
-  forces.
+  material is `*Elastic, type=LAMINA` with the out-of-plane rule of the solve: G13 = G12, G23 = E2 / 3, or as the setup's own material
+  states them. Nodes held in their own axes
+  (a simply supported edge along no axis of the drawing, `part_solve.held_groups`) take a `*Transform`. The step prints every node's
+  displacement and each support's reaction with its total (`*Node Print`, in the global axes), and keeps the standard field output with
+  the shells' section forces.
 - Ansys: SHELL281 (S8R's node order, corners then midsides), every element's x axis set by a local coordinate system of its group
   (`ESYS`): x the 0 degree direction, z the normal out of side A, so a layer's angle is the ply's (layers listed from the bottom face up,
   along the element normal). Each ply material is stated by its nine constants by the same rule (EZ = EY, PRYZ = PRXZ = 0, GXZ = GXY,
-  GYZ = EY / 3). The file solves one linear static step, lists each support's reactions and writes `part-ansys-u.txt`: every node's
+  GYZ = EY / 3). Nodes held in their own axes have their nodal coordinate systems turned onto a local system (`NROTAT`), so that `D`
+  holds along those axes. The file solves one linear static step, lists each support's reactions and writes `part-ansys-u.txt`: every node's
   number and its displacement along x, y and z.
 
 Neither file states a strength: the strength ratios are the engine's, read from CalculiX's stresses (`part_solve`). What is read back
@@ -48,7 +52,10 @@ from pathlib import Path
 import numpy as np
 
 from .abaqus_dat import AbaqusDatError, parse_abaqus_dat
-from .part_solve import MM, MPA, PartModel, PartSolveRefused, Setup, Solved, applied_forces, held_nodes, held_sets, moved_lines, probe_places
+from .part_solve import (
+    MM, MPA, PartModel, PartSolveRefused, Setup, Solved, applied_forces, held_groups, held_nodes, moved_lines, out_of_plane, probe_places,
+    runs,
+)
 from .write_abaqus import number
 from .write_ansys import _block, _comment, _real, ascii_text
 
@@ -60,6 +67,10 @@ FIRST_SYSTEM = 11  # the first local coordinate system number a user may give in
 SECTION_POINTS = 3  # integration points through each layer, both programs' default
 PRINTED_TOLERANCE = 1e-3  # Abaqus prints about four figures: its forces against the load
 SMALL = 1e-3  # a reported number below this share of the largest displacement is set beside it, not beside itself
+FREEDOM_LABELS = ("UX", "UY", "UZ", "ROTX", "ROTY", "ROTZ")  # Mechanical APDL's names of a shell node's six freedoms
+SUPPORTS_SAID = ("Supports: clamped holds all six freedoms and pinned the three displacements; simply supported holds the displacement "
+                 "out of the wall's plane and along the edge, and the turning about the wall's in-plane normal to the edge, each node "
+                 "in the part's axes where those directions lie along them, otherwise in its own (ADR-0169 amendment 8).")
 
 
 class PartFilesError(ValueError):
@@ -101,6 +112,11 @@ def _laminae(setup: Setup) -> dict[str, object]:
     return {ply.material: ply.lamina for region in setup.regions for ply in region.plies}
 
 
+def _shear_moduli(setup: Setup) -> dict[str, tuple[float, float]]:
+    """Each ply material's G13 and G23, Pa, as the solve takes them (`part_solve.out_of_plane`, ADR-0168 amendment 3)."""
+    return {ply.material: out_of_plane(ply) for region in setup.regions for ply in region.plies}
+
+
 def _what(key: str) -> str:
     return f"the setup's own material {key}" if re.fullmatch(r"M\d+", key) else f"the library's {key}"
 
@@ -118,11 +134,14 @@ def abaqus_file(model: PartModel, setup: Setup, applied, title: str = "A part's 
     out += [f"{k + 1}, {number(x / MM)}, {number(y / MM)}, {number(z / MM)}" for k, (x, y, z) in enumerate(mesh.nodes)]
     out.append("*Element, type=S8R, elset=EALL")
     out += [f"{k + 1}, " + ", ".join(str(n + 1) for n in nodes) for k, nodes in enumerate(mesh.elements.tolist())]
-    out += _abaqus_comment("Ply materials, with the out-of-plane rule of the solve: G13 = G12, G23 = E2 / 3.")
+    out += _abaqus_comment("Ply materials, with the out-of-plane rule of the solve: G13 = G12, G23 = E2 / 3, or as the setup's own material "
+                           "states them.")
+    shear = _shear_moduli(setup)
     for key, lamina in _laminae(setup).items():
+        G13, G23 = shear[key]
         out += _abaqus_comment(f"{names[key]}: {_what(key)}")
         out += [f"*Material, name={names[key]}", "*Elastic, type=LAMINA",
-                ", ".join(number(v) for v in (lamina.E1 / MPA, lamina.E2 / MPA, lamina.nu12, lamina.G12 / MPA, lamina.G12 / MPA, lamina.E2 / 3 / MPA))]
+                ", ".join(number(v) for v in (lamina.E1 / MPA, lamina.E2 / MPA, lamina.nu12, lamina.G12 / MPA, G13 / MPA, G23 / MPA))]
     for group in model.groups:
         region = setup.regions[group.section]
         side = np.cross(group.normal, group.reference)
@@ -134,18 +153,20 @@ def abaqus_file(model: PartModel, setup: Setup, applied, title: str = "A part's 
         out.append(f"*Shell Section, elset={group.name}, composite, orientation=ORI-{group.name}")
         for k, ply in reversed(list(enumerate(region.plies))):  # side B first: Abaqus stacks from the negative-normal face
             out.append(f"{number(ply.thickness_m / MM)}, {SECTION_POINTS}, {names[ply.material]}, {number(ply.angle_deg)}, {region.id}-P{k + 1}")
-    owned, hold = held_nodes(model, setup)
+    owned, holds = held_nodes(model, setup)
     for k, support in enumerate(setup.supports, start=1):
         out += _abaqus_comment(f"SUPPORT{k}: support {support.id}, {support.holds}")
         out.append(f"*Nset, nset=SUPPORT{k}")
         out += _labels(owned[support.id] + 1)
-    sets = held_sets(hold)
-    for name, chosen, _ in sets:
-        out.append(f"*Nset, nset={name}")
-        out += _labels(chosen + 1)
+    groups = held_groups(holds)
+    out += _abaqus_comment(SUPPORTS_SAID)
+    for group in groups:
+        out.append(f"*Nset, nset={group.name}")
+        out += _labels(group.nodes + 1)
+        if group.axes is not None:
+            out += [f"*Transform, nset={group.name}, type=R", ", ".join(number(float(v)) for v in (*group.axes[0], *group.axes[1]))]
     out.append("*Boundary")
-    for name, _, runs in sets:
-        out += [f"{name}, {first}, {last}" for first, last in runs]
+    out += [f"{group.name}, {first}, {last}" for group in groups for first, last in runs(group.freedoms)]
     out += ["*Step, name=Load, nlgeom=NO", "*Static"]
     moved = moved_lines(setup)
     if moved:  # a support that moves its edges, in mm, replacing the held zeros on its own nodes (ADR-0193 amendment 2)
@@ -159,9 +180,9 @@ def abaqus_file(model: PartModel, setup: Setup, applied, title: str = "A part's 
         out += _abaqus_comment("Every load as the nodal forces CalculiX was given, N.")
         out += ["*Cload", *lines]
     out += ["*Output, field, variable=PRESELECT", "*Element Output, directions=YES", "SF,", "*Output, history, variable=PRESELECT",
-            "*Node Print, nset=NALL, summary=NO", "U"]
+            "*Node Print, nset=NALL, summary=NO, global=YES", "U"]
     for k in range(1, len(setup.supports) + 1):
-        out += [f"*Node Print, nset=SUPPORT{k}, totals=YES, summary=NO", "RF"]
+        out += [f"*Node Print, nset=SUPPORT{k}, totals=YES, summary=NO, global=YES", "RF"]
     out.append("*End Step")
     return "\n".join(out) + "\n"
 
@@ -220,12 +241,14 @@ def ansys_file(model: PartModel, setup: Setup, applied, title: str = "A part's s
         out.append(f"LOCAL,{FIRST_SYSTEM + k},0,0.,0.,0.,{number(a)},{number(b)},{number(c)}")
     out.append("CSYS,0")
     out += _comment("Ply materials: x the fibre, z the thickness, with the out-of-plane rule of the solve: EZ = EY, PRYZ = PRXZ = 0, GXZ = GXY, "
-                    "GYZ = EY / 3.")
+                    "GYZ = EY / 3, or GXZ and GYZ as the setup's own material states them.")
+    shear = _shear_moduli(setup)
     for key, lamina in laminae.items():
         n = numbers[key]
+        G13, G23 = shear[key]
         out += _comment(f"Material {n}: {names[key]}, {_what(key)}")
         for label, value in (("EX", lamina.E1 / MPA), ("EY", lamina.E2 / MPA), ("EZ", lamina.E2 / MPA), ("PRXY", lamina.nu12), ("PRYZ", 0.0),
-                             ("PRXZ", 0.0), ("GXY", lamina.G12 / MPA), ("GYZ", lamina.E2 / 3 / MPA), ("GXZ", lamina.G12 / MPA)):
+                             ("PRXZ", 0.0), ("GXY", lamina.G12 / MPA), ("GYZ", G23 / MPA), ("GXZ", G13 / MPA)):
             out.append(f"MP,{label},{n},{number(value)}")
     for k, region in enumerate(setup.regions, start=1):
         out += _comment(f"Section {k}: region {region.id}, every ply from the bottom face (side B) up: thickness, material, angle, integration points.")
@@ -242,25 +265,32 @@ def ansys_file(model: PartModel, setup: Setup, applied, title: str = "A part's s
                   FIRST_SYSTEM + int(model.group_of[e]), 0, 0, 0, 8, 0, e + 1, *(n + 1 for n in nodes)]
         out.append("".join(f"{value:10d}" for value in fields))
     out.append("-1")
-    owned, hold = held_nodes(model, setup)
+    owned, holds = held_nodes(model, setup)
+    groups = held_groups(holds)
     components = [(f"N_SUPPORT{k}", owned[support.id]) for k, support in enumerate(setup.supports, start=1)]
-    sets = held_sets(hold)
-    components += [(f"N_{name}", chosen) for name, chosen, _ in sets]
+    components += [(f"N_{group.name}", group.nodes) for group in groups]
     for name, indices in components:
         out.append(f"CMBLOCK,{name},NODE,{len(indices):10d}")
         out.append("(8i10)")
         out += _block([int(i) + 1 for i in indices])
-    out += _comment("Supports: clamped holds all six freedoms, pinned the three translations, any other the freedoms it names.")
-    labels_of = ("UX", "UY", "UZ", "ROTX", "ROTY", "ROTZ")
-    for name, _, runs in sets:
-        if name == "HELD6":
-            out.append("D,N_HELD6,ALL,0.")
+    out += _comment(SUPPORTS_SAID)
+    turned = [group for group in groups if group.axes is not None]
+    if turned:
+        out += _comment("Nodes held in their own axes: each group's nodal coordinate system turned onto a local system (NROTAT), x, y and z "
+                        "its first, second and third axes, so that D holds along them.")
+    for k, group in enumerate(turned):
+        a, b, c = system_angles(group.axes[0], group.axes[2])
+        out += [f"LOCAL,{FIRST_SYSTEM + len(model.groups) + k},0,0.,0.,0.,{number(a)},{number(b)},{number(c)}", f"CMSEL,S,N_{group.name}",
+                "NROTAT,ALL", "ALLSEL,ALL", "CSYS,0"]
+    for group in groups:
+        if group.freedoms == (1, 2, 3, 4, 5, 6):
+            out.append(f"D,N_{group.name},ALL,0.")
         else:
-            out += [f"D,N_{name},{labels_of[d - 1]},0." for first, last in runs for d in range(first, last + 1)]
+            out += [f"D,N_{group.name},{FREEDOM_LABELS[f - 1]},0." for f in group.freedoms]
     moved = moved_lines(setup)
     if moved:
         out += _comment("A support that moves its edges, mm: these replace its nodes' zeros above.")
-        out += [f"D,N_{name},{labels_of[d - 1]},{number(value)}" for name, d, value in moved]
+        out += [f"D,N_{name},{FREEDOM_LABELS[d - 1]},{number(value)}" for name, d, value in moved]
     labels = ("FX", "FY", "FZ")
     lines = [f"F,{n + 1},{labels[d]},{number(float(applied.nodal[n, d]))}" for n in range(applied.nodal.shape[0]) for d in range(3)
              if applied.nodal[n, d] != 0.0]
@@ -386,8 +416,8 @@ def write_files(solved: Solved, folder: Path, title: str = "A part's surfaces") 
 
 
 def main(argv: list[str] | None = None) -> int:
-    from .part_hole_study import settle
     from .part_job import MOST_ELEMENTS, read_request
+    from .part_settle import settle
     from .part_solve import solve
 
     parser = argparse.ArgumentParser(prog="python -m anisotropy_fea.part_files",

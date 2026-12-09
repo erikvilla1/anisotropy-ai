@@ -51,7 +51,7 @@ def ansys_table(model, results) -> str:
     """What the Ansys file writes: the element's number, then the columns of ANSYS_COLUMNS, in mm, N and MPa. Mechanical APDL
     keeps an element table as 32-bit numbers and writes them out to fifteen figures ("0.375531406402588E+02"), so the stand-in rounds each value to a 32-bit number first."""
     stress, strain = results.stress / MPA, results.strain
-    width = np.full(len(stress), model.far.strain_width)
+    width = np.asarray(model.width, dtype=float)
     columns = [stress[:, 0], stress[:, 2], stress[:, 1], stress[:, 3], strain[:, 0], strain[:, 1], width, strain[:, 2]]
     columns = [column.astype(np.float32).astype(float) for column in columns]
     return "\n".join(f"{k + 1:9.0f}." + "".join(f"{column[k]:24.15E}" for column in columns) for k in range(len(stress))) + "\n"
@@ -163,7 +163,7 @@ def test_what_ansys_writes_is_read_back_as_the_same_answer(model, solved):
     stress[:, 0] *= 1.001  # stresses that are not this model's stiffness times the strains
     with pytest.raises(SliceModelError, match="Ansys's stresses are not the engine's stiffness"):
         read_ansys(model, ansys_table(model, type(results)(results.strain, stress, 0.0, None, None)))
-    off = type(model)(**{**model.__dict__, "far": type(model.far)(**{**model.far.__dict__, "strain_width": model.far.strain_width * 1.01})})
+    off = type(model)(**{**model.__dict__, "width": model.width * 1.01})
     with pytest.raises(SliceModelError, match="across the width"):
         read_ansys(off, ansys_table(model, results))
 
@@ -199,3 +199,21 @@ def test_the_command_writes_the_files_and_compares_a_run(model, solved, tmp_path
     assert printed.count("in the same places") == 2 and "NOT" not in printed
     assert main([str(EXAMPLE), "--ansys", str(tmp_path / "missing.txt")]) == 2
     assert capsys.readouterr().out.startswith("refused: ")  # before anything is solved
+
+
+@needs_ccx
+def test_a_pockets_resin_is_one_more_isotropic_material_in_both_files(tmp_path):
+    """ADR-0199: the resin cast into a pocket goes into each file as its own material, isotropic, and the Abaqus file solved
+    by CalculiX gives the deck's answer with it."""
+    case = tomllib.loads(EXAMPLE.read_text(encoding="utf-8"))
+    repair, load = repair_from_dict({**case, "pocket": {"fill": "resin", "E": 3800.0, "nu": 0.35}})
+    pocket = build_slice_model(repair, load)
+    text = abaqus_file(pocket)
+    assert "Resin in the pocket" in text
+    (resin,) = [index for index, part in enumerate(pocket.mesh.regions) if part.name == "Resin in the pocket"]
+    constants = engineering_constants(pocket.stiffness[resin])
+    assert {key: value for key, value in constants.items() if key.startswith("E")} == pytest.approx({"EX": 3.8e9, "EY": 3.8e9, "EZ": 3.8e9}, rel=1e-9)
+    assert "Resin in the pocket" in ansys_file(pocket)
+    (tmp_path / "slice.inp").write_text(text, encoding="ascii")
+    again, theirs = read_results(pocket, run_calculix(tmp_path / "slice.inp").dat_text), run_slice_model(pocket)
+    assert np.max(np.abs(again.stress - theirs.stress)) <= 1e-9 * np.max(np.abs(theirs.stress))

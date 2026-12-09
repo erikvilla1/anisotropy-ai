@@ -24,7 +24,10 @@ from .model_costs import ModelCall, measure
 from .proposals import UNREAD_REASONS
 from .verdict_guard import verdict_guard
 
-NUMBER = re.compile(r"(?<![\w.\-+])[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?(?![\w.])")  # a number on its own, not the digits of a name
+# a number on its own, not the digits of a name (W1, IM7, Coupon-1.1068): never after a letter, a digit or a dot, nor after a sign that
+# follows a letter; never before a letter or a digit, nor before a dot and a digit. A full stop after it ends the sentence, not the
+# number ("The margin is 0.008."), and the second number of a range is read ("0.25-0.65")
+NUMBER = re.compile(r"(?<![\w.])(?<![A-Za-z_][-+])[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?(?!\w)(?!\.\d)")
 PROVIDER_ANTHROPIC = "anthropic"
 MAX_TOKENS = 2000
 EFFORT = "low"  # every call; its tokens and cost are kept per call (ADR-0120)
@@ -76,7 +79,8 @@ PROPOSE_SYSTEM = (
     "for, list it under unread: the words that ask, copied character for character from the message, and one reason. The reasons: "
     "not_offered, no row or choice on offer covers it; no_value, it names a row on offer but writes no value that row takes (a count of "
     "plies is not a layup's notation); refers_back, it leans on an earlier message, which you were not given. With nothing of the kind, "
-    "unread is an empty list." + VOICE
+    "unread is an empty list. When asked is given, it is the question the workspace asked last, and the message answers it: read the "
+    "message as that answer, so a bare value goes to the row the question asked about, quoted from the message." + VOICE
 )
 # The model's answer: a fixed schema, so the API compiles it once (structured outputs, `output_config.format`).
 PROPOSAL_SCHEMA: dict[str, Any] = {
@@ -150,6 +154,8 @@ QUESTION_SYSTEM = (
     "plies and element empty and fill place), or 'none' when the message states or changes "
     "the setup, asks to run or check, or is not about the results; "
     "quantities, the keys asked for (a plain 'stress' is the three ply stresses S11, S22 and S12, a plain 'strain' the three ply strains; "
+    "a stress named along the laminate's x or y axis, in x or in y, or in the laminate axes (σx, σy, τxy, τxz, τyz) is that one of SX, "
+    "SY, SXY, SXZ and SYZ when they are on offer, the laminate's axes and never the fibres' S11, S22 or S12, plies at any angle alike; "
     "how much load a ply carries, and only that, is its stress along the fibres, by its size whatever its sign, so its sense is "
     "'magnitude'; a ply's tension or compression with no direction named is both S11 and S22, sense 'largest' for tension and "
     "'smallest' for compression, since a ply at an angle to the pull may see it across its fibres; a yes or no question whether a value "
@@ -159,7 +165,8 @@ QUESTION_SYSTEM = (
     "here, true when the message points at the clicked element ('here', 'this element') and no number is written; sense, for an extreme, "
     "'largest' for the most tensile value, 'smallest' for the most compressive, 'magnitude' for the largest regardless of sign, else null; "
     "region, 'default' unless the message names the gauge section or the whole model. Use 'values' only when an element is named or "
-    "clicked; a question about plies in general, a comparison of plies with no element, or a question of why a ply is loaded as it is, is "
+    "clicked; a question about plies in general, a quantity in some plies with no element or place named (the stress along x in the 45 "
+    "degree plies), a comparison of plies with no element, or a question of why a ply is loaded as it is, is "
     "an 'extreme' over the plies and quantities it concerns, so the engineer sees the values; a question of which ply fails is never "
     "an 'extreme'. For a place, at is its kind; copy every coordinate, distance, multiple of the hole's radius and angle as a string "
     "exactly as the message writes it, never computed or converted, and leave the others null or empty; edge is true when the message "

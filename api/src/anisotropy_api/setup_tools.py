@@ -30,7 +30,8 @@ from pathlib import Path
 from typing import Any
 
 from .plate_proposals import EDGE_NORMAL
-from .proposals import COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, SYSTEM_WORDS, _written, unit_named
+from .proposals import (_NUMBER, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, _plain, _written, as_given, coupon_converted, line_load_total,
+                        line_load_unit, unit_named)
 
 REPO = Path(__file__).resolve().parents[3]
 FORM_DEFINITION = REPO / "lib" / "coupon-form-definition.json"  # written by fea/tools/export_form_definition.py; the page is built from it
@@ -217,7 +218,7 @@ def plate_values(content: dict[str, Any]) -> dict[str, Any]:
 
 def size_changes(content: dict[str, Any], rows: dict[str, str]) -> list[dict[str, Any]]:
     """The row changes that set a setup's rows to `rows` (each a number's text, or blank), leaving out a row that already holds that
-    number or is already blank: `change_setup` refuses a row set to what it holds, and one refusal refuses every change with it."""
+    number or is already blank, which would change nothing (`change_setup` takes it as agreeing)."""
     form = form_of(content)
     changes = []
     for key, value in rows.items():
@@ -384,20 +385,25 @@ def _decimal(value: Any) -> Decimal | None:
 
 
 def _converted(value: Decimal, unit: Any, target: str) -> Decimal | str:
-    """A value in a unit of the model's own system converted to the row's (`target`), by an exact power of ten; a unit of the other
-    system, or of another quantity, is refused in words, as the chat refuses it (ADR-0061)."""
+    """A value converted to the row's unit (`target`): within the model's own system by an exact power of ten, and from the other
+    system by the engine's own constants, once, where it enters (`proposals.coupon_converted`, ADR-0061 amendment 2). A unit of
+    another quantity is refused in words."""
     written = _text(unit).strip()
     if not written:
         return value
     named = unit_named(written)
     if named == target:
         return value
-    if named not in COUPON_UNITS or target not in COUPON_UNITS or COUPON_UNITS[named][0] != COUPON_UNITS[target][0]:
+    converted = coupon_converted(value, named, target) if named is not None else None
+    if converted is None:
         return f"{written} is not a unit of this value, which the model states in {target}"
-    if COUPON_UNITS[named][1] != COUPON_UNITS[target][1]:
-        return (f"{written} belongs to {SYSTEM_WORDS[COUPON_UNITS[named][1]]}, and this model is stated in "
-                f"{SYSTEM_WORDS[COUPON_UNITS[target][1]]}: give it in {target}")
-    return value * COUPON_UNITS[named][2] / COUPON_UNITS[target][2]
+    return converted
+
+
+def _given(value: Decimal, unit: Any, target: str) -> str:
+    """" (56 mm as given)" beside a value converted from the other system's unit, so the line shows both; empty otherwise."""
+    written = _text(unit).strip()
+    return as_given(value, unit_named(written), target) if written else ""
 
 
 def _angle(value: Decimal, unit: Any) -> Decimal | str:
@@ -483,8 +489,8 @@ def _layup_change(change: dict[str, Any], form: dict[str, str]) -> tuple[dict[st
     before_words = layup_words([b for b in before if b], _text(form.get("symmetric")).strip() == "yes")
     rows = {k: (_angle_text(listed[i]) if i < len(listed) else "") for i, k in enumerate(keys)}
     rows["symmetric"] = "yes" if symmetric else "no"
-    if all(_text(form.get(k)).strip() == v for k, v in rows.items()):
-        return f"the layup is already {before_words}"
+    if all(_text(form.get(k)).strip() == v for k, v in rows.items()):  # the rows hold it already: the change agrees and changes nothing
+        return {}, f"Layup, bottom ply first: {before_words}, as the setup has it"
     form.update(rows)
     after_words = layup_words([rows[k] for k in keys[: len(listed)]], symmetric)
     plies = len(listed) * (2 if symmetric else 1)
@@ -509,6 +515,8 @@ def _row_change(change: dict[str, Any], form: dict[str, str]) -> tuple[str, str]
     raw = change.get("value")
     text = "" if raw is None else _text(raw).strip().replace("−", "-")
     labels = unit_labels(form)
+    per = ""  # a load per unit of width, said beside the force it made
+    given = ""  # a value given in the other system's unit, said beside the value it made (ADR-0061 amendment 2)
     if text == "":
         if f.get("required"):
             return f"{f['label']} is required and cannot be left blank"
@@ -527,6 +535,8 @@ def _row_change(change: dict[str, Any], form: dict[str, str]) -> tuple[str, str]
                 return f"{part} is not a ply's thickness: each is a number greater than 0"
             each.append(_written(converted))
         new = ", ".join(each)
+        if _given(Decimal(0), change.get("unit"), labels["length"]):
+            given = f" ({', '.join(parts)} {_text(change.get('unit')).strip()} as given)"
     elif f["kind"] in ("number", "whole", "angle"):
         number = _decimal(text)
         if number is None:
@@ -536,6 +546,19 @@ def _row_change(change: dict[str, Any], form: dict[str, str]) -> tuple[str, str]
                 return f"a ply's angle is in degrees, not {change.get('unit')}"
             if abs(number) > 90:
                 return f"{text} is not an angle from -90 to 90 degrees"
+        elif f.get("unit") == "amount" and (line := line_load_unit(_text(change.get("unit")))) is not None:
+            # a load per unit of width ("4 N/mm", "20 lbf per in") is a force under force loading: the line load times the coupon's width,
+            # which a change before it may set (ADR-0088 amendment 8); the line says both
+            if _text(form.get("control")).strip() != "force":
+                return f"{f['label']} takes a load per unit of width only under force loading: set the Loading type to force first"
+            width = _decimal(_text(form.get("width")))
+            if width is None or width <= 0:
+                return f"{number} {line[0]}/{line[1]} is a load per unit of width, and the coupon has no width: set the width first"
+            total = line_load_total(number, line, width, labels["length"], labels["force"])
+            if isinstance(total, str):
+                return total
+            per = f"{_written(number)} {line[0]}/{line[1]} across the {_written(width)} {labels['length']} width"
+            number = total
         elif f.get("unit") == "amount" and _text(change.get("unit")).strip():
             # a coupon's Value is a travel under displacement and a force under force (the Loading type row, set first)
             control = _text(form.get("control")).strip()
@@ -549,11 +572,13 @@ def _row_change(change: dict[str, Any], form: dict[str, str]) -> tuple[str, str]
             converted = _converted(number, change.get("unit"), labels[wanted])
             if isinstance(converted, str):
                 return converted
+            given = _given(number, change.get("unit"), labels[wanted])
             number = converted
         elif f.get("unit") in labels:
             converted = _converted(number, change.get("unit"), labels[f["unit"]])
             if isinstance(converted, str):
                 return converted
+            given = _given(number, change.get("unit"), labels[f["unit"]])
             number = converted
         elif _text(change.get("unit")).strip():
             return f"{f['label']} is a pure number and carries no unit"
@@ -570,10 +595,12 @@ def _row_change(change: dict[str, Any], form: dict[str, str]) -> tuple[str, str]
         new = text
     label = f.get("labels", {}).get(units_of(form), f["label"])
     before = _text(form.get(key)).strip()
-    if before == new:
-        return f"{label} is already {new or 'blank'}"
+    same = before == new or (f["kind"] in ("number", "whole") and before != "" and new != ""
+                             and _decimal(before) is not None and _decimal(before) == _decimal(new))
+    if same:  # the row already holds it (after any conversion): the change agrees and changes nothing, so it refuses nothing with it
+        return before, f"{label}: {before or 'blank'}{given}, as the setup has it"
     form[key] = new
-    return new, f"{label}: {before or 'blank'} → {new or 'blank'}"
+    return new, f"{label}: {before or 'blank'} → {new or 'blank'}" + (f" ({per})" if per else "") + given
 
 
 def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Changed:
@@ -594,7 +621,9 @@ def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Chan
     - layup: `value`, the layup as written ("[45/0/-45/90]s", "[±45/0₂]s"): every ply row and Symmetric set at once, bottom ply first,
       and the ply rows past it left blank (ADR-0144 amendment 5).
 
-    A value is in the model's own units unless a unit of its own system is given; a unit of the other system is refused, never converted.
+    A value is in the model's own units unless a unit is given; a unit of the other system is converted by the engine's constants and
+    the line says what was given (ADR-0061 amendment 2). A row or layup set to what it already holds agrees: its line says so and it
+    refuses nothing with it.
     """
     after = copy.deepcopy(content)
     form, lists = form_of(after), lists_of(after)
@@ -688,7 +717,7 @@ def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Chan
                 continue
             load = {"region": region, "kind": "pressure", "pressure": _js_written(converted), **_spread({"distribution": distribution})}
             lists["loads"] = [*(l for l in lists["loads"] if not (l.get("region") == region and l.get("kind") == "pressure")), load]
-            done.append(load_line(load, labels))
+            done.append(load_line(load, labels) + _given(number, change.get("unit"), labels["stress"]))
             continue
 
         if action == "force":
@@ -724,7 +753,8 @@ def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Chan
             lists["loads"] = [*(l for l in lists["loads"] if not (l.get("region") == region and l.get("kind") == "force" and l.get("dof") == dof)),
                               {"region": region, "kind": "force", "dof": dof, "total": total}]
             done.append(load_line({"region": region, "kind": "force", "dof": dof, "total": total}, labels) + (f" ({sense})" if sense else "")
-                        + (f", in place of its move of {_text(moves[-1].get('value')).strip()} {labels['length']} along {dof_word(dof)}" if moves else ""))
+                        + (f", in place of its move of {_text(moves[-1].get('value')).strip()} {labels['length']} along {dof_word(dof)}" if moves else "")
+                        + _given(_decimal(change.get("value")) or number, change.get("unit"), labels["force"]))
             continue
 
         # move: a set displacement or turn, a boundary condition with a value
@@ -746,7 +776,8 @@ def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Chan
         forces = [l for l in lists["loads"] if l.get("region") == region and l.get("kind") == "force" and l.get("dof") == dof]
         lists["loads"] = [l for l in lists["loads"] if not any(l is f for f in forces)]
         done.append(support_line({"region": region, "dofs": [dof], "value": moved}, labels)
-                    + (f", in place of its force of {_text(forces[-1].get('total')).strip()} {labels['force']} along {dof_word(dof)}" if forces else ""))
+                    + (f", in place of its force of {_text(forces[-1].get('total')).strip()} {labels['force']} along {dof_word(dof)}" if forces else "")
+                    + (_given(number, change.get("unit"), labels["length"]) if dof < 4 else ""))
 
     if out.refused:
         return out
@@ -755,3 +786,34 @@ def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Chan
         after["plate"] = {**(after.get("plate") or {}), **lists}
     out.content, out.done = after, done
     return out
+
+# ===================================================================================================== values written with their units
+# One reader for a number with its unit after it and for a list of values, shared by the planners (the part planner's cases, ADR-0171
+# amendment 7; the coupon's and the plate's cases, ADR-0144), so every page takes the same lists.
+NUMBER_IN_TEXT = _NUMBER
+UNIT_AFTER = re.compile(r"\s*-?\s*([a-zµμ°\"]+(?:\s*/\s*[a-z]+)?)")
+
+def measures(text: str, table: dict[str, Decimal]) -> list[tuple[int, int, Decimal, str]]:
+    """Every number of plain text with a unit of the table written right after it: where it starts and ends, the number and the unit."""
+    found = []
+    for match in NUMBER_IN_TEXT.finditer(text):
+        after = UNIT_AFTER.match(text, match.end())
+        named = unit_named(after.group(1)) if after else None
+        if named in table:
+            found.append((match.start(), after.end(), Decimal(match.group()), named))
+    return found
+
+def read_listed(text: str, table: dict[str, Decimal]) -> tuple[list[tuple[Decimal, str]], str | None]:
+    """The values a list writes with their unit ("2, 4, 8 and 16 mm", "1 kN, 2 kN and 5 kN"): each number with the unit beside it, or
+    every number with the one unit written after the last. The values and their units in order, or why the words are not such a list."""
+    plain = _plain(text)
+    numbers = list(NUMBER_IN_TEXT.finditer(plain))
+    measured = measures(plain, table)
+    if not numbers or not measured:
+        return [], "not values with their unit"
+    if len(measured) == len(numbers):
+        return [(number, unit) for _, _, number, unit in measured], None
+    if len(measured) == 1 and measured[0][0] == numbers[-1].start():
+        unit = measured[0][3]
+        return [(Decimal(found.group()), unit) for found in numbers], None
+    return [], "not values each with its unit, or all with the one unit after the last"

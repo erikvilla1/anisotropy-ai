@@ -107,7 +107,8 @@ REPAIR_PLIES = "repair_plies"  # the kind of a repair carried until its plies an
 REPAIR_DESCRIPTION = "repair.json"  # the repair as that run's tool reads it, in the job's folder
 # What the ply run is given as a job: less time than the queue's per-job limit (12 minutes, worker/solver-queue.ts), so a run that
 # needs more answers with what it found by then and is not stopped from outside; and the most elements a slice may have.
-REPAIR_PLIES_OPTIONS = ["--seconds", "540", "--most", "40000"]
+# the panel without its repair is carried too, first, so the repair's load is given as a share of it (ADR-0141 amendment 3); the two share the time
+REPAIR_PLIES_OPTIONS = ["--seconds", "540", "--most", "40000", "--unrepaired"]
 PART_SOLVE = "part_solve"  # the kind of a part's solve (ADR-0170)
 PART_INPUT = "input"  # the folder of a part's solve that holds what it solves, removed as the run ends
 PART_STEP = "part.step"  # the STEP file as the solve's tool reads it: never the name the file was sent with, which is not asked for
@@ -712,7 +713,7 @@ class CouponJobs:
         return self._start_tool(actor, inputs, user_email, None)
 
     def start_part_solve(self, actor: str, inputs: dict, step: bytes, part_map: dict, setup: dict, element_size_mm: float | None = None,
-                         user_email: str | None = None, mesh_study: bool = False) -> Job:
+                         user_email: str | None = None, mesh_study: bool = False, sweep: dict | None = None) -> Job:
         """Start a part's solve (ADR-0170): `inputs` hold the kind and the receipt the run record keeps, never the file or what it
         solves; `step` is the STEP file, `part_map` and `setup` what the API's check found ready, `element_size_mm` the size asked for
         (None: the solve's own), `mesh_study` whether to solve it on three meshes and answer with the study (ADR-0189). A job as a wing's
@@ -725,6 +726,8 @@ class CouponJobs:
             request["element_size_mm"] = element_size_mm
         if mesh_study:
             request["mesh_study"] = True
+        if sweep is not None:  # the part solved once for each value listed (ADR-0171 amendment 7)
+            request["sweep"] = sweep
         files = {PART_REQUEST: json.dumps(request, ensure_ascii=False, allow_nan=False).encode("utf-8"), PART_STEP: step}
         return self._start_tool(actor, inputs, user_email, None, files)
 

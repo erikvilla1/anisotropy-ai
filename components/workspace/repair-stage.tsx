@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
-import { answerWords, bondWords, needsWords, pliesLine, pliesWords, repairVerdict, sentence, shown, type RepairAnswer } from "@/lib/repair";
+import { answerWords, bondWords, needsWords, PLIES_BEING_CORRECTED, pliesLine, pliesWords, repairVerdict, sentence, shown, type RepairAnswer } from "@/lib/repair";
 import {
   bondValues, legendWords, partWords, peakPart, peakSpots, PEEL_GRADIENT, plySpot, regionTitle, repairFrame, scaleTops, SHEAR_GRADIENT, type RepairPart,
 } from "@/lib/repair-model";
@@ -226,7 +226,7 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
           {plies && carriedLine ? (
             carriedLine.alert ? <p className="studio-alert" role="alert" data-testid="repair-plies-short">{carriedLine.text}</p>
               : <p className="cv-answer-note" data-testid="repair-plies-short">{carried && pliesStale ? "The repair was carried as it was. Carry it again for this one."
-                : carried ? `Carried with the plies damaging: ${pliesWords(carried).card}` : carriedLine.text}</p>
+                : carried ? `Carried with the plies damaging: ${pliesWords(carried).card} ${PLIES_BEING_CORRECTED}` : carriedLine.text}</p>
           ) : null}
           {pliesProblem ? <p className="studio-alert" role="alert" data-testid="repair-plies-problem-here">{pliesProblem}</p> : null}
           <div className="cv-answer-actions">
@@ -280,7 +280,7 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
             <h3>The repair carried until it cannot hold the load</h3>
             <PliesResults plies={carried} finer={carriedFiner} stale={pliesStale} />
             <figure className="wing-figure">
-              <h4>The loads held against the movement of the panel&apos;s end</h4>
+              <h4>{carried.model.gauge ? "The loads held against the strain the gauge reads" : <>The loads held against the movement of the panel&apos;s end</>}</h4>
               <HeldCurve plies={carried} />
             </figure>
           </section>

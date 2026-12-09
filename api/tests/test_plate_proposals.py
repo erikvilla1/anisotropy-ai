@@ -92,8 +92,6 @@ def test_a_named_region_needs_no_click_and_a_pointed_one_needs_the_click():
     ({"loads": [load("Edge-Left", "force", "20", "N", "20 N on the left edge")]}, "a force needs a direction: x, y or z"),
     ({"loads": [load("Edge-Left", "force", "25", "N", "20 N on the left edge", direction="x")]}, "25 is not a number the quoted words write"),
     ({"loads": [load("Edge-Left", "force", "5", "MPa", "5 MPa on the left edge", direction="x")]}, "MPa is not a unit of the row, which is stated in N"),
-    ({"loads": [load("Edge-Left", "force", "3", "kip", "3 kip on the left edge", direction="x")]},
-     "kip belongs to US units (in, lbf, psi), and this coupon is stated in SI units (mm, N, MPa): give it in N, or switch the coupon's units"),
     ({"loads": [load("Edge-Left", "force", "0", "N", "0 N on the left edge", direction="x")]}, "a load of zero is no load"),
     ({"loads": [load("Edge-Left", "moment", "20", "N", "20 N on the left edge", direction="x")]}, "neither a force nor a pressure"),
 ])
@@ -101,6 +99,12 @@ def test_a_support_or_load_the_words_and_the_click_do_not_hold_is_dropped_with_i
     message = "hold the left edge; 20 N on the left edge; 5 MPa on the left edge; 3 kip on the left edge; 0 N on the left edge; 20 N on the face in tension"
     kept = plate_guard(raw, message, offer())
     assert kept.supports == [] and kept.loads == [] and [d["reason"] for d in kept.dropped] == [reason]
+
+
+def test_a_load_in_the_other_systems_unit_is_kept_converted_by_the_engines_constants():
+    """3 kip on a plate stated in mm, N and MPa: 3000 lbf at the engine's 4.4482216152605 N each (ADR-0061 amendment 2), never 3 N."""
+    kept = plate_guard({"loads": [load("Edge-Left", "force", "3", "kip", "3 kip on the left edge", direction="x")]}, "3 kip on the left edge", offer())
+    assert kept.dropped == [] and [(l["region"], l["value"], l["unit"]) for l in kept.loads] == [("Edge-Left", "13344.6648457815", "N")]
 
 
 def test_a_region_held_twice_keeps_the_first_and_words_a_kept_entry_quotes_are_not_unread():
@@ -227,3 +231,106 @@ def test_the_plate_prompt_says_abaqus_words_with_the_meanings_the_guard_holds():
     for words in ("boundary condition (BC) is a support", "encastre is all six", "pinned (or pin) is x, y and z", "XSYMM is x, tilt_y and turn_z",
                   "YSYMM is y, tilt_x and turn_z", "ZSYMM is z, tilt_x and tilt_y", "CF1, CF2 and CF3 are a force along x, y and z"):
         assert words in PLATE_SYSTEM
+
+
+# ------------------------------------------------------------------------------------------- an edge named by where it lies (amendment 6)
+
+SIZE = {"x": 200.0, "y": 300.0, "unit": "mm"}  # a made-up plate: 200 mm wide along x, 300 mm long along y
+
+
+@pytest.mark.parametrize("quote, regions", [
+    ("all four edges are simply supported", ["Edge-Left", "Edge-Right", "Edge-Bottom", "Edge-Top"]),
+    ("held on every edge", ["Edge-Left", "Edge-Right", "Edge-Bottom", "Edge-Top"]),
+    ("simply supported all round", ["Edge-Left", "Edge-Right", "Edge-Bottom", "Edge-Top"]),
+    ("on the edges x = 0 and x = 200 mm, it cannot move in z", ["Edge-Left", "Edge-Right"]),
+    ("on the edges x = 0 and 200 mm, it cannot move in z", ["Edge-Left", "Edge-Right"]),
+    ("the edge y = 0 is held", ["Edge-Bottom"]),
+    ("on y = 300 mm the plate cannot move in z", ["Edge-Top"]),
+    ("on the edges y=0 and y=300 the plate cannot move in z", ["Edge-Bottom", "Edge-Top"]),
+])
+def test_an_edge_named_by_where_it_lies_is_the_edge_there(quote, regions):
+    message = f"The plate: {quote}."
+    raw = {"supports": [support(r, ["z"], quote) for r in regions], "loads": []}
+    kept = plate_guard(raw, message, offer(size=SIZE))
+    assert kept.dropped == [] and [s["region"] for s in kept.supports] == regions
+
+
+@pytest.mark.parametrize("region, quote", [
+    ("Edge-Right", "the edge x = 0 is held"),          # x = 0 is the left edge
+    ("Edge-Right", "on the line x = 150 mm"),          # not the far side of a plate 200 mm wide
+    ("Edge-Top", "on the edge y = 200 mm"),            # the width, not the length
+    ("Edge-Right", "on the edge x = 200 in"),          # another length unit than the plate's
+    ("Hole", "all four edges are held"),               # the hole is not one of the four
+])
+def test_a_place_that_is_not_the_edge_is_refused_with_the_reason(region, quote):
+    kept = plate_guard({"supports": [support(region, ["z"], quote)], "loads": []}, f"{quote}.", offer(size=SIZE))
+    assert kept.supports == [] and kept.dropped == [{"key": f"support on {region}",
+                                                     "reason": f"the quoted words do not name {region}, and it is not where you clicked"}]
+
+
+def test_with_no_size_only_the_low_ends_and_all_four_are_placed():
+    kept = plate_guard({"supports": [support("Edge-Left", ["z"], "x = 0"), support("Edge-Right", ["z"], "x = 200 mm")], "loads": []},
+                       "held at x = 0 and at x = 200 mm", offer())
+    assert [s["region"] for s in kept.supports] == ["Edge-Left"] and kept.dropped[0]["key"] == "support on Edge-Right"
+
+
+def test_the_size_is_the_messages_own_or_the_forms_in_the_forms_length_unit():
+    from anisotropy_api.plate_proposals import plate_size
+
+    assert plate_size({"width": "25", "length": "250", "units": "mm-MPa"}, []) == {"x": 25.0, "y": 250.0, "unit": "mm"}
+    assert plate_size({"width": "25", "length": "250", "units": "mm-MPa"},
+                      [{"key": "width", "value": "200"}, {"key": "length", "value": "300"}]) == {"x": 200.0, "y": 300.0, "unit": "mm"}
+    assert plate_size({"width": "1", "length": "10", "units": "in-psi"}, []) == {"x": 1.0, "y": 10.0, "unit": "in"}
+    assert plate_size({}, []) == {"x": None, "y": None, "unit": "mm"}
+
+
+@pytest.mark.parametrize("quote, value, unit, kept_value", [
+    ("p(x, y) = p0 sin(pi x / 200 mm) sin(pi y / 300 mm), with p0 = 20 kPa", "20", "kPa", "0.02"),
+    ("a half-sine pressure of 0.05 MPa each way, largest at the middle", "0.05", "MPa", "0.05"),
+])
+def test_a_pressure_written_as_a_sine_is_kept_as_one_with_the_value_at_the_middle(quote, value, unit, kept_value):
+    raw = {"supports": [], "loads": [dict(load("Face", "pressure", value, unit, quote), distribution="sine")]}
+    kept = plate_guard(raw, f"On the top face: {quote}.", offer(size=SIZE))
+    assert kept.dropped == []
+    assert [(l["region"], l["kind"], l["value"], l["unit"], l.get("distribution")) for l in kept.loads] == [("Face", "pressure", kept_value, "MPa", "sine")]
+
+
+def test_a_sine_the_words_do_not_write_or_on_a_force_is_refused_and_a_uniform_pressure_says_nothing_of_it():
+    raw = {"supports": [], "loads": [dict(load("Face", "pressure", "0.03", "MPa", "a pressure of 0.03 MPa"), distribution="sine"),
+                                     dict(load("Edge-Top", "force", "500", "N", "500 N along y on the top edge", direction="y"), distribution="sine")]}
+    kept = plate_guard(raw, "a pressure of 0.03 MPa, and 500 N along y on the top edge", offer())
+    assert kept.loads == [] and [d["reason"] for d in kept.dropped] == [
+        "a sine spreads a pressure whose quoted words write the sine", "only a pressure is spread as a sine"]
+    uniform = plate_guard({"supports": [], "loads": [dict(load("Face", "pressure", "0.03", "MPa", "a pressure of 0.03 MPa"), distribution="uniform")]},
+                          "a pressure of 0.03 MPa", offer())
+    assert "distribution" not in uniform.loads[0]
+
+
+STATED_SINE = ("**Load.** A pressure on the top face, pushing down, that varies over the plate as\n"
+               "p(x, y) = p0 sin(pi x / 100 mm) sin(pi y / 100 mm), with p0 = 1 kPa at the centre of the plate and zero along the edges.\n"
+               "Small deflections, linear elastic material.")
+
+
+@pytest.mark.parametrize("quote", ["p0 = 1 kPa", "with p0 = 1 kPa at the centre of the plate and zero along the edges"])
+def test_a_sine_pressure_whose_sentence_writes_the_sine_is_kept_though_its_quote_does_not(quote):
+    raw = {"supports": [], "loads": [dict(load("Face", "pressure", "1", "kPa", quote), distribution="sine")]}
+    kept = plate_guard(raw, STATED_SINE, offer(size=SIZE))
+    assert kept.dropped == []
+    assert [(l["value"], l["unit"], l.get("distribution")) for l in kept.loads] == [("0.001", "MPa", "sine")]
+
+
+def test_a_sine_is_refused_where_its_sentence_writes_none_or_calls_the_pressure_even():
+    for message in ("A pressure of 1 kPa on the top face. The plate is a sine-shaped panel.",
+                    "A uniform pressure of 1 kPa on the face, and the sine of the angle is 0.5."):
+        raw = {"supports": [], "loads": [dict(load("Face", "pressure", "1", "kPa", "pressure of 1 kPa"), distribution="sine")]}
+        kept = plate_guard(raw, message, offer(size=SIZE))
+        assert kept.loads == [] and [d["reason"] for d in kept.dropped] == ["a sine spreads a pressure whose quoted words write the sine"]
+
+
+def test_the_model_is_told_how_an_edge_is_placed_how_a_held_thickness_tilts_and_what_a_sine_is():
+    for words in ("x = 0", "Edge-Left", "all four edges", "through the whole thickness", "tilt_x on Edge-Left and Edge-Right",
+                  "tilt_y on Edge-Bottom and Edge-Top", "distribution to sine"):
+        assert words in PLATE_SYSTEM
+    schema = plate_schema(PROPOSAL_SCHEMA, ["Face", "Edge-Left"])
+    assert schema["properties"]["loads"]["items"]["properties"]["distribution"] == {"type": "string", "enum": ["uniform", "sine"]}
+    assert "distribution" in schema["properties"]["loads"]["items"]["required"]

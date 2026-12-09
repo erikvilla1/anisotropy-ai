@@ -1,6 +1,6 @@
 # ADR-0069: The licensed hero clip stays out of the public repository; a script makes its web copy, and the page plays it when present
 
-- Status: Proposed; amendment 1 lets the web copy and its poster be committed (the lead's decision)
+- Status: Proposed; amendment 1 lets the web copy and its poster be committed (the lead's decision); amendment 2 takes them out again, and the site shows the still photo
 - Date: 2026-11-07
 - Decided by: Kai Saucedo, software and UI/UX lead, 2026-11-07 | Drafted by: Claude Code
 - Related: [ADR-0077](ADR-0077-the-home-hero-follows-physicsx-the-material-photo-full-bleed-a-twelve-column-grid-the-3d-stack-in-a-lens-and-the-header-over-it.md) (the hero), [ADR-0042](ADR-0042-course-keys-and-team-models-stay-off-the-repository.md) (what stays out of the repository), `scripts/hero-video.sh`, `app/page.tsx`, `app/home.css`, `.gitignore`
@@ -67,3 +67,13 @@ Option 3.
 **Evidence.** The clip is not on the drafter's machine; the lead commits the two files from their own. On 2026-11-11, with a stand-in clip in `public/media/` as the committed files will be, the production build exit 0 and its home page holds the video; `home.spec.ts`, `intro.spec.ts`, `tour.spec.ts` and `expansion.spec.ts` against that build: 26 of 26 passed. With the new ignore rule git lists `hero.mp4` and `hero.jpg` as untracked and no other file in the folder. UNVERIFIED: the real clip's size and look on the deployed site.
 
 **How we will know it was wrong.** iStock, Getty Images or GitHub sends a notice about the file. The two files then leave the repository and its history, and option 4 serves the clip.
+
+## Amendment 2, 2026-12-08 (the clip leaves the repository and the site shows the still photo; the founder's decision)
+
+**Context.** Since amendment 1 the web copy and its poster were committed to this public repository. Section 3 of the licence, "No Standalone File Use", forbids letting others download the file on its own, and a public repository lets anyone do that. On 2026-11-13 the founder said "Move it out of the repo, keep it on the site", and PR #204 offered to serve the clip from a private R2 bucket; it waited on the bucket being set up.
+
+**Options.** Serve it from a private R2 bucket (#204): keeps the clip on the site, but needs a bucket, two uploads and a repository variable from the founder first. Delete it and show the still photo the page already falls back to: no setup. Keep it committed: rejected, for the licence reason above.
+
+**Decision.** The founder, 2026-12-08 ("just delete it", after the two other options were explained; "the UI/UX should be Kai's job"). `public/media/hero.mp4` and `hero.jpg` leave the repository and `.gitignore` ignores all of `public/media/` again. The home page already shows the still photo when the clip is absent (`app/page.tsx`), so nothing in the design changes; anything that replaces the clip is the UI/UX lead's to choose. #204 is closed as replaced. Deleting the files stops new copies from the repository; copies already cloned keep the file, and the files stay in the repository's history.
+
+**Evidence.** A static build without the clip (`npm run build`), served on port 3001: `home.spec.ts` and `intro.spec.ts` in Chromium, 22 passed and 2 skipped ("no clip in this build", the clip's own tests; `intro.spec.ts`'s clip-loop test gained the same skip `home.spec.ts` already had). `tests/marketing-pages.test.ts`: 8 passed.

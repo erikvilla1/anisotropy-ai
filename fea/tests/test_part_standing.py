@@ -169,7 +169,7 @@ def test_a_twin_that_agrees_passes_one_that_differs_warns_and_one_that_could_not
     not_run = next(c for c in part_standing(result(twin=stopped), PLATE, CANTILEVER)["checks"] if c["name"] == "second solver")
     assert not_run == {"name": "second solver", "verdict": "not run", "says": "it is not installed where this ran", "walls": []}
     calculix = next(c for c in part_standing(result(solver="CalculiX"), PLATE, CANTILEVER)["checks"] if c["name"] == "second solver")
-    assert calculix["verdict"] == "not run" and "the part has a hole" in calculix["says"]
+    assert calculix["verdict"] == "not run" and "the solver that would check it" in calculix["says"]
 
 
 def test_a_mesh_check_that_warns_on_another_wall_than_the_governing_one_leaves_the_answer_trusted():

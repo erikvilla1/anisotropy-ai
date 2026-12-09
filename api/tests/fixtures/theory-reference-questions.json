@@ -17,6 +17,8 @@
   {"question": "what does the honeycomb core add to the faces", "subject": "", "section": "engine:12-sandwich-panel"},
   {"question": "when do I need nonlinear geometry for a plate", "subject": "", "section": "fea:14-a-plate-followed-as-its-shape-changes-14-11-when-following-the-shape-matters-and-what-it-leaves-out"},
   {"question": "which element do you mesh the coupon with", "subject": "", "section": "fea:2-the-bilinear-quadrilateral"},
+  {"question": "why is the shear part of the answer uncertain on this thick plate", "subject": "", "section": "fea:8-the-flat-shell-bending-transverse-shear-and-pressure-8-7-how-thick-a-laminate-is-for-a-shell"},
+  {"question": "does the shell's transverse shear stiffness depend on which way the laminate is turned", "subject": "", "section": "fea:8-the-flat-shell-bending-transverse-shear-and-pressure-8-6-the-shear-stress-through-the-thickness"},
   {"question": "how do you get the lift distribution along the span", "subject": "wing", "section": "engine:13-wing-loads-along-the-span"},
   {"question": "what gust and manoeuvre cases are checked", "subject": "wing", "section": "engine:13-wing-load-cases"},
   {"question": "how is dynamic pressure found at altitude", "subject": "wing", "section": "engine:13-wing-air-density-and-dynamic-pressure"},
@@ -61,7 +63,7 @@
   {"question": "what mesh is used for the repair cross section", "subject": "repair", "section": "fea:11-the-repair-s-slice-in-calculix-11-1-the-model"},
   {"question": "how is the load stepped past the peak in the bond model", "subject": "repair", "section": "fea:12-a-repair-s-bond-followed-to-failure-12-3-the-path"},
   {"question": "what traction separation law does the bond use", "subject": "repair", "section": "fea:12-a-repair-s-bond-followed-to-failure-12-1-the-bond-s-law"},
-  {"question": "what does the damaged-ply run not include", "subject": "repair", "section": "fea:13-a-repair-s-plies-damaged-beside-its-bond-13-5-what-the-run-leaves-out"},
+  {"question": "what does the damaged-ply run not include", "subject": "repair", "section": "fea:13-a-repair-s-plies-damaged-beside-its-bond-13-8-what-the-run-leaves-out"},
   {"question": "how are the ply properties turned for a ply at an angle in the solid model", "subject": "repair", "section": "engine:18-the-repair-s-plies-as-solids"},
   {"question": "what is the Tsai-Hill failure index?", "subject": "", "section": "engine:5-failure"},
   {"question": "why do the reactions equal the applied force?", "subject": "", "section": "fea:4-solution-and-reactions"},
@@ -157,5 +159,6 @@
   {"question": "does the check include buckling", "subject": "part-references", "section": "parts:when-a-static-check-is-not-enough"},
   {"question": "is the joint between the spar and the skin modelled", "subject": "part-references", "section": "parts:joints-between-walls"},
   {"question": "what does a strength ratio of 1.5 mean", "subject": "part-references", "section": "parts:the-first-ply-strength-ratio-of-a-part"},
+  {"question": "why is a layup design sized on the readings that verify it?", "subject": "part", "section": "fea:16-a-part-s-layup-designed-for-its-loads-16-1-a-wall-s-resultants"},
   {"question": "why are plus and minus 45 plies on the outside", "subject": "part", "section": "rules:45-plies-on-the-outside"}
 ]

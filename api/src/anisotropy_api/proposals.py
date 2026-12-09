@@ -9,10 +9,23 @@ The guard, per proposal:
 - a number is one the quote writes (its sign may be read from the words: "cooled by 150" is -150), and a written unit is in the quote;
 - the unit is one the row takes: for a coupon, a unit of the row's own system, converted to the row's unit; for a laminate, any unit of the
   row's dimension, kept as written (the engine converts, ADR-0060);
-- a choice is one of the row's choices; a notation is written in the quote;
+- a choice is one of the row's choices; a notation is written in the quote and is one whole layup as the setup reads it, brackets or
+  none (`setup_tools.layup_parts`), so the page can apply every layup kept (amendment 7);
 - a list of numbers (a ply thickness per ply row) is numbers split by commas, each one the quote writes, all in the one unit given;
 - a positive row (a coupon's force or travel, whose direction the test sets) keeps the amount: a minus sign read from the words ("push it
   down") is dropped, and one the quote writes drops the proposal (amendment 5).
+Across the rows (amendment 7): "Symmetric: yes" is kept only where its quote says the stack is mirrored ("symmetric", "mirrored", a
+notation ending in s), never for plies listed whole; a layup is dropped where the message states one count of plies and the layup
+builds another, or lists more plies than the form has ply rows (both pages read a layup up to that many plies before its mirror).
+A coupon's force written as a load per unit of width ("4 N per mm of width", "20 lbf/in"; amendment 8) is a line load, not the force: it
+is kept as the total, the line load times the width the message gives or the coupon holds, with the line load as written beside it, and
+dropped where there is no width.
+A laminate's total thickness proposed for the ply thickness (amendment 9), by quoted words that call it the whole stack's ("total
+thickness h = 2 mm", "a 2 mm thick laminate") or as the answer to the chat's own question for the total, is split over the plies the
+layup builds (beside it, else on the coupon, else the count the message states), with the total as written beside it; with no count of
+plies it is dropped. Ply angles counted from another axis than the page's (amendment 9): where the message names the axis its angles
+count from ("0 along x", "angles from the x axis"), angles from x are turned by 90 degrees into the page's count from y, the length, and
+the card says so; where the message sets its own x and y and names no such axis, the angles are dropped with a question.
 A condition must be offered and asked for in the quote; a question may hold only numbers the message holds.
 What the model could not use (amendment 1) is kept as the engineer's own words and a reason by name, nothing the model phrased.
 """
@@ -21,10 +34,10 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, localcontext
 from typing import Any
 
-from anisotropy_engine.units import UNITS
+from anisotropy_engine.units import INCH, LBF, UNITS
 
 # What the model never sees of a form (R-11): who filled it in, notes, sources and names, the team's model and data.
 HIDDEN_KEYS = frozenset({"filled_by", "date", "notes", "size_from", "team_model", "test_data", "material_code", "layup_code", "tab_material",
@@ -39,7 +52,8 @@ ANGLE_UNITS = {"°", "deg", "degs", "degree", "degrees"}  # as `_squash` writes 
 MAX_UNREAD = 5
 
 # The units a coupon row may be proposed in (ADR-0061): name -> (dimension, system, factor to the system's base unit). A value is converted
-# only within its system, by an exact power of ten; a value in the other system is refused, as the chat refuses it.
+# within its system by an exact power of ten, and across the two systems by the engine's own constants (`coupon_converted`, ADR-0061
+# amendment 2).
 COUPON_UNITS: dict[str, tuple[str, str, Decimal]] = {
     "m": ("length", "SI", Decimal(1)), "cm": ("length", "SI", Decimal("0.01")), "mm": ("length", "SI", Decimal("0.001")),
     "in": ("length", "US", Decimal(1)),
@@ -49,6 +63,50 @@ COUPON_UNITS: dict[str, tuple[str, str, Decimal]] = {
     "psi": ("stress", "US", Decimal(1)), "ksi": ("stress", "US", Decimal("1e3")), "Msi": ("stress", "US", Decimal("1e6")),
 }
 SYSTEM_WORDS = {"SI": "SI units (mm, N, MPa)", "US": "US units (in, lbf, psi)"}
+# The US system's base units (in, lbf, psi) in the SI system's (m, N, Pa): the engine's own constants as it writes them (units.py: INCH
+# 0.0254 m and LBF 4.4482216152605 N exactly, by definition), so a value is converted by the numbers the engine solves with.
+with localcontext() as _exact:
+    _exact.prec = 40
+    US_IN_SI: dict[str, Decimal] = {"length": Decimal(repr(INCH)), "force": Decimal(repr(LBF))}
+    US_IN_SI["stress"] = US_IN_SI["force"] / US_IN_SI["length"] ** 2
+ACROSS_DIGITS = 15  # a value converted across the systems is kept to 15 significant figures, which a double holds exactly
+
+
+def across_systems(unit: str | None, target: str | None) -> bool:
+    """Whether a value in `unit` converted to `target` crosses from one system to the other (mm to in, ksi to MPa)."""
+    return unit in COUPON_UNITS and target in COUPON_UNITS and COUPON_UNITS[unit][1] != COUPON_UNITS[target][1]
+
+
+def coupon_converted(number: Decimal, unit: str, target: str) -> Decimal | None:
+    """`number` in `unit` as a number in `target`, both units of one quantity in COUPON_UNITS (ADR-0061 amendment 2): within a system by
+    an exact power of ten; across the two systems by the engine's constants, worked in 40 digits and rounded once to `ACROSS_DIGITS`
+    significant figures. Converted once, where the value enters, and kept: never converted back and again. None when the two are not
+    units of one quantity."""
+    if unit not in COUPON_UNITS or target not in COUPON_UNITS or COUPON_UNITS[unit][0] != COUPON_UNITS[target][0]:
+        return None
+    if not across_systems(unit, target):
+        return number * COUPON_UNITS[unit][2] / COUPON_UNITS[target][2]
+    with localcontext() as ctx:
+        ctx.prec = 40
+        return _rounded(number * _in_si(unit) / _in_si(target))
+
+
+def _in_si(unit: str) -> Decimal:
+    """One `unit` in the SI system's base unit of its quantity (m, N, Pa), exact."""
+    dimension, system, factor = COUPON_UNITS[unit]
+    return factor * (US_IN_SI[dimension] if system == "US" else 1)
+
+
+def _rounded(value: Decimal) -> Decimal:
+    return Decimal(format(value, f".{ACROSS_DIGITS}g")) if value != 0 else Decimal(0)
+
+
+def as_given(number: Decimal | str, unit: str | None, target: str | None) -> str:
+    """The words beside a value converted across the systems, which say what was given: " (56 mm as given)"; empty for any other."""
+    if not across_systems(unit, target):
+        return ""
+    shown = _written(number) if isinstance(number, Decimal) else str(number).strip()
+    return f" ({shown} {unit} as given)"
 
 # Typed spellings of the units both tables name, squashed (lower case, no spaces, products as *): the canonical name.
 _SPELLINGS: dict[str, str] = {
@@ -163,6 +221,8 @@ def _row_value(row: dict[str, Any], value: str, unit_text: str | None, quote: st
     if kind == "notation":
         if not value.strip() or _squash(value) not in _squash(quote):
             return "the notation is not written in the quoted words"
+        if _layup_parts(value) is None:  # what the page could not apply: one whole layup, brackets or none (amendment 7)
+            return "the notation is not one whole layup: the ply angles bottom first, such as [0/90]2s or 0, 90, 90, 0"
         return value.strip(), None
     if kind == "numbers":  # one number per item, split by commas, each one the quote writes, all in one unit (ADR-0088 amendment 4)
         parts = [part.strip() for part in value.split(",")]
@@ -195,6 +255,11 @@ def _row_value(row: dict[str, Any], value: str, unit_text: str | None, quote: st
         return _plain(value).lstrip("+"), None
     if unit_text and _squash(unit_text) not in _squash(quote):
         return f"the unit {unit_text!r} is not written in the quoted words"
+    if row.get("unit") in COUPON_UNITS and COUPON_UNITS[row["unit"]][0] == "force":
+        # a load per unit of width, by the unit given or the one the quote writes after the number: made the total across the rows
+        line = (line_load_unit(unit_text) if unit_text else None) or line_load_after(quote, number)
+        if line:
+            return _plain(value).lstrip("+"), f"{line[0]}/{line[1]}"
     unit = unit_named(unit_text) if unit_text else None
     if unit_text and unit is None:
         return f"{unit_text!r} is not a unit the engine knows"
@@ -206,20 +271,263 @@ def _row_value(row: dict[str, Any], value: str, unit_text: str | None, quote: st
         target = row["unit"]
         if unit is None or unit == target:
             return _plain(value).lstrip("+"), target
-        if unit not in COUPON_UNITS or target not in COUPON_UNITS or COUPON_UNITS[unit][0] != COUPON_UNITS[target][0]:
+        converted = coupon_converted(number, unit, target) if unit is not None else None
+        if converted is None:
             return f"{unit_text} is not a unit of the row, which is stated in {target}"
-        if COUPON_UNITS[unit][1] != COUPON_UNITS[target][1]:
-            return (f"{unit_text} belongs to {SYSTEM_WORDS[COUPON_UNITS[unit][1]]}, and this coupon is stated in "
-                    f"{SYSTEM_WORDS[COUPON_UNITS[target][1]]}: give it in {target}, or switch the coupon's units")
-        return _written(number * COUPON_UNITS[unit][2] / COUPON_UNITS[target][2]), target
+        return _written(converted), target  # a unit of the other system too, by the engine's constants (ADR-0061 amendment 2)
     if unit is not None:
         return "the row is a pure number and carries no unit"
     return _plain(value).lstrip("+"), None
 
 
-def source_guard(raw: dict[str, Any], message: str, rows: list[dict[str, Any]], conditions: list[dict[str, Any]]) -> Kept:
+# A load per unit of width as typed after a number (amendment 8): "N/mm", "N per mm", "N per mm of width", "lbf/in", "kN per m".
+_LINE_LOAD = re.compile(r"^\s*([a-z]+)\s*(?:/|per\s+(?:unit\s+of\s+)?)\s*([a-z]+)\b")
+
+
+def line_load_unit(text: str) -> tuple[str, str] | None:
+    """A load per unit of width as typed: its force unit and its length unit, by their names; None for any other unit."""
+    match = _LINE_LOAD.match(_plain(text))
+    if not match:
+        return None
+    force, length = unit_named(match.group(1)), unit_named(match.group(2))
+    if force in COUPON_UNITS and length in COUPON_UNITS and COUPON_UNITS[force][0] == "force" and COUPON_UNITS[length][0] == "length":
+        return force, length
+    return None
+
+
+def line_load_after(text: str, number: Decimal) -> tuple[str, str] | None:
+    """The load per unit of width the text writes right after the number ("4 N per mm of width"), where it writes one there."""
+    plain = _plain(text)
+    for match in _NUMBER.finditer(plain):
+        value = _decimal(match.group())
+        if value is not None and abs(value) == abs(number) and (found := line_load_unit(plain[match.end():])):
+            return found
+    return None
+
+
+def line_load_total(per: Decimal, line: tuple[str, str], width: Decimal, width_unit: str, force_unit: str) -> Decimal | str:
+    """A load per unit of width times the width: the total force in `force_unit` (the width in `width_unit`). A line load in the other
+    system's units is converted by the engine's constants first, as any value (ADR-0061 amendment 2): its force and its length each into
+    the coupon's. A string (the reason) only when the units are not a force and a length."""
+    force, length = line
+    if coupon_converted(per, force, force_unit) is None or coupon_converted(width, width_unit, length) is None:
+        return f"{force}/{length} is not a load per unit of width in this coupon's {force_unit} and {width_unit}"
+    if not across_systems(force, force_unit) and not across_systems(length, width_unit):
+        return per * COUPON_UNITS[force][2] / COUPON_UNITS[length][2] * width * COUPON_UNITS[width_unit][2] / COUPON_UNITS[force_unit][2]
+    with localcontext() as ctx:  # worked in 40 digits and rounded once
+        ctx.prec = 40
+        return _rounded(per * _in_si(force) / _in_si(length) * width * _in_si(width_unit) / _in_si(force_unit))
+
+
+def _layup_parts(value: str) -> tuple[list[float], bool] | None:
+    """The setup's own reading of a layup as written (`setup_tools.layup_parts`, which imports this module)."""
+    from .setup_tools import layup_parts
+    return layup_parts(value)
+
+
+MIRRORED = re.compile(r"symmetr|mirror|\]\s*\d*\s*s(?![a-z])", re.IGNORECASE)
+COUNT_WORDS = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11,
+               "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16, "eighteen": 18, "twenty": 20, "twenty-four": 24,
+               "thirty-two": 32}
+PLY_COUNT = re.compile(r"\b(\d+|" + "|".join(sorted(COUNT_WORDS, key=len, reverse=True)) + r")(?:\s+plies\b|-ply\s+(?:laminate|layup|lay-up|stack|panel|coupon|plate|strip|skin)\b)",
+                       re.IGNORECASE)
+
+
+def plies_stated(message: str) -> int | None:
+    """The one count of plies a message states ("seven plies", "a 16-ply laminate"), or None where it states none or several."""
+    counts = {int(m.group(1)) if m.group(1).isdigit() else COUNT_WORDS[m.group(1).lower()] for m in PLY_COUNT.finditer(message)}
+    counts.discard(0)
+    return counts.pop() if len(counts) == 1 else None
+
+
+def _ply_rows() -> int:
+    """The form's ply rows, the most plies either page reads in a layup before its mirror (`setup_tools`, which imports this module)."""
+    from .setup_tools import _ply_keys
+    return len(_ply_keys())
+
+
+def _across_rows(kept: Kept, message: str, offered: dict[str, dict[str, Any]], form: dict[str, str]) -> None:
+    """What the rows kept say together (amendment 7): a Symmetric row is kept only where its words say the stack is mirrored, so plies
+    listed whole are not mirrored into twice as many; a layup that builds another count of plies than the message states is dropped; and
+    one that lists more plies than the form's ply rows is dropped, since neither page could apply it. A coupon's force given per unit of
+    width is made the total with the width proposed beside it, or else the coupon's own (amendment 8)."""
+    for p in [p for p in kept.proposals if "/" in (p["unit"] or "") and offered[p["key"]].get("unit") in COUPON_UNITS]:
+        force_unit = offered[p["key"]]["unit"]
+        width_unit = "mm" if COUPON_UNITS[force_unit][1] == "SI" else "in"
+        proposed = next((q for q in kept.proposals if q["key"] == "width"), None)
+        width = _decimal(proposed["value"] if proposed else str(form.get("width") or ""))
+        force, length = p["unit"].split("/")
+        total = line_load_total(Decimal(p["value"]), (force, length), width, width_unit, force_unit) if width and width > 0 else None
+        if not isinstance(total, Decimal):
+            kept.proposals.remove(p)
+            kept.dropped.append({"key": p["key"], "reason": total or f"{p['value']} {force}/{length} is a load per unit of width: the force is "
+                                 f"that times the width, and no width is stated; give the width, or the total force"})
+            continue
+        p.update(value=_written(total), unit=force_unit, written_value=p["value"], written_unit=f"{force}/{length}",
+                 across=f"{_written(width)} {width_unit}")
+    for p in [p for p in kept.proposals if p["key"] == "symmetric" and p["value"] == "yes" and not MIRRORED.search(p["quote"])]:
+        kept.proposals.remove(p)
+        kept.dropped.append({"key": "symmetric", "reason": "the quoted words do not say the stack is mirrored: plies listed whole are not mirrored again"})
+    stated = plies_stated(message)
+    for p in [p for p in kept.proposals if p["key"] == "layup"]:
+        parts = _layup_parts(p["value"])
+        built = len(parts[0]) * (2 if parts[1] else 1) if parts else None
+        if stated is not None and built is not None and built != stated:
+            kept.proposals.remove(p)
+            kept.dropped.append({"key": "layup", "reason": f"the layup builds {built} plies and the message says {stated}"})
+        elif parts and len(parts[0]) > _ply_rows():
+            kept.proposals.remove(p)
+            kept.dropped.append({"key": "layup", "reason": f"the layup lists {len(parts[0])} plies and the page has {_ply_rows()} ply rows"})
+
+
+# A laminate's total thickness where the row takes one ply's (amendment 9): the words that call a number the whole stack's thickness, and
+# those that call it one ply's, in the singular or the plural ("five total thicknesses"). Only such words make a total: "0.125 mm thick"
+# alone stays one ply's thickness, as written.
+_STACK = r"(?:total|overall|whole|laminate|plate|panel|skin|wall|stack|coupon|specimen)"
+TOTAL_THICKNESS = re.compile(rf"\b{_STACK}(?:'s)?\s+thickness(?:es)?\b|\bthickness(?:es)?\s+(?:of\s+the\s+{_STACK}\b|h\b)|(?<![a-z0-9_])h\s*="
+                             rf"|\bthick\s+{_STACK}\b|\b{_STACK}\s+(?:is\s+)?\d+(?:\.\d+)?\s*[a-z]*\s+thick\b"
+                             r"|\b(?:in\s+total|in\s+all|altogether|all\s+told)\b|\ba\s+total\s+of\b|\d\s*[a-z]*\s+(?:thick\s+)?total\b")
+ONE_PLY = re.compile(r"\bply(?:'s)?\s+thickness(?:es)?\b|\bthickness(?:es)?\s+(?:of\s+)?(?:each|every|one|a)\s+ply\b|\b(?:per|each|every|one)\s+ply\b"
+                     r"|\bplies\s+(?:are\s+|of\s+)?\d+(?:\.\d+)?\s*[a-z]*\s+(?:thick|each)\b")
+
+
+def _clause_of(message: str, quote: str) -> str | None:
+    """The clause of the message the quote stands in: from the last full stop, semicolon, comma or line before it to the first after it
+    (a decimal point is no full stop); None when the quote is not words of the message."""
+    m, q = _plain(message), _plain(quote)
+    at = m.find(q)
+    if not q or at < 0:
+        return None
+    ends = [e.end() for e in re.finditer(r"[;,\n]|\.(?!\d)", m[:at])]
+    after = re.search(r"[;,\n]|\.(?!\d)", m[at + len(q):])
+    return m[ends[-1] if ends else 0: at + len(q) + (after.start() if after else len(m))]
+
+
+def thickness_is_total(quote: str, asked: str | None = None, message: str | None = None) -> bool:
+    """Whether a ply thickness proposed is the laminate's total: its quoted words call it the whole stack's and not one ply's; or they call
+    it neither and the clause of the message they stand in does ("the laminate is 2 mm thick in total", quoted "2 mm thick"); or none of
+    these say, and the chat's own question the message answers asked first for the total (a bare "3 mm" after "Which total thickness
+    h ...?")."""
+    q = _plain(quote)
+    if ONE_PLY.search(q):
+        return False
+    if TOTAL_THICKNESS.search(q):
+        return True
+    clause = _clause_of(message, quote) if message else None
+    if clause and ONE_PLY.search(clause):
+        return False
+    if clause and TOTAL_THICKNESS.search(clause):
+        return True
+    if not asked:
+        return False
+    total, one = TOTAL_THICKNESS.search(_plain(asked)), ONE_PLY.search(_plain(asked))
+    return total is not None and (one is None or total.start() < one.start())
+
+
+def _plies_built(layup: str) -> int | None:
+    """The plies a layup as written builds, its mirror counted; None for a layup the setup does not read whole."""
+    parts = _layup_parts(layup) if layup.strip() else None
+    return len(parts[0]) * (2 if parts[1] else 1) if parts else None
+
+
+# The axis a message counts its ply angles from (amendment 9), as the page's axes name it: x across the width, y along the length (ADR-0065).
+_AXIS = r"(x|y|length|width|load|loading direction|pull|span)"
+_REFERENCE = (
+    re.compile(rf"(?<![a-z0-9.])0\s*(?:°|º|deg(?:rees?)?)?\s+(?:is\s+|runs\s+|lies\s+|points\s+)?(?:along|parallel\s+to)\s+(?:the\s+)?{_AXIS}(?![a-z0-9])"),
+    re.compile(rf"\b(?:angles?|plies|orientations?|fibre\s+angles?|fiber\s+angles?)\b[^.;:]{{0,40}}?\b(?:from|relative\s+to|with\s+respect\s+to)"
+               rf"\s+(?:the\s+)?{_AXIS}(?:[\s-]*axis)?(?![a-z0-9])"),
+)
+_AXIS_OF = {"x": "x", "width": "x", "y": "y", "length": "y", "load": "y", "loading direction": "y", "pull": "y", "span": "y"}
+# A message whose x runs along the length or the load: its axes are the page's turned, so x there is the page's y.
+X_ALONG_LENGTH = re.compile(r"(?<![a-z0-9])x(?:[\s-]*axis)?\s+(?:runs\s+|is\s+|lies\s+|points\s+)?(?:along|parallel\s+to)\s+(?:the\s+)?"
+                            r"(?:length|load|loading direction|pull|span)\b")
+# A message that sets its own x and y ("take x and y along two edges", "the x axis along ...", "x runs along"): its angles may count
+# from its x, so a layup with no axis named is asked about, not copied.
+OWN_AXES = re.compile(r"\b(?:take|let|choose|define|put|place)\s+(?:the\s+)?(?:axes\s+)?x\b|(?<![a-z0-9])x(?:\s+and\s+y)?(?:[\s-]*ax[ie]s)?\s+"
+                      r"(?:runs?\s+|lies?\s+|is\s+|are\s+|points?\s+)?(?:along|parallel\s+to)\b|\bx[\s-]*axis\b")
+
+
+def angle_reference(message: str) -> str | None:
+    """The page's axis the message counts its ply angles from, "x" or "y"; "both" where it names both; None where it names neither. A
+    message whose x runs along the length has its x and y read as the page's y and x."""
+    plain = _plain(message)
+    named = {_AXIS_OF[m.group(1)] for pattern in _REFERENCE for m in pattern.finditer(plain)}
+    if X_ALONG_LENGTH.search(plain):
+        named = {"y" if axis == "x" else "x" if axis == "y" else axis for axis in named}
+    return "both" if len(named) > 1 else named.pop() if named else None
+
+
+def turned_from_x(angle: Decimal) -> Decimal:
+    """A ply's angle counted from x as the page counts it, from y (ADR-0065: the fibre lies at the stated angle plus 90 degrees from x):
+    the angle less 90 degrees, brought into (-90, 90] since a fibre has no arrow. 0 becomes 90, 90 becomes 0, 45 becomes -45."""
+    turned = angle - 90
+    while turned <= -90:
+        turned += 180
+    while turned > 90:
+        turned -= 180
+    return turned
+
+
+def _angle_text(angle: Decimal) -> str:
+    return _written(angle) if angle != 0 else "0"
+
+
+def _turn_layup(layup: str) -> str | None:
+    """A layup as written, counted from x, written again counted from y: every ply turned, its mirror kept ("[0/90]2s" -> "[90/0/90/0]s")."""
+    parts = _layup_parts(layup)
+    if parts is None:
+        return None
+    angles, mirrored = parts
+    return "[" + "/".join(_angle_text(turned_from_x(Decimal(str(a)))) for a in angles) + "]" + ("s" if mirrored else "")
+
+
+def _angles_and_thickness(kept: Kept, message: str, form: dict[str, str], asked: str | None) -> None:
+    """Amendment 9: a total thickness split over the plies, and ply angles counted from another axis turned into the page's or asked about."""
+    angle_rows = [p for p in kept.proposals if p["key"] == "layup" or re.fullmatch(r"ply_\d+", p["key"])]
+    reference = angle_reference(message)
+    if angle_rows and reference == "both":
+        for p in angle_rows:
+            kept.proposals.remove(p)
+            kept.dropped.append({"key": p["key"], "reason": "the message counts the ply angles from x and from y: say which one"})
+    elif angle_rows and reference is None and OWN_AXES.search(_plain(message)):
+        for p in angle_rows:
+            kept.proposals.remove(p)
+            kept.dropped.append({"key": p["key"], "reason": "the message sets its own x and y and does not say which one the ply angles count "
+                                 "from; this page counts them from y, along the length"})
+        kept.question = kept.question or ("Do your ply angles count from x or from y? This page counts them from y, along the length, so an "
+                                          "angle from x is turned by 90 degrees.")
+    elif reference == "x":
+        for p in angle_rows:
+            turned = _turn_layup(p["value"]) if p["key"] == "layup" else _angle_text(turned_from_x(Decimal(p["value"])))
+            if turned is None:
+                kept.proposals.remove(p)
+                kept.dropped.append({"key": p["key"], "reason": "the layup could not be turned from x into the page's count from y"})
+                continue
+            p.update(value=turned, from_axis="x")
+    for p in [p for p in kept.proposals if p["key"] == "ply_thickness" and "," not in p["value"] and thickness_is_total(p["quote"], asked, message)]:
+        layup = next((q["value"] for q in kept.proposals if q["key"] == "layup"), None) or str(form.get("layup") or "")
+        built, stated = _plies_built(layup), plies_stated(message)
+        count = built or stated
+        written = f"{p['written_value']} {p['written_unit'] or p['unit'] or ''}".strip()
+        if count is None:
+            kept.proposals.remove(p)
+            kept.dropped.append({"key": p["key"], "reason": f"{written} is the laminate's total thickness: each ply's is that over the count of "
+                                 "plies, and no layup is given; give the layup, or one ply's thickness"})
+            continue
+        if built is not None and stated is not None and built != stated:
+            kept.proposals.remove(p)
+            kept.dropped.append({"key": p["key"], "reason": f"{written} is the laminate's total thickness, the layup builds {built} plies and "
+                                 f"the message says {stated}"})
+            continue
+        p.update(value=_written((Decimal(p["value"]) / count).quantize(Decimal("1e-9")).normalize()), over_plies=count)
+
+
+def source_guard(raw: dict[str, Any], message: str, rows: list[dict[str, Any]], conditions: list[dict[str, Any]],
+                 form: dict[str, str] | None = None, asked: str | None = None) -> Kept:
     """What of the model's reading the engineer's words hold: the proposals kept, each with the value and unit the row takes, and those
-    dropped with the reason. `raw` is the model's answer as parsed; `rows` and `conditions` are what the page offered."""
+    dropped with the reason. `raw` is the model's answer as parsed; `rows` and `conditions` are what the page offered; `form` is the
+    page's setup as it stands (a line load is made a total with its width); `asked` is the chat's own question the message answers, which
+    says what a bare value is for (amendment 9)."""
     kept = Kept()
     plain_message = _plain(message)
     offered = {row["key"]: row for row in rows}
@@ -250,6 +558,8 @@ def source_guard(raw: dict[str, Any], message: str, rows: list[dict[str, Any]], 
         row_value, unit = outcome
         kept.proposals.append({"key": key, "label": offered[key]["label"], "value": row_value, "unit": unit,
                                "written_value": value, "written_unit": unit_text, "quote": quote.strip()})
+    _across_rows(kept, message, offered, form or {})
+    _angles_and_thickness(kept, message, form or {}, asked)
     on_offer = {c["id"]: c for c in conditions}
     for item in list(raw.get("conditions") or [])[:len(on_offer) + 5]:
         if not isinstance(item, dict):

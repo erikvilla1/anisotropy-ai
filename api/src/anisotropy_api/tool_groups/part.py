@@ -35,10 +35,10 @@ AT_WORDS = ("the point's x, y and z in the part's axes, three values each copied
 STEPS: tuple[Tool, ...] = (
     Tool(group=GROUP, name='material', kind='changes', fits=PART, doors=PART_PLANNER, carries='material',
          words=('State the ply material the sentence gives by its constants rather than by a material listed: its E1, E2, G12 and nu12, '
-                'and its five strengths and its density when the sentence gives them. A layup step after it names it as its material by '
-                '"stated".'),
+                'and its G13 and G23, its five strengths and its density when the sentence gives them. A layup step after it names it as '
+                'its material by "stated".'),
          takes={'quantities': 'each value as the sentence writes it, by what it is, copied exactly with the label that says what it is and '
-                              'its unit: E1 (such as "E11 = 150 GPa"), E2, G12, nu12, F1t, F1c, F2t, F2c and F6 (the strengths), density, '
+                              'its unit: E1 (such as "E11 = 150 GPa"), E2, G12, nu12, G13 and G23 (the transverse shear moduli), F1t, F1c, F2t, F2c and F6 (the strengths), density, '
                               "and name (the material's name as written, without its values); leave out what it does not write, and [] for "
                               'any other tool'}),
     Tool(group=GROUP, name='layup', kind='changes', fits=PART, doors=PART_PLANNER, carries='layup',
@@ -56,11 +56,12 @@ STEPS: tuple[Tool, ...] = (
                 'zero_degrees': "the direction 0 degrees points, by id, when the sentence names one; null for the part's own rule (its "
                                 "first axis, and on a flat wall that axis stands on, the wall's own length)"}),
     Tool(group=GROUP, name='hold', kind='changes', fits=PART, doors=PART_PLANNER, carries='hold',
-         words=('Hold edges, clamped (every translation and turn held) or pinned (the translations held); it takes the place of the '
-                'support those edges had.'),
+         words=('Hold edges, clamped (every translation and turn held), pinned (the translations held) or simply supported (held out of '
+                "the wall's plane and along the edge through the thickness, free to turn about the edge and to slide across it); it takes "
+                'the place of the support those edges had.'),
          takes={'edges': 'the edge groups, by id',
                 'walls': 'the walls whose edges in those groups are held, or null for all of them',
-                'holds': 'clamped or pinned, as the sentence says'}),
+                'holds': 'clamped, pinned or simply supported, as the sentence says'}),
     Tool(group=GROUP, name='force', kind='changes', fits=PART, doors=PART_PLANNER, carries='force',
          words='A force on edges, the total spread evenly along them; it takes the place of a force on the same edges along the same axis.',
          takes={'edges': 'the edge groups, by id',
@@ -80,7 +81,9 @@ STEPS: tuple[Tool, ...] = (
          takes={'walls': 'the walls, by id, or ["all"]',
                 'value': 'the pressure as the sentence writes it, with a minus sign for suction',
                 'unit': 'the unit written beside it',
-                'side': 'side_a or side_b, the side it pushes on'}),
+                'side': 'side_a or side_b, the side it pushes on',
+                'distribution': 'sine when the sentence says the pressure varies as a sine over the walls, the value written at their '
+                                'middle and nothing on their sides (flat walls in one plane); uniform otherwise'}),
     Tool(group=GROUP, name='criterion', kind='changes', fits=PART, doors=PART_PLANNER, carries='criterion',
          words='The failure criterion of the strength ratios; with none stated the solve takes maximum stress.',
          takes={'criterion': 'max_stress or tsai_hill, as the sentence names it'}),
@@ -92,13 +95,38 @@ STEPS: tuple[Tool, ...] = (
                 'edges, every load on those walls and their edges).'),
          takes={'edges': 'the edge groups, by id, or null', 'walls': 'the walls, by id, or null'}),
     Tool(group=GROUP, name='probe', kind='changes', fits=PART, doors=PART_PLANNER, carries='probe',
-         words=('Read how far one point of a wall moves when the part is solved: its displacement along x, y and z, given beside the '
-                'largest displacement. One step for each point the sentence asks about.'),
-         takes={'walls': 'the one wall the point is on, by id', 'at': AT_WORDS}),
+         words=('Read one point of a wall when the part is solved: how far it moves along x, y and z, and every ply\'s stress through '
+                'the thickness there (along and across its fibres and in shear, in the wall\'s 0 and 90 degree directions, and the '
+                'transverse shear), and the stresses at each height through the thickness the sentence asks about (a face, the mid-plane, '
+                'a share of the thickness h, or a length). One step for each point the sentence asks about; each value asked of it is '
+                'an answer after the solve.'),
+         takes={'walls': 'the one wall the point is on, by id', 'at': AT_WORDS,
+                'quantities': 'each height through the thickness the sentence asks the stresses at, as {"what": "height", "text": copied '
+                              'exactly as written, such as "z = +h/4", "the top surface (z = +h/2)", "the mid-plane (z = 0)" or '
+                              '"z = 0.5 mm"}; [] when it asks none'}),
     Tool(group=GROUP, name='solve', kind='starts_run', fits=PART, doors=PART_PLANNER, carries='solve', service='static_check',
          words=('Solve the part as the changes before it leave it, the static check: the largest displacement, how far each point read '
-                "moves, each wall's lowest strength ratio and the supports' reactions. The software checks the setup first."),
+                "moves and its plies' stresses, each wall's lowest strength ratio and the supports' reactions. The software checks the "
+                "setup first."),
          takes={}),
+    Tool(group=GROUP, name='study', kind='starts_run', fits=PART, doors=PART_PLANNER, carries='study', service='static_check',
+         words=('Solve the part as the changes before it leave it on three meshes, each finer everywhere by 1.5, when the sentence asks how '
+                'far its values can be trusted, whether the mesh is fine enough, or for a mesh or convergence study: the finest mesh\'s '
+                'answer, and for each value (the lowest strength ratio, the largest displacement and every value read at a point) '
+                'whether it settled and the error estimated left in it, with what the model itself leaves out beside the mesh. It stands '
+                'in place of the solve. The software checks the setup first.'),
+         takes={}),
+    Tool(group=GROUP, name='cases', kind='starts_run', fits=PART, doors=PART_PLANNER, carries='cases', service='static_check',
+         words=('Solve the part as the changes before it leave it once for each of the values the sentence lists of one quantity, as '
+                'cases: a layup\'s total thickness on the walls named, or the size of the one force or pressure it names; each case\'s '
+                'lowest strength ratio, largest displacement and every value read at a point, side by side. It stands in place of the '
+                'solve. The software checks the setup of every case first.'),
+         takes={'walls': 'for total thicknesses, the walls whose layup is made thicker or thinner, by id, or ["all"]; null for a load',
+                'quantities': 'the values listed, as [{"what": "total_thickness" or "load_size", "text": ...}], copied as written with '
+                              'their unit (such as "2, 4, 8 and 16 mm thick" or "1, 2 and 5 kN"), or total thicknesses listed as ratios of one '
+                              'stated size as the ratios\' words with {"what": "ratio_size", "text": ...} for that size (such as '
+                              '"a/h = 4, 10 and 20" with "a = 100 mm"), each worked out by the software and shown; the force or pressure step whose '
+                              'sizes are listed gives one listed size written with its unit beside it, and each case sets its own'}),
     Tool(group=GROUP, name='design', kind='starts_run', fits=PART, doors=PART_PLANNER, carries='design', service='layup_design',
          words=("Design the layup of the walls' regions for the loads on the part (the layup design service): the lightest symmetric, "
                 'balanced stack of the angles allowed that reaches the lowest strength ratio the sentence states, solved again until it '
@@ -129,6 +157,13 @@ STEPS: tuple[Tool, ...] = (
     Tool(group=GROUP, name='answer', kind='reads', fits=PART, doors=PART_PLANNER, carries='answer',
          words="Answer a question about the result of the solve, from the result's own values, after it.",
          takes={'question': "the engineer's question about the result, in one short sentence"}),
+    Tool(group=GROUP, name='coupon', kind='changes', fits=PART, doors=PART_PLANNER, carries='coupon',
+         words=('Open the part as an open-hole tension coupon of its own sizes on the FEA page, where a coupon is worked: the stress round '
+                "its hole and across its width, the stress concentration factor and each ply's stresses. Only for a part that shows "
+                "open_hole_coupon, and the plan's only step: the coupon's own assistant there reads the rest of the sentence, its "
+                'material, layup, load and what to read of the result.'),
+         takes={'direction': 'the direction of the pull when the sentence names an axis for it, or null when it says the pull is along '
+                             "the panel's length or names no axis"}),
 )
 
 

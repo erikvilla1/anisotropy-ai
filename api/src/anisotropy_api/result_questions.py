@@ -30,7 +30,7 @@ from typing import Any
 
 from .proposals import MAX_QUOTE, _decimal, _written, numbers_written
 
-# The probe table's columns (lib/studio-fields.ts PROBE_COLUMNS), each in the words the model reads.
+# The probe table's columns (lib/result-question.ts RESULT_ORDER: the fibre axes', then the laminate axes'), each in the words the model reads.
 QUANTITIES: dict[str, str] = {
     "S11": "ply stress along the fibres, σ₁",
     "S22": "ply stress across the fibres, σ₂",
@@ -44,8 +44,16 @@ QUANTITIES: dict[str, str] = {
     "E11": "ply strain along the fibres, ε₁",
     "E22": "ply strain across the fibres, ε₂",
     "E12": "ply engineering shear strain, γ₁₂",
-    "S13": "ply shear stress through the thickness along the fibres, τ₁₃ (a shell's, between the plies; τxz on a 0° ply)",
-    "S23": "ply shear stress through the thickness across the fibres, τ₂₃ (a shell's, between the plies; τyz on a 0° ply)",
+    "S13": "ply shear stress through the thickness along the ply's own fibres, τ₁₃ (a shell's, between the plies, in the ply's fibre axes; "
+           "τxz is SXZ)",
+    "S23": "ply shear stress through the thickness across the ply's own fibres, τ₂₃ (a shell's, between the plies, in the ply's fibre axes; "
+           "τyz is SYZ)",
+    # the same ply in the laminate axes x and y, which do not turn with the ply (ADR-0066 amendment 4): what a drawing's x and y name
+    "SX": "ply stress along the laminate's x axis, σx (the laminate axes, not the fibres)",
+    "SY": "ply stress along the laminate's y axis, σy (the laminate axes, not the fibres)",
+    "SXY": "ply in-plane shear stress in the laminate axes, τxy",
+    "SXZ": "ply shear stress through the thickness on a face normal to x, τxz, in the laminate axes (a shell's, between the plies)",
+    "SYZ": "ply shear stress through the thickness on a face normal to y, τyz, in the laminate axes (a shell's, between the plies)",
 }
 REGIONS: dict[str, str] = {
     "default": "no region named: the gauge section where the model has one, else the whole model",

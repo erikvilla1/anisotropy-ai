@@ -326,6 +326,10 @@ DELETE = object()
      "L1's force is zero: state it in newtons along x, y and z"),
     ("probes", [{"id": "P1", "wall": "W1", "at_mm": [100, 50, -2]}], "P1", "P1's point (100, 50, -2) mm lies 2 mm off the plane of W1 (Skin)"),
     ("probes", [{"id": "P1", "wall": "W8", "at_mm": [100, 50, 0]}], "P1", "P1 is on W8, which is not a wall of the part map"),
+    ("probes", [{"id": "P1", "wall": "W1", "at_mm": [100, 50, 0], "heights": [{"of_thickness": 0.6}]}], "P1",
+     "P1's height 0.6 of the thickness lies outside the laminate"),
+    ("probes", [{"id": "P1", "wall": "W1", "at_mm": [100, 50, 0], "heights": [{"mm": -0.8}]}], "P1",
+     "P1's height -0.8 mm lies outside W1's laminate, 1.463 mm thick"),
 ])
 def test_each_problem_makes_the_setup_incomplete_and_says_where_it_is(maps, path, value, where, words):
     answer = checked(maps, "stiffened-skin-surfaces", edit(skin_and_stiffener(), path, value))
@@ -538,7 +542,7 @@ def test_a_block_the_part_holds_is_noted_and_left_out_of_the_mass_without_stoppi
     ("supports.0.on", ["W1"], 'S1\'s edge 1 is not an edge: an edge is named by its wall and its own id, as {"wall": "W1", "edge": "E1"}, '
                       'and a piece of one by its id, as {"piece": "C1"}'),
     ("supports.0.on.0", {"wall": "W1", "edge": "H1"}, "S1's edge 1's edge is not an id of the form E1"),
-    ("supports.0.holds", "fixed", "S1 holds its edges clamped, pinned, held in chosen freedoms or as a symmetry plane"),
+    ("supports.0.holds", "fixed", "S1 holds its edges clamped, pinned, simply supported, held in chosen freedoms or as a symmetry plane"),
     ("supports.0", {"id": "S1", "on": [{"wall": "W1", "edge": "E4"}], "holds": "held", "freedoms": ["x", "u"]},
      "S1's freedoms are a list of some of x, y, z, rx, ry and rz, each once"),
     ("supports.0", {"id": "S1", "on": [{"wall": "W1", "edge": "E4"}], "holds": "held", "freedoms": ["z", "z"]},
@@ -559,7 +563,9 @@ def test_a_block_the_part_holds_is_noted_and_left_out_of_the_mass_without_stoppi
     ("probes", {"P1": {}}, "The setup's probes are not a list"),
     ("probes", [{"id": "Q1", "wall": "W1", "at_mm": [0, 0, 0]}], "The setup's probe 1's id is not an id of the form P1"),
     ("probes", [{"id": "P1", "wall": "W1"}], "P1 has no at_mm"),
-    ("probes", [{"id": "P1", "wall": "W1", "at_mm": [0, 0, 0], "read": "u"}], 'P1 has "read", which it does not take: it takes id, wall, at_mm, name'),
+    ("probes", [{"id": "P1", "wall": "W1", "at_mm": [0, 0, 0], "read": "u"}], 'P1 has "read", which it does not take: it takes id, wall, at_mm, name, heights'),
+    ("probes", [{"id": "P1", "wall": "W1", "at_mm": [0, 0, 0], "heights": [{"z": 1}]}],
+     'P1\'s height 1 is not {"mm": a height in mm} or {"of_thickness": a share of the thickness}'),
     ("probes", [{"id": "P1", "wall": "W1", "at_mm": [0, 0, 0]}, {"id": "P1", "wall": "W2", "at_mm": [0, 50, 5]}],
      "The setup's probes use the id P1 twice: each has its own"),
 ])

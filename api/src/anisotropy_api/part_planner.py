@@ -47,6 +47,7 @@ computes a result (ADR-0001) and nothing here calls the model itself: the caller
 from __future__ import annotations
 
 import copy
+import dataclasses
 import math
 import re
 from collections.abc import Callable
@@ -58,12 +59,13 @@ from typing import Any
 from anisotropy_engine.library import find_dataset, library_material, list_datasets
 from anisotropy_engine.units import INCH, LBF, PSI
 
-from . import part_services, specialists, tool_list
-from .planner import (MAX_NOTE, MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, material_reason,
+from . import derived, part_services, specialists, tool_list
+from .planner import (MAX_CASES, MAX_NOTE, MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, material_reason,
                       plan_with, run_leaves_out, shown, shown_numbers, units_beside)
 from .planner_kinds import COUNT_WORDS, _count, _number, _opened, _schema, _step, repair_digest
-from .proposals import _NUMBER, _plain, _squash, _written, numbers_written, unit_named
-from .setup_tools import LAYUP_WRITTEN, layup_parts
+from .proposals import _plain, _squash, _written, numbers_written, unit_named
+from .setup_tools import LAYUP_WRITTEN, NUMBER_IN_TEXT, UNIT_AFTER, layup_parts, read_listed
+from .setup_tools import measures as _measures
 from .tool_groups import part as part_group
 
 MAP_SCHEMA = "anisotropy.part-map.v1"
@@ -75,17 +77,20 @@ SPECIALIST = specialists.load("part")
 TOOLS = SPECIALIST.tools_offered()
 # a plan's one run: the static check's solve, or in its place the layup design, which ends with its own solve, or a repair on one wall,
 # which begins with one (ADR-0176)
-RUNS = ("solve", "design", "repair")
-REPORTED = (*RUNS, "answer")  # the page carries the run (`POST /v1/part-solves`, `/v1/part-designs` or `/v1/part-repairs`) and the answers
+# a study is the solve on three meshes (ADR-0189 amendment 2), and cases the solve once for each value listed of one quantity (ADR-0171
+# amendment 7): the page carries each as its solve
+RUNS = ("solve", "design", "repair", "study", "cases")
+REPORTED = (*RUNS, "answer", "coupon")  # the page carries the run (`POST /v1/part-solves`, `/v1/part-designs` or `/v1/part-repairs`) and the answers
 ARGS = ("walls", "edges", "holds", "material", "layup", "value", "unit", "direction", "side", "zero_degrees", "criterion", "question",
-        "target", "most_plies", "angles", "quantities", "at")
+        "target", "most_plies", "angles", "quantities", "at", "distribution")
 # never null in the schema (`part_schema`): empty where a step takes none
-EMPTY_ARGS = {"target": "", "most_plies": "", "angles": [], "quantities": [], "at": []}
+EMPTY_ARGS = {"target": "", "most_plies": "", "angles": [], "quantities": [], "at": [], "distribution": ""}
+DISTRIBUTIONS = ("uniform", "sine")  # how a pressure varies over its walls (`part_setup.DISTRIBUTIONS`)
 MOST_UNIONS = 16  # the structured outputs' limit on parameters of a union type, summed over a schema (anyOf or a list of types)
 MOST_WALLS = 200  # a part planned here: its walls are each shown to the model, and offered by id in its answer's schema
 MOST_PLIES = 500  # a region's plies, as the setup's check reads them (`part_setup.MOST_PLIES`)
 CORE_FAMILY = "Sandwich cores"  # the library's cores, which the setup's check does not take in a layup yet
-HOLDS = ("clamped", "pinned")
+HOLDS = ("clamped", "pinned", "simply supported")
 CRITERIA = ("max_stress", "tsai_hill")  # the criteria the setup's check works for a ply's strengths; the others need what a setup lacks
 CRITERION_WORDS = {"max_stress": "maximum stress", "tsai_hill": "Tsai-Hill", "max_strain": "maximum strain", "tsai_wu": "Tsai-Wu",
                    "hashin": "Hashin"}  # a setup may hold a criterion the planner does not set (the page's `criterionWords`)
@@ -105,11 +110,16 @@ LINES = {"check": "Check the setup before the solve",
          "check design": "Check the setup before the design",
          "check repair": "Check the setup before the repair",
          "solve": "Solve the part: the largest displacement, each wall's lowest strength ratio and the supports' reactions",
-         "solve probes": "Solve the part: the largest displacement, how far each point read moves, each wall's lowest strength ratio and "
-                         "the supports' reactions",
+         "solve probes": "Solve the part: the largest displacement, how far each point read moves and its plies' stresses, each wall's "
+                         "lowest strength ratio and the supports' reactions",
          # a plan that changes nothing before its solve says so: the setup the page holds is solved as it stands (ADR-0171 amendment 1)
          "solve as it stands": "Solve the part as it is set up, changing nothing: the largest displacement, each wall's lowest strength "
-                               "ratio and the supports' reactions"}
+                               "ratio and the supports' reactions",
+         "cases": "Solve the part once for each {what}: {listed} ({count} cases), and set each case's lowest strength ratio, "
+                  "largest displacement{read} side by side",
+         "study": "Solve the part on three meshes, each finer everywhere by 1.5, and say how far each value has settled: the lowest "
+                  "strength ratio, the largest displacement{read}, each with the error estimated left, and what the model leaves out "
+                  "beside the mesh"}
 # What the solve rests on and what it does not establish, after its line, in the results card's own words (`resultWords` in
 # lib/part-page.ts) and what ADR-0169 leaves out: two short sentences of basis, the criterion the setup the plan leaves is checked by
 # (ADR-0171 amendment 1).
@@ -130,10 +140,22 @@ REPAIR_QUANTITIES = ("damage", "at", "steps", "step_length", "plies_per_step", "
                      "patch_layup", "patch_overlap", "cover_layup", "cover_overlap")
 # A ply material the sentence states by its constants (ADR-0171 amendment 4): each value copied with the label that says what it is
 # ("E11 = 20.1 Msi"), the label and the number side by side in the sentence; the name as written. A layup's total thickness likewise.
-MATERIAL_QUANTITIES = ("name", "E1", "E2", "G12", "nu12", "F1t", "F1c", "F2t", "F2c", "F6", "density")
+MATERIAL_QUANTITIES = ("name", "E1", "E2", "G12", "nu12", "G13", "G23", "F1t", "F1c", "F2t", "F2c", "F6", "density")
+MATERIAL_SHEAR = ("G13", "G23")  # the transverse shear moduli, taken when written (ADR-0168 amendment 3), else the solve's rule
 MATERIAL_NEEDS = ("E1", "E2", "G12", "nu12")
 MATERIAL_STRENGTHS = ("F1t", "F1c", "F2t", "F2c", "F6")
-QUANTITIES = (*REPAIR_QUANTITIES, *MATERIAL_QUANTITIES[:-1], "density", "total_thickness")
+QUANTITIES = (*REPAIR_QUANTITIES, *MATERIAL_QUANTITIES[:-1], "density", "total_thickness", "height", "load_size", "ratio_size")
+MOST_HEIGHTS = 20  # part_setup.MOST_HEIGHTS: the heights one probe reads the plies' stresses at (ADR-0198 amendment 4)
+# A height through a wall as an engineer writes it (ADR-0198 amendment 4), read by fixed patterns: the middle, a face by its side or by
+# up and down, a share of the thickness h along an axis ("z = +h/4", "-3h/8"), or a length along an axis ("z = 0.5 mm"); an axis is the
+# part's, and a wall's side A is found along it by the wall's normal.
+HEIGHT_MIDDLE = re.compile(r"^(?:(?:the\s+)?(?:mid[\s-]*(?:plane|surface|thickness|height)|middle(?:\s+(?:plane|surface))?|neutral\s+(?:plane|axis|surface))"
+                           r"|([xyz])\s*=\s*0(?:\.0*)?(?:\s*mm)?)$")
+HEIGHT_FACE = re.compile(r"^(?:on\s+|at\s+)?(?:the\s+)?(top|upper|bottom|lower|outer|inner|side\s+a(?:'s)?|side\s+b(?:'s)?)\s+(?:surface|face|side|skin)"
+                         r"(?:\s*\(([xyz])\s*=\s*([-+])?\s*h\s*/\s*2\))?$")
+HEIGHT_SHARE = re.compile(r"^(?:([xyz])\s*=\s*)?([-+])?\s*(\d+(?:\.\d+)?)?\s*\*?\s*h\s*/\s*(\d+(?:\.\d+)?)$")
+HEIGHT_LENGTH = re.compile(r"^([xyz])\s*=\s*([-+]?\s*(?:\d+(?:\.\d*)?|\.\d+))\s*(mm|in|inch(?:es)?|millimet(?:re|er)s?)$")
+FACE_SIGN = {"top": 1, "upper": 1, "bottom": -1, "lower": -1}
 STATED = "stated"  # a layup's material when it is the ply material the sentence states (a material step, or the setup's own)
 _LABEL_END = r"\s*[})]?(?![a-z0-9*])"
 MATERIAL_LABELS: dict[str, re.Pattern] = {
@@ -142,6 +164,8 @@ MATERIAL_LABELS: dict[str, re.Pattern] = {
     "E2": re.compile(rf"(?<![a-z0-9])e\s*_?\s*[{{(]?\s*(?:22|2|t){_LABEL_END}|\btransverse\s+(?:young'?s\s+)?modul\w*|"
                      r"\bmodul\w*\s+(?:across|perpendicular\s+to|transverse\s+to)\s+the\s+fib\w*"),
     "G12": re.compile(rf"(?<![a-z0-9])g\s*_?\s*[{{(]?\s*(?:12|lt){_LABEL_END}|\b(?:in[\s-]*plane\s+)?shear\s+modul\w*"),
+    "G13": re.compile(rf"(?<![a-z0-9])g\s*_?\s*[{{(]?\s*(?:13|31){_LABEL_END}"),
+    "G23": re.compile(rf"(?<![a-z0-9])g\s*_?\s*[{{(]?\s*(?:23|32){_LABEL_END}"),
     "nu12": re.compile(rf"(?<![a-z0-9])(?:nu|ν)\s*_?\s*[{{(]?\s*(?:12|lt)?{_LABEL_END}|(?<![a-z0-9])v\s*_?\s*[{{(]?\s*(?:12|lt){_LABEL_END}|"
                        r"\b(?:major\s+)?poisson'?s?\s+ratio"),
     "F1t": re.compile(rf"(?<![a-z0-9])(?:f\s*_?\s*[{{(]?\s*1\s*t|x\s*_?\s*[{{(]?\s*t){_LABEL_END}|"
@@ -155,8 +179,9 @@ MATERIAL_LABELS: dict[str, re.Pattern] = {
     "F6": re.compile(rf"(?<![a-z0-9])(?:f\s*_?\s*[{{(]?\s*6|s\s*_?\s*[{{(]?\s*(?:12|lt)?){_LABEL_END}|\b(?:in[\s-]*plane\s+)?shear\s+strength"),
     "density": re.compile(r"\bdensity\b|(?<![a-z])rho(?![a-z])|ρ"),
 }
-MATERIAL_WORDS = {"name": "its name", "E1": "E1", "E2": "E2", "G12": "G12", "nu12": "nu12", "F1t": "F1t", "F1c": "F1c", "F2t": "F2t",
-                  "F2c": "F2c", "F6": "F6", "density": "its density", "total_thickness": "the layup's total thickness"}
+MATERIAL_WORDS = {"name": "its name", "E1": "E1", "E2": "E2", "G12": "G12", "nu12": "nu12", "G13": "G13", "G23": "G23", "F1t": "F1t", "F1c": "F1c", "F2t": "F2t",
+                  "F2c": "F2c", "F6": "F6", "density": "its density", "total_thickness": "the layup's total thickness",
+                  "load_size": "the load's sizes", "ratio_size": "the size the listed ratios are taken of"}
 # a density's unit, as written: kg/m^3, g/cm^3 (or g/cc) and lb/in^3, to kg/m^3
 DENSITY_UNIT = re.compile(r"\s*(kg\s*/\s*m\s*(?:\^?\s*3|³)|g\s*/\s*(?:cm\s*(?:\^?\s*3|³)|cc)|lbm?\s*/\s*in\s*(?:\^?\s*3|³))(?![a-z0-9])")
 DENSITY_UNITS = {"kg/m^3": Decimal(1), "g/cm^3": Decimal(1000), "lb/in^3": Decimal("0.45359237") / (Decimal(repr(INCH)) ** 3)}
@@ -198,9 +223,11 @@ STRESS_UNITS = {"MPa": Decimal(1), "GPa": Decimal(1000), "kPa": Decimal("0.001")
 # The words that name a support's kind, a criterion, a direction along z, a pull and a push. Nothing is set that the sentence does not say.
 HOLD_NAMED = {
     "clamped": re.compile(r"\b(?:clamp\w*|fix(?:ed|es|ing)?|built[\s-]*in|encastr\w*|cantilever\w*)"),
-    "pinned": re.compile(r"\b(?:pin|pins|pinned|pinning|hinge[ds]?|hinging|simpl[ey][\s-]*support\w*)\b"),
+    "pinned": re.compile(r"\b(?:pin|pins|pinned|pinning|hinge[ds]?|hinging)\b"),
+    "simply supported": re.compile(r"\bsimpl[ey][\s-]*support\w*"),
 }
 CRITERION_NAMED = {"max_stress": re.compile(r"\bmax(?:imum)?[\s_-]*stress\b"), "tsai_hill": re.compile(r"\btsai[\s_-]*hill\b")}
+SINE_NAMED = re.compile(r"\bsin(?:e[sd]?|usoid\w*)?\b|\bsin\s*\(")  # a sine, a sinusoidal pressure, sin(pi x / a)
 UP = re.compile(r"\b(?:up|upward|upwards|lift\w*)\b")
 DOWN = re.compile(r"\b(?:down|downward|downwards)\b")
 VERTICAL = re.compile(r"\bvertical(?:ly)?\b")
@@ -226,8 +253,6 @@ _ID_SHAPED = re.compile(r"[a-z]\d+")
 # a unit of its table nearest to it within `TIE_REACH` characters ("a 25 mm hole", "4 steps 12.5 mm long", "shear modulus 1000 MPa",
 # "0.1 mm thick"); a number no word ties is not taken. Overlap is one keyword for a patch's and the cover plies'.
 TIE_REACH = 40
-NUMBER_IN_TEXT = _NUMBER
-UNIT_AFTER = re.compile(r"\s*-?\s*([a-zµμ°\"]+(?:\s*/\s*[a-z]+)?)")
 REPAIR_TIES: dict[str, tuple[re.Pattern, dict[str, Decimal]]] = {
     "damage": (re.compile(r"\b(?:holes?|damage\w*|dents?|cracks?|impacts?|delamination|puncture|cut[\s-]?out|diam(?:eter)?|dia)\b"),
                LENGTH_UNITS),
@@ -370,6 +395,9 @@ class Offer:
     span: int | None  # the global axis a wing's span lies along, when it lies along one
     root_open: bool  # the map says which end is the root is not in the shape
     names: list[tuple[str, list[str]]]  # every wall's and body's name with the walls it names, for `names_in` alone
+    panel: "Panel | None" = None  # the part as an open-hole coupon, when it is one flat rectangular panel with one round hole at its middle
+    # the tools of the stage being planned, when a stage's agents plan it alone (ADR-0206 amendment 11); None: every tool of the planner
+    stage_tools: tuple[str, ...] | None = None
 
 
 def nameless(part_map: Any) -> Any:
@@ -435,6 +463,95 @@ def _direction_words(vector: tuple[float, float, float]) -> str:
     return _axis_of(vector) or "(" + ", ".join(f"{v:.2f}".rstrip("0").rstrip(".") for v in vector) + ")"
 
 
+# A part offered as the open-hole coupon (ADR-0089 amendment 9, ADR-0171 amendment 6): one flat wall drawn at its mid-surface, joined to
+# nothing, whose outline is a rectangle (its four edges two pairs of its sides, its area the rectangle's less its one round hole) with
+# that hole at its middle. The coupon is worked on the FEA page, whose assistant reads the rest of the engineer's words.
+PANEL_SHARE = 1e-4  # how far the wall's area, and each edge's length, may lie from the rectangle's, as a share of it
+PANEL_MIDDLE_SHARE = 1e-3  # how far the hole's centre may lie from the rectangle's middle, as a share of its diagonal
+
+
+@dataclass(frozen=True)
+class Panel:
+    """A part that is an open-hole coupon: its wall, its two sides (each a direction and a length, the wall's `along` first) and the
+    hole's diameter, in millimetres."""
+
+    wall: str
+    sides: tuple[tuple[tuple[float, float, float], float], tuple[tuple[float, float, float], float]]
+    hole_mm: float
+
+    def coupon(self, direction: str | None) -> tuple[float, float] | str:
+        """The coupon's length (along the pull) and width, or why the pull is not along a side: along the side `direction` names (a
+        signed axis of `DIRECTIONS`), or along the longer side when it names none, as a coupon is pulled along its length."""
+        (along, a), (across, b) = self.sides
+        if direction is None:
+            return (a, b) if a >= b else (b, a)
+        axis = tuple(float(k == AXES.index(direction[1])) for k in range(3))
+        aligned = math.cos(math.radians(ALIGNED_DEGREES))
+        if abs(_dot(axis, along)) >= aligned:
+            return a, b
+        if abs(_dot(axis, across)) >= aligned:
+            return b, a
+        return (f"the pull along {direction[1]} is not along a side of the panel; an open-hole coupon is pulled along one of its sides, "
+                f"here {_direction_words(along)} or {_direction_words(across)}")
+
+
+def open_hole_panel(part_map: dict[str, Any]) -> Panel | None:
+    """The part as an open-hole coupon, or None when it is not one flat rectangular panel with one round hole at its middle."""
+    walls = part_map.get("walls") if isinstance(part_map.get("walls"), list) else []
+    bodies = part_map.get("bodies") if isinstance(part_map.get("bodies"), list) else []
+    if len(walls) != 1 or len(bodies) != 1 or not isinstance(walls[0], dict):
+        return None
+    wall = walls[0]
+    shape = wall.get("shape") if isinstance(wall.get("shape"), dict) else {}
+    holes = wall.get("holes") if isinstance(wall.get("holes"), list) else []
+    edges = [e for e in wall.get("edges") or [] if isinstance(e, dict)]
+    if (shape.get("is") != "flat" or wall.get("drawn_as") != "mid-surface" or wall.get("joins") or part_map.get("wall_joins")
+            or len(holes) != 1 or not isinstance(holes[0], dict) or holes[0].get("is") != "round" or len(edges) != 4):
+        return None
+    size = wall.get("size_mm") if isinstance(wall.get("size_mm"), list) else []
+    sides = [_finite(v) for v in size]
+    diameter, area = _finite(holes[0].get("diameter_mm")), _finite(wall.get("area_mm2"))
+    along, normal, centre = _vec(wall.get("along")), _vec(wall.get("normal")), _vec(holes[0].get("centre_mm"))
+    middles = [_vec(e.get("centre_mm")) for e in edges]
+    lengths = [_finite(e.get("length_mm")) for e in edges]
+    if (len(sides) != 2 or None in sides or diameter is None or area is None or along is None or normal is None or centre is None
+            or None in middles or None in lengths):
+        return None
+    a, b = sides
+    along, normal = _unit(along), _unit(normal)
+    if along is None or normal is None or not 0 < diameter < min(a, b):
+        return None
+    if abs(area - (a * b - math.pi * diameter ** 2 / 4)) > PANEL_SHARE * a * b:
+        return None  # an outline other than the rectangle: a notch, a slot, a corner cut
+    if any(abs(x - y) > PANEL_SHARE * max(a, b) for x, y in zip(sorted(lengths), sorted([a, a, b, b]), strict=True)):
+        return None
+    middle = tuple(sum(m[k] for m in middles) / 4 for k in range(3))
+    if math.dist(middle, centre) > PANEL_MIDDLE_SHARE * math.hypot(a, b):
+        return None
+    across = (normal[1] * along[2] - normal[2] * along[1], normal[2] * along[0] - normal[0] * along[2], normal[0] * along[1] - normal[1] * along[0])
+    return Panel(wall=str(wall.get("id")), sides=((along, a), (across, b)), hole_mm=diameter)
+
+
+def coupon_change(length: float, width: float, hole: float) -> dict[str, Any]:
+    """What the coupon step carries to the FEA page (ADR-0171 amendment 6): the coupon's test and sizes from the part map, and the
+    sentence the coupon's assistant is given first, ahead of the engineer's own words, in the server's words."""
+    return {"action": "coupon", "test": "open-hole tension", "length_mm": length, "width_mm": width, "hole_diameter_mm": hole,
+            "says": (f"An open-hole tension coupon {_mm(length)} mm long and {_mm(width)} mm wide, with a {_mm(hole)} mm diameter hole at its "
+                     "centre, pulled along its length, with no tabs and no test standard")}
+
+
+def tools_on_offer(offer: "Offer") -> list[str]:
+    """The tools a plan on this part may name: every one, or those of the stage's agents when a stage is planned by them alone; the
+    coupon step only on a part that is an open-hole coupon."""
+    return [tool for tool in TOOLS if (tool != "coupon" or offer.panel is not None) and (offer.stage_tools is None or tool in offer.stage_tools)]
+
+
+def coupon_line(length: float, width: float, hole: float) -> str:
+    """The coupon step's line, in the server's words: the coupon the panel opens as, its sizes from the part map."""
+    return (f"Open the panel as an open-hole tension coupon on the FEA page: {_mm(length)} mm long along the pull, {_mm(width)} mm wide, "
+            f"with its {_mm(hole)} mm hole at the centre. The coupon's assistant reads the rest of your message there")
+
+
 def read_offer(part_map: dict[str, Any], setup: dict[str, Any]) -> Offer:
     """What the planner reads of a map and a setup that the setup's check has read (so their shape is one): the walls with their edges,
     the edge groups, the directions, the library's ply materials, the names (for matching the sentence's words alone). A value the
@@ -478,7 +595,7 @@ def read_offer(part_map: dict[str, Any], setup: dict[str, Any]) -> Offer:
                 names.append((body["name"], own))
     return Offer(part_map=part_map, setup=setup, nameless_map=nameless(part_map), walls=walls, groups=groups, canonical=canonical,
                  directions=_directions(axes, walls, kind.get("is") == "wing", span), materials=ply_materials(), kind=kind, axes=axes,
-                 span=span, root_open=root_open, names=names)
+                 span=span, root_open=root_open, names=names, panel=open_hole_panel(part_map))
 
 
 def _box(part_map: dict[str, Any], edges: list[Edge]) -> tuple[list[float], list[float]] | None:
@@ -765,7 +882,7 @@ def _setup_view(setup: dict[str, Any]) -> dict[str, Any]:
             continue
         if load.get("is") == "pressure":
             loads.append({"id": load.get("id"), "is": "pressure", "walls": list(load.get("on") or []), "pressure_kPa": load.get("pressure_kPa"),
-                          "pushes_on": load.get("pushes_on")})
+                          "pushes_on": load.get("pushes_on"), **({"distribution": "sine"} if load.get("distribution") == "sine" else {})})
         elif load.get("is") == "point force":
             loads.append({"id": load.get("id"), "is": "point force", "walls": [load.get("wall")], "at_mm": load.get("at_mm"),
                           "force_N": load.get("force_N")})
@@ -792,6 +909,10 @@ def _part_words(sentence: str, offer: Offer) -> dict[str, Any]:
                             "axes": [{"id": f"axis-{n + 1}", "direction": [round(v, 3) for v in axis["direction"]],
                                       "size_mm": None if axis["size_mm"] is None else round(axis["size_mm"], 1)}
                                      for n, axis in enumerate(offer.axes)]}
+    if offer.panel is not None:  # the coupon step's own offer: the panel's sizes as the coupon would take them
+        (_, a), (_, b) = offer.panel.sides
+        part["open_hole_coupon"] = (f"this panel, {_mm(max(a, b))} x {_mm(min(a, b))} mm with one {_mm(offer.panel.hole_mm)} mm hole at its "
+                                    "middle, can be worked as an open-hole tension coupon pulled along one of its sides")
     root = root_of(sentence, offer)
     if offer.root_open and offer.span is not None:
         part["root"] = (f"the sentence puts it at {offer.groups[root[1]].words} ({root[1]})" if root and root[0] == "named"
@@ -818,7 +939,7 @@ def part_view(sentence: str, offer: Offer, refused: dict[str, Any] | None = None
         "directions": [{"id": ident, "is": d["words"]} for ident, d in offer.directions.items()],
         "materials": [{"id": ident, "name": m["name"], "ply_mm": m["ply_mm"]} for ident, m in offer.materials.items()],
         "setup": _setup_view(offer.setup),
-        "tools": [{"name": name, "does": TOOL_WORDS[name][0], "takes": dict(TOOL_WORDS[name][1])} for name in TOOLS],
+        "tools": [{"name": name, "does": TOOL_WORDS[name][0], "takes": dict(TOOL_WORDS[name][1])} for name in tools_on_offer(offer)],
     }
     if refused is not None:
         view["refused"] = {"plan": refused["plan"], "reasons": list(refused["reasons"])}
@@ -831,7 +952,7 @@ def part_schema(offer: Offer) -> dict[str, Any]:
     at most `MOST_UNIONS` parameters whose type is a union (here, every nullable one) and at most 24 optional ones, summed over the
     schema; past either it refuses every request, so the design's arguments are never null: an empty string or list stands for none."""
     text = {"type": "string"}
-    schema = _schema(list(TOOLS), {
+    schema = _schema(tools_on_offer(offer), {
         "walls": _nullable({"type": "array", "items": {"type": "string", "enum": [*offer.walls, "all"]}}),
         "edges": _nullable({"type": "array", "items": {"type": "string", "enum": list(offer.groups)}}) if offer.groups else {"type": "null"},
         "holds": _nullable({"type": "string", "enum": list(HOLDS)}),
@@ -848,7 +969,8 @@ def part_schema(offer: Offer) -> dict[str, Any]:
         "quantities": {"type": "array", "items": {"type": "object", "properties": {"what": {"type": "string", "enum": list(QUANTITIES)},
                                                                                  "text": text},
                                                   "required": ["what", "text"], "additionalProperties": False}},
-        "at": {"type": "array", "items": text}})
+        "at": {"type": "array", "items": text},
+        "distribution": {"type": "string", "enum": ["", *DISTRIBUTIONS]}})
     schema["properties"]["service"] = _nullable({"type": "string", "enum": list(part_services.SERVICE_IDS)})
     schema["required"] = [*schema["required"], "service"]
     return schema
@@ -1124,11 +1246,12 @@ def _typed(tool: str, args: dict[str, Any], sentence: str, offer: Offer, stated:
     if tool == "hold":
         holds = args.get("holds")
         if holds not in HOLDS:
-            out.reasons.append("a support is clamped or pinned, and this one names neither")
+            out.reasons.append("a support is clamped, pinned or simply supported, and this one names none of them")
         elif not HOLD_NAMED[holds].search(text):
             out.reasons.append(f"the sentence does not say the edges are {holds}; a support is set only as the sentence names it")
         else:
-            out.change, out.line = {"action": "hold", "on": _pairs(edges), "holds": holds}, f"{'Clamp' if holds == 'clamped' else 'Pin'} {where}"
+            verb = {"clamped": "Clamp", "pinned": "Pin", "simply supported": "Simply support"}[holds]
+            out.change, out.line = {"action": "hold", "on": _pairs(edges), "holds": holds}, f"{verb} {where}"
         return out
     number, newtons, words, reasons = _measure(args.get("value"), args.get("unit"), sentence, FORCE_UNITS, "force")
     direction = args.get("direction")
@@ -1201,8 +1324,30 @@ def _at_point(tool: str, args: dict[str, Any], walls: list[str] | None, sentence
     place = ", ".join(words) + (" (" + ", ".join(_number_words(v) for v in mm) + " mm)" if any("mm" not in w and w[-1] != "0" for w in words) else "")
     on = _walls_words([wall], sentence, offer)
     if tool == "probe":
-        out.change = {"action": "probe", "wall": wall, "at_mm": point}
-        out.line = f"Read how far the point {place} of {on} moves"
+        heights, said = [], []
+        for item in args.get("quantities") or []:
+            what = item.get("what") if isinstance(item, dict) else None
+            text = item.get("text") if isinstance(item, dict) else None
+            if what != "height":
+                out.reasons.append(f"{shown(what, 'a value given')} is not a value a probe takes: it takes only height")
+                continue
+            if not isinstance(text, str) or not text.strip():
+                continue
+            if _squash(text) not in _squash(sentence):
+                out.reasons.append(f"its height {shown(text, 'given')} is not words of the sentence: a height is copied as the sentence writes it")
+                continue
+            height, words, reasons = read_height(text, offer.walls[wall], sentence)
+            out.reasons += reasons
+            if height is not None and height not in heights:
+                heights.append(height)
+                said.append(words)
+        if len(heights) > MOST_HEIGHTS:
+            out.reasons.append(f"a probe reads at most {MOST_HEIGHTS} heights")
+        if out.reasons:
+            return out
+        out.change = {"action": "probe", "wall": wall, "at_mm": point, **({"heights": heights} if heights else {})}
+        out.line = (f"Read the point {place} of {on}: how far it moves and every ply's stress through the thickness there"
+                    + (f", and the stresses at {_and_words(said)}" if said else ""))
         return out
     number, newtons, force_words, reasons = _measure(args.get("value"), args.get("unit"), sentence, FORCE_UNITS, "force")
     direction = args.get("direction")
@@ -1221,6 +1366,82 @@ def _at_point(tool: str, args: dict[str, Any], walls: list[str] | None, sentence
     out.change = {"action": "point force", "wall": wall, "at_mm": point, "force_N": force}
     out.line = f"A force of {force_words} {_sense_words(effective, [], sentence, offer)} at the point {place} of {on}"
     return out
+
+
+def _and_words(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def read_height(text: str, wall: Wall, sentence: str) -> tuple[dict[str, float] | None, str, list[str]]:
+    """One height through a wall as a probe step copies it (ADR-0198 amendment 4), by fixed patterns (`HEIGHT_MIDDLE`, `HEIGHT_FACE`,
+    `HEIGHT_SHARE`, `HEIGHT_LENGTH`): the setup's height ({"of_thickness": share} or {"mm": length}, out of side A from the middle), its
+    words for the step's line, or why not. Up and down, and an axis, are the part's; a wall's side A is found along them by its normal,
+    so a height along an axis is read only on a flat wall square to that axis."""
+    plain = _plain(text).strip().rstrip(".")
+    plain = re.sub(r"^(?:at|on|in)\s+", "", plain)
+
+    def along(axis: str) -> tuple[int | None, list[str]]:
+        if wall.normal is None:
+            return None, [f"{text.strip()} is a height along {axis}, and {wall.id} is not a flat wall: give it as a share of the thickness from "
+                          "side A, or a face by its side"]
+        lying = wall.normal[AXES.index(axis)]
+        if abs(lying) < 1 - 1e-6:
+            return None, [f"{text.strip()} is a height along {axis}, and {wall.id}'s thickness does not lie along {axis}"]
+        return (1 if lying > 0 else -1), []
+
+    def toward(share: float) -> str:
+        return "side A" if share > 0 else "side B"
+
+    middle = HEIGHT_MIDDLE.match(plain)
+    if middle:
+        return {"of_thickness": 0.0}, f"{text.strip()} (the middle of the thickness)", []
+    face = HEIGHT_FACE.match(plain)
+    if face:
+        word = face.group(1).replace("'s", "")
+        if word in FACE_SIGN:
+            sign, reasons = along("z")
+            if sign is None:
+                return None, "", [f"{text.strip()}: up and down are along z, and {wall.id}'s thickness does not lie along z"]
+            share = 0.5 * FACE_SIGN[word] * sign
+        elif word in ("outer", "inner"):
+            if wall.side_a != "outer":
+                return None, "", [f"{text.strip()}: the part map does not say which side of {wall.id} is its outer side"]
+            share = 0.5 if word == "outer" else -0.5
+        else:
+            share = 0.5 if word.endswith("a") else -0.5
+        return {"of_thickness": share}, f"{text.strip()} ({toward(share)}'s face)", []
+    shared = HEIGHT_SHARE.match(plain)
+    if shared:
+        axis, sign_word, times, over = shared.groups()
+        share = (float(times) if times else 1.0) / float(over) * (-1 if sign_word == "-" else 1)
+        if abs(share) > 0.5 + 1e-9:
+            return None, "", [f"{text.strip()} lies outside the laminate: a height is at most half the thickness from its middle"]
+        sign = 1
+        if axis is not None:
+            sign, reasons = along(axis)
+            if sign is None:
+                return None, "", reasons
+        share *= sign
+        if share == 0:
+            return {"of_thickness": 0.0}, f"{text.strip()} (the middle of the thickness)", []
+        return ({"of_thickness": round(share, 9)},
+                f"{text.strip()} ({_number_words(Decimal(repr(abs(share))))} of the thickness toward {toward(share)})", [])
+    length = HEIGHT_LENGTH.match(plain)
+    if length:
+        axis, number, unit = length.groups()
+        sign, reasons = along(axis)
+        if sign is None:
+            return None, "", reasons
+        value, reason = _number(re.sub(r"\s+", "", number), sentence, "height")
+        if reason:
+            return None, "", [reason]
+        named = unit_named(unit)
+        if named not in LENGTH_UNITS:
+            return None, "", [f"{text.strip()} has no unit of length"]
+        mm = float(value * LENGTH_UNITS[named]) * sign
+        return {"mm": mm}, f"{text.strip()} ({_number_words(Decimal(repr(abs(mm))))} mm toward {toward(mm)})" if mm else text.strip(), []
+    return None, "", [f"{text.strip()} is not a height the reader reads: the mid-plane, a face (the top surface, side A's face), a share of "
+                      "the thickness h such as z = +h/4, or a length such as z = 0.5 mm"]
 
 
 def _layup(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, out: Typed, stated: dict[str, Any] | None = None) -> Typed:
@@ -1339,9 +1560,10 @@ def _labelled(what: str, text: str) -> tuple[Decimal | None, str, str]:
 
 
 def _material(args: dict[str, Any], sentence: str, out: Typed) -> Typed:
-    """A ply material the sentence states by its constants (ADR-0171 amendment 4): E1, E2, G12 and nu12, the five strengths or none,
-    and a density, each copied with the label that says what it is and converted by the server's tables (MPa, kg/m^3); its name as
-    written. A value the sentence does not write is not taken, and nothing is guessed: with no strengths its walls get no strength ratio."""
+    """A ply material the sentence states by its constants (ADR-0171 amendment 4): E1, E2, G12 and nu12, G13 and G23 when written
+    (ADR-0168 amendment 3: each one not written is the solve's rule, and the line says which), the five strengths or none, and a
+    density, each copied with the label that says what it is and converted by the server's tables (MPa, kg/m^3); its name as written.
+    A value the sentence does not write is not taken, and nothing is guessed: with no strengths its walls get no strength ratio."""
     given, reasons = _copied(args.get("quantities"), sentence, MATERIAL_QUANTITIES, "a material step")
     out.reasons += reasons
     missing = [MATERIAL_WORDS[what] for what in MATERIAL_NEEDS if what not in given]
@@ -1355,7 +1577,8 @@ def _material(args: dict[str, Any], sentence: str, out: Typed) -> Typed:
         return out
     material: dict[str, Any] = {"name": given.get("name") or "the stated ply material"}
     words = []
-    for what in (*MATERIAL_NEEDS, *strengths, *(["density"] if "density" in given else [])):
+    shear = [what for what in MATERIAL_SHEAR if what in given]
+    for what in (*MATERIAL_NEEDS, *shear, *strengths, *(["density"] if "density" in given else [])):
         number, unit, reason = _labelled(what, given[what])
         if reason:
             out.reasons.append(reason)
@@ -1385,8 +1608,9 @@ def _material(args: dict[str, Any], sentence: str, out: Typed) -> Typed:
         return out
     out.change = {"action": "material", "material": material}
     strength_words = "" if strengths else "; no strengths, so its plies get no strength ratio"
+    rule = ["E3 = E2", *(["G13 = G12"] if "G13" not in shear else []), *(["G23 = E2 / 3"] if "G23" not in shear else [])]
     out.line = (f"The ply material the sentence states, {material['name']}: {', '.join(words)}{strength_words}. Taken as written, not "
-                f"checked against a library; through the thickness the solve takes E3 = E2, G13 = G12, G23 = E2 / 3 and nu13 = nu23 = 0")
+                f"checked against a library; through the thickness the solve takes {', '.join(rule)} and nu13 = nu23 = 0")
     return out
 
 
@@ -1442,6 +1666,11 @@ def _pressure(args: dict[str, Any], walls: list[str], sentence: str, offer: Offe
     side = args.get("side")
     if side not in SIDES:
         out.reasons.append("a pressure names the side it pushes on: side_a or side_b")
+    distribution = "uniform" if _blank(args.get("distribution")) else args.get("distribution")
+    if distribution not in DISTRIBUTIONS:
+        out.reasons.append("a pressure is uniform or a sine")
+    elif distribution == "sine" and not SINE_NAMED.search(_plain(sentence)):
+        out.reasons.append("the sentence does not say the pressure varies as a sine; a pressure is uniform unless the sentence says so")
     if out.reasons:
         return out
     if kpa < 0:  # suction: the same pressure pushing on the other side
@@ -1451,7 +1680,12 @@ def _pressure(args: dict[str, Any], walls: list[str], sentence: str, offer: Offe
     out.change = {"action": "pressure", "on": list(walls), "pressure_kPa": float(kpa), "pushes_on": side}
     face = _side_words(walls, side, offer)
     face = f" ({face})" if face else ""
-    out.line = f"A pressure of {words} on {_walls_words(walls, sentence, offer)}, pushing on {whose} side {pushed}{face} toward side {other}"
+    where = f"on {_walls_words(walls, sentence, offer)},"
+    if distribution == "sine":
+        out.change["distribution"] = "sine"
+        where = (f"at the middle of {_walls_words(walls, sentence, offer)}, falling as a double half-sine to nothing on "
+                 f"{'its' if len(walls) == 1 else 'their'} sides,")
+    out.line = f"A pressure of {words} {where} pushing on {whose} side {pushed}{face} toward side {other}"
     return out
 
 
@@ -1492,6 +1726,180 @@ def stated_most_plies(sentence: str) -> list[int]:
             if int(match.group(1)) not in found:
                 found.append(int(match.group(1)))
     return found
+
+
+@dataclass
+class CasesRead:
+    """A cases step's values as the sentence writes them (`_cases_read`, ADR-0171 amendment 7): what is listed (a total thickness on
+    walls, or a load's size, a force or a pressure by its unit), the values in the table's first unit and as written; or why the step is
+    not the sentence's (`reasons`)."""
+
+    what: str = ""
+    walls: list[str] | None = None
+    kind: str = ""  # "thickness", "force" or "pressure"
+    values: list[Decimal] = field(default_factory=list)
+    words: list[str] = field(default_factory=list)
+    reasons: list[str] = field(default_factory=list)
+
+
+CASE_TABLES = {"thickness": LENGTH_UNITS, "force": FORCE_UNITS, "pressure": PRESSURE_UNITS}
+
+
+
+
+def _cases_read(args: dict[str, Any], sentence: str, offer: Offer, quote: str) -> CasesRead:
+    """A cases step read as the sentence writes it (ADR-0171 amendment 7): one quantity listed, copied as written; a total thickness on
+    the walls named (its words or the step's quote say it is a thickness), or a load's size, a force or a pressure by its unit; two to
+    `MAX_CASES` values, each above 0 and each once."""
+    out = CasesRead()
+    given, reasons = _copied(args.get("quantities"), sentence, ("total_thickness", "load_size", "ratio_size"), "a cases step")
+    out.reasons += reasons
+    size = given.pop("ratio_size", None)  # listed ratios of one stated size, each worked out by code (ADR-0207)
+    if size is not None and given and "total_thickness" not in given:
+        out.reasons.append("a cases step takes a size for listed ratios only with total thicknesses listed as ratios")
+        return out
+    if len(given) != 1:
+        if not reasons:
+            out.reasons.append("a cases step lists the values of one quantity, a total thickness or a load's size, copied as written")
+        return out
+    out.what, text = next(iter(given.items()))
+    if out.what == "total_thickness":
+        out.kind = "thickness"
+        if not (TOTAL_WORDS.search(_plain(text)) or TOTAL_WORDS.search(_plain(quote))):
+            out.reasons.append("its total thicknesses are not said to be thicknesses (thick, total or overall) in its words or its quote")
+        walls, reasons = _walls(args.get("walls"), offer)
+        out.reasons += reasons
+        if walls is None and not reasons:
+            out.reasons.append("a cases step of total thicknesses names the walls whose layup it makes thicker or thinner")
+        out.walls = walls
+        if size is not None:
+            _ratio_cases(text, size, sentence, out)
+            return _cases_counted(out)
+        listed, why = read_listed(text, LENGTH_UNITS)
+    else:
+        if args.get("walls"):
+            out.reasons.append("a cases step of a load's sizes names no wall: it changes the size of the load")
+        listed, why = read_listed(text, FORCE_UNITS)
+        out.kind = "force"
+        if why is not None:
+            listed, why = read_listed(text, PRESSURE_UNITS)
+            out.kind = "pressure"
+    if why is not None:
+        out.reasons.append(f"its copy of {MATERIAL_WORDS[out.what]} is {why}")
+        return out
+    table = CASE_TABLES[out.kind]
+    out.values = [number * table[unit] for number, unit in listed]
+    out.words = [_measure_words(number, unit, table) for number, unit in listed]
+    return _cases_counted(out)
+
+
+def _ratio_cases(text: str, size: str, sentence: str, out: CasesRead) -> None:
+    """Total thicknesses listed as ratios of one stated size ("a/h = 4, 10 and 20" with "a = 100 mm"), each worked out by the shared
+    fixed code (`derived.derive`, ADR-0207) as the ratio's words with that one value, and shown by its line ("h = 100 mm / 4 = 25 mm").
+    The size is not the thickness itself; the thickness is the ratio's other name."""
+    if TOTAL_WORDS.search(_plain(size)):
+        out.reasons.append("its size for the listed ratios is a thickness: the cases' thicknesses come from the ratios of another size")
+        return
+    numbers = list(NUMBER_IN_TEXT.finditer(text))
+    if not numbers:
+        out.reasons.append(f"its copy of {MATERIAL_WORDS['total_thickness']} lists no ratio")
+        return
+    head = text[:numbers[0].start()]
+    for found in numbers:
+        each = f"{head}{found.group()}"  # the ratio's words with one listed value, as the coupon's cases read one value of a list
+
+        def quoted(quote: str, said: str, each: str = each) -> bool:
+            return quote.strip() == each.strip() or _quote_reason(quote, said) is None
+
+        try:
+            made = derived.derive("ratio", {"ratio": each, "size": size}, sentence, quoted=quoted)
+        except derived.NotDerived as exc:
+            out.reasons.append(f"case {found.group()}: {exc.why}")
+            return
+        if made.unit not in LENGTH_UNITS:
+            out.reasons.append(f"case {found.group()}: {made.line} is not a length")
+            return
+        out.values.append(made.value * LENGTH_UNITS[made.unit])
+        out.words.append(made.line)
+
+
+def _cases_counted(out: CasesRead) -> CasesRead:
+    """The cases' count and values held to what a sweep takes: two to `MAX_CASES`, each above 0, each once."""
+    if out.reasons:
+        return out
+    if not 2 <= len(out.values) <= MAX_CASES:
+        out.reasons.append(f"a cases step lists from 2 to {MAX_CASES} values; {len(out.values)} {'was' if len(out.values) == 1 else 'were'} read")
+    if any(value <= 0 for value in out.values):
+        out.reasons.append("each value of a cases step is above 0")
+    if len(set(out.values)) != len(out.values):
+        out.reasons.append("a cases step lists each value once")
+    return out
+
+
+LOAD_KINDS = {"force": ("edge force", "point force"), "pressure": ("pressure",)}
+
+
+def case_sweep(cases: CasesRead, setup: dict[str, Any], effects: list[dict[str, list[str]]]) -> tuple[dict[str, Any] | None, str | None]:
+    """The sweep the solve carries (`anisotropy_fea.part_cases.read_sweep` reads it): a total thickness on its walls, or the one load of
+    the kind listed, the one the plan made, else the setup's only one. None and why when the setup holds no such load or more than one."""
+    if cases.kind == "thickness":
+        return {"what": "total_thickness", "walls": list(cases.walls or []), "values": [float(v) for v in cases.values]}, None
+    kinds = LOAD_KINDS[cases.kind]
+    made = {ident for effect in effects for ident in effect.get("made", [])}
+    loads = [load for load in setup.get("loads") or [] if isinstance(load, dict) and load.get("is") in kinds]
+    own = [load for load in loads if load.get("id") in made]
+    chosen = own if own else loads
+    if len(chosen) != 1:
+        said = "force" if cases.kind == "force" else "pressure"
+        return None, (f"its sizes are of a {said}, and the setup the plan leaves holds {len(chosen) or 'no'} {said}"
+                      f"{'s' if len(chosen) != 1 else ''}{' the plan made' if own else ''}: cases change the size of one")
+    return {"what": "load", "load": chosen[0]["id"], "values": [float(v) for v in cases.values]}, None
+
+
+def case_setup(setup: dict[str, Any], sweep: dict[str, Any], value: float) -> dict[str, Any]:
+    """The setup with the sweep's one value set, as `anisotropy_fea.part_cases.case_setup` makes it for the solve (ADR-0171 amendment 7):
+    a total thickness scales every ply of each region on the walls named by one factor; a force keeps its direction and a pressure its
+    side. ChangeRefused (index 1) for a region that holds walls swept and walls not swept, or a wall swept with no layup."""
+    new = copy.deepcopy(setup)
+    if sweep["what"] == "total_thickness":
+        named, found = set(sweep["walls"]), set()
+        for region in new.get("regions") or []:
+            walls = set(region.get("walls") or [])
+            if not walls & named:
+                continue
+            if walls - named:
+                raise ChangeRefused(1, f"region {region.get('id')} holds walls swept and walls not swept ({', '.join(sorted(walls - named))}): "
+                                       "give the walls swept a layup of their own first")
+            total = sum(float(ply["thickness_mm"]) for ply in region.get("plies") or [])
+            for ply in region.get("plies") or []:
+                ply["thickness_mm"] = float(ply["thickness_mm"]) * value / total
+            found |= walls
+        missing = sorted(named - found)
+        if missing:
+            raise ChangeRefused(1, f"wall{'s' if len(missing) > 1 else ''} {', '.join(missing)} {'have' if len(missing) > 1 else 'has'} "
+                                   "no layup to make thicker or thinner")
+        return new
+    load = next(entry for entry in new.get("loads") or [] if entry.get("id") == sweep["load"])
+    if load.get("is") == "pressure":
+        load["pressure_kPa"] = value
+    else:
+        force = [float(v) for v in load.get("force_N") or [0, 0, 0]]
+        size = math.sqrt(sum(v * v for v in force)) or 1.0
+        load["force_N"] = [v * value / size for v in force]
+    return new
+
+
+def cases_line(cases: CasesRead, sentence: str, offer: Offer, check: dict[str, Any], probed: bool = False) -> str:
+    """The cases' line (ADR-0171 amendment 7): the solve once per value, what each case gives, then the solve's basis."""
+    if cases.kind == "thickness":
+        what = f"total thickness of {_walls_words(list(cases.walls or []), sentence, offer)}"
+    else:
+        what = f"size of the {cases.kind}"
+    listed = (", ".join(cases.words[:-1]) + " and " + cases.words[-1]) if len(cases.words) > 1 else "".join(cases.words)
+    criterion = str(check.get("criterion") or "max_stress")
+    words = CRITERION_WORDS.get(criterion, criterion.replace("_", " "))
+    line = LINES["cases"].format(what=what, listed=listed, count=len(cases.words), read=" and every value read at a point" if probed else "")
+    return f"{line}. {SOLVE_BASIS.format(criterion=words)}"
 
 
 @dataclass
@@ -1790,15 +2198,6 @@ def read_point(text: str) -> RepairPoint:
     return RepairPoint(mm=mm, words=words, span=span, why="")
 
 
-def _measures(text: str, table: dict[str, Decimal]) -> list[tuple[int, int, Decimal, str]]:
-    """Every number of plain text with a unit of the table written right after it: where it starts and ends, the number and the unit."""
-    found = []
-    for match in NUMBER_IN_TEXT.finditer(text):
-        after = UNIT_AFTER.match(text, match.end())
-        named = unit_named(after.group(1)) if after else None
-        if named in table:
-            found.append((match.start(), after.end(), Decimal(match.group()), named))
-    return found
 
 
 def tied_measures(text: str, away: tuple[int, int] = (0, 0)) -> dict[str, list[tuple[Decimal, str]]]:
@@ -2323,7 +2722,8 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
     - `hold`: a support, its edges taken out of every other support (an edge is held one way);
     - `force`: an edge force, in place of a force on the same edges along the same axis;
     - `point force`: a force at a point of one wall, in place of a force at the same point along the same axis;
-    - `probe`: a point of a wall where the solve reads the displacement, unless the setup reads that point already;
+    - `probe`: a point of a wall where the solve reads the displacement and the plies' stresses, at the heights it names too, unless
+      the setup reads that point already (then its heights are added to it);
     - `pressure`: a pressure, its walls taken out of every other pressure;
     - `criterion`: the criterion;
     - `material`: a ply material the sentence states by its constants, in place of the setup's own of the same name; a `layup` of the
@@ -2415,17 +2815,24 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
             made_ids.append(ident)
         elif action == "probe":
             probes = new.setdefault("probes", [])
-            if not any(p.get("wall") == change["wall"] and _same_point(p.get("at_mm"), change["at_mm"]) for p in probes):
+            there = next((p for p in probes if p.get("wall") == change["wall"] and _same_point(p.get("at_mm"), change["at_mm"])), None)
+            asked = [dict(h) for h in change.get("heights") or []]
+            if there is None:
                 ident = _next_id(setup.get("probes") or [], "P", made_ids)
-                probes.append({"id": ident, "wall": change["wall"], "at_mm": list(change["at_mm"])})
+                probes.append({"id": ident, "wall": change["wall"], "at_mm": list(change["at_mm"]), **({"heights": asked} if asked else {})})
                 made.append(ident)
                 made_ids.append(ident)
+            elif asked:  # a point read already reads these heights too
+                kept = list(there.get("heights") or [])
+                kept += [h for h in asked if h not in kept]
+                there["heights"] = kept
+                changed.append(there["id"])
         elif action == "pressure":
             walls = set(change["on"])
             loads[:] = _take(loads, partial(_off_pressed_walls, walls), emptied, changed)
             ident = _next_id(setup.get("loads") or [], "L", made_ids)
             loads.append({"id": ident, "is": "pressure", "on": list(change["on"]), "pressure_kPa": change["pressure_kPa"],
-                          "pushes_on": change["pushes_on"]})
+                          "pushes_on": change["pushes_on"], **({"distribution": "sine"} if change.get("distribution") == "sine" else {})})
             made.append(ident)
             made_ids.append(ident)
         elif action == "criterion":
@@ -2486,6 +2893,13 @@ def not_ready_question(check: dict[str, Any], run: str = "solve") -> str:
     return f"The setup is not ready to {doing}: {listed}. What should be added before the {run}?"
 
 
+def study_line(check: dict[str, Any], probed: bool = False) -> str:
+    """The study's line (ADR-0189 amendment 2): the solve on three meshes and how far each value settled, then the solve's basis."""
+    criterion = str(check.get("criterion") or "max_stress")
+    words = CRITERION_WORDS.get(criterion, criterion.replace("_", " "))
+    return f"{LINES['study'].format(read=' and every value read at a point' if probed else '')}. {SOLVE_BASIS.format(criterion=words)}"
+
+
 def solve_line(check: dict[str, Any], changed: bool = True, probed: bool = False) -> str:
     """The solve's line: what it gives, then its basis in two short sentences, the criterion the setup's check says the solve takes (the
     one stated, or the engine's default) and what a static, linear solve does not establish. A plan that changes nothing before it
@@ -2504,8 +2918,13 @@ def check_note(check: dict[str, Any]) -> str:
 def _second_run(first: str | None, then: str) -> str:
     """Why a plan holds one run: one solve, one design or one repair, never two of them."""
     if first == then:
-        return {"solve": "the plan solves the part once", "design": "the plan designs the layup once",
+        return {"solve": "the plan solves the part once", "design": "the plan designs the layup once", "study": "the plan studies the mesh once",
+                "cases": "the plan solves one list of cases; another list is asked in a sentence of its own",
                 "repair": "the plan works one repair; another is asked in a sentence of its own"}[then]
+    if {first, then} == {"solve", "study"}:
+        return "a study solves the part on three meshes, so the plan holds no solve beside it"
+    if "cases" in (first, then) and "repair" not in (first, then):
+        return "cases solve the part once for each value, so the plan holds no other solve, study or design beside them"
     if "repair" in (first, then):
         return "a repair begins with its own solve of the part as set up, so the plan holds no solve or design beside it"
     return "a design ends with its own solve, which checks it, so the plan holds no solve beside it"
@@ -2530,6 +2949,8 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
         return Checked(question=material_asked, unread=out.unread)
     if steps is None:
         return out
+    if "coupon" in tools_on_offer(offer) and any(isinstance(step, dict) and step.get("tool") == "coupon" for step in steps):
+        return _coupon_plan(out, steps, sentence, offer)
     root = root_of(sentence, offer)
     root_group = root[1] if root and root[0] == "named" else None
     planned: list[tuple[int, str, Typed | None, str, str | None]] = []  # (step, tool, its typed change, its quote, its question)
@@ -2537,6 +2958,7 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     run_tool: str | None = None
     design: DesignRead | None = None
     repair: RepairRead | None = None
+    cases: CasesRead | None = None
     quotes = [s.get("quote") if isinstance(s, dict) and isinstance(s.get("quote"), str) else "" for s in steps]
     stated: dict[str, Any] | None = None  # the ply material a material step states, for a layup after it
     for index, step in enumerate(steps, start=1):
@@ -2547,8 +2969,8 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
             refuse("it is not a step")
             continue
         tool, args = step.get("tool"), step.get("args") if isinstance(step.get("args"), dict) else {}
-        if tool not in TOOLS:
-            refuse(f"{shown(tool, 'the tool given')} is not a tool on offer here; the tools are {', '.join(TOOLS)}")
+        if tool not in tools_on_offer(offer):
+            refuse(f"{shown(tool, 'the tool given')} is not a tool on offer here; the tools are {', '.join(tools_on_offer(offer))}")
             continue
         quote_reason = _quote_reason(step.get("quote"), sentence)
         if quote_reason:
@@ -2565,6 +2987,12 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
                 for reason in design.reasons:
                     refuse(reason)
                 if design.reasons:
+                    continue
+            if tool == "cases":
+                cases = _cases_read(args, sentence, offer, quote)
+                for reason in cases.reasons:
+                    refuse(reason)
+                if cases.reasons:
                     continue
             if tool == "repair":
                 repair = _repair_read(args, sentence, offer, quote, quotes[:index - 1] + quotes[index:])
@@ -2632,6 +3060,26 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
             out.reasons.append(f"step {owners[where]}: {problem.get('says')}")
     if out.reasons:
         return out
+    sweep: dict[str, Any] | None = None
+    if cases is not None:  # every case's setup made and checked before the plan is kept (ADR-0171 amendment 7)
+        sweep, why = case_sweep(cases, setup, effects)
+        if why is not None:
+            out.reasons.append(f"step {solved_at}: {why}")
+            return out
+        for value, words in zip(sweep["values"], cases.words):
+            try:
+                each = checker(offer.nameless_map, case_setup(setup, sweep, value))
+            except ChangeRefused as exc:
+                out.reasons.append(f"step {solved_at}: {exc.reason}")
+                return out
+            except CheckRefused as exc:
+                out.reasons.append(f"step {solved_at}: the case at {words} makes a setup the check does not read: {exc}")
+                return out
+            if each.get("state") == "ready" or check.get("state") != "ready":
+                continue  # a setup not ready as the plan leaves it is asked back in the check's words below
+            said = "; ".join(str(p.get("says", "")) for p in each.get("problems") or [] if isinstance(p, dict)) or "it is not ready"
+            out.reasons.append(f"step {solved_at}: the case at {words} is not one the solve takes: {said}")
+            return out
 
     kept = []
     effect = iter(effects)
@@ -2641,6 +3089,14 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
             kept.append(_step(0, "Solver", "check", LINES["check"]))
             changed = any(step["role"] == "Setup" for step in kept)
             kept.append(_step(0, "Solver", "solve", solve_line(check, changed, bool(setup.get("probes"))), quote=quote))
+        elif tool == "cases":  # the page carries it as its solve, with the sweep the job solves case by case (ADR-0171 amendment 7)
+            kept.append(_step(0, "Solver", "check", LINES["check"]))
+            kept.append(_step(0, "Solver", "solve", cases_line(cases, sentence, offer, check, bool(setup.get("probes"))), quote=quote))
+            kept[-1]["sweep"] = sweep
+        elif tool == "study":  # the page carries it as its solve, asking for the mesh study (`mesh_study`, ADR-0189 amendment 2)
+            kept.append(_step(0, "Solver", "check", LINES["check"]))
+            kept.append(_step(0, "Solver", "solve", study_line(check, bool(setup.get("probes"))), quote=quote))
+            kept[-1]["mesh_study"] = True
         elif tool == "design":  # asked back, once, in the server's words for what the sentence leaves out; else checked, then designed
             asked_back = design_question(design) or (not_ready_question(check, "design") if check.get("state") != "ready" else None)
             choice = _design_choice(design, setup, offer) if asked_back is None else None
@@ -2674,21 +3130,61 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     out.steps = kept
     if asked_back is not None:
         out.question = asked_back
-    elif run_tool == "solve" and check.get("state") != "ready":
+    elif run_tool in ("solve", "study", "cases") and check.get("state") != "ready":
         # asked back in the check's words, with the steps read kept beside the question so the card lists them above it (ADR-0171
         # amendment 1): a question is never approved, and the answer plans the whole sentence again with it
         out.question = not_ready_question(check)
     return out
 
 
-def make_part_plan(assistant: Any, sentence: str, offer: Offer, checker: Checker, calls: list) -> Planned:
+def _coupon_plan(out: Checked, steps: list, sentence: str, offer: Offer) -> Checked:
+    """A plan that opens the part as an open-hole coupon (ADR-0171 amendment 6): its one step, on a part that is one, pulled along one of
+    its sides. Nothing of the part's setup changes and nothing is solved here; the words the model did not read go with the rest of the
+    message to the coupon's own assistant, so none is listed as not read."""
+    if len(steps) != 1:
+        out.reasons.append("the coupon step is the plan's only step: the coupon's own assistant reads the rest of the sentence on the FEA page")
+        return out
+    step = steps[0]
+    quote_reason = _quote_reason(step.get("quote"), sentence)
+    if quote_reason:
+        out.reasons.append(f"step 1: {quote_reason}")
+        return out
+    args = step.get("args") if isinstance(step.get("args"), dict) else {}
+    direction = args.get("direction")
+    if direction is not None and direction not in DIRECTIONS:
+        out.reasons.append(f"step 1: {shown(direction, 'the direction given')} is not a direction on offer; they are {', '.join(DIRECTIONS)}")
+        return out
+    sized = offer.panel.coupon(direction)
+    if isinstance(sized, str):
+        out.reasons.append(f"step 1: {sized}")
+        return out
+    length, width = sized
+    out.unread = []
+    out.steps = [_step(1, "Setup", "coupon", coupon_line(length, width, offer.panel.hole_mm), quote=step["quote"].strip(), regions=[offer.panel.wall],
+                       change=coupon_change(length, width, offer.panel.hole_mm))]
+    return out
+
+
+def stage_specialist(agents: list[str] | tuple[str, ...] | None) -> specialists.Specialist:
+    """The words and tools a stage of those agents is planned with (ADR-0206 amendment 11): the planner's frame with only the words of
+    those of its agents placed. None, none of its agents, or all of them: the planner whole, as a part's own plan route plans."""
+    mine = [a for a in agents or () if a in SPECIALIST.agents]
+    return specialists.staged("part", mine) if mine else SPECIALIST
+
+
+def make_part_plan(assistant: Any, sentence: str, offer: Offer, checker: Checker, calls: list,
+                   agents: list[str] | tuple[str, ...] | None = None) -> Planned:
     """The plan for a sentence on a part: the root asked back in the server's words when the sentence says the root or the tip and the
-    part does not show which end it is (no model is asked), else `planner.plan_with` this module's view, schema and checks."""
+    part does not show which end it is (no model is asked), else `planner.plan_with` this module's view, schema and checks. With
+    `agents`, a stage's, the model is given the words of those agents alone and their tools, and a step of another's tool is refused."""
+    specialist = stage_specialist(agents)
+    if specialist is not SPECIALIST:
+        offer = dataclasses.replace(offer, stage_tools=specialist.tools_offered("part"))
     root = root_of(sentence, offer)
     if root is not None and root[0] == "open":
         return Planned("question", question=root_question(offer), writer="template")
     return plan_with(assistant, calls, view=lambda refused: part_view(sentence, offer, refused), schema=part_schema(offer),
-                     check=lambda raw: check_part_plan(raw, sentence, offer, checker), system=SPECIALIST.instructions)
+                     check=lambda raw: check_part_plan(raw, sentence, offer, checker), system=specialist.instructions)
 
 
 def part_digest(part_map: dict[str, Any], setup: dict[str, Any]) -> str:

@@ -29,6 +29,9 @@ export type PlanWant = {
   regions?: string[];
   /** Words its reason or its question holds, each as written, case aside. */
   says?: string[];
+  /** Words one of its steps' lines holds, each as written, case aside: a value given in another unit system is shown converted, with
+   * what was given ("0.1397 (0.0055 in as given)"; ADR-0061 amendment 2), while `rows` holds the value as written. */
+  lines?: string[];
   /** The layup its layup step sets, as written, spaces aside (ADR-0144 amendment 5). */
   layup?: string;
   /** A sentence of several cases (ADR-0144 amendment 5): how many it lists, and which of them, from 1, this plan sets up. */
@@ -98,8 +101,10 @@ export function contractFaults(plan: PlanSeen): string[] {
     if (s.state !== "planned") out.push(`step ${s.tool} is ${s.state} before the approval`);
   }
   // a repair's sweep, solve of its slice and bond followed are each a run, in the order the repair's own planner checks
-  // (`planner_kinds.py`, ADR-0144 build step 5): its plan has no server check or QA step, so only the roles and states above hold here
-  if (plan.kind === "repair") return out;
+  // (`planner_kinds.py`, ADR-0144 build step 5): its plan has no server check or QA step, so only the roles and states above hold here;
+  // a bonded joint's plan describes the joint, then answers: the page works it by hand once the plan is approved (ADR-0184 amendment 2),
+  // with no run step
+  if (plan.kind === "repair" || plan.kind === "joint") return out;
   // a part's solve is its run (ADR-0171, ADR-0172), or its layup design in the solve's place, which ends with its own solve (ADR-0174), or
   // a repair on one of its walls, which starts with one (slice 6): the server's check before it and the page's answers after it, with no
   // QA step, since the part-result carries its own checks that it balances
@@ -157,6 +162,8 @@ export function planFaults(want: PlanWant | undefined, plan: PlanSeen | null, he
   }
   const words = `${plan.reason ?? ""}\n${plan.question ?? ""}`.toLowerCase();
   for (const w of want.says ?? []) if (!words.includes(w.toLowerCase())) out.push(`does not say “${w}”`);
+  const shown = plan.steps.map((step) => (step.line ?? "").toLowerCase());
+  if (plan.state === "proposed") for (const w of want.lines ?? []) if (!shown.some((line) => line.includes(w.toLowerCase()))) out.push(`no step shows “${w}”`);
   if (want.layup !== undefined && plan.state === "proposed") {
     const squash = (t: string) => t.replace(/\s+/g, "").toLowerCase();
     const laid = plan.steps.filter((s) => s.change?.action === "layup").map((s) => String(s.change!.value));

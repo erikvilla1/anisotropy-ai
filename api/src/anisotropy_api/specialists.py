@@ -320,11 +320,28 @@ def _version(parts: list[tuple[str, bytes]]) -> str:
     return digest.hexdigest()[:12]
 
 
-@cache
 def load(name: str) -> Specialist:
     """The planner of that folder, its file read and checked: the keys, the model and effort honoured, its rules and skills present,
     each agent it names read and placed where its line `{{agent}}` is, every agent's words for it placed once and none placed that it
     does not name. Its tools are checked against the one tool list by `tools_offered`."""
+    return _load(name, None)
+
+
+def staged(name: str, agents: tuple[str, ...] | list[str]) -> Specialist:
+    """That planner's frame for a stage of some of its agents (ADR-0206 amendment 11): only their words are placed, in the frame's
+    order, and its tools are those they own and those no agent of the frame owns. With every agent of the frame it is `load(name)`
+    itself, to the byte. An agent the frame does not name, or none, is refused."""
+    whole = _load(name, None)
+    unknown = [a for a in agents if a not in whole.agents]
+    if unknown or not agents:
+        raise SpecialistFileError(f"{name}: a stage of {', '.join(unknown) or 'no agent'} is not made of its agents ({', '.join(whole.agents)})")
+    kept = tuple(a for a in whole.agents if a in agents)
+    return whole if kept == whole.agents else _load(name, kept)
+
+
+@cache
+def _load(name: str, only: tuple[str, ...] | None) -> Specialist:
+    """`load`, or with `only` the frame for a stage of those of its agents (`staged`)."""
     folder, data, where = _read(name, planner=True)
     found, body = _front(data.decode("utf-8"), where, PLANNER_KEYS)
     if found["name"] != name:
@@ -352,16 +369,29 @@ def load(name: str) -> Specialist:
         if name not in agents[who].words:
             raise SpecialistFileError(f"{where}: {who} has no words for {name} (a line ## {name} in {who}/{FILE})")
         placed.append(who)
-        made.append(agents[who].words[name])
+        if only is None or who in only:
+            made.append(agents[who].words[name])
     unplaced = [a for a, spec in agents.items() if name in spec.words and a not in placed]
     if unplaced:
         raise SpecialistFileError(f"{where}: {', '.join(unplaced)} has words for {name} that are placed nowhere (a line {{{{agent}}}})")
-    parts = [(f"planners/{name}/{FILE}", data), *(part for a in found["agents"] for part in agents[a].parts),
+    named, tools = found["agents"], found["tools"]
+    if only is not None:
+        # a stage of some of its agents: their tools, and the frame's own, in the frame's order
+        owners = _load(name, None).owners()
+        named = only
+        tools = tuple(t for t in found["tools"] if owners[t] is None or owners[t] in only)
+    parts = [(f"planners/{name}/{FILE}", data), *(part for a in named for part in agents[a].parts),
              *((f"rules/{r}.md", (RULES / f"{r}.md").read_bytes()) for r in found["rules"]),
              *((f"planners/{name}/skills/{s}.md", (folder / "skills" / f"{s}.md").read_bytes()) for s in found["skills"])]
     return Specialist(name=name, shown_as=found["shown_as"], does=found["does"], door=found["door"], kinds=found["kinds"],
-                      model=found["model"], effort=found["effort"], agents=found["agents"], tools=found["tools"],
-                      skills=found["skills"], rules=found["rules"], own=_one_line("\n".join(made), where), version=_version(parts))
+                      model=found["model"], effort=found["effort"], agents=named, tools=tools,
+                      skills=found["skills"], rules=found["rules"], own=_one_line("\n".join(made), where),
+                      # a stage's frame is named by the whole planner's version: with the agents placed, which its record names
+                      # each with its own version, the words can be made again
+                      version=_version(parts) if only is None else _load(name, None).version)
+
+
+load.cache_clear = _load.cache_clear  # type: ignore[attr-defined]  # the files read again, as when `load` kept them itself
 
 
 @dataclass(frozen=True)

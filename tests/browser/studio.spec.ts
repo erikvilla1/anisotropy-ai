@@ -320,9 +320,19 @@ test("the studio checks a setup, solves it, shows the fields as soon as our engi
   await expect(probe.getByTestId("probe-table").locator("thead")).toContainText("Tresca");
   await expect(probe).toContainText("S13 and S23 are not modelled (membrane state)");
   await expect(probe.getByTestId("probe-csv")).toHaveAttribute("download", /^probe-element-\d+\.csv$/);
+  // the same plies in the laminate axes x and y, which do not turn with the ply (ADR-0066 amendment 3)
+  await probe.getByTestId("probe-axes").selectOption("laminate");
+  await expect(probe.getByTestId("probe-table").locator("thead")).toContainText("Stress, laminate axes");
+  await expect(probe.getByTestId("probe-table").locator("thead")).not.toContainText("Tresca");
+  await expect(probe).toContainText("τxz and τyz are not modelled (membrane state)");
+  await probe.getByTestId("probe-axes").selectOption("fibre");
+  await expect(probe.getByTestId("probe-table").locator("thead")).toContainText("Tresca");
   await openView(page);
   await page.getByLabel("Field", { exact: true }).selectOption("tresca");
   await expect(page.getByLabel("Shown as", { exact: true })).toHaveCount(0); // element values only: no display averages for an invariant
+  await page.getByLabel("Field", { exact: true }).selectOption("SX");
+  await expect(page.getByTestId("legend")).toContainText("Ply stress σx (ply 4, 90°)"); // the answer's ply, chosen by its row above
+  await expect(page.getByLabel("Shown as", { exact: true })).toHaveCount(0); // element values only, as the invariants
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
   await page.screenshot({ path: ".local/website/screenshots/studio-results.png", fullPage: true });
   expect(browserErrors).toEqual([]);
@@ -458,6 +468,50 @@ test("a plate is stated by its regions: hold an edge, press the face, check and 
   await expect(page.getByTestId("legend")).toContainText("Deflection w (mm)");
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
   await page.screenshot({ path: ".local/website/screenshots/studio-plate.png", fullPage: true });
+  expect(browserErrors).toEqual([]);
+});
+
+test("a thick plate says it is thick first, and a second solver that differs as expected on it (ADR-0053 amendment 6)", async ({ page }) => {
+  const browserErrors: string[] = [];
+  page.on("pageerror", (error) => browserErrors.push(error.message));
+  const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+  const differs_brief = "the deflection at element 137, at most 24 % of the largest displacement compared";
+  // the job's own line counts the values that differ, as a run whose second solver differs writes it
+  const differing = "9 of 13 recorded values agree with CalculiX";
+  const done = { ...fixture("job-done"), message: differing, result: differing };
+  await mockApi(page, calls, { allTests: true, plateCalculix: { ...PLATE_CALCULIX, agree: "9 of 13", differs: `The 4 that differ are ${differs_brief}.`, differs_brief },
+    plateThickness: { shear_share: 0.6549, limit: 0.05, thick: true }, jobs: (poll) => (poll < 2 ? fixture("job-running") : done) });
+  await page.goto("/workspace/fea?for=coupon");
+  await page.getByRole("button", { name: "Load example" }).click();
+  await pickTest(page, "plate");
+  await page.getByLabel("Length (mm)", { exact: true }).fill("100");
+  await page.getByLabel("Width (mm)", { exact: true }).fill("100");
+  await page.getByLabel("Tab length (mm)", { exact: true }).fill("");
+  await page.getByTestId("add-support").click();
+  await page.getByLabel("Support 1 region", { exact: true }).selectOption("Edge-Left");
+  await page.getByTestId("add-load").click();
+  await page.getByLabel("Load 1 pressure", { exact: true }).fill("-0.01");
+  await page.getByTestId("check-button").click();
+  await expect(page.getByTestId("checklist")).toHaveAttribute("data-state", "ready");
+  await page.getByLabel("Run by", { exact: true }).fill("A. Engineer");
+  await page.getByTestId("solve-button").click();
+  await expect(page.getByTestId("results")).toBeVisible({ timeout: 30_000 });
+  // the run's panel: the thickness line first, then the second solver's line as a note, never in amber, its values one tap down
+  const thick = page.getByTestId("job-thick");
+  const message = page.getByTestId("job-message");
+  await expect(thick).toContainText("Thick for a shell");
+  await expect(message).toHaveText(/^A second solver differs, as expected on a laminate this thick: .* so the two differ by design\.$/);
+  await expect(message).toHaveClass(/studio-muted/);
+  await expect(message).not.toHaveClass(/studio-warn/);
+  expect(await thick.evaluate((a, b) => !!(a.compareDocumentPosition(b as Node) & Node.DOCUMENT_POSITION_FOLLOWING), await message.elementHandle())).toBe(true);
+  await expect(page.getByTestId("job-differences")).toContainText("Where the two differ");
+  await expect(page.getByTestId("job-differences")).toContainText("Reference solver check: 9 of 13 values agree.");
+  // the chat's result says the same, in the same order
+  await expect(page.getByTestId("chat-result-thick")).toContainText("Thick for a shell");
+  await expect(page.getByTestId("chat-result-line")).toContainText("as expected on a laminate this thick");
+  await expect(page.getByTestId("chat-result-differences")).toContainText(differs_brief);
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  await page.screenshot({ path: ".local/website/screenshots/studio-plate-thick-twin.png", fullPage: true });
   expect(browserErrors).toEqual([]);
 });
 
@@ -634,7 +688,8 @@ test("the tension screen takes the material and the layup, builds the model, say
   await expect(page.getByTestId("build-button")).toBeDisabled();
   await expect(page.getByTestId("tension-missing")).toContainText("the material, the layup");
 
-  await page.getByLabel("Message the coupon assistant", { exact: true }).fill("Unnotched compression, 250 mm long");
+  // the test alone: a size stated beside it would be read and kept (ADR-0055 amendment 4), and here the screen chooses the size itself
+  await page.getByLabel("Message the coupon assistant", { exact: true }).fill("Unnotched compression, please");
   await page.getByLabel("Message the coupon assistant", { exact: true }).press("Enter");
   await expect(page.getByTestId("chat-not-available").last()).toContainText("Unnotched compression is not offered yet. This workspace runs the "
     + "unnotched tension coupon, under ASTM D3039 or no standard, and the open-hole tension coupon and the three-point bending coupon under no standard."); // no tool, no open validation
@@ -926,6 +981,75 @@ test.describe("the model tree", () => {
     expect(sent.input).toBe("plate"); // a plate's rows with its lists, the rest chosen by the package (amendment 8)
     const said = (await page.getByTestId("coupon-chat").innerText()).toLowerCase();
     for (const word of ["claude", "anthropic", "model", "abaqus"]) expect(said).not.toContain(word);
+    expect(browserErrors).toEqual([]);
+  });
+
+  test("a plate stated in words on a tension coupon is proposed as a plate and read again on it for its edges and loads; the card's own question goes with its answer (ADR-0088 amendment 9, ADR-0101 amendment 6)", async ({ page }) => {
+    const browserErrors: string[] = [];
+    page.on("pageerror", (error) => browserErrors.push(error.message));
+    const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+    await mockApi(page, calls, { allTests: false, plates: true }); // the product's view, as everyone is offered it
+    const asked: Record<string, unknown>[] = [];
+    const take = (key: string, label: string, value: string, unit: string | null, quote: string, more: Record<string, unknown> = {}) =>
+      ({ key, label, value, unit, written_value: value, written_unit: unit, quote, ...more });
+    const question = "Which total thickness should this run use: 2 or 4 mm?";
+    await page.route(API, async (route) => { // a model behind the API: its readings, as the guard would keep them
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+      if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in" });
+      if (path !== "/v1/workspace/proposals" || request.method() !== "POST") return route.fallback();
+      asked.push(request.postDataJSON() as Record<string, unknown>);
+      const base = { run_id: `run-${asked.length}`, writer: "anthropic", model: "claude-stand-in", conditions: [], reason: null, dropped: [] };
+      if (asked.length === 1) // on the coupon: the plate's kind and size; its supports and pressure have nowhere to go yet
+        return json({ ...base, question: null, supports: [], loads: [],
+          proposals: [take("test", "Test", "plate", null, "A flat plate"), take("length", "Length (mm)", "240", "mm", "240 mm long"),
+            take("width", "Width (mm)", "180", "mm", "180 mm wide")],
+          unread: [{ quote: "simply supported on all four edges", reason: "not_offered" }, { quote: "a uniform pressure of 0.02 MPa", reason: "not_offered" }] });
+      if (asked.length === 2) // on the plate: its four edges and its face; the size again, which the plate now holds; and a question
+        return json({ ...base, question, unread: [], proposals: [take("length", "Length (mm)", "240", "mm", "240 mm long")],
+          supports: ["Edge-Left", "Edge-Right", "Edge-Bottom", "Edge-Top"].map((region) => ({ region, dofs: [3], quote: "simply supported on all four edges" })),
+          loads: [{ region: "Face", kind: "pressure", dof: null, value: "0.02", unit: "MPa", written_value: "0.02", written_unit: "MPa", sense: "as_signed",
+            quote: "a uniform pressure of 0.02 MPa" }] });
+      // the answer to the card's question: the total thickness over the eight plies
+      return json({ ...base, question: null, unread: [], supports: [], loads: [],
+        proposals: [take("ply_thickness", "Ply thickness (mm)", "0.5", "mm", "4 mm", { written_value: "4", over_plies: 8 })] });
+    });
+    await page.goto("/workspace/fea?for=coupon");
+    const message = page.getByLabel("Message the coupon assistant", { exact: true });
+    await hydrated(message);
+    await message.fill("A flat plate 240 mm long and 180 mm wide, simply supported on all four edges, under a uniform pressure of 0.02 MPa.");
+    await message.press("Enter");
+    const first = page.getByTestId("proposal-card").first();
+    await expect(first.locator("li[data-key='test']")).toContainText("plate");
+    // the plate is offered to the model as a kind of model, with what the row takes, though the tree's coupon is a tension coupon
+    const offered = (asked[0].rows as { key: string; choices?: { value: string }[]; takes?: string }[]).find((r) => r.key === "test");
+    expect(offered?.choices?.map((c) => c.value)).toContain("plate");
+    expect(offered?.takes).toContain("a plate is held and loaded where the message says");
+    expect(asked[0].plate).toBeUndefined();
+    await first.getByTestId("proposal-apply").click();
+    // a plate now: the message is read again on it, with its edges and face on offer
+    await expect(page.getByTestId("chat-plate-reread")).toBeVisible();
+    await expect.poll(() => asked.length).toBe(2);
+    expect((asked[1].plate as { regions: { name: string }[] }).regions.map((r) => r.name)).toEqual(expect.arrayContaining(["Edge-Left", "Edge-Top", "Face"]));
+    const second = page.getByTestId("proposal-card").nth(1);
+    await expect(second).toContainText("Hold Edge-Left");
+    await expect(second).toContainText("Hold Edge-Top");
+    await expect(second).toContainText("Pressure on Face");
+    await expect(second).toContainText(question);
+    await expect(second.locator("li[data-key='length']")).toHaveCount(0); // what the plate already holds is not proposed again
+    await second.getByTestId("proposal-apply").click();
+    await expect.poll(() => calls.checks.length).toBeGreaterThan(0);
+    const values = (calls.checks.at(-1) as { values: Record<string, unknown> }).values;
+    expect(values.test).toBe("plate");
+    expect((values.supports as { region: string }[]).map((s) => s.region)).toEqual(["Edge-Left", "Edge-Right", "Edge-Bottom", "Edge-Top"]);
+    // the answer to the card's question is sent with it, so a bare length is read as the total thickness it asked for
+    await message.fill("4 mm");
+    await message.press("Enter");
+    await expect.poll(() => asked.length).toBe(3);
+    expect(asked[2].asked).toBe(question);
+    const third = page.getByTestId("proposal-card").nth(2);
+    await expect(third.locator("li[data-key='ply_thickness']")).toContainText("written 4 mm, the total over 8 plies of equal thickness");
     expect(browserErrors).toEqual([]);
   });
 
@@ -1501,6 +1625,11 @@ test("a coupon solved under a test standard shows the quantities the standard re
   await expect(card).toContainText(`laminate theory ${formatNumber(tm.laminate_theory.modulus, { figures: 3 })} GPa`);
   await expect(card).toContainText("not ultimate strength");
   await expect(page.getByTestId("explanation")).toContainText("chord modulus between 1000 and 3000 microstrain");
+  // every criterion's stress at first-ply failure beside its R and load, the test quantities' own numbers (ADR-0085 amendment 3)
+  for (const c of ["tsai_hill", "max_stress"]) {
+    await expect(page.getByTestId(`answer-stress-${c}`)).toHaveText(`${printed(tm.fpf[c].stress)} MPa gross`);
+  }
+  await expect(page.getByTestId("answer-rule")).toContainText("The stress at failure is R times the applied stress over the test standard's area.");
 });
 
 test("a fresh form's choices start blank, not on their first word", async ({ page }) => {
@@ -2220,6 +2349,47 @@ test("with a model on, a message is read into a card the engineer ticks: what is
   expect(sent.rows.find((r) => r.key === "length")?.unit).toBe("mm");
   expect(sent.rows.find((r) => r.key === "force")?.unit).toBe("N");
   expect(sent.form.filled_by).toBeUndefined();
+  expect(calls.checks).toHaveLength(0);
+});
+
+test("a problem typed in the start box waits for the assistant's status and is read whole; a plain list of plies goes in as listed (ADR-0144 amendment 10, ADR-0088 amendment 7)", async ({ page }) => {
+  const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+  const asked: string[] = [];
+  const statement = "Three-point bending of a strip 180 mm long and 30 mm wide, plies bottom first 0, 45, -45, 90, 90, -45, 45, 0, rollers "
+    + "120 mm apart, pushed with 300 N at mid-span. Please report: 1. the largest bending stress, 2. the mid-span deflection.";
+  await mockApi(page, calls, { allTests: true });
+  await page.route(API, async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") { // a status slower than the page's first drawing, as on the live site
+      await new Promise((done) => setTimeout(done, 1500));
+      return json({ proposes: true, provider: "anthropic", model: "claude-stand-in" });
+    }
+    if (path !== "/v1/workspace/proposals" || request.method() !== "POST") return route.fallback();
+    asked.push((request.postDataJSON() as { message: string }).message);
+    const take = (key: string, label: string, value: string, unit: string | null, quote: string) =>
+      ({ key, label, value, unit, written_value: value, written_unit: unit, quote });
+    const plies = "0, 45, -45, 90, 90, -45, 45, 0";
+    return json({ run_id: "run-p", writer: "anthropic", model: "claude-stand-in", conditions: [], question: null, reason: null, dropped: [],
+      proposals: [take("test", "Test", "three-point bending", null, "Three-point bending"), take("symmetric", "Symmetric", "yes", null, plies),
+        take("layup", "Layup", plies, null, plies), take("length", "Length (mm)", "180", "mm", "180 mm long")] });
+  });
+  await page.addInitScript((prompt) => {
+    if (sessionStorage.getItem("seeded")) return;
+    sessionStorage.setItem("seeded", "1");
+    sessionStorage.setItem("composite-scope-handoff", JSON.stringify({ prompt, setUp: "" }));
+  }, statement);
+  await page.goto("/workspace/fea?for=coupon");
+  const card = page.getByTestId("proposal-card");
+  await expect(card).toBeVisible({ timeout: 15_000 });
+  expect(asked).toEqual([statement]); // the model read the statement whole, once, where the page's patterns read a word or two before
+  await card.getByTestId("proposal-apply").click();
+  await expect(card.getByTestId("proposal-done")).toContainText("Applied 4 of 4");
+  await expect(page.getByLabel("Ply 3", { exact: true })).toHaveValue("-45");
+  await expect(page.getByLabel("Ply 8", { exact: true })).toHaveValue("0");
+  await expect(page.getByLabel("Symmetric", { exact: true })).toHaveValue("no"); // listed whole: not mirrored into sixteen plies
+  await expect(page.getByLabel("Length (mm)", { exact: true })).toHaveValue("180");
   expect(calls.checks).toHaveLength(0);
 });
 

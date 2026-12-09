@@ -7,6 +7,8 @@ the answer read from its path.
   closed form (fea/checks/repair_cases/, worked without the engine in engine/validation/closed_forms.py).
 - With the bond whole, the patch carries what it carries in CalculiX's slice, where the adhesive is solid elements.
 - A coarser mesh gives the same loads.
+- Where the patch's plies may part (ADR-0200), asked for by the plies' run, the slice is split along every length the engine
+  gives and paired there with no gap, and the rest of the model is the same.
 
 The path follower itself is held to exact fracture answers in test_bond_solver.py."""
 
@@ -18,12 +20,14 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from anisotropy_engine.repair import repair_from_dict
+from anisotropy_engine.repair import regions as repair_regions
+from anisotropy_engine.repair import interfaces, repair_from_dict, resin_stiffness
+from anisotropy_engine.repair.description import DELAMINATION_PENALTY
 from anisotropy_fea.bond_solver import element_strains
 from anisotropy_fea.calculix import find_ccx
 from anisotropy_fea.repair_bond import (
     FINE_PER_BONDLINE, LET_GO_FALL, PLANE, REPORT, BondRunError, bond_answer, bond_law, bond_report, build_bond_model, elastic_slice, follow_bond,
-    headline, main, run_bond,
+    headline, interface_law, main, run_bond,
 )
 from anisotropy_fea.repair_model import build_slice_model, run_slice_model, slice_answer
 
@@ -219,6 +223,45 @@ def test_a_slice_larger_than_the_run_takes_is_refused_before_it_is_meshed(monkey
 
 
 @needs_ccx
+def test_over_a_pocket_filled_with_resin_the_bond_is_pairs_too_and_the_patch_carries_what_calculix_gives():
+    """ADR-0199: the adhesive over a pocket's resin is a flat bond like the floor's: its pairs join the resin's top to the
+    patch, and with the bond whole the patch carries what it carries in CalculiX's slice, the resin solved there too."""
+    data = table()
+    data["pocket"] = {"fill": "resin", "E": 3800.0, "nu": 0.35}
+    repair, load = repair_from_dict(data)
+    built = build_bond_model(repair)
+    model, mesh = built.model, built.mesh
+    assert [stretch.name for stretch in built.stretches] == ["Adhesive over the resin", "Adhesive on the ledge of step 3", "Adhesive on the ledge of step 2",
+                                                             "Adhesive on the ledge of step 1", "Adhesive under the cover plies"]
+    # over the resin the bond runs to the open face's edge, where the resin under it ends, as the floor's bond ends under a cut
+    # face's adhesive; each ledge's is its 12.5 mm less the bondline's width under the cut face at its end
+    lengths = [model.weight[stretch.pairs].sum() / MM for stretch in built.stretches]
+    assert lengths == pytest.approx([12.4, 12.4, 12.4, 12.4, 12.5], rel=1e-9) and built.bond_length_m == pytest.approx(62.1 * MM)
+    over = built.stretches[0].pairs
+    floor = repair.thickness_m - repair.depth_m
+    assert model.nodes[model.under[over], 1] == pytest.approx(floor + repair.group_thickness_m, rel=1e-12)  # on the resin's top
+    resin = np.array([mesh.regions[index].kind == "resin" for index in mesh.region])
+    assert resin.any() and np.allclose(built.solid[next(i for i, part in enumerate(mesh.regions) if part.kind == "resin")],
+                                       resin_stiffness(repair.pocket))
+    theirs = slice_answer(*(lambda model: (model, run_slice_model(model)))(build_slice_model(repair, load)))
+    path, _ = follow_bond(built, steps=1)
+    first = path.points[0]
+    strain = element_strains(model.nodes, model.elements, first.displacement * load / first.load)
+    stress = np.empty(len(strain))
+    for index, matrix in enumerate(built.solid):
+        rows = mesh.region == index
+        stress[rows] = strain[rows] @ matrix[0, PLANE] + matrix[0, 1] * built.width[rows] * load
+    kinds = np.array([part.kind for part in mesh.regions])[mesh.region]
+    rows = np.isin(kinds, ("patch", "cover"))
+    height = np.diff(mesh.z_lines_m)[mesh.cell[:, 1]]
+    patch = np.bincount(mesh.cell[rows, 0], weights=(stress * height)[rows], minlength=len(mesh.r_lines_m) - 1)
+    stations = (mesh.r_lines_m[:-1] + mesh.r_lines_m[1:]) / 2
+    for middle in (6.25, 18.75, 31.25, 43.75, 56.25):
+        ours, want = np.interp(middle * MM, stations, patch), np.interp(middle * MM, theirs.stations_m, theirs.patch_force)
+        assert abs(ours - want) < 0.003 * load, middle
+
+
+@needs_ccx
 def test_with_the_bond_whole_the_patch_carries_what_it_carries_in_calculixs_slice():
     """Pairs in place of the adhesive's elements leave the load's path as it was. Midway along every step the patch's force
     is CalculiX's within a third of a percent of the load. At a step's end the two differ, as they should: a solid adhesive's
@@ -234,7 +277,7 @@ def test_with_the_bond_whole_the_patch_carries_what_it_carries_in_calculixs_slic
     stress = np.empty(len(strain))
     for index, matrix in enumerate(built.solid):
         rows = mesh.region == index
-        stress[rows] = strain[rows] @ matrix[0, PLANE] + matrix[0, 1] * built.far.strain_width * load
+        stress[rows] = strain[rows] @ matrix[0, PLANE] + matrix[0, 1] * built.width[rows] * load
     kinds = np.array([part.kind for part in mesh.regions])[mesh.region]
     rows = np.isin(kinds, ("patch", "cover"))
     height = np.diff(mesh.z_lines_m)[mesh.cell[:, 1]]
@@ -251,16 +294,17 @@ def test_with_the_bond_whole_the_patch_carries_what_it_carries_in_calculixs_slic
 
 def test_the_example_repairs_bond_softens_over_a_third_of_its_length_and_then_lets_go(example):
     """The mesh study behind the numbers is in ADR-0140: over eight meshes the load at which the bond lets go stays within
-    0.3 % and the load of first softening settles within 0.5 % from a quarter of the bondline's thickness beside each edge."""
+    0.3 % and the load of first softening settles within 0.5 % from a quarter of the bondline's thickness beside each edge
+    (0.6 % since each pair's slip takes its bondline's turn, amendment 5, which moved it from 182.8 N/mm)."""
     answer = example
     assert answer.ended == "let_go" and answer.let_go is not None
-    assert answer.onset.load / PER_MM == pytest.approx(182.8, abs=1.5)
+    assert answer.onset.load / PER_MM == pytest.approx(209.0, abs=1.5)
     stretch = answer.stretch_of(answer.onset_pair)
     # the first point to soften is the outer end of the second step's ledge, in shear, the bond pressed together there
-    assert stretch.name == "Adhesive on the ledge of step 2" and answer.built.pair_r_m[answer.onset_pair] / MM == pytest.approx(37.4, abs=0.05)
+    assert stretch.name == "Adhesive on the ledge of step 2" and answer.built.pair_r_m[answer.onset_pair] / MM == pytest.approx(37.35, abs=0.05)
     assert abs(answer.onset.shear_pa[answer.onset_pair]) == pytest.approx(30e6, rel=1e-6) and answer.onset.peel_pa[answer.onset_pair] < 0
-    assert answer.let_go.load / PER_MM == pytest.approx(1330.0, abs=7.0)
-    assert answer.let_go.load > 7 * answer.onset.load  # first softening is far below the load the bond takes
+    assert answer.let_go.load / PER_MM == pytest.approx(1321.0, abs=7.0)
+    assert answer.let_go.load > 6 * answer.onset.load  # first softening is far below the load the bond takes
     assert answer.softening_m(answer.let_go) / MM == pytest.approx(18.7, abs=0.6) and answer.parted_m(answer.let_go) == 0.0
     assert answer.softening_m(answer.onset) == 0.0 and answer.onset.spent == 0.0 and answer.let_go.spent > 0
     assert answer.largest.load == answer.let_go.load and answer.last.load < (1 - LET_GO_FALL) * answer.let_go.load
@@ -303,7 +347,7 @@ def test_the_report_is_in_the_files_units_and_says_what_the_load_is_not(example)
     assert curve["damaged_length"][-1] == pytest.approx(report["last"]["damaged_length"])
     assert report["ended"] == "let_go" and report["last"]["most_damaged"]["damage"] > 0.9
     line = headline(report)
-    assert line.startswith("The bond first softens at 182.8") and "in this model it lets go at 13" in line
+    assert line.startswith("The bond first softens at 209 N/mm") and "in this model it lets go at 13" in line
     assert line.endswith("Not the repair's strength: the plies are not checked for damage")
     inch = bond_report(example, "psi")
     assert inch["let_go"]["load"] == pytest.approx(report["let_go"]["load"] / 0.175126835, rel=1e-6) and inch["units"]["energy"] == "lb/in"
@@ -340,7 +384,7 @@ def test_the_external_examples_run_the_pages_tests_draw_is_what_the_solver_gives
     report = bond_report(answer, "mm-MPa")
     same_run(kept_run("external"), report)
     assert report["onset"]["part"] == "Adhesive under the patch" and report["onset"]["r"] == pytest.approx(52.5)
-    assert report["onset"]["load"] == pytest.approx(160.3, abs=1.5) and report["let_go"]["load"] == pytest.approx(866.1, abs=5.0)
+    assert report["onset"]["load"] == pytest.approx(170.7, abs=1.5) and report["let_go"]["load"] == pytest.approx(866.9, abs=5.0)
     coarse = run_bond(repair, fine_m=0.1 * MM)
     assert coarse.let_go.load == pytest.approx(answer.let_go.load, rel=0.005) and coarse.onset.load == pytest.approx(answer.onset.load, rel=0.04)
 
@@ -354,7 +398,7 @@ def test_a_path_that_ends_before_the_load_falls_says_so():
     assert "lets go" not in line.split(";")[0] and "the largest load reached is" in line and "the run's limit of steps came first" in line
 
 
-@pytest.mark.parametrize("path, softens_at, lets_go", [(STRIP, 162.5, 602.5), (THROUGH, 47.7, 306.3)], ids=["external", "through"])
+@pytest.mark.parametrize("path, softens_at, lets_go", [(STRIP, 204.7, 602.7), (THROUGH, 50.0, 312.2)], ids=["external", "through"])
 def test_the_other_kinds_of_repair_are_followed_too(path, softens_at, lets_go):
     """A strip patch bonded on top over a hole, whose bond parts first at the hole's edge, and a flush patch through every
     ply. The loads are this model's own, kept so that a change to it shows."""
@@ -376,7 +420,7 @@ def test_the_command_follows_a_repair_file_and_keeps_the_report(tmp_path, capsys
     assert "in this model it lets go at 13" in printed and "Not the repair's strength" in printed
     assert "Adhesive on the ledge of step 2" in printed and "When the run stops" in printed
     report = json.loads((tmp_path / "out" / REPORT).read_text(encoding="utf-8"))
-    assert report["headline"].startswith("The bond first softens at") and report["let_go"]["load"] == pytest.approx(1340.0, abs=10.0)
+    assert report["headline"].startswith("The bond first softens at") and report["let_go"]["load"] == pytest.approx(1326.0, abs=10.0)
 
 
 def test_the_command_refuses_a_repair_without_the_bonds_numbers(tmp_path, capsys):
@@ -384,3 +428,92 @@ def test_the_command_refuses_a_repair_without_the_bonds_numbers(tmp_path, capsys
     source.write_text(json.dumps(table(**{"adhesive.peel_energy": None})), encoding="utf-8")
     assert main([str(source)]) == 2
     assert capsys.readouterr().out.strip() == "refused: To follow the bond until it lets go the repair needs the bond's fracture energy in peel"
+
+
+def test_a_strips_bond_model_strains_across_the_width_as_the_elastic_solve_does_station_by_station():
+    """ADR-0132 amendment 3: the bond's model takes each station's width strain from its stack with the adhesive in it, as
+    the elastic solve's model does; the two meshes differ, the stretches between the rectangles' edges do not."""
+    data = table()
+    data["patch"], data["panel"] = {"shape": "strip"}, {**data["panel"], "width": 26.0}
+    repair, load = repair_from_dict(data)
+    built, model = build_bond_model(repair), build_slice_model(repair, load)
+
+    def by_station(mesh, width) -> dict[float, float]:  # each column's middle, and its width strain under a load of 1 N/m
+        centre = (mesh.r_lines_m[mesh.cell[:, 0]] + mesh.r_lines_m[mesh.cell[:, 0] + 1]) / 2
+        return dict(zip(centre.tolist(), width.tolist()))
+
+    bond, solved = by_station(built.mesh, built.width), by_station(model.mesh, model.width / load)
+    edges = sorted({edge for part in repair_regions(repair) for edge in (part.r0, part.r1)})
+    for low, high in zip(edges[:-1], edges[1:]):  # one width strain for each stretch, the same in both models
+        ours = {value for r, value in bond.items() if low < r < high}
+        theirs = {value for r, value in solved.items() if low < r < high}
+        assert len(ours) == 1 and len(theirs) == 1 and next(iter(ours)) == pytest.approx(next(iter(theirs)), rel=1e-9), (low, high)
+    assert built.width.min() < built.far.strain_width * 1.01 < built.width.max(), "the stretches are not all the far field's"
+
+
+PARTING = {"between": "plies", "peel_stiffness": 1e6, "shear_stiffness": 1e6, "peel_strength": 60.0, "shear_strength": 90.0, "peel_energy": 0.3,
+           "shear_energy": 1.0}
+
+
+def test_where_the_patchs_plies_may_part_the_slice_is_split_and_paired_along_every_length_the_engine_gives():
+    """ADR-0200: each node along a length where two of the patch's plies lie one on the other has a twin, the ply under keeps
+    the node and the ply over takes the twin, and the two are a pair with no gap, weighted as a bond's pairs are. The lengths
+    add up to the engine's, the bond's pairs are the same, and the bond's own run asks for none of it."""
+    repair, _ = repair_from_dict({**table(), "delamination": PARTING})
+    plain, split = build_bond_model(repair), build_bond_model(repair, delamination=True)
+    assert not plain.interfaces and len(plain.model.weight) == len(split.model.weight[split.bond])
+    model = split.model
+    lengths = {one.name: one.length for one in interfaces(repair)}
+    assert [stretch.name for stretch in split.interfaces] == list(lengths)
+    for stretch in split.interfaces:
+        assert model.weight[stretch.pairs].sum() == pytest.approx(lengths[stretch.name], rel=1e-12)
+        under, over = model.under[stretch.pairs], model.over[stretch.pairs]
+        assert np.array_equal(model.nodes[under], model.nodes[over]) and not np.intersect1d(under, over).size
+        middle = model.nodes[model.elements][:, :4, 1].mean(axis=1)
+        z = model.nodes[under[0], 1]
+        assert (middle[np.isin(model.elements, under).any(axis=1)] < z).all() and (middle[np.isin(model.elements, over).any(axis=1)] > z).all()
+    assert split.bond_length_m == pytest.approx(plain.bond_length_m, rel=1e-12) and split.interface_length_m == pytest.approx(sum(lengths.values()))
+    assert len(model.nodes) - len(plain.model.nodes) == len(np.unique(model.over[~split.bond]))
+    # the patch's middle is held along the load on both sides of every split, as the slice's middle always is
+    middle = np.flatnonzero(model.nodes[:, 0] < 1e-12)
+    assert np.isin(2 * middle, model.fixed).all() and np.isin(model.over[~split.bond][model.nodes[model.over[~split.bond], 0] < 1e-12], middle).all()
+
+
+def test_held_stiffly_together_the_split_slice_answers_as_the_whole_one():
+    """With the law between the plies stiff and strong beyond anything else in the slice, its elastic answer is the whole
+    slice's: the twin nodes move as one and the bond's first softening is at the same load."""
+    stiff = {**PARTING, "peel_stiffness": 1e10, "shear_stiffness": 1e10, "peel_strength": 1e5, "shear_strength": 1e5, "peel_energy": 1e4,
+             "shear_energy": 1e4}
+    repair, _ = repair_from_dict({**table(), "delamination": stiff})
+    plain, split = build_bond_model(repair), build_bond_model(repair, delamination=True)
+    whole, parted = (follow_bond(built, steps=1)[0] for built in (plain, split))
+    assert parted.onset_load == pytest.approx(whole.onset_load, rel=1e-6)
+    unit_whole, unit_split = (path.points[0].displacement / path.points[0].load for path in (whole, parted))
+    assert plain.end_load @ unit_whole == pytest.approx(split.end_load @ unit_split, rel=1e-6)
+    model = split.model
+    twins = ~split.bond
+    assert np.abs(unit_split[2 * model.over[twins]] - unit_split[2 * model.under[twins]]).max() < 1e-6 * np.abs(unit_split).max()
+
+
+def test_left_out_the_stiffness_between_the_plies_is_set_from_them_and_takes_almost_nothing_of_the_slices_stiffness():
+    """ADR-0200 amendment 1: a law that leaves its two stiffnesses out is given fifty times the plies' modulus through their
+    thickness over a ply's thickness, in peel, and their shear modulus through it, in shear (Turon et al., NASA/TM-2005-213547,
+    eq. 13). The slice split along its lines on that law is as stiff as the whole slice within a part in ten thousand, and ten
+    times stiffer moves it less again."""
+    law = {key: value for key, value in PARTING.items() if "stiffness" not in key}
+    repair, _ = repair_from_dict({**table(), "delamination": law})
+    plies = repair.patch_material
+    expected = (DELAMINATION_PENALTY * plies.through.E3 / plies.ply_thickness_m, DELAMINATION_PENALTY * plies.through.G13 / plies.ply_thickness_m)
+    assert repair.delamination_stiffness() == pytest.approx(expected, rel=1e-12)
+    given = interface_law(repair)
+    assert (given.peel_stiffness, given.shear_stiffness) == pytest.approx(expected, rel=1e-12)
+
+    def compliance(built):
+        point = follow_bond(built, steps=1)[0].points[0]
+        return built.end_load @ (point.displacement / point.load)
+
+    whole = compliance(build_bond_model(repair))
+    split = compliance(build_bond_model(repair, delamination=True))
+    stiffer, _ = repair_from_dict({**table(), "delamination": {**law, "peel_stiffness": 10 * expected[0] / 1e9, "shear_stiffness": 10 * expected[1] / 1e9}})
+    split_stiffer = compliance(build_bond_model(stiffer, delamination=True))
+    assert 0 < split / whole - 1 < 1e-4 and 0 < split_stiffer / whole - 1 < (split / whole - 1) / 5

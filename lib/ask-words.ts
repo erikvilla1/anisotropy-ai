@@ -20,6 +20,11 @@ export const ANSWERS = new RegExp([
   /\bfirst[- ]ply[- ]failure\b|\bfpf\b/.source,
 ].join("|"), "i");
 
+/** What a problem stated whole asks to be worked out (ADR-0144 amendment 10): "Please report: 1. the largest stress", "calculate the
+ * deflection". Read only where the statement is the whole setup, on a blank coupon: on a coupon that holds a setup the same words with
+ * a setup are read into rows as before. */
+export const REPORTS = /\b(?:report|calculate|compute|determine)\s*(?::|\s(?:the|its)\b)/i;
+
 /** A sentence cut where a new ask begins, so each part is read alone: at a comma or a semicolon, at "then", and at "and" before a verb
  * that asks for something to be done. "between 3 and 25 mm" stays whole. */
 export function clauses(text: string, verbs: string): string[] {

@@ -10,7 +10,7 @@ import { putHandoff, takeHandoff } from "@/lib/handoff";
 import { applyMessage } from "@/lib/studio-chat";
 import { blankForm, PLATE_TEST } from "@/lib/studio-form";
 import { besidesFea, saysMore } from "@/lib/work-intent";
-import { REPAIR_CAD_HREF, WING_CAD_HREF, workspace } from "@/lib/workspaces";
+import { JOINT_HREF, REPAIR_CAD_HREF, WING_CAD_HREF, workspace } from "@/lib/workspaces";
 import { MAX_MESSAGE } from "@/lib/studio-api";
 import { tabStorage, useProject } from "@/components/studio/project-context";
 import { goTo } from "./go-to";
@@ -131,6 +131,8 @@ export function CadChat() {
         if (ask.target === "wing") { goTo("wing", {}, () => router.push(WING_CAD_HREF)); return; }
         // a patch repair too (ADR-0157): the repair this browser keeps, the one the repair's FEA page holds
         if (ask.target === "repair") { router.push(REPAIR_CAD_HREF); return; }
+        // a bonded joint is worked on its own FEA page, with the sentence when it says more than the kind (ADR-0184 amendment 3)
+        if (ask.target === "joint") { putHandoff(tabStorage(), { prompt: saysMore(text) ? text : "" }); router.push(JOINT_HREF); return; }
         goTo(ask.target, { prompt: text }, router.push);
         return;
       case "cad-change": {

@@ -6,7 +6,7 @@ import { applyMessage } from "../lib/studio-chat";
 import { printed } from "../lib/studio-colors";
 import { bannedIn } from "../lib/studio-copy";
 import { exampleForm } from "../lib/studio-form";
-import { PROBE_COLUMNS, probeTable } from "../lib/studio-fields";
+import { LAMINATE_COLUMNS, PROBE_COLUMNS, probeTable } from "../lib/studio-fields";
 import { readResultReading } from "../lib/studio-api";
 import { answerResultQuestion, asksElement, comparisonNote, describeElement, elementWhere, extremeLines, extremesNote, extremeWords, gaugeSection, questionFrom, readFollowUp, readResultQuestion, resultOffer, RESULT_COLUMNS,
   resultUnit, valueLines, type ElementFacts, type ResultExtremes, type ResultQuestion, type ResultValues } from "../lib/result-question";
@@ -107,7 +107,7 @@ test("one value is said short, the value first, with its ply and element as labe
   const strain = values(answerResultQuestion(fields, readResultQuestion("e22 in ply 2 at element 125")!, null));
   assert.equal(valueLines(strain, resultUnit(fields, "E22"), printed)?.headline, `ε₂ = ${printed((fields.element.ply.strain_12[element][1] as number[])[1])}`);
   assert.equal(valueLines(values(answerResultQuestion(fields, readResultQuestion("stress in ply 2 at element 125")!, null)), "MPa", printed), null);
-  for (const column of PROBE_COLUMNS) assert.deepEqual(bannedIn(`${RESULT_COLUMNS[column].symbol} ${RESULT_COLUMNS[column].words}`), [], column);
+  for (const column of [...PROBE_COLUMNS, ...LAMINATE_COLUMNS]) assert.deepEqual(bannedIn(`${RESULT_COLUMNS[column].symbol} ${RESULT_COLUMNS[column].words}`), [], column);
 });
 
 test("a quantity with an extreme word asks where it is largest: the end, the plies and the region are read, and an element named is a place to read instead (ADR-0100)", () => {
@@ -197,7 +197,8 @@ test("a model is offered what a question may name and never a value; its reading
   const offer = resultOffer(fields, "which ply carries the most load?", indexOf(40));
   assert.deepEqual(Object.keys(offer).sort(), ["gauge", "hole", "message", "picked", "plies", "quantities"]);
   assert.equal(offer.hole, false, "a coupon with no hole is offered no place at a hole (ADR-0181 amendment 1)");
-  assert.deepEqual(offer.quantities, PROBE_COLUMNS.filter((c) => c !== "S13" && c !== "S23")); // a membrane coupon: no shear through the thickness
+  // a membrane coupon: no shear through the thickness, in either axes; the laminate axes' in-plane stress (ADR-0066 amendment 4)
+  assert.deepEqual(offer.quantities, [...PROBE_COLUMNS.filter((c) => c !== "S13" && c !== "S23"), "SX", "SY", "SXY"]);
   assert.deepEqual(offer.plies, fields.mesh.angles.map((angle, i) => ({ ply: i + 1, angle })));
   assert.equal(offer.gauge, true);
   assert.equal(offer.picked, true);
@@ -386,17 +387,18 @@ test("the shear stress through the thickness is read as S13 and S23, in words or
   assert.deepEqual(readResultQuestion("τ₁₃ at element 4"), { kind: "values", element: 4, plies: null, columns: ["S13"] });
   assert.deepEqual(readResultQuestion("tau13 in ply 2 at element 5"), { kind: "values", element: 5, plies: [2], columns: ["S13"] });
   assert.deepEqual(readResultQuestion("TSHR23 at element 9"), { kind: "values", element: 9, plies: null, columns: ["S23"] });
-  assert.deepEqual(readResultQuestion("τxz at element 7 ply 2"), { kind: "values", element: 7, plies: [2], columns: ["S13", "S23"] }); // the ply's own axes
+  // τxz is the laminate axes' own column, never the ply's τ₁₃ or τ₂₃ (ADR-0066 amendment 4)
+  assert.deepEqual(readResultQuestion("τxz at element 7 ply 2"), { kind: "values", element: 7, plies: [2], columns: ["SXZ"] });
   // "transverse" alone is still across the fibres, and tau alone the in-plane shear
   assert.deepEqual(readResultQuestion("transverse strain at el. 7"), { kind: "values", element: 7, plies: null, columns: ["E22"] });
   assert.deepEqual(readResultQuestion("what is tau at element 3"), { kind: "values", element: 3, plies: null, columns: ["S12"] });
   assert.deepEqual(readResultQuestion("where is the interlaminar shear highest"), { kind: "extreme", sense: "largest", plies: null, region: "default", columns: ["S13", "S23"] });
   assert.equal(RESULT_COLUMNS.S13.symbol, "τ₁₃");
-  assert.deepEqual(resultOffer(fields, "interlaminar shear at element 3", null).quantities.slice(-2), ["E22", "E12"]); // a membrane coupon holds none
+  assert.ok(!resultOffer(fields, "interlaminar shear at element 3", null).quantities.some((q) => ["S13", "S23", "SXZ", "SYZ"].includes(q))); // a membrane coupon holds none
   const shell = JSON.parse(readFileSync("tests/fixtures/studio-plate/fields.json", "utf8")) as Fields;
   const older = structuredClone(shell); // a shell solved before the stress was written
   shell.element.ply.transverse_shear_12 = shell.element.strain.map((_, e) => shell.mesh.angles.map((_, k) => [[0, 0], [e + 0.5, -(k + 0.25)]]));
-  assert.deepEqual(resultOffer(shell, "interlaminar shear at element 3", null).quantities.slice(-2), ["S13", "S23"]);
+  assert.deepEqual(resultOffer(shell, "interlaminar shear at element 3", null).quantities.slice(-5), ["S13", "S23", "SX", "SY", "SXY"]); // τxz, τyz: not written here
   // where the results hold it, its extreme is the written value; asked of results that hold none, the page says why, never a column of
   // blanks nor another field's extreme in its place
   const top = extremes(answerResultQuestion(shell, readResultQuestion("largest tau13")!, null));
@@ -409,4 +411,52 @@ test("the shear stress through the thickness is read as S13 and S23, in words or
   const mixed = values(answerResultQuestion(fields, readResultQuestion("s11 and tau13 at element 123")!, null)); // beside another quantity it is blank
   assert.deepEqual(mixed.columns, ["S11", "S13"]);
   assert.ok(mixed.rows.every((r) => typeof r.values[0] === "number" && r.values[1] === null));
+});
+
+test("a ply's stress in the laminate axes is read by its symbol, its plane or its Ansys name, never as the ply's own (ADR-0066 amendment 4)", () => {
+  const read = (ask: string) => readResultQuestion(ask)?.columns;
+  // τxz is not τ₁₃ or τ₂₃: on a 0° ply, whose fibres run along y, τ₁₃ is τyz and τ₂₃ is −τxz
+  for (const [ask, columns] of [["τxz at element 7 ply 2", ["SXZ"]], ["tau xz in ply 2 at element 7", ["SXZ"]], ["SXZ at element 5", ["SXZ"]],
+    ["txz at element 5", ["SXZ"]], ["tau_yz at element 5", ["SYZ"]], ["shear stress xz in ply 2 at element 7", ["SXZ"]], ["the yz shear at element 7", ["SYZ"]],
+    ["sigma x in ply 3 at element 4", ["SX"]], ["σy at element 2", ["SY"]], ["sx and sy at element 4", ["SX", "SY"]], ["tau xy at element 3", ["SXY"]],
+    ["σxy at element 3", ["SXY"]], ["xy shear in ply 2 at el 4", ["SXY"]], ["s11 and tau xz at element 9", ["S11", "SXZ"]]] as [string, string[]][]) {
+    assert.deepEqual(read(ask), columns, ask);
+  }
+  // the fibre axes keep their words: tau alone, τ₁₃, interlaminar shear, a plain stress
+  assert.deepEqual(read("what is tau at element 3"), ["S12"]);
+  assert.deepEqual(read("interlaminar shear at element 4"), ["S13", "S23"]);
+  assert.deepEqual(read("stress at element 4"), ["S11", "S22", "S12"]);
+  assert.deepEqual(readResultQuestion("where is τxz largest"), { kind: "extreme", sense: "magnitude", plies: null, region: "default", columns: ["SXZ"] });
+  assert.deepEqual(readFollowUp("now tau xz", { kind: "values", element: 7, plies: [2], columns: ["S11"] }), { kind: "values", element: 7, plies: [2], columns: ["SXZ"] });
+  assert.deepEqual(questionFrom({ kind: "values", quantities: ["SXZ", "S13"], plies: [2], element: 7, here: false, sense: null, region: "default" }),
+    { kind: "values", element: 7, plies: [2], columns: ["S13", "SXZ"] });
+
+  // the values are the laminate-axes arrays the package wrote, with the laminate axes' note
+  const centre = fields.summary.gauge_centre!.element;
+  const label = Number(fields.mesh.element_labels[centre].split(".").pop());
+  const sx = values(answerResultQuestion(fields, readResultQuestion(`sigma x in ply 2 at element ${label}`)!, null));
+  assert.deepEqual(sx.rows[0].values, [(fields.element.ply.stress_xy[centre][1] as number[])[0]]);
+  assert.match(sx.note, /laminate axes x and y/);
+  assert.equal(valueLines(sx, "MPa", printed)?.headline, `σx = ${printed((fields.element.ply.stress_xy[centre][1] as number[])[0])} MPa`);
+  const mixed = values(answerResultQuestion(fields, readResultQuestion(`s11 and sy in ply 2 at element ${label}`)!, null));
+  assert.deepEqual(mixed.rows[0].values, [(fields.element.ply.stress_12[centre][1] as number[])[0], (fields.element.ply.stress_xy[centre][1] as number[])[1]]);
+  assert.match(mixed.note, /fibre axes.*σx, σy, τxy, τxz and τyz are in the laminate axes x and y/);
+  assert.match((answerResultQuestion(fields, readResultQuestion("τxz at element 123")!, null) as { text: string }).text, /membrane result.*not modelled/);
+
+  // a shell: τxz and τyz per ply and face, offered once the package wrote them, and their extreme the written value
+  const shell = JSON.parse(readFileSync("tests/fixtures/studio-plate/fields.json", "utf8")) as Fields;
+  assert.ok(!resultOffer(shell, "τxz at element 3", null).quantities.includes("SXZ")); // solved before they were written
+  shell.element.ply.transverse_shear_12 = shell.element.strain.map(() => shell.mesh.angles.map(() => [[0, 0], [0, 0]]));
+  shell.element.ply.transverse_shear_xy = shell.element.strain.map((_, e) => shell.mesh.angles.map(() => [[0, 0], [-(e + 0.5), e + 0.25]]));
+  assert.deepEqual(resultOffer(shell, "τxz at element 3", null).quantities.slice(-5), ["SX", "SY", "SXY", "SXZ", "SYZ"]);
+  const e = shell.mesh.element_labels.findIndex((l) => l.split(".").pop() === "3");
+  const tau = values(answerResultQuestion(shell, readResultQuestion("τxz at element 3")!, null));
+  assert.deepEqual(tau.rows.map((r) => [r.face, r.values[0]]), [["bottom", 0], ["top", -(e + 0.5)]]);
+  assert.match(tau.note, /laminate axes x and y, bottom and top face of each ply\. τxz and τyz from the shear forces/);
+  const top = extremes(answerResultQuestion(shell, readResultQuestion("where is τxz largest")!, null));
+  assert.equal(top.blocks[0].column, "SXZ");
+  assert.equal(top.blocks[0].sense, "magnitude"); // a shear: its size, whatever end is asked
+  assert.equal(top.blocks[0].rows[top.blocks[0].best].value, -(shell.mesh.element_labels.length - 0.5));
+  assert.equal(top.note, "Element centroids, no averaging, laminate axes x and y.");
+  assert.equal(extremeLines(top.blocks[0], top.region, "MPa", printed).headline.startsWith("Largest |τxz|"), true);
 });

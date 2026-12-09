@@ -87,6 +87,45 @@ async function api(page: Page, part: Recorded, plans: unknown[], approval: Recor
   return asked;
 }
 
+/** The API's kept projects as the page meets them (ADR-0206 amendment 6): a model kept under its id, its file beside it with a receipt
+ * only the server writes, both read back and deleted together. Set after `api`, so these paths are answered here. */
+async function keeping(page: Page) {
+  const kept = { projects: new Map<string, Record<string, unknown>>(), files: new Map<string, { file_base64: string; name: string }>(), saves: 0 };
+  await page.route(/\/v1\/projects\/.*/, (route) => {
+    const request = route.request();
+    const [id, rest] = new URL(request.url()).pathname.slice("/v1/projects/".length).split("/");
+    const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    const receipt = (f: { file_base64: string; name: string }) => ({ name: f.name, bytes: Buffer.from(f.file_base64, "base64").length, sha256: "0".repeat(64) });
+    if (rest === "part-file") {
+      if (!kept.projects.has(id)) return json({ detail: "No such project" }, 404);
+      if (request.method() === "PUT") {
+        const body = request.postDataJSON() as { file_base64: string; name: string };
+        kept.files.set(id, body);
+        const project = kept.projects.get(id)!;
+        ((project.content as { model: Record<string, unknown> }).model).file = receipt(body);
+        return json(receipt(body));
+      }
+      const file = kept.files.get(id);
+      return file ? json({ ...file, ...receipt(file) }) : json({ detail: "No file is kept" }, 404);
+    }
+    if (rest !== undefined) return json({ detail: "not in this scenario" }, 404);
+    if (request.method() === "PUT") {
+      const body = request.postDataJSON() as { kind: string; name: string; content: { model: Record<string, unknown> } };
+      const before = kept.projects.get(id);
+      kept.saves += 1;
+      const file = before ? (before.content as { model: Record<string, unknown> }).model.file : null;
+      const project = { id, kind: body.kind, name: body.name, content: { model: { ...body.content.model, file: file ?? null } }, form_version: null, units: null,
+        designation: null, last_check_run_id: null, created_at: "2026-12-09T08:00:00Z", updated_at: "2026-12-09T08:00:00Z", jobs: [] };
+      kept.projects.set(id, project);
+      return json(project);
+    }
+    if (request.method() === "DELETE") { kept.projects.delete(id); kept.files.delete(id); return route.fulfill({ status: 204 }); }
+    const project = kept.projects.get(id);
+    return project ? json(project) : json({ detail: "No such project" }, 404);
+  });
+  return kept;
+}
+
 async function drop(page: Page, name: string) {
   await page.goto("/workspace/part");
   await expect(page.getByTestId("part-drop")).toBeVisible();
@@ -129,7 +168,10 @@ test("a STEP file dropped is drawn with each wall's role; a sentence is planned,
   await expect(page.getByTestId("part-open").locator("li").first()).toContainText("Which end is the root is not in the shape");
   await expect(page.getByTestId("part-tree-walls").locator("[data-wall]")).toHaveCount(9);
   await expect(page.getByTestId("part-tree-walls").locator("[data-wall=W5]")).toHaveText("W5 · Rib 1Rib");
-  await expect(page.getByTestId("panel-part-layup")).toHaveAttribute("data-state", "missing");
+  // the one tree (ADR-0206 amendment 4): only what the model holds, from the file, and what a solve still needs
+  await expect(page.getByTestId("part-rail").locator("details")).toHaveCount(1);
+  await expect(page.getByTestId("panel-tree-geometry")).toContainText("9 walls · from the file");
+  await expect(page.getByTestId("tree-needed").locator("li")).toHaveText(["A layup on the walls", "A support", "A load"]);
 
   // a wall clicked names itself: its id, the file's name and its role. The view's middle may fall between two walls, so the click goes
   // round it until one is picked; a pick stays where a hover would follow a pointer the camera moves under, so each spot is waited on
@@ -161,6 +203,13 @@ test("a STEP file dropped is drawn with each wall's role; a sentence is planned,
   expect(asked.plans[0].setup).toEqual({ schema: "anisotropy.part-setup.v1", regions: [], supports: [], loads: [] });
   expect(Object.keys(asked.plans[0]).sort()).toEqual(["ask", "part_map", "setup"]);
   await expect(page.getByTestId("plan-approve")).toHaveText("Approve and solve");
+  // what the plan would change is listed in the tree, dashed, with the words it was read from, and fills nothing yet
+  const proposedHold = page.getByTestId("part-tree-supports").locator("[data-proposed=true]");
+  await expect(proposedHold).toHaveAttribute("data-source", "said");
+  await expect(proposedHold).toHaveAttribute("title", "You said: “clamp the root at y = 0”");
+  await expect(proposedHold.locator(".ws-tree-source")).toHaveAttribute("data-words", "you said, proposed");
+  await expect(page.getByTestId("part-tree-regions").locator("[data-region]")).toHaveCount(0);
+  await expect(page.getByTestId("tree-needed").locator("li")).toHaveCount(3);
 
   // approved: the setup the plan leaves is the part's, read-only in the tree, and what it touched is lit on the model
   await page.getByTestId("plan-approve").click();
@@ -171,7 +220,11 @@ test("a STEP file dropped is drawn with each wall's role; a sentence is planned,
     "R1 · W1 to W4IM7 / 8552 [45/−45/0/90]s 8 plies, 1.463 mm", "R2 · W5 to W9IM7 / 8552 [45/−45/0/90]s 8 plies, 1.463 mm"]);
   await expect(page.getByTestId("part-tree-supports")).toHaveText("S1 · ClampedW1 E4, W2 E4, W3 E4, W4 E4");
   await expect(page.getByTestId("part-tree-loads")).toHaveText("L1 · Pressure 0.5 kPa, pushing on side AW2");
-  await expect(page.getByTestId("part-tree-criterion")).toHaveText("Maximum stress (none stated)");
+  await expect(page.getByTestId("part-tree-analysis").locator("dd")).toHaveText("Maximum stress");
+  await expect(page.getByTestId("part-tree-analysis").locator("[data-row=criterion]")).toHaveAttribute("data-source", "rule");
+  await expect(page.getByTestId("part-rail").locator("[data-proposed=true]")).toHaveCount(0);
+  await expect(page.getByTestId("panel-tree-supports")).toContainText("you said");
+  await expect(page.getByTestId("tree-needed")).toHaveCount(0);
   await expect(model).toHaveAttribute("data-touched", "W1 W2 W3 W4 W5 W6 W7 W8 W9");
 
   // the solve started with the file as it was dropped, the map and the setup the plan left; followed stage by stage in plain words
@@ -212,7 +265,105 @@ test("a STEP file dropped is drawn with each wall's role; a sentence is planned,
   expect(errors).toEqual([]);
 });
 
-test("the largest fibre stress is marked on the part apart from where it fails first, its value said not known where it lies at a joint (ADR-0172 amendment 8)", async ({ page }) => {
+test("a part read is kept as a model with its file: a reload opens it again with its setup and each row's source, and deleting it deletes both (ADR-0206 amendment 6)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const asked = await api(page, WING, [planner("part-plan-proposed")], planner("part-approve"));
+  const kept = await keeping(page);
+  await drop(page, "example-wing.step");
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-walls", "9");
+
+  // kept once read: the model first, then the file as it was dropped, and the address names the project
+  await expect(page.getByTestId("part-forget")).toBeVisible();
+  const id = new URL(page.url()).searchParams.get("project")!;
+  expect(id).toMatch(/^[0-9a-f-]{36}$/);
+  expect(kept.files.get(id)).toEqual({ file_base64: FILE.toString("base64"), name: "example-wing.step" });
+  const first = (kept.projects.get(id)!.content as { model: Record<string, unknown> }).model;
+  expect(first.schema).toBe("anisotropy.model.v1");
+  expect(first.part_map).toEqual(WING.read.map);
+  expect(first.sources).toEqual({});
+
+  // a plan approved: the model is saved again with the setup it leaves and where each row came from
+  await say(page, "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side and run the static check");
+  await page.getByTestId("plan-approve").click();
+  await expect(page.getByTestId("part-tree-supports")).toHaveText("S1 · ClampedW1 E4, W2 E4, W3 E4, W4 E4");
+  await expect.poll(() => ((kept.projects.get(id)!.content as { model: { setup: { supports: unknown[] } } }).model.setup.supports.length)).toBe(1);
+  const saved = (kept.projects.get(id)!.content as { model: { sources: Record<string, { source: string; quote: string | null }>; file: { name: string } } }).model;
+  expect(saved.sources.S1).toEqual({ source: "said", quote: "clamp the root at y = 0" });
+  expect(saved.file.name).toBe("example-wing.step"); // the file's receipt stays the server's
+  // the plan's solve ended: the model names it with the setup it was solved on
+  await expect(page.getByTestId("part-legend")).toHaveAttribute("data-shows", "used", { timeout: 30_000 });
+  const job = String(WING.polls[0].job_id);
+  await expect.poll(() => (kept.projects.get(id)!.content as { model: { solve: { job: string } | null } }).model.solve?.job).toBe(job);
+  const solvedOn = (kept.projects.get(id)!.content as { model: { solve: { setup: unknown }; setup: unknown } }).model;
+  expect(solvedOn.solve.setup).toEqual(solvedOn.setup);
+
+  // a reload: the kept file is read back and read again, and the tree is as it was left, each row with its source
+  await page.reload();
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-walls", "9");
+  expect(asked.maps).toHaveLength(2);
+  expect(asked.maps[1].file_base64).toBe(FILE.toString("base64"));
+  await expect(page.getByTestId("project-name")).toHaveText("example-wing.step");
+  await expect(page.getByTestId("part-tree-supports")).toHaveText("S1 · ClampedW1 E4, W2 E4, W3 E4, W4 E4");
+  await expect(page.getByTestId("part-tree-supports").locator("[data-support]")).toHaveAttribute("title", "You said: “clamp the root at y = 0”");
+  await expect(page.getByTestId("part-tree-loads")).toHaveText("L1 · Pressure 0.5 kPa, pushing on side AW2");
+  // its last solve is read again and shown, with nothing solved anew
+  await expect(page.getByTestId("part-legend")).toHaveAttribute("data-shows", "used");
+  await expect(page.getByTestId("project-status")).toHaveText("Solved. Tell the assistant what to change, and approve to solve again.");
+  expect(asked.solves).toHaveLength(1);
+  expect(kept.projects.size).toBe(1); // opened again, not kept a second time
+  const savesBefore = kept.saves;
+
+  // deleted: asked once more in place, then the model and its file are gone and the page waits for a part
+  await page.getByTestId("part-forget").click();
+  await expect(page.getByTestId("part-forget-ask")).toContainText("The model and its file are deleted for good.");
+  await page.getByTestId("part-forget-yes").click();
+  await expect(page.getByTestId("part-drop")).toBeVisible();
+  expect(kept.projects.size).toBe(0);
+  expect(kept.files.size).toBe(0);
+  expect(kept.saves).toBe(savesBefore);
+  expect(new URL(page.url()).searchParams.get("project")).toBeNull();
+
+  // a project that is not the requester's, or deleted: said, and the page waits for a part
+  await page.goto(`/workspace/part?project=${id}`);
+  await expect(page.getByTestId("part-problem")).toHaveText("This project is not one of yours, or it was deleted.");
+  expect(errors).toEqual([]);
+});
+
+test("a sentence worked as stages on a kept model names the model, so the request is deleted with it (ADR-0206 amendment 7)", async ({ page }) => {
+  const contract = JSON.parse(readFileSync("tests/fixtures/orchestrator/part-request.json", "utf8"));
+  await api(page, WING, [planner("part-plan-proposed")], planner("part-approve"));
+  await keeping(page);
+  const requested: Record<string, unknown>[] = [], advanced: Record<string, unknown>[] = [];
+  await page.route(/\/v1\/(workspace\/assistant|part-requests.*)$/, (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in", stages: true });
+    if (path === "/v1/part-requests") { requested.push(route.request().postDataJSON()); return json(contract.staged); }
+    advanced.push(route.request().postDataJSON());
+    return json(contract.planned);
+  });
+  await drop(page, "example-wing.step");
+  await expect(page.getByTestId("part-forget")).toBeVisible(); // kept, so the page knows its model
+  const id = new URL(page.url()).searchParams.get("project");
+  await say(page, contract.staged.ask);
+  await expect(page.getByTestId("stage-card")).toBeVisible();
+  expect(Object.keys(requested[0]).sort()).toEqual(["ask", "part_map", "project", "setup"]);
+  expect(requested[0].project).toBe(id);
+  await expect.poll(() => advanced.length).toBeGreaterThan(0);
+  expect(Object.keys(advanced[0]).sort()).toEqual(["part_map", "setup"]); // a step sends what the page holds, as before
+});
+
+test("a model the API does not keep leaves the page as it was: the part is read, nothing names a project, and no delete is offered", async ({ page }) => {
+  await api(page, WING, [planner("part-plan-proposed")], planner("part-approve"));
+  await drop(page, "example-wing.step");
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-walls", "9");
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId("part-forget")).toHaveCount(0);
+  expect(new URL(page.url()).searchParams.get("project")).toBeNull();
+});
+
+test("the largest fibre stress is marked on the part apart from where it fails first, its value said not known where it lies at a joint (ADR-0172 amendment 9)", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", pageErrors(errors));
   await api(page, WING_STRESSES, [planner("part-plan-proposed")], planner("part-approve"));
@@ -493,7 +644,7 @@ test("a layup designed: planned, approved, its rounds ticking in plain words, it
   await expect(model).toHaveAttribute("data-colours", usedBy(DESIGN_DONE.result.part_result));
   await expect(page.getByTestId("part-tree-supports")).toHaveText(supports!);
   await expect(page.getByTestId("part-tree-loads")).toHaveText(loads!);
-  await expect(page.getByTestId("part-tree-criterion")).toHaveText("Maximum stress (none stated)");
+  await expect(page.getByTestId("part-tree-analysis").locator("dd")).toHaveText("Maximum stress");
   await expect(page.getByTestId("card-verdict")).toHaveText("Designed. Every region reaches 1.5.");
   await expect(page.getByTestId("part-design-card-choice")).toHaveText("Applied: the model tree holds this layup.");
   await expect(page.getByTestId("project-status")).toHaveText("Designed layup applied. Tell the assistant what to change, and approve to solve again.");
@@ -881,12 +1032,72 @@ test("the example part is fetched from the site's own files and read as a droppe
   await page.getByTestId("part-example").click();
   await expect(page.getByTestId("part-read")).toBeVisible();
   expect(asked.maps).toHaveLength(1); // the service read it: the page knows nothing of the example ahead
-  await expect(page.getByTestId("part-file-name")).toHaveText(EXAMPLE_PART.name);
+  await expect(page.getByTestId("part-rail-caption")).toHaveText(EXAMPLE_PART.name);
   // the file sent is the site's own, a STEP file whole
   const sent = readFileSync("public/examples/c-channel.step", "utf8");
   expect(sent.startsWith("ISO-10303-21;")).toBe(true);
   expect(JSON.stringify(asked.maps[0])).toContain(Buffer.from(sent).toString("base64").slice(0, 64));
   await page.getByTestId("part-example-request").click();
   await expect(page.getByLabel("Message the part assistant", { exact: true })).toHaveValue(EXAMPLE_PART.request);
+  expect(errors).toEqual([]);
+});
+
+test("a part's sentence is worked as a stage on the map and the setup the page holds, approved once, solved, and closed on the setup the plan left (ADR-0191 amendment 11)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  // the request as the API answered it (tests/fixtures/orchestrator/part-request.json, written by api/tests/test_orchestrator.py), its
+  // stage carrying the planner's own plan and approval of the same sentence
+  const contract = JSON.parse(readFileSync("tests/fixtures/orchestrator/part-request.json", "utf8"));
+  const proposed = planner("part-plan-proposed"), approval = planner("part-approve");
+  const at = (state: string, stage: string, plan: unknown) => ({ ...contract.planned, state, stages: [{ ...contract.planned.stages[0], state: stage, plan }] });
+  const asked = await api(page, WING, [proposed], approval);
+  const sent = { requested: [] as Record<string, unknown>[], advanced: [] as Record<string, unknown>[] };
+  const job = String(WING.polls[0].job_id);
+  const solved = () => asked.steps.some((s) => s.n === 5 && s.body.state === "done");
+  await page.route(/\/v1\/(workspace\/assistant|part-requests.*)$/, (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in", stages: true });
+    if (path === "/v1/part-requests") { sent.requested.push(request.postDataJSON()); return json(contract.staged); }
+    sent.advanced.push(request.postDataJSON());
+    if (!asked.approvals.length) return json(at("waiting", "waiting", proposed));
+    const plan = { ...approval.plan, state: solved() ? "done" : "running", steps: approval.plan.steps.map((s: { n: number }) => (s.n === 5 && solved() ? { ...s, state: "done" } : s)) };
+    return json(solved() ? at("done", "done", plan) : at("waiting", "waiting", plan));
+  });
+  await drop(page, "example-wing.step");
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-drawn", "true");
+  await say(page, contract.staged.ask);
+
+  // the sentence is listed as stages with the map and the setup the page holds, and its stage planned on them; no plan is asked beside it
+  const empty = { schema: "anisotropy.part-setup.v1", regions: [], supports: [], loads: [] };
+  const card = page.getByTestId("stage-card");
+  await expect(card).toHaveAttribute("data-state", "waiting", { timeout: 15_000 });
+  expect(sent.requested).toEqual([{ ask: contract.staged.ask, part_map: WING.read.map, setup: empty }]);
+  expect(sent.advanced).toEqual([{ part_map: WING.read.map, setup: empty }]);
+  expect(asked.plans).toEqual([]);
+  await expect(card.getByTestId("stage-heading")).toHaveText("One stage");
+  await expect(card.getByTestId("stage-agent")).toHaveText(["Layup", "FEA"]);
+  const plan = card.getByTestId("plan-card");
+  await expect(plan).toHaveAttribute("data-in-stage", "true");
+  await expect(plan.getByTestId("plan-step-under")).toHaveText(["Layup", "FEA", "FEA", "Solver", "FEA"]);
+  await expect(plan.getByTestId("plan-approve")).toHaveText("Approve");
+  await expect(plan.getByTestId("plan-edit")).toHaveText("Change");
+  await card.scrollIntoViewIfNeeded();
+  await card.screenshot({ path: `${process.env.PLANNER_SHOTS ?? ".local/website/screenshots"}/stage-card-part-waiting.png`, style: ".chat-studio-composer { visibility: hidden !important; }" });
+
+  // approved once: the server makes the changes and checks the setup, the page solves and reports, and the stage is closed with the
+  // setup the plan left
+  await plan.getByTestId("plan-approve").click();
+  await expect.poll(() => asked.solves.length).toBe(1);
+  expect(asked.approvals).toEqual([{ part_map: WING.read.map, setup: empty, base: proposed.base }]);
+  await expect(card).toHaveAttribute("data-state", "done", { timeout: 40_000 });
+  await expect.poll(() => asked.steps.map((s) => `${s.n} ${s.body.state} ${s.body.job}`)).toEqual([`5 running ${job}`, `5 done ${job}`]);
+  expect(sent.advanced.at(-1)).toEqual({ part_map: WING.read.map, setup: approval.setup });
+  await expect(card.getByTestId("stage-heading")).toHaveText("Done");
+  await expect(card.locator("li[data-stage='1']")).toHaveAttribute("data-mark", "done");
+  await expect(card.locator("li[data-step='5']")).toContainText("Solved: lowest strength ratio 16.9 on W2");
+  await expect(page.getByTestId("card-verdict")).toHaveText("Holds. Lowest strength ratio 16.9, on W2 (Lower skin): no ply fails under the loads stated.");
+  await expect(page.locator("body")).not.toContainText("CalculiX");
   expect(errors).toEqual([]);
 });

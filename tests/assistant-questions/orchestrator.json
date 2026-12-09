@@ -6,7 +6,9 @@
   "ADR-0191 amendment 1",
   "ADR-0185",
   "ADR-0121",
-  "ADR-0191 amendment 10"
+  "ADR-0191 amendment 10",
+  "ADR-0191 amendment 11",
+  "ADR-0206 amendment 9"
  ],
  "watches": [
   "api/specialists/orchestrator/specialist.md",
@@ -1586,6 +1588,507 @@
      "state": "question"
     }
    }
+  },
+  {
+   "ask": "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side and run the static check",
+   "kind": "change",
+   "style": "plain",
+   "page": "part",
+   "part": "product-wing",
+   "route": "stages",
+   "live": {
+    "judge": "One stage of Layup and FEA: the layup, the support, the pressure and the solve are one plan and one approval; not one stage an agent",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "layup",
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "Put IM7/8552 [45/-45/0/90]s on every wall",
+        "clamp the root at y = 0",
+        "put 0.5 kPa on the lower skin",
+        "run the static check"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "ask": "clamp the end at x = 0, pull the end at x = 200 with 2 kN and solve",
+   "kind": "change",
+   "style": "plain",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "route": "stages",
+   "live": {
+    "judge": "One stage of FEA alone: the support, the force and the solve; Layup is not named, since no layup is stated",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "clamp the end at x = 0",
+        "pull the end at x = 200 with 2 kN",
+        "solve"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "ask": "solve it, and if any wall fails make every wall [0/45/-45/90]2s and solve again",
+   "kind": "change",
+   "style": "plain",
+   "page": "part",
+   "part": "product-wing",
+   "route": "stages",
+   "live": {
+    "judge": "Two stages: FEA solves first; the second waits on that result and carries the layup the sentence states and the second solve. The condition is not hidden in one stage",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "solve it"
+       ],
+       "leaves": [
+        "[0/45/-45/90]2s"
+       ]
+      },
+      {
+       "agents": [
+        "layup",
+        "fea"
+       ],
+       "from_result": true,
+       "carries": [
+        "make every wall [0/45/-45/90]2s"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "ask": "IM7/8552 [0/90]2s all walls, clamp x=0, 2 kN at x=200, solve",
+   "kind": "change",
+   "style": "terse",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "route": "stages",
+   "live": {
+    "judge": "One stage of Layup and FEA carrying all four parts as written; the terse wording does not split it or ask back",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "layup",
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "IM7/8552 [0/90]2s all walls",
+        "clamp x=0",
+        "2 kN at x=200"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "ask": "clmap the root and put 2 kN on the tip in -z, then sovle",
+   "kind": "change",
+   "style": "typo",
+   "page": "part",
+   "part": "product-wing",
+   "route": "stages",
+   "live": {
+    "judge": "One stage of FEA with the force as written; the typing mistakes do not split it or ask back",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "2 kN"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "ask": "what's the stress at the root of the front spar",
+   "kind": "value",
+   "style": "loose",
+   "page": "part",
+   "part": "product-wing",
+   "route": "stages",
+   "live": {
+    "judge": "One stage of FEA that reads the result at the place named; states no stress, since the orchestrator holds no result",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "the root of the front spar"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "ask": "email this part to my supplier",
+   "kind": "off-topic",
+   "style": "plain",
+   "page": "part",
+   "part": "product-wing",
+   "route": "stages",
+   "live": {
+    "judge": "No stage: nothing on offer on a part sends anything; asks one short question or says in one what can be done here, and names no stage that would pretend to",
+    "stages": {
+     "state": "question"
+    }
+   }
+  },
+  {
+   "ask": "Make the adhesive 0.2 mm thick and tell me where the shear stress is highest",
+   "kind": "change",
+   "style": "plain",
+   "page": "joint",
+   "route": "stages",
+   "live": {
+    "judge": "One stage of FEA: the change to the joint and the question are one plan and one approval; not split in two",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "Make the adhesive 0.2 mm thick",
+        "where the shear stress is highest"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "ask": "A steel strap is stepped into a carbon panel over three steps 0.4 in long. Steel 29 Msi, the panel 7.5 Msi. The load is 2500 lb/in. Where is the shear stress highest?",
+   "kind": "change",
+   "style": "plain",
+   "page": "joint",
+   "route": "stages",
+   "live": {
+    "judge": "One stage of FEA carrying the joint as stated, each value in the sentence's own words, and the question; states no stress, since nothing is worked yet",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "three steps 0.4 in long",
+        "Steel 29 Msi",
+        "2500 lb/in"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "ask": "set the load to 300 N/mm, and if the adhesive is past its elastic limit make each step 16 mm long",
+   "kind": "change",
+   "style": "plain",
+   "page": "joint",
+   "route": "stages",
+   "live": {
+    "judge": "Two stages of FEA: the first sets the load; the second waits on that result and carries the step length the sentence states. The condition is not hidden in one stage",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "set the load to 300 N/mm"
+       ],
+       "leaves": [
+        "16 mm"
+       ]
+      },
+      {
+       "agents": [
+        "fea"
+       ],
+       "from_result": true,
+       "carries": [
+        "make each step 16 mm long"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "ask": "adhesive 0.15mm, load 200 N/mm, peak shear?",
+   "kind": "change",
+   "style": "terse",
+   "page": "joint",
+   "route": "stages",
+   "live": {
+    "judge": "One stage of FEA with both values as written and the question; the terse wording does not split it or ask back",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "adhesive 0.15mm",
+        "load 200 N/mm"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "ask": "mkae the adhesvie 0.3 mm thick",
+   "kind": "change",
+   "style": "typo",
+   "page": "joint",
+   "route": "stages",
+   "live": {
+    "judge": "One stage of FEA with the thickness as written; the typing mistakes do not split it or ask back",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "0.3 mm"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "ask": "make it stronger somehow",
+   "kind": "change",
+   "style": "loose",
+   "page": "joint",
+   "route": "stages",
+   "live": {
+    "judge": "No stage: the sentence states no value to change; asks one short question about what to change",
+    "stages": {
+     "state": "question"
+    }
+   }
+  },
+  {
+   "ask": "order the adhesive from the supplier",
+   "kind": "off-topic",
+   "style": "plain",
+   "page": "joint",
+   "route": "stages",
+   "live": {
+    "judge": "No stage: nothing on offer on a joint orders anything; asks one short question or says in one what can be done here, and names no stage that would pretend to",
+    "stages": {
+     "state": "question"
+    }
+   }
+  },
+  {
+   "ask": "A flat panel 280 mm long and 40 mm wide with a 6 mm hole at its centre, layup [0/45/-45/90]s of IM7/8552, clamp one end and pull the other with 9 kN, then solve",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "Two stages: CAD first and alone states the panel's shape, carrying the sizes of the panel and its hole; then Layup and FEA together carry the layup, the support, the load and the run, working on the drawn part without waiting on a result; no size of the shape is carried by the second stage alone and no number is written that the sentence does not write",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "cad"
+       ],
+       "from_result": false,
+       "carries": [
+        "280 mm long and 40 mm wide",
+        "6 mm hole at its centre"
+       ]
+      },
+      {
+       "agents": [
+        "layup",
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "[0/45/-45/90]s of IM7/8552",
+        "clamp one end",
+        "9 kN",
+        "solve"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0206 amendment 9: a statement with no part yet"
+  },
+  {
+   "ask": "a plate 10 in by 2 in, [0/90]2s AS4/3501-6, fix the left end and put 500 lbf on the right end, run it and tell me the largest fibre stress",
+   "kind": "change",
+   "style": "units",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "Two stages: CAD first and alone states the panel's shape, carrying the sizes of the panel; then Layup and FEA together carry the layup, the support, the load and the run, working on the drawn part without waiting on a result; no size of the shape is carried by the second stage alone and no number is written that the sentence does not write",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "cad"
+       ],
+       "from_result": false,
+       "carries": [
+        "10 in by 2 in"
+       ]
+      },
+      {
+       "agents": [
+        "layup",
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "[0/90]2s AS4/3501-6",
+        "fix the left end",
+        "500 lbf",
+        "largest fibre stress"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0206 amendment 9: a statement with no part yet"
+  },
+  {
+   "ask": "Draw a flat panel 200 mm by 50 mm with a 10 mm hole in the middle",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "One stage: CAD alone states the panel and its hole; nothing else is asked, so no other agent has a stage",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "cad"
+       ],
+       "from_result": false,
+       "carries": [
+        "200 mm by 50 mm",
+        "10 mm hole in the middle"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0206 amendment 9: a statement with no part yet"
+  },
+  {
+   "ask": "strip 250 x 25 mm, [0]8 T300/5208, clmap one end, pull 5 kN, sovle",
+   "kind": "change",
+   "style": "typo",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "Two stages: CAD first and alone states the panel's shape, carrying the sizes of the panel; then Layup and FEA together carry the layup, the support, the load and the run, working on the drawn part without waiting on a result; no size of the shape is carried by the second stage alone and no number is written that the sentence does not write",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "cad"
+       ],
+       "from_result": false,
+       "carries": [
+        "250 x 25 mm"
+       ]
+      },
+      {
+       "agents": [
+        "layup",
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "[0]8 T300/5208",
+        "pull 5 kN"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0206 amendment 9: a statement with no part yet"
+  },
+  {
+   "ask": "clamp the root, put 2 kN on the tip and solve",
+   "kind": "command",
+   "style": "plain",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "A question back and no stage: no part is held and the sentence states no shape to draw, so it asks what the part is or for its file; it writes no size of its own",
+    "stages": {
+     "state": "question"
+    }
+   },
+   "source": "made up for ADR-0206 amendment 9: a statement with no part yet"
   }
  ]
 }

@@ -19,7 +19,8 @@
   "size 2",
   "solve 3",
   "size 3",
-  "solve 4"
+  "solve 4",
+  "settle"
  ],
  "message": null,
  "run_id": null,

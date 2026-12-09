@@ -6,7 +6,7 @@
  */
 import { shown } from "./wing";
 import { customerText } from "./studio-copy";
-import { criterionWords, layupWords, wallList, wallName } from "./part-page";
+import { SINGULAR_PLACES, criterionWords, layupWords, wallList, wallName } from "./part-page";
 import type { CardVerdict } from "./wing";
 import type { PartCheck, PartDesign, PartDesignJob, PartDesignRegion, PartMap } from "./studio-api";
 
@@ -14,7 +14,8 @@ const capital = (text: string): string => text.charAt(0).toUpperCase() + text.sl
 const plural = (word: string): string => (word.endsWith("s") ? word : `${word}s`);
 const angle = (a: number): string => `${a < 0 ? "−" : ""}${shown(Math.abs(a), 3)}`;
 
-/** The design's stages in plain words, as its job names them: the check, the mesh, then each round's solve and sizing. */
+/** The design's stages in plain words, as its job names them: the check, the mesh, then each round's solve and sizing, and for a part
+ * with a hole the study of the verifying solve's holes (`settle`, ADR-0182 amendment 8). */
 export function designWords(job: PartDesignJob): string {
   if (job.state === "queued") return "Waiting for a solver";
   if (job.state === "running") {
@@ -25,6 +26,7 @@ export function designWords(job: PartDesignJob): string {
     if (round?.[1] === "size") return `Sizing the layups, round ${round[2]}`;
     if (stage === "check") return "Checking the setup";
     if (stage === "mesh") return "Meshing the walls";
+    if (stage === "settle") return "Refining the mesh round the holes until the answer settles";
     return capital(stage);
   }
   if (job.state === "done") return job.result?.state === "fell short" ? "Fell short" : "Designed";
@@ -70,11 +72,13 @@ const unchanged = (r: PartDesignRegion) =>
   r.start.count === r.chosen.count && r.start.plies.every((p, i) => p.angle_degrees === r.chosen.angles_degrees[i]);
 
 /** Where a region's lowest strength ratio lies in the verifying solve: the wall by its id and the file's name, the ply from side A with
- * its angle, and how it fails. */
+ * its angle, and how it fails; and, beside a point where the model's stress has no finite value, that it is not known from this model
+ * there, as the part's own solve says it (lib/part-page.ts `SINGULAR_PLACES`, ADR-0173 amendment 1). */
 export function whereWords(r: PartDesignRegion, map: PartMap | null): string {
   if (!r.wall) return "no ply of it is stressed";
   const ply = r.ply === null ? "" : `, ply ${r.ply}${r.angle_degrees === null ? "" : ` at ${angle(r.angle_degrees)}°`}`;
-  return `${wallName(map?.walls.find((w) => w.id === r.wall), r.wall)}${ply}${r.mode ? `, ${r.mode}` : ""}`;
+  const unknown = r.not_known ? `, ${SINGULAR_PLACES[r.not_known.is].place}: not known from this model, the stress there has no finite value` : "";
+  return `${wallName(map?.walls.find((w) => w.id === r.wall), r.wall)}${ply}${r.mode ? `, ${r.mode}` : ""}${unknown}`;
 }
 
 /** Why a region that was designed falls short of the target, read from the design's own fields: no stack within the plies allowed

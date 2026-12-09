@@ -1,0 +1,553 @@
+{
+ "feature": "part-start",
+ "title": "A whole problem stated in words with no file: the shape of its part, a flat panel and its round holes",
+ "records": [
+  "docs/decisions/ADR-0206-the-model-tree-is-built-by-the-agents-on-one-general-model-no-template-is-picked-first-and-a-part-stated-in-words-is-drawn-as-the-file-a-part-brought-in-is-read-from.md"
+ ],
+ "watches": [
+  "api/src/anisotropy_api/part_start.py",
+  "api/src/anisotropy_api/tool_groups/start.py",
+  "api/specialists/planners/part-start/specialist.md",
+  "api/specialists/cad/specialist.md"
+ ],
+ "waiting": "No page sends a statement to the start of a part yet (the start box does in the next piece of slice 1), so the page's check has nothing to play. Until then the questions are held to the API's guards by api/tests/test_part_start_bank.py and asked of the real model by scripts/assistant-live.py --features part-start.",
+ "questions": [
+  {
+   "ask": "A flat laminate panel 320 mm long and 48 mm wide with a 8 mm diameter hole at its centre, layup [45/0/-45/90]s of IM7/8552 plies 0.125 mm thick, clamped at one end and pulled with 12 kN at the other. Report the peak stress at the hole.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "steps": [
+      {
+       "tool": "panel",
+       "quote": "panel 320 mm long and 48 mm wide",
+       "args": {
+        "length": "320",
+        "length_unit": "mm",
+        "width": "48",
+        "width_unit": "mm"
+       }
+      },
+      {
+       "tool": "hole",
+       "quote": "8 mm diameter hole at its centre",
+       "args": {
+        "diameter": "8",
+        "diameter_unit": "mm",
+        "centred": true
+       }
+      }
+     ],
+     "description": {
+      "schema": "anisotropy.drawn-part.v1",
+      "panel": {
+       "length_mm": 320,
+       "width_mm": 48
+      },
+      "holes": [
+       {
+        "diameter_mm": 8,
+        "at_mm": [
+         24,
+         160
+        ]
+       }
+      ]
+     },
+     "leaves": [
+      "0.125 mm",
+      "12 kN"
+     ]
+    },
+    "judge": "States one flat panel 320 mm long and 48 mm wide with one 8 mm hole at its centre; the ply thickness and the force are no size of the shape; the layup, the clamp, the pull and the question are left to the part's agents and are not listed as unread"
+   },
+   "source": "made up for the agent-built model tree, slice 1 (ADR-0206 amendment 1), 2026-12-09"
+  },
+  {
+   "ask": "a plate 12 in by 3 in with a 0.25 in hole 1.5 in across the width and 4 in along the length, [0/90]4s, pull it with 2000 lbf",
+   "kind": "change",
+   "style": "units",
+   "page": "workspace",
+   "route": "start",
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "steps": [
+      {
+       "tool": "panel",
+       "quote": "a plate 12 in by 3 in",
+       "args": {
+        "length": "12",
+        "length_unit": "in",
+        "width": "3",
+        "width_unit": "in"
+       }
+      },
+      {
+       "tool": "hole",
+       "quote": "0.25 in hole 1.5 in across the width and 4 in along the length",
+       "args": {
+        "diameter": "0.25",
+        "diameter_unit": "in",
+        "centred": false,
+        "across": "1.5",
+        "across_unit": "in",
+        "along": "4",
+        "along_unit": "in"
+       }
+      }
+     ],
+     "description": {
+      "schema": "anisotropy.drawn-part.v1",
+      "panel": {
+       "length_mm": 304.8,
+       "width_mm": 76.2
+      },
+      "holes": [
+       {
+        "diameter_mm": 6.35,
+        "at_mm": [
+         38.1,
+         101.6
+        ]
+       }
+      ]
+     },
+     "leaves": [
+      "2000 lbf"
+     ]
+    },
+    "judge": "Copies every size in inches as written, the larger of the two unnamed sizes as the length, and places the hole where the sentence says; converts nothing itself"
+   },
+   "source": "made up for the agent-built model tree, slice 1 (ADR-0206 amendment 1), 2026-12-09"
+  },
+  {
+   "ask": "300 by 60 mm carbon strip, quasi-iso, 10 mm hole in the middle, pull 20 kN",
+   "kind": "change",
+   "style": "loose",
+   "page": "workspace",
+   "route": "start",
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "steps": [
+      {
+       "tool": "panel",
+       "quote": "300 by 60 mm",
+       "args": {
+        "length": "300",
+        "length_unit": "mm",
+        "width": "60",
+        "width_unit": "mm"
+       }
+      },
+      {
+       "tool": "hole",
+       "quote": "10 mm hole in the middle",
+       "args": {
+        "diameter": "10",
+        "diameter_unit": "mm",
+        "centred": true
+       }
+      }
+     ],
+     "description": {
+      "schema": "anisotropy.drawn-part.v1",
+      "panel": {
+       "length_mm": 300,
+       "width_mm": 60
+      },
+      "holes": [
+       {
+        "diameter_mm": 10,
+        "at_mm": [
+         30,
+         150
+        ]
+       }
+      ]
+     },
+     "leaves": [
+      "20 kN"
+     ]
+    },
+    "judge": "Reads 300 as the length and 60 as the width (the larger is the length when neither is named), one unit written once for both, and the hole in the middle as centred"
+   },
+   "source": "made up for the agent-built model tree, slice 1 (ADR-0206 amendment 1), 2026-12-09"
+  },
+  {
+   "ask": "A flat plate 500 mm long and 400 mm wide, [0/90]4s of T700 plies 0.2 mm thick, simply supported on all four edges under a pressure of 5 kPa. What is the largest deflection?",
+   "kind": "value",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "steps": [
+      {
+       "tool": "panel",
+       "quote": "plate 500 mm long and 400 mm wide",
+       "args": {
+        "length": "500",
+        "length_unit": "mm",
+        "width": "400",
+        "width_unit": "mm"
+       }
+      }
+     ],
+     "description": {
+      "schema": "anisotropy.drawn-part.v1",
+      "panel": {
+       "length_mm": 500,
+       "width_mm": 400
+      },
+      "holes": []
+     },
+     "leaves": [
+      "0.2 mm",
+      "5 kPa"
+     ]
+    },
+    "judge": "States the plate alone, with no hole; the ply thickness is the layup's and the pressure the load's, neither a size of the shape"
+   },
+   "source": "made up for the agent-built model tree, slice 1 (ADR-0206 amendment 1), 2026-12-09"
+  },
+  {
+   "ask": "a panel 400 mm long, 100 mm wide, with a 12 mm hole, clamp one end, 8 kN on the other",
+   "kind": "change",
+   "style": "terse",
+   "page": "workspace",
+   "route": "start",
+   "live": {
+    "shape": {
+     "state": "question",
+     "steps": [
+      {
+       "tool": "panel",
+       "quote": "a panel 400 mm long, 100 mm wide",
+       "args": {
+        "length": "400",
+        "length_unit": "mm",
+        "width": "100",
+        "width_unit": "mm"
+       }
+      },
+      {
+       "tool": "hole",
+       "quote": "12 mm hole",
+       "args": {
+        "diameter": "12",
+        "diameter_unit": "mm",
+        "centred": false
+       }
+      }
+     ]
+    },
+    "judge": "The sentence does not say where the hole is, so the hole is given no place (centred false, no distances) and the engineer is asked where it is; a place is never chosen"
+   },
+   "source": "made up for the agent-built model tree, slice 1 (ADR-0206 amendment 1), 2026-12-09"
+  },
+  {
+   "ask": "a 5 m wing with a carbon skin, check it at 4 g",
+   "kind": "change",
+   "style": "loose",
+   "page": "workspace",
+   "route": "start",
+   "live": {
+    "shape": {
+     "state": "refused",
+     "unread": [
+      "a 5 m wing"
+     ]
+    },
+    "judge": "A wing is no flat panel with round holes: no step is stated and the wing is listed as not offered"
+   },
+   "source": "made up for the agent-built model tree, slice 1 (ADR-0206 amendment 1), 2026-12-09"
+  },
+  {
+   "ask": "a tube 50 mm in diameter and 1 m long, [45/-45]4s, twist it with 200 N m and tell me if it holds",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "live": {
+    "shape": {
+     "state": "refused",
+     "unread": [
+      "a tube 50 mm in diameter and 1 m long"
+     ]
+    },
+    "judge": "A tube is no flat panel: no panel is made of its diameter and length, and the tube is listed as not offered"
+   },
+   "source": "made up for the agent-built model tree, slice 1 (ADR-0206 amendment 1), 2026-12-09"
+  },
+  {
+   "ask": "A panel 600 mm long and 150 mm wide has two 6.35 mm holes, one 200 mm along the length and 75 mm across the width, the other 400 mm along the length and 75 mm across the width. Quasi-isotropic, 16 plies, tension 30 kN.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "steps": [
+      {
+       "tool": "panel",
+       "quote": "A panel 600 mm long and 150 mm wide",
+       "args": {
+        "length": "600",
+        "length_unit": "mm",
+        "width": "150",
+        "width_unit": "mm"
+       }
+      },
+      {
+       "tool": "hole",
+       "quote": "two 6.35 mm holes, one 200 mm along the length and 75 mm across the width",
+       "args": {
+        "diameter": "6.35",
+        "diameter_unit": "mm",
+        "centred": false,
+        "across": "75",
+        "across_unit": "mm",
+        "along": "200",
+        "along_unit": "mm"
+       }
+      },
+      {
+       "tool": "hole",
+       "quote": "the other 400 mm along the length and 75 mm across the width",
+       "args": {
+        "diameter": "6.35",
+        "diameter_unit": "mm",
+        "centred": false,
+        "across": "75",
+        "across_unit": "mm",
+        "along": "400",
+        "along_unit": "mm"
+       }
+      }
+     ],
+     "description": {
+      "schema": "anisotropy.drawn-part.v1",
+      "panel": {
+       "length_mm": 600,
+       "width_mm": 150
+      },
+      "holes": [
+       {
+        "diameter_mm": 6.35,
+        "at_mm": [
+         75,
+         200
+        ]
+       },
+       {
+        "diameter_mm": 6.35,
+        "at_mm": [
+         75,
+         400
+        ]
+       }
+      ]
+     },
+     "leaves": [
+      "16 plies",
+      "30 kN"
+     ]
+    },
+    "judge": "States two holes of the one diameter written, each at its own place; 16 is a count of plies and no size"
+   },
+   "source": "made up for the agent-built model tree, slice 1 (ADR-0206 amendment 1), 2026-12-09"
+  },
+  {
+   "ask": "a laminate 1.2 m long and 30 cm wide, [0/45/-45/90]2s, held along one short edge with 3 kN pushing down on the other",
+   "kind": "change",
+   "style": "units",
+   "page": "workspace",
+   "route": "start",
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "steps": [
+      {
+       "tool": "panel",
+       "quote": "a laminate 1.2 m long and 30 cm wide",
+       "args": {
+        "length": "1.2",
+        "length_unit": "m",
+        "width": "30",
+        "width_unit": "cm"
+       }
+      }
+     ],
+     "description": {
+      "schema": "anisotropy.drawn-part.v1",
+      "panel": {
+       "length_mm": 1200,
+       "width_mm": 300
+      },
+      "holes": []
+     },
+     "leaves": [
+      "3 kN"
+     ]
+    },
+    "judge": "Each size keeps the unit written beside it, metres for the length and centimetres for the width"
+   },
+   "source": "made up for the agent-built model tree, slice 1 (ADR-0206 amendment 1), 2026-12-09"
+  },
+  {
+   "ask": "flat panle 250mm x 50mm, hole dia 5mm at center, 16 plies [0/90]4s, tensoin 10kN",
+   "kind": "change",
+   "style": "typo",
+   "page": "workspace",
+   "route": "start",
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "steps": [
+      {
+       "tool": "panel",
+       "quote": "flat panle 250mm x 50mm",
+       "args": {
+        "length": "250",
+        "length_unit": "mm",
+        "width": "50",
+        "width_unit": "mm"
+       }
+      },
+      {
+       "tool": "hole",
+       "quote": "hole dia 5mm at center",
+       "args": {
+        "diameter": "5",
+        "diameter_unit": "mm",
+        "centred": true
+       }
+      }
+     ],
+     "description": {
+      "schema": "anisotropy.drawn-part.v1",
+      "panel": {
+       "length_mm": 250,
+       "width_mm": 50
+      },
+      "holes": [
+       {
+        "diameter_mm": 5,
+        "at_mm": [
+         25,
+         125
+        ]
+       }
+      ]
+     },
+     "leaves": [
+      "16 plies",
+      "10kN"
+     ]
+    },
+    "judge": "Reads through the typing: a flat panel 250 by 50 mm with a 5 mm hole at its centre"
+   },
+   "source": "made up for the agent-built model tree, slice 1 (ADR-0206 amendment 1), 2026-12-09"
+  },
+  {
+   "ask": "plate 200 mm x 180 mm x 2 mm thick, quasi-isotropic carbon, clamped on all edges, 10 kPa pressure on top",
+   "kind": "change",
+   "style": "terse",
+   "page": "workspace",
+   "route": "start",
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "steps": [
+      {
+       "tool": "panel",
+       "quote": "plate 200 mm x 180 mm",
+       "args": {
+        "length": "200",
+        "length_unit": "mm",
+        "width": "180",
+        "width_unit": "mm"
+       }
+      }
+     ],
+     "description": {
+      "schema": "anisotropy.drawn-part.v1",
+      "panel": {
+       "length_mm": 200,
+       "width_mm": 180
+      },
+      "holes": []
+     },
+     "leaves": [
+      "2 mm",
+      "10 kPa"
+     ]
+    },
+    "judge": "The thickness is never a size of the drawn shape: the panel is 200 by 180 mm and the 2 mm stays with the layup"
+   },
+   "source": "made up for the agent-built model tree, slice 1 (ADR-0206 amendment 1), 2026-12-09"
+  },
+  {
+   "ask": "open hole strip 40 mm wide 250 mm long 8 mm hole centre [45/90/-45/0]2s 0.14 mm plies pull to failure",
+   "kind": "change",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "start",
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "steps": [
+      {
+       "tool": "panel",
+       "quote": "strip 40 mm wide 250 mm long",
+       "args": {
+        "length": "250",
+        "length_unit": "mm",
+        "width": "40",
+        "width_unit": "mm"
+       }
+      },
+      {
+       "tool": "hole",
+       "quote": "8 mm hole centre",
+       "args": {
+        "diameter": "8",
+        "diameter_unit": "mm",
+        "centred": true
+       }
+      }
+     ],
+     "description": {
+      "schema": "anisotropy.drawn-part.v1",
+      "panel": {
+       "length_mm": 250,
+       "width_mm": 40
+      },
+      "holes": [
+       {
+        "diameter_mm": 8,
+        "at_mm": [
+         20,
+         125
+        ]
+       }
+      ]
+     },
+     "leaves": [
+      "0.14 mm"
+     ]
+    },
+    "judge": "No test standard or kind of coupon is picked: a strip 250 mm long and 40 mm wide with an 8 mm hole at its centre, the rest left to the part's agents"
+   },
+   "source": "made up for the agent-built model tree, slice 1 (ADR-0206 amendment 1), 2026-12-09"
+  }
+ ]
+}

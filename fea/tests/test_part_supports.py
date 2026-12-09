@@ -21,7 +21,7 @@ from anisotropy_fea.part_files import abaqus_file, ansys_file
 from anisotropy_fea.part_map import read_part_map
 from anisotropy_fea.part_reading import read_part_model
 from anisotropy_fea.part_setup import held_freedoms
-from anisotropy_fea.part_solve import held_nodes, held_sets, read_setup
+from anisotropy_fea.part_solve import held_groups, held_nodes, read_setup, runs
 
 FEA = Path(__file__).parents[1]
 MATERIAL, PLY_MM = "im7-8552", 0.18288
@@ -144,13 +144,14 @@ def test_the_deck_and_both_input_files_hold_each_node_in_the_freedoms_its_suppor
     stated = read_setup(mapped, setup(supports, loads))
     model = part_solve.build_model(path, mapped, stated, 10.0)
     owned, hold = held_nodes(model, stated)
-    sets = {name: (nodes, runs) for name, nodes, runs in held_sets(hold)}
-    assert set(sets) == {"HELD3", "HELDM12"} and sets["HELD3"][1] == [(1, 3)] and sets["HELDM12"][1] == [(3, 4)]  # z and rx: 3 and 4
-    assert sorted(sets["HELDM12"][0].tolist()) == sorted(owned["S2"].tolist())
+    # the sets are named by the freedoms they hold, as every hold in the part's axes is since the join with ADR-0169 amendment 8
+    sets = {group.name: (group.nodes, runs(group.freedoms)) for group in held_groups(hold)}
+    assert set(sets) == {"HELD3", "HELD34"} and sets["HELD3"][1] == [(1, 3)] and sets["HELD34"][1] == [(3, 4)]  # z and rx: 3 and 4
+    assert sorted(sets["HELD34"][0].tolist()) == sorted(owned["S2"].tolist())
     applied = part_solve.applied_forces(model, stated)
     deck = part_solve.write_deck(model, stated, applied)
-    assert "HELDM12, 3, 4" in deck.splitlines() and "HELD3, 1, 3" in deck.splitlines()
+    assert "HELD34, 3, 4" in deck.splitlines() and "HELD3, 1, 3" in deck.splitlines()
     abaqus = abaqus_file(model, stated, applied)
-    assert "HELDM12, 3, 4" in abaqus.splitlines()
+    assert "HELD34, 3, 4" in abaqus.splitlines()
     ansys = ansys_file(model, stated, applied)
-    assert {"D,N_HELDM12,UZ,0.", "D,N_HELDM12,ROTX,0."} <= set(ansys.splitlines()) and "D,N_HELDM12,UX,0." not in ansys.splitlines()
+    assert {"D,N_HELD34,UZ,0.", "D,N_HELD34,ROTX,0."} <= set(ansys.splitlines()) and "D,N_HELD34,UX,0." not in ansys.splitlines()

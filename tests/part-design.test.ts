@@ -65,10 +65,11 @@ test("the API's own answers of a design job, of the public panel by the real too
   assert.deepEqual(done.result!.regions.map((r) => r.chosen.stack), ["[45/-45/0/0/90/0]s"]);
 });
 
-test("the design's stages are said in plain words as its job names them: the check, the mesh, then each round's solve and sizing", () => {
+test("the design's stages are said in plain words as its job names them: the check, the mesh, each round's solve and sizing, the holes' study", () => {
   assert.deepEqual(RUNNING.map(designWords), ["Waiting for a solver", "Checking the setup", "Meshing the walls", "Solving, round 1 of up to 4",
     "Sizing the layups, round 1", "Solving, round 2 of up to 4", "Sizing the layups, round 2"]);
   assert.equal(designWords({ ...RUNNING[3], stages: [] }), "Solving, round 1", "no stages listed, no count");
+  assert.equal(designWords({ ...RUNNING[3], stage: "settle" }), "Refining the mesh round the holes until the answer settles");
   assert.equal(designWords(DONE), "Designed");
   assert.equal(designWords(SHORT), "Fell short");
   const failed = { ...RUNNING[3], state: "failed" as const, problem: "This part is too large to design here: allow fewer plies" };
@@ -130,6 +131,18 @@ test("a ratio is shown in the result's digits, with more where three would put i
   assert.equal(regionWalls(["W2"], null), "the wall (W2)");
   assert.equal(massWords({ mass_g: { before: null, after: 12.5, missing: null } }), "12.5 g");
   assert.equal(massWords({ mass_g: { before: 1, after: null, missing: null } }), null);
+});
+
+test("a region whose lowest lies beside a point where the stress has no finite value says it is not known from this model, where it is read", () => {
+  const raw = fixture("part-page/part-design-wing-done");
+  raw.result.regions[0].not_known = { is: "held joint", walls: ["W5"] };
+  raw.result.regions[1].not_known = { is: "a place we do not know", walls: [] };
+  const done = designOf(readPartDesignJob(raw));
+  assert.deepEqual(done.regions.map((r) => r.not_known), [{ is: "held joint", walls: ["W5"] }, null]);
+  const rows = designRows(done, MAP);
+  assert.equal(rows[0].where, "W2 (Lower skin), ply 4 at 90°, transverse tension, where walls meet at a held edge: not known from this model, the stress there has no finite value");
+  assert.equal(rows[1].where, "W6 (Rib 2), ply 4 at 90°, transverse tension");
+  assert.match(designAnswer(done, MAP).regions[0].line, /lowest strength ratio 1\.61, on W2 \(Lower skin\), .*not known from this model/);
 });
 
 test("the results panel holds each region's start, choice, mass, ratio and where, and each round as it was solved and sized", () => {

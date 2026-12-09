@@ -20,7 +20,10 @@ BANK = ROOT / "tests" / "assistant-questions" / "orchestrator.json"
 FEATURE = "orchestrator"
 ROUTES = ("stages", "next")
 # The kind of project a bank's page holds (the pages of tests/assistant-questions/harness.ts the orchestrator's questions are asked on).
-KIND_OF_PAGE = {"wing": "wing", "wing-caps": "wing", "plate": "plate", "setup": "coupon", "ready": "coupon", "results": "coupon", "repair": "repair"}
+KIND_OF_PAGE = {"wing": "wing", "wing-caps": "wing", "plate": "plate", "setup": "coupon", "ready": "coupon", "results": "coupon", "repair": "repair", "part": "part", "joint": "joint",
+                "workspace": "part"}
+# The pages whose request comes before its part is held (ADR-0206 amendment 9): the orchestrator is then offered the CAD agent too.
+NO_PART_PAGES = frozenset({"workspace"})  # the start page: a statement in words, no file
 REFERENCE_LINE = "Do this stage's part of the sentence"
 REFERENCE_QUESTION = "What would you like done here?"
 
@@ -34,7 +37,8 @@ def questions(route: str | None = None) -> list[dict[str, Any]]:
     out = []
     for n, question in enumerate(bank()["questions"], 1):
         if route is None or question["route"] == route:
-            out.append({**question, "id": f"{FEATURE}#{n}", "feature": FEATURE, "project": KIND_OF_PAGE[question["page"]]})
+            out.append({**question, "id": f"{FEATURE}#{n}", "feature": FEATURE, "project": KIND_OF_PAGE[question["page"]],
+                        "part_held": question["page"] not in NO_PART_PAGES})
     return out
 
 
@@ -120,7 +124,7 @@ def given_stages(question: dict[str, Any], check_stages: Any) -> list[dict[str, 
     """The stages a `next` question starts from: the list it gives, kept by the API's own check, with every stage before the last
     ended and holding the facts the bank gives it."""
     given = question["given"]
-    checked = check_stages({"stages": given["list"], "question": None}, question["ask"], question["project"])
+    checked = check_stages({"stages": given["list"], "question": None}, question["ask"], question["project"], question.get("part_held", True))
     if not checked.ok:
         raise ValueError(f"{question['id']}: the list it starts from is refused: {'; '.join(checked.reasons)}")
     if len(given["facts"]) != len(checked.stages) - 1:

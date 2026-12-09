@@ -33,9 +33,13 @@ ADHESIVE = "bonded with an adhesive of shear modulus 1000 MPa, 0.1 mm thick, wit
 FLUSH = f"{HOLE} with a flush repair of 4 steps 12.5 mm long"
 POINT = ("Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, push the corner at x = 200 mm, y = 80 mm, z = 0 up with 50 N, tell "
          "me how far the point (200, 0, 0) mm moves and solve")
+HEIGHTS = ("Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, pull the end at x = 200 with 2 kN, solve, and give the stresses "
+           "at the point (100, 40, 0) mm on the top surface (z = +h/2), at z = +h/4 and on the mid-plane")
 OFF_PLANE = "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0 and push up with 50 N at x = 200 mm, y = 80 mm, z = 5 mm"
 
 # What a good model answers for each question of the bank (none where the server answers before any model is asked).
+SHEAR_ASK = ("Clamp the ends at x = 0 and x = 200 and lay the panel up [0/45/-45/90]s of a tape with E1 = 138 GPa, E2 = 9.0 GPa, "
+             "G12 = 5.5 GPa, G13 = 5.2 GPa, G23 = 3.2 GPa, nu12 = 0.3, 1.2 mm thick in total; press side A with 2 kPa and solve")
 ANSWERS: dict[str, dict | None] = {
     "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side and run "
     "the static check": plan(WING_LAYUP, ROOT, step("pressure", "put 0.5 kPa on the lower skin pushing on its outer side", **LOWER_SKIN),
@@ -124,6 +128,70 @@ ANSWERS: dict[str, dict | None] = {
     # a question back names the end by where the file puts it (ADR-0171 amendment 2): 200 here is the sentence's too, mm the file's
     "clamp the end at x = 0 and put 200 N down on the end at x = 200":
         plan(question="Which way is down for the 200 N on the end at x = 200 mm: -y or -z?", service=None),
+    # a point's stresses at heights through the thickness (ADR-0198 amendment 4): each height copied as written, read by the server
+    HEIGHTS: plan(PANEL_LAYUP, step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+                  step("force", "pull the end at x = 200 with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
+                  step("probe", "give the stresses at the point (100, 40, 0) mm on the top surface (z = +h/2), at z = +h/4 and on the mid-plane",
+                       walls=["W1"], at=["100 mm", "40 mm", "0 mm"],
+                       quantities=[{"what": "height", "text": "the top surface (z = +h/2)"}, {"what": "height", "text": "z = +h/4"},
+                                   {"what": "height", "text": "the mid-plane"}]),
+                  step("solve", "solve"),
+                  step("answer", "give the stresses at the point (100, 40, 0) mm on the top surface (z = +h/2), at z = +h/4 and on the mid-plane",
+                       question="What are the stresses at the point (100, 40, 0) mm at those heights?")),
+    # how far the values can be trusted (ADR-0189 amendment 2): a study in place of the solve, then the answer
+    "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, pull the end at x = 200 with 2 kN, solve and tell me how far I can trust "
+    "the values": plan(PANEL_LAYUP, step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+                       step("force", "pull the end at x = 200 with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
+                       step("study", "solve and tell me how far I can trust the values"),
+                       step("answer", "tell me how far I can trust the values", question="How far can I trust the values?")),
+    # the same part at several listed total thicknesses (ADR-0171 amendment 7): one cases step in place of the solve
+    "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, pull the end at x = 200 with 2 kN, and solve it at total thicknesses "
+    "of 1, 2 and 4 mm": plan(PANEL_LAYUP, step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+                             step("force", "pull the end at x = 200 with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
+                             step("cases", "solve it at total thicknesses of 1, 2 and 4 mm", walls=["all"],
+                                  quantities=[{"what": "total_thickness", "text": "total thicknesses of 1, 2 and 4 mm"}])),
+    # total thicknesses listed as ratios of a stated size (ADR-0171 amendment 8, ADR-0207): each worked out by code
+    "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, pull the end at x = 200 with 2 kN, and solve it for a/h = 50, 100 and "
+    "200, where a = 200 mm and h is the total thickness": plan(
+        PANEL_LAYUP, step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+        step("force", "pull the end at x = 200 with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
+        step("cases", "solve it for a/h = 50, 100 and 200, where a = 200 mm and h is the total thickness", walls=["all"],
+             quantities=[{"what": "total_thickness", "text": "a/h = 50, 100 and 200"}, {"what": "ratio_size", "text": "a = 200 mm"}])),
+    # a simple support is its own hold, never a pin (ADR-0169 amendment 8)
+    "Lay up IM7/8552 [0/90]2s on all walls, simply support the ends at x = 0 and x = 200, press the panel with 2 kPa on its side A and solve":
+        plan(PANEL_LAYUP, step("hold", "simply support the ends at x = 0 and x = 200", edges=["end-x-low", "end-x-high"], holds="simply supported"),
+             step("pressure", "press the panel with 2 kPa on its side A", walls=["W1"], value="2", unit="kPa", side="side_a"),
+             step("solve", "solve")),
+    "simple supports on all 4 edges": plan(step("hold", "simple supports on all 4 edges", edges=["free-W1"], holds="simply supported"),
+                                           service=None),
+    # a panel with one round hole (ADR-0171 amendment 6): its hole asked of, it is opened as the open-hole coupon, the rest left to the
+    # coupon's assistant; a static check that asks nothing of the hole is planned on the part as before
+    "Pull this panel along its length to 50 MPa and give me the stress concentration factor at the hole":
+        plan(step("coupon", "Pull this panel along its length"), service=None),
+    "whats the peak hoop stress round the hole if i pull it 20 kN along x": plan(step("coupon", "pull it 20 kN along x", direction="+x"), service=None),
+    "IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, 2 kN along x on the other end, solve":
+        plan(step("layup", "IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("force", "2 kN along x on the other end", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
+             step("solve", "solve")),
+    # a sine pressure (ADR-0169 amendment 9): the shape is the sentence's word, the value at the middle its number
+    "Lay up IM7/8552 [0/90]2s on all walls, simply support every edge and press W1 on side A with 2 kPa at its middle, varying as "
+    "sin(pi x/a) sin(pi y/b) to zero at the edges, then solve":
+        plan(PANEL_LAYUP, step("hold", "simply support every edge", edges=["free-W1"], holds="simply supported"),
+             step("pressure", "press W1 on side A with 2 kPa at its middle, varying as sin(pi x/a) sin(pi y/b) to zero at the edges",
+                  walls=["W1"], value="2", unit="kPa", side="side_a", distribution="sine"),
+             step("solve", "then solve")),
+    # a material's transverse shear moduli, when written (ADR-0168 amendment 3)
+    SHEAR_ASK:
+        plan(step("hold", "Clamp the ends at x = 0 and x = 200", edges=["end-x-low", "end-x-high"], holds="clamped"),
+             step("material", "a tape with E1 = 138 GPa, E2 = 9.0 GPa, G12 = 5.5 GPa, G13 = 5.2 GPa, G23 = 3.2 GPa, nu12 = 0.3",
+                  quantities=[{"what": "E1", "text": "E1 = 138 GPa"}, {"what": "E2", "text": "E2 = 9.0 GPa"},
+                              {"what": "G12", "text": "G12 = 5.5 GPa"}, {"what": "G13", "text": "G13 = 5.2 GPa"},
+                              {"what": "G23", "text": "G23 = 3.2 GPa"}, {"what": "nu12", "text": "nu12 = 0.3"}]),
+             step("layup", "lay the panel up [0/45/-45/90]s of a tape", walls=["all"], material="stated", layup="[0/45/-45/90]s",
+                  quantities=[{"what": "total_thickness", "text": "1.2 mm thick in total"}]),
+             step("pressure", "press side A with 2 kPa", walls=["W1"], value="2", unit="kPa", side="side_a"),
+             step("solve", "solve")),
 }
 
 
@@ -133,7 +201,7 @@ def test_every_question_of_the_bank_has_its_answer_here_and_names_a_part_of_the_
     for q in QUESTIONS:  # every other question is answered from our pages, with the sections it finds, and goes to no planner
         if q["route"] != "plan":
             assert q["route"] == "part-reference" and q["answer"]["kind"] == "reference" and q["sections"] and "live" not in q, q["ask"]
-    assert {q["part"] for q in QUESTIONS} == {"product-wing", "skin-panel-surface"}
+    assert {q["part"] for q in QUESTIONS} == {"product-wing", "skin-panel-surface", "open-hole-panel-surface"}
     for q in QUESTIONS:  # a setup named is one a plan's approval left on that same part
         if "setup" in q:
             page = json.loads((PAGES / f"{q['setup']}.json").read_text(encoding="utf-8"))

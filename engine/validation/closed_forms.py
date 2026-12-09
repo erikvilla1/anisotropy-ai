@@ -370,7 +370,10 @@ def _lap_steps(case: dict) -> tuple[list[dict], float, float, float]:
     steps = []
     for row in case["steps"]:
         so, si = row["outer_modulus"] * row["outer_thickness"], row["inner_modulus"] * row["inner_thickness"]
-        steps.append({**row, "lam": np.sqrt(g / eta * (1 / so + 1 / si)), "shared": load * so / (so + si)})
+        # a layer under the step that shears in series with the adhesive (a pocket's resin, ADR-0199): its thickness over its
+        # shear modulus adds to the adhesive's, since the same shear stress passes through both and their slips add
+        shear = g / eta if not row.get("layer") else 1 / (eta / g + row["layer"])
+        steps.append({**row, "lam": np.sqrt(shear * (1 / so + 1 / si)), "shared": load * so / (so + si)})
     return steps, g, eta, load
 
 
@@ -478,7 +481,13 @@ def stepped_patch_repair(case: dict) -> dict:
     along x, both contract as the section does, by nu = A12 / A22 of the section, so a stack's E t is A11 - nu A12 of its
     own. Over a ledge the outer stack is the patch's plies and the cover's, each in its own material when the cover has
     one. The lap is then `stepped_lap` on these steps: the cover's overlap, each ledge, and the floor to the repair's
-    middle, where the lap ends at a plane of symmetry."""
+    middle, where the lap ends at a plane of symmetry.
+
+    A pocket filled with resin (ADR-0199) is the deepest step's cut, R_n by g, cast full of an isotropic resin of modulus Er
+    and Poisson's ratio nur: the patch has no group in it, so its groups are those of steps 1 to n - 1, in the angles of the
+    plies removed above the pocket. The adhesive is the same envelope less the patch and the resin. Over the pocket the lap's
+    last stretch has the patch over the plies left under it, with the resin shearing in series with the adhesive: its g over
+    its shear modulus Er / (2 (1 + nur)) is added to eta over G."""
     if case["units"] != "mm-MPa":
         raise ValueError("a patch repair case is stated in mm, MPa and N/mm, so nothing is converted")
     parent, steps, adhesive = case["parent"], case["steps"], case["adhesive"]
@@ -490,28 +499,35 @@ def stepped_patch_repair(case: dict) -> dict:
     tc = cover["ply_thickness"] if own else t
     removed = n * per
     through = removed == len(layup)
-    patch = case.get("patch", {}).get("layup", layup[len(layup) - removed:])  # deepest first
+    pocket = case.get("pocket")
+    if pocket is not None and (pocket.get("fill") != "resin" or through or n < 2):
+        raise ValueError("this closed form takes a pocket filled with resin, under at least one step and over plies left uncut")
+    patch = case.get("patch", {}).get("layup", layup[len(layup) - removed + (per if pocket else 0):])  # deepest first
     if any(angle not in (0, 90) for angle in layup + patch + cover["layup"]) or "library" in parent or "library" in cover or set(case.get("patch", {})) - {"layup"}:
         raise ValueError("this closed form takes typed materials in plies at 0 and 90 degrees, the patch's the laminate's")
     g, h, edge = per * t, len(layup) * t, case["panel"]["length"] / 2
     radius = [case["damage"]["diameter"] / 2 + sum(ledges[j - 1:]) for j in range(1, n + 1)]  # step 1 first
     reach = radius[0] + cover["overlap"]
     cavity = sum(r * g for r in radius)
-    patch_area = sum((r - eta) * g for r in radius)
+    filled = radius[:-1] if pocket else radius  # the steps the patch's groups fill
+    patch_area = sum((r - eta) * g for r in filled)
+    resin_area = radius[-1] * g if pocket else 0.0
     proud = eta * (radius[0] - eta)  # the top of the patch, above the laminate's top face
     above = eta * (reach - (radius[0] - eta)) if cover["layup"] else 0.0  # the adhesive between the cover plies and the laminate
     empty = eta * (radius[-1] - eta) if through else 0.0
     panel = case["panel"]["length"] * case["panel"]["width"]
     ring = lambda inner, outer, height: np.pi * (outer**2 - inner**2) * height  # noqa: E731
-    patch_volume = sum(ring(0.0, r - eta, g) for r in radius)
+    patch_volume = sum(ring(0.0, r - eta, g) for r in filled)
+    resin_volume = ring(0.0, radius[-1], g) if pocket else 0.0
     answer = {
         "cut_radii": radius,
-        "areas": [edge * h - cavity, cavity + proud + above - patch_area - empty, patch_area, reach * len(cover["layup"]) * tc],
+        "areas": [edge * h - cavity, cavity + proud + above - patch_area - resin_area - empty, patch_area, reach * len(cover["layup"]) * tc]
+        + ([resin_area] if pocket else []),
         "volumes": [panel * h - sum(ring(0.0, r, g) for r in radius),
-                    sum(ring(0.0, r, g) for r in radius) + ring(0.0, radius[0] - eta, eta) - patch_volume
+                    sum(ring(0.0, r, g) for r in radius) + ring(0.0, radius[0] - eta, eta) - patch_volume - resin_volume
                     + (ring(radius[0] - eta, reach, eta) if cover["layup"] else 0.0) - (ring(0.0, radius[-1] - eta, eta) if through else 0.0),
-                    patch_volume, ring(0.0, reach, len(cover["layup"]) * tc)],
-        "bond_on_laminate": [sum(ledges) + (0.0 if through else radius[-1]) + cover["overlap"], n * g],
+                    patch_volume, ring(0.0, reach, len(cover["layup"]) * tc)] + ([resin_volume] if pocket else []),
+        "bond_on_laminate": [sum(ledges) + (0.0 if through else radius[-1]) + cover["overlap"], n * g],  # over the resin in place of the floor
     }
 
     q = q_on_axis(parent["E1"], parent["E2"], parent["G12"], parent["nu12"])
@@ -524,13 +540,15 @@ def stepped_patch_repair(case: dict) -> dict:
     rows = []
     stretches = ([(cover["overlap"], 0)] if cover["layup"] else []) + [(ledges[j - 1], j) for j in range(1, n)] + ([] if through else [(radius[-1], n)])
     for stretch, groups in stretches:
-        mine = patch[(n - groups) * per:]
+        mine = patch[len(patch) - min(groups * per, len(patch)):]  # the top `groups` groups; over a pocket, every one
         under = layup[:len(layup) - groups * per]
         (a11o, a12o, a22o), (a11i, a12i, a22i) = stretching(mine) + stretching(cover["layup"], qc, tc), stretching(under)
         nu = (a12o + a12i) / (a22o + a22i)
         thick = len(mine) * t + len(cover["layup"]) * tc
         rows.append({"length": stretch, "outer_thickness": thick, "outer_modulus": (a11o - nu * a12o) / thick,
                      "inner_thickness": len(under) * t, "inner_modulus": (a11i - nu * a12i) / (len(under) * t)})
+        if pocket and groups == n:
+            rows[-1]["layer"] = g / (pocket["E"] / (2 * (1 + pocket["nu"])))
     lap = stepped_lap({"units": case["units"], "adhesive": adhesive, "steps": rows, "applied": case["applied"], "symmetric_end": not through})
     answer["step_stiffnesses"] = [[row["outer_modulus"] * row["outer_thickness"], row["inner_modulus"] * row["inner_thickness"]] for row in rows]
     answer.update({key: lap[key] for key in ("boundary_forces", "shear_at_ends", "peak_shear", "elastic_limit_load") if key in lap})
@@ -674,6 +692,7 @@ PATCH_REPAIR_CASES = {
     "constructed-cross-ply-patch-with-a-cover-ply": stepped_patch_repair,
     "constructed-cross-ply-patch-through-every-ply": stepped_patch_repair,
     "constructed-cross-ply-patch-of-unequal-steps-under-a-thinner-sheet": stepped_patch_repair,
+    "constructed-cross-ply-patch-over-a-pocket-filled-with-resin": stepped_patch_repair,
     "constructed-external-strip-patch-of-another-material": external_patch_repair,
     "constructed-external-round-patch-of-the-laminates-ply": external_patch_repair,
 }

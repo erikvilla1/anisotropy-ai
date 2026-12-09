@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { analyzeRepair, StudioError } from "@/lib/studio-api";
-import { answerWords, bondWords, EXAMPLE_REPAIR, needsWords, pliesWords, repairFileName, sameRepair, sentence, statedGroups, type RepairAnswer, type RepairDescription } from "@/lib/repair";
+import { answerWords, bondWords, EXAMPLE_REPAIR, needsWords, PLIES_BEING_CORRECTED, pliesWords, repairFileName, sameRepair, sentence, statedGroups, type RepairAnswer, type RepairDescription } from "@/lib/repair";
 import { REPAIR_HREF } from "@/lib/workspaces";
 import { storedBond, storedPlies, storedRepair, storedSolve, type KeptBond, type KeptPlies, type KeptSolve } from "./repair-context";
 import { BondResults, LapTable, Limits, PliesResults, SizesTable, SliceResults } from "./repair-details";
@@ -87,7 +87,7 @@ export function RepairReport({ apiBaseUrl }: { apiBaseUrl: string }) {
                 : <p data-testid="repair-report-solve-line">{staleSolve ? "The slice was solved for an earlier state of this repair, so its results are left out of this report."
                   : answer.needs.length ? `The slice was not solved. ${needsWords(answer.needs)}` : "The slice was not solved for this report; the bondline is worked by hand only."}</p>}
               {bondSaid ? <p data-testid="repair-report-bond-line">Bond followed: {bondSaid.card}</p> : null}
-              {carried ? <p data-testid="repair-report-plies-line">Carried with the plies damaging: {pliesWords(carried).card}</p> : null}
+              {carried ? <p data-testid="repair-report-plies-line">Carried with the plies damaging: {pliesWords(carried).card} {PLIES_BEING_CORRECTED}</p> : null}
               <p className="repair-report-facts">{words.facts.join(" · ")}</p>
             </section>
 
@@ -129,7 +129,7 @@ export function RepairReport({ apiBaseUrl }: { apiBaseUrl: string }) {
             {solve ? (
               <section data-testid="repair-report-slice">
                 <h2>{next()}. The solved slice</h2>
-                <p>The half slice drawn above is meshed, every ply and the adhesive as it is, and solved as a plane held flat across the load. It adds what the hand calculation leaves out: the stress that peels the patch off, and each ply&apos;s own stresses.</p>
+                <p>The half slice drawn above is meshed, every ply and the adhesive as it is, and solved as a plane held flat across the load, or, for a strip gripped at its ends, free to bend between the grips. It adds what the hand calculation leaves out: the stress that peels the patch off, and each ply&apos;s own stresses.</p>
                 <SliceResults slice={solve.report} stale={false} />
                 <figure className="repair-report-figure">
                   <ForceChart report={answer.report} views={answer.views} slice={solve.report} />
@@ -163,7 +163,7 @@ export function RepairReport({ apiBaseUrl }: { apiBaseUrl: string }) {
                 <PliesResults plies={carried} finer={carriedFiner} stale={false} />
                 <figure className="repair-report-figure">
                   <HeldCurve plies={carried} />
-                  <figcaption>Every load per unit width the slice held, against how far the panel&apos;s end had moved. The dashed line is the smallest load found that it does not hold.</figcaption>
+                  <figcaption>Every load per unit width the slice held, against {carried.model.gauge ? "the strain its gauge read, as a test draws it" : <>how far the panel&apos;s end had moved</>}. The dashed line is the smallest load found that it does not hold.</figcaption>
                 </figure>
               </section>
             ) : null}

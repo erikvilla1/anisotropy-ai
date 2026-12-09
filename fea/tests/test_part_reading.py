@@ -75,6 +75,19 @@ def test_a_plate_clamped_along_one_edge_or_pinned_along_two_apart_cannot_move():
         assert "hold it against every rigid motion" in reading["says"]
 
 
+def test_a_plate_simply_supported_on_its_four_edges_cannot_move_and_on_one_edge_alone_is_free_to_slide_across_it():
+    """A simply supported edge holds the displacement out of the wall's plane and along the edge, and the turning about the wall's
+    in-plane normal to the edge (ADR-0169 amendment 8): four edges hold a plate against every rigid motion, as Navier's plate is held;
+    one edge alone leaves it free to slide across that edge."""
+    four = [held("simply supported", *(("W1", e) for e in ("E1", "E2", "E3", "E4")))]
+    rigid = read_part_model(part("skin-panel-surface"), setup(supports=four, loads=[pull((0, 0, -50), ("W1", "E1"))]))["supports_and_loads"]["rigid_body"]
+    assert rigid["held"] and rigid["free"] == [] and rigid["certain"]
+    one = read_part_model(part("skin-panel-surface"), setup(supports=[held("simply supported", ("W1", "E4"))],
+                                                            loads=[pull((0, 0, -50), ("W1", "E2"))]))["supports_and_loads"]["rigid_body"]
+    assert not one["held"] and {"is": "translation", "along": "+x"} in one["free"]
+    assert not any(m["is"] == "translation" and m["along"] in ("+y", "+z") for m in one["free"])
+
+
 def test_a_part_held_nowhere_has_all_six_rigid_motions_free():
     reading = read_part_model(part("skin-panel-surface"), setup(loads=[pull((0, 0, -50), ("W1", "E1"))]))
     free = reading["supports_and_loads"]["rigid_body"]["free"]

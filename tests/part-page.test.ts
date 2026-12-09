@@ -4,8 +4,9 @@ import { readFileSync } from "node:fs";
 import { readPartRead, readPartSolve, readPlanOutput, type PartMap, type PartResult, type PartSolve, type PartSetup, type PartStanding, type PartStandingCheck } from "../lib/studio-api";
 import { kindReports, kindViews, readyToAnswer, waitingWords } from "../lib/plan-kinds";
 import {
-  coarseMesh, HOLE_CHECK, holdWords, holeStress, layupWords, MESH_CHECK, partPeakSpot, partPlanAnswer, partSpot, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, secondSolver,
-  setupRows, solvedLine, solveWords, standingOf, standingWords, TWIN_CHECK, usedRgb, vectorShown, wallList, wallWords,
+  casesWords, coarseMesh, CURVED_CHECK, curvedWalls, DISPLACEMENT_CHECK, displacementSettle, edgeRead, holdWords, HOLE_CHECK, holeStress, layupWords,
+  MESH_CHECK, notKnown, partPeakSpot, partPlanAnswer, partSpot, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, secondSolver,
+  setupRows, SINGULAR_PLACES, solvedLine, solveWords, standingOf, standingWords, TWIN_CHECK, usedRgb, vectorShown, wallList, wallWords,
 } from "../lib/part-page";
 import { FAILS_RGB } from "../lib/wing-model";
 import { bannedIn } from "../lib/studio-copy";
@@ -61,7 +62,7 @@ test("the results panel: the largest displacement and where, each wall's lowest 
   const words = resultWords(result, map);
   assert.equal(words.displacement, "18.5 mm, on W1 (Upper skin) at (426.5, 2,000, 1.499) mm");
   assert.equal(words.lowest?.id, "W2");
-  assert.deepEqual(words.walls[0], { id: "W2", name: "Lower skin", ratio: "16.9", ply: "Ply 4, 90°", mode: "transverse tension", where: "", lowest: true, coarse: false, unknown: false });
+  assert.deepEqual(words.walls[0], { id: "W2", name: "Lower skin", ratio: "16.9", ply: "Ply 4, 90°", mode: "transverse tension", where: "", lowest: true, coarse: false, unknown: false, notKnown: false });
   assert.equal(words.walls.length, 9);
   const ratios = words.walls.map((w) => result.walls.find((r) => r.id === w.id)!.lowest_strength_ratio!);
   assert.deepEqual(ratios, [...ratios].sort((a, b) => a - b), "lowest first");
@@ -194,6 +195,115 @@ test("the stress at the holes: a study that settled is said with its series; one
   for (const line of [known.line, unknown.line, peak.line, verdict.after, holds.heading ?? ""]) assert.deepEqual(bannedIn(line), [], line);
 });
 
+test("the displacement as the whole mesh is refined: one that settled adds nothing beside the answer; one that did not says the error left, rough where the meshes close slowly, or that it is not known, or not known to better than the part's corners where its joints moved it (ADR-0182 amendment 10)", () => {
+  // The study's own checks on two parts of our own (written from part_settle.settle on fea/tests' parts): the 200 mm [0/90]2s plate
+  // pinned under a pressure settles; the rib-less box clamped at its root and pushed up at a tip corner closes at order 0.45 and stops
+  // at the ceiling of its 14-ply covers, and held at its joints as on its first mesh its finest moves by 0.68 %.
+  const studied = JSON.parse(readFileSync("tests/fixtures/part-page/displacement-study.json", "utf8"));
+  const map = mapOf(PANEL);
+  const before = resultOf(PANEL);
+  assert.equal(displacementSettle(before), null, "a result solved before the study says nothing of it");
+  const withCheck = (check: PartResult["checks"][number]): PartResult => ({ ...before, checks: [...before.checks, check] });
+
+  const plate = withCheck(studied.plate.check);
+  assert.equal(studied.plate.check.name, DISPLACEMENT_CHECK);
+  const settled = displacementSettle(plate)!;
+  assert.deepEqual([settled.settled, settled.left, settled.corners, settled.note], [true, null, false, null]);
+  assert.equal(studied.plate.check.corners.passed, true, "a plate has no joint to move it");
+  assert.deepEqual(settled.meshes.map((m) => [m.size, m.elements]), [["4.4 mm", "2,116"], ["2.93 mm", "4,900"], ["1.96 mm", "10,816"]]);
+  assert.match(settled.line, /^Refined whole, its elements 1\.5 times smaller at each step, until the displacement settled: the largest displacement read 5\.2072 mm, 5\.2096 mm, 5\.2115 mm with elements of 4\.4, 2\.93, 1\.96 mm, and the error left in the last is estimated at 0\.42 % of it, under the 0\.5 % taken as settled\.$/);
+  assert.doesNotMatch(solvedLine(plate), /settled|not known/);
+
+  const box = withCheck(studied.box.check);
+  const joined = displacementSettle(box)!;
+  assert.deepEqual([joined.settled, joined.left, joined.rough, joined.corners], [false, null, false, true]);
+  assert.equal(joined.note, "The displacement is not known to better than how the part's corners are modelled.");
+  assert.deepEqual(joined.meshes.map((m) => [m.rows, m.largest]), [["22", "1.1466 mm"], ["32", "1.1504 mm"], ["48", "1.1535 mm"]]);
+  assert.match(joined.line, /^Refined whole: the largest displacement more than 15 mm from a point force read .* past the 0\.5 %: where walls meet, our shell's joint loosens as the elements shrink, .* not known to better than how the part's corners are modelled\.$/);
+  assert.doesNotMatch(joined.line, /estimated|may remain/, "no error left is said where the joints moved it");
+  assert.match(solvedLine(box), /; the displacement is not known to better than how the part's corners are modelled$/);
+  assert.equal(resultWords(box, map).settle?.note, joined.note);
+  assert.equal(partPlanAnswer("How far does the tip move?", box, map).more[0], joined.note);
+  assert.equal(partVerdict(box, map).lead, partVerdict(before, map).lead, "the strength's verdict is the stress's, not the displacement's");
+
+  // The same series where its joints had not moved it: the error left the study estimated, rough, or none it could estimate.
+  const series = { ...studied.box.check, corners: undefined, left: studied.box.check.corners.left, rough: studied.box.check.corners.rough };
+  const open = displacementSettle(withCheck(series))!;
+  assert.deepEqual([open.settled, open.left, open.rough, open.corners], [false, "about 3.6 %", true, false]);
+  assert.equal(open.note, "The displacement has not settled: about 3.6 % may remain, a rough estimate, since the meshes close on it slowly.");
+  assert.match(solvedLine(withCheck(series)), /; the displacement has not settled: about 3\.6 % may remain$/);
+  const unknown = displacementSettle(withCheck({ ...series, left: null }))!;
+  assert.equal(unknown.note, "The displacement is not known from this mesh: the meshes refined did not settle on it.");
+  assert.match(solvedLine(withCheck({ ...series, left: null })), /; the displacement is not known from this mesh$/);
+  for (const line of [settled.line, joined.line, joined.note!, open.note!, unknown.note!]) assert.deepEqual(bannedIn(line), [], line);
+  assert.equal(solveWords({ ...polls(WING)[0], state: "running", stage: "refine", stages_done: ["check", "mesh", "solve", "read"],
+    stages: ["check", "mesh", "solve", "read", "settle", "refine", "twin"] }), "Refining the whole mesh until the displacement settles (6 of 7)");
+});
+
+test("walls that curve tightly for their thickness: the displacement may read large, said beside the answer with the walls; a check that passed adds nothing (ADR-0182 amendment 12)", () => {
+  // The check's own words on the twisted beams of fea/tests/test_facet_shell.py (part_shell.curved_walls_check): 0.32 thick, one wall
+  // and two, past the 1 % mark at 3.2 %; 0.0032 thick, which passes.
+  const curved = JSON.parse(readFileSync("tests/fixtures/part-page/curved-walls.json", "utf8"));
+  const map = mapOf(PANEL);
+  const before = resultOf(PANEL);
+  assert.equal(curvedWalls(before), null, "a result solved before the check says nothing of it");
+  const withCheck = (check: PartResult["checks"][number]): PartResult => ({ ...before, checks: [...before.checks, check] });
+
+  assert.equal(curved.thin.name, CURVED_CHECK);
+  assert.equal(curvedWalls(withCheck(curved.thin)), null);
+  assert.equal(solvedLine(withCheck(curved.thin)), solvedLine(before));
+  assert.equal(resultWords(withCheck(curved.thin), map).curved, null);
+
+  const one = curvedWalls(withCheck(curved.thick))!;
+  assert.deepEqual([one.rise, one.walls], ["about 3.2 %", ["W1"]]);
+  assert.equal(one.note, "The displacement may read about 3.2 % large: W1 curves tightly for its thickness.");
+  assert.match(one.line, /^W1 curves tightly for its thickness, .* about 3\.2 % larger than the part's: an estimate from the walls' curvature, which the second solver's check measures\.$/);
+  assert.match(solvedLine(withCheck(curved.thick)), /; the displacement may read about 3\.2 % large where W1 curves tightly for its thickness$/);
+  assert.equal(resultWords(withCheck(curved.thick), map).curved?.note, one.note);
+  assert.equal(partPlanAnswer("How far does the tip move?", withCheck(curved.thick), map).more[0], one.note);
+  assert.equal(partVerdict(withCheck(curved.thick), map).lead, partVerdict(before, map).lead, "the strength's verdict is the stress's, not the displacement's");
+
+  const two = curvedWalls(withCheck(curved.two))!;
+  assert.equal(two.note, "The displacement may read about 3.2 % large: W1 and W2 curve tightly for their thickness.");
+  assert.match(solvedLine(withCheck(curved.two)), /; the displacement may read about 3\.2 % large where W1 and W2 curve tightly for their thickness$/);
+  for (const line of [one.line, one.note, two.line, two.note]) assert.deepEqual(bannedIn(line), [], line);
+});
+
+test("a ratio read at a clamped edge says so; one beside a point where the stress has no single value is kept, said not known from this model, and the lowest elsewhere given (ADR-0182 amendment 14)", () => {
+  // Our shell's own entries (tests/fixtures/part-page/held-edges.json): the product's example wing at 8.5 mm, its lower skin's lowest
+  // where the front spar and the root rib meet its clamped root, and a square plate clamped all round, read at its clamped edge.
+  const held = JSON.parse(readFileSync("tests/fixtures/part-page/held-edges.json", "utf8"));
+  const map = mapOf(WING);
+  const before = resultOf(WING);
+  assert.equal(notKnown(before), null, "a result solved before the reading says nothing of it");
+  const wing: PartResult = { ...before, walls: held.wing.walls };
+  const said = notKnown(wing)!;
+  assert.deepEqual(said.walls, ["W2", "W3", "W4"]);
+  assert.equal(said.elsewhere?.id, "W1");
+  assert.equal(said.line, "Where walls meet at a held edge, the lowest strength ratios of W2, W3 and W4 (17.2, 19.9, 29.2) are not known from this model: the stress "
+    + "there has no finite value in it and keeps rising as the mesh is refined, so the real joint decides them.");
+  const verdict = partVerdict(wing, map);
+  assert.deepEqual([verdict.lead, verdict.value, verdict.tone], ["Not known from this model.", "17.2", "none"]);
+  assert.equal(verdict.after, ", on W2 (Lower skin), where walls meet at a held edge: the stress there has no finite value. Elsewhere the lowest is 20.4, on W1 (Upper skin).");
+  const words = resultWords(wing, map);
+  assert.equal(words.singular?.line, said.line);
+  assert.deepEqual(words.walls.map((w) => [w.id, w.notKnown, w.where]).slice(0, 4),
+    [["W2", true, ""], ["W3", true, ""], ["W1", false, "at the held edge"], ["W4", true, ""]]);
+  assert.match(solvedLine(wing), /; the lowest strength ratio of W2, W3 and W4 is not known from this model, beside a point where the stress has no finite value$/);
+  const asked = partPlanAnswer("Does it hold?", wing, map);
+  assert.equal(asked.heading, "Not known from this model: the lowest strength ratio, 17.2, is on W2 (Lower skin), where walls meet at a held edge, where the stress has no finite value.");
+  assert.equal(asked.more[0], said.line);
+  for (const line of [said.line, verdict.after, asked.heading]) assert.deepEqual(bannedIn(line), [], line);
+
+  const plate: PartResult = { ...before, walls: held.plate.walls };
+  assert.equal(notKnown(plate), null);
+  assert.equal(edgeRead(held.plate.walls[0]), "at the held edge");
+  assert.equal(partVerdict(plate, mapOf(PANEL)).lead, "Holds.");
+  const point = { ...held.plate.walls[0], at_held_edge: undefined, not_known: { is: "point force", walls: [] } };
+  assert.match(notKnown({ ...before, walls: [point] })!.line, /^Beside a point force, the lowest strength ratio of W1 \(4\.94\) is not known from this model: .* so how the real load is spread decides it\.$/);
+  for (const [is, place] of Object.entries(SINGULAR_PLACES)) assert.deepEqual(bannedIn(place.place), [], is);
+});
+
 test("a ratio read at a hole's edge says so, and a part solved as one layer in its plane says its elements plainly (ADR-0169 amendment 5)", () => {
   const map = mapOf(PANEL);
   const before = resultOf(PANEL);
@@ -239,6 +349,10 @@ test("the setup is listed read-only: each region's walls and layup, each support
   assert.deepEqual(setupRows(approval.setup as PartSetup, null).regions.map((r) => r.detail), ["8 plies", "8 plies"], "a thickness only as the check gives it");
   assert.deepEqual(rows.supports, [{ id: "S1", holds: "Clamped", on: "W1 E4, W2 E4, W3 E4, W4 E4" }]);
   assert.deepEqual(rows.loads, [{ id: "L1", is: "Pressure 0.5 kPa, pushing on side A", on: "W2" }]);
+  const sine = { ...approval.setup, loads: [{ ...(approval.setup as PartSetup).loads[0], distribution: "sine" }] } as PartSetup;
+  assert.deepEqual(setupRows(sine, null).loads, [{ id: "L1", is: "Pressure 0.5 kPa at the middle, falling as a double half-sine to nothing on the sides, pushing on side A", on: "W2" }]);
+  assert.deepEqual(setupRows({ ...approval.setup, supports: [{ id: "S1", on: [{ wall: "W1", edge: "E4" }], holds: "simply supported" }] } as PartSetup, null).supports,
+    [{ id: "S1", holds: "Simply supported", on: "W1 E4" }], "a simple support is said as itself");
   assert.equal(rows.criterion, "Maximum stress (none stated)");
   const panel = planner("part-approve-answered");
   assert.deepEqual(setupRows(panel.setup, panel.check.check).loads, [{ id: "L1", is: "Edge force (2,000, 0, 0) N", on: "W1 E2" }]);
@@ -329,6 +443,61 @@ test("a force at a point and the points read are listed with their walls and poi
   for (const line of [...both.more, one.heading ?? ""]) assert.deepEqual(bannedIn(line), [], line);
 });
 
+test("the stresses at a height through a point read are answered in the wall's directions, both plies on an interface (ADR-0198 am. 4)", () => {
+  const map = mapOf(PANEL);
+  const result: PartResult = { ...resultOf(PANEL), probes: [
+    { id: "P1", name: null, wall: "W1", at_mm: [100, 40, 0], off_mm: 0, displacement_mm: [0, 0, 1.2],
+      at_heights: [
+        { asked: "0.5 of the thickness", height_mm: 0.7315, on_interface: false, transverse_shear_MPa: [0, 0],
+          plies: [{ ply: 1, angle_degrees: 0, stress_MPa: [512.3, 4.1, 0.2], stress_wall_MPa: [512.3, 4.1, 0.2] }] },
+        { asked: "0.25 of the thickness", height_mm: 0.36575, on_interface: true, transverse_shear_MPa: [1.234, 0.001],
+          plies: [{ ply: 2, angle_degrees: 90, stress_MPa: [3.9, 20.5, -0.1], stress_wall_MPa: [20.5, 3.9, 0.1] },
+            { ply: 3, angle_degrees: 0, stress_MPa: [256.1, 2.0, 0.1], stress_wall_MPa: [256.1, 2.0, 0.1] }] }] }] };
+  const read = partPlanAnswer("what is the normal stress sigma_x at the centre of the plate on the top surface?", result, map);
+  assert.equal(read.state, "done");
+  assert.equal(read.heading, "The stresses at the heights asked, in the wall's 0 and 90 degree directions:");
+  assert.deepEqual(read.more, [
+    "P1 at (100, 40, 0) mm, 0.5 of the thickness (0.7315 mm from the middle), ply 1 (0°): σx 512.3, σy 4.1, τxy 0.2 MPa; τxz 0, τyz 0 MPa.",
+    "P1 at (100, 40, 0) mm, 0.25 of the thickness (0.3658 mm from the middle), between plies 2 (90°) / 3 (0°): σx 20.5 / 256.1, σy 3.9 / 2, τxy 0.1 / 0.1 MPa; τxz 1.234, τyz 0.001 MPa."]);
+  const largest = partPlanAnswer("what is the largest stress?", result, map);
+  assert.notEqual(largest.heading, read.heading, "the largest stress is still the part's, not a point's");
+});
+
+test("how far each value can be trusted is answered from the mesh study, value by value, with what the model leaves out (ADR-0189 am. 2)", () => {
+  const map = mapOf(PANEL);
+  const number = (name: string, settled: boolean, says: string, small = false) => ({ name, where: null, unit: "", values: [1, 1, 1], settled,
+    singular: false, left: settled ? 0.001 : 0.02, small, says });
+  const result: PartResult = { ...resultOf(PANEL), mesh_study: {
+    meshes: [{ element_size_mm: 2.8, elements: 2000 }, { element_size_mm: 1.867, elements: 4500 }, { element_size_mm: 1.244, elements: 10000 }],
+    numbers: [number("lowest strength ratio", true, "The lowest strength ratio read 2.008, 2.003, 2.002 and has settled.")],
+    read: [number("sigma_x of ply 1", false, "The sigma_x of ply 1 at P1 read 515.7, 507, 503.1 MPa and has not settled."),
+      number("tau_yz", false, "The tau_yz at P1 read 0, 0, 0 MPa: small beside the others read there, so its change is not judged.", true)],
+    model: [{ kind: "theory limit", says: "The transverse shear at a point is estimated from its element's shear forces." }],
+    settled: false, says: "" } };
+  const read = partPlanAnswer("how far can I trust each of these values?", result, map);
+  assert.equal(read.heading, "1 of the 2 values followed has settled over 3 meshes.");
+  assert.deepEqual(read.more, ["The lowest strength ratio read 2.008, 2.003, 2.002 and has settled.",
+    "The sigma_x of ply 1 at P1 read 515.7, 507, 503.1 MPa and has not settled.",
+    "The tau_yz at P1 read 0, 0, 0 MPa: small beside the others read there, so its change is not judged.",
+    "Model: The transverse shear at a point is estimated from its element's shear forces."]);
+});
+
+test("a part solved at listed thicknesses shows each case side by side, and its numbers above are the first case's (ADR-0171 am. 7)", () => {
+  const numbers = (r: number, d: number, points: { name: string; where: string; unit: string; value: number }[] = []) => ({
+    lowest_strength_ratio: r, wall: "W1", ply: 2, criterion: "max_stress", largest_displacement_mm: d, displaced_wall: "W1", points });
+  const plain = resultOf(PANEL);
+  assert.equal(casesWords(plain), null);
+  const result: PartResult = { ...plain, cases: { what: "total_thickness", unit: "mm", walls: ["W1"], values: [1, 2],
+    cases: [{ value: 1, numbers: numbers(1.5, 0.8, [{ name: "how far P1 moves", where: "P1 on W1", unit: "mm", value: 0.4 }]) },
+      { value: 2, numbers: numbers(3.1, 0.1, [{ name: "how far P1 moves", where: "P1 on W1", unit: "mm", value: 0.05 }]) }] } };
+  const words = casesWords(result);
+  assert.equal(words?.heading, "Solved at 2 values of the total thickness of W1; the numbers above are the first case's (1 mm).");
+  assert.deepEqual(words?.rows.map((r) => [r.value, r.ratio, r.displacement]), [["1 mm", "1.5 on W1, ply 2", "0.8 mm"], ["2 mm", "3.1 on W1, ply 2", "0.1 mm"]]);
+  assert.deepEqual(words?.rows[1].points, ["How far P1 moves, P1 on W1: 0.05 mm"]);
+  assert.match(solvedLine(result), /^Solved 2 cases; the first, at 1 mm: /);
+  assert.equal(resultWords(result, mapOf(PANEL)).cases?.rows.length, 2);
+});
+
 test("a vector is shown to the place of its largest component's fourth figure, so a solver's residue reads 0", () => {
   assert.equal(vectorShown([1.499, 1.271e-6, -422.7]), "1.5, 0.0, −422.7");
   assert.equal(vectorShown([-422700, 1914, -1499]), "−422,700, 1,900, −1,500");
@@ -346,6 +515,9 @@ test("a ply material the setup states is named in the layup and listed with its 
   const rows = setupRows(setup, null);
   assert.equal(rows.regions[0].layup, "our tape [0/90]s");
   assert.deepEqual(rows.materials, [{ id: "M1", name: "our tape", constants: "E1 150,000 MPa, E2 9,000 MPa, G12 5,000 MPa, nu12 0.3; no strengths, so no strength ratio" }]);
+  const sheared = setupRows({ ...setup, materials: [{ ...setup.materials![0], G13_MPa: 5000, G23_MPa: 3000 }] }, null);
+  assert.equal(sheared.materials[0].constants, "E1 150,000 MPa, E2 9,000 MPa, G12 5,000 MPa, nu12 0.3, G13 5,000 MPa, G23 3,000 MPa; "
+    + "no strengths, so no strength ratio", "the transverse shear moduli when stated (ADR-0168 amendment 3)");
   assert.deepEqual(setupRows({ ...setup, materials: undefined }, null).materials, [], "a setup of library materials alone");
   const result: PartResult = { ...resultOf(PANEL), walls: resultOf(PANEL).walls.map((w) => ({ ...w, lowest_strength_ratio: null, ply: null })),
     strength_ratios_missing: "M1 states no strengths, so its plies have no strength ratio" };
@@ -425,7 +597,7 @@ test("an acceleration of the part's own mass is listed by its acceleration, as t
   assert.deepEqual(setupRows(bent, null).loads, [{ id: "L2", is: "Edge moment (0, 600, 0) N·mm", on: "W1 E2" }]); // ADR-0193 am. 3
 });
 
-test("the four result questions are answered from the result: where it fails first, by which criterion, at what load, and the largest stress said honestly (ADR-0172 amendment 7)", () => {
+test("the four result questions are answered from the result: where it fails first, by which criterion, at what load, and the largest stress said honestly (ADR-0172 amendment 8)", () => {
   const map = mapOf(WING);
   const result = resultOf(WING);
   // where: never Yes or No, the wall, the ply, its angle, the mode, the criterion and the point the result gives, marked on the part
@@ -463,7 +635,7 @@ test("the four result questions are answered from the result: where it fails fir
   }
 });
 
-test("where it fails first is marked on the part once solved, with its words beside the mark (ADR-0172 amendment 7)", () => {
+test("where it fails first is marked on the part once solved, with its words beside the mark (ADR-0172 amendment 8)", () => {
   const map = mapOf(WING);
   const result = resultOf(WING);
   const spot = partSpot(result);
@@ -473,7 +645,7 @@ test("where it fails first is marked on the part once solved, with its words bes
   assert.equal(partSpot({ ...result, walls: result.walls.map((w) => ({ ...w, at_mm: null })) }), null, "no point, no mark");
 });
 
-// Each wall's largest ply stresses and the loads at first ply failure (ADR-0172 amendment 8, read from ADR-0198 amendment 3's fields): the
+// Each wall's largest ply stresses and the loads at first ply failure (ADR-0172 amendment 9, read from ADR-0198 amendment 3's fields): the
 // example parts solved again with them (product-wing-stresses, skin-panel-stresses), and a result made before them still answered.
 const WING_STRESSES = recorded("product-wing-stresses");
 const PANEL_STRESSES = recorded("skin-panel-stresses");

@@ -2,7 +2,7 @@
 
 import { useEffect, type ReactNode } from "react";
 import { Check, Circle, LoaderCircle, Minus, X } from "lucide-react";
-import { endedWords, factLines, laterWork, reportOf, stageHeading, stageMark, type AgentRequest, type Stage } from "@/lib/agent-requests";
+import { endedWords, factLines, laterWork, notPlacedWords, reportOf, stageHeading, stageMark, stageNote, type AgentRequest, type Stage } from "@/lib/agent-requests";
 import { announceReport } from "@/lib/agent-reports";
 
 function Mark({ state }: { state: ReturnType<typeof stageMark> }) {
@@ -65,7 +65,7 @@ export function StageCard({ request, planOf, problem, changing = null, onKeep, a
                 {reportOf(stage) ? <p className="chat-note"><button type="button" className="chat-link" data-testid="stage-open-report"
                   onClick={() => announceReport(reportOf(stage)!, true)}>Open the report</button></p> : null}
                 {stage.onlyReads && stage.state === "done" ? <p className="chat-note" data-testid="stage-read-only">Read only: nothing was changed.</p> : null}
-                {stage.note && stage.state !== "done" ? <p className="chat-note" data-testid="stage-note">{stage.state === "skipped" ? "Skipped: " : ""}{stage.note}</p> : null}
+                {stageNote(request, stage) ? <p className="chat-note" data-testid="stage-note">{stageNote(request, stage)}</p> : null}
                 {stage.changes.map((said, i) => <p key={i} className="chat-note" data-testid="stage-changed">Changed by you: “{said}”</p>)}
                 {plan}
                 {plan && !approved && stage.state === "waiting" && stage.plan?.state === "proposed" && laterWork(request, stage.n)
@@ -79,6 +79,7 @@ export function StageCard({ request, planOf, problem, changing = null, onKeep, a
           );
         })}
       </ol>
+      {notPlacedWords(request) ? <p className="chat-note" data-testid="stage-not-placed">{notPlacedWords(request)}</p> : null}
       {ended ? <p className={request.state === "question" ? "proposal-question" : "chat-note"} data-testid="stage-ended">{ended}</p> : null}
       {approved && request.state !== "done" && request.stages.some((s) => !s.onlyReads && s.state === "planned")
         ? <p className="chat-note" data-testid="stage-approved">Approved by you: the stages still to come go on by themselves.</p> : null}
