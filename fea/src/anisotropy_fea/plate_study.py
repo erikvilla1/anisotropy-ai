@@ -15,7 +15,8 @@ and the largest deflection, which closes at the bilinear element's second order 
 mesh has settled when both are under `hole_study.SETTLED` of their last value. The run then uses the last mesh.
 
 Where the next size would pass the kernel's element limit before both settle, the study solves the series of three that ends at the
-finest size that fits, and where its answer closes by turns, one mesh a step coarser than the three so that the turns can be bounded
+finest size that fits, in the study's own steps even where the first of them is coarser than the mesh as built (amendment 20: a series
+clamped at the mesh as built stepped 1.05 then 1.5 and was said not to settle), and where its answer closes by turns, one mesh a step coarser than the three so that the turns can be bounded
 (`hole_study.turns_unbounded`, ADR-0030 amendment 18); if the answer has not settled either, it is not known from this mesh and the series is shown, never its last value
 as the answer. Where the answer sits at a corner of the supports (`corner_nodes`: a plate corner held out of its plane, a held edge's end
 at a free one, a held region's convex corner) and falls on every finer mesh, the model's stress there has no finite value: a simply
@@ -323,10 +324,10 @@ def settle(spec: CouponSpec, solve: Callable[[CouponSpec], dict[str, Any] | None
         level, size = following, size / RATIO
     finest = finest_size(spec, most)
     last: list[dict[str, Any]] = []
-    for step in (RATIO**2, RATIO, 1.0):
+    for step in (RATIO**2, RATIO, 1.0):  # in even steps, a size coarser than the mesh as built included (ADR-0030 amendment 20)
         at = finest * step
-        level = spec if at >= built else mesh_at(spec, at)
-        entry = answer(level, min(at, built))
+        level = mesh_at(spec, at)
+        entry = answer(level, at)
         if entry is None:
             return {"applies": False, "why": "no answer to settle", "solves": order, "series": series}
         if not last or entry is not last[-1]:
