@@ -42,6 +42,14 @@ export type FailureAnswer = {
   missing: string | null;
 };
 
+/** The line said when the criterion a message names is not in the result: for Tsai-Wu, that it needs the interaction term f12* and where
+ * it is given (ADR-0099 amendment); for another, only that it is not in the result. The governing criterion is spoken of in its place. */
+export function missingLine(missing: string): string {
+  return missing === CRITERION_NAMES.tsai_wu
+    ? "Tsai-Wu is not in this result: it is worked when the interaction term f12* is given under Layup and material, with every criterion or Tsai-Wu chosen. The governing criterion is shown."
+    : `${missing} is not in this result, so the governing criterion is shown.`;
+}
+
 /** The package's answer for a question of failure; null for a result solved before the package wrote one. */
 export function failureAnswer(fields: Fields, text: string): FailureAnswer | null {
   const answer = answerOf(fields);

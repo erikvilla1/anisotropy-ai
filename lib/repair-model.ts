@@ -321,6 +321,21 @@ export function peakSpots(report: RepairReport, values: BondValues | null, slice
   return [{ key: "shear", at: [line.r[k], 0, ((g.z0 + g.z1) / 2) * frame.k], words: `Peak shear ${shown(Math.abs(answer.peak_shear.value))} ${stress}, by hand` }];
 }
 
+/** A ply at a distance from the repair's middle, as a part and a point of the 3D repair (ADR-0136 amendment): the rectangle of that ply
+ * (laminate, patch or cover, by its number) that holds the distance, else the nearest one of that ply, at the middle of its thickness.
+ * Null when the repair has no such ply. */
+export function plySpot(report: RepairReport, frame: RepairFrame, ply: { kind: RegionKind; ply: number; r: number }): { part: RepairPart; at: [number, number, number] } | null {
+  let best: { region: number; gap: number } | null = null;
+  for (const [region, g] of report.regions.entries()) {
+    if (g.kind !== ply.kind || Number(/\bply (\d+)/.exec(g.name)?.[1]) !== ply.ply) continue;
+    const gap = ply.r < g.r0 ? g.r0 - ply.r : ply.r > g.r1 ? ply.r - g.r1 : 0;
+    if (!best || gap < best.gap) best = { region, gap };
+  }
+  if (!best) return null;
+  const g = report.regions[best.region];
+  return { part: { region: best.region, point: null }, at: [Math.min(Math.max(ply.r, g.r0), g.r1), 0, ((g.z0 + g.z1) / 2) * frame.k] };
+}
+
 /** The legend's words for what is coloured: the source, the load, where it is worked and how much larger the thickness is drawn. */
 export function legendWords(report: RepairReport, values: BondValues | null, frame: RepairFrame, colour: "shear" | "peel"): { title: string; note: string } {
   const force = unitText(report.units.force);
