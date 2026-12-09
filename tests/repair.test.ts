@@ -285,8 +285,8 @@ test("the repair carried until it cannot hold the load, in the page's words: wha
   assert.equal(words.softens, "The first softening is at 208 N/mm: the bond." + BOND_ONSET_UNSETTLED);
   assert.deepEqual(words.failed, [
     "15.71 mm of the bond's 62.1 mm is past its strength and still carrying, and none has parted.",
-    "13 of the 6,322 elements of ply are broken across the fibres, 0 of them through; the worst is in laminate ply 2 (0°), 36.21 mm from the middle.",
-    "4,571 of the 6,322 elements of ply are cracked along the fibres, 42 of them through; the worst is in laminate ply 4 (90°), 13.69 mm from the middle.",
+    "11 of the 6,322 elements of ply are broken across the fibres, 0 of them through; the worst is in laminate ply 2 (0°), 35.53 mm from the middle.",
+    "4,570 of the 6,322 elements of ply are cracked along the fibres, 45 of them through; the worst is in laminate ply 4 (90°), 13.69 mm from the middle.",
   ]);
   assert.equal(words.gives, "What gives is the plies: no part of the bond has parted at that load.");
   assert.equal(words.mesh, "This is one mesh. Carry it on a finer one to see how far the load moves with the mesh.");
@@ -303,7 +303,7 @@ test("the repair carried until it cannot hold the load, in the page's words: wha
   assert.equal(pliesWords({ ...report, unrepaired_not_carried: "Its laminate is not symmetric, so pulled while gripped at its ends it would bend" }).panel,
     "The panel without its repair was not carried: its laminate is not symmetric, so pulled while gripped at its ends it would bend.");
   for (const text of [withPanel, pliesWords(gripped).panel]) assert.doesNotMatch(text, /\bstrength\b|failure load|ultimate|efficiency/i);
-  assert.match(pliesModelWords(report), /^Carried as 6,322 eight-node plane elements held flat, none longer than 0\.361 mm \(a crack can soften in an element up to 0\.903 mm\), with the bond as 489 pairs of points, through 16 loads held and 1,071 solves, in 260 s\. /);
+  assert.match(pliesModelWords(report), /^Carried as 6,322 eight-node plane elements held flat, none longer than 0\.361 mm \(a crack can soften in an element up to 0\.903 mm\), with the bond as 489 pairs of points, through 16 loads held and 1,020 solves, in 260 s\. /);
   assert.doesNotMatch(pliesModelWords(report), /anisotropy_fea|solver|moose|calculix/i); // the page names no tool (ADR-0091)
   // holds ended with a closing crack passing between open and closed are counted (ADR-0141 amendment 4); none, or a run made before, adds nothing
   assert.doesNotMatch(pliesModelWords(report), /closing/);
@@ -356,7 +356,7 @@ test("the order in which a repair fails, in the page's words: the first softenin
   assert.deepEqual(orderWords(report), [
     "At 208 N/mm, the bond first softens, 37.34 mm from the middle (the adhesive on the ledge of step 2).",
     "Between 274.8 and 316 N/mm, laminate ply 5 (90°) is the first to crack along its fibres, 24.96 mm from the middle.",
-    "Between 1,112 and 1,154 N/mm, patch ply 4 (45°) is the first to break across its fibres, 37.44 mm from the middle.",
+    "Between 1,154 and 1,174 N/mm, laminate ply 2 (0°) is the first to break across its fibres, 35.53 mm from the middle.",
     "It does not hold 1,190 N/mm: the slice comes apart under it.",
   ]);
   const order: PliesEvent[] = [

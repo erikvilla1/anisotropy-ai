@@ -1131,7 +1131,7 @@
     "heading": "At 1,185 N/mm plies have cracked and no bond has parted",
     "says": [
      "none has parted",
-     "the worst is in laminate ply 2 (0°), 36.21 mm from the middle",
+     "the worst is in laminate ply 2 (0°), 35.53 mm from the middle",
      "the worst is in laminate ply 4 (90°), 13.69 mm from the middle",
      "What gives is the plies",
      "Not the repair's strength"
@@ -1148,7 +1148,7 @@
     "kind": "result",
     "heading": "At 1,185 N/mm plies have cracked and no bond has parted",
     "says": [
-     "4,571 of the 6,322 elements of ply are cracked along the fibres, 42 of them through",
+     "4,570 of the 6,322 elements of ply are cracked along the fibres, 45 of them through",
      "laminate ply 4 (90°)"
     ]
    }
@@ -1162,7 +1162,7 @@
    "answer": {
     "kind": "result",
     "opens": "Yes",
-    "heading": "Yes: fibres are broken in 13 elements at 1,185 N/mm",
+    "heading": "Yes: fibres are broken in 11 elements at 1,185 N/mm",
     "says": [
      "0 of them through",
      "laminate ply 2 (0°)"

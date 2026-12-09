@@ -405,15 +405,15 @@ test("what had failed at that load is the run's own counts, a yes or no opens wi
   assert.equal(failed.heading, "At 1,185 N/mm plies have cracked and no bond has parted");
   assert.deepEqual(failed.lines, [
     "15.71 mm of the bond's 62.1 mm is past its strength and still carrying, and none has parted.",
-    "13 of the 6,322 elements of ply are broken across the fibres, 0 of them through; the worst is in laminate ply 2 (0°), 36.21 mm from the middle.",
-    "4,571 of the 6,322 elements of ply are cracked along the fibres, 42 of them through; the worst is in laminate ply 4 (90°), 13.69 mm from the middle.",
+    "11 of the 6,322 elements of ply are broken across the fibres, 0 of them through; the worst is in laminate ply 2 (0°), 35.53 mm from the middle.",
+    "4,570 of the 6,322 elements of ply are cracked along the fibres, 45 of them through; the worst is in laminate ply 4 (90°), 13.69 mm from the middle.",
     "What gives is the plies: no part of the bond has parted at that load.",
     `The slice carries 1,185 N/mm in this model. ${CARRIES_IS_NOT_THE_STRENGTH}`,
   ]);
   for (const message of ["which plies crack", "what gives", "where is the matrix cracking", "what breaks in the plies"]) assert.equal(say(message, CARRIED).heading, failed.heading, message);
   assert.deepEqual(readRepairAsk("do the fibres break"), { route: "repair-result", topic: "carries", failed: true, crack: "fibre" });
-  assert.equal(say("do the fibers break", CARRIED).heading, "Yes: fibres are broken in 13 elements at 1,185 N/mm");
-  assert.equal(say("does the matrix crack?", CARRIED).heading, "Yes: the matrix is cracked in 4,571 elements at 1,185 N/mm");
+  assert.equal(say("do the fibers break", CARRIED).heading, "Yes: fibres are broken in 11 elements at 1,185 N/mm");
+  assert.equal(say("does the matrix crack?", CARRIED).heading, "Yes: the matrix is cracked in 4,570 elements at 1,185 N/mm");
   const whole = { ...CARRIED, plies: { ...PLIES, at_held: { ...PLIES.at_held, plies: PLIES.at_held.plies.filter((row) => row.crack === "matrix") } } };
   assert.equal(say("do the fibres break", whole).heading, "No: no fibres are broken at 1,185 N/mm");
   const nothing = { ...CARRIED, plies: { ...PLIES, at_held: { ...PLIES.at_held, bond: { ...PLIES.at_held.bond, softening: 0 }, plies: [] } } };

@@ -569,15 +569,15 @@ test("the repair is carried until it cannot hold the load as a job: its stage wh
   await expect(lines).toContainText("The slice carries 1,185 N/mm in this model. It holds 1,185 N/mm and does not hold 1,190 N/mm.");
   await expect(page.getByTestId("repair-plies-failed").locator("li")).toHaveText([
     "15.71 mm of the bond's 62.1 mm is past its strength and still carrying, and none has parted.",
-    "13 of the 6,322 elements of ply are broken across the fibres, 0 of them through; the worst is in laminate ply 2 (0°), 36.21 mm from the middle.",
-    "4,571 of the 6,322 elements of ply are cracked along the fibres, 42 of them through; the worst is in laminate ply 4 (90°), 13.69 mm from the middle.",
+    "11 of the 6,322 elements of ply are broken across the fibres, 0 of them through; the worst is in laminate ply 2 (0°), 35.53 mm from the middle.",
+    "4,570 of the 6,322 elements of ply are cracked along the fibres, 45 of them through; the worst is in laminate ply 4 (90°), 13.69 mm from the middle.",
   ]);
   await expect(lines).toContainText("What gives is the plies: no part of the bond has parted at that load.");
   await expect(page.getByTestId("repair-plies-mesh")).toHaveText("This is one mesh. Carry it on a finer one to see how far the load moves with the mesh.");
   await expect(page.getByTestId("repair-plies-not")).toHaveText("Not the repair's strength: plies parting from each other are not followed, and the load follows the fracture energies stated.");
   const rows = page.getByTestId("repair-plies-table").locator("tbody tr");
   await expect(rows).toHaveCount(PLIES.report.levels.length);
-  await expect(rows.last().locator("th, td")).toHaveText(["1,185", "2.081", "15.71", "0", "4,571", "13"]);
+  await expect(rows.last().locator("th, td")).toHaveText(["1,185", "2.081", "15.71", "0", "4,570", "11"]);
   // the curve: every load held as a point of one line, the first softening and the largest load named, the load not held dashed
   const curve = page.getByTestId("repair-held-curve");
   expect((await curve.locator("polyline[data-series=held]").getAttribute("points"))!.trim().split(" ")).toHaveLength(PLIES.report.levels.length + 1);
@@ -608,7 +608,7 @@ test("the repair is carried until it cannot hold the load as a job: its stage wh
   await expect(most).toContainText("the load moves 0.74 % between the two meshes");
   await expect(most).toContainText("Not the repair's strength");
   const fibres = await ask(page, "do the fibres break");
-  await expect(fibres.getByTestId("repair-chat-heading")).toHaveText("Yes: fibres are broken in 13 elements at 1,185 N/mm");
+  await expect(fibres.getByTestId("repair-chat-heading")).toHaveText("Yes: fibres are broken in 11 elements at 1,185 N/mm");
   const first = await ask(page, "does the bond fail before the plies?");
   await expect(first.getByTestId("repair-chat-heading")).toHaveText("No: the plies give first in this model; no bond has parted");
   const verdict = await ask(page, "is it strong enough?");

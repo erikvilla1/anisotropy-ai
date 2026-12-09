@@ -328,3 +328,18 @@ def test_a_study_that_did_not_settle_leaves_the_answer_not_known_unless_each_fin
     assert bend_not_known(summary_with(False, True, (0.93, 0.95, 0.99))) is True  # R rose with the mesh: a fail is not known either
     assert bend_not_known({"verdict": None}) is False  # a quick solve has no study
     assert bend_summary({"applies": False, "why": "not a bending coupon"}, "mm-N-MPa") is None
+
+
+def test_a_mesh_as_built_one_step_short_of_the_limit_takes_its_series_in_even_steps(tmp_path):
+    """As the plate's (ADR-0030 amendment 20): where the mesh as built fits and its next step does not, the three that end at the
+    finest size that fits are in the study's own steps, the first coarser than the mesh as built, not clamped at it."""
+    spec, _ = spec_of(dict(CROSS, **PULLED), tmp_path)
+
+    def smooth(level):
+        h = 1.0 / bs.elements(level) ** 0.5
+        return {"factor": 1.0 + 0.05 * h**2, "bend": "deflection", "bend_value": 1.0 + 0.05 * h**2}
+
+    built = bs.elements(spec)
+    study = bs.settle(spec, smooth, most=int(built * 1.5))
+    series = [e["elements"] for e in study["series"]]
+    assert study["at_the_limit"] and len(series) == 3 and series[0] < built

@@ -422,6 +422,32 @@ def test_a_bond_that_softens_first_is_placed_at_the_pair_nearest_its_strength() 
     assert [event["what"] for event in order] == ["bond_softens", "matrix"]
 
 
+def test_a_load_not_held_leaves_the_ways_of_the_last_load_held(monkeypatch) -> None:
+    """A hold that ends not held leaves the cracks' ways (open or closed, pulled or pushed) as they were when it began, so the
+    next hold, from the last load held, solves from that load's ways and not from those of a slice that has given way. In the
+    weak-bond repair the loads not held change the ways (some cracks open, many plies pulled) before they are put back."""
+    from anisotropy_fea import ply_damage
+
+    hold, seen = ply_damage.Holder.hold, []
+    def watched(self, load, damage, solves=200, until=None):
+        before = (self._open.copy(), tuple(p.copy() for p in self._pulled))
+        held = hold(self, load, damage, solves, until)
+        if not held.held:
+            seen.append(np.array_equal(self._open, before[0]) and all(np.array_equal(a, b) for a, b in zip(self._pulled, before[1])))
+        return held
+    inner, moved = ply_damage.Holder._hold, []
+    def solved(self, load, damage, solves, until):
+        before = self._open.copy()
+        held = inner(self, load, damage, solves, until)
+        if not held.held:
+            moved.append(not np.array_equal(self._open, before))
+        return held
+    monkeypatch.setattr(ply_damage.Holder, "hold", watched)
+    monkeypatch.setattr(ply_damage.Holder, "_hold", solved)
+    run_plies(repair_from_dict(small(adhesive={"shear_strength": 10.0, "peel_strength": 12.0}))[0])
+    assert seen and all(seen) and any(moved)
+
+
 def test_a_bond_parted_at_a_load_held_is_in_the_order_at_its_first_parted_pair(answer) -> None:
     """When some of the bond has parted at a load the slice holds, the order says so there, at the first pair parted."""
     levels = list(answer.levels)
