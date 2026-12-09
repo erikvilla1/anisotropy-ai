@@ -311,6 +311,10 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 function base(url: string): string { return url.replace(/\/+$/, ""); }
+/** A path of the API, for a module beside this one that calls it (`lib/agent-requests.ts`). */
+export const apiPath = (apiBase: string, path: string): string => `${base(apiBase)}${path}`;
+/** A call to the API as this module makes its own: its headers, its outage and refusal words (`StudioError`). */
+export const studioCall = (url: string, init: RequestInit & { signal?: AbortSignal }, what: string): Promise<unknown> => call(url, { ...init, headers }, what);
 
 /** A call to the API: its answer, or a `StudioError` in words the page may show. `what` names the request in the product's words
  * ("starting the analysis"); it heads a refusal that is not a sentence of its own and picks the words of a failure (`failedText`). */
@@ -1167,7 +1171,9 @@ export type ProposalAnswer = {
   conditions: { id: string; title: string; quote: string }[]; question: string | null; dropped: { key: string; reason: string }[]; reason: string | null;
   unread: UnreadPart[]; supports: SupportProposal[]; loads: LoadProposal[];
 };
-export type AssistantInfo = { proposes: boolean; provider: string | null; model: string | null };
+export type AssistantInfo = { proposes: boolean; provider: string | null; model: string | null;
+  /** the API works a sentence as stages of agents (ADR-0191); absent or false, a sentence is planned as before */
+  stages?: boolean };
 
 const isText = (v: unknown): v is string => typeof v === "string";
 const isTextOrNull = (v: unknown): v is string | null => v === null || typeof v === "string";
@@ -1389,14 +1395,15 @@ export type Plan = {
 };
 /** A run an approval carried (ADR-0144, step 5): the step's number, its tool, and what that tool's own route answers. On a wing:
  * `analyze` (as `/v1/wings/analyze`) and `check` (as `/v1/wings/checks`, queued). On a repair: `sweep` (as `/v1/repairs/sweeps`),
- * `solve` (`{headline, report}`, and after the sweep's pick its `check`) and `bond` (`{headline, report}`). Read with the tool's reader. */
+ * `solve` (`{headline, report}`, and after the sweep's pick its `check`) and `bond` (`{headline, report}`); a repair's `plies` is a job
+ * the page starts after the approval, never one of these. Read with the tool's reader. */
 export type PlanRun = { n: number; tool: string; answer: unknown };
 /** An approval's answer: the plan as it now stands, the project with its new setup, the version kept, the run started and the check; on
  * a wing, the runs it carried. */
 export type PlanApproval = { plan: Plan; project: ProjectRecord; version: unknown; job: JobStatus | null; check: Checklist | null; runs: PlanRun[] };
 
 const wholeNumber = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v);
-const SOLVER_TOOLS = new Set(["check", "run", "analyze", "sweep", "solve", "bond", "design", "repair"]);
+const SOLVER_TOOLS = new Set(["check", "run", "analyze", "sweep", "solve", "bond", "plies", "design", "repair"]);
 
 function readPlanStep(value: unknown): PlanStep | null {
   if (!isObject(value) || !wholeNumber(value.n) || !isText(value.tool) || !isText(value.line)) return null;
@@ -1502,9 +1509,12 @@ const REPAIR_PLANS = "/v1/workspace/repair-plans";
 const repairPlanOf = (apiBase: string, plan: string) => `${base(apiBase)}${REPAIR_PLANS}/${encodeURIComponent(plan)}`;
 
 /** The engineer's sentence planned on the repair the page holds (ADR-0144, step 5): a repair is not a kept project, so the description
- * goes with the sentence. A 422 says, in the engine's words, why the repair cannot be read. */
-export async function askRepairPlan(apiBase: string, ask: string, repair: RepairDescription, signal?: AbortSignal): Promise<Plan> {
-  return readPlanOutput(await call(`${base(apiBase)}${REPAIR_PLANS}`, { method: "POST", headers, body: JSON.stringify({ ask, repair }), signal }, "the plan"));
+ * goes with the sentence. For the next case of a sentence of several (two adhesives, one at a time), `casesDone` names the words of each
+ * case planned before (ADR-0144 amendment 7). A 422 says, in the engine's words, why the repair cannot be read. */
+export async function askRepairPlan(apiBase: string, ask: string, repair: RepairDescription, signal?: AbortSignal,
+  casesDone: readonly string[] = []): Promise<Plan> {
+  const body = casesDone.length ? { ask, repair, cases_done: casesDone } : { ask, repair };
+  return readPlanOutput(await call(`${base(apiBase)}${REPAIR_PLANS}`, { method: "POST", headers, body: JSON.stringify(body), signal }, "the plan"));
 }
 
 /** A repair's plan as it stands, its steps' states with it. */
@@ -1629,7 +1639,14 @@ export type PartResult = {
   loads: { id: string; force_N: number[]; at_mm?: number[]; off_mm?: number }[];
   probes?: PartResultProbe[];
   checks: PartResultCheck[];
+  /** The answer's own checks read into one standing (`anisotropy.part-standing.v1`, ADR-0186 amendment 1): absent in a result made
+   * before it. Read through `standingOf`, which leaves out one it cannot read. */
+  standing?: PartStanding;
 };
+/** One check of a part's standing: its name, its verdict, what it says and the walls it touches (ADR-0186 amendment 1). */
+export type PartStandingCheck = { name: string; verdict: "pass" | "warn" | "fail" | "not run"; says: string; walls: string[] };
+/** A part's answer judged by its own checks: whether it is to be trusted, and each check (ADR-0186 amendment 1). */
+export type PartStanding = { schema: string; trusted: boolean; checks: PartStandingCheck[]; opening: string; situations?: string[] };
 /** A check on a part's answer: its name, whether it passed and what it says. The mesh check (`mesh at small features`, ADR-0169
  * amendment 3) also lists each small feature the mesh is too coarse beside and the walls whose strength ratio that leaves untrusted,
  * and the check of the stress at the holes its series (below). The second solver's (`twin`, ADR-0182 amendment 4) says where the two are not compared and why (`not_compared`), or, when it could not

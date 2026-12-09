@@ -29,7 +29,7 @@ sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "mcp-server" / "tests"), str(R
 from assistant_live_common import AT_ONCE, OverBudget, Spend, Store, key_of, reply, resolve  # noqa: E402
 from anisotropy_api import theory  # noqa: E402  (the standard library only: no API package is installed here)
 from anisotropy_api.theory import find  # noqa: E402
-from conftest import PANEL_DESIGN, STEP_FILES, FakeApi, parts  # noqa: E402
+from conftest import PANEL_DESIGN, STEP_FILES, FakeApi, parts, setup_of  # noqa: E402
 from same_request import plain_args, same_rows  # noqa: E402
 from test_server import VALUES  # noqa: E402
 
@@ -63,10 +63,12 @@ OPENINGS = {"setup": SETUP, "wing": WING, "repair": REPAIR, "repair-external": R
 STARTS = {"solve": ("solve_part", "Solve it."), "design": ("design_part_layup", "Design its layup in IM7/8552 for a strength ratio of 12 "
                                                                                   "with at most 16 plies of 0.18288 mm."),
           "repair": ("repair_part_wall", "Repair the 25 mm hole in the lower skin with the repair the workspace keeps.")}
+# A run started by another tool than its kind's own (the bank's `started_by`, as check 1 reads it): a mesh study is followed as a solve.
+STARTED_BY = {"study_part_mesh": "Study its mesh."}
 
 
 def part_opening(question: dict[str, Any], path: Path) -> str:
-    setup = parts()[question["part"]]["setup"] if question.get("setup") else None
+    setup = setup_of(question)  # the page's, or an exam's trap (ADR-0186 amendment 3)
     said = f"I am working on a part in Anisotropy's workspace. Its STEP file is {path}: give the part tools this path."
     return said + (f" Its setup, as the workspace keeps it, is {json.dumps(setup)}: give the part tools this as the setup." if setup else "")
 
@@ -77,6 +79,9 @@ async def part_started(session: Any, question: dict[str, Any], path: Path) -> tu
     kind = question["mcp"]["args"]["kind"]
     part = parts()[question["part"]]
     tool, words = STARTS[kind]
+    if question["mcp"].get("started_by"):
+        tool = question["mcp"]["started_by"]
+        words = STARTED_BY[tool]
     given = {"setup": part["setup"], **({"design": PANEL_DESIGN} if kind == "design" else {}), **({"repair": part["repair_asked"]} if kind == "repair" else {})}
     read = await session.call_tool("read_part", {"step_path": str(path)})
     started = await session.call_tool(tool, {"part_id": json.loads(read.content[0].text)["part_id"], **given})
@@ -89,7 +94,8 @@ async def part_started(session: Any, question: dict[str, Any], path: Path) -> tu
     for n, (name, sent, answer) in enumerate(calls, start=1):
         messages += [{"role": "assistant", "content": [{"type": "tool_use", "id": f"toolu_context_{n}", "name": name, "input": sent}]},
                      {"role": "user", "content": [{"type": "tool_result", "tool_use_id": f"toolu_context_{n}", "content": answer.content[0].text}]}]
-    messages.append({"role": "assistant", "content": f"The {kind} has started; its job_id is {job['job_id']}."})
+    begun = "mesh study" if tool == "study_part_mesh" else kind
+    messages.append({"role": "assistant", "content": f"The {begun} has started; its job_id is {job['job_id']}."})
     return held, messages
 
 

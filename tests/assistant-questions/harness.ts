@@ -81,7 +81,14 @@ export const PAGES = ["blank", "setup", "ready", "results", "hole-settled", "hol
  * (`routeJointAsk` in `lib/joint-chat.ts`, amendment 2). */
 export const ALL_ROUTES = [...ROUTES, ...START_ROUTES, ...WING_ROUTES, ...REPAIR_ROUTES, ...CAD_ROUTES, ...WING_CAD_ROUTES, ...REPAIR_CAD_ROUTES,
   ...WORKSPACE_ROUTES, ...PART_ROUTES, ...JOINT_ROUTES] as const;
-export type AnyRoute = (typeof ALL_ROUTES)[number];
+/** The orchestrator's two calls (ADR-0191 amendment 1): a sentence listed as stages of agents ("stages"), and what a stage that waited
+ * on a result does once it is there ("next"). No page takes them until the stage card is in the workspace, so they are no route of
+ * `ALL_ROUTES` yet and their bank waits; `api/tests/test_orchestrator_bank.py` and the real-model run read it meanwhile. */
+export const ORCHESTRATOR_ROUTES = ["stages", "next"] as const;
+/** The Report agent's call (ADR-0192): a report of a project written from its runs, with what the engineer asked of it. No page asks
+ * for one until the report view is in the workspace, so its bank waits; `api/tests/test_report_bank.py` and the real-model run read it. */
+export const REPORT_ROUTES = ["report"] as const;
+export type AnyRoute = (typeof ALL_ROUTES)[number] | (typeof ORCHESTRATOR_ROUTES)[number] | (typeof REPORT_ROUTES)[number];
 
 export type Kind = (typeof KINDS)[number];
 export type Style = (typeof STYLES)[number];
@@ -123,6 +130,7 @@ export type Expected = {
   plate?: { supports?: unknown[]; loads?: unknown[] };
 };
 
+export type StagesWant = { state: "staged" | "question"; list?: { agents: string[]; from_result: boolean; carries?: string[]; leaves?: string[] }[] };
 /** What a real model should read the question as (the real-model run, `scripts/assistant-live.py`). */
 export type Live = {
   /** A question of the results, read into the typed request (ADR-0100). */
@@ -143,6 +151,15 @@ export type Live = {
   draft?: DraftWant;
   /** Anything else the judge should hold the answer to, in words. */
   judge?: string;
+  /** The stages a sentence is listed as (route "stages", `scripts/orchestrator_bank.py`): staged with the list, or a question back. Each
+   * stage names its agents, whether it waits on an earlier stage's result, spans of the sentence its quotes hold (`carries`) and spans
+   * that are another stage's (`leaves`). `also` holds every other reading that is right. */
+  stages?: StagesWant & { also?: StagesWant[] };
+  /** What a stage that waited on a result does (route "next"): go on carrying these spans of the facts and the sentence, or be skipped
+   * or stop the request because of this sentence of the facts. */
+  next?: { action: "go" | "skip" | "stop"; carries?: string[]; because?: string };
+  /** What a report holds (route "report", `scripts/report_bank.py`): it is the model's, and each section named says one of the spans. */
+  report?: { says: { section: "problem" | "method" | "results" | "checks" | "limits"; any: string[] }[] };
 };
 
 export type Question = {
@@ -193,6 +210,12 @@ export type Question = {
      * are; the client may state the others as it was told (who filled it in, the date). The plate's lists are compared whole. */
     rows?: string[] };
   live?: Live;
+  /** For route "next": the list of stages the request holds, as the orchestrator wrote it, and the facts of each stage that has ended
+   * (every stage but the last, which waits on them). */
+  given?: { list: { agents: string[]; does: string; words: string[]; from_result: boolean }[]; facts: Record<string, unknown>[] };
+  /** For route "report": the project a report is asked of, on a wing's page: the example's finite element check when the project holds
+   * it ("example-check", the page's wing unchanged), and a change laid over the page's wing, table by table. */
+  report?: { check: "example-check" | null; change?: Record<string, unknown> };
   /** A known gap: the answer does not yet hold what is expected, by the skill's criterion. The bank fails when the gap closes, so the
    * mark comes off with the fix. A gap that opens "search:" is the theory search's (the API's test), "mcp:" the MCP server's, "plan:"
    * the API's planner's (`api/tests/test_planner_attacks.py`); any other is the page's. */

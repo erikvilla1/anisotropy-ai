@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import PANEL_DESIGN, STEP_FILES, Refused, parts
+from conftest import PANEL_DESIGN, STEP_FILES, Refused, parts, setup_of
 from test_server import TOOLS, VALUES
 
 BANKS = Path(__file__).resolve().parents[2] / "tests" / "assistant-questions"
@@ -17,7 +17,7 @@ ASKED = [(bank["feature"], q) for bank in LIVE for q in bank["questions"] if q.g
 ON_A_RESULT = {"result_values", "result_extreme", "explain_result", "show_working"}  # tools that read a result the server holds
 # tools that work on a part the server holds (ADR-0177): read first with read_part, as rule 31 of the instructions says; part_job follows
 # a run its kind starts
-ON_A_PART = {"check_part_setup", "solve_part", "design_part_layup", "repair_part_wall", "part_job"}
+ON_A_PART = {"check_part_setup", "read_part_model", "solve_part", "study_part_mesh", "design_part_layup", "repair_part_wall", "part_job"}
 STARTS = {"solve": "solve_part", "design": "design_part_layup", "repair": "repair_part_wall"}
 
 
@@ -39,13 +39,14 @@ def on_a_part(call, question: dict, args: dict, folder: Path) -> tuple[list, dic
     path = folder / f"{name}.step"
     path.write_bytes(STEP_FILES[name])
     part = parts()[name]
-    examples = {"step_path": str(path), "part_id": "p1", "setup": part["setup"], "design": PANEL_DESIGN, "repair": part.get("repair_asked")}
+    examples = {"step_path": str(path), "part_id": "p1", "setup": setup_of(question) or part["setup"], "design": PANEL_DESIGN,
+                "repair": part.get("repair_asked")}
     args = {key: examples[key] if value == "example" and key in examples else value for key, value in args.items()}
     if question["mcp"]["tool"] not in ON_A_PART:
         return [], args
     steps = [("read_part", {"step_path": str(path)})]
     if question["mcp"]["tool"] == "part_job" and args.get("job_id") == "example":
-        start = STARTS[args["kind"]]
+        start = question["mcp"].get("started_by") or STARTS[args["kind"]]  # a mesh study is followed as a solve (ADR-0189)
         given = {"part_id": "p1", "setup": part["setup"], **({"design": PANEL_DESIGN} if args["kind"] == "design" else {}),
                  **({"repair": part["repair_asked"]} if args["kind"] == "repair" else {})}
         started = call(*steps, (start, given))[-1]

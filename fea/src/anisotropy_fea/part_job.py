@@ -4,7 +4,7 @@ is (ADR-0119), so the API can start it, follow its stage and read its answer whe
     python -m anisotropy_fea.part_job request.json --out DIR --result outcome.json --progress progress.json [--most N]
 
 `request.json` is {"step": the STEP file's name, a file in the request's own folder, "part_map": the file's part map, "setup": the setup
-(`anisotropy.part-setup.v1`), and optionally "element_size_mm"}, as the studio tool's `part-solve` takes it: the file is named by its
+(`anisotropy.part-setup.v1`), and optionally "element_size_mm" and "mesh_study": true}, as the studio tool's `part-solve` takes it: the file is named by its
 name alone, so a request reaches no other file. The job writes DIR/part-result.json, the part-result (`anisotropy.part-result.v1`),
 with the model it solved beside it as an Abaqus and an Ansys input file (`part_files`, ADR-0180: `abaqus_model` and `ansys_model` among
 the outputs; left out, with the cause on the console, if a file cannot be written), and like the wing's check its progress after every
@@ -16,13 +16,19 @@ machine could not solve the part (no Gmsh, no CalculiX, a fault of ours), in wor
 The part is answered by the shell `part_solve.answering_shell` names (ADR-0182 amendment 4): our own (`part_shell`), a part with a hole
 too (amendment 8). When ours answers, CalculiX solves the same mesh as its twin once the answer is written
 (`part_shell.second_solver_check`, the stage `twin`), and the answer's checks gain the twin check: passed, failed, or not run with
-why. The answer stands whatever the twin does, and a job that stops during the twin leaves the answer written.
+why. The answer stands whatever the twin does, and a job that stops during the twin leaves the answer written. Last, the answer's
+checks are read into one standing (`part_standing`, ADR-0186 amendment 1), `standing` in the part-result, that every answer about the
+result opens with: whether it is to be trusted, its governing value, and each check's verdict; an answer whose standing cannot be read
+is written without one.
 
 A part whose surfaces would take more than `MOST_ELEMENTS` elements at the element size, fewer for laminates of more than 8 plies
 (`part_solve.most_elements_for`), is refused before it is meshed, in the solve's own words (give a larger element size), and one whose
 mesh holds more is refused before it is solved. A part with a hole is then solved again with its holes' rings refined until its
 answer settles (`part_hole_study.settle`, ADR-0169 amendment 6, ADR-0182 amendment 8: the `settle` stage), within the same ceiling,
-and its twin solves the mesh the answer settled on. Nothing here computes a result: `part_solve`, `part_shell` and the study do.
+and its twin solves the mesh the answer settled on. A request that asks for a mesh study (`"mesh_study": true`, ADR-0189) is solved
+instead on three meshes, each finer everywhere by one factor (`part_mesh_study.study`: the `study` stage), within the same ceiling; the
+answer is the finest mesh's, with the study as its `mesh_study`. Nothing here computes a result: `part_solve`, `part_shell` and the
+study do.
 """
 
 from __future__ import annotations
@@ -36,13 +42,16 @@ from pathlib import Path
 from .calculix import CalculixError
 from .part_files import write_files
 from .part_hole_study import SETTLE_STAGE, settle
+from .part_mesh_study import STUDY_STAGE, study
 from .part_shell import SOLVER, second_solver_check, twin_not_run
 from .part_solve import HOLE_CHECK, MESH_CHECK, PartSolveRefused
+from .part_standing import standing_of
 from .wing_shape import ShapeError
 
-STAGES = ("check", "mesh", "solve", "read", SETTLE_STAGE, "twin")  # what `part_solve.solve` tells as it goes (`on_stage`), then the
-# study of a part's holes (`part_hole_study.settle`, ADR-0182 amendment 8), which a part with no hole never reaches, then the second
-# solver's check of a part our shell answers
+STAGES = ("check", "mesh", "solve", "read", SETTLE_STAGE, STUDY_STAGE, "twin")  # what `part_solve.solve` tells as it goes
+# (`on_stage`), then the study of a part's holes (`part_hole_study.settle`, ADR-0182 amendment 8), which a part with no hole never
+# reaches, or the mesh study when the request asks for one (`part_mesh_study.study`, ADR-0189), then the second solver's check of a
+# part our shell answers
 REPORT = "part-result.json"
 OUTPUT_KEY = "part_result"  # the key the outcome lists the part-result under, as a wing's check lists its report
 # The most elements a part's solve takes as a hosted job, for laminates of 8 plies or fewer; thicker ones take fewer
@@ -71,6 +80,11 @@ def read_request(path: Path) -> tuple[Path, dict, dict, object]:
     if not step.is_file():
         raise PartSolveRefused("The request's STEP file is not there")
     return step, request["part_map"], request["setup"], request.get("element_size_mm")
+
+
+def study_asked(path: Path) -> bool:
+    """Whether the request asks for a mesh study (`"mesh_study": true`, ADR-0189); read after `read_request` has read it whole."""
+    return json.loads(path.read_text(encoding="utf-8")).get("mesh_study") is True
 
 
 def headline(answer: dict) -> str:
@@ -138,7 +152,11 @@ def main(argv: list[str] | None = None) -> int:
     progress(None)
     try:
         step, part_map, setup, size = read_request(args.request)
-        solved = settle(step, part_map, setup, size, most_elements=args.most, on_stage=progress)
+        found = None
+        if study_asked(args.request):
+            solved, found = study(step, part_map, setup, size, most_elements=args.most, on_stage=progress)
+        else:
+            solved = settle(step, part_map, setup, size, most_elements=args.most, on_stage=progress)
     except PartSolveRefused as error:  # the solve's own sentence: what the request, the setup or the part does not allow
         return end("refused", str(error))
     except CalculixError as error:  # `solver_refusal` keeps only a solver that is not there as this error
@@ -151,6 +169,8 @@ def main(argv: list[str] | None = None) -> int:
         traceback.print_exc()
         return end("stopped", f"The part could not be solved: the solve stopped on a fault of its own ({type(error).__name__})")
     answer = solved.answer
+    if found is not None:
+        answer["mesh_study"] = found
     report = args.out / REPORT
     _write(report, answer)
     if answer["solver"]["name"] == SOLVER:  # our shell answered: CalculiX checks it on the same mesh (ADR-0182 amendment 4)
@@ -160,14 +180,18 @@ def main(argv: list[str] | None = None) -> int:
         except Exception:  # a fault of the twin's own: the answer stands, and the check says it was not run
             traceback.print_exc()
             answer["checks"].append(twin_not_run("it stopped on a fault of its own"))
-        _write(report, answer)
+    standing = standing_of(answer, part_map, setup)  # the answer's own checks read into one standing (ADR-0186 amendment 1)
+    if standing is not None:
+        answer["standing"] = standing
+    _write(report, answer)
     outputs = {OUTPUT_KEY: str(report.resolve())}
     try:  # the model as an Abaqus and an Ansys file (ADR-0180): a solve whose files cannot be written is still a solve
         outputs.update({key: str(path.resolve()) for key, path in write_files(solved, args.out).items()})
     except Exception:
         traceback.print_exc()
     summary = {"elements": answer["mesh"]["elements"], "nodes": answer["mesh"]["nodes"], "walls": len(answer["walls"]),
-               "element_size_mm": answer["mesh"]["element_size_mm"], "seconds": answer["seconds"], "round_a_hole": solved.model.round_a_hole}
+               "element_size_mm": answer["mesh"]["element_size_mm"], "seconds": answer["seconds"], "round_a_hole": solved.model.round_a_hole,
+               **({"meshes": len(found["meshes"]), "settled": found["settled"]} if found is not None else {})}
     return end("done", headline(answer), outputs, summary)
 
 

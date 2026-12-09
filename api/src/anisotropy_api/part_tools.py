@@ -1,4 +1,4 @@
-"""The part agent's tools, each defined once (ADR-0177): what a model may ask of a part read from a STEP file, as the API serves the list
+"""The part agent's tools, each defined once (ADR-0177; `read_part_model`, ADR-0186): what a model may ask of a part read from a STEP file, as the API serves the list
 (`GET /v1/part-tools`) and the MCP server registers it, one MCP tool per entry (`lib/part-tool-list.json`, written by
 `scripts/export-part-tools.py`).
 
@@ -80,7 +80,13 @@ SETUP = {"type": "object", "description": (
     "point of that wall, \"force_N\": [x, y, z]} or {\"id\": \"L3\", \"is\": \"pressure\", \"on\": [\"W2\"], \"pressure_kPa\": the "
     "pressure in kilopascals, \"pushes_on\": \"side_a\" or \"side_b\", and \"distribution\": \"sine\" only for a pressure the "
     "engineer says varies as a sine over flat walls in one plane, the value at their middle}], \"probes\": [{\"id\": \"P1\", \"wall\": \"W2\", \"at_mm\": "
-    "[x, y, z], \"name\": optional}] only when the engineer asks how far points move, and \"criterion\": max_stress, max_strain, "
+    "[x, y, z], \"name\": optional}] only when the engineer asks how far points move, \"pieces\": [{\"id\": \"C1\", \"wall\": \"W1\", "
+    "\"edge\": \"E4\" or \"hole\": \"H2\", \"within_mm\": [[x0, y0, z0], [x1, y1, z1]], the box in the part's axes whose part of the "
+    "edge or hole it is (left out, the whole of it), \"name\": optional}] only when the engineer holds or loads part of an edge or a hole "
+    "(a clamp on part of an edge, a bolt bearing on half its hole), each then named in a support's or an edge force's on as "
+    "{\"piece\": \"C1\"}, \"refine\": [{\"id\": \"F1\", \"wall\": \"W1\" with \"edge\": \"E2\" or \"hole\": \"H1\", or "
+    "\"piece\": \"C1\", \"size_mm\": the element size there}] only when the engineer asks for a finer mesh along that edge, hole or "
+    "piece alone, and \"criterion\": max_stress, max_strain, "
     "tsai_hill or tsai_wu only when the engineer names one (maximum stress without it)}. Every wall is in one region; a setup that "
     "check_part_setup or a run answered is passed back as it came")}
 DESIGN = {"type": "object", "description": (
@@ -117,6 +123,16 @@ TOOLS: tuple[PartTool, ...] = (
         body={"part_map": {"held": "map", "by": "part_id"}, "setup": {"from": "setup"}},
     ),
     PartTool(
+        name="read_part_model",
+        words="Read the whole model of a part that read_part read, with a setup stated on it, before acting on it, as an analyst's first "
+              "look: the shape (walls, thicknesses, holes, joins, walls thick for a shell), each layup and the walls with none, the supports "
+              "and loads with the total force and moment and whether the part can still move as a rigid body, the mesh the solve will "
+              "make and the holes, curves or narrow walls it will be too coarse beside, what stops the solve, and a few plain sentences.",
+        kind="reads", service=None, method="POST", route="/v1/part-readings",
+        input=_input(part_id=PART, setup=SETUP),
+        body={"part_map": {"held": "map", "by": "part_id"}, "setup": {"from": "setup"}},
+    ),
+    PartTool(
         name="solve_part",
         words="Start the static check of a part that read_part read, with a setup that checks ready: one linear static solve of its "
               "walls under the loads stated, a run of minutes that answers a job_id to follow with part_job, and once done the largest "
@@ -124,6 +140,18 @@ TOOLS: tuple[PartTool, ...] = (
         kind="starts_run", service="static_check", method="POST", route="/v1/part-solves",
         input=_input(part_id=PART, setup=SETUP),
         body={"file_base64": {"held": "file", "by": "part_id"}, "part_map": {"held": "map", "by": "part_id"}, "setup": {"from": "setup"}},
+    ),
+    PartTool(
+        name="study_part_mesh",
+        words="Start a mesh study of a part that read_part read, with a setup that checks ready, when the engineer asks whether its mesh "
+              "is fine enough or asks for a mesh or convergence study: the static check solved on three meshes, each finer everywhere "
+              "by 1.5, a run of minutes that answers a job_id to follow with part_job as a solve, and once done the finest mesh's answer "
+              "with its mesh_study: the lowest strength ratio and the largest displacement on each mesh, and whether each settled, is "
+              "not settling as at a singular point, or is not known.",
+        kind="starts_run", service="static_check", method="POST", route="/v1/part-solves",
+        input=_input(part_id=PART, setup=SETUP),
+        body={"file_base64": {"held": "file", "by": "part_id"}, "part_map": {"held": "map", "by": "part_id"}, "setup": {"from": "setup"},
+              "mesh_study": {"value": True}},
     ),
     PartTool(
         name="design_part_layup",
@@ -148,11 +176,13 @@ TOOLS: tuple[PartTool, ...] = (
     ),
     PartTool(
         name="part_job",
-        words="Follow a run that solve_part, design_part_layup or repair_part_wall started, by its kind and its job_id: queued or running "
+        words="Follow a run that solve_part, study_part_mesh, design_part_layup or repair_part_wall started, by its kind and its job_id: "
+              "queued or running "
               "with its stage, then done with its result, failed with the reason, or stopped with what to do.",
         kind="polls", service=None, method="GET", route="/v1/part-{kind}s/{job_id}",
         input=_input(kind={"type": "string", "enum": list(JOB_KINDS),
-                           "description": "solve for solve_part's run, design for design_part_layup's, repair for repair_part_wall's"},
+                           "description": "solve for solve_part's or study_part_mesh's run, design for design_part_layup's, "
+                                          "repair for repair_part_wall's"},
                      job_id={"type": "string", "pattern": JOB_ID, "description": "The job_id the run's start answered"}),
         body={},
     ),

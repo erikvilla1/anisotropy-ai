@@ -1,0 +1,16 @@
+{
+ "agent": "part",
+ "about": "Questions the part planner answers: every question of the banks sent to POST /v1/part-plans (route plan on page part).",
+ "questions": {
+  "route": "plan",
+  "pages": [
+   "part"
+  ]
+ },
+ "banks": [
+  "fea-exam.json",
+  "part-agent.json",
+  "part-tools.json"
+ ],
+ "count": 71
+}

@@ -504,3 +504,13 @@
 @media (max-width: 899px) {
   .part-answer-rows div { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }
+
+/* A change proposed by a stage and not approved (ADR-0191 amendment 3): its words beside its dashed outline on the wing, and dashed
+   in the model tree's rows of the part, each with the agent's name. */
+.wing-proposed-spot span { transform: translate(-35%, -190%); border: 1px dashed rgba(251, 191, 36, 0.8); color: #fcd9a0; }
+.wing-proposed { display: grid; gap: 4px; margin: 6px 0; padding: 8px 10px; border: 1px dashed rgba(251, 191, 36, 0.7); border-radius: 8px; background: rgba(251, 191, 36, 0.06); }
+.wing-proposed p { margin: 0; display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; font-size: 12.5px; color: #fcd9a0; }
+.wing-proposed p strong { margin-left: auto; font-weight: 600; }
+.wing-proposed p em { flex-basis: 100%; font-style: normal; font-size: 11.5px; opacity: 0.85; }
+.wing-proposed-agent { padding: 0 6px; border: 1px solid rgba(251, 191, 36, 0.6); border-radius: 6px; font-size: 11px; line-height: 18px; }
+.wing-proposed-badge { padding: 1px 8px; border: 1px solid rgba(251, 191, 36, 0.6); border-radius: 999px; color: #fcd9a0; font-size: 11.5px; white-space: nowrap; }

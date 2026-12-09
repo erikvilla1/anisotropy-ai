@@ -75,6 +75,7 @@ from .facet_shell import (
     solve_facet,
 )
 from .fields import THICK_FROM
+from .part_mesh_quality import mesh_quality
 from .mesh import KernelError, ply_shear_moduli, shear_stiffness_of_plies
 from .part_solve import (
     MM,
@@ -97,6 +98,7 @@ from .part_solve import (
     hole_peaks,
     out_of_plane,
     read_setup,
+    refined_mesh,
     setup_ready,
     sine_shape,
     small_features,
@@ -640,6 +642,8 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
         "state": "solved",
         "mesh": {"elements": int(shell.element_count), "nodes": int(ours.corners), "element_size_mm": model.element_size_mm,
                  "element": ELEMENT, "element_size_from": "the request" if model.size_rule is None else model.size_rule,
+                 **refined_mesh(model),
+                 "quality": mesh_quality(model.mesh.nodes / MM, model.mesh.elements, model.wall_of, {w["id"]: w["at_mm"] for w in walls_out}),
                  **({"rows_across": dict(model.laid_across)} if model.laid_across else {})},  # each narrow wall's rows (ADR-0182 amendment 9)
         "displacement": {"largest_mm": _round(size_u[worst] / MM), "at_mm": _mm_point(mesh.nodes[worst]), "wall": str(model.wall_of[first]),
                          "vector_mm": _mm_point(u[worst])},

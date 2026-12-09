@@ -147,7 +147,7 @@ def test_the_page_is_told_whether_the_model_is_one_the_assistant_check_was_run_w
     monkeypatch.setattr(app.state, "assistant", ClaudeAssistant("claude-opus-5-5", client=Billing()), raising=False)
     assert client.get("/v1/workspace/assistant").json()["checked"] is True and "claude-opus-5-5" in CHECKED_MODELS
     monkeypatch.setattr(app.state, "assistant", ClaudeAssistant("claude-unchecked-0", client=Billing()), raising=False)
-    assert client.get("/v1/workspace/assistant").json() == {"proposes": True, "provider": "anthropic", "model": "claude-unchecked-0", "checked": False}
+    assert client.get("/v1/workspace/assistant").json() == {"proposes": True, "provider": "anthropic", "model": "claude-unchecked-0", "checked": False, "stages": False}
 
 
 # --------------------------------------------------------------------------------------------- the guards' weekly view
