@@ -1623,3 +1623,32 @@ def test_a_material_that_writes_its_transverse_shear_moduli_states_them_and_the_
     wrong = [*only, {"what": "G13", "text": "G12 = 5.5 GPa"}]
     out = checked(plan(step("material", ask, quantities=wrong), service=None), ask)
     assert not out.ok and any("G13" in reason for reason in out.reasons), out.reasons
+
+
+def test_a_stage_planned_by_its_agents_alone_is_offered_their_tools_only_and_a_step_of_anothers_is_refused():
+    """ADR-0206 amendment 11: the schema, the view and the check of a stage of some of the planner's agents hold those agents' tools and
+    the frame's own; with every agent, or none named, nothing differs from the part's own plan."""
+    import dataclasses
+
+    wing = offer("product-wing")
+    whole = pp.tools_on_offer(wing)
+    owners = pp.SPECIALIST.owners()
+    assert pp.stage_specialist(None) is pp.SPECIALIST and pp.stage_specialist(["fea", "layup", "repair"]) is pp.SPECIALIST
+    assert pp.stage_specialist(["report"]) is pp.SPECIALIST, "an agent that is not the planner's narrows nothing"
+    layup = pp.stage_specialist(["layup"])
+    staged = dataclasses.replace(wing, stage_tools=layup.tools_offered("part"))
+    mine = [t for t in whole if owners[t] in (None, "layup")]
+    assert pp.tools_on_offer(staged) == mine and "hold" not in mine and "material" in mine
+    assert pp.part_schema(staged)["properties"]["steps"]["items"]["properties"]["tool"]["enum"] == mine
+    assert [t["name"] for t in pp.part_view(WING_ASK, staged)["tools"]] == mine
+    assert pp.part_schema(wing)["properties"]["steps"]["items"]["properties"]["tool"]["enum"] == whole
+    # the layup's own step stands; the support, the load and the solve are another stage's, and are refused with the tools that are here
+    first = plan(WING_PLAN["steps"][0])
+    kept = pp.check_part_plan(first, WING_PLAN["steps"][0]["quote"], staged, checker)
+    assert not kept.reasons and [s["tool"] for s in kept.steps] == ["layup"], kept.reasons
+    refused = pp.check_part_plan(WING_PLAN, WING_ASK, staged, checker)
+    assert refused.reasons and all("is not a tool on offer here" in r for r in refused.reasons), refused.reasons
+    assert f"the tools are {', '.join(mine)}" in refused.reasons[0]
+    # a coupon step on a part that is one is the FEA agent's: a stage without it is not opened as a coupon
+    hole = offer("open-hole-panel-surface")
+    assert "coupon" in pp.tools_on_offer(hole) and "coupon" not in pp.tools_on_offer(dataclasses.replace(hole, stage_tools=layup.tools_offered("part")))

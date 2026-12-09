@@ -886,7 +886,17 @@ function plyStressAnswer(slice: SliceReport | null): RepairSaid | null {
 }
 
 /** A ply's damage as a noun, for "the worst ... is in ply 4". */
-const DAMAGE_NOUN: Record<PliesReport["at_held"]["plies"][number]["crack"], string> = { fibre_tension: "break across the fibres", fibre_compression: "crushing along the fibres", matrix: "crack along the fibres" };
+const DAMAGE_NOUN: Record<PliesReport["at_held"]["plies"][number]["crack"], string> = {
+  fibre_tension: "break across the fibres", fibre_compression: "crushing along the fibres", matrix: "crack along the fibres",
+  weft_tension: "break across the weft", weft_compression: "crushing along the weft", shear: "crack in shear",
+  shear_yield: "yielding in shear", shear_softening: "softening in shear",
+};
+
+/** What a ply does first, by the run's first softening (a woven ply's weft and its crack in shear, ADR-0197; its shear yielding, ADR-0203). */
+const FIRST_GIVES = {
+  fibre: "breaks across the fibres", matrix: "cracks along the fibres", weft: "breaks across the weft", shear: "cracks in shear",
+  shear_yield: "yields in shear", shear_softening: "softens in shear",
+} as const;
 
 /** "Where does the repair fail first, and in which ply?" on a repair carried until it cannot hold the load (ADR-0136 amendment): what
  * softens first as the load grows in that run, the loads the plies first crack between, and the worst of each kind of ply damage at the
@@ -895,8 +905,9 @@ const DAMAGE_NOUN: Record<PliesReport["at_held"]["plies"][number]["crack"], stri
 function carriedFirst(plies: PliesReport, slice: SliceReport | null): RepairSaid {
   const force = unitText(plies.units.force), length = unitText(plies.units.length);
   const o = plies.onset;
-  const cracked = o.crack === "matrix" || o.crack === "fibre" ? o.place ?? null : null;
-  const heading = cracked ? `${capital(inSentence(plyName(cracked)))} ${o.crack === "matrix" ? "cracks along the fibres" : "breaks across the fibres"} first, at ${shown(o.load)} ${force}`
+  const cracked = o.crack && o.crack !== "bond" && o.crack !== "delamination" ? o.place ?? null : null;
+  const heading = cracked ? `${capital(inSentence(plyName(cracked)))} ${FIRST_GIVES[o.crack as keyof typeof FIRST_GIVES]} first, at ${shown(o.load)} ${force}`
+    : o.crack === "delamination" ? `The patch plies first part from each other, at ${shown(o.load)} ${force}`
     : `The bond softens first, at ${shown(o.load)} ${force}`;
   const k = plies.levels.findIndex((l) => l.matrix_cracked > 0 || l.fibre_broken > 0);
   const worst = plies.at_held.plies;

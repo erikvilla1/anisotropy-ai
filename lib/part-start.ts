@@ -57,8 +57,10 @@ const PART_START_MS = 10 * 60 * 1000;
 /** The name the drawn file carries on the page; it is sent nowhere. */
 export const DRAWN_FILE_NAME = "part-from-your-words.step";
 
-/** A part drawn from a statement, as it is handed to the part's page: the STEP file's bytes in base64 and the statement, whole. */
-export type DrawnStart = { statement: string; file_base64: string };
+/** A part's start as it is handed to the part's page: the statement, whole, and the STEP file it was drawn as, in base64. With no
+ * file (`null`, ADR-0206 amendment 9) the statement alone goes on: the part's page asks the agents, whose first stage states the shape
+ * and draws it on the engineer's word. */
+export type DrawnStart = { statement: string; file_base64: string | null };
 
 type SessionLike = { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem(key: string): void };
 
@@ -76,7 +78,9 @@ export function takePartStart(storage: SessionLike | null | undefined, now = Dat
     const payload = JSON.parse(stored) as { at?: unknown; drawn?: Partial<DrawnStart> };
     const drawn = payload.drawn;
     if (!drawn || typeof payload.at !== "number" || now - payload.at > PART_START_MS) return null;
-    if (typeof drawn.statement !== "string" || !drawn.statement.trim() || typeof drawn.file_base64 !== "string" || !drawn.file_base64) return null;
+    if (typeof drawn.statement !== "string" || !drawn.statement.trim()) return null;
+    if (drawn.file_base64 === null) return { statement: drawn.statement, file_base64: null };
+    if (typeof drawn.file_base64 !== "string" || !drawn.file_base64) return null;
     return { statement: drawn.statement, file_base64: drawn.file_base64 };
   } catch {
     return null;

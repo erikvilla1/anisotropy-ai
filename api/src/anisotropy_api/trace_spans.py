@@ -19,6 +19,10 @@ from typing import Any
 # The kinds the viewer groups spans by (the OpenInference convention, which its LLM views read).
 KIND = "openinference.span.kind"
 SERVICE = "anisotropy-api"
+# A request's states that are not a good end (`orchestrator.ENDED` without done and a question back): the viewer marks the request failed.
+FAILED_STATES = ("stopped", "refused", "unavailable", "capped")
+# The two parts of an approved plan's time, each a span under the plan with an id made from the plan's (amendment 13).
+WAIT, WORK = "wait for approval", "work the steps"
 
 
 @dataclass
@@ -55,7 +59,8 @@ def spans_of(request: Any, plans: list[Any], runs: list[Any], calls: list[Any]) 
     root = Span(request.id, None, f"request {request.kind}", request.created_at, request.updated_at,
                 _clean({KIND: "AGENT", "request.state": request.state, "request.kind": request.kind, "request.stages": len(request.stages),
                         "request.writer": request.writer, "request.model": request.model, "orchestrator.version": request.orchestrator_version,
-                        "request.cost_cap_usd": float(request.cost_cap_usd)}))
+                        "request.cost_cap_usd": float(request.cost_cap_usd)}),
+                failed=request.state in FAILED_STATES)
     spans: dict[uuid.UUID, Span] = {root.id: root}
     for stage in request.stages:
         stage_id = uuid.UUID(stage["id"])
@@ -70,6 +75,13 @@ def spans_of(request: Any, plans: list[Any], runs: list[Any], calls: list[Any]) 
                                       "plan.steps": len(plan.steps), "plan.model": plan.model,
                                       "plan.approved": plan.approved_at is not None}),
                               failed=plan.state in ("refused", "stopped"))
+        approved = plan.approved_at
+        if isinstance(approved, dt.datetime) and plan.created_at <= approved <= plan.updated_at:
+            # the plan's own clock, split where the engineer approved it: the wait before, the work on its steps (the solve) after
+            for name, start, end in ((WAIT, plan.created_at, approved), (WORK, approved, plan.updated_at)):
+                part = uuid.uuid5(plan.id, name)
+                spans[part] = Span(part, plan.id, f"{name}", start, end, {KIND: "CHAIN", "plan.part": name},
+                                   failed=name == WORK and plan.state == "stopped")
     for run in runs:
         spans[run.id] = Span(run.id, run.parent_id, f"run {run.endpoint}", run.created_at, run.created_at,
                              _clean({KIND: "TOOL", "run.endpoint": run.endpoint, "run.status": run.status, "run.engine_version": run.engine_version,
@@ -109,8 +121,9 @@ def spans_of(request: Any, plans: list[Any], runs: list[Any], calls: list[Any]) 
 
 def rows_of(trace: dict[str, Any]) -> tuple[Any, list[Any], list[Any], list[Any]]:
     """One trace as the database's function `agent_traces` returns it (`scripts/create-trace-reader.py`, amendment 12) as what `spans_of`
-    takes: the request, its plans, runs and calls. The function gives ids and times as text, a plan's steps as their number and its
-    approval as yes or no; here they become what the rows themselves hold, so both ways of reading give the same spans."""
+    takes: the request, its plans, runs and calls. The function gives ids and times as text and a plan's steps as their number; here
+    they become what the rows themselves hold, so both ways of reading give the same spans. A function made before amendment 13 gives a
+    plan's approval as yes or no alone, and its plan is then one span with no parts."""
     def when(value: str) -> dt.datetime:
         return dt.datetime.fromisoformat(value)
 
@@ -123,7 +136,7 @@ def rows_of(trace: dict[str, Any]) -> tuple[Any, list[Any], list[Any], list[Any]
                               created_at=when(r["created_at"]), updated_at=when(r["updated_at"]))
     plans = [SimpleNamespace(id=uuid.UUID(p["id"]), parent_id=ident(p["parent_id"]), kind=p["kind"], planner=p["planner"],
                              planner_version=p["planner_version"], state=p["state"], model=p["model"], steps=[None] * int(p["steps"]),
-                             approved_at=True if p["approved"] else None, created_at=when(p["created_at"]), updated_at=when(p["updated_at"]))
+                             approved_at=when(p["approved_at"]) if p.get("approved_at") else (True if p["approved"] else None), created_at=when(p["created_at"]), updated_at=when(p["updated_at"]))
              for p in trace["plans"]]
     runs = [SimpleNamespace(id=uuid.UUID(u["id"]), parent_id=ident(u["parent_id"]), endpoint=u["endpoint"], status=u["status"],
                             engine_version=u["engine_version"], git_commit=u["git_commit"], created_at=when(u["created_at"]))

@@ -499,10 +499,29 @@ def _free_value_reason(change: dict[str, Any], sentence: str) -> str | None:
     return None
 
 
+_MARKS = re.compile(r"\*\*|__|`|^[ \t]*#{1,6}[ \t]+", re.MULTILINE)  # bold, code and a heading's mark
+_ITEMS = re.compile(r"^[ \t]*(?:[-*+•]|\d{1,2}[.)])[ \t]+", re.MULTILINE)  # a bullet's or a numbered item's mark at the start of a line
+
+
+def quoted_plain(text: str, items: bool = False) -> str:
+    """Text as a quote is compared with the sentence it is taken from: as the guard compares any text (`proposals._plain`), and
+    without the marks a pasted statement is laid out with, which are no words of the engineer's: bold, code and heading marks, and
+    with `items` a bullet's or a numbered item's mark at the start of a line too (ADR-0191 amendment 15). A number inside a line
+    is untouched."""
+    text = _MARKS.sub(" ", text)
+    return _plain(_ITEMS.sub(" ", text) if items else text)
+
+
+def quotes(quote: str, sentence: str) -> bool:
+    """Whether the quote is the sentence's words: with a list's marks as the sentence writes them, or with none on either side, so
+    a quote that runs from one item of a list into the next is still the sentence's words."""
+    return any(quoted_plain(quote, items) in quoted_plain(sentence, items) for items in (False, True))
+
+
 def _quote_reason(quote: Any, sentence: str) -> str | None:
     if not isinstance(quote, str) or not quote.strip():
         return "it quotes no words of the sentence"
-    if len(quote) > MAX_QUOTE or _plain(quote) not in _plain(sentence):
+    if len(quote) > MAX_QUOTE or not quotes(quote, sentence):
         return "its quote is not words of the sentence"
     return None
 

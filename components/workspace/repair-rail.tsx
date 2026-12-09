@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import {
-  ADHESIVE_FIELDS, type MaterialTable, bondNeedsWords, bondWords, COVER_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_PATCH_FIELDS, EXTERNAL_REPAIR, FLUSH_PATCH_FIELD, kindOf, layupText,
-  materialMode, needsWords, PANEL_FIELDS, PART_WORDS, pliesFinerLine, pliesLine, pliesNeedsWords, REPAIR_KINDS, REPAIR_MATERIALS, REPAIR_UNIT_LABELS, REPAIR_UNIT_WORDS, repairFileName, repairToml, shown,
+  ADHESIVE_FIELDS, type MaterialTable, bondNeedsWords, bondWords, COVER_FIELDS, ENERGY_FIELDS, isWoven, SHEAR_FIELDS, THROUGH_FIELDS, WEAVES, withWeave, WOVEN_ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_PATCH_FIELDS, EXTERNAL_REPAIR, FLUSH_PATCH_FIELD, kindOf, layupText,
+  DELAMINATION_FIELDS, DELAMINATION_PLACES, delaminationPlace, withDelamination, materialMode, needsWords, POCKET_FIELDS, POCKET_FILLS, pocketFill, withPocket, GAUGE_FACES, GAUGE_FIELD, PANEL_FIELDS, PANEL_HOLDS, panelGauge, panelHeld, PART_WORDS, pliesFinerLine, pliesLine, pliesNeedsWords, REPAIR_KINDS, REPAIR_MATERIALS, REPAIR_UNIT_LABELS, REPAIR_UNIT_WORDS, repairFileName, repairToml, shown,
   STRENGTH_FIELDS, TYPED_MATERIAL_FIELDS, stepLengths, unitsOf, unitText, valueAt, withLaminateMaterial, withLibraryMaterial, withTypedMaterial,
   type RegionKind, type RepairField, type RepairKind, type RepairShape, type RepairUnitKind, type RepairValue,
 } from "@/lib/repair";
@@ -137,6 +137,7 @@ function MaterialFields({ table }: { table: MaterialTable }) {
     replace(id === "laminate" && table !== "parent" ? withLaminateMaterial(repair, table) : id === "typed" ? withTypedMaterial(repair, table) : withLibraryMaterial(repair, table, id));
   }
   const material = REPAIR_MATERIALS.find((m) => m.id === library);
+  const woven = isWoven(repair, table);
   const field = (key: string, label: string, unit?: RepairUnitKind, optional = false): RepairField => ({ path: `${table}.${key}`, label, unit, optional });
   return (
     <>
@@ -164,15 +165,38 @@ function MaterialFields({ table }: { table: MaterialTable }) {
           </fieldset>
         </>
       ) : null}
-      {mode !== "laminate" ? (
+      {mode === "typed" ? (
+        <div className="studio-field wing-field">
+          <label htmlFor={`repair-${table}-weave`}>How its fibres run</label>
+          <select id={`repair-${table}-weave`} value={woven ? "woven" : "tape"} onChange={(e) => replace(withWeave(repair, table, e.target.value === "woven" ? "woven" : "tape"))}
+            data-testid={`repair-${table}-weave`}>
+            {WEAVES.map((w) => <option key={w.value} value={w.value}>{w.label}</option>)}
+          </select>
+          {woven ? <span className="studio-hint">A woven ply&apos;s F2t and F2c are its weft&apos;s strengths, and it breaks across its weft as across its warp.</span> : null}
+        </div>
+      ) : null}
+      {mode !== "laminate" && woven ? (
+        <fieldset className="wing-fieldset" data-testid={`repair-${table}-through`}>
+          <legend>Through the thickness</legend>
+          <p className="studio-hint">For the solve of the slice. A woven ply&apos;s constants through the thickness do not follow from its plane&apos;s: all five or none.</p>
+          <div className="wing-grid">{THROUGH_FIELDS.map((f) => <RepairNumber key={f.key} field={field(f.key, f.label, f.unit, true)} />)}</div>
+        </fieldset>
+      ) : mode !== "laminate" ? (
         <RepairNumber field={{ path: `${table}.nu23`, label: "ν23, across the fibres", optional: true,
           hint: "For the solve of the slice. A unidirectional ply's constants through the thickness follow from it; a fabric states all five in its repair file." }} />
       ) : null}
       {mode !== "laminate" ? (
         <fieldset className="wing-fieldset" data-testid={`repair-${table}-energies`}>
           <legend>Ply fracture energies, {units.energy}</legend>
-          <p className="studio-hint">All four or none: the energy to part a unit area of each crack a ply can hold. With them, and the ply&apos;s strengths, the repair can be carried until its plies and its bond cannot hold the load.</p>
-          <div className="wing-grid">{ENERGY_FIELDS.map((f) => <RepairNumber key={f.key} field={field(f.key, f.label, "energy", true)} />)}</div>
+          <p className="studio-hint">{woven ? "All five or none" : "All four or none"}: the energy to part a unit area of each crack a ply can hold. With them, and the ply&apos;s strengths, the repair can be carried until its plies and its bond cannot hold the load.</p>
+          <div className="wing-grid">{(woven ? WOVEN_ENERGY_FIELDS : ENERGY_FIELDS).map((f) => <RepairNumber key={f.key} field={field(f.key, f.label, "energy", true)} />)}</div>
+        </fieldset>
+      ) : null}
+      {mode !== "laminate" ? (
+        <fieldset className="wing-fieldset" data-testid={`repair-${table}-shear`}>
+          <legend>How its shear yields and softens</legend>
+          <p className="studio-hint">The first three, the last three, or all six, as a fabric&apos;s resin is measured: its effective shear stress yields at the yield stress and hardens as yield + C e<sup>n</sup>, and its shear damage begins at S and grows as α ln(stress / S) up to the largest. Stresses in {units.stress}. Only the run that carries the repair until its plies cannot hold the load uses it; without them the ply&apos;s shear stays straight.</p>
+          <div className="wing-grid">{SHEAR_FIELDS.map((f) => <RepairNumber key={f.key} field={field(f.key, f.label, f.unit, true)} />)}</div>
         </fieldset>
       ) : null}
     </>
@@ -304,7 +328,7 @@ function SolvePanel() {
   );
 }
 
-const SOLID_KINDS: readonly RegionKind[] = ["parent", "patch", "cover", "adhesive"];
+const SOLID_KINDS: readonly RegionKind[] = ["parent", "patch", "cover", "adhesive", "resin"];
 
 /** The report and the solids for a CAD program: the report opens as a page laid out for paper; the STEP file is built on request,
  * from the description as it stands, by the fea package's shape builder. */
@@ -350,6 +374,88 @@ function OutputPanel() {
   );
 }
 
+/** How the panel is held under its load (ADR-0195): offered for a strip, the only repair a slice can follow as it bends, and kept in view
+ * while a repair says it is gripped, so that a strip made round again can be held flat again. */
+function PanelHeld() {
+  const { repair, setValue } = useRepair();
+  const held = panelHeld(repair);
+  if (valueAt(repair, "patch.shape") !== "strip" && held === "flat") return null;
+  return (
+    <div className="studio-field wing-field">
+      <label htmlFor="repair-panel-held">How the panel is held</label>
+      <select id="repair-panel-held" value={held} onChange={(e) => {
+        const ends = e.target.value === "ends";
+        setValue("panel.held", ends ? "ends" : undefined);
+        if (!ends) { setValue("panel.gauge", undefined); setValue("panel.gauge_face", undefined); } // a gauge reads a gripped strip only
+      }} data-testid="repair-panel-held">
+        {PANEL_HOLDS.map((h) => <option key={h.id} value={h.id}>{h.label}</option>)}
+      </select>
+      <span className="studio-hint">{PANEL_HOLDS.find((h) => h.id === held)?.detail}</span>
+      {held === "ends" ? <PanelGauge /> : null}
+    </div>
+  );
+}
+
+/** A gripped strip's gauge (ADR-0196): its length, centred on the repair, and the face it reads, offered once a length is stated. */
+function PanelGauge() {
+  const { repair, setValue } = useRepair();
+  const gauge = panelGauge(repair);
+  return (
+    <>
+      <RepairNumber field={GAUGE_FIELD} />
+      {gauge.length !== null ? (
+        <div className="studio-field wing-field">
+          <label htmlFor="repair-panel-gauge-face">Gauge face</label>
+          <select id="repair-panel-gauge-face" value={gauge.face} onChange={(e) => setValue("panel.gauge_face", e.target.value === "front" ? "front" : undefined)}
+            data-testid="repair-panel-gauge-face">
+            {GAUGE_FACES.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+          </select>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+/** What fills a flush repair's deepest step (ADR-0199): its patch plies, or a resin stated by its Young's modulus and Poisson's ratio. */
+function PocketFields() {
+  const { repair, replace } = useRepair();
+  const fill = pocketFill(repair);
+  return (
+    <>
+      <div className="studio-field wing-field">
+        <label htmlFor="repair-pocket-fill">Deepest step filled with</label>
+        <select id="repair-pocket-fill" value={fill} onChange={(e) => replace(withPocket(repair, e.target.value === "resin" ? "resin" : "patch"))}
+          data-testid="repair-pocket-fill">
+          {POCKET_FILLS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+        </select>
+        <span className="studio-hint">{POCKET_FILLS.find((f) => f.id === fill)?.detail}</span>
+      </div>
+      {fill === "resin" ? <Fields fields={POCKET_FIELDS} /> : null}
+    </>
+  );
+}
+
+/** Where the patch's plies may part from each other when the repair is carried until it cannot hold the load (ADR-0200), and the law
+ * between them, stated in full. */
+function DelaminationFields() {
+  const { repair, replace } = useRepair();
+  const between = delaminationPlace(repair);
+  return (
+    <>
+      <div className="studio-field wing-field">
+        <label htmlFor="repair-delamination">Plies may part from each other</label>
+        <select id="repair-delamination" value={between}
+          onChange={(e) => replace(withDelamination(repair, e.target.value === "plies" ? "plies" : e.target.value === "groups" ? "groups" : "none"))}
+          data-testid="repair-delamination">
+          {DELAMINATION_PLACES.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
+        </select>
+        <span className="studio-hint">{DELAMINATION_PLACES.find((d) => d.id === between)?.detail}</span>
+      </div>
+      {between !== "none" ? <Fields fields={DELAMINATION_FIELDS} /> : null}
+    </>
+  );
+}
+
 /** The model tree of the repair's page (ADR-0135): the repair file's tables as steps, in the order a repair is described. */
 export function RepairRail() {
   const { repair } = useRepair();
@@ -375,6 +481,8 @@ export function RepairRail() {
           </>
         ) : <RepairNumber field={FLUSH_PATCH_FIELD} />}
         <MaterialFields table="patch" />
+        {kind === "flush" ? <PocketFields /> : null}
+        <DelaminationFields />
         {kind === "flush" && patchMode !== "laminate" ? <p className="studio-hint">A flush patch&apos;s plies must be as thick as the laminate&apos;s: each group fills the step cut for it.</p> : null}
       </StepPanel>
       {kind === "flush" ? (
@@ -389,6 +497,7 @@ export function RepairRail() {
       <StepPanel id="repair-loads" step={next + 1} title="Load" note={valueAt(repair, "applied.load") !== undefined ? `${textOf(valueAt(repair, "applied.load"))} ${units.load}` : "No load"}>
         <Fields fields={PANEL_FIELDS.filter((f) => f.path === "applied.load")} />
         <p className="studio-hint">The load is tension along the panel&apos;s length, per unit of its width, far from the repair.</p>
+        <PanelHeld />
       </StepPanel>
       <SolvePanel />
       <OutputPanel />

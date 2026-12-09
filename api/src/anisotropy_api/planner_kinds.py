@@ -388,7 +388,11 @@ PATH_WORDS = {
     "adhesive.shear_modulus": "the adhesive's shear modulus (a new adhesive)", "adhesive.thickness": "the bondline's thickness",
     "adhesive.shear_strength": "the adhesive's shear strength or allowable shear stress", "adhesive.poisson": "the adhesive's Poisson's ratio",
     "adhesive.peel_strength": "the adhesive's peel strength", "panel.length": "the panel's length along the load",
-    "panel.width": "the panel's width", "applied.load": "the load per unit width",
+    "panel.width": "the panel's width", "panel.held": "how the panel is held under its load: flat (on its back face) or ends (a strip "
+    "gripped at its two ends, as in a test machine, free to bend between them; the panel's length is then its length between the grips)",
+    "panel.gauge": "the length of a gauge centred on the repair of a strip gripped at its ends, as its test reads it (an extensometer's "
+    "or a strain gauge's length)", "panel.gauge_face": "the face the gauge reads: back (the laminate's own face) or front (the repair's side)",
+    "applied.load": "the load per unit width",
 }
 
 

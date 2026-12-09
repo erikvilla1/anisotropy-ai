@@ -199,3 +199,21 @@ def test_the_command_writes_the_files_and_compares_a_run(model, solved, tmp_path
     assert printed.count("in the same places") == 2 and "NOT" not in printed
     assert main([str(EXAMPLE), "--ansys", str(tmp_path / "missing.txt")]) == 2
     assert capsys.readouterr().out.startswith("refused: ")  # before anything is solved
+
+
+@needs_ccx
+def test_a_pockets_resin_is_one_more_isotropic_material_in_both_files(tmp_path):
+    """ADR-0199: the resin cast into a pocket goes into each file as its own material, isotropic, and the Abaqus file solved
+    by CalculiX gives the deck's answer with it."""
+    case = tomllib.loads(EXAMPLE.read_text(encoding="utf-8"))
+    repair, load = repair_from_dict({**case, "pocket": {"fill": "resin", "E": 3800.0, "nu": 0.35}})
+    pocket = build_slice_model(repair, load)
+    text = abaqus_file(pocket)
+    assert "Resin in the pocket" in text
+    (resin,) = [index for index, part in enumerate(pocket.mesh.regions) if part.name == "Resin in the pocket"]
+    constants = engineering_constants(pocket.stiffness[resin])
+    assert {key: value for key, value in constants.items() if key.startswith("E")} == pytest.approx({"EX": 3.8e9, "EY": 3.8e9, "EZ": 3.8e9}, rel=1e-9)
+    assert "Resin in the pocket" in ansys_file(pocket)
+    (tmp_path / "slice.inp").write_text(text, encoding="ascii")
+    again, theirs = read_results(pocket, run_calculix(tmp_path / "slice.inp").dat_text), run_slice_model(pocket)
+    assert np.max(np.abs(again.stress - theirs.stress)) <= 1e-9 * np.max(np.abs(theirs.stress))
