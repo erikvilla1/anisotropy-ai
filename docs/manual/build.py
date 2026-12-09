@@ -43,7 +43,8 @@ ENGINE_MODULES = ("lamina", "rotation", "laminate", "response", "failure", "engi
                   "cases")  # the case runner last: its listing is printed once, in the verification section
 FEA_MODULES = ("mesh", "membrane", "shell", "facet_shell", "kernel", "recovery", "free_edges", "results", "cases", "model", "abaqus_reader", "units", "test_quantities", "fields", "working",
                "wing_model", "repair_model", "repair_files", "bond_solver", "repair_bond", "ply_damage", "repair_plies", "large_displacement", "followed_plate",
-               "part_solve", "part_design", "part_repair", "part_shell", "femodel", "hole_study", "places", "part_hole_study", "part_mesh_study", "part_mesh_quality", "part_solid")
+               "part_solve", "part_design", "part_repair", "part_shell", "femodel", "hole_study", "places", "part_hole_study", "part_mesh_study", "part_mesh_quality", "part_solid", "facet_modes", "part_modes",
+               "facet_damage", "part_damage")
 # Each package with its theory document and the modules a code marker may name.
 PACKAGES = {"anisotropy_engine": ("engine/docs/theory.md", ENGINE_MODULES), "anisotropy_fea": ("fea/docs/theory.md", FEA_MODULES)}
 # Unit labels for finite element case results, by the deck's unit system and result group.

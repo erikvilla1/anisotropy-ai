@@ -611,3 +611,110 @@ def test_a_public_panel_solved_as_solid_layers_reads_the_stresses_between_its_pl
         assert set(kept) == set(ours) and kept.get("state") == ours.get("state") and kept.get("stages") == ours.get("stages"), name
     kept = json.loads((PAGES / "part-solid-done.json").read_text(encoding="utf-8"))["result"]
     assert kept["mesh"]["element"] == "C3D20R" and len(kept["probes"][0]["interfaces"]) == 7
+
+
+MODES = {"analysis": "frequencies", "modes": 6, "loads": []}  # the panel's six lowest modes, its load taken off (ADR-0202)
+
+
+def solved_panel(tmp_path, monkeypatch, more: dict) -> tuple[dict, list, dict]:
+    """The skin panel as the page holds it, its setup with `more`, solved through /v1/part-solves by the solve's own tool: the last
+    status, the polls and the page."""
+    from anisotropy_api.coupon_jobs import part_job_command
+
+    uv = shutil.which("uv")
+    drawn = subprocess.run([uv, "run", "--project", str(FEA), "--no-sync", "python", "-c", WRITE_PANEL, str(tmp_path)], cwd=FEA,
+                           capture_output=True, text=True, timeout=120)
+    assert drawn.returncode == 0, drawn.stderr
+    encoded = base64.b64encode(Path(drawn.stdout.strip().splitlines()[-1]).read_bytes()).decode("ascii")
+    page = json.loads((PAGES / "skin-panel-surface.json").read_text(encoding="utf-8"))
+    live = LiveSolver([uv, "run", "--project", str(FEA), "--no-sync", "python", str(coupon_jobs.STUDIO), "--root", str(tmp_path / "coupons")],
+                      tmp_path / "live", 0, timeout_s=300.0, wait_s=60.0)
+    monkeypatch.setattr(app.state, "live", live, raising=False)
+    monkeypatch.setattr(app.state, "settings", None, raising=False)
+    monkeypatch.setattr(app.state, "coupon_jobs", CouponJobs(None, lambda *a: None, tmp_path / "jobs", part=part_job_command()), raising=False)
+    polls = []
+    try:
+        answer = client.post("/v1/part-solves", json={"file_base64": encoded, "part_map": page["read"]["map"],
+                                                      "setup": {**page["setup"], **more}})
+        assert answer.status_code == 202, answer.text
+        deadline = time.monotonic() + 300
+        status = answer.json()
+        while status["state"] in ("queued", "running"):
+            assert time.monotonic() < deadline
+            polls.append(status)
+            time.sleep(0.05)
+            status = client.get(f"/v1/part-solves/{status['job_id']}").json()
+    finally:
+        live.close()
+    return status, polls, page
+
+
+@pytest.mark.skipif(not READY, reason="the fea environment with Gmsh (uv sync --extra mesh in fea/) and CalculiX are not both installed")
+def test_a_public_panels_natural_frequencies_are_found_with_its_clamp_held_and_its_fixtures_are_its_answers(tmp_path, monkeypatch):
+    """ADR-0202: the skin panel as the page holds it, clamped at one end, its load taken off and its six lowest natural frequencies
+    asked for, solved through /v1/part-solves by the solve's own tool: each mode's frequency, where it moves most and its share of the
+    mass, and a standing that opens with the lowest. The numbers are fea/tests/test_part_modes.py's to judge. The MCP server's
+    stand-in answers a solve of that setup with this test's answers (`part-modes-running.json`, `part-modes-done.json`, of the setup in
+    `skin-panel-modes.json`), written again with ANISOTROPY_WRITE_PLANNER_FIXTURES=1."""
+    from test_planner_kinds import fixed
+
+    status, polls, page = solved_panel(tmp_path, monkeypatch, MODES)
+    assert status["state"] == "done", (status["problem"], status["message"])
+    result = status["result"]
+    assert result["analysis"] == "frequencies" and len(result["modes"]) == 6
+    hz = [mode["hz"] for mode in result["modes"]]
+    assert hz == sorted(hz) and hz[0] > 0
+    assert result["standing"]["opening"].startswith("Lowest natural frequency")
+    assert {c["name"]: c["passed"] for c in result["checks"]}["mass"]
+    running = [poll for poll in polls if poll["state"] == "running"][-1]
+    modes = {"about": "The skin panel as its page holds it, clamped at one end with its load taken off, its six lowest natural frequencies "
+                      "asked for: the setup the MCP server's stand-in solves into part-modes-running.json and part-modes-done.json (ADR-0202)",
+             "read": {"map": page["read"]["map"]}, "setup": {**page["setup"], **MODES}}
+    for name, body in (("skin-panel-modes.json", modes), ("part-modes-running.json", running), ("part-modes-done.json", status)):
+        ours = fixed(body)
+        path = PAGES / name
+        if os.environ.get(WRITE) == "1":
+            path.write_text(json.dumps(ours, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        kept = json.loads(path.read_text(encoding="utf-8"))
+        assert set(kept) == set(ours) and kept.get("state") == ours.get("state") and kept.get("stages") == ours.get("stages"), name
+    kept = json.loads((PAGES / "part-modes-done.json").read_text(encoding="utf-8"))["result"]
+    assert kept["analysis"] == "frequencies" and len(kept["modes"]) == 6
+
+
+BUCKLING = {"analysis": "buckling", "modes": 4, "loads": [{"id": "L1", "is": "edge force", "on": [{"edge": "E2", "wall": "W1"}],
+                                                           "force_N": [-2000.0, 0.0, 0.0]}]}  # its free end pressed, not pulled (amendment 1)
+
+
+@pytest.mark.skipif(not READY, reason="the fea environment with Gmsh (uv sync --extra mesh in fea/) and CalculiX are not both installed")
+def test_a_public_panel_pressed_at_its_free_end_buckles_at_a_factor_of_its_load_and_its_fixtures_are_its_answers(tmp_path, monkeypatch):
+    """ADR-0202 amendment 1: the skin panel as the page holds it, clamped at one end, its free end pressed with the 2 kN it was pulled
+    with, its four lowest buckling factors asked for: the static answer, each factor and where it moves most, and a standing that fails
+    it, a thin panel cantilevered that far buckling long before 2 kN. The numbers are fea/tests/test_part_buckling.py's to judge. The
+    MCP server's stand-in answers a solve of that setup with this test's answers (`part-buckling-running.json`,
+    `part-buckling-done.json`, of the setup in `skin-panel-buckling.json`), written again with ANISOTROPY_WRITE_PLANNER_FIXTURES=1."""
+    from test_planner_kinds import fixed
+
+    status, polls, page = solved_panel(tmp_path, monkeypatch, BUCKLING)
+    assert status["state"] == "done", (status["problem"], status["message"])
+    result = status["result"]
+    assert result["analysis"] == "buckling" and len(result["buckling"]["modes"]) == 4
+    factors = [mode["factor"] for mode in result["buckling"]["modes"]]
+    assert factors == sorted(factors) and 0 < factors[0] < 1
+    assert result["walls"][0]["lowest_strength_ratio"] is not None
+    verdicts = {c["name"]: c["verdict"] for c in result["standing"]["checks"]}
+    assert verdicts["buckling"] == "fail" and result["standing"]["trusted"] is False
+    assert f"Lowest buckling factor {factors[0]:.4g}" in result["standing"]["opening"]
+    running = [poll for poll in polls if poll["state"] == "running"][-1]
+    buckling = {"about": "The skin panel as its page holds it, clamped at one end, its free end pressed with 2 kN instead of pulled, its "
+                         "four lowest buckling factors asked for: the setup the MCP server's stand-in solves into part-buckling-running.json "
+                         "and part-buckling-done.json (ADR-0202 amendment 1)",
+                "read": {"map": page["read"]["map"]}, "setup": {**page["setup"], **BUCKLING}}
+    for name, body in (("skin-panel-buckling.json", buckling), ("part-buckling-running.json", running), ("part-buckling-done.json", status)):
+        ours = fixed(body)
+        path = PAGES / name
+        if os.environ.get(WRITE) == "1":
+            path.write_text(json.dumps(ours, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        kept = json.loads(path.read_text(encoding="utf-8"))
+        assert set(kept) == set(ours) and kept.get("state") == ours.get("state") and kept.get("stages") == ours.get("stages"), name
+    kept = json.loads((PAGES / "part-buckling-done.json").read_text(encoding="utf-8"))["result"]
+    assert kept["analysis"] == "buckling" and len(kept["buckling"]["modes"]) == 4

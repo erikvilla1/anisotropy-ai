@@ -752,6 +752,12 @@ def test_a_sheet_loaded_in_its_plane_is_one_layer_of_its_laminate_and_reads_kirs
     assert wall["at_hole_edge"] == "H1"
     assert wall["lowest_strength_ratio"] / reference == pytest.approx(1.0, abs=0.005)
     assert float(solved.points.ratio.min()) / reference > 1.02
+    # Each wall's largest ply stresses are read with the hole's edge too (ADR-0198 amendment 3): the 0 degree plies' pull peaks there.
+    largest = wall["largest_stress"]["sigma1_tension"]
+    assert largest["at_hole_edge"] == "H1" and largest["angle_degrees"] == 0.0 and largest["value_known"]
+    assert largest["MPa"] * 1e6 == pytest.approx(max(solved.points.stress_12[:, 0].max(), largest["MPa"] * 1e6))
+    assert wall["lowest_face"]["strength_ratio"] == wall["lowest_strength_ratio"]
+    assert answer["first_ply_failure"]["ratio"] == wall["lowest_strength_ratio"]
 
 
 @needs_gmsh
