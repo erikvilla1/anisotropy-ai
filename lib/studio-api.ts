@@ -1298,7 +1298,7 @@ export async function readResultRequest(apiBase: string, offer: ResultOffer, sig
  * faces are `values`), its unit, the place in words, the elements it was read from, how it was read, and the frame x and y are in. */
 export type PlaceAnswer = { quantity: string; words: string; value: number | null; unit: string; place: string;
   elements: { element: string; centroid: number[]; centroid_from_point?: number | null }[]; method: string; frame: string;
-  off?: number | null; ply?: string | null; axes?: string | null; values?: Record<string, unknown>[] | null };
+  off?: number | null; ply?: string | null; axes?: string | null; values?: number[] | null };
 /** A run's result read at a place: the answers in the place's order, or why the result cannot answer it. */
 export type PlaceReading = { job_id: string; quantity: string; answers: PlaceAnswer[]; refused: string | null };
 

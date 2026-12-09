@@ -57,3 +57,29 @@ test("a question names a place by a hole, its edge, a radius, an angle, a point 
 test("a ply named by its angle is no place, and a command on an edge is the setup's", () => {
   for (const asked of ["what is the stress in the 0 degree plies", "S11 in the 45° plies", "fix the left edge", "hold the hole's edge"]) assert.ok(!asksPlace(asked), asked);
 });
+
+// A plate's values at its centre or a point and a height through the thickness (ADR-0181 amendment 2). The readings are as the fea
+// package's reader writes them for a height (fea/tests/test_places.py, the four-ply fixture), as the API returns them.
+const reading = (answer: Record<string, unknown>) => readPlaceReading({ job_id: "j", quantity: String(answer.quantity), refused: null, answers: [{
+  quantity: "sigma_x", words: "ply stress along x", unit: "MPa", place: "the middle of the model, (100, 100) mm", method: "the mean of 4 elements that share the point (each listed)",
+  frame: "x and y are the model's own coordinates in mm", axes: "the model's axes (x, y)", elements: [{ element: "P.1", centroid: [99.5, 99.5] }], ...answer }] });
+
+test("a plate's question at its centre, at a height or on its mid-plane is a place; a value asked of an element or ply is not", () => {
+  for (const asked of ["how far does it deflect at the centre", "sigma_x at the centre on the bottom surface (z = -h/2)", "sigma_y at the center at z = h/3",
+    "tau_yz at the middle of the edge y = 0, on the mid-plane", "w at the centre", "τxz on the mid-plane at x = 0, y = 30", "U3 at the centre"]) assert.ok(asksPlace(asked), asked);
+  for (const asked of ["what is τxz in ply 2 at element 120", "sigma_x in ply 4", "move the load to the middle", "put the pressure on the top surface"]) {
+    assert.ok(!asksPlace(asked), asked);
+  }
+});
+
+test("a value at a height says where through the thickness it was read; at an interface with no side named both faces are given", () => {
+  const top = placeShown(reading({ value: -12.5, values: [-12.5, -12.5, -12.5, -12.5], ply: "z = 2 mm (0.5 of the thickness h): the top surface (ply 4, top face)" }));
+  assert.ok(top.kind === "values");
+  if (top.kind !== "values") return;
+  assert.equal(top.heading, "Ply stress along x: −12.5 MPa");
+  assert.equal(top.basis, "At the middle of the model, (100, 100) mm, at z = 2 mm (0.5 of the thickness h): the top surface (ply 4, top face), in the model's axes (x, y), read from the run's stored result.");
+  const both = placeShown(reading({ value: null, values: [-8.25, -1.5], ply: "z = 1 mm (0.25 of the thickness h), the interface between ply 3 and ply 4: both faces" }));
+  assert.ok(both.kind === "values" && both.heading === "Ply stress along x: −8.25 MPa on ply 3's top face, −1.5 MPa on ply 4's bottom face");
+  const named = placeShown(reading({ value: 12.5, ply: "ply 3, top face" }));
+  assert.ok(named.kind === "values" && named.basis.includes(", in ply 3, top face, in the model's axes"));
+});

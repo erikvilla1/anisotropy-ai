@@ -24,6 +24,7 @@ The guard:
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
@@ -66,6 +67,7 @@ MAX_PLIES = 200
 # A place in words (ADR-0181 amendment 1), each kind as the model reads it; the hole's three only on a model with a hole.
 PLACES: dict[str, str] = {
     "point": "one point, at the x and y the message writes, in the model's millimetres",
+    "centre": "the centre of the model, its middle in plan, when the message names the centre or middle with no coordinates",
     "line": "points along a straight line from (x, y) to (to_x, to_y), at the distances from its start the message writes",
     "from_hole": "points out from the hole's centre on a line across the load or along it, at the multiples of the hole's radius the "
                  "message writes, and on the hole's edge itself when it names the edge",
@@ -84,7 +86,26 @@ PLACE_QUANTITIES: dict[str, tuple[str, str, bool]] = {
     "S22": ("S22", "a ply's stress across its fibres, σ₂ (name the ply)", True),
     "S12": ("S12", "a ply's in-plane shear stress, τ₁₂ (name the ply)", True),
     "displacement": ("U", "how far the model moves there, the displacement's size", False),
+    # a plate's values at a place and height (ADR-0181 amendment 2): its deflection, and a ply's stresses in the model's axes x, y and z
+    "deflection": ("U3", "how far the model moves out of its plane there, along z: the deflection w", False),
+    "sigma_x": ("sigma_x", "a ply's normal stress along the model's x axis, σx (name the ply or a height through the thickness)", True),
+    "sigma_y": ("sigma_y", "a ply's normal stress along the model's y axis, σy (name the ply or a height through the thickness)", True),
+    "tau_xy": ("tau_xy", "a ply's in-plane shear stress in the model's axes, τxy (name the ply or a height through the thickness)", True),
+    "tau_xz": ("tau_xz", "a ply's shear stress through the thickness on a face normal to x, τxz, in the model's axes (name the ply or "
+                         "a height)", True),
+    "tau_yz": ("tau_yz", "a ply's shear stress through the thickness on a face normal to y, τyz, in the model's axes (name the ply or "
+                         "a height)", True),
+    "S13": ("S13", "a ply's shear stress through the thickness along its fibres, τ₁₃ (name the ply or a height)", True),
+    "S23": ("S23", "a ply's shear stress through the thickness across its fibres, τ₂₃ (name the ply or a height)", True),
 }
+# The words that place a height through the laminate (ADR-0181 amendment 2), and the side of an interface between two plies.
+HEIGHT_WORDS = ("top", "bottom", "mid")
+SIDES = ("below", "above")
+# A height written as a share of the thickness: "h/4", "-h/2", "3h/8", "0.25h", "+t/4" (h or t the whole thickness).
+SHARE = re.compile(r"^\s*([+-])?\s*(\d+(?:\.\d+)?)?\s*\*?\s*[hHtT]\s*(?:/\s*(\d+(?:\.\d+)?))?\s*$")
+# A height written in millimetres from the mid-plane: "0", "+2.5", "-1.25 mm".
+HEIGHT_MM = re.compile(r"^\s*([+-])?\s*(\d+(?:\.\d+)?)\s*(?:mm)?\s*$")
+MOVES = ("displacement", "deflection")  # a shell moves as one through its thickness: a height asked with it changes nothing
 DIRECTIONS = ("across_load", "along_load")
 FACES = ("top", "bottom")
 MAX_PLACE_POINTS = 64  # as the API's place request (`schemas.MAX_PLACE_POINTS`)
@@ -107,8 +128,11 @@ def place_schema(hole: bool) -> dict[str, Any]:
             "quantity": {"type": "string", "enum": place_quantities(hole)},
             "ply": {"anyOf": [{"type": "integer"}, {"type": "null"}]},
             "face": {"anyOf": [{"type": "string", "enum": list(FACES)}, {"type": "null"}]},
+            "height": text,
+            "side": {"anyOf": [{"type": "string", "enum": list(SIDES)}, {"type": "null"}]},
         },
-        "required": ["at", "x", "y", "to_x", "to_y", "distances", "radii", "edge", "direction", "angles", "quantity", "ply", "face"],
+        "required": ["at", "x", "y", "to_x", "to_y", "distances", "radii", "edge", "direction", "angles", "quantity", "ply", "face",
+                     "height", "side"],
         "additionalProperties": False,
     }
 
@@ -258,15 +282,26 @@ def place_read(raw: Any, written: list[Decimal], view: dict[str, Any]) -> tuple[
     ply = _whole(raw.get("ply")) if raw.get("ply") is not None else None
     if raw.get("ply") is not None and (ply is None or not 1 <= ply <= count):
         return None, f"a ply is named that the laminate's {count} plies do not hold"
+    height, why = _height(raw.get("height"), written)
+    if why:
+        return None, why
+    if quantity in MOVES:  # the shell's mid-surface moves as the whole thickness does: a ply or height asked with it changes nothing
+        ply = height = None
     if at != "concentration":
-        if of_ply and ply is None:
-            return None, "a ply's stress is asked for and no ply is named"
-        if ply is not None and not of_ply and quantity != "tangential":
-            return None, "the laminate's stress is the mean through its thickness, so it is read with no ply; ask for σ₁, σ₂ or τ₁₂ in a ply"
+        if of_ply and ply is None and height is None:
+            return None, "a ply's stress is asked for and no ply or height through the thickness is named"
+        if (ply is not None or height is not None) and not of_ply and quantity != "tangential":
+            return None, ("the laminate's stress is the mean through its thickness, so it is read with no ply or height; ask for a ply's "
+                          "stress (σ₁, σ₂, τ₁₂, or σx, σy, τxy in the model's axes) in a ply or at a height")
         if quantity == "tangential" and at != "hole_edge":
             return None, "the tangential stress is read on the hole's edge"
     face = raw.get("face") if raw.get("face") in FACES else None
-    through = {"ply": ply, **({"face": face} if face else {})} if ply is not None and at != "concentration" else None
+    side = raw.get("side") if raw.get("side") in SIDES else None
+    through: dict[str, Any] | None = None
+    if at != "concentration" and height is not None:  # a height, with the ply it lies in when one is named, and the side of an interface
+        through = {**({"ply": ply} if ply is not None else {}), **height, **({"side": side} if side and ply is None else {})}
+    elif at != "concentration" and ply is not None:
+        through = {"ply": ply, **({"face": face} if face else {})}
 
     def numbers(key: str, what: str, many: bool = True) -> list[float]:
         got, why = _numbers(raw.get(key), written, what, many)
@@ -275,8 +310,10 @@ def place_read(raw: Any, written: list[Decimal], view: dict[str, Any]) -> tuple[
         return got
 
     try:
-        if at == "point":
-            place: dict[str, Any] = {"point": numbers("x", "coordinates", False) + numbers("y", "coordinates", False)}
+        if at == "centre":
+            place: dict[str, Any] = {"point": "centre"}
+        elif at == "point":
+            place = {"point": numbers("x", "coordinates", False) + numbers("y", "coordinates", False)}
         elif at == "line":
             distances = numbers("distances", "distances")
             if not distances:
@@ -309,3 +346,33 @@ def place_read(raw: Any, written: list[Decimal], view: dict[str, Any]) -> tuple[
 
 class _Refused(ValueError):
     pass
+
+
+def _height(raw: Any, written: list[Decimal]) -> tuple[dict[str, Any] | None, str | None]:
+    """A height through the laminate as the model copied it from the message (ADR-0181 amendment 2), in the fea package's words: "top",
+    "bottom" or "mid" for the surfaces and the mid-plane; a share of the whole thickness ("h/4", "-h/2", "3h/8", "0.25h"); or millimetres
+    from the mid-plane ("0", "+2.5"). Every number in it is one the message writes. None when no height is named; else why it does not stand."""
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return None, None
+    if not isinstance(raw, str):
+        return None, "the height is not written as the message writes it"
+    text = raw.strip()
+    if text.lower() in HEIGHT_WORDS:
+        return {"z": text.lower()}, None
+    share = SHARE.match(text)
+    if share:
+        sign, times, over = share.groups()
+        for number in (times, over):
+            if number is not None and abs(Decimal(number)) not in written:
+                return None, f"the height holds {number}, which the message does not write"
+        fraction = float(Decimal(times or "1") / Decimal(over or "1")) * (-1.0 if sign == "-" else 1.0)
+        if not -0.5 <= fraction <= 0.5:
+            return None, f"a height of {text} is outside the laminate, which runs from -h/2 to h/2 about its mid-plane"
+        return {"fraction": fraction}, None
+    millimetres = HEIGHT_MM.match(text)
+    if millimetres:
+        sign, number = millimetres.groups()
+        if abs(Decimal(number)) not in written:
+            return None, f"the height holds {number}, which the message does not write"
+        return {"z": float(Decimal(number)) * (-1.0 if sign == "-" else 1.0)}, None
+    return None, f"{text!r} is not a height through the laminate: write it as h/4, -h/2, a height in mm from the mid-plane, top, bottom or mid"

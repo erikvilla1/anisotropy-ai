@@ -211,14 +211,27 @@ def ply_edges(grid: Grid) -> list[float]:
 
 def through(grid: Grid, spec: dict[str, Any] | None) -> Through | None:
     """The plies and faces a height names: {"ply": n, "face": "top"|"bottom"}, or {"z": "top"|"bottom"|"mid"|height from the mid-plane,
-    "side": "below"|"above"} (side picks the ply below or above a height on an interface; without it both are given)."""
+    "side": "below"|"above"} (side picks the ply below or above a height on an interface; without it both are given), or {"fraction": f,
+    "side": ...}, the height f times the laminate's whole thickness from the mid-plane, as an engineer writes z = h/4 (ADR-0181
+    amendment 2). A ply named with a height ({"ply": n, "z": ...} or {"ply": n, "fraction": f}) is that ply at that height, which must lie
+    in it: a height on its face is that face, a height inside it is between its faces."""
     if not spec:
         return None
     shell = grid.faces is not None
+    ply = None
     if "ply" in spec:
         ply = int(spec["ply"])
         if not 1 <= ply <= grid.plies:
             raise PlaceError(f"the laminate has {grid.plies} plies, counted from 1 at the bottom; there is no ply {ply}")
+    z, named = spec.get("z"), None
+    if "fraction" in spec:
+        fraction = float(spec["fraction"])
+        if not -0.5 <= fraction <= 0.5:
+            raise PlaceError(f"a height of {fraction:g} times the thickness is outside the laminate, which runs from -0.5 to 0.5 times its "
+                             "thickness about its mid-plane")
+        z = fraction * (ply_edges(grid)[-1] - ply_edges(grid)[0])  # ply_edges refuses in words when the result has no thicknesses
+        named = f"{fraction:g} of the thickness h"
+    if ply is not None and z is None:
         face = spec.get("face")
         if face not in (None, "top", "bottom"):
             raise PlaceError(f"a ply's face is its top or its bottom, not {face!r}")
@@ -227,24 +240,42 @@ def through(grid: Grid, spec: dict[str, Any] | None) -> Through | None:
         if not face and shell:
             return Through(f"ply {ply}, both faces", [(ply, "bottom", 1.0), (ply, "top", 1.0)])
         return Through(f"ply {ply}" + (f", {face} face" if face else ""), [(ply, face, 1.0)])
-    z = spec.get("z")
+    if z is None:
+        raise PlaceError("a height through the laminate is a ply and its face, z from the mid-plane, or a share of the thickness")
     edges = ply_edges(grid) if not (z in ("top", "bottom") and not grid.ply_thickness) else None
-    if z == "top":
+    if ply is None and z == "top":
         return Through(f"the top surface (ply {grid.plies}, top face)", [(grid.plies, "top" if shell else None, 1.0)])
-    if z == "bottom":
+    if ply is None and z == "bottom":
         return Through("the bottom surface (ply 1, bottom face)", [(1, "bottom" if shell else None, 1.0)])
-    height = 0.0 if z == "mid" else float(z)
     assert edges is not None
+    height = {"mid": 0.0, "top": edges[-1], "bottom": edges[0]}[z] if isinstance(z, str) else float(z)
+    at = f"z = {height:g} {grid.length_unit}" + (f" ({named})" if named else "")
     tol = 1e-9 * max(abs(edges[0]), 1e-12)
     if height < edges[0] - tol or height > edges[-1] + tol:
         raise PlaceError(f"a height of {height:g} {grid.length_unit} is outside the laminate, which runs from {edges[0]:g} to {edges[-1]:g} "
                          f"{grid.length_unit} about its mid-plane")
+    if ply is not None:  # the ply named, at a height that must lie in it
+        low, high = edges[ply - 1], edges[ply]
+        if height < low - tol or height > high + tol:
+            raise PlaceError(f"{at} is not in ply {ply}, which runs from z = {low:g} to {high:g} {grid.length_unit}")
+        if not shell:
+            return Through(f"{at}, in ply {ply}", [(ply, None, 1.0)])
+        if abs(height - low) <= tol:
+            return Through(f"{at}: ply {ply}, bottom face", [(ply, "bottom", 1.0)])
+        if abs(height - high) <= tol:
+            return Through(f"{at}: ply {ply}, top face", [(ply, "top", 1.0)])
+        share = (height - low) / (high - low)
+        return Through(f"{at}, inside ply {ply}, between its faces by their straight line", [(ply, "bottom", 1.0 - share), (ply, "top", share)])
+    if abs(height - edges[-1]) <= tol:  # h/2 is the top surface, -h/2 the bottom
+        return Through(f"{at}: the top surface (ply {grid.plies}, top face)", [(grid.plies, "top" if shell else None, 1.0)])
+    if abs(height - edges[0]) <= tol:
+        return Through(f"{at}: the bottom surface (ply 1, bottom face)", [(1, "bottom" if shell else None, 1.0)])
     side = spec.get("side")
     for k in range(1, len(edges) - 1):
         if abs(height - edges[k]) <= tol:  # on the interface between ply k and ply k + 1
             below = (k, "top" if shell else None, 1.0)
             above = (k + 1, "bottom" if shell else None, 1.0)
-            words = f"z = {height:g} {grid.length_unit}, the interface between ply {k} and ply {k + 1}"
+            words = f"{at}, the interface between ply {k} and ply {k + 1}"
             if side == "below":
                 return Through(words + f": ply {k}, top face", [below])
             if side == "above":
@@ -252,9 +283,9 @@ def through(grid: Grid, spec: dict[str, Any] | None) -> Through | None:
             return Through(words + ": both faces", [below, above])
     k = next(k for k in range(1, len(edges)) if height <= edges[k] + tol)
     if not shell:
-        return Through(f"z = {height:g} {grid.length_unit}, inside ply {k}", [(k, None, 1.0)])
+        return Through(f"{at}, inside ply {k}", [(k, None, 1.0)])
     share = (height - edges[k - 1]) / (edges[k] - edges[k - 1])  # a shell ply's stress varies linearly between its faces
-    return Through(f"z = {height:g} {grid.length_unit}, inside ply {k}, between its faces by their straight line",
+    return Through(f"{at}, inside ply {k}, between its faces by their straight line",
                    [(k, "bottom", 1.0 - share), (k, "top", share)])
 
 
