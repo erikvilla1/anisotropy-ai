@@ -12,8 +12,8 @@ import pytest
 from anisotropy_fea import paths, qa
 from anisotropy_fea.case_pages import record_rows
 from anisotropy_fea.report import ComparisonRow, differing, differing_brief, differing_words
-from anisotropy_fea.qa import (LAYERS, SETUP, VERDICTS, QAError, check, hole_check, mesh_check, qa_record, run_checks, run_verdict, watch_check,
-                               second_solver_check, setup_checks)
+from anisotropy_fea.qa import (LAYERS, SETUP, VERDICTS, QAError, bend_check, bend_watch_check, check, hole_check, mesh_check, qa_record, run_checks,
+                               run_verdict, watch_check, second_solver_check, setup_checks)
 
 RECORD = paths.FEA / "checks" / "d3039-im7-8552" / "records" / "d3039-im7-8552-calculix.toml"  # a public check record
 FORBIDDEN = ("CalculiX", "kernel", "engine", "record", "ADR-")  # what a customer never reads in a check's words (ADR-0091)
@@ -175,6 +175,48 @@ def test_the_settle_rule_is_watched_on_a_run_with_four_meshes_or_more():
     checks = run_checks(None, RECORD, {"studied": False, "reason": "a stand-in"}, hole={**hole(True), "watch": [window(0.0231, 0.00654)]})
     assert [c["check"] for c in checks[-2:]] == ["FEA-HOLE-SETTLED", "FEA-HOLE-WATCH"]
     for found in (covered, short, none):
+        assert not any(re.search(rf"\b{word}\b", found["message"]) for word in FORBIDDEN)
+
+
+def bend(settled: bool, on: str = "factor", how: str = "deflection") -> dict:
+    """A study of a bending coupon's mesh (ADR-0030 amendment 16), as `bend_study.settle` returns it."""
+    series = [{"size": s, "nx": n, "y_seeds": y, "rows": sum(y), "elements": n * sum(y), "factor": f, "bend": how, "bend_value": b, "seconds": 0.2}
+              for s, n, y, f, b in ((1.25e-3, 8, [8, 16, 16, 8], 4.3949, 0.76345), (0.833e-3, 12, [12, 24, 24, 12], 4.3922, 0.76390),
+                                    (0.556e-3, 18, [18, 36, 36, 18], 4.3910, 0.76410))]
+    mesh = {key: series[-1][key] for key in ("size", "nx", "y_seeds", "rows", "elements")}
+    return {"applies": True, "on": on, "bend": how, "solves": series, "series": series, "settled": settled, "left": 0.00074 if settled else 0.009,
+            "mark": 0.005, "ratio": 1.5, "most": 40000, "at_the_limit": not settled, "watch": [], "partitions": [0.01, 0.03, 0.05], "mesh": mesh,
+            "first": {key: series[0][key] for key in ("size", "nx", "y_seeds", "rows", "elements")}}
+
+
+def test_a_bending_coupons_mesh_is_a_check_and_the_second_solver_and_mesh_checks_say_which_mesh_they_judge():
+    """ADR-0030 amendment 16: the answer is on the mesh the study settled on, the second solver on the mesh as built. The check of the
+    strip's mesh passes when the answer and the deflection settled and warns when they did not; the second solver's check says which mesh
+    it compared; the mesh check, which the table of quantities does not run on a bending coupon, follows the study."""
+    passed, warned = bend_check(bend(True)), bend_check(bend(False))
+    assert passed["verdict"] == "pass" and passed["check"] == "FEA-BEND-SETTLED" and passed["layer"] == "fea"
+    assert passed["message"] == ("The mesh was refined until the answer and the deflection under the loading nose settled: 3 meshes, from 384 "
+                                 "to 1944 elements, the error left estimated at 0.074 %, under 0.5 %.")
+    assert warned["verdict"] == "warn" and "did not both settle within 0.5 %" in warned["message"] and "40,000 elements" in warned["message"]
+    assert "the force the loading nose carries" in bend_check(bend(True, how="force"))["message"]
+    assert bend_check(bend(True, on="peak"))["message"].startswith("The mesh was refined until the largest sigma_1 on the loading nose's line")
+    assert bend_check(None) is None and bend_check({"applies": False, "why": "not a bending coupon"}) is None
+    compared = second_solver_check(RECORD, bend=bend(True))
+    plain = second_solver_check(RECORD)
+    assert compared["message"] == plain["message"] + (" It compared the first mesh (384 elements), not the finer one the answer is on (1944 "
+                                                      "elements); the study of the mesh judges that one.")
+    assert compared["evidence"]["mesh"] == {"compared": {"elements": 384}, "answer": {"elements": 1944}}
+    assert second_solver_check(RECORD, bend={**bend(True), "mesh": bend(True)["first"]}) == plain  # settled where it began
+    assert mesh_check(None, bend(True))["verdict"] == "pass" and mesh_check(None, bend(False))["verdict"] == "warn"
+    assert mesh_check({"studied": False, "reason": "gripped in-plane coupons only"}, bend(True))["evidence"]["bend_study"] is True
+    checks = run_checks(None, RECORD, {"studied": False, "reason": "a stand-in"}, bend=bend(True))
+    assert [c["check"] for c in checks[-3:]] == ["FEA-SECOND-SOLVER", "FEA-MESH-CONVERGED", "FEA-BEND-SETTLED"]
+    watched = {**bend(True), "watch": [{"quantity": "answer", "meshes": [384, 864, 1944], "next": 4374, "estimate": 0.0024, "step": 0.0025,
+                                        "one_way": True, "covered": False}]}
+    short = bend_watch_check(watched)
+    assert short["check"] == "FEA-BEND-WATCH" and short["verdict"] == "warn" and "answer: 0.24 % against 0.25 % (from 384 elements)" in short["message"]
+    assert bend_watch_check(bend(True)) is None
+    for found in (passed, warned, compared, short):
         assert not any(re.search(rf"\b{word}\b", found["message"]) for word in FORBIDDEN)
 
 

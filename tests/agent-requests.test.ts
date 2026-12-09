@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { approvedOnward, currentStage, endedWords, laterWork, factLines, movesOn, readAgentRequest, requestEnded, stageHeading, stageMark } from "../lib/agent-requests";
+import { approvedOnward, currentStage, endedWords, laterWork, factLines, movesOn, readAgentRequest, requestEnded, stageHeading, stageMark, stageNote } from "../lib/agent-requests";
 import { asksWingPlan, asksWingStages, routeWingAsk } from "../lib/wing-chat";
 import { proposalLabel, proposalOutline, stretchWords, wingProposals } from "../lib/wing-proposal";
 
@@ -56,6 +56,13 @@ test("a request that ended early says why in words fit to show", () => {
   assert.equal(endedWords({ ...staged, state: "stopped", reason: null }), "It stopped before the end.");
   assert.equal(endedWords({ ...staged, state: "stopped", reason: "Traceback (most recent call last)" }), "It stopped before the end.");
   assert.deepEqual(stageHeading({ ...staged, state: "stopped" }), { heading: "Stopped", aside: "at stage 1 of 2" });
+  // found on the live site, 2026-12-09: a stage's question back was printed twice, in its row and as the card's last line
+  const asked = "Which end should be clamped?";
+  const waiting = { ...staged, state: "question", question: asked, stages: staged.stages.map((s, i) => (i === 0 ? { ...s, note: asked } : { ...s, state: "skipped", note: "the stage before asked a question" })) } as typeof staged;
+  assert.equal(endedWords(waiting), asked);
+  assert.equal(stageNote(waiting, waiting.stages[0]), null, "said once, as the card's last line");
+  assert.equal(stageNote(waiting, waiting.stages[1]), "Skipped: the stage before asked a question");
+  assert.equal(stageNote({ ...waiting, state: "staged", question: null }, waiting.stages[0]), asked, "a note the card does not say is the row's");
 });
 
 test("the wing's chat sends a sentence to the stages only where the API works them, and only work for several stages", () => {
