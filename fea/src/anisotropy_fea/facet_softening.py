@@ -22,10 +22,11 @@ axes, with the stress it would carry undamaged (the effective stress):
   deltaf = 2 G / sigma0, G the mode's fracture energy. In a matrix mode G is the share of the mode I and mode II energies the
   normal and shear work take at onset.
 - Damage comes in teeth (sequentially linear analysis, Rots and Invernizzi): tooth i leaves a mode 1 - d_i = `TOOTH`^i of its
-  stiffness, to 1 - `DISCOUNT` at the last. The part is linear at any fixed damage, so each step solves it once at its stated
+  stiffness, to 1 - `DISCOUNT` at the last, a fibre mode in teeth of 0.6 and a matrix mode in coarser teeth of 0.3. The part is linear at any fixed damage, so each step solves it once at its stated
   loads (or moves) and finds the factor on them at which the next tooth is reached anywhere: a fresh mode at Hashin's onset, a
   softening one where its equivalent displacement reaches the place set for its next tooth. Every tooth reached within
-  `TOGETHER` of that factor is taken, and the part is solved again. No iteration, so nothing can settle while a crack still runs.
+  `TOGETHER` of that factor is taken (0.2 % for a fibre mode, whose cracks set the ultimate load; 3 % for a matrix mode, whose
+  cracks spread over many elements), and the part is solved again. No iteration, so nothing can settle while a crack still runs.
 - Each started mode follows the straight softening line from (delta0, sigma0) to deltaf = 2 G / sigma0, whose energy released by
   damage d is known in closed form (`line_energy`). At each step the energy the part gives up (its moves, the work-conjugate of
   its loads, held: 1/2 f^2 C (1 - C/C') under loads, C the compliance) is shared among the teeth taken as each would release it at
@@ -64,8 +65,8 @@ from .facet_damage import DISCOUNT, _reach, hashin_ratios
 from .facet_shell import FacetShell, FacetSolution, Glued, Laminate, Tie, solve_facet
 from .mesh import KernelError
 
-TOOTH = 0.6  # each tooth of the saw-tooth softening leaves its mode this share of the stiffness it had
-TOGETHER = 0.002  # teeth reached within this share above the lowest factor are taken in the same step
+TOOTH = (0.6, 0.6, 0.3, 0.3)  # each tooth of a mode's saw-tooth leaves it this share of its stiffness (fibre, fibre, matrix, matrix)
+TOGETHER = (0.002, 0.002, 0.03, 0.03)  # a mode's teeth reached within this share above the lowest factor are taken in the same step
 COLLAPSE = 10.0  # the part has given way once it is this many times softer under its loads than at the start
 GAVE_WAY = 0.8  # under loads, with fibres breaking, the part has given way once a step reaches its tooth below this share of its largest
 MOST_SOLVES = 4000
@@ -190,10 +191,10 @@ def _sections(shell: FacetShell, plies: Sequence[list[Ply]], base: np.ndarray, d
     return FacetShell(shell.nodes, shell.elements, section_of, tuple(sections), shell.reference)
 
 
-def teeth() -> np.ndarray:
-    """The damage of each tooth of the saw-tooth softening, 0 (intact) to 1 - `DISCOUNT` (the last)."""
-    count = int(np.ceil(np.log(DISCOUNT) / np.log(TOOTH)))
-    return np.minimum(1.0 - TOOTH ** np.arange(count + 1), 1.0 - DISCOUNT)
+def teeth(tooth: float = 0.6) -> np.ndarray:
+    """The damage of each tooth of a saw-tooth whose teeth each leave `tooth` of the stiffness, 0 (intact) to 1 - `DISCOUNT`."""
+    count = int(np.ceil(np.log(DISCOUNT) / np.log(tooth)))
+    return np.minimum(1.0 - tooth ** np.arange(count + 1), 1.0 - DISCOUNT)
 
 
 def reach_of(d: np.ndarray, ratio: np.ndarray) -> np.ndarray:
@@ -221,8 +222,14 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
             raise KernelError(f"section {s} has a ply whose material states no strengths, and plies soften from their strengths")
     length = characteristic_lengths(shell)
     loads_moves = forces is None and pressure is None and any(value != 0.0 for value in held.values())
-    d_of = teeth()
-    last = len(d_of) - 1
+    each = [teeth(t) for t in TOOTH]
+    table = np.array([np.pad(d, (0, max(map(len, each)) - len(d)), mode="edge") for d in each])  # (4, teeth) each mode's damages
+    mode = np.broadcast_to(np.arange(4), (ne, count, 4))
+    last = np.broadcast_to(np.array([len(d) - 1 for d in each]), (ne, count, 4))  # each mode's last tooth
+    together = np.broadcast_to(np.array(TOGETHER, dtype=float), (ne, count, 4))
+
+    def d_of(at: np.ndarray, which: np.ndarray = mode) -> np.ndarray:
+        return table[which, at]
     tooth = np.zeros((ne, count, 4), dtype=int)
     onset = np.full((ne, count, 4), np.inf)
     delta0 = np.zeros((ne, count, 4))
@@ -303,7 +310,7 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
                 sigma_at[members, k], delta_at[members, k], shear_at[members, k] = sigma, delta, shear
                 fresh = tooth[members, k] == 0
                 start_at = hashin_ratios(sig, ply.material.strengths)
-                going = (tooth[members, k] > 0) & (tooth[members, k] < last)
+                going = (tooth[members, k] > 0) & (tooth[members, k] < last[members, k])
                 with np.errstate(divide="ignore", invalid="ignore"):
                     next_at = np.where(delta > 0, delta0[members, k] * reach[members, k] / delta, np.inf)
                 trigger[members, k] = np.where(fresh, start_at, np.where(going, next_at, np.inf))
@@ -329,7 +336,7 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
         if stage is not None and out.solves % 50 == 0:
             stage(f"plies soften at {factor:.4g} times the loads")
         # every tooth reached within TOGETHER of the lowest is taken: a mode reached for the first time starts its softening line
-        now = trigger <= factor * (1 + TOGETHER)
+        now = trigger <= factor * (1 + together)
         new = now & (tooth == 0)
         if new.any():
             g = energy.copy()
@@ -346,9 +353,9 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
             reach[new] = 1.0
         at = np.zeros_like(trigger)
         at[now] = delta_at[now] * factor / np.maximum(delta0[now], 1e-300)  # where each tooth taken is, over its onset
-        was = d_of[tooth]
-        tooth[now] = np.where(too_long[now], last, tooth[now] + 1)
-        damage = d_of[tooth] * (tooth > 0)
+        was = d_of(tooth)
+        tooth[now] = np.where(too_long[now], last[now], tooth[now] + 1)
+        damage = d_of(tooth) * (tooth > 0)
         try:
             unit = solve(damage)
         except KernelError:
@@ -367,10 +374,11 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
         going = now & (tooth < last)
         if going.any():
             idx = np.nonzero(going)
-            following = np.minimum(tooth[going] + 1, last)
+            which = mode[going]
+            following = np.minimum(tooth[going] + 1, last[going])
             # the last tooth takes the rest of the line's energy, the residual stiffness only a device of the solve
-            target = line_energy(np.where(following == last, 1.0, d_of[following]), ratio[going]) - released[going]
-            step_next = d_of[following] - d_of[tooth[going]]
+            target = line_energy(np.where(following == last[going], 1.0, d_of(following, which)), ratio[going]) - released[going]
+            step_next = d_of(following, which) - d_of(tooth[going], which)
             amplified = max(share, 1.0)  # a tooth at a held strain releases least: the part's unloading only adds to it
             wanted_reach = np.sqrt(np.maximum(target, 0.0) / np.maximum(amplified * step_next, 1e-300))
             reach[idx] = np.maximum(wanted_reach, at[going])  # never back below where the last tooth was taken
