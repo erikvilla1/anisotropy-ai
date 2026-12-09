@@ -13,6 +13,8 @@ import { EMPTY_PART_SETUP, MODEL_FILE_LABELS } from "../../lib/studio-api";
 import { answerResultQuestion, comparisonNote, describeElement, elementWhere, extremeLines, extremesNote, RESULT_COLUMNS, questionFrom, resultOffer, resultUnit, thresholdVerdict, valueLines, type ResultQuestion } from "../../lib/result-question";
 import { confirmsFailure, contradictsFailure, decidesNote, failureAnswer, failureLines, failureVerdict, marginNote, missingLine } from "../../lib/result-failure";
 import { summaryAnswer } from "../../lib/result-summary";
+import { readQa } from "../../lib/plan-qa";
+import { NO_RESULT_TRUST, trustAnswer, trustOf } from "../../lib/trust-answer";
 import { isConditionOrLoad, termLines } from "../../lib/fea-terms";
 import { workingFor } from "../../lib/result-working";
 import { applyMessage, unitsNamed } from "../../lib/studio-chat";
@@ -519,6 +521,15 @@ export function pageAnswer(text: string, s: Scene, routed: ChatRoute): Said {
     }
     // the API writes the plan (ADR-0144); nothing changes until the engineer approves it, so the page's own answer is the card's heading
     case "plan": return said("plan", routed.reply ? "Planning again with your answer" : "A plan to approve", [], { reply: routed.reply });
+    case "trust": { // as answerTrust in coupon-chat.tsx: the run's study and the model's limits, no model (ADR-0099 amendment 6); a scene
+      // holds no run's result line, so the second solver's line comes from the summary the package wrote, where there is one
+      if (!s.fields) return said("none", NO_RESULT_TRUST.title, [NO_RESULT_TRUST.line]);
+      const meshLine = readQa({ result: null }, s.fields).checks.find((c) => c.id === "mesh") ?? null;
+      const trust = trustOf(s.fields, null, false, meshLine, printed);
+      const answer = trustAnswer(trust, printed, text);
+      return said("trust", answer.title, answer.lines, { numbers: trust.numbers.map((n) => ({ name: n.name, settled: n.settled, singular: n.singular })),
+        model: trust.model.map((m) => m.kind) });
+    }
     case "working": {
       const found = workingFor(s.fields, text);
       if (!s.fields || !found) return said("none", "No working to show yet");

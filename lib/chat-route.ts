@@ -4,6 +4,7 @@ import { summaryAsked, type SummaryQuantity } from "./result-summary";
 import { asksElement, readFollowUp, readResultQuestion, type ResultQuestion } from "./result-question";
 import { asksWhy } from "./result-why";
 import { asksPlace } from "./place-answer";
+import { asksTrust } from "./trust-answer";
 import { asksSuggestion } from "./result-suggestion";
 import { asksWorking } from "./result-working";
 import { isConditionOrLoad, setupAsked, termAsked, type FeaTerm, type TermQuestion } from "./fea-terms";
@@ -51,7 +52,7 @@ const CHECK = /^\s*(?:check|chek|chekc|cehck|chcek|chck|chk|check\s+setup|check\
 
 /** Every route a message can take, in the order `routeMessage` tries them. A new route is a new way of answering, and the question banks
  * must ask at least one question that takes it (`tests/assistant-questions.test.ts`). */
-export const ROUTES = ["start-over", "model-file", "term", "about", "followed", "plan", "working", "why", "why-none", "suggest", "place", "summary", "value", "failure", "element", "follow-up", "read-only",
+export const ROUTES = ["start-over", "model-file", "term", "about", "followed", "plan", "trust", "working", "why", "why-none", "suggest", "place", "summary", "value", "failure", "element", "follow-up", "read-only",
   "ready", "plate-edit", "setup-fixed", "run", "check", "full-form", "section", "name", "general", "model", "unread", "patterns"] as const;
 export type RouteName = (typeof ROUTES)[number];
 /** What the coupon chat opens when asked for by name (ADR-0124): another section, or the wing's page under FEA (ADR-0118 amendment 1). */
@@ -67,6 +68,8 @@ export type ChatRoute =
   /** `test`: on a blank coupon, the test the statement names, which the page sets before the plan is made (ADR-0144 amendment 11) */
   | { route: "plan"; reply: boolean; test?: string }
   | { route: "followed"; ask: FollowedAsk } // the Analysis step's switch: nonlinear geometry turned on or off, or asked about (ADR-0142)
+  // how far the result can be trusted: what its run's study of the mesh settled, and what the model itself leaves out (ADR-0099 amendment 6)
+  | { route: "trust" }
   | { route: "working" } // the formula or the proof behind the answer (ADR-0103)
   | { route: "why" } // a question of why, answered in words from the results and the theory pages (ADR-0102)
   | { route: "why-none" } // a question of why with no result (or no API) to answer from
@@ -180,6 +183,9 @@ export const changesRows = (form: StudioForm, text: string): boolean =>
 export const modelAsksResults = (text: string, form: StudioForm, results: boolean): boolean =>
   results && (ASKING.test(text) || !changesRows(form, text));
 
+/** A change asked for in words, which no question of trust is: "trust me, change the width to 30 mm" changes the setup. */
+const CHANGE_ASKED = /\b(?:change|make|set|increase|decrease|reduce|raise|lower|add|remove|switch|run|solve)\b/i;
+
 /** A value with its unit as an engineer writes one: "300 mm", "2.5 kN", "70 GPa", "0.25 in", "45°". */
 const VALUE_WITH_UNIT = /\d(?:[\d,]*\d)?(?:\.\d+)?\s*(?:mm|cm|m|in(?:ch(?:es)?)?|ft|kN|N|lbf?|lbs|kips?|MPa|GPa|kPa|Pa|psi|ksi|Msi|°|deg(?:rees?)?)(?![A-Za-z])/g;
 
@@ -238,6 +244,8 @@ export function resultOnceSolved(lines: UnreadLine[], asked: string | null): Unr
 const TYPOS: [RegExp, string][] = [
   [/\b(?:whcih|wich|whihc|whitch|wihch|hwich)\b/gi, "which"], [/\b(?:wher|whre|wehre)\b/gi, "where"], [/\b(?:waht|wht|whta|wat)\b/gi, "what"],
   [/\b(?:fials|failes|fale)\b/gi, "fails"], [/\b(?:fial|fai|faill)\b/gi, "fail"], [/\bteh\b/gi, "the"], [/\b(?:frist|fisrt|firts)\b/gi, "first"],
+  [/\b(?:trsut|turst|tust)\b/gi, "trust"], [/\b(?:acurate|accurrate|accuarte|acurrate)\b/gi, "accurate"],
+  [/\b(?:convereged|convered|conveged)\b/gi, "converged"],
 ];
 export const spelled = (text: string): string => TYPOS.reduce((out, [typo, word]) => out.replace(typo, word), text);
 
@@ -289,6 +297,10 @@ export function routeMessage(typed: string, s: ChatState): ChatRoute {
   // answered from the results shown
   const stated = statesSetup(text, s.form, s.results);
   if (stated && !s.readOnly && readsIntoRows(text, s)) return { route: "model" };
+  // how far the result can be trusted ("how far can I trust these values?", "has the mesh converged?"): the run's own study and the model's
+  // limits, said by the page with no model (ADR-0099 amendment 6), before a question of why or of a value reads its words
+  // with no result yet it is said there is nothing to judge, never read as a change of the setup
+  if (asksTrust(text) && !edits() && (isQuestion(text) || !CHANGE_ASKED.test(text))) return { route: "trust" };
   // a request for the formula or the proof is answered with the package's own working, never read as a row or sent to a model (ADR-0103);
   // a question about a number of the answer is no new load: "how did you get 16740 N" (ADR-0121 amendment 2)
   if (asksWorking(text) && (!edits() || isQuestion(text))) return { route: "working" };
