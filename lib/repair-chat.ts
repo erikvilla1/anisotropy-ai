@@ -428,7 +428,10 @@ export function readRepairAsk(message: string, kind: RepairKind = "flush", befor
     return { route: "repair-result", topic, failed: true, ...(crack && /^(?:does|do|did|is|are|will|would|has|have|can)\b/.test(text) ? { crack } : {}) };
   }
   if (VERDICT.test(text) && !(stated && /\b(?:shear|peel) strength\b/.test(text))) return { route: "repair-result", topic: "verdict", ...load };
-  if (stated && (topic === null || topic === "size" || topic === "shear")) return { route: "repair-result", topic: "stated", ...stated };
+  // "the peak shear stress in the bondline" asks for the bondline's stress, not for the thickness the word "bondline" also names: a
+  // stress is a result, and the bondline's thickness is asked for by a word of thickness
+  const stressAsked = topic === "shear" && (/\bstress(?:es)?\b/.test(text) || (stated?.field.path === "adhesive.thickness" && !/\bthick\w*|\bthin\w*/.test(text)));
+  if (stated && !stressAsked && (topic === null || topic === "size" || topic === "shear")) return { route: "repair-result", topic: "stated", ...stated };
   if (topic) return { route: "repair-result", topic };
   if (/\?$/.test(plain(message)) || ASKING.test(text)) return { route: "repair-reference", topic: null };
   return { route: "repair-unread" };

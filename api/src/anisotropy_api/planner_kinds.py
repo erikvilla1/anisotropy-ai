@@ -36,7 +36,7 @@ from anisotropy_engine.wing.changes import PARTS, PlyChange, change_wing, previe
 
 from . import setup_tools, specialists, tool_list
 from .planner import (MAX_STEPS, NONE_SHOWN, Checked, Planned, Shown, _nullable, _question_reason, _quote_reason, _unread, answer_line, asked_back_reason,
-                      no_step_reason, own_words, read_cases, said_back, plan_with, shown_numbers, stray_numbers)
+                      no_step_reason, own_words, read_cases, run_leaves_out, said_back, plan_with, shown_numbers, stray_numbers)
 from .proposals import _NUMBER, UNREAD_REASONS, _plain, _squash, numbers_written
 
 # What a refusal of the engine's may raise while it previews a change, works a sweep or reads a description.
@@ -281,6 +281,9 @@ def check_wing_plan(raw: dict[str, Any], sentence: str, wing: dict[str, Any]) ->
         if change is not None:
             planned.append((index, tool, change, quote, None))
 
+    # worked or answered with no change while the sentence asks for one no step makes: the answer would be read as the changed wing's
+    out.reasons += run_leaves_out(out.unread, ran=any(entry[2] is None for entry in planned),
+                                  changes=any(entry[2] is not None for entry in planned), refused=bool(out.reasons))
     if len(planned) > MAX_STEPS:
         out.reasons.append(f"the plan has {len(planned)} steps; a plan has at most {MAX_STEPS}")
     if out.reasons:
@@ -948,6 +951,9 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
             said[index] = named_tables(args.get("stated"), plies) if tool == "describe" else []
             planned.append((index, tool, change, quote, None))
 
+    # swept, solved or answered with no change while the sentence asks for one no step makes: as a wing's and a coupon's
+    changing = [entry for entry in planned if entry[1] in REPAIR_CHANGES or entry[1] == "use_pick"]
+    out.reasons += run_leaves_out(out.unread, ran=len(planned) > len(changing), changes=bool(changing), refused=bool(out.reasons))
     if len(planned) > MAX_STEPS:
         out.reasons.append(f"the plan has {len(planned)} steps; a plan has at most {MAX_STEPS}")
     if out.reasons:

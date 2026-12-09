@@ -948,6 +948,17 @@
    }
   },
   {
+   "ask": "what is the peak shear stress in the bondline?",
+   "kind": "value",
+   "style": "plain",
+   "page": "repair",
+   "route": "repair-result",
+   "answer": {
+    "kind": "result",
+    "heading": "12.65 MPa by hand, at the inner end of the ledge of step 1"
+   }
+  },
+  {
    "ask": "what is the fracture energy in shear",
    "kind": "value",
    "style": "plain",
