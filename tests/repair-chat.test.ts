@@ -6,7 +6,7 @@ import {
   type RepairAsk, type RepairChangePreview, type RepairHeld, type RepairSweepAnswer,
 } from "../lib/repair-chat";
 import {
-  CARRIES_IS_NOT_THE_STRENGTH, EXAMPLE_REPAIR, EXTERNAL_REPAIR, LET_GO_IS_NOT_THE_STRENGTH, NOT_THE_STRENGTH, withValue,
+  CARRIES_IS_NOT_THE_STRENGTH, PLIES_BEING_CORRECTED, EXAMPLE_REPAIR, EXTERNAL_REPAIR, LET_GO_IS_NOT_THE_STRENGTH, NOT_THE_STRENGTH, withValue,
   type RepairAnswer, type RepairBond, type RepairPliesJob, type RepairSolve,
 } from "../lib/repair";
 import { bannedIn } from "../lib/studio-copy";
@@ -366,7 +366,7 @@ test("the load the repair carries is answered from the run with the plies damagi
   const carries = say("what is the largest load it carries", CARRIED);
   assert.deepEqual([carries.kind, carries.heading, carries.panel, carries.offer], ["result", "The slice carries 1,188 N/mm in this model", "repair-solve", undefined]);
   assert.deepEqual(carries.lines, ["It holds 1,188 N/mm and does not hold 1,194 N/mm.", "The first softening is at 183.1 N/mm: the bond.",
-    "What gives is the plies: no part of the bond has parted at that load.", CARRIES_IS_NOT_THE_STRENGTH]);
+    "What gives is the plies: no part of the bond has parted at that load.", CARRIES_IS_NOT_THE_STRENGTH, PLIES_BEING_CORRECTED]);
   assert.deepEqual(carries.data, { held: PLIES.load.held, not_held: PLIES.load.not_held, onset: PLIES.onset.load });
   // with a second run on a finer mesh, how far the load moved is said
   assert.ok(say("max load", { ...CARRIED, pliesFiner: PLIES_FINER }).lines.includes("On a mesh a fifth finer (7,458 elements against 6,322) it carries 1,198 N/mm: the load moves 0.79 % between the two meshes."));
@@ -405,7 +405,7 @@ test("what had failed at that load is the run's own counts, a yes or no opens wi
     "15 of the 6,322 elements of ply are broken across the fibres, 0 of them through; the worst is in laminate ply 2 (0°), 35.53 mm from the middle.",
     "4,579 of the 6,322 elements of ply are cracked along the fibres, 42 of them through; the worst is in laminate ply 4 (90°), 13.69 mm from the middle.",
     "What gives is the plies: no part of the bond has parted at that load.",
-    `The slice carries 1,188 N/mm in this model. ${CARRIES_IS_NOT_THE_STRENGTH}`,
+    `The slice carries 1,188 N/mm in this model. ${CARRIES_IS_NOT_THE_STRENGTH}`, PLIES_BEING_CORRECTED,
   ]);
   for (const message of ["which plies crack", "what gives", "where is the matrix cracking", "what breaks in the plies"]) assert.equal(say(message, CARRIED).heading, failed.heading, message);
   assert.deepEqual(readRepairAsk("do the fibres break"), { route: "repair-result", topic: "carries", failed: true, crack: "fibre" });
@@ -424,14 +424,14 @@ test("what had failed at that load is the run's own counts, a yes or no opens wi
   const before = say("does the bond fail before the plies", CARRIED);
   assert.equal(before.heading, "No: the plies give first in this model; no bond has parted");
   assert.equal(before.lines[0], "The slice carries 1,188 N/mm in this model. It holds 1,188 N/mm and does not hold 1,194 N/mm.");
-  assert.equal(before.lines.at(-1), CARRIES_IS_NOT_THE_STRENGTH);
+  assert.deepEqual(before.lines.slice(-2), [CARRIES_IS_NOT_THE_STRENGTH, PLIES_BEING_CORRECTED]);
   assert.equal(say("what fails first, the bond or the plies", { ...CARRIED, bond: null }).heading, "The plies give first in this model; no bond has parted");
   const parted = { ...CARRIED, plies: { ...PLIES, at_held: { ...PLIES.at_held, bond: { ...PLIES.at_held.bond, parted: 3 }, plies: [] } } };
   assert.equal(say("does the bond fail before the plies", parted).heading, "Yes: the bond gives first in this model; no ply has failed");
   // the verdict lists the carried load with the rest, and still gives none
   const verdict = say("is it strong enough", CARRIED);
   assert.equal(verdict.heading, "This page gives no strength or verdict");
-  assert.ok(verdict.lines.includes("With the plies damaging as well, it carries 1,188 N/mm in this model and not 1,194 N/mm."));
+  assert.ok(verdict.lines.includes(`With the plies damaging as well, it carries 1,188 N/mm in this model and not 1,194 N/mm. ${PLIES_BEING_CORRECTED}`));
   assert.equal(verdict.lines.at(-1), "None of these is the repair's strength: plies parting from each other are not followed, and what the analysis leaves out is listed under the results.");
   assert.equal(verdict.data.carries, PLIES.load.held);
 });
