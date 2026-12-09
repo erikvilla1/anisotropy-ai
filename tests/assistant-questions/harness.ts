@@ -20,7 +20,7 @@ import { blankForm, exampleForm, followedRow, OPEN_HOLE_TEST, PLATE_TEST, type S
 import { TOW_TEST } from "../../lib/studio-tow";
 import { followedAnswer } from "../../lib/followed-ask";
 import { printed } from "../../lib/studio-colors";
-import { couponOffer, plateLines, plateOffer, unreadLines } from "../../lib/proposals";
+import { couponOffer, plateLines, plateOffer, proposalLabel, unreadLines } from "../../lib/proposals";
 import { planCase } from "../../lib/plan-steps";
 import { factsOf, generalLines, headed, readAt, whyLines } from "../../lib/result-why";
 import { emptyPlate, plateValues } from "../../lib/studio-plate";
@@ -907,7 +907,7 @@ export function modelAnswer(question: Question, readings: Reading[]): Said {
     }
     const answer = r.response as unknown as ProposalAnswer | null;
     if (answer && (answer.proposals.length || answer.question || answer.supports.length || answer.loads.length)) {
-      const lines = [...answer.proposals.map((p) => ({ label: p.label.replace(/ \([^)]*\)$/, ""), value: p.value, unit: p.unit ?? "" })), ...plateLines(answer)]
+      const lines = [...answer.proposals.map((p) => ({ label: proposalLabel(p), value: p.value, unit: p.unit ?? "" })), ...plateLines(answer)]
         .map((l) => `${l.label}: ${l.value}${l.unit ? ` ${l.unit}` : ""}`);
       // as the proposal card shows them: the ask for a change to try, said as answered once the rows are applied (ADR-0152 amendment 1)
       const unread = resultOnceSolved(asksSuggestion(text) ? suggestionOnApply(unreadLines(answer.unread)) : unreadLines(answer.unread), askedOfResult(text));

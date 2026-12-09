@@ -36,6 +36,9 @@ test("a coupon offers its choices, its numbers in its own system's units, the la
   assert.deepEqual([byKey.ply_thickness.label, byKey.ply_thickness.takes], ["Ply thickness (mm)", PLY_THICKNESS_TAKES]);
   assert.deepEqual([proposalLabel(p("ply_thickness", "0.125", "mm", "Ply thickness (mm)")), proposalLabel(p("ply_thickness", "0.1, 0.1, 0.4", "mm", "Ply thickness (mm)")),
     proposalLabel(p("force", "100", "N", "Force applied (N)"))], ["Ply thickness", "Ply thickness, each ply row from the bottom", "Force applied"]);
+  // an own material's symbol is said in words beside it (criterion 8)
+  assert.deepEqual([proposalLabel(p("own_F1t", "2205", "MPa", "Own material: F1t (MPa)")), proposalLabel(p("own_F6", "114", "MPa", "Own material: F6 (MPa)"))],
+    ["Own material: F1t, tensile strength along the fibres", "Own material: F6, in-plane shear strength"]);
   // the loading and the ply thickness are amounts: the test sets the direction (ADR-0088 amendment 5); nothing else is offered as one
   assert.deepEqual(rows.filter((r) => r.positive).map((r) => r.key).sort(), ["displacement", "force", "ply_thickness"]);
   assert.deepEqual(couponRowsFrom([p("ply_thickness", "0.1, 0.1, 0.4", "mm")]).rows, { ply_thickness: "0.1, 0.1, 0.4" });
