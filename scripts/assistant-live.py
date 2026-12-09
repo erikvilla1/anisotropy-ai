@@ -367,7 +367,28 @@ def report(rows: list[dict[str, Any]], before: dict[str, str], header: list[str]
     return "\n".join(lines).rstrip() + "\n"
 
 
+RUN: dict[str, Any] = {}  # what the run in hand holds, for the cost record kept when it ends (ADR-0120 amendment 3)
+
+
+def keep_spend() -> None:
+    """Write every call the run was billed for, the MCP client's included, to `spend.json` in the store's folder, whatever became of the run:
+    `scripts/record-check-spend.py` puts them in the `model_calls` table."""
+    spend, folder = RUN.get("spend"), RUN.get("store")
+    if spend is None or folder is None:
+        return
+    calls = [*spend.calls, *RUN.get("mcp_calls", [])]
+    if calls:
+        _write(folder / "spend.json", calls)
+
+
 def main() -> int:
+    try:
+        return run()
+    finally:
+        keep_spend()
+
+
+def run() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--features", default="", help="banks to run, by feature, comma separated; every live bank when empty")
     parser.add_argument("--budget", type=float, default=0.5, help="the most this run may spend, in dollars")
@@ -379,6 +400,8 @@ def main() -> int:
     args = parser.parse_args()
 
     store, spend = Store(args.store), Spend(args.budget)
+    RUN.update(spend=spend, store=args.store)
+    (args.store / "spend.json").unlink(missing_ok=True)  # the last run's, which the downloaded answers carry, is kept already
     wanted = {f.strip() for f in args.features.split(",") if f.strip()}
     questions = [q for q in node("requests.ts") if not wanted or q["feature"] in wanted]
     staged = orchestrator_bank.questions() if not wanted or orchestrator_bank.FEATURE in wanted else []
@@ -414,6 +437,7 @@ def main() -> int:
         shown = node("shown.ts", str(_write(args.store / "readings.json", [{"id": q["id"], "feature": q["feature"], "ask": q["ask"], "readings": readings[q["id"]]} for q in readers])))
         mcp_out = ask_mcp(mcp, args.store, spend, args.now) if mcp else {"spent": spend.dollars, "results": [], "stopped": None}
         spend.dollars = mcp_out["spent"]
+        RUN["mcp_calls"] = mcp_out.get("calls", [])
         by_id = {q["id"]: q for q in questions}
         to_judge: dict[str, dict[str, Any]] = {}
         items = []
