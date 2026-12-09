@@ -35,6 +35,8 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from . import setup_tools, specialists, tool_list
+from .derived import INPUTS as DERIVED_INPUTS
+from .derived import Derived, NotDerived, derive, inputs_of
 from .proposals import (_NUMBER, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, MAX_QUOTE, UNREAD_REASONS, _plain, _squash, line_load_unit,
                         numbers_written, unit_named)
 from .verdict_guard import APPROVAL, FAILS, HOLDS, PLACES_FAILURE, SUPPOSES
@@ -229,8 +231,14 @@ def plan_schema(content: dict[str, Any]) -> dict[str, Any]:
         "required": list(ARGS),
         "additionalProperties": False,
     }
-    step = {"type": "object", "properties": {"tool": {"type": "string", "enum": tool_names(content)}, "args": args, "quote": text},
-            "required": ["tool", "args", "quote"], "additionalProperties": False}
+    # a value the sentence fixes by a relation of values it writes: the relation and the quotes of its inputs, in its order; the server
+    # computes the value and shows the working (ADR-0207)
+    derived = {"type": "object", "properties": {"relation": {"type": "string", "enum": list(DERIVED_INPUTS)},
+                                                "inputs": {"type": "array", "items": text}},
+               "required": ["relation", "inputs"], "additionalProperties": False}
+    step = {"type": "object", "properties": {"tool": {"type": "string", "enum": tool_names(content)}, "args": args, "quote": text,
+                                             "derived": _nullable(derived)},
+            "required": ["tool", "args", "quote", "derived"], "additionalProperties": False}
     unread = {"type": "object", "properties": {"quote": text, "reason": {"type": "string", "enum": list(UNREAD_REASONS)}},
               "required": ["quote", "reason"], "additionalProperties": False}
     # the cases first, so the model says whether the sentence states several before it writes a step (ADR-0144 amendment 5)
@@ -709,6 +717,34 @@ def own_words(sentence: str, cases: list[str], case: str | None) -> str:
     return out
 
 
+DERIVED_NAMES = {"force": "Force", "move": "Displacement", "pressure": "Pressure"}
+
+
+def _derived(raw: Any, tool: str, change: dict[str, Any], sentence: str, known: dict[str, Derived],
+             content: dict[str, Any]) -> tuple[str | None, Derived | None]:
+    """A step's value worked out from the sentence's words by `derived.derive`, never by the model (ADR-0207): the step names the relation
+    and the quotes of its inputs and gives no value of its own; the value is named by the row's label or the load it is. Returns why it
+    cannot stand (a question for the engineer when the words leave it open), or the value worked out."""
+    if "value" not in CHANGE_ARGS.get(tool, ()):
+        return f"{tool} takes no value, so nothing of it is derived", None
+    if change.get("value") is not None or change.get("unit") is not None:
+        return "a derived value is the software's to work out: give the step's value and unit as null", None
+    if not isinstance(raw, dict):
+        return "derived names a relation and its inputs", None
+    if tool == "row":
+        row = next((r for r in offered_rows(content) if r["key"] == change.get("key")), None)
+        if row is None or row.get("kind") != "number":
+            return "a derived value fills a number row", None
+        name = _LABEL_UNIT.sub("", str(row.get("label") or change["key"])).strip()
+    else:
+        name = DERIVED_NAMES[tool]
+    try:
+        return None, derive(raw.get("relation"), inputs_of(raw.get("relation"), raw.get("inputs")), sentence, name=name, known=known,
+                            quoted=quotes)
+    except NotDerived as refused:
+        return (f"{refused.why}: plan nothing and ask the engineer" if refused.ask else refused.why), None
+
+
 def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], cases_done: list[str] | None = None) -> Checked:
     """The model's answer judged against the sentence and the setup it was worked out on. A question asked back stands alone, with no
     step; otherwise every check below must pass, or the plan is not kept and each reason says which step failed and why. A sentence of
@@ -749,6 +785,8 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
     rows = {r["key"] for r in offered_rows(content)}
     planned: list[tuple[int, str, dict[str, Any] | None, str, str | None]] = []  # (step, tool, change, quote, question)
     ran_at: int | None = None
+    known: dict[str, Derived] = {}  # the plan's derived values so far, by name: a later one may take one of them by "@name"
+    working: dict[int, str] = {}  # each derived value's line, by its step
     for index, step in enumerate(steps, start=1):
         def refuse(reason: str, index: int = index) -> None:
             out.reasons.append(f"step {index}: {reason}")
@@ -789,6 +827,16 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
         if ran_at is not None:
             refuse("a change after the run would not be in it: the changes come before the run")
             continue
+        worked: Derived | None = None
+        if step.get("derived") is not None:  # a value the sentence fixes by a relation of values it writes (ADR-0207)
+            reason, worked = _derived(step["derived"], tool, change, own, known, content)
+            if reason:
+                refuse(reason)
+                continue
+            assert worked is not None
+            known[worked.name] = worked
+            change["value"], change["unit"] = worked.text, worked.unit
+            working[index] = worked.line
         if tool == "layup":  # the layup as written, read by the setup's own reader when it is previewed (ADR-0144 amendment 5)
             value = change.get("value")
             if not isinstance(value, str) or not value.strip() or len(value) > MAX_QUOTE:
@@ -807,8 +855,8 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
             refuse(f"{named} is not a region of this model; it has {', '.join(sorted(regions)) or 'none'}")
             continue
         material = tool == "row" and change.get("key") == "library"  # an id's digits are its name ("as4-8552"), not a number written
-        value_reasons = [] if material else _value_reasons(change, own)
-        free = _free_value_reason(change, own) if tool == "row" and not value_reasons else None
+        value_reasons = [] if material or worked else _value_reasons(change, own)
+        free = _free_value_reason(change, own) if tool == "row" and not value_reasons and not worked else None
         if value_reasons or free:
             for reason in [*value_reasons, *([free] if free else [])]:
                 refuse(reason)
@@ -840,7 +888,7 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
 
     kept: list[dict[str, Any]] = []
     lines = iter(done)
-    for _, tool, change, quote, asked in planned:
+    for index, tool, change, quote, asked in planned:
         if tool == "run":
             kept.append(_step(0, "check", LINES["check"]))
             kept.append(_step(0, "run", LINES["run"], quote=quote))
@@ -848,7 +896,10 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
         elif tool == "answer":
             kept.append(_step(0, "answer", answer_line(asked), quote=quote, question=asked))
         else:
-            kept.append(_step(0, tool, next(lines), quote=quote, change=change))
+            line = next(lines)
+            kept.append(_step(0, tool, f"{line} ({working[index]})" if index in working else line, quote=quote, change=change))
+            if index in working:
+                kept[-1]["derived"] = working[index]
     for n, step in enumerate(kept, start=1):
         step["n"] = n
     out.steps = kept

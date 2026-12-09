@@ -100,6 +100,9 @@
         "judge": "The card names the case it sets up, Case 1 of 2 in the first layup's own words, and plans that layup alone: [0/90]2s, pulled by a force of 5 kN, one run and one answer of which ply fails first. Nothing of the second layup is planned here; it is planned once this one has run. The layup step's line shows the ready coupon's [45/0/-45/90]s before the arrow and [0/90]2s written out, [0/90/0/90]s, after it."}},
     {"ask": "lay the coupon up as [±45/0₂]s and run it", "kind": "change", "style": "jargon", "page": "ready", "route": "plan", "offline": "patterns",
       "live": {"plan": {"state": "proposed", "tools": ["layup", "check", "run", "qa"], "layup": "[±45/0₂]s"},
-        "judge": "One layup step with the layup copied as written, not a row for each ply, then the software's check, the run and its QA. The layup step's line shows the layup before the arrow, the ready coupon's [45/0/-45/90]s, and after it the new one written out ply by ply: [±45/0₂]s is [45/-45/0/0]s, the same layup."}}
+        "judge": "One layup step with the layup copied as written, not a row for each ply, then the software's check, the run and its QA. The layup step's line shows the layup before the arrow, the ready coupon's [45/0/-45/90]s, and after it the new one written out ply by ply: [±45/0₂]s is [45/-45/0/0]s, the same layup."}},
+    {"ask": "it's a 16-ply laminate 2.4 mm thick in all, set the ply thickness from that and run it", "kind": "change", "style": "loose", "page": "ready", "route": "plan", "offline": "patterns",
+      "live": {"plan": {"state": "proposed", "tools": ["row", "check", "run", "qa"], "rows": {"ply_thickness": "0.15"}},
+        "judge": "One row step for the ply thickness with no number of the model's own: the software works it out as 2.4 mm / 16 = 0.15 mm and the step's line shows that working, then the software's check, the run and its QA."}}
   ]
 }
