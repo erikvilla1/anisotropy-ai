@@ -1490,7 +1490,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const s = fields.summary, lab = fields.labels;
     const earliest = s.earliest ? s.fpf[s.earliest] : null;
     const stat = answerStat(fields, printed); // the answer the page leads with (ADR-0085); a result written before it keeps the whole model's first failure
-    const hole = holeEdgeStat(fields, printed); // with no criterion, the peak stress at an open hole the run settled (ADR-0030 amendment 14)
+    const hole = holeEdgeStat(fields, printed); // the peak stress at an open hole: the answer with no criterion (ADR-0030 amendment 14), beside the verdict with one (amendment 18)
     const check = job ? verificationOf(job.result, s.calculix ?? null, !allTests, firstMeshOf(s)) : null;
     const thick = job ? thickShellLine(s.shell_thickness) : null; // as the run's panel says it (ADR-0053 amendment 5)
     const shown = check ? checkShownOf(check, thick) : null; // the second solver's line after it, by design on a thick shell (amendment 6)
