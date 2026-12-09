@@ -30,7 +30,7 @@ from anisotropy_fea.drawn_part import SCHEMA as DRAWN, draw_part, read_drawn_par
 from anisotropy_fea.femodel import build_model
 from anisotropy_fea.intake import FORM_VERSION, check_form, designation_for, read_values, spec_from_values
 from anisotropy_fea.mesher import gmsh_available
-from anisotropy_fea.part_as_plate import plate_of
+from anisotropy_fea.part_as_plate import part_of, plate_of, setup_of
 from anisotropy_fea.part_map import read_part_map
 from anisotropy_fea.part_shell import solve_on_our_shell
 from anisotropy_fea.spec import to_si
@@ -202,10 +202,16 @@ def moved(nodes_m: np.ndarray, displacements: np.ndarray, at_mm: tuple[float, fl
 
 @needs_gmsh
 @pytest.mark.parametrize("side_a_up", [True, False], ids=["side A up", "side A turned over"])
-@pytest.mark.parametrize("case", ["clamped and pulled", "simply supported and pressed"])
+@pytest.mark.parametrize("case", ["clamped and pulled", "simply supported and pressed", "held at its hole"])
 def test_the_parts_own_solve_and_the_plate_engine_move_the_panel_the_same_way(panels, tmp_path, side_a_up, case):
-    path, mapped = part(panels, "panel", side_a_up)
-    if case == "clamped and pulled":  # held along one side; pulled, sheared and lifted on the other, and pressed on side A
+    path, mapped = part(panels, "holed" if case == "held at its hole" else "panel", side_a_up)
+    more = {}
+    if case == "held at its hole":  # the rim of the hole held out of plane and one side pinned; lifted and pulled at the far corners' edge
+        more = {"pieces": [{"id": "C1", "wall": "W1", "hole": mapped["walls"][0]["holes"][0]["id"]}]}
+        supports = clamped(edge(mapped, "left"), holds="pinned") + [{"id": "S2", "on": [{"piece": "C1"}], "holds": "held", "freedoms": ["z"]}]
+        loads = pulled((200, 0, 4), edge(mapped, "right"))
+        points = [(WIDTH, LENGTH), (WIDTH, 0.0), (0.0, LENGTH)]
+    elif case == "clamped and pulled":  # held along one side; pulled, sheared and lifted on the other, and pressed on side A
         supports = clamped(edge(mapped, "left"))
         loads = pulled((300, -200, 5), edge(mapped, "right")) + [pressed(2.0, "side_a")]
         points = [(WIDTH, LENGTH / 2), (WIDTH, LENGTH), (WIDTH / 2, LENGTH / 2), (WIDTH, 0.0)]
@@ -213,7 +219,7 @@ def test_the_parts_own_solve_and_the_plate_engine_move_the_panel_the_same_way(pa
         supports = clamped(*(edge(mapped, name) for name in ("left", "right", "bottom", "top")), holds="simply supported")
         loads = [pressed(4.0, "side_b", distribution="sine")]
         points = [(WIDTH / 2, LENGTH / 2), (30.0, 50.0), (90.0, 150.0)]
-    stated = setup(["W1"], EVERY, supports, loads, zero=ALONG_X)
+    stated = setup(["W1"], EVERY, supports, loads, zero=ALONG_X, **more)
     found = plate_of(mapped, stated, element_size_mm=5.0)
     part_solved = solve_on_our_shell(path, mapped, stated, element_size_mm=5.0)
     model, _, plate_solved = convergence.solve(spec_of(found.values, tmp_path))
@@ -247,3 +253,110 @@ def test_the_setups_check_answers_a_ready_panel_with_the_plates_values(panels, t
     design = {"target_strength_ratio": 1.5, "material": MATERIAL, "dataset": None, "ply_thickness_mm": PLY_MM, "most_plies": 16,
               "angles_degrees": None, "regions": ["R1"]}
     assert "plate" not in asked(ready, design=design)
+
+
+# ------------------------------------------------------------------------------------------- a plate, stated on the one model
+
+def typed(**more) -> dict:
+    """A plate as the plate page sends it: the panel's size and the rows every case here shares."""
+    return {"form_version": FORM_VERSION, "input": "plate", "test": "plate", "length": LENGTH, "width": WIDTH, "regions": [], **more}
+
+
+PLATES = {
+    # the lower half and a mirror of a library tape, every edge clamped, a pressure on the top face
+    "clamped and pressed": (typed(angles=[45, -45, 0, 90], symmetric="yes", ply_thickness=PLY_MM, library=MATERIAL, criteria="maximum stress",
+                                  element_size=10.0, supports=[{"region": name, "dofs": [1, 2, 3, 4, 5, 6]}
+                                                               for name in ("Edge-Left", "Edge-Right", "Edge-Bottom", "Edge-Top")],
+                                  loads=[{"region": "Face", "pressure": 0.005}]), "panel"),
+    # every coupling awake: a hole, freedoms held one by one, forces along three axes on two edges, a sine pressure from below
+    "held, holed and pulled": (typed(hole_diameter=20.0, angles=[0, 45, 90, -60], symmetric="no", ply_thickness=PLY_MM, library=MATERIAL,
+                                     criteria="tsai-hill", element_size=5.0,
+                                     supports=[{"region": "Edge-Left", "dofs": [1, 2, 3]}, {"region": "Edge-Bottom", "dofs": [2, 4, 6]},
+                                               {"region": "Hole", "dofs": [3]}],
+                                     loads=[{"region": "Edge-Right", "dof": 1, "total": 187.5}, {"region": "Edge-Right", "dof": 3, "total": -3.125},
+                                            {"region": "Edge-Top", "dof": 2, "total": 40.0},
+                                            {"region": "Face", "pressure": -0.002, "distribution": "sine"}]), "holed"),
+    # a material by its own numbers with its own shear moduli, plies of unequal thickness, no strengths
+    "own material": (typed(angles=[90, 0, 30], symmetric="no", ply_thickness=[0.125, 0.2, 0.15], own_name="Shop-prepreg", own_E1=140000.0,
+                           own_E2=9000.0, own_G12=5000.0, own_nu12=0.3, own_source="the shop's datasheet", G13=4800.0, G23=3300.0,
+                           criteria="none", element_size=10.0, supports=[{"region": "Edge-Bottom", "dofs": [1, 2, 3, 4, 5, 6]}],
+                           loads=[{"region": "Edge-Top", "dof": 2, "total": 100.0}]), "panel"),
+}
+
+
+@needs_gmsh
+@pytest.mark.parametrize("side_a_up", [True, False], ids=["side A up", "side A turned over"])
+@pytest.mark.parametrize("name", list(PLATES))
+def test_a_plate_stated_on_the_one_model_and_read_back_is_the_plate_it_was_byte_for_byte(panels, tmp_path, name, side_a_up):
+    """The plate page's values, made the panel to draw and the setup on its map (`part_of`, `setup_of`), and that model read as a
+    plate again (`plate_of`): the two write one deck for our kernel and one for CalculiX, whichever side of the drawn wall is side A."""
+    values, panel = PLATES[name]
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    spec = spec_of(values, tmp_path / "a")
+    found = part_of(spec)
+    assert found.reasons == () and found.left_out == () and found.element_size_mm == values["element_size"]
+    assert found.drawn == read_drawn_part(found.drawn).stated()  # the CAD agent's drawing takes it as it stands
+    _, mapped = part(panels, panel, side_a_up)
+    assert found.drawn["panel"] == {"length_mm": LENGTH, "width_mm": WIDTH} and len(found.drawn["holes"]) == len(mapped["walls"][0]["holes"])
+    stated = setup_of(spec, mapped)
+    back = plate_of(mapped, stated, element_size_mm=found.element_size_mm)
+    assert back.reasons == ()
+    again = spec_of(back.values, tmp_path / "b")
+    assert write_abaqus(build_model(spec)) == write_abaqus(build_model(again))
+    second = {"mesh": spec.mesh.model_copy(update={"element_order": 2})}
+    assert write_calculix(build_model(spec.model_copy(update=second))) == write_calculix(build_model(again.model_copy(update=second)))
+
+
+@needs_gmsh
+def test_a_plates_supports_and_loads_are_stated_in_the_parts_own_words(panels, tmp_path):
+    values, _ = PLATES["held, holed and pulled"]
+    _, mapped = part(panels, "holed")
+    stated = setup_of(spec_of(values, tmp_path), mapped)
+    hole = mapped["walls"][0]["holes"][0]["id"]
+    assert stated["regions"][0]["zero_degrees"] == [0.0, 1.0, 0.0] and stated["criterion"] == "tsai-hill" and "materials" not in stated
+    assert [ply["angle_degrees"] for ply in stated["regions"][0]["plies"]] == [-60.0, 90.0, 45.0, 0.0]  # from side A, the top
+    assert stated["supports"] == [
+        {"id": "S1", "on": [{"wall": "W1", "edge": edge(mapped, "left")[1]}], "holds": "pinned"},
+        {"id": "S2", "on": [{"wall": "W1", "edge": edge(mapped, "bottom")[1]}], "holds": "held", "freedoms": ["y", "rx", "rz"]},
+        {"id": "S3", "on": [{"piece": "C1"}], "holds": "held", "freedoms": ["z"]}]
+    assert stated["pieces"] == [{"id": "C1", "wall": "W1", "hole": hole}]
+    assert stated["loads"] == [
+        {"id": "L1", "is": "edge force", "on": [{"wall": "W1", "edge": edge(mapped, "right")[1]}], "force_N": [187.5, 0.0, -3.125]},
+        {"id": "L2", "is": "edge force", "on": [{"wall": "W1", "edge": edge(mapped, "top")[1]}], "force_N": [0.0, 40.0, 0.0]},
+        {"id": "L3", "is": "pressure", "on": ["W1"], "pressure_kPa": 2.0, "pushes_on": "side_b", "distribution": "sine"}]
+    own = setup_of(spec_of(PLATES["own material"][0], tmp_path, "own.json"), part(panels, "panel")[1])
+    assert own["materials"] == [{"id": "M1", "name": "Shop-prepreg", "E1_MPa": 140000.0, "E2_MPa": 9000.0, "G12_MPa": 5000.0,
+                                 "nu12": 0.3, "G13_MPa": 4800.0, "G23_MPa": 3300.0, "source": "the shop's datasheet"}]
+    assert "criterion" not in own and [ply["thickness_mm"] for ply in own["regions"][0]["plies"]] == [0.15, 0.2, 0.125]
+    with pytest.raises(ValueError, match="not the map of this plate's panel"):
+        setup_of(spec_of(PLATES["own material"][0], tmp_path, "own.json"), mapped)  # the holed panel's map
+
+
+def test_what_the_one_model_cannot_state_of_a_plate_is_said_in_a_sentence_each(tmp_path):
+    """The gaps between the plate page and the one model, each a general ability the one model lacks; a plate with one of them stays
+    on the plate page until the one model has it."""
+    base = PLATES["clamped and pressed"][0]
+
+    def reasons(name: str, **changed) -> tuple[str, ...]:
+        found = part_of(spec_of(base | changed, tmp_path, f"{name}.json"))
+        assert found.drawn is None
+        return found.reasons
+
+    box = [{"name": "Patch", "x0": 40.0, "x1": 80.0, "y0": 80.0, "y1": 120.0}]
+    assert reasons("moved", supports=[{"region": "Edge-Bottom", "dofs": [1, 2, 3, 4, 5, 6]}, {"region": "Edge-Top", "dofs": [2], "value": 0.5}],
+                   loads=[]) == ("Support 2 moves Edge-Top by a stated amount, and a part's supports hold still",)
+    assert reasons("box", regions=box, loads=[{"region": "Patch", "pressure": 0.01}, {"region": "Patch", "dof": 3, "total": -50.0}]) == (
+        "Load 1 is a pressure on Patch, part of the face, and a part's pressure is on a whole wall",
+        "Load 2 is on Patch, a box of the plate's own, and a part's supports and forces are on edges and holes")
+    assert reasons("face", supports=base["supports"] + [{"region": "Face", "dofs": [6]}], loads=[{"region": "Face", "dof": 3, "total": -50.0}]) == (
+        "Support 5 holds the whole face, and a part's supports are on edges and holes",
+        "Load 1 is a force spread over the whole face, and a part's forces are along edges or at points")
+    assert reasons("moment", supports=[{"region": "Edge-Bottom", "dofs": [1, 2, 3, 4, 5, 6]}],
+                   loads=[{"region": "Edge-Top", "dof": 4, "total": 2.0}]) == (
+        "Load 1 is a moment on Edge-Top, and a part's loads are forces and pressures",)
+    assert reasons("followed", nonlinear_geometry=True) == (
+        "Its shape is followed as the load rises (large displacements), which a part's setup has no word for",)
+    every = part_of(spec_of(base | {"criteria": "all"}, tmp_path, "all.json"))
+    assert every.drawn is not None and every.left_out == (
+        "its criteria but the first the part's own check judges: a part's setup states one, maximum stress or Tsai-Hill",)
