@@ -323,6 +323,28 @@ def read_as_the_trace_reader(engine) -> tuple[list, str]:
             connection.execute(text("DROP FUNCTION IF EXISTS agent_traces(integer)"))
 
 
+def test_a_request_that_did_not_end_well_is_marked_failed_in_its_trace():
+    """A stopped, refused, capped or unavailable request is failed at its root (amendment 13); done, a question back and one still
+    going are not. A plan never approved, or read through a function made before the amendment, has no parts."""
+    import datetime as dt
+    from types import SimpleNamespace
+
+    at = dt.datetime(2026, 12, 9, 3, 12, tzinfo=dt.timezone.utc)
+
+    def root(state: str, plans=()):
+        request = SimpleNamespace(id=uuid.uuid4(), kind="coupon", state=state, stages=[], writer="model", model=None, orchestrator_version="1",
+                                  cost_cap_usd=Decimal("0.30"), created_at=at, updated_at=at + dt.timedelta(seconds=5))
+        return trace_spans.spans_of(request, list(plans), [], [])
+
+    assert {state: root(state)[0].failed for state in orchestrator.STATES} == {
+        "staged": False, "working": False, "waiting": False, "question": False, "done": False,
+        "stopped": True, "refused": True, "unavailable": True, "capped": True}
+    for approved_at in (None, True):
+        plan = SimpleNamespace(id=uuid.uuid4(), parent_id=None, kind="coupon", planner="coupon-plate", planner_version="1", state="proposed",
+                               model=None, steps=[], approved_at=approved_at, created_at=at, updated_at=at)
+        assert [s.name for s in root("waiting", [plan])] == ["request coupon", "plan coupon-plate"]
+
+
 def rows(engine, table: str, trace: str) -> list:
     with engine.connect() as connection:
         return list(connection.execute(text(f"SELECT * FROM {table} WHERE trace_id = :trace"), {"trace": trace}).mappings())  # noqa: S608
@@ -415,6 +437,10 @@ def test_the_founders_wing_request_end_to_end(staged, monkeypatch):
     assert names(stage_one) == ["run /v1/projects/{project_id}/requests/{request_id}/advance", "run /v1/wings/suggestion"], "the step, and its read"
     assert "plan wing" in names(stage_two) and any(n.endswith("/advance") for n in names(stage_two))
     assert not [s.name for s in spans if s.failed], "a request that ended done has no failed span: a solved run is not a failure"
+    the_plan_span = next(s for s in spans if s.name == "plan wing")
+    wait, work = (next(s for s in spans if s.parent == the_plan_span.id and s.name == name) for name in (trace_spans.WAIT, trace_spans.WORK))
+    assert the_plan_span.start == wait.start <= wait.end == work.start <= work.end == the_plan_span.end, (
+        "an approved plan's time is its wait for the approval and then the work on its steps, each a span of its own (amendment 13)")
     models = [s for s in spans if s.name.startswith("model ")]
     assert sorted(s.name for s in models) == ["model plan_stages", "model plan_stages", "model plan_steps"]
     assert all(by_id[s.parent].name.startswith("run ") and s.attributes["llm.model_name"] == "claude-opus-5-5" for s in models)
