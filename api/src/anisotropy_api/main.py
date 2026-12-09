@@ -92,7 +92,7 @@ from .schemas import (
     AdvanceReceipt, AgentRequestIn, AgentRequestOutput, StageChangeIn, StageOutput,
     MAX_REPORT_ASK, ReportOutput, ReportReceipt, ReportRequest, ReportRow, ReportSection, ReportSummary, ReportTheory,
 )
-from .records import delete_project, fetch_projectless_request
+from .records import delete_project, fetch_projectless_request, stage_question
 from .schemas import ModelFileInput, PartRequestIn, ModelFileOutput, JointAdvanceIn, JointStageChangeIn, PartAdvanceIn, PartStageChangeIn, RepairAdvanceIn, RepairStageChangeIn
 from . import planner, planner_kinds, setup_tools, shape_tools, suggestions, wing_shape_tools
 from . import account, draft, joint_planner, orchestrator, part_planner, part_start, part_tools, repair_shape_tools, specialists, tool_list
@@ -3974,7 +3974,8 @@ def work_a_request(project_id: uuid.UUID, problem: AgentRequestIn, actor: Actor,
         if left is not None and left <= 0:
             made = orchestrator.Staged("capped", reason=planner.PLAN_LIMIT_REASON)
         else:
-            made = orchestrator.make_stages(_assistant(request, actor), problem.ask, kind, calls)
+            made = orchestrator.make_stages(_assistant(request, actor), problem.ask, kind, calls,
+                                            answer=_stage_answer(request, engine, actor, kind, problem.ask))
         now = dt.datetime.now(dt.timezone.utc)
         settings = getattr(request.app.state, "settings", None)
         try:
@@ -4274,6 +4275,20 @@ def _plan_repair_stage(request: Request, actor: str, engine, repair: dict[str, A
         specialist=planner_kinds.REPAIR)
 
 
+ANSWER_WITHIN = dt.timedelta(hours=2)  # how long after a stage's question a sentence that continues its own is read as the answer
+
+
+def _stage_answer(request: Request, engine, actor: str, kind: str, ask: str) -> str | None:
+    """The part of this sentence that answers a stage's question back (ADR-0191 amendment 14): the asker's latest request of this kind
+    ended with a stage's plan asking, and this sentence is that one with words after it, as each page sends an answer. None otherwise,
+    and when the earlier requests cannot be read: the stages are then listed as for any sentence."""
+    try:
+        earlier = stage_question(engine, kind, _email(request), actor, dt.datetime.now(dt.timezone.utc) - ANSWER_WITHIN)
+    except SQLAlchemyError:
+        return None
+    return None if earlier is None else orchestrator.answer_of(earlier, ask)
+
+
 def _list_a_request(request: Request, response: Response, actor: str, kind: str, ask: str, kept_input: BaseModel, read: Callable[[], None],
                     endpoint: str, project_id: uuid.UUID | None = None, part_held: bool = True) -> AgentRequestOutput:
     """A sentence listed as stages on what the page holds, with no kept project (a repair's, a part's): `read` refuses what was sent
@@ -4290,7 +4305,8 @@ def _list_a_request(request: Request, response: Response, actor: str, kind: str,
         if left is not None and left <= 0:
             made = orchestrator.Staged("capped", reason=planner.PLAN_LIMIT_REASON)
         else:
-            made = orchestrator.make_stages(_assistant(request, actor), ask, kind, calls, part_held)
+            made = orchestrator.make_stages(_assistant(request, actor), ask, kind, calls, part_held,
+                                            answer=_stage_answer(request, engine, actor, kind, ask))
         now = dt.datetime.now(dt.timezone.utc)
         settings = getattr(request.app.state, "settings", None)
         try:
