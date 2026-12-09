@@ -226,6 +226,8 @@
    "notes": [],
    "criterion": "max_stress",
    "criterion_stated": false,
+   "elements": "shell",
+   "analysis": "static",
    "regions": [
     {
      "id": "R1",

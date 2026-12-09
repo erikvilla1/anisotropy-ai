@@ -63,8 +63,9 @@ OPENINGS = {"setup": SETUP, "wing": WING, "repair": REPAIR, "repair-external": R
 STARTS = {"solve": ("solve_part", "Solve it."), "design": ("design_part_layup", "Design its layup in IM7/8552 for a strength ratio of 12 "
                                                                                   "with at most 16 plies of 0.18288 mm."),
           "repair": ("repair_part_wall", "Repair the 25 mm hole in the lower skin with the repair the workspace keeps.")}
-# A run started by another tool than its kind's own (the bank's `started_by`, as check 1 reads it): a mesh study is followed as a solve.
-STARTED_BY = {"study_part_mesh": "Study its mesh."}
+# A run started by the tool the bank's `started_by` names (as check 1 reads it): a kind's own tool, or another, as a mesh study is followed
+# as a solve.
+STARTED_BY = {**dict(STARTS.values()), "study_part_mesh": "Study its mesh."}
 
 
 def part_opening(question: dict[str, Any], path: Path) -> str:
@@ -82,7 +83,7 @@ async def part_started(session: Any, question: dict[str, Any], path: Path) -> tu
     if question["mcp"].get("started_by"):
         tool = question["mcp"]["started_by"]
         words = STARTED_BY[tool]
-    given = {"setup": part["setup"], **({"design": PANEL_DESIGN} if kind == "design" else {}), **({"repair": part["repair_asked"]} if kind == "repair" else {})}
+    given = {"setup": setup_of(question) or part["setup"], **({"design": PANEL_DESIGN} if kind == "design" else {}), **({"repair": part["repair_asked"]} if kind == "repair" else {})}
     read = await session.call_tool("read_part", {"step_path": str(path)})
     started = await session.call_tool(tool, {"part_id": json.loads(read.content[0].text)["part_id"], **given})
     job = json.loads(started.content[0].text)
