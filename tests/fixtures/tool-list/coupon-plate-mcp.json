@@ -472,7 +472,7 @@
  },
  {
   "name": "result_values",
-  "description": "The stresses and strains of one element, ply by ply, in each ply's fibre axes, as the solve stored them, with what each failure\ncriterion says of that ply there. S11, S22, S12: stress along the fibres, across them, and in-plane shear. E11, E22, E12: the strains.",
+  "description": "The stresses and strains of one element, ply by ply, in each ply's fibre axes, as the solve stored them, with what each failure\ncriterion says of that ply there. S11, S22, S12: stress along the fibres, across them, and in-plane shear. E11, E22, E12: the strains.\nS13, S23: a shell's shear through the thickness in the fibre axes. SX, SY, SXY, SXZ, SYZ: the same ply's stress in the laminate axes\nx and y, which do not turn with the ply; a drawing's or a paper's τxz is SXZ, never S13 or S23.",
   "input_schema": {
    "type": "object",
    "properties": {
@@ -520,7 +520,12 @@
          "E22",
          "E12",
          "S13",
-         "S23"
+         "S23",
+         "SX",
+         "SY",
+         "SXY",
+         "SXZ",
+         "SYZ"
         ],
         "type": "string"
        },
@@ -574,7 +579,12 @@
        "E22",
        "E12",
        "S13",
-       "S23"
+       "S23",
+       "SX",
+       "SY",
+       "SXY",
+       "SXZ",
+       "SYZ"
       ],
       "type": "string"
      },

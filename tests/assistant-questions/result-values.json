@@ -1,7 +1,7 @@
 {
   "feature": "result-values",
   "title": "A stress or a strain at a ply and a place",
-  "records": ["ADR-0099", "ADR-0099 amendment 3", "ADR-0100"],
+  "records": ["ADR-0099", "ADR-0099 amendment 3", "ADR-0100", "ADR-0066 amendment 4"],
   "watches": ["lib/result-question.ts", "lib/result-summary.ts", "lib/studio-fields.ts", "api/src/anisotropy_api/result_questions.py", "mcp-server/src/anisotropy_mcp/results.py"],
   "questions": [
     {"ask": "what is the stress at ply 7", "kind": "value", "style": "plain", "page": "results", "route": "value", "answer": {"kind": "values", "plies": [7], "element": "123", "says": ["1182"], "never": ["Which element?"]}, "source": "the founder, 2026-11-17"},
@@ -31,9 +31,22 @@
     {"ask": "whats the stiffness of the coupon", "kind": "value", "style": "typo", "page": "results", "route": "summary", "answer": {"kind": "refused"}},
     {"ask": "is ply 2 above 1000 MPa in σ₁ at element 125?", "kind": "yes-no", "style": "units", "page": "results", "route": "value", "answer": {"opens": "Yes", "says": ["1182 MPa"]}},
     {"ask": "is the shear stress in ply 1 at element 125 below 10 MPa?", "kind": "yes-no", "style": "plain", "page": "results", "route": "value", "answer": {"opens": "No"}},
-    {"ask": "what is the interlaminar shear stress at element 123", "kind": "value", "style": "jargon", "page": "results", "route": "value", "answer": {"kind": "refused", "says": ["membrane", "not modelled"], "never": ["Which element?"]}, "mcp": {"tool": "result_values", "args": {"element": 123, "quantities": ["S13", "S23"]}, "refused": true, "says": ["not modelled"]}},
+    {"ask": "what is the interlaminar shear stress at element 123", "kind": "value", "style": "jargon", "page": "results", "route": "value", "answer": {"kind": "refused", "says": ["membrane", "not modelled"], "never": ["Which element?"]}, "mcp": {"tool": "result_values", "args": {"element": 123, "quantities": ["S13", "S23"]}, "refused": true, "says": ["not modelled"], "said": ["membrane"]}},
     {"ask": "where is the transverse shear stress highest", "kind": "which", "style": "loose", "page": "results", "route": "value", "answer": {"kind": "refused", "says": ["not modelled"]}},
     {"ask": "tau13 in ply 1 at element 10", "kind": "value", "style": "jargon", "page": "plate-linear", "route": "value", "answer": {"kind": "refused", "says": ["Run the analysis again"]}},
-    {"ask": "transverse stress in ply 4 at element 183", "kind": "value", "style": "plain", "page": "results", "route": "value", "answer": {"kind": "values", "columns": ["S22"], "element": "183"}}
+    {"ask": "transverse stress in ply 4 at element 183", "kind": "value", "style": "plain", "page": "results", "route": "value", "answer": {"kind": "values", "columns": ["S22"], "element": "183"}},
+    {"ask": "sigma x in ply 2 at element 125", "kind": "value", "style": "jargon", "page": "results", "route": "value", "answer": {"kind": "values", "heading": "σx = 0.05442 MPa", "columns": ["SX"], "element": "125", "never": ["σ₁", "σ₂"]}},
+    {"ask": "SY in ply 2 at element 125", "kind": "value", "style": "jargon", "page": "results", "route": "value", "answer": {"kind": "values", "heading": "σy = 1182 MPa", "columns": ["SY"], "element": "125"}, "mcp": {"tool": "result_values", "args": {"element": 125, "plies": [2], "quantities": ["SY"]}, "says": ["\"SY\":1181.5083", "in the laminate axes x and y"]}},
+    {"ask": "tau xy in ply 1 at element 125", "kind": "value", "style": "jargon", "page": "results", "route": "value", "answer": {"kind": "values", "heading": "τxy = −192.2 MPa", "columns": ["SXY"], "element": "125"}},
+    {"ask": "τxz in ply 2 at element 123", "kind": "value", "style": "jargon", "page": "results", "route": "value", "answer": {"kind": "refused", "says": ["membrane", "not modelled"], "never": ["Which element?"]}, "mcp": {"tool": "result_values", "args": {"element": 123, "quantities": ["SXZ"]}, "refused": true, "says": ["not modelled"]}},
+    {"ask": "the stress along the laminate x axis in the 45 degree plies", "kind": "value", "style": "loose", "page": "results", "route": "model", "live": {"request": {"kind": "extreme", "quantities": ["SX"], "plies": [1, 8]}}},
+    {"ask": "tau xz in ply 2 at element 33", "kind": "value", "style": "jargon", "page": "plate-shear", "route": "value", "answer": {"kind": "values", "columns": ["SXZ"], "plies": [2], "element": "33", "says": ["bottom face: τxz −0.7611", "top face: τxz −0.9618"], "never": ["τ₁₃", "τ₂₃"]}},
+    {"ask": "S13 and S23 in ply 2 at element 33", "kind": "value", "style": "jargon", "page": "plate-shear", "route": "value", "answer": {"kind": "values", "columns": ["S13", "S23"], "plies": [2], "element": "33", "says": ["τ₁₃ 0.3962, τ₂₃ 0.7611"], "never": ["τxz"]}},
+    {"ask": "tau xz in ply 1 at element 33", "kind": "value", "style": "jargon", "page": "plate-shear", "route": "value", "answer": {"kind": "values", "columns": ["SXZ"], "plies": [1], "element": "33", "says": ["top face: τxz −0.7611"], "never": ["0.8183", "0.258", "τ₁₃"]}},
+    {"ask": "τ13 in ply 1 at element 33", "kind": "value", "style": "jargon", "page": "plate-shear", "route": "value", "answer": {"kind": "values", "columns": ["S13"], "plies": [1], "element": "33", "says": ["top face: τ₁₃ −0.8183"], "never": ["τxz", "0.7611"]}},
+    {"ask": "whats the xz shear in ply 7 at element 33", "kind": "value", "style": "loose", "page": "plate-shear", "route": "value", "answer": {"kind": "values", "columns": ["SXZ"], "plies": [7], "element": "33", "says": ["τxz −0.9618"]}},
+    {"ask": "were is the xz shear highest", "kind": "which", "style": "typo", "page": "plate-shear", "route": "value", "answer": {"kind": "extremes", "columns": ["SXZ"], "says": ["Largest |τxz|: 2.521 MPa", "ply 4 (90°), top face", "At a held edge"]}},
+    {"ask": "is the xz shear in ply 4 at element 33 above 2 MPa?", "kind": "yes-no", "style": "units", "page": "plate-shear", "route": "value", "answer": {"opens": "Yes", "says": ["2.521 MPa"]}, "gap": "1: a shell's ply is read at its bottom and its top face, two values, so a yes-or-no of one ply's value gets the two faces' table with no Yes or No"},
+    {"ask": "what is the shear through the thickness on a face normal to x in the 0 degree plies", "kind": "value", "style": "loose", "page": "plate-shear", "route": "model", "live": {"request": {"kind": "extreme", "quantities": ["SXZ"], "plies": [2, 7]}}}
   ]
 }

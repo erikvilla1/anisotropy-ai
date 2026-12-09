@@ -1,5 +1,5 @@
 import type { Fields, ResultOffer, ResultRequest } from "./studio-api";
-import { DEFAULT_CHOICE, fieldOptions, hasFaces, PROBE_COLUMNS, probeTable, valuesFor } from "./studio-fields";
+import { DEFAULT_CHOICE, fieldOptions, hasFaces, LAMINATE_COLUMNS, PROBE_COLUMNS, probeTable, valuesFor } from "./studio-fields";
 import { hasHole } from "./place-answer";
 
 /** Which end of a quantity an extreme question asks for (ADR-0100): the largest value with its sign (the most tensile), the smallest (the
@@ -19,7 +19,7 @@ export type ResultQuestion =
     element: number | "picked" | null;
     /** The plies, counted from the bottom face, or null for every ply of the element. */
     plies: number[] | null;
-    /** The quantities asked for, by the probe table's column names (`PROBE_COLUMNS`). */
+    /** The quantities asked for, by the probe table's column names (`RESULT_ORDER`). */
     columns: string[];
   }
   | {
@@ -49,7 +49,16 @@ export const RESULT_COLUMNS: Record<string, { symbol: string; words: string; str
   // a shell's shear stress through the thickness (ADR-0053 amendment 2), on the planes between the plies, in the ply's fibre axes
   S13: { symbol: "τ₁₃", words: "shear stress through the thickness, along the fibres", stress: true, field: "S13" },
   S23: { symbol: "τ₂₃", words: "shear stress through the thickness, across the fibres", stress: true, field: "S23" },
+  // the same ply in the laminate axes x and y, which do not turn with it (ADR-0066 amendments 3 and 4): read as a drawing's are
+  SX: { symbol: "σx", words: "stress along x, in the laminate axes", stress: true, field: "SX" },
+  SY: { symbol: "σy", words: "stress along y, in the laminate axes", stress: true, field: "SY" },
+  SXY: { symbol: "τxy", words: "in-plane shear stress, in the laminate axes", stress: true, field: "SXY" },
+  SXZ: { symbol: "τxz", words: "shear stress through the thickness on a face normal to x", stress: true, field: "SXZ" },
+  SYZ: { symbol: "τyz", words: "shear stress through the thickness on a face normal to y", stress: true, field: "SYZ" },
 };
+/** Every column a question may name, in the order an answer shows them: the probe table's fibre axes, then the laminate axes. */
+export const RESULT_ORDER = [...PROBE_COLUMNS, ...LAMINATE_COLUMNS];
+const LAMINATE = new Set(LAMINATE_COLUMNS);
 
 const SUBSCRIPTS: Record<string, string> = { "₁": "1", "₂": "2", "₃": "3" };
 const ELEMENT = /\b(?:element|elem|el)\b\.?\s*(?:#|no\.?|number)?\s*(\d{1,9})\b/;
@@ -63,10 +72,17 @@ const STRAIN_WORD = /\bstrains?\b(?!\s+(?:gau?ge|device|length))/;
 const CODES: [string, RegExp][] = [
   ["S11", /\bs11\b|\bsigma[\s_-]?11?(?!\s?2)\b|σ\s?11?(?!\s?2)/],
   ["S22", /\bs22\b|\bsigma[\s_-]?22?\b|σ\s?22?/],
-  // tau or τ alone is the in-plane shear; with 13, 23, xz or yz it is the shear through the thickness
-  ["S12", /\bs12\b|\bsigma[\s_-]?12\b|σ\s?12|\btau(?:[\s_-]?12)?\b(?![\s_-]?(?:13|23|xz|yz)\b)|τ(?![\s_]?(?:13|23|xz|yz)\b)/],
+  // tau or τ alone is the in-plane shear in the fibre axes; with 13 or 23 it is the shear through the thickness, with xy, xz or yz the
+  // laminate axes' (ADR-0066 amendment 4)
+  ["S12", /\bs12\b|\bsigma[\s_-]?12\b|σ\s?12|\btau(?:[\s_-]?12)?\b(?![\s_-]?(?:13|23|xy|xz|yz)\b)|τ(?![\s_]?(?:13|23|xy|xz|yz)\b)/],
   ["S13", /\bs13\b|\bsigma[\s_-]?13\b|σ\s?13|\btau[\s_-]?13\b|τ[\s_]?13\b|\btshr[\s_-]?13\b/],
   ["S23", /\bs23\b|\bsigma[\s_-]?23\b|σ\s?23|\btau[\s_-]?23\b|τ[\s_]?23\b|\btshr[\s_-]?23\b/],
+  // the laminate axes, by their symbols and by the names Ansys gives them (SX, SXZ): "σx" and "sigma x", never "σxy" or "sigma xz"
+  ["SX", /\bsx\b|\bsigma[\s_-]?x\b|σ[\s_]?x(?![a-z])/],
+  ["SY", /\bsy\b|\bsigma[\s_-]?y\b|σ[\s_]?y(?![a-z])/],
+  ["SXY", /\bsxy\b|\b(?:tau|sigma)[\s_-]?xy\b|[τσ][\s_]?xy(?![a-z])/],
+  ["SXZ", /\bsxz\b|\b(?:tau|sigma)[\s_-]?xz\b|[τσ][\s_]?xz(?![a-z])|\btxz\b/],
+  ["SYZ", /\bsyz\b|\b(?:tau|sigma)[\s_-]?yz\b|[τσ][\s_]?yz(?![a-z])|\btyz\b/],
   ["Mises", /\b(?:von\s+)?mis+es\b/], // "von misses" is typed often
   ["Tresca", /\btresca\b/],
   ["E11", /\be11\b|\bepsilon[\s_-]?11?(?!\s?2)\b|ε\s?11?(?!\s?2)/],
@@ -78,9 +94,12 @@ const ALONG = /\balong the fib(?:re|er)s?\b|\bin the fib(?:re|er)s?\b|\bfib(?:re
 const ACROSS = /\bacross the fib(?:re|er)s?\b|\bperpendicular to the fib(?:re|er)s?\b|\btransverse\b/;
 const SHEAR = /\bshear\b/;
 /** The shear stress through the thickness in words ("interlaminar shear", "transverse shear stress"): S13 and S23, not the ply's
- * in-plane shear, and "transverse" here is not "across the fibres". The model's own axes (τxz, τyz) are the ply's on a 0° or 90° ply, so
- * they are read as the same two. */
-const THROUGH = /\b(?:(?:transverse|interlaminar|inter-laminar|out[- ]of[- ]plane)\s+shear|shear\s+through\s+(?:the\s+)?thickness)(?:\s+stress(?:es)?)?\b|\btau[\s_-]?(?:xz|yz)\b|τ[\s_]?(?:xz|yz)\b/g;
+ * in-plane shear, and "transverse" here is not "across the fibres". τxz and τyz are the laminate axes' own columns (`CODES`), never the
+ * ply's: on a 0° ply, whose fibres run along y, τ₁₃ is τyz and τ₂₃ is −τxz (ADR-0066 amendment 4). */
+const THROUGH = /\b(?:(?:transverse|interlaminar|inter-laminar|out[- ]of[- ]plane)\s+shear|shear\s+through\s+(?:the\s+)?thickness)(?:\s+stress(?:es)?)?\b/g;
+/** A shear named by its plane in the laminate axes ("shear stress xz", "the yz shear"): τxz, τyz or τxy, never the ply's τ₁₂. */
+const PLANE_SHEAR = /\b(?:shear(?:\s+stress(?:es)?)?[\s_-]+(xy|xz|yz)|(xy|xz|yz)[\s_-]+shear(?:\s+stress(?:es)?)?)\b/g;
+const PLANE_COLUMN: Record<string, string> = { xy: "SXY", xz: "SXZ", yz: "SYZ" };
 const EXTREME_WORDS: [Sense, RegExp][] = [
   ["smallest", /\b(?:min(?:imum)?|lowest|smallest|least|most compressive|most negative)\b/],
   ["largest", /\b(?:max(?:imum)?|highest|most tensile|most positive)\b/],
@@ -91,7 +110,7 @@ const CRITERION = /\b(?:max(?:imum)?[\s-]+(?:stress|strain))\s+(?:criterion|crit
 const GAUGE = /\bgau?ge\b/;
 const WHOLE = /\b(?:whole|entire|anywhere|everywhere|overall|including the (?:grips?|tabs?)|at the (?:grips?|tabs?))\b/;
 /** A quantity with no sign to speak of: its extreme is its largest magnitude, whatever word asks for it. */
-const UNSIGNED = new Set(["S12", "E12", "Mises", "Tresca", "S13", "S23"]);
+const UNSIGNED = new Set(["S12", "E12", "Mises", "Tresca", "S13", "S23", "SXY", "SXZ", "SYZ"]);
 // a message that opens by setting something ("make ply 5 ...", "apply a stress of ...") states the setup, whatever it goes on to name
 const SETTING = /^\s*(?:make|set|change|use|apply|add|put|pull|push|load|hold|fix)\b/;
 
@@ -101,9 +120,11 @@ const lowered = (message: string) => message.toLowerCase().replace(/[₁₂₃]/
  * "strain", or the plain word, which is the ply's own three components. Empty when it names none. */
 function columnsOf(message: string): string[] {
   const through = message.match(THROUGH) !== null;
-  const text = message.replace(THROUGH, " ");
+  const planes = [...message.matchAll(PLANE_SHEAR)].map((m) => PLANE_COLUMN[m[1] ?? m[2]]);
+  const text = message.replace(THROUGH, " ").replace(PLANE_SHEAR, " ");
   const columns = new Set(CODES.filter(([, pattern]) => pattern.test(text)).map(([name]) => name));
   if (through) { columns.add("S13"); columns.add("S23"); }
+  planes.forEach((column) => columns.add(column));
   if (/\bprincipal\b/.test(text)) for (const name of ["Max. Principal", "Mid. Principal", "Min. Principal"]) columns.add(name);
   const directions = [ALONG.test(text), ACROSS.test(text), SHEAR.test(text)];
   const inWords = (codes: [string, string, string]) => {
@@ -115,7 +136,7 @@ function columnsOf(message: string): string[] {
   if (STRAIN_WORD.test(text)) inWords(["E11", "E22", "E12"]);
   // "the max shear", with no stress or strain named, is the in-plane shear stress (ADR-0099 amendment 4)
   if (!columns.size && SHEAR.test(text)) columns.add("S12");
-  return PROBE_COLUMNS.filter((c) => columns.has(c));
+  return RESULT_ORDER.filter((c) => columns.has(c));
 }
 
 /** The message as a question about a result, or null when it is not one. It must name a quantity (a stress or a strain) and either a
@@ -156,7 +177,7 @@ export function readFollowUp(message: string, last: ResultQuestion | null): Resu
   const plies = plyNamed ? [Number(plyNamed[1])] : null;
   const columns = columnsOf(text);
   if (element === null && plies === null && !columns.length) return null;
-  const said = [ELEMENT, PICKED, PLY, ...CODES.map(([, pattern]) => pattern), ALONG, ACROSS, SHEAR, STRESS_WORD, STRAIN_WORD, /\bprincipal\b/, FILLER]
+  const said = [PLANE_SHEAR, ELEMENT, PICKED, PLY, ...CODES.map(([, pattern]) => pattern), ALONG, ACROSS, SHEAR, STRESS_WORD, STRAIN_WORD, /\bprincipal\b/, FILLER]
     .reduce((rest, pattern) => rest.replace(new RegExp(pattern.source, "g"), " "), text);
   if (/[a-z0-9]/.test(said)) return null;
   const asked = columns.length ? columns : last?.columns ?? DEFAULT_COLUMNS;
@@ -229,8 +250,9 @@ export function elementWhere(answer: Pick<ElementFacts, "where" | "plate">, sets
 /** What a message may name of these results, for a model to read a loose question against (ADR-0100): the quantities, the plies and
  * their angles, whether there is a gauge section, whether an element is clicked. No value of the results is in it. */
 export function resultOffer(fields: Fields, message: string, picked: number | null): ResultOffer {
-  // S13 and S23 are a shell's alone, and only results solved since they were written hold them (ADR-0053 amendment 2)
-  const quantities = PROBE_COLUMNS.filter((c) => (c !== "S13" && c !== "S23") || !!fields.element.ply.transverse_shear_12);
+  // S13 and S23 are a shell's alone, and only results solved since they were written hold them (ADR-0053 amendment 2); τxz and τyz too
+  const quantities = RESULT_ORDER.filter((c) => !THROUGH_COLUMNS.has(c)
+    || !!(c === "SXZ" || c === "SYZ" ? fields.element.ply.transverse_shear_xy : fields.element.ply.transverse_shear_12));
   return { message, quantities, plies: fields.mesh.angles.map((angle, i) => ({ ply: i + 1, angle })), gauge: gaugeSection(fields) !== null,
     picked: picked !== null && picked >= 0 && picked < fields.mesh.element_labels.length, hole: hasHole(fields) };
 }
@@ -239,7 +261,7 @@ export function resultOffer(fields: Fields, message: string, picked: number | nu
  * The page judges the place again when it answers: an element or a ply the model does not hold is refused there. */
 export function questionFrom(request: ResultRequest): ResultQuestion | null {
   if (request.kind === "failure" || request.kind === "place") return null; // the package's own answer, not a value of the probe table (lib/result-failure.ts)
-  const columns = PROBE_COLUMNS.filter((c) => request.quantities.includes(c));
+  const columns = RESULT_ORDER.filter((c) => request.quantities.includes(c));
   if (!columns.length) return null;
   const plies = request.plies.length ? request.plies : null;
   if (request.kind === "extreme") return request.sense ? { kind: "extreme", sense: request.sense, plies, region: request.region, columns } : null;
@@ -259,7 +281,7 @@ export type ResultValues = {
   sets: string[];
   columns: string[];
   rows: ResultRow[];
-  /** How the values are taken (the probe table's own note): the centroid, no averaging, the fibre axes. */
+  /** How the values are taken (the probe table's own note): the centroid, no averaging, the fibre axes or the laminate axes. */
   note: string;
   /** How the place was chosen: named in the question, the element clicked on the model, or, with neither, the gauge centre the package
    * names (`summary.gauge_centre`, ADR-0099 amendment 3). */
@@ -306,7 +328,7 @@ export function answerResultQuestion(fields: Fields, question: ResultQuestion, p
   }
   const asked = question.plies ? [...new Set(question.plies)].sort((a, b) => a - b) : null;
   // a question of the shear through the thickness alone, of results that hold none, says why rather than show a column of blanks
-  const missing = throughMissing(fields);
+  const missing = throughMissing(fields, question.columns);
   if (missing && question.columns.length && question.columns.every((c) => THROUGH_COLUMNS.has(c))) return { kind: "refused", text: missing };
   if (question.kind === "extreme") return extremesOf(fields, question, asked);
   let element: number;
@@ -323,20 +345,29 @@ export function answerResultQuestion(fields: Fields, question: ResultQuestion, p
   else return { kind: "ask", text: "Which element? Click one on the model, or name its number, e.g. “element 120”." };
 
   const table = probeTable(fields, element);
-  const at = question.columns.map((c) => PROBE_COLUMNS.indexOf(c));
+  const at = question.columns.map((c) => RESULT_ORDER.indexOf(c));
   const rows = table.rows.filter((r) => asked === null || asked.includes(r.ply))
-    .map((r) => ({ ply: r.ply, angle: r.angle, face: r.face, values: at.map((i) => r.values[i] ?? null) }));
-  return { kind: "values", element, label: table.label, instance: table.instance, centroid: table.centroid, sets: setsOf(fields, element), columns: question.columns, rows, note: table.note, place };
+    .map((r) => { const all = [...r.values, ...r.laminate]; return { ply: r.ply, angle: r.angle, face: r.face, values: at.map((i) => all[i] ?? null) }; });
+  return { kind: "values", element, label: table.label, instance: table.instance, centroid: table.centroid, sets: setsOf(fields, element), columns: question.columns, rows,
+    note: axesNote(question.columns, table.note, table.laminateNote), place };
 }
 
-const THROUGH_COLUMNS = new Set(["S13", "S23"]);
+/** The probe table's note for the axes the columns are in: the fibre axes', the laminate axes', or the first with a word on the second. */
+function axesNote(columns: string[], fibre: string, laminate: string): string {
+  if (!columns.some((c) => LAMINATE.has(c))) return fibre;
+  return columns.every((c) => LAMINATE.has(c)) ? laminate : `${fibre} σx, σy, τxy, τxz and τyz are in the laminate axes x and y.`;
+}
+
+const THROUGH_COLUMNS = new Set(["S13", "S23", "SXZ", "SYZ"]);
 /** Why these results hold no shear stress through the thickness (ADR-0053 amendment 2), or null when they hold it: a membrane's plies carry
  * in-plane stress alone, and a shell solved before the stress was written does not have it. */
-export function throughMissing(fields: Fields): string | null {
-  if (fields.element.ply.transverse_shear_12) return null;
+export function throughMissing(fields: Fields, columns: string[] = ["S13", "S23"]): string | null {
+  const ply = fields.element.ply;
+  // one of the columns asked for held is enough: the rest are blanks beside it, as any column the results lack
+  if (columns.some((c) => (c === "SXZ" || c === "SYZ" ? ply.transverse_shear_xy : c === "S13" || c === "S23" ? ply.transverse_shear_12 : true))) return null;
   return hasFaces(fields)
-    ? "These results were solved before the shear stress through the thickness was written. Run the analysis again to read τ₁₃ and τ₂₃."
-    : "This is a membrane result: its plies carry in-plane stress only, so the shear stress through the thickness (τ₁₃, τ₂₃) is not modelled.";
+    ? "These results were solved before the shear stress through the thickness was written. Run the analysis again to read τ₁₃, τ₂₃, τxz and τyz."
+    : "This is a membrane result: its plies carry in-plane stress only, so the shear stress through the thickness (τ₁₃, τ₂₃, τxz, τyz) is not modelled.";
 }
 
 /** The mesh index of the element with this number, as the model labels it; a number the model does not hold, or holds in two parts, is
@@ -440,7 +471,8 @@ function extremesOf(fields: Fields, question: Extract<ResultQuestion, { kind: "e
   const grips = atGrips(fields);
   const held = blocks.map((b) => heldAt(fields, b.rows[b.best].element));
   return { kind: "extremes", blocks, region, elements: members.length, atGrip: blocks.some((b) => grips.has(b.rows[b.best].element)),
-    atHeld: held.includes("corner") ? "corner" : held.includes("edge") ? "edge" : null, note: "Element centroids, no averaging, fibre axes." };
+    atHeld: held.includes("corner") ? "corner" : held.includes("edge") ? "edge" : null,
+    note: axesNote(blocks.map((b) => b.column), "Element centroids, no averaging, fibre axes.", "Element centroids, no averaging, laminate axes x and y.") };
 }
 
 /** The unit a column is printed with: the fields' stress label, and none for a strain. */
