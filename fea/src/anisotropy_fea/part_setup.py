@@ -127,6 +127,9 @@ ANALYSES = ("static", "frequencies", "buckling", "progressive")  # what a solve 
 # the plies have failed one after another and the part carries no more (ADR-0205)
 MOST_MODES = 20  # the most modes a setup asks for (`facet_modes.MOST_MODES`)
 DEFAULT_MODES = {"frequencies": 6, "buckling": 4}
+FRACTURE_KEYS = ("fibre_tension_kj_m2", "fibre_compression_kj_m2", "matrix_mode_one_kj_m2", "matrix_mode_two_kj_m2")  # ADR-0205 am. 1
+FRACTURE_LIMITS_KJ_M2 = (0.01, 1000.0)  # a ply's fracture energy, kJ/m^2: a matrix crack's tenths to a fibre break's hundreds
+MOST_FRACTURE = 20  # materials a setup states fracture energies for
 
 
 def held_freedoms(support: dict) -> tuple[int, ...]:
@@ -399,6 +402,8 @@ class _Setup:
     modes: int = 6  # the natural modes a frequencies analysis finds, or the buckling modes a buckling analysis, the lowest first
     f12_star: float | None = None  # Tsai-Wu's interaction term f12 / sqrt(f11 f22), stated with that criterion (ADR-0198 am. 3)
     connections: list[_Connection] = field(default_factory=list)  # walls bonded face to face (ADR-0204)
+    fracture: dict[str, tuple[float, float, float, float]] = field(default_factory=dict)  # each material's, J/m^2 (ADR-0205 am. 1)
+    law: str = "ply discount"  # how a progressive analysis's failed plies lose their stiffness (ADR-0205 am. 1)
 
 
 @dataclass
@@ -1132,6 +1137,10 @@ def _progressive(stated: _Setup, layups: dict[str, _Layup | None], problem) -> N
         if support.moves_mm:
             problem(support.id, f"{support.id} moves its edges, and a progressive failure analysis raises only the loads: take moves_mm "
                                 "out, or put the move as a load")
+    used = {ply.material for region in stated.regions for ply in region.plies}
+    for material in sorted(set(stated.fracture) - used):
+        problem("fracture_energies", f"The setup states fracture energies for {material}, which no ply is made of: state them for a "
+                                     "material of the plies")
 
 
 # ------------------------------------------------------------------------------------------------------------------------- mass
@@ -1355,7 +1364,8 @@ def _drawn_thickness(entry: dict, drawn_as: str, what: str) -> tuple[float | Non
 def _read_setup(setup) -> _Setup:
     """The setup, refused unless it is one (see the module)."""
     top = _object(setup, "The setup", ("schema", "regions", "supports", "loads"), ("criterion", "probes", "materials", "pieces", "refine", "paths",
-                                                                                 "elements", "analysis", "modes", "f12_star", "connections"))
+                                                                                 "elements", "analysis", "modes", "f12_star", "connections",
+                                                                                 "fracture_energies", "law"))
     if top["schema"] != SCHEMA:
         raise PartSetupRefused(f"This is not a part setup this check reads: its schema is not {SCHEMA}")
     regions = [_read_region(entry, n) for n, entry in enumerate(_list(top["regions"], "The setup's regions", MOST_REGIONS), start=1)]
@@ -1402,8 +1412,54 @@ def _read_setup(setup) -> _Setup:
                                    "sqrt(f11 f22), -0.5 the value most often assumed when none is measured")
         if criterion != "tsai_wu":
             raise PartSetupRefused("The setup's f12_star is Tsai-Wu's interaction term: state \"criterion\": \"tsai-wu\" with it")
+    fracture: dict[str, tuple[float, float, float, float]] = {}
+    for n, entry in enumerate(_list(top.get("fracture_energies", []), "The setup's fracture_energies", MOST_FRACTURE), start=1):
+        material, energies = read_fracture_energies(entry, n)
+        if material in fracture:
+            raise PartSetupRefused(f"The setup's fracture_energies state {material} twice: once each")
+        fracture[material] = energies
+    if fracture and analysis != "progressive":
+        raise PartSetupRefused("The setup's fracture_energies soften the plies of a progressive failure analysis: state \"analysis\": "
+                               "\"progressive\" with them")
+    law = read_law(top.get("law"), analysis, bool(fracture))
     return _Setup(regions=regions, supports=supports, loads=loads, criterion=criterion, probes=probes, materials=materials, pieces=pieces, refine=refine,
-                  paths=paths, elements=elements, analysis=analysis, modes=modes, f12_star=f12_star, connections=connections)
+                  paths=paths, elements=elements, analysis=analysis, modes=modes, f12_star=f12_star, connections=connections,
+                  fracture=fracture, law=law)
+
+
+LAWS = ("ply discount", "crack band")  # a progressive analysis's: failed plies dropped at once, or softened by their fracture energies
+
+
+def read_law(stated, analysis: str, energies: bool) -> str:
+    """A progressive analysis's law (ADR-0205 amendment 1): "crack band" where the setup says so or states fracture energies (a
+    library material with published ones takes those), else "ply discount"."""
+    if stated is None:
+        return "crack band" if energies else "ply discount"
+    if stated not in LAWS:
+        raise PartSetupRefused("The setup's law is \"ply discount\" (a failed ply drops its stiffness at once) or \"crack band\" (it "
+                               "softens by its fracture energies)")
+    if analysis != "progressive":
+        raise PartSetupRefused("The setup's law is a progressive failure analysis's: state \"analysis\": \"progressive\" with it")
+    if stated == "ply discount" and energies:
+        raise PartSetupRefused("The setup states fracture energies and the ply discount, which does not use them: state \"law\": "
+                               "\"crack band\" or leave the energies out")
+    return stated
+
+
+def read_fracture_energies(entry, n: int) -> tuple[str, tuple[float, float, float, float]]:
+    """A ply material's fracture energies (ADR-0205 amendment 1): {"material", "fibre_tension_kj_m2", "fibre_compression_kj_m2",
+    "matrix_mode_one_kj_m2", "matrix_mode_two_kj_m2"}, each within `FRACTURE_LIMITS_KJ_M2`; answered in J/m^2."""
+    what = f"The setup's fracture_energies {n}"
+    values = _object(entry, what, ("material",) + FRACTURE_KEYS)
+    material = _word(values["material"], f"{what}'s material", WORD_LONGEST)
+    least, most = FRACTURE_LIMITS_KJ_M2
+    read = []
+    for key in FRACTURE_KEYS:
+        value = _number(values[key], f"{material}'s {key}")
+        if not least <= value <= most:
+            raise PartSetupRefused(f"{material}'s {key} is {value:g}: a ply's fracture energy is from {least:g} to {most:g} kJ/m^2")
+        read.append(value * 1e3)
+    return material, (read[0], read[1], read[2], read[3])
 
 
 def _read_region(entry, n: int) -> _Region:

@@ -150,7 +150,7 @@ from .calculix import TWIN_MEMORY_FIT, CalculixError, parse_dat, run_calculix
 from .part_map import SCHEMA as MAP_SCHEMA
 from .part_map import TOUCH_MM
 from .mesh import _shear_of, _shear_profile
-from .part_setup import FREEDOMS, HOLDS, TSAI_WU_NEEDS, Adhesive, PartSetupRefused, check_part_setup, held_freedoms
+from .part_setup import FREEDOMS, HOLDS, TSAI_WU_NEEDS, Adhesive, PartSetupRefused, check_part_setup, held_freedoms, read_fracture_energies, read_law
 from .part_mesh_quality import mesh_quality
 from .plate_step import HEADER, NOT_READ, PlateStepRefused, _plain, _refuse_numbers
 from .wing_model import (
@@ -423,6 +423,8 @@ class Setup:
     modes: int = 6  # the lowest natural modes a frequencies analysis finds, or buckling modes a buckling analysis
     f12_star: float | None = None  # Tsai-Wu's interaction term f12 / sqrt(f11 f22), stated with that criterion (ADR-0198 amendment 3)
     connections: tuple[Connection, ...] = ()  # walls bonded face to face (ADR-0204)
+    fracture: tuple[tuple[str, tuple[float, float, float, float]], ...] = ()  # each material's fracture energies, J/m^2 (ADR-0205 am. 1)
+    law: str = "ply discount"  # a progressive analysis's: "ply discount" or "crack band" (ADR-0205 am. 1)
 
 
 @dataclass
@@ -1114,8 +1116,21 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
         if read.base not in walls or read.on not in walls:
             raise PartSolveRefused(f"Connection {read.id} names a wall the map does not hold")
         connections.append(Connection(id=read.id, name=read.name, base=read.base, on=read.on, adhesive=read.adhesive))
+    fracture = []
+    for k, stated in enumerate(setup.get("fracture_energies") or [], start=1):
+        try:
+            fracture.append(read_fracture_energies(stated, k))
+        except PartSetupRefused as refused:
+            raise PartSolveRefused(str(refused)) from None
+    if fracture and analysis != "progressive":
+        raise PartSolveRefused("The setup's fracture_energies soften the plies of a progressive failure analysis: state \"analysis\": "
+                               "\"progressive\" with them")
+    try:
+        law = read_law(setup.get("law"), analysis, bool(fracture))
+    except PartSetupRefused as refused:
+        raise PartSolveRefused(str(refused)) from None
     return Setup(tuple(regions), tuple(supports), tuple(loads), criterion, tuple(probes), tuple(pieces.values()), tuple(refine),
-                 tuple(paths), elements, analysis, int(modes), f12_star, tuple(connections))
+                 tuple(paths), elements, analysis, int(modes), f12_star, tuple(connections), tuple(fracture), law)
 
 
 def _point_m(value, what: str, unit: float = MM) -> np.ndarray:
