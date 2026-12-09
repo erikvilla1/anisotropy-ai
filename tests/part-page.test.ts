@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { readPartRead, readPartSolve, readPlanOutput, type PartMap, type PartResult, type PartSolve, type PartSetup, type PartStanding, type PartStandingCheck } from "../lib/studio-api";
 import { kindReports, kindViews, readyToAnswer, waitingWords } from "../lib/plan-kinds";
 import {
-  coarseMesh, HOLE_CHECK, holdWords, holeStress, layupWords, MESH_CHECK, partPeakSpot, partPlanAnswer, partSpot, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, secondSolver,
+  casesWords, coarseMesh, HOLE_CHECK, holdWords, holeStress, layupWords, MESH_CHECK, partPeakSpot, partPlanAnswer, partSpot, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, secondSolver,
   setupRows, solvedLine, solveWords, standingOf, standingWords, TWIN_CHECK, usedRgb, vectorShown, wallList, wallWords,
 } from "../lib/part-page";
 import { FAILS_RGB } from "../lib/wing-model";
@@ -366,6 +366,22 @@ test("how far each value can be trusted is answered from the mesh study, value b
     "The sigma_x of ply 1 at P1 read 515.7, 507, 503.1 MPa and has not settled.",
     "The tau_yz at P1 read 0, 0, 0 MPa: small beside the others read there, so its change is not judged.",
     "Model: The transverse shear at a point is estimated from its element's shear forces."]);
+});
+
+test("a part solved at listed thicknesses shows each case side by side, and its numbers above are the first case's (ADR-0171 am. 7)", () => {
+  const numbers = (r: number, d: number, points: { name: string; where: string; unit: string; value: number }[] = []) => ({
+    lowest_strength_ratio: r, wall: "W1", ply: 2, criterion: "max_stress", largest_displacement_mm: d, displaced_wall: "W1", points });
+  const plain = resultOf(PANEL);
+  assert.equal(casesWords(plain), null);
+  const result: PartResult = { ...plain, cases: { what: "total_thickness", unit: "mm", walls: ["W1"], values: [1, 2],
+    cases: [{ value: 1, numbers: numbers(1.5, 0.8, [{ name: "how far P1 moves", where: "P1 on W1", unit: "mm", value: 0.4 }]) },
+      { value: 2, numbers: numbers(3.1, 0.1, [{ name: "how far P1 moves", where: "P1 on W1", unit: "mm", value: 0.05 }]) }] } };
+  const words = casesWords(result);
+  assert.equal(words?.heading, "Solved at 2 values of the total thickness of W1; the numbers above are the first case's (1 mm).");
+  assert.deepEqual(words?.rows.map((r) => [r.value, r.ratio, r.displacement]), [["1 mm", "1.5 on W1, ply 2", "0.8 mm"], ["2 mm", "3.1 on W1, ply 2", "0.1 mm"]]);
+  assert.deepEqual(words?.rows[1].points, ["How far P1 moves, P1 on W1: 0.05 mm"]);
+  assert.match(solvedLine(result), /^Solved 2 cases; the first, at 1 mm: /);
+  assert.equal(resultWords(result, mapOf(PANEL)).cases?.rows.length, 2);
 });
 
 test("a vector is shown to the place of its largest component's fourth figure, so a solver's residue reads 0", () => {

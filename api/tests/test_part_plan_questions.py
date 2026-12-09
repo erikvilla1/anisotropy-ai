@@ -142,6 +142,12 @@ ANSWERS: dict[str, dict | None] = {
                        step("force", "pull the end at x = 200 with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
                        step("study", "solve and tell me how far I can trust the values"),
                        step("answer", "tell me how far I can trust the values", question="How far can I trust the values?")),
+    # the same part at several listed total thicknesses (ADR-0171 amendment 7): one cases step in place of the solve
+    "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, pull the end at x = 200 with 2 kN, and solve it at total thicknesses "
+    "of 1, 2 and 4 mm": plan(PANEL_LAYUP, step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+                             step("force", "pull the end at x = 200 with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
+                             step("cases", "solve it at total thicknesses of 1, 2 and 4 mm", walls=["all"],
+                                  quantities=[{"what": "total_thickness", "text": "total thicknesses of 1, 2 and 4 mm"}])),
 }
 
 

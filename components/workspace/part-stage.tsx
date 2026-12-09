@@ -192,6 +192,20 @@ export function PartStage() {
                 <div key={s.id} data-testid="part-answer-support"><dt>{s.id}, {s.holds.toLowerCase()}</dt><dd>Force {s.force} · moment {s.moment}</dd></div>
               ))}
             </dl>
+            {words.cases ? (
+              <div className="part-answer-cases" data-testid="part-answer-cases">
+                <p className="cv-answer-note">{words.cases.heading}</p>
+                <table className="studio-table">
+                  <thead><tr><th scope="col">Case</th><th scope="col">Lowest strength ratio</th><th scope="col">Largest displacement</th></tr></thead>
+                  <tbody>{words.cases.rows.map((row) => (
+                    <tr key={row.value} data-testid="part-answer-case"><td>{row.value}</td><td>{row.ratio}</td><td>{row.displacement}</td></tr>
+                  ))}</tbody>
+                </table>
+                {words.cases.rows.some((row) => row.points.length) ? words.cases.rows.map((row) => (row.points.length ? (
+                  <p key={row.value} className="studio-muted" data-testid="part-answer-case-points">{row.value}: {row.points.join("; ")}</p>
+                ) : null)) : null}
+              </div>
+            ) : null}
             <p className="cv-answer-note" data-testid="part-balance" data-passed={words.balance.passed ? "true" : "false"}>{words.balance.line}</p>
             {words.mesh ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-mesh" data-walls={words.mesh.walls.join(" ")}>{words.mesh.line}</p> : null}
             {words.holes && !words.holes.known ? (

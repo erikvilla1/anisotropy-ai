@@ -113,6 +113,15 @@ STEPS: tuple[Tool, ...] = (
                 'whether it settled and the error estimated left in it, with what the model itself leaves out beside the mesh. It stands '
                 'in place of the solve. The software checks the setup first.'),
          takes={}),
+    Tool(group=GROUP, name='cases', kind='starts_run', fits=PART, doors=PART_PLANNER, carries='cases', service='static_check',
+         words=('Solve the part as the changes before it leave it once for each of the values the sentence lists of one quantity, as '
+                'cases: a layup\'s total thickness on the walls named, or the size of the one force or pressure it names; each case\'s '
+                'lowest strength ratio, largest displacement and every value read at a point, side by side. It stands in place of the '
+                'solve. The software checks the setup of every case first.'),
+         takes={'walls': 'for total thicknesses, the walls whose layup is made thicker or thinner, by id, or ["all"]; null for a load',
+                'quantities': 'the values listed, as [{"what": "total_thickness" or "load_size", "text": ...}], copied as written with '
+                              'their unit (such as "2, 4, 8 and 16 mm thick" or "1, 2 and 5 kN"); the force or pressure step whose '
+                              'sizes are listed gives one listed size written with its unit beside it, and each case sets its own'}),
     Tool(group=GROUP, name='design', kind='starts_run', fits=PART, doors=PART_PLANNER, carries='design', service='layup_design',
          words=("Design the layup of the walls' regions for the loads on the part (the layup design service): the lightest symmetric, "
                 'balanced stack of the angles allowed that reaches the lowest strength ratio the sentence states, solved again until it '

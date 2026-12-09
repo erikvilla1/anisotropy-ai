@@ -151,7 +151,7 @@ export function PartChat() {
     const solveStep = approved.plan.steps.find((s) => s.tool === "solve");
     if (!solveStep || solveStep.state !== "planned") return;
     try {
-      const job = await startSolve(approved.setup, solveStep.mesh_study === true);
+      const job = await startSolve(approved.setup, solveStep.mesh_study === true, solveStep.sweep);
       updateFlow(id, (f) => ({ ...f, solve: job }));
     } catch (error) {
       updateFlow(id, (f) => ({ ...f, solveProblem: error instanceof StudioError ? error.message : "The solve could not be started. Try again." }));

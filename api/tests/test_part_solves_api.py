@@ -206,6 +206,27 @@ def test_a_setup_that_is_not_ready_is_answered_422_with_its_check_and_no_job_sta
     assert jobs.jobs == {}, "no job started"
 
 
+def test_a_sweep_goes_to_the_job_as_sent_and_one_with_a_mesh_study_or_one_value_is_refused(here, monkeypatch):
+    """ADR-0171 amendment 7: a sweep of listed values travels in the job's request; a mesh study beside it, a single value or a sweep
+    of a thickness with no walls is refused 422 before anything is checked or started."""
+    jobs, _ = here
+    given = []
+    start = CouponJobs.start_part_solve
+
+    def spy(self, *args, **kwargs):
+        given.append(kwargs.get("sweep"))
+        return start(self, *args, **kwargs)
+
+    monkeypatch.setattr(CouponJobs, "start_part_solve", spy)
+    sweep = {"what": "total_thickness", "walls": ["W1"], "values": [1.0, 2.0, 4.0]}
+    assert ended(client.post(SOLVES, json=sent(sweep=sweep)).json()["job_id"])["state"] == "done"
+    assert given == [sweep]
+    for wrong in ({"sweep": sweep, "mesh_study": True}, {"sweep": {**sweep, "values": [1.0]}},
+                  {"sweep": {"what": "total_thickness", "values": [1.0, 2.0]}}, {"sweep": {"what": "load", "load": "L1", "values": [1.0, 1.0]}}):
+        assert client.post(SOLVES, json=sent(**wrong)).status_code == 422, wrong
+    assert len(given) == 1
+
+
 def test_the_checker_is_given_the_map_and_the_setup_as_part_setups_gives_them(here, monkeypatch):
     asked = []
     check = LiveSolver.check_part_setup
