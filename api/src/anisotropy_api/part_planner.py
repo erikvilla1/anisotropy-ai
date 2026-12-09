@@ -58,12 +58,12 @@ from typing import Any
 from anisotropy_engine.library import find_dataset, library_material, list_datasets
 from anisotropy_engine.units import INCH, LBF, PSI
 
-from . import part_services, specialists, tool_list
+from . import derived, part_services, specialists, tool_list
 from .planner import (MAX_CASES, MAX_NOTE, MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, material_reason,
                       plan_with, run_leaves_out, shown, shown_numbers, units_beside)
 from .planner_kinds import COUNT_WORDS, _count, _number, _opened, _schema, _step, repair_digest
 from .proposals import _plain, _squash, _written, numbers_written, unit_named
-from .setup_tools import LAYUP_WRITTEN, UNIT_AFTER, layup_parts, read_listed
+from .setup_tools import LAYUP_WRITTEN, NUMBER_IN_TEXT, UNIT_AFTER, layup_parts, read_listed
 from .setup_tools import measures as _measures
 from .tool_groups import part as part_group
 
@@ -141,7 +141,7 @@ REPAIR_QUANTITIES = ("damage", "at", "steps", "step_length", "plies_per_step", "
 MATERIAL_QUANTITIES = ("name", "E1", "E2", "G12", "nu12", "F1t", "F1c", "F2t", "F2c", "F6", "density")
 MATERIAL_NEEDS = ("E1", "E2", "G12", "nu12")
 MATERIAL_STRENGTHS = ("F1t", "F1c", "F2t", "F2c", "F6")
-QUANTITIES = (*REPAIR_QUANTITIES, *MATERIAL_QUANTITIES[:-1], "density", "total_thickness", "height", "load_size")
+QUANTITIES = (*REPAIR_QUANTITIES, *MATERIAL_QUANTITIES[:-1], "density", "total_thickness", "height", "load_size", "ratio_size")
 MOST_HEIGHTS = 20  # part_setup.MOST_HEIGHTS: the heights one probe reads the plies' stresses at (ADR-0198 amendment 4)
 # A height through a wall as an engineer writes it (ADR-0198 amendment 4), read by fixed patterns: the middle, a face by its side or by
 # up and down, a share of the thickness h along an axis ("z = +h/4", "-3h/8"), or a length along an axis ("z = 0.5 mm"); an axis is the
@@ -176,7 +176,7 @@ MATERIAL_LABELS: dict[str, re.Pattern] = {
 }
 MATERIAL_WORDS = {"name": "its name", "E1": "E1", "E2": "E2", "G12": "G12", "nu12": "nu12", "F1t": "F1t", "F1c": "F1c", "F2t": "F2t",
                   "F2c": "F2c", "F6": "F6", "density": "its density", "total_thickness": "the layup's total thickness",
-                  "load_size": "the load's sizes"}
+                  "load_size": "the load's sizes", "ratio_size": "the size the listed ratios are taken of"}
 # a density's unit, as written: kg/m^3, g/cm^3 (or g/cc) and lb/in^3, to kg/m^3
 DENSITY_UNIT = re.compile(r"\s*(kg\s*/\s*m\s*(?:\^?\s*3|³)|g\s*/\s*(?:cm\s*(?:\^?\s*3|³)|cc)|lbm?\s*/\s*in\s*(?:\^?\s*3|³))(?![a-z0-9])")
 DENSITY_UNITS = {"kg/m^3": Decimal(1), "g/cm^3": Decimal(1000), "lb/in^3": Decimal("0.45359237") / (Decimal(repr(INCH)) ** 3)}
@@ -1634,8 +1634,12 @@ def _cases_read(args: dict[str, Any], sentence: str, offer: Offer, quote: str) -
     the walls named (its words or the step's quote say it is a thickness), or a load's size, a force or a pressure by its unit; two to
     `MAX_CASES` values, each above 0 and each once."""
     out = CasesRead()
-    given, reasons = _copied(args.get("quantities"), sentence, ("total_thickness", "load_size"), "a cases step")
+    given, reasons = _copied(args.get("quantities"), sentence, ("total_thickness", "load_size", "ratio_size"), "a cases step")
     out.reasons += reasons
+    size = given.pop("ratio_size", None)  # listed ratios of one stated size, each worked out by code (ADR-0207)
+    if size is not None and given and "total_thickness" not in given:
+        out.reasons.append("a cases step takes a size for listed ratios only with total thicknesses listed as ratios")
+        return out
     if len(given) != 1:
         if not reasons:
             out.reasons.append("a cases step lists the values of one quantity, a total thickness or a load's size, copied as written")
@@ -1650,6 +1654,9 @@ def _cases_read(args: dict[str, Any], sentence: str, offer: Offer, quote: str) -
         if walls is None and not reasons:
             out.reasons.append("a cases step of total thicknesses names the walls whose layup it makes thicker or thinner")
         out.walls = walls
+        if size is not None:
+            _ratio_cases(text, size, sentence, out)
+            return _cases_counted(out)
         listed, why = read_listed(text, LENGTH_UNITS)
     else:
         if args.get("walls"):
@@ -1665,6 +1672,43 @@ def _cases_read(args: dict[str, Any], sentence: str, offer: Offer, quote: str) -
     table = CASE_TABLES[out.kind]
     out.values = [number * table[unit] for number, unit in listed]
     out.words = [_measure_words(number, unit, table) for number, unit in listed]
+    return _cases_counted(out)
+
+
+def _ratio_cases(text: str, size: str, sentence: str, out: CasesRead) -> None:
+    """Total thicknesses listed as ratios of one stated size ("a/h = 4, 10 and 20" with "a = 100 mm"), each worked out by the shared
+    fixed code (`derived.derive`, ADR-0207) as the ratio's words with that one value, and shown by its line ("h = 100 mm / 4 = 25 mm").
+    The size is not the thickness itself; the thickness is the ratio's other name."""
+    if TOTAL_WORDS.search(_plain(size)):
+        out.reasons.append("its size for the listed ratios is a thickness: the cases' thicknesses come from the ratios of another size")
+        return
+    numbers = list(NUMBER_IN_TEXT.finditer(text))
+    if not numbers:
+        out.reasons.append(f"its copy of {MATERIAL_WORDS['total_thickness']} lists no ratio")
+        return
+    head = text[:numbers[0].start()]
+    for found in numbers:
+        each = f"{head}{found.group()}"  # the ratio's words with one listed value, as the coupon's cases read one value of a list
+
+        def quoted(quote: str, said: str, each: str = each) -> bool:
+            return quote.strip() == each.strip() or _quote_reason(quote, said) is None
+
+        try:
+            made = derived.derive("ratio", {"ratio": each, "size": size}, sentence, quoted=quoted)
+        except derived.NotDerived as exc:
+            out.reasons.append(f"case {found.group()}: {exc.why}")
+            return
+        if made.unit not in LENGTH_UNITS:
+            out.reasons.append(f"case {found.group()}: {made.line} is not a length")
+            return
+        out.values.append(made.value * LENGTH_UNITS[made.unit])
+        out.words.append(made.line)
+
+
+def _cases_counted(out: CasesRead) -> CasesRead:
+    """The cases' count and values held to what a sweep takes: two to `MAX_CASES`, each above 0, each once."""
+    if out.reasons:
+        return out
     if not 2 <= len(out.values) <= MAX_CASES:
         out.reasons.append(f"a cases step lists from 2 to {MAX_CASES} values; {len(out.values)} {'was' if len(out.values) == 1 else 'were'} read")
     if any(value <= 0 for value in out.values):
