@@ -426,9 +426,9 @@ def test_the_bond_and_the_plies_are_run_past_the_elastic_limit_and_their_loads_a
     assert started["state"] == "queued" and started["job_id"] == "00000000-0000-4000-8000-000000000007" and "report" not in started
     assert started["follow"].startswith("Call repair_plies_job again")
     assert fake.calls[2][:2] == ("GET", "/v1/repairs/plies/00000000-0000-4000-8000-000000000007")
-    assert done["state"] == "done" and done["headline"].startswith("The slice carries 1185 N/mm in this model and not 1190")
-    assert done["load"]["held"] == 1185 and done["load"]["not_held"] == 1190 and done["failed"] and "follow" not in done
-    assert done["load"]["apart"] == "0.44 % of the load held" and "spread" not in done["load"], "the bracket in words a reader reads, not a bare fraction"
+    assert done["state"] == "done" and done["headline"].startswith("This mesh gives 1169 N/mm in this model and not 1174")
+    assert done["load"]["held"] == 1169 and done["load"]["not_held"] == 1174 and done["failed"] and "follow" not in done
+    assert done["load"]["apart"] == "0.45 % of the load held" and "spread" not in done["load"], "the bracket in words a reader reads, not a bare fraction"
     assert done["basis"].startswith("Our own solver of the slice through the repair's middle, on one mesh of")
     assert bond["basis"].startswith("Our own solver of the slice through the repair's middle:") and "the plies elastic" in bond["basis"]
     assert done["not_a_strength"].startswith("The largest load held is what the slice carries in this model, not the repair's strength")

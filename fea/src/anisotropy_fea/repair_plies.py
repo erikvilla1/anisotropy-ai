@@ -392,7 +392,7 @@ def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: fl
     if not first.held:
         raise BondRunError("The slice does not hold the load at which it first softens: the model cannot be carried from there")
     plies = built.plies
-    each = plies.nearness_each(plies.own_strain(holder.unit, 1.0, damage.plies), damage.plies)
+    each = plies.nearness_each(plies.own_strain(holder.unit, 1.0, damage.plies), damage.plies, plies.own_points(holder.unit, 1.0, damage.plies))
     nearest = max(float(near.max()) for near in each.values())
     # the first softening is a ply's when a ply reaches its onset at the load the whole model first softens at
     ply_first = holder.onset_load >= 1.0 / max(nearest, 1e-300) * (1 - 1e-9)
@@ -445,6 +445,11 @@ def run_plies(repair: Repair, *, element_size_m: float | None = None, fine_m: fl
 # and parting from each other where the repair says they may (ADR-0200)
 EVENTS = ("bond_softens", "delamination_softens", "shear_softening", "shear_yield", "matrix", "shear", "bond_parts", "delamination_parts", "fibre_tension", "fibre_compression",
           "weft_tension", "weft_compression")
+# a break (the fibres', or a woven ply's weft's) begins where its most strained point reaches the strength (ADR-0141 amendment 6); at a
+# corner or a cut's end that strain grows as the mesh is refined, so the load a break begins at is not known from the model
+BREAK_EVENTS = ("fibre_tension", "fibre_compression", "weft_tension", "weft_compression")
+BREAK_BEGINS_WORDS = ("the load it begins at is not known from this model: a break begins where its most strained point reaches the strength, "
+                      "and at a corner or the end of a cut that strain grows as the mesh is refined")
 PAIR_EVENTS = {"bond_softens": (True, False), "bond_parts": (True, True), "delamination_softens": (False, False), "delamination_parts": (False, True)}
 
 
@@ -457,7 +462,8 @@ def failure_order(answer: PliesAnswer) -> list[dict]:
     pair of the patch's plies that may part (ADR-0200), is the one first softening (its law's index highest) or, once some
     has parted, the first parted pair in the model's order, with its stretch's name and step and its distance from the
     repair's middle (m). A first seen only at the load the slice does not hold is not in the order: the run keeps no state
-    of that load."""
+    of that load. `known` is false for a break (`BREAK_EVENTS`): the load it begins at is not known from the model, only that it has
+    begun by `load`."""
     built, levels = answer.built, answer.levels
     bond = built.built
     own = bond.bond
@@ -469,7 +475,7 @@ def failure_order(answer: PliesAnswer) -> list[dict]:
     first = answer.onset_place
     if answer.onset_event in PAIR_EVENTS:
         first = None if answer.onset_pair is None else pair_place(answer.onset_pair)
-    order = [{"what": answer.onset_event, "load": answer.onset, "after": None, "place": first}]
+    order = [{"what": answer.onset_event, "load": answer.onset, "after": None, "place": first, "known": answer.onset_event not in BREAK_EVENTS}]
     for index, state in enumerate(levels):
         before = max(levels[index - 1].load, answer.onset) if index else answer.onset
         for what in EVENTS:
@@ -481,11 +487,12 @@ def failure_order(answer: PliesAnswer) -> list[dict]:
                 seen = damage >= 1 if parts else damage > 0
                 if seen.any():
                     pair = int(np.flatnonzero(seen)[0]) if parts else int(np.argmax(damage))
-                    order.append({"what": what, "load": state.load, "after": before, "place": pair_place(pair)})
+                    order.append({"what": what, "load": state.load, "after": before, "place": pair_place(pair), "known": True})
             else:
                 damage = state.crack(what, built.plies.woven)
                 if (damage > 0).any():
-                    order.append({"what": what, "load": state.load, "after": before, "place": built.place(int(np.argmax(damage)))})
+                    order.append({"what": what, "load": state.load, "after": before, "place": built.place(int(np.argmax(damage))),
+                                  "known": what not in BREAK_EVENTS})
     return order
 
 
@@ -493,6 +500,58 @@ ONSET_WORDS = {"fibre": "a break across the fibres of ", "matrix": "a crack alon
                "shear": "a crack in shear of ", "shear_yield": "the shear yielding of ", "shear_softening": "the shear softening of "}
 # a length where the patch's plies may part (ADR-0200), in the customer's words
 PARTED_WORDS = {"parted": "of the patch's plies has parted between two of them", "softening": "between the patch's plies is past its strength and still holding"}
+
+
+# how much larger than the smallest element a break has softened in the largest may be before the run says its crack has reached
+# elements coarse enough to hold it back (ADR-0141 amendment 6): a tip read in a larger element reads its strain lower
+COARSER_PATH = 2.0
+
+
+def unsettled(answer: PliesAnswer) -> dict:
+    """What keeps the largest load held from being a settled value (ADR-0141 amendment 6), from the state at that load: the pairs
+    of neighbouring elements along the load whose matrix cracks soften side by side, each spending the crack's energy, as a
+    matrix crack is not yet held to one band; and how much larger the largest element a break (of the fibres or a woven ply's
+    weft) has softened in is than the smallest, a crack run into larger elements being held back by them. And whether a break had
+    begun by the largest load held (`break_set`): a break's load comes down to its settled value only as the mesh is refined (the
+    more slowly the longer an element is against the length E G / X^2 over which the break spends its energy; `break_band_ratio`
+    is the largest such ratio where a break has begun), so one mesh gives that load and may read it high."""
+    plies, state = answer.built.plies, answer.held
+    matrix = state.matrix
+    have = plies.beside[:, 1] >= 0
+    side = int(np.sum(have & (matrix > 0) & (matrix[np.maximum(plies.beside[:, 1], 0)] > 0)))
+    broken = (state.fibre_tension > 0) | (state.crack("weft_tension", plies.woven) > 0)
+    if state.fibre_compression is not None:
+        broken |= state.fibre_compression > 0
+    corners = answer.built.model.nodes[answer.built.model.elements][:, :4]
+    size = np.maximum(np.ptp(corners[:, :, 0], axis=1), np.ptp(corners[:, :, 1], axis=1))
+    ratio = float(size[broken].max() / size[broken].min()) if broken.any() else 1.0
+    weft = state.crack("weft_tension", plies.woven) > 0
+    spends = np.where(weft, plies.weft_tension_energy * plies._e2 / plies.weft_tension**2,
+                      plies.fibre_tension_energy * plies._e1 / plies.fibre_tension**2)
+    band = np.where(weft, plies.matrix_band, plies.fibre_band) / spends
+    return {"matrix_side_by_side": side, "break_path_ratio": ratio, "break_path_coarser": ratio > COARSER_PATH,
+            "break_set": bool(broken.any()), "break_band_ratio": float(band[broken].max()) if broken.any() else 0.0}
+
+
+def unsettled_words(report: dict) -> str:
+    """The loads' caveats in words (`unsettled`); empty when neither holds."""
+    found = report.get("unsettled") or {}
+    words = []
+    if found.get("matrix_side_by_side"):
+        words.append(f"Matrix cracks soften side by side in {found['matrix_side_by_side']:,} pairs of neighbouring elements along the load, "
+                     "each spending the crack's energy, so the loads are not settled values: they move with the mesh.")
+    if found.get("break_path_coarser"):
+        words.append(f"A break reached elements {found['break_path_ratio']:.3g} times larger than the smallest it softened in, which can hold "
+                     "a crack back and so read the load high.")
+    if found.get("break_set"):
+        words.append(BREAK_SET_WORDS.format(ratio=found["break_band_ratio"]))
+    return " ".join(words)
+
+
+# the largest load where a break had begun by it (ADR-0141 amendment 6): one mesh gives it, and reads it high by an amount it cannot say
+BREAK_SET_WORDS = ("A break had begun by the largest load held, so that load is what this mesh gives, not a settled value: a break's load "
+                   "comes down as the mesh is refined, and it may read high by an amount one mesh cannot say. The break ran through elements "
+                   "up to {ratio:.2g} of the length over which it spends its energy.")
 
 
 def failed_table(answer: PliesAnswer) -> dict:
@@ -554,7 +613,7 @@ def unrepaired_report(panel: PliesAnswer, answer: PliesAnswer, units: str) -> di
     force, modulus = 1 / system["N"][0], 1 / system["modulus"][0]
     fibres = next((one for one in failure_order(panel) if one["what"] in ("fibre_tension", "weft_tension")), None)
     out = {"held": panel.load * force, "not_held": None if panel.not_held is None else panel.not_held * force, "why": panel.why, "ended": panel.ended,
-           "onset": {"load": panel.onset * force, "what": panel.onset_words}, "fibres_break": None if fibres is None else fibres["load"] * force,
+           "onset": {"load": panel.onset * force, "what": panel.onset_words, "known": panel.onset_event not in BREAK_EVENTS}, "fibres_break": None if fibres is None else fibres["load"] * force,
            "share": answer.load / panel.load, "solves": panel.solves, "seconds": panel.seconds, "elements": len(panel.built.model.elements)}
     if panel.chord is not None:
         out["modulus"] = panel.chord["modulus"] * modulus
@@ -577,7 +636,7 @@ def plies_report(answer: PliesAnswer, units: str, study: list[PliesAnswer] | Non
                   "longest_element": longest_element(repair) * length, "solves": answer.solves, "flipped_holds": answer.flips, "seconds": answer.seconds,
                   "width": across(repair)} | ({"hold": "ends"} if built.built.hold == "ends" else {}) | gauge_words(repair, units)
                  | strip_width(repair, units) | ({"interface_length": built.built.interface_length_m * length} if built.built.interfaces else {}),
-        "onset": {"load": answer.onset * force, "what": answer.onset_words, "crack": answer.onset_crack,
+        "onset": {"load": answer.onset * force, "what": answer.onset_words, "crack": answer.onset_crack, "known": answer.onset_event not in BREAK_EVENTS,
                   "place": None if answer.onset_place is None else {**answer.onset_place, "r": answer.onset_place["r"] * length}},
         "load": {"held": state.load * force, "not_held": None if answer.not_held is None else answer.not_held * force, "spread": answer.spread,
                  "why": answer.why, "end_movement": state.end_movement_m * length}
@@ -595,9 +654,10 @@ def plies_report(answer: PliesAnswer, units: str, study: list[PliesAnswer] | Non
                       if built.built.interfaces else {})
                    for one in answer.levels],
         "order": [{"what": one["what"], "load": one["load"] * force, "after": None if one["after"] is None else one["after"] * force,
-                   "place": None if one["place"] is None else {**one["place"], "r": one["place"]["r"] * length}}
+                   "place": None if one["place"] is None else {**one["place"], "r": one["place"]["r"] * length}, "known": one["known"]}
                   for one in failure_order(answer)],
         "checks": {"equilibrium": answer.equilibrium_error},
+        "unsettled": unsettled(answer),
     }
     if answer.chord is not None:
         report["load"]["chord"] = {"from": answer.chord["from"], "to": answer.chord["to"], "modulus": answer.chord["modulus"] / system["modulus"][0],
@@ -620,22 +680,21 @@ ENDED_WORDS = {"levels": "the run's limit of loads tried came before the two wer
 def headline(report: dict) -> str:
     """The run in one line, in the report's units: the load held and the load not held to four figures, so the two can be
     told apart, and never as the repair's strength. With the panel without its repair, the share of its load the repair
-    carries follows, and where the bond parts first, the load at which the patch starts to come off (`patch_off_words`);
-    and, until the reading beside a cut's tip is corrected, that its loads can read high."""
-    off = patch_off_words(report)
-    line = _headline(report) + (f" {off}" if off else "")
+    carries follows, and where the bond parts first, the load at which the patch starts to come off (`patch_off_words`), and what
+    keeps the loads from being settled values (`unsettled_words`)."""
+    off, loose = patch_off_words(report), unsettled_words(report)
+    line = _headline(report)
+    if (report.get("unsettled") or {}).get("break_set"):  # a break's load is what this mesh gives, never the answer (ADR-0141 am. 6)
+        line = line.replace("The slice carries", "This mesh gives", 1)
+    line += (f" {off}" if off else "") + (f" {loose}" if loose else "")
     panel = report.get("unrepaired")
     if panel is None:
-        return line + " " + BEING_CORRECTED
+        return line
     u = report["units"]
     held = (f"at least {panel['held']:.4g} {u['force']}" if panel["not_held"] is None or panel["why"] == "solves"
             else f"{panel['held']:.4g} {u['force']} and not {panel['not_held']:.4g}")
-    return f"{line} The same panel without its repair carries {held} in this model; the repair carries {panel['share']:.1%} of it. {BEING_CORRECTED}"
+    return f"{line} The same panel without its repair carries {held} in this model; the repair carries {panel['share']:.1%} of it."
 
-
-# said with every run's loads until the reading of a crack beside a cut's tip is corrected (a fix follows)
-BEING_CORRECTED = ("These loads are being corrected and can read high (the first fibre break by up to about a third near step edges): "
-                   "do not size a repair on them until they are corrected.")
 
 
 def patch_off_words(report: dict) -> str:
@@ -660,7 +719,8 @@ def _headline(report: dict) -> str:
     u, load = report["units"], report["load"]
     study = report.get("study")
     spread = f" ({study['spread']:.1%} across {len(study['meshes'])} meshes)" if study else ""
-    first = f"the first softening is at {report['onset']['load']:.4g} {u['force']} ({report['onset']['what']})"
+    first = (f"the first softening is at {report['onset']['load']:.4g} {u['force']} ({report['onset']['what']})" if report["onset"].get("known", True)
+             else f"the first softening is {report['onset']['what']}, and {BREAK_BEGINS_WORDS}")
     if load["not_held"] is None:
         return (f"The slice carries at least {load['held']:.4g} {u['force']} in this model{spread}: the run's time came before a load it "
                 f"cannot hold was found; {first}.")

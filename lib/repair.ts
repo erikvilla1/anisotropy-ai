@@ -522,7 +522,9 @@ const BENDING: readonly PliesCrack[] = ["shear_yield", "shear_softening"];
  * load held at which it was first seen; it began after `after`, the load held before (null: the first softening, found at its own
  * load). A ply's place is its element's; the bond's is the pair's stretch and its distance from the middle. */
 export type PliesEvent = { what: "bond_softens" | "bond_parts" | "delamination_softens" | "delamination_parts" | PliesCrack; load: number; after: number | null;
-  place: PliesPlace | { part: string; step: number | null; r: number } | null };
+  place: PliesPlace | { part: string; step: number | null; r: number } | null;
+  /** False for a break (ADR-0141 amendment 6): the load it begins at is not known from the model, only that it has begun by `load`. */
+  known?: boolean };
 /** A repair carried until its plies and its bond cannot hold the load (ADR-0141), in the repair file's units: the model, what first
  * softens and at what load, the largest load held and the smallest not held (null when the run's time came before one was found),
  * how the search `ended` ("closed", "levels" or "time"), what had failed at the largest load held, and every load held on the way. */
@@ -532,7 +534,9 @@ export type PliesReport = {
     width?: "far_field" | "free"; hold?: "ends"; gauge?: RunGauge; strip_width?: number;
     /** Where the patch's plies may part (ADR-0200): the length along which two of them lie one on the other, all such lengths together. */
     interface_length?: number };
-  onset: { load: number; what: string; crack?: "bond" | "fibre" | "matrix" | "weft" | "shear" | "shear_yield" | "shear_softening" | "delamination"; place?: PliesPlace | null };
+  /** `known` false (ADR-0141 amendment 6): a break, whose load it begins at is not known from the model (`BREAK_BEGINS_UNKNOWN`). */
+  onset: { load: number; what: string; crack?: "bond" | "fibre" | "matrix" | "weft" | "shear" | "shear_yield" | "shear_softening" | "delamination"; place?: PliesPlace | null;
+    known?: boolean };
   load: { held: number; not_held: number | null; spread: number | null; why: string; end_movement: number;
     /** With a gauge (ADR-0196): the strain it reads at the largest load held, and that load over the laminate's thickness. */
     gauge_strain?: number; nominal_stress?: number;
@@ -547,6 +551,12 @@ export type PliesReport = {
     delamination_parted?: number; delamination_softening?: number }[];
   order?: PliesEvent[];
   checks: { equilibrium: number };
+  /** What keeps the loads from being settled values (ADR-0141 amendment 6): pairs of neighbouring elements along the load whose matrix
+   * cracks soften side by side, and how much larger the largest element a break softened in is than the smallest, and whether that is
+   * past the ratio at which a larger element can hold a crack back. */
+  unsettled?: { matrix_side_by_side: number; break_path_ratio: number; break_path_coarser: boolean;
+    /** A break had begun by the largest load held (ADR-0141 amendment 6): that load is what this mesh gives, and may read high. */
+    break_set?: boolean; break_band_ratio?: number };
   /** The same panel without its repair, carried alike (ADR-0141 amendment 3): its loads, first softening, the load at which its fibres
    * first break (null when only at the load it does not hold), its gauge's chord modulus, and the repair's load and modulus as shares. */
   unrepaired?: { held: number; not_held: number | null; why: string; ended: string; onset: { load: number; what: string }; fibres_break: number | null;
@@ -636,6 +646,8 @@ export function repairVerdict(report: RepairReport, runs: { slice?: SliceReport 
     const what = o.crack === "delamination" ? "The patch's plies start to part from each other first, at "
       : o.crack && o.crack !== "bond" && o.place ? `${upperFirst(ONSET_WORDS[o.crack])} in ${inSentence(plyName(o.place))} starts first, at `
         : "The bond starts to soften first, at ";
+    // a break's load it begins at is not known from the model (ADR-0141 amendment 6): the card names what starts first, with no load
+    if (o.known === false) return { lead: `${shown(load)} ${force} stated.`, text: `${what.replace(/, at $/, "")}; ${BREAK_BEGINS_UNKNOWN}.`, value: null, after: "", tone: "none" };
     first = { load: o.load, text: what, after: ".", whole: true };
   } else if (bond) {
     const ply = slice?.first_ply ?? null;
@@ -762,6 +774,11 @@ export function plyName(place: PliesPlace): string {
   return `${part} ply ${place.ply} (${place.angle < 0 ? "−" : ""}${shown(Math.abs(place.angle))}°)`;
 }
 
+/** A break (the fibres', or a woven ply's weft's) begins where its most strained point reaches the strength (ADR-0141 amendment 6); at a
+ * corner or the end of a cut that strain grows as the mesh is refined, so the load it begins at is not known from the model. */
+export const BREAK_BEGINS_UNKNOWN = "the load it begins at is not known from this model: a break begins where its most strained point reaches the strength, "
+  + "and at a corner or the end of a cut that strain grows as the mesh is refined";
+
 const EVENT_WORDS: Record<PliesEvent["what"], string> = {
   bond_softens: "the bond first softens", bond_parts: "the bond first parts", matrix: "is the first to crack along its fibres",
   delamination_softens: "the patch's plies first soften between two of them", delamination_parts: "the patch's plies first part from each other",
@@ -783,6 +800,7 @@ export function orderWords(report: PliesReport): string[] {
     const place = event.place, from = place ? `, ${shown(place.r)} ${length} from the middle` : "";
     const what = !place || !("kind" in place) ? `${EVENT_WORDS[event.what]}${from}${place ? ` (${inSentence(place.part)})` : ""}`
       : `${inSentence(plyName(place))} ${EVENT_WORDS[event.what]}${from}`;
+    if (event.known === false) return `${upperFirst(what)}; ${BREAK_BEGINS_UNKNOWN}.`;
     return event.after === null ? `At ${shown(event.load)} ${force}, ${what}.` : `Between ${shown(event.after)} and ${shown(event.load)} ${force}, ${what}.`;
   });
   const off = patchOffWords(report);
@@ -807,6 +825,25 @@ export function patchOffWords(report: PliesReport): string {
     return `The patch starts to come off ${when}, where the bond first parts; at the largest load held all of its bond has parted, so that load is what the panel carries at its cut with the patch off, not the repair's.`;
   return `The patch starts to come off ${when}, where the bond first parts; at the largest load held ${shown(last.bond_parted, 3)} ${length} of its ${shown(report.model.bond_length, 3)} ${length} of bond has parted.`;
 }
+
+/** What keeps a ply run's loads from being settled values, in words (the fea report's `unsettled_words`, ADR-0141 amendment 6): matrix
+ * cracks softening side by side, each spending the crack's energy, and a break run into elements large enough to hold it back. Empty
+ * when neither holds, or for a run that predates the check. */
+export function unsettledWords(report: PliesReport): string {
+  const found = report.unsettled, words: string[] = [];
+  if (!found) return "";
+  if (found.matrix_side_by_side) words.push(`Matrix cracks soften side by side in ${found.matrix_side_by_side.toLocaleString("en-US")} pairs of neighbouring elements along the load, `
+    + "each spending the crack's energy, so the loads are not settled values: they move with the mesh.");
+  if (found.break_path_coarser) words.push(`A break reached elements ${shown(found.break_path_ratio, 3)} times larger than the smallest it softened in, which can hold `
+    + "a crack back and so read the load high.");
+  if (found.break_set) words.push("A break had begun by the largest load held, so that load is what this mesh gives, not a settled value: a break's load "
+    + "comes down as the mesh is refined, and it may read high by an amount one mesh cannot say. The break ran through elements "
+    + `up to ${shown(found.break_band_ratio ?? 0, 2)} of the length over which it spends its energy.`);
+  return words.join(" ");
+}
+
+/** Said beside a ply run's loads where a break had begun by the largest load held (ADR-0141 amendment 6). */
+export const BREAK_SET_SHORT = "A break had begun by then, so these loads are what this mesh gives and may read high.";
 
 /** How the slice is held, when the run says: a strip gripped at its ends and free to bend between them, stiffened by its own pull
  * (ADR-0195), or held flat on its back face, as every slice was before. */
@@ -838,21 +875,19 @@ function flippedWords(count: number | undefined): string {
   return ` ${holds} with a crack at the point of closing passing between open and closed, the damage growing in neither and the two alike within 1 %.`;
 }
 
-/** Said wherever a ply run's loads are shown until the reading of a crack beside a cut's tip is corrected: today
- * the run reads its cracks from each element's mean strain, which beside a step edge reads the strain low. */
-export const PLIES_BEING_CORRECTED = "These loads are being corrected and can read high (the first fibre break by up to about a third near step edges): do not size a repair on them until they are corrected.";
-
 /** A ply run in the page's words (ADR-0141): the load the slice carries in this model as the short form, with the load it does not
  * carry beside it; what first softens; what had failed at the largest load held, from the run's own counts; what gives; and how far
  * the load moves on a finer mesh when a second run was made (`finer`, for the same repair). The load is never called the repair's
  * strength, and a run whose time came first says so. */
 export function pliesWords(report: PliesReport, finer: PliesReport | null = null): { headline: string; short: string; card: string; bracket: string;
-  softens: string; failed: string[]; gives: string; mesh: string; gauge: string; panel: string } {
+  softens: string; failed: string[]; gives: string; mesh: string; gauge: string; panel: string; unsettled: string } {
   const force = unitText(report.units.force), length = unitText(report.units.length);
   const load = report.load, at = report.at_held, onset = report.onset;
   const open = load.not_held === null;
   const cutOff = !open && load.why === "solves";  // the smallest load not held is only where a hold ran out of turns (ADR-0200)
-  const headline = `The slice carries ${open || cutOff ? "at least " : ""}${shown(load.held)} ${force} in this model`;
+  // where a break had begun, the load is what this mesh gives, never the answer (ADR-0141 amendment 6)
+  const breakSet = report.unsettled?.break_set === true;
+  const headline = `${breakSet ? "This mesh gives" : "The slice carries"} ${open || cutOff ? "at least " : ""}${shown(load.held)} ${force} in this model`;
   const cut = report.ended === "time" ? " The run reached the time it is given before the two were brought nearer."
     : report.ended === "levels" ? " The run reached its limit of loads tried before the two were brought nearer." : "";
   const bracket = open
@@ -872,7 +907,7 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
   const corner = onset.crack === "delamination"
     ? " That is where the shorter ply ends, a corner whose stress grows as the mesh is refined, so this load moves with the mesh: it is not a settled value."
     : what === "the bond" ? BOND_ONSET_UNSETTLED : "";
-  const softens = `The first softening is at ${shown(onset.load)} ${force}: ${what}.${corner}`;
+  const softens = onset.known === false ? `The first softening is ${what}; ${BREAK_BEGINS_UNKNOWN}.` : `The first softening is at ${shown(onset.load)} ${force}: ${what}.${corner}`;
   const none = (value: number) => Math.abs(value) < 1e-9 * at.bond.length;
   const failed: string[] = [];
   if (!none(at.bond.softening) || !none(at.bond.parted)) {
@@ -899,17 +934,26 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
   let mesh = "This is one mesh. Carry it on a finer one to see how far the load moves with the mesh.";
   if (finer) {
     const moved = Math.abs(finer.load.held - load.held) / load.held;
-    mesh = `On a mesh a fifth finer (${finer.model.elements.toLocaleString("en-US")} elements against ${report.model.elements.toLocaleString("en-US")}) it carries `
+    const verb = finer.unsettled?.break_set === true ? "that mesh gives" : "it carries"; // a break-set load is what a mesh gives, never an answer
+    mesh = `On a mesh a fifth finer (${finer.model.elements.toLocaleString("en-US")} elements against ${report.model.elements.toLocaleString("en-US")}) ${verb} `
       + `${finer.load.not_held === null ? "at least " : ""}${shown(finer.load.held)} ${force}: the load moves ${shown(100 * moved, 2)} % between the two meshes.`
       + (moved > 0.02 ? " That is more than 2 %: read the load with it in mind." : "");
   }
   return {
-    headline, bracket, softens, failed, gives, mesh, gauge, panel,
-    short: `${open || cutOff ? bracket : `It does not carry ${shown(load.not_held as number)} ${force}.${cut}`} ${CARRIES_IS_NOT_THE_STRENGTH} ${PLIES_BEING_CORRECTED}`,
-    card: open ? `it carries at least ${shown(load.held)} ${force} in this model; the run's time came before a load it cannot hold was found. Not the repair's strength.`
+    headline, bracket, softens, failed, gives, mesh, gauge, panel, unsettled: unsettledWords(report),
+    short: `${open || cutOff ? bracket : `It does not carry ${shown(load.not_held as number)} ${force}.${cut}`}${breakSet ? ` ${BREAK_SET_SHORT}` : ""} ${CARRIES_IS_NOT_THE_STRENGTH}`,
+    card: breakSet ? breakCard(open, cutOff, load, force) : open ? `it carries at least ${shown(load.held)} ${force} in this model; the run's time came before a load it cannot hold was found. Not the repair's strength.`
       : cutOff ? `it carries at least ${shown(load.held)} ${force} in this model; at ${shown(load.not_held as number)} ${force} the run could not tell. Not the repair's strength.`
       : `it carries ${shown(load.held)} ${force} in this model and not ${shown(load.not_held as number)} ${force}. Not the repair's strength.`,
   };
+}
+
+/** The card's line for a run whose largest load had a break begun by it (ADR-0141 amendment 6): what this mesh gives, never the answer. */
+function breakCard(open: boolean, cutOff: boolean, load: PliesReport["load"], force: string): string {
+  const gives = open ? `this mesh gives at least ${shown(load.held)} ${force} in this model`
+    : cutOff ? `this mesh gives at least ${shown(load.held)} ${force} in this model; at ${shown(load.not_held as number)} ${force} the run could not tell`
+      : `this mesh gives ${shown(load.held)} ${force} in this model and not ${shown(load.not_held as number)} ${force}`;
+  return `${gives}; a break had begun by then, so it may read high. Not the repair's strength.`;
 }
 
 /** The same panel without its repair, carried alike (ADR-0141 amendment 3), in the page's words: what it carries in this model, the share

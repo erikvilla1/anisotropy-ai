@@ -813,7 +813,23 @@ per unit of its own area, so the strain at which the stress reaches nothing is s
 b_f = \ell\,|\cos\theta| \quad \text{(a fibre break)}, \qquad b_m = \ell\,|\sin\theta| \quad \text{(a matrix crack)}
 ```
 
-An element damages as one, from its mean strains, so its four integration points cannot soften apart and spend the energy twice over. A crack whose plane holds the load's direction cannot form in a slice along the load and is not followed: the matrix crack of a 0° ply, the fibre break of a 90° ply.
+An element damages as one, so its four integration points cannot soften apart and spend the energy twice over. A break (the fibres', or a woven ply's weft's) begins when the most strained of its integration points reaches the strength, not its mean strain: beside the tip of a cut that ends on an element's edge, as the slice's cuts and ply ends do, the elements the break runs into touch the tip only at a corner, and their mean strain reads it low. At that turn the element's mean strain is $`s`$ of the strain at the strength, $`s \le 1`$ (1 in an even field), and from there its stress along the break falls with its mean strain $`r`$ (over the strain at the strength) on a line from $`sX`$ at $`r = s`$ to nothing at $`r = m/s`$, $`m`$ the band's ratio of the law above:
+
+```math
+\frac{\sigma}{X} = \frac{s\,(m' - r)}{m' - s}, \qquad m' = \frac{m}{s}, \qquad d = 1 - \frac{s\,(m' - r)}{(m' - s)\,r}
+```
+
+The area under the line, $`\tfrac12 s\,m'\,X\varepsilon_X = \tfrac12 m\,X^2/E`$, is the same for every $`s`$, so the element spends the break's energy over its band whatever its onset; with $`s = 1`$ it is the line above. Read at the most strained point alone, damage and all, the element would soften on a strain its stress does not follow and spend less than the energy, the less as the mesh is refined; read at the mean alone, the cut runs late. The line still falls, so the band still softens, where $`m > s^2`$, which the bound below ($`m > 1`$) keeps for every $`s`$. A break is one element wide along the load: none begins in an element beside one already softening in the same way, and of two neighbours along the load that would begin at the same turn only the more strained does (the first in the model's order where they are strained alike, as the two columns either side of a cut's tip are). Otherwise both columns beside the tip soften and the energy is spent twice. A matrix crack is not yet held to one band and is read at the mean.
+
+A centre cut of length $`2a`$ in a plate of one ply, its fibre break carrying the energy $`G_c`$, runs at a load that comes down to the one fracture mechanics gives,
+
+```math
+\sigma_c = \sqrt{\frac{E\,G_c}{\pi a}}\;\Big/\sqrt{\sec\frac{\pi a}{2 w}}
+```
+
+with $`2w`$ the plate's width (Feddersen's factor), as the mesh is refined: about a quarter above it with elements half the length $`E G_c/X^2`$, a twentieth above it with elements an eighth of it. The load at which a break first begins at a cut's tip falls with the mesh without end, the strain at a sharp tip having no finite value, so the run never gives it as a load (Section 13.4).
+
+A crack whose plane holds the load's direction cannot form in a slice along the load and is not followed: the matrix crack of a 0° ply, the fibre break of a 90° ply.
 
 A crack softens only where its fracture energy is above the energy the ply holds when it reaches its strength, which bounds the band and so how long an element may be:
 
@@ -821,9 +837,9 @@ A crack softens only where its fracture energy is above the energy the ply holds
 \ell \le \frac{2\,G_c\,E}{X^2}
 ```
 
-for each of the four cracks of each material, with $`E`$ the modulus and $`X`$ the strength of that crack. A model whose elements are longer is refused in words. The run takes two fifths of the smallest bound, because an element near the bound softens over almost no strain and the load the slice holds then falls far below where a finer mesh puts it. The bound and the band are computed by `longest_element` and `PlyDamage.setup`.
+for each of the four cracks of each material, with $`E`$ the modulus and $`X`$ the strength of that crack. A model whose elements are longer is refused in words. The run takes two fifths of the smallest bound, because an element near the bound softens over almost no strain and the load the slice holds then falls far below where a finer mesh puts it. The bound and the band are computed by `longest_element` and `PlyDamage.setup`. The points' strains, the onset and the line are computed by `PlyDamage.own_points` and `PlyDamage.damage_and_onsets`, and the one band is computed by `PlyDamage.one_band`.
 
-<!-- code: longest_element, PlyDamage.setup -->
+<!-- code: longest_element, PlyDamage.setup, PlyDamage.own_points, PlyDamage.one_band, PlyDamage.damage_and_onsets -->
 
 ### 13.3 How the load is carried
 
@@ -860,6 +876,12 @@ The load at which anything first softens and what it was; the largest load the s
 Where the bond first parts before the largest load held, the patch starts to come off there, a repair's own design point, so the run says so beside the load it carries: the two loads held the parting lies between, and how much of the bond has parted at the largest load held; where all of it has parted, that load is what the panel carries at its cut with the patch off, not the repair's (ADR-0141 amendment 5). It is computed by `patch_off_words`.
 
 <!-- code: patch_off_words -->
+
+Three things keep the loads from being settled values, and the run counts them at the largest load held and says them beside the load (ADR-0141 amendment 6). Matrix cracks that soften side by side in neighbouring elements along the load each spend the crack's energy, where one crack would spend it once, so the loads move with the mesh: a matrix crack is not yet held to one band. And a break that has run from small elements into ones more than twice as large can be held back by them, since a tip read in a larger element reads its strain lower, and the load then reads high. And where a break had begun by the largest load held, that load is what the mesh gives, not a settled value: a break's load comes down as the mesh is refined, the more slowly the longer the elements are against the length $`E G_c / X^2`$ over which it spends its energy, and the run gives the largest such ratio where the break ran. They are computed by `unsettled` and `unsettled_words`.
+
+<!-- code: unsettled, unsettled_words -->
+
+Where the first softening, or a first in the order, is a break (the fibres' or a woven ply's weft's), the run says where it is and that the load it begins at is not known from this model: a break begins where its most strained point reaches the strength (Section 13.2), and at a corner or the end of a cut that strain grows as the mesh is refined, so the load falls with the mesh without a limit. The load the slice carries is still given; a break's place in the order only says it had begun by the load held at which it was first seen. The words are `BREAK_BEGINS_WORDS`, and a break's entries in the order (`failure_order`) carry `known` false.
 
 ### 13.5 The patch's plies parting from each other
 
