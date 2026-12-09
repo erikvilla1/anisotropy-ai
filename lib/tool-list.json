@@ -3888,7 +3888,9 @@
     "repair",
     "part"
    ],
-   "doors": [],
+   "doors": [
+    "mcp"
+   ],
    "words": "Solve a laminate problem stated with each value in the unit it was written in (the ply material from the library or by its constants, the angles from the bottom face up, the ply thickness, the six resultants per unit width and a temperature change when given): everything it determines in the units asked for, the stack described, the strength ratio by each criterion and the answer in words made from those numbers.",
    "takes": {},
    "input": {

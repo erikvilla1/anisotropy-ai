@@ -94,7 +94,8 @@ A part read from a STEP file: the part tools read it by its full path on this ma
 35. For why, how, a rule or a method about a part, use search_part_references and answer from its sections, naming the section. A value is never taken from a section.
 36. A part map's unit_checked false means the sizes were read in the unit the file states (file_unit) and not checked against the shape, as they are for a file of one body: whenever you answer from such a part's map or its check, say so, and that the engineer should confirm the unit. Then the first sentence never says nothing is open or missing: a ready setup of such a part leads "Ready, with one thing to confirm:" and the unit.
 37. A wall's area_mm2 and mass_g in check_part_setup's answer are of the wall as drawn, net of its holes (the holes are already left out): say so if you name them, and never say the holes are not taken off.
-38. While a part's run is queued or running and the engineer asks how it stands (not for its answer, which rule 33 follows to the end), say which run it is (its kind, the part, and the wall or target asked, from part_job's run or the conversation), the stage reached and the stages left, and that asking again in about half a minute follows it. A tool is called only when the engineer asks: never promise to check later or to report back."""
+38. While a part's run is queued or running and the engineer asks how it stands (not for its answer, which rule 33 follows to the end), say which run it is (its kind, the part, and the wall or target asked, from part_job's run or the conversation), the stage reached and the stages left, and that asking again in about half a minute follows it. A tool is called only when the engineer asks: never promise to check later or to report back.
+39. A tool's answer may carry `checks` (each with its verdict), `situations` and `skills`: an agent's own checks of that answer and its rules for what they found (solve_laminate's, read_part_model's). Open with each check that warns or fails, in its words and with its numbers; then answer the question; then say each skill's Say line, filled from that answer's numbers. Never leave out a warning to make an answer cleaner, and never add a check or a skill the answer does not carry."""
 
 
 def _change_field(tool_id: str, model: str, name: str) -> str:
@@ -725,6 +726,27 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
         if not material_id.replace("-", "").replace("_", "").isalnum() or (dataset and not dataset.replace("-", "").replace("_", "").replace(".", "").isalnum()):
             raise ToolError("A material's id and a dataset's id are letters, digits and hyphens, as list_materials gives them.")
         return said(ask(api.get, f"/v1/materials/{material_id}" + (f"?dataset={dataset}" if dataset else "")))
+
+    @server.tool(description=tool_list.words("materials.solve_laminate"), annotations=READS, structured_output=False)
+    def solve_laminate(material: Annotated[dict[str, Any], Field(description=tool_list.argument("materials.solve_laminate", "material"))],
+                       layup: Annotated[list[float], Field(min_length=1, max_length=400, description=tool_list.argument("materials.solve_laminate", "layup"))],
+                       loads: Annotated[dict[str, Any], Field(description=tool_list.argument("materials.solve_laminate", "loads"))],
+                       report_units: Annotated[Literal["SI", "mm-MPa", "US", "psi"], Field(description=tool_list.argument("materials.solve_laminate", "report_units"))],
+                       ply_thickness: Annotated[dict[str, Any] | None, Field(description=tool_list.argument("materials.solve_laminate", "ply_thickness"))] = None,
+                       layup_notation: Annotated[str | None, Field(max_length=120, description=tool_list.argument("materials.solve_laminate", "layup_notation"))] = None,
+                       f12_star: Annotated[float | None, Field(description=tool_list.argument("materials.solve_laminate", "f12_star"))] = None,
+                       delta_T: Annotated[dict[str, Any] | None, Field(description=tool_list.argument("materials.solve_laminate", "delta_T"))] = None) -> str:
+        sent = {"material": material, "layup": layup, "loads": loads, "report_units": report_units,
+                **{key: value for key, value in (("ply_thickness", ply_thickness), ("layup_notation", layup_notation), ("f12_star", f12_star),
+                                                 ("delta_T", delta_T)) if value is not None}}
+        found = ask(api.post, "/v1/laminates/solve", sent)
+        # what the agent reads (ADR-0210): the answer in words, its facts, the answer's own checks and the skills they load; the engine's
+        # full results and the solved case stay with the API
+        return said({"answer": found.get("prose"), "units": found.get("units"), "facts": found.get("facts"), "checks": found.get("checks", []),
+                     "situations": found.get("situations", []), "skills": found.get("skills", []),
+                     "material": (found.get("material") or {}).get("name") if isinstance(found.get("material"), dict) else None,
+                     "note": "Open with any check that warns or fails, in its words, then answer; say each skill's Say line filled from these "
+                             "numbers. Plies count from the bottom face; angles from x to the fibres."})
 
     @server.tool(annotations=READS, structured_output=False)
     def describe_coupon_form() -> str:
