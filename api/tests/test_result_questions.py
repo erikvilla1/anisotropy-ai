@@ -298,9 +298,9 @@ def test_a_reading_is_recorded_with_the_model_that_read_it(recording, monkeypatc
 # --------------------------------------------------------------------------------------------- a value at a place (ADR-0181 amendment 1)
 
 def place(at, quantity="stress_along_load", x=None, y=None, to_x=None, to_y=None, distances=(), radii=(), edge=False, direction=None, angles=(),
-          ply=None, face=None):
+          ply=None, face=None, height=None, side=None):
     return {"at": at, "x": x, "y": y, "to_x": to_x, "to_y": to_y, "distances": list(distances), "radii": list(radii), "edge": edge,
-            "direction": direction, "angles": list(angles), "quantity": quantity, "ply": ply, "face": face}
+            "direction": direction, "angles": list(angles), "quantity": quantity, "ply": ply, "face": face, "height": height, "side": side}
 
 
 def at_place(message, where, hole=True):
@@ -310,13 +310,13 @@ def at_place(message, where, hole=True):
 
 def test_a_model_with_a_hole_is_offered_the_holes_places_and_the_tangential_stress():
     holed, plain = model_view("x", OFFERED, PLIES, True, False, True), model_view("x", OFFERED, PLIES, True, False)
-    assert [p["key"] for p in holed["places"]] == ["point", "line", "from_hole", "hole_edge", "concentration"]
-    assert [p["key"] for p in plain["places"]] == ["point", "line"]
+    assert [p["key"] for p in holed["places"]] == ["point", "centre", "line", "from_hole", "hole_edge", "concentration"]
+    assert [p["key"] for p in plain["places"]] == ["point", "centre", "line"]
     assert "tangential" in [q["key"] for q in holed["place_quantities"]] and "tangential" not in [q["key"] for q in plain["place_quantities"]]
     schema = question_schema(OFFERED, ["default"], True)["properties"]["place"]["anyOf"][0]
-    assert schema["properties"]["at"]["enum"] == ["point", "line", "from_hole", "hole_edge", "concentration"]
+    assert schema["properties"]["at"]["enum"] == ["point", "centre", "line", "from_hole", "hole_edge", "concentration"]
     assert sorted(schema["required"]) == sorted(schema["properties"]) and schema["additionalProperties"] is False
-    assert question_schema(OFFERED, ["default"])["properties"]["place"]["anyOf"][0]["properties"]["at"]["enum"] == ["point", "line"]
+    assert question_schema(OFFERED, ["default"])["properties"]["place"]["anyOf"][0]["properties"]["at"]["enum"] == ["point", "centre", "line"]
     # every number of a place is a string the guard reads against the message; none is a number the model computes
     assert [k for k, p in schema["properties"].items() if p.get("type") == "number"] == []
 
@@ -339,11 +339,46 @@ def test_a_place_in_words_is_kept_as_the_fea_packages_own_place_with_every_numbe
     assert ply.request["plies"] == [2] and ply.request["quantity"] == "S11"
 
 
+def test_a_plates_value_at_its_centre_or_a_point_and_a_height_through_the_thickness_is_kept_in_the_fea_packages_words():
+    # ADR-0181 amendment 2: a plate is asked of at its centre and at heights through its thickness
+    w = at_place("how much does the plate deflect at its centre, mid-plane z = 0", place("centre", quantity="deflection", height="0"), hole=False)
+    assert w.request["place"] == {"point": "centre"} and w.request["quantity"] == "U3" and w.request["plies"] == [] and w.dropped == []
+    top = at_place("sigma_x at the middle on the top face of the laminate, z = +h/2", place("centre", quantity="sigma_x", height="+h/2"), hole=False)
+    assert top.request["place"] == {"point": "centre", "through": {"fraction": 0.5}} and top.request["quantity"] == "sigma_x"
+    below = at_place("sigma_y in the middle at z = h/4, the lower ply's side",
+                     place("centre", quantity="sigma_y", height="h/4", side="below"), hole=False)
+    assert below.request["place"] == {"point": "centre", "through": {"fraction": 0.25, "side": "below"}}
+    edge = at_place("tau_xz at x = 0, y = 80 where z = 0",
+                    place("point", quantity="tau_xz", x="0", y="80", height="0"), hole=False)
+    assert edge.request["place"] == {"point": [0.0, 80.0], "through": {"z": 0.0}} and edge.request["quantity"] == "tau_xz"
+    named = at_place("σy in ply 3 at z = h/4 at x = 30, y = 70", place("point", quantity="sigma_y", x="30", y="70", ply=3, height="h/4", side="below"), hole=False)
+    assert named.request["place"] == {"point": [30.0, 70.0], "through": {"ply": 3, "fraction": 0.25}} and named.request["plies"] == [3]
+    words = at_place("τyz at the centre, bottom surface", place("centre", quantity="tau_yz", height="bottom"), hole=False)
+    assert words.request["place"] == {"point": "centre", "through": {"z": "bottom"}}
+    mm = at_place("S13 at x = 20, y = 30 at 1.5 mm below the mid-plane", place("point", quantity="S13", x="20", y="30", height="-1.5"), hole=False)
+    assert mm.request["place"] == {"point": [20.0, 30.0], "through": {"z": -1.5}}
+    share = at_place("sigma_x at the centre at z = -3h/8", place("centre", quantity="sigma_x", height="-3h/8"), hole=False)
+    assert share.request["place"]["through"] == {"fraction": -0.375}
+
+
+@pytest.mark.parametrize("message, where, reason", [
+    ("sigma_x at the centre at z = h/4", place("centre", quantity="sigma_x", height="h/2"), "the height holds 2"),
+    ("sigma_x at the centre at z = h", place("centre", quantity="sigma_x", height="h"), "outside the laminate"),
+    ("sigma_x at the centre at the quarter height", place("centre", quantity="sigma_x", height="quarter"), "is not a height"),
+    ("sigma_x at the centre at 2 mm", place("centre", quantity="sigma_x", height="3"), "the height holds 3"),
+    ("stress along the load at x = 5, y = 5, z = h/4", place("point", x="5", y="5", height="h/4"), "the laminate's stress is the mean"),
+    ("tau_xz at the centre", place("centre", quantity="tau_xz"), "no ply or height through the thickness is named"),
+])
+def test_a_height_the_message_does_not_write_or_cannot_place_is_dropped_with_its_reason(message, where, reason):
+    read = at_place(message, where, hole=False)
+    assert read.request is None and len(read.dropped) == 1 and reason in read.dropped[0], read.dropped
+
+
 @pytest.mark.parametrize("message, where, hole, reason", [
     ("stress across the width at 1.5 radii", place("from_hole", radii=("2",), direction="across_load"), True, "the multiples of the radius hold 2"),
     ("hoop stress at 45 degrees", place("hole_edge", quantity="tangential", angles=("45", "135")), True, "the angles hold 135"),
     ("the concentration factor", place("concentration"), False, "'concentration' is not a place on offer"),
-    ("sigma 1 at x = 5, y = 5", place("point", quantity="S11", x="5", y="5"), False, "a ply's stress is asked for and no ply is named"),
+    ("sigma 1 at x = 5, y = 5", place("point", quantity="S11", x="5", y="5"), False, "a ply's stress is asked for and no ply or height"),
     ("stress along the load in ply 3 at x = 5, y = 5", place("point", x="5", y="5", ply=3), False, "the laminate's stress is the mean"),
     ("hoop stress at 2 radii", place("from_hole", quantity="tangential", radii=("2",), direction="across_load"), True, "on the hole's edge"),
     ("stress at 2 radii from the hole", place("from_hole", radii=("2",)), True, "neither across the load nor along it"),
