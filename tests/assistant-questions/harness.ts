@@ -49,6 +49,7 @@ import { PART_ROUTES, readPartAsk, type PartAsk } from "../../lib/part-chat";
 import { partPlanAnswer } from "../../lib/part-page";
 import type { PartResult } from "../../lib/studio-api";
 import { asksSuggestion, NO_RESULT_YET, readSuggestion, suggestionLines, suggestionOnApply, type Suggestion } from "../../lib/result-suggestion";
+import { SETUP_SEARCHING } from "../../lib/design-search";
 import { refusalLines } from "../../lib/plan-kinds";
 
 export const FOLDER = "tests/assistant-questions";
@@ -528,6 +529,7 @@ export function pageAnswer(text: string, s: Scene, routed: ChatRoute): Said {
     }
     // as askPlace in coupon-chat.tsx: the model reads the place first, and the API's reader answers it (ADR-0181 amendment 1)
     case "place": return said("place", "Read at the place by the model", [], { asksResults: true });
+    case "setup-search": return said("search", SETUP_SEARCHING.heading, [SETUP_SEARCHING.line]); // as searchFor in coupon-chat.tsx (ADR-0209 amendment 3)
     case "suggest": { // as suggestFor in coupon-chat.tsx: the card of the API's answer for the setup on the page (ADR-0152)
       if (!s.fields) return said("none", NO_RESULT_YET.heading, [NO_RESULT_YET.line]);
       if (!s.suggestion) return said("none", "No suggestion stored for this page");

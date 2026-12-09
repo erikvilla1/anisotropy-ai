@@ -75,6 +75,8 @@ export const FAILED_WORDS: Record<string, string> = {
   "the preview of the change": "The change could not be previewed",
   "finding a change to try": "No change to try could be worked out",
   "searching for better designs": "No search for better designs could be run",
+  "searching for better setups": "No search for better setups could be run",
+  "the search": "The search could not be read",
   "the reference pages": "Our reference pages could not be searched",
   "the proposals": "The message could not be read",
   "the reading of the question": "The question could not be read",
