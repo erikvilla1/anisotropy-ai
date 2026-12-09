@@ -113,6 +113,19 @@ def test_an_ultimate_load_that_gathered_into_some_elements_is_said_not_settled()
     assert "not settled" in said and "The first ply failure, 1.2 times the loads, is the number to use." in said
 
 
+def test_a_crack_band_whose_matrix_cracks_gather_says_its_coarse_teeth_may_read_high_whatever_the_mesh():
+    """ADR-0205 amendment 1: a matrix crack followed in coarse teeth may read the ultimate load high, so a mesh that settles does not
+    make the answer settled."""
+    from anisotropy_fea.part_damage import crack_band_words, ultimate_check
+
+    events = [{"factor": 1.2, "walls": ["W1"], "ply": 2, "angle_degrees": 90.0, "mode": "matrix tension"}]
+    said = crack_band_words(1.1, 2.5, "gave way", events, True, None, coarse=True)
+    assert "may read the ultimate load high by about 3 %" in said and "not settled" in said
+    assert "may read" not in crack_band_words(1.1, 2.5, "gave way", events, True, None)
+    check = ultimate_check(2.5, "gave way", settled=False, first=1.1, law="crack band", high_percent=3)
+    assert "not settled" in check["says"] and "may read it high by about 3 %" in check["says"] and "elements of at most" not in check["says"]
+
+
 @pytest.mark.parametrize("size", [5.0, 2.5])
 def test_with_fracture_energies_the_strip_softens_its_plies_and_carries_what_the_ply_discount_says(strip, size):  # noqa: F811
     """In one state everywhere a crack band and a ply discount start every mode at the same load; the strip gives way at the ply
