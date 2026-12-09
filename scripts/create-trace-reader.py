@@ -57,7 +57,7 @@ SELECT coalesce(jsonb_agg(t.trace ORDER BY t.created_at DESC), '[]'::jsonb) FROM
                  FROM jsonb_array_elements(r.stages) WITH ORDINALITY AS e(s, ord))),
     'plans', (SELECT coalesce(jsonb_agg(jsonb_build_object(
                 'id', p.id, 'parent_id', p.parent_id, 'kind', p.kind, 'planner', p.planner, 'planner_version', p.planner_version,
-                'state', p.state, 'model', p.model, 'steps', jsonb_array_length(p.steps), 'approved', p.approved_at IS NOT NULL,
+                'state', p.state, 'model', p.model, 'steps', jsonb_array_length(p.steps), 'approved', p.approved_at IS NOT NULL, 'approved_at', p.approved_at,
                 'created_at', p.created_at, 'updated_at', p.updated_at)), '[]'::jsonb)
               FROM agent_plans p WHERE p.trace_id = r.id),
     'runs', (SELECT coalesce(jsonb_agg(jsonb_build_object(
