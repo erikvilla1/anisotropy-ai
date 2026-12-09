@@ -150,6 +150,13 @@ export function withTest(form: StudioForm, test: string): { form: StudioForm; no
   };
 }
 
+/** A coupon made a plate, as the tree's Plate does it (ADR-0089 amendment 8): the test, and the element size left to the software when it
+ * is the coupon's usual figure, since a plate's follows its own size. The chat makes a plate the same way (ADR-0088 amendment 9). */
+export function asPlate(form: StudioForm): StudioForm {
+  const usual = String(fieldByKey.element_size?.defaults?.[unitsOf(form)] ?? fieldByKey.element_size?.default ?? "");
+  return { ...withTest(form, PLATE_TEST).form, ...(form.element_size === usual ? { element_size: "" } : {}) };
+}
+
 /** Where the size comes from, unless a size of this standard wrote it ("ASTM D638-22, Fig. 1: Type I"): then it no longer says where the
  * size comes from, and the row is emptied for the engineer to state. */
 function sizeFromWithout(form: StudioForm, standard: StandardProfile): string {

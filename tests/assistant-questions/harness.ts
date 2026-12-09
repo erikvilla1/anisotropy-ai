@@ -185,6 +185,8 @@ export type Question = {
   solved?: boolean;
   /** The element clicked on the model, by its number. */
   picked?: number;
+  /** The question the last card of proposals asked, which this message answers (ADR-0088 amendment 9): sent with it, as the page sends it. */
+  answers?: string;
   /** The step the chat's open question asks ("name" for "Who is running it?", "plan" for a plan's question back, ADR-0144), or on the
    * CAD page "change" for a change shown over the part, waiting for Apply (ADR-0149). */
   asking?: string;
@@ -815,7 +817,10 @@ export function modelRequests(question: Question): ModelRequest[] {
   const out: ModelRequest[] = [];
   if (s.fields && modelAsksResults(question.ask, s.form, true)) out.push({ reader: "result-questions", body: resultOffer(s.fields, question.ask, s.picked) });
   const plate = question.page === "plate" ? { plate: plateOffer(s.form, emptyPlate(), []) } : {};
-  out.push({ reader: "proposals", body: { product: "coupon", message: question.ask, conditions: [], ...couponOffer(s.form, question.page === "plate"), ...plate } });
+  // a plate is offered wherever plates are, as on the hosted site (couponOffer's third argument, ADR-0088 amendment 9); a card's own
+  // question the message answers goes with it (`answers`)
+  out.push({ reader: "proposals", body: { product: "coupon", message: question.ask, conditions: [], ...couponOffer(s.form, question.page === "plate", true), ...plate,
+    ...(question.answers ? { asked: question.answers } : {}) } });
   return out;
 }
 

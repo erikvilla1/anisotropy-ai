@@ -79,7 +79,8 @@ PROPOSE_SYSTEM = (
     "for, list it under unread: the words that ask, copied character for character from the message, and one reason. The reasons: "
     "not_offered, no row or choice on offer covers it; no_value, it names a row on offer but writes no value that row takes (a count of "
     "plies is not a layup's notation); refers_back, it leans on an earlier message, which you were not given. With nothing of the kind, "
-    "unread is an empty list." + VOICE
+    "unread is an empty list. When asked is given, it is the question the workspace asked last, and the message answers it: read the "
+    "message as that answer, so a bare value goes to the row the question asked about, quoted from the message." + VOICE
 )
 # The model's answer: a fixed schema, so the API compiles it once (structured outputs, `output_config.format`).
 PROPOSAL_SCHEMA: dict[str, Any] = {

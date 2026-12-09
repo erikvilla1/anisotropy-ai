@@ -984,6 +984,75 @@ test.describe("the model tree", () => {
     expect(browserErrors).toEqual([]);
   });
 
+  test("a plate stated in words on a tension coupon is proposed as a plate and read again on it for its edges and loads; the card's own question goes with its answer (ADR-0088 amendment 9, ADR-0101 amendment 6)", async ({ page }) => {
+    const browserErrors: string[] = [];
+    page.on("pageerror", (error) => browserErrors.push(error.message));
+    const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+    await mockApi(page, calls, { allTests: false, plates: true }); // the product's view, as everyone is offered it
+    const asked: Record<string, unknown>[] = [];
+    const take = (key: string, label: string, value: string, unit: string | null, quote: string, more: Record<string, unknown> = {}) =>
+      ({ key, label, value, unit, written_value: value, written_unit: unit, quote, ...more });
+    const question = "Which total thickness should this run use: 2 or 4 mm?";
+    await page.route(API, async (route) => { // a model behind the API: its readings, as the guard would keep them
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+      if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in" });
+      if (path !== "/v1/workspace/proposals" || request.method() !== "POST") return route.fallback();
+      asked.push(request.postDataJSON() as Record<string, unknown>);
+      const base = { run_id: `run-${asked.length}`, writer: "anthropic", model: "claude-stand-in", conditions: [], reason: null, dropped: [] };
+      if (asked.length === 1) // on the coupon: the plate's kind and size; its supports and pressure have nowhere to go yet
+        return json({ ...base, question: null, supports: [], loads: [],
+          proposals: [take("test", "Test", "plate", null, "A flat plate"), take("length", "Length (mm)", "240", "mm", "240 mm long"),
+            take("width", "Width (mm)", "180", "mm", "180 mm wide")],
+          unread: [{ quote: "simply supported on all four edges", reason: "not_offered" }, { quote: "a uniform pressure of 0.02 MPa", reason: "not_offered" }] });
+      if (asked.length === 2) // on the plate: its four edges and its face; the size again, which the plate now holds; and a question
+        return json({ ...base, question, unread: [], proposals: [take("length", "Length (mm)", "240", "mm", "240 mm long")],
+          supports: ["Edge-Left", "Edge-Right", "Edge-Bottom", "Edge-Top"].map((region) => ({ region, dofs: [3], quote: "simply supported on all four edges" })),
+          loads: [{ region: "Face", kind: "pressure", dof: null, value: "0.02", unit: "MPa", written_value: "0.02", written_unit: "MPa", sense: "as_signed",
+            quote: "a uniform pressure of 0.02 MPa" }] });
+      // the answer to the card's question: the total thickness over the eight plies
+      return json({ ...base, question: null, unread: [], supports: [], loads: [],
+        proposals: [take("ply_thickness", "Ply thickness (mm)", "0.5", "mm", "4 mm", { written_value: "4", over_plies: 8 })] });
+    });
+    await page.goto("/workspace/fea?for=coupon");
+    const message = page.getByLabel("Message the coupon assistant", { exact: true });
+    await hydrated(message);
+    await message.fill("A flat plate 240 mm long and 180 mm wide, simply supported on all four edges, under a uniform pressure of 0.02 MPa.");
+    await message.press("Enter");
+    const first = page.getByTestId("proposal-card").first();
+    await expect(first.locator("li[data-key='test']")).toContainText("plate");
+    // the plate is offered to the model as a kind of model, with what the row takes, though the tree's coupon is a tension coupon
+    const offered = (asked[0].rows as { key: string; choices?: { value: string }[]; takes?: string }[]).find((r) => r.key === "test");
+    expect(offered?.choices?.map((c) => c.value)).toContain("plate");
+    expect(offered?.takes).toContain("a plate is a plate held and loaded where the message says");
+    expect(asked[0].plate).toBeUndefined();
+    await first.getByTestId("proposal-apply").click();
+    // a plate now: the message is read again on it, with its edges and face on offer
+    await expect(page.getByTestId("chat-plate-reread")).toBeVisible();
+    await expect.poll(() => asked.length).toBe(2);
+    expect((asked[1].plate as { regions: { name: string }[] }).regions.map((r) => r.name)).toEqual(expect.arrayContaining(["Edge-Left", "Edge-Top", "Face"]));
+    const second = page.getByTestId("proposal-card").nth(1);
+    await expect(second).toContainText("Hold Edge-Left");
+    await expect(second).toContainText("Hold Edge-Top");
+    await expect(second).toContainText("Pressure on Face");
+    await expect(second).toContainText(question);
+    await expect(second.locator("li[data-key='length']")).toHaveCount(0); // what the plate already holds is not proposed again
+    await second.getByTestId("proposal-apply").click();
+    await expect.poll(() => calls.checks.length).toBeGreaterThan(0);
+    const values = (calls.checks.at(-1) as { values: Record<string, unknown> }).values;
+    expect(values.test).toBe("plate");
+    expect((values.supports as { region: string }[]).map((s) => s.region)).toEqual(["Edge-Left", "Edge-Right", "Edge-Bottom", "Edge-Top"]);
+    // the answer to the card's question is sent with it, so a bare length is read as the total thickness it asked for
+    await message.fill("4 mm");
+    await message.press("Enter");
+    await expect.poll(() => asked.length).toBe(3);
+    expect(asked[2].asked).toBe(question);
+    const third = page.getByTestId("proposal-card").nth(2);
+    await expect(third.locator("li[data-key='ply_thickness']")).toContainText("written 4 mm, the total over 8 plies of equal thickness");
+    expect(browserErrors).toEqual([]);
+  });
+
   test("a plate is solved with nonlinear geometry: the switch by the chat and on the tree, the run's own wording, and the load against deflection curve (ADR-0142)", async ({ page }) => {
     const browserErrors: string[] = [];
     page.on("pageerror", (error) => browserErrors.push(error.message));

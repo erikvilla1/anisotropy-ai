@@ -7,7 +7,7 @@ import { ANALYSIS_UNAVAILABLE, checkText, customerText, downloadable, runStatus,
 import { layupNotation, layupRows, parseLayup } from "@/lib/studio-chat";
 import { appliedOf } from "@/lib/applied";
 import { builtFor, listLine, loadLine, meshLine, PLATE_SIZE_KEYS, plateMissing, sizeLine, tab, tabState, type TabId } from "@/lib/model-tree";
-import { fieldByKey, FOLLOWED_KEY, FOLLOWED_WORDS, followedRow, followsShape, formDefinition, libraryOptions, NO_STANDARD, PLATE_TEST, PLY_KEYS, rowErrorsFrom, unitsOf, withTest,
+import { asPlate, fieldByKey, FOLLOWED_KEY, FOLLOWED_WORDS, followedRow, followsShape, formDefinition, libraryOptions, NO_STANDARD, PLATE_TEST, PLY_KEYS, rowErrorsFrom, unitsOf,
   type StudioForm } from "@/lib/studio-form";
 import { plateValues, type PlateLists } from "@/lib/studio-plate";
 import { canBecomePlate, ownWords, plateFromCoupon } from "@/lib/plate-edits";
@@ -60,14 +60,13 @@ export function TensionScreen({ apiBaseUrl }: { apiBaseUrl: string }) {
   const edit = (rows: StudioForm) => { setForm((f) => ({ ...f, ...rows })); runner.clearChecked(); setMessage(""); setErrors({}); };
   const editPlate = (lists: PlateLists) => { setPlate(lists); runner.clearChecked(); setMessage(""); setErrors({}); };
   /** The kind of model: the tension coupon, its test choosing its boundary conditions, or a plate held and loaded where the engineer says. */
-  // a plate's element size follows its own size: the blank form's figure, a coupon's, is left for the software to choose (amendment 8)
-  const usualSize = String(fieldByKey.element_size?.defaults?.[unitsOf(form)] ?? fieldByKey.element_size?.default ?? "");
   // what came across from the test when the button carried a coupon over, said in the step until another kind is picked (the chat says it in its card)
   const [kept, setKept] = useState("");
   // an open-hole coupon has no standard here (ASTM D5766 is not among ours yet): its size and hole are the engineer's, set in CAD; nor has
   // a bending coupon (ASTM D7264 is not among ours yet): its size is set in CAD, its supports here
+  // a plate's element size follows its own size: the blank form's figure, a coupon's, is left for the software to choose (amendment 8)
   const pickKind = (kind: "tension" | "open-hole" | "bending" | "plate") => { setKept(""); edit(kind === "plate"
-    ? { ...withTest(form, PLATE_TEST).form, ...(form.element_size === usualSize ? { element_size: "" } : {}) }
+    ? asPlate(form)
     : kind === "open-hole" ? { test: OPEN_HOLE_TEST, standard: NO_STANDARD } : kind === "bending" ? { test: BENDING_TEST, standard: NO_STANDARD }
       : { test: TENSION, standard: D3039 }); };
   /** Boundary conditions of the engineer's own, from a tension coupon (ADR-0089 amendment 8): the coupon becomes a plate held and loaded
