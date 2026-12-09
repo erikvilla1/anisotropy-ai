@@ -11,6 +11,7 @@
   "unload",
   "probe",
   "solve",
+  "study",
   "design",
   "repair",
   "answer"
@@ -101,6 +102,10 @@
   ],
   "solve": [
    "Solve the part as the changes before it leave it, the static check: the largest displacement, how far each point read moves and its plies' stresses, each wall's lowest strength ratio and the supports' reactions. The software checks the setup first.",
+   {}
+  ],
+  "study": [
+   "Solve the part as the changes before it leave it on three meshes, each finer everywhere by 1.5, when the sentence asks how far its values can be trusted, whether the mesh is fine enough, or for a mesh or convergence study: the finest mesh's answer, and for each value (the lowest strength ratio, the largest displacement and every value read at a point) whether it settled and the error estimated left in it, with what the model itself leaves out beside the mesh. It stands in place of the solve. The software checks the setup first.",
    {}
   ],
   "design": [

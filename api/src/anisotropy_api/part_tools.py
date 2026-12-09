@@ -197,8 +197,10 @@ TOOLS: tuple[PartTool, ...] = (
         words="Start a mesh study of a part that read_part read, with a setup that checks ready, when the engineer asks whether its mesh "
               "is fine enough or asks for a mesh or convergence study: the static check solved on three meshes, each finer everywhere "
               "by 1.5, a run of minutes that answers a job_id to follow with part_job as a solve, and once done the finest mesh's answer "
-              "with its mesh_study: the lowest strength ratio and the largest displacement on each mesh, and whether each settled, is "
-              "not settling as at a singular point, or is not known.",
+              "with its mesh_study: the lowest strength ratio and the largest displacement on each mesh, and every value read at a "
+              "point (how far it moves and the stresses at each height asked), each with whether it settled and the error estimated "
+              "left, is not settling as at a singular point, or is not known, and what the model leaves out beside the mesh (the "
+              "transverse shear's estimate, what a second solver found).",
         kind="starts_run", service="static_check", method="POST", route="/v1/part-solves",
         input=_input(part_id=PART, setup=SETUP),
         body={"file_base64": {"held": "file", "by": "part_id"}, "part_map": {"held": "map", "by": "part_id"}, "setup": {"from": "setup"},

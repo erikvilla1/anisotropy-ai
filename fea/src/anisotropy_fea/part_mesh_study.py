@@ -52,6 +52,12 @@ SLOW_ORDER = 1.0  # a series closing at an order below this, half the elements' 
 # point's does: a stress growing as the element size to a power under one (a point force's, a held edge's end), not the mesh's error
 RATIO_NAME = "lowest strength ratio"
 DISPLACEMENT_NAME = "largest displacement"
+SMALL = 0.01  # a value read at a point under this share of the largest read at its height is small: its relative change is not judged
+WALL_COMPONENTS = ("sigma_x", "sigma_y", "tau_xy")  # a point read's in-plane stress in the wall's 0 and 90 degree directions
+SHEAR_COMPONENTS = ("tau_xz", "tau_yz")  # and its transverse shear
+TRANSVERSE_LIMIT = ("The transverse shear at a point is estimated from its element's shear forces, the plies sharing them as in "
+                    "cylindrical bending: where the wall bends both ways at once, or near a support or an edge, the true share differs, "
+                    "and a model with each ply as a solid is the check.")
 
 
 def study(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: float | None = None, workdir: Path | str | None = None,
@@ -91,7 +97,8 @@ def study(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
     thickest = max((region.thickness_m for region in first.setup.regions), default=0.0) * 1e3
     shells_differ = (last.answer["mesh"].get("element") == "S8R" and (last.answer.get("solver") or {}).get("name") == "CalculiX"
                      and meshes[-1]["element_size_mm"] < thickest)
-    return last, study_answer(meshes, limit, refused, most, thickest if shells_differ else None, time.perf_counter() - began)
+    return last, study_answer(meshes, limit, refused, most, thickest if shells_differ else None, time.perf_counter() - began,
+                              model_limits(last.answer))
 
 
 def mesh_entry(solved: Solved, size: float, round_a_hole: int, seconds: float) -> dict:
@@ -101,7 +108,67 @@ def mesh_entry(solved: Solved, size: float, round_a_hole: int, seconds: float) -
     holes = [hole["elements"] for hole in getattr(solved.model, "holes", None) or []]
     return {"element_size_mm": size, "round_a_hole": round_a_hole if holes else None, "elements_round": min(holes) if holes else None,
             "elements": int(solved.answer["mesh"]["elements"]), "lowest_strength_ratio": lowest[0], "wall": lowest[1],
-            "largest_displacement_mm": float(solved.answer["displacement"]["largest_mm"]), "seconds": round(seconds, 2)}
+            "largest_displacement_mm": float(solved.answer["displacement"]["largest_mm"]), "seconds": round(seconds, 2),
+            "read": point_values(solved.answer)}
+
+
+def point_values(answer: dict) -> dict[str, dict]:
+    """The values a solve read at its points (ADR-0189 amendment 2), each by a key the same on every mesh: how far each point moves, and
+    at each height asked (ADR-0198 amendment 4) each ply's stress in the wall's 0 and 90 degree directions and the transverse shear,
+    with its words, where it is, its unit and its value."""
+    out: dict[str, dict] = {}
+    for probe in answer.get("probes") or []:
+        at = probe.get("name") or f"{probe['id']} on {probe['wall']}"
+        moved = probe.get("displacement_mm")
+        if moved is not None:
+            out[f"{probe['id']} moves"] = {"name": f"how far {probe['id']} moves", "where": at, "unit": "mm",
+                                           "value": float(sum(v * v for v in moved) ** 0.5)}
+        for k, height in enumerate(probe.get("at_heights") or []):
+            where = f"{at}, {height['asked']}"
+            for ply in height["plies"]:
+                for c, component in enumerate(WALL_COMPONENTS):
+                    out[f"{probe['id']} h{k} ply {ply['ply']} {component}"] = {
+                        "name": f"{component} of ply {ply['ply']}", "where": where, "unit": "MPa", "value": float(ply["stress_wall_MPa"][c])}
+            for c, component in enumerate(SHEAR_COMPONENTS if height.get("transverse_shear_MPa") is not None else ()):
+                out[f"{probe['id']} h{k} {component}"] = {"name": component, "where": where, "unit": "MPa",
+                                                          "value": float(height["transverse_shear_MPa"][c])}
+    return out
+
+
+def followed_values(values: list[float], meshes: list[dict], name: str, where: str | None = None, unit: str = "",
+                    small: bool = False) -> dict:
+    """One series as `followed` judges it, from its values on the meshes, with where it is, its unit and its sentence; a value `small`
+    beside the others read with it is given and not judged (its relative change says nothing of the values that matter there)."""
+    found = hole_study.estimate(values, [entry["element_size_mm"] for entry in meshes]) if len(values) >= 3 and not small else None
+    steps = [abs(b - a) for a, b in zip(values, values[1:])]
+    growing = not small and len(steps) >= 2 and steps[-1] > steps[-2] > hole_study.STILL * (abs(values[-1]) or 1.0)
+    slow = found is not None and found.get("order") is not None and found["order"] < SLOW_ORDER
+    settled = hole_study.settled(found)
+    number = {"name": name, "where": where, "unit": unit, "values": values, "estimate": found, "settled": settled,
+              "singular": not settled and (growing or slow), "left": None if found is None else found.get("left"), "small": small}
+    number["says"] = number_words(number, len(meshes))
+    return number
+
+
+def number_words(number: dict, meshes: int) -> str:
+    """One number's series in a sentence."""
+    unit = f" {number['unit']}" if number.get("unit") else ""
+    read = ", ".join(f"{value:.4g}" for value in number["values"]) + unit
+    named = number["name"] + (f" at {number['where']}" if number.get("where") else "")
+    if number.get("small"):
+        return f"The {named} read {read}: small beside the others read there, so its change is not judged."
+    if meshes < MESHES:
+        return f"The {named} read {read}: too few meshes to estimate what is left."
+    if number["settled"]:
+        return (f"The {named} read {read} and has settled: the error left in the last is estimated at {100 * number['left']:.2g} %, "
+                f"under the {100 * hole_study.SETTLED:g} % taken as settled.")
+    if number["singular"]:
+        return (f"The {named} read {read} and is not settling: it keeps moving as a value at a singular point does, where the mesh "
+                "decides the value, not the part.")
+    if number["left"] is not None:
+        return (f"The {named} read {read} and has not settled: the error left in the last is estimated at {100 * number['left']:.2g} %, "
+                f"past the {100 * hole_study.SETTLED:g} % taken as settled.")
+    return f"The {named} read {read} and has not settled: the three do not move one way with shrinking steps, so the error left cannot be estimated."
 
 
 def followed(meshes: list[dict], key: str, name: str) -> dict | None:
@@ -111,38 +178,61 @@ def followed(meshes: list[dict], key: str, name: str) -> dict | None:
     values = [entry[key] for entry in meshes]
     if any(value is None for value in values):
         return None
-    found = hole_study.estimate(values, [entry["element_size_mm"] for entry in meshes]) if len(values) >= 3 else None
-    steps = [abs(b - a) for a, b in zip(values, values[1:])]
-    growing = len(steps) >= 2 and steps[-1] > steps[-2] > hole_study.STILL * (abs(values[-1]) or 1.0)
-    slow = found is not None and found.get("order") is not None and found["order"] < SLOW_ORDER
-    settled = hole_study.settled(found)
-    return {"name": name, "values": values, "estimate": found, "settled": settled, "singular": not settled and (growing or slow),
-            "left": None if found is None else found.get("left")}
+    where = meshes[-1].get("wall") if key == "lowest_strength_ratio" else None
+    return followed_values(values, meshes, name, where, "mm" if key == "largest_displacement_mm" else "")
 
 
-def study_answer(meshes: list[dict], limit: bool, refused: str | None, most: int, thick_mm: float | None, seconds: float) -> dict:
-    """The study as the part-result and the FEA agent read it (`SCHEMA`), with its sentence."""
+def point_numbers(meshes: list[dict]) -> list[dict]:
+    """Every value read at a point on every mesh (`point_values`), followed; a stress under `SMALL` of the largest read at its height
+    on the last mesh is small."""
+    keys = [key for key in (meshes[-1].get("read") or {}) if all(key in (entry.get("read") or {}) for entry in meshes)]
+    largest: dict[str, float] = {}
+    for key in keys:
+        found = meshes[-1]["read"][key]
+        if found["unit"] == "MPa":
+            largest[found["where"]] = max(largest.get(found["where"], 0.0), abs(found["value"]))
+    out = []
+    for key in keys:
+        found = meshes[-1]["read"][key]
+        small = found["unit"] == "MPa" and abs(found["value"]) < SMALL * largest.get(found["where"], 0.0)
+        out.append(followed_values([entry["read"][key]["value"] for entry in meshes], meshes, found["name"], found["where"], found["unit"],
+                                   small))
+    return out
+
+
+def model_limits(answer: dict) -> list[dict]:
+    """What the model itself leaves out, beside what the mesh does (the second half of how far a value can be trusted): the transverse
+    shear's estimate where a point read gives it, and what the second solver found where it checked the answer."""
+    out = []
+    if any(height.get("transverse_shear_MPa") is not None for probe in answer.get("probes") or [] for height in probe.get("at_heights") or []):
+        out.append({"kind": "theory limit", "says": TRANSVERSE_LIMIT})
+    for check in answer.get("checks") or []:
+        if check.get("name") == "twin" and check.get("run", True) is not False and check.get("says"):
+            entry = {"kind": "second solver", "says": check["says"]}
+            if check.get("displacement") is not None:
+                entry["difference"] = check["displacement"]
+            out.append(entry)
+    return out
+
+
+def study_answer(meshes: list[dict], limit: bool, refused: str | None, most: int, thick_mm: float | None, seconds: float,
+                 model: list[dict] | None = None) -> dict:
+    """The study as the part-result and the FEA agent read it (`SCHEMA`), with its sentence: `numbers` the part's two and `read` each
+    value read at a point (ADR-0189 amendment 2), every one in one shape (its name, where, unit, values, estimate, settled, singular,
+    left and sentence), and `model` what the model leaves out beside the mesh."""
     numbers = [n for n in (followed(meshes, "lowest_strength_ratio", RATIO_NAME), followed(meshes, "largest_displacement_mm", DISPLACEMENT_NAME))
                if n is not None]
+    read = point_numbers(meshes) if meshes else []
     sizes = _and([f"{entry['element_size_mm']:.4g}" for entry in meshes]) + " mm"
     out = [f"Solved on {len(meshes)} mesh{'es' if len(meshes) != 1 else ''}, the elements {sizes}"
            + (f" ({_and([str(entry['elements']) for entry in meshes])} elements)." if meshes else ".")]
     for number in numbers:
-        read = ", ".join(f"{value:.4g}" for value in number["values"])
-        if len(meshes) < MESHES:
-            out.append(f"The {number['name']} read {read}: too few meshes to estimate what is left.")
-        elif number["settled"]:
-            out.append(f"The {number['name']} read {read} and has settled: the error left in the last is estimated at "
-                       f"{100 * number['left']:.2g} %, under the {100 * hole_study.SETTLED:g} % taken as settled.")
-        elif number["singular"]:
-            out.append(f"The {number['name']} read {read} and is not settling: it keeps moving as a value at a singular point does, "
-                       "where the mesh decides the value, not the part.")
-        elif number["left"] is not None:
-            out.append(f"The {number['name']} read {read} and has not settled: the error left in the last is estimated at "
-                       f"{100 * number['left']:.2g} %, past the {100 * hole_study.SETTLED:g} % taken as settled.")
-        else:
-            out.append(f"The {number['name']} read {read} and has not settled: the three do not move one way with shrinking steps, so the "
-                       "error left cannot be estimated.")
+        out.append(number_words({**number, "where": None, "unit": ""}, len(meshes)))
+    judged = [n for n in read if not n["small"]]
+    if judged and len(meshes) >= MESHES:
+        held = sum(1 for n in judged if n["settled"])
+        out.append(f"Of the {len(judged)} values read at points, {held} {'has' if held == 1 else 'have'} settled"
+                   + (f"; {len(judged) - held} {'has' if len(judged) - held == 1 else 'have'} not (each says so)." if held < len(judged) else "."))
     if limit:
         out.append(f"A finer mesh would pass the {most:,} elements a solve here may hold.")
     if refused:
@@ -150,7 +240,7 @@ def study_answer(meshes: list[dict], limit: bool, refused: str | None, most: int
     if thick_mm is not None:
         out.append(f"Its finest elements are smaller than the thickest laminate ({thick_mm:.3g} mm), where CalculiX's expanded shells read "
                    "differently, so part of the change may be the shells', not the mesh's.")
-    return {"schema": SCHEMA, "ratio": RATIO, "meshes": meshes, "numbers": numbers,
+    return {"schema": SCHEMA, "ratio": RATIO, "meshes": meshes, "numbers": numbers, "read": read, "model": list(model or []),
             "settled": len(meshes) >= MESHES and bool(numbers) and all(n["settled"] for n in numbers),
             "at_the_limit": limit, "refused": refused, "most": most, "mark": hole_study.SETTLED,
             "shells_may_differ": thick_mm is not None, "seconds": round(seconds, 1), "says": " ".join(out)}

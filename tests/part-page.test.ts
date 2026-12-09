@@ -349,6 +349,25 @@ test("the stresses at a height through a point read are answered in the wall's d
   assert.notEqual(largest.heading, read.heading, "the largest stress is still the part's, not a point's");
 });
 
+test("how far each value can be trusted is answered from the mesh study, value by value, with what the model leaves out (ADR-0189 am. 2)", () => {
+  const map = mapOf(PANEL);
+  const number = (name: string, settled: boolean, says: string, small = false) => ({ name, where: null, unit: "", values: [1, 1, 1], settled,
+    singular: false, left: settled ? 0.001 : 0.02, small, says });
+  const result: PartResult = { ...resultOf(PANEL), mesh_study: {
+    meshes: [{ element_size_mm: 2.8, elements: 2000 }, { element_size_mm: 1.867, elements: 4500 }, { element_size_mm: 1.244, elements: 10000 }],
+    numbers: [number("lowest strength ratio", true, "The lowest strength ratio read 2.008, 2.003, 2.002 and has settled.")],
+    read: [number("sigma_x of ply 1", false, "The sigma_x of ply 1 at P1 read 515.7, 507, 503.1 MPa and has not settled."),
+      number("tau_yz", false, "The tau_yz at P1 read 0, 0, 0 MPa: small beside the others read there, so its change is not judged.", true)],
+    model: [{ kind: "theory limit", says: "The transverse shear at a point is estimated from its element's shear forces." }],
+    settled: false, says: "" } };
+  const read = partPlanAnswer("how far can I trust each of these values?", result, map);
+  assert.equal(read.heading, "1 of the 2 values followed has settled over 3 meshes.");
+  assert.deepEqual(read.more, ["The lowest strength ratio read 2.008, 2.003, 2.002 and has settled.",
+    "The sigma_x of ply 1 at P1 read 515.7, 507, 503.1 MPa and has not settled.",
+    "The tau_yz at P1 read 0, 0, 0 MPa: small beside the others read there, so its change is not judged.",
+    "Model: The transverse shear at a point is estimated from its element's shear forces."]);
+});
+
 test("a vector is shown to the place of its largest component's fourth figure, so a solver's residue reads 0", () => {
   assert.equal(vectorShown([1.499, 1.271e-6, -422.7]), "1.5, 0.0, −422.7");
   assert.equal(vectorShown([-422700, 1914, -1499]), "−422,700, 1,900, −1,500");

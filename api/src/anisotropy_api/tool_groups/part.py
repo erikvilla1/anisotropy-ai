@@ -106,6 +106,13 @@ STEPS: tuple[Tool, ...] = (
                 "moves and its plies' stresses, each wall's lowest strength ratio and the supports' reactions. The software checks the "
                 "setup first."),
          takes={}),
+    Tool(group=GROUP, name='study', kind='starts_run', fits=PART, doors=PART_PLANNER, carries='study', service='static_check',
+         words=('Solve the part as the changes before it leave it on three meshes, each finer everywhere by 1.5, when the sentence asks how '
+                'far its values can be trusted, whether the mesh is fine enough, or for a mesh or convergence study: the finest mesh\'s '
+                'answer, and for each value (the lowest strength ratio, the largest displacement and every value read at a point) '
+                'whether it settled and the error estimated left in it, with what the model itself leaves out beside the mesh. It stands '
+                'in place of the solve. The software checks the setup first.'),
+         takes={}),
     Tool(group=GROUP, name='design', kind='starts_run', fits=PART, doors=PART_PLANNER, carries='design', service='layup_design',
          words=("Design the layup of the walls' regions for the loads on the part (the layup design service): the lightest symmetric, "
                 'balanced stack of the angles allowed that reaches the lowest strength ratio the sentence states, solved again until it '

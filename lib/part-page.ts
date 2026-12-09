@@ -536,6 +536,19 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
     ? [...(standing.trusted ? [standing.held ?? ""].filter(Boolean) : standing.against), ...(holes ? [holes.line] : []), ...(words.edges ? [words.edges.line] : [])]
     : said;
   const r = lowest?.lowest_strength_ratio ?? 0;
+  // how far each value can be trusted, where the solve was a mesh study (ADR-0189 amendment 2): each value's series and whether it
+  // settled, then what the model leaves out beside the mesh
+  const study = result.mesh_study;
+  if (/\b(trust|trusted|settled?|converge\w*|accurate|accuracy|mesh\s+(?:study|fine))\b/.test(q) && study && study.numbers.length) {
+    const judged = [...study.numbers, ...(study.read ?? [])];
+    const weighed = judged.filter((n) => !n.small);
+    const held = weighed.filter((n) => n.settled).length;
+    const heading = held === weighed.length ? `Every value followed has settled over ${study.meshes.length} meshes.`
+      : `${held} of the ${weighed.length} values followed ${held === 1 ? "has" : "have"} settled over ${study.meshes.length} meshes.`;
+    return { state: "done", heading,
+      more: [...judged.map((n) => n.says), ...(study.model ?? []).map((m) => `${m.kind === "second solver" ? "Second solver" : "Model"}: ${m.says}`)],
+      note: "Each value judged by the coupon's settle rule: settled when three meshes move one way and the error estimated left is under 0.5 %." };
+  }
   if (/\b(trust|trusted|checks?|checked|sure|reliable|confident|accurate|believe)\b/.test(q) && standing) {
     const heading = standing.trusted ? "Yes: every check of its own that ran holds."
       : `Not yet: ${standing.against.length === 1 ? "one of its own checks stands" : `${standing.against.length} of its own checks stand`} against it.`;

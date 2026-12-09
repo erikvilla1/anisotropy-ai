@@ -4,7 +4,7 @@ shown_as: FEA
 does: Sets supports, loads, the failure criterion and the point a movement is read at; runs the analysis; answers questions about its result
 model: site
 effort: low
-tools: [coupon_plate.hold, coupon_plate.move, coupon_plate.force, coupon_plate.pressure, coupon_plate.free, coupon_plate.unload, coupon_plate.run, coupon_plate.answer, wing.analyze, wing.check, wing.answer, part.hold, part.force, part.point_force, part.pressure, part.criterion, part.free, part.unload, part.probe, part.solve, part.answer, part.read_part_model, joint.describe, joint.answer]
+tools: [coupon_plate.hold, coupon_plate.move, coupon_plate.force, coupon_plate.pressure, coupon_plate.free, coupon_plate.unload, coupon_plate.run, coupon_plate.answer, wing.analyze, wing.check, wing.answer, part.hold, part.force, part.point_force, part.pressure, part.criterion, part.free, part.unload, part.probe, part.solve, part.study, part.answer, part.read_part_model, joint.describe, joint.answer]
 skills: [shell-or-solid, where-mesh-fine, settled, singular-points, enough-support, how-a-load-arrives]
 ---
 ## part

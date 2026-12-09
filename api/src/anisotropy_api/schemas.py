@@ -1950,13 +1950,14 @@ class PlanStep(Contract):
     note: str | None
     design: dict[str, Any] | None = None
     repair: dict[str, Any] | None = None
+    mesh_study: bool | None = None  # a part's solve the page asks on three meshes (ADR-0189 amendment 2): true on that step alone
 
     @model_serializer(mode="wrap")
     def _design_only_where_it_is(self, handler: SerializerFunctionWrapHandler):
-        """Every step but a part's design or repair is written as before, with no `design` or `repair` key, so no other kind's contract
-        changes."""
+        """Every step but a part's design or repair, or its solve as a mesh study, is written as before, with no `design`, `repair` or
+        `mesh_study` key, so no other kind's contract changes."""
         out = handler(self)
-        for key in ("design", "repair"):
+        for key in ("design", "repair", "mesh_study"):
             if out.get(key) is None:
                 out.pop(key, None)
         return out

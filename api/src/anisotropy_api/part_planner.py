@@ -75,7 +75,7 @@ SPECIALIST = specialists.load("part")
 TOOLS = SPECIALIST.tools_offered()
 # a plan's one run: the static check's solve, or in its place the layup design, which ends with its own solve, or a repair on one wall,
 # which begins with one (ADR-0176)
-RUNS = ("solve", "design", "repair")
+RUNS = ("solve", "design", "repair", "study")  # a study is the solve on three meshes (ADR-0189 amendment 2): the page carries it as one
 REPORTED = (*RUNS, "answer")  # the page carries the run (`POST /v1/part-solves`, `/v1/part-designs` or `/v1/part-repairs`) and the answers
 ARGS = ("walls", "edges", "holds", "material", "layup", "value", "unit", "direction", "side", "zero_degrees", "criterion", "question",
         "target", "most_plies", "angles", "quantities", "at")
@@ -109,7 +109,10 @@ LINES = {"check": "Check the setup before the solve",
                          "lowest strength ratio and the supports' reactions",
          # a plan that changes nothing before its solve says so: the setup the page holds is solved as it stands (ADR-0171 amendment 1)
          "solve as it stands": "Solve the part as it is set up, changing nothing: the largest displacement, each wall's lowest strength "
-                               "ratio and the supports' reactions"}
+                               "ratio and the supports' reactions",
+         "study": "Solve the part on three meshes, each finer everywhere by 1.5, and say how far each value has settled: the lowest "
+                  "strength ratio, the largest displacement{read}, each with the error estimated left, and what the model leaves out "
+                  "beside the mesh"}
 # What the solve rests on and what it does not establish, after its line, in the results card's own words (`resultWords` in
 # lib/part-page.ts) and what ADR-0169 leaves out: two short sentences of basis, the criterion the setup the plan leaves is checked by
 # (ADR-0171 amendment 1).
@@ -2603,6 +2606,13 @@ def not_ready_question(check: dict[str, Any], run: str = "solve") -> str:
     return f"The setup is not ready to {doing}: {listed}. What should be added before the {run}?"
 
 
+def study_line(check: dict[str, Any], probed: bool = False) -> str:
+    """The study's line (ADR-0189 amendment 2): the solve on three meshes and how far each value settled, then the solve's basis."""
+    criterion = str(check.get("criterion") or "max_stress")
+    words = CRITERION_WORDS.get(criterion, criterion.replace("_", " "))
+    return f"{LINES['study'].format(read=' and every value read at a point' if probed else '')}. {SOLVE_BASIS.format(criterion=words)}"
+
+
 def solve_line(check: dict[str, Any], changed: bool = True, probed: bool = False) -> str:
     """The solve's line: what it gives, then its basis in two short sentences, the criterion the setup's check says the solve takes (the
     one stated, or the engine's default) and what a static, linear solve does not establish. A plan that changes nothing before it
@@ -2621,8 +2631,10 @@ def check_note(check: dict[str, Any]) -> str:
 def _second_run(first: str | None, then: str) -> str:
     """Why a plan holds one run: one solve, one design or one repair, never two of them."""
     if first == then:
-        return {"solve": "the plan solves the part once", "design": "the plan designs the layup once",
+        return {"solve": "the plan solves the part once", "design": "the plan designs the layup once", "study": "the plan studies the mesh once",
                 "repair": "the plan works one repair; another is asked in a sentence of its own"}[then]
+    if {first, then} == {"solve", "study"}:
+        return "a study solves the part on three meshes, so the plan holds no solve beside it"
     if "repair" in (first, then):
         return "a repair begins with its own solve of the part as set up, so the plan holds no solve or design beside it"
     return "a design ends with its own solve, which checks it, so the plan holds no solve beside it"
@@ -2758,6 +2770,10 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
             kept.append(_step(0, "Solver", "check", LINES["check"]))
             changed = any(step["role"] == "Setup" for step in kept)
             kept.append(_step(0, "Solver", "solve", solve_line(check, changed, bool(setup.get("probes"))), quote=quote))
+        elif tool == "study":  # the page carries it as its solve, asking for the mesh study (`mesh_study`, ADR-0189 amendment 2)
+            kept.append(_step(0, "Solver", "check", LINES["check"]))
+            kept.append(_step(0, "Solver", "solve", study_line(check, bool(setup.get("probes"))), quote=quote))
+            kept[-1]["mesh_study"] = True
         elif tool == "design":  # asked back, once, in the server's words for what the sentence leaves out; else checked, then designed
             asked_back = design_question(design) or (not_ready_question(check, "design") if check.get("state") != "ready" else None)
             choice = _design_choice(design, setup, offer) if asked_back is None else None
@@ -2791,7 +2807,7 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     out.steps = kept
     if asked_back is not None:
         out.question = asked_back
-    elif run_tool == "solve" and check.get("state") != "ready":
+    elif run_tool in ("solve", "study") and check.get("state") != "ready":
         # asked back in the check's words, with the steps read kept beside the question so the card lists them above it (ADR-0171
         # amendment 1): a question is never approved, and the answer plans the whole sentence again with it
         out.question = not_ready_question(check)

@@ -472,6 +472,23 @@ def test_a_height_the_reader_cannot_place_is_refused_in_words(text, reason):
     assert not out.ok and any(reason in r for r in out.reasons), out.reasons
 
 
+def test_how_far_the_values_can_be_trusted_is_a_study_in_place_of_the_solve_carried_as_the_solve_on_three_meshes():
+    """ADR-0189 amendment 2: a study stands in place of the solve; its step is the page's solve with `mesh_study`, its line says the
+    three meshes and that each value read is judged; the plan holds no solve beside it."""
+    ask = PANEL_ASK.replace(" and solve", ", solve and tell me how far I can trust the values")
+    raw = plan(*PANEL_PLAN["steps"][:-1], step("study", "solve and tell me how far I can trust the values"),
+               step("answer", "tell me how far I can trust the values", question="How far can I trust the values?"))
+    out = checked(raw, ask)
+    assert out.ok and out.question is None, out.reasons
+    solve = next(s for s in out.steps if s["tool"] == "solve")
+    assert solve["mesh_study"] is True and solve["line"].startswith("Solve the part on three meshes, each finer everywhere by 1.5")
+    assert [s["tool"] for s in out.steps][-3:] == ["check", "solve", "answer"]
+    assert not any("mesh_study" in s for s in out.steps if s is not solve)
+    both = plan(*PANEL_PLAN["steps"], step("study", "tell me how far I can trust the values"))
+    refused = checked(both, ask)
+    assert not refused.ok and any("a study solves the part on three meshes, so the plan holds no solve beside it" in r for r in refused.reasons)
+
+
 def test_a_point_in_inches_is_converted_by_the_table_and_said_in_millimetres_beside():
     ask = "clamp the end at x = 0 and read how far the point x = 7.874 in, y = 1.5 in, z = 0 moves"
     out = checked(plan(step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
@@ -1181,7 +1198,7 @@ def test_the_repairs_values_are_read_only_where_the_words_tie_them():
 REFUSALS = [
     # (what, plan, sentence, part, the reasons)
     ("a tool not on offer", plan(step("check", "check it")), "check it", "skin-panel-surface",
-     ["step 1: check is not a tool on offer here; the tools are material, layup, hold, force, point_force, pressure, criterion, free, unload, probe, solve, design, "
+     ["step 1: check is not a tool on offer here; the tools are material, layup, hold, force, point_force, pressure, criterion, free, unload, probe, solve, study, design, "
       "repair, answer"]),
     ("a quote the sentence does not hold", plan(step("solve", "run it twice")), "solve it", "skin-panel-surface", None),
     ("two solves", plan(*PANEL_PLAN["steps"], step("solve", "solve")), PANEL_ASK, "skin-panel-surface", ["step 5: the plan solves the part once"]),

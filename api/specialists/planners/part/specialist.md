@@ -7,7 +7,7 @@ kinds: [part]
 model: site
 effort: low
 agents: [fea, layup, repair]
-tools: [material, layup, hold, force, point_force, pressure, criterion, free, unload, probe, solve, design, repair, answer]
+tools: [material, layup, hold, force, point_force, pressure, criterion, free, unload, probe, solve, study, design, repair, answer]
 skills: []
 rules: [plan-steps, voice, decides]
 ---
@@ -24,7 +24,8 @@ service that is not available, name that service and plan nothing. When it asks 
 or a service, such as the weather, plan nothing, ask no question, and list its words under unread as
 not_offered.
 
-Plan only what the sentence asks, in its order: the changes first, then one solve when it asks for a result,
+Plan only what the sentence asks, in its order: the changes first, then one solve when it asks for a result
+(one study in its place when it asks how far the values can be trusted or whether the mesh is fine enough),
 then one answer for each question it asks about the result. Name a wall, an edge group, a direction or a
 material only by an id on offer, and a wall the sentence names by its words only by the id those words name.
 

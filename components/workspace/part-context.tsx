@@ -49,7 +49,7 @@ export type PartState = {
   adopt(plan: Plan, setup: PartSetup, check: PartCheck | null): void;
   /** the solve started on the file, the map and the setup given (the one a plan just left), then read again until it ends; the job
    * as it starts, or the words of a refusal */
-  startSolve(setup: PartSetup): Promise<PartSolve>;
+  startSolve(setup: PartSetup, meshStudy?: boolean): Promise<PartSolve>;
   /** the layup designed on the file, the map and the setup given, as the plan's design step asks (`design`, sent as the server wrote
    * it), then read again until it ends; the job as it starts, or the words of a refusal */
   startDesign(setup: PartSetup, design: PartDesignAsk): Promise<PartDesignJob>;
@@ -141,11 +141,11 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     poll(started);
   }, []);
 
-  const startSolve = useCallback(async (now: PartSetup): Promise<PartSolve> => {
+  const startSolve = useCallback(async (now: PartSetup, meshStudy = false): Promise<PartSolve> => {
     const { file: held, read: part } = live.current;
     if (!held || !part) throw new StudioError("Bring the part's STEP file first.");
     const n = opened.current;
-    const started = await startPartSolve(apiBaseUrl, held, part.map, now);
+    const started = await startPartSolve(apiBaseUrl, held, part.map, now, undefined, meshStudy);
     if (n !== opened.current) return started;
     setSolve(started);
     setSolvedSetup(JSON.stringify(now));
