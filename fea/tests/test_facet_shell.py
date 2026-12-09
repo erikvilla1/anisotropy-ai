@@ -367,10 +367,11 @@ def test_a_tube_clamped_at_one_end_bends_there_as_the_shear_deformable_closed_fo
     assert swell == pytest.approx(p * R**2 / (section.A[1, 1] - section.A[0, 1] ** 2 / section.A[0, 0]), rel=2e-3)
 
 
-def box_beam(along: int, across: int, turn: np.ndarray | None = None, section: Laminate | None = None):
+def box_beam(along: int, across: int, turn: np.ndarray | None = None, section: Laminate | None = None, zero_turned: float = 0.0):
     """A square tube 100 mm wide on its walls' mid-lines, 2 mm thick, 2 m long, clamped at one end, 1 kN across it at the other spread
     over its two side walls' end nodes. Answers the end's mean movement along the load, and N_x at the middle of the top wall at
-    half-length, turned back from `turn`."""
+    half-length, turned back from `turn`. `zero_turned` states the laminate from a zero turned that many degrees in each wall from the
+    tube's axis toward the wall's normal crossed with it."""
     b, t, L, P = 0.1, 2e-3, 2.0, 1000.0
     turn = np.eye(3) if turn is None else turn
     section = section or isotropic(70e9, 0.3, t)
@@ -379,7 +380,13 @@ def box_beam(along: int, across: int, turn: np.ndarray | None = None, section: L
     shell, index, m = tube(section, 1.0, np.linspace(0.0, L, along + 1), 4 * across, quarter=False)
     nodes = np.array([(x, y, z) for x in np.linspace(0.0, L, along + 1) for (y, z) in ring])
     elements = outward(nodes, shell.elements, lambda c: c * np.array([1.0, 0.0, 0.0]))
-    turned = FacetShell(nodes @ turn.T, elements, shell.section_of, shell.sections, turn @ np.array([1.0, 0.0, 0.0]))
+    zero = turn @ np.array([1.0, 0.0, 0.0])
+    if zero_turned:
+        corners = (nodes @ turn.T)[elements]
+        normal = np.cross(corners[:, 2] - corners[:, 0], corners[:, 3] - corners[:, 1])
+        normal /= np.linalg.norm(normal, axis=1)[:, None]
+        zero = math.cos(math.radians(zero_turned)) * zero + math.sin(math.radians(zero_turned)) * np.cross(normal, zero)
+    turned = FacetShell(nodes @ turn.T, elements, shell.section_of, shell.sections, zero)
     held = {(n, d): 0.0 for n in range(m) for d in range(DOFS)}
     forces = np.zeros((len(nodes), DOFS))
     sides = [index(along, j) for j in range(m) if abs(abs(ring[j, 0]) - b / 2) < 1e-12]
@@ -416,6 +423,198 @@ def test_the_curved_and_folded_answers_hardly_depend_on_the_drilling_penalty(mon
     assert scordelis_lo(32) == pytest.approx(roof, rel=0.003)
     assert hemisphere(32) == pytest.approx(sphere, rel=0.003)
     assert box_beam(40, 4)[0] == pytest.approx(box, rel=0.003)
+
+
+def test_a_fold_is_found_where_walls_meet_and_not_where_a_curved_wall_turns():
+    """The elements beside the box beam's four corners are beside a fold, and its walls' others are not; no element of the pinched
+    hemisphere's coarsest mesh, 8 by 8, is (its facets turn 11 degrees between neighbours, 16 across a corner)."""
+    shell, index, m = tube(isotropic(70e9, 0.3, 2e-3), 1.0, np.linspace(0.0, 2.0, 11), 16, quarter=False)
+    b = 0.1
+    corners = [(-b / 2, -b / 2), (b / 2, -b / 2), (b / 2, b / 2), (-b / 2, b / 2)]
+    ring = np.array([np.array(corners[k]) + (np.array(corners[(k + 1) % 4]) - np.array(corners[k])) * j / 4 for k in range(4) for j in range(4)])
+    nodes = np.array([(x, y, z) for x in np.linspace(0.0, 2.0, 11) for (y, z) in ring])
+    box = FacetShell(nodes, outward(nodes, shell.elements, lambda c: c * np.array([1.0, 0.0, 0.0])), shell.section_of, shell.sections,
+                     np.array([1.0, 0.0, 0.0]))
+    beside = facet_shell.fold_elements(box)
+    around = np.arange(box.element_count) % 16  # the elements of a station, round the ring from a corner
+    assert np.array_equal(beside, np.isin(around % 4, (0, 3)))
+    R, top = 10.0, math.radians(18.0)
+    nodes, elements, _ = grid(8, 8, lambda a, c: (R * math.sin(top + a * (math.pi / 2 - top)) * math.cos(c * math.pi / 2),
+                                                  R * math.sin(top + a * (math.pi / 2 - top)) * math.sin(c * math.pi / 2),
+                                                  R * math.cos(top + a * (math.pi / 2 - top))))
+    sphere = FacetShell(nodes, outward(nodes, elements, lambda c: 0.0 * c), np.zeros(64, dtype=int), (isotropic(6.825e7, 0.3, 0.04),),
+                        np.array([0.0, 0.0, 1.0]))
+    assert not facet_shell.fold_elements(sphere).any()
+
+
+@pytest.mark.parametrize("factor", [0.1, 10.0], ids=["tenth", "ten times"])
+def test_the_curved_answers_do_not_depend_on_the_folds_grip(monkeypatch, factor):
+    """The roof and the hemisphere have no fold, so the folds' grip is not in them: a tenth of it or ten times it leaves them as they
+    were, to the last digit."""
+    roof, sphere = scordelis_lo(16), hemisphere(16)
+    monkeypatch.setattr(facet_shell, "FOLD_GRIP", facet_shell.FOLD_GRIP * factor)
+    assert scordelis_lo(16) == roof and hemisphere(16) == sphere
+
+
+def twisted_beam(along: int, across: int, t: float, load: str, drilling: float | None = None, arc: bool = False):
+    """MacNeal and Harder's twisted beam (Finite Elements Anal. Des. 1, 1985, 3-20): 12 long, 1.1 wide, twisted 90 degrees from root to
+    tip, E 29e6, nu 0.22, clamped at its root, a unit force at its tip along z (in the tip's plane) or -y (across it), spread over the
+    tip's nodes. `arc` bends the same strip round a quarter circle 12 long instead (radius 7.64, the twist's rate as its curvature), its
+    width along z. Answers the tip's mean movement along the force and the solution."""
+    L, w = 12.0, 1.1
+    if arc:
+        R = 2.0 * L / math.pi
+        point = lambda a, b: (R * math.cos(math.pi / 2 * a), R * math.sin(math.pi / 2 * a), (b - 0.5) * w)  # noqa: E731
+    else:
+        point = lambda a, b: (L * a, (b - 0.5) * w * math.cos(math.pi / 2 * a), (b - 0.5) * w * math.sin(math.pi / 2 * a))  # noqa: E731
+    nodes, elements, index = grid(along, across, point)
+    shell = FacetShell(nodes, elements, np.zeros(len(elements), dtype=int), (isotropic(29e6, 0.22, t),), np.array([0.0, 0.0, 1.0]) if arc
+                       else np.array([1.0, 0.0, 0.0]), drilling=drilling)
+    held = {(index(0, j), d): 0.0 for j in range(across + 1) for d in range(DOFS)}
+    force = {"z": np.array([0.0, 0.0, 1.0]), "y": np.array([0.0, -1.0, 0.0])}[load]
+    tip = [index(along, j) for j in range(across + 1)]
+    forces = np.zeros((len(nodes), DOFS))
+    forces[tip, :3] = force / len(tip)
+    solved = solve_facet(shell, held, forces)
+    return float(np.mean(solved.displacement[tip, :3] @ force)), solved
+
+
+def stored_twice(solved) -> float:
+    """Twice the strain energy of a solution, the sum of its elements' stretching, bending and shear at their centres times their area."""
+    corners = solved.shell.nodes[solved.shell.elements]
+    area = 0.5 * np.linalg.norm(np.cross(corners[:, 2] - corners[:, 0], corners[:, 3] - corners[:, 1]), axis=1)
+    return float((((solved.strain * solved.section_force).sum(axis=1) + (solved.curvature * solved.moment).sum(axis=1)
+                   + (solved.shear_strain * solved.shear_force).sum(axis=1)) * area).sum())
+
+
+def test_the_tie_inside_a_wall_whose_normal_turns_lets_it_go_soft_as_estimated(monkeypatch):
+    """Where a wall's normal turns along it, the drilling tie enters its bending as a stiffness that stays as the elements shrink
+    (Section 19.3), so the wall reads soft by about D k^2 / gamma: with the tie at DRILLING everywhere (its curved raise held at the
+    base), MacNeal and Harder's twisted beam 0.32 thick (t k = 0.042) reads 3.29 % softer than with one a hundred times firmer at 48 by
+    8 elements, and `tie_softening` estimates 3.17 % (within 5 %); quadratic bricks read the beam within 0.05 % of the published values,
+    the firm tie's side. The same strip round a quarter circle pushed along its axis lets go 0.95 % (about 1.0 % measured refined), and
+    pushed out from its centre, bending only along its curve, nothing; the thin twisted beam (0.0032) nothing either."""
+    monkeypatch.setattr(facet_shell, "CURVED_TIE_MOST", facet_shell.DRILLING)
+    shipped, solved = twisted_beam(48, 8, 0.32, "z")
+    firm, _ = twisted_beam(48, 8, 0.32, "z", drilling=1.0)
+    estimate = facet_shell.tie_softening(solved).sum() / stored_twice(solved)
+    assert shipped / firm - 1.0 == pytest.approx(0.0329, abs=0.0005)
+    assert estimate == pytest.approx(shipped / firm - 1.0, rel=0.05)
+    _, along = twisted_beam(48, 8, 0.32, "z", arc=True)
+    _, across = twisted_beam(48, 8, 0.32, "y", arc=True)
+    _, thin = twisted_beam(48, 8, 0.0032, "z")
+    assert facet_shell.tie_softening(along).sum() / stored_twice(along) == pytest.approx(0.0095, abs=0.0005)
+    assert facet_shell.tie_softening(across).sum() / stored_twice(across) < 1e-4
+    assert facet_shell.tie_softening(thin).sum() / stored_twice(thin) < 1e-4
+
+
+def test_the_tie_raised_where_a_wall_curves_lets_go_a_tenth_as_much():
+    """ADR-0182 amendment 15. Inside a curved wall the tie is raised until what it lets go, about rotational_mean(D) k^2 / gamma, is
+    CURVED_TIE_SHARE of the membrane's shear_mean(A) (Section 19.3): the twisted beam 0.32 thick then reads 0.42 % softer than with the
+    firm tie at 48 by 8 (3.29 % at DRILLING), `tie_softening` estimating it within 10 % (6 % measured), and the quarter circle pushed
+    along its axis lets go 0.13 % (0.95 %); what let go nothing still lets go nothing."""
+    shipped, solved = twisted_beam(48, 8, 0.32, "z")
+    firm, _ = twisted_beam(48, 8, 0.32, "z", drilling=1.0)
+    estimate = facet_shell.tie_softening(solved).sum() / stored_twice(solved)
+    assert shipped / firm - 1.0 == pytest.approx(0.0042, abs=0.0005)
+    assert estimate == pytest.approx(shipped / firm - 1.0, rel=0.1)
+    _, along = twisted_beam(48, 8, 0.32, "z", arc=True)
+    _, across = twisted_beam(48, 8, 0.32, "y", arc=True)
+    _, thin = twisted_beam(48, 8, 0.0032, "z")
+    assert facet_shell.tie_softening(along).sum() / stored_twice(along) == pytest.approx(0.0013, abs=0.0003)
+    assert facet_shell.tie_softening(across).sum() / stored_twice(across) < 1e-4
+    assert facet_shell.tie_softening(thin).sum() / stored_twice(thin) < 1e-4
+
+
+def tie_shares(shell: FacetShell) -> np.ndarray:
+    """Each element's tie over shear_mean(A) of its laminate."""
+    everyone = np.arange(shell.element_count)
+    A, _, D, _ = facet_shell.facet_sections(shell, everyone)
+    return facet_shell.drilling_tie(shell, everyone, A, D, np.ones(shell.element_count)) / facet_shell.shear_mean(A)
+
+
+def test_the_tie_is_raised_only_where_a_wall_curves_and_never_past_its_ceilings():
+    """ADR-0182 amendment 15. A flat wall keeps DRILLING exactly (k = 0); in a curved one the raise stays between DRILLING and the
+    smaller of CURVED_TIE_MOST and CURVED_TIE_TURN / turn^2, turn the angle between neighbouring elements' normals, so a coarse facet is
+    not locked against its own turn: the twisted beam at 12 by 2 (7.5 degrees between elements) is held by that turn's ceiling, at 96
+    by 16 it is raised to what its curvature asks."""
+    plate, cells, _ = grid(8, 4, lambda a, b: (0.6 * a, 0.3 * b, 0.0))
+    flat = FacetShell(plate, cells, np.zeros(len(cells), dtype=int), (laminate([45, -45, 0, 90], 0.25e-3),), np.array([1.0, 0.0, 0.0]))
+    assert (facet_shell.element_bends(flat)[0] == 0.0).all() and (tie_shares(flat) == facet_shell.DRILLING).all()
+    for along, across in ((12, 2), (96, 16)):
+        _, solved = twisted_beam(along, across, 0.32, "z")
+        share = tie_shares(solved.shell)
+        k, turn = facet_shell.element_bends(solved.shell)
+        ceiling = np.minimum(facet_shell.CURVED_TIE_MOST, facet_shell.CURVED_TIE_TURN / turn**2)
+        A, _, D, _ = facet_shell.facet_sections(solved.shell, np.arange(solved.shell.element_count))
+        need = facet_shell.rotational_mean(D) * k**2 / (facet_shell.CURVED_TIE_SHARE * facet_shell.shear_mean(A))
+        assert (share >= facet_shell.DRILLING).all() and (share <= np.maximum(facet_shell.DRILLING, ceiling) * (1 + 1e-12)).all()
+        assert share.max() > facet_shell.DRILLING
+        assert np.allclose(share, np.clip(need, facet_shell.DRILLING, np.maximum(facet_shell.DRILLING, ceiling)), rtol=1e-12)
+        if along == 12:
+            assert np.allclose(share[need > ceiling], ceiling[need > ceiling], rtol=1e-12) and (need > ceiling).any()
+
+
+def test_a_fold_holds_the_same_plies_alike_however_their_zero_is_stated():
+    """The fold's grip is the rotational mean of the bending stiffness (`facet_shell.rotational_mean`), so the same plies stated from two
+    zeros give one answer: a box beam of [0/90/90/0] walls two elements across, every element beside a fold, and the same plies stated
+    from a zero turned 45 degrees in each wall ([-45/45/45/-45]) sag the same to 1e-9 (4e-12 measured), where (D11 + D22) / 2, 1.7 times
+    larger as first stated, read them 4e-8 apart. The second laminate's transverse shear stiffness is the first's turned as a tensor:
+    the plies' rule for it is read along the stated axes (Section 19.3)."""
+    first = laminate([0, 90, 90, 0], 0.5e-3)
+    stated = laminate([-45, 45, 45, -45], 0.5e-3)
+    c = s = math.sqrt(0.5)
+    turn = np.array([[c, -s], [s, c]])
+    second = Laminate(A=stated.A, B=stated.B, D=stated.D, H=turn.T @ first.H @ turn)
+    assert facet_shell.rotational_mean(first.D) == pytest.approx(facet_shell.rotational_mean(second.D), rel=1e-12)
+    assert box_beam(20, 2, section=second, zero_turned=45.0)[0] == pytest.approx(box_beam(20, 2, section=first)[0], rel=1e-9)
+
+
+def curved_panel(section: Laminate, zero_turned: float = 0.0) -> tuple[float, float]:
+    """A cylindrical panel 2 mm thick on a radius of 40 mm (t/R 0.05), a 60 degree arc as long as it is wide, 16 by 16 elements, one
+    straight edge (along the axis) clamped and 1 N along the axis spread over the other, so the panel bends in its own curved plane.
+    Its zero lies along the axis, or turned `zero_turned` degrees
+    toward the hoop in every element. Answers the loaded edge's mean movement along the axis and what the tie inside it lets go over
+    twice the strain energy (`facet_shell.tie_softening`)."""
+    R, n = 0.04, 16
+    span = math.pi / 3.0
+    nodes, elements, index = grid(n, n, lambda a, b: (R * span * a, R * math.sin(span * (b - 0.5)), R * math.cos(span * (b - 0.5))))
+    centre = nodes[elements].mean(axis=1)
+    hoop = np.stack([np.zeros(len(centre)), centre[:, 2], -centre[:, 1]], axis=1)
+    hoop /= np.linalg.norm(hoop, axis=1)[:, None]
+    c, s = math.cos(math.radians(zero_turned)), math.sin(math.radians(zero_turned))
+    shell = FacetShell(nodes, elements, np.zeros(len(elements), dtype=int), (section,), c * np.array([1.0, 0.0, 0.0]) + s * hoop)
+    held = {(index(i, 0), d): 0.0 for i in range(n + 1) for d in range(DOFS)}
+    forces = np.zeros((len(nodes), DOFS))
+    for i in range(n + 1):
+        forces[index(i, n), 0] = (0.5 if i in (0, n) else 1.0) / n
+    solved = solve_facet(shell, held, forces)
+    return float(np.mean([solved.displacement[index(i, n), 0] for i in range(n + 1)])), facet_shell.tie_softening(solved).sum() / stored_twice(solved)
+
+
+def test_the_tie_inside_a_curved_wall_holds_the_same_plies_alike_however_their_zero_is_stated(monkeypatch):
+    """ADR-0182 amendment 13. The tie inside a wall is DRILLING times the laminate's in-plane shear stiffness averaged over every direction
+    in its plane (`facet_shell.shear_mean`), so a curved panel of [0/90/0/90]s plies, its zero along the axis, and the same plies stated
+    as [-45/45/-45/45]s from a zero turned 45 degrees toward the hoop move the same to 1e-9 (5e-13 measured), and the tie lets go the
+    same of them, 0.019 % with its curved raise (amendment 15, which reads the same invariants) and 0.16 % at DRILLING. A66 itself, eight
+    times smaller as first stated, read them 0.63 % apart at DRILLING. The second laminate's transverse shear stiffness is the first's
+    turned as a tensor: the plies' rule for it is read along the stated axes (Section 19.3)."""
+    first = laminate([0, 90, 0, 90, 90, 0, 90, 0], 0.25e-3)
+    stated = laminate([-45, 45, -45, 45, 45, -45, 45, -45], 0.25e-3)
+    c = s = math.sqrt(0.5)
+    turn = np.array([[c, -s], [s, c]])
+    second = Laminate(A=stated.A, B=stated.B, D=stated.D, H=turn.T @ first.H @ turn)
+    assert facet_shell.shear_mean(first.A) == pytest.approx(facet_shell.shear_mean(second.A), rel=1e-12)
+    assert facet_shell.shear_mean(first.A) == pytest.approx(4.8 * first.A[2, 2], rel=0.1)
+    (moved, let_go), (moved_turned, let_go_turned) = curved_panel(first), curved_panel(second, zero_turned=45.0)
+    assert moved_turned == pytest.approx(moved, rel=1e-9)
+    assert let_go_turned == pytest.approx(let_go, rel=1e-6) and let_go == pytest.approx(0.00019, abs=0.00003)
+    monkeypatch.setattr(facet_shell, "CURVED_TIE_MOST", facet_shell.DRILLING)
+    (moved, let_go), (moved_turned, let_go_turned) = curved_panel(first), curved_panel(second, zero_turned=45.0)
+    assert moved_turned == pytest.approx(moved, rel=1e-9)
+    assert let_go_turned == pytest.approx(let_go, rel=1e-6) and let_go == pytest.approx(0.0016, abs=0.0001)
+    monkeypatch.setattr(facet_shell, "shear_mean", lambda M: M[..., 2, 2])  # the tie as first stated, A66 in the stated axes
+    assert curved_panel(first)[0] / curved_panel(second, zero_turned=45.0)[0] - 1.0 == pytest.approx(0.0063, abs=0.0005)
 
 
 def strip_sway(across: int, section: Laminate) -> float:
