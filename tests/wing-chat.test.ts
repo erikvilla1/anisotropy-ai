@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { changeLine, lowestOf, previewBasis, previewRows, previewWarnings, readWingAsk, wingAnswer, type PlyChange, type WingChangePreview } from "../lib/wing-chat";
-import type { WingReport } from "../lib/wing";
+import type { WingAnswer, WingReport } from "../lib/wing";
 
 // The wing's chat (ADR-0128): what the page reads in a message by its own patterns, and how it answers from the engine's report. The reports
 // and the preview are the engine's own, written by scripts/wing-choices.py and checked against the API by api/tests/test_wings_api.py.
@@ -81,6 +81,30 @@ test("a question of the results is answered from the engine's report, the number
   const largest = EXAMPLE.cases.reduce((a, b) => (Math.abs(b.tip_deflection) > Math.abs(a.tip_deflection) ? b : a));
   assert.equal(tip.heading, `Tip deflection ${Number(largest.tip_deflection.toPrecision(4))} mm, case ${largest.number}`);
   assert.equal(wingAnswer(readWingAsk("first bending frequency?"), EXAMPLE).heading, "First bending frequency 19.43 Hz");
+});
+
+test("the criterion and the load it fails at are answered from the report, not with the verdict, and marked (ADR-0128 amendment)", () => {
+  const whole: WingAnswer = JSON.parse(readFileSync("tests/fixtures/wing/example-answer.json", "utf8"));
+  const ask = (message: string) => wingAnswer(readWingAsk(message), whole.report, whole.wing);
+  const skin = whole.report.cases.find((c) => c.number === 6)!.checks["skin plies"];
+  const r = Number(skin.strength_ratio!.toPrecision(4));
+  for (const message of ["which failure criterion governs, and what is its value there?", "what criterion is used", "whats the failure index"]) {
+    const said = ask(message);
+    assert.equal(said.heading, `Maximum stress: strength ratio ${r}, upper skin`, message);
+    assert.ok(said.mark?.member === "upper skin", `${message}: marked on the wing`);
+  }
+  const other = ask("what is the tsai-wu there?");
+  assert.equal(other.heading, "Not by Tsai-Wu: this wing is checked by maximum stress");
+  assert.match(other.lines[0], /Choose the failure criterion on the Loads step to check it by Tsai-Wu\./);
+  for (const message of ["what load does the wing fail at?", "at what load does it fail", "whats the failure load"]) {
+    const said = ask(message);
+    assert.equal(said.heading, `First ply failure at ${r} × limit load`, message);
+    assert.ok(!/^(?:Yes|No)\b/.test(said.heading));
+    assert.match(said.lines[1], /^Margin \+0\.061 at ultimate load/);
+  }
+  // a verdict and a question of the stress keep their own answers
+  assert.equal(ask("does it pass?").heading, "Yes: passes the 34 cases run");
+  assert.match(ask("where is the max stress and how big is it?").heading, /^945\.2 MPa compression along the fibres/);
 });
 
 test("a question of a rule answers yes or no from the wing's own rules, or gives the wing's limit and where it is set", () => {

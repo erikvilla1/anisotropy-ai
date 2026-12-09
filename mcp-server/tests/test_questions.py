@@ -47,7 +47,7 @@ def on_a_part(call, question: dict, args: dict, folder: Path) -> tuple[list, dic
     steps = [("read_part", {"step_path": str(path)})]
     if question["mcp"]["tool"] == "part_job" and args.get("job_id") == "example":
         start = question["mcp"].get("started_by") or STARTS[args["kind"]]  # a mesh study is followed as a solve (ADR-0189)
-        given = {"part_id": "p1", "setup": part["setup"], **({"design": PANEL_DESIGN} if args["kind"] == "design" else {}),
+        given = {"part_id": "p1", "setup": examples["setup"], **({"design": PANEL_DESIGN} if args["kind"] == "design" else {}),
                  **({"repair": part["repair_asked"]} if args["kind"] == "repair" else {})}
         started = call(*steps, (start, given))[-1]
         assert not isinstance(started, Refused) and started["started"], f"{start} did not start on {name}: {started}"

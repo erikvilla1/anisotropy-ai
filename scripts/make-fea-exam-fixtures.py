@@ -47,6 +47,8 @@ PUSHED = [{"id": "L1", "is": "edge force", "on": [{"edge": "E2", "wall": "W1"}],
 POINT = [{"id": "L1", "is": "point force", "wall": "W1", "force_N": [0.0, 0.0, -200.0], "at_mm": [100.0, 40.0, 0.0]}]
 BOLTED = [{"id": "C1", "name": "Clamp pad", "wall": "W1", "edge": "E4", "within_mm": [[-1.0, 20.0, -1.0], [1.0, 60.0, 1.0]]},
           {"id": "C2", "wall": "W1", "hole": "H2", "within_mm": [[150.0, 0.0, -1.0], [200.0, 80.0, 1.0]]}]  # ADR-0187
+ROLLERS = [{"id": "S1", "on": [{"edge": "E4", "wall": "W1"}, {"edge": "E2", "wall": "W1"}], "holds": "held", "freedoms": ["z"]}]  # ADR-0193
+PRESSED = [{"id": "L1", "is": "pressure", "on": ["W1"], "pressure_kPa": 20.0, "pushes_on": "side_a"}]
 THICK = [{"material": "im7-8552", "angle_degrees": a, "thickness_mm": 0.5} for a in [0.0, 90.0] * 8 + [90.0, 0.0] * 8]  # 16 mm
 CASES = {
     "exam-panel-sound": ("clamped at x = 0 and pulled 2000 N at x = 200, as the page holds it: held, nothing stops the solve, each hole "
@@ -61,6 +63,8 @@ CASES = {
                           setup(supports=[{"id": "S1", "on": [{"piece": "C1"}], "holds": "clamped"}],
                                 loads=[{"id": "L1", "is": "edge force", "on": [{"piece": "C2"}], "force_N": [3000.0, 0.0, 0.0]}],
                                 pieces=BOLTED)),
+    "exam-panel-rollers": ("resting on rollers along both its x = 0 and x = 200 edges, each held in z alone, under 20 kPa: free to slide "
+                           "in its own plane (ADR-0193)", setup(supports=ROLLERS, loads=PRESSED)),
     "exam-panel-thick": ("32 plies of 0.5 mm, 16 mm on its 80 mm width, clamped and pulled as the page's: too thick for a shell",
                          setup(plies=THICK)),
 }

@@ -82,7 +82,7 @@ async def part_started(session: Any, question: dict[str, Any], path: Path) -> tu
     if question["mcp"].get("started_by"):
         tool = question["mcp"]["started_by"]
         words = STARTED_BY[tool]
-    given = {"setup": part["setup"], **({"design": PANEL_DESIGN} if kind == "design" else {}), **({"repair": part["repair_asked"]} if kind == "repair" else {})}
+    given = {"setup": setup_of(question) or part["setup"], **({"design": PANEL_DESIGN} if kind == "design" else {}), **({"repair": part["repair_asked"]} if kind == "repair" else {})}
     read = await session.call_tool("read_part", {"step_path": str(path)})
     started = await session.call_tool(tool, {"part_id": json.loads(read.content[0].text)["part_id"], **given})
     job = json.loads(started.content[0].text)
