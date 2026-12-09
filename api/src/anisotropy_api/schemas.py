@@ -1056,7 +1056,8 @@ class ProposalRequest(Contract):
 
 
 class Proposal(Contract):
-    """A value the engineer wrote, for a row the page offered: as the row takes it (`value`, `unit`), as written, and the words it came from."""
+    """A value the engineer wrote, for a row the page offered: as the row takes it (`value`, `unit`), as written, and the words it came from;
+    `across` is the width a load written per unit of width was multiplied by (amendment 8)."""
 
     key: str
     label: str
@@ -1065,6 +1066,8 @@ class Proposal(Contract):
     written_value: str
     written_unit: str | None
     quote: str
+    # a force written per unit of width, kept as the total: the width it was multiplied by, with its unit (ADR-0088 amendment 8)
+    across: str | None = None
 
 
 class ConditionProposal(Contract):
@@ -1649,6 +1652,42 @@ class PartMapResponse(Contract):
     seconds: float
 
 
+DRAWN_PART_LIMIT_BYTES = 65_536  # a part stated in sizes, as sent (ADR-0206): a panel and at most 64 holes are a few kilobytes
+
+
+class PartDrawingRequest(Contract):
+    """A part stated in sizes, to be drawn as the file the part flow reads (ADR-0206): `description`, an `anisotropy.drawn-part.v1`
+    (a flat panel's length and width and its round holes, in millimetres), read and judged by the fea package and by nothing here."""
+
+    description: dict[str, Any]
+
+
+class PartDrawingReceipt(Contract):
+    """What the run record keeps of a part drawn from its sizes (ADR-0206): the description's size and digest. The record's answer holds
+    the drawn file's size and digest and the counts of what was read from it, or the sentence a refusal gave."""
+
+    bytes: int
+    sha256: str
+
+
+class PartDrawingResponse(Contract):
+    """A part drawn from its sizes (ADR-0206). `state` is `drawn`, with `description` as it was read, `file_base64` the STEP file it
+    was drawn as (with `bytes` and `sha256`), and `map` and `drawing` exactly as `/v1/part-maps` answers them for that file: the page
+    holds the file, the map and the drawing as it holds a part brought in. Or `refused`, with `problem` saying what cannot be drawn.
+    Nothing is kept or changed."""
+
+    run_id: str | None
+    state: Literal["drawn", "refused"]
+    problem: str | None = None
+    description: dict[str, Any] | None = None
+    file_base64: str | None = None
+    bytes: int | None = None
+    sha256: str | None = None
+    map: dict[str, Any] | None = None
+    drawing: dict[str, Any] | None = None
+    seconds: float
+
+
 PART_SETUP_LIMIT_BYTES = FORM_LIMIT_BYTES  # a part's setup with its part map, as sent (ADR-0168): a map of 4000 walls is a few megabytes
 
 
@@ -1941,7 +1980,7 @@ class PlanStep(Contract):
     tool: Literal["hold", "move", "force", "pressure", "free", "unload", "row", "check", "run", "qa", "answer",
                   "add_plies", "remove_plies", "analyze", "layup", "criterion",
                   "describe", "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps", "sweep", "use_pick", "solve", "bond", "plies",
-                  "template", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib", "fea", "design", "repair", "coupon"]
+                  "template", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib", "fea", "design", "repair", "coupon", "panel", "hole", "carry"]
     line: str
     quote: str | None
     regions: list[str]
@@ -2888,7 +2927,10 @@ class AgentRequestOutput(Contract):
     """A request worked as stages, as the page reads it (ADR-0191): the sentence, the project, the stages, the request's state
     (`staged`: listed, nothing started; `working`: ask for its next step; `waiting`: a stage's plan waits for the engineer or its run;
     `question`, `refused`, `unavailable`, `capped`, `done`, `stopped`), the question asked back or why it ended, who listed the stages,
-    how many calls to the model it has made of the most it may, and how many planned requests the person has left today."""
+    how many calls to the model it has made of the most it may, and how many planned requests the person has left today.
+    `not_placed`: the numbers the sentence writes that no step's quote holds, no plan lists as not read and no stage still to be
+    planned carries, as written (ADR-0206 amendment 3); null when they are not counted (no stages, or a part's request read without
+    its map)."""
 
     id: str
     kind: Literal["coupon", "plate", "wing", "repair", "part", "joint"]
@@ -2907,3 +2949,4 @@ class AgentRequestOutput(Contract):
     created_at: str
     withheld: bool = False
     run_id: str | None = None
+    not_placed: list[str] | None = None

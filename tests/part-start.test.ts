@@ -1,0 +1,80 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { routeWorkspace } from "../lib/draft";
+import { PART_START_KEY, bytesOf, lengthsIn, putPartStart, startOutcome, startsAPart, statesSizes, takePartStart } from "../lib/part-start";
+import { readPartDrawn, readPlanOutput } from "../lib/studio-api";
+
+// ADR-0206 amendment 2: a whole problem with no file, sent from the start box, read for the shape of its part, drawn and handed to the part's page
+
+const PROPOSED = JSON.parse(readFileSync("tests/fixtures/planner/part-start-proposed.json", "utf8"));
+const plan = (change: Record<string, unknown> = {}) => readPlanOutput({ ...PROPOSED, ...change });
+const NO_MODEL = { modelReads: false, plates: false };
+
+test("a statement says enough of a part when it writes two lengths with their units", () => {
+  assert.equal(lengthsIn(PROPOSED.ask), 4); // 320 mm, 48 mm, 8 mm, 0.125 mm
+  assert.equal(statesSizes("a plate 12 in by 3 in with a 0.25 in hole"), true);
+  assert.equal(statesSizes("a bracket 1.2 m long and 30cm wide"), true);
+  assert.equal(statesSizes("a 300 mm strip, pull it 10 kN"), false, "one length is no part");
+  assert.equal(statesSizes("pull it with 300 N/mm over 20 N/m"), false, "a load by the length is no length");
+  assert.equal(statesSizes("What is a mesh convergence study?"), false);
+  assert.equal(statesSizes("ABD matrix of a [0/90]s laminate"), false);
+});
+
+test("the start of a part is tried only where the start box has no page of the statement's own", () => {
+  const pick = { route: "workspace-pick" } as const;
+  assert.equal(startsAPart(PROPOSED.ask, pick), true);
+  assert.equal(startsAPart("What is a mesh convergence study?", pick), false);
+  assert.equal(startsAPart("a bracket 120 mm long and 40 mm wide, check it in FEA", { route: "workspace-open", target: "fea" }), true);
+  const repair = "a flush repair of a 30 mm hole with 5 steps of 12 mm";
+  assert.equal(startsAPart(repair, routeWorkspace(repair, NO_MODEL)), false, "a repair keeps its page");
+  const joint = "a titanium strap 100 mm long bonded to a carbon panel 200 mm long with a 3-step lap joint";
+  assert.equal(startsAPart(joint, routeWorkspace(joint, NO_MODEL)), false, "a bonded joint keeps its page");
+  assert.equal(startsAPart("a coupon 250 mm long and 25 mm wide", { route: "workspace-open", target: "coupon" }), false);
+  assert.equal(startsAPart("a wing 5 m long with a 500 mm chord", { route: "workspace-open", target: "wing" }), false);
+});
+
+test("a proposed start is shown as its plan, with the description to draw and the statement whole", () => {
+  const outcome = startOutcome(plan());
+  assert.equal(outcome.show, "plan");
+  if (outcome.show !== "plan") return;
+  assert.deepEqual(outcome.start.lines, PROPOSED.steps.map((s: { line: string }) => s.line));
+  assert.deepEqual(outcome.start.description, PROPOSED.steps[0].change.description);
+  assert.equal(outcome.start.statement, PROPOSED.ask, "nothing of the statement is dropped");
+});
+
+test("a question is asked under the box; a refusal, no model, a used-up day or a plan the page cannot read answers as before", () => {
+  assert.deepEqual(startOutcome(plan({ state: "question", steps: [], question: "Where is the hole?" })),
+    { show: "question", heading: "One question first", words: "Where is the hole?" });
+  for (const state of ["refused", "unavailable", "capped"]) assert.deepEqual(startOutcome(plan({ state, steps: [], reason: "why" })), { show: "as-before" });
+  assert.deepEqual(startOutcome(plan({ steps: PROPOSED.steps.slice(0, 2) })), { show: "as-before" }, "no statement to carry");
+  assert.deepEqual(startOutcome(plan({ steps: PROPOSED.steps.slice(1) })), { show: "as-before" }, "no description to draw");
+});
+
+test("the drawn part is read as its file or the sentence of why not", () => {
+  assert.deepEqual(readPartDrawn({ state: "drawn", file_base64: "SVNP", map: {}, drawing: {} }), { state: "drawn", file_base64: "SVNP" });
+  assert.deepEqual(readPartDrawn({ state: "refused", problem: "The hole is outside the panel." }), { state: "refused", problem: "The hole is outside the panel." });
+  assert.throws(() => readPartDrawn({ state: "drawn" }));
+});
+
+function storage() {
+  const kept = new Map<string, string>();
+  return { kept, getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); }, removeItem: (k: string) => { kept.delete(k); } };
+}
+
+test("a drawn part waits for the part's page in this tab and is taken once, within ten minutes", () => {
+  const drawn = { statement: PROPOSED.ask, file_base64: Buffer.from("ISO-10303-21;").toString("base64") };
+  const tab = storage();
+  assert.equal(putPartStart(tab, drawn, 1000), true);
+  assert.deepEqual(takePartStart(tab, 2000), drawn);
+  assert.equal(takePartStart(tab, 2000), null, "once");
+  putPartStart(tab, drawn, 1000);
+  assert.equal(takePartStart(tab, 1000 + 11 * 60 * 1000), null, "left too long");
+  assert.equal(tab.kept.has(PART_START_KEY), false);
+  assert.equal(putPartStart(null, drawn), false);
+  assert.equal(takePartStart(null), null);
+  tab.setItem(PART_START_KEY, JSON.stringify({ at: 1000, drawn: { statement: "", file_base64: "x" } }));
+  assert.equal(takePartStart(tab, 1000), null);
+  assert.deepEqual([...bytesOf(drawn.file_base64)!].map((b) => String.fromCharCode(b)).join(""), "ISO-10303-21;");
+  assert.equal(bytesOf("not base64 !"), null);
+});

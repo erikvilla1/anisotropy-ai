@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { blankDraft, type LaminateDraft } from "../lib/laminate-chat";
+import { expandLayup } from "../lib/layup";
+import { parseWrittenLayup } from "../lib/studio-chat";
 import { PLY_THICKNESS_TAKES, couponOffer, couponRowsFrom, laminateDraftFrom, laminateOffer, laminateUnit, laminateUnitNeeded, proposalLabel, unreadLines } from "../lib/proposals";
 import { readProposalAnswer, type Proposal } from "../lib/studio-api";
 import { blankForm, exampleForm } from "../lib/studio-form";
@@ -49,7 +52,59 @@ test("ticked coupon proposals fill the ply rows from the notation and set the lo
   assert.deepEqual(couponRowsFrom([p("displacement", "1", "mm")]).rows, { control: "displacement", value: "1" });
   const bad = couponRowsFrom([p("layup", "quasi-isotropic")]);
   assert.deepEqual(bad.rows, {});
-  assert.match(bad.notes[0], /not laminate notation/);
+  assert.match(bad.notes[0], /not a layup the page reads/);
+});
+
+test("a layup proposed as a plain list of plies fills the rows as listed, and its own mirror wins over a Symmetric row ticked beside it", () => {
+  // the API keeps a layup only when it reads it whole (ADR-0088 amendment 7): a list of angles bottom first, brackets or none
+  const listed = couponRowsFrom([p("symmetric", "yes"), p("layup", "0, 30, -30, 90, 90, -30, 30, 0")]);
+  assert.deepEqual(listed.notes, []);
+  assert.deepEqual(["ply_1", "ply_4", "ply_8", "ply_9", "symmetric"].map((k) => listed.rows[k]), ["0", "90", "0", "", "no"]);
+  // the order of the ticks does not matter: the layup is applied last
+  assert.deepEqual(couponRowsFrom([p("layup", "0/60/-60"), p("symmetric", "yes")]).rows.symmetric, "no");
+  assert.deepEqual(couponRowsFrom([p("layup", "[0/60]s"), p("symmetric", "no")]).rows.symmetric, "yes");
+  const tooMany = couponRowsFrom([p("layup", Array.from({ length: 40 }, () => "0").join(", "))]);
+  assert.deepEqual(tooMany.rows, {});
+  assert.match(tooMany.notes[0], /more plies than its \d+ rows/);
+});
+
+test("the layups the API's guard is tested on read the same on both pages: the coupon fills its rows, the laminate its stack", () => {
+  // the shared table (tests/fixtures/layups/written.json), which api/tests/test_proposals.py reads with the guard's own reader
+  const { layups } = JSON.parse(readFileSync("tests/fixtures/layups/written.json", "utf8")) as
+    { layups: { written: string; plies: number[] | null; symmetric?: boolean }[] };
+  for (const { written, plies, symmetric } of layups) {
+    const read = parseWrittenLayup(written);
+    if (plies === null) {
+      assert.equal(read, null, written);
+      assert.equal(couponRowsFrom([p("layup", written)]).notes.length, 1, written);
+      continue;
+    }
+    assert.deepEqual(read, { plies, symmetric }, written);
+    const { rows, notes } = couponRowsFrom([p("layup", written)]);
+    assert.deepEqual(notes, [], written);
+    assert.deepEqual([...plies.map((_, i) => Number(rows[`ply_${i + 1}`])), rows.symmetric], [...plies, symmetric ? "yes" : "no"], written);
+    const whole = symmetric ? [...plies, ...[...plies].reverse()] : plies;
+    assert.deepEqual(expandLayup(written).layup?.angles, whole, written);
+  }
+});
+
+test("every layup the API may keep is one the page applies: angle lists written each way read back to the same plies", () => {
+  // a property over made-up stacks, not one case: whatever the model writes in a form the API keeps, the page fills the same rows
+  let seed = 7;
+  const next = () => (seed = (seed * 48271) % 2147483647);
+  const ANGLES = [0, 15, -15, 30, -30, 45, -45, 60, -60, 75, -75, 90];
+  for (let n = 0; n < 200; n++) {
+    const plies = Array.from({ length: 1 + (next() % 12) }, () => ANGLES[next() % ANGLES.length]);
+    for (const written of [plies.join(", "), plies.join("/"), `[${plies.join("/")}]`, plies.join(" / "), plies.join(",")]) {
+      const { rows, notes } = couponRowsFrom([p("layup", written)]);
+      assert.deepEqual(notes, [], written);
+      assert.deepEqual(plies.map((_, i) => Number(rows[`ply_${i + 1}`])), plies, written);
+      assert.equal(rows.symmetric, "no", written);
+    }
+    const mirrored = couponRowsFrom([p("layup", `[${plies.join("/")}]s`)]).rows;
+    assert.equal(mirrored.symmetric, "yes");
+    assert.deepEqual(plies.map((_, i) => Number(mirrored[`ply_${i + 1}`])), plies);
+  }
 });
 
 test("a laminate offers each number with the dimension of its units, the conditions that are off, and the problem with no name", () => {

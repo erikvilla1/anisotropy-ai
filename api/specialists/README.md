@@ -15,6 +15,7 @@ project it plans for, its tools in the order the model is shown them, the agents
 | `part/` | a part read from a STEP file | `part_planner` | fea, layup, repair (the `material` step is still its own) |
 | `first-draft/` | a first draft from one sentence | `draft` | cad, repair |
 | `joint/` | the bonded joint page | `joint_planner` | fea (tools only: its words are its own) |
+| `part-start/` | a part stated in words, with no file (ADR-0206 amendment 1) | `start` | cad |
 
 - `specialist.md`: front matter `name`, `shown_as`, `does`, `door`, `kinds`, `model`, `effort`, `agents`, `tools`, `skills`, `rules`;
   then the words. A line `{{fea}}` places that agent's words for this planner.
@@ -27,7 +28,7 @@ project it plans for, its tools in the order the model is shown them, the agents
 | `fea/` | supports, loads, the criterion, the point read, the runs and the answers of the coupon and plate, the wing and the part; the bonded joint's description and answer | part |
 | `layup/` | a whole layup, plies added or removed on the wing, a part's layup and its design | coupon-plate, wing, part |
 | `repair/` | every step of the repair page, the repair's step changes on the CAD page, a repair on a part's wall | repair, part |
-| `cad/` | the first draft's shape changes: sizes, features, ribs | first-draft |
+| `cad/` | the first draft's shape changes: sizes, features, ribs; the panel and holes of a part stated in words | first-draft, part-start |
 | `composite/` | reads only: the material library, a material's values, laminate theory (response, solve, moments for a curvature) | none yet |
 | `optimization/` | reads only: what to try next after a coupon, wing or repair result, a repair sweep's table | none yet |
 | `report/` | reads only: a project's report written from its runs, and a report as it was written | its own call, `write` |

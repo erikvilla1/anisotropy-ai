@@ -73,7 +73,7 @@ from .uploads import (CONNECTOR_NOTE, LOCAL_UPLOADS, MAX_BUNDLE_BYTES, MAX_TOKEN
 from .uploads import tool_command as upload_command
 from .schemas import (
     AbaqusExchange, AnalysisRequest, AnalysisResponse, AssistantInfo, CaseRequest, CouponTests, CaseResponse, ComparisonOutput, CouponCheckRequest, CouponCheckResponse, CouponJobOutput,
-    CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartMapReceipt, PartMapRequest, PartMapResponse, PartReadingRequest, PartReadingResponse, PartSetupReceipt, PartSetupRequest, PartSetupResponse, PartDesignOutput, PartDesignReceipt, PartDesignRequest, PartRepairOutput, PartRepairReceipt, PartRepairRequest, PartSolveOutput, PartSolveReceipt, PartSolveRequest, PartJobRequest, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
+    CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartDrawingReceipt, PartDrawingRequest, PartDrawingResponse, PartMapReceipt, PartMapRequest, PartMapResponse, PartReadingRequest, PartReadingResponse, PartSetupReceipt, PartSetupRequest, PartSetupResponse, PartDesignOutput, PartDesignReceipt, PartDesignRequest, PartRepairOutput, PartRepairReceipt, PartRepairRequest, PartSolveOutput, PartSolveReceipt, PartSolveRequest, PartJobRequest, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
     WingRequest, WingShapeAnswer, JointAnswer, JointRequest, RepairAnswer, RepairBondAnswer, RepairChangePreview, RepairChangeRequest, RepairPliesOutput, RepairPliesRequest, RepairRequest, RepairShapeAnswer, RepairSolveAnswer, RepairSolveRequest,
     RepairSweepAnswer, RepairSweepRequest,
     CouponJobRequest, CouponSummary, CouponValuesOutput, ExplainReceipt, ExplainRequest, ExplainResponse, FirstPlyFailureOutput, LaminateAnswer,
@@ -83,7 +83,7 @@ from .schemas import (
     GeneralAnswerResponse, GeneralQuestionRequest, ProjectRename, ProposalRequest, ProposalResponse, ResultAnswerReceipt, ResultAnswerRequest, ResultAnswerResponse, ResultQuestionRequest, ResultQuestionResponse, TheorySection, TheorySectionsRequest, TheorySectionsResponse, TheorySource, RunOutput, RunSummary, UploadDocument, UploadOutput, UploadTokenCreated, UploadTokenInput, UploadTokenOutput,
     VerificationResponse, ModelVersionInput, ModelVersionOutput, ProjectChangesRequest, ProjectShapeChangesRequest, SetupChange, SetupChangesOutput, SetupChangesRequest, SetupReadRequest, ShapeChange,
     ShapeChangesOutput, ShapeChangesRequest, ShapeReceipt, SuggestionOutput, SuggestionReceipt, SuggestionRequest, VersionRun,
-    PART_SETUP_LIMIT_BYTES, PART_SOLVE_BODY_LIMIT, STEP_BODY_LIMIT, STEP_LIMIT_BYTES,
+    DRAWN_PART_LIMIT_BYTES, PART_SETUP_LIMIT_BYTES, PART_SOLVE_BODY_LIMIT, STEP_BODY_LIMIT, STEP_LIMIT_BYTES,
     ApproveOutput, ApproveRequest, PlanOutput, PlanRequest, PlanRun, RepairApproveOutput, RepairApproveRequest, RepairPlanRequest, StepReport,
     JointApproveOutput, JointApproveRequest, JointPlanRequest,
     PartApproveOutput, PartApproveReceipt, PartApproveRequest, PartCheckOutput, PartPlanReceipt, PartPlanRequest, PartStepReport,
@@ -93,7 +93,7 @@ from .schemas import (
 from .records import fetch_projectless_request
 from .schemas import JointAdvanceIn, JointStageChangeIn, PartAdvanceIn, PartStageChangeIn, RepairAdvanceIn, RepairStageChangeIn
 from . import planner, planner_kinds, setup_tools, shape_tools, suggestions, wing_shape_tools
-from . import draft, joint_planner, orchestrator, part_planner, part_tools, repair_shape_tools, specialists, tool_list
+from . import account, draft, joint_planner, orchestrator, part_planner, part_start, part_tools, repair_shape_tools, specialists, tool_list
 from . import report as report_agent
 from . import report_document
 from .schemas import RepairShapeChangesOutput, RepairShapeChangesRequest
@@ -125,6 +125,7 @@ MAX_MODEL_BYTES = 20_000_000  # the deck as sent; the fea package's own limit (`
 IMPORTED_SHAPES = "/v1/imported-shapes"  # a flat panel brought in as a STEP file for a plate's sizes, answered and not kept (ADR-0147)
 PART_MAPS = "/v1/part-maps"  # any part brought in as a STEP file, read into a part map, answered and not kept (ADR-0167); no chat reaches it yet
 PART_SETUPS = "/v1/part-setups"  # a part's setup checked against its part map, answered and not kept (ADR-0168); no chat reaches it yet
+PART_DRAWINGS = "/v1/part-drawings"  # a part stated in sizes drawn as a STEP file and read into its part map, answered and not kept (ADR-0206); no chat reaches it yet
 PART_READINGS = "/v1/part-readings"  # a part's whole model read at once, the FEA agent's first look, answered and not kept (ADR-0186)
 PART_SOLVES = "/v1/part-solves"  # a part's solve, a job like a wing's check; its file kept only while it runs (ADR-0170)
 PART_DESIGNS = "/v1/part-designs"  # a part's layup design, a job like its solve (ADR-0174)
@@ -134,6 +135,7 @@ TOOLS = "/v1/tools"  # every tool a model may be offered, each defined once, the
 SETUP_NOT_CHECKED = "The setup could not be checked here"  # a 503 of that address, whatever stopped the tool: the cause is in the log
 SETUP_BUSY = "The setup check is busy, or a file or a setup of yours is being read already. Try again in a moment."
 STEP_NOT_READ = "The file could not be read here"  # a 503 of that address, whatever stopped the tool: the cause is in the log
+PART_NOT_DRAWN = "The part could not be drawn here"  # a 503 of /v1/part-drawings, whatever stopped the tool: the cause is in the log
 STEP_WORDS_LIMIT = 600  # the most characters of a refusal passed on: the reader's own are under 300
 UPLOADS = "/v1/abaqus-uploads"  # the uploads from Abaqus, each its owner's alone (ADR-0094 part 6)
 UPLOAD_TOKENS = "/v1/upload-tokens"  # what the connector sends with
@@ -1089,6 +1091,86 @@ def read_part_map(actor: Actor, request: Request, response: Response,
     return PartMapResponse(run_id=None if run_id is None else str(run_id), state="read", map=mapped, drawing=drawing, seconds=seconds)
 
 
+async def _read_part_drawing(request: Request) -> PartDrawingRequest:
+    """The request of a part to draw (ADR-0206), refused past `DRAWN_PART_LIMIT_BYTES` before more of it is read, whatever it
+    declares, and only then parsed."""
+    too_large = HTTPException(status_code=413, detail=f"A part stated in sizes is at most {DRAWN_PART_LIMIT_BYTES} bytes")
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > DRAWN_PART_LIMIT_BYTES:
+        raise too_large
+    received = bytearray()
+    async for chunk in request.stream():
+        received += chunk
+        if len(received) > DRAWN_PART_LIMIT_BYTES:
+            raise too_large
+    try:
+        return PartDrawingRequest.model_validate_json(bytes(received))
+    except ValidationError as exc:
+        raise RequestValidationError(exc.errors(include_url=False, include_context=False, include_input=False)) from exc
+
+
+def _drawing_words(found: StepRead, timeout_s: float) -> str:
+    """Why a part was not drawn, as the page shows it: the tool's own sentence, or what stopped the drawing here."""
+    if found.head.get("stopped") == "time":
+        return f"Drawing this part took longer than {timeout_s:g} seconds, so it was stopped and nothing was drawn."
+    if found.head.get("stopped") == "ended":
+        return "This part could not be drawn: drawing it stopped before it finished."
+    return str(found.head.get("problem") or "The part was not drawn").strip()[:STEP_WORDS_LIMIT].rstrip(".") + "."
+
+
+@app.post(PART_DRAWINGS, response_model=PartDrawingResponse)
+def draw_a_part(actor: Actor, request: Request, response: Response,
+                problem: Annotated[PartDrawingRequest, Depends(_read_part_drawing)]) -> PartDrawingResponse:
+    """A part stated in sizes drawn as the file the part flow reads (ADR-0206). The body is JSON: `description`, an
+    `anisotropy.drawn-part.v1`: a flat panel's length and width and its round holes, each by its diameter and its centre, in
+    millimetres. The fea package reads the description strictly, draws the panel as one surface with its geometry kernel in a process
+    of its own, writes it as a STEP file and reads that file into a part map exactly as `/v1/part-maps` reads a file brought in. The
+    answer is the file (base64), its map and the drawing beside it, so a part from sizes is from here on a part from a file; or
+    `refused` with what cannot be drawn. No model is called, nothing is defaulted and nothing is kept: the file is gone from this
+    machine once answered. The run record holds the description's size and SHA-256 and, for a part drawn, the file's size and SHA-256
+    and how many walls and holes were read from it; for one refused, the sentence that says why. 413 past the size a description may
+    have, 429 when the readers stay busy or the signed-in person has a file being read already, 503 when none can run or Gmsh is not
+    installed. A drawing that outlasts the time allowed is stopped and answered as a refusal."""
+    try:
+        data = json.dumps(problem.description, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="The description holds a number that is not finite") from exc
+    receipt = PartDrawingReceipt(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+    live: LiveSolver = request.app.state.live
+    try:
+        with live.one_read_of(_email(request)):
+            found = live.draw_part(data)
+    except LiveBusy as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except LiveRefused as exc:  # the cause may name a folder of this machine: it stays in the log, and the answer names none
+        print(f"a part was not drawn: {exc}", flush=True)
+        raise HTTPException(status_code=503, detail=PART_NOT_DRAWN) from exc
+    if found.state == "unavailable":
+        print(f"a part was not drawn: {found.head.get('problem', 'no reason given')}", flush=True)
+        run_id = _record(request, actor, receipt, error="the shape builder is not installed")
+        raise HTTPException(status_code=503, detail=SHAPE_BUILDER_ABSENT, headers=_run_header(run_id))
+    seconds = round(found.seconds, 3)
+    head = found.head
+    file = head.get("file_base64")
+    if found.state != "drawn" or not isinstance(head.get("map"), dict) or not isinstance(file, str):
+        words = _drawing_words(found, live.timeout_s)
+        run_id = _record(request, actor, receipt, error=words)
+        if run_id is not None:
+            response.headers[RUN_ID_HEADER] = str(run_id)
+        return PartDrawingResponse(run_id=None if run_id is None else str(run_id), state="refused", problem=words, seconds=seconds)
+    mapped = head["map"]
+    walls = mapped.get("walls") or []
+    drawing = head.get("drawing") if isinstance(head.get("drawing"), dict) else None
+    run_id = _record(request, actor, receipt, response={
+        "state": "drawn", "file_bytes": head.get("bytes"), "file_sha256": head.get("sha256"), "walls": len(walls),
+        "holes": sum(len(wall.get("holes") or []) for wall in walls), "seconds": seconds})
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return PartDrawingResponse(run_id=None if run_id is None else str(run_id), state="drawn", description=head.get("description"),
+                               file_base64=file, bytes=head.get("bytes"), sha256=head.get("sha256"), map=mapped, drawing=drawing,
+                               seconds=seconds)
+
+
 async def _read_part_setup(request: Request) -> PartSetupRequest:
     """The request of a part's setup checked against its part map (ADR-0168), refused past `PART_SETUP_LIMIT_BYTES` before more of it
     is read, whatever the request declares, and only then parsed."""
@@ -1108,9 +1190,12 @@ async def _read_with_a_map(request: Request, model, what: str):
         if len(received) > PART_SETUP_LIMIT_BYTES:
             raise too_large
     try:
-        return model.model_validate_json(bytes(received))
+        read = model.model_validate_json(bytes(received))
     except ValidationError as exc:
         raise RequestValidationError(exc.errors(include_url=False, include_context=False, include_input=False)) from exc
+    # the part this call is made on, for the account of a request's statement (`_request_output`, ADR-0206 amendment 3)
+    request.state.part_map = getattr(read, "part_map", None)
+    return read
 
 
 @app.post(PART_SETUPS, response_model=PartSetupResponse)
@@ -3722,6 +3807,25 @@ def _step_agents(kind: str, plan) -> dict[str, str]:
             for step in plan.steps}
 
 
+def _not_placed(request: Request, kept, stages: list[StageOutput]) -> list[str] | None:
+    """The numbers the request's statement writes that no step's quote holds, no plan lists as not read and no stage still to be
+    planned carries (ADR-0206 amendment 3, `account`): found by code from the quotes, said beside the request and changing nothing.
+    On a part, a length that is a size of the part as read is the part's own. None when it is not counted: a request with no stages
+    (nothing was tried), or a part's request read without its map."""
+    if not stages:
+        return None
+    lengths: list[Decimal] = []
+    if kept.kind == "part":
+        part_map = getattr(request.state, "part_map", None)
+        if not isinstance(part_map, dict):
+            return None
+        lengths = account.part_lengths(part_map)
+    held = [{"words": s.words, "plan": None if s.plan is None else {
+        "state": s.plan.state, "steps": [{"quote": step.quote, "line": step.line, "question": step.question, "change": step.change} for step in s.plan.steps],
+        "unread": [{"quote": u.quote} for u in s.plan.unread]}} for s in stages]
+    return account.not_placed(kept.ask, account.request_spans(held), lengths, account.request_values(held))
+
+
 def _request_output(request: Request, engine, kept) -> AgentRequestOutput:
     stages: list[StageOutput] = []
     try:
@@ -3732,7 +3836,7 @@ def _request_output(request: Request, engine, kept) -> AgentRequestOutput:
         made, _ = trace_calls(engine, kept.id)
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
-    return AgentRequestOutput(id=str(kept.id), kind=kept.kind, project=None if kept.project_id is None else str(kept.project_id), ask=kept.ask, state=kept.state, stages=stages,
+    return AgentRequestOutput(not_placed=_not_placed(request, kept, stages), id=str(kept.id), kind=kept.kind, project=None if kept.project_id is None else str(kept.project_id), ask=kept.ask, state=kept.state, stages=stages,
                               question=kept.question, reason=kept.reason, writer=kept.writer, model=kept.model, calls=made,
                               most_calls=orchestrator.MAX_CALLS, most_stages=orchestrator.MAX_STAGES,
                               requests_left=_plans_left(request, engine, _email(request)), created_at=kept.created_at.isoformat(),
@@ -5040,6 +5144,57 @@ def draft_a_part(problem: PlanRequest, actor: Actor, request: Request, response:
     return _deliver(request, response, actor, problem, compute, llm_of=_plan_llm, calls=calls, endpoint=DRAFTS)
 
 
+PART_STARTS = "/v1/workspace/part-starts"
+
+
+def _part_drawer(request: Request) -> part_start.Drawer:
+    """What draws a description for the start of a part (`LiveSolver.draw_part`, as `/v1/part-drawings` draws one) and answers why it
+    cannot be drawn, or None when it can: the fea package's own sentence. 429 when the readers stay busy, 503 when none can run or
+    Gmsh is not installed. The drawn file is not kept: the page asks for it once the engineer has seen the plan."""
+    live: LiveSolver = request.app.state.live
+    email = _email(request)
+
+    def draw(description: dict[str, Any]) -> str | None:
+        data = json.dumps(description, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+        try:
+            with live.one_read_of(email):
+                found = live.draw_part(data)
+        except LiveBusy as exc:
+            raise HTTPException(status_code=429, detail=str(exc)) from exc
+        except LiveRefused as exc:  # the cause may name a folder of this machine: it stays in the log, and the answer names none
+            print(f"a part was not drawn: {exc}", flush=True)
+            raise HTTPException(status_code=503, detail=PART_NOT_DRAWN) from exc
+        if found.state == "unavailable":
+            print(f"a part was not drawn: {found.head.get('problem', 'no reason given')}", flush=True)
+            raise HTTPException(status_code=503, detail=SHAPE_BUILDER_ABSENT)
+        return None if found.state == "drawn" else _drawing_words(found, live.timeout_s)
+
+    return draw
+
+
+@app.post(PART_STARTS, response_model=PlanOutput)
+def start_a_part(problem: PlanRequest, actor: Actor, request: Request, response: Response) -> PlanOutput:
+    """A problem stated whole in words, with no file, read for the shape of its part (ADR-0206 amendment 1): one call to the model
+    states a flat panel and its round holes as typed steps, each number copied from the statement; code makes the drawn part's
+    description from them (a length to millimetres by a fixed table, a hole "at the centre" placed at half the width and length) and
+    the fea package draws it once, to hold the plan to a part that can be drawn. Then as a plan: one more call with the reasons, then
+    `proposed`, `question` (the model's, or the server's for a hole with no place) or `refused`; `unavailable` with no model; `capped`
+    past the day's planned requests, every kind counted together. The first step's change is the description, as `/v1/part-drawings`
+    takes it; the last carries the statement whole, for the page to send with the drawn part to `/v1/part-requests`. No template or
+    kind of project is picked and nothing is made or kept but the plan, of kind `draft` with no project. Recorded as a run, and each
+    call to the model as a row of `model_calls`."""
+    engine = _records_engine(request)
+    calls: list[ModelCall] = []
+    draw = _part_drawer(request)
+
+    def compute() -> PlanOutput:
+        return _plan_and_keep(request, actor, engine, problem.ask, kind="draft", project_id=None, base=part_start.base_digest(),
+                              make=lambda assistant: part_start.make_start(assistant, problem.ask, calls, draw), calls=calls,
+                              specialist=part_start.SPECIALIST)
+
+    return _deliver(request, response, actor, problem, compute, llm_of=_plan_llm, calls=calls, endpoint=PART_STARTS)
+
+
 def _tool_ended(ended: str, report: Any, what: str, not_now: str) -> str:
     """Why a repair tool's run did not answer, in the words its own route gives (the cause of a failure stays in the log)."""
     if ended == "refused":
@@ -5520,7 +5675,7 @@ def propose_rows(proposal: ProposalRequest, actor: Actor, request: Request, resp
         if reading.raw is None:
             return ProposalResponse(run_id=None, writer=reading.writer, model=None, proposals=[], conditions=[], question=None, dropped=[],
                                     reason=reading.reason)
-        kept = source_guard(reading.raw, proposal.message, rows, conditions)
+        kept = source_guard(reading.raw, proposal.message, rows, conditions, proposal.form)
         on_plate = plate_guard(reading.raw, proposal.message, plate) if plate is not None else KeptPlate()
         return ProposalResponse(run_id=None, writer=reading.writer, model=reading.model, proposals=kept.proposals, conditions=kept.conditions,
                                 question=kept.question, dropped=[*kept.dropped, *on_plate.dropped], reason=None,

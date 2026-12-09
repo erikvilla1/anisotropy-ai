@@ -71,6 +71,25 @@ def test_a_coupons_value_takes_its_unit_by_the_loading_type():
     assert not inches.ok and "US units" in inches.refused[0]["reason"]
 
 
+def test_a_load_per_unit_of_width_is_the_force_across_the_coupons_width():
+    """A load written per unit of width (ADR-0088 amendment 8) is a force under force loading, times the width a change before it may set;
+    the line says both, and a coupon with no width, or the other system's units, refuse it in words."""
+    pressed = tools.change_setup(COUPON, [{"action": "row", "key": "control", "value": "force"},
+                                          {"action": "row", "key": "value", "value": "3", "unit": "N per mm"}])
+    assert pressed.ok and pressed.content["form"]["value"] == "75"
+    assert pressed.done[-1] == "Value (mm or N): 1 → 75 (3 N/mm across the 25 mm width)"
+    wider = tools.change_setup(COUPON, [{"action": "row", "key": "width", "value": "40", "unit": "mm"}, {"action": "row", "key": "control", "value": "force"},
+                                        {"action": "row", "key": "value", "value": "1.5", "unit": "kN/m"}])
+    assert wider.ok and wider.content["form"]["value"] == "60"
+    travel = tools.change_setup(COUPON, [{"action": "row", "key": "value", "value": "3", "unit": "N/mm"}])
+    assert travel.refused == [{"change": 1, "reason": "Value (mm or N) takes a load per unit of width only under force loading: set the Loading type to force first"}]
+    narrowless = {**COUPON, "form": {**COUPON["form"], "width": "", "control": "force"}}
+    assert tools.change_setup(narrowless, [{"action": "row", "key": "value", "value": "3", "unit": "N/mm"}]).refused == [
+        {"change": 1, "reason": "3 N/mm is a load per unit of width, and the coupon has no width: set the width first"}]
+    assert "US units" in tools.change_setup(COUPON, [{"action": "row", "key": "control", "value": "force"},
+                                                     {"action": "row", "key": "value", "value": "3", "unit": "lbf/in"}]).refused[0]["reason"]
+
+
 def test_the_ply_thickness_row_takes_one_thickness_or_one_per_ply_row():
     """Plies that differ in thickness are given one per ply row, bottom first (ADR-0046 amendment 10): each converted to the model's unit
     as a lone number is, and written as the form's check reads them; a word or a thickness of 0 is refused by its own text."""

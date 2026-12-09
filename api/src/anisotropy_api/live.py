@@ -428,6 +428,16 @@ class LiveSolver:
         return self._read_file(content, {}, lambda source, files, out: ["part-map", str(source), "--out", str(out), "--limit-s", limit],
                                "part-map.json")
 
+    def draw_part(self, content: bytes) -> StepRead:
+        """A part stated in sizes drawn as a STEP file and read back into its part map (ADR-0206), by `studio_tool.py part-draw`, as
+        `check_part_setup` checks a setup: the description (JSON) is from outside, so it is written to a folder of its own as
+        `request.json` and drawn by a fresh process with none of the service's keys, at most `STEP_AT_ONCE` at a time, stopped whole
+        when it outlasts the time allowed, and the folder, the drawn file in it, removed whatever happens. Answered `drawn` with the
+        file as base64, its map and its drawing, `refused` with why, or `unavailable` (no Gmsh)."""
+        limit = f"{self.timeout_s + STEP_OWN_LIMIT_OVER_S:g}"
+        return self._read_file(content, {}, lambda source, files, out: ["part-draw", str(source), "--out", str(out), "--limit-s", limit],
+                               "part-drawn.json", source_name="request.json")
+
     def check_part_setup(self, content: bytes) -> StepRead:
         """A part's setup checked against its part map (ADR-0168), by `studio_tool.py part-setup`, as `read_part` reads a part's file:
         the request (the map and the setup, as JSON) is from outside, so it is written to a folder of its own as `request.json`, checked

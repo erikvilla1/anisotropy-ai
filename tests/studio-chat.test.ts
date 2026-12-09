@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { blankForm, buildValues, exampleForm, type StudioForm } from "../lib/studio-form";
 import {
   applyMessage, couponLines, DIMENSIONED_KEYS, labelOf, layupNotation, layupRows, libraryConstants, libraryThickness, LOAD_CHIPS, missingIn, nextStep, parseLayup,
-  PUSH_CHIPS, readMessage, SIZE_CHIPS, stepOfKey, switchUnits, unitsNamed,
+  isSwitchRequest, parseWrittenLayup, PUSH_CHIPS, readMessage, SIZE_CHIPS, stepOfKey, switchUnits, unitsNamed,
 } from "../lib/studio-chat";
 
 test("the laminate notation expands repeats, ± pairs and subscripts, and marks the lower half of a symmetric stack", () => {
@@ -74,6 +74,42 @@ test("a dog-bone's narrow section, fillets and outer radius and the strain measu
   assert.deepEqual(readMessage("narrow width 13, fillet radius 76").understood, ["narrow width 13 mm", "fillet radius 76 mm"]);
   assert.equal(readMessage("radius 76").rows.radius, undefined, "a bare radius may be a hole's: only a fillet's is read");
   assert.equal(readMessage("pulled 1 mm with a 25 mm extensometer").rows.value, "1");
+});
+
+test("a layup as written is read whole, brackets or none, and nothing else is (ADR-0088 amendment 7)", () => {
+  assert.deepEqual(parseWrittenLayup("0, 90, 90, 0"), { plies: [0, 90, 90, 0], symmetric: false });
+  assert.deepEqual(parseWrittenLayup("45/-45/0"), { plies: [45, -45, 0], symmetric: false });
+  assert.deepEqual(parseWrittenLayup("[0/90]2s"), { plies: [0, 90, 0, 90], symmetric: true });
+  assert.deepEqual(parseWrittenLayup("\u221230, 30"), { plies: [-30, 30], symmetric: false });
+  for (const text of ["", "quasi-isotropic", "[0/90]s with a core", "0 and 90", Array(21).fill("0").join(",")]) assert.equal(parseWrittenLayup(text), null, text);
+});
+
+test("a switch of units is a short request that names the system after its verb; a setup stated with a unit is not one (ADR-0055 amendment 4)", () => {
+  for (const text of ["switch to inches", "use psi", "restate in m-Pa", "work in US units", "change the units to inches", "convert everything to metric"])
+    assert.equal(isSwitchRequest(text), true, text);
+  for (const text of ["Use IM7/8552 at 100 MPa, a 300 mm by 25 mm strip", "use 4 mm elements", "change it to 30 mm", "in inches and psi",
+    "A strip 200 mm long, E1 140 GPa, E2 10 GPa, stresses in MPa; refining the mesh would not change the answers."]) assert.equal(isSwitchRequest(text), false, text);
+});
+
+test("the size, the supports' distance and a load per unit of width are read from plain words (ADR-0055 amendment 4)", () => {
+  const { rows, understood } = readMessage("A strip 180 mm long and 30 mm wide rests on two supports 120 mm apart");
+  assert.deepEqual([rows.length, rows.width, rows.span], ["180", "30", "120"]);
+  assert.deepEqual(understood, ["length 180 mm", "width 30 mm", "span 120 mm"]);
+  assert.deepEqual([readMessage("a length of 140 mm").rows.length, readMessage("width: 22 mm").rows.width], ["140", "22"]);
+  assert.deepEqual([readMessage("rollers placed 64 mm apart").rows.span, readMessage("span of 64").rows.span], ["64", "64"]);
+  // a tab's, a hole's or a narrow section's size is not the coupon's
+  assert.equal(readMessage("tabs 40 mm long").rows.length, undefined);
+  assert.equal(readMessage("a hole 6 mm wide").rows.width, undefined);
+  assert.deepEqual(readMessage("narrow section 6 mm wide").rows.width, undefined);
+  // a load per unit of width is not the force: the total written beside it is, or the load times the width stated
+  const across = readMessage("30 mm wide, loaded with 2 N per mm of width");
+  assert.deepEqual([across.rows.control, across.rows.value], ["force", "60"]);
+  assert.ok(across.understood.includes("60 N force (2 N per mm of width times the 30 mm width)"), across.understood.join("; "));
+  const total = readMessage("a line load of 3 N/mm, 45 N in total, 15 mm wide");
+  assert.deepEqual([total.rows.value, total.understood.at(-1)], ["45", "45 N force (3 N per mm of width, the total written)"]);
+  assert.equal(readMessage("a total of 2 kN, or 50 N per mm").rows.value, "2000");
+  assert.equal(readMessage("loaded with 2 N per mm of width").rows.value, undefined, "with no width or total, no force rather than a wrong one");
+  assert.deepEqual([readMessage("pulled to 7 kN").rows.value, readMessage("a 250 N load, 25 mm wide").rows.value], ["7000", "250"]);
 });
 
 test("the chat asks in order and reaches the review only when every step has its rows", () => {

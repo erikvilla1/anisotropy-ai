@@ -10,7 +10,7 @@ type ExpandedLayup = { angles: number[]; symmetric: boolean };
  * -45, 45. Notation only: the same reader the coupon chat uses (`lib/studio-chat.ts`), plus the mirror an `s` asks for.
  * No laminate quantity is computed here. */
 export function expandLayup(text: string): { layup: ExpandedLayup; error?: undefined } | { layup?: undefined; error: string } {
-  const trimmed = text.trim();
+  const trimmed = text.trim().replace(/\u2212/g, "-"); // a minus sign as typeset reads as a hyphen, as the API reads it (ADR-0088 amendment 7)
   if (!trimmed) return { error: "Type a layup, for example [45/-45/0/90]s." };
   const parsed = parseLayup(trimmed.startsWith("[") ? trimmed : `[${trimmed}]`);
   if (!parsed) {

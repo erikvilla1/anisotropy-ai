@@ -30,6 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import orchestrator_bank  # noqa: E402
+import part_start_bank  # noqa: E402
 import report_bank  # noqa: E402
 from assistant_live_common import JUDGE_MODEL, VERDICTS, OverBudget, Spend, Store, judge_request, key_of, reply, resolve  # noqa: E402
 
@@ -256,6 +257,30 @@ def ask_orchestrator(questions: list[dict[str, Any]], store: Store, spend: Spend
     return answers, {}
 
 
+def ask_starts(questions: list[dict[str, Any]], store: Store, spend: Spend, client: Any, batch: bool, dry: bool) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Each question of the start of a part from words (ADR-0206 amendment 1) through the planner's own call and checks, as the route
+    makes them, with nothing drawn: the description is graded, and the fea package's drawing of it is held by its own tests. Returns
+    what was stated by question; on a dry run, the first round's requests still to pay for."""
+    from anisotropy_api import part_start
+    from anisotropy_api.assistant import ClaudeAssistant
+
+    assistant = ClaudeAssistant((os.environ.get("ANISOTROPY_ASSISTANT_MODEL") or READERS_MODEL), client=StoredModel(store))
+    answers: dict[str, Any] = {q["id"]: None for q in questions}
+    for _ in range(3):  # steps refused by the checks are asked once more with the reasons, captured on the replay
+        wanted: dict[str, dict[str, Any]] = {}
+        for q in questions:
+            try:
+                answers[q["id"]] = part_start_bank.as_got(part_start.make_start(assistant, q["ask"], []))
+            except Capture as capture:
+                wanted[capture.key] = capture.params
+        if dry:
+            return answers, {k: p for k, p in wanted.items() if store.get(k) is None}
+        if not wanted:
+            break
+        resolve(client, wanted, store, spend, batch=batch)
+    return answers, {}
+
+
 def ask_reports(questions: list[dict[str, Any]], store: Store, spend: Spend, client: Any, batch: bool, dry: bool) -> tuple[dict[str, Any], dict[str, Any]]:
     """Each of the Report agent's questions through its own call, as the reports route makes it (`report.write`): the record of the
     question's project, the engineer's words, one call and one more with the reasons when the checks refuse the first. Nothing is kept:
@@ -358,7 +383,8 @@ def main() -> int:
     questions = [q for q in node("requests.ts") if not wanted or q["feature"] in wanted]
     staged = orchestrator_bank.questions() if not wanted or orchestrator_bank.FEATURE in wanted else []
     reported = report_bank.questions() if not wanted or report_bank.FEATURE in wanted else []
-    unknown = wanted - {q["feature"] for q in questions} - {q["feature"] for q in staged} - {q["feature"] for q in reported}
+    starts = part_start_bank.questions() if not wanted or part_start_bank.FEATURE in wanted else []
+    unknown = wanted - {q["feature"] for q in [*questions, *staged, *reported, *starts]}
     if unknown:
         print(f"No live question in a bank named {', '.join(sorted(unknown))}.", file=sys.stderr)
         return 2
@@ -375,10 +401,12 @@ def main() -> int:
         chosen, still_staged = ask_orchestrator(staged, store, spend, client, batch=not args.now, dry=args.dry_run) if staged else ({}, {})
         written, still_reported = ask_reports(reported, store, spend, client, batch=not args.now, dry=args.dry_run) if reported else ({}, {})
         records = still_reported.pop("records", {}) if not args.dry_run else {}
-        still = {**still, **still_staged, **still_reported}
+        stated, still_started = ask_starts(starts, store, spend, client, batch=not args.now, dry=args.dry_run) if starts else ({}, {})
+        still = {**still, **still_staged, **still_reported, **still_started}
         if args.dry_run:
             dollars = sum(Spend.estimate(p, batch=not args.now) for p in still.values())
-            print(f"{len(readers)} questions for the API's readers, {len(staged)} for the orchestrator, {len(reported)} for the Report agent and "
+            print(f"{len(readers)} questions for the API's readers, {len(staged)} for the orchestrator, {len(reported)} for the Report agent, "
+                  f"{len(starts)} for the start of a part from words and "
                   f"{len(mcp)} for an MCP client. {len(still)} of the readers' first requests "
                   f"are not stored yet, about ${dollars:.2f} on the high side; a question of the results the model reads as none adds a "
                   "proposals request, and each MCP question takes two to four turns of its client's model. Nothing was sent.")
@@ -421,6 +449,18 @@ def main() -> int:
                     "it chose": line, "a good answer": q["live"]["judge"],
                     "note": "Grade the choice against 'a good answer' only; criteria about values, units and results apply to nothing here."}
             items.append((q, got, "orchestrator", f"{q['project']} project, {q['route']}", line[:300], orchestrator_faults(q, got), item, ""))
+        for q in starts:
+            got = stated[q["id"]]
+            line = part_start_bank.shown(got)
+            item = None if got is None else {
+                "question": q["ask"], "page": q["page"],
+                "what is graded": "Not a chat answer: the shape the assistant states for a problem written with no file, a flat panel and "
+                                  "its round holes, shown as a plan before anything is drawn. Code checked every number against the "
+                                  "statement, converted units and placed a hole said to be at the centre; the rest of the statement goes "
+                                  "on whole to the agents that set the part up.",
+                "it stated": line, "a good answer": q["live"]["judge"],
+                "note": "Grade the shape against 'a good answer' only; criteria about values, units and results apply to nothing here."}
+            items.append((q, got, "part-start", f"{q['page']} page, start", line[:300], part_start_bank.faults(q["live"]["shape"], got), item, ""))
         for q in reported:
             got = written[q["id"]]
             line = report_bank.shown(got)

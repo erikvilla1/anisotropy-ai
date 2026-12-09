@@ -10,8 +10,8 @@ import {
   type LoadName, type Quantity,
 } from "./laminate-chat";
 import { expandLayup } from "./layup";
-import { layupNotation, layupRows, parseLayup, pliesOf, TEST_CHOICES } from "./studio-chat";
-import { fieldByKey, fields, libraryOptions, unitLabels, unitsOf, type StudioForm } from "./studio-form";
+import { layupNotation, layupRows, parseWrittenLayup, pliesOf, TEST_CHOICES } from "./studio-chat";
+import { fieldByKey, fields, libraryOptions, PLY_KEYS, unitLabels, unitsOf, type StudioForm } from "./studio-form";
 import type { OfferedRow, PlateOffer, Proposal, ProposalAnswer, ProposalRequest, UnreadPart } from "./studio-api";
 import { DOF_WORDS, ownRegions, type PlateLists, type PlateLoad } from "./studio-plate";
 
@@ -40,6 +40,10 @@ const testTitle = (word: string) => TEST_CHOICES.find((c) => c.test === word)?.t
 
 /** What the Ply thickness row takes, said to the model, as the plan's rows say it (ADR-0046 amendment 10, ADR-0088 amendment 4). */
 export const PLY_THICKNESS_TAKES = "one thickness for every ply, or, when the plies differ, one per ply row, bottom first, split by commas";
+/** What the layup row takes, said to the model (ADR-0088 amendment 7): one whole layup as written, and a stack listed whole is not mirrored. */
+export const LAYUP_TAKES = "one whole layup as written, bottom ply first: notation such as [0/90]2s, or every ply listed such as 0, 90, 90, 0, which is not symmetric";
+/** What the force row takes, said to the model (ADR-0088 amendment 8): a load per unit of width as written, which the API makes the total. */
+export const FORCE_TAKES = "the total force; a load given per unit of width is proposed as written with its unit, such as 4 with N/mm, and is multiplied by the width";
 
 /** The name a proposal's line goes by on the card: its row's label without the unit; a ply thickness per ply row says so. */
 export function proposalLabel(p: { key: string; label: string; value: string }): string {
@@ -63,7 +67,7 @@ export function couponOffer(form: StudioForm, all = true): Pick<ProposalRequest,
     rows.push({ key, label: field.label, kind: "choice", choices: words.map((w) => ({ value: w, label: key === "test" ? testTitle(w) : w })) });
   }
   rows.push({ key: "library", label: "Library material", kind: "choice", choices: libraryOptions.map((m) => ({ value: m.id, label: m.name })) });
-  rows.push({ key: "layup", label: "Layup, in laminate notation, bottom ply first", kind: "notation" });
+  rows.push({ key: "layup", label: "Layup, in laminate notation, bottom ply first", kind: "notation", takes: LAYUP_TAKES });
   // each stated ply's angle, so "change ply 3 to 30 degrees" has a row to fill (ADR-0121 amendment 5); a symmetric layup's mirror follows
   const mirror = form.symmetric === "yes" ? ", its mirror with it" : "";
   pliesOf(form).forEach((_, i) => rows.push({ key: `ply_${i + 1}`, label: `Ply ${i + 1} angle, counted from the bottom${mirror}`, kind: "angle" }));
@@ -78,7 +82,7 @@ export function couponOffer(form: StudioForm, all = true): Pick<ProposalRequest,
   }
   // the loading is an amount; the test sets its direction: the grip pulls, a compression coupon is pushed, a bending nose pushes down (ADR-0088 amendment 5)
   rows.push({ key: "displacement", label: `Displacement applied, the grip's or the nose's travel (${labels.length})`, kind: "number", unit: labels.length, positive: true });
-  rows.push({ key: "force", label: `Force applied (${labels.force})`, kind: "number", unit: labels.force, positive: true });
+  rows.push({ key: "force", label: `Force applied (${labels.force})`, kind: "number", unit: labels.force, positive: true, takes: FORCE_TAKES });
   const view: Record<string, string> = {};
   for (const [key, value] of Object.entries(form)) if (value.trim() && !hidden(key)) view[key] = value;
   const layup = layupNotation(form);
@@ -90,11 +94,14 @@ export function couponOffer(form: StudioForm, all = true): Pick<ProposalRequest,
 export function couponRowsFrom(accepted: Proposal[]): { rows: StudioForm; notes: string[] } {
   const rows: StudioForm = {};
   const notes: string[] = [];
-  for (const p of accepted) {
+  // a layup is applied last, so its own mirror wins over a Symmetric row ticked beside it: a stack listed whole is not mirrored again
+  const layups = accepted.filter((p) => p.key === "layup");
+  for (const p of [...accepted.filter((p) => p.key !== "layup"), ...layups]) {
     if (p.key === "layup") {
-      const layup = parseLayup(p.value);
+      // as written, brackets or none: "[0/90]2s", "0, 90, 90, 0" (ADR-0088 amendment 7), the API's own reading of what it kept
+      const layup = parseWrittenLayup(p.value);
       if (layup) Object.assign(rows, layupRows(layup));
-      else notes.push(`Layup ${p.value}: not laminate notation the page reads; type it as [45/0/-45/90]s.`);
+      else notes.push(`Layup ${p.value}: not a layup the page reads, or more plies than its ${PLY_KEYS.length} rows; write each ply's angle bottom first, such as 0, 90, 90, 0 or [0/90]s.`);
     } else if (p.key === "displacement" || p.key === "force") {
       rows.control = p.key;
       rows.value = p.value;

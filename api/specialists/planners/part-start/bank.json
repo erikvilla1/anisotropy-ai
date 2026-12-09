@@ -1,0 +1,11 @@
+{
+ "agent": "part-start",
+ "about": "Questions the start of a part from words answers: every question of the banks sent to the start box as a whole problem with no file (route start).",
+ "questions": {
+  "route": "start"
+ },
+ "banks": [
+  "part-start.json"
+ ],
+ "count": 12
+}

@@ -16,14 +16,14 @@ from pathlib import Path
 
 import pytest
 
-from anisotropy_api import assistant, draft, joint_planner, part_planner, planner, planner_kinds, specialists, tool_list
+from anisotropy_api import assistant, draft, joint_planner, part_planner, part_start, planner, planner_kinds, specialists, tool_list
 from anisotropy_api.specialists import SpecialistFileError
 
 ROOT = Path(__file__).resolve().parents[2]
 WORDS = ROOT / "tests" / "fixtures" / "specialists" / "words.json"
 BANKS = ROOT / "tests" / "assistant-questions"
 WRITE = "ANISOTROPY_WRITE_SPECIALIST_FIXTURES"
-AGENTS = ("coupon-plate", "first-draft", "joint", "part", "repair", "wing")  # the planners
+AGENTS = ("coupon-plate", "first-draft", "joint", "part", "part-start", "repair", "wing")  # the planners
 WORK_AGENTS = ("cad", "composite", "fea", "layup", "optimization", "repair", "report")
 # The plan: they start read-only, part of no planner yet; the Report agent reads only, and is asked in a call of its own (ADR-0192).
 READ_ONLY = ("composite", "optimization", "report")
@@ -35,10 +35,11 @@ def now() -> dict:
     return {
         "instructions": {"coupon-plate": assistant.PLAN_SYSTEM, "wing": planner_kinds.WING.instructions,
                          "repair": planner_kinds.REPAIR.instructions, "part": part_planner.SPECIALIST.instructions,
-                         "first-draft": draft.SPECIALIST.instructions, "joint": joint_planner.SPECIALIST.instructions},
+                         "first-draft": draft.SPECIALIST.instructions, "joint": joint_planner.SPECIALIST.instructions,
+                         "part-start": part_start.SPECIALIST.instructions},
         "tools": {"coupon-plate": list(planner.OFFERED), "coupon": planner.tool_names({"form": {"test": "unnotched tension"}}),
                   "wing": list(planner_kinds.WING_TOOLS), "repair": list(planner_kinds.REPAIR_TOOLS), "part": list(part_planner.TOOLS),
-                  "first-draft": list(draft.TOOLS), "joint": list(joint_planner.JOINT_TOOLS)},
+                  "first-draft": list(draft.TOOLS), "joint": list(joint_planner.JOINT_TOOLS), "part-start": list(part_start.TOOLS)},
         "assistant": {k: v for k, v in sorted(vars(assistant).items()) if k.isupper() and isinstance(v, str) and k not in moved},
     }
 
@@ -181,7 +182,7 @@ def test_each_agents_bank_is_the_questions_its_planner_answers_and_each_such_que
                 assert (bank, n) not in claimed, f"{bank} question {n + 1} is {claimed[(bank, n)]}'s and {name}'s"
                 claimed[(bank, n)] = name
     planned = {(bank, n) for bank, qs in banks.items() for n, q in enumerate(qs)
-               if q.get("route") in ("plan", "wing-plan", "repair-plan", "draft", "joint-plan")}
+               if q.get("route") in ("plan", "wing-plan", "repair-plan", "draft", "joint-plan", "start")}
     assert planned == set(claimed), "every question a planner answers is one agent's"
 
 
@@ -199,9 +200,10 @@ OWNERS = {
                                            "sweep", "use_pick", "solve", "bond", "plies", "answer")},
     "wing": {"add_plies": "layup", "remove_plies": "layup", "analyze": "fea", "check": "fea", "answer": "fea"},
     "joint": {"describe": "fea", "answer": "fea"},
+    "part-start": {"panel": "cad", "hole": "cad"},
 }
 # Where each agent's words are: the planners whose instructions hold sentences that are that agent's work alone.
-WORDS_ON = {"cad": ["first-draft"], "composite": [], "fea": ["part"], "layup": ["coupon-plate", "part", "wing"], "optimization": [],
+WORDS_ON = {"cad": ["first-draft", "part-start"], "composite": [], "fea": ["part"], "layup": ["coupon-plate", "part", "wing"], "optimization": [],
             "repair": ["part", "repair"], "report": ["write"]}
 
 

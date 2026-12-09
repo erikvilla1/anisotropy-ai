@@ -23,6 +23,7 @@
   "part_planner",
   "draft",
   "joint_planner",
+  "start",
   "mcp"
  ],
  "groups": [
@@ -32,7 +33,8 @@
   "repair",
   "materials",
   "joint",
-  "report"
+  "report",
+  "start"
  ],
  "tools": [
   {
@@ -4425,6 +4427,48 @@
     "body": {}
    },
    "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "start.panel",
+   "name": "panel",
+   "group": "start",
+   "kind": "changes",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "start"
+   ],
+   "words": "A flat panel, plate, strip or laminate of rectangular outline: length and width, each as written, with length_unit and width_unit, the unit of length the sentence writes for each (one unit written once for both sizes is the unit of both).",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "panel",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "start.hole",
+   "name": "hole",
+   "group": "start",
+   "kind": "changes",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "start"
+   ],
+   "words": "One round hole through the panel: diameter as written, with diameter_unit; then where it is: centred true when the sentence says the centre or the middle of the panel, or across (how far its centre is across the width from one long edge) and along (how far along the length from one end), each as written, with across_unit and along_unit. Where the sentence does not say where the hole is, centred is false and across and along are null.",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "hole",
    "service": null,
    "generated": false,
    "words_for": {},

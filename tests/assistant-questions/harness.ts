@@ -16,7 +16,7 @@ import { summaryAnswer } from "../../lib/result-summary";
 import { isConditionOrLoad, termLines } from "../../lib/fea-terms";
 import { workingFor } from "../../lib/result-working";
 import { applyMessage, unitsNamed } from "../../lib/studio-chat";
-import { blankForm, exampleForm, followedRow, OPEN_HOLE_TEST, PLATE_TEST, type StudioForm } from "../../lib/studio-form";
+import { blankForm, exampleForm, followedRow, OPEN_HOLE_TEST, PLATE_TEST, withTest, type StudioForm } from "../../lib/studio-form";
 import { TOW_TEST } from "../../lib/studio-tow";
 import { followedAnswer } from "../../lib/followed-ask";
 import { printed } from "../../lib/studio-colors";
@@ -90,7 +90,10 @@ export const ORCHESTRATOR_ROUTES = ["stages", "next"] as const;
 /** The Report agent's call (ADR-0192): a report of a project written from its runs, with what the engineer asked of it. No page asks
  * for one until the report view is in the workspace, so its bank waits; `api/tests/test_report_bank.py` and the real-model run read it. */
 export const REPORT_ROUTES = ["report"] as const;
-export type AnyRoute = (typeof ALL_ROUTES)[number] | (typeof ORCHESTRATOR_ROUTES)[number] | (typeof REPORT_ROUTES)[number];
+/** The start of a part from words (ADR-0206 amendment 1): a whole problem with no file read for the shape of its part. A route of its
+ * own bank until the start box sends a statement there; `api/tests/test_part_start_bank.py` and the real-model run read it meanwhile. */
+export const PART_START_ROUTES = ["start"] as const;
+export type AnyRoute = (typeof ALL_ROUTES)[number] | (typeof ORCHESTRATOR_ROUTES)[number] | (typeof REPORT_ROUTES)[number] | (typeof PART_START_ROUTES)[number];
 
 export type Kind = (typeof KINDS)[number];
 export type Style = (typeof STYLES)[number];
@@ -156,6 +159,12 @@ export type Live = {
   draft?: DraftWant;
   /** Anything else the judge should hold the answer to, in words. */
   judge?: string;
+  /** The shape a whole problem with no file states (route "start", `scripts/part_start_bank.py`): proposed with the drawn part's
+   * description, a question back, or refused with the words listed as not read. `steps` is the plainest answer that meets it and
+   * `leaves` spans that are no size of the shape. */
+  shape?: { state: "proposed" | "question" | "refused"; steps?: { tool: string; quote: string; args: Record<string, string | boolean> }[];
+    description?: { schema: string; panel: { length_mm: number; width_mm: number }; holes: { diameter_mm: number; at_mm: number[] }[] };
+    leaves?: string[]; unread?: string[] };
   /** The stages a sentence is listed as (route "stages", `scripts/orchestrator_bank.py`): staged with the list, or a question back. Each
    * stage names its agents, whether it waits on an earlier stage's result, spans of the sentence its quotes hold (`carries`) and spans
    * that are another stage's (`leaves`). `also` holds every other reading that is right. */
@@ -439,6 +448,8 @@ export function scene(question: Question, modelReads: boolean): Scene {
       // the project is kept on the server, as on the hosted site, so a sentence of a change and a run is planned there once it holds a
       // setup (ADR-0144); a blank coupon is filled by the setup's readers first
       kept: hasWork(newProject(form)), planAsks: question.asking === "plan",
+      // a blank one is planned only for a problem stated whole that asks for a run or an answer (ADR-0144 amendment 10)
+      blank: !hasWork(newProject(form)),
     },
   };
 }
@@ -790,7 +801,7 @@ export type ModelRequest = { reader: "result-questions" | "proposals" | "result-
  * answers the question itself. The real-model run (`scripts/assistant-live.py`) sends these to the API's own readers. */
 export function modelRequests(question: Question): ModelRequest[] {
   const s = scene(question, true);
-  const { route } = talk(question, true);
+  const { route, routed } = talk(question, true);
   // the FEA assistant of a blank project sends a question to the theory pages' reader, with the kinds of work it can set up (ADR-0124);
   // the coupon chat sends one of meaning with no kind, since its work is set up (ADR-0121 amendment 5)
   if (route === "general") return [{ reader: "questions", body: { question: question.ask, kinds: question.page === "start" ? [...ASKED_KINDS] : [] } }];
@@ -805,7 +816,10 @@ export function modelRequests(question: Question): ModelRequest[] {
     const ask = asked ? `${asked.replace(/[.\s]+$/, "")}. ${question.ask}` : question.ask;
     // a part is not a kept project: its map and the setup the page holds go with the sentence (askPartPlan in lib/studio-api.ts)
     if (question.page === "part") return [{ reader: "part-plans", body: { ask, part_map: partMap(question), setup: partSetup(question) } }];
-    return [{ reader: "plans", body: { ask, content: { form: s.form, plate: s.state.plate ?? emptyPlate() } } }];
+    // a blank coupon takes the test its statement names before the plan is made, as the coupon chat sets it (ADR-0144 amendment 11)
+    const test = "test" in routed && typeof routed.test === "string" ? routed.test : null;
+    const form = test ? withTest(s.form, test).form : s.form;
+    return [{ reader: "plans", body: { ask, content: { form, plate: s.state.plate ?? emptyPlate() } } }];
   }
   // a repair is not a kept project either: its description as the page holds it goes with the sentence (askRepairPlan, repair-chat.tsx)
   if (route === "repair-plan") {

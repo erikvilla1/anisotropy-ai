@@ -202,7 +202,21 @@ def test_words_that_are_not_the_sentences_own_are_refused():
     quote = check(drafted("wing", step("set", "a five metre wing", size="span", value="5", unit="m")), WING)
     assert not quote.ok and quote.reasons[0].startswith("the set step's quote ")
     fea = check(drafted("wing", fea=["check it at 5 g"]), WING)
-    assert not fea.ok and fea.reasons[0].startswith("FEA's words ")
+    assert not fea.ok and fea.reasons[0] == "words given to FEA are not words of the sentence"
+
+
+def test_feas_words_are_carried_as_the_sentence_writes_them_marks_and_all_and_of_any_length():
+    """A long statement in a list with emphasis (amendment 2): the model copies FEA's words without the marks, or as one span longer than a
+    card's quote. Both are the sentence's own words, and are carried as the sentence writes them; words it does not write are refused."""
+    sentence = ("**A coupon.** 200 mm long and 20 mm wide.\n\n- Plies, bottom first: 0, 90, 90, 0\n- Pulled with 5 kN\n\n"
+                "Please report:\n1. the largest stress\n2. which ply fails first, " + "and why, " * 60 + "in words.")
+    from anisotropy_api.draft import _fea_words, own_span
+    assert own_span("Plies, bottom first: 0, 90, 90, 0 Pulled with 5 kN", sentence) == "Plies, bottom first: 0, 90, 90, 0\n- Pulled with 5 kN"
+    assert own_span("the largest stress which ply fails first", sentence) == "the largest stress\n2. which ply fails first"
+    assert own_span("A coupon.", sentence) == "A coupon."
+    spans, reasons = _fea_words(["Please report: the largest stress", sentence.split("Please report:")[1]], sentence)
+    assert reasons == [] and spans[0] == "Please report:\n1. the largest stress" and len(spans[1]) > 400
+    assert _fea_words(["the largest strain"], sentence) == ([], ["words given to FEA are not words of the sentence"])
 
 
 def test_no_template_names_why_and_a_question_back_stands_alone():

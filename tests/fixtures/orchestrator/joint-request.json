@@ -47,7 +47,8 @@
   "requests_left": 30,
   "created_at": "2026-12-08T11:57:10.904148+00:00",
   "withheld": false,
-  "run_id": "5eb6e423-f54c-4204-8f08-f94f9e0d2db8"
+  "run_id": "5eb6e423-f54c-4204-8f08-f94f9e0d2db8",
+  "not_placed": []
  },
  "planned": {
   "id": "05222ffa-fb99-4373-9a33-52542fb41043",
@@ -240,6 +241,7 @@
   "requests_left": 29,
   "created_at": "2026-12-08T11:57:10.904148+00:00",
   "withheld": false,
-  "run_id": "42101b3d-7bfd-44fc-8bf7-de2c86baca70"
+  "run_id": "42101b3d-7bfd-44fc-8bf7-de2c86baca70",
+  "not_placed": []
  }
 }

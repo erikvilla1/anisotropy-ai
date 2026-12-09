@@ -1189,7 +1189,9 @@ export type LoadProposal = {
   sense: "tension" | "compression" | "as_signed" | null; quote: string;
 };
 /** A value the engineer wrote, for an offered row: as the row takes it, as written, and the words it came from. */
-export type Proposal = { key: string; label: string; value: string; unit: string | null; written_value: string; written_unit: string | null; quote: string };
+export type Proposal = { key: string; label: string; value: string; unit: string | null; written_value: string; written_unit: string | null; quote: string;
+  /** A force written per unit of width, kept as the total: the width it was multiplied by, with its unit (ADR-0088 amendment 8). */
+  across?: string | null };
 /** Words of the message the model proposed nothing for, and why, by name (ADR-0088 amendment 1); the page writes the sentence. */
 export const UNREAD_REASONS = ["not_offered", "no_value", "refers_back"] as const;
 /** The reason a reader gives when the person's calls to the model today reached the day's cap (ADR-0139), as the API writes it
@@ -1214,7 +1216,7 @@ export function readProposalAnswer(payload: unknown): ProposalAnswer {
     || !Array.isArray(payload.proposals) || !Array.isArray(payload.conditions) || !Array.isArray(payload.dropped)) throw bad();
   for (const p of payload.proposals) {
     if (!isObject(p) || !isText(p.key) || !isText(p.label) || !isText(p.value) || !isTextOrNull(p.unit) || !isText(p.written_value) || !isTextOrNull(p.written_unit)
-      || !isText(p.quote)) throw bad();
+      || !isText(p.quote) || !(p.across === undefined || isTextOrNull(p.across))) throw bad();
   }
   for (const c of payload.conditions) if (!isObject(c) || !isText(c.id) || !isText(c.title) || !isText(c.quote)) throw bad();
   for (const d of payload.dropped) if (!isObject(d) || !isText(d.key) || !isText(d.reason)) throw bad();
@@ -1533,6 +1535,28 @@ export const noPlanner = (error: unknown): boolean => noProjectStore(error) || (
  * the server and counted with the day's planned requests. It names no project: the CAD page makes the part once the engineer applies it. */
 export async function askDraft(apiBase: string, ask: string, signal?: AbortSignal): Promise<Plan> {
   return readPlanOutput(await call(`${base(apiBase)}/v1/workspace/drafts`, { method: "POST", headers, body: JSON.stringify({ ask }), signal }, "the draft"));
+}
+
+/** The start of a part from words (ADR-0206 amendment 1): a whole problem with no file read for the shape of its part, checked by the
+ * server and counted with the day's planned requests. Its first step's change holds the drawn part's description, its last the statement
+ * whole. It names no project and no kind. */
+export async function askPartStart(apiBase: string, ask: string, signal?: AbortSignal): Promise<Plan> {
+  return readPlanOutput(await call(`${base(apiBase)}/v1/workspace/part-starts`, { method: "POST", headers, body: JSON.stringify({ ask }), signal }, "the part's start"));
+}
+
+/** A part drawn from its description (ADR-0206): the STEP file the part's page then opens as one brought in, or the sentence of why
+ * it cannot be drawn. */
+export type PartDrawn = { state: "drawn"; file_base64: string } | { state: "refused"; problem: string };
+
+export function readPartDrawn(payload: unknown): PartDrawn {
+  if (!isObject(payload)) throw unreadable("the drawn part");
+  if (payload.state === "refused") return { state: "refused", problem: isText(payload.problem) ? payload.problem : "This part could not be drawn." };
+  if (payload.state !== "drawn" || !isText(payload.file_base64)) throw unreadable("the drawn part");
+  return { state: "drawn", file_base64: payload.file_base64 };
+}
+
+export async function drawPart(apiBase: string, description: Record<string, unknown>, signal?: AbortSignal): Promise<PartDrawn> {
+  return readPartDrawn(await call(`${base(apiBase)}/v1/part-drawings`, { method: "POST", headers, body: JSON.stringify({ description }), signal }, "drawing the part"));
 }
 
 const REPAIR_PLANS = "/v1/workspace/repair-plans";

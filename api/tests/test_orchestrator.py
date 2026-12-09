@@ -639,6 +639,26 @@ def test_a_repairs_routes_do_not_exist_with_the_switch_off(kinds_api):  # noqa: 
 # ------------------------------------------------------------------------------------------- a part's request (amendment 11)
 
 @needs_test_database
+def test_a_number_the_statement_writes_and_no_stage_or_step_holds_is_listed_beside_the_request_and_a_size_of_the_part_is_the_parts(parts_api, monkeypatch):  # noqa: F811
+    """ADR-0206 amendment 3: found by code from the quotes, and nothing is refused or changed on it."""
+    from part_check import empty, part_map
+    from test_part_planner import WING_ASK, WING_PLAN
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, orchestrator=True))
+    words = [step["quote"] for step in WING_PLAN["steps"]]
+    said = f"{WING_ASK} The wing is 2000 mm long. Then pull the tip with 37.5 kN."
+    scripted(monkeypatch, listed(stage(["layup", "fea"], "Lay up every wall, hold the root, load the lower skin and solve", words)), WING_PLAN)
+    client = parts_api.client
+    held = {"part_map": part_map("product-wing"), "setup": empty()}
+    asked = client.post("/v1/part-requests", json={"ask": said, **held})
+    assert asked.status_code == 200, asked.text
+    assert asked.json()["not_placed"] == ["37.5 kN"], "no stage carries the second load; the 2000 mm is the part's own length"
+    moved = client.post(f"/v1/part-requests/{asked.json()['id']}/advance", json=held)
+    assert moved.status_code == 200 and moved.json()["stages"][0]["plan"]["state"] == "proposed", moved.text
+    assert moved.json()["not_placed"] == ["37.5 kN"]
+    read = client.get(f"/v1/part-requests/{asked.json()['id']}").json()
+    assert read["not_placed"] is None, "read without the part's map, it is not counted"
+
+
 def test_a_parts_sentence_is_worked_as_stages_on_the_map_and_setup_the_page_sends_and_the_request_is_the_askers(parts_api, monkeypatch):  # noqa: F811
     from part_check import empty, part_map
     from test_part_planner import WING_ASK, WING_PLAN
@@ -679,6 +699,8 @@ def test_a_parts_sentence_is_worked_as_stages_on_the_map_and_setup_the_page_send
         assert set(kept[name]) == set(ours[name]) and (kept[name]["state"], kept[name]["project"]) == (ours[name]["state"], None), f"{name}: run with {WRITE_CONTRACT}=1"
         assert [(set(s), s["agents"], s["state"], s["words"], s["step_agents"]) for s in kept[name]["stages"]] == \
             [(set(s), s["agents"], s["state"], s["words"], s["step_agents"]) for s in ours[name]["stages"]], f"{name}: run with {WRITE_CONTRACT}=1"
+
+    assert body["not_placed"] == [] and moved.json()["not_placed"] == [], "every number of the sentence is in a step's quote or waits in the stage"
 
     # the stage's plan is approved through the part plan's own route, and the request then reads the stage as its plan stands
     approved = client.post(f"/v1/part-plans/{one['plan']['id']}/approve", json={**held, "base": one["plan"]["base"]})
