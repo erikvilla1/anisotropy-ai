@@ -2,9 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  ADHESIVE_FIELDS, answerWords, bondModelWords, bondNeedsWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, DAMAGE_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_REPAIR, inSentence, kindOf, layupText, LET_GO_IS_NOT_THE_STRENGTH, BOND_ONSET_UNSETTLED, LIMITS, materialMode, modelWords, needsWords, NOT_THE_STRENGTH, peakPlace, PLIES_NO_ANSWER, pliesFinerLine, pliesLine,
+  ADHESIVE_FIELDS, answerWords, bondModelWords, bondNeedsWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, PLIES_BEING_CORRECTED, DAMAGE_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_REPAIR, inSentence, kindOf, layupText, LET_GO_IS_NOT_THE_STRENGTH, BOND_ONSET_UNSETTLED, LIMITS, materialMode, modelWords, needsWords, NOT_THE_STRENGTH, peakPlace, PLIES_NO_ANSWER, pliesFinerLine, pliesLine,
   patchOffWords, pliesModelWords, pliesNeedsWords, pliesProgress, pliesWords, plyBefore, plyName,
-  REPAIR_MATERIALS, REPAIR_UNIT_LABELS, repairFileName, repairVerdict, repairToml, sameRepair, sentence, sliceWords, SHEAR_FIELDS, statedGroups, stepLengths, twoAnswersDiffer, unitsOf, valueAt, withKind, withKindKept, withLaminateMaterial, withLibraryMaterial,
+  REPAIR_MATERIALS, REPAIR_UNIT_LABELS, repairFileName, repairVerdict, repairToml, sameRepair, sentence, shown, sliceWords, SHEAR_FIELDS, statedGroups, stepLengths, twoAnswersDiffer, unitsOf, valueAt, withKind, withKindKept, withLaminateMaterial, withLibraryMaterial,
   withTypedMaterial, withValue, WHY_TWO_ANSWERS, PANEL_HOLDS, panelHeld, GAUGE_FACES, GAUGE_FIELD, gaugeWords, isWoven, orderWords, overStrip, panelGauge, withWeave, WOVEN_ENERGY_FIELDS, pocketFill, withPocket, POCKET_FIELDS, PART_WORDS, DELAMINATION_FIELDS, DELAMINATION_PLACES, delaminationPlace, withDelamination, type PliesEvent, type RepairAnswer, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve,
 } from "../lib/repair";
 
@@ -127,6 +127,14 @@ test("the project card's verdict: elastic at the load or not, and the first limi
   assert.equal(repairVerdict(heavy, { bond }).lead, "Past its first limit at 220 N/mm.");
   assert.equal(repairVerdict(heavy, { bond }).tone, "past");
   assert.equal(repairVerdict({ ...report, lap: { ...report.lap, load: 300 } }).lead, "The adhesive is past its elastic limit at 300 N/mm.");
+  // a load stated at the limit itself, the same to the digits the card prints, is at it, whichever side the last digit falls
+  const limit = report.lap.answer!.elastic_limit_load!;
+  for (const load of [limit, limit * (1 + 1e-9), limit * (1 - 1e-9)]) {
+    const v = repairVerdict({ ...report, lap: { ...report.lap, load } });
+    assert.deepEqual([v.lead, v.tone], [`The adhesive is at its elastic limit at ${shown(limit)} N/mm.`, "past"]);
+  }
+  const atSlice = { ...report, lap: { ...report.lap, load: slice.first!.load * (1 + 1e-9) } };
+  assert.equal(repairVerdict(atSlice, { slice }).lead, `At its first limit at ${shown(slice.first!.load)} N/mm.`);
   assert.equal(line(repairVerdict({ ...report, lap: { ends_at_the_middle: report.lap.ends_at_the_middle, steps: report.lap.steps } })), "No load stated yet. State a load per unit width to work the bondline.");
   for (const v of [repairVerdict(report), repairVerdict(report, { slice }), repairVerdict(report, { bond })]) assert.doesNotMatch(line(v), /strength of the repair|fails at|failure load|margin|passes/i);
 });
@@ -272,8 +280,9 @@ test("the repair carried until it cannot hold the load, in the page's words: wha
   const report = PLIES.report!, words = pliesWords(report);
   assert.equal(words.headline, "The slice carries 1,185 N/mm in this model");
   assert.equal(words.bracket, "It holds 1,185 N/mm and does not hold 1,190 N/mm.");
-  assert.equal(words.short, `It does not carry 1,190 N/mm. ${CARRIES_IS_NOT_THE_STRENGTH}`);
+  assert.equal(words.short, `It does not carry 1,190 N/mm. ${CARRIES_IS_NOT_THE_STRENGTH} ${PLIES_BEING_CORRECTED}`);
   assert.equal(words.card, "it carries 1,185 N/mm in this model and not 1,190 N/mm. Not the repair's strength.");
+  assert.match(PLIES_BEING_CORRECTED, /can read high .*do not size a repair on them/); // until the reading beside a cut's tip is corrected
   assert.equal(words.softens, "The first softening is at 208 N/mm: the bond." + BOND_ONSET_UNSETTLED);
   assert.deepEqual(words.failed, [
     "15.71 mm of the bond's 62.1 mm is past its strength and still carrying, and none has parted.",
@@ -302,7 +311,7 @@ test("the repair carried until it cannot hold the load, in the page's words: wha
   assert.match(pliesModelWords({ ...report, model: { ...report.model, flipped_holds: 2 } }), / 2 loads were held with a crack at the point of closing passing between open and closed, the damage growing in neither and the two alike within 1 %\.$/);
   assert.match(pliesModelWords({ ...report, model: { ...report.model, flipped_holds: 1 } }), / One load was held with a crack/);
   for (const text of [words.headline, words.bracket, words.short, words.card, words.softens, words.gives, words.mesh, ...words.failed]) {
-    assert.doesNotMatch(text.replace(CARRIES_IS_NOT_THE_STRENGTH, "").replace("Not the repair's strength.", ""), /strength of the repair|the repair fails|failure load|margin|passes|ultimate|\bstrength\b(?! and still)/i);
+    assert.doesNotMatch(text.replace(CARRIES_IS_NOT_THE_STRENGTH, "").replace("Not the repair's strength.", "").replace(PLIES_BEING_CORRECTED, ""), /strength of the repair|the repair fails|failure load|margin|passes|ultimate|\bstrength\b(?! and still)/i);
   }
   // the run's own numbers: the loads held rise to the largest, the end moves a little more than the undamaged laminate's would and
   // never away from it, and the counts at the largest load are the last level's
@@ -339,7 +348,7 @@ test("the repair carried until it cannot hold the load, in the page's words: wha
   assert.equal(open.bracket, "The run reached the time it is given before it found a load the slice cannot hold: it holds this load, and how much more this run does not say. A shorter panel makes a model it finishes.");
   assert.equal(open.card, "it carries at least 1,185 N/mm in this model; the run's time came before a load it cannot hold was found. Not the repair's strength.");
   assert.equal(pliesWords({ ...report, ended: "time" }).bracket, "It holds 1,185 N/mm and does not hold 1,190 N/mm. The run reached the time it is given before the two were brought nearer.");
-  assert.equal(pliesWords({ ...report, ended: "levels" }).short, `It does not carry 1,190 N/mm. The run reached its limit of loads tried before the two were brought nearer. ${CARRIES_IS_NOT_THE_STRENGTH}`);
+  assert.equal(pliesWords({ ...report, ended: "levels" }).short, `It does not carry 1,190 N/mm. The run reached its limit of loads tried before the two were brought nearer. ${CARRIES_IS_NOT_THE_STRENGTH} ${PLIES_BEING_CORRECTED}`);
 });
 
 test("the order in which a repair fails, in the page's words: the first softening at its own load, each other first between the two loads held it was found between, then the load it does not hold (ADR-0141 amendment 2)", () => {
@@ -495,7 +504,7 @@ test("a ply run is a job: one line while it is under way, when it ends without a
   assert.equal(pliesProgress({ ...running, stage: null }), "Carrying the repair…");
   assert.equal(pliesProgress(PLIES), "");
   assert.deepEqual(pliesLine(running, false), { alert: false, text: "Carrying the repair: raising the load…" });
-  assert.deepEqual(pliesLine(PLIES, false), { alert: false, text: `The slice carries 1,185 N/mm in this model. It does not carry 1,190 N/mm. ${CARRIES_IS_NOT_THE_STRENGTH}` });
+  assert.deepEqual(pliesLine(PLIES, false), { alert: false, text: `The slice carries 1,185 N/mm in this model. It does not carry 1,190 N/mm. ${CARRIES_IS_NOT_THE_STRENGTH} ${PLIES_BEING_CORRECTED}` });
   assert.deepEqual(pliesLine(PLIES, true), { alert: false, text: "The repair was carried as it was; it has changed since." });
   // refused or stopped: the service's own sentence, and one of the page's when it gave none
   const refused: RepairPliesJob = { ...queued, state: "refused", message: "The slice would have 52,000 elements, more than the 40,000 a run is given: a shorter panel makes a model it carries" };

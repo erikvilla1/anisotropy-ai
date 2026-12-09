@@ -320,9 +320,19 @@ test("the studio checks a setup, solves it, shows the fields as soon as our engi
   await expect(probe.getByTestId("probe-table").locator("thead")).toContainText("Tresca");
   await expect(probe).toContainText("S13 and S23 are not modelled (membrane state)");
   await expect(probe.getByTestId("probe-csv")).toHaveAttribute("download", /^probe-element-\d+\.csv$/);
+  // the same plies in the laminate axes x and y, which do not turn with the ply (ADR-0066 amendment 3)
+  await probe.getByTestId("probe-axes").selectOption("laminate");
+  await expect(probe.getByTestId("probe-table").locator("thead")).toContainText("Stress, laminate axes");
+  await expect(probe.getByTestId("probe-table").locator("thead")).not.toContainText("Tresca");
+  await expect(probe).toContainText("τxz and τyz are not modelled (membrane state)");
+  await probe.getByTestId("probe-axes").selectOption("fibre");
+  await expect(probe.getByTestId("probe-table").locator("thead")).toContainText("Tresca");
   await openView(page);
   await page.getByLabel("Field", { exact: true }).selectOption("tresca");
   await expect(page.getByLabel("Shown as", { exact: true })).toHaveCount(0); // element values only: no display averages for an invariant
+  await page.getByLabel("Field", { exact: true }).selectOption("SX");
+  await expect(page.getByTestId("legend")).toContainText("Ply stress σx (ply 4, 90°)"); // the answer's ply, chosen by its row above
+  await expect(page.getByLabel("Shown as", { exact: true })).toHaveCount(0); // element values only, as the invariants
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
   await page.screenshot({ path: ".local/website/screenshots/studio-results.png", fullPage: true });
   expect(browserErrors).toEqual([]);
@@ -458,6 +468,50 @@ test("a plate is stated by its regions: hold an edge, press the face, check and 
   await expect(page.getByTestId("legend")).toContainText("Deflection w (mm)");
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
   await page.screenshot({ path: ".local/website/screenshots/studio-plate.png", fullPage: true });
+  expect(browserErrors).toEqual([]);
+});
+
+test("a thick plate says it is thick first, and a second solver that differs as expected on it (ADR-0053 amendment 6)", async ({ page }) => {
+  const browserErrors: string[] = [];
+  page.on("pageerror", (error) => browserErrors.push(error.message));
+  const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+  const differs_brief = "the deflection at element 137, at most 24 % of the largest displacement compared";
+  // the job's own line counts the values that differ, as a run whose second solver differs writes it
+  const differing = "9 of 13 recorded values agree with CalculiX";
+  const done = { ...fixture("job-done"), message: differing, result: differing };
+  await mockApi(page, calls, { allTests: true, plateCalculix: { ...PLATE_CALCULIX, agree: "9 of 13", differs: `The 4 that differ are ${differs_brief}.`, differs_brief },
+    plateThickness: { shear_share: 0.6549, limit: 0.05, thick: true }, jobs: (poll) => (poll < 2 ? fixture("job-running") : done) });
+  await page.goto("/workspace/fea?for=coupon");
+  await page.getByRole("button", { name: "Load example" }).click();
+  await pickTest(page, "plate");
+  await page.getByLabel("Length (mm)", { exact: true }).fill("100");
+  await page.getByLabel("Width (mm)", { exact: true }).fill("100");
+  await page.getByLabel("Tab length (mm)", { exact: true }).fill("");
+  await page.getByTestId("add-support").click();
+  await page.getByLabel("Support 1 region", { exact: true }).selectOption("Edge-Left");
+  await page.getByTestId("add-load").click();
+  await page.getByLabel("Load 1 pressure", { exact: true }).fill("-0.01");
+  await page.getByTestId("check-button").click();
+  await expect(page.getByTestId("checklist")).toHaveAttribute("data-state", "ready");
+  await page.getByLabel("Run by", { exact: true }).fill("A. Engineer");
+  await page.getByTestId("solve-button").click();
+  await expect(page.getByTestId("results")).toBeVisible({ timeout: 30_000 });
+  // the run's panel: the thickness line first, then the second solver's line as a note, never in amber, its values one tap down
+  const thick = page.getByTestId("job-thick");
+  const message = page.getByTestId("job-message");
+  await expect(thick).toContainText("Thick for a shell");
+  await expect(message).toHaveText(/^A second solver differs, as expected on a laminate this thick: .* so the two differ by design\.$/);
+  await expect(message).toHaveClass(/studio-muted/);
+  await expect(message).not.toHaveClass(/studio-warn/);
+  expect(await thick.evaluate((a, b) => !!(a.compareDocumentPosition(b as Node) & Node.DOCUMENT_POSITION_FOLLOWING), await message.elementHandle())).toBe(true);
+  await expect(page.getByTestId("job-differences")).toContainText("Where the two differ");
+  await expect(page.getByTestId("job-differences")).toContainText("Reference solver check: 9 of 13 values agree.");
+  // the chat's result says the same, in the same order
+  await expect(page.getByTestId("chat-result-thick")).toContainText("Thick for a shell");
+  await expect(page.getByTestId("chat-result-line")).toContainText("as expected on a laminate this thick");
+  await expect(page.getByTestId("chat-result-differences")).toContainText(differs_brief);
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  await page.screenshot({ path: ".local/website/screenshots/studio-plate-thick-twin.png", fullPage: true });
   expect(browserErrors).toEqual([]);
 });
 
@@ -1501,6 +1555,11 @@ test("a coupon solved under a test standard shows the quantities the standard re
   await expect(card).toContainText(`laminate theory ${formatNumber(tm.laminate_theory.modulus, { figures: 3 })} GPa`);
   await expect(card).toContainText("not ultimate strength");
   await expect(page.getByTestId("explanation")).toContainText("chord modulus between 1000 and 3000 microstrain");
+  // every criterion's stress at first-ply failure beside its R and load, the test quantities' own numbers (ADR-0085 amendment 3)
+  for (const c of ["tsai_hill", "max_stress"]) {
+    await expect(page.getByTestId(`answer-stress-${c}`)).toHaveText(`${printed(tm.fpf[c].stress)} MPa gross`);
+  }
+  await expect(page.getByTestId("answer-rule")).toContainText("The stress at failure is R times the applied stress over the test standard's area.");
 });
 
 test("a fresh form's choices start blank, not on their first word", async ({ page }) => {

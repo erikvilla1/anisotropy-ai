@@ -43,7 +43,10 @@ NAMED_SPEC = LIBRARY_SPEC.replace('title = "The grips fixture as a spec"', 'titl
     .replace("[geometry]", CARD + "[geometry]", 1)
 CHAPTERS = ("The problem", "The physics: how our engine solves it", "Building the part in our engine", "Building the part in Abaqus/CAE",
             "Results from our engine", "Verification against other solvers", "What this shows and what it does not", "The audit")
-TODAY = datetime.now(timezone.utc).date().isoformat()  # the package folder carries the UTC day its README, cover and audit form print
+def today() -> str:
+    """The UTC day the package folder carries (its README, cover and audit form print it). Read when a test asserts, not when the module
+    loads: a run that crosses midnight UTC built its folders on the new day and failed against the day it started (2026-12-09)."""
+    return datetime.now(timezone.utc).date().isoformat()
 
 
 @pytest.fixture(scope="module")
@@ -198,7 +201,7 @@ def test_a_coupon_the_team_has_not_built_gets_its_chapters_and_one_package(coupo
     tex = tex_path.read_text(encoding="utf-8")
     assert all(rf"\chapter{{{title}}}" in tex for title in CHAPTERS)
     assert "The team has not built this coupon yet" in tex and r"\label{sec:results}" not in tex  # no team side by side
-    assert package == documents / f"{TODAY}_{DESIGNATION}"
+    assert package == documents / f"{today()}_{DESIGNATION}"
     assert sorted(p.name for p in documents.iterdir()) == [package.name]  # the packages only: no zip, no loose PDF
     assert sorted(p.name for p in (tmp_path / DESIGNATION / paths.OURS / paths.LATEX).iterdir()) == [f"{DESIGNATION}.tex", "figures"]  # the source is ours
     names = files_in(package)
@@ -377,10 +380,10 @@ def test_a_local_coupon_builds_from_the_command_line(tmp_path):
                             capture_output=True, text=True, cwd=ROOT)
     assert result.returncode == 0, result.stdout + result.stderr
     documents = tmp_path / name / "documents"
-    assert sorted(p.name for p in documents.iterdir()) == [f"{TODAY}_{name}"]
+    assert sorted(p.name for p in documents.iterdir()) == [f"{today()}_{name}"]
     tex = tmp_path / name / paths.OURS / paths.LATEX / f"{name}.tex"
     assert all(rf"\chapter{{{title}}}" in tex.read_text(encoding="utf-8") for title in CHAPTERS)
-    assert (documents / f"{TODAY}_{name}" / f"{TODAY}_{name}-audit.xlsx").is_file()
+    assert (documents / f"{today()}_{name}" / f"{today()}_{name}-audit.xlsx").is_file()
 
 
 def test_the_team_comparison_joins_the_document_and_the_package(coupon, tmp_path):
@@ -397,7 +400,7 @@ def test_the_team_comparison_joins_the_document_and_the_package(coupon, tmp_path
     assert len(ends) == 3 and ends[0] != "--" and ends[1] != "--" and ends[2] == "--"
     assert all(line.rstrip(r" \\").endswith("--") for line in validation.splitlines() if line.startswith(r"Ply 2 ("))  # noqa: B005  layers the team did not export stay empty
     assert "PrePoMax 2.6}" not in tex  # the Abaqus chapter writes the Abaqus/CAE steps only
-    assert package == tmp_path / "documents" / f"{TODAY}_grips"
+    assert package == tmp_path / "documents" / f"{today()}_grips"
     expected = ["README.txt", f"{package.name}-audit.xlsx", "1-team-model/coupon-2x8-grips-im7-8552.inp", "2-our-model/abaqus/grips-coupon-abaqus.inp",
                 "3-material/im7-8552.csv", "4-results/ours-S11.csv", "4-results/ours-S22.csv", "4-results/ours-Mises.csv",
                 "4-results/team-vs-ours.csv", "4-results/ours-all-plies.csv"]
@@ -431,7 +434,7 @@ def test_a_document_names_its_coupon(coupon, tmp_path):
 
 
 def test_a_folder_the_project_did_not_write_is_never_replaced(coupon, tmp_path):
-    foreign = tmp_path / "documents" / f"{TODAY}_grips"
+    foreign = tmp_path / "documents" / f"{today()}_grips"
     foreign.mkdir(parents=True)
     (foreign / "notes.txt").write_text("keep me\n", encoding="utf-8")
     with pytest.raises(SystemExit, match="was not written by this project"):
@@ -682,10 +685,15 @@ def test_the_report_of_a_plate_gives_the_pages_answer_and_its_held_edge_sentence
 
 
 def test_the_report_of_a_plate_whose_first_failure_touches_no_held_node_says_nothing_of_a_held_edge(coupon, tmp_path):
-    """The same square on 25 mm elements fails first at its middle (5.2878), on the page and in the report: nothing to say of an edge."""
-    page, text, summary, cover = plate_chapter(coupon, tmp_path, length=200, width=200, element_size=25, loads=[{"region": "Face", "pressure": 0.03}],
-                                               supports=[{"region": f"Edge-{side}", "dofs": [1, 2, 3, 4, 5, 6]} for side in ("Bottom", "Top", "Left", "Right")])
-    assert page["verdict"]["factor"] == pytest.approx(5.2878, abs=5e-5) and summary["fpf"][1] == pytest.approx(page["verdict"]["factor"], rel=1e-12)
+    """A square of eight 0 degree plies simply supported on its four edges, on 25 mm elements, fails first inside the plate (2.1259), on the
+    page and in the report: nothing to say of an edge. (This test was the square clamped all round on 25 mm elements, which read 5.2878
+    at its middle while a clamped edge was read at its centroids; read at the edge itself (ADR-0108 amendment 7) it fails first at its
+    clamped edge, at 2.8017, and the test above covers that.)"""
+    page, text, summary, cover = plate_chapter(coupon, tmp_path, length=200, width=200, element_size=25, angles=[0, 0, 0, 0],
+                                               loads=[{"region": "Face", "pressure": 0.03}],
+                                               supports=[{"region": "Edge-Left", "dofs": [2, 3, 4]}, {"region": "Edge-Right", "dofs": [2, 3, 4]},
+                                                         {"region": "Edge-Bottom", "dofs": [1, 3, 5]}, {"region": "Edge-Top", "dofs": [1, 3, 5]}])
+    assert page["verdict"]["factor"] == pytest.approx(2.1259, abs=5e-5) and summary["fpf"][1] == pytest.approx(page["verdict"]["factor"], rel=1e-12)
     assert summary["fpf_held"] is None and not page["fpf"][page["earliest"]]["touches_held"]
     section = text[text.index(r"\section{First-ply failure}"):]
     assert "The answer is read over the whole model. " in section and "held edge" not in section and "mesh is refined" not in section

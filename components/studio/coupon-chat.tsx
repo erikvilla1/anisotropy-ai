@@ -6,7 +6,9 @@ import { MAX_MESSAGE, allCouponTests, answerGeneral, answerResult, DAILY_LIMIT_R
   type GeneralAnswer, type JobStatus, type ProposalAnswer, type ResultAnswer, type UnreadPart, approvePlan, askPlan, noPlanner, putProject, readPlan, suggestChange, type Plan } from "@/lib/studio-api";
 import { planCase, planDrawing } from "@/lib/plan-steps";
 import { newFlow, PlanCard, type PlanFlow } from "./plan-card";
-import { confirmsFailure, contradictsFailure, decidesNote, failureAnswer, failureLines, failureVerdict, marginNote, plyWords, type FailureAnswer } from "@/lib/result-failure";
+import { StageCard } from "@/components/workspace/stage-card";
+import { advanceRequest, approvedOnward, askRequest, changeStage, currentStage, movesOn, noStages, readRequest, type AgentRequest } from "@/lib/agent-requests";
+import { confirmsFailure, contradictsFailure, decidesNote, failureAnswer, failureLines, failureVerdict, marginNote, missingLine, plyWords, type FailureAnswer } from "@/lib/result-failure";
 import { summaryAnswer, type SummaryQuantity } from "@/lib/result-summary";
 import { factsOf, generalLines, headed, readAt, whyLines } from "@/lib/result-why";
 import { isConditionOrLoad, termLines, type FeaTerm, type TermQuestion } from "@/lib/fea-terms";
@@ -51,7 +53,7 @@ import { runWhen } from "@/lib/run-history";
 import { TOW_TEST } from "@/lib/studio-tow";
 import { ENABLED, hiddenReason, isTestEnabled, isUnsymmetricLayup, understoodWithout, withoutHidden } from "@/lib/enabled-tests";
 import { tensionReady, valuesInUse, workspaceValues } from "@/lib/tension-screen";
-import { ANALYSIS_UNAVAILABLE, checkLineOf, checkText, customerText, importProblemWords, runHeadline, runProblem, setWords, stepOfStage, thickShellLine, verificationOf, firstMeshOf, previewNote, previewSentence } from "@/lib/studio-copy";
+import { ANALYSIS_UNAVAILABLE, checkShownOf, checkText, customerText, importProblemWords, runHeadline, runProblem, setWords, stepOfStage, thickShellLine, verificationOf, firstMeshOf, previewNote, previewSentence } from "@/lib/studio-copy";
 
 const RUN_BY_KEY = "anisotropy.studio.run_by";
 
@@ -87,19 +89,22 @@ type Entry = { stage?: boolean } & (
   | { id: number; role: "assistant"; kind: "switch"; target: Switchable; carried: string }
   // a plan made by the API from the engineer's sentence (ADR-0144), where it stands, and the words it was made from
   | { id: number; role: "assistant"; kind: "plan"; flow: PlanFlow; said: string }
+  // a sentence worked as stages of agents (ADR-0191 amendment 5): the request as the API holds it, and each working stage's plan as
+  // the page carries it, by the stage's number
+  | { id: number; role: "assistant"; kind: "request"; said: string; request: AgentRequest; flows: Record<number, PlanFlow>; problem: string | null; approved: boolean }
   // one change to try after a result (ADR-0152): the API's answer, the setup it was worked out for, and whether it was applied
   | { id: number; role: "assistant"; kind: "suggestion"; answer: Suggestion; setup: string; status: SuggestionStatus });
 /** The sections a coupon's chat opens on request (ADR-0124), and the wing's page under FEA (ADR-0118 amendment 1). */
 type Switchable = "laminate" | "cad" | "wing";
 /** The project's own cards: a question, a check, a run and its results, a proposal, a plan. Their buttons act on the project. */
-const PROJECT_KINDS = new Set(["ask", "check", "job", "result", "proposal", "plan", "suggestion"]);
+const PROJECT_KINDS = new Set(["ask", "check", "job", "result", "proposal", "plan", "request", "suggestion"]);
 type Without<T> = T extends unknown ? Omit<T, "id"> : never;
 type NewEntry = Without<Entry>;
 
 /** What another page handed over: a message typed on the home page, the start screen or another section (session storage, or ?prompt=
  * when storage is blocked), the message that set a blank FEA project up as a coupon (ADR-0124), and a library material (?material=),
  * each used once. */
-function readHandoff(): { prompt: string; setUp: string; material: string } {
+function readHandoff(): { prompt: string; setUp: string; material: string; rows: Record<string, string> } {
   const params = new URLSearchParams(window.location.search);
   const carried = takeHandoff(tabStorage());
   const prompt = carried.prompt || params.get("prompt") || "";
@@ -108,7 +113,24 @@ function readHandoff(): { prompt: string; setUp: string; material: string } {
     params.delete("prompt"); params.delete("material");
     window.history.replaceState(null, "", window.location.pathname + (params.size ? `?${params}` : ""));
   }
-  return { prompt: prompt.trim().slice(0, MAX_MESSAGE), setUp: carried.setUp, material };
+  return { prompt: prompt.trim().slice(0, MAX_MESSAGE), setUp: carried.setUp, material, rows: carried.rows };
+}
+
+/** The rows a hand-off states (ADR-0172 amendment 10) laid on the coupon: only the form's own keys, in the units they were stated in; a
+ * coupon in other units is restated in those first, which clears its dimensioned rows, as switching units does (the page converts nothing). */
+function withCarriedRows(form: StudioForm, rows: Record<string, string>): StudioForm {
+  const blank = blankForm();
+  const known = Object.fromEntries(Object.entries(rows).filter(([key]) => key in blank));
+  if (!Object.keys(known).length) return form;
+  const units = known.units && UNIT_SYSTEMS.includes(known.units) ? known.units : unitsOf(form);
+  return mergeRows(units === unitsOf(form) ? form : switchUnits(form, units).form, known);
+}
+
+/** The size a hand-off set, in the words of the chat's first message: "1440 × 240 mm, with a 6 mm hole"; empty when it set none. */
+function carriedSize(form: StudioForm, rows: Record<string, string>): string {
+  if (!rows["length"] || !rows.width) return "";
+  const unit = unitLabels(unitsOf(form)).length;
+  return `${form.length} × ${form.width} ${unit}` + (rows.hole_diameter ? `, with a ${form.hole_diameter} ${unit} hole` : "");
 }
 
 function today(): string { return new Date().toISOString().slice(0, 10); }
@@ -198,6 +220,10 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   const [planning, setPlanning] = useState(false);
   const [suggesting, setSuggesting] = useState(false); // one change to try is being worked out after a result (ADR-0152)
   const plannerOff = useRef(false);
+  const stagesOff = useRef(false); // requests are not worked as stages here: a sentence is planned as before
+  const driving = useRef(new Set<number>()); // the requests the page is asking the next step of
+  // the waiting stage the next message changes (ADR-0191 amendment 7): its request's entry and the stage's number
+  const [changing, setChanging] = useState<{ id: number; n: number } | null>(null);
   const planAsking = useRef<string | null>(null);
   const planJobs = useRef(new Set<string>());
   const composer = useRef<HTMLTextAreaElement>(null);
@@ -248,15 +274,20 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     }
     // a library material sent from its page, or a message typed on the home page, starts the conversation
     const handoff = readHandoff();
+    // the test and sizes a plan stated as numbers go in as rows before the message is read (ADR-0172 amendment 10)
+    const carried = withCarriedRows(start, handoff.rows);
+    if (carried !== start) setForm(carried);
+    const size = carried !== start ? carriedSize(carried, handoff.rows) : "";
     if (handoff.setUp) { // a blank FEA project set up as a coupon (ADR-0124): the message that did it heads the talk, which reads on
       add(...(handoff.setUp === handoff.prompt ? [] : [{ role: "user", text: handoff.setUp } as NewEntry]),
-        { role: "assistant", kind: "text", title: "Coupon test set up", body: <p data-testid="chat-set-up">The model tree on the left now holds a coupon&apos;s tabs. Ask anything about FEA here too.</p> });
+        { role: "assistant", kind: "text", title: "Coupon test set up", body: <p data-testid="chat-set-up">The model tree on the left now holds a coupon&apos;s tabs{size ? `, sized from the part: ${size}` : ""}. Ask anything about FEA here too.</p> });
     }
     if (handoff.material) {
-      setForm({ ...start, library: handoff.material });
+      setForm({ ...carried, library: handoff.material });
       add({ role: "assistant", kind: "text", title: `Material: ${materialName(handoff.material)}`, body: <p>From the material library. Change it any time.</p> });
     }
-    ask(simpleRef.current ? nextStep(start, true) : "test");
+    // a hand-off that set the test asks what is missing next; otherwise the chat starts where it always does
+    ask(simpleRef.current ? nextStep(carried, true) : carried.test && carried !== start ? nextStep(carried) : "test");
     if (handoff.prompt) send(handoff.prompt);
   }
 
@@ -865,6 +896,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const text = value.trim();
     if (!text) return;
     setInput("");
+    if (changing) { void changeFor(text, changing); return; }
     lastSaid.current = text;
     const current = entries.find((e) => e.id === active);
     const asked = planAsking.current; // a plan's question back is answered by this message, or by none
@@ -1055,6 +1087,20 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     let plan: Plan;
     try {
       await putProject(apiBaseUrl, id, uploadOf(projectRef.current));
+      // where requests are worked as stages (ADR-0191 amendment 5), the sentence is listed as stages of agents first; a sentence that
+      // cannot be listed, an API that lists none, and the next case of a sentence of several are planned as before
+      if (model?.stages === true && !stagesOff.current && !casesDone.length) {
+        let request: AgentRequest | null = null;
+        try { request = await askRequest(apiBaseUrl, id, ask); }
+        catch (error) { if (noStages(error)) stagesOff.current = true; else throw error; }
+        if (request && (request.stages.length || request.state === "question")) {
+          setPlanning(false);
+          if (request.state === "question") planAsking.current = ask;
+          const [entry] = add({ role: "assistant", kind: "request", said: said ?? ask, request, flows: {}, problem: null, approved: false });
+          void drive(entry.id, request);
+          return;
+        }
+      }
       plan = await askPlan(apiBaseUrl, id, ask, undefined, casesDone);
     } catch (error) {
       setPlanning(false);
@@ -1071,17 +1117,129 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     if (plan.state === "proposed") setProposed(planDrawing(plan)); // drawn dashed before anything applies (ADR-0110)
   }
 
-  const updateFlow = useCallback((id: number, update: (flow: PlanFlow) => PlanFlow) => {
-    setEntries((list) => list.map((e) => (e.id === id && e.role === "assistant" && e.kind === "plan" ? { ...e, flow: update(e.flow) } : e)));
+  /** A plan's flow changed on its entry: the plan's own entry, or (with `stage`) the plan of that stage of a request's entry. */
+  const updateFlow = useCallback((id: number, update: (flow: PlanFlow) => PlanFlow, stage?: number) => {
+    setEntries((list) => list.map((e) => {
+      if (e.id !== id || e.role !== "assistant") return e;
+      if (stage === undefined) return e.kind === "plan" ? { ...e, flow: update(e.flow) } : e;
+      return e.kind === "request" && e.flows[stage] ? { ...e, flows: { ...e.flows, [stage]: update(e.flows[stage]) } } : e;
+    }));
   }, []);
+  const updateFlowAt = updateFlow;
+
+  /** A request's next steps asked one at a time (ADR-0191), until a stage's plan waits for the engineer or the request has ended; the
+   * waiting stage's plan is shown inside its row and what it holds and loads is drawn dashed. A request that moved on meanwhile (409)
+   * is read again. */
+  async function drive(id: number, from: AgentRequest) {
+    if (driving.current.has(id)) return;
+    driving.current.add(id);
+    const project = projectRef.current.id;
+    let request = from;
+    const show = (now: AgentRequest, problem: string | null = null) => {
+      const known = live.current.entries.find((e) => e.id === id);
+      const held = known?.role === "assistant" && known.kind === "request" ? known.flows : {};
+      const opened = now.stages.filter((stage) => stage.plan && !held[stage.n] && stage.plan.state === "proposed");
+      for (const stage of opened) if (stage.plan) setProposed(planDrawing(stage.plan));
+      setEntries((list) => list.map((e) => {
+        if (e.id !== id || e.role !== "assistant" || e.kind !== "request") return e;
+        const flows = { ...e.flows };
+        for (const stage of now.stages) if (stage.plan && !flows[stage.n] && stage.plan.state === "proposed") flows[stage.n] = newFlow(stage.plan);
+        return { ...e, request: now, flows, problem };
+      }));
+    };
+    try {
+      for (let steps = 0; movesOn(request) && steps < 24; steps += 1) {
+        try { request = await advanceRequest(apiBaseUrl, project, request.id); }
+        catch (error) {
+          if (!(error instanceof StudioError && error.status === 409)) throw error;
+          request = await readRequest(apiBaseUrl, project, request.id);
+        }
+        show(request);
+      }
+      if (request.state === "question") planAsking.current = request.ask; // a stage's plan asked back: the answer lists the sentence again
+    } catch (error) {
+      show(request, error instanceof StudioError ? error.message : "The next stage could not be started. Try again.");
+    } finally {
+      driving.current.delete(id);
+    }
+  }
+
+  /** A waiting stage planned again with what the engineer typed (ADR-0191 amendment 7): the plan that comes back takes the place of
+   * the one that waited, inside the stage's row, and what it holds and loads is drawn dashed in place of the old plan's. A change that
+   * could not be planned leaves the stage as it was, with the reason. */
+  async function changeFor(text: string, at: { id: number; n: number }) {
+    setChanging(null);
+    const entry = live.current.entries.find((e) => e.id === at.id);
+    if (!entry || entry.role !== "assistant" || entry.kind !== "request") return;
+    add({ role: "user", text });
+    setPlanning(true);
+    try {
+      const request = await changeStage(apiBaseUrl, projectRef.current.id, entry.request.id, at.n, text);
+      const plan = request.stages.find((s) => s.n === at.n)?.plan;
+      if (plan) setProposed(planDrawing(plan));
+      setEntries((list) => list.map((e) => (e.id === at.id && e.role === "assistant" && e.kind === "request"
+        ? { ...e, request, flows: plan ? { ...e.flows, [at.n]: newFlow(plan) } : e.flows, problem: null } : e)));
+    } catch (error) {
+      const problem = error instanceof StudioError ? error.message : "The change could not be planned. Try again.";
+      setEntries((list) => list.map((e) => (e.id === at.id && e.role === "assistant" && e.kind === "request" ? { ...e, problem } : e)));
+    } finally {
+      setPlanning(false);
+    }
+  }
+
+  // a request the engineer approved goes on: each later working stage's plan is sent for approval once, as it arrives
+  const onward = useRef(new Set<string>());
+  useEffect(() => {
+    for (const e of entries) {
+      if (e.role !== "assistant" || e.kind !== "request") continue;
+      for (const n of approvedOnward(e.request, e.approved, e.flows)) {
+        if (onward.current.has(`${e.id}:${n}`)) continue;
+        onward.current.add(`${e.id}:${n}`);
+        void approvePlanOf(e.id, n);
+      }
+    }
+  }, [entries]); // eslint-disable-line react-hooks/exhaustive-deps -- each stage once, as the entries change
+
+  /** "Change" on a waiting stage: the next message says what to change in it. */
+  function beginChange(id: number, n: number) {
+    setChanging({ id, n });
+    window.setTimeout(() => composer.current?.focus(), 0);
+  }
+
+  /** A stage's plan has ended on the page, every step reported: the request is asked to close the stage and go on. The last report may
+   * still be on its way, so a stage found open is asked again a few times. */
+  async function closeStage(id: number, n: number) {
+    const project = projectRef.current.id;
+    for (let tries = 0; tries < 6; tries += 1) {
+      const entry = live.current.entries.find((e) => e.id === id);
+      if (!entry || entry.role !== "assistant" || entry.kind !== "request") return;
+      if (entry.request.state !== "waiting" || currentStage(entry.request)?.n !== n) return;
+      if (driving.current.has(id)) return;
+      let request: AgentRequest;
+      try { request = await advanceRequest(apiBaseUrl, project, entry.request.id); }
+      catch { await new Promise((resolve) => window.setTimeout(resolve, 1500)); continue; }
+      if (request.state !== "waiting" || currentStage(request)?.n !== n) {
+        const now = request;
+        if (movesOn(now)) void drive(id, now);
+        else setEntries((list) => list.map((e) => (e.id === id && e.role === "assistant" && e.kind === "request" ? { ...e, request: now } : e)));
+        return;
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, 1500));
+    }
+  }
 
   /** The plan approved (ADR-0144): the server applies its changes, keeps the version by the assistant with the sentence as why, checks
    * the setup and starts the run, all at once. The model tree takes the setup the server answers with, and the page follows the run as
    * one it started; the card ticks each step off. A model changed since the plan (409) applies nothing, and the plan can be made again. */
-  async function approvePlanOf(entryId: number) {
+  async function approvePlanOf(entryId: number, stageN?: number) {
     const entry = live.current.entries.find((e) => e.id === entryId);
-    if (!entry || entry.role !== "assistant" || entry.kind !== "plan" || entry.flow.stage !== "proposed") return;
-    const plan = entry.flow.plan;
+    const flow = entry?.role !== "assistant" ? undefined : entry.kind === "plan" && stageN === undefined ? entry.flow
+      : entry.kind === "request" && stageN !== undefined ? entry.flows[stageN] : undefined;
+    if (!flow || flow.stage !== "proposed") return;
+    // one approval a request (ADR-0191 amendment 8): the stages after this one are approved by the page as their plans arrive
+    if (stageN !== undefined) setEntries((list) => list.map((e) => (e.id === entryId && e.role === "assistant" && e.kind === "request" && !e.approved ? { ...e, approved: true } : e)));
+    const plan = flow.plan;
+    const updateFlow = (id: number, update: (flow: PlanFlow) => PlanFlow) => updateFlowAt(id, update, stageN); // a stage's plan is approved the same way, once for the stage
     updateFlow(entryId, (f) => ({ ...f, stage: "approving", problem: null }));
     try {
       const approval = await approvePlan(apiBaseUrl, projectRef.current.id, plan.id, plan.base);
@@ -1115,8 +1273,8 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   }
 
   /** The sentence planned back in the message box, to change and send again; the plan is set aside and its regions no longer drawn. */
-  function editPlan(entryId: number, said: string) {
-    updateFlow(entryId, (f) => (f.stage === "proposed" ? { ...f, stage: "edited" } : f));
+  function editPlan(entryId: number, said: string, stageN?: number) {
+    updateFlow(entryId, (f) => (f.stage === "proposed" ? { ...f, stage: "edited" } : f), stageN);
     setProposed(null);
     setInput(said);
     window.setTimeout(() => composer.current?.focus(), 0);
@@ -1354,9 +1512,10 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const s = fields.summary, lab = fields.labels;
     const earliest = s.earliest ? s.fpf[s.earliest] : null;
     const stat = answerStat(fields, printed); // the answer the page leads with (ADR-0085); a result written before it keeps the whole model's first failure
-    const hole = holeEdgeStat(fields, printed); // with no criterion, the peak stress at an open hole the run settled (ADR-0030 amendment 14)
+    const hole = holeEdgeStat(fields, printed); // the peak stress at an open hole: the answer with no criterion (ADR-0030 amendment 14), beside the verdict with one (amendment 18)
     const check = job ? verificationOf(job.result, s.calculix ?? null, !allTests, firstMeshOf(s)) : null;
     const thick = job ? thickShellLine(s.shell_thickness) : null; // as the run's panel says it (ADR-0053 amendment 5)
+    const shown = check ? checkShownOf(check, thick) : null; // the second solver's line after it, by design on a thick shell (amendment 6)
     return (
       <div data-testid="chat-result">
         <h4>Results</h4>
@@ -1380,11 +1539,22 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
           <table><thead><tr><th>Nodes round the hole</th><th>Rings</th><th>Elements</th><th>R</th></tr></thead>
             <tbody>{stat.holeSeries.map((m) => <tr key={`${m.nodes}/${m.rings}`}><td>{m.nodes}</td><td>{m.rings}</td><td>{m.elements.toLocaleString("en-US")}</td><td>{printed(m.factor)}</td></tr>)}</tbody></table>
           <p className="chat-note">The answer is on the last mesh. The estimate is made on the last three.</p></details> : null}
+        {stat?.bend ? <p className="chat-note" data-testid="chat-result-bend">{stat.bend}</p> : null}
+        {stat?.bendSeries.length ? <details className="chat-details" data-testid="chat-result-bend-series"><summary>Details</summary>
+          <table><thead><tr><th>Element size ({lab.length})</th><th>Elements</th><th>R</th><th>{s.bend_study?.bend === "force" ? `Force on the nose (${lab.force})` : `Deflection under the nose (${lab.length})`}</th></tr></thead>
+            <tbody>{stat.bendSeries.map((m) => <tr key={m.elements}><td>{printed(m.size)}</td><td>{m.elements.toLocaleString("en-US")}</td><td>{printed(m.factor)}</td><td>{printed(m.bend_value)}</td></tr>)}</tbody></table>
+          <p className="chat-note">The answer is on the last mesh. The estimates are made on the last three.</p></details> : null}
+        {stat?.plate ? <p className="chat-note" data-testid="chat-result-plate">{stat.plate}</p> : null}
+        {stat?.plateSeries.length ? <details className="chat-details" data-testid="chat-result-plate-series"><summary>Details</summary>
+          <table><thead><tr><th>Element size ({lab.length})</th><th>Elements</th><th>{s.plate_study?.on === "peak" ? `Largest σ₁ (${lab.stress})` : "R"}</th><th>Largest deflection ({lab.length})</th></tr></thead>
+            <tbody>{stat.plateSeries.map((m) => <tr key={m.elements}><td>{printed(m.size)}</td><td>{m.elements.toLocaleString("en-US")}</td><td>{printed(m.factor)}</td><td>{printed(m.deflection)}</td></tr>)}</tbody></table>
+          <p className="chat-note">The answer is on the last mesh. The estimates are made on the last three.</p></details> : null}
         {stat ? (stat.outside ? <p className="chat-note" data-testid="chat-result-outside">{stat.outside}</p>
           : stat.held ? <p className="chat-note" data-testid="chat-result-held">{stat.held}</p> : null)
           : earliest?.touches_grip ? <p className="chat-note">The first failure is at a grip edge.</p> : null}
-        {check ? <p className={check.verified ? "chat-ok" : "chat-note"} data-testid="chat-result-line">{check.verified ? <Check size={13} /> : null} {checkLineOf(check, thick)}</p> : null}
         {thick ? <p className="chat-note studio-alert" role="status" data-testid="chat-result-thick">{thick}</p> : null}
+        {shown ? <p className={shown.tone === "ok" ? "chat-ok" : "chat-note"} data-testid="chat-result-line">{shown.tone === "ok" ? <Check size={13} /> : null} {shown.line}</p> : null}
+        {shown?.differences ? <details className="chat-details" data-testid="chat-result-differences"><summary>Where the two differ</summary>{shown.differences}</details> : null}
         {job && job.state !== "done" ? <p className="chat-note">{runHeadline(job)}{job.state !== "running" ? "."
           : stepOfStage(job.stage) === "report" ? "…" : job.result ? ". The report follows." : "…"}</p> : null}
         <p className="chat-note" data-testid="chat-ask-hint">Ask for a value: “stress in ply {earliest?.ply ?? 1} at element {(earliest?.label ?? fields.mesh.element_labels[0] ?? "1").split(".").pop()}”, click an element and ask “strain here”, or ask “where is the shear stress highest?”.</p>
@@ -1539,7 +1709,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         {margin ? <p className="chat-note" data-testid="chat-failure-margin">{margin}</p> : null}
         {decides ? <p className="chat-note" data-testid="chat-failure-decides">{decides}</p> : null}
         <p className="chat-note" data-testid="chat-failure-facts">{lines.facts.join(" · ")}{preview ? ` · ${previewNote(from)}` : ""}</p>
-        {found.missing ? <p className="chat-note" data-testid="chat-failure-missing">{found.missing} is not in this result, so the governing criterion is shown.</p> : null}
+        {found.missing ? <p className="chat-note" data-testid="chat-failure-missing">{missingLine(found.missing)}</p> : null}
         <details className="chat-details" data-testid="chat-failure-details"><summary>Details</summary>
           <div className="studio-table-scroll">
             <table className="studio-table studio-table-compact" data-testid="chat-failure-table">
@@ -1669,6 +1839,14 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
           if (of?.next) void planFor(null, entry.flow.plan.ask, of.done);
         }} />;
     }
+    else if (entry.kind === "request") {
+      const id = entry.id, said = entry.said, ask = entry.request.ask;
+      content = <StageCard request={entry.request} problem={entry.problem} approved={entry.approved} changing={changing?.id === id ? changing.n : null} onKeep={() => setChanging(null)} planOf={(stage) => (entry.flows[stage.n] ? (
+        <PlanCard flow={entry.flows[stage.n]} onFlow={(update) => updateFlow(id, update, stage.n)} onApprove={() => void approvePlanOf(id, stage.n)}
+          onEdit={() => beginChange(id, stage.n)} onPlanAgain={() => void planFor(null, ask)} onUsual={() => send(said, true)}
+          stage={{ agents: stage.stepAgents, onEnded: () => void closeStage(id, stage.n) }} />
+      ) : null)} />;
+    }
     else if (entry.kind === "suggestion") {
       const id = entry.id;
       content = <SuggestionCard lines={suggestionLines(entry.answer, printed)} status={entry.status}
@@ -1716,7 +1894,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       ) : null}
       <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
         <textarea ref={composer} aria-label="Message the coupon assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
-          placeholder={shown.imported ? "Ask about this model’s results, e.g. “where is the stress highest?”" : shown.past ? "Ask about this run’s results, e.g. “which ply fails first?”" : plateNow ? "Hold or load a region, e.g. “fix the left edge” or “10 kN in tension on the top edge”" : "Describe the coupon or one change, e.g. “make it [0/90]2s”"}
+          placeholder={changing ? `Say what to change in stage ${changing.n}` : shown.imported ? "Ask about this model’s results, e.g. “where is the stress highest?”" : shown.past ? "Ask about this run’s results, e.g. “which ply fails first?”" : plateNow ? "Hold or load a region, e.g. “fix the left edge” or “10 kN in tension on the top edge”" : "Describe the coupon or one change, e.g. “make it [0/90]2s”"}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
         <div className="composer-footer">
           <span className="chat-note">Enter to send · “check” · “run” · “start over”</span>

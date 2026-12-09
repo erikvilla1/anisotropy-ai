@@ -654,9 +654,12 @@ export function repairVerdict(report: RepairReport, runs: { slice?: SliceReport 
     first = { load: answer.elastic_limit_load, text: "By hand, the adhesive reaches its elastic limit at ", after: ".", whole: false };
   }
   if (!first) return { lead: `${shown(load)} ${force} stated.`, text: "The adhesive states no strength, so no limit is given.", value: null, after: "", tone: "none" };
-  const elastic = load < first.load;
-  const lead = first.whole ? (elastic ? `Elastic at ${shown(load)} ${force}.` : `Past its first limit at ${shown(load)} ${force}.`)
-    : (elastic ? `The adhesive is elastic at ${shown(load)} ${force}.` : `The adhesive is past its elastic limit at ${shown(load)} ${force}.`);
+  // a load the same as the limit to the digits the card prints is at the limit: neither under it nor past it
+  const at = shown(load) === shown(first.load);
+  const elastic = load < first.load && !at;
+  const lead = first.whole ? (at ? `At its first limit at ${shown(load)} ${force}.` : elastic ? `Elastic at ${shown(load)} ${force}.` : `Past its first limit at ${shown(load)} ${force}.`)
+    : (at ? `The adhesive is at its elastic limit at ${shown(load)} ${force}.` : elastic ? `The adhesive is elastic at ${shown(load)} ${force}.`
+      : `The adhesive is past its elastic limit at ${shown(load)} ${force}.`);
   return { lead, text: first.text, value: `${shown(first.load)} ${force}`, after: first.after, tone: elastic ? "holds" : "past" };
 }
 
@@ -742,7 +745,7 @@ export function pliesFinerLine(job: RepairPliesJob, finer: RepairPliesJob): { al
   return { alert: false, text: pliesWords(job.report, finer.report).mesh };
 }
 
-const CRACK_WORDS: Record<PliesCrack, string> = {
+export const CRACK_WORDS: Record<PliesCrack, string> = {
   fibre_tension: "broken across the fibres", fibre_compression: "crushed along the fibres", matrix: "cracked along the fibres",
   weft_tension: "broken across the weft", weft_compression: "crushed along the weft", shear: "cracked in shear",
   shear_yield: "yielded in shear", shear_softening: "softened in shear",
@@ -835,6 +838,10 @@ function flippedWords(count: number | undefined): string {
   return ` ${holds} with a crack at the point of closing passing between open and closed, the damage growing in neither and the two alike within 1 %.`;
 }
 
+/** Said wherever a ply run's loads are shown until the reading of a crack beside a cut's tip is corrected: today
+ * the run reads its cracks from each element's mean strain, which beside a step edge reads the strain low. */
+export const PLIES_BEING_CORRECTED = "These loads are being corrected and can read high (the first fibre break by up to about a third near step edges): do not size a repair on them until they are corrected.";
+
 /** A ply run in the page's words (ADR-0141): the load the slice carries in this model as the short form, with the load it does not
  * carry beside it; what first softens; what had failed at the largest load held, from the run's own counts; what gives; and how far
  * the load moves on a finer mesh when a second run was made (`finer`, for the same repair). The load is never called the repair's
@@ -898,7 +905,7 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
   }
   return {
     headline, bracket, softens, failed, gives, mesh, gauge, panel,
-    short: `${open || cutOff ? bracket : `It does not carry ${shown(load.not_held as number)} ${force}.${cut}`} ${CARRIES_IS_NOT_THE_STRENGTH}`,
+    short: `${open || cutOff ? bracket : `It does not carry ${shown(load.not_held as number)} ${force}.${cut}`} ${CARRIES_IS_NOT_THE_STRENGTH} ${PLIES_BEING_CORRECTED}`,
     card: open ? `it carries at least ${shown(load.held)} ${force} in this model; the run's time came before a load it cannot hold was found. Not the repair's strength.`
       : cutOff ? `it carries at least ${shown(load.held)} ${force} in this model; at ${shown(load.not_held as number)} ${force} the run could not tell. Not the repair's strength.`
       : `it carries ${shown(load.held)} ${force} in this model and not ${shown(load.not_held as number)} ${force}. Not the repair's strength.`,

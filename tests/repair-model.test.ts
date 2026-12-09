@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  bandEdges, bondValues, CUT_ANGLE, legendWords, partWords, peakSpots, repairFrame, repairMeshes, scaleTop, scaleTops, sweepAngles,
+  bandEdges, bondValues, CUT_ANGLE, legendWords, partWords, peakSpots, plySpot, repairFrame, repairMeshes, scaleTop, scaleTops, sweepAngles,
   type RepairMesh,
 } from "../lib/repair-model";
 import { shown, type RepairAnswer, type RepairSolve } from "../lib/repair";
@@ -220,4 +220,16 @@ test("a pocket's resin is drawn in its own plain colour and named as the resin c
   assert.match(words.lines[1], /not a ply: no ply's criterion reads it/);
   const meshes = repairMeshes(report, repairFrame(report, FLUSH.views, FLUSH.repair), null);
   assert.ok(meshes.some((mesh) => mesh.region === report.regions.length - 1 && !mesh.inside));
+});
+
+test("a ply an answer names is a part and a point of the 3D repair: that ply's rectangle holding the distance, mid-thickness (ADR-0136 amendment)", () => {
+  const frame = repairFrame(FLUSH.report, FLUSH.views, FLUSH.repair);
+  const spot = plySpot(FLUSH.report, frame, { kind: "parent", ply: 6, r: 37.46 });
+  assert.ok(spot, "laminate ply 6 is found");
+  const g = FLUSH.report.regions[spot!.part.region];
+  assert.match(g.name, /^Laminate ply 6 \(/);
+  assert.ok(spot!.at[0] >= g.r0 && spot!.at[0] <= g.r1);
+  assert.ok(Math.abs(spot!.at[2] - ((g.z0 + g.z1) / 2) * frame.k) < 1e-9);
+  assert.match(FLUSH.report.regions[plySpot(FLUSH.report, frame, { kind: "patch", ply: 4, r: 37.44 })!.part.region].name, /^Patch ply 4 /);
+  assert.equal(plySpot(FLUSH.report, frame, { kind: "parent", ply: 40, r: 1 }), null);
 });

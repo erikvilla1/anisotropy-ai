@@ -620,16 +620,22 @@ ENDED_WORDS = {"levels": "the run's limit of loads tried came before the two wer
 def headline(report: dict) -> str:
     """The run in one line, in the report's units: the load held and the load not held to four figures, so the two can be
     told apart, and never as the repair's strength. With the panel without its repair, the share of its load the repair
-    carries follows, and where the bond parts first, the load at which the patch starts to come off (`patch_off_words`)."""
+    carries follows, and where the bond parts first, the load at which the patch starts to come off (`patch_off_words`);
+    and, until the reading beside a cut's tip is corrected, that its loads can read high."""
     off = patch_off_words(report)
     line = _headline(report) + (f" {off}" if off else "")
     panel = report.get("unrepaired")
     if panel is None:
-        return line
+        return line + " " + BEING_CORRECTED
     u = report["units"]
     held = (f"at least {panel['held']:.4g} {u['force']}" if panel["not_held"] is None or panel["why"] == "solves"
             else f"{panel['held']:.4g} {u['force']} and not {panel['not_held']:.4g}")
-    return f"{line} The same panel without its repair carries {held} in this model; the repair carries {panel['share']:.1%} of it."
+    return f"{line} The same panel without its repair carries {held} in this model; the repair carries {panel['share']:.1%} of it. {BEING_CORRECTED}"
+
+
+# said with every run's loads until the reading of a crack beside a cut's tip is corrected (a fix follows)
+BEING_CORRECTED = ("These loads are being corrected and can read high (the first fibre break by up to about a third near step edges): "
+                   "do not size a repair on them until they are corrected.")
 
 
 def patch_off_words(report: dict) -> str:

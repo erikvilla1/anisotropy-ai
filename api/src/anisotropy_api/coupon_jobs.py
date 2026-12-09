@@ -713,16 +713,19 @@ class CouponJobs:
         return self._start_tool(actor, inputs, user_email, None)
 
     def start_part_solve(self, actor: str, inputs: dict, step: bytes, part_map: dict, setup: dict, element_size_mm: float | None = None,
-                         user_email: str | None = None) -> Job:
+                         user_email: str | None = None, mesh_study: bool = False) -> Job:
         """Start a part's solve (ADR-0170): `inputs` hold the kind and the receipt the run record keeps, never the file or what it
         solves; `step` is the STEP file, `part_map` and `setup` what the API's check found ready, `element_size_mm` the size asked for
-        (None: the solve's own). A job as a wing's check is one: refused while another runs here, within the per-user limits, and filed
-        for a solver with the queue. The file and the request go beside the row (`PART_INPUTS`), never in it."""
+        (None: the solve's own), `mesh_study` whether to solve it on three meshes and answer with the study (ADR-0189). A job as a wing's
+        check is one: refused while another runs here, within the per-user limits, and filed for a solver with the queue. The file and the
+        request go beside the row (`PART_INPUTS`), never in it."""
         if inputs.get("kind") != PART_SOLVE or any(key in inputs for key in ("part_map", "setup", "file", "file_base64")):
             raise ValueError("a part's solve starts from its kind and a receipt; the file and what it solves travel beside its row")
         request = {"step": PART_STEP, "part_map": part_map, "setup": setup}
         if element_size_mm is not None:
             request["element_size_mm"] = element_size_mm
+        if mesh_study:
+            request["mesh_study"] = True
         files = {PART_REQUEST: json.dumps(request, ensure_ascii=False, allow_nan=False).encode("utf-8"), PART_STEP: step}
         return self._start_tool(actor, inputs, user_email, None, files)
 
@@ -1103,22 +1106,18 @@ class CouponJobs:
         return "writing"
 
     def _write_document(self, job: Job) -> None:
-        """The background half of `write_document`: typeset, file, and say how it ended. A failure is kept as "failed" for the page and
-        printed with its cause; the next ask tries again."""
+        """The background half of `write_document`: typeset, file, and say how it ended. A written report goes from `reports` as its
+        document is filed (`_file_document`); a failure is kept as "failed" for the page and printed with its cause; the next ask tries
+        again."""
         try:
             with self.typesetting:
                 started = time.monotonic()
                 self._file_document(job, self._typeset(job))
             print(f"coupon job {job.id}: its report was written on request in {time.monotonic() - started:.1f} s", flush=True)
-            ended = None
         except Exception as exc:  # the store, the disk, the zip or Tectonic: the page hears "failed", the log the cause
             print(f"coupon job {job.id}: its report was not written: {(str(exc).splitlines() or [type(exc).__name__])[0]}", flush=True)
-            ended = "failed"
-        with self.lock:
-            if ended is None:
-                self.reports.pop(job.id, None)
-            else:
-                self.reports[job.id] = ended
+            with self.lock:
+                self.reports[job.id] = "failed"
 
     def _typeset(self, job: Job) -> Path:
         """The job's report source unpacked into a folder of the job's own and typeset there; returns the PDF."""
@@ -1167,11 +1166,13 @@ class CouponJobs:
         outputs["document"] = where
         if self.table is not None:
             update_job(self.table, job.id, outputs=outputs, stored=stored)
-        with self.lock:
+        with self.lock:  # the document and the report's going under one lock: a read finds the report being written or written, never both
             live = self.jobs.get(job.id)
             for one in {id(j): j for j in (job, live) if j is not None}.values():
                 one.outcome = {**(one.outcome or {}), "outputs": outputs}
                 one.stored = stored
+                one.report = None
+            self.reports.pop(job.id, None)
 
     # --- the solver (the job queue, ADR-0056 amendment 3) ------------------------------------------------------------------
 

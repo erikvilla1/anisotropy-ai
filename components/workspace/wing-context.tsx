@@ -1,5 +1,6 @@
 "use client";
 
+import type { WingProposal } from "@/lib/wing-proposal";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isUuid, newWingProject, readProjects, reduceWing, upsert, wingProjects, writeProjects, type WingProject } from "@/lib/project-store";
 import { analyzeWing, getWingFeCheck, startWingFeCheck, StudioError, wakeSolver } from "@/lib/studio-api";
@@ -54,6 +55,9 @@ export type WingContextValue = {
   adoptPlan(next: { wing: WingDescription; why: string; answer: WingAnswer | null; check: WingFeCheck | null }): void;
   /** The page may start a check soon: on the hosted tier a machine is started now, so the check does not wait for one. */
   wakeChecks(): void;
+  /** changes of plies a stage's plan proposes and nobody has approved (ADR-0191 amendment 3): drawn dashed on the model and the tree */
+  proposals: WingProposal[];
+  setProposals(next: WingProposal[]): void;
 };
 
 const WingContext = createContext<WingContextValue | null>(null);
@@ -124,6 +128,9 @@ export function WingProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
   const [feCheck, setFeCheck] = useState<WingFeCheck | null>(null);
   const [feWing, setFeWing] = useState<WingDescription | null>(null);
   const [feProblem, setFeProblem] = useState("");
+  const [proposals, setProposalList] = useState<WingProposal[]>([]);
+  const setProposals = useCallback((next: WingProposal[]) =>
+    setProposalList((now) => (JSON.stringify(now) === JSON.stringify(next) ? now : next)), []);
   const [feJob, setFeJob] = useState<string | null>(null);
   const woken = useRef(false);
 
@@ -256,9 +263,9 @@ export function WingProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
 
   const value = useMemo<WingContextValue>(() => ({
     apiBaseUrl, project, versions, kept: keep, wing, revision, setValue, replace, openFile, answer, stale: answered !== wing, working, problem,
-    feCheck, feCheckStale, feProblem, startFeCheck, adoptPlan, wakeChecks,
+    feCheck, feCheckStale, feProblem, startFeCheck, adoptPlan, wakeChecks, proposals, setProposals,
   }), [apiBaseUrl, project, versions, keep, wing, revision, setValue, replace, openFile, answer, answered, working, problem, feCheck, feCheckStale, feProblem,
-    startFeCheck, adoptPlan, wakeChecks]);
+    startFeCheck, adoptPlan, wakeChecks, proposals, setProposals]);
   return <WingContext.Provider value={value}>{children}</WingContext.Provider>;
 }
 

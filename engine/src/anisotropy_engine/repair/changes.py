@@ -485,7 +485,8 @@ def describe_words(data: dict, changed: dict, stated: tuple[Stated, ...]) -> str
     length = system["length"][1]
     lines = []
     if "units" in paths:
-        lines.append(f"In {changed['units']} units ({length}, {system['modulus'][1]}, {system['stress'][1]}, {system['N'][1]}), every value kept converted")
+        lines.append(f"In {changed['units']} units ({length}, {system['modulus'][1]}, {system['stress'][1]}, {system['N'][1]}), the values the repair already holds "
+                     "converted to them")
     if "kind" in paths:
         lines.append("A flush patch, its plies in the stepped cut" if changed.get("kind", "flush") == "flush" else "A patch bonded on top over the hole")
     for table in MATERIAL_TABLES:

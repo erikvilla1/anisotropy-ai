@@ -6,7 +6,7 @@ import {
   type RepairAsk, type RepairChangePreview, type RepairHeld, type RepairSweepAnswer,
 } from "../lib/repair-chat";
 import {
-  BOND_ONSET_UNSETTLED, CARRIES_IS_NOT_THE_STRENGTH, EXAMPLE_REPAIR, EXTERNAL_REPAIR, LET_GO_IS_NOT_THE_STRENGTH, NOT_THE_STRENGTH, withValue,
+  BOND_ONSET_UNSETTLED, CARRIES_IS_NOT_THE_STRENGTH, PLIES_BEING_CORRECTED, EXAMPLE_REPAIR, EXTERNAL_REPAIR, LET_GO_IS_NOT_THE_STRENGTH, NOT_THE_STRENGTH, withValue,
   type RepairAnswer, type RepairBond, type RepairPliesJob, type RepairSolve,
 } from "../lib/repair";
 import { bannedIn } from "../lib/studio-copy";
@@ -177,7 +177,10 @@ test("a question of the result is answered from the report, the answer as the he
   const shear = say("what is the largest shear?");
   assert.equal(shear.heading, "12.65 MPa by hand, at the inner end of the ledge of step 1");
   assert.deepEqual(shear.lines, ["The largest shear stress in the adhesive under 100 N/mm.", "The solved slice gives it too, with the peel stress."]);
-  for (const message of ["where is the shear highest", "peak shear stress", "whta is the peak sheer", "what's the max shear stres", "stress in the adhesive"]) assert.equal(say(message).heading, shear.heading, message);
+  for (const message of ["where is the shear highest", "peak shear stress", "whta is the peak sheer", "what's the max shear stres", "stress in the adhesive",
+    // found on the live site, 2026-12-09: "bondline" beside a stress was read as a question of the bondline's thickness
+    "what is the peak shear stress in the bondline?", "tell me the peak shear stress in the bondline", "peak shear in the bondline"]) assert.equal(say(message).heading, shear.heading, message);
+  for (const message of ["how thick is the bondline?", "what is the bondline thickness?", "what is the bondline?"]) assert.match(say(message).heading, /^Bondline thickness: /, message);
   const limit = say("at what load does the adhesive yield");
   assert.equal(limit.heading, "237.1 N/mm by hand");
   assert.deepEqual(limit.lines, ["The load at which the adhesive reaches its elastic limit in shear, at the inner end of the ledge of step 1.", NOT_THE_STRENGTH]);
@@ -366,7 +369,7 @@ test("the load the repair carries is answered from the run with the plies damagi
   const carries = say("what is the largest load it carries", CARRIED);
   assert.deepEqual([carries.kind, carries.heading, carries.panel, carries.offer], ["result", "The slice carries 1,185 N/mm in this model", "repair-solve", undefined]);
   assert.deepEqual(carries.lines, ["It holds 1,185 N/mm and does not hold 1,190 N/mm.", "The first softening is at 208 N/mm: the bond." + BOND_ONSET_UNSETTLED,
-    "What gives is the plies: no part of the bond has parted at that load.", CARRIES_IS_NOT_THE_STRENGTH]);
+    "What gives is the plies: no part of the bond has parted at that load.", CARRIES_IS_NOT_THE_STRENGTH, PLIES_BEING_CORRECTED]);
   assert.deepEqual(carries.data, { held: PLIES.load.held, not_held: PLIES.load.not_held, onset: PLIES.onset.load });
   // with a second run on a finer mesh, how far the load moved is said
   assert.ok(say("max load", { ...CARRIED, pliesFiner: PLIES_FINER }).lines.includes("On a mesh a fifth finer (7,458 elements against 6,322) it carries 1,193 N/mm: the load moves 0.74 % between the two meshes."));
@@ -405,7 +408,7 @@ test("what had failed at that load is the run's own counts, a yes or no opens wi
     "13 of the 6,322 elements of ply are broken across the fibres, 0 of them through; the worst is in laminate ply 2 (0°), 36.21 mm from the middle.",
     "4,571 of the 6,322 elements of ply are cracked along the fibres, 42 of them through; the worst is in laminate ply 4 (90°), 13.69 mm from the middle.",
     "What gives is the plies: no part of the bond has parted at that load.",
-    `The slice carries 1,185 N/mm in this model. ${CARRIES_IS_NOT_THE_STRENGTH}`,
+    `The slice carries 1,185 N/mm in this model. ${CARRIES_IS_NOT_THE_STRENGTH}`, PLIES_BEING_CORRECTED,
   ]);
   for (const message of ["which plies crack", "what gives", "where is the matrix cracking", "what breaks in the plies"]) assert.equal(say(message, CARRIED).heading, failed.heading, message);
   assert.deepEqual(readRepairAsk("do the fibres break"), { route: "repair-result", topic: "carries", failed: true, crack: "fibre" });
@@ -424,14 +427,14 @@ test("what had failed at that load is the run's own counts, a yes or no opens wi
   const before = say("does the bond fail before the plies", CARRIED);
   assert.equal(before.heading, "No: the plies give first in this model; no bond has parted");
   assert.equal(before.lines[0], "The slice carries 1,185 N/mm in this model. It holds 1,185 N/mm and does not hold 1,190 N/mm.");
-  assert.equal(before.lines.at(-1), CARRIES_IS_NOT_THE_STRENGTH);
+  assert.deepEqual(before.lines.slice(-2), [CARRIES_IS_NOT_THE_STRENGTH, PLIES_BEING_CORRECTED]);
   assert.equal(say("what fails first, the bond or the plies", { ...CARRIED, bond: null }).heading, "The plies give first in this model; no bond has parted");
   const parted = { ...CARRIED, plies: { ...PLIES, at_held: { ...PLIES.at_held, bond: { ...PLIES.at_held.bond, parted: 3 }, plies: [] } } };
   assert.equal(say("does the bond fail before the plies", parted).heading, "Yes: the bond gives first in this model; no ply has failed");
   // the verdict lists the carried load with the rest, and still gives none
   const verdict = say("is it strong enough", CARRIED);
   assert.equal(verdict.heading, "This page gives no strength or verdict");
-  assert.ok(verdict.lines.includes("With the plies damaging as well, it carries 1,185 N/mm in this model and not 1,190 N/mm."));
+  assert.ok(verdict.lines.includes(`With the plies damaging as well, it carries 1,185 N/mm in this model and not 1,190 N/mm. ${PLIES_BEING_CORRECTED}`));
   assert.equal(verdict.lines.at(-1), "None of these is the repair's strength: plies parting from each other are not followed, and what the analysis leaves out is listed under the results.");
   assert.equal(verdict.data.carries, PLIES.load.held);
 });
@@ -538,4 +541,23 @@ test("a sweep's heading is its pick, its table marks the pick and the repair as 
   const steps = { ...SWEEP, quantity: { name: "steps" as const, words: "the number of steps", unit: "" }, pick: 0, rows: [{ ...SWEEP.rows[1], value: 2, steps: 2, plies_per_step: 2 }] };
   assert.equal(sweepHeading(steps), "2 steps of 2 plies: still elastic at 230 N/mm");
   assert.deepEqual([sweepTable(steps).head[0], sweepTable(steps).rows[0].cells[0]], ["Steps", "2 of 2 plies"]);
+});
+
+test("where a repair fails first and in which ply is read from the run that carried it, the plies' stress is a ply's, and each is marked (ADR-0136 amendment)", () => {
+  const first = say("where does the repair fail first and in which ply?", CARRIED);
+  assert.equal(first.heading, "The bond softens first, at 208 N/mm", "the carried run's first softening, not the elastic slice's first ply");
+  assert.ok(first.lines.some((l) => l.startsWith("The plies first crack between 274.8 and 316 N/mm")), "the loads the plies first crack between, from the run's levels");
+  assert.ok(first.lines.some((l) => /laminate ply 6 \(−45°\) reach a strength first, at 460\.3 N\/mm/.test(l)), "the elastic slice's first ply beside it");
+  assert.deepEqual(first.mark, { ply: { kind: "parent", ply: 4, r: PLIES.at_held.plies[1].worst.r }, words: "Worst crack at 1,185 N/mm: Laminate ply 4 (90°)" });
+  // the elastic slice alone: its first ply, marked
+  const slice = say("which ply fails first", SOLVED);
+  assert.equal(slice.heading, "Laminate ply 6 (−45°) at 460.3 N/mm");
+  assert.ok(slice.mark && "ply" in slice.mark && slice.mark.ply.ply === 6);
+  const plies = say("whats the largest stress in the plies", SOLVED);
+  assert.equal(plies.heading, "13.92 MPa tension across the fibres, laminate ply 6 (−45°)");
+  assert.ok(!plies.lines.join(" ").includes("in the adhesive"));
+  assert.ok(plies.mark && "ply" in plies.mark);
+  assert.equal(say("whats the largest stress in the plies").kind, "none", "by hand the plies are not checked: the slice gives them");
+  assert.deepEqual(say("where is the max stress and how big is it?", SOLVED).mark, { peak: "shear" });
+  assert.deepEqual(say("what is the peel stress?", SOLVED).mark, { peak: "peel" });
 });

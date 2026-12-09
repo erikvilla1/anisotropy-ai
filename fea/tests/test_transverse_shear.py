@@ -3,7 +3,11 @@ equilibrium under cylindrical bending: the parabola of a single material, zero o
 continuous across the plies, turned to each ply's fibre axes, and on a simply supported cross-ply plate under a sine load the closed form
 of the Navier solution's shear force."""
 
+import gzip
+import json
 import math
+import os
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -11,9 +15,12 @@ import pytest
 from anisotropy_engine.lamina import Lamina
 from anisotropy_engine.laminate import Ply, abd_matrices, ply_interfaces
 from anisotropy_fea.abaqus_reader import read_deck
+from anisotropy_fea.enabled import ALL_TESTS_VARIABLE
 from anisotropy_fea.femodel import build_model
 from anisotropy_fea.fields import field_data
+from anisotropy_fea.intake import check_form, designation_for, read_values, spec_from_values
 from anisotropy_fea.kernel import solve_deck
+from anisotropy_fea.units import deck_units_of
 from anisotropy_fea.recovery import TRANSVERSE_SHEAR, shear_through_thickness, transverse_shear_stresses
 from anisotropy_fea.write_abaqus import write_abaqus
 
@@ -89,7 +96,55 @@ def test_on_the_cross_ply_plate_the_shear_at_an_edge_is_the_navier_solutions_and
     assert ply["transverse_shear_xy"][e][1][1][0] == pytest.approx(tau[1, 1, 0] * 1e-6, rel=1e-6)  # MPa
     for name in TRANSVERSE_SHEAR:
         assert len(fields["ranges"][name]["element"]) == 4 and len(fields["ranges"][name]["nodal"][0]) == 2
+    # and in the laminate axes, by their Ansys names, with the ends of their element values (ADR-0066 amendment 3): no display averages
+    xz = np.array(ply["transverse_shear_xy"])[..., 0]
+    assert fields["ranges"]["SXZ"]["element"][1][1] == pytest.approx([xz[:, 1, 1].min(), xz[:, 1, 1].max()])
+    assert set(fields["ranges"]["SYZ"]) == {"element"} and len(fields["ranges"]["SYZ"]["element"]) == 4
+    sx = np.array(ply["stress_xy"])[..., 0]
+    assert fields["ranges"]["SX"]["element"][3][1] == pytest.approx([sx[:, 3, 1].min(), sx[:, 3, 1].max()])
+    assert all(set(fields["ranges"][name]) == {"element"} for name in ("SX", "SY", "SXY"))
 
 
 def test_a_membrane_state_has_no_shear_through_the_thickness():
     assert transverse_shear_stresses(object()) is None  # only a shell solution carries shear forces
+
+
+FIXTURES = Path(__file__).resolve().parents[2] / "tests" / "fixtures"
+SHEAR_PAGE = FIXTURES / "studio-plate-shear" / "fields.json.gz"
+
+
+def test_the_plate_page_the_question_banks_ask_shear_on_is_the_products_own_result(tmp_path, monkeypatch):
+    """tests/fixtures/studio-plate-shear/fields.json.gz is the shell result the question banks ask a ply's shear through the thickness of
+    (page "plate-shear", tests/assistant-questions/harness.ts, ADR-0066 amendment 4): the clamped 200 by 200 mm IM7/8552 [45/0/-45/90]s
+    plate of tests/fixtures/studio-followed/ under its 0.03 MPa, as the page sends it, solved linear by our kernel, kept small. Its 0 degree
+    plies run along the length axis y, so their tau_13 is tau_yz and their tau_23 is -tau_xz: the trap a reader of tau_xz must not fall in.
+    Rewrite it with  ANISOTROPY_WRITE_FIXTURES=1 uv run pytest tests/test_transverse_shear.py -k page_the_question  after a change to the
+    plate's mesh or to what the fields hold."""
+    monkeypatch.setenv(ALL_TESTS_VARIABLE, "on")  # a plate is offered on a founder's sign-in only
+    rows = json.loads((FIXTURES / "studio-followed" / "page-values.json").read_text(encoding="utf-8"))
+    (tmp_path / "values.json").write_text(json.dumps({**rows, "nonlinear_geometry": False}), encoding="utf-8")
+    checked = check_form(read_values(tmp_path / "values.json"))
+    spec = spec_from_values(checked, designation_for(checked, tmp_path / "none"), "values.json")
+    (tmp_path / "deck.inp").write_text(write_abaqus(build_model(spec)), encoding="utf-8")
+    deck = read_deck(tmp_path / "deck.inp", deck_units_of(spec.units))
+    fields = field_data(deck, solve_deck(deck), spec.units)
+    if os.environ.get("ANISOTROPY_WRITE_FIXTURES") == "1":
+        SHEAR_PAGE.parent.mkdir(parents=True, exist_ok=True)
+        SHEAR_PAGE.write_bytes(gzip.compress(json.dumps(fields, separators=(",", ":")).encode("utf-8"), mtime=0))
+    pinned = json.loads(gzip.decompress(SHEAR_PAGE.read_bytes()))
+    assert pinned["mesh"]["element_count"] == fields["mesh"]["element_count"] == 64
+    assert pinned["mesh"]["angles"] == [45.0, 0.0, -45.0, 90.0, 90.0, -45.0, 0.0, 45.0]
+    ply = pinned["element"]["ply"]
+    xy, local = np.array(ply["transverse_shear_xy"]), np.array(ply["transverse_shear_12"])
+    for k in (1, 6):  # the 0 degree plies, fibres along y: tau_13 = tau_yz, tau_23 = -tau_xz
+        assert local[:, k, :, 0] == pytest.approx(xy[:, k, :, 1], abs=1e-9) and local[:, k, :, 1] == pytest.approx(-xy[:, k, :, 0], abs=1e-9)
+    for k in (3, 4):  # the 90 degree plies, fibres along x: tau_13 = tau_xz, tau_23 = tau_yz
+        assert local[:, k] == pytest.approx(xy[:, k], abs=1e-9)
+    for k, angle in enumerate(pinned["mesh"]["angles"]):  # every ply, the +-45s a mix of both: turned by its angle from x, in (-90, 90]
+        from_x = (angle % 180.0) - 90.0  # the page counts from y: 0 is 90 from x, 45 is -45, -45 is 45, 90 is 0; nine figures kept
+        theta = math.radians(90.0 if from_x == -90.0 else from_x)
+        c, s = math.cos(theta), math.sin(theta)
+        assert local[:, k, :, 0] == pytest.approx(c * xy[:, k, :, 0] + s * xy[:, k, :, 1], abs=5e-8)
+        assert local[:, k, :, 1] == pytest.approx(-s * xy[:, k, :, 0] + c * xy[:, k, :, 1], abs=5e-8)
+    today, then = (np.abs(np.array(f["element"]["ply"]["transverse_shear_xy"])).max() for f in (fields, pinned))
+    assert today == pytest.approx(then, rel=1e-6)

@@ -23,7 +23,7 @@ from anisotropy_fea.part_files import ABAQUS_FILE, ANSYS_FILE
 from anisotropy_fea.part_job import MOST_ELEMENTS, OUTPUT_KEY, REPORT, STAGES, main, read_request
 from anisotropy_fea.part_map import read_part_map
 from anisotropy_fea.part_shell import SOLVER
-from anisotropy_fea.part_solve import SCHEMA, PartSolveRefused, most_elements_for, solve, too_many_elements
+from anisotropy_fea.part_solve import MESH_CHECK, SCHEMA, PartSolveRefused, most_elements_for, solve, too_many_elements
 
 
 def request(tmp_path, drawn: dict, stated: dict, **more) -> tuple:
@@ -71,17 +71,27 @@ def test_the_job_writes_the_part_result_the_solve_answers_and_its_stages_as_they
     direct = solve(path, mapped, bent_strip(), element_size_mm=10.0).answer
     assert direct["solver"]["name"] == SOLVER  # our shell answers a part with no hole (ADR-0182 amendment 4)
     *checks, twin = written["checks"]  # the solve's own answer, and CalculiX's check of it on the same mesh last among its checks
+    standing = written.pop("standing")  # the checks read into one standing, last (ADR-0186 amendment 1)
     assert written["schema"] == SCHEMA and untimed({**written, "checks": checks}) == untimed(direct)
+    verdicts = {c["name"]: c["verdict"] for c in standing["checks"]}
+    assert standing["schema"] == "anisotropy.part-standing.v1" and verdicts["second solver"] == "pass"
+    # two 10 mm elements across the 20 mm strip: the root's lowest ratio lies in an element touching the clamp's corner, so it is not
+    # trusted until a finer mesh or a reading a short way off settles it (at 5 mm it lies clear of it: test_part_standing)
+    assert verdicts["singular point"] == "warn" and standing["trusted"] is False
+    assert standing["governing"]["ratio"] == min(w["lowest_strength_ratio"] for w in written["walls"])
     assert twin["name"] == "twin" and twin["passed"] and twin["displacement"] < 0.01 and "CalculiX" not in twin["says"] + twin["not_compared"]
-    assert twin["says"].endswith("no ply stress is compared: every element lies within 2 elements of a support, a force, a joint or a free edge")
+    # the 20 mm strip is laid in 22 rows across (theory Section 20.10), so elements lie more than 2 from its free edges and are compared,
+    # and the mesh check counts it 22 elements across, its depth at the clamp's corner in its rows' length across, not the size's
+    assert "and its ply stresses away from supports, forces, joints and free edges within " in twin["says"]
+    assert written["mesh"]["rows_across"] == {"W1": 22} and next(c for c in checks if c["name"] == MESH_CHECK)["passed"]
     lowest = min(written["walls"], key=lambda wall: wall["lowest_strength_ratio"])
     assert outcome["message"] == outcome["result"] == (
         f"Solved: the lowest strength ratio is {lowest['lowest_strength_ratio']:.4g} (max_stress) on wall W1, ply {lowest['ply']}; the largest "
         f"displacement is {written['displacement']['largest_mm']:.4g} mm on wall W1")
-    assert outcome["summary"] == {"elements": 40, "nodes": written["mesh"]["nodes"], "walls": 1, "element_size_mm": 10.0,
+    assert outcome["summary"] == {"elements": 440, "nodes": written["mesh"]["nodes"], "walls": 1, "element_size_mm": 10.0,
                                   "seconds": written["seconds"], "round_a_hole": 64}
     progress = read(tmp_path / "progress.json")
-    assert list(STAGES) == ["check", "mesh", "solve", "read", "settle", "twin"]
+    assert list(STAGES) == ["check", "mesh", "solve", "read", "settle", "study", "twin"]
     assert progress["stage"] is None and progress["done"] == ["check", "mesh", "solve", "read", "twin"], "a part our shell answers is not refined"
     assert set(progress["timings"]) == {"check_s", "mesh_s", "solve_s", "read_s", "twin_s"}
 
@@ -108,6 +118,32 @@ def test_a_part_with_a_hole_is_answered_by_our_shell_its_rings_refined_and_then_
     assert twin["passed"], twin["says"]
     assert read(tmp_path / "progress.json")["done"] == ["check", "mesh", "solve", "read", "settle", "twin"]
     assert read(tmp_path / "outcome.json")["summary"]["round_a_hole"] == study["series"][-1]["round"], "the twin solved the settled mesh"
+
+
+@needs_gmsh
+@needs_ccx
+def test_a_request_that_asks_for_a_mesh_study_is_solved_on_three_meshes_and_its_answer_carries_the_study(tmp_path):
+    """ADR-0189: `"mesh_study": true` solves the skin panel at 8, 5.33 and 3.56 mm in place of the holes' own study (the `study` stage,
+    not `settle`); the answer is the finest mesh's, with the study as `mesh_study`, its standing has a `mesh study` line, and the
+    outcome's summary counts the meshes."""
+    folder = tmp_path / "input"
+    folder.mkdir()
+    step = Drawn(folder).write(skin_panel_surface, "part.step")
+    mapped = read_part_map(step)
+    stated = setup(["W1"], CROSS_PLY, clamped(("W1", "E4")), pulled((1000, 0, 0), ("W1", "E2")))
+    (folder / "request.json").write_text(json.dumps({"step": "part.step", "part_map": mapped, "setup": stated, "element_size_mm": 8.0,
+                                                     "mesh_study": True}), encoding="utf-8")
+    assert main(arguments(tmp_path, folder / "request.json")) == 0
+    written = read(tmp_path / "model" / REPORT)
+    study = written["mesh_study"]
+    assert study["schema"] == "anisotropy.part-mesh-study.v1" and len(study["meshes"]) == 3
+    assert [round(m["element_size_mm"], 3) for m in study["meshes"]] == [8.0, 5.333, 3.556]
+    assert written["mesh"]["elements"] == study["meshes"][-1]["elements"]
+    # the panel has holes, which our own shell answers since ADR-0182 amendment 8: its twin solves the finest mesh after the study
+    assert read(tmp_path / "progress.json")["done"] == ["check", "mesh", "solve", "read", "study", "twin"]
+    line = next(c for c in written["standing"]["checks"] if c["name"] == "mesh study")
+    assert line["says"].startswith("a mesh study on 3 meshes: the lowest strength ratio ")
+    assert read(tmp_path / "outcome.json")["summary"]["meshes"] == 3
 
 
 @needs_gmsh

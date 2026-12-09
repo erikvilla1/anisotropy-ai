@@ -510,3 +510,17 @@ details summary { cursor: pointer; font-size: 12px; color: var(--muted); }
 .studio-followed tr[data-reached="true"] td:last-child { color: #f6bba9; }
 /* One change to try after a result (ADR-0152): the card's Details, as quiet as the checks under "All checks". */
 .suggestion-details { list-style: none; padding: 8px 0 0; margin: 0; display: grid; gap: 6px; font-size: 12px; line-height: 1.45; color: var(--muted); }
+
+/* A request worked as stages (ADR-0191): the plan card's frame, each stage a row under its agents' names, its plan inside the row. */
+.stage-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.stage-list > li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 8px; align-items: start; }
+.stage-body { display: grid; gap: 6px; min-width: 0; }
+.stage-line { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: baseline; font-size: 13px; line-height: 1.45; color: #d9d9d9; }
+.stage-list > li[data-mark="planned"] .stage-line, .stage-list > li[data-state="skipped"] .stage-line { color: var(--muted); }
+.stage-agent { color: #93c5fd; border-color: #2d4a6e; }
+.stage-agent[data-agent="optimization"] { color: #d1d5db; border-color: #4b5058; }
+.stage-agent[data-agent="fea"] { color: #c4b5fd; border-color: #4a3f75; }
+.stage-found { margin: 0; font-size: 13px; line-height: 1.45; color: var(--text); }
+.stage-dot { color: #fbbf24; fill: #fbbf24; fill-opacity: 0.35; }
+.stage-card .chat-note { margin: 0; }
+.plan-card[data-in-stage] { padding: 0; border: 0; background: none; }

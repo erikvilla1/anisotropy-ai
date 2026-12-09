@@ -1,0 +1,12 @@
+{
+ "agent": "joint",
+ "about": "Questions the bonded joint planner answers: every question of the banks sent to the joint's plans (route joint-plan).",
+ "questions": {
+  "route": "joint-plan"
+ },
+ "banks": [
+  "core-questions.json",
+  "joint.json"
+ ],
+ "count": 8
+}

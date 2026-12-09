@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  bondModelWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, CRITERION_WORDS, inSentence, LET_GO_IS_NOT_THE_STRENGTH, LIMITS, modelWords, PART_WORDS, pliesModelWords,
+  bondModelWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, PLIES_BEING_CORRECTED, CRITERION_WORDS, inSentence, LET_GO_IS_NOT_THE_STRENGTH, LIMITS, modelWords, PART_WORDS, pliesModelWords,
   orderWords, pliesWords, plyBefore, shown, sliceWords, unitText, type BondReport, type PliesReport, type RegionKind, type RepairReport, type SliceReport,
 } from "@/lib/repair";
 
@@ -185,6 +185,7 @@ export function PliesResults({ plies, finer = null, stale }: { plies: PliesRepor
   return (
     <div className="repair-slice-results" data-testid="repair-plies-results" data-stale={stale ? "true" : "false"}>
       {stale ? <p className="studio-alert" role="status" data-testid="repair-plies-stale">This is the repair as it was when it was carried. It has changed since: carry it again.</p> : null}
+      <p className="studio-alert" role="status" data-testid="repair-plies-correcting">{PLIES_BEING_CORRECTED}</p>
       <p className="studio-muted" data-testid="repair-plies-model">{pliesModelWords(plies)}</p>
       <ul className="repair-lines" data-testid="repair-plies-lines">
         <li>{words.softens}</li>
