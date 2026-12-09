@@ -216,3 +216,31 @@ test("a plate is offered to a message wherever plates are, with what the Test ro
   assert.ok(alreadySet(plate, p("layup", "[45/0/-45/90]s")));
   assert.ok(!alreadySet(plate, p("layup", "[0/90]2s")));
 });
+
+test("every row offered to the model fits the API's limits on its words, for every test a coupon can be and on a laminate (ADR-0088)", () => {
+  // the API refuses the whole request when one row's words are over its limit (ShortText in api/src/anisotropy_api/schemas.py), so a
+  // longer `takes` would break every message the model reads
+  const schemas = readFileSync("api/src/anisotropy_api/schemas.py", "utf8");
+  const limit = Number(/^ShortText = Annotated\[str, Field\(min_length=1, max_length=(\d+)\)\]/m.exec(schemas)![1]);
+  const keyLimit = Number(/^Key = Annotated\[str, Field\(min_length=1, max_length=(\d+),/m.exec(schemas)![1]);
+  assert.ok(limit > 0 && keyLimit > 0);
+  const over: string[] = [];
+  const check = (where: string, rows: ReturnType<typeof couponOffer>["rows"]) => {
+    for (const row of rows) {
+      if (row.key.length > keyLimit) over.push(`${where} ${row.key}: key`);
+      for (const [name, words] of [["label", row.label], ["takes", row.takes ?? ""]] as const) {
+        if (words.length > limit) over.push(`${where} ${row.key}: ${name} has ${words.length} characters`);
+      }
+      for (const c of row.choices ?? []) if (c.value.length > limit || c.label.length > limit) over.push(`${where} ${row.key}: choice ${c.value}`);
+    }
+  };
+  for (const start of [blankForm(), exampleForm("2026-12-09"), asPlate(exampleForm("2026-12-09"))]) {
+    const tests = couponOffer(start, true, true).rows.find((r) => r.key === "test")!.choices!.map((c) => c.value);
+    for (const test of tests) for (const all of [true, false]) for (const plates of [true, false]) {
+      check(`${test} (all ${all}, plates ${plates})`, couponOffer({ ...start, test }, all, plates).rows);
+    }
+  }
+  check("laminate", laminateOffer(blankDraft()).rows);
+  assert.deepEqual(over, []);
+  assert.ok(TEST_TAKES.length <= limit && PLY_THICKNESS_TAKES.length <= limit);
+});

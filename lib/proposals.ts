@@ -45,13 +45,12 @@ const COUPON_NUMBERS_LEFT = new Set(["value", "hole_ring", "hole_growth", "tab_b
 const testTitle = (word: string) => word === PLATE_TEST ? PLATE_TITLE : TEST_CHOICES.find((c) => c.test === word)?.title ?? word;
 /** The plate as the Test row offers it to the model, and what the row takes where a plate is among its choices (ADR-0088 amendment 9). */
 const PLATE_TITLE = "Plate, held and loaded on the edges or the face you name";
-export const TEST_TAKES = "the kind of model: a plate is a plate held and loaded where the message says, on its edges or its face, such as a plate "
-  + "simply supported on its edges under a pressure; its supports and loads are read once it is a plate";
+export const TEST_TAKES = "the kind of model; a plate is held and loaded where the message says, on its edges or face, such as a plate simply "
+  + "supported on its edges under a pressure";
 
 /** What the Ply thickness row takes, said to the model, as the plan's rows say it (ADR-0046 amendment 10, ADR-0088 amendment 4). */
-export const PLY_THICKNESS_TAKES = "one thickness for every ply, or, when the plies differ, one per ply row, bottom first, split by commas; "
-  + "a laminate's total thickness is proposed as written, quoting the words that call it the total (or answering a question that asked for "
-  + "the total), and is split over the plies";
+export const PLY_THICKNESS_TAKES = "one thickness for every ply, or one per ply row, bottom first, split by commas; a total thickness is proposed "
+  + "as written, quoting the words that call it the total or answering a question asking for it";
 /** What the layup row takes, said to the model (ADR-0088 amendment 7): one whole layup as written, and a stack listed whole is not mirrored. */
 export const LAYUP_TAKES = "one whole layup as written, bottom ply first: notation such as [0/90]2s, or every ply listed such as 0, 90, 90, 0, which is not symmetric";
 /** What the force row takes, said to the model (ADR-0088 amendment 8): a load per unit of width as written, which the API makes the total. */
