@@ -1346,7 +1346,7 @@ class CouponSummary(Contract):
 
 PROJECT_KINDS = ("fea", "laminate")
 MODEL_SCHEMA = "anisotropy.model.v1"
-MODEL_KEYS = ("schema", "part_map", "setup", "sources", "drawn", "file")
+MODEL_KEYS = ("schema", "part_map", "setup", "sources", "drawn", "file", "solve")
 MODEL_LIMIT_BYTES = 2_000_000  # a part map lists every wall and edge: a nine-wall wing's is 15 kB, a part of hundreds of walls far more
 MODEL_SOURCES = ("said", "file", "agent", "rule")
 
@@ -1374,6 +1374,9 @@ def model_problem(content: dict[str, Any]) -> None:
         raise ValueError(f"a model's `sources` name, by a setup id, a `source` ({', '.join(MODEL_SOURCES)}) and the `quote` it was read from or null")
     if model.get("drawn") is not None and not isinstance(model["drawn"], dict):
         raise ValueError("a model's `drawn` is the description its part was drawn from, or null")
+    solve = model.get("solve")
+    if solve is not None and not (isinstance(solve, dict) and set(solve) == {"job", "setup"} and isinstance(solve["job"], str) and isinstance(solve["setup"], dict)):
+        raise ValueError("a model's `solve` is its last done solve, the `job` and the `setup` it was solved on, or null (ADR-0206 amendment 8)")
 
 
 class ModelFileInput(Contract):
@@ -2277,6 +2280,13 @@ class PartPlanRequest(PlanRequest):
 
     part_map: dict[str, Any]
     setup: dict[str, Any]
+
+
+class PartRequestIn(PartPlanRequest):
+    """A part's sentence to be worked as stages (ADR-0191 amendment 11), with the kept model it is asked on when the page keeps one
+    (ADR-0206 amendment 7): the request then goes with that model and is deleted with it."""
+
+    project: uuid.UUID | None = None
 
 
 class PartAdvanceIn(Contract):

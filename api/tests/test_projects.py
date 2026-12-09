@@ -185,6 +185,11 @@ def test_a_model_is_a_project_of_its_own_kind_and_its_file_receipt_is_the_server
     later = {"model": {**MODEL["model"], "sources": {}}}
     saved = recording.put(f"/v1/projects/{pid}", json=body(kind="model", name="bracket.step", content=later))
     assert saved.status_code == 200 and saved.json()["content"]["model"]["file"] == receipt and saved.json()["content"]["model"]["sources"] == {}
+    # its last done solve is kept by its job and the setup it was solved on; anything else under `solve` is refused
+    solved = {"model": {**MODEL["model"], "solve": {"job": str(uuid.uuid4()), "setup": MODEL["model"]["setup"]}}}
+    assert recording.put(f"/v1/projects/{pid}", json=body(kind="model", name="bracket.step", content=solved)).json()["content"]["model"]["solve"] == solved["model"]["solve"]
+    for bad in ({"job": 3, "setup": {}}, {"job": "x"}, "done"):
+        assert recording.put(f"/v1/projects/{pid}", json=body(kind="model", name="bracket.step", content={"model": {**MODEL["model"], "solve": bad}})).status_code == 422
     # the other routes of a project say what a model is not
     assert recording.post(f"/v1/projects/{pid}/setup-changes", json={"changes": [], "base": None}).status_code == 422
 

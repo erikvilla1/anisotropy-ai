@@ -1933,7 +1933,10 @@ export const MODEL_SCHEMA = "anisotropy.model.v1";
 export type ModelSources = Record<string, { source: "said" | "file" | "agent" | "rule"; quote: string | null }>;
 /** The one general model as the server keeps it: a part's map, the setup on it, where each thing of the setup came from, and the
  * receipt of the file the part was read from, which the server writes. */
-export type KeptModel = { id: string; name: string; partMap: PartMap; setup: PartSetup; sources: ModelSources; file: { name: string; bytes: number } | null };
+export type KeptModel = { id: string; name: string; partMap: PartMap; setup: PartSetup; sources: ModelSources; file: { name: string; bytes: number } | null;
+  /** the last solve that ended done, and the setup it was solved on: read again when the model is opened */
+  solve: KeptSolve | null };
+export type KeptSolve = { job: string; setup: PartSetup };
 
 const SOURCES = ["said", "file", "agent", "rule"];
 /** A project read as a model, or null when it is another kind or its record does not read: the page then opens nothing. */
@@ -1948,12 +1951,13 @@ export function readKeptModel(record: ProjectRecord): KeptModel | null {
   }
   const file = isObject(model.file) && typeof model.file.name === "string" && typeof model.file.bytes === "number"
     ? { name: model.file.name, bytes: model.file.bytes } : null; // the file's digest stays the server's
-  return { id: record.id, name: record.name, partMap: model.part_map as unknown as PartMap, setup: model.setup as unknown as PartSetup, sources, file };
+  const solved = isObject(model.solve) && typeof model.solve.job === "string" && isObject(model.solve.setup) ? { job: model.solve.job, setup: model.solve.setup as unknown as PartSetup } : null;
+  return { id: record.id, name: record.name, partMap: model.part_map as unknown as PartMap, setup: model.setup as unknown as PartSetup, sources, file, solve: solved };
 }
 
 /** The model as the page holds it, kept under its id: created the first time, replaced after. The file's receipt stays the server's. */
-export async function saveModel(apiBase: string, id: string, name: string, model: { partMap: PartMap; setup: PartSetup; sources: ModelSources }, signal?: AbortSignal): Promise<KeptModel | null> {
-  const content = { model: { schema: MODEL_SCHEMA, part_map: model.partMap, setup: model.setup, sources: model.sources, drawn: null } };
+export async function saveModel(apiBase: string, id: string, name: string, model: { partMap: PartMap; setup: PartSetup; sources: ModelSources; solve?: KeptSolve | null }, signal?: AbortSignal): Promise<KeptModel | null> {
+  const content = { model: { schema: MODEL_SCHEMA, part_map: model.partMap, setup: model.setup, sources: model.sources, drawn: null, solve: model.solve ?? null } };
   return readKeptModel(await putProject(apiBase, id, { kind: "model", name, content, form_version: null, units: null }, signal));
 }
 

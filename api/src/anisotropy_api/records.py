@@ -789,6 +789,9 @@ def update_project(engine: Engine, project_id: uuid.UUID, **fields) -> ProjectRo
 def delete_project(engine: Engine, project_id: uuid.UUID) -> None:
     """A project gone, with its versions and whatever else is kept under it and deleted with it (the tables' own `ON DELETE CASCADE`)."""
     with Session(engine) as session:
+        # the plans made for the project's requests name them by trace and no project (a part's plan is projectless): gone with them
+        asked = select(AgentRequestRow.id).where(AgentRequestRow.project_id == project_id)
+        session.execute(delete(AgentPlanRow).where(AgentPlanRow.trace_id.in_(asked)))
         session.execute(delete(ProjectRow).where(ProjectRow.id == project_id))
         session.commit()
 
@@ -1017,14 +1020,16 @@ def fetch_request(engine: Engine, project_id: uuid.UUID, request_id: uuid.UUID) 
     """A request of a project, by its id; None when there is none or it is another project's. Whose it is, is its project's."""
     with Session(engine, expire_on_commit=False) as session:
         row = session.get(AgentRequestRow, request_id)
-        return row if row is not None and row.project_id == project_id else None
+        # a part's request on a kept model is read by the part's own routes, with the map and setup it is worked on (ADR-0206 amendment 7)
+        return row if row is not None and row.project_id == project_id and row.kind != "part" else None
 
 
 def fetch_projectless_request(engine: Engine, request_id: uuid.UUID, kind: str) -> AgentRequestRow | None:
     """A request of that kind that goes with no project (a repair's), by its id; None when there is none. Whose it is, `owns_plan` says."""
     with Session(engine, expire_on_commit=False) as session:
         row = session.get(AgentRequestRow, request_id)
-        return row if row is not None and row.kind == kind and row.project_id is None else None
+        # a part's request may name the kept model it was asked on (ADR-0206 amendment 7); it is still the asker's
+        return row if row is not None and row.kind == kind and (row.project_id is None or kind == "part") else None
 
 
 def edit_request(engine: Engine, request_id: uuid.UUID, edit, now: dt.datetime) -> AgentRequestRow | None:

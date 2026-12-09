@@ -291,6 +291,12 @@ test("a part read is kept as a model with its file: a reload opens it again with
   const saved = (kept.projects.get(id)!.content as { model: { sources: Record<string, { source: string; quote: string | null }>; file: { name: string } } }).model;
   expect(saved.sources.S1).toEqual({ source: "said", quote: "clamp the root at y = 0" });
   expect(saved.file.name).toBe("example-wing.step"); // the file's receipt stays the server's
+  // the plan's solve ended: the model names it with the setup it was solved on
+  await expect(page.getByTestId("part-legend")).toHaveAttribute("data-shows", "used", { timeout: 30_000 });
+  const job = String(WING.polls[0].job_id);
+  await expect.poll(() => (kept.projects.get(id)!.content as { model: { solve: { job: string } | null } }).model.solve?.job).toBe(job);
+  const solvedOn = (kept.projects.get(id)!.content as { model: { solve: { setup: unknown }; setup: unknown } }).model;
+  expect(solvedOn.solve.setup).toEqual(solvedOn.setup);
 
   // a reload: the kept file is read back and read again, and the tree is as it was left, each row with its source
   await page.reload();
@@ -301,6 +307,10 @@ test("a part read is kept as a model with its file: a reload opens it again with
   await expect(page.getByTestId("part-tree-supports")).toHaveText("S1 · ClampedW1 E4, W2 E4, W3 E4, W4 E4");
   await expect(page.getByTestId("part-tree-supports").locator("[data-support]")).toHaveAttribute("title", "You said: “clamp the root at y = 0”");
   await expect(page.getByTestId("part-tree-loads")).toHaveText("L1 · Pressure 0.5 kPa, pushing on side AW2");
+  // its last solve is read again and shown, with nothing solved anew
+  await expect(page.getByTestId("part-legend")).toHaveAttribute("data-shows", "used");
+  await expect(page.getByTestId("project-status")).toHaveText("Solved. Tell the assistant what to change, and approve to solve again.");
+  expect(asked.solves).toHaveLength(1);
   expect(kept.projects.size).toBe(1); // opened again, not kept a second time
   const savesBefore = kept.saves;
 
@@ -318,6 +328,30 @@ test("a part read is kept as a model with its file: a reload opens it again with
   await page.goto(`/workspace/part?project=${id}`);
   await expect(page.getByTestId("part-problem")).toHaveText("This project is not one of yours, or it was deleted.");
   expect(errors).toEqual([]);
+});
+
+test("a sentence worked as stages on a kept model names the model, so the request is deleted with it (ADR-0206 amendment 7)", async ({ page }) => {
+  const contract = JSON.parse(readFileSync("tests/fixtures/orchestrator/part-request.json", "utf8"));
+  await api(page, WING, [planner("part-plan-proposed")], planner("part-approve"));
+  await keeping(page);
+  const requested: Record<string, unknown>[] = [], advanced: Record<string, unknown>[] = [];
+  await page.route(/\/v1\/(workspace\/assistant|part-requests.*)$/, (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in", stages: true });
+    if (path === "/v1/part-requests") { requested.push(route.request().postDataJSON()); return json(contract.staged); }
+    advanced.push(route.request().postDataJSON());
+    return json(contract.planned);
+  });
+  await drop(page, "example-wing.step");
+  await expect(page.getByTestId("part-forget")).toBeVisible(); // kept, so the page knows its model
+  const id = new URL(page.url()).searchParams.get("project");
+  await say(page, contract.staged.ask);
+  await expect(page.getByTestId("stage-card")).toBeVisible();
+  expect(Object.keys(requested[0]).sort()).toEqual(["ask", "part_map", "project", "setup"]);
+  expect(requested[0].project).toBe(id);
+  await expect.poll(() => advanced.length).toBeGreaterThan(0);
+  expect(Object.keys(advanced[0]).sort()).toEqual(["part_map", "setup"]); // a step sends what the page holds, as before
 });
 
 test("a model the API does not keep leaves the page as it was: the part is read, nothing names a project, and no delete is offered", async ({ page }) => {

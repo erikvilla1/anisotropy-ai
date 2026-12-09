@@ -88,6 +88,10 @@ test("a kept model is read back with its setup, its sources and its file's recei
   assert.deepEqual(kept.sources, { S1: { source: "said", quote: "clamp the root" }, R1: { source: "agent", quote: null } }); // a source it does not know is left out
   assert.deepEqual(kept.file, { name: "wing.step", bytes: 90 });
   assert.equal(readKeptModel(record({ ...model, file: null }))!.file, null);
+  // its last done solve (amendment 8): the job and the setup it was solved on; absent or malformed, none
+  assert.equal(kept.solve, null);
+  assert.deepEqual(readKeptModel(record({ ...model, solve: { job: "j1", setup: EMPTY_PART_SETUP } }))!.solve, { job: "j1", setup: EMPTY_PART_SETUP });
+  assert.equal(readKeptModel(record({ ...model, solve: { job: 3, setup: EMPTY_PART_SETUP } }))!.solve, null);
   // as the list gives it (no map), of another schema, with no setup, or of another kind: no model to open
   for (const not of [{ ...model, part_map: null }, { ...model, schema: "anisotropy.model.v2" }, { ...model, setup: null }, { ...model, setup: { regions: [] } }]) {
     assert.equal(readKeptModel(record(not)), null);

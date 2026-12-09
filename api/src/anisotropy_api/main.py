@@ -92,7 +92,7 @@ from .schemas import (
     MAX_REPORT_ASK, ReportOutput, ReportReceipt, ReportRequest, ReportRow, ReportSection, ReportSummary, ReportTheory,
 )
 from .records import delete_project, fetch_projectless_request
-from .schemas import ModelFileInput, ModelFileOutput, JointAdvanceIn, JointStageChangeIn, PartAdvanceIn, PartStageChangeIn, RepairAdvanceIn, RepairStageChangeIn
+from .schemas import ModelFileInput, PartRequestIn, ModelFileOutput, JointAdvanceIn, JointStageChangeIn, PartAdvanceIn, PartStageChangeIn, RepairAdvanceIn, RepairStageChangeIn
 from . import planner, planner_kinds, setup_tools, shape_tools, suggestions, wing_shape_tools
 from . import account, draft, joint_planner, orchestrator, part_planner, part_start, part_tools, repair_shape_tools, specialists, tool_list
 from . import report as report_agent
@@ -4273,7 +4273,7 @@ def _plan_repair_stage(request: Request, actor: str, engine, repair: dict[str, A
 
 
 def _list_a_request(request: Request, response: Response, actor: str, kind: str, ask: str, kept_input: BaseModel, read: Callable[[], None],
-                    endpoint: str) -> AgentRequestOutput:
+                    endpoint: str, project_id: uuid.UUID | None = None) -> AgentRequestOutput:
     """A sentence listed as stages on what the page holds, with no kept project (a repair's, a part's): `read` refuses what was sent
     before any call to the model; then as a project's request. `kept_input` is what the run record keeps of the body."""
     _orchestrator_on(request)
@@ -4292,7 +4292,7 @@ def _list_a_request(request: Request, response: Response, actor: str, kind: str,
         now = dt.datetime.now(dt.timezone.utc)
         settings = getattr(request.app.state, "settings", None)
         try:
-            kept = add_request(engine, id=request_id, project_id=None, kind=kind, user_email=_email(request), actor=actor, ask=ask,
+            kept = add_request(engine, id=request_id, project_id=project_id, kind=kind, user_email=_email(request), actor=actor, ask=ask,
                                state=made.state, stages=made.stages, question=made.question, reason=made.reason, writer=made.writer,
                                model=made.model, orchestrator_version=specialists.orchestrator().version if calls else None,
                                cost_cap_usd=getattr(settings, "orchestrator_cost_cap_usd", orchestrator.COST_CAP_DEFAULT),
@@ -5595,8 +5595,8 @@ def report_part_plan_step(plan_id: uuid.UUID, n: int, report: PartStepReport, ac
 PART_REQUESTS = "/v1/part-requests"
 
 
-async def _read_part_request(request: Request) -> PartPlanRequest:
-    return await _read_with_a_map(request, PartPlanRequest, "A part's request with its part map and setup")
+async def _read_part_request(request: Request) -> PartRequestIn:
+    return await _read_with_a_map(request, PartRequestIn, "A part's request with its part map and setup")
 
 
 async def _read_part_advance(request: Request) -> PartAdvanceIn:
@@ -5631,19 +5631,21 @@ def _plan_part_stage(request: Request, actor: str, engine, part_map: dict[str, A
 
 @app.post(PART_REQUESTS, response_model=AgentRequestOutput)
 def work_a_part_request(actor: Actor, request: Request, response: Response,
-                        problem: Annotated[PartPlanRequest, Depends(_read_part_request)]) -> AgentRequestOutput:
+                        problem: Annotated[PartRequestIn, Depends(_read_part_request)]) -> AgentRequestOutput:
     """An engineer's sentence on a part read from a STEP file listed as stages (ADR-0191 amendment 11), as a repair's request is: a part
     is no kept project, so its map and setup come with the sentence and with every later call, read with the part plan's size limit
     (413) and checked first as the part's plan route checks them (422). Nothing of the map or the setup is shown to the model that
     lists the stages, and the run record keeps their size and SHA-256 alone. The request is the asker's. Nothing is planned, changed or
-    run here."""
+    run here. With `project`, the requester's kept model the part is of (ADR-0206 amendment 7; 404 when it is not theirs, 422 when
+    it is no model), the request goes with that model and is deleted with it, its stages' plans too."""
+    model_id = _requesters_model(request, actor, problem.project)[1].id if problem.project is not None else None
     data = _map_and_setup(problem.part_map, problem.setup)
     receipt = PartPlanReceipt(ask=problem.ask, bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
 
     def read() -> None:
         _read_part(request, problem.part_map, problem.setup)
 
-    return _list_a_request(request, response, actor, "part", problem.ask, receipt, read, PART_REQUESTS)
+    return _list_a_request(request, response, actor, "part", problem.ask, receipt, read, PART_REQUESTS, project_id=model_id)
 
 
 @app.get(PART_REQUESTS + "/{request_id}", response_model=AgentRequestOutput)
