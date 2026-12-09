@@ -26,6 +26,7 @@ const UNREAD_WORDS: Record<UnreadPart["reason"], string> = {
   not_offered: "not something you can set here yet",
   no_value: "says what to change but not what to set it to; say that too",
   refers_back: "each message is read on its own, so say the whole change",
+  not_read: "a step could not read it as written: set it on the page or say it again, and nothing runs without it",
 };
 export type UnreadLine = { quote: string; words: string };
 /** A ply's properties through the thickness, which no page uses: each ply is taken in plane stress (ADR-0088 amendment 9). The transverse

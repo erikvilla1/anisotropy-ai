@@ -5,6 +5,8 @@ import json
 from decimal import Decimal
 from pathlib import Path
 
+import pytest
+
 from anisotropy_api import account
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -45,8 +47,21 @@ def test_a_request_holds_what_its_plans_steps_quote_and_list_and_what_waits_in_a
     assert account.not_placed(STATEMENT, account.request_spans([asking, waiting]), account.part_lengths(PANEL_MAP)) == ["[0/90]4s"], (
         "while a plan asks, its stage's words wait for the answer")
     refused = {**planned, "plan": {"state": "refused", "steps": [], "unread": []}}
-    assert account.not_placed(STATEMENT, account.request_spans([refused, waiting]), account.part_lengths(PANEL_MAP)) == [
-        "[45/0/-45/90]2s", "0.125 mm", "12 kN", "[0/90]4s"]
+    assert account.not_placed(STATEMENT, account.request_spans([refused, waiting]), account.part_lengths(PANEL_MAP)) == ["[0/90]4s"], (
+        "a refused plan says why beside the request; its stage's numbers are not 'used by no step' (ADR-0206 amendment 6)")
+
+
+@pytest.mark.parametrize("statement, left", [
+    ("Please report:\n1. the stress at the hole;\n2. the deflection at 3 mm;\n3. the margin.", ["3 mm"]),
+    ("Please report: 1. the stress; 2. the deflection", []),
+    ("1) make it 3 mm thick\n2) run it", ["3 mm"]),
+    ("set the load: 5. Then run it", ["5"]),  # no list counts up from 5: a value
+    ("Report:\n2. the stress", ["2"]),
+])
+def test_a_lists_markers_are_no_numbers_written(statement, left):
+    """ADR-0206 amendment 6: the markers of a numbered request ("1.", "2)") count up from 1 and are no quantity; any other number is
+    still listed when no step places it."""
+    assert account.not_placed(statement, []) == left
 
 
 def test_a_steps_quote_that_runs_over_two_of_its_stages_quotes_still_holds_both():

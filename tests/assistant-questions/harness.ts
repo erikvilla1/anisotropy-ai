@@ -59,7 +59,7 @@ export const KINDS = ["value", "which", "yes-no", "what-is", "why", "change", "c
  * program's words, units, or a bare word or two. */
 export const STYLES = ["plain", "typo", "fragment", "loose", "jargon", "units", "terse"] as const;
 /** What is on the page when it is asked. */
-export const PAGES = ["blank", "setup", "ready", "results", "hole-settled", "hole-unsettled", "bend-settled", "bend-unsettled", "imported", "past", "plate", "plate-results", "plate-linear", "plate-followed", "plate-shear", "plate-settled", "plate-corner", "start", "wing", "wing-caps",
+export const PAGES = ["blank", "setup", "ready", "results", "hole-settled", "hole-unsettled", "bend-settled", "bend-unsettled", "bend-unsymmetric", "imported", "past", "plate", "plate-results", "plate-linear", "plate-followed", "plate-shear", "plate-settled", "plate-corner", "start", "wing", "wing-caps",
   "repair", "repair-solved", "repair-external", "repair-bond", "repair-plies", "cad-new", "cad", "cad-sized", "cad-plate", "cad-tabs", "cad-open-hole", "cad-wing",
   "cad-repair", "cad-repair-external", "workspace", "part", "hole-results", "joint"] as const;
 /** Every way a message is answered: the coupon chat's routes (`lib/chat-route.ts`), then those of the FEA assistant of a blank project
@@ -386,6 +386,13 @@ const bent = (study: unknown) => ({ fields: { ...bendingFixture("fields.json"), 
 const BEND_SETTLED = bent(BEND_STUDIES.settled);
 const BEND_UNSETTLED = bent(BEND_STUDIES.unsettled);
 const BEND_FORM = { test: "three-point bending", length: "60", width: "13", span: "48" };
+/** An unsymmetric bending coupon's results (page "bend-unsymmetric", ADR-0102 amendment 9): a made-up IM7/8552 [0/90/0/0] strip, 60 by 13 mm
+ * on a 48 mm span under 50 N, solved by the product's path with its mesh refined until it settled
+ * (`tests/fixtures/studio-bending-unsymmetric`). Its three interfaces carry different shear, so an answer that names the wrong one shows. */
+const unsymmetric = (name: string) => readFileSync(`tests/fixtures/studio-bending-unsymmetric/${name}`);
+const BEND_UNSYMMETRIC = { fields: JSON.parse(gunzipSync(unsymmetric("fields.json.gz")).toString("utf8")) as Fields,
+  facts: !!JSON.parse(unsymmetric("explanation.json").toString("utf8")).facts, explanation: JSON.parse(unsymmetric("explanation.json").toString("utf8")) };
+const BEND_UNSYMMETRIC_FORM = { ...BEND_FORM, ply_1: "0", ply_2: "90", ply_3: "0", ply_4: "0", symmetric: "no", control: "force", value: "50" };
 /** A plate's results (page "plate-results"): a strip clamped at its bottom end and pulled along its top, answered over its whole model, its first
  * failure where the clamped end meets a free side (ADR-0108 amendment 6). */
 const clamped = (name: string) => JSON.parse(readFileSync(`tests/fixtures/studio-plate-clamped/${name}`, "utf8"));
@@ -427,7 +434,8 @@ export type Scene = { form: StudioForm; fields: Fields | null; facts: Record<str
 export function scene(question: Question, modelReads: boolean): Scene {
   const example = exampleForm("2026-11-19");
   const results = question.page === "results" || question.page === "past" ? RESULTS : question.page === "hole-settled" ? HOLE_SETTLED : question.page === "hole-unsettled" ? HOLE_UNSETTLED
-    : question.page === "bend-settled" ? BEND_SETTLED : question.page === "bend-unsettled" ? BEND_UNSETTLED : question.page === "imported" ? IMPORTED
+    : question.page === "bend-settled" ? BEND_SETTLED : question.page === "bend-unsettled" ? BEND_UNSETTLED : question.page === "bend-unsymmetric" ? BEND_UNSYMMETRIC
+    : question.page === "imported" ? IMPORTED
     : question.page === "plate-results" ? PLATE_RESULTS : question.page === "plate-linear" ? PLATE_LINEAR : question.page === "plate-followed" ? PLATE_FOLLOWED
     : question.page === "hole-results" ? HOLE_RESULTS : question.page === "plate-shear" ? PLATE_SHEAR : question.page === "plate-settled" ? PLATE_SETTLED
     : question.page === "plate-corner" ? PLATE_CORNER : null;
@@ -436,6 +444,7 @@ export function scene(question: Question, modelReads: boolean): Scene {
     : question.page === "plate-results" ? { ...example, test: PLATE_TEST }
     : question.page === "plate-settled" || question.page === "plate-corner" ? { ...example, test: PLATE_TEST, length: "200", width: "200" } : question.page === "hole-settled" || question.page === "hole-unsettled" ? { ...example, ...HOLE_FORM }
     : question.page === "bend-settled" || question.page === "bend-unsettled" ? { ...example, ...BEND_FORM }
+    : question.page === "bend-unsymmetric" ? { ...example, ...BEND_UNSYMMETRIC_FORM }
     : question.page === "hole-results" ? { ...example, test: "open-hole tension", length: "150", width: "36", hole_diameter: "6" }
     : solved ? { ...example, test: PLATE_TEST, length: "200", width: "200", ...followedRow(question.page === "plate-followed") } : example;
   const fields = results?.fields ?? null;

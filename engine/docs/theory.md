@@ -1285,7 +1285,7 @@ Checks: `engine/tests/test_repair_solid.py`. The case of `engine/validation/repa
 
 - Moisture effects, and elastic properties that change with temperature
 - Progressive ply failure and ultimate laminate strength
-- Through-thickness and interlaminar stresses
+- Through-thickness and interlaminar stresses (the interlaminar shear is read from the plies' equilibrium in `fea/docs/theory.md` Section 8.6)
 - Holes and other geometry that needs finite element analysis
 - For a bonded lap: peel and bending, a yielding adhesive in a stepped lap and the bond's progressive failure, thermal mismatch (Section 16)
 - For a patch repair: the load that flows around a repair or past the hole beside an external patch, a scarf, flush patch plies of another thickness (Section 17); its slice is solved in `fea/` (ADR-0132), elastic and held flat, and what that leaves out is listed in `fea/docs/theory.md`

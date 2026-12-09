@@ -35,7 +35,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from . import setup_tools, specialists, tool_list
-from .proposals import (_NUMBER, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, MAX_QUOTE, UNREAD_REASONS, _plain, _squash, line_load_unit,
+from .proposals import (_NUMBER, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, MAX_QUOTE, NOT_READ, UNREAD_REASONS, _plain, _squash, line_load_unit,
                         numbers_written, unit_named)
 from .verdict_guard import APPROVAL, FAILS, HOLDS, PLACES_FAILURE, SUPPOSES
 
@@ -46,7 +46,8 @@ MAX_UNREAD = 5
 MAX_NOTE = 400
 MAX_REASONS = 5  # the reasons a refused plan's answer gives the engineer; the model's one more try is given every one
 MAX_VALUE = 120  # a step's value as written: a number, a choice, a material's id or a mesh's list of numbers
-MAX_UNIT = 16
+MAX_UNIT = 16  # a unit that does not read as one (`reads_as_unit`); a unit that does is taken however long the sentence writes it
+TOO_LONG = "the value or the unit given is longer than any a step takes"
 STATES = ("proposed", "question", "refused", "unavailable", "capped", "approved", "running", "done", "stopped")
 STEP_STATES = ("planned", "running", "done", "failed", "skipped")
 ENDED = ("done", "failed", "skipped")  # a step's states once it has ended
@@ -262,9 +263,27 @@ class Checked:
     cases: list[str] = field(default_factory=list)
     case: str | None = None
 
+    # each step's quote by the step's number in the model's answer: a refused plan's reason names a step by the engineer's own words,
+    # since the plan it numbers is never shown (ADR-0144 amendment 12)
+    quotes: dict[int, str] = field(default_factory=dict)
+
     @property
     def ok(self) -> bool:
         return not self.reasons
+
+
+_STEP_REASON = re.compile(r"^step (\d+): (.*)$", re.DOTALL)
+
+
+def shown_reasons(checked: Checked) -> list[str]:
+    """A refused plan's reasons as the engineer reads them: "step 3: ..." names a step of a plan the page never shows, so a step whose
+    quote is known is named by it, in the engineer's own words; the model's one more try is given the numbered reasons."""
+    out = []
+    for reason in checked.reasons:
+        found = _STEP_REASON.match(reason)
+        quote = checked.quotes.get(int(found.group(1))) if found else None
+        out.append(f"“{quote}”: {found.group(2)}" if found and quote else reason)
+    return out
 
 
 def _decimal(token: str) -> Decimal | None:
@@ -377,16 +396,24 @@ def shown(word: Any, instead: str) -> str:
     return text if _PLAIN_WORD.match(text) else instead
 
 
+def reads_as_unit(text: str) -> bool:
+    """Whether a unit as written reads as one by what it means, whatever its length: a load per unit of width ("N per mm of width",
+    "kN/m", "lbf per inch of width") or a unit the table names ("newtons", "millimetres") (ADR-0144 amendment 12)."""
+    return bool(text.strip()) and len(text) <= MAX_QUOTE and (line_load_unit(text) is not None or unit_named(text.strip()) is not None)
+
+
 def _value_reasons(change: dict[str, Any], sentence: str) -> list[str]:
     """Why a change's value cannot be the sentence's: a number it does not write, a unit it does not write beside that number (a unit
     found anywhere in the sentence is not enough: the N of "2 kN" is not 2 N, the m of "2 mm" is not 2 m), or a value the sentence writes
-    with a unit given with none (which the tools would read in the model's own units)."""
+    with a unit given with none (which the tools would read in the model's own units). A unit is read by what it means, not held to a
+    length: only one that reads as no unit and is longer than any a step takes is too long (`TOO_LONG`)."""
     reasons = []
     value, unit = change.get("value"), change.get("unit")
     if value is None:
         return reasons
-    if len(str(value)) > MAX_VALUE or len(str(unit or "")) > MAX_UNIT:  # the tools' reasons name a value as given: never a long one
-        return ["the value or the unit given is longer than any a step takes"]
+    unit_text = str(unit or "")
+    if len(str(value)) > MAX_VALUE or (len(unit_text) > MAX_UNIT and not reads_as_unit(unit_text)):
+        return [TOO_LONG]  # the tools' reasons name a value as given: never a long one
     stray = stray_numbers(str(value), sentence)
     if stray:
         reasons.append(f"{', '.join(stray)} is not a number the sentence writes; a value is copied as written and the tools convert it")
@@ -750,6 +777,7 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
             refuse(f"its words are another case's, and this plan sets up case {out.cases.index(out.case) + 1 if out.case else 1}")
             continue
         quote = step["quote"].strip()
+        out.quotes[index] = quote
         if tool == "run":
             if ran_at is not None:
                 refuse("the plan runs the analysis once")
@@ -789,6 +817,11 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
             continue
         material = tool == "row" and change.get("key") == "library"  # an id's digits are its name ("as4-8552"), not a number written
         value_reasons = [] if material else _value_reasons(change, own)
+        if value_reasons == [TOO_LONG]:  # never the whole plan for one field it could not read: the step is left out and its words listed
+            # in the engineer's own words (ADR-0144 amendment 12); the model's value is never shown
+            if _plain(quote) not in {_plain(u["quote"]) for u in out.unread}:
+                out.unread.append({"quote": quote, "reason": NOT_READ})
+            continue
         free = _free_value_reason(change, own) if tool == "row" and not value_reasons else None
         if value_reasons or free:
             for reason in [*value_reasons, *([free] if free else [])]:
@@ -800,6 +833,13 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
             continue
         planned.append((index, tool, change, quote, None))
 
+    if ran_at is not None and any(u["reason"] == NOT_READ for u in out.unread):
+        # a run without a value the sentence gives would run something the engineer did not ask for (ADR-0144, step 4): the changes stand,
+        # and the run and its answers wait until what was not read is set (ADR-0144 amendment 12)
+        planned = [p for p in planned if p[1] not in ("run", "answer")]
+        ran_at = None
+        if not planned:
+            out.reasons.append(no_step_reason(out.unread))
     total = len(planned) + (len(SERVER_TOOLS) if ran_at is not None else 0)
     if total > MAX_STEPS:
         out.reasons.append(f"the plan has {total} steps with the checks the software adds; a plan has at most {MAX_STEPS}")
@@ -893,14 +933,14 @@ def plan_with(assistant: Any, calls: list, *, view: Callable[[dict[str, Any] | N
         return Planned("unavailable", reason=reading.reason, writer="template")
     checked = check(reading.raw)
     if checked.final and not checked.ok:  # settled in the server's own words: no more try would change it
-        return Planned("refused", unread=checked.unread, reason=checked.said or reason_of(checked.reasons))
+        return Planned("refused", unread=checked.unread, reason=checked.said or reason_of(shown_reasons(checked)))
     if not checked.ok:
         again = _billed(calls, _asked(assistant, view({"plan": reading.raw, "reasons": checked.reasons}), schema, system))
         if again.raw is None:
-            return Planned("refused", unread=checked.unread, reason=checked.said or reason_of(checked.reasons))
+            return Planned("refused", unread=checked.unread, reason=checked.said or reason_of(shown_reasons(checked)))
         retried = check(again.raw)
         if not retried.ok:
-            return Planned("refused", unread=retried.unread, reason=retried.said or reason_of(retried.reasons))
+            return Planned("refused", unread=retried.unread, reason=retried.said or reason_of(shown_reasons(retried)))
         reading, checked = again, retried
     if checked.question is not None:  # with the steps read when the server asked back on what they leave (a part's, ADR-0171 amendment 1)
         return Planned("question", steps=checked.steps, question=checked.question, unread=checked.unread, writer=reading.writer,

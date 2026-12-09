@@ -154,6 +154,48 @@ def test_a_load_per_unit_of_width_is_given_as_written_never_as_the_force_it_star
     assert planner.units_beside("pushed with 3 N per mm of width, 2 kN in all", planner.Decimal(3)) == ["N/mm"]
 
 
+# a load per unit of width as engineers write it: the force unit, "/" or "per", the length unit, and words about the width or none
+LINE_LOAD_PHRASINGS = [
+    ("N", "mm", ["N per mm of width", "N/mm of width", "N per mm width", "N per mm", "N/mm", "N / mm", "N per millimetre of width",
+                 "N per millimeter of width", "newtons per millimetre", "N per mm across the width", "N per unit of mm",
+                 "N per mm per unit width", "N/mm along the width"]),
+    ("kN", "m", ["kN/m", "kN per m", "kN per metre of width", "kN per meter", "kN per metre run"]),
+    ("lbf", "in", ["lbf per in", "lbf/in", "lbf per inch of width", "lbf/in of width", "lb per inch"]),
+]
+
+
+@pytest.mark.parametrize("force, length, unit", [(f, l, u) for f, l, units in LINE_LOAD_PHRASINGS for u in units])
+def test_a_load_per_unit_of_width_is_read_by_what_its_unit_means_however_it_is_worded(force, length, unit):
+    """ADR-0144 amendment 12 (found by a live check where 'N per mm of width', 17 characters, refused a whole plan): a unit is read by what
+    it means, a force per length with or without words about the width, never held to a length; the step keeps the unit as written and
+    the tools multiply it by the width (ADR-0088 amendment 8)."""
+    sentence = f"set it to force loading, a line load of 12 {unit} across the strip, and run it"
+    assert planner.reads_as_unit(unit) and planner.line_load_unit(unit) == (force, length)
+    assert planner._value_reasons({"value": "12", "unit": unit}, sentence) == []
+    assert planner._value_reasons({"value": "12", "unit": force}, sentence), "a force read from a load per width is not that force"
+
+
+@pytest.mark.parametrize("unit", ["of whatever the test needs to break it", "units the engineer will choose later on", "x" * 17])
+def test_a_long_unit_that_reads_as_none_is_still_too_long(unit):
+    assert not planner.reads_as_unit(unit)
+    assert planner._value_reasons({"value": "12", "unit": unit}, f"pull it with 12 {unit} and run it") == [planner.TOO_LONG]
+
+
+def test_a_coupon_plan_with_a_load_per_unit_of_width_in_words_is_kept_whole():
+    """The whole plan, not one row: a bending strip's sizes, a line load written out in words and its run are kept, the value row
+    keeping the unit as written (a made-up strip)."""
+    sentence = ("A strip 80 mm long and 20 mm wide in three-point bending over a 60 mm span, pushed down at mid-length by a line load "
+                "of 3 N per mm of width (60 N in total). Run it and tell me the deflection.")
+    raw = plan(step("row", "80 mm long", key="length", value="80", unit="mm"), step("row", "20 mm wide", key="width", value="20", unit="mm"),
+               step("row", "a 60 mm span", key="span", value="60", unit="mm"), step("row", "a line load", key="control", value="force"),
+               step("row", "a line load of 3 N per mm of width", key="value", value="3", unit="N per mm of width"),
+               step("run", "Run it"), step("answer", "tell me the deflection", question="What is the deflection at mid-length?"))
+    checked = planner.check_plan(raw, sentence, {"form": {"test": "three-point bending"}, "plate": None})
+    assert checked.ok, checked.reasons
+    assert [s["change"]["unit"] for s in checked.steps if s.get("change") and s["change"].get("key") == "value"] == ["N per mm of width"]
+    assert [s["tool"] for s in checked.steps][-4:] == ["check", "run", "qa", "answer"] and checked.unread == []
+
+
 def test_the_load_row_says_how_it_takes_a_load_per_unit_of_width():
     """The model is told with the loading's row that a load per unit of width is given as written and multiplied by the width (ADR-0144
     amendment 11): on a bending coupon the real-model check found it dropped, with no row it knew to take it."""
@@ -280,7 +322,12 @@ def test_a_plan_that_fails_twice_is_refused_with_the_reasons():
     bad = with_args(GOOD, 2, value="2000", unit="N")
     made = planner.make_plan(FakeWriter(bad, bad), ASK, PLATE, [])
     assert made.state == "refused" and made.steps == [] and made.writer == "template" and made.model is None
-    assert made.reason == "step 2: 2000 is not a number the sentence writes; a value is copied as written and the tools convert it"
+    # the engineer's reason names the step by its quote, since the plan it numbers is never shown (ADR-0144 amendment 12)
+    assert made.reason == "“pull the top edge with 2 kN”: 2000 is not a number the sentence writes; a value is copied as written and the tools convert it"
+    retry = FakeWriter(bad, bad)
+    planner.make_plan(retry, ASK, PLATE, [])
+    assert retry.views[1]["refused"]["reasons"] == [  # the model's one more try is given the numbered reasons
+        "step 2: 2000 is not a number the sentence writes; a value is copied as written and the tools convert it"]
     gone = planner.make_plan(FakeWriter(bad, None), ASK, PLATE, [])
     assert gone.state == "refused" and "2000" in gone.reason
 

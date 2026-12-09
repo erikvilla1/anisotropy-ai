@@ -48,6 +48,9 @@ MAX_QUOTE = 400
 MAX_LISTED = 40  # the most numbers a list row takes: one per ply row of the coupon form, and more than it holds
 # Why the model proposed nothing for a part of the message (ADR-0088 amendment 1), by name; the page writes the sentence for each.
 UNREAD_REASONS = ("not_offered", "no_value", "refers_back")
+# A reason the server gives, never the model (ADR-0144 amendment 12): a step's value or unit it could not read as written. The step is
+# left out and its words listed, and the plan stands without it; it is no reason a model may name, so no model schema offers it.
+NOT_READ = "not_read"
 ANGLE_UNITS = {"°", "deg", "degs", "degree", "degrees"}  # as `_squash` writes them
 MAX_UNREAD = 5
 

@@ -223,10 +223,14 @@ def fact_sheet(summary: dict[str, Any], coupon: dict[str, Any], units: str, labe
                          flex_shear_max_below=int(top["below"]), flex_shear_max_above=int(top["above"]), flex_shear_max_z=printed(float(top["z"])),
                          flex_shear_max_y=printed(float(top["y"])), flex_shear_max=printed(float(top["value"])), flex_shear_count=len(shear["interfaces"]))
             if len(shear["interfaces"]) <= SHEAR_LISTED:
+                top_ply = int(flexure["top"]["ply"])
                 for face in shear["interfaces"]:
                     k = int(face["below"])
                     facts.update({f"flex_shear_{k}_below": k, f"flex_shear_{k}_above": int(face["above"]), f"flex_shear_{k}_z": printed(float(face["z"])),
                                   f"flex_shear_{k}_left": printed(float(face["values"][0])), f"flex_shear_{k}_right": printed(float(face["values"][1]))})
+                    where = interface_words(k, int(face["above"]), top_ply, float(face["z"]))
+                    if where:  # an interface named as an engineer names it, so "the top ply and the one beneath it" finds its plies
+                        facts[f"flex_shear_{k}_where"] = where
     method = summary.get("test_method")
     if method:  # the quantities of the test standard, as the standard computes them from a test (ADR-0072)
         u = method["units"]
@@ -526,6 +530,20 @@ def flexure_sentence(facts: dict[str, Any]) -> str:
     each = "; ".join(f"between plies {facts[f'flex_shear_{k}_below']} and {facts[f'flex_shear_{k}_above']} (z = {number(facts[f'flex_shear_{k}_z'])} "
                      f"{L}), {number(facts[f'flex_shear_{k}_left'])} and {number(facts[f'flex_shear_{k}_right'])} {S}" for k in listed)
     return said + f". At each interface, at the two places in turn: {each}."
+
+
+def interface_words(below: int, above: int, top_ply: int, z: float) -> str:
+    """Where an interface between two plies stands, in words (ADR-0102 amendment 9): plies are counted from the bottom face, ply 1 at
+    the bottom and `top_ply` at the top, and z is measured up from the mid-plane. Empty for an interface inside the laminate that is
+    none of these."""
+    said = []
+    if above == top_ply:
+        said.append(f"under the top ply ({top_ply})")
+    if below == 1:
+        said.append("over the bottom ply (1)")
+    if abs(z) < 1e-9:
+        said.append("at the mid-plane")
+    return " and ".join(said)
 
 
 def ply_stress_sentence(facts: dict[str, Any]) -> str:

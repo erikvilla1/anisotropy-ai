@@ -200,6 +200,13 @@ test("a ply's properties through the thickness are said to be unused, not missin
     NOT_USED_THROUGH, NOT_USED_THROUGH, "not something you can set here yet", "says what to change but not what to set it to; say that too"]);
 });
 
+test("words a step could not read as written are said so in the engineer's own words, and that nothing runs without them (ADR-0144 amendment 12)", () => {
+  const [line] = unreadLines([{ quote: "a line load of 4 N per mm of width", reason: "not_read" }]);
+  assert.equal(line.quote, "a line load of 4 N per mm of width");
+  assert.match(line.words, /could not read it as written/);
+  assert.match(line.words, /nothing runs without it/);
+});
+
 test("a plate is offered to a message wherever plates are, with what the Test row takes; a row the plate already holds is not proposed again", () => {
   const form = exampleForm("2026-12-09");
   const closed = Object.fromEntries(couponOffer(form, false).rows.map((r) => [r.key, r]));

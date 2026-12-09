@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from anisotropy_fea.convergence import solve
-from anisotropy_fea.explain import explanation, flexure_sentence, numbers_in
+from anisotropy_fea.explain import explanation, flexure_sentence, interface_words, numbers_in
 from anisotropy_fea.femodel import build_model
 from anisotropy_fea.fields import field_data
 from anisotropy_fea.intake import FORM_VERSION, IntakeError, build_specs, check_form, designation_for, read_values
@@ -216,9 +216,19 @@ def test_the_explanation_says_the_centre_line_readings(tmp_path):
     assert ("Halfway between each support and the loading nose (20 and 40 mm along), the shear stress between the plies in the "
             "length-thickness plane is largest between plies") in sentences
     assert "At each interface, at the two places in turn: between plies 1 and 2 (z = -0.25 mm), " in sentences
+    # an answer names an interface by the plies beside it, counted from the bottom face, and its z (ADR-0102 amendment 9)
+    assert facts["flex_shear_1_where"] == "over the bottom ply (1)" and facts["flex_shear_2_where"] == "under the top ply (3)"
     printed = {text for v in facts.values() if isinstance(v, (int, float)) and not isinstance(v, bool) for text in (f"{v:.4g}", str(v), f"{v:g}")}
     for token in numbers_in(flexure_sentence(facts)):
         assert token in printed or token.lstrip("-+") in printed, token  # every number the reading says is quoted from the facts
+
+
+def test_an_interface_is_named_from_the_bottom_face_up():
+    assert interface_words(1, 2, 2, 0.0) == "under the top ply (2) and over the bottom ply (1) and at the mid-plane"
+    assert interface_words(3, 4, 4, 0.1829) == "under the top ply (4)"
+    assert interface_words(1, 2, 4, -0.1829) == "over the bottom ply (1)"
+    assert interface_words(2, 3, 4, 0.0) == "at the mid-plane"
+    assert interface_words(2, 3, 6, -0.1) == ""  # an interface inside the laminate is named by its plies and its z alone
 
 
 def test_a_tension_coupon_has_no_centre_line_readings(tmp_path):

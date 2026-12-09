@@ -195,7 +195,14 @@ ANSWER_SYSTEM = (
     "answer; list in 'sections' the ids of those your answer rests on, and the page names them. Set 'covered' to true only when those "
     "sections hold the reason or the meaning asked for. When they do not, set it to false, say what the fact sheet shows about the "
     "matter and that the theory pages do not explain it yet, and give no reason of your own. When the question is not about this "
-    "result or its theory, set 'covered' to false and say in one sentence what can be asked here. Do not use markdown." + VOICE + VERDICT
+    "result or its theory, set 'covered' to false and say in one sentence what can be asked here. "
+    # where a value stands, as the sheet counts it (ADR-0102 amendment 9): an answer named the bottom interface for "the top ply and the
+    # ply beneath it", whose digits only matched because that laminate was mirror-symmetric
+    "The sheet counts plies from the bottom face: ply 1 is the bottom ply and the highest number the top ply, and z is measured up "
+    "from the mid-plane, so a negative z is below it. Name an interface by the two plies either side of it and its z, as the sheet "
+    "prints them, and take the one the question names (the top ply and the ply beneath it are the two highest numbers). Give every "
+    "value with its sign as the sheet prints it; where the sheet gives a value at two places with opposite signs, give both, each "
+    "with its place. Do not use markdown." + VOICE + VERDICT
 )
 
 
