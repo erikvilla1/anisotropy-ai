@@ -1221,6 +1221,10 @@ with $`E_3`$ and $`G_{13}`$ the lower of the patch's and the cover plies' and $`
 
 <!-- code: interfaces, Repair.delamination_stiffness -->
 
+**The panel without its repair.** A repair is judged against the panel it mends, so the run that carries a repair until it cannot hold its load carries the same panel with no repair too (ADR-0141 amendment 3): its half slice is the laminate's plies whole, each one rectangle from the middle, $`r = 0`$, to the end of the panel, half its length from the middle, none cut and nothing bonded on. The rectangles are computed by `unrepaired_regions`; the slice follows them in `fea/` (`fea/docs/theory.md`, Section 13.7).
+
+<!-- code: unrepaired_regions -->
+
 **A patch bonded on top.** The description states a second kind of repair, an external one (ADR-0131 amendment 1). Nothing is cut in steps: the damage is cut out as a round hole of diameter $`d`$ through every ply, and a patch made flat is bonded on the laminate's top face over it, its longest plies on the bondline and each step above shorter by the step length $`L`$ at each edge. Its steps are counted from the laminate up, step 1 the longest, and with $`c`$ now the overlap of the shortest plies past the hole's edge, step $`j`$ reaches
 
 ```math

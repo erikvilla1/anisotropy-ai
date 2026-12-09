@@ -109,6 +109,14 @@ class PlyDamage:
     shear_onset: np.ndarray | float = 0.0  # S (Pa), where its shear damage begins
     shear_rate: np.ndarray | float = 0.0  # alpha, of d12 = min(alpha ln(r), dmax)
     shear_most: np.ndarray | float = 0.0  # dmax
+    # which elements' fibres (a woven ply's warp and weft) may break: all, unless a strip pulled evenly is to break across one
+    # section (`repair_plies`, the panel without its repair)
+    breaks: np.ndarray | bool = True
+    # a slice free across the width station by station (a strip, or the panel without its repair): each element's station (its
+    # column) and height. With them the width strain follows each station's damaged stack (`width_now`); without, it is the
+    # load factor times `width_strain` whatever the damage, as a panel round the repair holds it
+    stations: np.ndarray | None = None
+    heights: np.ndarray | None = None
     _b: list = field(init=False, repr=False, default_factory=list)
 
     def setup(self, nodes: np.ndarray, elements: np.ndarray) -> None:
@@ -126,6 +134,7 @@ class PlyDamage:
             setattr(self, name, np.broadcast_to(np.asarray(getattr(self, name), dtype=float), (m,)).copy())
         self.damages = np.broadcast_to(np.asarray(self.damages, dtype=bool), (m,)).copy()
         self.woven = np.broadcast_to(np.asarray(self.woven, dtype=bool), (m,)).copy()
+        self.breaks = np.broadcast_to(np.asarray(self.breaks, dtype=bool), (m,)).copy()
         for name in names[1:-1]:
             if np.any(~(getattr(self, name)[self.damages] > 0)):
                 raise BondError(f"A ply's {name.replace('_', ' ')} must be a positive number")
@@ -141,6 +150,13 @@ class PlyDamage:
                     raise BondError(f"A ply whose shear {what} needs its {name.replace('_', ' ')} as a positive number")
         if np.any(self.shear_most[self.softens] > 1):
             raise BondError("A ply's largest shear damage is at most 1")
+        self.follows_width = self.stations is not None
+        if self.follows_width:
+            self.stations = np.asarray(self.stations, dtype=int)
+            self.heights = np.asarray(self.heights, dtype=float)
+            if self.stations.shape != (m,) or self.heights.shape != (m,) or np.any(~(self.heights > 0)):
+                raise BondError("A slice free across the width needs every element's station and its height")
+            self._whole_width = None  # each station's width strain under the unit load with no damage, found at the first call
         self._b = [(b, weight) for b, weight in _strain_matrices(nodes, elements)]
         area = sum(weight for _, weight in self._b)
         self._mean = sum(b * (weight / area)[:, None, None] for b, weight in self._b)  # the mean strains of an element from its movements
@@ -153,7 +169,8 @@ class PlyDamage:
         length = self.band * (along.max(axis=1) - along.min(axis=1))
         c, s = np.abs(np.cos(np.radians(self.angle_deg))), np.abs(np.sin(np.radians(self.angle_deg)))
         self.fibre_follows, self.matrix_follows = self.damages & (c >= ACROSS), self.damages & (s >= ACROSS)
-        self.weft_follows = self.matrix_follows & self.woven  # a weft break's plane is a matrix crack's
+        self.weft_follows = self.matrix_follows & self.woven & self.breaks  # a weft break's plane is a matrix crack's
+        self.fibre_follows = self.fibre_follows & self.breaks
         self.fibre_band, self.matrix_band = np.where(self.fibre_follows, length * c, 1.0), np.where(self.matrix_follows, length * s, 1.0)
         # the strain at which a crack's stress reaches zero, over the strain at onset: above 1 or the band cannot soften
         self._more_ft = 2 * self.fibre_tension_energy * self._e1 / (self.fibre_tension**2 * self.fibre_band)
@@ -238,12 +255,45 @@ class PlyDamage:
         own[:, 5] = self._own_stiffness(damage, pulled)[:, 5, 5] * damage[5]
         return self.in_slice_axes(own)
 
-    def own_strain(self, displacement: np.ndarray, factor: float) -> np.ndarray:
-        """Every element's six mean strains in its ply's axes (m, 6) for the model's displacements at a load factor."""
+    def own_strain(self, displacement: np.ndarray, factor: float, damage=None, pulled=None) -> np.ndarray:
+        """Every element's six mean strains in its ply's axes (m, 6) for the model's displacements at a load factor; with the
+        damage, the width strain it leaves (`width_now`)."""
         strain = np.einsum("eki,ei->ek", self._mean, displacement[self._dofs])
         full = np.zeros((len(strain), 6))
-        full[:, 0], full[:, 1], full[:, 2], full[:, 4] = strain[:, 0], factor * self.width_strain, strain[:, 1], strain[:, 2]
+        full[:, 0], full[:, 1], full[:, 2], full[:, 4] = strain[:, 0], self.width_now(damage, pulled, factor), strain[:, 1], strain[:, 2]
         return np.einsum("eij,ej->ei", self._turn, full)
+
+    def _stack_width(self, damage, pulled, factor: float) -> np.ndarray:
+        """Each station's strain across the width with this damage, its stack free across the width and carrying the load
+        factor along it: with a_ij the sums of each element's stiffness free through its thickness (`plane_stress_stiffness`)
+        times its height, p_i those of the stress its plastic shear strain takes out (ADR-0203), and the in-plane shear held
+        at none, as a balanced laminate's, a_11 e_x + a_12 e_y = N + p_x and a_12 e_x + a_22 e_y = p_y."""
+        full = self.stiffness(damage, pulled)
+        kept, free = [0, 1, 5], [2, 3, 4]
+        reduced = full[:, kept][:, :, kept] - full[:, kept][:, :, free] @ np.linalg.solve(full[:, free][:, :, free], full[:, free][:, :, kept])
+        count = int(self.stations.max()) + 1
+        a = np.zeros((count, 2, 2))
+        np.add.at(a, self.stations, self.heights[:, None, None] * reduced[:, :2, :2])
+        rhs = np.zeros((count, 2))
+        rhs[:, 0] = factor
+        plastic = self.plastic_stress(damage, pulled)  # in the plane of the ply: nothing through the thickness to take out
+        if plastic is not None:
+            np.add.at(rhs, self.stations, self.heights[:, None] * plastic[:, :2])
+        return np.linalg.solve(a, rhs[:, :, None])[:, 1, 0]
+
+    def width_now(self, damage=None, pulled=None, factor: float = 1.0) -> np.ndarray:
+        """Each element's strain across the width at a load factor. A slice free across the width (`stations`) strains as its
+        station's stack does with the damage, cracks lowering its stiffness and plastic shear strains taking stress out, by as
+        much more than with none as that stack gives (`_stack_width`), so that with no damage it is `width_strain` exactly;
+        otherwise, and with no damage given, the load factor times `width_strain`."""
+        if not self.follows_width or damage is None:
+            return factor * self.width_strain
+        if pulled is None:
+            pulled = (np.ones(len(self.angle_deg), dtype=bool),) * 2
+        if self._whole_width is None:
+            whole = self.begin()
+            self._whole_width = self._stack_width(whole, pulled, 1.0)
+        return factor * (self.width_strain - self._whole_width[self.stations]) + self._stack_width(damage, pulled, factor)[self.stations]
 
     def _matrix_law(self, own: np.ndarray, damage):
         """The matrix crack's two-line law at each element's strains: the size of its opening and slip, and the sizes at
@@ -372,6 +422,11 @@ class Damage:
     plies: tuple[np.ndarray, ...] | None
 
 
+# how near, as a share of the movement, the two states a crack flipping open and closed passes between must be for a hold to
+# end in them (`Holder.hold`)
+FLIP_TOLERANCE = 0.01
+
+
 @dataclass(frozen=True)
 class Held:
     """What became of a model under one load. `held` says whether the damage stopped growing with the model still
@@ -385,6 +440,8 @@ class Held:
     solves: int
     why: str  # "stopped" (the damage stopped growing), "parted" (the model came apart), "solves" (it was still growing at the limit)
     # or "time" (the caller's time came first: nothing is known of whether the model holds this load)
+    pulled: tuple | None = None  # each crack's way at the state it stopped in (`PlyDamage.pulled`), when the model has plies
+    flipped: bool = False  # it ended with a crack at the point of closing flipping open and closed, both states at rest
 
 
 class Holder:
@@ -404,6 +461,7 @@ class Holder:
         tied = model.tied if tied is None else np.setdiff1d(np.asarray(tied, dtype=int), model.fixed)
         self.free = np.setdiff1d(self.moving, tied[1:])
         self.solves = 0
+        self.flips = 0  # holds ended with a crack at the point of closing flipping open and closed (`hold`)
         # What the turns share. An element's stiffness matrix is its nine stiffnesses, each times a matrix of the element's
         # shape alone (kept, six of them: the stiffness is symmetric); and every entry's place in the model's matrix is
         # found once, the solids' and the bond's.
@@ -474,7 +532,7 @@ class Holder:
 
     def _ways(self, displacement: np.ndarray, factor: float, damage: Damage):
         opening = self.model.jumps(displacement)[0] if len(self.model.weight) else np.zeros(0)
-        return opening > 0, self.plies.pulled(self.plies.own_strain(displacement, factor), damage.plies, self._pulled)
+        return opening > 0, self.plies.pulled(self.plies.own_strain(displacement, factor, damage.plies, self._pulled), damage.plies, self._pulled)
 
     def _answer(self, damage: Damage, level: float = 0.0, bent: bool = False) -> np.ndarray:
         """The displacements under the unit load of the model with this damage, each crack and pair the way it was last
@@ -486,9 +544,12 @@ class Holder:
         plane = [0, 2, 4]
         six = np.stack([full[:, plane[k], plane[m]] for k, m in SIX], axis=1)
         values = [np.einsum("ep,epij->eij", six, self._pieces).ravel()[self._solid_in]]
-        load = model.unit_load - stress_load(model.nodes, model.elements, full[:, plane, 1] * plies.width_strain[:, None])
-        if bent:
-            load = level * load + stress_load(model.nodes, model.elements, plies.plastic_stress(damage.plies, self._pulled)[:, plane])
+        if bent:  # the plastic shear strains do not grow with the load, nor the width strain they leave
+            width = plies.width_now(damage.plies, self._pulled, level)
+            load = (level * model.unit_load - stress_load(model.nodes, model.elements, full[:, plane, 1] * width[:, None])
+                    + stress_load(model.nodes, model.elements, plies.plastic_stress(damage.plies, self._pulled)[:, plane]))
+        else:
+            load = model.unit_load - stress_load(model.nodes, model.elements, full[:, plane, 1] * plies.width_now(damage.plies, self._pulled)[:, None])
         if len(model.weight):
             law = model.law
             shear = model.weight * (1 - damage.bond) * law.shear_stiffness
@@ -511,7 +572,7 @@ class Holder:
     def _near(self, displacement: np.ndarray, factor: float, damage: Damage) -> float:
         """How near the nearest pair or element is to damaging further (above 1: it must)."""
         model = self.model
-        fibre, matrix = self.plies.nearness(self.plies.own_strain(displacement, factor), damage.plies)
+        fibre, matrix = self.plies.nearness(self.plies.own_strain(displacement, factor, damage.plies, self._pulled), damage.plies)
         largest = max(float(fibre.max()), float(matrix.max()))
         if len(model.weight):
             law = model.law
@@ -531,6 +592,7 @@ class Holder:
         model, plies = self.model, self.plies
         unit = model.unit_load
         bends = len(damage.plies) == 8  # a ply whose shear yields (ADR-0203): its plastic strain is a load of its own
+        before, rested, last = None, False, None  # the ways two turns back, whether the damage stopped growing last turn, its movement
         for turn in range(solves):
             answer = self._answer(damage, load, bent=True) if bends else load * self._answer(damage, load)
             movement = float(unit @ answer)
@@ -540,17 +602,27 @@ class Holder:
                 return Held(load, False, damage, answer, movement, turn + 1, "parted")
             now_open, now_pulled = self._ways(answer, load, damage)
             same = np.array_equal(now_open, self._open) and all(np.array_equal(a, b) for a, b in zip(now_pulled, self._pulled))
+            # a crack at the point of closing may open under one way and close under the other, turn after turn: where the
+            # ways come back to those of two turns before and the damage grows under neither, the slice rests under the load
+            back = before is not None and np.array_equal(now_open, before[0]) and all(np.array_equal(a, b) for a, b in zip(now_pulled, before[1]))
+            before = solved = (self._open, self._pulled)  # the ways this turn's answer was solved with
             self._open, self._pulled = now_open, now_pulled
             near = self._near(answer, load, damage)
-            if same and near <= 1 + self.tolerance:
-                return Held(load, True, damage, answer, movement, turn + 1, "stopped")
+            if near <= 1 + self.tolerance and same:
+                return Held(load, True, damage, answer, movement, turn + 1, "stopped", solved[1])
+            # the two states a flipping crack passes between are both a rest only where the damage grows under neither and the
+            # model's movement under the load is the same in both within FLIP_TOLERANCE; otherwise the hold turns on
+            if near <= 1 + self.tolerance and back and rested and abs(movement - last) <= FLIP_TOLERANCE * abs(movement):
+                self.flips += 1
+                return Held(load, True, damage, answer, movement, turn + 1, "stopped", solved[1], flipped=True)
+            rested, last = near <= 1 + self.tolerance, movement
             bond = damage.bond
             if len(model.weight):
                 law = model.law
                 opening, slip = model.jumps(answer)
                 bond = softening(law.peel_stiffness, law.shear_stiffness, law.peel_strength, law.shear_strength, law.peel_energy,
                                  law.shear_energy, opening, slip, bond)
-            damage = Damage(bond, plies.damage(plies.own_strain(answer, load), damage.plies))
+            damage = Damage(bond, plies.damage(plies.own_strain(answer, load, damage.plies, self._pulled), damage.plies))
         return Held(load, False, damage, answer, movement, solves, "solves")
 
 

@@ -17,7 +17,7 @@ from anisotropy_engine.lamina import Lamina
 from anisotropy_engine.laminate import Ply, abd_matrices
 from anisotropy_engine.repair import (
     Adhesive, Delamination, PocketResin, Repair, RepairError, RepairMaterial, Step, areas, bond_lengths, check_regions, lap_steps, region_at, regions, repair_from_dict,
-    interfaces, repair_lap, repair_report, resin_stiffness, shared_stiffnesses, step_lap, stretching_matrix, volumes,
+    interfaces, repair_lap, repair_report, resin_stiffness, shared_stiffnesses, step_lap, stretching_matrix, unrepaired_regions, volumes,
 )
 from anisotropy_engine.repair.description import DELAMINATION_PENALTY
 from anisotropy_engine.units import UNIT_SYSTEMS
@@ -1107,3 +1107,15 @@ def test_a_ply_may_state_only_how_its_shear_yields_or_only_how_it_softens(group)
     law = repair_from_dict({**data, "parent": {**data["parent"], **{key: SHEARS[key] for key in group}}})[0].parent_material.shear
     assert law.yields == ("shear_yield" in group) and law.softens == ("shear_damage_onset" in group)
     assert (law.yield_pa is None) == (law.power is None) and (law.onset_pa is None) == (law.most is None)
+
+
+@pytest.mark.parametrize("path", [EXAMPLE, ENGINE / "examples" / "example-external-patch-repair.toml"], ids=["flush", "external"])
+def test_the_panel_without_its_repair_is_the_laminates_plies_whole_from_the_middle_to_the_panels_end(path):
+    """ADR-0141 amendment 3: one rectangle a laminate ply, none cut, nothing bonded on, the plies one on the other through the
+    laminate's thickness and as the repair's own laminate plies are named and angled."""
+    repair, _ = repair_from_dict(tomllib.loads(path.read_text(encoding="utf-8")))
+    whole, cut = unrepaired_regions(repair), [part for part in regions(repair) if part.kind == "parent"]
+    assert [(part.kind, part.name, part.angle_deg, part.ply, part.z0, part.z1) for part in whole] == [
+        (part.kind, part.name, part.angle_deg, part.ply, part.z0, part.z1) for part in cut]
+    assert all(part.r0 == 0.0 and part.r1 == repair.panel_length_m / 2 and not part.round for part in whole)
+    assert whole[-1].z1 == pytest.approx(repair.thickness_m) and any(part.r0 > 0 for part in cut)

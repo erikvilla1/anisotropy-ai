@@ -108,6 +108,15 @@ def regions(repair: Repair) -> tuple[Region, ...]:
     return tuple(flush)
 
 
+def unrepaired_regions(repair: Repair) -> tuple[Region, ...]:
+    """The panel as it was before the damage, with no repair: the laminate's plies whole, each one rectangle from the
+    middle to the panel's end, none cut and nothing bonded on. The run that carries a repair until it cannot hold its load
+    carries this panel too, on the same plies, holds and gauge, so the repair's load can be given as a share of it."""
+    t, edge = repair.ply_thickness_m, repair.panel_length_m / 2
+    return tuple(Region("parent", f"Laminate ply {ply} ({_angle_name(angle)})", 0.0, edge, (ply - 1) * t, ply * t, angle, ply, round=False)
+                 for ply, angle in enumerate(repair.parent_angles, 1))
+
+
 def _flush(repair: Repair, t: float, g: float, eta: float, h: float, edge: float, n: int, radius) -> list[Region]:
     """The rectangles of a flush repair, as `regions` lists them."""
     out: list[Region] = []

@@ -1,6 +1,6 @@
 # ADR-0141: A repair's plies damage beside its bond: a fibre break and a matrix crack, each softening over a fracture energy in a band one element wide, and the load is raised until the slice cannot hold it
 
-- Status: Proposed; built 2026-11-24; the panel's end moves as one, the run is a job of the page on one mesh at a time, and the page, the report and the chat since amendment 1; the order in which it fails since amendment 2 (proposed)
+- Status: Proposed; built 2026-11-24; the panel's end moves as one, the run is a job of the page on one mesh at a time, and the page, the report and the chat since amendment 1; the order in which it fails since amendment 2 (proposed); the panel without its repair carried alike since amendment 3 (proposed); a strip's width strain follows its damaged plies since amendment 4 (proposed); the patch starting to come off said beside the load since amendment 5 (proposed)
 - Date: 2026-11-24
 - Decided by: Founder, 2026-11-24 ("ok start it", the plan's seventh slice, read as damage in the plies of the same plane slice as the sixth, with the three-dimensional model left for later) ; Founder, 2026-11-24 (chose "Softens over a fracture energy" on the card asking how a ply loses its stiffness once it reaches a strength) ; Founder, 2026-11-25 (chose "Run the chat check, then merge" on the card asking whether to merge the ply damage pull request; the choice named confirming amendment 1) | Drafted by: Claude Code
 - Related: [ADR-0140](ADR-0140-a-repairs-bond-is-followed-to-failure-in-a-plane-solver-of-our-own-a-traction-separation-law-across-the-bondline-the-path-followed-by-the-energy-the-bond-spends-checked-against-exact-fracture-answers-and-moose.md), [ADR-0132](ADR-0132-a-repairs-slice-is-solved-in-calculix-as-a-plane-of-eight-node-elements-held-flat-with-the-laminates-far-field-width-strain-and-its-bondline-and-plies-are-read-back-as-means-by-the-engine.md), [ADR-0131](ADR-0131-a-stepped-patch-repair-is-one-description-of-a-few-numbers-in-the-engine-its-slice-is-a-set-of-rectangles-and-the-hand-calculation-the-mesh-and-the-step-file-are-all-made-from-them.md), [ADR-0067](ADR-0067-we-build-on-open-source-solvers-our-kernel-stays-the-fast-path-for-flat-linear-laminates-and-new-physics-comes-from-calculix-under-our-composite-layer.md), [ADR-0003](ADR-0003-reject-invalid-input.md), `fea/src/anisotropy_fea/ply_damage.py`, `fea/src/anisotropy_fea/repair_plies.py`
@@ -176,3 +176,68 @@ UNVERIFIED, and said so wherever it is used: no comparison with a test of a repa
 - `tests/repair.test.ts` holds the page's words.
 
 **How we will know it was wrong.** A test whose order is known, with the model's loads otherwise right, fails in another order than the one given. Or a first lies far from its bracket when found by solving again: then option 1 is built for it.
+
+## Amendment 3, 2026-12-08 (the panel without its repair, carried alike; proposed)
+
+**Context.** A repair is judged against the panel it mends: an engineer asks what share of the undamaged panel's load and stiffness the repair gives back, and a test of repaired coupons tests undamaged ones beside them. The run gave the repair's load alone. The share could only come from another feature's answer, on another model with other laws, so the two loads were not comparable.
+
+**Options.**
+1. Leave the undamaged panel to the laminate solver or the coupon page. Rejected: a linear first-ply answer is not what the run carries, which follows each ply's cracks and shear law until it cannot hold the load, and the share would compare two models.
+2. Carry the same panel with no repair in the same run: the laminate's plies whole, with the repair's plies' laws, loads and reading. Chosen.
+3. Carry it as an analysis of its own the engineer starts. Rejected for now: another control for what every repair asks, and the run is short (a slice of the laminate alone; about 30 s on the example, against minutes for the repair).
+
+**Decision.**
+- `unrepaired_regions` (engine) gives the laminate's plies whole from the middle to the panel's end. `build_bond_model` and `build_plies_model` take `unrepaired`: the slice of those rectangles, no bond and no pairs.
+- A strip pulled evenly breaks across one section: its fibres (a woven ply's warp and weft) may break only in the middle column, where the half slice's band lies by symmetry (`PlyDamage.breaks`). Its cracks along the fibres and its shear may grow anywhere.
+- It is held flat on its back face, a gripped strip too: a symmetric laminate with nothing bonded on does not bend under its pull, and the stiffening by the pull would hold the strip together after its fibres have broken through (seen: a broken [0/90]s strip held 1e7 N/m). An unsymmetric laminate gripped at its ends is refused for this run, and the repair is still carried.
+- A gripped strip's gauge is read in both runs with the plies' own laws (`gauge_chord`): the load at which it reads each of ADR-0196's two strains, held from no damage; the chord modulus from them.
+- The command's `--unrepaired` carries the panel first and gives the repair's run what is left of `--seconds`; the page's job always asks for it. The report gains `unrepaired` (its loads, first softening, the load at which its fibres first break, its gauge modulus, and the repair's load and modulus as shares) and `load.chord`; the headline adds the share; the page adds one line. A panel that cannot be carried is said in `unrepaired_not_carried`, and the repair's run goes on.
+
+**Evidence.**
+- `fea/tests/test_repair_plies.py::test_the_panel_without_its_repair_first_cracks_and_reads_its_gauge_as_laminate_theory_does` (held flat, and gripped with a gauge): on a [0/90]s strip the first softening equals the laminate solver's first ply failure by maximum strain (limits from the strengths) and the gauge's chord modulus equals laminate theory's, both within 1e-6 (measured 3e-14 and 8e-14); its fibres break only in the middle column and the strip parts. `::test_an_unsymmetric_laminate_gripped_at_its_ends_is_not_carried_without_its_repair`; `::test_the_report_gives_the_repairs_load_and_modulus_as_shares_of_the_panels_without_it` (the command and the report).
+- `engine/tests/test_patch_repair.py::test_the_panel_without_its_repair_is_the_laminates_plies_whole_from_the_middle_to_the_panels_end` (flush and external); `api/tests/test_repair_plies_api.py` (the job asks for it); `tests/repair.test.ts` (the page's line).
+- The flush example, held flat: the panel without its repair first cracks at 623.7 N/mm, its 0° fibres first break at 1,441 N/mm, and it holds 1,617 and not 1,624 N/mm (3,328 elements, 19 s); a mesh a fifth finer holds 1,651 (2.1 % higher), the first fibre break unchanged. The repair carries about 73 % of it. Without the middle-column rule the fibres broke a little along the whole strip at once and it held 1,688.
+
+**How we will know it was wrong.** Undamaged coupons tested beside repaired ones break well outside the scatter of the load this run gives for the panel while the repaired ones fall within theirs; or the panel's load moves with the mesh by more than the repair's does.
+
+## Amendment 4, 2026-12-08 (a strip's strain across the width follows its cracked and yielding plies; a hold's turns and a closing crack's flip; proposed)
+
+**Context.** The run held the strain across the width at the undamaged laminate's whatever the plies' damage: the far field's for a round repair, each station's own for a strip (ADR-0132 amendment 3), both scaled with the load. A round repair sits in a wide panel whose undamaged plies round it hold its width, so that is right there. A strip, and the panel without its repair (amendment 3), are free across their width: as a ±45° ply yields in shear (ADR-0203) or a ply cracks, the strip narrows more under the same pull, and holding it at the elastic width strain forced the plies to a shear strain they would not reach. On a strip of ±45° plies alone, pulled past yield, the plies read 0.37 of the shear strain their own law gives at a shear stress of 184 MPa: the run did not return its own stated law.
+
+**Options.**
+1. Keep the undamaged width strain and state it as a limit. Rejected: on a free strip it contradicts the plies' own law, the very thing the run says it follows.
+2. Solve the width strain as a further unknown in the slice's solve. Rejected for now: a new unknown per station in every solve, and the station's balance across the width is already exact by hand.
+3. Each station's width strain follows its own stack with its damage: with $`a_{ij}`$ the sums over the station's elements of each element's stiffness free through its thickness, times its height, and $`p_i`$ those of the stress its plastic shear strain takes out, $`a_{11}\varepsilon_x + a_{12}\varepsilon_y = N + p_x`$ and $`a_{12}\varepsilon_x + a_{22}\varepsilon_y = p_y`$ (the in-plane shear held at none, as a balanced laminate's); added to the undamaged width strain as the change the damage makes, so that with no damage it is exactly the width strain the run had. Chosen.
+
+**Decision.**
+- `PlyDamage` takes each element's station and height (`stations`, `heights`); with them `width_now` gives each element's width strain at a load factor and a damage, found each turn of a hold, in the strains it damages by, in the load of each solve and in the forces read back.
+- `build_plies_model` gives them for a strip and for the panel without its repair. A round repair keeps the far field's width strain, held by the panel round it.
+- The bond run, the hand calculation and the elastic solve are unchanged: their plies stay elastic.
+- A hold is given never fewer than 1,000 turns (400 before; ADR-0200's one turn a pair stands). Plies that yield in shear move a hold's fixed point more slowly, and a hold cut off with the run's time left is no finding about its load. The page's 540 s still bounds the whole run.
+- A crack at the point of closing may open under one way and close under the other, turn after turn, while nothing grows. Where the ways come back to those of two turns before, the damage grows under neither and the movement under the load is the same in both within 1 % (`FLIP_TOLERANCE`), the hold ends held, keeping the ways its answer was solved with (`Held.pulled`, so the forces read back are that state's). The run counts such holds (`flipped_holds` in the report's model) and the page says how many. Where the two states differ by more, the hold turns on until its turns run out, and the run says "at least" as for any hold that does not settle.
+
+**Evidence.**
+- `fea/tests/test_repair_plies.py::test_a_strip_of_plies_at_45_degrees_alone_pulled_returns_the_plies_shear_law`: a [+45/−45]s strip with a made-up yield law (no softening) is held at loads along the elastic line and past yield; at each held state the plies' shear stress and shear strain fall on the stated law within 1e-4, the plastic part more than a tenth of the strain. Before the change the same strip read 0.37 of the law's shear strain at 184 MPa.
+- `::test_a_strip_of_plies_at_0_90_and_45_degrees_follows_laminate_theory_with_the_45s_secant_stiffness`: a [0/45/−45/90]s strip with the same law, held before any crack, matches a hand laminate calculation with each 45° ply's secant shear modulus at its held shear stress within 1e-6.
+- Both checks repeated on the strip gripped at its ends (`build_plies_model(..., hold="ends")`, for checks only: the run holds the panel without its repair flat): the ±45° strip returns the law and the mixed strip laminate theory within a part of the order of the strain (measured 1.7e-4 to 1.5e-3, and 0.92 of the strain), which is the stiffening by the pull acting on the stretch as a large-rotation solve's does (ADR-0195), present before any ply yields.
+- `::test_a_hold_whose_crack_flips_open_and_closed_with_nothing_growing_ends_held_and_is_counted`: one element's way turned over every turn under a load the slice holds ends held after two solves and is counted; with no tolerance it turns until its turns run out.
+- Small public strips of the tests' laminate with a made-up yield law, a flush strip repair in each, held flat and gripped: with 400 turns a [±45/0/90]s strip's last hold ran out of turns (420 and 890 turns needed, width held and followed), and gripped, with the width followed, one hold's crack flipped open and closed for 3,000 turns; with 1,000 turns and the flip's end every run closes, the slice coming apart. Width followed and width held then give 1,168 and 1,173, 1,195 and 1,200, 1,284 and 1,289 N/mm, and the gripped [±45/0/90]s strip 1,439 and 1,579 N/mm (9 %), one of its holds ending on a flip and one running out of turns on a flip whose two states differ by more than 1 % (with no tolerance on the flip it read 1,505). Why that strip gripped moves so much more than held flat is not shown; a likely reading, UNVERIFIED, is that the patch's strip makes each station's stack unsymmetric, so the width the damage leaves bends the strip between its grips, which held flat it cannot.
+- The repair suites (`test_repair_plies.py`, `test_repair_gauge.py`, `test_ply_damage.py`, `test_repair_grips.py`, `test_repair_files.py`, `test_repair_page.py`, `test_theory_markers.py`) pass: a ply with no shear law, before cracking, keeps its width strain exactly.
+
+**How we will know it was wrong.** A strip's width strain measured on a test coupon (a transverse gauge) departs from what the run gives after its plies yield by more than the scatter, or the load a strip holds moves with the mesh more than with the width held.
+
+## Amendment 5, 2026-12-08 (the patch starting to come off, said beside the load the slice carries; proposed)
+
+**Context.** For a repair the load at which its patch starts to come off is the one an engineer designs to; the load the slice carries at the end may be what the panel carries at its cut once the patch is off. The run listed the bond's first parting among the order's firsts (amendment 2) but its headline gave only the last load, and nothing said when that load was no longer the repair's.
+
+**Options.**
+1. Leave it to the order's list. Rejected: the headline and the card are what an engineer reads, and the parting sat in a list of six lines.
+2. Say it beside the load: where the bond first parts before the largest load held, the loads it lies between and the length of bond parted at the end against the whole; where all of it has parted, that the last load is the panel's at its cut with the patch off, not the repair's. Chosen.
+3. Stop the run at the bond's first parting. Rejected: the load the slice carries past it is still a finding, and a test runs on until the coupon breaks.
+
+**Decision.** `patch_off_words` (fea) and `patchOffWords` (page) give the sentence; the headline adds it, and the page adds it after the order's lines. Nothing is solved again; the loads are the order's and the lengths the levels'.
+
+**Evidence.** `fea/tests/test_repair_plies.py::test_the_patch_starting_to_come_off_is_said_with_its_load_and_the_bond_parted_at_the_end`; `tests/repair.test.ts` (the order's lines and the sentence, part parted and all parted; nothing on the example, whose bond never parts first).
+
+**How we will know it was wrong.** An engineer reads the patch's coming off as the repair's strength, or a run whose bond parts first reads its last load as the repair's.
+
