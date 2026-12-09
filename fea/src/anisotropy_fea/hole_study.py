@@ -217,6 +217,14 @@ def oscillating(three: list[float], ratio: float, scale: float, count: int) -> d
     return {"ratio": float(ratio), "order": None, "safety": SAFETY_UNSURE, "left": float(left), "monotone": False, "oscillating": True}
 
 
+def turns_unbounded(found: dict[str, Any] | None, count: int) -> bool:
+    """Whether a series at the element limit takes one mesh a step coarser than its first (ADR-0030 amendment 18): its answer closes by
+    turns, shorter each time, and the series has too few meshes to bound it (`oscillating`, fewer than `TURNS_FROM`). The coarser mesh
+    costs little beside the finest the limit allows, and without it an answer that has turned by a few thousandths of a percent is said
+    not to be known."""
+    return bool(found and found.get("oscillating") and found.get("left") is None and count < TURNS_FROM)
+
+
 def order_and_safety(order: float, formal: float | None) -> tuple[float, float]:
     """The order the estimate is made with and its factor of safety, from the order a series shows: where it agrees with the formal
     order within `ORDER_AGREES`, the formal order and `SAFETY`; otherwise that order held between `LEAST_ORDER` and the formal order,

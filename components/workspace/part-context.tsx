@@ -3,8 +3,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isStepName, NOT_A_STEP_NAME } from "@/lib/step-file";
 import {
-  EMPTY_PART_SETUP, readPartDesignState, readPartFile, readPartRepairState, readPartSolveJob, startPartDesign, startPartRepair, startPartSolve, StudioError,
-  type PartCheck, type PartDesignAsk, type PartDesignJob, type PartDrawing, type PartMap, type PartResult, type PartSetup, type PartSolve, type Plan,
+  deleteModel, EMPTY_PART_SETUP, getProject, keepModelFile, readKeptModel, readModelFile, readPartDesignState, readPartFile, saveModel, readPartRepairState, readPartSolveJob, startPartDesign, startPartRepair, startPartSolve, StudioError,
+  type KeptSolve, type PartCheck, type PartDesignAsk, type PartDesignJob, type PartDrawing, type PartMap, type PartResult, type PartSetup, type PartSolve, type Plan,
 } from "@/lib/studio-api";
 import { planTouches } from "@/lib/part-page";
 import { designedCheck } from "@/lib/part-design";
@@ -34,6 +34,11 @@ export type PartState = {
   proposals: readonly Plan[];
   /** told by the chat which plans wait for an approval */
   propose(plans: readonly Plan[]): void;
+  /** the model's project on the server (ADR-0206 amendment 6): its id once it is kept with its file, null while it is not (no project
+   * store here, or a save that did not go through); the page works the same either way */
+  kept_as: string | null;
+  /** the kept model and its file deleted, and the page emptied; the words of a delete that did not go through */
+  forget(): Promise<string | null>;
   /** what the last approved plan touched, lit on the model */
   touched: { walls: Set<string>; edges: Set<string> } | null;
   /** the solve as last read, and the setup it was started on */
@@ -70,6 +75,19 @@ export type PartState = {
   keepDesign(job: PartDesignJob): void;
 };
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** The kept model the page's address names (`?project=<id>`), or null. */
+function projectInAddress(): string | null {
+  const id = new URLSearchParams(window.location.search).get("project");
+  return id && UUID.test(id) ? id : null;
+}
+/** The address made to name the kept model, so a reload opens it again; with null, to name none. No navigation: the page stays. */
+function showProject(id: string | null) {
+  const url = new URL(window.location.href);
+  if (id) url.searchParams.set("project", id); else url.searchParams.delete("project");
+  window.history.replaceState(window.history.state, "", url);
+}
+
 const PartContext = createContext<PartState | null>(null);
 
 export function usePart(): PartState {
@@ -90,6 +108,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
   const [touched, setTouched] = useState<PartState["touched"]>(null);
   const [sources, setSources] = useState<Sources>({});
   const [proposals, setProposals] = useState<readonly Plan[]>([]);
+  const [keptAs, setKeptAs] = useState<string | null>(null);
   const [solve, setSolve] = useState<PartSolve | null>(null);
   const [solvedSetup, setSolvedSetup] = useState<string | null>(null);
   const [design, setDesign] = useState<PartDesignJob | null>(null);
@@ -103,13 +122,15 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
   const opened = useRef(0); // the file each answer is for: a file dropped since puts an answer for the one before away
   useEffect(() => () => { if (polling.current !== null) window.clearTimeout(polling.current); }, []);
 
-  const open = useCallback(async (next: File) => {
+  /** A file read into the page. `kept` is the model it is opened from again: its setup and sources are taken as they were kept, and
+   * nothing new is made on the server. A file brought fresh is kept as a new model once it is read, when the API keeps projects. */
+  const openWith = useCallback(async (next: File, kept: { id: string; setup: PartSetup; sources: Sources; solve: KeptSolve | null } | null) => {
     const n = ++opened.current;
     setProblem(null);
     if (!isStepName(next.name)) { setProblem(NOT_A_STEP_NAME); return; }
     if (!apiBaseUrl) { setProblem("The analysis service is not set up on this page."); return; }
     if (polling.current !== null) window.clearTimeout(polling.current);
-    setFile(next); setRead(null); setSetup(EMPTY_PART_SETUP); setCheck(null); setTouched(null); setSources({}); setProposals([]); setSolve(null); setSolvedSetup(null);
+    setFile(next); setRead(null); setSetup(EMPTY_PART_SETUP); setCheck(null); setTouched(null); setSources({}); setProposals([]); setKeptAs(null); setSolve(null); setSolvedSetup(null);
     setDesign(null); setDesignedOn(null); setApplied(null); setKept(null); setRepair(null);
     setReading(true);
     try {
@@ -117,12 +138,81 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
       if (n !== opened.current) return;
       if (found.state === "refused") { setProblem(found.problem); return; }
       setRead({ map: found.map, drawing: found.drawing });
+      if (kept) {
+        setSetup(kept.setup); setSources(kept.sources); setKeptAs(kept.id);
+        // the last solve that ended done is read again and shown on the setup it was solved on; one no longer kept is left out
+        const last = kept.solve;
+        if (last) {
+          void readPartSolveJob(apiBaseUrl, last.job).then((job) => {
+            if (n === opened.current && job.state === "done") { setSolve(job); setSolvedSetup(JSON.stringify(last.setup)); }
+          }).catch(() => undefined);
+        }
+        return;
+      }
+      // kept as a model of its own, with its file: a save that does not go through leaves the page as it was before models were kept
+      const id = crypto.randomUUID();
+      void saveModel(apiBaseUrl, id, next.name, { partMap: found.map, setup: EMPTY_PART_SETUP, sources: {} })
+        .then(() => keepModelFile(apiBaseUrl, id, next).then(
+          () => { if (n === opened.current) { setKeptAs(id); showProject(id); } },
+          () => deleteModel(apiBaseUrl, id))) // a model whose file was not kept could not be opened again: it is not left behind
+        .catch(() => undefined);
     } catch (error) {
       if (n === opened.current) setProblem(error instanceof StudioError ? error.message : "The file could not be read. Try again.");
     } finally {
       if (n === opened.current) setReading(false);
     }
   }, [apiBaseUrl]);
+  const open = useCallback((next: File) => openWith(next, null), [openWith]);
+
+  // a page opened on a kept model (`?project=<id>`): its file is read back and read as a dropped one is, then its setup and sources
+  // are taken as kept
+  useEffect(() => {
+    const id = projectInAddress();
+    if (!id || !apiBaseUrl) return;
+    let current = true;
+    setReading(true);
+    void (async () => {
+      try {
+        const model = readKeptModel(await getProject(apiBaseUrl, id));
+        if (!model || !model.file) throw new StudioError("This project keeps no part to open.");
+        const file = await readModelFile(apiBaseUrl, id);
+        if (current) await openWith(file, { id, setup: model.setup, sources: model.sources, solve: model.solve });
+      } catch (error) {
+        if (!current) return;
+        setReading(false);
+        setProblem(error instanceof StudioError && error.status !== 404 ? error.message : "This project is not one of yours, or it was deleted.");
+        showProject(null);
+      }
+    })();
+    return () => { current = false; };
+  }, [apiBaseUrl, openWith]);
+
+  // the model saved again whenever its setup, its sources or its last done solve change (a plan approved, a designed layup taken, a solve ended)
+  const savedOnce = useRef<string | null>(null);
+  useEffect(() => {
+    if (!keptAs || !read || !file) return;
+    const solved: KeptSolve | null = solve?.state === "done" && solvedSetup ? { job: solve.job_id, setup: JSON.parse(solvedSetup) as PartSetup } : null;
+    const now = JSON.stringify([setup, sources, solved]);
+    if (savedOnce.current === null || savedOnce.current.startsWith(`${keptAs}:`) === false) { savedOnce.current = `${keptAs}:${now}`; return; } // as it was kept or opened
+    if (savedOnce.current === `${keptAs}:${now}`) return;
+    savedOnce.current = `${keptAs}:${now}`;
+    void saveModel(apiBaseUrl, keptAs, file.name, { partMap: read.map, setup, sources, solve: solved }).catch(() => undefined);
+  }, [apiBaseUrl, keptAs, read, file, setup, sources, solve, solvedSetup]);
+
+  const forget = useCallback(async (): Promise<string | null> => {
+    if (!keptAs) return null;
+    try {
+      await deleteModel(apiBaseUrl, keptAs);
+    } catch (error) {
+      return error instanceof StudioError ? error.message : "The project could not be deleted. Try again.";
+    }
+    opened.current += 1;
+    if (polling.current !== null) window.clearTimeout(polling.current);
+    setFile(null); setRead(null); setSetup(EMPTY_PART_SETUP); setCheck(null); setTouched(null); setSources({}); setProposals([]); setKeptAs(null);
+    setSolve(null); setSolvedSetup(null); setDesign(null); setDesignedOn(null); setApplied(null); setKept(null); setRepair(null); setProblem(null);
+    showProject(null);
+    return null;
+  }, [apiBaseUrl, keptAs]);
 
   const adopt = useCallback((plan: Plan, next: PartSetup, checked: PartCheck | null) => {
     setSetup(next);
@@ -209,9 +299,9 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     : design?.state === "done" && design.result && applied === design.job_id ? design.result.part_result : null;
 
   const value = useMemo<PartState>(() => ({
-    apiBaseUrl, file, reading, map: read?.map ?? null, drawing: read?.drawing ?? null, problem, setup, check, sources, proposals, propose, touched, solve, solvedSetup,
+    apiBaseUrl, file, reading, map: read?.map ?? null, drawing: read?.drawing ?? null, problem, setup, check, sources, proposals, propose, kept_as: keptAs, forget, touched, solve, solvedSetup,
     design, designedOn, applied, kept, repair, shownResult, open, adopt, startSolve, startDesign, startRepair, applyDesign, keepDesign,
-  }), [apiBaseUrl, file, reading, read, problem, setup, check, sources, proposals, propose, touched, solve, solvedSetup, design, designedOn, applied, kept, repair, shownResult, open, adopt,
+  }), [apiBaseUrl, file, reading, read, problem, setup, check, sources, proposals, propose, keptAs, forget, touched, solve, solvedSetup, design, designedOn, applied, kept, repair, shownResult, open, adopt,
     startSolve, startDesign, startRepair, applyDesign, keepDesign]);
   return <PartContext.Provider value={value}>{children}</PartContext.Provider>;
 }

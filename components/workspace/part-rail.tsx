@@ -5,7 +5,7 @@ import { partTree } from "@/lib/one-tree";
 import { DRAWN_FILE_NAME } from "@/lib/part-start";
 import { ModelTree, type TreeNames } from "./one-tree";
 import { usePart } from "./part-context";
-import { PartFilePicker } from "./part-stage";
+import { PartFilePicker, PartForget } from "./part-stage";
 
 /** The names the part's tests knew the tree's lists and rows by before it was the one tree. */
 const NAMES: TreeNames = { geometry: { list: "part-tree-walls", row: "data-wall" }, materials: { list: "part-tree-materials", row: "data-material" },
@@ -27,5 +27,5 @@ export function PartRail() {
       </div>
     );
   }
-  return <ModelTree tree={tree} testId="part-rail" names={NAMES} under={{ geometry: <div className="studio-buttons"><PartFilePicker compact /></div> }} />;
+  return <ModelTree tree={tree} testId="part-rail" names={NAMES} under={{ geometry: <div className="studio-buttons"><PartFilePicker compact /><PartForget /></div> }} />;
 }
