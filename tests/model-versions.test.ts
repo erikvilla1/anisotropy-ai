@@ -238,3 +238,19 @@ test("a run marked on a version is sent once, whatever the server answers (ADR-0
   await sendings(mine, read, { add: async () => theirs, mark: async (run) => ({ ...theirs, run: { job: run.job, result: null } }) });
   assert.equal(read.list[0].run?.job, "job-1");
 });
+
+test("a reason longer than the server keeps is cut at a word, so a long message never holds back the versions after it (ADR-0113 amendment 2)", async () => {
+  const { versionUpload, whyKept, WHY_LIMIT } = await import("../lib/model-versions");
+  const schemas = readFileSync("api/src/anisotropy_api/schemas.py", "utf8");
+  const limit = /class ModelVersionInput[\s\S]*?why: [^\n]*max_length=(\d+)/.exec(schemas);
+  assert.equal(Number(limit?.[1]), WHY_LIMIT, "the page's limit is the API's");
+  assert.equal(whyKept(null), null);
+  assert.equal(whyKept("set the width to 30 mm"), "set the width to 30 mm");
+  const long = Array.from({ length: 120 }, (_, i) => `word${i}`).join(" ");
+  const cut = whyKept(long)!;
+  assert.ok(cut.length <= WHY_LIMIT, String(cut.length));
+  assert.ok(cut.endsWith("…") && long.startsWith(cut.slice(0, -1)) && long[cut.length - 1] === " ", cut.slice(-20));
+  assert.equal(whyKept("x".repeat(WHY_LIMIT + 50))!.length, WHY_LIMIT, "no space to cut at: cut at the limit");
+  const version = { by: "engineer", why: long, changes: [], form, plate: emptyPlate() } as unknown as ModelVersion;
+  assert.equal(versionUpload(version).why, cut);
+});

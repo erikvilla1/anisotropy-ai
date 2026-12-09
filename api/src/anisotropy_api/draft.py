@@ -394,17 +394,54 @@ def as_it_is(change: dict[str, Any], shape: dict[str, Any]) -> str | None:
     return f"{label}: {change['value']} {size.get('unit') or ''}".rstrip() + ", as the template has it"
 
 
+# The marks a span may be copied without (ADR-0163 amendment 2): emphasis and code marks, and a list's bullet or number at a line's start.
+_MARKS = re.compile(r"^[ \t]*(?:[-*•]|\d+[.)])[ \t]+|[*_`]+", re.MULTILINE)
+
+
+def _bare(text: str) -> tuple[str, list[int]]:
+    """The text as a span is matched in it: its marks left out, each run of spaces one space, lower case; and, for each character kept,
+    where it stands in the text."""
+    kept: list[tuple[str, int]] = []
+    marks = [(m.start(), m.end()) for m in _MARKS.finditer(text)]
+    at = 0
+    for i, ch in enumerate(text.replace("−", "-").replace("“", '"').replace("”", '"').replace("’", "'")):
+        while at < len(marks) and marks[at][1] <= i:
+            at += 1
+        if at < len(marks) and marks[at][0] <= i < marks[at][1]:
+            ch = " "  # a mark stands as a space, so the words beside it stay apart
+        if ch.isspace():
+            if not kept or kept[-1][0] == " ":
+                continue
+            ch = " "
+        kept.append((ch.lower(), i))
+    while kept and kept[-1][0] == " ":
+        kept.pop()
+    return "".join(c for c, _ in kept), [i for _, i in kept]
+
+
+def own_span(span: str, sentence: str) -> str | None:
+    """The sentence's own words for a span the model gives: the span as the sentence writes it, marks and all, where the span copies the
+    sentence with its emphasis, code marks or a list's bullets and numbers left out, or its spaces changed; None where it copies none."""
+    bare, _ = _bare(span)
+    whole, where = _bare(sentence)
+    found = whole.find(bare) if bare.strip() else -1
+    if found < 0:
+        return None
+    return sentence[where[found]:where[found + len(bare) - 1] + 1].strip().strip("*_`").strip()
+
+
 def _fea_words(given: Any, sentence: str) -> tuple[list[str], list[str]]:
-    """The spans of the sentence that are FEA's, each the sentence's own (as a quote is), in the order the sentence writes them."""
+    """The spans of the sentence that are FEA's, each the sentence's own words, in the order the sentence writes them. A span is carried
+    as the sentence writes it, of any length the sentence has (amendment 2): FEA reads the words, and no card quotes them."""
     spans, reasons = [], []
     for span in given if isinstance(given, list) else []:
         if not isinstance(span, str) or not span.strip():
             continue
-        reason = _quote_reason(span, sentence)
-        if reason:
-            reasons.append(f"FEA's words {reason}")
+        own = own_span(span, sentence)
+        if own is None:
+            reasons.append("words given to FEA are not words of the sentence")
             continue
-        spans.append(span.strip())
+        spans.append(own)
     if len(spans) > MAX_FEA:
         reasons.append(f"at most {MAX_FEA} spans of the sentence go to FEA")
     at = _plain(sentence)

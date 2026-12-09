@@ -63,3 +63,13 @@
 - `/studio` and `/studio/view` keep working as redirects to `/chat` and `/chat/view` with the same query, so saved links, the service pages and the viewer links of running jobs do not break. The service pages' access buttons read "Open the chat". The studio's heading ("From the coupon to its stresses") is gone with the page; the chat's title stays.
 - Rejected: a menu screen before the chat (the home page's message and a library material start the coupon conversation at once, and the browser tests and the handoff depend on it), and a page per tool (what the founder asked to end).
 
+
+## Amendment 4, 2026-12-09 (the page's own reader takes a size, a span and a load per unit of width in plain words, and a unit switch is a short request; not yet confirmed by the founder)
+
+**Context.** Found on the live site, 2026-12-09. With no model reading, or before it answered, the fixed patterns read a coupon's size only as "250 x 25", a span only beside the word "span", and a force per unit of width as the force. A statement with a stress in MPa and the word "change" or "use" anywhere was taken for a request to switch units, so it never reached the model.
+
+**Options.** (1) Leave plain words to the model. Rejected: the patterns are the fallback when the model does not answer, and they read the same rows. (2) Read the plain forms too (chosen).
+
+**Decision.** `readMessage` (`lib/studio-chat.ts`) reads "180 mm long and 30 mm wide", "a length of 140 mm" and "width: 22 mm" (not a tab's, a hole's, a gauge's or a narrow section's, and not on a dog-bone, where only "x by y" is read); "supports ... 120 mm apart" as the span; and a force per unit of width as the total written beside it, or else the line load times the width stated, the understood line saying which. With neither, no force is read. `isSwitchRequest` is a verb of switching with the system a few words after it, and a number at most.
+
+**Evidence.** `tests/studio-chat.test.ts` ("the size, the supports' distance and a load per unit of width ...", "a switch of units is a short request ..."): passed, and every question bank's routes and answers unchanged but one gap closed (ADR-0144 amendment 10).

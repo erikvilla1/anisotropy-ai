@@ -1189,7 +1189,9 @@ export type LoadProposal = {
   sense: "tension" | "compression" | "as_signed" | null; quote: string;
 };
 /** A value the engineer wrote, for an offered row: as the row takes it, as written, and the words it came from. */
-export type Proposal = { key: string; label: string; value: string; unit: string | null; written_value: string; written_unit: string | null; quote: string };
+export type Proposal = { key: string; label: string; value: string; unit: string | null; written_value: string; written_unit: string | null; quote: string;
+  /** A force written per unit of width, kept as the total: the width it was multiplied by, with its unit (ADR-0088 amendment 8). */
+  across?: string | null };
 /** Words of the message the model proposed nothing for, and why, by name (ADR-0088 amendment 1); the page writes the sentence. */
 export const UNREAD_REASONS = ["not_offered", "no_value", "refers_back"] as const;
 /** The reason a reader gives when the person's calls to the model today reached the day's cap (ADR-0139), as the API writes it
@@ -1214,7 +1216,7 @@ export function readProposalAnswer(payload: unknown): ProposalAnswer {
     || !Array.isArray(payload.proposals) || !Array.isArray(payload.conditions) || !Array.isArray(payload.dropped)) throw bad();
   for (const p of payload.proposals) {
     if (!isObject(p) || !isText(p.key) || !isText(p.label) || !isText(p.value) || !isTextOrNull(p.unit) || !isText(p.written_value) || !isTextOrNull(p.written_unit)
-      || !isText(p.quote)) throw bad();
+      || !isText(p.quote) || !(p.across === undefined || isTextOrNull(p.across))) throw bad();
   }
   for (const c of payload.conditions) if (!isObject(c) || !isText(c.id) || !isText(c.title) || !isText(c.quote)) throw bad();
   for (const d of payload.dropped) if (!isObject(d) || !isText(d.key) || !isText(d.reason)) throw bad();

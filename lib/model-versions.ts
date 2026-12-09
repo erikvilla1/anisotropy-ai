@@ -158,8 +158,20 @@ function readResult(value: unknown): VersionResult | null {
     ? { reaction: r.reaction, displacement: r.displacement, failure: r.failure } : null;
 }
 
+/** The most characters of a version's reason the server keeps (`ModelVersionInput.why` in the API's schemas). */
+export const WHY_LIMIT = 400;
+
+/** A reason as the server keeps it: a message longer than the server takes is cut at a word, with an ellipsis (ADR-0113 amendment 2).
+ * Sent whole it was refused, and versions go in order, so every later version of the project waited behind it and none was kept. */
+export function whyKept(why: string | null): string | null {
+  if (why === null || why.length <= WHY_LIMIT) return why;
+  const cut = why.slice(0, WHY_LIMIT - 1);
+  const word = cut.lastIndexOf(" ");
+  return `${(word > WHY_LIMIT / 2 ? cut.slice(0, word) : cut).trimEnd()}…`;
+}
+
 /** A version as the server takes it: who made it and why, what it changed and its setup; the number, the time and the run are the server's. */
-export const versionUpload = (v: ModelVersion) => ({ by: v.by, why: v.why, changes: v.changes, form: v.form as Record<string, string>,
+export const versionUpload = (v: ModelVersion) => ({ by: v.by, why: whyKept(v.why), changes: v.changes, form: v.form as Record<string, string>,
   plate: v.plate as unknown as Record<string, unknown> });
 
 /** What this browser has heard the server answer for since the project opened, so that nothing is sent twice: a version by when it was

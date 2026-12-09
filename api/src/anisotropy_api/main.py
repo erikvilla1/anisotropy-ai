@@ -5675,7 +5675,7 @@ def propose_rows(proposal: ProposalRequest, actor: Actor, request: Request, resp
         if reading.raw is None:
             return ProposalResponse(run_id=None, writer=reading.writer, model=None, proposals=[], conditions=[], question=None, dropped=[],
                                     reason=reading.reason)
-        kept = source_guard(reading.raw, proposal.message, rows, conditions)
+        kept = source_guard(reading.raw, proposal.message, rows, conditions, proposal.form)
         on_plate = plate_guard(reading.raw, proposal.message, plate) if plate is not None else KeptPlate()
         return ProposalResponse(run_id=None, writer=reading.writer, model=reading.model, proposals=kept.proposals, conditions=kept.conditions,
                                 question=kept.question, dropped=[*kept.dropped, *on_plate.dropped], reason=None,
