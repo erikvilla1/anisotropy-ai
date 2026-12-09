@@ -1,232 +1,141 @@
-"""The study that refines the whole mesh of a part our shell answers, the element size and the rows across its narrow walls together,
-until its displacement settles (ADR-0182 amendment 10), on stand-ins for the part's solve: what it solves, when it stops, what it
-reads and what its check says. A real part's series is in `test_part_shell.py`."""
+"""A part's mesh study (ADR-0189, slice F2b of the FEA agent): the part solved on three meshes, each finer everywhere by one factor,
+and each number's series judged by the coupon's rule. The logic is held on stand-ins for the solve whose numbers are known forms of
+the element size; the real study on the skin panel last, through CalculiX."""
 
 from __future__ import annotations
 
 import math
 from types import SimpleNamespace
 
-import numpy as np
 import pytest
 
-from anisotropy_fea import facet_shell, hole_study, part_mesh_study
-from anisotropy_fea.part_job import headline
-from anisotropy_fea.part_mesh_study import DISPLACEMENT_CHECK
-from anisotropy_fea.part_solve import HOLE_CHECK, ROUND_A_HOLE, PartTooLarge, expected_elements
+from anisotropy_fea import hole_study, part_mesh_study
+from anisotropy_fea.calculix import find_ccx
+from anisotropy_fea.mesher import gmsh_available
+from anisotropy_fea.part_solve import ROUND_A_HOLE, PartSolveRefused, PartTooLarge
 
-SIDE = 400.0  # a square wall of our own, mm: 2,000 elements at the 8.9 mm size, the default's count
-PART_MAP = {"walls": [{"id": "W1", "area_mm2": SIDE * SIDE, "size_mm": [SIDE, SIDE], "edges": [{}] * 4}]}
-SIZE = 8.9
-ROWS = 21
-TIP = SIDE * 1e-3  # the nodes lie along x, m; the largest displacement at the far end
+PART_MAP = {"walls": [{"id": "W1", "area_mm2": 200.0 * 80.0 - math.pi * 25.0, "drawn_as": "mid-surface",
+                       "holes": [{"id": "H1", "is": "round", "diameter_mm": 10.0}]}]}
+SIZE = 2.8
 
 
-def stand_in(moved_at, element="MITC4", probes=None, spike_at=None, ratio_at=None, plies=8, joint=0.0):
-    """A solve whose nodes along a line move `moved_at(size)` mm at the far end, in proportion along it, listing every size and rows
-    it is asked for. `probes` maps a probe to its displacement at a size; `spike_at`, a point force's point (m) whose node moves as the
-    mesh's own, more as the size shrinks; `ratio_at(round, size)`, the lowest strength ratio beside a hole, for a part with one."""
+def stand_in(ratio_at, displacement_at, refuse_below=None, elements_at=lambda h: int(16000 / h**2), solver="CalculiX", element="S8R"):
+    """A solve whose lowest ratio and largest displacement at element size h are `ratio_at(h)` and `displacement_at(h)`, listing each
+    size and count round a hole it is asked for."""
     asked = []
 
     def solve_at(step, part_map, setup, size=None, workdir=None, ccx=None, most_elements=None, on_stage=None, round_a_hole=None,
-                 size_rule=None, across=None, model=None, drilling=None):
-        size = model.element_size_mm if model is not None else SIZE if size is None else size
+                 size_rule=None):
+        h = SIZE if size is None else size
         n = ROUND_A_HOLE if round_a_hole is None else round_a_hole
-        rows = ROWS if across is None else across
-        if drilling is None:  # the corners' check solves the answer's mesh again: no mesh of the series
-            asked.append((size, rows, n))
-        elements = expected_elements(PART_MAP, size)
+        asked.append((round(h, 4), n))
+        if refuse_below is not None and h < refuse_below:
+            raise PartSolveRefused("The part's surfaces could not be meshed with well-shaped quadrilaterals of 1.24 mm: try another element size")
+        elements = elements_at(h)
         if most_elements is not None and elements > most_elements:
-            raise PartTooLarge(f"At {size:g} mm the part's surfaces take {elements:,} elements", elements)
-        x = np.linspace(0.0, TIP, 41)
-        nodes = np.column_stack([x, np.zeros_like(x), np.zeros_like(x)])
-        moved = moved_at(size) * x / TIP * (1.0 if drilling is None else 1.0 - joint)
-        points = {}
-        if spike_at is not None:
-            nodes = np.vstack([nodes, spike_at])
-            moved = np.append(moved, moved_at(size) * (1.2 + 0.1 * math.log(SIZE / size)))
-            points = {"L1": SimpleNamespace(point=np.asarray(spike_at))}
-        displacements = np.column_stack([np.zeros_like(moved), np.zeros_like(moved), moved * 1e-3])
-        worst = int(np.argmax(moved))
-        model = SimpleNamespace(holes=[{"wall": "W1", "hole": "H1", "elements": n}] if ratio_at else [], element_size_mm=size,
-                                size_rule="the rule's", round_a_hole=n, across=rows, laid_across={"W1": rows + rows % 2},
-                                mesh=SimpleNamespace(nodes=nodes))
-        answer = {"mesh": {"element": element, "elements": elements},
-                  "displacement": {"largest_mm": float(moved[worst]), "wall": "W1", "at_mm": list(nodes[worst] * 1e3)},
-                  "probes": [{"id": p, "displacement_mm": [0.0, 0.0, at(size)]} for p, at in (probes or {}).items()],
-                  "walls": [{"id": "W1", "lowest_strength_ratio": ratio_at(n, size) if ratio_at else 2.0, "criterion": "tsai_wu", "ply": 1}],
-                  "checks": [{"name": "equilibrium", "passed": True}] + ([{"name": HOLE_CHECK, "passed": False, "walls": ["W1"]}] if ratio_at else []),
-                  "seconds": 1.0}
-        setup_read = SimpleNamespace(regions=[SimpleNamespace(walls=("W1",), plies=(None,) * plies)])
-        return SimpleNamespace(model=model, answer=answer, setup=setup_read, displacements=displacements,
-                               applied=SimpleNamespace(points=points))
+            raise PartTooLarge(f"At {h:g} mm the part's surfaces take {elements:,} elements", elements)
+        model = SimpleNamespace(holes=[{"wall": "W1", "hole": "H1", "elements": n}], element_size_mm=h, size_rule="the rule's",
+                                round_a_hole=n)
+        answer = {"mesh": {"element": element, "elements": elements}, "solver": {"name": solver}, "walls": [{"id": "W1", "lowest_strength_ratio": ratio_at(h)}],
+                  "displacement": {"largest_mm": displacement_at(h)}, "seconds": 1.0}
+        plies = (SimpleNamespace(thickness_m=0.18288e-3),) * 8
+        setup_read = SimpleNamespace(regions=[SimpleNamespace(walls=("W1",), plies=plies, thickness_m=8 * 0.18288e-3)])
+        return SimpleNamespace(model=model, answer=answer, setup=setup_read)
 
     return solve_at, asked
 
 
-def the_check(solved) -> dict:
-    (check,) = [c for c in solved.answer["checks"] if c["name"] == DISPLACEMENT_CHECK]
-    return check
+def test_a_part_whose_numbers_close_at_the_elements_order_is_solved_on_three_meshes_and_said_settled():
+    """2 + 0.001 h^2 and 0.5 + 0.0001 h^2: second order, as the elements close; each mesh's size is the last over 1.5 and its rings
+    1.5 times as many, and both numbers settle, their order 2 and the error left under the mark."""
+    solve_at, asked = stand_in(lambda h: 2.0 + 0.001 * h**2, lambda h: 0.5 + 0.0001 * h**2)
+    stages = []
+    last, found = part_mesh_study.study("part.step", PART_MAP, {}, on_stage=stages.append, solve_at=solve_at)
+    assert asked == [(2.8, 64), (round(2.8 / 1.5, 4), 96), (round(2.8 / 1.5**2, 4), 144)]  # the stand-in rounds what it is asked
+    assert stages == [part_mesh_study.STUDY_STAGE] and last.model.round_a_hole == 144
+    assert found["schema"] == part_mesh_study.SCHEMA and found["settled"] and not found["at_the_limit"] and found["refused"] is None
+    assert [n["name"] for n in found["numbers"]] == ["lowest strength ratio", "largest displacement"]
+    for number in found["numbers"]:
+        assert number["settled"] and not number["singular"] and number["left"] < hole_study.SETTLED
+        assert number["estimate"]["order"] == pytest.approx(2.0, abs=1e-6)
+    assert [m["elements_round"] for m in found["meshes"]] == [64, 96, 144]
+    assert found["says"].startswith("Solved on 3 meshes, the elements 2.8, 1.867 and 1.244 mm (")
+    assert "The lowest strength ratio read 2.008, 2.003 and" not in found["says"]  # numbers are listed with commas
+    assert "The lowest strength ratio read 2.008, 2.003, 2.002 and has settled: the error left in the last is estimated at " in found["says"]
 
 
-def test_a_displacement_that_closes_at_second_order_settles_on_three_meshes_and_the_answer_is_the_finest():
-    """1 - 0.02 (s/8.9)^2 mm: the third mesh's estimate is under 0.5 %, so the study stops there, and the part is answered by that mesh,
-    its elements 1.5 and 2.25 times smaller than the first's and its narrow walls in 1.5 and 2.25 times as many rows."""
-    solve_at, asked = stand_in(lambda s: 1.0 - 0.02 * (s / SIZE) ** 2)
-    solved = part_mesh_study.settle("part.step", PART_MAP, {}, solve_at=solve_at)
-    check = the_check(solved)
-    assert [(round(s, 4), rows) for s, rows, _ in asked] == [(8.9, 21), (5.9333, 32), (3.9556, 47)]
-    assert check["passed"] and check["settled"] and not check["at_the_limit"] and not check["rough"]
-    assert solved.model.element_size_mm == pytest.approx(SIZE / 2.25, abs=1e-5) and check["left"] < hole_study.SETTLED
-    assert [m["size_mm"] for m in check["meshes"]] == [8.9, 5.93333, 3.95556] and check["meshes"][-1]["rows"] == 48
-    assert check["says"].startswith("refined whole, the element size and the rows across narrow walls together, until the displacement "
-                                    "settled: the largest displacement read 0.98 mm, 0.99111 mm, 0.99605 mm with elements of 8.9, 5.93, "
-                                    "3.96 mm, and the error left in the last is estimated at ")
-    assert [c["name"] for c in solved.answer["checks"]] == ["equilibrium", DISPLACEMENT_CHECK]
-    assert headline(solved.answer).endswith("the largest displacement is 0.996 mm on wall W1"), "a settled displacement adds nothing"
+def test_a_strength_ratio_falling_as_a_singular_points_stress_grows_is_said_not_settling_while_the_displacement_settles():
+    """At a point force the stress grows as h^-0.5, so the ratio falls as h^0.5: its steps shrink at order 0.5, under the slow order,
+    and the study says it is not settling as a singular point's value, where the displacement beside it settles."""
+    solve_at, _ = stand_in(lambda h: 2.0 * h**0.5, lambda h: 0.5 + 0.0001 * h**2)
+    _, found = part_mesh_study.study("part.step", PART_MAP, {}, solve_at=solve_at)
+    ratio, displacement = found["numbers"]
+    assert ratio["singular"] and not ratio["settled"] and ratio["estimate"]["order"] == pytest.approx(0.5, abs=1e-3)
+    assert displacement["settled"] and not found["settled"]
+    assert "is not settling: it keeps moving as a value at a singular point does, where the mesh decides the value, not the part." \
+        in found["says"]
 
 
-def test_the_finest_mesh_is_solved_again_with_its_folds_tied_as_on_the_first_and_a_part_whose_joints_hardly_move_keeps_its_estimate():
-    """The corners' check (ADR-0182 amendment 10): the answer's mesh, not a new one, solved once more with the penalty 2.25^2 times
-    larger, so each fold is tied as on the first judged mesh; a displacement that moves by 0.1 % keeps the study's word."""
-    calls = []
-    inner, _ = stand_in(lambda s: 1.0 - 0.02 * (s / SIZE) ** 2, joint=0.001)
-
-    def solve_at(*args, **kwargs):
-        calls.append((kwargs.get("drilling"), kwargs.get("model")))
-        return inner(*args, **kwargs)
-
-    solved = part_mesh_study.settle("part.step", PART_MAP, {}, solve_at=solve_at)
-    check = the_check(solved)
-    again = [(d, m) for d, m in calls if d is not None]
-    assert len(again) == 1 and again[0][1] is solved.model, "once, on the answer's own mesh"
-    assert again[0][0] == pytest.approx(facet_shell.DRILLING * 2.25**2, rel=1e-5)
-    assert check["passed"] and check["corners"]["passed"] and check["corners"]["moved"] == pytest.approx(0.001, rel=1e-6)
-    assert check["corners"]["tighter"] == pytest.approx(2.25**2, rel=1e-5)
-    assert check["corners"]["says"] == ("solved again with each joint between walls held as firmly as on the first mesh, its largest "
-                                        "displacement moves by 0.1 %, within the 0.5 %")
-    assert "joint" not in check["says"], "the study's own words stand"
+def test_steps_that_grow_as_the_mesh_shrinks_are_said_not_settling():
+    solve_at, _ = stand_in(lambda h: 1.0 / (1.0 + 1.0 / h**3), lambda h: 0.5)
+    _, found = part_mesh_study.study("part.step", PART_MAP, {}, solve_at=solve_at)
+    ratio, displacement = found["numbers"]
+    steps = [abs(b - a) for a, b in zip(ratio["values"], ratio["values"][1:])]
+    assert steps[1] > steps[0] and ratio["singular"] and not ratio["settled"]
+    assert displacement["settled"] and displacement["left"] == 0.0  # a number the mesh does not move has settled
 
 
-def test_a_part_whose_joints_move_the_displacement_past_the_mark_is_not_known_to_better_than_its_corners():
-    """A closed box in twist (theory Section 20.11): tied as on the first mesh, its finest moves by 2 %, so the series mixed the joints
-    with the mesh: no error left is stated, whatever the series estimated, and the line says what is not known."""
-    solve_at, _ = stand_in(lambda s: 1.0 - 0.05 * (s / SIZE) ** 0.45, joint=0.02)
-    check = the_check(solved := part_mesh_study.settle("part.step", PART_MAP, {}, solve_at=solve_at))
-    assert not check["passed"] and not check["settled"] and check["left"] is None and not check["rough"]
-    assert check["corners"]["left"] > hole_study.SETTLED, "the series' own estimate is kept beside the check"
-    assert check["says"].startswith("refined whole: the largest displacement read ") and "estimated" not in check["says"]
-    assert "its largest displacement moves by 2 %, past the 0.5 %: where walls meet, our shell's joint loosens" in check["says"]
-    assert check["says"].endswith("the displacement is not known to better than how the part's corners are modelled")
-    assert headline(solved.answer).endswith("; the displacement is not known to better than how the part's corners are modelled")
+def test_a_study_whose_next_mesh_passes_the_ceiling_stops_and_estimates_nothing():
+    """At 4,000 elements the panel's second mesh (about 4,600) does not fit: one mesh solved, nothing estimated, and the ceiling said."""
+    solve_at, asked = stand_in(lambda h: 2.0 + 0.001 * h**2, lambda h: 0.5, elements_at=lambda h: int(16000 / h**2))
+    last, found = part_mesh_study.study("part.step", PART_MAP, {}, most_elements=4000, solve_at=solve_at)
+    assert len(asked) == 1 and found["at_the_limit"] and not found["settled"] and len(found["meshes"]) == 1
+    assert all(n["estimate"] is None for n in found["numbers"])
+    assert "too few meshes to estimate what is left" in found["says"]
+    assert f"A finer mesh would pass the {found['most']:,} elements a solve here may hold." in found["says"]
 
 
-def test_a_settled_series_whose_joints_moved_it_is_not_said_to_have_settled():
-    solve_at, _ = stand_in(lambda s: 1.0 - 0.02 * (s / SIZE) ** 2, joint=0.01)
-    check = the_check(part_mesh_study.settle("part.step", PART_MAP, {}, solve_at=solve_at))
-    assert not check["passed"] and not check["settled"] and check["corners"]["left"] < hole_study.SETTLED
+def test_a_part_that_cannot_be_meshed_finer_stops_there_in_the_meshers_words():
+    solve_at, asked = stand_in(lambda h: 2.0, lambda h: 0.5, refuse_below=1.5)
+    _, found = part_mesh_study.study("part.step", PART_MAP, {}, solve_at=solve_at)
+    assert len(asked) == 3 and len(found["meshes"]) == 2 and found["refused"].startswith("The part's surfaces could not be meshed")
+    assert "A finer mesh could not be made: The part's surfaces could not be meshed" in found["says"]
 
 
-def test_the_corners_check_reads_the_largest_displacement_away_from_a_point_force():
-    solve_at, _ = stand_in(lambda s: 1.0 - 0.02 * (s / SIZE) ** 2, spike_at=[0.2, 0.05, 0.0], joint=0.001)
-    check = the_check(part_mesh_study.settle("part.step", PART_MAP, {}, solve_at=solve_at))
-    assert check["corners"]["largest_mm"] == pytest.approx(0.99605, abs=1e-5) and check["corners"]["passed"]
-    solve_at, _ = stand_in(lambda s: 1.0 - 0.02 * (s / SIZE) ** 2, spike_at=[0.2, 0.05, 0.0], joint=0.01)
-    check = the_check(part_mesh_study.settle("part.step", PART_MAP, {}, solve_at=solve_at))
-    assert "is under a point force" in check["says"] and check["says"].index("under a point force") < check["says"].index("; but solved")
+def test_finest_elements_smaller_than_the_laminate_on_calculixs_shells_are_said_to_move_the_answer_too():
+    """The stand-in's 1.46 mm laminate is thicker than the third mesh's 1.24 mm elements: on CalculiX's expanded shells (S8R) the study
+    says part of the change may be the shells'. On our own shell, or on a flat sheet solved as one layer in its plane (CPS8R), it does
+    not."""
+    for solver, element, differ in (("CalculiX", "S8R", True), ("Anisotropy shell", "S8R", False), ("CalculiX", "CPS8R", False)):
+        solve_at, _ = stand_in(lambda h: 2.0, lambda h: 0.5, solver=solver, element=element)
+        _, found = part_mesh_study.study("part.step", PART_MAP, {}, solve_at=solve_at)
+        assert found["shells_may_differ"] is differ and ("smaller than the thickest laminate (1.46 mm)" in found["says"]) is differ
 
 
-def test_a_slowly_closing_displacement_is_estimated_rough_and_said_with_the_error_left_at_the_most_meshes():
-    """1 - 0.05 (s/8.9)^0.45 mm, as a closed box clamped at its root closes (theory 20.11): four meshes, the most the study solves,
-    and the estimate at the order the series shows, below 1, is past the mark and said to be rough."""
-    solve_at, asked = stand_in(lambda s: 1.0 - 0.05 * (s / SIZE) ** 0.45)
-    check = the_check(solved := part_mesh_study.settle("part.step", PART_MAP, {}, solve_at=solve_at))
-    assert len(asked) == part_mesh_study.MOST_MESHES and check["capped"] and not check["passed"]
-    assert check["order"] == pytest.approx(0.45, abs=0.01) and check["rough"] and check["left"] > hole_study.SETTLED
-    assert [m["size_mm"] for m in check["meshes"]] == [5.93333, 3.95556, 2.63704] and solved.model.element_size_mm == pytest.approx(2.63704)
-    assert check["solves"][0]["size_mm"] == 8.9, "the meshes solved before the three judged are kept"
-    assert check["says"].startswith("refined whole in 4 meshes, the most the study solves, the displacement has not settled")
-    assert check["says"].endswith("past the 0.5 % taken as settled; a rough estimate, since the series closes slowly (at order 0.45, below 1)")
-    assert headline(solved.answer).endswith(f"; the displacement has not settled: about {100 * check['left']:.2g} % may remain")
+@pytest.mark.skipif(gmsh_available() is None or find_ccx() is None, reason="needs Gmsh and CalculiX")
+def test_the_skin_panel_pulled_along_its_length_settles_its_displacement_on_three_real_meshes(tmp_path):
+    """The skin panel, clamped at x = 0 and pulled 2000 N at x = 200, solved by the real solve at 2.8, 1.87 and 1.24 mm with 64, 96
+    and 144 elements round each hole: the meshes hold more elements each time, and the largest displacement, an average over the
+    panel, settles."""
+    from part_library import skin_panel_surface
+    from test_plate_step import Drawn
 
+    from anisotropy_fea.part_map import read_part_map
 
-def test_a_displacement_whose_meshes_turn_back_by_more_than_the_mark_allows_is_not_known_from_this_mesh():
-    solve_at, _ = stand_in(lambda s: 1.0 + 0.01 * (1 if round(SIZE / s, 3) in (1.5, 3.375) else 0))
-    check = the_check(solved := part_mesh_study.settle("part.step", PART_MAP, {}, solve_at=solve_at))
-    assert not check["passed"] and check["left"] is None
-    assert "the error left cannot be estimated" in check["says"] and check["says"].endswith("the displacement is not known from this mesh")
-    assert headline(solved.answer).endswith("; the displacement is not known from this mesh")
-
-
-def test_a_probe_that_barely_moves_is_judged_against_what_the_part_moves_not_against_itself():
-    """A probe near the support moving 10^-5 mm, up and down by a part in a hundred of that as the mesh is refined: no estimate of its
-    own, but steps far under what could leave half a percent of the part's displacement, so the displacement settles."""
-    solve_at, _ = stand_in(lambda s: 1.0 - 0.02 * (s / SIZE) ** 2, probes={"P1": lambda s: 1e-5 * (1.0 + 0.01 * math.cos(s))})
-    check = the_check(part_mesh_study.settle("part.step", PART_MAP, {}, solve_at=solve_at))
-    (probe,) = [q for q in check["quantities"] if q["what"] == "P1"]
-    assert check["passed"] and probe["settled"] and probe["left"] < 1e-5
-    assert ", and P1 likewise," in check["says"]
-
-
-def test_the_largest_displacement_is_read_away_from_a_point_force_where_the_shell_moves_without_limit():
-    """Under a point force our shell moves as the logarithm of one over the size and never settles; two of the coarsest elements from
-    it the series closes, and the check says the part's largest is the mesh's."""
-    solve_at, _ = stand_in(lambda s: 1.0 - 0.02 * (s / SIZE) ** 2, spike_at=[0.2, 0.05, 0.0])
-    check = the_check(solved := part_mesh_study.settle("part.step", PART_MAP, {}, solve_at=solve_at))
-    assert check["passed"] and check["clear_mm"] == pytest.approx(2 * SIZE)
-    assert check["largest_away_mm"] == pytest.approx(0.99605, abs=1e-5) and check["at_mm"] == pytest.approx([SIDE, 0.0, 0.0])
-    assert solved.answer["displacement"]["largest_mm"] > 1.2
-    assert "the largest displacement more than 17.8 mm from a point force read" in check["says"]
-    assert "is under a point force, where a shell that bends with shear through its thickness moves without limit" in check["says"]
-
-
-def test_at_the_ceiling_before_three_meshes_the_study_solves_the_three_ending_at_the_finest_that_fits_going_coarser():
-    solve_at, asked = stand_in(lambda s: 1.0 - 0.02 * (s / SIZE) ** 2)
-    check = the_check(part_mesh_study.settle("part.step", PART_MAP, {}, most_elements=3000, solve_at=solve_at))
-    finest = math.sqrt(SIDE * SIDE * part_mesh_study.GROWN_SPARE / 3000)
-    assert check["at_the_limit"] and [m["size_mm"] for m in check["meshes"]] == pytest.approx([2.25 * finest, 1.5 * finest, finest], rel=2e-3)
-    assert [rows for _, rows, _ in asked[1:]] == [round(ROWS * SIZE / m["size_mm"]) for m in check["meshes"]]
-    assert all(expected_elements(PART_MAP, s) <= 3000 for s, _, _ in asked)
-
-
-def test_at_the_ceiling_after_three_meshes_the_last_three_are_judged():
-    solve_at, asked = stand_in(lambda s: 1.0 - 0.05 * (s / SIZE) ** 0.45)
-    check = the_check(part_mesh_study.settle("part.step", PART_MAP, {}, most_elements=12_000, solve_at=solve_at))
-    assert len(asked) == 3 and check["at_the_limit"] and check["says"].startswith("refined whole as far as 12,000 elements allow")
-
-
-def test_a_part_calculix_answers_is_solved_once_with_no_displacement_check():
-    solve_at, asked = stand_in(lambda s: 1.0, element="S8R")
-    solved = part_mesh_study.settle("part.step", PART_MAP, {}, solve_at=solve_at)
-    assert len(asked) == 1 and DISPLACEMENT_CHECK not in [c["name"] for c in solved.answer["checks"]]
-
-
-def test_the_study_tells_the_job_its_stage_once_and_names_where_the_finer_sizes_came_from():
-    stages, rules = [], []
-
-    def solve_at(*args, **kwargs):
-        if kwargs.get("drilling") is None:  # the corners' check solves the answer's mesh again, which names no size
-            rules.append(kwargs.get("size_rule"))
-        return inner(*args, **kwargs)
-
-    inner, _ = stand_in(lambda s: 1.0 - 0.02 * (s / SIZE) ** 2)
-    part_mesh_study.settle("part.step", PART_MAP, {}, on_stage=stages.append, solve_at=solve_at)
-    assert stages == ["refine"]
-    assert rules[1:] == ["the answer's 8.9 mm refined 1.5 times a step until the displacement settled"] * 2
-
-
-@pytest.mark.parametrize("beyond, known", [(0.0, True), (0.004, False)])
-def test_a_parts_holes_keep_their_study_on_the_finest_mesh_unless_it_reads_them_apart(beyond, known):
-    """The holes' rings are refined first, at the first size (1.2 + 40/n^2 settles at 144 round); the displacement's study keeps 144
-    round each hole and refines the rest. A finest mesh that reads the hole's lowest ratio more than 0.5 % from the one the holes'
-    study settled on leaves the stress at the holes not known from this mesh."""
-    solve_at, asked = stand_in(lambda s: 1.0 - 0.02 * (s / SIZE) ** 2,
-                               ratio_at=lambda n, s: 1.2 + 40.0 / n**2 + beyond * (SIZE / s) ** 2)
-    solved = part_mesh_study.settle("part.step", PART_MAP, {}, solve_at=solve_at)
-    (holes,) = [c for c in solved.answer["checks"] if c["name"] == HOLE_CHECK]
-    assert [n for _, _, n in asked] == [64, 96, 144, 144, 144] and solved.model.round_a_hole == 144
-    assert holes["series"][-1]["round"] == 144 and holes["passed"] is known
-    if known:
-        assert holes["finest"]["moved"] < hole_study.SETTLED
-    else:
-        assert holes["walls"] == ["W1"] and holes["says"].endswith("so the stress at the holes is not known from this mesh")
+    path = Drawn(tmp_path).write(skin_panel_surface, "panel.step")
+    mapped = read_part_map(path)
+    edges = sorted(mapped["walls"][0]["edges"], key=lambda edge: edge["centre_mm"][0])
+    stated = {"schema": "anisotropy.part-setup.v1",
+              "regions": [{"id": "R1", "walls": ["W1"], "zero_degrees": [1, 0, 0],
+                           "plies": [{"material": "im7-8552", "angle_degrees": a, "thickness_mm": 0.18288} for a in [0, 90, 0, 90, 90, 0, 90, 0]]}],
+              "supports": [{"id": "S1", "on": [{"wall": "W1", "edge": edges[0]["id"]}], "holds": "clamped"}],
+              "loads": [{"id": "L1", "is": "edge force", "on": [{"wall": "W1", "edge": edges[-1]["id"]}], "force_N": [2000.0, 0.0, 0.0]}]}
+    last, found = part_mesh_study.study(path, mapped, stated, workdir=tmp_path / "runs")
+    meshes = found["meshes"]
+    assert [m["element_size_mm"] for m in meshes] == pytest.approx([2.8, 2.8 / 1.5, 2.8 / 1.5**2]) and [m["round_a_hole"] for m in meshes] == [64, 96, 144]
+    assert meshes[0]["elements"] < meshes[1]["elements"] < meshes[2]["elements"]
+    displacement = found["numbers"][1]
+    assert displacement["name"] == "largest displacement" and displacement["settled"], found["says"]
+    assert last.answer["mesh"]["elements"] == meshes[-1]["elements"]
+    # a part with a hole is answered by our own shell (ADR-0182 amendment 8), whose answer's change is not said to be the shells'
+    assert last.answer["mesh"]["element"] == "MITC4" and not found["shells_may_differ"]

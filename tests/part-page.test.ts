@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { readPartRead, readPartSolve, readPlanOutput, type PartMap, type PartResult, type PartSolve, type PartSetup } from "../lib/studio-api";
+import { readPartRead, readPartSolve, readPlanOutput, type PartMap, type PartResult, type PartSolve, type PartSetup, type PartStanding, type PartStandingCheck } from "../lib/studio-api";
 import { kindReports, kindViews, readyToAnswer, waitingWords } from "../lib/plan-kinds";
 import {
-  coarseMesh, DISPLACEMENT_CHECK, displacementSettle, HOLE_CHECK, holeStress, layupWords, MESH_CHECK, partPlanAnswer, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, secondSolver,
-  setupRows, solvedLine, solveWords, TWIN_CHECK, usedRgb, vectorShown, wallList, wallWords,
+  coarseMesh, DISPLACEMENT_CHECK, displacementSettle, HOLE_CHECK, holdWords, holeStress, layupWords, MESH_CHECK, partPeakSpot, partPlanAnswer, partSpot, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, secondSolver,
+  setupRows, solvedLine, solveWords, standingOf, standingWords, TWIN_CHECK, usedRgb, vectorShown, wallList, wallWords,
 } from "../lib/part-page";
 import { FAILS_RGB } from "../lib/wing-model";
 import { bannedIn } from "../lib/studio-copy";
@@ -195,7 +195,7 @@ test("the stress at the holes: a study that settled is said with its series; one
 });
 
 test("the displacement as the whole mesh is refined: one that settled adds nothing beside the answer; one that did not says the error left, rough where the meshes close slowly, or that it is not known, or not known to better than the part's corners where its joints moved it (ADR-0182 amendment 10)", () => {
-  // The study's own checks on two parts of our own (written from part_mesh_study.settle on fea/tests' parts): the 200 mm [0/90]2s plate
+  // The study's own checks on two parts of our own (written from part_settle.settle on fea/tests' parts): the 200 mm [0/90]2s plate
   // pinned under a pressure settles; the rib-less box clamped at its root and pushed up at a tip corner closes at order 0.45 and stops
   // at the ceiling of its 14-ply covers, and held at its joints as on its first mesh its finest moves by 0.68 %.
   const studied = JSON.parse(readFileSync("tests/fixtures/part-page/displacement-study.json", "utf8"));
@@ -404,4 +404,163 @@ test("a ply material the setup states is named in the layup and listed with its 
   const verdict = partVerdict(result, map);
   assert.equal(verdict.text, "No wall has a strength ratio in this result. M1 states no strengths, so its plies have no strength ratio.");
   assert.deepEqual(bannedIn(verdict.text), []);
+});
+
+// A standing as the part job writes it (fea part_standing, ADR-0186 amendment 1): each check's verdict, in the order it is said.
+const standing = (trusted: boolean, verdicts: Record<string, [string, string, string[]?]>): PartStanding => ({
+  schema: "anisotropy.part-standing.v1", trusted, opening: "...", situations: [],
+  checks: Object.entries(verdicts).map(([name, [verdict, says, walls]]) => ({ name, verdict: verdict as PartStandingCheck["verdict"], says, walls: walls ?? [] })),
+});
+const SOUND = {
+  balance: ["pass", "the supports' reactions balance the loads in force and in moment"],
+  held: ["pass", "the supports hold the part against every rigid motion"],
+  "mesh at small features": ["pass", "at 2.8 mm every hole has the elements round it"],
+  "second solver": ["not run", "the part has a hole, and its answer comes from the solver that would check it"],
+  "singular point": ["pass", "no wall's lowest strength ratio lies at a point force, the end of a held edge or a joint at an angle"],
+  linear: ["pass", "the largest displacement, 0.0483 mm on W1, is small enough for a linear answer"],
+  shell: ["pass", "every wall is at least 10 times as wide as its laminate is thick"],
+  "hand value": ["not run", "no hand value is worked for a part of any shape yet"],
+} satisfies Record<string, [string, string, string[]?]>;
+
+test("a result's own checks open what is said of it: a trusted one says what holds, one they stand against is not known yet (ADR-0186 amendment 1)", () => {
+  const map = mapOf(PANEL);
+  const before = resultOf(PANEL);
+  assert.equal(standingOf(before), null, "a result made before the standing is read as it was");
+  assert.equal(standingWords(before), null);
+  assert.equal(standingOf({ ...before, standing: { trusted: "yes", checks: [] } as unknown as PartStanding }), null, "one the page cannot read is left out");
+  const trusted: PartResult = { ...before, standing: standing(true, SOUND) };
+  const said = standingWords(trusted)!;
+  assert.deepEqual(said.against, []);
+  assert.equal(said.held, "Checked and holding: balance, held, mesh at small features, singular point, linear and shell.");
+  assert.equal(said.notChecked, "Not checked: second solver and hand value.");
+  assert.equal(partVerdict(trusted, map).lead, "Holds.");
+  const holds = partPlanAnswer("Does it hold?", trusted, map);
+  assert.equal(holds.heading, "Yes: the lowest strength ratio is 9.44, on W1 (Skin panel).");
+  assert.equal(holds.more[0], said.held, "what its checks found, before the ratio");
+  const trust = partPlanAnswer("can I trust this result?", trusted, map);
+  assert.equal(trust.heading, "Yes: every check of its own that ran holds.");
+  assert.deepEqual(trust.more, [said.held, said.notChecked]);
+
+  const sharp: PartResult = { ...before, standing: standing(false, { ...SOUND, "singular point": ["warn",
+    "W1's lowest strength ratio lies at the point force L2: a stress there can rise each time the mesh is refined, so the value may be the mesh's, not the part's", ["W1"]] }) };
+  const against = standingWords(sharp)!;
+  assert.deepEqual(against.alerts, against.against, "a check the panel says nowhere else is its own alert");
+  const verdict = partVerdict(sharp, map);
+  assert.equal(verdict.tone, "none");
+  assert.equal(`${verdict.lead} ${verdict.text}${verdict.value}${verdict.after}`,
+    "Not known yet. Lowest strength ratio 9.44, on W1 (Skin panel), but one of its own checks stands against trusting it: W1's lowest strength ratio lies at the point force L2: a stress there can rise each time the mesh is refined, so the value may be the mesh's, not the part's.");
+  assert.equal(partVerdict({ ...sharp, walls: [{ ...sharp.walls[0], lowest_strength_ratio: 0.5 }] }, map).tone, "past", "below 1 a ply fails all the same");
+  const answer = partPlanAnswer("Is it safe?", sharp, map);
+  assert.equal(answer.heading, "Not known yet: the lowest strength ratio is 9.44, on W1 (Skin panel), but its own checks do not stand behind it yet.");
+  assert.equal(answer.more[0], against.against[0], "what stands against it first");
+  assert.equal(partPlanAnswer("how sure is this answer?", sharp, map).heading, "Not yet: one of its own checks stands against it.");
+  for (const line of [verdict.after, answer.heading ?? "", ...against.against]) assert.deepEqual(bannedIn(line), [], line);
+
+  const twinDiffers: PartResult = { ...before, standing: standing(false, { ...SOUND, "second solver": ["warn", "a second solver differs on some values: treat this answer with care", ["W1"]] }) };
+  assert.deepEqual(standingWords(twinDiffers)!.alerts, [], "the second solver has its own line in the panel");
+});
+
+test("a support says how it holds: clamped and pinned as named, an edge held in some freedoms by them, a symmetry plane by its normal (ADR-0193)", () => {
+  assert.equal(holdWords({ holds: "clamped" }), "Clamped");
+  assert.equal(holdWords({ holds: "pinned" }), "Pinned");
+  assert.equal(holdWords({ holds: "held", freedoms: ["z"] }), "Held in z");
+  assert.equal(holdWords({ holds: "symmetry", normal: "x" }), "Symmetry plane, normal x");
+  assert.equal(holdWords({ holds: "symmetry", freedoms: ["x", "ry", "rz"] }), "Symmetry plane, held in x, ry, rz"); // as the result names it
+});
+
+test("the four result questions are answered from the result: where it fails first, by which criterion, at what load, and the largest stress said honestly (ADR-0172 amendment 8)", () => {
+  const map = mapOf(WING);
+  const result = resultOf(WING);
+  // where: never Yes or No, the wall, the ply, its angle, the mode, the criterion and the point the result gives, marked on the part
+  const where = partPlanAnswer("where does it fail first and in which ply?", result, map);
+  assert.equal(where.heading, "W2 (Lower skin) fails first: ply 4 (90°)");
+  assert.equal(where.more[0], "Strength ratio 16.9. Transverse tension by maximum stress, at (110.8, 1.76, −15.46) mm; marked on the part.");
+  assert.deepEqual(where.mark, { wall: "W2", at_mm: result.walls.find((w) => w.id === "W2")!.at_mm });
+  assert.equal(partPlanAnswer("which ply fails first?", result, map).heading, where.heading);
+  assert.equal(partPlanAnswer("whats the weakest spot", result, map).heading, where.heading);
+  // the criterion and its value there
+  const criterion = partPlanAnswer("which failure criterion governs and what is its value there?", result, map);
+  assert.equal(criterion.heading, "Maximum stress: strength ratio 16.9, on W2");
+  assert.match(criterion.more[0], /^W2 \(Lower skin\), ply 4 \(90°\): transverse tension by maximum stress, at \(110\.8/);
+  // a criterion the result is not by: Tsai-Wu needs f12*, which a setup cannot state; another is asked by solving again
+  const wu = partPlanAnswer("what is the tsai wu there?", result, map);
+  assert.equal(wu.heading, "Not by Tsai-Wu: this result is by maximum stress");
+  assert.match(wu.more[0], /f12\*/);
+  assert.match(partPlanAnswer("what does tsai-hill give?", result, map).more[0], /ask to solve it by Tsai-Hill/);
+  // the load it fails at: the ratio on every applied load; no margin of safety without a factor of safety
+  const load = partPlanAnswer("what is the margin and what load fails it?", result, map);
+  assert.equal(load.heading, "First ply failure at 16.9 × every applied load");
+  assert.ok(load.more.includes("No margin of safety is worked out here: no factor of safety is stated."));
+  assert.equal(partPlanAnswer("at what load does it fail", result, map).heading, load.heading);
+  // the largest stress is not kept in a part's result: said so, with where a ply's stress is nearest its strength
+  const stress = partPlanAnswer("where is the max stress and how big is it?", result, map);
+  assert.equal(stress.state, "failed");
+  assert.equal(stress.heading, "The largest stress is not in this result yet");
+  assert.match(stress.more[0], /nearest its strength on W2 \(Lower skin\), ply 4 \(90°\): strength ratio 16\.9/);
+  // a question of yes or no keeps its verdict, and the ratio's own question its heading
+  assert.match(partPlanAnswer("does it fail?", result, map).heading ?? "", /^Yes: the lowest strength ratio is 16\.9/);
+  assert.match(partPlanAnswer("which wall has the lowest strength ratio?", result, map).heading ?? "", /has the lowest strength ratio, 16\.9\.$/);
+  for (const a of [where, criterion, wu, load, stress]) {
+    assert.ok((a.heading ?? "").length <= 60, a.heading ?? "");
+    for (const line of [a.heading ?? "", ...a.more]) assert.deepEqual(bannedIn(line), [], line);
+  }
+});
+
+test("where it fails first is marked on the part once solved, with its words beside the mark (ADR-0172 amendment 8)", () => {
+  const map = mapOf(WING);
+  const result = resultOf(WING);
+  const spot = partSpot(result);
+  assert.deepEqual(spot?.at, result.walls.find((w) => w.id === "W2")!.at_mm);
+  assert.equal(spot?.words, "Fails first: W2, ply 4 (90°), ratio 16.9");
+  assert.equal(partSpot({ ...result, walls: result.walls.map((w) => ({ ...w, lowest_strength_ratio: null })) }), null, "no ratio, no mark");
+  assert.equal(partSpot({ ...result, walls: result.walls.map((w) => ({ ...w, at_mm: null })) }), null, "no point, no mark");
+});
+
+// Each wall's largest ply stresses and the loads at first ply failure (ADR-0172 amendment 9, read from ADR-0198 amendment 3's fields): the
+// example parts solved again with them (product-wing-stresses, skin-panel-stresses), and a result made before them still answered.
+const WING_STRESSES = recorded("product-wing-stresses");
+const PANEL_STRESSES = recorded("skin-panel-stresses");
+
+test("the largest stress is the part's largest along the fibres, with its wall, ply and place, and the others beside it", () => {
+  const said = partPlanAnswer("where is the max stress and how big is it?", resultOf(PANEL_STRESSES), mapOf(PANEL_STRESSES));
+  assert.equal(said.heading, "188.5 MPa along the fibres, in tension, on W1");
+  assert.equal(said.more[0], "W1 (Skin panel), ply 1 (0°), at the edge of hole H2; marked on the part.");
+  assert.ok(said.more.includes("Along the fibres, in compression: 44.1 MPa, W1 (Skin panel), ply 2 (90°), at the edge of hole H2."));
+  assert.ok(said.more.includes("In-plane shear: −11.87 MPa, W1 (Skin panel), ply 1 (0°), at the edge of hole H2."));
+  assert.deepEqual(said.mark, { wall: "W1", at_mm: [150.077901, 47.999621, 0.54864] });
+  // asked as von Mises, it says what a ply is judged by
+  assert.ok(partPlanAnswer("what is the max von mises stress?", resultOf(PANEL_STRESSES), mapOf(PANEL_STRESSES)).more.some((l) => l.startsWith("Von Mises is not a failure measure")));
+});
+
+test("a largest stress at a singular place is said not to be known from this model, at its place, with the mesh's value and what to do", () => {
+  const said = partPlanAnswer("where is the max stress and how big is it?", resultOf(WING_STRESSES), mapOf(WING_STRESSES));
+  assert.equal(said.heading, "At the joint where W1 meets W5: not known from this model");
+  assert.match(said.more[0], /^The largest fibre stress lies there\. This mesh gives 81 MPa in compression, W1 \(Upper skin\), ply 3 \(0°\), .* the number grows as the mesh is refined\.$/);
+  assert.equal(said.more[1], "Read a probe a short distance off, or give the real radius or bearing area.");
+  assert.ok(said.more.filter((l) => l.endsWith("not known from this model (the mesh's value).")).length >= 1);
+});
+
+test("the load at first ply failure is the solve's, in the load's own kind; at a singular place it is said to be the mesh's", () => {
+  const panel = partPlanAnswer("at what load does the first ply fail?", resultOf(PANEL_STRESSES), mapOf(PANEL_STRESSES));
+  assert.equal(panel.heading, "First ply failure at (12,140, 0, 0) N on L1");
+  assert.ok(panel.more.includes("(12,140, 0, 0) N on L1, along x, y and z: 6.07 × the load stated."));
+  const wing = partPlanAnswer("what is the margin and what load fails it?", resultOf(WING_STRESSES), mapOf(WING_STRESSES));
+  assert.equal(wing.heading, "Not known: first ply fails at the joint where W2 meets W3");
+  assert.ok(wing.more.includes("This mesh gives 8.625 kPa on L1, 17.3 × the load stated."));
+  assert.ok(wing.more.includes("No margin of safety is worked out here: no factor of safety is stated."));
+  // a result made before the solve kept them is answered as before
+  assert.equal(partPlanAnswer("what is the margin and what load fails it?", resultOf(WING), mapOf(WING)).heading, "First ply failure at 16.9 × every applied load");
+  assert.equal(partPlanAnswer("where is the max stress?", resultOf(WING), mapOf(WING)).heading, "The largest stress is not in this result yet");
+});
+
+test("where it fails first gives the three stresses of the face there, and the largest fibre stress is marked apart when it lies elsewhere", () => {
+  const said = partPlanAnswer("where does it fail first?", resultOf(PANEL_STRESSES), mapOf(PANEL_STRESSES));
+  assert.ok(said.more.includes("Its stresses there: −2.95 MPa along the fibres, 10.55 MPa across them and 0.9565 MPa in-plane shear."));
+  const wing = partPlanAnswer("where does it fail first?", resultOf(WING_STRESSES), mapOf(WING_STRESSES));
+  assert.ok(wing.more.some((l) => /^Its stresses there: .*: the mesh's values, as it lies at the joint where W2 meets W3, where a ply's stress has no finite value in this model\.$/.test(l)));
+  assert.deepEqual(partPeakSpot(resultOf(WING_STRESSES)), { wall: "W1", at: [171.628489, 1.742768, 32.004101], words: "Largest fibre stress: not known here, W1, ply 3 (0°)" });
+  assert.equal(partPeakSpot(resultOf(PANEL_STRESSES)), null, "within one element of where it fails first: one mark stands for both");
+  assert.equal(partPeakSpot(resultOf(WING)), null, "a result made before the solve kept it");
+  // Tsai-Wu now says where f12* goes
+  assert.match(partPlanAnswer("what is the tsai-wu there?", resultOf(WING_STRESSES), mapOf(WING_STRESSES)).more[0], /ask to solve it by Tsai-Wu with the f12\* you take/);
 });

@@ -73,13 +73,18 @@ def parts() -> dict[str, dict]:
     """What the stand-in answers for each part (ADR-0177), every answer the API's own: the map as `POST /v1/part-maps` read the real file,
     the setup the part page holds on it and the API's check of that setup, and each run's polls from its start to its end. For the
     panel, `fixtures/part-answers.json` adds the API's answers to a setup with no load, to a refused design and to an unknown job,
-    written by `test_part_tools.py` from a running API."""
+    written by `test_part_tools.py` from a running API, and its mesh study's polls are the API's real study (ADR-0189,
+    `part-study-*.json`, written by api/tests/test_part_designs_api.py), as its solve with a probe at its middle is (ADR-0198,
+    `part-probe-*.json` of the setup in `skin-panel-probed.json`)."""
     panel, wing = fixture("skin-panel-surface.json", PART_PAGE), fixture("product-wing.json", PART_PAGE)
     repaired = fixture("part-approve-repair-wing.json", PLANNER)
     recorded = fixture("part-answers.json", FIXTURES)
     return {
         "skin-panel-surface": {"read": panel["read"], "setup": panel["setup"], "check": recorded["check_ready"], "solve": panel["polls"],
                                "design": [fixture("part-design-running.json", PART_PAGE), fixture("part-design-done.json", PART_PAGE)],
+                               "study": [fixture("part-study-running.json", PART_PAGE), fixture("part-study-done.json", PART_PAGE)],
+                               "probed": fixture("skin-panel-probed.json", PART_PAGE)["setup"],
+                               "probe": [fixture("part-probe-running.json", PART_PAGE), fixture("part-probe-done.json", PART_PAGE)],
                                "design_asked": PANEL_DESIGN, "recorded": recorded},
         "product-wing": {"read": wing["read"], "setup": repaired["setup"],
                          "check": {"run_id": None, "state": repaired["check"]["state"], "problem": None, "check": repaired["check"]["check"],
@@ -87,6 +92,24 @@ def parts() -> dict[str, dict]:
                          "repair": fixture("part-repair-wing-running.json", PART_PAGE)["polls"],
                          "repair_asked": next(step["repair"] for step in repaired["plan"]["steps"] if step.get("repair"))},
     }
+
+
+@cache
+def exams() -> dict[str, dict]:
+    """The FEA exam's setups on the skin panel, each with what POST /v1/part-readings answered for it, skills and all (ADR-0186
+    amendment 3; tests/fixtures/part-page/exam-*.json, written by scripts/make-fea-exam-fixtures.py); `exam-panel-sound` is the panel
+    as its page holds it, so a reading of the page's own setup is the real reader's too."""
+    return {path.stem: json.loads(path.read_text(encoding="utf-8")) for path in sorted(PART_PAGE.glob("exam-*.json"))}
+
+
+def setup_of(question: dict) -> dict | None:
+    """The setup a bank's question on a part is asked with: an exam's (`exam-...`), or the one the page holds on its part."""
+    name = question.get("setup")
+    if not name:
+        return None
+    if name.startswith("exam-"):
+        return exams()[name]["setup"]
+    return parts()[question["part"]]["probed" if name.endswith("-probed") else "setup"]
 
 
 def part_of(body: dict) -> tuple[str, dict] | None:
@@ -193,6 +216,14 @@ class FakeApi:
             if self.no_solver:
                 return httpx.Response(503, json={"detail": "The slice cannot be solved right now. Try again in a minute."})
             return httpx.Response(200, json=fixture("example-solve.json", REPAIR))
+        if path == "/v1/repairs/bond":  # the example's bond followed until it lets go, whatever repair file is sent
+            return httpx.Response(200, json=fixture("example-bond.json", REPAIR))
+        if path == "/v1/repairs/plies":  # a ply run started: queued at once, as the API answers it
+            done = fixture("example-plies.json", REPAIR)
+            return httpx.Response(202, json={**done, "state": "queued", "stage": None, "stages_done": [], "finished_at": None, "run_id": None,
+                                             "headline": None, "report": None, "finer": body.get("finer", 0)})
+        if path == "/v1/repairs/plies/" + fixture("example-plies.json", REPAIR)["job_id"]:  # the same run, once done
+            return httpx.Response(200, json=fixture("example-plies.json", REPAIR))
         if path == "/v1/repairs/changes":  # the changes the fixtures hold, of the flush example and of the one bonded on top
             change, kind = plain_change(body["change"], "preview_repair_change"), repair_kind(body)
             for held in fixture("repair-shape.json", FIXTURES)["changes"]:  # the API's own answers, the bank's questions' (ADR-0151)
@@ -268,6 +299,11 @@ class FakeApi:
         if found is None:
             return not_held
         name, part = found
+        if path == "/v1/part-readings":  # the reading's own numbers are fea/tests/test_part_reading.py's: here, that it is passed on
+            exam = next((e for e in exams().values() if e["setup"] == body["setup"] and e["read"]["map"] == body["part_map"]), None)
+            if exam is not None and set(body) == {"part_map", "setup"}:  # an exam's trap, as the API read it
+                return httpx.Response(200, json=exam["reading"])
+            return not_held  # a setup no fixture read (the panel as its page holds it is exam-panel-sound)
         if path == "/v1/part-setups":
             if body["setup"] == part["setup"]:
                 return httpx.Response(200, json=part["check"])
@@ -276,11 +312,16 @@ class FakeApi:
             return not_held
         if name == "skin-panel-surface" and body["setup"] == {**part["setup"], "loads": []}:
             return httpx.Response(422, json=part["recorded"]["solve_bare"])
-        if body["setup"] != part["setup"]:
+        probed = path == "/v1/part-solves" and "probed" in part and body["setup"] == part["probed"]
+        if body["setup"] != part["setup"] and not probed:
             return not_held
         runs = {"/v1/part-solves": ("solves", "solve", None), "/v1/part-designs": ("designs", "design", "design"),
                 "/v1/part-repairs": ("repairs", "repair", "repair")}
         kind, held, asked = runs[path]
+        if path == "/v1/part-solves" and body.get("mesh_study") is True:  # a mesh study is a solve asked for its study (ADR-0189)
+            held = "study"
+        elif probed:  # the panel solved with a probe at its middle (ADR-0198)
+            held = "probe"
         if asked is not None and stated(body.get(asked)) != stated(part.get(f"{held}_asked")):
             if name == "skin-panel-surface" and asked == "design" and stated(body["design"]) == stated({**PANEL_DESIGN, "most_plies": 99}):
                 return httpx.Response(422, json=part["recorded"]["design_refused"])

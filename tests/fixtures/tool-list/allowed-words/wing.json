@@ -1,0 +1,14 @@
+{
+ "wing.read_wing": ["engine"],
+ "wing.read_wing.wing": [".toml"],
+ "wing.wing_results.wing": [".toml"],
+ "wing.wing_rules.wing": [".toml"],
+ "wing.wing_strengths.wing": [".toml"],
+ "wing.preview_wing_change": ["engine"],
+ "wing.preview_wing_change.wing": [".toml"],
+ "wing.read_wing_shape": ["engine"],
+ "wing.read_wing_shape.wing": [".toml"],
+ "wing.preview_wing_shape_change": ["engine"],
+ "wing.preview_wing_shape_change.wing": [".toml"],
+ "wing.preview_wing_shape_change.$defs.WingShapeChange": ["ADR number", "API"]
+}
