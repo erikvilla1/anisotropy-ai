@@ -58,6 +58,7 @@ FORMAL_ORDERS: dict[str, float] = {
     HOLE_EDGE: FORMAL_ORDER,
     "nose deflection": 2.0,  # a bending coupon's deflection under its nose: a bilinear element's displacement (amendment 16)
     "nose force": 2.0,  # the force a bending coupon's nose moved by a set travel carries: those displacements' reactions (amendment 16)
+    "plate deflection": 2.0,  # a plate's largest deflection, a node's: shows 1.95 to 1.99 on made-up plates whose stress is regular (amendment 17)
     # a part's mesh study (ADR-0189) follows these two; both keep the order 2 every study took before amendment 16, which the part's
     # study has not shown for its own elements: its test for a singular point watches the ratio where the order does not hold
     "part lowest strength ratio": FORMAL_ORDER,
