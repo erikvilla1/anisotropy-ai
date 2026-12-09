@@ -40,7 +40,8 @@ KINDS = ("coupon", "plate", "wing", "repair")  # what a request is taken on toda
 PLANNER_OF = {"coupon": "coupon-plate", "plate": "coupon-plate", "wing": "wing", "repair": "repair", "part": "part", "joint": "joint"}
 # The read tools a stage of a read-only agent may run, by kind of project and then by agent: ids of the one tool list (ADR-0183),
 # each of the kind `reads`. A tool is here once the API can run it on the kept project with no input from a model (`main.STAGE_READERS`).
-READS: dict[str, dict[str, str]] = {"wing": {"optimization": "materials.suggest_wing_change", "report": "report.write_report"}}
+READS: dict[str, dict[str, str]] = {"wing": {"optimization": "materials.suggest_wing_change", "report": "report.write_report"},
+                                     "coupon": {"report": "report.write_report"}, "plate": {"report": "report.write_report"}}
 # The read-only agents whose stage is the request's last (ADR-0192): a report tells what the stages before it did, so none comes after.
 LAST: frozenset[str] = frozenset({"report"})
 # The read tools that call the model, so a stage that runs one counts in the request's calls and cost, and is capped before it runs.

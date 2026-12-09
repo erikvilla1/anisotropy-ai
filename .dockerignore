@@ -18,6 +18,7 @@ components
 tests
 !tests/fixtures/studio/values.json
 !tests/fixtures/abaqus/differs.json
+!tests/fixtures/report/wing-report.json
 services
 scripts
 !scripts/fetch-embedding-model.py

@@ -13,6 +13,7 @@ import { shapeWing, StudioError } from "@/lib/studio-api";
 import { WING_CAD_HREF } from "@/lib/workspaces";
 import { useWing } from "./wing-context";
 import { WingHistoryPanel } from "./wing-history";
+import { ReportPanel } from "./report-row";
 import { StepPanel } from "./panels/step-panel";
 import { stretchWords } from "@/lib/wing-proposal";
 
@@ -603,7 +604,8 @@ export function WingRail() {
       </StepPanel>
       <FeCheckPanel />
       <ShapePanel />
-      <WingHistoryPanel />
+      <ReportPanel id="wing-report" step={11} />
+      <WingHistoryPanel step={12} />
     </div>
   );
 }
