@@ -23,6 +23,22 @@ pulled along one axis alone carries (1 - d) times its elastic stress, the two-li
 stays one an elastic solid may have. A matrix crack pressed shut carries the pressure with the whole stiffness. Damage only
 grows. Nothing is done about a ply parting from its neighbour (delamination) or crushing across its fibres.
 
+A woven ply (ADR-0197) has fibres both ways, its warp along 1 and its weft along 2, so it has no crack along its fibres that
+opens: its weft breaks as its warp does, pulled apart or crushed, when E2 e2 reaches its weft's strength (F2t, F2c), across a
+band at the ply's angle as a matrix crack's is, and lowers the stiffness along 2 and in the shears 12 and 23. Its crack
+between the two slides only: it begins when G12 g12 reaches F6 and spends the shear energy, the matrix crack's law with no
+opening, and lowers the shear 12 alone. Every element carries five damages, the warp's (the fibre's) in tension and
+compression, the matrix crack's, and the weft's in tension and compression; a unidirectional ply's weft stays whole.
+
+A ply may also say that its shear yields and softens before any crack (ADR-0203), as a fabric's resin does, in the form of
+Johnson's fabric model that Abaqus offers as its ply fabric material. Its effective shear stress is the undamaged one,
+s = G12 (g12 - gp), with gp the plastic part of the engineering shear strain. It yields where |s| reaches the yield stress
+y0 + C e^n, e the plastic strain so far as half of gp (the tensor's), and on yielding gp grows until |s| is on it again. Its
+shear damage begins where |s| reaches S and grows as d12 = min(alpha ln(r), dmax), r the largest |s| / S so far; the shear
+the ply carries is (1 - d12) s. The plastic strain enters the solve as a strain of its own (as the width strain does), and
+the crack in shear, where one is followed, is read on the elastic part of the strain with the stiffness d12 leaves. Every
+element of such a model carries three more numbers: gp, e and d12.
+
 SI units throughout. A slice's width strain is the load factor times `width_strain`, one value for every element (a strip's
 stations each have their own, ADR-0132 amendment 3) or one for all.
 """
@@ -82,6 +98,25 @@ class PlyDamage:
     damages: np.ndarray
     width_strain: np.ndarray | float = 0.0
     band: float = BAND
+    woven: np.ndarray | bool = False  # each element's ply is a woven fabric (ADR-0197)
+    weft_tension: np.ndarray | float = 1.0  # a woven ply's weft's strengths (Pa) and fracture energies (J/m^2)
+    weft_compression: np.ndarray | float = 1.0
+    weft_tension_energy: np.ndarray | float = 1.0
+    weft_compression_energy: np.ndarray | float = 1.0
+    shear_yield: np.ndarray | float = 0.0  # a ply whose shear yields and softens (ADR-0203): its effective yield stress y0 (Pa); 0: none
+    shear_hardening: np.ndarray | float = 0.0  # C (Pa), of y0 + C e^n
+    shear_power: np.ndarray | float = 1.0  # n
+    shear_onset: np.ndarray | float = 0.0  # S (Pa), where its shear damage begins
+    shear_rate: np.ndarray | float = 0.0  # alpha, of d12 = min(alpha ln(r), dmax)
+    shear_most: np.ndarray | float = 0.0  # dmax
+    # which elements' fibres (a woven ply's warp and weft) may break: all, unless a strip pulled evenly is to break across one
+    # section (`repair_plies`, the panel without its repair)
+    breaks: np.ndarray | bool = True
+    # a slice free across the width station by station (a strip, or the panel without its repair): each element's station (its
+    # column) and height. With them the width strain follows each station's damaged stack (`width_now`); without, it is the
+    # load factor times `width_strain` whatever the damage, as a panel round the repair holds it
+    stations: np.ndarray | None = None
+    heights: np.ndarray | None = None
     _b: list = field(init=False, repr=False, default_factory=list)
 
     def setup(self, nodes: np.ndarray, elements: np.ndarray) -> None:
@@ -93,12 +128,35 @@ class PlyDamage:
             raise BondError("The plies' compliance must be six by six for every element")
         names = ("angle_deg", "fibre_tension", "fibre_compression", "matrix_tension", "matrix_shear", "fibre_tension_energy",
                  "fibre_compression_energy", "matrix_tension_energy", "matrix_shear_energy", "width_strain")
-        for name in names:
+        weft = ("weft_tension", "weft_compression", "weft_tension_energy", "weft_compression_energy")
+        bend = ("shear_yield", "shear_hardening", "shear_power", "shear_onset", "shear_rate", "shear_most")
+        for name in names + weft + bend:
             setattr(self, name, np.broadcast_to(np.asarray(getattr(self, name), dtype=float), (m,)).copy())
         self.damages = np.broadcast_to(np.asarray(self.damages, dtype=bool), (m,)).copy()
+        self.woven = np.broadcast_to(np.asarray(self.woven, dtype=bool), (m,)).copy()
+        self.breaks = np.broadcast_to(np.asarray(self.breaks, dtype=bool), (m,)).copy()
         for name in names[1:-1]:
             if np.any(~(getattr(self, name)[self.damages] > 0)):
                 raise BondError(f"A ply's {name.replace('_', ' ')} must be a positive number")
+        for name in weft:
+            if np.any(~(getattr(self, name)[self.damages & self.woven] > 0)):
+                raise BondError(f"A woven ply's {name.replace('_', ' ')} must be a positive number")
+        self.yields = self.damages & (self.shear_yield > 0)  # the elements whose shear yields (ADR-0203)
+        self.softens = self.damages & (self.shear_onset > 0)  # and whose shear softens (either or both, amendment 1)
+        self.bends = self.yields | self.softens
+        for group, which, what in ((bend[:3], self.yields, "yields"), (bend[3:], self.softens, "softens")):
+            for name in group:
+                if np.any(~(getattr(self, name)[which] > 0)):
+                    raise BondError(f"A ply whose shear {what} needs its {name.replace('_', ' ')} as a positive number")
+        if np.any(self.shear_most[self.softens] > 1):
+            raise BondError("A ply's largest shear damage is at most 1")
+        self.follows_width = self.stations is not None
+        if self.follows_width:
+            self.stations = np.asarray(self.stations, dtype=int)
+            self.heights = np.asarray(self.heights, dtype=float)
+            if self.stations.shape != (m,) or self.heights.shape != (m,) or np.any(~(self.heights > 0)):
+                raise BondError("A slice free across the width needs every element's station and its height")
+            self._whole_width = None  # each station's width strain under the unit load with no damage, found at the first call
         self._b = [(b, weight) for b, weight in _strain_matrices(nodes, elements)]
         area = sum(weight for _, weight in self._b)
         self._mean = sum(b * (weight / area)[:, None, None] for b, weight in self._b)  # the mean strains of an element from its movements
@@ -111,36 +169,140 @@ class PlyDamage:
         length = self.band * (along.max(axis=1) - along.min(axis=1))
         c, s = np.abs(np.cos(np.radians(self.angle_deg))), np.abs(np.sin(np.radians(self.angle_deg)))
         self.fibre_follows, self.matrix_follows = self.damages & (c >= ACROSS), self.damages & (s >= ACROSS)
+        self.weft_follows = self.matrix_follows & self.woven & self.breaks  # a weft break's plane is a matrix crack's
+        self.fibre_follows = self.fibre_follows & self.breaks
         self.fibre_band, self.matrix_band = np.where(self.fibre_follows, length * c, 1.0), np.where(self.matrix_follows, length * s, 1.0)
         # the strain at which a crack's stress reaches zero, over the strain at onset: above 1 or the band cannot soften
         self._more_ft = 2 * self.fibre_tension_energy * self._e1 / (self.fibre_tension**2 * self.fibre_band)
         self._more_fc = 2 * self.fibre_compression_energy * self._e1 / (self.fibre_compression**2 * self.fibre_band)
+        self._more_wt = 2 * self.weft_tension_energy * self._e2 / (self.weft_tension**2 * self.matrix_band)
+        self._more_wc = 2 * self.weft_compression_energy * self._e2 / (self.weft_compression**2 * self.matrix_band)
         limits = [(self.fibre_follows, self._more_ft, "fibre break in tension"), (self.fibre_follows, self._more_fc, "fibre break in compression"),
-                  (self.matrix_follows, 2 * self.matrix_tension_energy * self._e2 / (self.matrix_tension**2 * self.matrix_band), "matrix crack in tension"),
-                  (self.matrix_follows, 2 * self.matrix_shear_energy * self._g12 / (self.matrix_shear**2 * self.matrix_band), "matrix crack in shear")]
+                  (self.matrix_follows & ~self.woven, 2 * self.matrix_tension_energy * self._e2 / (self.matrix_tension**2 * self.matrix_band),
+                   "matrix crack in tension"),
+                  (self.matrix_follows, 2 * self.matrix_shear_energy * self._g12 / (self.matrix_shear**2 * self.matrix_band), "matrix crack in shear"),
+                  (self.weft_follows, self._more_wt, "weft break in tension"), (self.weft_follows, self._more_wc, "weft break in compression")]
         for follows, more, words in limits:
             if np.any(more[follows] <= 1.0):
                 worst = float(np.min(more[follows]))
                 raise BondError(f"An element is too long for a {words} to soften in it: its length along the load must be under "
                                 f"{worst:.3g} of what it is (the fracture energy is spent before the strength is reached)")
 
-    def begin(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """No damage: the fibre's in tension and in compression and the matrix crack's, one value for each element."""
+    def begin(self) -> tuple[np.ndarray, ...]:
+        """No damage: the fibre's in tension and in compression, the matrix crack's, and the weft's in tension and in compression
+        (a woven ply's, ADR-0197), one value for each element."""
         m = len(self.angle_deg)
-        return np.zeros(m), np.zeros(m), np.zeros(m)
+        if self.bends.any():  # and a ply whose shear yields: its plastic shear strain, plastic strain so far and shear damage
+            return tuple(np.zeros(m) for _ in range(8))
+        return np.zeros(m), np.zeros(m), np.zeros(m), np.zeros(m), np.zeros(m)
 
-    def own_strain(self, displacement: np.ndarray, factor: float) -> np.ndarray:
-        """Every element's six mean strains in its ply's axes (m, 6) for the model's displacements at a load factor."""
+    def five(self, damage) -> tuple[np.ndarray, ...]:
+        """A damage as its five arrays: one of three, from before woven plies, has its weft whole."""
+        if len(damage) == 5:
+            return tuple(damage)
+        if len(damage) == 8:
+            return tuple(damage[:5])
+        ft, fc, mx = damage
+        return ft, fc, mx, np.zeros_like(mx), np.zeros_like(mx)
+
+    def shear_state(self, damage) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """A damage's plastic shear strain gp (engineering), its plastic strain so far e and its shear damage d12 (ADR-0203):
+        zero where no ply's shear yields."""
+        if len(damage) == 8:
+            return damage[5], damage[6], damage[7]
+        zero = np.zeros_like(damage[0])
+        return zero, zero, zero
+
+    def effective_shear(self, own: np.ndarray, damage) -> np.ndarray:
+        """Each element's effective shear stress G12 (g12 - gp), in its ply's axes (ADR-0203)."""
+        return self._g12 * (own[:, 5] - self.shear_state(damage)[0])
+
+    def shear_yield_now(self, damage) -> np.ndarray:
+        """The effective shear stress at which each element yields further, y0 + C e^n (without end where its shear never yields)."""
+        _, plastic, _ = self.shear_state(damage)
+        return np.where(self.yields, self.shear_yield + self.shear_hardening * plastic**self.shear_power, np.inf)
+
+    def _bend(self, own: np.ndarray, damage) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """The plastic shear strain, plastic strain so far and shear damage after these strains (ADR-0203). Where the effective
+        stress is past the yield stress, the plastic strain grows by the e that brings it back on the yield stress,
+        |s| - 2 G12 e = y0 + C (e0 + e)^n, found by halving (the left side falls and the right rises as e grows)."""
+        shear, plastic, softened = self.shear_state(damage)
+        trial = self.effective_shear(own, damage)
+        size = np.abs(trial)
+        over = self.yields & (size > self.shear_yield_now(damage))
+        if over.any():
+            g, y0, c, n, e0 = self._g12[over], self.shear_yield[over], self.shear_hardening[over], self.shear_power[over], plastic[over]
+            low, high = np.zeros(over.sum()), (size[over] - y0 - c * e0**n) / (2 * g)
+            for _ in range(80):
+                middle = 0.5 * (low + high)
+                past = size[over] - 2 * g * middle > y0 + c * (e0 + middle) ** n
+                low, high = np.where(past, middle, low), np.where(past, high, middle)
+            grown = 0.5 * (low + high)
+            shear, plastic = shear.copy(), plastic.copy()
+            shear[over] += 2 * grown * np.sign(trial[over])
+            plastic[over] += grown
+            size = np.abs(self._g12 * (own[:, 5] - shear))
+        ratio = np.where(self.softens, size / np.where(self.softens, self.shear_onset, 1.0), 0.0)
+        now = np.where(ratio > 1, np.minimum(self.shear_rate * np.log(np.maximum(ratio, 1.0)), self.shear_most), 0.0)
+        return shear, plastic, np.where(self.softens, np.maximum(softened, now), softened)
+
+    def plastic_stress(self, damage, pulled) -> np.ndarray | None:
+        """The stress each element's plastic shear strain takes out of it, in the slice's axes (m, 6): its stiffness times
+        that strain. None where no ply's shear yields."""
+        if len(damage) != 8:
+            return None
+        own = np.zeros((len(damage[0]), 6))
+        own[:, 5] = self._own_stiffness(damage, pulled)[:, 5, 5] * damage[5]
+        return self.in_slice_axes(own)
+
+    def own_strain(self, displacement: np.ndarray, factor: float, damage=None, pulled=None) -> np.ndarray:
+        """Every element's six mean strains in its ply's axes (m, 6) for the model's displacements at a load factor; with the
+        damage, the width strain it leaves (`width_now`)."""
         strain = np.einsum("eki,ei->ek", self._mean, displacement[self._dofs])
         full = np.zeros((len(strain), 6))
-        full[:, 0], full[:, 1], full[:, 2], full[:, 4] = strain[:, 0], factor * self.width_strain, strain[:, 1], strain[:, 2]
+        full[:, 0], full[:, 1], full[:, 2], full[:, 4] = strain[:, 0], self.width_now(damage, pulled, factor), strain[:, 1], strain[:, 2]
         return np.einsum("eij,ej->ei", self._turn, full)
 
-    def _matrix_law(self, own: np.ndarray):
+    def _stack_width(self, damage, pulled, factor: float) -> np.ndarray:
+        """Each station's strain across the width with this damage, its stack free across the width and carrying the load
+        factor along it: with a_ij the sums of each element's stiffness free through its thickness (`plane_stress_stiffness`)
+        times its height, p_i those of the stress its plastic shear strain takes out (ADR-0203), and the in-plane shear held
+        at none, as a balanced laminate's, a_11 e_x + a_12 e_y = N + p_x and a_12 e_x + a_22 e_y = p_y."""
+        full = self.stiffness(damage, pulled)
+        kept, free = [0, 1, 5], [2, 3, 4]
+        reduced = full[:, kept][:, :, kept] - full[:, kept][:, :, free] @ np.linalg.solve(full[:, free][:, :, free], full[:, free][:, :, kept])
+        count = int(self.stations.max()) + 1
+        a = np.zeros((count, 2, 2))
+        np.add.at(a, self.stations, self.heights[:, None, None] * reduced[:, :2, :2])
+        rhs = np.zeros((count, 2))
+        rhs[:, 0] = factor
+        plastic = self.plastic_stress(damage, pulled)  # in the plane of the ply: nothing through the thickness to take out
+        if plastic is not None:
+            np.add.at(rhs, self.stations, self.heights[:, None] * plastic[:, :2])
+        return np.linalg.solve(a, rhs[:, :, None])[:, 1, 0]
+
+    def width_now(self, damage=None, pulled=None, factor: float = 1.0) -> np.ndarray:
+        """Each element's strain across the width at a load factor. A slice free across the width (`stations`) strains as its
+        station's stack does with the damage, cracks lowering its stiffness and plastic shear strains taking stress out, by as
+        much more than with none as that stack gives (`_stack_width`), so that with no damage it is `width_strain` exactly;
+        otherwise, and with no damage given, the load factor times `width_strain`."""
+        if not self.follows_width or damage is None:
+            return factor * self.width_strain
+        if pulled is None:
+            pulled = (np.ones(len(self.angle_deg), dtype=bool),) * 2
+        if self._whole_width is None:
+            whole = self.begin()
+            self._whole_width = self._stack_width(whole, pulled, 1.0)
+        return factor * (self.width_strain - self._whole_width[self.stations]) + self._stack_width(damage, pulled, factor)[self.stations]
+
+    def _matrix_law(self, own: np.ndarray, damage):
         """The matrix crack's two-line law at each element's strains: the size of its opening and slip, and the sizes at
-        which the law begins to soften and ends, in those proportions."""
+        which the law begins to soften and ends, in those proportions. A ply whose shear yields (ADR-0203) slides by the
+        elastic part of its shear strain, with the stiffness its shear damage leaves."""
         band = self.matrix_band
-        kn, ks, opening, slip = self._e2 / band, self._g12 / band, np.maximum(band * own[:, 1], 0.0), band * own[:, 5]
+        shear, _, softened = self.shear_state(damage)
+        opening = np.where(self.woven, 0.0, np.maximum(band * own[:, 1], 0.0))  # a woven ply's crack slides only
+        kn, ks, slip = self._e2 / band, self._g12 * (1 - softened) / band, band * (own[:, 5] - shear)
         size = np.sqrt(opening**2 + slip**2)
         safe = np.where(size > 0, size, 1.0)
         cn, cs = np.where(size > 0, opening / safe, 0.0), np.where(size > 0, np.abs(slip) / safe, 1.0)
@@ -148,10 +310,13 @@ class PlyDamage:
         final = 2.0 / (onset * (kn * cn**2 / self.matrix_tension_energy + ks * cs**2 / self.matrix_shear_energy))
         return size, onset, final
 
-    def damage(self, own: np.ndarray, before: tuple[np.ndarray, np.ndarray, np.ndarray]):
-        """Every element's damage after its strains in the ply's axes (m, 6), from the damage it had."""
-        e1, e2, g12 = own[:, 0], own[:, 1], own[:, 5]
-        ft, fc, mx = before
+    def damage(self, own: np.ndarray, before):
+        """Every element's five damages (`five`) after its strains in the ply's axes (m, 6), from the damage it had; and, in a
+        model where a ply's shear yields (ADR-0203), its plastic shear strain, plastic strain so far and shear damage."""
+        e1, e2 = own[:, 0], own[:, 1]
+        ft, fc, mx, wt, wc = self.five(before)
+        shear, _, softened = self.shear_state(before)
+        g12 = own[:, 5] - shear
 
         def line(ratio, more):
             now = np.where(ratio > 1, more * (ratio - 1) / (np.maximum(ratio, 1.0) * (more - 1)), 0.0)
@@ -159,40 +324,71 @@ class PlyDamage:
 
         ft = np.where(self.fibre_follows, np.maximum(ft, line(self._e1 * e1 / self.fibre_tension, self._more_ft)), ft)
         fc = np.where(self.fibre_follows, np.maximum(fc, line(-self._e1 * e1 / self.fibre_compression, self._more_fc)), fc)
+        wt = np.where(self.weft_follows, np.maximum(wt, line(self._e2 * e2 / self.weft_tension, self._more_wt)), wt)
+        wc = np.where(self.weft_follows, np.maximum(wc, line(-self._e2 * e2 / self.weft_compression, self._more_wc)), wc)
         band = self.matrix_band
-        cracked = softening(self._e2 / band, self._g12 / band, self.matrix_tension, self.matrix_shear, self.matrix_tension_energy,
-                            self.matrix_shear_energy, band * e2, band * g12, mx)
-        return ft, fc, np.where(self.matrix_follows, cracked, mx)
+        opening = np.where(self.woven, 0.0, band * e2)  # a woven ply's crack slides only
+        cracked = softening(self._e2 / band, self._g12 * (1 - softened) / band, self.matrix_tension, self.matrix_shear, self.matrix_tension_energy,
+                            self.matrix_shear_energy, opening, band * g12, mx)
+        five = ft, fc, np.where(self.matrix_follows, cracked, mx), wt, wc
+        if len(before) != 8:
+            return five
+        return five + self._bend(own, before)
 
-    def nearness(self, own: np.ndarray, damage: tuple[np.ndarray, np.ndarray, np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
-        """How near each element is to damaging further, whatever damage it has: its strains over the strains, in the same
-        proportions, at which its damage would grow (1 or more where it grows already; 0 where the crack is not followed or
-        has nothing left to lose). The fibre's, then the matrix crack's."""
-        ft, fc, mx = damage
+    def nearness_each(self, own: np.ndarray, damage) -> dict[str, np.ndarray]:
+        """How near each element is to damaging further in each of its five ways (`five`), whatever damage it has: its
+        strains over the strains, in the same proportions, at which that damage would grow (1 or more where it grows already;
+        0 where the crack is not followed or has nothing left to lose)."""
+        ft, fc, mx, wt, wc = self.five(damage)
 
         def held(amount, more):  # the strain, over the onset's, up to which a damage of this amount has been
             return more / (more - np.minimum(amount, 1 - 1e-12) * (more - 1))
 
-        fibre = np.maximum(np.where(ft < 1, self._e1 * own[:, 0] / (self.fibre_tension * held(ft, self._more_ft)), 0.0),
-                           np.where(fc < 1, -self._e1 * own[:, 0] / (self.fibre_compression * held(fc, self._more_fc)), 0.0))
-        size, onset, final = self._matrix_law(own)
-        matrix = np.where(mx < 1, size / (onset * held(mx, final / onset)), 0.0)
-        return np.where(self.fibre_follows, fibre, 0.0), np.where(self.matrix_follows, matrix, 0.0)
+        size, onset, final = self._matrix_law(own, damage)
+        shear = {}
+        if len(damage) == 8:  # a ply whose shear yields (ADR-0203): its effective stress over the stress at which it yields further,
+            # and over the stress at which its shear damage grows (1 or more where either grows already)
+            size_s = np.abs(self.effective_shear(own, damage))
+            softened = damage[7]
+            further = self.shear_onset * np.exp(np.where(self.softens, softened / np.where(self.softens, self.shear_rate, 1.0), 0.0))
+            shear = {"shear_yield": np.where(self.yields, size_s / self.shear_yield_now(damage), 0.0),
+                     "shear_softening": np.where(self.softens & (softened < self.shear_most), size_s / np.where(self.softens, further, 1.0), 0.0)}
+        return shear | {
+            "fibre_tension": np.where(self.fibre_follows & (ft < 1), self._e1 * own[:, 0] / (self.fibre_tension * held(ft, self._more_ft)), 0.0),
+            "fibre_compression": np.where(self.fibre_follows & (fc < 1), -self._e1 * own[:, 0] / (self.fibre_compression * held(fc, self._more_fc)), 0.0),
+            "matrix": np.where(self.matrix_follows & (mx < 1), size / (onset * held(mx, final / onset)), 0.0),
+            "weft_tension": np.where(self.weft_follows & (wt < 1), self._e2 * own[:, 1] / (self.weft_tension * held(wt, self._more_wt)), 0.0),
+            "weft_compression": np.where(self.weft_follows & (wc < 1), -self._e2 * own[:, 1] / (self.weft_compression * held(wc, self._more_wc)), 0.0),
+        }
+
+    def nearness(self, own: np.ndarray, damage) -> tuple[np.ndarray, np.ndarray]:
+        """How near each element is to damaging further (`nearness_each`): its fibres' (a woven ply's warp or weft, whichever
+        is nearer), then its matrix crack's."""
+        each = self.nearness_each(own, damage)
+        fibre = np.maximum.reduce([each["fibre_tension"], each["fibre_compression"], each["weft_tension"], each["weft_compression"]])
+        if "shear_yield" in each:  # a ply whose shear yields or softens further damages its matrix (ADR-0203)
+            return np.maximum(fibre, 0.0), np.maximum.reduce([each["matrix"], each["shear_yield"], each["shear_softening"]])
+        return np.maximum(fibre, 0.0), each["matrix"]
 
     def _own_stiffness(self, damage, pulled) -> np.ndarray:
         """Each element's stiffness in its ply's axes (m, 6, 6) with its damage: the damaged terms of the compliance divided
-        by what is left. `pulled` says of each crack whether it is pulled open (the fibre's, the matrix's)."""
-        ft, fc, mx = damage
+        by what is left. `pulled` says of each crack whether it is pulled open (the fibre's, the matrix's or the weft's: the
+        stress along 1, and along 2)."""
+        ft, fc, mx, wt, wc = self.five(damage)
         fibre = np.minimum(np.where(pulled[0], ft, fc), 1 - RESIDUAL)
         matrix = np.minimum(mx, 1 - RESIDUAL)
+        weft = np.minimum(np.where(pulled[1], wt, wc), 1 - RESIDUAL)  # zero in a unidirectional ply
+        across = np.where(self.woven, weft, np.where(pulled[1], matrix, 0.0))  # what lowers the stiffness along 2
         normal = self.compliance[:, :3, :3].copy()
         normal[:, 0, 0] /= 1 - fibre
-        normal[:, 1, 1] /= np.where(pulled[1], 1 - matrix, 1.0)
+        normal[:, 1, 1] /= 1 - across
         own = np.zeros((len(mx), 6, 6))
         own[:, :3, :3] = np.linalg.inv(normal)
-        own[:, 3, 3] = self._g23 * (1 - matrix)
+        own[:, 3, 3] = self._g23 * (1 - np.where(self.woven, weft, matrix))
         own[:, 4, 4] = self._g13 * (1 - fibre)
-        own[:, 5, 5] = self._g12 * (1 - fibre) * (1 - matrix)
+        own[:, 5, 5] = self._g12 * (1 - fibre) * (1 - matrix) * (1 - weft)
+        if len(damage) == 8:  # a ply's shear damage (ADR-0203)
+            own[:, 5, 5] *= 1 - np.minimum(damage[7], 1 - RESIDUAL)
         return own
 
     def pulled(self, own: np.ndarray, damage, pulled) -> tuple[np.ndarray, np.ndarray]:
@@ -205,7 +401,11 @@ class PlyDamage:
         return np.einsum("eji,ejk,ekl->eil", self._turn, self._own_stiffness(damage, pulled), self._turn)
 
     def stress(self, own: np.ndarray, damage, pulled) -> np.ndarray:
-        """Each element's six mean stresses in its ply's axes (m, 6) at these strains, with its damage."""
+        """Each element's six mean stresses in its ply's axes (m, 6) at these strains, with its damage (and less its plastic
+        shear strain, ADR-0203)."""
+        if len(damage) == 8:
+            own = own.copy()
+            own[:, 5] -= damage[5]
         return np.einsum("eij,ej->ei", self._own_stiffness(damage, pulled), own)
 
     def in_slice_axes(self, stress: np.ndarray) -> np.ndarray:
@@ -215,11 +415,16 @@ class PlyDamage:
 
 @dataclass(frozen=True)
 class Damage:
-    """The damage of a whole model: each pair's of the bond, and each element's three of the plies (None when the solids do
-    not damage)."""
+    """The damage of a whole model: each pair's of the bond, and each element's five of the plies (`PlyDamage.five`; None
+    when the solids do not damage)."""
 
     bond: np.ndarray
-    plies: tuple[np.ndarray, np.ndarray, np.ndarray] | None
+    plies: tuple[np.ndarray, ...] | None
+
+
+# how near, as a share of the movement, the two states a crack flipping open and closed passes between must be for a hold to
+# end in them (`Holder.hold`)
+FLIP_TOLERANCE = 0.01
 
 
 @dataclass(frozen=True)
@@ -235,6 +440,8 @@ class Held:
     solves: int
     why: str  # "stopped" (the damage stopped growing), "parted" (the model came apart), "solves" (it was still growing at the limit)
     # or "time" (the caller's time came first: nothing is known of whether the model holds this load)
+    pulled: tuple | None = None  # each crack's way at the state it stopped in (`PlyDamage.pulled`), when the model has plies
+    flipped: bool = False  # it ended with a crack at the point of closing flipping open and closed, both states at rest
 
 
 class Holder:
@@ -251,9 +458,10 @@ class Holder:
         # equations, and takes the sum of their loads. A load shared out among them by the whole model's stiffness would
         # otherwise stay on a ply after it has broken, with nothing left to hold it.
         self.moving = np.setdiff1d(np.arange(model.size), model.fixed)
-        tied = np.zeros(0, dtype=int) if tied is None else np.setdiff1d(np.asarray(tied, dtype=int), model.fixed)
+        tied = model.tied if tied is None else np.setdiff1d(np.asarray(tied, dtype=int), model.fixed)
         self.free = np.setdiff1d(self.moving, tied[1:])
         self.solves = 0
+        self.flips = 0  # holds ended with a crack at the point of closing flipping open and closed (`hold`)
         # What the turns share. An element's stiffness matrix is its nine stiffnesses, each times a matrix of the element's
         # shape alone (kept, six of them: the stiffness is symmetric); and every entry's place in the model's matrix is
         # found once, the solids' and the bond's.
@@ -278,6 +486,21 @@ class Holder:
         self._indices = (places % size).astype(np.int32)
         self._indptr = np.searchsorted(places // size, np.arange(size + 1)).astype(np.int32)
         self._size, self._entries = size, len(places)
+        # the solids stiffened by the stress the load leaves in them, per unit of load (ADR-0195), in the same rows
+        # the bondline's turn in each pair's slip (ADR-0195): its terms in the shear's matrix, in the same rows
+        self._turn = None
+        if model.turn is not None and len(model.weight):
+            moving = np.flatnonzero(position >= 0)
+            keep = sp.csr_matrix((np.ones(len(moving)), (moving, position[moving])), shape=(model.size, size))
+            pairs, both = np.arange(len(model.weight)), np.ones(len(model.weight))
+            slip = sp.csr_matrix((np.concatenate([both, -both]), (np.concatenate([pairs, pairs]), np.concatenate([ox, ux]))), shape=model.turn.shape)
+            self._turn = (slip @ keep).tocsr(), (model.turn @ keep).tocsr()
+        self._turning = None
+        if model.stiffening is not None:
+            turning = model.stiffening.tocoo()
+            rows, cols = position[turning.row], position[turning.col]
+            inside = (rows >= 0) & (cols >= 0)
+            self._turning = sp.csc_matrix((turning.data[inside], (rows[inside], cols[inside])), shape=(size, size))
         self._open = np.zeros(len(model.weight), dtype=bool)
         whole = self.begin()
         self._pulled = (np.ones(len(model.elements), dtype=bool), np.ones(len(model.elements), dtype=bool))
@@ -293,6 +516,15 @@ class Holder:
         if not near > 0:
             raise BondError("The load stresses neither the bond nor a ply")
         self.onset_load = 1.0 / near
+        if self._turning is not None:  # stiffened, the answer does not grow with the load: the onset is found by solving again at it
+            for _ in range(30):
+                now = 1.0 / self._near(self._answer(whole, self.onset_load), 1.0, whole)
+                settled = abs(now - self.onset_load) <= 1e-9 * abs(self.onset_load)
+                self.onset_load = now
+                if settled:
+                    break
+            else:
+                raise BondError("The load at which the slice first softens did not settle")
         self.unit = unit
 
     def begin(self) -> Damage:
@@ -300,17 +532,24 @@ class Holder:
 
     def _ways(self, displacement: np.ndarray, factor: float, damage: Damage):
         opening = self.model.jumps(displacement)[0] if len(self.model.weight) else np.zeros(0)
-        return opening > 0, self.plies.pulled(self.plies.own_strain(displacement, factor), damage.plies, self._pulled)
+        return opening > 0, self.plies.pulled(self.plies.own_strain(displacement, factor, damage.plies, self._pulled), damage.plies, self._pulled)
 
-    def _answer(self, damage: Damage) -> np.ndarray:
+    def _answer(self, damage: Damage, level: float = 0.0, bent: bool = False) -> np.ndarray:
         """The displacements under the unit load of the model with this damage, each crack and pair the way it was last
-        found (open or pressed)."""
+        found (open or pressed); a model stiffened by its load (ADR-0195) is stiffened as at the load `level`. `bent`: the
+        displacements under the load `level` itself, with the plastic shear strains the damage holds (ADR-0203), which do
+        not grow with the load."""
         model, plies = self.model, self.plies
         full = plies.stiffness(damage.plies, self._pulled)
         plane = [0, 2, 4]
         six = np.stack([full[:, plane[k], plane[m]] for k, m in SIX], axis=1)
         values = [np.einsum("ep,epij->eij", six, self._pieces).ravel()[self._solid_in]]
-        load = model.unit_load - stress_load(model.nodes, model.elements, full[:, plane, 1] * plies.width_strain[:, None])
+        if bent:  # the plastic shear strains do not grow with the load, nor the width strain they leave
+            width = plies.width_now(damage.plies, self._pulled, level)
+            load = (level * model.unit_load - stress_load(model.nodes, model.elements, full[:, plane, 1] * width[:, None])
+                    + stress_load(model.nodes, model.elements, plies.plastic_stress(damage.plies, self._pulled)[:, plane]))
+        else:
+            load = model.unit_load - stress_load(model.nodes, model.elements, full[:, plane, 1] * plies.width_now(damage.plies, self._pulled)[:, None])
         if len(model.weight):
             law = model.law
             shear = model.weight * (1 - damage.bond) * law.shear_stiffness
@@ -318,6 +557,12 @@ class Holder:
             values.append(np.concatenate([shear, shear, -shear, -shear, peel, peel, -peel, -peel])[self._bond_in])
         data = np.bincount(self._slot, weights=np.concatenate(values), minlength=self._entries)
         matrix = sp.csc_matrix((data, self._indices, self._indptr), shape=(self._size, self._size))
+        if self._turn is not None:
+            slip, turn = self._turn
+            shear = sp.diags(shear)
+            matrix = (matrix + turn.T @ shear @ (slip + turn) + slip.T @ shear @ turn).tocsc()
+        if self._turning is not None and level:
+            matrix = (matrix + level * self._turning).tocsc()
         answer = np.zeros(model.size)
         solved = spla.splu(matrix, **FACTOR).solve(np.bincount(self._position, weights=load[self.moving], minlength=self._size))
         answer[self.moving] = solved[self._position]
@@ -327,7 +572,7 @@ class Holder:
     def _near(self, displacement: np.ndarray, factor: float, damage: Damage) -> float:
         """How near the nearest pair or element is to damaging further (above 1: it must)."""
         model = self.model
-        fibre, matrix = self.plies.nearness(self.plies.own_strain(displacement, factor), damage.plies)
+        fibre, matrix = self.plies.nearness(self.plies.own_strain(displacement, factor, damage.plies, self._pulled), damage.plies)
         largest = max(float(fibre.max()), float(matrix.max()))
         if len(model.weight):
             law = model.law
@@ -346,8 +591,10 @@ class Holder:
         `time.perf_counter`: a hold still turning then ends not held, and says "time", which is no finding about the load."""
         model, plies = self.model, self.plies
         unit = model.unit_load
+        bends = len(damage.plies) == 8  # a ply whose shear yields (ADR-0203): its plastic strain is a load of its own
+        before, rested, last = None, False, None  # the ways two turns back, whether the damage stopped growing last turn, its movement
         for turn in range(solves):
-            answer = load * self._answer(damage)
+            answer = self._answer(damage, load, bent=True) if bends else load * self._answer(damage, load)
             movement = float(unit @ answer)
             if until is not None and time.perf_counter() > until:
                 return Held(load, False, damage, answer, movement, turn + 1, "time")
@@ -355,17 +602,27 @@ class Holder:
                 return Held(load, False, damage, answer, movement, turn + 1, "parted")
             now_open, now_pulled = self._ways(answer, load, damage)
             same = np.array_equal(now_open, self._open) and all(np.array_equal(a, b) for a, b in zip(now_pulled, self._pulled))
+            # a crack at the point of closing may open under one way and close under the other, turn after turn: where the
+            # ways come back to those of two turns before and the damage grows under neither, the slice rests under the load
+            back = before is not None and np.array_equal(now_open, before[0]) and all(np.array_equal(a, b) for a, b in zip(now_pulled, before[1]))
+            before = solved = (self._open, self._pulled)  # the ways this turn's answer was solved with
             self._open, self._pulled = now_open, now_pulled
             near = self._near(answer, load, damage)
-            if same and near <= 1 + self.tolerance:
-                return Held(load, True, damage, answer, movement, turn + 1, "stopped")
+            if near <= 1 + self.tolerance and same:
+                return Held(load, True, damage, answer, movement, turn + 1, "stopped", solved[1])
+            # the two states a flipping crack passes between are both a rest only where the damage grows under neither and the
+            # model's movement under the load is the same in both within FLIP_TOLERANCE; otherwise the hold turns on
+            if near <= 1 + self.tolerance and back and rested and abs(movement - last) <= FLIP_TOLERANCE * abs(movement):
+                self.flips += 1
+                return Held(load, True, damage, answer, movement, turn + 1, "stopped", solved[1], flipped=True)
+            rested, last = near <= 1 + self.tolerance, movement
             bond = damage.bond
             if len(model.weight):
                 law = model.law
                 opening, slip = model.jumps(answer)
                 bond = softening(law.peel_stiffness, law.shear_stiffness, law.peel_strength, law.shear_strength, law.peel_energy,
                                  law.shear_energy, opening, slip, bond)
-            damage = Damage(bond, plies.damage(plies.own_strain(answer, load), damage.plies))
+            damage = Damage(bond, plies.damage(plies.own_strain(answer, load, damage.plies, self._pulled), damage.plies))
         return Held(load, False, damage, answer, movement, solves, "solves")
 
 

@@ -223,10 +223,12 @@ export const PEEL_GRADIENT = `linear-gradient(to right, ${PEEL_STOPS.map(([t, c]
 /** The plain colours: the adhesive where nothing is worked, and the plies (the laminate's in two greys, ply by ply, the patch's and the
  * cover's lighter), so that only a worked value is in colour. */
 export const PLAIN_ADHESIVE_RGB: Rgb = [128, 116, 96];
+export const RESIN_RGB: Rgb = [172, 160, 136]; // a pocket's resin (ADR-0199): the adhesive's warm grey, lighter
 export function plainRgb(report: RepairReport, region: number): Rgb {
   const g = report.regions[region];
   if (g.kind === "adhesive") return PLAIN_ADHESIVE_RGB;
   if (g.kind === "cover") return [156, 160, 172];
+  if (g.kind === "resin") return RESIN_RGB;
   const same = report.regions.filter((h, i) => h.kind === g.kind && i < region).length;
   if (g.kind === "patch") return same % 2 ? [124, 128, 142] : [138, 142, 156];
   return same % 2 ? [84, 86, 96] : [100, 102, 112];
@@ -239,7 +241,7 @@ export type RepairPart = { region: number; point: number | null };
 /** A rectangle's name as the page writes it: the minus sign of an angle as a minus. */
 export const regionTitle = (g: RepairRegion): string => g.name.replace(/\((-)/, "(−");
 
-const KIND_WORDS: Record<RegionKind, string> = { parent: "laminate", patch: "patch", cover: "cover", adhesive: "adhesive" };
+const KIND_WORDS: Record<RegionKind, string> = { parent: "laminate", patch: "patch", cover: "cover", adhesive: "adhesive", resin: "resin" };
 
 /** The words of a part clicked or picked: what it is, and its own values from the bond's line or the solved slice's plies. */
 export function partWords(report: RepairReport, values: BondValues | null, slice: SliceReport | null, part: RepairPart): { title: string; lines: string[] } {
@@ -247,6 +249,11 @@ export function partWords(report: RepairReport, values: BondValues | null, slice
   const length = unitText(report.units.length), stress = unitText(report.units.stress), force = unitText(report.units.force);
   const title = regionTitle(g);
   const from = (r: number) => (r === 0 ? "at the middle" : `${shown(r)} ${length} from the middle`);
+  if (g.kind === "resin") {
+    const reach = isRound(report, g) ? `${shown(2 * g.r1)} ${length} across` : `a band ${shown(2 * g.r1)} ${length} long across the panel's width`;
+    return { title, lines: [`Resin cast into the deepest step, ${shown(g.z1 - g.z0, 3)} ${length} thick, ${reach}, with the adhesive over it.`,
+      "It is not a ply: no ply's criterion reads it, and the repair states no strength of it."] };
+  }
   if (g.kind !== "adhesive") {
     const angle = g.angle === null ? "" : `${String(g.angle).replace("-", "−")}° `;
     const reach = g.kind === "parent" ? (g.r0 > 0 ? `cut ${shown(2 * g.r0)} ${length} ${cutAcross(report) ? "long straight across the panel's width at the middle" : "across at the middle"}, out to the panel's edges` : "whole across the panel")
