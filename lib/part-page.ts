@@ -92,7 +92,8 @@ const edgeList = (on: readonly (string | { wall: string; edge: string })[]): str
 
 function loadWords(load: PartLoad): string {
   if (load.is === "pressure" && typeof load.pressure_kPa === "number") {
-    return `Pressure ${shown(load.pressure_kPa, 4)} kPa${load.pushes_on ? `, pushing on ${load.pushes_on === "side_a" ? "side A" : "side B"}` : ""}`;
+    const sine = load.distribution === "sine" ? " at the middle, falling as a double half-sine to nothing on the sides" : "";
+    return `Pressure ${shown(load.pressure_kPa, 4)} kPa${sine}${load.pushes_on ? `, pushing on ${load.pushes_on === "side_a" ? "side A" : "side B"}` : ""}`;
   }
   if (Array.isArray(load.force_N)) return `${capital(load.is)} (${load.force_N.map((v) => shown(v, 4)).join(", ")}) N`;
   return capital(load.is);
@@ -111,7 +112,9 @@ export function setupRows(setup: PartSetup, check: PartCheck | null): SetupRows 
     loads: setup.loads.map((l) => ({ id: l.id, is: loadWords(l), on: l.on ? edgeList(l.on) : `${l.wall ?? "–"} at ${at(l.at_mm)}` })),
     probes: (setup.probes ?? []).map((p) => ({ id: p.id, on: `${p.wall} at ${at(p.at_mm)}` })),
     materials: (setup.materials ?? []).map((m) => ({ id: m.id, name: m.name,
-      constants: `E1 ${shown(m.E1_MPa, 4)} MPa, E2 ${shown(m.E2_MPa, 4)} MPa, G12 ${shown(m.G12_MPa, 4)} MPa, nu12 ${shown(m.nu12, 3)}; `
+      constants: `E1 ${shown(m.E1_MPa, 4)} MPa, E2 ${shown(m.E2_MPa, 4)} MPa, G12 ${shown(m.G12_MPa, 4)} MPa, nu12 ${shown(m.nu12, 3)}`
+        + (typeof m.G13_MPa === "number" ? `, G13 ${shown(m.G13_MPa, 4)} MPa` : "")
+        + (typeof m.G23_MPa === "number" ? `, G23 ${shown(m.G23_MPa, 4)} MPa` : "") + "; "
         + (m.strengths_MPa ? "strengths stated" : "no strengths, so no strength ratio") })),
     criterion: setup.criterion ? capital(criterionWords(setup.criterion))
       : check?.criterion ? `${capital(criterionWords(check.criterion))} (none stated)` : "None stated yet",
@@ -139,7 +142,8 @@ export function planTouches(plan: Plan): { walls: Set<string>; edges: Set<string
   return { walls, edges };
 }
 
-/** The solve's stages in plain words, as the job names them; `settle`, the study of a flat sheet's holes (ADR-0169 amendment 6). */
+/** The solve's stages in plain words, as the job names them; `settle`, the study of a part's holes (ADR-0169 amendment 6, ADR-0182
+ * amendment 8). */
 const STAGE_WORDS: Record<string, string> = { check: "Checking the setup", mesh: "Meshing the walls", solve: "Solving", read: "Reading the result",
   settle: "Refining the mesh round the holes until the answer settles", twin: "Checking with a second solver" };
 
@@ -203,8 +207,8 @@ export const TWIN_CHECK = "twin";
  * never read as a fault of the answer. */
 export type SecondSolver = { line: string; verified: boolean; apart: string | null };
 
-/** The second solver's check of a part's answer, or null for an answer with none: one CalculiX gave (a part with a hole), or one made
- * before the switch. */
+/** The second solver's check of a part's answer, or null for an answer with none: one CalculiX gave (a part with a hole before
+ * ADR-0182 amendment 8), or one made before the switch. */
 export function secondSolver(result: PartResult): SecondSolver | null {
   const check = result.checks.find((c) => c.name === TWIN_CHECK);
   if (!check) return null;
@@ -400,7 +404,7 @@ export function partVerdict(result: PartResult, map: PartMap): CardVerdict {
     : { lead: "A ply fails.", text: "Lowest strength ratio ", value: ratioText(r), after: `, on ${where}: below 1, a ply fails under the loads stated.`, tone: "past" };
 }
 
-/** Where the part fails first, marked on its 3D view once solved (ADR-0172 amendment 7), as the wing's view marks its lowest margin: the
+/** Where the part fails first, marked on its 3D view once solved (ADR-0172 amendment 8), as the wing's view marks its lowest margin: the
  * lowest strength ratio's wall and point, and its words beside the mark. Null when no wall has a ratio or the result gives no point. */
 export function partSpot(result: PartResult): { wall: string; at: [number, number, number]; words: string } | null {
   const lowest = wallsByRatio(result)[0];
@@ -410,7 +414,7 @@ export function partSpot(result: PartResult): { wall: string; at: [number, numbe
            words: `Fails first: ${lowest.id}, ply ${lowest.ply} (${angle(lowest.angle_degrees ?? 0)}°), ratio ${ratioText(lowest.lowest_strength_ratio)}` };
 }
 
-/** Where the largest fibre stress is, marked on the part once solved with it (ADR-0172 amendment 8), apart from where it fails first: the
+/** Where the largest fibre stress is, marked on the part once solved with it (ADR-0172 amendment 9), apart from where it fails first: the
  * part's largest along the fibres by size, its value and ply beside the mark, or that its value is not known from this model where it
  * lies at a singular place. Null in a result made before the solve kept it, or where it lies within one element of where it fails first. */
 export function partPeakSpot(result: PartResult): { wall: string; at: [number, number, number]; words: string } | null {
@@ -429,7 +433,7 @@ export function partPeakSpot(result: PartResult): { wall: string; at: [number, n
 /** What a strength ratio is not: said beside every answer that gives one. */
 export const FIRST_PLY = "The strength ratio is the factor on the loads at which the first ply reaches its strength by the criterion: it is not the part's ultimate strength.";
 
-/** Questions of a result, as the part's answer reads them (ADR-0172 amendment 7). A question of yes or no opens with its verb ("does it
+/** Questions of a result, as the part's answer reads them (ADR-0172 amendment 8). A question of yes or no opens with its verb ("does it
  * hold?"); a question of where opens with its word ("where does it fail first?") and is never answered Yes or No. */
 const ASKS_VERDICT = /^\s*(?:does|do|did|will|would|is|are|can|could|should)\b[^?]*\b(?:holds?|fails?|safe|survives?|breaks?|ok|okay|pass(?:es)?)\b/;
 const ASKS_STRESS = /\b(?:max(?:imum)?|largest|highest|peak|biggest|greatest|most)\b[^?]*\bstress(?:es)?\b|\bstress(?:es)?\b[^?]*\b(?:max(?:imum)?|largest|highest|peak|biggest)\b|\bvon\s*mis+es\b/;

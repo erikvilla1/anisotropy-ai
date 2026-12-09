@@ -2,8 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Fields } from "../lib/studio-api";
-import { answerOf, answerStat, extremeRows, heldOf, heldSentence, outsideWhere, peaksNote, peakWhere } from "../lib/studio-answer";
+import type { Fields, HoleRing } from "../lib/studio-api";
+import { answerOf, answerStat, extremeRows, holeEdgeStat, heldOf, heldSentence, outsideWhere, peaksNote, peakWhere } from "../lib/studio-answer";
 import { firstMeshOf, verificationOf } from "../lib/studio-copy";
 
 // The answer card reads what the package wrote (ADR-0085); the fixtures are the package's own output (`studio_tool.py fixtures`).
@@ -200,4 +200,79 @@ test("a run's study of the hole's rows says in one line how many meshes it tried
   assert.equal(verificationOf("57 of 57 recorded values agree with CalculiX", null, true, firstMeshOf(studied(true).summary))!.line,
     "Checked by a second solver on the first mesh round the hole (64 nodes), not the finer one the answer is on");
   assert.equal(firstMeshOf(fields.summary), null);
+});
+
+test("an open-hole run says how it checked the refined ring round its hole, and where a wider ring still moved the answer that it is not known (ADR-0030 amendment 15)", () => {
+  const print = (value: number) => String(Number(value.toPrecision(4)));
+  const fields = fixture("studio");
+  const earliest = fields.summary.verdict!.earliest, table = fields.summary.fpf_gauge!;
+  const series = [{ nodes: 96, rings: 18, elements: 4352, factor: 1.0953 }, { nodes: 144, rings: 27, elements: 7376, factor: 1.0932 },
+    { nodes: 216, rings: 40, elements: 13424, factor: 1.0925 }];
+  const studied = (settled: boolean, ring: HoleRing, fails = false) => ({ ...fields, summary: { ...fields.summary,
+    verdict: { ...fields.summary.verdict!, fails }, fpf_gauge: { ...table, [earliest]: { ...table[earliest], fails } },
+    hole_study: { settled, left: 0.0027, mark: 0.005, rows: { nodes: 216, rings: 40, elements: 13424, growth: 1.0749358, ring: ring.used },
+      first: { nodes: 64, rings: 12, elements: 3028 }, meshes: 7, at_the_limit: false, most: 40000, series, ring } } }) as Fields;
+  const widened = answerStat(studied(true, { built: 2, used: 4, checked: 8, moved: -0.00087, held: true, checks: 2 }), print)!;
+  assert.equal(widened.notKnown, null);
+  assert.equal(widened.hole, "The mesh round the hole was refined until the answer settled: 7 meshes, from 64 to 216 nodes round it, within an estimated 0.27 %; "
+    + "its refined ring widened from 2 to 4 hole radii, since a wider ring moved it, and one of 8 radii moved it 0.087 %.");
+  const kept = answerStat(studied(true, { built: 2, used: 2, checked: 4, moved: 0.0015, held: true, checks: 1 }), print)!;
+  assert.match(kept.hole!, /within an estimated 0\.27 %; a refined ring round it of 4 radii, not 2, moved it 0\.15 %\.$/);
+  const wide = answerStat(studied(true, { built: 2, used: 2, checked: null, moved: null, held: true, checks: 1 }), print)!;
+  assert.match(wide.hole!, /; the refined ring round it reaches the plate's sides, so no wider ring could check it\.$/);
+  const moved = answerStat(studied(false, { built: 2, used: 16, checked: 32, moved: -0.011, held: false, checks: 3 }), print)!;
+  assert.equal(moved.verdict, "Not known yet");
+  assert.equal(moved.notKnown, "The mesh round the hole was refined until the answer settled (7 meshes, from 64 to 216 nodes round it), but a refined ring round it "
+    + "of 32 radii, not 16, still moved it 1.1 %, so whether the coupon holds is not known from this mesh.");
+  // a ply that fails, every finer mesh and the wider ring lowering R: it fails all the same; a wider ring that raised R leaves it not known
+  assert.equal(answerStat(studied(false, { built: 2, used: 16, checked: 32, moved: -0.011, held: false, checks: 3 }, true), print)!.verdict, "Fails");
+  assert.equal(answerStat(studied(false, { built: 2, used: 16, checked: 32, moved: 0.011, held: false, checks: 3 }, true), print)!.verdict, "Not known yet");
+  const unchecked = answerStat(studied(false, { built: 2, used: 2, checked: 4, moved: null, held: null, checks: 1 }), print)!;
+  assert.equal(unchecked.notKnown, "The mesh round the hole was refined until the answer settled (7 meshes, from 64 to 216 nodes round it), but a refined ring round it "
+    + "of 4 radii, to check the one of 2, would pass the element limit, so whether the coupon holds is not known from this mesh.");
+});
+
+test("with no failure criterion an open-hole run gives the peak stress at the hole it settled, says it is a stress that settled, and where it did not settle that it is not known from this mesh (ADR-0030 amendment 14)", () => {
+  const print = (value: number) => String(Number(value.toPrecision(4)));
+  const fields = fixture("studio");
+  const series = [{ nodes: 64, rings: 12, elements: 10556, factor: 2127.8 }, { nodes: 96, rings: 18, elements: 13052, factor: 2207.6 },
+    { nodes: 144, rings: 27, elements: 17516, factor: 2250.8 }];
+  const studied = (settled: boolean) => ({ ...fields, summary: { ...fields.summary, verdict: null, fpf: {}, fpf_gauge: {},
+    hole_edge: { value: 2250.8, element: 17000, label: "Coupon-1.17001", xy: [2.5, 150.0] },
+    hole_study: { on: "peak", settled, left: settled ? 0.004 : 0.0071, mark: 0.005, rows: { nodes: 144, rings: 27, elements: 17516 },
+      first: { nodes: 64, rings: 12, elements: 10556 }, meshes: 3, at_the_limit: !settled, most: 40000, series } } }) as Fields;
+  assert.equal(answerStat(studied(true), print), null); // no criterion, no verdict
+  const settled = holeEdgeStat(studied(true), print)!;
+  assert.deepEqual(settled, { value: "2251", unit: fields.labels.stress, notKnown: false,
+    line: "The mesh round the hole was refined until the peak stress at the hole settled: 3 meshes, from 64 to 144 nodes round it, within an estimated 0.4 %." });
+  const open = holeEdgeStat(studied(false), print)!;
+  assert.equal(open.notKnown, true);
+  assert.equal(open.line, "The mesh round the hole was refined to the finest the element limit allows (3 meshes, from 64 to 144 nodes round it) and the peak stress at the hole did not settle, so it is not known from this mesh.");
+  // a quick solve has no study: the value alone, which the preview's own words qualify
+  const quick = { ...studied(true), summary: { ...studied(true).summary, hole_study: null } } as Fields;
+  assert.deepEqual(holeEdgeStat(quick, print), { value: "2251", unit: fields.labels.stress, notKnown: false, line: null });
+  assert.equal(holeEdgeStat(fields, print), null); // a result with a verdict leads with it
+});
+
+test("each criterion's stress at first-ply failure is the test quantities' own, on the answer's basis and for its R (ADR-0085 amendment 3)", () => {
+  const fields = fixture("studio-standards");
+  const tm = fields.summary.test_method!;
+  const a = answerOf(fields)!;
+  assert.equal(a.basis, "gauge");
+  assert.equal(tm.fpf_basis, "the gauge section");
+  assert.deepEqual(a.rows.map((r) => r.criterion).sort(), Object.keys(tm.fpf).sort()); // every criterion of the table has its stress, not only the governing one
+  for (const r of a.rows) {
+    assert.deepEqual(r.stress, { value: tm.fpf[r.criterion].stress, net: null, unit: "MPa", area: "gross area" }); // the package's number, picked, not computed
+    assert.equal(tm.fpf[r.criterion].factor, r.factor);
+  }
+  // read on another basis than the answer, or for another R: no stress, rather than a stress that belongs to another answer
+  const other = { ...fields, summary: { ...fields.summary, test_method: { ...tm, fpf_basis: "the whole model" } } } as Fields;
+  assert.ok(answerOf(other)!.rows.every((r) => r.stress === null));
+  const moved = { ...fields, summary: { ...fields.summary, test_method: { ...tm, fpf: { ...tm.fpf, max_stress: { ...tm.fpf.max_stress, factor: tm.fpf.max_stress.factor * 1.01 } } } } } as Fields;
+  const rows = answerOf(moved)!.rows;
+  assert.equal(rows.find((r) => r.criterion === "max_stress")!.stress, null);
+  assert.notEqual(rows.find((r) => r.criterion === "tsai_hill")!.stress, null);
+  // no test quantities (a plate, a coupon solved before them): no stress at all
+  const none = { ...fields, summary: { ...fields.summary, test_method: undefined } } as Fields;
+  assert.ok(answerOf(none)!.rows.every((r) => r.stress === null));
 });

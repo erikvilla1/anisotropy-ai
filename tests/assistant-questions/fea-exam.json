@@ -406,8 +406,8 @@
     "says": [
      "\"state\":\"done\"",
      "\"name\":\"mesh study\"",
-     "is not settling: it keeps moving as a value at a singular point does",
-     "The largest displacement read 0.04847, 0.04848, 0.04848 and has settled"
+     "The lowest strength ratio read 6.446, 6.234, 6.13 and has not settled",
+     "The largest displacement read 0.04841, 0.04845, 0.04846 and has settled"
     ]
    }
   },
@@ -454,8 +454,8 @@
      "\"state\":\"done\"",
      "\"name\":\"Middle of the panel\"",
      "\"lowest_at\":{\"ply\":2,\"face\":\"toward side A\"}",
-     "\"N_N_per_mm\":[17.586269",
-     "\"stress_MPa\":[22.7558"
+     "\"N_N_per_mm\":[17.317893",
+     "\"stress_MPa\":[22.4092"
     ]
    }
   }

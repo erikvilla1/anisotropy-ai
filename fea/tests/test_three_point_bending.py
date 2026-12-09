@@ -14,6 +14,8 @@ from anisotropy_fea.explain import explanation, flexure_sentence, numbers_in
 from anisotropy_fea.femodel import build_model
 from anisotropy_fea.fields import field_data
 from anisotropy_fea.intake import FORM_VERSION, IntakeError, build_specs, check_form, designation_for, read_values
+from anisotropy_fea.preview import preview_data
+from anisotropy_fea.recovery import deck_f12_star, element_ply_states, strength_ratios
 from anisotropy_fea.spec import parse_spec, to_si
 from anisotropy_fea.tension_input import complete_tension
 
@@ -102,6 +104,64 @@ def test_a_force_on_the_nose_is_spread_across_the_width_and_the_supports_answer_
     assert model.support_sets == ("Support-Left", "Support-Right"), "the supports alone carry a reaction to compare"
     travel, _ = spec_from(tmp_path, control="displacement", value=1.0)
     assert "Nose" in build_model(travel).support_sets, "a nose moved by a set travel is held, and its reaction compared"
+
+
+@pytest.mark.parametrize("control, value, unit", [("force", FORCE, "N"), ("displacement", 1.0, "mm")])
+def test_the_preview_names_the_nose_as_what_is_loaded(tmp_path, control, value, unit):
+    """The page lists what is applied from the preview (ADR-0110): a pushed nose is the loading nose, never a grip the strip does not have."""
+    spec, _ = spec_from(tmp_path, control=control, value=value)
+    model = build_model(spec)
+    preview = preview_data(model)
+    assert [load["set"] for load in preview["loads"]] == ["Nose"] and preview["loaded"]["set"] == "Nose"
+    loaded = preview["loaded"]
+    assert (loaded["control"], loaded["direction"], loaded["unit"]) == (control, "-z", unit)
+    assert loaded["value"] == pytest.approx(-value), "the whole force, or the set travel, down onto the strip"
+    assert loaded["nodes"] == len(model.node_sets["Nose"])
+
+
+# --------------------------------------------------------------------------------------------- the answer on the nose's line
+
+STRENGTHS = {"own_F1t": 2000.0, "own_F1c": 1500.0, "own_F2t": 60.0, "own_F2c": 200.0, "own_F6": 90.0}  # MPa, constructed
+
+
+def test_the_answer_is_read_on_the_loading_noses_line_where_the_moment_peaks(tmp_path):
+    """ADR-0085 amendment 4: the moment peaks on the nose's line in a kink, linear on each side, so every centroid beside it reads it half
+    an element short and a strength factor read there comes late, on the unsafe side. Read on the line from each side, the largest
+    sigma_1 there and the first-ply failure factor follow laminated beam theory within 1 % on the screen's own mesh; the centroids alone
+    read the factor more than 2 % late."""
+    spec, _ = spec_from(tmp_path, control="force", value=FORCE, criteria="maximum stress", **STRENGTHS)
+    _, deck, solution = solve(spec)
+    summary = field_data(deck, solution, "mm-MPa")["summary"]
+    s1, _ = beam(FORCE * SPAN / 4 / WIDTH)
+    line = summary["flexure"]["nose_line"]
+    tension, compression = line["S11"]["tension"], line["S11"]["compression"]
+    assert (tension["ply"], tension["face"], compression["ply"], compression["face"]) == (1, "bottom", 3, "top")
+    assert tension["value"] == pytest.approx(s1, rel=0.01) and compression["value"] == pytest.approx(-s1, rel=0.01)
+    assert tension["xy"][1] == pytest.approx(LENGTH / 2) and compression["xy"][1] == pytest.approx(LENGTH / 2), "on the line itself"
+    assert line["points"] == 2 * round(WIDTH / min(2.0, WIDTH / 8, SPAN / 30)), "every side on the line, read from each side of it"
+    found = summary["fpf"]["max_stress"]
+    assert found["edge_point"] is not None and found["xy"][1] == pytest.approx(LENGTH / 2), "read on the line itself"
+    assert found["mode"] == "longitudinal compression" and found["place"].startswith("under the loading nose")
+    assert found["factor"] == pytest.approx(STRENGTHS["own_F1c"] / s1, rel=0.01), "R is F1c over the beam's sigma_1 on the top face"
+    at_centroids = strength_ratios(solution, "max_stress", deck_f12_star(deck), element_ply_states(solution)).factor
+    assert found["factor"] < at_centroids * (1 - 0.02), "the centroids beside the line read the answer more than 2 % late"
+
+
+def test_a_nose_moved_by_a_set_travel_is_read_on_its_line_too(tmp_path):
+    """A nose moved by a set travel holds the strip's deflection even across the width there, so the strip is no free-width beam at the
+    nose and beam theory is no reference; the line is still read from each side, its largest sigma_1 is the centre line's, and the
+    factor is read there, past the centroids beside it."""
+    spec, _ = spec_from(tmp_path, control="displacement", value=1.0, criteria="maximum stress", **STRENGTHS)
+    _, deck, solution = solve(spec)
+    summary = field_data(deck, solution, "mm-MPa")["summary"]
+    flexure = summary["flexure"]
+    line = flexure["nose_line"]
+    assert line["S11"]["tension"]["value"] == pytest.approx(flexure["bottom"]["S11"], rel=0.002), "largest at the centre line"
+    found = summary["fpf"]["max_stress"]
+    assert found["edge_point"] is not None and found["xy"][1] == pytest.approx(LENGTH / 2), "read on the line itself"
+    assert found["factor"] == pytest.approx(STRENGTHS["own_F1c"] / -line["S11"]["compression"]["value"], rel=1e-6)
+    at_centroids = strength_ratios(solution, "max_stress", deck_f12_star(deck), element_ply_states(solution)).factor
+    assert found["factor"] < at_centroids * (1 - 0.02)
 
 
 # --------------------------------------------------------------------------------------------- the readings on the centre line

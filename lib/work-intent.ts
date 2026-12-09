@@ -35,9 +35,14 @@ const ASKS_FOR = /\b(can you|could you|can we|can i|please|help me|set (it )?up|
 const words = (text: string): number => text.trim().split(/\s+/).filter(Boolean).length;
 
 /** A stepped patch repair's own words (ADR-0135): a patch, bonded, scarf or step-lap repair, a repair patch, a stepped or scarf patch,
- * a step-lap or scarf joint. Read at the FEA start and on the start screen only: the repair has a page and no chat yet, so the other
- * sections' chats and the model are not taught the word until its chat is built. */
-const REPAIR = /\b((patch|bonded|scarf|flush|external|step(ped)?([- ]lap)?) repairs?|repair patch(es)?|(bonded|stepped|step|scarf|external) patch(es)?|step(ped)?[- ]lap( joints?)?|scarf joints?)\b/i;
+ * a scarf joint. Read at the FEA start and on the start screen only: the repair has a page and no chat yet, so the other sections' chats
+ * and the model are not taught the word until its chat is built. A step-lap joint is a bonded joint's since ADR-0184 amendment 3, unless
+ * what it mends is said (`LAP` beside `MENDS`). */
+const REPAIR = /\b((patch|bonded|scarf|flush|external|step(ped)?([- ]lap)?) repairs?|repair patch(es)?|(bonded|stepped|step|scarf|external) patch(es)?|scarf joints?)\b/i;
+/** A lap's or a scarf's words, and the words of something mended: said together they are a repair ("a stepped lap over the damage",
+ * "a step-lap patch"), whatever the lap joins (ADR-0184 amendment 3). */
+const LAP = /\b(step(ped)?[- ]?lap|scarf(ed)?)\b/i;
+const MENDS = /\b(repair(s|ed|ing)?|patch(es|ed)?|damage[ds]?)\b/i;
 
 /** Whether a message asks to work on a patch repair ("start"), only asks about one ("about"), or names none (null): the same rule as
  * `readIntent`'s, a statement naming the work asks for it and a question does not unless it asks for the work itself. "Repair" said
@@ -46,7 +51,22 @@ export function readRepair(text: string): "start" | "about" | null {
   const said = text.trim();
   if (!said) return null;
   if (words(said) <= 3 && /\brepairs?\b/i.test(said) && !/\?\s*$/.test(said)) return "start";
-  if (!REPAIR.test(said)) return null;
+  if (!REPAIR.test(said) && !(LAP.test(said) && MENDS.test(said))) return null;
+  return !QUESTION.test(said) || ASKS_FOR.test(said) ? "start" : "about";
+}
+
+/** A bonded joint's own words (ADR-0184 amendment 3): two parts bonded along a lap, a bonded or adhesive joint, a lap joint or splice,
+ * single, double or stepped, a strap joint, an adherend; "jiont" too. */
+const JOINT = /\b(bonded (j(oi|io)nts?|splices?|laps?|connections?)|adhesive(ly bonded)? j(oi|io)nts?|(single|double|step(ped)?)[- ]?lap(ped)?( (j(oi|io)nts?|splices?))?|lap[- ](j(oi|io)nts?|splices?)|(butt )?strap j(oi|io)nts?|adherends?)\b/i;
+
+/** Whether a message asks to work on a bonded joint ("start"), only asks about one ("about"), or names none (null), by `readRepair`'s
+ * rule. A repair's words win: a stepped or scarf repair is a repair, whatever it joins, and so is a lap said with what it mends. "Joint"
+ * said alone is a pick. */
+export function readJoint(text: string): "start" | "about" | null {
+  const said = text.trim();
+  if (!said || readRepair(said) || MENDS.test(said)) return null;
+  if (/^(a |the )?j(oi|io)nts?[.!]?$/i.test(said)) return "start";
+  if (!JOINT.test(said)) return null;
   return !QUESTION.test(said) || ASKS_FOR.test(said) ? "start" : "about";
 }
 
@@ -74,7 +94,7 @@ export function readIntent(text: string): Intent | null {
 export const START_ROUTES = ["private", "set-up", "not-here", "open", "general"] as const;
 export type StartRoute =
   | { route: "private"; topic: PrivateTopic } // a key, the hidden prompt or another person's work: answered in fixed words, never sent to a model (ADR-0139)
-  | { route: "set-up"; kind: "coupon" | "wing" | "repair" } // a kind of FEA work: a coupon set up in place, a wing or a patch repair opened on its own page (ADR-0118 amendment 1, ADR-0135)
+  | { route: "set-up"; kind: "coupon" | "wing" | "repair" | "joint" } // a kind of FEA work: a coupon set up in place, a wing, a patch repair or a bonded joint opened on its own page (ADR-0118 amendment 1, ADR-0135, ADR-0184)
   | { route: "not-here"; target: "fea" } // FEA itself, where the engineer already is
   | { route: "open"; target: "laminate" | "cad" } // another section, opened at once with the message: a blank project holds no work
   | { route: "general"; named: WorkTarget | null }; // anything else, answered in words from the theory pages (`/v1/workspace/questions`)
@@ -85,6 +105,8 @@ export function routeStart(text: string): StartRoute {
   if (hidden) return { route: "private", topic: hidden };
   // a repair's words first: "a bonded repair over an open hole" is a repair, though an open hole is a coupon's word too
   if (readRepair(text) === "start") return { route: "set-up", kind: "repair" };
+  // then a bonded joint's: "a step-lap joint between a titanium strap and a carbon panel" is a joint, though a panel is a plate's word
+  if (readJoint(text) === "start") return { route: "set-up", kind: "joint" };
   const intent = readIntent(text);
   if (intent?.start) {
     if (intent.target === "coupon" || intent.target === "wing") return { route: "set-up", kind: intent.target };
@@ -119,16 +141,16 @@ export function kindOnly(text: string): boolean {
 }
 
 /** The pages a message can open, each with an assistant that reads what is left for it. */
-export type CarryTarget = WorkTarget | "repair";
+export type CarryTarget = WorkTarget | "repair" | "joint";
 
 /** What a message that opens a page leaves for that page's assistant (ADR-0124 amendment 1): every word goes with it. FEA's own assistant
  * and CAD's read it whole (`prompt`); the chat of a kind of work shows it at the head of its talk (`setUp`) and reads it too when it says
- * more than the kind: a coupon's rows its own patterns read (`reads`), a laminate's numbers, a wing's or a repair's anything besides
- * its name. The start box and the FEA start both carry by this, so no route of theirs opens a page without the words. */
+ * more than the kind: a coupon's rows its own patterns read (`reads`), a laminate's numbers, a wing's, a repair's or a bonded joint's
+ * anything besides its name. The start box and the FEA start both carry by this, so no route of theirs opens a page without the words. */
 export function carriedTo(target: CarryTarget, text: string, reads?: (text: string) => boolean): { setUp: string; prompt: string } {
   const said = text.trim();
   if (target === "fea" || target === "cad") return { setUp: "", prompt: said };
-  const more = target === "wing" || target === "repair" ? (t: string) => !kindOnly(t) || (reads?.(t) ?? false) : reads;
+  const more = target === "wing" || target === "repair" || target === "joint" ? (t: string) => !kindOnly(t) || (reads?.(t) ?? false) : reads;
   return { setUp: said, prompt: saysMore(said, more) ? said : "" };
 }
 

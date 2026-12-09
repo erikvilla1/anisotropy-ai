@@ -44,7 +44,7 @@ MAP = {"schema": "anisotropy.part-map.v1", "bodies": [], "walls": [{"id": "W1"},
 DESIGN = {"target_strength_ratio": 1.5, "material": "im7-8552", "dataset": None, "ply_thickness_mm": 0.18288, "most_plies": 16,
           "angles_degrees": None, "regions": ["R1"]}
 SAYS = "Designed: every region reaches the lowest strength ratio of 1.5 in the verifying solve"
-STAGES = ["check", "mesh", "solve 1", "size 1", "solve 2", "size 2", "solve 3", "size 3", "solve 4"]
+STAGES = ["check", "mesh", "solve 1", "size 1", "solve 2", "size 2", "solve 3", "size 3", "solve 4", "settle"]
 MOST_PLIES_WORDS = "The design's most_plies is a whole number from 2 to 64, the thickest stack a region may have"
 
 CHECKER = r'''

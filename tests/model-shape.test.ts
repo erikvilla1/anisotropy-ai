@@ -149,6 +149,21 @@ test("beside a run's answer a solver's file is on the rows round the hole the an
   assert.deepEqual(withSettledRows(typed, STUDY).values, { ...typed, hole_circumferential: 256, hole_radial: 49, hole_growth: 1.0225762 });
 });
 
+test("where the run widened the refined ring round the hole, a solver's file is on that ring too and the saved line names it (ADR-0030 amendment 15)", () => {
+  const widened: HoleStudy = { ...STUDY, rows: { nodes: 216, rings: 40, elements: 13424, growth: 1.0749358, ring: 4 },
+    ring: { built: 2, used: 4, checked: 8, moved: -0.00087, held: true, checks: 2 } };
+  const settled = withSettledRows(OHT, widened);
+  assert.deepEqual(settled.values, { ...OHT, hole_circumferential: 216, hole_radial: 40, hole_growth: 1.0749358, hole_ring: 4 });
+  assert.equal(settledLine(settled.rows!), "Its mesh round the hole is the one the answer settled on: 216 nodes round it, 40 rings, a refined ring of 4 hole radii.");
+  assert.deepEqual(bannedIn(settledLine(settled.rows!)), []);
+  // a ring typed other than the one the run began on: the file is the model as it now stands
+  assert.deepEqual(withSettledRows({ ...OHT, hole_ring: 3 }, widened), { values: { ...OHT, hole_ring: 3 }, rows: null });
+  // a run that kept its ring: the rows go in and the ring is not named
+  const kept: HoleStudy = { ...STUDY, rows: { ...STUDY.rows, ring: 2 }, ring: { built: 2, used: 2, checked: 4, moved: 0.0015, held: true, checks: 1 } };
+  assert.deepEqual(withSettledRows(OHT, kept).rows, STUDY.rows);
+  assert.deepEqual(withSettledRows(OHT, kept).values, { ...OHT, hole_circumferential: 256, hole_radial: 49, hole_growth: 1.0225762 });
+});
+
 test("a file is the model as it stands wherever the answer shown is not a run's settled one (ADR-0129 amendment 7)", () => {
   // a live answer, or no answer: the page passes no study
   assert.deepEqual(withSettledRows(OHT, null), { values: OHT, rows: null });

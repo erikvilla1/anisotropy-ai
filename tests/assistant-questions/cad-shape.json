@@ -394,6 +394,39 @@
       "page": "setup",
       "route": "about",
       "gap": "1: the coupon's dimensions are answered from the theory pages, not read from the setup as one size is"
+    },
+    {
+      "ask": "is the bending strip gripped at its ends?",
+      "kind": "yes-no",
+      "style": "plain",
+      "page": "setup",
+      "route": "model",
+      "mcp": {
+        "tool": "read_shape",
+        "args": {
+          "setup": {
+            "form": {
+              "test": "three-point bending",
+              "length": "80",
+              "width": "13",
+              "library": "im7-8552",
+              "ply_1": "0",
+              "ply_2": "90",
+              "symmetric": "yes"
+            },
+            "plate": {
+              "supports": [],
+              "loads": [],
+              "regions": []
+            }
+          }
+        },
+        "says": [
+          "The strip rests on two supports a span apart and the loading nose pushes it down between them",
+          "the span is set in FEA, under Boundary conditions"
+        ],
+        "context": "shape"
+      }
     }
   ]
 }

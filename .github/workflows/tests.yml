@@ -54,7 +54,14 @@ jobs:
         # step needs the fallback.
         run: ../scripts/ci-apt-install.sh ~/apt-debs calculix-ccx libglu1-mesa && (ccx -v || true)
       - run: uv sync --locked --extra mesh   # Gmsh (the wheel needs libGLU, installed above)
-      - run: uv run pytest tests ../engine/tests
+      - name: The finite element and engine tests, on every core of the runner (ADR-0114 amendment 7)
+        # One worker per core, each taking whole test files: on one core they took 30 of the job's 31 minutes on 2026-12-08. Each worker's
+        # NumPy keeps to one thread: four workers each starting a thread per core ran the engine's tests ten times slower in a trial.
+        env:
+          OMP_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
+        run: uv run pytest -n auto --dist loadfile tests ../engine/tests
       - name: The model file's route, the STEP readers' routes, the part setup's route and the wing's shape routes with the real tool behind them (ADR-0146, ADR-0147, ADR-0150, ADR-0167, ADR-0168)
         # The api job has no Gmsh, so its tests that draw a STEP file through the route, read one, or build a wing's shape, skip there. This job's
         # environment holds Gmsh, so they run here: the api project gets its own environment, and the files need no secret
@@ -349,7 +356,10 @@ jobs:
           key: apt-${{ steps.image.outputs.name }}-calculix-ccx-libglu1-mesa-2  # -2: the set saved before 2026-12-01 no longer installs
       - name: Install CalculiX and libGLU, as the fea job does (the manual's build runs the fea tests, which need the solver and Gmsh)
         run: scripts/ci-apt-install.sh ~/apt-debs calculix-ccx libglu1-mesa && (ccx -v || true)
-      - run: uv run --project fea --extra mesh python docs/manual/build.py
+      - name: Build the manual (on a pull request it names the fea job's run of the tests instead of running them again, ADR-0114 amendment 7)
+        env:
+          ANISOTROPY_MANUAL_TESTS_RUN_BY: ${{ github.event_name == 'pull_request' && 'fea job of this pull request' || '' }}
+        run: uv run --project fea --extra mesh python docs/manual/build.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: engine-manual

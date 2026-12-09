@@ -89,6 +89,13 @@ def test_on_the_cross_ply_plate_the_shear_at_an_edge_is_the_navier_solutions_and
     assert ply["transverse_shear_xy"][e][1][1][0] == pytest.approx(tau[1, 1, 0] * 1e-6, rel=1e-6)  # MPa
     for name in TRANSVERSE_SHEAR:
         assert len(fields["ranges"][name]["element"]) == 4 and len(fields["ranges"][name]["nodal"][0]) == 2
+    # and in the laminate axes, by their Ansys names, with the ends of their element values (ADR-0066 amendment 3): no display averages
+    xz = np.array(ply["transverse_shear_xy"])[..., 0]
+    assert fields["ranges"]["SXZ"]["element"][1][1] == pytest.approx([xz[:, 1, 1].min(), xz[:, 1, 1].max()])
+    assert set(fields["ranges"]["SYZ"]) == {"element"} and len(fields["ranges"]["SYZ"]["element"]) == 4
+    sx = np.array(ply["stress_xy"])[..., 0]
+    assert fields["ranges"]["SX"]["element"][3][1] == pytest.approx([sx[:, 3, 1].min(), sx[:, 3, 1].max()])
+    assert all(set(fields["ranges"][name]) == {"element"} for name in ("SX", "SY", "SXY"))
 
 
 def test_a_membrane_state_has_no_shear_through_the_thickness():

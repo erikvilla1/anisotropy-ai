@@ -122,7 +122,7 @@ export function PartStage() {
   // a repair worked on a wall (ADR-0172 amendment 3): its site ringed on the part, its answer in the card, its tables in the details
   const repaired = repair?.state === "done" ? repair.result : null;
   const ring = useMemo(() => (repaired ? { wall: repaired.wall.id, at: repaired.site.at_mm, diameter: repaired.repair.width_mm } : null), [repaired]);
-  // where it fails first, marked once solved (ADR-0172 amendment 7); a repair's site takes its place while a repair is shown
+  // where it fails first, marked once solved (ADR-0172 amendment 8); a repair's site takes its place while a repair is shown
   const spot = useMemo(() => (result && !repaired ? partSpot(result) : null), [result, repaired]);
   const peak = useMemo(() => (result && !repaired ? partPeakSpot(result) : null), [result, repaired]);
   const stale = solve?.state === "done" ? result !== null && solvedSetup !== JSON.stringify(setup)

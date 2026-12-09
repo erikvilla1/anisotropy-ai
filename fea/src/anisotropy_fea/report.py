@@ -528,7 +528,8 @@ def fpf_place(deck: Deck, solution: MembraneSolution, field: FailureField, units
 
 def bending_lines(deck: Deck, solution: Solution) -> tuple[dict[int, float], dict[int, float]]:
     """Mesh node index -> prescribed dof-3 value for the supports (held at zero) and for the loading nose(s) (moved), of a coupon that bends
-    (ADR-0053); both empty for an in-plane deck."""
+    (ADR-0053); both empty for an in-plane deck. A nose pushed by a force (ADR-0089 amendment 10) is held by nothing: its nodes are the
+    deck's nose node sets, each with 0.0, as no travel is prescribed there."""
     mesh = solution.mesh
     supports: dict[int, float] = {}
     noses: dict[int, float] = {}
@@ -537,6 +538,9 @@ def bending_lines(deck: Deck, solution: Solution) -> tuple[dict[int, float], dic
             continue
         for key in resolve_nodes(deck, boundary.target, boundary.line):
             (noses if boundary.value != 0.0 else supports)[mesh.node(key)] = boundary.value
+    if supports and not noses:
+        for name in ("Nose", "Nose-1", "Nose-2"):
+            noses.update({mesh.node(key): 0.0 for key in deck.nsets.get(name, ())})
     return supports, noses
 
 

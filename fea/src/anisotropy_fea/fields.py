@@ -40,13 +40,13 @@ import numpy as np
 
 from anisotropy_engine.failure import CRITERIA
 from anisotropy_engine.laminate import ply_interfaces
-from anisotropy_engine.response import Loads, midplane_response, ply_surfaces
+from anisotropy_engine.response import Loads, midplane_response, ply_surface_arrays, ply_surfaces
 
 from .cases import element_name
 from .mesh import KernelError
 from .model import Deck, all_boundaries, node_name, resolve_elements, resolve_nodes
 from .quality import QualityField, quality_summary
-from .free_edges import EdgeStates, edge_states
+from .free_edges import EdgeStates, edge_states, held_states, line_states, merged
 from .recovery import (FACES, TRANSVERSE_SHEAR, FailureField, PlyField, at_edges, deck_f12_star, element_ply_states, laminate_stress, ply_invariants, ply_mises,
                        ply_ratio_per_ply, strength_ratios, transverse_shear_stresses)
 from .report import PLATE_EDGES, edge_widths, fpf_place, gauge_element, gripped_groups, held_nodes, plate_without_grips
@@ -58,6 +58,10 @@ from .working import working_of
 MODES = ("longitudinal tension", "longitudinal compression", "transverse tension", "transverse compression", "in-plane shear", "interactive",
          "none")  # the engine's governing modes; "none" is an unstressed ply, whose ratio is infinite
 STRESS_NAMES = ("S11", "S22", "S12")  # the material-axis stress components, as the team's CAE exports name them
+# each ply's stress in the laminate axes x and y beside its fibre axes (ADR-0066 amendment 3), by the names Ansys gives them: in-plane,
+# and a shell's shear through the thickness
+LAMINATE_STRESS_NAMES = ("SX", "SY", "SXY")
+LAMINATE_SHEAR_NAMES = ("SXZ", "SYZ")
 DIGITS = 9  # significant digits written for the arrays; the summary keeps full precision
 SENSE = {2: ("in tension", "in compression"), 3: ("lifting the coupon", "pressing the coupon down")}  # by the sign of the reaction, positive first
 GAUGE_STAND_OFF = 0.25  # of the smaller of the coupon's width and its gauge length: how far from a tab line the gauge section is read (ADR-0108)
@@ -481,9 +485,32 @@ def failures_of(deck: Deck, solution: Solution, field: PlyField, criteria: tuple
     return out
 
 
+NOSE_SETS = ("Nose", "Nose-1", "Nose-2")  # a bending coupon's loading nose lines, as the mesher names them (`spec.node_lines`)
+
+
+def nose_sets(deck: Deck, solution: Solution) -> tuple[str, ...]:
+    """The node sets of a bending coupon's loading nose(s), in a shell solve of a deck with both support lines; none otherwise."""
+    if not isinstance(solution, ShellSolution) or _lines_y(deck, solution.mesh, ("Support-Left", "Support-Right")) is None:
+        return ()
+    return tuple(name for name in NOSE_SETS if deck.nsets.get(name))
+
+
 def answer_edges(deck: Deck, solution: Solution) -> EdgeStates:
-    """The free-edge points the answer is read at too (ADR-0085 amendment 2), past the elements clamped inside a grip."""
-    return edge_states(deck, solution, held_in_grips(deck, solution))
+    """The free-edge points the answer is read at too (ADR-0085 amendment 2), past the elements clamped inside a grip; on a bending
+    coupon the points on its loading nose's line, from each side of it (amendment 4), where the moment peaks and every centroid reads
+    it half an element short; and on a plate without grips the points on its edges held across them, as a clamped edge is (ADR-0108
+    amendment 7, `free_edges.held_states`), where the bending moment peaks and every centroid reads it half an element in; never beside
+    a node where a held edge ends at a free one (`held_runs`). A plate loaded in its plane (`loaded_in_plane`) keeps its centroid
+    reading there: the stress where such an edge ends has no single value (amendment 6), and its field reaches along the edge, so a
+    point carried to the edge near the end reads the mesh."""
+    edges = edge_states(deck, solution, held_in_grips(deck, solution))
+    noses = nose_sets(deck, solution)
+    if noses:
+        edges = merged(edges, line_states(deck, solution, noses))
+    if not plate_without_grips(deck) or loaded_in_plane(deck):
+        return edges
+    ends = {node for node, _ in held_runs(deck, solution.mesh)[1]}
+    return merged(edges, held_states(deck, solution, ends))
 
 
 def answer_of(factor: float, applied: dict[str, Any], reaction: float, force_unit: str, every_load: bool) -> dict[str, Any]:
@@ -557,25 +584,34 @@ def run_answer(summary: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def hole_summary(study: dict[str, Any]) -> dict[str, Any] | None:
-    """The study of an open-hole coupon's hole rows (`hole_study.settle`, ADR-0030 amendment 13) as the fields carry it: whether the
-    answer settled, the estimated error left (a fraction, or None where the series did not move one way with shrinking steps), the rows
-    the answer is on, the rows the study began on (the second solver's mesh), the series the estimate is made on, how many meshes
-    were solved, and whether the last series is the finest the element limit allows. None where the study did not apply."""
+    """The study of an open-hole coupon's hole rows (`hole_study.settle`, ADR-0030 amendment 13) as the fields carry it: what it settled
+    (`on`: the answer's factor, or with no criterion the peak stress at the hole, amendment 14), whether that settled, the estimated
+    error left (a fraction, or None where the series did not move one way with shrinking steps), the rows the answer is on, the rows
+    the study began on (the second solver's mesh), the series the estimate is made on, how many meshes were solved, and whether the
+    last series is the finest the element limit allows, and the ring (amendment 15): as built and as used, and the last check of it, its
+    wider ring, how far the answer moved there (a fraction, signed; None where the ring reached the plate's side or the wider ring would
+    pass the element limit) and whether it held. None where the study did not apply."""
     if not study.get("applies"):
         return None
     found = study.get("estimate") or {}
     first = study["solves"][0]
-    return {"settled": bool(study["settled"]), "left": found.get("left"), "mark": study["mark"], "rows": study["rows"],
-            "first": {key: first[key] for key in ("nodes", "rings", "elements")}, "meshes": len(study["solves"]),
-            "at_the_limit": bool(study["at_the_limit"]), "most": study["most"],
-            "series": [{key: entry[key] for key in ("nodes", "rings", "elements", "factor")} for entry in study["series"]]}
+    summary = {"on": study.get("on", "factor"), "settled": bool(study["settled"]), "left": found.get("left"), "mark": study["mark"], "rows": study["rows"],
+               "first": {key: first[key] for key in ("nodes", "rings", "elements")}, "meshes": len(study["solves"]),
+               "at_the_limit": bool(study["at_the_limit"]), "most": study["most"],
+               "series": [{key: entry[key] for key in ("nodes", "rings", "elements", "factor")} for entry in study["series"]]}
+    if study.get("ring"):  # a study written before amendment 15 has none
+        last = (study.get("ring_checks") or [{}])[-1]
+        summary["ring"] = {**study["ring"], "checked": last.get("wider"), "moved": last.get("move"), "held": last.get("held"),
+                           "checks": len(study.get("ring_checks") or [])}
+    return summary
 
 
 def hole_not_known(summary: dict[str, Any]) -> bool:
     """Whether the answer beside an open-hole coupon's hole is not known from its mesh. With the run's study of the hole's rows
     (`hole_study`, ADR-0030 amendment 13): when it did not settle, except where a ply fails at the applied loading and every step of the
     series lowered the factor, since a finer mesh then fails it all the same. Without one (a quick solve on the rows as built): when no
-    ply fails and the laminate's peak beside the hole is past the largest those rows are measured for (`HOLE_PEAK_MEASURED`, amendment 12)."""
+    ply fails and the laminate's peak beside the hole is past the largest those rows are measured for (`HOLE_PEAK_MEASURED`, amendment 12).
+    With no criterion the study settles the peak stress at the hole (amendment 14), and no ply fails: what is not known is that stress."""
     verdict = summary.get("verdict") or {}
     fails = bool(verdict.get("fails"))
     study = summary.get("hole_study")
@@ -584,8 +620,48 @@ def hole_not_known(summary: dict[str, Any]) -> bool:
             return False
         factors = [entry["factor"] for entry in study["series"]]
         falling = len(factors) > 1 and all(b < a for a, b in zip(factors, factors[1:]))
+        ring = study.get("ring") or {}
+        if ring.get("held") is not None and not ring["held"]:  # the rows settled but a wider ring moved the answer (amendment 15)
+            falling = falling and (ring.get("moved") or 0.0) < 0.0
+        elif ring.get("checks") and ring.get("held") is None:  # the wider ring would pass the element limit: unchecked either way
+            falling = False
         return not (fails and falling)
     return not fails and bool((summary.get("hole_peak") or {}).get("beyond"))
+
+
+def hole_edge_stress(solution: Solution, edges: EdgeStates) -> dict[str, Any] | None:
+    """The peak stress at a coupon's hole (ADR-0030 amendment 14): the laminate's stress along the hole's edge, its largest in magnitude,
+    read at the free-edge points inside the coupon's outline (the hole's; the outline's own sides are left out) from the strain carried
+    there as the strength check reads it (ADR-0085 amendment 2). The laminate's stress is its plies' mean through the thickness, as
+    `recovery.laminate_stress` takes it at a centroid; a free edge carries none across it, so the larger principal stress of that mean
+    is the stress along the edge. SI, with the point it is read at; None where no free-edge point lies inside the outline."""
+    if edges.count == 0:
+        return None
+    mesh = solution.mesh
+    low, high = mesh.xy.min(axis=0), mesh.xy.max(axis=0)
+    tolerance = 1e-6 * float(np.max(high - low))
+    inside = np.all((edges.xy > low + tolerance) & (edges.xy < high - tolerance), axis=1)
+    free = np.ones(edges.count, dtype=bool)
+    for flags in (edges.on_held, edges.on_nose):  # a plate's held edge (ADR-0108 amendment 7) and a loading nose's line (ADR-0085
+        if flags is not None:  # amendment 4) are no free edge
+            free &= ~flags
+    points = np.flatnonzero(inside & free)
+    if not points.size:
+        return None
+    section = np.asarray(mesh.element_section)[edges.element[points]]
+    mean = np.zeros((points.size, 3))
+    for s in sorted(set(section.tolist())):
+        members = np.flatnonzero(section == s)
+        plies = mesh.sections[s].plies
+        curvature = edges.curvature[points[members]] if edges.curvature is not None else np.zeros((members.size, 3))
+        stress_xy = ply_surface_arrays(plies, edges.strain[points[members]], curvature)[1]  # (n, plies, faces, 3)
+        thickness = np.array([float(ply.thickness_m) for ply in plies])
+        mean[members] = np.einsum("k,nkc->nc", thickness, stress_xy.mean(axis=2)) / thickness.sum()
+    middle, radius = (mean[:, 0] + mean[:, 1]) / 2.0, np.hypot((mean[:, 0] - mean[:, 1]) / 2.0, mean[:, 2])
+    along = np.where(np.abs(middle + radius) >= np.abs(middle - radius), middle + radius, middle - radius)
+    i = int(np.argmax(np.abs(along)))
+    point = int(points[i])
+    return {"value": float(along[i]), "point": point, "element": int(edges.element[point]), "xy": edges.xy[point].copy()}
 
 
 def ply_extremes(stress_12: np.ndarray, mises: np.ndarray, elements: np.ndarray, angles: np.ndarray, shell: bool,
@@ -727,7 +803,35 @@ def flexure_readings(deck: Deck, solution: Solution, stress_12: np.ndarray, angl
     shear = _shear_spans(solution, centroids, x, supports, noses, angles, length, stress)
     if shear is not None:
         out["shear"] = shear
+    line = nose_line_extremes(line_states(deck, solution, nose_sets(deck, solution)), angles, length, stress)
+    if line is not None:
+        out["nose_line"] = line
     return out
+
+
+def nose_line_extremes(line: EdgeStates, angles: np.ndarray, length: Any, stress: Any) -> dict[str, Any] | None:
+    """The largest ply stresses on a bending coupon's loading nose line, across its whole width and through every ply and face, each ply in
+    its own fibre axes (ADR-0085 amendment 4): sigma_1 and sigma_2 at their largest tension and compression apart and tau_12 at its largest
+    magnitude, each with its ply, face and point (the middle of an element side on the line, read from the side of it that gives the
+    value). Where the moment peaks in a kink these are the values the centroids beside the line read half an element short; the strength
+    check reads the same points. None when no point is read on the line."""
+    if not line.count:
+        return None
+    values = np.stack(line.stress_12)  # (points, plies, 2 faces, 3), Pa
+
+    def entry(component: np.ndarray, pick: str) -> dict[str, Any] | None:
+        flat = int(np.argmax(component) if pick == "tension" else np.argmin(component) if pick == "compression" else np.argmax(np.abs(component)))
+        value = float(component.reshape(-1)[flat])
+        tiny = 1e-9 * float(np.max(np.abs(component)))
+        if (pick == "tension" and value <= tiny) or (pick == "compression" and value >= -tiny) or (pick == "largest" and abs(value) <= tiny):
+            return None
+        p, k, f = (int(v) for v in np.unravel_index(flat, component.shape))
+        return {"value": float(stress(value)), "ply": k + 1, "angle": float(angles[k]), "face": FACES[f],
+                "xy": [float(length(v)) for v in line.xy[p]], "element": int(line.element[p])}
+
+    picks = {"S11": ("tension", "compression"), "S22": ("tension", "compression"), "S12": ("largest",)}
+    return {"points": int(line.count),
+            **{name: {pick: entry(values[..., i], pick) for pick in picks[name]} for i, name in enumerate(STRESS_NAMES)}}
 
 
 def _shear_spans(solution: ShellSolution, centroids: np.ndarray, x: float, supports: list[float], noses: list[float], angles: np.ndarray,
@@ -759,10 +863,12 @@ def _shear_spans(solution: ShellSolution, centroids: np.ndarray, x: float, suppo
 
 
 def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, ...] | None = None, quality: QualityField | None = None,
-               coupon: dict[str, Any] | None = None, method: MethodInputs | None = None) -> dict[str, Any]:
+               coupon: dict[str, Any] | None = None, method: MethodInputs | None = None, hole: float | None = None) -> dict[str, Any]:
     """The solved deck as the viewer reads it. `criteria` names the first-ply-failure criteria to report (default: every one the deck
     allows); `coupon` is the identity the preview carries, passed through; `method`, from `test_quantities.method_inputs(spec)`, adds the
-    test-method quantities as `summary["test_method"]` (ADR-0072) for a coupon that names a standard or states a strain measurement."""
+    test-method quantities as `summary["test_method"]` (ADR-0072) for a coupon that names a standard or states a strain measurement.
+    `hole` is an open-hole coupon's hole diameter (`spec.geometry.hole_diameter`, in SI), so the peak stress at the hole is read whether
+    or not the coupon names a standard: `method` carries the diameter only where it does, and a coupon typed with no standard had none."""
     mesh = solution.mesh
     shell = isinstance(solution, ShellSolution)
     n, ne = mesh.node_count, mesh.element_count
@@ -783,7 +889,7 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
         raise KernelError("the elements carry different ply counts; the viewer shows one laminate")
     angles = np.asarray(field.angles_deg[0], dtype=float)
     stress_12 = _finite("ply stress", np.stack(field.stress_12))  # (ne, plies, 3) or (ne, plies, 2, 3)
-    stress_xy = _finite("ply stress", np.stack(field.stress_xy))
+    stress_xy = _finite("ply stress", np.stack(field.stress_xy))  # in the laminate axes x and y
     strain_12 = _finite("ply strain", np.stack(field.strain_12))
     mises = _finite("ply Mises", np.stack(ply_mises(field))[..., 0])  # (ne, plies) or (ne, plies, 2)
     # Tresca, the three principal stresses and the pressure of each ply, what Abaqus prints beside Mises (ADR-0066 amendment 2): element
@@ -905,8 +1011,8 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
     centre = gauge_element(deck, solution) if reading is not None else None
     summary["gauge_centre"] = None if centre is None or centre.centre_in_hole else {
         "element": int(centre.index), "label": centre.name, "xy": [float(length(v)) for v in centre.xy], "basis": centre.basis}
-    def read_at(found: FailureField, e: int) -> dict[str, Any]:  # where the first ply to fail is read: the centroid, or a free edge's point
-        if found.point is None:
+    def read_at(found: FailureField, e: int) -> dict[str, Any]:  # where the first ply to fail is read: the centroid, a free edge's point,
+        if found.point is None:                                      # or a point on a loading nose's line (amendment 4)
             return {"xy": length(centroids[e]).tolist(), "edge_point": None}
         return {"xy": length(found.edges.xy[found.point]).tolist(), "edge_point": int(found.point)}
 
@@ -940,6 +1046,11 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
         # an open-hole coupon: its laminate's peak beside the hole, and whether the default hole mesh is measured for one so sharp
         peak = hole_peak(mesh.sections[0].plies)
         summary["hole_peak"] = {"peak": round(peak, 4), "measured_to": HOLE_PEAK_MEASURED, "beyond": bool(peak > HOLE_PEAK_MEASURED)}
+    if hole or (method is not None and method.hole_diameter):  # the peak stress at the hole, read at its edge (ADR-0030 amendment 14)
+        edge = hole_edge_stress(solution, edges)
+        summary["hole_edge"] = None if edge is None else {
+            "value": float(stress(edge["value"])), "element": edge["element"], "label": element_name(mesh.element_keys[edge["element"]]),
+            "xy": length(edge["xy"]).tolist()}
     inside = reading["elements"] if reading else []
     summary["ply_extremes"] = ply_extremes(stress_12, mises, np.asarray(inside if inside else range(ne), dtype=int), angles, shell,
                                            lambda e: element_name(mesh.element_keys[e]), lambda e: length(centroids[e]).tolist(), stress)
@@ -966,6 +1077,7 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
     laminate_out = stress(_finite("laminate stress", laminate_stress(solution)))
     laminate_average = nodal_averages(corners, n, laminate_out, held)
     stress_12_average = nodal_averages(corners, n, stress_12_out, held)
+    stress_xy_out = stress(stress_xy)
     mises_average = nodal_averages(corners, n, mises_out, held)
     averages: dict[str, Any] = {
         "strain": rounded(strain_average), "section_force": rounded(section_force_average), "laminate_stress": rounded(laminate_average),
@@ -975,7 +1087,7 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
     element: dict[str, Any] = {
         "strain": rounded(strain), "section_force": rounded(section_force_out), "laminate_stress": rounded(laminate_out),
         "centroids": rounded(length(centroids)),
-        "ply": {"stress_12": rounded(stress_12_out), "stress_xy": rounded(stress(stress_xy)), "strain_12": rounded(strain_12), "mises": rounded(mises_out),
+        "ply": {"stress_12": rounded(stress_12_out), "stress_xy": rounded(stress_xy_out), "strain_12": rounded(strain_12), "mises": rounded(mises_out),
                 "invariants": {name: rounded(stress(values)) for name, values in invariants.items()}},
         "failure": failure, "modes": list(MODES),
     }
@@ -1000,6 +1112,9 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
     ranges["mises"] = {"element": per_ply_spans(mises_out[free]), "nodal": per_ply_spans(mises_average)}
     for name, values in invariants.items():
         ranges[name] = {"element": per_ply_spans(stress(values)[free])}
+    # the ply's stress in the laminate axes (ADR-0066 amendment 3): element values only, as written above, no display averages
+    for i, name in enumerate(LAMINATE_STRESS_NAMES):
+        ranges[name] = {"element": per_ply_spans(stress_xy_out[free][..., i])}
     ranges["failure_index"] = failure_ranges
     ranges["failure_index_ply"] = failure_ply_ranges
 
@@ -1030,10 +1145,13 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
         shear_12 = stress(_finite("transverse shear stress", np.stack(shear["12"])))
         shear_12_average = nodal_averages(corners, n, shear_12, held)
         element["ply"]["transverse_shear_12"] = rounded(shear_12)
-        element["ply"]["transverse_shear_xy"] = rounded(stress(_finite("transverse shear stress", np.stack(shear["xy"]))))
+        shear_xy = stress(_finite("transverse shear stress", np.stack(shear["xy"])))
+        element["ply"]["transverse_shear_xy"] = rounded(shear_xy)
         averages["ply_transverse_shear_12"] = rounded(shear_12_average)
         for i, name in enumerate(TRANSVERSE_SHEAR):
             ranges[name] = {"element": per_ply_spans(shear_12[free][..., i]), "nodal": per_ply_spans(shear_12_average[..., i])}
+        for i, name in enumerate(LAMINATE_SHEAR_NAMES):  # in the laminate axes (ADR-0066 amendment 3): element values only
+            ranges[name] = {"element": per_ply_spans(shear_xy[free][..., i])}
     nodal["averages"] = averages
     nodal["averages_note"] = ("display averages: the mean over the elements sharing each node, for smooth contours, leaving out the elements "
                               "clamped inside a grip (mesh.held_elements); the element values are the result")

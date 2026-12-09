@@ -72,9 +72,9 @@ export const FEA_KINDS: readonly FeaKind[] = [
  * repair is reached by its own fixed words until its chat is built (ADR-0135); a bonded joint by its pick, until its planner is
  * (ADR-0184). */
 export const ASKED_KINDS: readonly FeaKindId[] = FEA_KINDS.map((k) => k.id).filter((id) => id !== "repair" && id !== "joint");
-/** The kinds the FEA start's chat offers as words to send: those its reading sets up. A bonded joint is picked in the model tree until
- * the chat reads it (ADR-0184). */
-export const SAID_KINDS: readonly FeaKind[] = FEA_KINDS.filter((k) => k.id !== "joint");
+/** The kinds the FEA start's chat offers as words to send: those its reading sets up, every kind since it reads a bonded joint
+ * (ADR-0184 amendment 3). */
+export const SAID_KINDS: readonly FeaKind[] = FEA_KINDS;
 
 export function feaKind(id: FeaKindId): FeaKind {
   const found = FEA_KINDS.find((k) => k.id === id);

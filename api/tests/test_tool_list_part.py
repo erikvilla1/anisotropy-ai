@@ -38,5 +38,7 @@ def test_each_step_is_carried_by_the_step_of_its_name_and_each_run_stands_for_th
             assert part_tools.starting(step.service) is not None, f"{step.id}: no part tool starts {step.service}"
         elif step.name == "answer":
             assert step.kind == "reads" and step.service is None
+        elif step.name == "coupon":  # opens the part as a coupon on the FEA page (ADR-0171 amendment 6): the plan's only step, no change of the setup
+            assert step.name not in part_planner.CHANGES and step.kind == "changes" and step.service is None
         else:
             assert step.name in part_planner.CHANGES and step.kind == "changes" and step.service is None, step.id

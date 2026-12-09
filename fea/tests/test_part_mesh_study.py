@@ -137,4 +137,5 @@ def test_the_skin_panel_pulled_along_its_length_settles_its_displacement_on_thre
     displacement = found["numbers"][1]
     assert displacement["name"] == "largest displacement" and displacement["settled"], found["says"]
     assert last.answer["mesh"]["elements"] == meshes[-1]["elements"]
-    assert last.answer["mesh"]["element"] == "CPS8R" and not found["shells_may_differ"]  # a flat sheet pulled in its plane: one layer
+    # a part with a hole is answered by our own shell (ADR-0182 amendment 8), whose answer's change is not said to be the shells'
+    assert last.answer["mesh"]["element"] == "MITC4" and not found["shells_may_differ"]

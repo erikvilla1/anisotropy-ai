@@ -13,21 +13,22 @@ the end: `done` with the files, `refused` with the solve's own sentence
 (`part_solve.PartSolveRefused`, which never states a path or the kernel's words, a CalculiX failure included), or `stopped` when this
 machine could not solve the part (no Gmsh, no CalculiX, a fault of ours), in words that name no folder; the cause goes to the console.
 
-The part is answered by the shell `part_solve.answering_shell` names (ADR-0182 amendment 4): our own (`part_shell`), except a part with
-a hole, which CalculiX's composite shell answers. When ours answers, CalculiX solves the same mesh as its twin once the answer is
-written (`part_shell.second_solver_check`, the stage `twin`), and the answer's checks gain the twin check: passed, failed, or not run
-with why. The answer stands whatever the twin does, and a job that stops during the twin leaves the answer written. Last, the answer's
+The part is answered by the shell `part_solve.answering_shell` names (ADR-0182 amendment 4): our own (`part_shell`), a part with a hole
+too (amendment 8). When ours answers, CalculiX solves the same mesh as its twin once the answer is written
+(`part_shell.second_solver_check`, the stage `twin`), and the answer's checks gain the twin check: passed, failed, or not run with
+why. The answer stands whatever the twin does, and a job that stops during the twin leaves the answer written. Last, the answer's
 checks are read into one standing (`part_standing`, ADR-0186 amendment 1), `standing` in the part-result, that every answer about the
 result opens with: whether it is to be trusted, its governing value, and each check's verdict; an answer whose standing cannot be read
 is written without one.
 
 A part whose surfaces would take more than `MOST_ELEMENTS` elements at the element size, fewer for laminates of more than 8 plies
 (`part_solve.most_elements_for`), is refused before it is meshed, in the solve's own words (give a larger element size), and one whose
-mesh holds more is refused before it is solved. A flat sheet loaded in its plane with a hole, which CalculiX answers, is then solved
-again with its holes' rings refined until its answer settles (`part_hole_study.settle`, ADR-0169 amendment 6: the `settle` stage),
-within the same ceiling. A request that asks for a mesh study (`"mesh_study": true`, ADR-0189) is solved instead on three meshes, each
-finer everywhere by one factor (`part_mesh_study.study`: the `study` stage), within the same ceiling; the answer is the finest mesh's,
-with the study as its `mesh_study`. Nothing here computes a result: `part_solve`, `part_shell` and the study do.
+mesh holds more is refused before it is solved. A part with a hole is then solved again with its holes' rings refined until its
+answer settles (`part_hole_study.settle`, ADR-0169 amendment 6, ADR-0182 amendment 8: the `settle` stage), within the same ceiling,
+and its twin solves the mesh the answer settled on. A request that asks for a mesh study (`"mesh_study": true`, ADR-0189) is solved
+instead on three meshes, each finer everywhere by one factor (`part_mesh_study.study`: the `study` stage), within the same ceiling; the
+answer is the finest mesh's, with the study as its `mesh_study`. Nothing here computes a result: `part_solve`, `part_shell` and the
+study do.
 """
 
 from __future__ import annotations
@@ -48,9 +49,9 @@ from .part_standing import standing_of
 from .wing_shape import ShapeError
 
 STAGES = ("check", "mesh", "solve", "read", SETTLE_STAGE, STUDY_STAGE, "twin")  # what `part_solve.solve` tells as it goes
-# (`on_stage`), then the study of a flat sheet's holes (`part_hole_study.settle`, ADR-0169 amendment 6), which a part solved as shells
-# or by our shell never reaches, or the mesh study when the request asks for one (`part_mesh_study.study`, ADR-0189), or the second
-# solver's check of a part our shell answers, which a part with a hole never reaches
+# (`on_stage`), then the study of a part's holes (`part_hole_study.settle`, ADR-0182 amendment 8), which a part with no hole never
+# reaches, or the mesh study when the request asks for one (`part_mesh_study.study`, ADR-0189), then the second solver's check of a
+# part our shell answers
 REPORT = "part-result.json"
 OUTPUT_KEY = "part_result"  # the key the outcome lists the part-result under, as a wing's check lists its report
 # The most elements a part's solve takes as a hosted job, for laminates of 8 plies or fewer; thicker ones take fewer

@@ -22,7 +22,20 @@ import sys
 
 import numpy as np
 import pytest
-from test_part_solve import CROSS_PLY, LENGTH, PLY_MM, WIDTH, clamped, needs_ccx, needs_gmsh, part, parts, pulled, setup  # noqa: F401
+from test_part_solve import (  # noqa: F401  the fixtures, by name
+    CROSS_PLY,
+    LENGTH,
+    PLY_MM,
+    WIDTH,
+    clamped,
+    needs_ccx,
+    needs_gmsh,
+    open_hole,
+    part,
+    parts,
+    pulled,
+    setup,
+)
 
 from anisotropy_engine.failure import first_ply_failure
 from anisotropy_engine.laminate import Ply
@@ -49,7 +62,8 @@ from anisotropy_fea.part_design import (
     stack_words,
 )
 from anisotropy_fea.part_setup import check_part_setup, engine_plies
-from anisotropy_fea.part_solve import PartSolveRefused, solve
+from anisotropy_fea.part_hole_study import SETTLE_STAGE
+from anisotropy_fea.part_solve import HOLE_CHECK, ROUND_A_HOLE, PartSolveRefused, solve
 
 MATERIAL = "im7-8552"
 TARGET = 1.5
@@ -90,13 +104,14 @@ def test_a_bent_strips_resultants_are_the_beams_moment_and_a_pulled_strips_the_b
     """Taken through each ply's thickness from the stress on its two faces, the resultants of a strip clamped at x = 0 and pushed out of
     side A at its tip by F are M_x = -F (L - x) / b, bending side B into tension, with nothing else beside it away from the clamp; pulled
     along its length by F they are N_x = F / b and no moment, the layup being symmetric. The closed forms hold to half a percent at every
-    point between a tenth and nine tenths of the length (0.22 % and 0.014 % measured at 5 mm on CalculiX's shell, 0.25 % and 0.014 % on
-    ours), the width's own variation. Our four-node shell's own curvature is constant along each element of a strip; recovered across
+    point between a tenth and nine tenths of the length (0.22 % and 0.012 % measured at 5 mm on CalculiX's shell, 0.28 % and 0.024 % on
+    ours, the strip laid in 22 rows across), the width's own variation. Our four-node shell's own curvature is constant along each element of a strip; recovered across
     the elements (theory Section 19.8) it reads the moment at the point, as CalculiX's eight-node shell does."""
     path, mapped = part(parts, "strip")
     force, b, length = 1.0, WIDTH * 1e-3, LENGTH * 1e-3
     bent = resultants(solve(path, mapped, bent_strip(force), element_size_mm=5.0, shell=shell))
-    assert bent.N.shape == bent.M.shape == (160 * 4, 3)  # every element's four in-plane points
+    elements = 880 if shell == "ours" else 160  # our shell lays the 20 mm strip in 22 rows across, 40 along (theory Section 20.10)
+    assert bent.N.shape == bent.M.shape == (elements * 4, 3)  # every element's four in-plane points
     x = bent.place[:, 0]
     inside = (x > 0.1 * length) & (x < 0.9 * length)
     beam = -force * (length - x) / b
@@ -291,6 +306,28 @@ def test_the_designed_setup_is_ready_and_solves_to_the_answers_own_part_result(p
 
 
 @needs_gmsh
+def test_a_parts_verifying_solve_is_refined_round_its_holes_until_it_settles_and_without_the_time_says_so(open_hole):  # noqa: F811
+    """ADR-0182 amendment 8. The plate of our own with a hole, pulled at 100 MPa, designed to a strength ratio of 4: its verifying
+    solve is refined round the hole as a part's own solve is, and the design is judged on the finest mesh's ratio, the study's check
+    in place of the one mesh's (here its series ends within 0.2 % but not settled by the study's rule: the design says the stress at
+    the hole is not known). With no time left for the study the one mesh's check stands, and the design says the same when it fails."""
+    path, mapped, quasi = open_hole
+    stages = []
+    answer = design_part(path, mapped, quasi, wanted(target_strength_ratio=4.0, most_plies=16),
+                         on_stage=lambda stage, _step: stages.append(stage) if stage not in stages else None)
+    result = answer["part_result"]
+    check = {c["name"]: c for c in result["checks"]}[HOLE_CHECK]
+    assert stages[-1] == SETTLE_STAGE and [entry["round"] for entry in check["series"]][:2] == [ROUND_A_HOLE, 96]
+    assert result["walls"][0]["lowest_strength_ratio"] == pytest.approx(check["series"][-1]["ratio"], rel=1e-4)
+    assert answer["regions"][0]["lowest_strength_ratio"] == result["walls"][0]["lowest_strength_ratio"]
+    assert answer["says"].endswith("; the stress at the holes of wall W1 is not known from this mesh") == (not check["passed"])
+    hurried = design_part(path, mapped, quasi, wanted(target_strength_ratio=4.0, most_plies=16), budget_s=0.0)
+    one = {c["name"]: c for c in hurried["part_result"]["checks"]}[HOLE_CHECK]
+    assert "series" not in one
+    assert hurried["says"].endswith("; the stress at the holes of wall W1 is not known from this mesh") == (not one["passed"])
+
+
+@needs_gmsh
 @needs_ccx
 def test_a_design_that_cannot_reach_the_target_within_its_plies_falls_short_and_says_why(parts):  # noqa: F811  the fixture, by name
     """Held to 10 plies, the strip's root moment is past every stack: the design takes the strongest, verifies it, and answers that it
@@ -431,7 +468,7 @@ def test_the_job_writes_the_design_and_its_stages_as_they_end(parts, tmp_path): 
     assert written["schema"] == SCHEMA and timeless(written) == timeless(design_part(path, mapped, bent_strip(), wanted(), 5.0,
                                                                                     most_elements=part_design.MOST_ELEMENTS))
     assert outcome["message"] == outcome["result"] == written["says"]
-    assert outcome["summary"] == {"state": "designed", "regions": 1, "solves": 2, "settled": True, "elements": 160, "element_size_mm": 5.0,
+    assert outcome["summary"] == {"state": "designed", "regions": 1, "solves": 2, "settled": True, "elements": 880, "element_size_mm": 5.0,
                                   "mass_before_g": written["mass_g"]["before"], "mass_after_g": written["mass_g"]["after"],
                                   "seconds": written["seconds"]}
     progress = read(tmp_path / "progress.json")

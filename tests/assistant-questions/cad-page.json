@@ -4,7 +4,8 @@
   "records": [
     "ADR-0154",
     "ADR-0149",
-    "ADR-0148"
+    "ADR-0148",
+    "ADR-0184"
   ],
   "watches": [
     "lib/cad-chat.ts",
@@ -646,6 +647,19 @@
         "says": [
           "Tab thickness: 1.5 mm",
           "Tab bevel angle: 7°"
+        ]
+      }
+    },
+    {
+      "ask": "a carbon panel bonded to a steel strap with a stepped lap joint",
+      "kind": "command",
+      "style": "jargon",
+      "page": "cad",
+      "route": "cad-section",
+      "answer": {
+        "heading": "Opens Bonded joint",
+        "never": [
+          "Started a flat plate"
         ]
       }
     }

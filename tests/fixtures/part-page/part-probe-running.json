@@ -9,7 +9,8 @@
   "mesh",
   "solve",
   "read",
-  "settle"
+  "settle",
+  "twin"
  ],
  "stages": [
   "check",

@@ -65,10 +65,11 @@ test("the API's own answers of a design job, of the public panel by the real too
   assert.deepEqual(done.result!.regions.map((r) => r.chosen.stack), ["[45/-45/0/0/90/0]s"]);
 });
 
-test("the design's stages are said in plain words as its job names them: the check, the mesh, then each round's solve and sizing", () => {
+test("the design's stages are said in plain words as its job names them: the check, the mesh, each round's solve and sizing, the holes' study", () => {
   assert.deepEqual(RUNNING.map(designWords), ["Waiting for a solver", "Checking the setup", "Meshing the walls", "Solving, round 1 of up to 4",
     "Sizing the layups, round 1", "Solving, round 2 of up to 4", "Sizing the layups, round 2"]);
   assert.equal(designWords({ ...RUNNING[3], stages: [] }), "Solving, round 1", "no stages listed, no count");
+  assert.equal(designWords({ ...RUNNING[3], stage: "settle" }), "Refining the mesh round the holes until the answer settles");
   assert.equal(designWords(DONE), "Designed");
   assert.equal(designWords(SHORT), "Fell short");
   const failed = { ...RUNNING[3], state: "failed" as const, problem: "This part is too large to design here: allow fewer plies" };

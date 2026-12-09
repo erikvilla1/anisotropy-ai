@@ -212,7 +212,7 @@ test("a STEP file dropped is drawn with each wall's role; a sentence is planned,
   expect(errors).toEqual([]);
 });
 
-test("the largest fibre stress is marked on the part apart from where it fails first, its value said not known where it lies at a joint (ADR-0172 amendment 8)", async ({ page }) => {
+test("the largest fibre stress is marked on the part apart from where it fails first, its value said not known where it lies at a joint (ADR-0172 amendment 9)", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", pageErrors(errors));
   await api(page, WING_STRESSES, [planner("part-plan-proposed")], planner("part-approve"));

@@ -239,6 +239,10 @@ test("the setup is listed read-only: each region's walls and layup, each support
   assert.deepEqual(setupRows(approval.setup as PartSetup, null).regions.map((r) => r.detail), ["8 plies", "8 plies"], "a thickness only as the check gives it");
   assert.deepEqual(rows.supports, [{ id: "S1", holds: "Clamped", on: "W1 E4, W2 E4, W3 E4, W4 E4" }]);
   assert.deepEqual(rows.loads, [{ id: "L1", is: "Pressure 0.5 kPa, pushing on side A", on: "W2" }]);
+  const sine = { ...approval.setup, loads: [{ ...(approval.setup as PartSetup).loads[0], distribution: "sine" }] } as PartSetup;
+  assert.deepEqual(setupRows(sine, null).loads, [{ id: "L1", is: "Pressure 0.5 kPa at the middle, falling as a double half-sine to nothing on the sides, pushing on side A", on: "W2" }]);
+  assert.deepEqual(setupRows({ ...approval.setup, supports: [{ id: "S1", on: [{ wall: "W1", edge: "E4" }], holds: "simply supported" }] } as PartSetup, null).supports,
+    [{ id: "S1", holds: "Simply supported", on: "W1 E4" }], "a simple support is said as itself");
   assert.equal(rows.criterion, "Maximum stress (none stated)");
   const panel = planner("part-approve-answered");
   assert.deepEqual(setupRows(panel.setup, panel.check.check).loads, [{ id: "L1", is: "Edge force (2,000, 0, 0) N", on: "W1 E2" }]);
@@ -346,6 +350,9 @@ test("a ply material the setup states is named in the layup and listed with its 
   const rows = setupRows(setup, null);
   assert.equal(rows.regions[0].layup, "our tape [0/90]s");
   assert.deepEqual(rows.materials, [{ id: "M1", name: "our tape", constants: "E1 150,000 MPa, E2 9,000 MPa, G12 5,000 MPa, nu12 0.3; no strengths, so no strength ratio" }]);
+  const sheared = setupRows({ ...setup, materials: [{ ...setup.materials![0], G13_MPa: 5000, G23_MPa: 3000 }] }, null);
+  assert.equal(sheared.materials[0].constants, "E1 150,000 MPa, E2 9,000 MPa, G12 5,000 MPa, nu12 0.3, G13 5,000 MPa, G23 3,000 MPa; "
+    + "no strengths, so no strength ratio", "the transverse shear moduli when stated (ADR-0168 amendment 3)");
   assert.deepEqual(setupRows({ ...setup, materials: undefined }, null).materials, [], "a setup of library materials alone");
   const result: PartResult = { ...resultOf(PANEL), walls: resultOf(PANEL).walls.map((w) => ({ ...w, lowest_strength_ratio: null, ply: null })),
     strength_ratios_missing: "M1 states no strengths, so its plies have no strength ratio" };
@@ -416,7 +423,7 @@ test("a support says how it holds: clamped and pinned as named, an edge held in 
   assert.equal(holdWords({ holds: "symmetry", freedoms: ["x", "ry", "rz"] }), "Symmetry plane, held in x, ry, rz"); // as the result names it
 });
 
-test("the four result questions are answered from the result: where it fails first, by which criterion, at what load, and the largest stress said honestly (ADR-0172 amendment 7)", () => {
+test("the four result questions are answered from the result: where it fails first, by which criterion, at what load, and the largest stress said honestly (ADR-0172 amendment 8)", () => {
   const map = mapOf(WING);
   const result = resultOf(WING);
   // where: never Yes or No, the wall, the ply, its angle, the mode, the criterion and the point the result gives, marked on the part
@@ -454,7 +461,7 @@ test("the four result questions are answered from the result: where it fails fir
   }
 });
 
-test("where it fails first is marked on the part once solved, with its words beside the mark (ADR-0172 amendment 7)", () => {
+test("where it fails first is marked on the part once solved, with its words beside the mark (ADR-0172 amendment 8)", () => {
   const map = mapOf(WING);
   const result = resultOf(WING);
   const spot = partSpot(result);
@@ -464,7 +471,7 @@ test("where it fails first is marked on the part once solved, with its words bes
   assert.equal(partSpot({ ...result, walls: result.walls.map((w) => ({ ...w, at_mm: null })) }), null, "no point, no mark");
 });
 
-// Each wall's largest ply stresses and the loads at first ply failure (ADR-0172 amendment 8, read from ADR-0198 amendment 3's fields): the
+// Each wall's largest ply stresses and the loads at first ply failure (ADR-0172 amendment 9, read from ADR-0198 amendment 3's fields): the
 // example parts solved again with them (product-wing-stresses, skin-panel-stresses), and a result made before them still answered.
 const WING_STRESSES = recorded("product-wing-stresses");
 const PANEL_STRESSES = recorded("skin-panel-stresses");

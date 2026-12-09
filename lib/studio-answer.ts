@@ -1,4 +1,4 @@
-import type { ExtremeSet, Fields, FirstPlyFailure, HoleMesh, HoleStudy, OutsideEarlier, PlyExtreme, PlyPeak } from "./studio-api";
+import type { ExtremeSet, Fields, FirstPlyFailure, HoleMesh, HoleRing, HoleStudy, OutsideEarlier, PlyExtreme, PlyPeak, TestMethod } from "./studio-api";
 
 /** The answer a coupon's result gives (ADR-0085), as the package wrote it: per criterion, whether a ply fails at the applied loading, the
  * loading at first-ply failure, which ply, by which mode and where, read in the gauge section when the coupon has one. The page computes
@@ -40,7 +40,12 @@ export type AnswerRow = {
   /** On a plate held by its supports, this criterion's own first failure at a held edge or region in one sentence (`heldOf`), null
    * otherwise: a failure card of any criterion says it, the governing one or not (ADR-0108 amendment 6). */
   held: string | null;
+  /** This criterion's stress at first-ply failure as the coupon's test quantities give it (ADR-0072, ADR-0085 amendment 3): its R times the
+   * applied stress over the standard's area, in the stress unit, with the net-section stress of an open hole. Null where the coupon has no
+   * test quantities, they are read on another basis than the answer or for another R, or the result has nonlinear geometry. */
+  stress: AnswerStress | null;
 };
+export type AnswerStress = { value: number; net: number | null; unit: string; area: string };
 export type Answer = {
   basis: "gauge" | "whole"; basisWords: string; rows: AnswerRow[]; earliest: AnswerRow;
   /** The earlier failure outside the basis, with its failure index as the whole model's table holds it (`summary.fpf`), which a result with
@@ -67,13 +72,20 @@ export type Answer = {
   notKnown: boolean;
 };
 
-function rowOf(criterion: string, f: FirstPlyFailure, earliest: string): AnswerRow | null {
+/** The test quantities' stress at first-ply failure for one criterion, where they were read for the same R as the answer's row. */
+function stressOf(criterion: string, factor: number, tm: TestMethod | null): AnswerStress | null {
+  const t = tm?.fpf[criterion];
+  if (!tm || !t || Math.abs(t.factor - factor) > 1e-9 * Math.abs(factor)) return null;
+  return { value: t.stress, net: t.net_stress ?? null, unit: tm.units.stress, area: tm.reduction?.area ?? "gross area" };
+}
+
+function rowOf(criterion: string, f: FirstPlyFailure, earliest: string, tm: TestMethod | null): AnswerRow | null {
   if (f.fails === undefined || f.at_failure === undefined) return null;
   return {
     criterion, name: CRITERION_NAMES[criterion] ?? criterion, fails: f.fails, factor: f.factor, index: f.index, ply: f.ply, angle: f.angle,
     face: f.face ?? null, tied: f.tied_plies.filter((p) => p !== f.ply), mode: f.mode, element: f.element, label: f.label, xy: f.xy, place: f.place,
     applied: f.at_failure ? f.at_failure.applied : null, reaction: f.at_failure ? f.at_failure.reaction : null, earliest: criterion === earliest,
-    fraction: f.at_failure?.fraction ?? null, between: f.at_failure?.between ?? null, held: heldOf(f),
+    fraction: f.at_failure?.fraction ?? null, between: f.at_failure?.between ?? null, held: heldOf(f), stress: stressOf(criterion, f.factor, tm),
   };
 }
 
@@ -82,7 +94,9 @@ export function answerOf(fields: Fields): Answer | null {
   const verdict = s.verdict;
   if (!verdict) return null;
   const table = verdict.basis === "gauge" ? s.fpf_gauge ?? {} : s.fpf;
-  const rows = Object.entries(table).map(([c, f]) => rowOf(c, f, verdict.earliest)).filter((r): r is AnswerRow => r !== null)
+  // the test quantities' stresses at failure, where they are read on the answer's own basis and the result scales with its load
+  const tm = s.test_method && !s.followed && s.test_method.fpf_basis === BASIS_WORDS[verdict.basis] ? s.test_method : null;
+  const rows = Object.entries(table).map(([c, f]) => rowOf(c, f, verdict.earliest, tm)).filter((r): r is AnswerRow => r !== null)
     .sort((a, b) => a.factor - b.factor);
   const earliest = rows.find((r) => r.earliest);
   if (!earliest) return null;
@@ -108,14 +122,19 @@ export const verdictOf = (fails: boolean, notKnown: boolean): Verdict => (notKno
 
 /** Whether the answer beside an open-hole coupon's hole is not known from its mesh, as `fields.hole_not_known` says it. With the run's
  * study of the hole's rows (ADR-0030 amendment 13): when it did not settle, except where a ply fails and every step of the series lowered
- * the factor, since a finer mesh fails it all the same. Without one (a quick solve): when no ply fails and the laminate's peak beside the
- * hole is past the largest its rows are measured for (amendment 12). */
+ * the factor, since a finer mesh fails it all the same, and where the rows settled but a wider ring moved the answer (amendment 15) every
+ * step and the wider ring lowered it. Without one (a quick solve): when no ply fails and the laminate's peak beside the hole is past the
+ * largest its rows are measured for (amendment 12). */
 export function holeNotKnown(s: Pick<Fields["summary"], "verdict" | "hole_study" | "hole_peak">): boolean {
   const fails = Boolean(s.verdict?.fails), study = s.hole_study;
   if (study) {
     if (study.settled) return false;
     const f = study.series.map((m) => m.factor);
-    return !(fails && f.length > 1 && f.every((v, i) => i === 0 || v < f[i - 1]));
+    let falling = f.length > 1 && f.every((v, i) => i === 0 || v < f[i - 1]);
+    const ring = study.ring; // the rows settled but a wider ring moved the answer, or could not be solved within the limit (amendment 15)
+    if (ring && ring.checks && ring.held === false) falling = falling && (ring.moved ?? 0) < 0;
+    else if (ring && ring.checks && ring.held === null) falling = false;
+    return !(fails && falling);
   }
   return !fails && Boolean(s.hole_peak?.beyond);
 }
@@ -125,10 +144,44 @@ export function holeNotKnown(s: Pick<Fields["summary"], "verdict" | "hole_study"
  * and each finer mesh lowered the factor, that it fails all the same). Numbers are the package's, printed by `print`. */
 export function holeStudyWords(study: HoleStudy, notKnown: boolean, print: (value: number) => string): string {
   const meshes = `${study.meshes} meshes, from ${study.first.nodes} to ${study.rows.nodes} nodes round it`;
-  if (study.settled) return `The mesh round the hole was refined until the answer settled: ${meshes}, within an estimated ${print(100 * (study.left ?? 0))} %.`;
+  const ring = holeRingWords(study.ring, print);
+  const what = study.on === "peak" ? "the peak stress at the hole" : "the answer";
+  if (!study.settled && study.ring && study.ring.held !== true && study.ring.checks) { // the rows settled, a wider ring did not let them (amendment 15)
+    return `The mesh round the hole was refined until ${what} settled (${meshes}), but ${ring}, so `
+      + (study.on === "peak" ? "it is not known from this mesh." : notKnown ? "whether the coupon holds is not known from this mesh." : "it fails all the same.");
+  }
+  if (study.on === "peak") { // no criterion: the study settled the peak stress at the hole (ADR-0030 amendment 14), a stress, not a strength
+    return study.settled ? `The mesh round the hole was refined until the peak stress at the hole settled: ${meshes}, within an estimated ${print(100 * (study.left ?? 0))} %${ring ? `; ${ring}` : ""}.`
+      : `The mesh round the hole was refined to the finest the element limit allows (${meshes}) and the peak stress at the hole did not settle, so it is not known from this mesh.`;
+  }
+  if (study.settled) return `The mesh round the hole was refined until the answer settled: ${meshes}, within an estimated ${print(100 * (study.left ?? 0))} %${ring ? `; ${ring}` : ""}.`;
   return `The mesh round the hole was refined to the finest the element limit allows (${meshes}) and the answer did not settle, `
     + (notKnown ? "so whether the coupon holds is not known from this mesh." : "but a ply fails and each finer mesh lowered R, so it fails all the same.");
 }
+/** How the refined ring round an open-hole coupon's hole was checked (ADR-0030 amendment 15), as a clause: widened and held, held as
+ * built, moved past the mark, or not checked within the element limit. Null where the run made no check of it (a result solved before). */
+export function holeRingWords(ring: HoleRing | undefined, print: (value: number) => string): string | null {
+  if (!ring || !ring.checks) return null;
+  const moved = ring.moved === null ? "" : print(100 * Math.abs(ring.moved));
+  if (ring.held === null) return `a refined ring round it of ${print(ring.checked ?? 0)} radii, to check the one of ${print(ring.used)}, would pass the element limit`;
+  const widened = ring.built !== ring.used ? `its refined ring widened from ${print(ring.built)} to ${print(ring.used)} hole radii` : null;
+  if (ring.checked === null) return `${widened ? `${widened}, ` : ""}the refined ring round it reaches the plate's sides, so no wider ring could check it`;
+  if (!ring.held) return `a refined ring round it of ${print(ring.checked)} radii, not ${print(ring.used)}, still moved it ${moved} %`;
+  return widened ? `${widened}, since a wider ring moved it, and one of ${print(ring.checked)} radii moved it ${moved} %`
+    : `a refined ring round it of ${print(ring.checked)} radii, not ${print(ring.used)}, moved it ${moved} %`;
+}
+
+/** An open-hole coupon's peak stress at its hole where no criterion gives an answer (ADR-0030 amendment 14): the package's value, read at
+ * the hole's edge, its unit, the run's study of the hole's rows in one line (`holeStudyWords`; null on a quick solve, which has none),
+ * and whether that stress is not known from this mesh. Null where the result has a verdict or no such stress. */
+export type HoleEdgeStat = { value: string; unit: string; line: string | null; notKnown: boolean };
+export function holeEdgeStat(fields: Fields, print: (value: number) => string): HoleEdgeStat | null {
+  const s = fields.summary, edge = s.hole_edge;
+  if (s.verdict || !edge) return null;
+  const study = s.hole_study ?? null, notKnown = Boolean(study && !study.settled);
+  return { value: print(edge.value), unit: fields.labels.stress ?? "", line: study ? holeStudyWords(study, notKnown, print) : null, notKnown };
+}
+
 /** Why a coupon's answer is not known yet, in one sentence: its laminate's peak beside the hole is past the largest its hole mesh is
  * measured for. The numbers are the package's, printed by `print`. */
 export const holePeakWords = (peak: { peak: number; measured_to: number }, print: (value: number) => string): string =>

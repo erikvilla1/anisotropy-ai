@@ -69,7 +69,9 @@ def test_a_sheet_solved_as_one_layer_has_files_of_its_composite_shells_and_a_run
     (folder / "part.step").write_bytes(path.read_bytes())
     (folder / "request.json").write_text(json.dumps({"step": "part.step", "part_map": mapped, "setup": stated, "element_size_mm": 5.0}),
                                          encoding="utf-8")
-    (tmp_path / "u.txt").write_text(ansys_table(shells.displacements), encoding="ascii")
+    answered = solve(path, mapped, stated, element_size_mm=5.0)  # the job's mesh: our shell's, the strip laid in rows across it (ADR-0182 am. 9)
+    run = solve(path, mapped, stated, model=answered.model, shell="calculix", plane=False)  # the files' shells on that mesh
+    (tmp_path / "u.txt").write_text(ansys_table(run.displacements), encoding="ascii")
     capsys.readouterr()
     assert main([str(folder / "request.json"), "--ansys", str(tmp_path / "u.txt")]) == 0
     assert re.search(r"largest gap: a node's displacement \d\.\d\de-1\d of", capsys.readouterr().out)  # the shells', not the layer's
@@ -116,9 +118,9 @@ def test_the_abaqus_file_states_the_mesh_the_plies_the_supports_and_the_loads_ca
         assert [float(t) for t, *_ in layers] == pytest.approx([PLY_MM] * len(PLIES))
         assert [float(angle) for _, _, _, angle, _ in layers] == PLIES[::-1]  # side B first, as CalculiX's deck lists them
         assert [name for *_, name in layers] == [f"R1-P{k}" for k in range(len(PLIES), 0, -1)]
-    owned, hold = held_nodes(tee.model, tee.setup)
+    _, holds = held_nodes(tee.model, tee.setup)
     held = [int(v) for line in block(text, "*Nset, nset=HELD6") for v in numbers(line)]
-    assert held == (np.nonzero(hold == 0b111111)[0] + 1).tolist() and "HELD6, 1, 6" in text.splitlines()  # a clamped node holds all six (a mask, ADR-0193)
+    assert held == [n + 1 for n, hold in sorted(holds.items()) if hold.freedoms == (1, 2, 3, 4, 5, 6)] and "HELD6, 1, 6" in text.splitlines()
     loads = np.array([numbers(line) for line in block(text, "*Cload")])
     total = np.zeros(3)
     for _node, dof, value in loads:
@@ -231,7 +233,8 @@ def test_the_command_writes_both_files_reads_a_run_back_and_refuses_files_of_ano
     (folder / "request.json").write_text(json.dumps({"step": "part.step", "part_map": mapped, "setup": tee_setup(), "element_size_mm": SIZE}),
                                          encoding="utf-8")
     assert main([str(folder / "request.json"), "--out", str(tmp_path / "files")]) == 0
-    direct = solve(path, mapped, tee_setup(), element_size_mm=SIZE, shell="calculix")
+    answered = solve(path, mapped, tee_setup(), element_size_mm=SIZE)  # the job's mesh, on our shell: narrow walls in rows (ADR-0182 am. 9)
+    direct = solve(path, mapped, tee_setup(), model=answered.model, shell="calculix", plane=False)  # the files' shells on that mesh
     assert (tmp_path / "files" / ABAQUS_FILE).read_text(encoding="ascii") == abaqus_file(direct.model, direct.setup, direct.applied)
     assert (tmp_path / "files" / ANSYS_FILE).read_text(encoding="ascii") == ansys_file(direct.model, direct.setup, direct.applied)
     (tmp_path / "u.txt").write_text(ansys_table(direct.displacements), encoding="ascii")

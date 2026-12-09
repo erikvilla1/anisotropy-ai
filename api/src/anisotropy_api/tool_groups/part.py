@@ -35,10 +35,10 @@ AT_WORDS = ("the point's x, y and z in the part's axes, three values each copied
 STEPS: tuple[Tool, ...] = (
     Tool(group=GROUP, name='material', kind='changes', fits=PART, doors=PART_PLANNER, carries='material',
          words=('State the ply material the sentence gives by its constants rather than by a material listed: its E1, E2, G12 and nu12, '
-                'and its five strengths and its density when the sentence gives them. A layup step after it names it as its material by '
-                '"stated".'),
+                'and its G13 and G23, its five strengths and its density when the sentence gives them. A layup step after it names it as '
+                'its material by "stated".'),
          takes={'quantities': 'each value as the sentence writes it, by what it is, copied exactly with the label that says what it is and '
-                              'its unit: E1 (such as "E11 = 150 GPa"), E2, G12, nu12, F1t, F1c, F2t, F2c and F6 (the strengths), density, '
+                              'its unit: E1 (such as "E11 = 150 GPa"), E2, G12, nu12, G13 and G23 (the transverse shear moduli), F1t, F1c, F2t, F2c and F6 (the strengths), density, '
                               "and name (the material's name as written, without its values); leave out what it does not write, and [] for "
                               'any other tool'}),
     Tool(group=GROUP, name='layup', kind='changes', fits=PART, doors=PART_PLANNER, carries='layup',
@@ -56,11 +56,12 @@ STEPS: tuple[Tool, ...] = (
                 'zero_degrees': "the direction 0 degrees points, by id, when the sentence names one; null for the part's own rule (its "
                                 "first axis, and on a flat wall that axis stands on, the wall's own length)"}),
     Tool(group=GROUP, name='hold', kind='changes', fits=PART, doors=PART_PLANNER, carries='hold',
-         words=('Hold edges, clamped (every translation and turn held) or pinned (the translations held); it takes the place of the '
-                'support those edges had.'),
+         words=('Hold edges, clamped (every translation and turn held), pinned (the translations held) or simply supported (held out of '
+                "the wall's plane and along the edge through the thickness, free to turn about the edge and to slide across it); it takes "
+                'the place of the support those edges had.'),
          takes={'edges': 'the edge groups, by id',
                 'walls': 'the walls whose edges in those groups are held, or null for all of them',
-                'holds': 'clamped or pinned, as the sentence says'}),
+                'holds': 'clamped, pinned or simply supported, as the sentence says'}),
     Tool(group=GROUP, name='force', kind='changes', fits=PART, doors=PART_PLANNER, carries='force',
          words='A force on edges, the total spread evenly along them; it takes the place of a force on the same edges along the same axis.',
          takes={'edges': 'the edge groups, by id',
@@ -80,7 +81,9 @@ STEPS: tuple[Tool, ...] = (
          takes={'walls': 'the walls, by id, or ["all"]',
                 'value': 'the pressure as the sentence writes it, with a minus sign for suction',
                 'unit': 'the unit written beside it',
-                'side': 'side_a or side_b, the side it pushes on'}),
+                'side': 'side_a or side_b, the side it pushes on',
+                'distribution': 'sine when the sentence says the pressure varies as a sine over the walls, the value written at their '
+                                'middle and nothing on their sides (flat walls in one plane); uniform otherwise'}),
     Tool(group=GROUP, name='criterion', kind='changes', fits=PART, doors=PART_PLANNER, carries='criterion',
          words='The failure criterion of the strength ratios; with none stated the solve takes maximum stress.',
          takes={'criterion': 'max_stress or tsai_hill, as the sentence names it'}),
@@ -129,6 +132,13 @@ STEPS: tuple[Tool, ...] = (
     Tool(group=GROUP, name='answer', kind='reads', fits=PART, doors=PART_PLANNER, carries='answer',
          words="Answer a question about the result of the solve, from the result's own values, after it.",
          takes={'question': "the engineer's question about the result, in one short sentence"}),
+    Tool(group=GROUP, name='coupon', kind='changes', fits=PART, doors=PART_PLANNER, carries='coupon',
+         words=('Open the part as an open-hole tension coupon of its own sizes on the FEA page, where a coupon is worked: the stress round '
+                "its hole and across its width, the stress concentration factor and each ply's stresses. Only for a part that shows "
+                "open_hole_coupon, and the plan's only step: the coupon's own assistant there reads the rest of the sentence, its "
+                'material, layup, load and what to read of the result.'),
+         takes={'direction': 'the direction of the pull when the sentence names an axis for it, or null when it says the pull is along '
+                             "the panel's length or names no axis"}),
 )
 
 

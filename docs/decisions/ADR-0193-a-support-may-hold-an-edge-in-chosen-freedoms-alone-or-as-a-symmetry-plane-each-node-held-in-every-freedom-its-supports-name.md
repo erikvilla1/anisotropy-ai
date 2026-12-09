@@ -1,6 +1,6 @@
 # ADR-0193: A support may hold an edge in chosen freedoms alone, or as a symmetry plane, each node held in every freedom its supports name
 
-- Status: Proposed; slice F4a of the FEA agent (the remaining supports and loads)
+- Status: Proposed; slice F4a of the FEA agent (the remaining supports and loads); joined with the simply supported edge, whose held directions are its own, since amendment 1
 - Date: 2026-12-08
 - Decided by: Founder, 2026-12-07 (the FEA agent must do what an analyst does in a commercial pre-processor; "the agents need to be able to recreate the model"; order after F1 and F2: the remaining supports and loads) | Drafted by: Claude Code
 - Related: ADR-0168 (the part's setup), ADR-0169 (the part solve), ADR-0182 (our own shell), [ADR-0186](ADR-0186-the-fea-agent-reads-a-parts-whole-model-before-it-acts-its-shape-layups-supports-and-loads-with-a-rigid-body-check-the-mesh-a-solve-will-make-and-what-is-missing.md) (the reading and its rigid body check), [ADR-0187](ADR-0187-a-setup-may-name-a-piece-of-an-edge-or-a-hole-the-part-inside-a-box-and-hold-or-load-only-it-the-solve-cuts-the-surfaces-where-the-box-crosses-it.md) (pieces)
@@ -40,3 +40,13 @@
 
 - A team's file whose support cannot be written as freedoms in the part's axes (a skewed roller, a local system on a curved edge): a support's own axes would be needed.
 - A symmetry model whose answer differs from the whole model's by more than the mesh study's estimate: the plane's hold would be wrong for that shell.
+
+## Amendment 1, 2026-12-09 (held freedoms and a simply supported edge in one rule; not yet confirmed by the founder)
+
+**Context.** This record's supports (an edge held in chosen freedoms, a symmetry plane) were built on the agents' plan branch while the simply supported edge ([ADR-0169](ADR-0169-a-parts-surfaces-are-solved-in-calculix-as-composite-shells-on-a-mesh-cut-where-they-meet-the-plies-stacked-from-side-a-and-each-support-reaction-taken-from-the-elements-forces.md) amendment 8) was built on main. Each side held a node its own way: here by a list of freedoms in the part's axes, there by directions of the edge's own (the wall's normal, the edge's line) put into one `Hold`. Joining the branches needed one rule for a node on supports of both kinds.
+
+**Options.** (1) Keep two paths, freedoms for these supports and directions for a simply supported edge, and refuse a node on both. Rejected: a quarter plate, simply supported on two edges and cut on two symmetry planes, is the commonest use of both. (2) Turn every support into held directions and let one function choose the node's axes and freedoms (chosen).
+
+**Decision.** Every support gives each of its nodes the directions it holds, of displacement and of turning (`part_solve.held_directions`): a clamped, pinned or held edge and a symmetry plane the part's axes its freedoms name, a simply supported edge the wall's normal and the edge's line, and the turning about the wall's in-plane normal to the edge. `part_solve.node_hold` makes one hold of them. Where every held direction lies along an axis of the part, the node is held in exactly the freedoms its supports name, whatever their kinds, as this record decided; otherwise it is held in axes of its own, as ADR-0169 amendment 8 decided, and a combination those axes cannot express is refused in words. A turning held about a direction the displacements are held in is therefore accepted along the part's axes (an edge held in y, z and ry) and refused only along none of them. The reading before a solve (`part_reading`) counts a simply supported edge by its own directions too, so a plate simply supported on its four edges is read as held; on a wall with no one normal the reading says it is not certain. The part agent's tool words list all five kinds.
+
+**Evidence.** `cd fea && uv run pytest -q tests/test_part_supports.py tests/test_part_simple_support.py tests/test_part_reading.py tests/test_part_setup.py tests/test_part_files.py`: passed, 2026-12-09, with this record's own tests (the roller, the quarter plate against the whole plate) and ADR-0169 amendment 8's (Navier's plate, an edge along no axis) unchanged but for one line: the refusal is now tested on an edge along no axis.

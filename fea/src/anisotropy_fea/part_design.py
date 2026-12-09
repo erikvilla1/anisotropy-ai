@@ -18,6 +18,9 @@ each wall carries:
    layup changes or `MOST_ROUNDS` sizings have been made, when the last choice is solved once more. The last solve verifies the
    layups it solved: the design is `designed` only when every designed region's lowest ratio in it, the solve's own, reaches the
    target, and `fell short` otherwise, each region that does not named with why.
+5. A part with a hole has its verifying solve refined round each hole until the answer settles, as a part's own solve is
+   (`part_hole_study.settle`, ADR-0182 amendment 8), so the target is judged on the settled stress at the holes; a design that has
+   no time left for that study, or whose study does not settle, says that the stress at the holes is not known from its mesh.
 
 The mesh is made once, at an element size that suits the thickest stack allowed (a hosted job's ceiling is lowered for thicker
 laminates, `part_solve.most_elements_for`), and solved round after round with each round's plies, so every round sees the same
@@ -50,8 +53,10 @@ from anisotropy_engine.response import abd_matrix, ply_surface_arrays
 from anisotropy_engine.rotation import stress_transformation
 from anisotropy_engine.summary import RELATIVE_TOLERANCE
 
+from .part_hole_study import MOST_MESHES, SETTLE_STAGE, settle
 from .part_setup import CORE_FAMILY, THICKEST_PLY_MM, check_part_setup, engine_plies
 from .part_solve import (
+    HOLE_CHECK,
     MM,
     PartSolveRefused,
     Solved,
@@ -59,6 +64,7 @@ from .part_solve import (
     default_element_size,
     expected_elements,
     most_elements_for,
+    narrow_floor,
     read_setup,
     setup_ready,
     size_within_ceiling,
@@ -480,7 +486,7 @@ def design_part(step_path: Path | str, part_map: dict, setup: dict, design: dict
 
     # The element size, for the thickest stack allowed, kept through every round.
     region_of_wall = {wall: k for k, region in enumerate(stated.regions) for wall in region.walls}
-    size_rule = None
+    size_rule, across = None, None
     if most_elements is not None:
         plies = [thickest[region_of_wall[wall["id"]]] for wall in part_map["walls"]]
         most = most_elements_for(most_elements, plies, [float(wall["area_mm2"]) for wall in part_map["walls"]])
@@ -494,10 +500,11 @@ def design_part(step_path: Path | str, part_map: dict, setup: dict, design: dict
         expected = expected_elements(part_map, element_size_mm)
         if expected > most:
             raise too_many_elements(expected, most, element_size_mm, about=True, plies=lowered)
+        across = narrow_floor(part_map, element_size_mm, most - expected)  # our shell's rows across narrow walls (ADR-0182 amendment 9)
     elif element_size_mm is None:
         element_size_mm, size_rule = default_element_size(part_map)
     tell("mesh", None)
-    model = build_model(Path(step_path), part_map, stated, float(element_size_mm), size_rule)
+    model = build_model(Path(step_path), part_map, stated, float(element_size_mm), size_rule, across=across)
     if most_elements is not None:
         per_element = np.array(thickest)[model.region_of]
         most = most_elements_for(most_elements, per_element)
@@ -567,6 +574,20 @@ def design_part(step_path: Path | str, part_map: dict, setup: dict, design: dict
             if region["id"] in changed:
                 region["plies"] = _plies(wanted, last_sizing[region["id"]].candidate.angles)
     assert last is not None
+    # The verifying solve's holes refined until its answer settles, as a part's own solve's are (`part_hole_study.settle`, ADR-0182
+    # amendment 8), the first mesh of the study being the verifying solve itself: not started where the study's most meshes, each taken
+    # as long as the longest solve so far and a fifth more, would pass the time the design may take. The one mesh's check of the stress
+    # at the holes stands then, and the answer says what it says.
+    if last[1].model.holes and (budget_s is None or time.monotonic() - began + 1.2 * (MOST_MESHES - 1) * max(seconds) <= budget_s):
+        final_setup, verify = last
+
+        def solve_at(step, part, at_setup, size=None, workdir=None, solver=None, most=None, stage=None, round_a_hole=None, size_rule=None):
+            if round_a_hole is None:
+                return verify
+            return solve(step, part, at_setup, size, workdir, solver, most, stage, round_a_hole=round_a_hole, size_rule=size_rule)
+
+        last = (final_setup, settle(step_path, part_map, final_setup, model.element_size_mm, ccx=ccx, most_elements=most_elements,
+                                    on_stage=lambda stage: tell(stage, None), solve_at=solve_at))
     return _answer(wanted, stated, setup, start_check, last, len(seconds), start_ratios, rounds_out, last_sizing, settled, stopped,
                    part_map, began, candidates)
 
@@ -649,6 +670,10 @@ def _answer(wanted: Design, stated, start: dict, start_check: dict, last: tuple[
             f"{wanted.target:g} ({stated.criterion}) in the verifying solve")
     if mass_before is not None and mass_after is not None:
         says += f"; the walls weigh {mass_after:.4g} g, from {mass_before:.4g} g"
+    holes = next((check for check in verify.answer["checks"] if check.get("name") == HOLE_CHECK and not check.get("passed")), None)
+    unknown = list(holes.get("walls") or []) if holes else []
+    if unknown:  # as a part's own solve says it (`part_job.headline`): its ratio there can read high
+        says += f"; the stress at the holes of wall{'s' if len(unknown) > 1 else ''} {', '.join(unknown)} is not known from this mesh"
     return {
         "schema": SCHEMA,
         "state": state,
@@ -699,7 +724,8 @@ def _short(region_id: str, lowest: dict | None, wanted: Design, sizing: Sizing |
 
 # ------------------------------------------------------------------------------------------------------------------------- the job
 
-STAGES = ("check", "mesh", "solve 1", "size 1", "solve 2", "size 2", "solve 3", "size 3", "solve 4")  # the most a design runs
+# The most a design runs: `settle`, the study of the verifying solve's holes, only for a part with a hole (ADR-0182 amendment 8)
+STAGES = ("check", "mesh", "solve 1", "size 1", "solve 2", "size 2", "solve 3", "size 3", "solve 4", SETTLE_STAGE)
 REPORT = "part-design.json"
 OUTPUT_KEY = "part_design"
 # The most elements a design's solves take, for 8 plies, and fewer for its thickest stack (`part_solve.most_elements_for`): a hosted

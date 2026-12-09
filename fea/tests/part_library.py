@@ -234,6 +234,12 @@ def skin_panel_surface(occ) -> None:
     occ.cut([(2, panel)], [(2, occ.addDisk(50, 40, 0, 5, 5)), (2, occ.addDisk(150, 40, 0, 8, 8))])
 
 
+def open_hole_panel_surface(occ) -> None:
+    """A panel as a shell model draws it: one surface, 300 x 60, with one 10 mm hole through its middle, at its mid-thickness."""
+    panel = occ.addRectangle(0, 0, 0, 300, 60)
+    occ.cut([(2, panel)], [(2, occ.addDisk(150, 30, 0, 5, 5))])
+
+
 def stiffened_skin_surfaces(occ) -> None:
     """A skin 200 x 100 and a stiffener's web 30 tall standing on it along its middle, two parts drawn touching, not stitched: the
     web's lower edge lies on the skin, a tee."""
@@ -335,6 +341,8 @@ LIBRARY: tuple[Part, ...] = (
         bodies=1, walls=(Wall(None, "flat", holes=(10, 16), area=200 * 80 - math.pi * (25 + 64), size=(200, 80), name="Skin panel",
                               role="panel"),),
         name="Skin panel", kind="plate"), written=named("Skin panel")),
+    Part("open-hole-panel-surface", open_hole_panel_surface, Facts(
+        bodies=1, walls=(Wall(None, "flat", holes=(10,), area=300 * 60 - math.pi * 25, size=(300, 60), role="panel"),), kind="plate")),
     Part("stiffened-skin-surfaces", stiffened_skin_surfaces, Facts(
         bodies=2, walls=(Wall(None, "flat", area=200 * 100, size=(200, 100), name="Skin", role="skin"),
                          Wall(None, "flat", area=200 * 30, size=(200, 30), body="B2", name="Stiffener", role="stiffener")),

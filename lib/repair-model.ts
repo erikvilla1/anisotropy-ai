@@ -92,7 +92,13 @@ export const CUT_ANGLE = 1.5 * Math.PI;
 /** A rectangle of the slice swept about the repair's middle (a ring or a disc) or, for a laminate ply and the parts of a strip patch, a
  * band across the panel's whole width less the disc of its r0, as the engine's volumes take them (`section.py`). */
 export function isRound(report: RepairReport, g: RepairRegion): boolean {
-  return g.kind !== "parent" && !(report.patch_shape === "strip" && (g.kind === "patch" || g.kind === "adhesive"));
+  return g.kind !== "parent" && !(report.patch_shape === "strip" && (cutAcross(report) || g.kind === "patch" || g.kind === "adhesive"));
+}
+
+/** A flush strip (ADR-0131 amendment 4): every part is a band across the panel's whole width, its middle from −r0 to r0 cut out
+ * straight across the width, not as a disc. */
+export function cutAcross(report: RepairReport): boolean {
+  return report.kind === "flush" && report.patch_shape === "strip";
 }
 
 /** The distance from the middle at angle `t` to the edge of the rectangle of half sides `hx` along x and `hy` along y. */
@@ -106,6 +112,13 @@ export function outerAt(report: RepairReport, g: RepairRegion, frame: RepairFram
   return Math.min(rectEdge(t, frame.a, frame.b), isRound(report, g) ? g.r1 : rectEdge(t, g.r1, frame.b));
 }
 
+/** Where a rectangle's part starts from the middle at angle `t`: its r0 (a ring's inner edge, or the disc a step cuts from a band), or,
+ * for a flush strip, the straight cut across the width at r0; never past its own outer edge. */
+export function innerAt(report: RepairReport, g: RepairRegion, frame: RepairFrame, t: number): number {
+  const inner = cutAcross(report) && g.r0 > 0 ? rectEdge(t, g.r0, frame.b) : g.r0;
+  return Math.min(inner, outerAt(report, g, frame, t));
+}
+
 /** The angles the parts are drawn at: every 2.5° from the cut along the load round to the cut across it, and every angle where an edge
  * turns a corner or a ring meets the panel's side, so each straight edge and each corner is drawn where it is. */
 export function sweepAngles(report: RepairReport, frame: RepairFrame): number[] {
@@ -116,6 +129,7 @@ export function sweepAngles(report: RepairReport, frame: RepairFrame): number[] 
   corner(frame.a, frame.b);
   for (const g of report.regions) {
     if (!isRound(report, g)) corner(g.r1, frame.b);
+    if (cutAcross(report) && g.r0 > 0) corner(g.r0, frame.b);
     for (const r of isRound(report, g) ? [g.r0, g.r1] : [g.r0]) {
       if (r > frame.b) { const s = Math.asin(frame.b / r); out.push(s, Math.PI - s, Math.PI + s); }
       if (r > frame.a) { const c = Math.acos(frame.a / r); out.push(c, Math.PI - c, Math.PI + c); }
@@ -149,7 +163,7 @@ export function repairMeshes(report: RepairReport, frame: RepairFrame, values: B
     for (let j = 0; j + 1 < T.length; j++) {
       const ta = T[j], tb = T[j + 1];
       const oa = outerAt(report, g, frame, ta), ob = outerAt(report, g, frame, tb);
-      const ia = Math.min(g.r0, oa), ib = Math.min(g.r0, ob);
+      const ia = innerAt(report, g, frame, ta), ib = innerAt(report, g, frame, tb);
       if (oa - ia < eps && ob - ib < eps) continue;
       for (const z of [z1, z0]) quad([at(ia, ta, z), at(ib, tb, z), at(ob, tb, z), at(oa, ta, z)]);
       if (g.r0 > 0) quad([at(ia, ta, z0), at(ib, tb, z0), at(ib, tb, z1), at(ia, ta, z1)]);
@@ -164,8 +178,8 @@ export function repairMeshes(report: RepairReport, frame: RepairFrame, values: B
         for (let i = 0; i < line.r.length; i++) if (edges[i + 1] - edges[i] > eps) quad([at(edges[i], 0, z0), at(edges[i + 1], 0, z0), at(edges[i + 1], 0, z1), at(edges[i], 0, z1)], i);
       } else quad([at(g.r0, 0, z0), at(along, 0, z0), at(along, 0, z1), at(g.r0, 0, z1)]);
     }
-    const across = outerAt(report, g, frame, CUT_ANGLE);
-    if (across - g.r0 > eps) quad([at(g.r0, CUT_ANGLE, z0), at(across, CUT_ANGLE, z0), at(across, CUT_ANGLE, z1), at(g.r0, CUT_ANGLE, z1)]);
+    const across = outerAt(report, g, frame, CUT_ANGLE), start = innerAt(report, g, frame, CUT_ANGLE);
+    if (across - start > eps) quad([at(start, CUT_ANGLE, z0), at(across, CUT_ANGLE, z0), at(across, CUT_ANGLE, z1), at(start, CUT_ANGLE, z1)]);
     return { region, positions: Float32Array.from(pos), index: Uint32Array.from(idx), points: Int32Array.from(pts), inside: g.kind === "patch" || g.kind === "cover" };
   });
 }
@@ -235,7 +249,7 @@ export function partWords(report: RepairReport, values: BondValues | null, slice
   const from = (r: number) => (r === 0 ? "at the middle" : `${shown(r)} ${length} from the middle`);
   if (g.kind !== "adhesive") {
     const angle = g.angle === null ? "" : `${String(g.angle).replace("-", "−")}° `;
-    const reach = g.kind === "parent" ? (g.r0 > 0 ? `cut ${shown(2 * g.r0)} ${length} across at the middle, out to the panel's edges` : "whole across the panel")
+    const reach = g.kind === "parent" ? (g.r0 > 0 ? `cut ${shown(2 * g.r0)} ${length} ${cutAcross(report) ? "long straight across the panel's width at the middle" : "across at the middle"}, out to the panel's edges` : "whole across the panel")
       : isRound(report, g) ? `${shown(2 * g.r1)} ${length} across` : `a band ${shown(2 * g.r1)} ${length} long across the panel's width`;
     const lines = [`A ${angle}${KIND_WORDS[g.kind]} ply, ${shown(g.z1 - g.z0, 3)} ${length} thick, ${reach}.`];
     const ply = slice?.plies.find((p) => p.name === g.name) ?? null;
