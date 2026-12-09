@@ -93,7 +93,7 @@ from .schemas import (
 from .records import fetch_projectless_request
 from .schemas import JointAdvanceIn, JointStageChangeIn, PartAdvanceIn, PartStageChangeIn, RepairAdvanceIn, RepairStageChangeIn
 from . import planner, planner_kinds, setup_tools, shape_tools, suggestions, wing_shape_tools
-from . import draft, joint_planner, orchestrator, part_planner, part_tools, repair_shape_tools, specialists, tool_list
+from . import account, draft, joint_planner, orchestrator, part_planner, part_start, part_tools, repair_shape_tools, specialists, tool_list
 from . import report as report_agent
 from . import report_document
 from .schemas import RepairShapeChangesOutput, RepairShapeChangesRequest
@@ -1190,9 +1190,12 @@ async def _read_with_a_map(request: Request, model, what: str):
         if len(received) > PART_SETUP_LIMIT_BYTES:
             raise too_large
     try:
-        return model.model_validate_json(bytes(received))
+        read = model.model_validate_json(bytes(received))
     except ValidationError as exc:
         raise RequestValidationError(exc.errors(include_url=False, include_context=False, include_input=False)) from exc
+    # the part this call is made on, for the account of a request's statement (`_request_output`, ADR-0206 amendment 3)
+    request.state.part_map = getattr(read, "part_map", None)
+    return read
 
 
 @app.post(PART_SETUPS, response_model=PartSetupResponse)
@@ -3804,6 +3807,25 @@ def _step_agents(kind: str, plan) -> dict[str, str]:
             for step in plan.steps}
 
 
+def _not_placed(request: Request, kept, stages: list[StageOutput]) -> list[str] | None:
+    """The numbers the request's statement writes that no step's quote holds, no plan lists as not read and no stage still to be
+    planned carries (ADR-0206 amendment 3, `account`): found by code from the quotes, said beside the request and changing nothing.
+    On a part, a length that is a size of the part as read is the part's own. None when it is not counted: a request with no stages
+    (nothing was tried), or a part's request read without its map."""
+    if not stages:
+        return None
+    lengths: list[Decimal] = []
+    if kept.kind == "part":
+        part_map = getattr(request.state, "part_map", None)
+        if not isinstance(part_map, dict):
+            return None
+        lengths = account.part_lengths(part_map)
+    held = [{"words": s.words, "plan": None if s.plan is None else {
+        "state": s.plan.state, "steps": [{"quote": step.quote, "line": step.line, "question": step.question, "change": step.change} for step in s.plan.steps],
+        "unread": [{"quote": u.quote} for u in s.plan.unread]}} for s in stages]
+    return account.not_placed(kept.ask, account.request_spans(held), lengths, account.request_values(held))
+
+
 def _request_output(request: Request, engine, kept) -> AgentRequestOutput:
     stages: list[StageOutput] = []
     try:
@@ -3814,7 +3836,7 @@ def _request_output(request: Request, engine, kept) -> AgentRequestOutput:
         made, _ = trace_calls(engine, kept.id)
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
-    return AgentRequestOutput(id=str(kept.id), kind=kept.kind, project=None if kept.project_id is None else str(kept.project_id), ask=kept.ask, state=kept.state, stages=stages,
+    return AgentRequestOutput(not_placed=_not_placed(request, kept, stages), id=str(kept.id), kind=kept.kind, project=None if kept.project_id is None else str(kept.project_id), ask=kept.ask, state=kept.state, stages=stages,
                               question=kept.question, reason=kept.reason, writer=kept.writer, model=kept.model, calls=made,
                               most_calls=orchestrator.MAX_CALLS, most_stages=orchestrator.MAX_STAGES,
                               requests_left=_plans_left(request, engine, _email(request)), created_at=kept.created_at.isoformat(),
@@ -5120,6 +5142,57 @@ def draft_a_part(problem: PlanRequest, actor: Actor, request: Request, response:
                               specialist=draft.SPECIALIST)
 
     return _deliver(request, response, actor, problem, compute, llm_of=_plan_llm, calls=calls, endpoint=DRAFTS)
+
+
+PART_STARTS = "/v1/workspace/part-starts"
+
+
+def _part_drawer(request: Request) -> part_start.Drawer:
+    """What draws a description for the start of a part (`LiveSolver.draw_part`, as `/v1/part-drawings` draws one) and answers why it
+    cannot be drawn, or None when it can: the fea package's own sentence. 429 when the readers stay busy, 503 when none can run or
+    Gmsh is not installed. The drawn file is not kept: the page asks for it once the engineer has seen the plan."""
+    live: LiveSolver = request.app.state.live
+    email = _email(request)
+
+    def draw(description: dict[str, Any]) -> str | None:
+        data = json.dumps(description, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+        try:
+            with live.one_read_of(email):
+                found = live.draw_part(data)
+        except LiveBusy as exc:
+            raise HTTPException(status_code=429, detail=str(exc)) from exc
+        except LiveRefused as exc:  # the cause may name a folder of this machine: it stays in the log, and the answer names none
+            print(f"a part was not drawn: {exc}", flush=True)
+            raise HTTPException(status_code=503, detail=PART_NOT_DRAWN) from exc
+        if found.state == "unavailable":
+            print(f"a part was not drawn: {found.head.get('problem', 'no reason given')}", flush=True)
+            raise HTTPException(status_code=503, detail=SHAPE_BUILDER_ABSENT)
+        return None if found.state == "drawn" else _drawing_words(found, live.timeout_s)
+
+    return draw
+
+
+@app.post(PART_STARTS, response_model=PlanOutput)
+def start_a_part(problem: PlanRequest, actor: Actor, request: Request, response: Response) -> PlanOutput:
+    """A problem stated whole in words, with no file, read for the shape of its part (ADR-0206 amendment 1): one call to the model
+    states a flat panel and its round holes as typed steps, each number copied from the statement; code makes the drawn part's
+    description from them (a length to millimetres by a fixed table, a hole "at the centre" placed at half the width and length) and
+    the fea package draws it once, to hold the plan to a part that can be drawn. Then as a plan: one more call with the reasons, then
+    `proposed`, `question` (the model's, or the server's for a hole with no place) or `refused`; `unavailable` with no model; `capped`
+    past the day's planned requests, every kind counted together. The first step's change is the description, as `/v1/part-drawings`
+    takes it; the last carries the statement whole, for the page to send with the drawn part to `/v1/part-requests`. No template or
+    kind of project is picked and nothing is made or kept but the plan, of kind `draft` with no project. Recorded as a run, and each
+    call to the model as a row of `model_calls`."""
+    engine = _records_engine(request)
+    calls: list[ModelCall] = []
+    draw = _part_drawer(request)
+
+    def compute() -> PlanOutput:
+        return _plan_and_keep(request, actor, engine, problem.ask, kind="draft", project_id=None, base=part_start.base_digest(),
+                              make=lambda assistant: part_start.make_start(assistant, problem.ask, calls, draw), calls=calls,
+                              specialist=part_start.SPECIALIST)
+
+    return _deliver(request, response, actor, problem, compute, llm_of=_plan_llm, calls=calls, endpoint=PART_STARTS)
 
 
 def _tool_ended(ended: str, report: Any, what: str, not_now: str) -> str:

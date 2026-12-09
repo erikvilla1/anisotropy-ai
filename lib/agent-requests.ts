@@ -42,6 +42,9 @@ export type AgentRequest = {
   reason: string | null;
   calls: number;
   mostCalls: number;
+  /** the numbers the sentence writes that no step's quote or value holds, no plan lists as not read and no stage still to be planned
+   * carries, as written (ADR-0206 amendment 3); null when the server did not count them */
+  notPlaced: string[] | null;
 };
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -72,6 +75,7 @@ export function readAgentRequest(payload: unknown): AgentRequest {
     id: payload.id, kind: isText(payload.kind) ? payload.kind : "", project: payload.project, ask: payload.ask, state: payload.state as RequestState, stages,
     question: isText(payload.question) ? payload.question : null, reason: isText(payload.reason) ? payload.reason : null,
     calls: typeof payload.calls === "number" ? payload.calls : 0, mostCalls: typeof payload.most_calls === "number" ? payload.most_calls : 0,
+    notPlaced: Array.isArray(payload.not_placed) ? texts(payload.not_placed) : null,
   };
 }
 
@@ -211,6 +215,14 @@ export function reportOf(stage: Stage): string | null {
 export function stageNote(request: AgentRequest, stage: Stage): string | null {
   if (!stage.note || stage.state === "done" || stage.note === endedWords(request)) return null;
   return `${stage.state === "skipped" ? "Skipped: " : ""}${stage.note}`;
+}
+
+/** What the request's sentence writes and no step uses (ADR-0206 amendment 3), said under the stages so no number is dropped without
+ * a word; null when every number is placed, listed or waiting, or the server did not count them. */
+export function notPlacedWords(request: AgentRequest): string | null {
+  const left = request.notPlaced ?? [];
+  if (!left.length) return null;
+  return `Written in your message and used by no step: ${left.join(", ")}. Say what ${left.length === 1 ? "it is" : "they are"} for, and ${left.length === 1 ? "it is" : "they are"} planned.`;
 }
 
 export function endedWords(request: AgentRequest): string | null {

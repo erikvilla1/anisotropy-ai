@@ -1977,7 +1977,7 @@ class PlanStep(Contract):
     tool: Literal["hold", "move", "force", "pressure", "free", "unload", "row", "check", "run", "qa", "answer",
                   "add_plies", "remove_plies", "analyze", "layup", "criterion",
                   "describe", "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps", "sweep", "use_pick", "solve", "bond", "plies",
-                  "template", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib", "fea", "design", "repair", "coupon"]
+                  "template", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib", "fea", "design", "repair", "coupon", "panel", "hole", "carry"]
     line: str
     quote: str | None
     regions: list[str]
@@ -2924,7 +2924,10 @@ class AgentRequestOutput(Contract):
     """A request worked as stages, as the page reads it (ADR-0191): the sentence, the project, the stages, the request's state
     (`staged`: listed, nothing started; `working`: ask for its next step; `waiting`: a stage's plan waits for the engineer or its run;
     `question`, `refused`, `unavailable`, `capped`, `done`, `stopped`), the question asked back or why it ended, who listed the stages,
-    how many calls to the model it has made of the most it may, and how many planned requests the person has left today."""
+    how many calls to the model it has made of the most it may, and how many planned requests the person has left today.
+    `not_placed`: the numbers the sentence writes that no step's quote holds, no plan lists as not read and no stage still to be
+    planned carries, as written (ADR-0206 amendment 3); null when they are not counted (no stages, or a part's request read without
+    its map)."""
 
     id: str
     kind: Literal["coupon", "plate", "wing", "repair", "part", "joint"]
@@ -2943,3 +2946,4 @@ class AgentRequestOutput(Contract):
     created_at: str
     withheld: bool = False
     run_id: str | None = None
+    not_placed: list[str] | None = None

@@ -9,6 +9,8 @@ import { newKindFlow, type KindFlow } from "@/lib/plan-kinds";
 import { couponHandoff, partReferenceAnswer, readPartAsk } from "@/lib/part-chat";
 import { customerText } from "@/lib/studio-copy";
 import { EXAMPLE_PART } from "@/lib/part-page";
+import { bytesOf, DRAWN_FILE_NAME, takePartStart } from "@/lib/part-start";
+import { tabStorage } from "@/components/studio/project-context";
 import { goTo } from "./go-to";
 import { usePart } from "./part-context";
 import { PartPlanCard } from "./part-plan";
@@ -36,7 +38,7 @@ const NO_PLANS = "Plans are not available on this page right now, so nothing was
  * from our reference pages instead, as the wing's chat answers its own (`readPartAsk`, ADR-0127 amendment 1). It computes nothing:
  * every number it shows is the result's. */
 export function PartChat() {
-  const { apiBaseUrl, map, file, setup, adopt, startSolve, startDesign, startRepair } = usePart();
+  const { apiBaseUrl, map, file, setup, adopt, startSolve, startDesign, startRepair, open: openFile } = usePart();
   const router = useRouter();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
@@ -49,12 +51,23 @@ export function PartChat() {
   const driving = useRef(new Set<number>()); // the requests the page is asking the next step of
   // the waiting stage the next message changes (ADR-0191 amendment 7): its request's entry and the stage's number
   const [changing, setChanging] = useState<{ id: number; n: number } | null>(null);
+  const [infoRead, setInfoRead] = useState(!apiBaseUrl); // whether the API said how it works a sentence, so a carried statement goes that way
   useEffect(() => {
     if (!apiBaseUrl) return;
     let current = true;
-    void assistantInfo(apiBaseUrl).then((info) => { if (current) setStages(info?.stages === true); });
+    void assistantInfo(apiBaseUrl).then((info) => { if (current) { setStages(info?.stages === true); setInfoRead(true); } });
     return () => { current = false; };
   }, [apiBaseUrl]);
+  // a part drawn from a statement in the start box (ADR-0206 amendment 2), taken once: its file is opened as one brought in, and the
+  // statement waits for the map
+  const carried = useRef<string | null>(null);
+  useEffect(() => {
+    const drawn = takePartStart(tabStorage());
+    const bytes = drawn ? bytesOf(drawn.file_base64) : null;
+    if (!drawn || !bytes) return;
+    carried.current = drawn.statement;
+    void openFile(new File([bytes as BlobPart], DRAWN_FILE_NAME, { type: "model/step" }));
+  }, [openFile]);
   const live = useRef({ entries, map, setup });
   live.current = { entries, map, setup };
   const nextId = () => { next.current += 1; return next.current; };
@@ -70,6 +83,13 @@ export function PartChat() {
   const held = () => ({ part_map: live.current.map, setup: live.current.setup });
   // a new part starts a new conversation: the plans before were of another part
   useEffect(() => { setEntries([]); planAsking.current = null; setChanging(null); }, [map]);
+  // the statement the part was drawn from goes whole to the part's agents once the file is read, as if typed here
+  useEffect(() => {
+    const statement = carried.current;
+    if (!statement || !map || !infoRead) return;
+    carried.current = null;
+    void planFor(statement, statement);
+  }, [map, infoRead]); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the drawn part's map arrives
   // a message just sent is brought to the top of the column, so its answer is read from its first line as it arrives
   const newest = useRef<HTMLDivElement>(null);
   const asked = entries.filter((e) => e.role === "user").length;
@@ -230,7 +250,8 @@ export function PartChat() {
       if (e.id !== id || e.role !== "request") return e;
       const flows = { ...e.flows };
       for (const stage of now.stages) if (stage.plan && !flows[stage.n] && stage.plan.state === "proposed") flows[stage.n] = newKindFlow(stage.plan);
-      return { ...e, request: now, flows, problem };
+      // a request read again without the part (after a 409) comes back with its numbers not counted: the count before stands
+      return { ...e, request: now.notPlaced === null ? { ...now, notPlaced: e.request.notPlaced } : now, flows, problem };
     }));
     try {
       for (let steps = 0; movesOn(request) && steps < 24; steps += 1) {

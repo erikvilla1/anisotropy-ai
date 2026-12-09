@@ -90,7 +90,10 @@ export const ORCHESTRATOR_ROUTES = ["stages", "next"] as const;
 /** The Report agent's call (ADR-0192): a report of a project written from its runs, with what the engineer asked of it. No page asks
  * for one until the report view is in the workspace, so its bank waits; `api/tests/test_report_bank.py` and the real-model run read it. */
 export const REPORT_ROUTES = ["report"] as const;
-export type AnyRoute = (typeof ALL_ROUTES)[number] | (typeof ORCHESTRATOR_ROUTES)[number] | (typeof REPORT_ROUTES)[number];
+/** The start of a part from words (ADR-0206 amendment 1): a whole problem with no file read for the shape of its part. A route of its
+ * own bank until the start box sends a statement there; `api/tests/test_part_start_bank.py` and the real-model run read it meanwhile. */
+export const PART_START_ROUTES = ["start"] as const;
+export type AnyRoute = (typeof ALL_ROUTES)[number] | (typeof ORCHESTRATOR_ROUTES)[number] | (typeof REPORT_ROUTES)[number] | (typeof PART_START_ROUTES)[number];
 
 export type Kind = (typeof KINDS)[number];
 export type Style = (typeof STYLES)[number];
@@ -156,6 +159,12 @@ export type Live = {
   draft?: DraftWant;
   /** Anything else the judge should hold the answer to, in words. */
   judge?: string;
+  /** The shape a whole problem with no file states (route "start", `scripts/part_start_bank.py`): proposed with the drawn part's
+   * description, a question back, or refused with the words listed as not read. `steps` is the plainest answer that meets it and
+   * `leaves` spans that are no size of the shape. */
+  shape?: { state: "proposed" | "question" | "refused"; steps?: { tool: string; quote: string; args: Record<string, string | boolean> }[];
+    description?: { schema: string; panel: { length_mm: number; width_mm: number }; holes: { diameter_mm: number; at_mm: number[] }[] };
+    leaves?: string[]; unread?: string[] };
   /** The stages a sentence is listed as (route "stages", `scripts/orchestrator_bank.py`): staged with the list, or a question back. Each
    * stage names its agents, whether it waits on an earlier stage's result, spans of the sentence its quotes hold (`carries`) and spans
    * that are another stage's (`leaves`). `also` holds every other reading that is right. */
