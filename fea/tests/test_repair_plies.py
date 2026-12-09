@@ -32,6 +32,7 @@ from anisotropy_fea.repair_plies import (
     headline,
     longest_element,
     main,
+    patch_off_words,
     plies_report,
     run_plies,
     what_failed,
@@ -745,3 +746,19 @@ def test_a_strip_of_plies_at_0_90_and_45_degrees_follows_laminate_theory_with_th
         assert float(own[plies.angle_deg == 0, 0].mean()) == pytest.approx(strain[0], rel=within)
         assert shear == pytest.approx(abs(strain[0] - strain[1]), rel=within)
     assert np.abs(damage.plies[5]).max() > 0  # the 45s have yielded
+
+
+def test_the_patch_starting_to_come_off_is_said_with_its_load_and_the_bond_parted_at_the_end() -> None:
+    """ADR-0141 amendment 5: where the bond first parts before the largest load held, the run says the patch starts to come off
+    there, between the two loads held it was found between, and how much of the bond has parted at the largest load held; where
+    all of it has, that load is the panel's at its cut with the patch off, not the repair's. Nothing where the bond never parts."""
+    report = {"units": {"force": "N/mm", "length": "mm"}, "model": {"bond_length": 62.1},
+              "order": [{"what": "bond_softens", "load": 208.0, "after": None}, {"what": "bond_parts", "load": 485.0, "after": 480.0}],
+              "levels": [{"bond_parted": 0.0}, {"bond_parted": 20.5}]}
+    assert patch_off_words(report) == ("The patch starts to come off between 480 and 485 N/mm, where the bond first parts; at the "
+                                       "largest load held 20.5 mm of its 62.1 mm of bond has parted.")
+    report["levels"][-1]["bond_parted"] = 62.1
+    assert patch_off_words(report).endswith("all of its bond has parted, so that load is what the panel carries at its cut with the patch "
+                                            "off, not the repair's.")
+    assert patch_off_words({**report, "order": report["order"][:1]}) == ""
+

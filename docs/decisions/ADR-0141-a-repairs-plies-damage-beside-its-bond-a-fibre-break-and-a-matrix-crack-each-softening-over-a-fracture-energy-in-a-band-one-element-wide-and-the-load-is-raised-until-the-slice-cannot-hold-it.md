@@ -1,6 +1,6 @@
 # ADR-0141: A repair's plies damage beside its bond: a fibre break and a matrix crack, each softening over a fracture energy in a band one element wide, and the load is raised until the slice cannot hold it
 
-- Status: Proposed; built 2026-11-24; the panel's end moves as one, the run is a job of the page on one mesh at a time, and the page, the report and the chat since amendment 1; the order in which it fails since amendment 2 (proposed); the panel without its repair carried alike since amendment 3 (proposed); a strip's width strain follows its damaged plies since amendment 4 (proposed)
+- Status: Proposed; built 2026-11-24; the panel's end moves as one, the run is a job of the page on one mesh at a time, and the page, the report and the chat since amendment 1; the order in which it fails since amendment 2 (proposed); the panel without its repair carried alike since amendment 3 (proposed); a strip's width strain follows its damaged plies since amendment 4 (proposed); the patch starting to come off said beside the load since amendment 5 (proposed)
 - Date: 2026-11-24
 - Decided by: Founder, 2026-11-24 ("ok start it", the plan's seventh slice, read as damage in the plies of the same plane slice as the sixth, with the three-dimensional model left for later) ; Founder, 2026-11-24 (chose "Softens over a fracture energy" on the card asking how a ply loses its stiffness once it reaches a strength) ; Founder, 2026-11-25 (chose "Run the chat check, then merge" on the card asking whether to merge the ply damage pull request; the choice named confirming amendment 1) | Drafted by: Claude Code
 - Related: [ADR-0140](ADR-0140-a-repairs-bond-is-followed-to-failure-in-a-plane-solver-of-our-own-a-traction-separation-law-across-the-bondline-the-path-followed-by-the-energy-the-bond-spends-checked-against-exact-fracture-answers-and-moose.md), [ADR-0132](ADR-0132-a-repairs-slice-is-solved-in-calculix-as-a-plane-of-eight-node-elements-held-flat-with-the-laminates-far-field-width-strain-and-its-bondline-and-plies-are-read-back-as-means-by-the-engine.md), [ADR-0131](ADR-0131-a-stepped-patch-repair-is-one-description-of-a-few-numbers-in-the-engine-its-slice-is-a-set-of-rectangles-and-the-hand-calculation-the-mesh-and-the-step-file-are-all-made-from-them.md), [ADR-0067](ADR-0067-we-build-on-open-source-solvers-our-kernel-stays-the-fast-path-for-flat-linear-laminates-and-new-physics-comes-from-calculix-under-our-composite-layer.md), [ADR-0003](ADR-0003-reject-invalid-input.md), `fea/src/anisotropy_fea/ply_damage.py`, `fea/src/anisotropy_fea/repair_plies.py`
@@ -225,4 +225,19 @@ UNVERIFIED, and said so wherever it is used: no comparison with a test of a repa
 - The repair suites (`test_repair_plies.py`, `test_repair_gauge.py`, `test_ply_damage.py`, `test_repair_grips.py`, `test_repair_files.py`, `test_repair_page.py`, `test_theory_markers.py`) pass: a ply with no shear law, before cracking, keeps its width strain exactly.
 
 **How we will know it was wrong.** A strip's width strain measured on a test coupon (a transverse gauge) departs from what the run gives after its plies yield by more than the scatter, or the load a strip holds moves with the mesh more than with the width held.
+
+## Amendment 5, 2026-12-08 (the patch starting to come off, said beside the load the slice carries; proposed)
+
+**Context.** For a repair the load at which its patch starts to come off is the one an engineer designs to; the load the slice carries at the end may be what the panel carries at its cut once the patch is off. The run listed the bond's first parting among the order's firsts (amendment 2) but its headline gave only the last load, and nothing said when that load was no longer the repair's.
+
+**Options.**
+1. Leave it to the order's list. Rejected: the headline and the card are what an engineer reads, and the parting sat in a list of six lines.
+2. Say it beside the load: where the bond first parts before the largest load held, the loads it lies between and the length of bond parted at the end against the whole; where all of it has parted, that the last load is the panel's at its cut with the patch off, not the repair's. Chosen.
+3. Stop the run at the bond's first parting. Rejected: the load the slice carries past it is still a finding, and a test runs on until the coupon breaks.
+
+**Decision.** `patch_off_words` (fea) and `patchOffWords` (page) give the sentence; the headline adds it, and the page adds it after the order's lines. Nothing is solved again; the loads are the order's and the lengths the levels'.
+
+**Evidence.** `fea/tests/test_repair_plies.py::test_the_patch_starting_to_come_off_is_said_with_its_load_and_the_bond_parted_at_the_end`; `tests/repair.test.ts` (the order's lines and the sentence, part parted and all parted; nothing on the example, whose bond never parts first).
+
+**How we will know it was wrong.** An engineer reads the patch's coming off as the repair's strength, or a run whose bond parts first reads its last load as the repair's.
 

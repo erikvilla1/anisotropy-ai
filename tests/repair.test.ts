@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   ADHESIVE_FIELDS, answerWords, bondModelWords, bondNeedsWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, DAMAGE_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_REPAIR, inSentence, kindOf, layupText, LET_GO_IS_NOT_THE_STRENGTH, BOND_ONSET_UNSETTLED, LIMITS, materialMode, modelWords, needsWords, NOT_THE_STRENGTH, peakPlace, PLIES_NO_ANSWER, pliesFinerLine, pliesLine,
-  pliesModelWords, pliesNeedsWords, pliesProgress, pliesWords, plyBefore, plyName,
+  patchOffWords, pliesModelWords, pliesNeedsWords, pliesProgress, pliesWords, plyBefore, plyName,
   REPAIR_MATERIALS, REPAIR_UNIT_LABELS, repairFileName, repairVerdict, repairToml, sameRepair, sentence, sliceWords, SHEAR_FIELDS, statedGroups, stepLengths, twoAnswersDiffer, unitsOf, valueAt, withKind, withKindKept, withLaminateMaterial, withLibraryMaterial,
   withTypedMaterial, withValue, WHY_TWO_ANSWERS, PANEL_HOLDS, panelHeld, GAUGE_FACES, GAUGE_FIELD, gaugeWords, isWoven, orderWords, overStrip, panelGauge, withWeave, WOVEN_ENERGY_FIELDS, pocketFill, withPocket, POCKET_FIELDS, PART_WORDS, DELAMINATION_FIELDS, DELAMINATION_PLACES, delaminationPlace, withDelamination, type PliesEvent, type RepairAnswer, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve,
 } from "../lib/repair";
@@ -362,8 +362,16 @@ test("the order in which a repair fails, in the page's words: the first softenin
     "Between 92.02 and 105.8 N/mm, the bond first softens, 8.856 mm from the middle (the adhesive on the ledge of step 1).",
     "Between 468.7 and 480 N/mm, patch ply 2 (−45°) is the first to be crushed along its fibres, 4 mm from the middle.",
     "Between 480 and 485 N/mm, the bond first parts, 9.1 mm from the middle (the adhesive on the ledge of step 1).",
+    "The patch starts to come off between 480 and 485 N/mm, where the bond first parts; at the largest load held 0 mm of its 62.1 mm of bond has parted.",
     "It does not hold 1,190 N/mm: the slice comes apart under it.",
   ]);
+  // the patch's coming off is an engineer's design load for a repair: said beside the order, and where all the bond has parted
+  // the load held is the panel's at its cut, not the repair's
+  const levels = report.levels.map((level, k) => k === report.levels.length - 1 ? { ...level, bond_parted: 20.5 } : level);
+  assert.equal(patchOffWords({ ...report, order, levels }), "The patch starts to come off between 480 and 485 N/mm, where the bond first parts; at the largest load held 20.5 mm of its 62.1 mm of bond has parted.");
+  const off = report.levels.map((level, k) => k === report.levels.length - 1 ? { ...level, bond_parted: report.model.bond_length } : level);
+  assert.match(patchOffWords({ ...report, order, levels: off }), /all of its bond has parted, so that load is what the panel carries at its cut with the patch off, not the repair's\.$/);
+  assert.equal(patchOffWords(report), "", "the example's bond never parts first");
   // a hold cut off with its damage still growing says nothing of its load (ADR-0200): the load held is a least
   assert.equal(orderWords({ ...report, order, load: { ...report.load, why: "solves" } }).at(-1),
     "At 1,190 N/mm, its damage was still growing when the hold's turns ran out, so whether the slice holds it this run does not say.");
@@ -372,7 +380,7 @@ test("the order in which a repair fails, in the page's words: the first softenin
   assert.equal(cutOff.bracket, "It holds 1,185 N/mm. At 1,190 N/mm, its damage was still growing when the hold's turns ran out, so whether the slice holds it this run does not say.");
   assert.equal(cutOff.card, "it carries at least 1,185 N/mm in this model; at 1,190 N/mm the run could not tell. Not the repair's strength.");
   assert.ok(cutOff.short.startsWith(cutOff.bracket) && !/does not carry/.test(cutOff.short));
-  assert.equal(orderWords({ ...report, order, load: { ...report.load, not_held: null, spread: null } }).length, 4);
+  assert.equal(orderWords({ ...report, order, load: { ...report.load, not_held: null, spread: null } }).length, 5);
   assert.deepEqual(orderWords({ ...report, order: undefined }), [], "a run from before the order has none");
 });
 
