@@ -161,6 +161,20 @@ class PlyDamage:
         area = sum(weight for _, weight in self._b)
         self._mean = sum(b * (weight / area)[:, None, None] for b, weight in self._b)  # the mean strains of an element from its movements
         self._dofs = _element_dofs(elements)
+        # each element's neighbours along the load, the elements of the same ply across its two edges that cross the load
+        # (`one_band`): a crack's band is one element wide, so a break that begins beside one already softening is that
+        # crack's, not a second band of it
+        corners = np.asarray(elements)[:, :4]
+        lefts = {tuple(sorted(edge)): e for e, edge in enumerate(corners[:, [3, 0]].tolist())}
+        rights = {tuple(sorted(edge)): e for e, edge in enumerate(corners[:, [1, 2]].tolist())}
+        self.beside = -np.ones((m, 2), dtype=int)
+        for e, edge in enumerate(corners[:, [1, 2]].tolist()):
+            self.beside[e, 1] = lefts.get(tuple(sorted(edge)), -1)
+        for e, edge in enumerate(corners[:, [3, 0]].tolist()):
+            self.beside[e, 0] = rights.get(tuple(sorted(edge)), -1)
+        other = np.maximum(self.beside, 0)
+        same = (self.beside >= 0) & np.isclose(self.angle_deg[other], self.angle_deg[:, None]) & (self.woven[other] == self.woven[:, None])
+        self.beside = np.where(same, self.beside, -1)
         self._size = 2 * len(nodes)
         self._turn = strain_turn(self.angle_deg)
         self._e1, self._e2 = 1 / self.compliance[:, 0, 0], 1 / self.compliance[:, 1, 1]
@@ -263,6 +277,18 @@ class PlyDamage:
         full[:, 0], full[:, 1], full[:, 2], full[:, 4] = strain[:, 0], self.width_now(damage, pulled, factor), strain[:, 1], strain[:, 2]
         return np.einsum("eij,ej->ei", self._turn, full)
 
+    def own_points(self, displacement: np.ndarray, factor: float, damage=None, pulled=None) -> np.ndarray:
+        """Every element's six strains in its ply's axes at each of its integration points (m, points, 6), as `own_strain`
+        gives the mean: where a crack is driven from (ADR-0141 am. 6), since beside a cut's tip the mean of an element that
+        the tip touches only at a corner reads its strain low."""
+        moved = displacement[self._dofs]
+        width = self.width_now(damage, pulled, factor)
+        full = np.zeros((len(moved), len(self._b), 6))
+        for k, (b, _) in enumerate(self._b):
+            strain = np.einsum("eki,ei->ek", b, moved)
+            full[:, k, 0], full[:, k, 1], full[:, k, 2], full[:, k, 4] = strain[:, 0], width, strain[:, 1], strain[:, 2]
+        return np.einsum("eij,epj->epi", self._turn, full)
+
     def _stack_width(self, damage, pulled, factor: float) -> np.ndarray:
         """Each station's strain across the width with this damage, its stack free across the width and carrying the load
         factor along it: with a_ij the sums of each element's stiffness free through its thickness (`plane_stress_stiffness`)
@@ -310,35 +336,132 @@ class PlyDamage:
         final = 2.0 / (onset * (kn * cn**2 / self.matrix_tension_energy + ks * cs**2 / self.matrix_shear_energy))
         return size, onset, final
 
-    def damage(self, own: np.ndarray, before):
+    def damage(self, own: np.ndarray, before, points: np.ndarray | None = None, onsets=None):
         """Every element's five damages (`five`) after its strains in the ply's axes (m, 6), from the damage it had; and, in a
-        model where a ply's shear yields (ADR-0203), its plastic shear strain, plastic strain so far and shear damage."""
+        model where a ply's shear yields (ADR-0203), its plastic shear strain, plastic strain so far and shear damage. With
+        `points`, the strains at each integration point (`own_points`), and `onsets`, each break's mean strain at its onset
+        (`begin_onsets`), a break begins where its most strained point reaches the strength and then softens on its mean strain
+        (ADR-0141 am. 6; `damage_and_onsets`); without them, today's law on the mean. A matrix crack and a ply's shear, from the mean."""
+        return self.damage_and_onsets(own, before, points, onsets)[0]
+
+    def begin_onsets(self) -> tuple[np.ndarray, ...]:
+        """No break begun: for each of the four breaks (the fibre's pulled and crushed, a woven ply's weft's pulled and crushed),
+        each element's mean strain at its onset over the strain at the strength, 0 where it has not begun."""
+        m = len(self.angle_deg)
+        return tuple(np.zeros(m) for _ in range(4))
+
+    def damage_and_onsets(self, own: np.ndarray, before, points: np.ndarray | None = None, onsets=None):
+        """`damage`, and each break's onsets after it (`begin_onsets`). A break begins in an element when the most strained of
+        its integration points (or its mean, without `points`) reaches the strength, at its mean strain then, s of the strain at
+        the strength (1 in an even field). From there the element's stress along the break, on its mean strain r (over the
+        strain at the strength), falls on a line from s F at r = s to nothing at r = m / s, m the band's own ratio (`setup`):
+        the element spends the break's energy over its band whatever s is, and with s = 1 this is the law of Section 13.2."""
+        ft, fc, mx, wt, wc = self._cracks(own, before)
+        was = self.five(before)
+        onsets = self.begin_onsets() if onsets is None else onsets
+        reach = [self._ratios(own)]
+        if points is not None:
+            reach += [self._ratios(points[:, k]) for k in range(points.shape[1])]
+        most = [np.maximum.reduce([one[k] for one in reach]) for k in range(4)]
+        mean = reach[0]
+        follows = (self.fibre_follows, self.fibre_follows, self.weft_follows, self.weft_follows)
+        more = (self._more_ft, self._more_fc, self._more_wt, self._more_wc)
+        damages, after = [], []
+        for k, (old, onset) in enumerate(zip((was[0], was[1], was[3], was[4]), onsets)):
+            begins = follows[k] & (onset <= 0) & (most[k] >= 1)
+            onset = np.where(begins, np.clip(mean[k], 1e-6, 1.0), onset)
+            now = np.where(follows[k] & (onset > 0), np.maximum(old, self._line(mean[k], onset, more[k])), old)
+            now = self.one_band(old, now)
+            damages.append(now)
+            after.append(onset)
+        five = damages[0], damages[1], mx, damages[2], damages[3]
+        if len(before) == 8:
+            five = five + self._bend(own, before)
+        return five, tuple(after)
+
+    def _ratios(self, own: np.ndarray) -> tuple[np.ndarray, ...]:
+        """Each break's strain over the strain at its strength (m, 6 strains in the ply's axes): the fibre's pulled and crushed,
+        the weft's pulled and crushed."""
         e1, e2 = own[:, 0], own[:, 1]
+        return (self._e1 * e1 / self.fibre_tension, -self._e1 * e1 / self.fibre_compression, self._e2 * e2 / self.weft_tension,
+                -self._e2 * e2 / self.weft_compression)
+
+    @staticmethod
+    def _line(ratio: np.ndarray, onset: np.ndarray, more: np.ndarray) -> np.ndarray:
+        """A break's damage at the mean strain `ratio` (over the strain at the strength) on its line from s F at r = s to nothing
+        at r = m / s (`damage_and_onsets`): d = 1 - s (m' - r) / ((m' - s) r), m' = m / s; 0 below the onset, 1 past the end."""
+        s = np.where(onset > 0, onset, 1.0)
+        end = more / s
+        r = np.maximum(ratio, s)
+        return np.clip(1 - s * (end - r) / ((end - s) * r), 0.0, 1.0) * (onset > 0)
+
+    @staticmethod
+    def _held_at(amount: np.ndarray, onset: np.ndarray, more: np.ndarray) -> np.ndarray:
+        """The mean strain, over the strain at the strength, up to which a break's damage `amount` has been on its line
+        (`_line`): r = s m' / ((1 - d)(m' - s) + s)."""
+        s = np.where(onset > 0, onset, 1.0)
+        end = more / s
+        d = np.minimum(amount, 1 - 1e-12)
+        return s * end / ((1 - d) * (end - s) + s)
+
+    def _cracks(self, own: np.ndarray, before):
+        """The five damages (`five`) with the matrix crack's grown at these strains (m, 6), from the damage there was; the
+        breaks' are grown by `damage_and_onsets`."""
+        e2 = own[:, 1]
         ft, fc, mx, wt, wc = self.five(before)
         shear, _, softened = self.shear_state(before)
         g12 = own[:, 5] - shear
-
-        def line(ratio, more):
-            now = np.where(ratio > 1, more * (ratio - 1) / (np.maximum(ratio, 1.0) * (more - 1)), 0.0)
-            return np.clip(now, 0.0, 1.0)
-
-        ft = np.where(self.fibre_follows, np.maximum(ft, line(self._e1 * e1 / self.fibre_tension, self._more_ft)), ft)
-        fc = np.where(self.fibre_follows, np.maximum(fc, line(-self._e1 * e1 / self.fibre_compression, self._more_fc)), fc)
-        wt = np.where(self.weft_follows, np.maximum(wt, line(self._e2 * e2 / self.weft_tension, self._more_wt)), wt)
-        wc = np.where(self.weft_follows, np.maximum(wc, line(-self._e2 * e2 / self.weft_compression, self._more_wc)), wc)
         band = self.matrix_band
         opening = np.where(self.woven, 0.0, band * e2)  # a woven ply's crack slides only
         cracked = softening(self._e2 / band, self._g12 * (1 - softened) / band, self.matrix_tension, self.matrix_shear, self.matrix_tension_energy,
                             self.matrix_shear_energy, opening, band * g12, mx)
-        five = ft, fc, np.where(self.matrix_follows, cracked, mx), wt, wc
-        if len(before) != 8:
-            return five
-        return five + self._bend(own, before)
+        return ft, fc, np.where(self.matrix_follows, cracked, mx), wt, wc
 
-    def nearness_each(self, own: np.ndarray, damage) -> dict[str, np.ndarray]:
+    def softening_beside(self, amount: np.ndarray) -> np.ndarray:
+        """Whether each element is whole in a way of breaking (`amount` its damage in it) while a neighbour along the load
+        softens in it, neither whole nor broken through."""
+        have = self.beside >= 0
+        theirs = np.where(have, amount[np.maximum(self.beside, 0)], 0.0)
+        return (amount <= 0) & ((theirs > 0) & (theirs < 1)).any(axis=1)
+
+    def one_band(self, before: np.ndarray, now: np.ndarray) -> np.ndarray:
+        """A fibre (or weft) break's band is one element wide along the load (ADR-0141 am. 6): a break does not begin in an
+        element beside one already softening in that way, and of two neighbours along the load beginning at the same turn only
+        the one strained the more begins (the first of the two in the model's order, where they are strained alike, as two
+        columns either side of a sharp cut are). Otherwise a cut whose tip sits on an element's edge breaks in both columns
+        beside it and spends its fracture energy twice."""
+        starts = (before <= 0) & (now > 0)
+        if not starts.any():
+            return now
+        have = self.beside >= 0
+        other = np.maximum(self.beside, 0)
+        theirs, theirs_before = np.where(have, now[other], 0.0), np.where(have, before[other], 0.0)
+        rival = have & (theirs_before <= 0) & (theirs > 0)
+        beaten = (rival & ((theirs > now[:, None]) | ((theirs == now[:, None]) & (self.beside < np.arange(len(now))[:, None])))).any(axis=1)
+        return np.where(starts & (beaten | self.softening_beside(before)), before, now)
+
+    def nearness_each(self, own: np.ndarray, damage, points: np.ndarray | None = None, onsets=None) -> dict[str, np.ndarray]:
         """How near each element is to damaging further in each of its five ways (`five`), whatever damage it has: its
         strains over the strains, in the same proportions, at which that damage would grow (1 or more where it grows already;
-        0 where the crack is not followed or has nothing left to lose)."""
+        0 where the crack is not followed or has nothing left to lose). A break not yet begun is as near as its most strained
+        point (`points`), or its mean without them; one begun, as its mean strain over the strain its damage has been to on its
+        line (`damage_and_onsets`). The matrix crack's, from the mean."""
+        each = self._nearness_at(own, damage)
+        onsets = self.begin_onsets() if onsets is None else onsets
+        reach = [self._ratios(own)] + ([self._ratios(points[:, k]) for k in range(points.shape[1])] if points is not None else [])
+        mean = reach[0]
+        ft, fc, mx, wt, wc = self.five(damage)
+        ways = (("fibre_tension", ft, self.fibre_follows, self._more_ft), ("fibre_compression", fc, self.fibre_follows, self._more_fc),
+                ("weft_tension", wt, self.weft_follows, self._more_wt), ("weft_compression", wc, self.weft_follows, self._more_wc))
+        for k, (name, amount, follows, more) in enumerate(ways):
+            most = np.maximum.reduce([one[k] for one in reach])
+            begun = onsets[k] > 0
+            near = np.where(begun, mean[k] / self._held_at(amount, onsets[k], more), most)
+            each[name] = np.where(follows & (amount < 1) & ~self.softening_beside(amount), near, 0.0)
+        return each
+
+    def _nearness_at(self, own: np.ndarray, damage) -> dict[str, np.ndarray]:
+        """`nearness_each` at one set of strains (m, 6)."""
         ft, fc, mx, wt, wc = self.five(damage)
 
         def held(amount, more):  # the strain, over the onset's, up to which a damage of this amount has been
@@ -354,17 +477,17 @@ class PlyDamage:
             shear = {"shear_yield": np.where(self.yields, size_s / self.shear_yield_now(damage), 0.0),
                      "shear_softening": np.where(self.softens & (softened < self.shear_most), size_s / np.where(self.softens, further, 1.0), 0.0)}
         return shear | {
-            "fibre_tension": np.where(self.fibre_follows & (ft < 1), self._e1 * own[:, 0] / (self.fibre_tension * held(ft, self._more_ft)), 0.0),
-            "fibre_compression": np.where(self.fibre_follows & (fc < 1), -self._e1 * own[:, 0] / (self.fibre_compression * held(fc, self._more_fc)), 0.0),
+            "fibre_tension": np.where(self.fibre_follows & (ft < 1) & ~self.softening_beside(ft), self._e1 * own[:, 0] / (self.fibre_tension * held(ft, self._more_ft)), 0.0),
+            "fibre_compression": np.where(self.fibre_follows & (fc < 1) & ~self.softening_beside(fc), -self._e1 * own[:, 0] / (self.fibre_compression * held(fc, self._more_fc)), 0.0),
             "matrix": np.where(self.matrix_follows & (mx < 1), size / (onset * held(mx, final / onset)), 0.0),
-            "weft_tension": np.where(self.weft_follows & (wt < 1), self._e2 * own[:, 1] / (self.weft_tension * held(wt, self._more_wt)), 0.0),
-            "weft_compression": np.where(self.weft_follows & (wc < 1), -self._e2 * own[:, 1] / (self.weft_compression * held(wc, self._more_wc)), 0.0),
+            "weft_tension": np.where(self.weft_follows & (wt < 1) & ~self.softening_beside(wt), self._e2 * own[:, 1] / (self.weft_tension * held(wt, self._more_wt)), 0.0),
+            "weft_compression": np.where(self.weft_follows & (wc < 1) & ~self.softening_beside(wc), -self._e2 * own[:, 1] / (self.weft_compression * held(wc, self._more_wc)), 0.0),
         }
 
-    def nearness(self, own: np.ndarray, damage) -> tuple[np.ndarray, np.ndarray]:
+    def nearness(self, own: np.ndarray, damage, points: np.ndarray | None = None, onsets=None) -> tuple[np.ndarray, np.ndarray]:
         """How near each element is to damaging further (`nearness_each`): its fibres' (a woven ply's warp or weft, whichever
         is nearer), then its matrix crack's."""
-        each = self.nearness_each(own, damage)
+        each = self.nearness_each(own, damage, points, onsets)
         fibre = np.maximum.reduce([each["fibre_tension"], each["fibre_compression"], each["weft_tension"], each["weft_compression"]])
         if "shear_yield" in each:  # a ply whose shear yields or softens further damages its matrix (ADR-0203)
             return np.maximum(fibre, 0.0), np.maximum.reduce([each["matrix"], each["shear_yield"], each["shear_softening"]])
@@ -420,6 +543,7 @@ class Damage:
 
     bond: np.ndarray
     plies: tuple[np.ndarray, ...] | None
+    onsets: tuple[np.ndarray, ...] | None = None  # each break's mean strain at its onset (`PlyDamage.begin_onsets`, ADR-0141 am. 6)
 
 
 # how near, as a share of the movement, the two states a crack flipping open and closed passes between must be for a hold to
@@ -528,7 +652,7 @@ class Holder:
         self.unit = unit
 
     def begin(self) -> Damage:
-        return Damage(self.model.damage.copy(), self.plies.begin())
+        return Damage(self.model.damage.copy(), self.plies.begin(), self.plies.begin_onsets())
 
     def _ways(self, displacement: np.ndarray, factor: float, damage: Damage):
         opening = self.model.jumps(displacement)[0] if len(self.model.weight) else np.zeros(0)
@@ -572,7 +696,9 @@ class Holder:
     def _near(self, displacement: np.ndarray, factor: float, damage: Damage) -> float:
         """How near the nearest pair or element is to damaging further (above 1: it must)."""
         model = self.model
-        fibre, matrix = self.plies.nearness(self.plies.own_strain(displacement, factor, damage.plies, self._pulled), damage.plies)
+        plies, pulled = self.plies, self._pulled
+        fibre, matrix = plies.nearness(plies.own_strain(displacement, factor, damage.plies, pulled), damage.plies,
+                                       plies.own_points(displacement, factor, damage.plies, pulled), damage.onsets)
         largest = max(float(fibre.max()), float(matrix.max()))
         if len(model.weight):
             law = model.law
@@ -622,7 +748,9 @@ class Holder:
                 opening, slip = model.jumps(answer)
                 bond = softening(law.peel_stiffness, law.shear_stiffness, law.peel_strength, law.shear_strength, law.peel_energy,
                                  law.shear_energy, opening, slip, bond)
-            damage = Damage(bond, plies.damage(plies.own_strain(answer, load, damage.plies, self._pulled), damage.plies))
+            five, onsets = plies.damage_and_onsets(plies.own_strain(answer, load, damage.plies, self._pulled), damage.plies,
+                                                   plies.own_points(answer, load, damage.plies, self._pulled), damage.onsets)
+            damage = Damage(bond, five, onsets)
         return Held(load, False, damage, answer, movement, solves, "solves")
 
 

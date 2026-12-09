@@ -197,6 +197,7 @@ export function PliesResults({ plies, finer = null, stale }: { plies: PliesRepor
         {words.gauge ? <li data-testid="repair-plies-gauge">{words.gauge}</li> : null}
         {words.panel ? <li data-testid="repair-plies-unrepaired">{words.panel}</li> : null}
         <li data-testid="repair-plies-mesh">{words.mesh}</li>
+        {words.unsettled ? <li data-testid="repair-plies-unsettled"><strong>{words.unsettled}</strong></li> : null}
       </ul>
       {order.length ? (
         <div data-testid="repair-plies-order">

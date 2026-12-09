@@ -151,6 +151,65 @@ def test_a_bar_breaks_at_its_strength_whatever_the_mesh(angle: float, count: int
     assert middle == pytest.approx(strength, rel=0.003)
 
 
+def test_a_break_is_one_element_wide_along_the_load() -> None:
+    """ADR-0141 amendment 6: of two neighbours along the load that would begin to break at the same turn only the more
+    strained does, the first in order where they are alike; none begins beside one already softening in that way; and
+    neighbours across the load, one above the other, break together, as a crack running across the load must."""
+    plies = bar(count=10, rows=2)[0].plies
+    beside = plies.beside
+    first = int(np.flatnonzero(beside[:, 1] >= 0)[0])
+    second = int(beside[first, 1])
+    assert beside[second, 0] == first
+    whole, now = np.zeros(20), np.zeros(20)
+    now[[first, second]] = 0.2
+    begun = plies.one_band(whole, now)
+    assert begun[first] == 0.2 and begun[second] == 0.0  # alike: the first in order
+    now[second] = 0.3
+    begun = plies.one_band(whole, now)
+    assert begun[first] == 0.0 and begun[second] == 0.3  # the more strained
+    softening = whole.copy()
+    softening[first] = 0.5
+    now = softening.copy()
+    now[second] = 0.4
+    assert plies.one_band(softening, now)[second] == 0.0  # beside one already softening
+    assert plies.softening_beside(softening)[second] and not plies.softening_beside(softening)[first]
+    broken = whole.copy()
+    broken[first] = 1.0
+    now = broken.copy()
+    now[second] = 0.4
+    assert plies.one_band(broken, now)[second] == 0.4  # beside one broken through, a second crack may begin
+    nodes, elements = bar(count=10, rows=2)[0].nodes, bar(count=10, rows=2)[0].elements
+    middles = nodes[elements][:, :4].mean(axis=1)
+    above = int(np.flatnonzero(np.isclose(middles[:, 0], middles[first, 0]) & ~np.isclose(middles[:, 1], middles[first, 1]))[0])
+    now = whole.copy()
+    now[[first, above]] = 0.2
+    begun = plies.one_band(whole, now)
+    assert begun[first] == 0.2 and begun[above] == 0.2
+
+
+def test_a_crack_is_driven_from_the_point_that_takes_it_furthest() -> None:
+    """ADR-0141 amendment 6: a bar bent in its plane strains its fibres more at one face than at its middle. The fibre break's
+    nearness is that of the integration point most strained along the fibres, above the mean's; in a bar pulled evenly the
+    two are the same."""
+    model, _ = bar(count=10, rows=1)
+    plies = model.plies
+    damage = plies.begin()
+    pulled = np.zeros(2 * len(model.nodes))
+    pulled[0::2] = 1e-3 * model.nodes[:, 0]  # an even strain of 1e-3 along the bar
+    even_mean = plies.nearness_each(plies.own_strain(pulled, 1.0, damage), damage)["fibre_tension"]
+    even_points = plies.nearness_each(plies.own_strain(pulled, 1.0, damage), damage, plies.own_points(pulled, 1.0, damage))["fibre_tension"]
+    assert np.allclose(even_points, even_mean, rtol=1e-12)
+    bent = np.zeros_like(pulled)
+    z = model.nodes[:, 1] - model.nodes[:, 1].mean()
+    bent[0::2] = -2.0 * z * model.nodes[:, 0]  # u = -kappa z x: the fibres strain -kappa z, 1e-3 at the faces of a 1 mm bar
+    mean = plies.nearness_each(plies.own_strain(bent, 1.0, damage), damage)["fibre_tension"]
+    most = plies.nearness_each(plies.own_strain(bent, 1.0, damage), damage, plies.own_points(bent, 1.0, damage))["fibre_tension"]
+    assert np.allclose(mean, 0.0, atol=1e-9)  # the mean of a bent bar's strain along it is none
+    gauss = 1 / np.sqrt(3)  # the integration points sit at 1/sqrt(3) of the half thickness
+    strain = most * plies.fibre_tension / E1  # the strain read, each element's strength (one column is weaker) taken out
+    assert np.allclose(strain[plies.fibre_follows], 2.0 * 0.5e-3 * gauss, rtol=1e-9)
+
+
 def test_a_crack_whose_plane_holds_the_load_is_not_followed() -> None:
     """A matrix crack in a 0 degree ply and a fibre break in a 90 degree ply lie along the load: a slice along the load
     cannot hold them, and they are left out."""
@@ -182,11 +241,14 @@ def test_the_cross_ply_strips_first_ply_failure_is_laminate_theorys() -> None:
 def test_the_cross_ply_strip_carries_a_load_between_the_two_hand_bounds() -> None:
     """Past first ply failure the 90 degree plies crack and the 0 degree plies carry on. The strip can hold no more than
     the laminate with its 90 degree plies whole, and no less than the laminate with them cracked as far as the fibre's
-    onset strain takes them."""
+    onset strain takes them, but for the grip: its 90 degree plies are kept whole, and where they meet the cracked ones the
+    load they shed passes into the 0 degree plies over a short length, so the face of a 0 degree ply there is strained beyond
+    its mean. Read where it acts (ADR-0141 amendment 6) the fibres break there first, and the strip carries 2.7, 1.8 and
+    1.3 % below the lower bound on 1, 0.5 and 0.25 mm elements, closing on it as the mesh is refined."""
     model, first, alone, whole = strip()
     held, failed, _ = largest_load(model, within=0.005)
-    assert held[-1].load > 1.8 * first  # it carries well past first ply failure
-    assert alone <= held[-1].load <= whole
+    assert held[-1].load > 1.75 * first  # it carries well past first ply failure
+    assert 0.975 * alone <= held[-1].load <= whole
     assert failed.load > held[-1].load
 
 

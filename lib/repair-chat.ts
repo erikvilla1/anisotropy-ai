@@ -610,10 +610,9 @@ function carriesAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held
     return said("none", heading, [held.pliesStale ? "It was carried as it was: carry it again for the repair as it stands." : CARRY_FIRST], {}, "repair-solve", "plies");
   }
   const words = pliesWords(plies, held.pliesFiner ?? null);
-  const data = { held: plies.load.held, not_held: plies.load.not_held, onset: plies.onset.load };
-  if (ask.failed) return said("result", failedHeading(plies, ask.crack), [...words.failed, ...(words.gives ? [words.gives] : []), `${words.headline}. ${CARRIES_IS_NOT_THE_STRENGTH}`, PLIES_BEING_CORRECTED], data, "repair-solve");
-  return said("result", words.headline, [words.bracket, words.softens, ...(words.gives ? [words.gives] : []), ...(held.pliesFiner ? [words.mesh] : []), CARRIES_IS_NOT_THE_STRENGTH,
-    PLIES_BEING_CORRECTED],
+  const data = { held: plies.load.held, not_held: plies.load.not_held, onset: plies.onset.known === false ? null : plies.onset.load };
+  if (ask.failed) return said("result", failedHeading(plies, ask.crack), [...words.failed, ...(words.gives ? [words.gives] : []), `${words.headline}. ${CARRIES_IS_NOT_THE_STRENGTH}`], data, "repair-solve");
+  return said("result", words.headline, [words.bracket, words.softens, ...(words.gives ? [words.gives] : []), ...(held.pliesFiner ? [words.mesh] : []), ...(words.unsettled ? [words.unsettled] : []), CARRIES_IS_NOT_THE_STRENGTH],
     data, "repair-solve");
 }
 
@@ -625,8 +624,8 @@ function carriedBondOrPlies(asked: "yes-no" | "which", plies: PliesReport, finer
   if (!at.plies.length && !parted) return null;
   const heading = at.plies.length && !parted ? `${yes ? "No: the" : "The"} plies give first in this model; no bond has parted`
     : !at.plies.length ? `${yes ? "Yes: the" : "The"} bond gives first in this model; no ply has failed` : "The bond and the plies have both begun to fail";
-  return said("result", heading, [`${words.headline}. ${words.bracket}`, words.softens, ...words.failed, CARRIES_IS_NOT_THE_STRENGTH, PLIES_BEING_CORRECTED],
-    { held: plies.load.held, not_held: plies.load.not_held, onset: plies.onset.load }, "repair-solve");
+  return said("result", heading, [`${words.headline}. ${words.bracket}`, words.softens, ...words.failed, ...(words.unsettled ? [words.unsettled] : []), CARRIES_IS_NOT_THE_STRENGTH],
+    { held: plies.load.held, not_held: plies.load.not_held, onset: plies.onset.known === false ? null : plies.onset.load }, "repair-solve");
 }
 
 /** "Does the bond fail before the plies?": the load at which the followed bond lets go beside the load at which the solved slice's

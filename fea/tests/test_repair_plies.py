@@ -21,6 +21,7 @@ from anisotropy_fea.repair_bond import build_bond_model, run_bond
 from anisotropy_fea.repair_plies import (
     BEING_CORRECTED,
     CRACKS,
+    BREAK_EVENTS,
     EVENTS,
     MESH_STEP,
     OUTPUT_KEY,
@@ -34,6 +35,8 @@ from anisotropy_fea.repair_plies import (
     longest_element,
     main,
     patch_off_words,
+    unsettled,
+    unsettled_words,
     plies_report,
     run_plies,
     what_failed,
@@ -748,6 +751,57 @@ def test_a_strip_of_plies_at_0_90_and_45_degrees_follows_laminate_theory_with_th
         assert float(own[plies.angle_deg == 0, 0].mean()) == pytest.approx(strain[0], rel=within)
         assert shear == pytest.approx(abs(strain[0] - strain[1]), rel=within)
     assert np.abs(damage.plies[5]).max() > 0  # the 45s have yielded
+
+
+def test_what_keeps_the_loads_from_being_settled_is_counted_and_said(answer) -> None:
+    """ADR-0141 amendment 6: matrix cracks softening side by side in neighbouring elements along the load each spend the crack's
+    energy, so the loads move with the mesh; and a break run into elements much larger than those it began in can be held back.
+    Counted from the state at the largest load held, and said after the headline."""
+    found = unsettled(answer)
+    plies, matrix = answer.built.plies, answer.held.matrix
+    # the pairs counted by hand from the nodes: an element and the one whose left edge is its right edge
+    corners = answer.built.model.elements[:, :4]
+    lefts = {tuple(sorted(edge)): k for k, edge in enumerate(corners[:, [3, 0]].tolist())}
+    pairs = sum(1 for k, edge in enumerate(corners[:, [1, 2]].tolist())
+                if (other := lefts.get(tuple(sorted(edge)))) is not None and matrix[k] > 0 and matrix[other] > 0
+                and plies.angle_deg[k] == plies.angle_deg[other])
+    assert found["matrix_side_by_side"] == pairs > 0
+    assert found["break_path_ratio"] >= 1.0 and found["break_path_coarser"] == (found["break_path_ratio"] > 2.0)
+    report = plies_report(answer, "mm-MPa")
+    assert report["unsettled"] == found
+    assert f"Matrix cracks soften side by side in {pairs:,} pairs" in headline(report) and "not settled values" in headline(report)
+    coarse = {"unsettled": {"matrix_side_by_side": 0, "break_path_ratio": 3.2, "break_path_coarser": True}}
+    assert unsettled_words(coarse) == ("A break reached elements 3.2 times larger than the smallest it softened in, which can hold a crack "
+                                       "back and so read the load high.")
+    assert unsettled_words({"unsettled": {"matrix_side_by_side": 0, "break_path_ratio": 1.0, "break_path_coarser": False}}) == ""
+    assert unsettled_words({}) == ""
+
+
+def test_a_load_a_break_had_begun_by_is_what_this_mesh_gives(answer) -> None:
+    """ADR-0141 amendment 6: a break's load comes down to its settled value only as the mesh is refined (the centre-cut check: a
+    quarter high with elements half the length E G / X^2, a twentieth at an eighth), so where a break had begun by the largest
+    load held the run gives that load as what this mesh gives, may read high, with the largest element-over-length ratio where
+    the break ran; a break's first load is never given. Loads where no break had begun keep their words."""
+    found = unsettled(answer)
+    plies, state = answer.built.plies, answer.held
+    broken = (state.fibre_tension > 0) | (state.crack("weft_tension", plies.woven) > 0)
+    assert found["break_set"] == bool(broken.any())
+    if found["break_set"]:
+        spends = plies.fibre_tension_energy * plies._e1 / plies.fibre_tension**2
+        assert found["break_band_ratio"] == pytest.approx(float((plies.fibre_band / spends)[broken & ~plies.woven].max()), rel=1e-12) \
+            or plies.woven.any()
+        report = plies_report(answer, "mm-MPa")
+        assert headline(report).startswith("This mesh gives ")
+        assert "it may read high by an amount one mesh cannot say" in headline(report)
+    words = unsettled_words({"unsettled": {"matrix_side_by_side": 0, "break_path_ratio": 1.0, "break_path_coarser": False,
+                                           "break_set": True, "break_band_ratio": 0.178}})
+    assert words == ("A break had begun by the largest load held, so that load is what this mesh gives, not a settled value: a break's "
+                     "load comes down as the mesh is refined, and it may read high by an amount one mesh cannot say. The break ran through "
+                     "elements up to 0.18 of the length over which it spends its energy.")
+    order = failure_order(answer)
+    for event in order:
+        assert event["known"] == (event["what"] not in BREAK_EVENTS)
+    assert plies_report(answer, "mm-MPa")["onset"]["known"] == (answer.onset_event not in BREAK_EVENTS)
 
 
 def test_the_patch_starting_to_come_off_is_said_with_its_load_and_the_bond_parted_at_the_end() -> None:

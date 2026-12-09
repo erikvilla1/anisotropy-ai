@@ -321,7 +321,7 @@ export function HeldCurve({ plies }: { plies: PliesReport }) {
         {first ? (
           <g data-mark="onset">
             <circle cx={X(along(first))} cy={Y(first.load)} r={4.5} fill={CATEGORICAL[0]} className="repair-dot" />
-            <text x={X(along(first)) + 10} y={Y(first.load) + 14} className="wing-label wing-label-small">first softens, {shown(plies.onset.load)} {force}</text>
+            <text x={X(along(first)) + 10} y={Y(first.load) + 14} className="wing-label wing-label-small">first softens{plies.onset.known === false ? "" : `, ${shown(plies.onset.load)} ${force}`}</text>
           </g>
         ) : null}
         {last ? (

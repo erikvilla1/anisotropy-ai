@@ -577,6 +577,7 @@ function Carried({ entry }: { entry: Said }) {
       <p>{keepUnits(words.bracket)}</p>
       <p>{keepUnits(words.softens)}</p>
       {words.gives ? <p>{keepUnits(words.gives)}</p> : null}
+      {words.unsettled ? <p data-testid="repair-chat-unsettled">{keepUnits(words.unsettled)}</p> : null}
       <p className="chat-note">{CARRIES_IS_NOT_THE_STRENGTH}</p>
       <p className="chat-problem" role="status" data-testid="repair-chat-correcting">{PLIES_BEING_CORRECTED}</p>
     </div>
