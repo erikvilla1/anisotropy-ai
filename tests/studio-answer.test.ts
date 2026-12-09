@@ -268,6 +268,12 @@ test("a run's study of a bending coupon's mesh says in one line how many meshes 
   assert.equal(firstMeshOf(studied(true).summary), "(384 elements)");
   assert.equal(verificationOf("57 of 57 recorded values agree with CalculiX", null, true, firstMeshOf(studied(true).summary))!.line,
     "Checked by a second solver on the first mesh (384 elements), not the finer one the answer is on");
+  // where it differs, the mesh goes before the verb, so what differs follows "differs on" (never "the answer is on on")
+  const differs = { agree: "3 of 5 values agree", tolerance: 0.03, differs_brief: "the deflection at node 12, at most 2 % of the largest deflection compared" };
+  assert.equal(verificationOf("3 of 5 recorded values agree with CalculiX", differs, true, firstMeshOf(studied(true).summary))!.line,
+    "A second solver, run on the first mesh (384 elements) and not the finer one the answer is on, differs on the deflection at node 12, at most 2 % of the largest deflection compared");
+  assert.equal(verificationOf("3 of 5 recorded values agree with CalculiX", null, true, firstMeshOf(studied(true).summary))!.line,
+    "A second solver, run on the first mesh (384 elements) and not the finer one the answer is on, differs on some values: treat this result with care");
   assert.equal(firstMeshOf({ bend_study: { ...study(true), mesh: study(true).first } }), null); // it settled where it began
 });
 

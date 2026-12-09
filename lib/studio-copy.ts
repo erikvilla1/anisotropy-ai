@@ -478,9 +478,14 @@ export function verificationOf(result: string | null | undefined, beside?: { agr
   // an open-hole coupon whose hole rows were refined until its answer settled (ADR-0030 amendment 13), or a bending coupon whose mesh was
   // (amendment 16): the second solver solved the study's first mesh, so the line says so and never reads as a check of the mesh the answer is on
   if (!found || firstMesh === null || found.note) return found;
+  // a line that names what differs keeps it after its verb, so the mesh goes before the verb, never between "differs on" and its values
+  if (found.line.startsWith(DIFFERS_ON)) {
+    return { ...found, line: `A second solver, run on the first mesh ${firstMesh} and not the finer one the answer is on, differs on ${found.line.slice(DIFFERS_ON.length)}` };
+  }
   const where = ` on the first mesh ${firstMesh}, not the finer one the answer is on`;
-  return { ...found, line: found.line.replace(/^(Checked by a second solver|A second solver differs|Verified against reference solver|Reference solver check)/, `$1${where}`) };
+  return { ...found, line: found.line.replace(/^(Checked by a second solver|Verified against reference solver|Reference solver check)/, `$1${where}`) };
 }
+const DIFFERS_ON = "A second solver differs on ";
 
 /** What a preview's answer says of itself (ADR-0086): run the analysis to verify it. An open-hole coupon's preview is on the rows round its
  * hole as built, and the run refines them until the answer settles before it answers (ADR-0030 amendment 13), or with no criterion until
