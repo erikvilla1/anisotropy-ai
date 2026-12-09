@@ -1,8 +1,8 @@
 # ADR-0061: A coupon is stated in the unit system the engineer picks, its results and document come back in that system, and its decks stay in the deck system
 
-- Status: Proposed; since amendment 2 the API converts a value of the other unit system with the engine's constants and shows it as given, and a message whose sizes mix the systems keeps the coupon's
+- Status: Proposed; since amendment 2 (decided by the founder) the API converts a value of the other unit system with the engine's constants and shows it as given, and a message whose sizes mix the systems keeps the coupon's
 - Date: 2026-11-06
-- Decided by: Founder, 2026-11-05 and 2026-11-06 ("i see the units are hard coded to only GPa, i want it to be flexible to U.S and other S.I units like MPa, mm, m etc freedom for the user to pick the units"; asked whether the solver and decks would show the units the user selected, and told that the decks stay in one system while the results, the PDF and the package's PDF read in the user's units: "yes, make no mistakes") | Drafted by: Claude Code
+- Decided by: Founder, 2026-11-05 and 2026-11-06 ("i see the units are hard coded to only GPa, i want it to be flexible to U.S and other S.I units like MPa, mm, m etc freedom for the user to pick the units"; asked whether the solver and decks would show the units the user selected, and told that the decks stay in one system while the results, the PDF and the package's PDF read in the user's units: "yes, make no mistakes"); 2026-12-09 (amendment 2: chose "Convert it and show both" on a decision card, a value of the other unit system converted exactly and shown beside the value as given) | Drafted by: Claude Code
 - Related: [ADR-0001](ADR-0001-deterministic-engine.md), [ADR-0002](ADR-0002-si-units-inside-the-engine.md), [ADR-0003](ADR-0003-reject-invalid-input.md), [ADR-0046](ADR-0046-coupon-intake-by-an-excel-input-form.md) (amendment 5), [ADR-0051](ADR-0051-the-coupon-studio-a-browser-page-through-the-api-with-the-fea-package-computing-every-number.md), [ADR-0055](ADR-0055-the-studio-opens-on-a-guided-chat-that-fills-the-same-form-rows-and-the-full-form-stays-one-click-away.md), [ADR-0060](ADR-0060-the-chat-solves-laminate-problems-through-the-case-solver-with-every-value-in-its-own-unit.md); `fea/src/anisotropy_fea/units.py`, `fea/src/anisotropy_fea/intake.py`, `docs/models/coupon.py`, `lib/studio-chat.ts`, `fea/tests/test_deck_units.py`, `fea/tests/test_intake.py`, `fea/tests/test_checks.py`, `fea/tests/test_coupon_document.py`, `tests/studio-chat.test.ts`, `tests/browser/studio.spec.ts`
 - Area: fea
 
@@ -64,14 +64,14 @@ We now depend on `UNIT_LABEL` in `units.py` as the one table of labels, on `deck
 
 **Evidence.** `npx tsx --test tests/studio-chat.test.ts`: 14 passed, one new: a ply thickness in inches unread in an mm coupon with the rest read, the inch mark and "inches" read as inches and "4 in the middle" and "45 in ply 3" not, millimetres and kN unread in an inch coupon with "250 x 25 mm" as one value, the note after a switch, and no note when nothing is in the other system's units. `npm test`: 981 passed, 0 failed.
 
-## Amendment 2, 2026-12-09 (a value in the other unit system is converted by the API with the engine's constants and shown as given; a message whose sizes mix the systems keeps the coupon's; a strength is no test; a value restated is no change; not yet confirmed by the founder)
+## Amendment 2, 2026-12-09 (a value in the other unit system is converted by the API with the engine's constants and shown as given; a message whose sizes mix the systems keeps the coupon's; a strength is no test; a value restated is no change; confirmed by the founder)
 
 **Context.** A problem stated whole on the live site gave the coupon's sizes and loads in mm and kN and the ply's thickness and the material's constants in inches, Msi and ksi, as a datasheet gives them. The page's reader took the first unit word ("ksi") as the coupon's system and switched it to inches: a 56 mm tab became 56 in, the size and the forces in kN were not read, and "in-plane shear 13.22 ksi" in the material's sentence was read as asking for the in-plane shear test ("not offered yet"). Amendment 1 keeps a number of the other system from being read in the coupon's units on the page, but where the model reads, the setup tools, the proposals (ADR-0088, Units) and the shape tools refused every value of the other system, so such a statement could not be set at all; amendment 1 left the conversion as the founder's call. A step that set a row to the value it already held was refused as no change, so a plan that restated the setup in full stopped there.
 
 **Options.**
-1. Keep refusing a value of the other system. Rejected (proposed): a statement written as datasheets give it cannot be set, and the engineer converts by hand, the error this record set out to remove.
+1. Keep refusing a value of the other system. Rejected: a statement written as datasheets give it cannot be set, and the engineer converts by hand, the error this record set out to remove.
 2. Convert in the page. Rejected as before: the page converts nothing (ADR-0001).
-3. Convert in the API with the engine's constants, once, store the converted value, and show the value as given beside it (chosen, proposed).
+3. Convert in the API with the engine's constants, once, store the converted value, and show the value as given beside it (chosen).
 4. Take the system of a mixed message from its first unit word or from which system most of its numbers are in. Rejected: a guess reads numbers in the wrong unit when it is wrong. The coupon's own system is kept.
 
 **Decision.** Option 3, with the page's part of option 4's rejection.
@@ -83,7 +83,7 @@ We now depend on `UNIT_LABEL` in `units.py` as the one table of labels, on `deck
 - A step that sets a row or the layup to what it already holds, in the row's unit or another, agrees and changes nothing: "Tab length (mm): 38.1 (1.5 in as given), as the setup has it". Each step still gives one line, and none is refused.
 - The decks and the downloaded Abaqus and Ansys files are written as before, in the deck system from the stored values.
 
-The founder has not confirmed it. The conversion across the systems (the first point) waits for the founder's answer, asked on 2026-12-09; the rest does not depend on it.
+The founder chose it on 2026-12-09 (decision card, option "Convert it and show both": "The setup converts exactly and shows both, like Tab length 2.20472 in (56 mm). Mixed mm and ksi problems can be set up."); the card's figure is rounded for the example, and the setup keeps 15 significant figures.
 
 **Evidence.**
 - `cd api && uv run pytest -q tests/test_setup_tools.py tests/test_proposals.py tests/test_planner.py tests/test_draft.py tests/test_plate_proposals.py tests/test_shape_tools.py`: every length and stress row, in every unit of its quantity, in each of the four systems, is kept converted once by the engine's constants, is never relabelled, says "as given" only across the systems, and agrees when set again in its own unit or the row's; a grip travel, a force and a plate's loads the same; a made-up statement in mm, kN, inches and Msi sets a coupon in mm, N and MPa, and the same plan again agrees on every line.
