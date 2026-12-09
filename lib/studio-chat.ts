@@ -228,7 +228,7 @@ export function writtenLayups(text: string): string[] {
 const CHANGED_TO = /^\s*(?:to|into|with|by|→|->|=>)\s*$/i;
 const INSTEAD_OF = /\b(?:instead\s+of|rather\s+than|in\s+place\s+of)\s*$/i;
 
-/** The layups of a message that states several cases (ADR-0144 amendment 12): two or more written whole and none changed into another, in
+/** The layups of a message that states several cases (ADR-0144 amendment 13): two or more written whole and none changed into another, in
  * whatever words they are listed ("for each layup", "for all three", "layups a to d", a table), the rule by which the API's planner asks
  * a model to list the cases (`planner.unlisted_cases_reason`). Empty for anything else: one layup, or one changed into another. */
 export function caseLayups(text: string): string[] {
@@ -241,7 +241,7 @@ export function caseLayups(text: string): string[] {
 }
 
 /** What the page's own readers say of a message of several cases: no layup is read, since the coupon holds one at a time and the first is
- * not the engineer's choice (ADR-0144 amendment 12). Where a model reads, such a message is planned one case at a time instead. */
+ * not the engineer's choice (ADR-0144 amendment 13). Where a model reads, such a message is planned one case at a time instead. */
 export function casesNote(text: string): string | null {
   const layups = caseLayups(text);
   if (!layups.length) return null;
@@ -307,7 +307,7 @@ export function readMessage(text: string, units: string = DEFAULT_UNITS): { rows
     .find((m) => squashed.includes(squash(m.id)) || squashed.includes(squash(m.name)));
   if (material) set("library", material.id, `material: ${material.name}`);
 
-  // a message of several cases reads none of its layups (ADR-0144 amendment 12): the first is not the one the engineer chose
+  // a message of several cases reads none of its layups (ADR-0144 amendment 13): the first is not the one the engineer chose
   const layup = caseLayups(text).length ? null : parseLayup(text);
   if (layup) {
     // angles counted from x are turned into the page's count from y; from both axes, or from axes of the message's own unnamed, the layup

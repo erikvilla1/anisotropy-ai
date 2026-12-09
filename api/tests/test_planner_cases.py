@@ -144,7 +144,7 @@ def test_a_sentence_of_several_layups_asked_of_each_with_no_cases_listed_is_plan
 
 
 def test_several_layups_are_cases_however_they_are_listed_and_one_changed_into_another_is_not():
-    """Amendment 12: the cases are the layups stated, not the word "each": "for all three", "layups a to d", a table. The page's
+    """Amendment 13: the cases are the layups stated, not the word "each": "for all three", "layups a to d", a table. The page's
     `caseLayups` reads the same sentences the same way (tests/studio-chat.test.ts)."""
     listed = {
         "Pull [0/90]2s, [30/-30]2s and [0/±45/90]s with 5 kN and give me the largest stress for all three.": 3,
@@ -201,7 +201,7 @@ def test_each_case_is_its_own_plan_kept_with_the_cases_and_read_back(planning, m
     assert too_many.status_code == 422
 
 
-# ------------------------------------------------------------------------------------------------- loadings as cases (amendment 13)
+# ------------------------------------------------------------------------------------------------- loadings as cases (amendment 14)
 
 # a made-up problem of two layups each loaded two ways, the layups and the loadings stated apart: no benchmark's words
 TWO_WAYS = ("A coupon of IM7/8552. Layups, bottom ply first: a. [0/45/90]s; b. [45/-45]s. Pull each coupon twice: once by a 0.5 mm "

@@ -451,7 +451,7 @@ def material_reason(material: str, materials: dict[str, str], sentence: str) -> 
 
 
 # the words of a travel ("a 1 mm grip travel", "displaced by 0.5 mm", "a stroke of 2 mm"): beside a length, they name displacement
-# control as a force's unit names force (ADR-0144 amendment 13)
+# control as a force's unit names force (ADR-0144 amendment 14)
 TRAVEL_WORDS = re.compile(r"\b(?:travel(?:led|s)?|stroke|displace(?:d|ment)|extension|elongat(?:ed|ion))\b", re.IGNORECASE)
 
 
@@ -660,12 +660,12 @@ def _span_of(words: str, sentence: str) -> tuple[int, int] | None:
 
 
 # a case stated in two places of the sentence, its layup and one of its loadings ("a. [0/90]2s … once by a 1 mm travel"): its words, each
-# copied as written, joined by an ellipsis (ADR-0144 amendment 13)
+# copied as written, joined by an ellipsis (ADR-0144 amendment 14)
 CASE_JOIN = re.compile(r"\s*(?:…|\.\.\.)\s*")
 
 
 def case_parts(case: str) -> list[str]:
-    """The words of the sentence one case is stated by: one span, or several joined by an ellipsis (ADR-0144 amendment 13)."""
+    """The words of the sentence one case is stated by: one span, or several joined by an ellipsis (ADR-0144 amendment 14)."""
     return [part.strip() for part in CASE_JOIN.split(case.strip()) if part.strip()]
 
 
@@ -704,7 +704,7 @@ def read_cases(raw: dict[str, Any], sentence: str, done: list[str]) -> tuple[lis
     return cases, left[0], reasons
 
 
-# words that change one layup into another rather than state two (ADR-0144 amendment 12): between the two ("from [0/90]2s to [45/-45]2s",
+# words that change one layup into another rather than state two (ADR-0144 amendment 13): between the two ("from [0/90]2s to [45/-45]2s",
 # "[0/90]2s -> [45/-45]2s", "replace [0/90]2s with [45/-45]2s"), or just before one ("[45/-45]2s instead of [0/90]2s"); the page reads
 # them the same (`lib/studio-chat.ts`, caseLayups)
 LAYUP_CHANGED = re.compile(r"\s*(?:to|into|with|by|→|->|=>)\s*", re.IGNORECASE)
@@ -714,7 +714,7 @@ LAYUP_INSTEAD = re.compile(r"\b(?:instead\s+of|rather\s+than|in\s+place\s+of)\s*
 def case_layups(sentence: str) -> list[str]:
     """The layups of a sentence that states several cases: two or more written whole, none changed into another, however they are listed
     ("for each layup", "for all three", "layups a to d", a table). Empty for one layup, or one changed into another (ADR-0144
-    amendment 12; amendment 5 asked for an "each")."""
+    amendment 13; amendment 5 asked for an "each")."""
     found = [m for m in setup_tools.LAYUP_WRITTEN.finditer(sentence) if setup_tools.layup_parts(m.group(0))]
     for i, match in enumerate(found):
         if i and LAYUP_CHANGED.fullmatch(sentence[found[i - 1].end():match.start()]):

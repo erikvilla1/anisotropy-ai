@@ -234,7 +234,7 @@ test("one ply's angle is read by its number, its mirror with it, and a number th
     assert.deepEqual(applyMessage(form, text).rows, {}, text);
 });
 
-test("a message of several layups reads none of them, and the chat names them (ADR-0144 amendment 12)", () => {
+test("a message of several layups reads none of them, and the chat names them (ADR-0144 amendment 13)", () => {
   const form = { ...blankForm(), date: "2026-12-09" };
   const text = "A strip 200 mm long and 20 mm wide. Layups: a. [0/90]2s; b. [30/-30]2s; c. [±45/0₂/±45/0₄/±45/90₂/±45/0₄/±45/0₂]s, "
     + "a layup longer than the form's rows. What I need, for each layup: the largest stress.";

@@ -236,7 +236,7 @@ Amendment 6 is the bond's limit in a repair's plan (PR #412); this one follows i
 
 **Evidence.** `tests/plan-route.test.ts` (a named test, none, the coupon's own, four-point bending and a plate), the browser scenario "a bending problem stated whole on a blank coupon takes its test first ..." (the project the planner reads holds the test), `api/tests/test_planner.py` (the load row's words). The real-model re-ask of the two failed sentences with the test set first (run 48244276368, 2026-12-09): both get the bending coupon with length, width, span and layup; one dropped its load per unit of width, which the row's words now cover. A re-ask with those words is still to run.
 
-## Amendment 12, 2026-12-09 (a message of several layups is planned case by case, run word or none, however the layups are listed; the page's own readers take none of its layups; not yet confirmed by the founder)
+## Amendment 13, 2026-12-09 (a message of several layups is planned case by case, run word or none, however the layups are listed; the page's own readers take none of its layups; not yet confirmed by the founder)
 
 **Context.** Found in the live AI exams of 2026-12-09, on the coupon page reached from a part and from the start box. Problems are stated with several layups and the same asked of each: "Layups: a. ...; b. ...; c. ... What I need, for each layup: 1. ...". No run word is written, so the planner (the only reader that sets up several cases, amendment 5) was not asked. The page's patterns or the model reading rows took the first layup and dropped the others, and the chat did not say so. Amendment 5's server check asked for the cases only where the sentence wrote "each", "both" or the like, while statements list cases in other words too ("for all three", "layups a to d", a table).
 
@@ -259,7 +259,7 @@ Amendment 6 is the bond's limit in a repair's plan (PR #412); this one follows i
 - The planner bank has the same kind of question with no run word (`tests/assistant-questions/planner.json`, offline: the note; live: Case 1 of 3).
 - No real-model evidence yet.
 
-## Amendment 13, 2026-12-09 (one coupon loaded more than one way is a case for each loading; a case may be stated in two places of the sentence; a travel written as a length names displacement control; not yet confirmed by the founder)
+## Amendment 14, 2026-12-09 (one coupon loaded more than one way is a case for each loading; a case may be stated in two places of the sentence; a travel written as a length names displacement control; not yet confirmed by the founder)
 
 **Context.** Found in a live AI exam, 2026-12-09. A statement gave three layups and said to pull each coupon twice: once by a grip travel of a length, once by a force written for each layup. The coupon planner marked both pulls not_offered, since it was told that words asking to run more than once are not offered, and kept no cases. Two more limits stood behind that:
 - A case was one span of the sentence. A layup pulled two ways is stated in two places, the layup in one list and the loading in another.
