@@ -62,8 +62,9 @@ from . import part_services, specialists, tool_list
 from .planner import (MAX_CASES, MAX_NOTE, MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, material_reason,
                       plan_with, run_leaves_out, shown, shown_numbers, units_beside)
 from .planner_kinds import COUNT_WORDS, _count, _number, _opened, _schema, _step, repair_digest
-from .proposals import _NUMBER, _plain, _squash, _written, numbers_written, unit_named
-from .setup_tools import LAYUP_WRITTEN, layup_parts
+from .proposals import _plain, _squash, _written, numbers_written, unit_named
+from .setup_tools import LAYUP_WRITTEN, UNIT_AFTER, layup_parts, read_listed
+from .setup_tools import measures as _measures
 from .tool_groups import part as part_group
 
 MAP_SCHEMA = "anisotropy.part-map.v1"
@@ -245,8 +246,6 @@ _ID_SHAPED = re.compile(r"[a-z]\d+")
 # a unit of its table nearest to it within `TIE_REACH` characters ("a 25 mm hole", "4 steps 12.5 mm long", "shear modulus 1000 MPa",
 # "0.1 mm thick"); a number no word ties is not taken. Overlap is one keyword for a patch's and the cover plies'.
 TIE_REACH = 40
-NUMBER_IN_TEXT = _NUMBER
-UNIT_AFTER = re.compile(r"\s*-?\s*([a-zµμ°\"]+(?:\s*/\s*[a-z]+)?)")
 REPAIR_TIES: dict[str, tuple[re.Pattern, dict[str, Decimal]]] = {
     "damage": (re.compile(r"\b(?:holes?|damage\w*|dents?|cracks?|impacts?|delamination|puncture|cut[\s-]?out|diam(?:eter)?|dia)\b"),
                LENGTH_UNITS),
@@ -1628,20 +1627,6 @@ class CasesRead:
 CASE_TABLES = {"thickness": LENGTH_UNITS, "force": FORCE_UNITS, "pressure": PRESSURE_UNITS}
 
 
-def read_listed(text: str, table: dict[str, Decimal]) -> tuple[list[tuple[Decimal, str]], str | None]:
-    """The values a list writes with their unit ("2, 4, 8 and 16 mm", "1 kN, 2 kN and 5 kN"): each number with the unit beside it, or
-    every number with the one unit written after the last. The values and their units in order, or why the words are not such a list."""
-    plain = _plain(text)
-    numbers = list(NUMBER_IN_TEXT.finditer(plain))
-    measured = _measures(plain, table)
-    if not numbers or not measured:
-        return [], "not values with their unit"
-    if len(measured) == len(numbers):
-        return [(number, unit) for _, _, number, unit in measured], None
-    if len(measured) == 1 and measured[0][0] == numbers[-1].start():
-        unit = measured[0][3]
-        return [(Decimal(found.group()), unit) for found in numbers], None
-    return [], "not values each with its unit, or all with the one unit after the last"
 
 
 def _cases_read(args: dict[str, Any], sentence: str, offer: Offer, quote: str) -> CasesRead:
@@ -2051,15 +2036,6 @@ def read_point(text: str) -> RepairPoint:
     return RepairPoint(mm=mm, words=words, span=span, why="")
 
 
-def _measures(text: str, table: dict[str, Decimal]) -> list[tuple[int, int, Decimal, str]]:
-    """Every number of plain text with a unit of the table written right after it: where it starts and ends, the number and the unit."""
-    found = []
-    for match in NUMBER_IN_TEXT.finditer(text):
-        after = UNIT_AFTER.match(text, match.end())
-        named = unit_named(after.group(1)) if after else None
-        if named in table:
-            found.append((match.start(), after.end(), Decimal(match.group()), named))
-    return found
 
 
 def tied_measures(text: str, away: tuple[int, int] = (0, 0)) -> dict[str, list[tuple[Decimal, str]]]:
