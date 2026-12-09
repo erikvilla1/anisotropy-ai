@@ -1211,9 +1211,19 @@ The bondline has no floor and no cut face of step $`n`$; it has a stretch over t
 G_n > \frac{F_n^2}{2 K_n}, \qquad G_s > \frac{F_s^2}{2 K_s}
 ```
 
-so that it softens after its peak. No value of the law is derived from the plies' constants: a stiffness high enough leaves the two plies as one until they soften. The lines are computed by `interfaces`; the slice follows them in `fea/` (`fea/docs/theory.md`, Section 13.5).
+so that it softens after its peak. The strengths and energies are always stated. The two stiffnesses are a penalty that holds the plies together until they soften, not a property of the resin, and may be left out together (ADR-0200 amendment 1); the repair then sets them as Turon, Dávila, Camanho and Costa do (NASA/TM-2005-213547, eq. 13),
 
-<!-- code: interfaces -->
+```math
+K_n = \alpha\,\frac{E_3}{t}, \qquad K_s = \alpha\,\frac{G_{13}}{t}, \qquad \alpha = 50
+```
+
+with $`E_3`$ and $`G_{13}`$ the lower of the patch's and the cover plies' and $`t`$ the thinnest of what lies beside a line: a ply where every two plies may part, a group where only groups may. At $`\alpha = 50`$ the line takes less than 2 % of the plies' stiffness through their thickness (their Fig. 4); a material with no constants through its thickness is refused, with the two stiffnesses to state. The energies are then checked against the stiffness set. The lines and the stiffness set are computed by `interfaces` and `Repair.delamination_stiffness`; the slice follows them in `fea/` (`fea/docs/theory.md`, Section 13.5).
+
+<!-- code: interfaces, Repair.delamination_stiffness -->
+
+**The panel without its repair.** A repair is judged against the panel it mends, so the run that carries a repair until it cannot hold its load carries the same panel with no repair too (ADR-0141 amendment 3): its half slice is the laminate's plies whole, each one rectangle from the middle, $`r = 0`$, to the end of the panel, half its length from the middle, none cut and nothing bonded on. The rectangles are computed by `unrepaired_regions`; the slice follows them in `fea/` (`fea/docs/theory.md`, Section 13.7).
+
+<!-- code: unrepaired_regions -->
 
 **A patch bonded on top.** The description states a second kind of repair, an external one (ADR-0131 amendment 1). Nothing is cut in steps: the damage is cut out as a round hole of diameter $`d`$ through every ply, and a patch made flat is bonded on the laminate's top face over it, its longest plies on the bondline and each step above shorter by the step length $`L`$ at each edge. Its steps are counted from the laminate up, step 1 the longest, and with $`c`$ now the overlap of the shortest plies past the hole's edge, step $`j`$ reaches
 

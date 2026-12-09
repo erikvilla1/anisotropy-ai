@@ -376,7 +376,7 @@ class BondModel:
     fixed: np.ndarray
     unit_load: np.ndarray
     damage: np.ndarray | None = None
-    plies: object | None = None  # a `ply_damage.PlyDamage`: the solids' own damage. With it the model may have no bond
+    plies: object | None = None  # a `ply_damage.PlyDamage`: the solids' own damage. With it, or with no law, the model may have no bond
     tied: np.ndarray | None = None
     stiffening: sp.csr_matrix | None = None
     turn: sp.csr_matrix | None = None
@@ -385,7 +385,7 @@ class BondModel:
     def __post_init__(self) -> None:
         self.nodes, self.elements = np.asarray(self.nodes, dtype=float), np.asarray(self.elements, dtype=int)
         self.under, self.over, self.weight = np.asarray(self.under, dtype=int), np.asarray(self.over, dtype=int), np.asarray(self.weight, dtype=float)
-        if not (len(self.under) == len(self.over) == len(self.weight)) or (len(self.under) == 0 and self.plies is None):
+        if not (len(self.under) == len(self.over) == len(self.weight)) or (len(self.under) == 0 and self.plies is None and self.law is not None):
             raise BondError("A bond needs pairs of nodes, each with its weight")
         if len(self.under) and self.law is None:
             raise BondError("A bond's pairs need its law")

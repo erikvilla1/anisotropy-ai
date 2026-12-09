@@ -164,6 +164,49 @@ class PlyEnergies:
                 object.__setattr__(self, name, _positive(getattr(self, name), name.replace("_", " ")))
 
 
+@dataclass(frozen=True)
+class PlyShear:
+    """How a ply's shear yields and softens before any crack (ADR-0203), as a fabric's resin does, in the form of Johnson's
+    fabric model. Two groups of three numbers, each stated whole or left out, at least one stated (amendment 1):
+    its effective shear stress yields at `yield_pa` and hardens as yield + `hardening_pa` e^`power`, e the plastic shear
+    strain so far (the tensor's, half the engineering shear's); its shear damage begins where the effective stress reaches
+    `onset_pa` and grows as min(`rate` ln(r), `most`), r the largest effective stress so far over the onset. A ply with only
+    the first group yields and never softens; one with only the second softens and never yields. Only following the plies
+    as they damage uses it; the hand calculation and the elastic solve keep the ply linear."""
+
+    yield_pa: float | None
+    hardening_pa: float | None
+    power: float | None
+    onset_pa: float | None = None
+    rate: float | None = None
+    most: float | None = None
+
+    def __post_init__(self) -> None:
+        groups = ({"yield_pa": "The shear yield stress", "hardening_pa": "The shear hardening coefficient", "power": "The shear hardening power"},
+                  {"onset_pa": "The stress at which shear damage begins", "rate": "The shear damage rate", "most": "The largest shear damage"})
+        for group in groups:
+            given = [name for name in group if getattr(self, name) is not None]
+            if given and len(given) != len(group):
+                missing = [said.lower() for name, said in group.items() if getattr(self, name) is None]
+                raise RepairError(f"{group[given[0]]} needs {' and '.join(missing)} with it")
+            for name in given:
+                object.__setattr__(self, name, _positive(getattr(self, name), group[name]))
+        if self.yield_pa is None and self.onset_pa is None:
+            raise RepairError("A ply's shear law needs its yield (stress, hardening, power) or its damage (onset, rate, largest), or both")
+        if self.most is not None and self.most > 1:
+            raise RepairError(f"The largest shear damage is at most 1, got {self.most!r}")
+
+    @property
+    def yields(self) -> bool:
+        """Whether the ply's shear yields (the first group is stated)."""
+        return self.yield_pa is not None
+
+    @property
+    def softens(self) -> bool:
+        """Whether the ply's shear softens (the second group is stated)."""
+        return self.onset_pa is not None
+
+
 def tape_through_thickness(lamina: Lamina, nu23: float) -> ThroughThickness:
     """The through-thickness constants of a unidirectional ply from one number. Such a ply is the same in every direction
     across its fibres, so E3 = E2, G13 = G12 and nu13 = nu12, and the shear modulus across the fibres follows from E2 and
@@ -178,7 +221,8 @@ class RepairMaterial:
     """A ply material of a repair: its name, its in-plane constants and its cured ply thickness; and, when the slice is to be
     solved, its constants through the thickness, and when the plies are to be followed as they damage, its fracture
     energies. `weave` says how its fibres run (`WEAVES`): a woven ply's F2t and F2c are its weft's strengths, and it is
-    followed as it damages with its weft's energies in place of a matrix crack pulled open (ADR-0197)."""
+    followed as it damages with its weft's energies in place of a matrix crack pulled open (ADR-0197). `shear`, when stated,
+    says how its shear yields and softens as it is followed (ADR-0203)."""
 
     name: str
     lamina: Lamina
@@ -186,6 +230,7 @@ class RepairMaterial:
     through: ThroughThickness | None = None
     energies: PlyEnergies | None = None  # for following the plies as they damage (ADR-0141)
     weave: str = "tape"
+    shear: PlyShear | None = None  # how its shear yields and softens, for following the plies as they damage (ADR-0203)
 
     @property
     def woven(self) -> bool:
@@ -199,6 +244,8 @@ class RepairMaterial:
         object.__setattr__(self, "ply_thickness_m", _positive(self.ply_thickness_m, f"The ply thickness of {self.name!r}"))
         if self.weave not in WEAVES:
             raise RepairError(f"A ply's weave is one of {', '.join(WEAVES)}, got {self.weave!r}")
+        if self.shear is not None and not isinstance(self.shear, PlyShear):
+            raise RepairError(f"How the shear of {self.name!r} yields and softens must be its six numbers")
         if self.energies is not None and not isinstance(self.energies, PlyEnergies):
             raise RepairError(f"The fracture energies of {self.name!r} must be the fibre's in tension and compression and the matrix "
                               "crack's in tension and shear")
@@ -249,16 +296,24 @@ class PocketResin:
         return self.modulus_pa / (2 * (1 + self.poisson_ratio))
 
 
+# The stiffness between two of a patch's plies when the repair leaves it out (ADR-0200 amendment 1): a penalty, not a property of
+# the material, set as Turon, Davila, Camanho and Costa set it (NASA/TM-2005-213547, eq. 13; Eng. Fract. Mech. 74 (2007)
+# 1665-1682): K = alpha E3 / t, t the thickness of the plies beside the line. At alpha 50 the line takes less than 2 % of the
+# plies' stiffness through the thickness (their Fig. 4); the shear's is alpha G13 / t alike.
+DELAMINATION_PENALTY = 50.0
+
+
 @dataclass(frozen=True)
 class Delamination:
     """How the patch's plies may part from each other (ADR-0200): `between` "plies" (every two that lie one on the other, of
     the patch and its cover plies) or "groups" (only where one group lies on another: the plies of one step are a group, and
     the cover plies one more), and the law between them, the bond's six numbers (ADR-0140): stiffness (Pa/m), strength (Pa)
-    and fracture energy (J/m^2), in peel and in shear."""
+    and fracture energy (J/m^2), in peel and in shear. The two stiffnesses may be left out together (amendment 1): the
+    repair then sets them from the plies beside the line (`Repair.delamination_stiffness`)."""
 
     between: str
-    peel_stiffness_pa_m: float
-    shear_stiffness_pa_m: float
+    peel_stiffness_pa_m: float | None
+    shear_stiffness_pa_m: float | None
     peel_strength_pa: float
     shear_strength_pa: float
     peel_energy_j_m2: float
@@ -267,19 +322,32 @@ class Delamination:
     def __post_init__(self) -> None:
         if self.between not in DELAMINATION_PLACES:
             raise RepairError(f"The plies part between one of {', '.join(DELAMINATION_PLACES)}, got {self.between!r}")
+        if (self.peel_stiffness_pa_m is None) != (self.shear_stiffness_pa_m is None):
+            raise RepairError("State the plies' stiffness between them in peel and in shear, or leave both out")
         for name, words in (("peel_stiffness_pa_m", "stiffness in peel"), ("shear_stiffness_pa_m", "stiffness in shear"),
                             ("peel_strength_pa", "strength in peel"), ("shear_strength_pa", "strength in shear"),
                             ("peel_energy_j_m2", "fracture energy in peel"), ("shear_energy_j_m2", "fracture energy in shear")):
-            object.__setattr__(self, name, _positive(getattr(self, name), f"The plies' {words} between them"))
-        for mode in ("peel", "shear"):
-            least = self.least_energy_j_m2(mode)
+            if getattr(self, name) is not None:
+                object.__setattr__(self, name, _positive(getattr(self, name), f"The plies' {words} between them"))
+        if self.stated_stiffness:
+            self.check_energies(self.peel_stiffness_pa_m, self.shear_stiffness_pa_m)
+
+    @property
+    def stated_stiffness(self) -> bool:
+        """Whether the law states its two stiffnesses (or leaves them to the plies beside the line)."""
+        return self.peel_stiffness_pa_m is not None
+
+    def check_energies(self, peel_stiffness_pa_m: float, shear_stiffness_pa_m: float) -> None:
+        """A fracture energy under the energy the law holds at its strength, with these stiffnesses, is refused."""
+        for mode, stiffness in (("peel", peel_stiffness_pa_m), ("shear", shear_stiffness_pa_m)):
+            least = getattr(self, f"{mode}_strength_pa") ** 2 / (2 * stiffness)
             if not getattr(self, f"{mode}_energy_j_m2") > least:
                 raise RepairError(f"The plies' fracture energy in {mode} between them is under the energy they hold when they reach their "
                                   f"{mode} strength: it must be above {least:.4g} J/m^2")
 
     def least_energy_j_m2(self, mode: str) -> float:
-        """The energy the law holds when it reaches its strength in peel or in shear, J/m^2: its fracture energy must be above
-        it, or the plies would part before they reached their strength."""
+        """The energy the law holds when it reaches its strength in peel or in shear, J/m^2, with its stated stiffness: its
+        fracture energy must be above it, or the plies would part before they reached their strength."""
         return getattr(self, f"{mode}_strength_pa") ** 2 / (2 * getattr(self, f"{mode}_stiffness_pa_m"))
 
 
@@ -415,6 +483,30 @@ class Repair:
         if self.delamination.between == "groups" and groups < 2:
             raise RepairError("The patch is one group of plies with no cover plies, so no two groups could part from each other: say "
                               "between = \"plies\" to let its plies part, or leave the delamination out")
+        self.delamination.check_energies(*self.delamination_stiffness())
+
+    def delamination_stiffness(self) -> tuple[float, float]:
+        """The stiffness between two of the patch's plies where they may part, in peel and in shear (Pa/m): as the repair states
+        it, or set from the plies beside the line (amendment 1), DELAMINATION_PENALTY times E3 / t in peel and G13 / t in shear,
+        with E3 and G13 the lower of the patch's and the cover plies' and t the thinnest of what lies beside a line: a ply
+        where every two plies may part, a group (a step's plies, or the cover plies) where only groups may. Refused, with what
+        to state, when a material has no constants through its thickness."""
+        law = self.delamination
+        if law is None:
+            raise RepairError("The repair does not say that its patch's plies may part")
+        if law.stated_stiffness:
+            return law.peel_stiffness_pa_m, law.shear_stiffness_pa_m
+        materials = [self.patch_material] + ([self.cover_material or self.patch_material] if self.cover_angles else [])
+        if any(material.through is None for material in materials):
+            raise RepairError("To set the stiffness between the patch's plies from the plies themselves, the patch's material needs its "
+                              "constants through the thickness (E3 and G13); or state peel_stiffness and shear_stiffness in [delamination]")
+        e3, g13 = min(m.through.E3 for m in materials), min(m.through.G13 for m in materials)
+        if law.between == "plies":
+            thickness = min(m.ply_thickness_m for m in materials)
+        else:
+            groups = [self.group_thickness_m] + ([self.cover_thickness_m] if self.cover_angles else [])
+            thickness = min(groups)
+        return DELAMINATION_PENALTY * e3 / thickness, DELAMINATION_PENALTY * g13 / thickness
 
     def _gauge(self, set_) -> None:
         """A gauge reads a strip gripped at its ends, as a coupon's test reads it (ADR-0196): centred on the repair, shorter than the

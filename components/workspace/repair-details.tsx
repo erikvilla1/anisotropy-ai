@@ -194,6 +194,7 @@ export function PliesResults({ plies, finer = null, stale }: { plies: PliesRepor
         </li>
         {words.gives ? <li>{words.gives}</li> : null}
         {words.gauge ? <li data-testid="repair-plies-gauge">{words.gauge}</li> : null}
+        {words.panel ? <li data-testid="repair-plies-unrepaired">{words.panel}</li> : null}
         <li data-testid="repair-plies-mesh">{words.mesh}</li>
       </ul>
       {order.length ? (

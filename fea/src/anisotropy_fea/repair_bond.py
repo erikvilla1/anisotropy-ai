@@ -158,10 +158,12 @@ def _too_many(elements: int, most: int, at_least: bool = False) -> BondRunError:
 
 
 def interface_law(repair: Repair) -> BondLaw:
-    """The law between the patch's plies where they may part (ADR-0200), as the repair states it."""
+    """The law between the patch's plies where they may part (ADR-0200), as the repair states it; its stiffness, when the
+    repair leaves it out, set from the plies beside the line (amendment 1)."""
     law = repair.delamination
+    peel_stiffness, shear_stiffness = repair.delamination_stiffness()
     try:
-        return BondLaw(peel_stiffness=law.peel_stiffness_pa_m, shear_stiffness=law.shear_stiffness_pa_m, peel_strength=law.peel_strength_pa,
+        return BondLaw(peel_stiffness=peel_stiffness, shear_stiffness=shear_stiffness, peel_strength=law.peel_strength_pa,
                        shear_strength=law.shear_strength_pa, peel_energy=law.peel_energy_j_m2, shear_energy=law.shear_energy_j_m2)
     except BondError as error:  # pragma: no cover - the description has refused what the law would
         raise BondRunError(str(error)) from error
@@ -200,7 +202,7 @@ def split_interfaces(repair: Repair, whole: SliceMesh, nodes: np.ndarray, elemen
 
 
 def build_bond_model(repair: Repair, *, element_size_m: float | None = None, fine_m: float | None = None, hold: str | None = None,
-                     units: str = "SI", most_elements: int | None = None, delamination: bool = False) -> RepairBondModel:
+                     units: str = "SI", most_elements: int | None = None, delamination: bool = False, unrepaired: bool = False) -> RepairBondModel:
     """The model of a repair's slice with its bond as pairs. `element_size_m` is the longest element along the slice and
     `fine_m` the length of the elements beside every step's end, cut and edge (a quarter of the bondline's thickness unless
     said), as in `build_slice_model`. With `hold="everywhere"` no node moves through the thickness: not a repair, the stepped
@@ -210,17 +212,24 @@ def build_bond_model(repair: Repair, *, element_size_m: float | None = None, fin
     elastic solve holds it (`repair_grips`): the grip's edge held through the thickness and moving along the load as one, the
     unit load one force on it, the bottom face free, and the solids stiffened by the held-flat stress of the unit load times
     the load factor. With `delamination`, where the repair says its patch's plies may part (ADR-0200) the slice's nodes are
-    split along every such length and paired there, on the law it states for them (`split_interfaces`)."""
-    own = "ends" if repair.panel_held == "ends" else "bottom"
+    split along every such length and paired there, on the law it states for them (`split_interfaces`). With `unrepaired` it is
+    the model of the same panel with no repair (`unrepaired_regions`): its laminate's plies whole, no bond and no pairs, loaded
+    and read as the repaired one is, and held flat on its back face (a strip gripped at its ends too: with nothing bonded on, a
+    symmetric laminate pulled does not bend, `build_plies_model` refuses any other)."""
+    # the panel without its repair is held flat on its back face: with nothing bonded on, a strip of a symmetric laminate pulled
+    # at its ends does not bend, and the stiffening by its pull would hold it together where its plies have broken through
+    own = "ends" if repair.panel_held == "ends" and not unrepaired else "bottom"
     hold = own if hold is None else hold
     if hold not in HOLDS:
         raise BondRunError(f"hold must be one of {', '.join(HOLDS)}, got {hold!r}")
-    if (hold == "ends") != (own == "ends"):
+    # the panel without its repair may be gripped as its strip is, for checks (`build_plies_model`)
+    gripped_alike = unrepaired and hold == "ends" and repair.panel_held == "ends"
+    if (hold == "ends") != (own == "ends") and not gripped_alike:
         raise BondRunError("A strip gripped at its ends is solved gripped, and a panel held flat is solved held: the hold must be the repair's own")
-    needs = bond_needs(repair)
+    needs = [] if unrepaired else bond_needs(repair)
     if needs:
         raise BondRunError("To follow the bond until it lets go the repair needs " + "; ".join(need["words"] for need in needs))
-    law = bond = bond_law(repair, units)
+    law = bond = None if unrepaired else bond_law(repair, units)
     try:
         far = far_field(repair, 1.0)
         if fine_m is None:
@@ -230,13 +239,13 @@ def build_bond_model(repair: Repair, *, element_size_m: float | None = None, fin
             columns = repair.panel_length_m / 2 / longest if longest > 0 else 0
             if columns > most_elements:
                 raise _too_many(int(columns), most_elements, at_least=True)
-        whole = _without_cut_faces(repair, slice_mesh(repair, element_size_m, fine_m=fine_m, adhesive_layers=1))
+        whole = _without_cut_faces(repair, slice_mesh(repair, element_size_m, fine_m=fine_m, adhesive_layers=1, unrepaired=unrepaired))
         solid = [region_stiffness(repair, part) for part in whole.regions]
     except (RepairError, ShapeError) as error:
         raise BondRunError(str(error)) from error
     nodes, elements = _eight_node(whole)
     split = []
-    if delamination and repair.delamination is not None:
+    if delamination and repair.delamination is not None and not unrepaired:
         nodes, elements, split = split_interfaces(repair, whole, nodes, elements)
     column, layer = whole.cell[:, 0], whole.cell[:, 1]
     kinds = np.array([part.kind for part in whole.regions])[whole.region]
@@ -274,7 +283,7 @@ def build_bond_model(repair: Repair, *, element_size_m: float | None = None, fin
                 weight[key] = weight.get(key, 0.0) + share * size
                 owner.setdefault(key, index)
             edges.append((under_nodes[[0, 4, 1]], over_nodes[[3, 6, 2]]))
-    if not weight:
+    if not weight and not unrepaired:
         raise BondRunError("No part of the repair's bondline lies flat between the patch and the laminate, so there is no bond to follow: "
                            "check the patch's plies, the steps and the overlap")
     between: dict[tuple[int, int], float] = {}  # where the patch's plies may part (ADR-0200): their pairs, with no gap between
