@@ -25,7 +25,7 @@ import { ProposalCard, SuggestionCard, UnreadList, type ProposalLine, type Sugge
 import { asksSuggestion, NO_RESULT_YET, suggestionLines, suggestionOnApply, type Suggestion } from "@/lib/result-suggestion";
 import { CheckIssues } from "./check-fix";
 import {
-  blankForm, buildValues, exampleForm, fieldByLabel, followedRow, formFromValues, libraryOptions, mergeRows, OPEN_HOLE_TEST, PLATE_TEST, UNIT_SYSTEMS, unitLabels, unitsOf, unitWords, type StudioForm,
+  blankForm, buildValues, exampleForm, fieldByLabel, followedRow, formFromValues, libraryOptions, mergeRows, OPEN_HOLE_TEST, PLATE_TEST, UNIT_SYSTEMS, unitLabels, unitsOf, unitWords, withTest, type StudioForm,
 } from "@/lib/studio-form";
 import {
   applyMessage, COMMON_MATERIALS, couponLines, isBending, unitsNamed, labelOf, libraryConstants, LAYUP_CHOICES, layupNotation, layupRows, libraryThickness, LOAD_CHIPS,
@@ -214,6 +214,9 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   const [input, setInput] = useState("");
   const [coupons, setCoupons] = useState<CouponSummary[]>([]);
   const [model, setModel] = useState<AssistantInfo | null>(null); // a model that reads messages, when the API has one (ADR-0088)
+  // the same, for a message sent from an earlier drawing of the page: a message carried from the start box is sent once the status is
+  // known, from the first drawing, whose `model` is still the initial null (ADR-0144 amendment 10)
+  const modelRef = useRef<AssistantInfo | null>(null); // set with `model` wherever it is set
   const [reading, setReading] = useState(false);
   // the planner (ADR-0144): off for the session once the API says it has none or today's plans are used; the sentence of a plan that
   // asked a question back, which the next message answers; and the runs approved plans started, which their cards follow
@@ -288,13 +291,19 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     }
     // a hand-off that set the test asks what is missing next; otherwise the chat starts where it always does
     ask(simpleRef.current ? nextStep(carried, true) : carried.test && carried !== start ? nextStep(carried) : "test");
-    if (handoff.prompt) send(handoff.prompt);
+    // a message carried from the start box waits for the assistant's status, so a model reads it where one does and the planner can
+    // plan it: sent at once it was read by the page's patterns alone, a problem stated whole losing all but a word or two
+    if (handoff.prompt) {
+      const typed = handoff.prompt;
+      if (!apiBaseUrl) send(typed);
+      else void assistantInfo(apiBaseUrl).catch(() => null).then((info) => { modelRef.current = info; send(typed); });
+    }
   }
 
   useEffect(() => {
     if (!apiBaseUrl) return;
     let current = true;
-    void assistantInfo(apiBaseUrl).then((info) => { if (current) setModel(info); });
+    void assistantInfo(apiBaseUrl).then((info) => { if (current) { modelRef.current = info; setModel(info); } });
     return () => { current = false; };
   }, [apiBaseUrl]);
 
@@ -904,11 +913,13 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     // who answers is the page's fixed order (ADR-0121), in one place the question banks try (lib/chat-route.ts)
     const routed = routeMessage(text, {
       form: formRef.current, readOnly: shown.readOnly, results: !!shown.fields, facts: !!factsOf(shown.explanation), api: !!apiBaseUrl,
-      modelReads: !!model?.proposes, onPlate: onPlateNow, ready: checked?.state === "ready", about: about.current, thread: thread.current, sections: !!onSwitch,
+      modelReads: !!modelRef.current?.proposes, onPlate: onPlateNow, ready: checked?.state === "ready", about: about.current, thread: thread.current, sections: !!onSwitch,
       plates: allTests || plates, plate: plateRef.current, here: here().map((r) => r.name),
       step: current && current.role === "assistant" && current.kind === "ask" ? current.step : null,
-      // a sentence of a change and a run is planned by the API on a project it keeps, once the project holds a setup (ADR-0144)
+      // a sentence of a change and a run is planned by the API on a project it keeps, once the project holds a setup (ADR-0144); a blank
+      // one is planned only for a problem stated whole that asks for a run or an answer (`blank`, ADR-0144 amendment 10)
       kept: !usual && !plannerOff.current && isUuid(projectRef.current.id) && hasWork(projectRef.current), planAsks: asked !== null,
+      blank: !usual && !plannerOff.current && isUuid(projectRef.current.id) && !hasWork(projectRef.current),
     });
     switch (routed.route) {
       case "start-over": add({ role: "user", text }); startOver(); return;
@@ -917,7 +928,13 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       case "about": answerAbout(text, routed.topic); return;
       case "followed": answerFollowed(text, routed.ask); return;
       // a reply to the plan's question is planned again with the sentence it answers
-      case "plan": void planFor(text, routed.reply && asked ? `${asked.replace(/[.\s]+$/, "")}. ${text}` : text); return;
+      case "plan":
+        // a blank coupon takes the test the statement names first, since the planner sets no test (ADR-0144 amendment 11)
+        if (routed.test) setForm(withTest(formRef.current, routed.test).form);
+        void planFor(text, routed.reply && asked ? `${asked.replace(/[.\s]+$/, "")}. ${text}` : text);
+        if (routed.test) add({ role: "assistant", kind: "text", stage: false, title: `Test: ${TEST_CHOICES.find((c) => c.test === routed.test)?.title ?? routed.test}`,
+          body: <p data-testid="chat-stated-test">Set from your message, so the plan below can take its rows.</p> });
+        return;
       case "working": showWorking(text); return;
       case "why": void answerWhy(text, factsOf(shown.explanation)!, shown.live && previewSentence(shown.fields)); return;
       case "suggest": void suggestFor(text); return;
@@ -952,7 +969,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
    * stands, so nothing is changed by talking, and the coupon's rows behind it are left alone. */
   async function readOfImported(text: string) {
     add({ role: "user", text });
-    if (model?.proposes && apiBaseUrl && shown.fields) {
+    if (modelRef.current?.proposes && apiBaseUrl && shown.fields) {
       setReading(true);
       try { if (await readQuestionWithModel(text)) return; } catch { /* said below */ } finally { setReading(false); }
     }
@@ -987,6 +1004,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     }
     const reason = failed ?? answer?.reason;
     if (reason) { // a model that does not answer is not asked again this session: each message would wait for it and fail the same way
+      modelRef.current = null;
       setModel(null);
       if (reason === DAILY_LIMIT_REASON) // the day's cap on calls to the model (ADR-0139)
         add({ role: "assistant", kind: "text", title: "Reading simple phrases until tomorrow",
@@ -1086,10 +1104,12 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const id = projectRef.current.id;
     let plan: Plan;
     try {
-      await putProject(apiBaseUrl, id, uploadOf(projectRef.current));
+      // the rows as the chat last set them: a test set just before this plan is not in the page's project until it draws again
+      const kept = projectRef.current;
+      await putProject(apiBaseUrl, id, uploadOf(kept.kind === "fea" ? { ...kept, form: formRef.current } : kept));
       // where requests are worked as stages (ADR-0191 amendment 5), the sentence is listed as stages of agents first; a sentence that
       // cannot be listed, an API that lists none, and the next case of a sentence of several are planned as before
-      if (model?.stages === true && !stagesOff.current && !casesDone.length) {
+      if (modelRef.current?.stages === true && !stagesOff.current && !casesDone.length) {
         let request: AgentRequest | null = null;
         try { request = await askRequest(apiBaseUrl, id, ask); }
         catch (error) { if (noStages(error)) stagesOff.current = true; else throw error; }
@@ -1289,7 +1309,8 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   function proposalLines(answer: ProposalAnswer): ProposalLine[] {
     return [...answer.proposals.map((p) => ({
       id: p.key, label: proposalLabel(p), value: p.key === "library" ? materialName(p.value) : p.value, unit: p.unit ?? "", quote: p.quote,
-      note: p.written_unit && p.written_unit !== p.unit ? `written ${p.written_value} ${p.written_unit}` : undefined,
+      // a force written per unit of width says the width it was multiplied by (ADR-0088 amendment 8)
+      note: p.written_unit && p.written_unit !== p.unit ? `written ${p.written_value} ${p.written_unit}${p.across ? ` across the ${p.across} width` : ""}` : undefined,
     })), ...plateLines(answer)];
   }
 

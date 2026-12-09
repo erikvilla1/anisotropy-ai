@@ -688,7 +688,8 @@ test("the tension screen takes the material and the layup, builds the model, say
   await expect(page.getByTestId("build-button")).toBeDisabled();
   await expect(page.getByTestId("tension-missing")).toContainText("the material, the layup");
 
-  await page.getByLabel("Message the coupon assistant", { exact: true }).fill("Unnotched compression, 250 mm long");
+  // the test alone: a size stated beside it would be read and kept (ADR-0055 amendment 4), and here the screen chooses the size itself
+  await page.getByLabel("Message the coupon assistant", { exact: true }).fill("Unnotched compression, please");
   await page.getByLabel("Message the coupon assistant", { exact: true }).press("Enter");
   await expect(page.getByTestId("chat-not-available").last()).toContainText("Unnotched compression is not offered yet. This workspace runs the "
     + "unnotched tension coupon, under ASTM D3039 or no standard, and the open-hole tension coupon and the three-point bending coupon under no standard."); // no tool, no open validation
@@ -2279,6 +2280,47 @@ test("with a model on, a message is read into a card the engineer ticks: what is
   expect(sent.rows.find((r) => r.key === "length")?.unit).toBe("mm");
   expect(sent.rows.find((r) => r.key === "force")?.unit).toBe("N");
   expect(sent.form.filled_by).toBeUndefined();
+  expect(calls.checks).toHaveLength(0);
+});
+
+test("a problem typed in the start box waits for the assistant's status and is read whole; a plain list of plies goes in as listed (ADR-0144 amendment 10, ADR-0088 amendment 7)", async ({ page }) => {
+  const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+  const asked: string[] = [];
+  const statement = "Three-point bending of a strip 180 mm long and 30 mm wide, plies bottom first 0, 45, -45, 90, 90, -45, 45, 0, rollers "
+    + "120 mm apart, pushed with 300 N at mid-span. Please report: 1. the largest bending stress, 2. the mid-span deflection.";
+  await mockApi(page, calls, { allTests: true });
+  await page.route(API, async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") { // a status slower than the page's first drawing, as on the live site
+      await new Promise((done) => setTimeout(done, 1500));
+      return json({ proposes: true, provider: "anthropic", model: "claude-stand-in" });
+    }
+    if (path !== "/v1/workspace/proposals" || request.method() !== "POST") return route.fallback();
+    asked.push((request.postDataJSON() as { message: string }).message);
+    const take = (key: string, label: string, value: string, unit: string | null, quote: string) =>
+      ({ key, label, value, unit, written_value: value, written_unit: unit, quote });
+    const plies = "0, 45, -45, 90, 90, -45, 45, 0";
+    return json({ run_id: "run-p", writer: "anthropic", model: "claude-stand-in", conditions: [], question: null, reason: null, dropped: [],
+      proposals: [take("test", "Test", "three-point bending", null, "Three-point bending"), take("symmetric", "Symmetric", "yes", null, plies),
+        take("layup", "Layup", plies, null, plies), take("length", "Length (mm)", "180", "mm", "180 mm long")] });
+  });
+  await page.addInitScript((prompt) => {
+    if (sessionStorage.getItem("seeded")) return;
+    sessionStorage.setItem("seeded", "1");
+    sessionStorage.setItem("composite-scope-handoff", JSON.stringify({ prompt, setUp: "" }));
+  }, statement);
+  await page.goto("/workspace/fea?for=coupon");
+  const card = page.getByTestId("proposal-card");
+  await expect(card).toBeVisible({ timeout: 15_000 });
+  expect(asked).toEqual([statement]); // the model read the statement whole, once, where the page's patterns read a word or two before
+  await card.getByTestId("proposal-apply").click();
+  await expect(card.getByTestId("proposal-done")).toContainText("Applied 4 of 4");
+  await expect(page.getByLabel("Ply 3", { exact: true })).toHaveValue("-45");
+  await expect(page.getByLabel("Ply 8", { exact: true })).toHaveValue("0");
+  await expect(page.getByLabel("Symmetric", { exact: true })).toHaveValue("no"); // listed whole: not mirrored into sixteen plies
+  await expect(page.getByLabel("Length (mm)", { exact: true })).toHaveValue("180");
   expect(calls.checks).toHaveLength(0);
 });
 

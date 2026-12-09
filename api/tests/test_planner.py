@@ -142,6 +142,26 @@ def test_a_number_the_sentence_does_not_write_is_refused():
     assert planner.check_plan(asked, ASK, PLATE).reasons == ["step 4: its question writes 3, which the sentence does not"]
 
 
+def test_a_load_per_unit_of_width_is_given_as_written_never_as_the_force_it_starts_with():
+    """ "3 N per mm of width" is not 3 N (ADR-0088 amendment 8): a step gives it with the unit as written, and the tools multiply it by the
+    width; a step that gives it in N is refused with what the sentence writes."""
+    sentence = "set it to force loading with 3 N per mm of width and run it"
+    reasons = planner._value_reasons
+    assert reasons({"value": "3", "unit": "N"}, sentence) == ["the sentence writes 3 N/mm, and the step gives it in N"]
+    assert reasons({"value": "3", "unit": "N per mm"}, sentence) == []
+    assert reasons({"value": "3", "unit": "N/mm"}, "a 3 N/mm line load, run it") == []
+    assert reasons({"value": "3", "unit": "N"}, "pull it with 3 N and run it") == []
+    assert planner.units_beside("pushed with 3 N per mm of width, 2 kN in all", planner.Decimal(3)) == ["N/mm"]
+
+
+def test_the_load_row_says_how_it_takes_a_load_per_unit_of_width():
+    """The model is told with the loading's row that a load per unit of width is given as written and multiplied by the width (ADR-0144
+    amendment 11): on a bending coupon the real-model check found it dropped, with no row it knew to take it."""
+    rows = {r["key"]: r for r in planner.offered_rows({"form": {"test": "three-point bending"}, "plate": None})}
+    assert "span" in rows and rows["value"]["takes"] == planner.ROW_TAKES["value"]
+    assert "per unit of width" in rows["value"]["takes"] and "multiplied by the width" in rows["value"]["takes"]
+
+
 def test_an_unknown_region_a_tool_not_on_offer_and_a_quote_not_in_the_sentence_are_refused():
     assert planner.check_plan(with_args(GOOD, 1, region="Edge-Middle"), ASK, PLATE).reasons == [
         "step 1: Edge-Middle is not a region of this model; it has Edge-Bottom, Edge-Left, Edge-Right, Edge-Top, Face"]
