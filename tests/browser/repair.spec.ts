@@ -568,7 +568,7 @@ test("the repair is carried until it cannot hold the load as a job: its stage wh
   await expect(lines).toContainText("The first softening is at 208 N/mm: the bond.");
   await expect(lines).toContainText("This mesh gives 1,169 N/mm in this model. It holds 1,169 N/mm and does not hold 1,174 N/mm.");
   await expect(page.getByTestId("repair-plies-failed").locator("li")).toHaveText([
-    "15.71 mm of the bond's 62.1 mm is past its strength and still carrying, and none has parted.",
+    "15.23 mm of the bond's 62.1 mm is past its strength and still carrying, and none has parted.",
     "13 of the 6,322 elements of ply are broken across the fibres, 0 of them through; the worst is in patch ply 4 (45°), 37.41 mm from the middle.",
     "4,558 of the 6,322 elements of ply are cracked along the fibres, 41 of them through; the worst is in laminate ply 4 (90°), 13.69 mm from the middle.",
   ]);
@@ -594,18 +594,18 @@ test("the repair is carried until it cannot hold the load as a job: its stage wh
   if (!(await solvePanel.evaluate((panel) => (panel as HTMLDetailsElement).open))) await solvePanel.locator("> summary").click();
   carry.looks = 1;
   await page.getByTestId("repair-plies-finer-button").click();
-  await expect(page.getByTestId("repair-plies-finer-status")).toHaveText("On a mesh a fifth finer (7,458 elements against 6,322) it carries 1,193 N/mm: the load moves 0.74 % between the two meshes.");
+  await expect(page.getByTestId("repair-plies-finer-status")).toHaveText("On a mesh a fifth finer (7,458 elements against 6,322) that mesh gives 1,173 N/mm: the load moves 0.3 % between the two meshes.");
   expect(carries).toHaveLength(2);
   expect(carries[1].finer).toBe(1);
   await expect(page.getByTestId("repair-plies-finer-button")).toHaveText("Carry it on the finer mesh again");
   await page.getByTestId("details-toggle").click();
-  await expect(page.getByTestId("repair-plies-mesh")).toContainText("the load moves 0.74 % between the two meshes");
+  await expect(page.getByTestId("repair-plies-mesh")).toContainText("the load moves 0.3 % between the two meshes");
   await page.getByTestId("details-toggle").click();
   // the chat answers from the run: the load with what it does not carry, what had failed, a yes or no, and still no verdict
   const most = await ask(page, "what is the largest load it carries");
   await expect(most.getByTestId("repair-chat-heading")).toHaveText("This mesh gives 1,169 N/mm in this model");
   await expect(most).toContainText("It holds 1,169 N/mm and does not hold 1,174 N/mm.");
-  await expect(most).toContainText("the load moves 0.74 % between the two meshes");
+  await expect(most).toContainText("the load moves 0.3 % between the two meshes");
   await expect(most).toContainText("Not the repair's strength");
   const fibres = await ask(page, "do the fibres break");
   await expect(fibres.getByTestId("repair-chat-heading")).toHaveText("Yes: fibres are broken in 13 elements at 1,169 N/mm");
@@ -621,7 +621,7 @@ test("the repair is carried until it cannot hold the load as a job: its stage wh
   await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Summary", "1. The repair as stated", "2. The repair as measured", "3. The bondline by hand", "4. The repair carried until it cannot hold the load", "5. What these numbers are not"]);
   const printed = page.getByTestId("repair-report-plies");
   await expect(printed.getByTestId("repair-held-curve")).toBeVisible();
-  await expect(printed.getByTestId("repair-plies-mesh")).toContainText("On a mesh a fifth finer (7,458 elements against 6,322) it carries 1,193 N/mm");
+  await expect(printed.getByTestId("repair-plies-mesh")).toContainText("On a mesh a fifth finer (7,458 elements against 6,322) that mesh gives 1,173 N/mm");
   await expect(page.getByTestId("repair-report-stated")).toContainText("Energy of a fibre break, pulled");
   await expect(page.getByTestId("repair-limits")).toContainText("the load it carries in this model is not the repair's strength");
   expect(bannedIn(await page.locator("main").innerText())).toEqual([]);
