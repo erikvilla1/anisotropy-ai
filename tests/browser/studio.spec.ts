@@ -1025,7 +1025,7 @@ test.describe("the model tree", () => {
     // the plate is offered to the model as a kind of model, with what the row takes, though the tree's coupon is a tension coupon
     const offered = (asked[0].rows as { key: string; choices?: { value: string }[]; takes?: string }[]).find((r) => r.key === "test");
     expect(offered?.choices?.map((c) => c.value)).toContain("plate");
-    expect(offered?.takes).toContain("a plate is a plate held and loaded where the message says");
+    expect(offered?.takes).toContain("a plate is held and loaded where the message says");
     expect(asked[0].plate).toBeUndefined();
     await first.getByTestId("proposal-apply").click();
     // a plate now: the message is read again on it, with its edges and face on offer
