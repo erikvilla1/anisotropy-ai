@@ -274,6 +274,7 @@ test("three seconds after the load-in the hero's words are taken away and the cl
 test("each time the clip starts again the hero's words are typed in again, stand three seconds and leave again (ADR-0077 amendment 40)", async ({ page }) => {
   await page.goto("/");
   const hero = page.locator("#overview");
+  test.skip(!(await hero.locator(".home-hero-video").count()), "no clip in this build"); // as home.spec.ts does (ADR-0069 amendment 2)
   await expect(hero).toHaveAttribute("data-words", "gone", { timeout: 20_000 });
   await expect(hero.locator("h1")).toHaveCSS("opacity", "0");
   await expect(hero).not.toHaveAttribute("data-words-round", /.+/);

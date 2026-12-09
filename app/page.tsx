@@ -16,8 +16,8 @@ import { physicsCardCount } from "@/lib/physics";
 import { serviceHref, services } from "@/lib/services";
 import "./home.css";
 
-/** The hero clip's web copy (ADR-0069), written by scripts/hero-video.sh into public/media, where it and its poster are committed
- * since ADR-0069 amendment 1. A build without it shows the still photo instead. */
+/** The hero clip's web copy (ADR-0069), written by scripts/hero-video.sh into the git-ignored public/media. Since ADR-0069
+ * amendment 2 it is not committed, so the deployed site shows the still photo; a local build with the clip plays it. */
 const heroVideo = existsSync(join(process.cwd(), "public", "media", "hero.mp4"));
 // Plain HTML so the browser sees "muted" before React runs, which autoplay requires. Only a window 768 px wide or more, whose
 // visitor has not asked for reduced motion, gets the source, so phones and those visitors keep the poster frame and download no
