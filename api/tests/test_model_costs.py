@@ -137,11 +137,43 @@ def test_the_features_are_the_ones_the_migration_allows():
     from pathlib import Path
 
     # the last migration to name them: 0013 made the table, 0017 added the planner's `plan_steps` (ADR-0144), 0024 the orchestrator's
-    # `plan_stages` (ADR-0191), 0025 the Report agent's `write_report` (ADR-0192)
-    spec = util.spec_from_file_location("m0025", Path(__file__).resolve().parents[1] / "alembic" / "versions" / "0025_agent_reports.py")
+    # `plan_stages` (ADR-0191), 0025 the Report agent's `write_report` (ADR-0192), 0029 the answer checks' three (ADR-0120 amendment 3)
+    spec = util.spec_from_file_location("m0029", Path(__file__).resolve().parents[1] / "alembic" / "versions" / "0029_check_calls.py")
     migration = util.module_from_spec(spec)
     spec.loader.exec_module(migration)
     assert migration.FEATURES == FEATURES  # a new feature is a new migration (ADR-0120)
+
+
+def test_the_answer_checks_calls_are_priced_at_the_list_and_a_batch_at_half():
+    import importlib.util
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location("record_check_spend", Path(__file__).resolve().parents[2] / "scripts" / "record-check-spend.py")
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    usage = {"input_tokens": 1_000_000, "output_tokens": 100_000, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}
+    at = "2026-12-09T06:00:00+00:00"
+    sent = script.calls_of([{"feature": "check_reader", "model": "claude-opus-5-5", "usage": usage, "batch": False, "at": at},
+                            {"feature": "check_judge", "model": "claude-haiku-5-5", "usage": {"input_tokens": 50_000, "output_tokens": 10_000}, "batch": True, "at": at},
+                            {"feature": "check_mcp", "model": "claude-unknown", "usage": usage, "batch": False, "at": at}])
+    assert [c.feature for c in sent] == ["check_reader", "check_judge", "check_mcp"] and {"check_reader", "check_judge", "check_mcp"} <= set(FEATURES)
+    assert sent[0].cost_usd == Decimal("6.000000")  # 1 M in at 4 and 0.1 M out at 20
+    assert sent[1].cost_usd == Decimal("0.005000")  # 50 k in at 0.10 and 10 k out at 0.50 is 0.01 USD, half of it
+    assert sent[2].cost_usd is None and sent[2].prices_as_of is None
+
+
+def test_without_its_address_the_script_keeps_nothing_and_does_not_fail(tmp_path, monkeypatch, capsys):
+    import importlib.util
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location("record_check_spend", Path(__file__).resolve().parents[2] / "scripts" / "record-check-spend.py")
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    spent = tmp_path / "spend.json"
+    spent.write_text("[]", encoding="utf-8")
+    monkeypatch.delenv(script.VARIABLE, raising=False)
+    assert script.main([str(spent)]) == 0 and "not kept" in capsys.readouterr().out
+    assert script.main([str(tmp_path / "none.json")]) == 0
 
 
 def test_the_report_table_aligns_its_columns():
@@ -165,7 +197,7 @@ def test_the_migration_makes_the_table_and_its_views_and_refuses_to_drop_them_ov
     columns = [column["name"] for column in inspect(engine).get_columns("model_calls")]
     assert columns == ["id", "called_at", "user_email", "actor", "feature", "model", "effort", "input_tokens", "output_tokens", "thinking_tokens",
                        "cache_read_tokens", "cache_write_tokens", "answer_characters", "stop_reason", "seconds", "cost_usd", "prices_as_of",
-                       "run_id", "attempts", "trace_id", "parent_id"]  # the last two since migration 0024 (ADR-0191)
+                       "run_id", "attempts", "trace_id", "parent_id", "source"]  # trace_id and parent_id since migration 0024 (ADR-0191), source since 0029
     assert set(inspect(engine).get_view_names()) >= {"model_costs_by_person", "model_costs_by_feature", "model_costs_by_day"}
     config = alembic_config(TEST_URL)
     command.downgrade(config, "0012")
@@ -304,3 +336,24 @@ def test_with_access_off_the_local_answer_carries_it_and_a_request_with_no_call_
     assert _explained({}, behind_access=False).headers[MODEL_COST_HEADER] == "0.030000; calls=1; unpriced=0"
     plain = TestClient(app, headers={"X-Anisotropy-Actor": "test"}).post("/v1/laminates/solve", json=homework())
     assert plain.status_code == 200 and MODEL_COST_HEADER not in plain.headers
+
+
+@needs_test_database
+def test_a_check_call_is_a_row_of_its_own_source_and_the_days_view_and_the_report_split_by_it(empty_runs):
+    engine = empty_runs
+    with engine.begin() as connection:
+        connection.execute(text("TRUNCATE model_calls"))
+    day = dt.datetime(2026, 11, 20, 9, tzinfo=dt.timezone.utc)
+    record_model_calls(engine, [_call(answered_at=day)], actor="browser", user_email=EMAIL, run_id=None)
+    record_model_calls(engine, [_call("check_reader", answered_at=day, cost_usd=Decimal("0.010000")),
+                                _call("check_judge", answered_at=day, cost_usd=Decimal("0.002000"))], actor="check", user_email=None, run_id=None,
+                       source="check")
+    with engine.connect() as connection:
+        days = connection.execute(text("SELECT source, calls, cost_usd FROM model_costs_by_day WHERE day = '2026-11-20' ORDER BY source")).all()
+    assert [(row[0], row[1], row[2]) for row in days] == [("check", 2, Decimal("0.012000")), ("live", 1, Decimal("0.030000"))]
+    text_report = report(engine, "2026-11", 5)
+    assert "By source" in text_report and "check" in text_report and "0.012000" in text_report
+    with pytest.raises(Exception, match="model_calls_source_known"), engine.begin() as connection:
+        connection.execute(text("UPDATE model_calls SET source = 'other' WHERE feature = 'check_judge'"))
+    with engine.begin() as connection:
+        connection.execute(text("TRUNCATE model_calls"))

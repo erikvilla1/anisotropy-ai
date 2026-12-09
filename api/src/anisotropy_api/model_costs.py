@@ -28,7 +28,11 @@ FEATURES = (
     "plan_steps",  # an engineer's sentence read into a plan of typed tool steps (ADR-0144)
     "plan_stages",  # the orchestrator's choice of who works on a sentence, stage by stage (ADR-0191)
     "write_report",  # the Report agent's words for a report of a project's runs (ADR-0192)
+    "check_reader",  # a reader's answer to a question of a bank, asked by an answer-check run (ADR-0121; source `check`, ADR-0120 amendment 3)
+    "check_judge",  # the small judge's verdict on such an answer
+    "check_mcp",  # a turn of the MCP client in such a run
 )
+SOURCES = ("live", "check")  # who a call was made for: a person on the site, or an answer-check run
 
 # US dollars per million tokens, from https://platform.claude.com/docs/en/about-claude/pricing.md read on PRICES_AS_OF:
 # (input, cache write 5 minutes, cache write 1 hour, cache read, output). A model not listed is not priced: its row's cost is
