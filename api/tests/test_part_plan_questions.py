@@ -148,6 +148,13 @@ ANSWERS: dict[str, dict | None] = {
                              step("force", "pull the end at x = 200 with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
                              step("cases", "solve it at total thicknesses of 1, 2 and 4 mm", walls=["all"],
                                   quantities=[{"what": "total_thickness", "text": "total thicknesses of 1, 2 and 4 mm"}])),
+    # total thicknesses listed as ratios of a stated size (ADR-0171 amendment 8, ADR-0207): each worked out by code
+    "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, pull the end at x = 200 with 2 kN, and solve it for a/h = 50, 100 and "
+    "200, where a = 200 mm and h is the total thickness": plan(
+        PANEL_LAYUP, step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+        step("force", "pull the end at x = 200 with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
+        step("cases", "solve it for a/h = 50, 100 and 200, where a = 200 mm and h is the total thickness", walls=["all"],
+             quantities=[{"what": "total_thickness", "text": "a/h = 50, 100 and 200"}, {"what": "ratio_size", "text": "a = 200 mm"}])),
 }
 
 

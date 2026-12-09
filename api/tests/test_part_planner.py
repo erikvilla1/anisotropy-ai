@@ -540,6 +540,32 @@ def test_cases_beside_a_solve_and_a_thickness_past_the_thickest_ply_are_refused(
     assert not thick.ok and any("the case at 40 mm is not one the solve takes" in r for r in thick.reasons), thick.reasons
 
 
+def test_thicknesses_listed_as_ratios_of_a_stated_size_are_worked_out_by_code_and_shown_per_case():
+    """ADR-0171 amendment 8 with ADR-0207: "a/h = 50, 100 and 200 with a = 200 mm" lists three total thicknesses; each is worked out by
+    the shared code from the ratio's words with one value and the size, and the cases line shows each working."""
+    ask = PANEL_ASK.replace(" and solve", " and solve it for a/h = 50, 100 and 200, where a = 200 mm and h is the total thickness")
+    raw = plan(*PANEL_PLAN["steps"][:-1],
+               step("cases", "solve it for a/h = 50, 100 and 200, where a = 200 mm and h is the total thickness", walls=["all"],
+                    quantities=[{"what": "total_thickness", "text": "a/h = 50, 100 and 200"}, {"what": "ratio_size", "text": "a = 200 mm"}]))
+    out = checked(raw, ask)
+    assert out.ok, out.reasons
+    solve = next(s for s in out.steps if s["tool"] == "solve")
+    assert solve["sweep"]["values"] == pytest.approx([4.0, 2.0, 1.0])
+    assert "h = 200 mm / 50 = 4 mm, h = 200 mm / 100 = 2 mm and h = 200 mm / 200 = 1 mm (3 cases)" in solve["line"]
+
+
+def test_ratio_cases_ask_which_size_a_ratio_divides_and_refuse_a_size_that_is_the_thickness():
+    ask = PANEL_ASK.replace(" and solve", " and solve it for total thicknesses at a/h = 50 and 100, where b = 200 mm and the total is 2 mm thick")
+    cases = step("cases", "solve it for total thicknesses at a/h = 50 and 100", walls=["all"],
+                 quantities=[{"what": "total_thickness", "text": "a/h = 50 and 100"}, {"what": "ratio_size", "text": "b = 200 mm"}])
+    out = checked(plan(*PANEL_PLAN["steps"][:-1], cases), ask)
+    assert not out.ok and any("the words do not say whether 200 mm is a or h of a/h = 50: say which" in r for r in out.reasons), out.reasons
+    thick = with_args(plan(*PANEL_PLAN["steps"][:-1], cases), 4, quantities=[
+        {"what": "total_thickness", "text": "a/h = 50 and 100"}, {"what": "ratio_size", "text": "the total is 2 mm thick"}])
+    out = checked(thick, ask)
+    assert not out.ok and any("its size for the listed ratios is a thickness" in r for r in out.reasons), out.reasons
+
+
 def test_a_list_reads_one_unit_after_the_last_value_or_each_values_own():
     assert pp.read_listed("2, 4 and 8 mm", pp.LENGTH_UNITS) == ([(Decimal(2), "mm"), (Decimal(4), "mm"), (Decimal(8), "mm")], None)
     assert pp.read_listed("1 kN, 2000 N", pp.FORCE_UNITS) == ([(Decimal(1), "kN"), (Decimal(2000), "N")], None)

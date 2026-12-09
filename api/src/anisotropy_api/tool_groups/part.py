@@ -120,7 +120,9 @@ STEPS: tuple[Tool, ...] = (
                 'solve. The software checks the setup of every case first.'),
          takes={'walls': 'for total thicknesses, the walls whose layup is made thicker or thinner, by id, or ["all"]; null for a load',
                 'quantities': 'the values listed, as [{"what": "total_thickness" or "load_size", "text": ...}], copied as written with '
-                              'their unit (such as "2, 4, 8 and 16 mm thick" or "1, 2 and 5 kN"); the force or pressure step whose '
+                              'their unit (such as "2, 4, 8 and 16 mm thick" or "1, 2 and 5 kN"), or total thicknesses listed as ratios of one '
+                              'stated size as the ratios\' words with {"what": "ratio_size", "text": ...} for that size (such as '
+                              '"a/h = 4, 10 and 20" with "a = 100 mm"), each worked out by the software and shown; the force or pressure step whose '
                               'sizes are listed gives one listed size written with its unit beside it, and each case sets its own'}),
     Tool(group=GROUP, name='design', kind='starts_run', fits=PART, doors=PART_PLANNER, carries='design', service='layup_design',
          words=("Design the layup of the walls' regions for the loads on the part (the layup design service): the lightest symmetric, "
