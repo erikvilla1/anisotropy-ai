@@ -2819,6 +2819,7 @@ class DesignSearch(Contract):
     seconds: float | None = None
     reason: str | None = None
     ranked_by: str | None = None
+    units: dict[str, str] | None = None
     past: bool | None = None
     any_carries: bool | None = None
     fails: bool | None = None

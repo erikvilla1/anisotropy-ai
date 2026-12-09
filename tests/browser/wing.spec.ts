@@ -18,10 +18,12 @@ const CAPS = JSON.parse(readFileSync("tests/fixtures/wing/caps-answer.json", "ut
 const PREVIEW = JSON.parse(readFileSync("tests/fixtures/wing/caps-preview.json", "utf-8"));
 /** One change to try for the wing with spar caps (ADR-0165), as the API answers it: the engine's pick, written by scripts/wing-choices.py. */
 const SUGGESTION = JSON.parse(readFileSync("tests/fixtures/wing/caps-suggestion.json", "utf-8"));
+/** A search of the example wing (ADR-0209), as the API answered it (scripts/make-optimization-exam-fixtures.py). */
+const SEARCH = JSON.parse(readFileSync("tests/fixtures/optimization/wing-example-search.json", "utf-8"));
 /** What the reference search answers in these tests: a section of the design rules as the API cuts it. */
 const SECTION = { id: "rules:the-10-rule", document: "Design rules for laminates", title: "The 10 % rule",
   text: "Each of the four directions 0°, +45°, −45° and 90° should hold at least a tenth of the plies.\n\nThe default is 10 %, set per wing up to 25 %." };
-const WINGS = /\/v1\/wings\/(analyze|shape|changes|suggestion|checks(\/[0-9a-f-]+)?)$|\/v1\/wake$|\/v1\/workspace\/theory-sections$/;
+const WINGS = /\/v1\/wings\/(analyze|shape|changes|suggestion|search|checks(\/[0-9a-f-]+)?)$|\/v1\/wake$|\/v1\/workspace\/theory-sections$/;
 const CHECK_ID = "0f3a2c9e-6b1d-4d2a-9c1e-7a5b3d2f1e00";
 /** How the check stands at each look: queued when started, then running at its second stage, then done with the report. */
 const LOOKS = [
@@ -45,6 +47,7 @@ const checks: Sent[] = []; // what the finite element check was started with
 const changes: (Sent & { change?: Record<string, unknown> })[] = []; // what the chat asked to preview
 const searched: { question: string; about?: string }[] = []; // what the chat asked the reference pages
 const suggested: Sent[] = []; // what the chat asked one change to try for
+const searched_designs: Sent[] = []; // what the chat asked a search of many designs for (ADR-0209)
 let looks = LOOKS; // what each look at the check answers, the last one repeated
 let looked = 0;
 
@@ -74,6 +77,10 @@ async function playWings(page: Page, answer: (body: Sent) => { status: number; b
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ run_id: null, sections: [SECTION] }) });
     }
     const body = request.postDataJSON() as Sent;
+    if (path.endsWith("/search")) {
+      searched_designs.push(body);
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(SEARCH) });
+    }
     if (path.endsWith("/suggestion")) {
       suggested.push(body);
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(SUGGESTION) });
@@ -675,6 +682,31 @@ test("one change to try is asked in words: the engine's pick with its margins an
   await card.getByTestId("wing-apply").click();
   await expect.poll(() => sent.at(-1)?.wing).toEqual(SUGGESTION.suggestion.wing); // the wing the engine changed, worked again
   await expect(card).toContainText("Applied as a new version");
+});
+
+test("a search for better designs offers the best 3 in their rank, previews the first, previews another on a tap, and Apply works the one shown (ADR-0209)", async ({ page }) => {
+  const sent = await playWings(page);
+  await page.goto("/workspace/wing");
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
+  const chat = page.getByTestId("wing-chat");
+  const box = chat.getByLabel("Message the wing assistant");
+  await box.fill("Search for better designs");
+  await box.press("Enter");
+  const card = chat.getByTestId("wing-search");
+  await expect(card.getByTestId("wing-chat-heading")).toHaveText("3 designs do better than yours");
+  await expect(card.getByTestId("wing-search-basis")).toHaveText(SEARCH.ranked_by);
+  const designs = card.getByTestId("wing-search-designs").locator("li");
+  await expect(designs).toHaveCount(3);
+  await expect(designs.first()).toHaveAttribute("data-picked", "true");
+  await expect(card.getByTestId("wing-preview-words")).toHaveText(SEARCH.best[0].words.join(" "));
+  await expect(card.getByTestId("wing-search-note")).toContainText("34 designs worked by hand in 3 rounds, at most 40.");
+  expect(searched_designs.at(-1)?.wing).toEqual(sent.at(-1)?.wing); // the wing as it stands, and nothing else
+  await designs.nth(1).getByTestId("wing-search-show").click();
+  await expect(designs.nth(1)).toHaveAttribute("data-picked", "true");
+  await expect(card.getByTestId("wing-preview-words")).toHaveText(SEARCH.best[1].words.join(" "));
+  expect(sent.at(-1)?.wing).not.toEqual(SEARCH.best[1].design); // nothing changes before Apply
+  await card.getByTestId("wing-apply").click();
+  await expect.poll(() => sent.at(-1)?.wing).toEqual(SEARCH.best[1].design); // the design shown, worked again
 });
 
 test("the wing workspace names no tool, no machinery and no record, with every panel open, the shape built and the check made (ADR-0091, ADR-0118, ADR-0119)", async ({ page }) => {

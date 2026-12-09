@@ -5,10 +5,11 @@ import { takeHandoff } from "@/lib/handoff";
 import { tabStorage } from "@/components/studio/project-context";
 import Link from "next/link";
 import { ArrowUp, MessagesSquare } from "lucide-react";
-import { MAX_MESSAGE, approveRepairPlan, askRepairPlan, assistantInfo, noPlanner, previewRepairChange, readRepairPlan, repairReferences, StudioError, suggestRepairChange,
+import { MAX_MESSAGE, approveRepairPlan, askRepairPlan, assistantInfo, noPlanner, previewRepairChange, readRepairPlan, repairReferences, StudioError, suggestRepairChange, searchRepairDesigns,
   sweepRepair, type AssistantInfo, type Plan, type ReferenceSection } from "@/lib/studio-api";
 import { advanceRepairRequest, approvedOnward, askRepairRequest, changeRepairStage, currentStage, movesOn, noStages, readRepairRequest, type AgentRequest } from "@/lib/agent-requests";
 import { repairSuggestionLines, repairSuggestionPreview, type RepairSuggestion } from "@/lib/repair-suggestion";
+import { repairFoundPreview, repairSearchLines, type RepairFound, type RepairSearch } from "@/lib/design-search";
 import {
   previewPlace, previewRows, readRepairAsk, repairAnswer, routeRepairAsk, subjectAnswer,
   type RepairAsk, type RepairChangePreview, type RepairMark, type RepairSaid, type RepairSubject, type RepairSuggest, type RepairSweepAnswer,
@@ -43,6 +44,8 @@ type Entry =
     from?: RepairDescription; preview?: RepairChangePreview; sweep?: RepairSweepAnswer; outcome?: "applied" | "dismissed" | "undone";
     /** one change to try (ADR-0165 amendment 1): the API's answer; its pick is `preview` */
     suggestion?: RepairSuggestion;
+    /** a search of many repairs (ADR-0209): the API's answer and the rank of the repair shown as `preview` */
+    search?: RepairSearch; picked?: number;
     /** the sections of our pages the question's words find, once the API answers */
     references?: ReferenceSection[];
     /** a solve, or a run of the bond, started from the chat has ended */
@@ -188,6 +191,7 @@ export function RepairChat() {
   /** A message read by the page's own patterns, as before the planner. */
   function answerUsual(message: string, ask: RepairAsk = readRepairAsk(message, kindOf(repair), last.current)) {
     last.current = ask;
+    if (ask.route === "repair-search") { searchFor(message, repair); return; } // the best 3 of a bounded search (ADR-0209), nothing applied
     if (ask.route === "repair-suggest") { suggestFor(message, repair, true); return; } // one change to try (ADR-0165 amendment 1), worked by the engine
     let said = repairAnswer(ask, heldOf(repairContext));
     if (said.mark) marks.show(said.mark); // the peak it names, picked on the model with its numbers
@@ -235,6 +239,22 @@ export function RepairChat() {
     suggestRepairChange(apiBaseUrl, on)
       .then((suggestion) => update(id, { suggestion, preview: repairSuggestionPreview(suggestion) ?? undefined, waiting: false }))
       .catch((error) => update(id, { waiting: false, problem: error instanceof StudioError ? error.message : "No change could be worked out right now. Try again." }));
+  }
+
+  /** A search of many repairs (ADR-0209): the engine combines its rules' changes round after round on copies of the repair, and the best 3
+   * come back; the first is shown as a preview, the engineer may show another, and Apply applies the one shown. */
+  function searchFor(message: string, on: RepairDescription) {
+    next.current += 2;
+    const id = next.current;
+    const worked = !!answer;
+    const said: RepairSaid = worked ? { kind: "search", heading: "Searching for better repairs…", lines: [], data: {} }
+      : { kind: "search", heading: "No result to search from yet", lines: ["A search starts from the repair's result: fill in the steps until the repair is worked, then ask again."], data: {} };
+    setEntries((list) => [...list, { id: id - 1, role: "user" as const, text: message }, { id, role: "assistant", message, said, from: on, waiting: worked }]);
+    if (!worked) return;
+    if (!apiBaseUrl) { update(id, { waiting: false, problem: offline }); return; }
+    searchRepairDesigns(apiBaseUrl, on)
+      .then((search) => update(id, { search, picked: search.best[0]?.rank, preview: search.best[0] ? repairFoundPreview(search, search.best[0]) : undefined, waiting: false }))
+      .catch((error) => update(id, { waiting: false, problem: error instanceof StudioError ? error.message : "No search could be run right now. Try again." }));
   }
 
   /** A sentence planned by the API on the repair the page holds (ADR-0144, step 5): a repair is not a kept project, so the description
@@ -445,6 +465,7 @@ export function RepairChat() {
                   ) : (
                     <Answer entry={e} stale={!!e.from && !e.outcome && !sameRepair(e.from, repair)} current={sameRepair(repair, e.preview?.repair ?? e.sweep?.picked ?? repair)}
                       onApply={(next) => apply(e, next)} onDismiss={() => update(e.id, { outcome: "dismissed" })}
+                      onPick={(row) => e.search && update(e.id, { picked: row.rank, preview: repairFoundPreview(e.search, row) })}
                       onUndo={() => { if (e.from) { replace(e.from); update(e.id, { outcome: "undone" }); } }} onSolve={() => startSolve()} onFollow={() => startBond()} onCarry={() => startPlies()}
                       onShow={(mark) => marks.show(mark)} onSuggest={(suggest) => send(suggest.message)} />
                   )}
@@ -473,12 +494,13 @@ export function RepairChat() {
   );
 }
 
-type Handlers = { onApply(next: RepairDescription | null | undefined): void; onDismiss(): void; onUndo(): void; onSolve(): void; onFollow(): void; onCarry(): void;
+type Handlers = { onApply(next: RepairDescription | null | undefined): void; onDismiss(): void; onUndo(): void; onPick(row: RepairFound): void; onSolve(): void; onFollow(): void; onCarry(): void;
   onShow(mark: RepairMark): void; onSuggest(suggest: RepairSuggest): void };
 
-function Answer({ entry, stale, current, onApply, onDismiss, onUndo, onSolve, onFollow, onCarry, onShow, onSuggest }: { entry: Said; stale: boolean; current: boolean } & Handlers) {
+function Answer({ entry, stale, current, onApply, onDismiss, onUndo, onPick, onSolve, onFollow, onCarry, onShow, onSuggest }: { entry: Said; stale: boolean; current: boolean } & Handlers) {
   const { said } = entry;
   if (said.kind === "suggestion") return <Suggested entry={entry} stale={stale} current={current} onApply={() => onApply(entry.preview?.repair)} onDismiss={onDismiss} onUndo={onUndo} />;
+  if (said.kind === "search") return <Searched entry={entry} stale={stale} current={current} onApply={() => onApply(entry.preview?.repair)} onDismiss={onDismiss} onUndo={onUndo} onPick={onPick} />;
   if (said.kind === "preview" || said.kind === "sweep") {
     if (entry.problem) return <><h4>{said.kind === "sweep" ? "Not swept" : "Not previewed"}</h4><p className="chat-problem" role="alert" data-testid="repair-chat-problem">{entry.problem}</p></>;
     if (entry.preview) return <Preview preview={entry.preview} outcome={entry.outcome} stale={stale} current={current} onApply={() => onApply(entry.preview?.repair)} onDismiss={onDismiss} onUndo={onUndo} />;
@@ -600,6 +622,38 @@ function Suggested({ entry, stale, current, onApply, onDismiss, onUndo }: { entr
       {lines.details.length ? (
         <details className="chat-details"><summary>Details</summary>{lines.details.map((d) => <p key={d}>{keepUnits(d)}</p>)}</details>
       ) : null}
+    </div>
+  );
+}
+
+/** A search of many repairs (ADR-0209): how many do better, the rule they are ranked by, each repair in one line with its changes, the one
+ * shown as a preview with Apply, a button to show each other, and that a hand calculation ranked them. */
+function Searched({ entry, stale, current, onApply, onDismiss, onUndo, onPick }: {
+  entry: Said; stale: boolean; current: boolean; onApply(): void; onDismiss(): void; onUndo(): void; onPick(row: RepairFound): void;
+}) {
+  if (entry.problem) return <><h4>No search right now</h4><p className="chat-problem" role="alert" data-testid="repair-chat-problem">{entry.problem}</p></>;
+  if (entry.waiting || !entry.search) return <><h4>{entry.said.heading}</h4>{entry.said.lines.map((l) => <p key={l}>{keepUnits(l)}</p>)}
+    {entry.waiting ? <p className="chat-typing">Working repairs by hand on copies of the repair…</p> : null}</>;
+  const search = entry.search;
+  const lines = repairSearchLines(search);
+  return (
+    <div className="chat-suggestion" data-testid="repair-search" data-state={search.state}>
+      <h4 data-testid="repair-chat-heading">{keepUnits(lines.heading)}</h4>
+      {lines.basis ? <p className="chat-note" data-testid="repair-search-basis">{keepUnits(lines.basis)}</p> : null}
+      {lines.rows.length ? (
+        <ol className="chat-options" data-testid="repair-search-designs">{lines.rows.map((r) => (
+          <li key={r.rank} data-picked={r.rank === entry.picked ? "true" : undefined}>
+            <p>{keepUnits(r.title)}</p>
+            <p className="chat-note"><strong>{keepUnits(r.line)}</strong></p>
+            {r.rank !== entry.picked && !entry.outcome ? (
+              <button type="button" className="studio-text-button" data-testid="repair-search-show"
+                onClick={() => { const row = search.best.find((b) => b.rank === r.rank); if (row) onPick(row); }}>Preview this one</button>
+            ) : null}
+          </li>
+        ))}</ol>
+      ) : null}
+      {entry.preview ? <Preview preview={entry.preview} outcome={entry.outcome} stale={stale} current={current} onApply={onApply} onDismiss={onDismiss} onUndo={onUndo} /> : null}
+      <p className="chat-note" data-testid="repair-search-note">{keepUnits(lines.note)}</p>
     </div>
   );
 }

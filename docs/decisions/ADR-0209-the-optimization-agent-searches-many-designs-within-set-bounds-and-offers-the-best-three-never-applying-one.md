@@ -78,3 +78,22 @@ rules (new changes) without changing how a search runs.
 
 The best design of a search is beaten by a change the rules offer that it did not try within its bounds, often; an engineer picks the
 second or third design more often than the first (the order is wrong); or a client presents a hand-ranked design as checked.
+
+## Amendment 1, 2026-12-09 (the wing's and the repair's pages search: the best 3 in the chat, one previewed, Apply applies the one shown)
+
+**Context.** The founder's choice ("Yes, everywhere") showed the best 3 to the engineer, not only to an MCP client. The record above gave the search to the MCP server first.
+
+**Decision.**
+- The wing's and the repair's chats read a request for many designs as a search (`lib/design-search.ts`, `asksSearch`). The new routes are `wing-search` and `repair-search`. Matched phrasings: find or search for better, lighter or other designs, options, wings or repairs; optimise; a trade study; the best three; my options. A request for one change stays one suggestion.
+- The page asks `POST /v1/wings/search` or `/v1/repairs/search` and shows a card:
+  - how many designs do better, and the rule they are ranked by (`ranked_by`);
+  - each design in one line, with its changes by their titles ("…, then the same to 50 % span") and what it gains and costs (a wing's lowest margin and the mass added; a repair's first limit and its width across);
+  - the first design as the chat's own change preview, and "Preview this one" on each other design;
+  - that a hand calculation ranked them, and how many designs were worked.
+- Apply applies the design shown, as one suggestion's Apply does. Nothing changes before it.
+- For the preview, a wing found carries the design rules of the parts it changes, and a repair search carries the file's units.
+- On the repair page, "optimize the repair" was a sweep for the smallest repair, which asked for a load. It is now a search.
+
+**Evidence.**
+- `tests/browser/wing.spec.ts` and `tests/browser/repair.spec.ts`: the card, the picked design, another design previewed on a tap, and Apply working the design shown.
+- The question banks: the Optimization exam's page questions now take the new routes. Five are still page gaps: a whether-any question (two on the repair page, one on the wing page) is read as a question of the result, and a question about the last search (one on each page) is not answered from it.

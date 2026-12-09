@@ -77,7 +77,7 @@ KIND = Kind(moves=_moves, judge=judge, order=_order, counts=_counts, covers=_cov
 
 def search_wing(data: dict, **bounds) -> dict:
     """The wing as stated and a bounded search from it: the best wings found (each with its chain of ply changes in words, the wing file it
-    makes, its summary, the mass it adds and the margin it adds), every wing tried, and why none was found when none was. A wing with no
+    makes, its summary, the mass it adds and the margin it adds, and the design rules of the parts it changes, as a preview shows them), every wing tried, and why none was found when none was. A wing with no
     flight case run is answered with the reason and no search."""
     before = judge(data)
     if before["lowest_check"] is None or before["passes"] is None:
@@ -89,6 +89,8 @@ def search_wing(data: dict, **bounds) -> dict:
         row["margin_added"] = row["judged"]["governing"]["margin_ultimate"] - before["governing"]["margin_ultimate"]
         row["passes"] = row["judged"]["passes"]
         row["words"] = _words(data, row)
+        touched = {MEMBER[c["part"]] for step in row["changes"] for c in step["change"]}
+        row["rules"] = [rule for rule in worked(row["design"]).get("rules", []) if rule["part"] in touched]  # as one suggestion shows them
     state = "found" if found["best"] else "none"
     reason = None if found["best"] else (
         "None of the wings tried raises the lowest margin by more than 1 % without breaking a design rule the wing meets."

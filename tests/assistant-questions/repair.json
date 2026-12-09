@@ -351,13 +351,14 @@
    "kind": "command",
    "style": "loose",
    "page": "repair",
-   "route": "repair-sweep",
+   "route": "repair-search",
    "answer": {
-    "kind": "ask",
+    "kind": "search",
     "says": [
-     "Smallest for what load?"
+     "Searching for better repairs…"
     ]
-   }
+   },
+   "note": "Was read as a sweep for the smallest repair, which asked for a load; since ADR-0209 optimise is a search of the written rules' changes, whose answer is the best 3."
   },
   {
    "ask": "whta is the peak sheer?",

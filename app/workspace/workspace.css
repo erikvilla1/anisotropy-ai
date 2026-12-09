@@ -338,6 +338,11 @@
 .wing-chat .chat-assistant h4 { margin-top: 2px; }
 /* One change to try (ADR-0165): the preview it carries stands apart from the reasons above it */
 .chat-suggestion > div { margin-top: 14px; }
+/* the designs a search found (ADR-0209): one quiet row each, the one previewed marked by a rule at its left */
+.chat-options { margin: 8px 0 0; padding-left: 20px; }
+.chat-options li { margin: 0 0 8px; padding-left: 6px; }
+.chat-options li p { margin: 0 0 2px; }
+.chat-options li[data-picked="true"] { border-left: 2px solid var(--accent, currentColor); }
 .wing-chat td[data-better="true"] { color: #8fd18f; }
 .wing-chat td[data-better="false"] { color: #e66767; }
 /* the repair's sweep (ADR-0136): the pick's row and the repair as it stands are marked in the table of values */
