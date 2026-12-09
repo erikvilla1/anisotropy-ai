@@ -118,7 +118,7 @@ def test_the_abaqus_file_states_the_mesh_the_plies_the_supports_and_the_loads_ca
         assert [name for *_, name in layers] == [f"R1-P{k}" for k in range(len(PLIES), 0, -1)]
     owned, hold = held_nodes(tee.model, tee.setup)
     held = [int(v) for line in block(text, "*Nset, nset=HELD6") for v in numbers(line)]
-    assert held == (np.nonzero(hold == 6)[0] + 1).tolist() and "HELD6, 1, 6" in text.splitlines()
+    assert held == (np.nonzero(hold == 0b111111)[0] + 1).tolist() and "HELD6, 1, 6" in text.splitlines()  # a clamped node holds all six (a mask, ADR-0193)
     loads = np.array([numbers(line) for line in block(text, "*Cload")])
     total = np.zeros(3)
     for _node, dof, value in loads:
