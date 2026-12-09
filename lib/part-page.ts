@@ -8,7 +8,7 @@ import { shown, WING_MATERIALS } from "./wing";
 import { marginRgb } from "./wing-model";
 import { customerText } from "./studio-copy";
 import { PART_STRESS_KEYS } from "./studio-api";
-import type { PartCheck, PartFirstPlyFailure, PartLoad, PartMap, PartResult, PartResultWall, PartSetup, PartSolve, PartStanding, PartStressAt, PartStressKey, PartWall, Plan } from "./studio-api";
+import type { PartCheck, PartFirstPlyFailure, PartLoad, PartMap, PartNotKnown, PartResult, PartResultWall, PartSetup, PartSolve, PartStanding, PartStressAt, PartStressKey, PartWall, Plan } from "./studio-api";
 import type { PlanAnswer } from "./plan-kinds";
 
 /** The quiet tones the walls are drawn in by role, in the order the roles first appear in the map: greys with a little colour, so the
@@ -184,7 +184,8 @@ export type ResultWords = {
   probes: { id: string; where: string; moved: string }[];
   lowest: PartResultWall | null;
   /** `where` says where a wall's ratio was read when that is at a hole's edge ("at the edge of hole H1"), else it is empty. */
-  walls: { id: string; name: string; ratio: string; ply: string; mode: string; where: string; lowest: boolean; coarse: boolean; unknown: boolean }[];
+  walls: { id: string; name: string; ratio: string; ply: string; mode: string; where: string; lowest: boolean; coarse: boolean; unknown: boolean;
+    notKnown: boolean }[];
   supports: { id: string; holds: string; force: string; moment: string }[];
   balance: { passed: boolean; line: string };
   /** Said when the mesh is too coarse beside a small feature to trust the stress there (ADR-0169 amendment 3); null when it is not. */
@@ -200,6 +201,9 @@ export type ResultWords = {
   /** Said when walls curve tightly for their thickness, so the displacement may read large (ADR-0182 amendment 12); null when the
    * check passed or the result has none. */
   curved: CurvedWalls | null;
+  /** Said when walls' lowest strength ratios lie beside a point where the model's stress has no single value (ADR-0182 amendment 14);
+   * null when none does. */
+  singular: NotKnown | null;
   /** Whether a second solver agrees with the answer (ADR-0182 amendment 4); null for an answer it does not check. */
   second: SecondSolver | null;
   basis: string;
@@ -366,8 +370,8 @@ export function resultWords(result: PartResult, map: PartMap): ResultWords {
     lowest,
     walls: sorted.map((w) => ({
       id: w.id, name: named.get(w.id)?.name ?? "", ratio: ratioText(w.lowest_strength_ratio),
-      ply: w.ply === null ? "–" : `Ply ${w.ply}, ${angle(w.angle_degrees ?? 0)}°`, mode: w.mode ?? "–", where: holeEdge(w), lowest: w === lowest,
-      coarse: mesh?.walls.includes(w.id) ?? false, unknown: holesUnknown(holes) && holes.walls.includes(w.id),
+      ply: w.ply === null ? "–" : `Ply ${w.ply}, ${angle(w.angle_degrees ?? 0)}°`, mode: w.mode ?? "–", where: edgeRead(w), lowest: w === lowest,
+      coarse: mesh?.walls.includes(w.id) ?? false, unknown: holesUnknown(holes) && holes.walls.includes(w.id), notKnown: Boolean(w.not_known),
     })),
     supports: result.supports.map((s) => ({
       id: s.id, holds: holdWords(s), force: `(${vectorShown(s.force_N)}) N`, moment: `(${vectorShown(s.moment_N_mm)}) N·mm`,
@@ -379,6 +383,7 @@ export function resultWords(result: PartResult, map: PartMap): ResultWords {
     settle: displacementSettle(result),
     edges: edgePlies(result),
     curved: curvedWalls(result),
+    singular: notKnown(result),
     second: secondSolver(result),
     basis: `${capital(criterionWords(criterion))} criterion, first ply to fail · ${result.mesh.elements.toLocaleString("en-US")} ${elementWords(result)} of ${shown(result.mesh.element_size_mm, 3)} mm · static, linear`,
   };
@@ -387,6 +392,40 @@ export function resultWords(result: PartResult, map: PartMap): ResultWords {
 /** Where a wall's lowest strength ratio was read, when that is at a hole's edge (ADR-0169 amendment 5): the stress there is taken out
  * to the hole's edge from the points inside its elements, since a stress beside a hole is highest at its edge. Empty otherwise. */
 export const holeEdge = (wall: PartResultWall): string => (wall.at_hole_edge ? `at the edge of hole ${wall.at_hole_edge}` : "");
+
+/** Where a wall's lowest strength ratio was read when that is at an edge: a hole's (`holeEdge`), or a clamped edge's, where the strain
+ * is carried to the edge from the elements behind it as a plate's is (ADR-0182 amendment 14). Empty otherwise. */
+export const edgeRead = (wall: PartResultWall): string => holeEdge(wall) || (wall.at_held_edge ? "at the held edge" : "");
+
+/** Where a point lies at which the model's stress has no single value (`part_shell.SINGULAR`), in the words a plate's held corner is said
+ * in (lib/studio-answer.ts HELD_CORNER_WORDS), and what decides the stress there. */
+export const SINGULAR_PLACES: Record<PartNotKnown["is"], { place: string; decides: string }> = {
+  "point force": { place: "beside a point force", decides: "how the real load is spread decides" },
+  "support end": { place: "where a held edge meets a free one", decides: "the real support decides" },
+  "held joint": { place: "where walls meet at a held edge", decides: "the real joint decides" },
+  "held corner": { place: "at a corner of a held edge", decides: "the real support decides" },
+};
+
+/** The walls whose lowest strength ratios lie beside a point where the model's stress has no single value (ADR-0182 amendment 14), and
+ * the sentence that says so, one a kind of point: the number is kept in view and said to depend on the mesh, as a plate's held corner
+ * is. `elsewhere` is the lowest of the walls beside no such point, so what does not depend on the mesh is still given. */
+export type NotKnown = { line: string; walls: string[]; elsewhere: PartResultWall | null };
+
+export function notKnown(result: PartResult): NotKnown | null {
+  const sorted = wallsByRatio(result);
+  const marked = sorted.filter((w) => w.not_known && w.lowest_strength_ratio !== null);
+  if (!marked.length) return null;
+  const kinds = [...new Set(marked.map((w) => w.not_known!.is))];
+  const line = kinds.map((kind) => {
+    const walls = marked.filter((w) => w.not_known!.is === kind);
+    const one = walls.length === 1;
+    const { place, decides } = SINGULAR_PLACES[kind];
+    return `${capital(place)}, the lowest strength ${one ? "ratio" : "ratios"} of ${wallList(walls.map((w) => w.id))} (${walls.map((w) => ratioText(w.lowest_strength_ratio)).join(", ")}) `
+      + `${one ? "is" : "are"} not known from this model: the stress there has no finite value in it and keeps rising as the mesh is refined, so ${decides} ${one ? "it" : "them"}.`;
+  }).join(" ");
+  const elsewhere = sorted.find((w) => !w.not_known && w.lowest_strength_ratio !== null) ?? null;
+  return { line, walls: marked.map((w) => w.id), elsewhere };
+}
 
 /** The elements a part was solved with, in words: shell elements, or, for a flat part loaded only in its plane (ADR-0169 amendment 5),
  * plane-stress elements of the laminate as one layer in its plane. */
@@ -417,12 +456,14 @@ export function solvedLine(result: PartResult): string {
   const unknown = unknownPast(holeStress(result), coarse);
   const moving = displacementSettle(result);
   const curved = curvedWalls(result);
+  const singular = notKnown(result);
   return `Solved: ${ratio}largest displacement ${shown(d.largest_mm, 3)} mm on ${d.wall}`
     + (moving && !moving.settled ? (moving.corners ? "; the displacement is not known to better than how the part's corners are modelled"
       : moving.left ? `; the displacement has not settled: ${moving.left} may remain` : "; the displacement is not known from this mesh") : "")
     + (curved ? `; the displacement may read ${curved.rise} large where ${wallList(curved.walls)} ${curved.walls.length === 1 ? "curves" : "curve"} tightly for ${curved.walls.length === 1 ? "its" : "their"} thickness` : "")
     + (coarse ? `; the mesh is too coarse beside a small feature, so the strength ratio of ${wallList(coarse.walls)} can read high` : "")
-    + (unknown.length ? `; the stress at the holes of ${wallList(unknown)} is not known from this mesh` : "");
+    + (unknown.length ? `; the stress at the holes of ${wallList(unknown)} is not known from this mesh` : "")
+    + (singular ? `; the lowest strength ratio of ${wallList(singular.walls)} is not known from this model, beside a point where the stress has no finite value` : "");
 }
 
 /** The walls whose stress at the holes is not known, past those the mesh check already names: a wall is named once in a line. */
@@ -449,6 +490,13 @@ export function partVerdict(result: PartResult, map: PartMap): CardVerdict {
   if (coarse && r >= 1) {
     return { lead: "Not known yet.", text: "Lowest strength ratio ", value: ratioText(r),
       after: `, on ${where}, but the mesh is too coarse beside a small feature to trust the stress there: the strength ratio of ${wallList(coarse.walls)} can read high.`, tone: "none" };
+  }
+  // The lowest beside a point where the stress has no single value: kept in view, said not known from this model, and the lowest elsewhere given.
+  if (lowest.not_known) {
+    const elsewhere = notKnown(result)?.elsewhere ?? null;
+    const other = elsewhere ? ` Elsewhere the lowest is ${ratioText(elsewhere.lowest_strength_ratio)}, on ${wallName(map.walls.find((w) => w.id === elsewhere.id), elsewhere.id)}.` : "";
+    return { lead: "Not known from this model.", text: "Lowest strength ratio ", value: ratioText(r),
+      after: `, on ${where}, ${SINGULAR_PLACES[lowest.not_known.is].place}: the stress there has no finite value.${other}`, tone: "none" };
   }
   // An answer its own checks do not stand behind (ADR-0186 amendment 1): below 1 a ply still fails, but 1 or more is not known to hold.
   const standing = standingWords(result);
@@ -572,7 +620,7 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
   const words = resultWords(result, map);
   const lowest = words.lowest;
   const where = lowest ? wallName(map.walls.find((w) => w.id === lowest.id), lowest.id) : "";
-  const edge = lowest ? holeEdge(lowest) : "";
+  const edge = lowest ? edgeRead(lowest) : "";
   const point = lowest?.at_mm ? at(lowest.at_mm) : "";
   const plyNamed = lowest ? `ply ${lowest.ply} (${angle(lowest.angle_degrees ?? 0)}°)` : "";
   const criterion = criterionWords(lowest?.criterion);
@@ -583,12 +631,15 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
   const more = words.walls.filter((w) => !w.lowest).map((w) => `${w.name ? `${w.id} (${w.name})` : w.id}: ${w.ratio}, ${w.ply.toLowerCase()}, ${w.mode}`);
   const coarse = words.mesh;
   const holes = holesUnknown(words.holes) ? words.holes : null;
-  const said = [...(holes ? [holes.line] : []), ...(coarse ? [coarse.line] : []), ...(words.edges ? [words.edges.line] : [])];
+  const said = [...(holes ? [holes.line] : []), ...(coarse ? [coarse.line] : []), ...(words.singular ? [words.singular.line] : []),
+    ...(words.edges ? [words.edges.line] : [])];
+  const spot = lowest?.not_known ? SINGULAR_PLACES[lowest.not_known.is].place : "";
   // The answer's own checks open what is said of its numbers (ADR-0186 amendment 1): what stands against it, or what holds; the
   // stress at the holes and the plies at an angle beside them are said after them, the mesh check being one of the standing's own.
   const standing = standingWords(result);
   const checked = standing
-    ? [...(standing.trusted ? [standing.held ?? ""].filter(Boolean) : standing.against), ...(holes ? [holes.line] : []), ...(words.edges ? [words.edges.line] : [])]
+    ? [...(standing.trusted ? [standing.held ?? ""].filter(Boolean) : standing.against), ...(holes ? [holes.line] : []), ...(words.singular ? [words.singular.line] : []),
+      ...(words.edges ? [words.edges.line] : [])]
     : said;
   const r = lowest?.lowest_strength_ratio ?? 0;
   if (/\b(trust|trusted|checks?|checked|sure|reliable|confident|accurate|believe)\b/.test(q) && standing) {
@@ -607,6 +658,7 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
     const heading = holes ? `Not known from this mesh: the lowest strength ratio is ${ratioText(r)}, on ${where}, but the stress at the holes of ${wallList(holes.walls)} is not known from it.`
       : r < 1 ? `No: the lowest strength ratio is ${ratioText(r)}, on ${where}, below 1.`
       : coarse ? `Not known from this mesh: the lowest strength ratio is ${ratioText(r)}, on ${where}, but the strength ratio of ${wallList(coarse.walls)} can read high.`
+      : spot ? `Not known from this model: the lowest strength ratio, ${ratioText(r)}, is on ${where}, ${spot}, where the stress has no finite value.`
       : standing && !standing.trusted ? `Not known yet: the lowest strength ratio is ${ratioText(r)}, on ${where}, but its own checks do not stand behind it yet.`
       : `Yes: the lowest strength ratio is ${ratioText(r)}, on ${where}.`;
     return { state: "done", heading, more: [...checked, ratioLine, ...more], note: FIRST_PLY, mark };
