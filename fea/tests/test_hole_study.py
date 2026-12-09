@@ -612,3 +612,21 @@ def test_a_coupon_that_names_no_standard_carries_the_peak_stress_at_its_hole_on_
     model = build_model(spec)
     data, _ = studio_tool.solved(model, element_quality(model.mesh.xy, model.mesh.corners), {})
     assert data["summary"]["hole_edge"]["value"] == pytest.approx(edge["value"], rel=1e-9)
+
+
+def test_a_series_whose_coarse_step_is_the_shorter_shows_its_order_and_one_whose_steps_grow_shows_none():
+    """Uneven steps whose coarse ratio is the smaller (ADR-0030 amendment 20): steps of 1.05 then 1.5 make a coarse step about a sixth
+    of the fine one at the second order, and the order was not found (the fixed point started below zero). Every order from 0.5 to 3 is
+    found on step ratios 1.03 to 2.2 either way round, and a series whose steps grow as the mesh is refined has none."""
+    h = [1.05 * 1.5, 1.5, 1.0]
+    found = hs.estimate([1.0 + 50.0 * x**2 for x in h], h, quantity=hs.HOLE_EDGE)
+    assert found["monotone"] and found["order"] == pytest.approx(2.0, rel=1e-6)
+    ratios = (1.03, 1.2, 1.5, 2.2)
+    for p in (0.5, 1.0, 2.0, 3.0):
+        for r32 in ratios:
+            for r21 in ratios:
+                sizes = [r32 * r21, r21, 1.0]
+                closing = [1.0 + 0.3 * x**p for x in sizes]
+                assert hs.observed_order(closing[1] - closing[0], closing[2] - closing[1], r32, r21) == pytest.approx(p, rel=1e-6)
+                growing = [1.0 + 0.3 * x**-p for x in sizes]
+                assert hs.observed_order(growing[1] - growing[0], growing[2] - growing[1], r32, r21) is None

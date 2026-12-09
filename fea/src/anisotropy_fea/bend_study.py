@@ -247,10 +247,10 @@ def settle(spec: CouponSpec, solve: Callable[[CouponSpec], dict[str, Any] | None
         level, size = following, size / RATIO
     finest = finest_size(spec, most)
     last: list[dict[str, Any]] = []
-    for step in (RATIO**2, RATIO, 1.0):
+    for step in (RATIO**2, RATIO, 1.0):  # in even steps, a size coarser than the mesh as built included (ADR-0030 amendment 20)
         at = finest * step
-        level = spec if at >= built else mesh_at(spec, at)
-        entry = answer(level, min(at, built))
+        level = mesh_at(spec, at)
+        entry = answer(level, at)
         if entry is None:
             return {"applies": False, "why": "no answer to settle", "solves": order, "series": series}
         if not last or entry is not last[-1]:
