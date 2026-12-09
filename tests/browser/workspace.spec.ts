@@ -519,6 +519,124 @@ test.describe("the planner (ADR-0144)", () => {
     });
   });
 
+  test("where the API works a sentence as stages, the plate's sentence is one stage on the stage card: approved once, run, answered, and the request closed (ADR-0191 amendment 5)", async ({ page }) => {
+    const browserErrors: string[] = [];
+    page.on("pageerror", (error) => browserErrors.push(error.message));
+    const store: Record<string, Record<string, unknown>> = {};
+    const versions: Record<string, Kept[]> = {};
+    await quietApi(page, store, [], versions);
+    // the request as the API answers it (tests/fixtures/orchestrator/plate-request.json, written by api/tests/test_orchestrator.py); the
+    // approval and the run are the planner's own fixtures; the closed request is the waiting one with its states set, not an answer kept
+    const contract = JSON.parse(readFileSync("tests/fixtures/orchestrator/plate-request.json", "utf8"));
+    const planner = (name: string) => JSON.parse(readFileSync(`tests/fixtures/planner/${name}.json`, "utf8"));
+    const stored = (name: string, dir = "studio") => JSON.parse(readFileSync(`tests/fixtures/${dir}/${name}.json`, "utf8"));
+    const running = planner("approve-running");
+    const plan = contract.planned.stages[0].plan;
+    const done = { ...contract.planned, state: "done", stages: [{ ...contract.planned.stages[0], state: "done" }] };
+    const JOB = running.job.job_id as string;
+    const requested: unknown[] = [], planned: unknown[] = [], approved: unknown[] = [], reported: string[] = [];
+    let polls = 0, advanced = 0;
+    await page.route(API, async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+      if (path === "/v1/coupon-tests") return json({ all: false, plates: true, ansys_model: false });
+      if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in", stages: true });
+      if (path === "/v1/wake") return json({ waking: false }, 202);
+      if (path === "/v1/coupon-jobs/live") return;
+      if (path === "/v1/coupon-jobs/check") {
+        return json({ run_id: "run-4", state: "ready", designation: "NOM-PLT-L1", checklist: stored("checklist", "studio-plate"), preview: stored("preview", "studio-plate") });
+      }
+      const requests = /^\/v1\/projects\/([^/]+)\/requests(?:\/([^/]+))?(\/advance)?$/.exec(path);
+      if (requests) {
+        const [, , id, advance] = requests;
+        if (!id) { requested.push(request.postDataJSON()); return json(contract.staged); }
+        if (advance) advanced += 1;
+        return json(reported.includes("6 done") ? done : contract.planned); // the stage closes once the page has reported its plan's last step
+      }
+      const plans = /^\/v1\/projects\/([^/]+)\/plans(?:\/([^/]+))?(\/approve|\/steps\/(\d+))?$/.exec(path);
+      if (plans) {
+        const [, id, planId, tail, n] = plans;
+        if (!planId) { planned.push(request.postDataJSON()); return json({ detail: "not in this scenario" }, 404); }
+        if (tail === "/approve") {
+          approved.push(request.postDataJSON());
+          const kept = store[id] as { content: { form: Record<string, string> } };
+          const content = { form: kept.content.form, plate: running.project.content.plate };
+          store[id] = { ...kept, content, updated_at: new Date().toISOString() };
+          const list = (versions[id] ??= []);
+          const version = { ...running.version, n: (list[list.length - 1]?.n ?? 0) + 1, form: content.form, plate: content.plate };
+          list.push(version);
+          return json({ ...running, plan: { ...running.plan, id: plan.id, project: id, version }, project: store[id], version });
+        }
+        if (n) { reported.push(`${n} ${(request.postDataJSON() as { state: string }).state}`); return json({ ...running.plan, id: plan.id, project: id }); }
+        return json(plan);
+      }
+      if (path === `/v1/coupon-jobs/${JOB}`) {
+        polls += 1;
+        const at = polls < 2 ? "job-running" : polls < 3 ? "job-engine-done" : polls < 4 ? "job-result-in" : "job-done";
+        return json({ ...stored(at), job_id: JOB });
+      }
+      if (path === `/v1/coupon-jobs/${JOB}/files/fields`) return json(stored("fields", "studio-plate"));
+      if (path === `/v1/coupon-jobs/${JOB}/files/explanation`) return json(stored("explanation", "studio-plate"));
+      if (path === "/v1/workspace/result-answers") {
+        while (!reported.includes("6 running")) await new Promise((ended) => setTimeout(ended, 20)); // as a real answer: after its start is reported
+        return json({ run_id: "run-a", writer: "anthropic", model: "claude-stand-in", prose: ["Yes, it holds at 2 kN.", "No ply reaches its strength under this load."],
+          sources: [], covered: false, withheld: false, reason: null });
+      }
+      return route.fallback();
+    });
+
+    await page.goto("/workspace/fea?for=coupon");
+    await page.getByTestId("panel-test").locator("summary").click();
+    await page.getByTestId("tension-screen").getByRole("radio", { name: "Plate", exact: true }).check();
+    await page.getByLabel("Material", { exact: true }).selectOption("im7-8552");
+    const layup = page.getByLabel("Layup, bottom ply first", { exact: true });
+    await layup.fill("[45/0/-45/90]s");
+    await layup.press("Enter");
+    await page.getByTestId("panel-geometry").evaluate((panel) => { (panel as HTMLDetailsElement).open = true; });
+    await page.locator("#studio-length").fill("100");
+    await page.locator("#studio-width").fill("100");
+    const message = page.getByLabel("Message the coupon assistant", { exact: true });
+    await message.fill("check");
+    await message.press("Enter");
+    await expect(page.getByTestId("preview")).toBeVisible();
+
+    // the sentence is listed as a request, its one stage planned by the request and waiting: the page asks the planner nothing itself
+    const sentence = contract.staged.ask as string;
+    await message.fill(sentence);
+    await message.press("Enter");
+    const card = page.getByTestId("stage-card").last();
+    await expect(card).toHaveAttribute("data-state", "waiting", { timeout: 15_000 });
+    expect(requested).toEqual([{ ask: sentence }]);
+    expect(planned).toEqual([]);
+    const stage = card.locator("[data-stage='1']");
+    await expect(stage.getByTestId("stage-agent")).toHaveText(["FEA"]);
+    await expect(stage.getByTestId("plan-step-under")).toHaveText(["FEA", "FEA", "Solver", "FEA", "QA", "FEA"]);
+    await expect(stage.getByTestId("plan-approve")).toHaveText("Approve");
+    await expect(page.getByTestId("applied-proposed")).toContainText("Edge-Bottom"); // drawn dashed before anything applies
+    await expect(page.getByTestId("plate-words-supports")).toHaveCount(0);
+    await card.scrollIntoViewIfNeeded();
+    await card.screenshot({ path: `${SHOTS}/stage-card-plate-waiting.png` });
+
+    // one approval for the stage, through the plan's own route; the run is followed on the stage's steps, then the request is closed
+    await stage.getByTestId("plan-approve").click();
+    expect(advanced).toBe(1);
+    await expect(stage.locator("[data-tool=run]")).toHaveAttribute("data-state", "done", { timeout: 30_000 });
+    expect(approved).toEqual([{ base: plan.base }]);
+    await expect(page.getByTestId("applied-proposed")).toHaveCount(0);
+    await expect(page.getByTestId("plate-words-supports")).toContainText("Edge-Bottom");
+    await expect(stage.getByTestId("plan-answer-heading")).toHaveText("Yes, it holds at 2 kN.");
+    await expect(card).toHaveAttribute("data-state", "done", { timeout: 15_000 });
+    await expect(card.getByTestId("stage-heading")).toHaveText("Done");
+    expect(advanced).toBeGreaterThan(1);
+    await expect(page.getByTestId("chat-job")).toHaveCount(0);
+    const said = (await page.getByTestId("coupon-chat").innerText()).toLowerCase();
+    expect(said).not.toMatch(/calculix|anthropic|claude|\bapi\b/);
+    await card.scrollIntoViewIfNeeded();
+    await card.screenshot({ path: `${SHOTS}/stage-card-plate-done.png` });
+    expect(browserErrors).toEqual([]);
+  });
+
   test("a sentence of several cases is planned one case at a time: once a case has run, the next is planned with the cases done (ADR-0144 amendment 5)", async ({ page }) => {
     const browserErrors: string[] = [];
     page.on("pageerror", (error) => browserErrors.push(error.message));

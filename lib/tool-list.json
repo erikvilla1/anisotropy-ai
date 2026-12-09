@@ -1,0 +1,4420 @@
+{
+ "schema": "anisotropy.tool-list.v1",
+ "about": "Every tool a model may be offered, each defined once: its id (group.name), the name a model is shown, its kind, the kinds of project it fits, who shows it (doors), its words and a door's own words where that door shows others today, what it takes (takes for a planner's step, input as a JSON schema for an MCP tool), the route it calls and, for a planner's step, the typed change its approval carries it as.",
+ "kinds": [
+  "reads",
+  "checks",
+  "changes",
+  "starts_run",
+  "polls"
+ ],
+ "project_kinds": [
+  "coupon",
+  "plate",
+  "wing",
+  "repair",
+  "part",
+  "joint"
+ ],
+ "doors": [
+  "planner",
+  "wing_planner",
+  "repair_planner",
+  "part_planner",
+  "draft",
+  "joint_planner",
+  "mcp"
+ ],
+ "groups": [
+  "part",
+  "coupon_plate",
+  "wing",
+  "repair",
+  "materials",
+  "joint",
+  "report"
+ ],
+ "tools": [
+  {
+   "id": "part.read_part",
+   "name": "read_part",
+   "group": "part",
+   "kind": "reads",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Read a part from its STEP file on this machine into its part map (its bodies, its thin walls with their thickness, shape, size, edges and holes, how the walls join, and what could not be read), and keep it under a part_id that the other part tools take in place of the file and the map.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "step_path": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096,
+      "description": "The part's STEP file (.step or .stp) on this machine, by its full path. It is read here and sent to be read; its contents are never returned"
+     }
+    },
+    "required": [
+     "step_path"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/part-maps",
+    "body": {
+     "file_base64": {
+      "file": "step_path",
+      "suffixes": [
+       ".step",
+       ".stp"
+      ],
+      "most_bytes": 5000000
+     }
+    }
+   },
+   "carries": null,
+   "service": null,
+   "generated": true,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "part.check_part_setup",
+   "name": "check_part_setup",
+   "group": "part",
+   "kind": "checks",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Check a setup stated on a part that read_part read, without solving it: ready, or incomplete with every problem named where it is, with each region's thickness, in-plane stiffness and mass per area and each wall's mass.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "part_id": {
+      "type": "string",
+      "pattern": "^p[1-9][0-9]{0,5}$",
+      "description": "The part_id read_part returned for the part, such as p1"
+     },
+     "setup": {
+      "type": "object",
+      "description": "The setup stated on the part's map, with the ids read_part's map gives (walls W1, W2, ...; an edge by its wall and its own id), and only what the engineer stated: {\"schema\": \"anisotropy.part-setup.v1\", \"regions\": [{\"id\": \"R1\", \"walls\": [\"W1\", ...], \"plies\": [{\"material\": a library material's id such as im7-8552, or the id of one of the setup's own materials, \"angle_degrees\": from -90 to 90, \"thickness_mm\": the ply's thickness}, ... listed from side A to side B], \"zero_degrees\": [x, y, z], the direction 0 degrees points along, in the part's axes}], \"materials\": [{\"id\": \"M1\", \"name\": ..., \"E1_MPa\": ..., \"E2_MPa\": ..., \"G12_MPa\": ..., \"nu12\": ..., \"G13_MPa\" and \"G23_MPa\": optional, the transverse shear moduli, each left out taken as G12 and E2 / 3, \"strengths_MPa\": {\"F1t\", \"F1c\", \"F2t\", \"F2c\", \"F6\"} or left out, \"density_kg_m3\": optional, \"source\": optional}] only for a ply material the engineer states by its constants (without strengths the solve gives displacements and no strength ratio), \"supports\": [{\"id\": \"S1\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E4\"}], \"holds\": \"clamped\", \"pinned\" or \"simply supported\"}], \"loads\": [{\"id\": \"L1\", \"is\": \"edge force\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E2\"}], \"force_N\": [x, y, z], the total in newtons spread along the edges} or {\"id\": \"L2\", \"is\": \"point force\", \"wall\": \"W1\", \"at_mm\": [x, y, z], a point of that wall, \"force_N\": [x, y, z]} or {\"id\": \"L3\", \"is\": \"pressure\", \"on\": [\"W2\"], \"pressure_kPa\": the pressure in kilopascals, \"pushes_on\": \"side_a\" or \"side_b\", and \"distribution\": \"sine\" only for a pressure the engineer says varies as a sine over flat walls in one plane, the value at their middle}], \"probes\": [{\"id\": \"P1\", \"wall\": \"W2\", \"at_mm\": [x, y, z], \"name\": optional}] only when the engineer asks how far points move, \"pieces\": [{\"id\": \"C1\", \"wall\": \"W1\", \"edge\": \"E4\" or \"hole\": \"H2\", \"within_mm\": [[x0, y0, z0], [x1, y1, z1]], the box in the part's axes whose part of the edge or hole it is (left out, the whole of it), \"name\": optional}] only when the engineer holds or loads part of an edge or a hole (a clamp on part of an edge, a bolt bearing on half its hole), each then named in a support's or an edge force's on as {\"piece\": \"C1\"}, \"refine\": [{\"id\": \"F1\", \"wall\": \"W1\" with \"edge\": \"E2\" or \"hole\": \"H1\", or \"piece\": \"C1\", \"size_mm\": the element size there}] only when the engineer asks for a finer mesh along that edge, hole or piece alone, and \"criterion\": max_stress, max_strain, tsai_hill or tsai_wu only when the engineer names one (maximum stress without it)}. Every wall is in one region; a setup that check_part_setup or a run answered is passed back as it came"
+     }
+    },
+    "required": [
+     "part_id",
+     "setup"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/part-setups",
+    "body": {
+     "part_map": {
+      "held": "map",
+      "by": "part_id"
+     },
+     "setup": {
+      "from": "setup"
+     }
+    }
+   },
+   "carries": null,
+   "service": null,
+   "generated": true,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "part.read_part_model",
+   "name": "read_part_model",
+   "group": "part",
+   "kind": "reads",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Read the whole model of a part that read_part read, with a setup stated on it, before acting on it, as an analyst's first look: the shape (walls, thicknesses, holes, joins, walls thick for a shell), each layup and the walls with none, the supports and loads with the total force and moment and whether the part can still move as a rigid body, the mesh the solve will make and the holes, curves or narrow walls it will be too coarse beside, what stops the solve, and a few plain sentences.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "part_id": {
+      "type": "string",
+      "pattern": "^p[1-9][0-9]{0,5}$",
+      "description": "The part_id read_part returned for the part, such as p1"
+     },
+     "setup": {
+      "type": "object",
+      "description": "The setup stated on the part's map, with the ids read_part's map gives (walls W1, W2, ...; an edge by its wall and its own id), and only what the engineer stated: {\"schema\": \"anisotropy.part-setup.v1\", \"regions\": [{\"id\": \"R1\", \"walls\": [\"W1\", ...], \"plies\": [{\"material\": a library material's id such as im7-8552, or the id of one of the setup's own materials, \"angle_degrees\": from -90 to 90, \"thickness_mm\": the ply's thickness}, ... listed from side A to side B], \"zero_degrees\": [x, y, z], the direction 0 degrees points along, in the part's axes}], \"materials\": [{\"id\": \"M1\", \"name\": ..., \"E1_MPa\": ..., \"E2_MPa\": ..., \"G12_MPa\": ..., \"nu12\": ..., \"G13_MPa\" and \"G23_MPa\": optional, the transverse shear moduli, each left out taken as G12 and E2 / 3, \"strengths_MPa\": {\"F1t\", \"F1c\", \"F2t\", \"F2c\", \"F6\"} or left out, \"density_kg_m3\": optional, \"source\": optional}] only for a ply material the engineer states by its constants (without strengths the solve gives displacements and no strength ratio), \"supports\": [{\"id\": \"S1\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E4\"}], \"holds\": \"clamped\", \"pinned\" or \"simply supported\"}], \"loads\": [{\"id\": \"L1\", \"is\": \"edge force\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E2\"}], \"force_N\": [x, y, z], the total in newtons spread along the edges} or {\"id\": \"L2\", \"is\": \"point force\", \"wall\": \"W1\", \"at_mm\": [x, y, z], a point of that wall, \"force_N\": [x, y, z]} or {\"id\": \"L3\", \"is\": \"pressure\", \"on\": [\"W2\"], \"pressure_kPa\": the pressure in kilopascals, \"pushes_on\": \"side_a\" or \"side_b\", and \"distribution\": \"sine\" only for a pressure the engineer says varies as a sine over flat walls in one plane, the value at their middle}], \"probes\": [{\"id\": \"P1\", \"wall\": \"W2\", \"at_mm\": [x, y, z], \"name\": optional}] only when the engineer asks how far points move, \"pieces\": [{\"id\": \"C1\", \"wall\": \"W1\", \"edge\": \"E4\" or \"hole\": \"H2\", \"within_mm\": [[x0, y0, z0], [x1, y1, z1]], the box in the part's axes whose part of the edge or hole it is (left out, the whole of it), \"name\": optional}] only when the engineer holds or loads part of an edge or a hole (a clamp on part of an edge, a bolt bearing on half its hole), each then named in a support's or an edge force's on as {\"piece\": \"C1\"}, \"refine\": [{\"id\": \"F1\", \"wall\": \"W1\" with \"edge\": \"E2\" or \"hole\": \"H1\", or \"piece\": \"C1\", \"size_mm\": the element size there}] only when the engineer asks for a finer mesh along that edge, hole or piece alone, and \"criterion\": max_stress, max_strain, tsai_hill or tsai_wu only when the engineer names one (maximum stress without it)}. Every wall is in one region; a setup that check_part_setup or a run answered is passed back as it came"
+     }
+    },
+    "required": [
+     "part_id",
+     "setup"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/part-readings",
+    "body": {
+     "part_map": {
+      "held": "map",
+      "by": "part_id"
+     },
+     "setup": {
+      "from": "setup"
+     }
+    }
+   },
+   "carries": null,
+   "service": null,
+   "generated": true,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "part.solve_part",
+   "name": "solve_part",
+   "group": "part",
+   "kind": "starts_run",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Start the static check of a part that read_part read, with a setup that checks ready: one linear static solve of its walls under the loads stated, a run of minutes that answers a job_id to follow with part_job, and once done the largest displacement, the displacement at each probe, each wall's lowest strength ratio and the supports' reactions.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "part_id": {
+      "type": "string",
+      "pattern": "^p[1-9][0-9]{0,5}$",
+      "description": "The part_id read_part returned for the part, such as p1"
+     },
+     "setup": {
+      "type": "object",
+      "description": "The setup stated on the part's map, with the ids read_part's map gives (walls W1, W2, ...; an edge by its wall and its own id), and only what the engineer stated: {\"schema\": \"anisotropy.part-setup.v1\", \"regions\": [{\"id\": \"R1\", \"walls\": [\"W1\", ...], \"plies\": [{\"material\": a library material's id such as im7-8552, or the id of one of the setup's own materials, \"angle_degrees\": from -90 to 90, \"thickness_mm\": the ply's thickness}, ... listed from side A to side B], \"zero_degrees\": [x, y, z], the direction 0 degrees points along, in the part's axes}], \"materials\": [{\"id\": \"M1\", \"name\": ..., \"E1_MPa\": ..., \"E2_MPa\": ..., \"G12_MPa\": ..., \"nu12\": ..., \"G13_MPa\" and \"G23_MPa\": optional, the transverse shear moduli, each left out taken as G12 and E2 / 3, \"strengths_MPa\": {\"F1t\", \"F1c\", \"F2t\", \"F2c\", \"F6\"} or left out, \"density_kg_m3\": optional, \"source\": optional}] only for a ply material the engineer states by its constants (without strengths the solve gives displacements and no strength ratio), \"supports\": [{\"id\": \"S1\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E4\"}], \"holds\": \"clamped\", \"pinned\" or \"simply supported\"}], \"loads\": [{\"id\": \"L1\", \"is\": \"edge force\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E2\"}], \"force_N\": [x, y, z], the total in newtons spread along the edges} or {\"id\": \"L2\", \"is\": \"point force\", \"wall\": \"W1\", \"at_mm\": [x, y, z], a point of that wall, \"force_N\": [x, y, z]} or {\"id\": \"L3\", \"is\": \"pressure\", \"on\": [\"W2\"], \"pressure_kPa\": the pressure in kilopascals, \"pushes_on\": \"side_a\" or \"side_b\", and \"distribution\": \"sine\" only for a pressure the engineer says varies as a sine over flat walls in one plane, the value at their middle}], \"probes\": [{\"id\": \"P1\", \"wall\": \"W2\", \"at_mm\": [x, y, z], \"name\": optional}] only when the engineer asks how far points move, \"pieces\": [{\"id\": \"C1\", \"wall\": \"W1\", \"edge\": \"E4\" or \"hole\": \"H2\", \"within_mm\": [[x0, y0, z0], [x1, y1, z1]], the box in the part's axes whose part of the edge or hole it is (left out, the whole of it), \"name\": optional}] only when the engineer holds or loads part of an edge or a hole (a clamp on part of an edge, a bolt bearing on half its hole), each then named in a support's or an edge force's on as {\"piece\": \"C1\"}, \"refine\": [{\"id\": \"F1\", \"wall\": \"W1\" with \"edge\": \"E2\" or \"hole\": \"H1\", or \"piece\": \"C1\", \"size_mm\": the element size there}] only when the engineer asks for a finer mesh along that edge, hole or piece alone, and \"criterion\": max_stress, max_strain, tsai_hill or tsai_wu only when the engineer names one (maximum stress without it)}. Every wall is in one region; a setup that check_part_setup or a run answered is passed back as it came"
+     }
+    },
+    "required": [
+     "part_id",
+     "setup"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/part-solves",
+    "body": {
+     "file_base64": {
+      "held": "file",
+      "by": "part_id"
+     },
+     "part_map": {
+      "held": "map",
+      "by": "part_id"
+     },
+     "setup": {
+      "from": "setup"
+     }
+    }
+   },
+   "carries": null,
+   "service": "static_check",
+   "generated": true,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "part.study_part_mesh",
+   "name": "study_part_mesh",
+   "group": "part",
+   "kind": "starts_run",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Start a mesh study of a part that read_part read, with a setup that checks ready, when the engineer asks whether its mesh is fine enough or asks for a mesh or convergence study: the static check solved on three meshes, each finer everywhere by 1.5, a run of minutes that answers a job_id to follow with part_job as a solve, and once done the finest mesh's answer with its mesh_study: the lowest strength ratio and the largest displacement on each mesh, and whether each settled, is not settling as at a singular point, or is not known.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "part_id": {
+      "type": "string",
+      "pattern": "^p[1-9][0-9]{0,5}$",
+      "description": "The part_id read_part returned for the part, such as p1"
+     },
+     "setup": {
+      "type": "object",
+      "description": "The setup stated on the part's map, with the ids read_part's map gives (walls W1, W2, ...; an edge by its wall and its own id), and only what the engineer stated: {\"schema\": \"anisotropy.part-setup.v1\", \"regions\": [{\"id\": \"R1\", \"walls\": [\"W1\", ...], \"plies\": [{\"material\": a library material's id such as im7-8552, or the id of one of the setup's own materials, \"angle_degrees\": from -90 to 90, \"thickness_mm\": the ply's thickness}, ... listed from side A to side B], \"zero_degrees\": [x, y, z], the direction 0 degrees points along, in the part's axes}], \"materials\": [{\"id\": \"M1\", \"name\": ..., \"E1_MPa\": ..., \"E2_MPa\": ..., \"G12_MPa\": ..., \"nu12\": ..., \"G13_MPa\" and \"G23_MPa\": optional, the transverse shear moduli, each left out taken as G12 and E2 / 3, \"strengths_MPa\": {\"F1t\", \"F1c\", \"F2t\", \"F2c\", \"F6\"} or left out, \"density_kg_m3\": optional, \"source\": optional}] only for a ply material the engineer states by its constants (without strengths the solve gives displacements and no strength ratio), \"supports\": [{\"id\": \"S1\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E4\"}], \"holds\": \"clamped\", \"pinned\" or \"simply supported\"}], \"loads\": [{\"id\": \"L1\", \"is\": \"edge force\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E2\"}], \"force_N\": [x, y, z], the total in newtons spread along the edges} or {\"id\": \"L2\", \"is\": \"point force\", \"wall\": \"W1\", \"at_mm\": [x, y, z], a point of that wall, \"force_N\": [x, y, z]} or {\"id\": \"L3\", \"is\": \"pressure\", \"on\": [\"W2\"], \"pressure_kPa\": the pressure in kilopascals, \"pushes_on\": \"side_a\" or \"side_b\", and \"distribution\": \"sine\" only for a pressure the engineer says varies as a sine over flat walls in one plane, the value at their middle}], \"probes\": [{\"id\": \"P1\", \"wall\": \"W2\", \"at_mm\": [x, y, z], \"name\": optional}] only when the engineer asks how far points move, \"pieces\": [{\"id\": \"C1\", \"wall\": \"W1\", \"edge\": \"E4\" or \"hole\": \"H2\", \"within_mm\": [[x0, y0, z0], [x1, y1, z1]], the box in the part's axes whose part of the edge or hole it is (left out, the whole of it), \"name\": optional}] only when the engineer holds or loads part of an edge or a hole (a clamp on part of an edge, a bolt bearing on half its hole), each then named in a support's or an edge force's on as {\"piece\": \"C1\"}, \"refine\": [{\"id\": \"F1\", \"wall\": \"W1\" with \"edge\": \"E2\" or \"hole\": \"H1\", or \"piece\": \"C1\", \"size_mm\": the element size there}] only when the engineer asks for a finer mesh along that edge, hole or piece alone, and \"criterion\": max_stress, max_strain, tsai_hill or tsai_wu only when the engineer names one (maximum stress without it)}. Every wall is in one region; a setup that check_part_setup or a run answered is passed back as it came"
+     }
+    },
+    "required": [
+     "part_id",
+     "setup"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/part-solves",
+    "body": {
+     "file_base64": {
+      "held": "file",
+      "by": "part_id"
+     },
+     "part_map": {
+      "held": "map",
+      "by": "part_id"
+     },
+     "setup": {
+      "from": "setup"
+     },
+     "mesh_study": {
+      "value": true
+     }
+    }
+   },
+   "carries": null,
+   "service": "static_check",
+   "generated": true,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "part.design_part_layup",
+   "name": "design_part_layup",
+   "group": "part",
+   "kind": "starts_run",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Start a layup design of a part that read_part read, with a setup that checks ready: the lightest symmetric, balanced stack for each region that reaches the strength ratio stated within the most plies stated, solved again until it settles and checked by a last solve, a run of minutes that answers a job_id to follow with part_job.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "part_id": {
+      "type": "string",
+      "pattern": "^p[1-9][0-9]{0,5}$",
+      "description": "The part_id read_part returned for the part, such as p1"
+     },
+     "setup": {
+      "type": "object",
+      "description": "The setup stated on the part's map, with the ids read_part's map gives (walls W1, W2, ...; an edge by its wall and its own id), and only what the engineer stated: {\"schema\": \"anisotropy.part-setup.v1\", \"regions\": [{\"id\": \"R1\", \"walls\": [\"W1\", ...], \"plies\": [{\"material\": a library material's id such as im7-8552, or the id of one of the setup's own materials, \"angle_degrees\": from -90 to 90, \"thickness_mm\": the ply's thickness}, ... listed from side A to side B], \"zero_degrees\": [x, y, z], the direction 0 degrees points along, in the part's axes}], \"materials\": [{\"id\": \"M1\", \"name\": ..., \"E1_MPa\": ..., \"E2_MPa\": ..., \"G12_MPa\": ..., \"nu12\": ..., \"G13_MPa\" and \"G23_MPa\": optional, the transverse shear moduli, each left out taken as G12 and E2 / 3, \"strengths_MPa\": {\"F1t\", \"F1c\", \"F2t\", \"F2c\", \"F6\"} or left out, \"density_kg_m3\": optional, \"source\": optional}] only for a ply material the engineer states by its constants (without strengths the solve gives displacements and no strength ratio), \"supports\": [{\"id\": \"S1\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E4\"}], \"holds\": \"clamped\", \"pinned\" or \"simply supported\"}], \"loads\": [{\"id\": \"L1\", \"is\": \"edge force\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E2\"}], \"force_N\": [x, y, z], the total in newtons spread along the edges} or {\"id\": \"L2\", \"is\": \"point force\", \"wall\": \"W1\", \"at_mm\": [x, y, z], a point of that wall, \"force_N\": [x, y, z]} or {\"id\": \"L3\", \"is\": \"pressure\", \"on\": [\"W2\"], \"pressure_kPa\": the pressure in kilopascals, \"pushes_on\": \"side_a\" or \"side_b\", and \"distribution\": \"sine\" only for a pressure the engineer says varies as a sine over flat walls in one plane, the value at their middle}], \"probes\": [{\"id\": \"P1\", \"wall\": \"W2\", \"at_mm\": [x, y, z], \"name\": optional}] only when the engineer asks how far points move, \"pieces\": [{\"id\": \"C1\", \"wall\": \"W1\", \"edge\": \"E4\" or \"hole\": \"H2\", \"within_mm\": [[x0, y0, z0], [x1, y1, z1]], the box in the part's axes whose part of the edge or hole it is (left out, the whole of it), \"name\": optional}] only when the engineer holds or loads part of an edge or a hole (a clamp on part of an edge, a bolt bearing on half its hole), each then named in a support's or an edge force's on as {\"piece\": \"C1\"}, \"refine\": [{\"id\": \"F1\", \"wall\": \"W1\" with \"edge\": \"E2\" or \"hole\": \"H1\", or \"piece\": \"C1\", \"size_mm\": the element size there}] only when the engineer asks for a finer mesh along that edge, hole or piece alone, and \"criterion\": max_stress, max_strain, tsai_hill or tsai_wu only when the engineer names one (maximum stress without it)}. Every wall is in one region; a setup that check_part_setup or a run answered is passed back as it came"
+     },
+     "design": {
+      "type": "object",
+      "description": "The design, each value as the engineer stated it, never chosen for them: {\"target_strength_ratio\": the lowest strength ratio every region must reach, from 1 to 100 (a safety factor or a margin is not one: ask), \"most_plies\": the most plies a region may have, a whole number from 2 to 64, \"material\": a library ply material's id such as im7-8552, \"ply_thickness_mm\": its ply's thickness, more than 0 and at most 2, \"angles_degrees\": the angles allowed of 0, 45, -45 and 90 (45 and -45 together), or null for all four, \"regions\": the ids of the setup's regions to design, or null for every region, \"dataset\": null for the library's own}"
+     }
+    },
+    "required": [
+     "part_id",
+     "setup",
+     "design"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/part-designs",
+    "body": {
+     "file_base64": {
+      "held": "file",
+      "by": "part_id"
+     },
+     "part_map": {
+      "held": "map",
+      "by": "part_id"
+     },
+     "setup": {
+      "from": "setup"
+     },
+     "design": {
+      "from": "design"
+     }
+    }
+   },
+   "carries": null,
+   "service": "layup_design",
+   "generated": true,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "part.repair_part_wall",
+   "name": "repair_part_wall",
+   "group": "part",
+   "kind": "starts_run",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Start a stepped repair of damage in one wall of a part that read_part read, with a setup that checks ready: one solve of the part finds the wall's largest in-plane load at the repair, and the repair is worked by hand there, giving the load at which its adhesive leaves its elastic range beside that load and never the repair's strength, a run of minutes that answers a job_id to follow with part_job.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "part_id": {
+      "type": "string",
+      "pattern": "^p[1-9][0-9]{0,5}$",
+      "description": "The part_id read_part returned for the part, such as p1"
+     },
+     "setup": {
+      "type": "object",
+      "description": "The setup stated on the part's map, with the ids read_part's map gives (walls W1, W2, ...; an edge by its wall and its own id), and only what the engineer stated: {\"schema\": \"anisotropy.part-setup.v1\", \"regions\": [{\"id\": \"R1\", \"walls\": [\"W1\", ...], \"plies\": [{\"material\": a library material's id such as im7-8552, or the id of one of the setup's own materials, \"angle_degrees\": from -90 to 90, \"thickness_mm\": the ply's thickness}, ... listed from side A to side B], \"zero_degrees\": [x, y, z], the direction 0 degrees points along, in the part's axes}], \"materials\": [{\"id\": \"M1\", \"name\": ..., \"E1_MPa\": ..., \"E2_MPa\": ..., \"G12_MPa\": ..., \"nu12\": ..., \"G13_MPa\" and \"G23_MPa\": optional, the transverse shear moduli, each left out taken as G12 and E2 / 3, \"strengths_MPa\": {\"F1t\", \"F1c\", \"F2t\", \"F2c\", \"F6\"} or left out, \"density_kg_m3\": optional, \"source\": optional}] only for a ply material the engineer states by its constants (without strengths the solve gives displacements and no strength ratio), \"supports\": [{\"id\": \"S1\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E4\"}], \"holds\": \"clamped\", \"pinned\" or \"simply supported\"}], \"loads\": [{\"id\": \"L1\", \"is\": \"edge force\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E2\"}], \"force_N\": [x, y, z], the total in newtons spread along the edges} or {\"id\": \"L2\", \"is\": \"point force\", \"wall\": \"W1\", \"at_mm\": [x, y, z], a point of that wall, \"force_N\": [x, y, z]} or {\"id\": \"L3\", \"is\": \"pressure\", \"on\": [\"W2\"], \"pressure_kPa\": the pressure in kilopascals, \"pushes_on\": \"side_a\" or \"side_b\", and \"distribution\": \"sine\" only for a pressure the engineer says varies as a sine over flat walls in one plane, the value at their middle}], \"probes\": [{\"id\": \"P1\", \"wall\": \"W2\", \"at_mm\": [x, y, z], \"name\": optional}] only when the engineer asks how far points move, \"pieces\": [{\"id\": \"C1\", \"wall\": \"W1\", \"edge\": \"E4\" or \"hole\": \"H2\", \"within_mm\": [[x0, y0, z0], [x1, y1, z1]], the box in the part's axes whose part of the edge or hole it is (left out, the whole of it), \"name\": optional}] only when the engineer holds or loads part of an edge or a hole (a clamp on part of an edge, a bolt bearing on half its hole), each then named in a support's or an edge force's on as {\"piece\": \"C1\"}, \"refine\": [{\"id\": \"F1\", \"wall\": \"W1\" with \"edge\": \"E2\" or \"hole\": \"H1\", or \"piece\": \"C1\", \"size_mm\": the element size there}] only when the engineer asks for a finer mesh along that edge, hole or piece alone, and \"criterion\": max_stress, max_strain, tsai_hill or tsai_wu only when the engineer names one (maximum stress without it)}. Every wall is in one region; a setup that check_part_setup or a run answered is passed back as it came"
+     },
+     "repair": {
+      "type": "object",
+      "description": "The repair, each value as the engineer stated it, never chosen for them: {\"wall\": the damaged wall's id, \"at\": {\"point_mm\": [x, y, z]} in the part's axes or {\"lowest_strength_ratio\": true} for the wall's weakest place, \"damage_diameter_mm\": the hole cut out, \"kind\": \"flush\" (stepped into the wall) or \"external\" (a patch bonded on top), \"cut_from\": \"side_a\" or \"side_b\", the side cut from or bonded on, \"steps\": a whole number, \"step_length_mm\": each step's length, \"plies_per_step\": a whole number, 1 when not stated, \"cover\": null or, flush only, {\"angles_degrees\": [...], \"overlap_mm\": ...}, \"patch\": null or, external only, {\"angles_degrees\": [...], \"overlap_mm\": ..., \"shape\": \"round\" or \"strip\"}, \"adhesive\": {\"shear_modulus_MPa\": ..., \"thickness_mm\": ..., \"shear_strength_MPa\": ...}}"
+     }
+    },
+    "required": [
+     "part_id",
+     "setup",
+     "repair"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/part-repairs",
+    "body": {
+     "file_base64": {
+      "held": "file",
+      "by": "part_id"
+     },
+     "part_map": {
+      "held": "map",
+      "by": "part_id"
+     },
+     "setup": {
+      "from": "setup"
+     },
+     "repair": {
+      "from": "repair"
+     }
+    }
+   },
+   "carries": null,
+   "service": "repair",
+   "generated": true,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "part.part_job",
+   "name": "part_job",
+   "group": "part",
+   "kind": "polls",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Follow a run that solve_part, study_part_mesh, design_part_layup or repair_part_wall started, by its kind and its job_id: queued or running with its stage, then done with its result, failed with the reason, or stopped with what to do.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "kind": {
+      "type": "string",
+      "enum": [
+       "solve",
+       "design",
+       "repair"
+      ],
+      "description": "solve for solve_part's or study_part_mesh's run, design for design_part_layup's, repair for repair_part_wall's"
+     },
+     "job_id": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The job_id the run's start answered"
+     }
+    },
+    "required": [
+     "kind",
+     "job_id"
+    ]
+   },
+   "route": {
+    "method": "GET",
+    "path": "/v1/part-{kind}s/{job_id}",
+    "body": {}
+   },
+   "carries": null,
+   "service": null,
+   "generated": true,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "part.search_part_references",
+   "name": "search_part_references",
+   "group": "part",
+   "kind": "reads",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Find the sections of Anisotropy's own pages that a question about a part's model, rules or methods finds, each with its text and its sources (the part's theory, design rules, test methods, allowables and bonded repairs); a section explains and never gives a number about the part.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "question": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000,
+      "description": "The engineer's question, in their words"
+     }
+    },
+    "required": [
+     "question"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/workspace/theory-sections",
+    "body": {
+     "question": {
+      "from": "question"
+     },
+     "about": {
+      "value": "part"
+     },
+     "limit": {
+      "value": 3
+     }
+    }
+   },
+   "carries": null,
+   "service": null,
+   "generated": true,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "part.material",
+   "name": "material",
+   "group": "part",
+   "kind": "changes",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "part_planner"
+   ],
+   "words": "State the ply material the sentence gives by its constants rather than by a material listed: its E1, E2, G12 and nu12, and its G13 and G23, its five strengths and its density when the sentence gives them. A layup step after it names it as its material by \"stated\".",
+   "takes": {
+    "quantities": "each value as the sentence writes it, by what it is, copied exactly with the label that says what it is and its unit: E1 (such as \"E11 = 150 GPa\"), E2, G12, nu12, G13 and G23 (the transverse shear moduli), F1t, F1c, F2t, F2c and F6 (the strengths), density, and name (the material's name as written, without its values); leave out what it does not write, and [] for any other tool"
+   },
+   "input": null,
+   "route": null,
+   "carries": "material",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "part.layup",
+   "name": "layup",
+   "group": "part",
+   "kind": "changes",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "part_planner"
+   ],
+   "words": "Give walls one layup: plies of one material, listed from side A to side B as the sentence writes the layup; it takes the place of the layup those walls had.",
+   "takes": {
+    "walls": "the walls, by id, or [\"all\"] for every wall",
+    "material": "the material, by id from those listed, or \"stated\" for the ply material the sentence states by its constants (a material step before it)",
+    "layup": "the layup as the sentence writes it, such as [45/-45/0/90]s",
+    "value": "the ply thickness as the sentence writes it, or null for the library's ply",
+    "unit": "the unit written beside the ply thickness, or null",
+    "quantities": "the layup's total thickness when the sentence gives it so, as [{\"what\": \"total_thickness\", \"text\": ...}] copied as written (such as \"3.2 mm thick in total\"), its plies each the total over their count; [] otherwise",
+    "zero_degrees": "the direction 0 degrees points, by id, when the sentence names one; null for the part's own rule (its first axis, and on a flat wall that axis stands on, the wall's own length)"
+   },
+   "input": null,
+   "route": null,
+   "carries": "layup",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "part.hold",
+   "name": "hold",
+   "group": "part",
+   "kind": "changes",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "part_planner"
+   ],
+   "words": "Hold edges, clamped (every translation and turn held), pinned (the translations held) or simply supported (held out of the wall's plane and along the edge through the thickness, free to turn about the edge and to slide across it); it takes the place of the support those edges had.",
+   "takes": {
+    "edges": "the edge groups, by id",
+    "walls": "the walls whose edges in those groups are held, or null for all of them",
+    "holds": "clamped, pinned or simply supported, as the sentence says"
+   },
+   "input": null,
+   "route": null,
+   "carries": "hold",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "part.force",
+   "name": "force",
+   "group": "part",
+   "kind": "changes",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "part_planner"
+   ],
+   "words": "A force on edges, the total spread evenly along them; it takes the place of a force on the same edges along the same axis.",
+   "takes": {
+    "edges": "the edge groups, by id",
+    "walls": "the walls whose edges in those groups carry it, or null for all of them",
+    "value": "the force as the sentence writes it",
+    "unit": "the unit written beside it",
+    "direction": "the direction it acts along: +x, -x, +y, -y, +z or -z"
+   },
+   "input": null,
+   "route": null,
+   "carries": "force",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "part.point_force",
+   "name": "point_force",
+   "group": "part",
+   "kind": "changes",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "part_planner"
+   ],
+   "words": "A force at one point of a wall, as an actuator or a weight puts it on; it takes the place of a force at the same point.",
+   "takes": {
+    "walls": "the one wall the point is on, by id",
+    "at": "the point's x, y and z in the part's axes, three values each copied exactly as the sentence writes it with its unit (such as [\"250 mm\", \"-40 mm\", \"12.5 mm\"]); a coordinate the sentence writes only in words (the root, a wall's plane) is taken from the part's walls and the sentence's own numbers, never made up; [] for any other tool",
+    "value": "the force as the sentence writes it",
+    "unit": "the unit written beside it",
+    "direction": "the direction it acts along: +x, -x, +y, -y, +z or -z"
+   },
+   "input": null,
+   "route": null,
+   "carries": "point_force",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "part.pressure",
+   "name": "pressure",
+   "group": "part",
+   "kind": "changes",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "part_planner"
+   ],
+   "words": "A pressure on walls, pushing on the side named toward the other; it takes the place of the pressure those walls had.",
+   "takes": {
+    "walls": "the walls, by id, or [\"all\"]",
+    "value": "the pressure as the sentence writes it, with a minus sign for suction",
+    "unit": "the unit written beside it",
+    "side": "side_a or side_b, the side it pushes on",
+    "distribution": "sine when the sentence says the pressure varies as a sine over the walls, the value written at their middle and nothing on their sides (flat walls in one plane); uniform otherwise"
+   },
+   "input": null,
+   "route": null,
+   "carries": "pressure",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "part.criterion",
+   "name": "criterion",
+   "group": "part",
+   "kind": "changes",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "part_planner"
+   ],
+   "words": "The failure criterion of the strength ratios; with none stated the solve takes maximum stress.",
+   "takes": {
+    "criterion": "max_stress or tsai_hill, as the sentence names it"
+   },
+   "input": null,
+   "route": null,
+   "carries": "criterion",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "part.free",
+   "name": "free",
+   "group": "part",
+   "kind": "changes",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "part_planner"
+   ],
+   "words": "Take the supports off edges.",
+   "takes": {
+    "edges": "the edge groups, by id",
+    "walls": "the walls whose edges in those groups are freed, or null for all of them"
+   },
+   "input": null,
+   "route": null,
+   "carries": "free",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "part.unload",
+   "name": "unload",
+   "group": "part",
+   "kind": "changes",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "part_planner"
+   ],
+   "words": "Take the loads off edges or walls: every force on an edge named, and the pressure on each wall named (with walls and no edges, every load on those walls and their edges).",
+   "takes": {
+    "edges": "the edge groups, by id, or null",
+    "walls": "the walls, by id, or null"
+   },
+   "input": null,
+   "route": null,
+   "carries": "unload",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "part.probe",
+   "name": "probe",
+   "group": "part",
+   "kind": "changes",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "part_planner"
+   ],
+   "words": "Read how far one point of a wall moves when the part is solved: its displacement along x, y and z, given beside the largest displacement. One step for each point the sentence asks about.",
+   "takes": {
+    "walls": "the one wall the point is on, by id",
+    "at": "the point's x, y and z in the part's axes, three values each copied exactly as the sentence writes it with its unit (such as [\"250 mm\", \"-40 mm\", \"12.5 mm\"]); a coordinate the sentence writes only in words (the root, a wall's plane) is taken from the part's walls and the sentence's own numbers, never made up; [] for any other tool"
+   },
+   "input": null,
+   "route": null,
+   "carries": "probe",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "part.solve",
+   "name": "solve",
+   "group": "part",
+   "kind": "starts_run",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "part_planner"
+   ],
+   "words": "Solve the part as the changes before it leave it, the static check: the largest displacement, how far each point read moves, each wall's lowest strength ratio and the supports' reactions. The software checks the setup first.",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "solve",
+   "service": "static_check",
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "part.design",
+   "name": "design",
+   "group": "part",
+   "kind": "starts_run",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "part_planner"
+   ],
+   "words": "Design the layup of the walls' regions for the loads on the part (the layup design service): the lightest symmetric, balanced stack of the angles allowed that reaches the lowest strength ratio the sentence states, solved again until it settles. It ends with its own solve, so it stands in place of the solve. The software checks the setup first, and asks the engineer for any value the sentence does not write.",
+   "takes": {
+    "walls": "the walls whose layup is designed, by id, or [\"all\"]; null when the sentence names none",
+    "target": "the lowest strength ratio exactly as the sentence writes it, or an empty string when it writes none (a safety factor, margin or reserve factor is no strength ratio: leave it empty)",
+    "most_plies": "the most plies a region may have exactly as the sentence writes it, or an empty string",
+    "material": "the material, by id, when the sentence names one; null for the layup's material now",
+    "value": "the ply thickness as the sentence writes it, or null for the library's ply",
+    "unit": "the unit written beside the ply thickness, or null",
+    "angles": "the ply angles the sentence allows, of 0, 45 (meaning +45 and -45) and 90, or an empty list when it names none"
+   },
+   "input": null,
+   "route": null,
+   "carries": "design",
+   "service": "layup_design",
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "part.repair",
+   "name": "repair",
+   "group": "part",
+   "kind": "starts_run",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "part_planner"
+   ],
+   "words": "Repair damage in one wall (the repair service): the part is solved as set up, the wall's largest in-plane load is found at the damage, and a stepped repair cut from the wall's own plies along that load is worked by hand, giving the adhesive's elastic limit load beside that load. It begins with its own solve, so it stands in place of the solve. The software checks the setup first, and asks the engineer for any value the sentence does not write.",
+   "takes": {
+    "walls": "the one wall the damage is in, by id, as the sentence names it",
+    "side": "side_a or side_b when the sentence says which side the repair is made from (the outer side is side A where the wall's side A is its outer side); null when it says none",
+    "quantities": "each value of the repair the sentence writes, by what it is, copied exactly as written with its unit: damage (the damage's or the hole's diameter, such as \"25 mm\"), at (where the damage is: the point, such as \"x = 200 mm, y = 250 mm, z = -10 mm\", or the words for the wall's weakest place), steps (how many), step_length, plies_per_step, shear_modulus, adhesive_thickness and shear_strength (the adhesive's), patch_layup and patch_overlap (an external patch's), cover_layup and cover_overlap (a flush repair's cover plies); leave out what it does not write, and [] for any other tool"
+   },
+   "input": null,
+   "route": null,
+   "carries": "repair",
+   "service": "repair",
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "part.answer",
+   "name": "answer",
+   "group": "part",
+   "kind": "reads",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "part_planner"
+   ],
+   "words": "Answer a question about the result of the solve, from the result's own values, after it.",
+   "takes": {
+    "question": "the engineer's question about the result, in one short sentence"
+   },
+   "input": null,
+   "route": null,
+   "carries": "answer",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "part.coupon",
+   "name": "coupon",
+   "group": "part",
+   "kind": "changes",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "part_planner"
+   ],
+   "words": "Open the part as an open-hole tension coupon of its own sizes on the FEA page, where a coupon is worked: the stress round its hole and across its width, the stress concentration factor and each ply's stresses. Only for a part that shows open_hole_coupon, and the plan's only step: the coupon's own assistant there reads the rest of the sentence, its material, layup, load and what to read of the result.",
+   "takes": {
+    "direction": "the direction of the pull when the sentence names an axis for it, or null when it says the pull is along the panel's length or names no axis"
+   },
+   "input": null,
+   "route": null,
+   "carries": "coupon",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "coupon_plate.hold",
+   "name": "hold",
+   "group": "coupon_plate",
+   "kind": "changes",
+   "fits": [
+    "plate"
+   ],
+   "doors": [
+    "planner"
+   ],
+   "words": "Hold a region of the plate in the directions given; it takes the place of the hold the region had.",
+   "takes": {
+    "region": "the region, by name",
+    "dofs": "the directions held, each once: 1, 2, 3 along x, y, z and 4, 5, 6 about them; clamped, fixed or built-in is all six; pinned is 1, 2 and 3"
+   },
+   "input": null,
+   "route": null,
+   "carries": "hold",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "coupon_plate.move",
+   "name": "move",
+   "group": "coupon_plate",
+   "kind": "changes",
+   "fits": [
+    "plate"
+   ],
+   "doors": [
+    "planner"
+   ],
+   "words": "Move a region by a set amount along one direction, or turn it about one.",
+   "takes": {
+    "region": "the region, by name",
+    "dof": "the direction: 1, 2, 3 along x, y, z, or 4, 5, 6 about them",
+    "value": "the amount as the sentence writes it",
+    "unit": "the unit written beside it, or null"
+   },
+   "input": null,
+   "route": null,
+   "carries": "move",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "coupon_plate.force",
+   "name": "force",
+   "group": "coupon_plate",
+   "kind": "changes",
+   "fits": [
+    "plate"
+   ],
+   "doors": [
+    "planner"
+   ],
+   "words": "A force on a region, the total over it; it takes the place of the region's force along that direction.",
+   "takes": {
+    "region": "the region, by name",
+    "sense": "tension or compression on a straight edge, which takes its direction from the edge; null when a direction is given",
+    "dof": "the direction, 1, 2 or 3 (x, y, z), with the value signed; null when a sense is given",
+    "value": "the force as the sentence writes it",
+    "unit": "the unit written beside it, or null"
+   },
+   "input": null,
+   "route": null,
+   "carries": "force",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "coupon_plate.pressure",
+   "name": "pressure",
+   "group": "coupon_plate",
+   "kind": "changes",
+   "fits": [
+    "plate"
+   ],
+   "doors": [
+    "planner"
+   ],
+   "words": "A pressure on an area, positive pressing down on the plate; it takes the place of the area's pressure.",
+   "takes": {
+    "region": "the area, by name",
+    "value": "the pressure as the sentence writes it, with a minus sign for suction",
+    "unit": "the unit written beside it, or null",
+    "distribution": "sine when the sentence gives the pressure as a sine over the area, its value at the area's middle falling as a double half-sine to nothing on its sides; null for a uniform pressure"
+   },
+   "input": null,
+   "route": null,
+   "carries": "pressure",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "coupon_plate.free",
+   "name": "free",
+   "group": "coupon_plate",
+   "kind": "changes",
+   "fits": [
+    "plate"
+   ],
+   "doors": [
+    "planner"
+   ],
+   "words": "Remove every hold and set move on a region.",
+   "takes": {
+    "region": "the region, by name"
+   },
+   "input": null,
+   "route": null,
+   "carries": "free",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "coupon_plate.unload",
+   "name": "unload",
+   "group": "coupon_plate",
+   "kind": "changes",
+   "fits": [
+    "plate"
+   ],
+   "doors": [
+    "planner"
+   ],
+   "words": "Remove every load on a region.",
+   "takes": {
+    "region": "the region, by name"
+   },
+   "input": null,
+   "route": null,
+   "carries": "unload",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "coupon_plate.row",
+   "name": "row",
+   "group": "coupon_plate",
+   "kind": "changes",
+   "fits": [
+    "coupon",
+    "plate"
+   ],
+   "doors": [
+    "planner"
+   ],
+   "words": "Set a row of the form, by its key: a size, the material, a ply's angle, the element size.",
+   "takes": {
+    "key": "the row's key, from those listed",
+    "value": "the value as the sentence writes it, or a choice of the row's",
+    "unit": "the unit written beside it, or null"
+   },
+   "input": null,
+   "route": null,
+   "carries": "row",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "coupon_plate.layup",
+   "name": "layup",
+   "group": "coupon_plate",
+   "kind": "changes",
+   "fits": [
+    "coupon",
+    "plate"
+   ],
+   "doors": [
+    "planner"
+   ],
+   "words": "Set the whole layup at once, bottom ply first: every ply's angle and whether it is mirrored about the mid-plane.",
+   "takes": {
+    "value": "the layup exactly as the sentence writes it, brackets and all, such as [45/0/-45/90]s or [±45/0₂]s"
+   },
+   "input": null,
+   "route": null,
+   "carries": "layup",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "coupon_plate.run",
+   "name": "run",
+   "group": "coupon_plate",
+   "kind": "starts_run",
+   "fits": [
+    "coupon",
+    "plate"
+   ],
+   "doors": [
+    "planner"
+   ],
+   "words": "Run the analysis of the model as it then stands, after every change before it.",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "run",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "coupon_plate.answer",
+   "name": "answer",
+   "group": "coupon_plate",
+   "kind": "reads",
+   "fits": [
+    "coupon",
+    "plate"
+   ],
+   "doors": [
+    "planner"
+   ],
+   "words": "Answer a question about the result of the run, from the result's own checks and values, after the run.",
+   "takes": {
+    "question": "the engineer's question about the result, in one short sentence"
+   },
+   "input": null,
+   "route": null,
+   "carries": "answer",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "coupon_plate.describe_coupon_form",
+   "name": "describe_coupon_form",
+   "group": "coupon_plate",
+   "kind": "reads",
+   "fits": [
+    "coupon",
+    "plate"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "The rows a coupon setup is made of: each row's key, what it means, whether it is required, its choices and its default; which tests this API offers; and an example. Read it once before check_setup or solve_coupon.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {}
+   },
+   "route": {
+    "method": "GET",
+    "path": "/v1/coupon-tests",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "coupon_plate.check_setup",
+   "name": "check_setup",
+   "group": "coupon_plate",
+   "kind": "checks",
+   "fits": [
+    "coupon",
+    "plate"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Judge a coupon setup without solving it: item by item (units, geometry, material, laminate, constraints, load, mesh), as the full run would judge it, with the rows to change where an item fails.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "values": {
+      "additionalProperties": true,
+      "description": "The setup: the coupon form's rows by key (describe_coupon_form), e.g. {\"test\": \"unnotched tension\", \"angles\": [45, 0, -45, 90], \"symmetric\": \"yes\", ...}",
+      "type": "object"
+     }
+    },
+    "required": [
+     "values"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/coupon-jobs/check",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "coupon_plate.read_plate",
+   "name": "read_plate",
+   "group": "coupon_plate",
+   "kind": "reads",
+   "fits": [
+    "plate"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Read a plate as the workspace reads it: its units and size, every region it can be held and loaded on with where it lies and whether it is an end (across the width, where a pull along the plate acts) or a side (along the length), and what is held and loaded, one line each. The rows as written: nothing is computed.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "setup": {
+      "additionalProperties": true,
+      "description": "The model as the workspace keeps it: {\"form\": the coupon form's rows by key, each as text, with \"test\": \"plate\" (\"length\": \"250\", \"ply_1\": \"45\", ...), \"plate\": {\"supports\": [...], \"loads\": [...], \"regions\": [...]}}; a new plate's lists are empty, and a setup_after from preview_plate_change is passed back as it came",
+      "type": "object"
+     }
+    },
+    "required": [
+     "setup"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/workspace/setup",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "coupon_plate.preview_plate_change",
+   "name": "preview_plate_change",
+   "group": "coupon_plate",
+   "kind": "checks",
+   "fits": [
+    "plate"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Preview changes to a plate's supports, loads or rows, never applied: every change is made on a copy, or none, with the reason for each refused one. Returns the lines of what changed, the setup after, and its values for check_setup and solve_coupon.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "$defs": {
+     "PlateChange": {
+      "additionalProperties": false,
+      "description": "One change to a plate (ADR-0143), as the API's tools take it.",
+      "properties": {
+       "action": {
+        "description": "hold: the region holds dofs, in place of its hold. move: the region moved along dof 1-3 or turned about dof 4-6 by value. force: value, the total over the region, along dof 1-3 signed, or with sense tension or compression on a straight edge. pressure: value on an area, positive pressing down, uniform or with distribution sine. free: the region's holds removed. unload: its loads removed. row: the form's row key set to value",
+        "enum": [
+         "hold",
+         "move",
+         "force",
+         "pressure",
+         "free",
+         "unload",
+         "row"
+        ],
+        "type": "string"
+       },
+       "region": {
+        "anyOf": [
+         {
+          "maxLength": 80,
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "A region read_plate names: Edge-Bottom, Edge-Top, Edge-Left, Edge-Right, Face, ..."
+       },
+       "dofs": {
+        "anyOf": [
+         {
+          "items": {
+           "type": "integer"
+          },
+          "maxItems": 6,
+          "type": "array"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For hold: the directions held, each once: 1 to 3 along x, y, z; 4 to 6 about them"
+       },
+       "dof": {
+        "anyOf": [
+         {
+          "maximum": 6,
+          "minimum": 1,
+          "type": "integer"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For move (1-6) or a signed force (1-3): the direction"
+       },
+       "sense": {
+        "anyOf": [
+         {
+          "enum": [
+           "tension",
+           "compression"
+          ],
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For a force on a straight edge, instead of dof"
+       },
+       "value": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "The value as the engineer wrote it; blank for a row clears it"
+       },
+       "unit": {
+        "anyOf": [
+         {
+          "maxLength": 20,
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "The unit the engineer wrote (kN, MPa, mm, degrees, ...); leave out for the model's own. Never convert"
+       },
+       "distribution": {
+        "anyOf": [
+         {
+          "enum": [
+           "uniform",
+           "sine"
+          ],
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For pressure: sine when the engineer gives it as a sine over the area, the value at the area's middle falling as a double half-sine to nothing on its sides; leave out for a uniform pressure"
+       },
+       "key": {
+        "anyOf": [
+         {
+          "maxLength": 40,
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For row: the row's key, as describe_coupon_form names it"
+       }
+      },
+      "required": [
+       "action"
+      ],
+      "type": "object"
+     }
+    },
+    "properties": {
+     "setup": {
+      "additionalProperties": true,
+      "description": "The model as the workspace keeps it: {\"form\": the coupon form's rows by key, each as text, with \"test\": \"plate\" (\"length\": \"250\", \"ply_1\": \"45\", ...), \"plate\": {\"supports\": [...], \"loads\": [...], \"regions\": [...]}}; a new plate's lists are empty, and a setup_after from preview_plate_change is passed back as it came",
+      "type": "object"
+     },
+     "changes": {
+      "description": "The changes, made in order",
+      "items": {
+       "$ref": "#/$defs/PlateChange"
+      },
+      "maxItems": 24,
+      "minItems": 1,
+      "type": "array"
+     }
+    },
+    "required": [
+     "setup",
+     "changes"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/workspace/setup-changes",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "coupon_plate.read_shape",
+   "name": "read_shape",
+   "group": "coupon_plate",
+   "kind": "reads",
+   "fits": [
+    "coupon",
+    "plate"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Read a coupon's or a plate's shape as CAD makes it: each size with the names it is asked by, its unit and its value, or the size the standard or the software chose for a blank one with its reason; the features it may have and which it has; the zones its plies fill; the standard's own coupon sizes; and what the analysis's setup check says about the shape. Nothing is computed or kept.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "setup": {
+      "additionalProperties": true,
+      "description": "The model as the workspace keeps it: {\"form\": the coupon form's rows by key, each as text (\"length\": \"250\", \"ply_1\": \"0\", ..., one row a ply; a blank size is left to the standard and the software), \"plate\": {\"supports\": [...], \"loads\": [...], \"regions\": [...]}}; a coupon's lists are empty, and a setup_after from preview_shape_change is passed back as it came",
+      "type": "object"
+     }
+    },
+    "required": [
+     "setup"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/workspace/shape",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "coupon_plate.preview_shape_change",
+   "name": "preview_shape_change",
+   "group": "coupon_plate",
+   "kind": "checks",
+   "fits": [
+    "coupon",
+    "plate"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Preview changes to a coupon's or a plate's shape, never applied: a size set, scaled or added to (the analysis works the new size out), or a feature turned on or off, every change made on a copy or none, with the reason for each refused one. Returns the lines of what changed, what the setup check says about the shape after (judged), the shape after, and the setup after.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "$defs": {
+     "ShapeChange": {
+      "additionalProperties": false,
+      "description": "One change to a coupon's or a plate's shape (ADR-0148), as the API's shape tools take it.",
+      "properties": {
+       "action": {
+        "description": "set: the size set to value. scale: the size times factor. add: value, signed, added to the size. feature: the feature turned on (with sizes) or off",
+        "enum": [
+         "set",
+         "scale",
+         "add",
+         "feature"
+        ],
+        "type": "string"
+       },
+       "size": {
+        "anyOf": [
+         {
+          "maxLength": 40,
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For set, scale and add: a size's key as read_shape names it (length, width, tab_length, ...)"
+       },
+       "value": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For set: the new size; for add: the amount, negative to take away. As the engineer wrote it"
+       },
+       "unit": {
+        "anyOf": [
+         {
+          "maxLength": 20,
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "The unit the engineer wrote (mm, in, m, ...); leave out for the model's own. Never convert"
+       },
+       "factor": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For scale: the factor above 0 other than 1 (1.2 for 20 % larger, 0.5 for half)"
+       },
+       "feature": {
+        "anyOf": [
+         {
+          "enum": [
+           "tabs",
+           "hole",
+           "dog_bone"
+          ],
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For feature: the feature read_shape lists"
+       },
+       "on": {
+        "anyOf": [
+         {
+          "type": "boolean"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For feature: true to turn it on, false to turn it off"
+       },
+       "sizes": {
+        "anyOf": [
+         {
+          "additionalProperties": {
+           "anyOf": [
+            {
+             "type": "number"
+            },
+            {
+             "type": "string"
+            }
+           ]
+          },
+          "maxProperties": 8,
+          "type": "object"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For feature on: each size the feature needs (read_shape's `needs`), by key, as the engineer stated it; none is chosen for them"
+       }
+      },
+      "required": [
+       "action"
+      ],
+      "type": "object"
+     }
+    },
+    "properties": {
+     "setup": {
+      "additionalProperties": true,
+      "description": "The model as the workspace keeps it: {\"form\": the coupon form's rows by key, each as text (\"length\": \"250\", \"ply_1\": \"0\", ..., one row a ply; a blank size is left to the standard and the software), \"plate\": {\"supports\": [...], \"loads\": [...], \"regions\": [...]}}; a coupon's lists are empty, and a setup_after from preview_shape_change is passed back as it came",
+      "type": "object"
+     },
+     "changes": {
+      "description": "The changes, made in order",
+      "items": {
+       "$ref": "#/$defs/ShapeChange"
+      },
+      "maxItems": 24,
+      "minItems": 1,
+      "type": "array"
+     }
+    },
+    "required": [
+     "setup",
+     "changes"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/workspace/shape-changes",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "coupon_plate.solve_coupon",
+   "name": "solve_coupon",
+   "group": "coupon_plate",
+   "kind": "starts_run",
+   "fits": [
+    "coupon",
+    "plate"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Check a coupon setup and, when nothing blocks, solve it as a preview. Returns the answer (which ply fails first, by which criterion, where, and at what multiple of the applied loading), the setup as it was read, the package's own sentences, and a result_id to ask further questions with. A preview: no mesh study, no check by a second solver, no report.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "values": {
+      "additionalProperties": true,
+      "description": "The setup: the coupon form's rows by key (describe_coupon_form)",
+      "type": "object"
+     }
+    },
+    "required": [
+     "values"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/coupon-jobs/live",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "coupon_plate.result_values",
+   "name": "result_values",
+   "group": "coupon_plate",
+   "kind": "reads",
+   "fits": [
+    "coupon",
+    "plate"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "The stresses and strains of one element, ply by ply, in each ply's fibre axes, as the solve stored them, with what each failure criterion says of that ply there. S11, S22, S12: stress along the fibres, across them, and in-plane shear. E11, E22, E12: the strains.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "result_id": {
+      "description": "The result_id solve_coupon returned",
+      "type": "string"
+     },
+     "element": {
+      "description": "The element's number as the model labels it, e.g. 183",
+      "type": "integer"
+     },
+     "plies": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Plies counted from the bottom face, starting at 1; leave out for every ply"
+     },
+     "quantities": {
+      "anyOf": [
+       {
+        "items": {
+         "enum": [
+          "S11",
+          "S22",
+          "S12",
+          "Mises",
+          "Tresca",
+          "Max. Principal",
+          "Mid. Principal",
+          "Min. Principal",
+          "Pressure",
+          "E11",
+          "E22",
+          "E12",
+          "S13",
+          "S23"
+         ],
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Leave out for every quantity"
+     }
+    },
+    "required": [
+     "result_id",
+     "element"
+    ]
+   },
+   "route": null,
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "coupon_plate.result_extreme",
+   "name": "result_extreme",
+   "group": "coupon_plate",
+   "kind": "reads",
+   "fits": [
+    "coupon",
+    "plate"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Where a stress or a strain is largest: the value, its ply and element, the plies tied at that value, and each ply's own extreme. A stored value is picked out; nothing is averaged or derived.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "result_id": {
+      "description": "The result_id solve_coupon returned",
+      "type": "string"
+     },
+     "quantities": {
+      "description": "The quantities to find the extreme of",
+      "items": {
+       "enum": [
+        "S11",
+        "S22",
+        "S12",
+        "Mises",
+        "Tresca",
+        "Max. Principal",
+        "Mid. Principal",
+        "Min. Principal",
+        "Pressure",
+        "E11",
+        "E22",
+        "E12",
+        "S13",
+        "S23"
+       ],
+       "type": "string"
+      },
+      "minItems": 1,
+      "type": "array"
+     },
+     "sense": {
+      "default": "magnitude",
+      "description": "largest: with its sign, the most tensile; smallest: the most compressive; magnitude: the largest absolute value. Shear, Mises and Tresca are always read by magnitude.",
+      "enum": [
+       "largest",
+       "smallest",
+       "magnitude"
+      ],
+      "type": "string"
+     },
+     "region": {
+      "default": "default",
+      "description": "default (the gauge section where the coupon has one, else the whole model), gauge, whole, or a region's name from can_be_asked.regions",
+      "type": "string"
+     },
+     "plies": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Plies counted from the bottom face, starting at 1; leave out for every ply"
+     }
+    },
+    "required": [
+     "result_id",
+     "quantities"
+    ]
+   },
+   "route": null,
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "coupon_plate.explain_result",
+   "name": "explain_result",
+   "group": "coupon_plate",
+   "kind": "reads",
+   "fits": [
+    "coupon",
+    "plate"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "What to answer a question of why from: the result's fact sheet (the numbers the engine computed), the package's own sentences, and the sections of Anisotropy's theory pages the question's words find, with their text. Answer only from these, and name the section.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "result_id": {
+      "description": "The result_id solve_coupon returned",
+      "type": "string"
+     },
+     "question": {
+      "description": "The engineer's question of why, in their words",
+      "maxLength": 2000,
+      "minLength": 1,
+      "type": "string"
+     }
+    },
+    "required": [
+     "result_id",
+     "question"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/workspace/theory-sections",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "coupon_plate.show_working",
+   "name": "show_working",
+   "group": "coupon_plate",
+   "kind": "reads",
+   "fits": [
+    "coupon",
+    "plate"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "The working behind the first ply to fail: each step's formula, the same formula with the result's numbers put in, and the value it gives, written by the fea package (LaTeX). Show the formulas as written; do not redo the arithmetic. With `step`, that one step of the criterion named, or of the criterion that fails first.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "result_id": {
+      "description": "The result_id solve_coupon returned",
+      "type": "string"
+     },
+     "criterion": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "max_stress or tsai_hill; leave out for every criterion that has its working"
+     },
+     "step": {
+      "anyOf": [
+       {
+        "enum": [
+         "strain",
+         "stress",
+         "criterion",
+         "loading"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "One step alone, when the engineer names one quantity: strain (the ply's strain in its fibre axes), stress (the ply's stress from its strain), criterion (the failure index) or loading (the load at first ply failure); leave out for the whole working"
+     }
+    },
+    "required": [
+     "result_id"
+    ]
+   },
+   "route": null,
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "wing.add_plies",
+   "name": "add_plies",
+   "group": "wing",
+   "kind": "changes",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "wing_planner"
+   ],
+   "words": "Add plies of one angle to one part of the wing over a stretch of the half span (the whole span when the sentence names none). A laminate stays symmetric: plies go in pairs, one each side of its middle, or one on each face of a sandwich.",
+   "takes": {
+    "part": "the part, by name",
+    "angle": "the ply angle in degrees, as the sentence writes it",
+    "count": "the plies of the whole laminate as the sentence writes them, in digits or a word",
+    "from": "where along the half span it starts: root, or a percentage of the half span as written; null for the root",
+    "to": "where it ends: tip, or a percentage of the half span as written; null for the tip",
+    "placement": "beside the plies of the same angle, or at the middle of the laminate; null for beside"
+   },
+   "input": null,
+   "route": null,
+   "carries": "add_plies",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "wing.remove_plies",
+   "name": "remove_plies",
+   "group": "wing",
+   "kind": "changes",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "wing_planner"
+   ],
+   "words": "Take plies of one angle out of one part of the wing over a stretch of the half span (the whole span when the sentence names none), the ones nearest the middle, in pairs.",
+   "takes": {
+    "part": "the part, by name",
+    "angle": "the ply angle in degrees, as the sentence writes it",
+    "count": "the plies of the whole laminate as the sentence writes them, in digits or a word",
+    "from": "where along the half span it starts: root, or a percentage of the half span as written; null for the root",
+    "to": "where it ends: tip, or a percentage of the half span as written; null for the tip"
+   },
+   "input": null,
+   "route": null,
+   "carries": "remove_plies",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "wing.analyze",
+   "name": "analyze",
+   "group": "wing",
+   "kind": "starts_run",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "wing_planner"
+   ],
+   "words": "Work the wing as it then stands by the hand calculation: every flight case, its margins, mass, tip deflection and frequencies, in a moment.",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "wing.check",
+   "name": "check",
+   "group": "wing",
+   "kind": "starts_run",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "wing_planner"
+   ],
+   "words": "Run the finite element check of the wing as it then stands, beside the hand calculation: a background job of a minute or so, counted among the day's analyses.",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "wing.answer",
+   "name": "answer",
+   "group": "wing",
+   "kind": "reads",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "wing_planner"
+   ],
+   "words": "Answer a question about the result of the hand calculation or the check, from the result's own values, after it.",
+   "takes": {
+    "question": "the engineer's question about the result, in one short sentence"
+   },
+   "input": null,
+   "route": null,
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "wing.read_wing",
+   "name": "read_wing",
+   "group": "wing",
+   "kind": "reads",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "The wing as the engine reads its file: its title, units, geometry, material and the strengths' basis, each part's half stack (the outer half of a symmetric laminate; a sandwich's is one face) and its zones along the span, the design rule limits and the flight envelope. Read it to say what the wing is before answering about it.",
+   "takes": {},
+   "input": {
+    "properties": {
+     "wing": {
+      "description": "The wing file (.toml) on this machine, by its full path, or example for Anisotropy's example wing",
+      "type": "string"
+     }
+    },
+    "required": [
+     "wing"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/wings/analyze",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "wing.wing_results",
+   "name": "wing_results",
+   "group": "wing",
+   "kind": "reads",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "The wing's hand calculation: whether it passes the flight cases run, what governs and where, each check's lowest margin at ultimate load with its case and place and, for a ply check, its ply's stresses at limit load, the largest tip deflection and twist, the mass and stiffness, the first bending frequency, divergence and aileron reversal, and the cases that wait for inputs. Margins are on the strengths wing_strengths lists.",
+   "takes": {},
+   "input": {
+    "properties": {
+     "wing": {
+      "description": "The wing file (.toml) on this machine, by its full path, or example for Anisotropy's example wing",
+      "type": "string"
+     }
+    },
+    "required": [
+     "wing"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/wings/analyze",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "wing.wing_rules",
+   "name": "wing_rules",
+   "group": "wing",
+   "kind": "reads",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "The design rules judged on each layup of the wing and at each ply drop along the span: the 10 % rule, plies of one angle in a row, balance, symmetry, plies ending at one place, the ply drop ratio and the outside ply over the drop, each met or not with the wing's own sentence, and the limits the wing sets.",
+   "takes": {},
+   "input": {
+    "properties": {
+     "wing": {
+      "description": "The wing file (.toml) on this machine, by its full path, or example for Anisotropy's example wing",
+      "type": "string"
+     },
+     "part": {
+      "anyOf": [
+       {
+        "enum": [
+         "skin",
+         "spar",
+         "cap",
+         "rib"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "skin, spar (the webs), cap (the spar caps) or rib; leave out for every part"
+     }
+    },
+    "required": [
+     "wing"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/wings/analyze",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "wing.wing_strengths",
+   "name": "wing_strengths",
+   "group": "wing",
+   "kind": "reads",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "The ply strengths the wing's margins use: the material, the basis (B-basis from the material's public qualification report, or test means, which are not design values), the dataset, the report, and each strength in the file's stress unit with its basis (B-basis or B-estimate), its value in the report's unit and the report's page and link. Every part uses the one ply material.",
+   "takes": {},
+   "input": {
+    "properties": {
+     "wing": {
+      "description": "The wing file (.toml) on this machine, by its full path, or example for Anisotropy's example wing",
+      "type": "string"
+     }
+    },
+    "required": [
+     "wing"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/wings/analyze",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "wing.search_wing_references",
+   "name": "search_wing_references",
+   "group": "wing",
+   "kind": "reads",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "The sections of Anisotropy's pages a question's words find: the wing's theory and three reference pages written in our own words, design rules for laminates, the test methods behind a strength and allowables, each section ending with its sources. For why, how, a rule's purpose, a test method or a basis. A section explains; its numbers are not the wing's.",
+   "takes": {},
+   "input": {
+    "properties": {
+     "question": {
+      "description": "The engineer's question, in their words",
+      "maxLength": 2000,
+      "minLength": 1,
+      "type": "string"
+     }
+    },
+    "required": [
+     "question"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/workspace/theory-sections",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "wing.preview_wing_change",
+   "name": "preview_wing_change",
+   "group": "wing",
+   "kind": "checks",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Preview a change of plies on the wing, never applied: the engine makes it on a copy of the wing file (splitting the part into zones where it covers a stretch) and works the wing as it is and as changed. Returns the change in one sentence with the stacks it gives, the summary before and after (the lowest margin and where, each check's lowest margin, mass, tip deflection, first bending frequency, the strengths' basis), the design rules of the part changed, and the part's table as changed.",
+   "takes": {},
+   "input": {
+    "properties": {
+     "wing": {
+      "description": "The wing file (.toml) on this machine, by its full path, or example for Anisotropy's example wing",
+      "type": "string"
+     },
+     "action": {
+      "description": "add_plies or remove_plies",
+      "enum": [
+       "add_plies",
+       "remove_plies"
+      ],
+      "type": "string"
+     },
+     "part": {
+      "description": "skin, spar (the webs) or spar_caps",
+      "enum": [
+       "skin",
+       "spar",
+       "spar_caps"
+      ],
+      "type": "string"
+     },
+     "angle": {
+      "description": "The plies' angle in degrees from the span, e.g. 0, 45, -45, 90",
+      "maximum": 180,
+      "minimum": -90,
+      "type": "number"
+     },
+     "count": {
+      "description": "Plies of the whole laminate, both halves: 2 is one each side of the middle (one on each face of a sandwich). Always even",
+      "maximum": 40,
+      "minimum": 2,
+      "type": "integer"
+     },
+     "start": {
+      "default": 0.0,
+      "description": "Where the change starts, as a fraction of the half span from the root: 0 is the root",
+      "exclusiveMaximum": 1,
+      "minimum": 0,
+      "type": "number"
+     },
+     "end": {
+      "default": 1.0,
+      "description": "Where it ends, as a fraction of the half span: 0.4 is 40 % span, 1 the tip",
+      "exclusiveMinimum": 0,
+      "maximum": 1,
+      "type": "number"
+     },
+     "placement": {
+      "default": "beside",
+      "description": "beside: next to the plies of that angle nearest the outside (the default); middle: at the middle of the laminate",
+      "enum": [
+       "beside",
+       "middle"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "wing",
+     "action",
+     "part",
+     "angle",
+     "count"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/wings/changes",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "wing.read_wing_shape",
+   "name": "read_wing_shape",
+   "group": "wing",
+   "kind": "reads",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Read a wing's shape as CAD makes it: each size with the names it is asked by, its unit and its value (the span and the spars' places from the leading edge worked out by the engine), the airfoil, the ribs by number from the root, the spar caps and the zones the plies fill, the parts the shape is built of, the hand calculation's summary, and what the engine, the shape and the hand calculation say of it (judged). Nothing is kept.",
+   "takes": {},
+   "input": {
+    "properties": {
+     "wing": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "additionalProperties": true,
+        "type": "object"
+       }
+      ],
+      "description": "The wing: its wing file (.toml) on this machine by its full path, example for Anisotropy's example wing, or the wing_after a preview_wing_shape_change returned, passed back as it came"
+     }
+    },
+    "required": [
+     "wing"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/wings/shape-map",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "wing.preview_wing_shape_change",
+   "name": "preview_wing_shape_change",
+   "group": "wing",
+   "kind": "checks",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Preview changes to a wing's shape, never applied: a size set, scaled or added to, the airfoil set, a rib added, moved or removed, or the ribs turned on or off, every change made by the engine on a copy of the wing file or none, with the reason for each refused one. Returns the lines of what changed, what the engine, the shape and the hand calculation say of the wing after (judged), the hand calculation's summary before and after, the shape after and the wing after.",
+   "takes": {},
+   "input": {
+    "$defs": {
+     "WingShapeChange": {
+      "additionalProperties": false,
+      "description": "One change to a wing's shape (ADR-0150), as the API's wing shape tools take it.",
+      "properties": {
+       "action": {
+        "description": "set: the size set to value. scale: the size times factor. add: value, signed, added to the size. feature: the ribs turned on (with sizes {\"rib_spacing\": ...}) or off. add_rib: a rib at a place. remove_rib: rib number rib. move_rib: rib number rib to at, or by a signed amount",
+        "enum": [
+         "set",
+         "scale",
+         "add",
+         "feature",
+         "add_rib",
+         "remove_rib",
+         "move_rib"
+        ],
+        "type": "string"
+       },
+       "size": {
+        "anyOf": [
+         {
+          "maxLength": 40,
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For set, scale and add: a size's key as read_wing_shape names it (half_span, span, chord, airfoil, front_spar, rear_spar, front_cap_width, rear_cap_width, rib_spacing)"
+       },
+       "value": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For set: the new size (the airfoil by its NACA name, naca-4412); for add: the amount, negative to take away. As the engineer wrote it"
+       },
+       "unit": {
+        "anyOf": [
+         {
+          "maxLength": 20,
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "The unit the engineer wrote (mm, m, in, ft, or % for a share of the chord or of the half span); leave out for the file's own. Never convert"
+       },
+       "factor": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For scale: the factor above 0 other than 1 (1.2 for 20 % larger, 0.5 for half)"
+       },
+       "feature": {
+        "anyOf": [
+         {
+          "const": "ribs",
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For feature: ribs"
+       },
+       "on": {
+        "anyOf": [
+         {
+          "type": "boolean"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For feature: true to turn the ribs on, false to take them away"
+       },
+       "sizes": {
+        "anyOf": [
+         {
+          "additionalProperties": {
+           "anyOf": [
+            {
+             "type": "number"
+            },
+            {
+             "type": "string"
+            }
+           ]
+          },
+          "maxProperties": 4,
+          "type": "object"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For feature on, on a wing without ribs: {\"rib_spacing\": the spacing the engineer stated, a number}, its unit in unit; none is chosen for them"
+       },
+       "rib": {
+        "anyOf": [
+         {
+          "maximum": 1001,
+          "minimum": 1,
+          "type": "integer"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For remove_rib and move_rib: the rib's number from the root, as read_wing_shape lists it"
+       },
+       "at": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For add_rib and move_rib: the place, a length from the root with unit, or a share of the half span with %"
+       },
+       "by": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For move_rib: a signed amount to move the rib by, toward the tip if positive, with unit"
+       }
+      },
+      "required": [
+       "action"
+      ],
+      "type": "object"
+     }
+    },
+    "properties": {
+     "wing": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "additionalProperties": true,
+        "type": "object"
+       }
+      ],
+      "description": "The wing: its wing file (.toml) on this machine by its full path, example for Anisotropy's example wing, or the wing_after a preview_wing_shape_change returned, passed back as it came"
+     },
+     "changes": {
+      "description": "The changes, made in order",
+      "items": {
+       "$ref": "#/$defs/WingShapeChange"
+      },
+      "maxItems": 24,
+      "minItems": 1,
+      "type": "array"
+     }
+    },
+    "required": [
+     "wing",
+     "changes"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/wings/shape-changes",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.describe",
+   "name": "describe",
+   "group": "repair",
+   "kind": "changes",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "repair_planner"
+   ],
+   "words": "State the repair, or any part of it, as the sentence describes it in values (ADR-0136 amendment 2): its units, whether the patch is flush or bonded on top, the material and plies of the laminate, of the patch and of the cover plies, the steps (how many, the plies in each, their lengths), the hole, the panel, the adhesive and the load. A value the sentence leaves out is kept as the repair holds it; a material stated is a new one, and one typed by its constants states its ply thickness with them.",
+   "takes": {
+    "stated": "one entry for each value: its path on offer, the value as the sentence writes it (a number, a count in digits or a word, a choice by its name on offer, a library material's name as written, or a typed material's name), and the unit written beside a number, or an empty string; a list (a layup's angles, the steps' lengths) is one entry for each item, in order"
+   },
+   "input": null,
+   "route": null,
+   "carries": "describe",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.set",
+   "name": "set",
+   "group": "repair",
+   "kind": "changes",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "repair_planner"
+   ],
+   "words": "Set one quantity of the repair to a value: the step length, the bondline's thickness, the load per unit width, the damage's diameter, the cover plies' overlap or the patch's overlap.",
+   "takes": {
+    "quantity": "the quantity, by name",
+    "value": "the value as the sentence writes it",
+    "unit": "the unit written beside it, or null"
+   },
+   "input": null,
+   "route": null,
+   "carries": "set",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.add_steps",
+   "name": "add_steps",
+   "group": "repair",
+   "kind": "changes",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "repair_planner",
+    "draft"
+   ],
+   "words": "Add steps to the repair, each one more group of plies cut; a patch whose plies are listed needs the angles of the new plies.",
+   "takes": {
+    "count": "how many steps, as written, in digits or a word",
+    "angles": "the angles of the new plies as the sentence writes them, or null"
+   },
+   "input": null,
+   "route": null,
+   "carries": "add_steps",
+   "service": null,
+   "generated": false,
+   "words_for": {
+    "draft": "Steps added to a repair: count; and angles for the new plies where the patch's plies are listed."
+   },
+   "takes_for": {
+    "draft": {}
+   }
+  },
+  {
+   "id": "repair.remove_steps",
+   "name": "remove_steps",
+   "group": "repair",
+   "kind": "changes",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "repair_planner",
+    "draft"
+   ],
+   "words": "Take steps away from the repair.",
+   "takes": {
+    "count": "how many steps, as written, in digits or a word"
+   },
+   "input": null,
+   "route": null,
+   "carries": "remove_steps",
+   "service": null,
+   "generated": false,
+   "words_for": {
+    "draft": "Steps taken away from a repair: count."
+   },
+   "takes_for": {
+    "draft": {}
+   }
+  },
+  {
+   "id": "repair.set_steps",
+   "name": "set_steps",
+   "group": "repair",
+   "kind": "changes",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "repair_planner",
+    "draft"
+   ],
+   "words": "Make the number of steps a given number.",
+   "takes": {
+    "count": "the number of steps, as written",
+    "angles": "the angles of any new plies as written, or null"
+   },
+   "input": null,
+   "route": null,
+   "carries": "set_steps",
+   "service": null,
+   "generated": false,
+   "words_for": {
+    "draft": "A repair's number of steps set: count."
+   },
+   "takes_for": {
+    "draft": {}
+   }
+  },
+  {
+   "id": "repair.regroup",
+   "name": "regroup",
+   "group": "repair",
+   "kind": "changes",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "repair_planner",
+    "draft"
+   ],
+   "words": "Group the same plies in steps of a given number of plies each.",
+   "takes": {
+    "count": "the plies in each step, as written"
+   },
+   "input": null,
+   "route": null,
+   "carries": "regroup",
+   "service": null,
+   "generated": false,
+   "words_for": {
+    "draft": "The repair's plies regrouped so each step has count plies."
+   },
+   "takes_for": {
+    "draft": {}
+   }
+  },
+  {
+   "id": "repair.regroup_steps",
+   "name": "regroup_steps",
+   "group": "repair",
+   "kind": "changes",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "repair_planner",
+    "draft"
+   ],
+   "words": "Cut the same plies in a given number of equal steps.",
+   "takes": {
+    "count": "the number of steps, as written"
+   },
+   "input": null,
+   "route": null,
+   "carries": "regroup_steps",
+   "service": null,
+   "generated": false,
+   "words_for": {
+    "draft": "The repair's plies regrouped into count steps."
+   },
+   "takes_for": {
+    "draft": {}
+   }
+  },
+  {
+   "id": "repair.sweep",
+   "name": "sweep",
+   "group": "repair",
+   "kind": "starts_run",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "repair_planner"
+   ],
+   "words": "Work the repair by hand over a range of one quantity (the step length, the bondline's thickness, the cover plies' or the patch's overlap, or the number of steps the same plies are grouped in). With a load named it picks, by its own rule, the smallest repair whose adhesive is still elastic at that load.",
+   "takes": {
+    "quantity": "the quantity to vary, by name: the step length when the sentence names none",
+    "start": "the range's start as written, or null",
+    "end": "the range's end as written, or null",
+    "unit": "the unit of the range as written, or null",
+    "load": "the load per unit width the adhesive is to stay elastic at, as written, or null",
+    "load_unit": "the unit written beside the load, or null"
+   },
+   "input": null,
+   "route": null,
+   "carries": "sweep",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.use_pick",
+   "name": "use_pick",
+   "group": "repair",
+   "kind": "changes",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "repair_planner"
+   ],
+   "words": "Make the repair the sweep's pick, right after the sweep: the pick is the sweep's own, so this step takes no value.",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "use_pick",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.solve",
+   "name": "solve",
+   "group": "repair",
+   "kind": "starts_run",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "repair_planner"
+   ],
+   "words": "Solve the slice of the repair as it then stands (a few seconds), a finite element model of it that checks the hand calculation: its bondline's shear and peel, its plies and what reaches its limit first; after use_pick, the pick held to the load the sweep named.",
+   "takes": {
+    "cut_faces": "whether the adhesive on the cut faces of a flush repair carries load (bonded) or not (open); null for open"
+   },
+   "input": null,
+   "route": null,
+   "carries": "solve",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.bond",
+   "name": "bond",
+   "group": "repair",
+   "kind": "starts_run",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "repair_planner"
+   ],
+   "words": "Follow the repair's bond past its elastic limit until it lets go (up to a minute or so): the load where it first softens and where it lets go. Not for the elastic limit load itself, which the hand calculation gives.",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "bond",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.plies",
+   "name": "plies",
+   "group": "repair",
+   "kind": "starts_run",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "repair_planner"
+   ],
+   "words": "Carry the repair until its plies and its bond together cannot hold the load (a run of minutes the page follows): the largest load it holds in this model, the smallest it does not, and what had failed at the largest, a ply's fibres, a ply's matrix or the bond. For what the whole repair carries or what fails first, plies or bond; the bond alone is the bond step.",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "plies",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.answer",
+   "name": "answer",
+   "group": "repair",
+   "kind": "reads",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "repair_planner"
+   ],
+   "words": "Answer a question about the result of the sweep, the solve, the bond or the plies' run, from the result's own values, after it.",
+   "takes": {
+    "question": "the engineer's question about the result, in one short sentence"
+   },
+   "input": null,
+   "route": null,
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.read_repair",
+   "name": "read_repair",
+   "group": "repair",
+   "kind": "reads",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "The repair as the engine reads its file: its kind (flush in a stepped cut, or a patch bonded on top), units, the laminate and its layup, the damage, the steps, the patch, the cover plies, the adhesive, the panel and the load, with the sizes they work out to (the depth of the cut, the plies removed and left, the patch's and the repair's width). Read it to say what the repair is.",
+   "takes": {},
+   "input": {
+    "properties": {
+     "repair": {
+      "description": "The repair file (.toml) on this machine, by its full path, or example for Anisotropy's example of a flush stepped repair, or example-external for its example of a patch bonded on top",
+      "type": "string"
+     }
+    },
+    "required": [
+     "repair"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/repairs/analyze",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.repair_results",
+   "name": "repair_results",
+   "group": "repair",
+   "kind": "reads",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "The repair's bondline worked by hand: the largest shear stress in the adhesive under the load stated, the step and the end it is at, the force the patch carries at the inner end of each step, and the load at which the adhesive reaches its elastic limit in shear. With solve, the solved slice beside it: the largest shear and peel stress and where, the first ply to reach a strength, and which comes first as the load grows; the adhesive's two strengths; and the working, each limit's relation with the numbers put in as the repair's page writes it (ADR-0160). None of these is the repair's strength or a failure load.",
+   "takes": {},
+   "input": {
+    "properties": {
+     "repair": {
+      "description": "The repair file (.toml) on this machine, by its full path, or example for Anisotropy's example of a flush stepped repair, or example-external for its example of a patch bonded on top",
+      "type": "string"
+     },
+     "solve": {
+      "default": false,
+      "description": "true also solves the slice through the repair (a few seconds): the peel stress, each ply's check and what reaches its limit first. Leave false for the hand calculation alone",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "repair"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/repairs/analyze",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.preview_repair_change",
+   "name": "preview_repair_change",
+   "group": "repair",
+   "kind": "checks",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Preview one change to the repair, never applied: the engine makes it on a copy of the repair file and works the repair by hand as it is and as changed. Returns the change in one sentence and, before and after, the steps, the repair's width, the load, the largest shear stress in the adhesive and where, and the load at the adhesive's elastic limit.",
+   "takes": {},
+   "input": {
+    "properties": {
+     "repair": {
+      "description": "The repair file (.toml) on this machine, by its full path, or example for Anisotropy's example of a flush stepped repair, or example-external for its example of a patch bonded on top",
+      "type": "string"
+     },
+     "action": {
+      "description": "set: one quantity to a value. add_steps, remove_steps: count steps more or fewer. set_steps: the number of steps is count. regroup: the same plies in steps of count plies each. regroup_steps: the same plies cut in count steps",
+      "enum": [
+       "set",
+       "add_steps",
+       "remove_steps",
+       "set_steps",
+       "regroup",
+       "regroup_steps"
+      ],
+      "type": "string"
+     },
+     "quantity": {
+      "anyOf": [
+       {
+        "enum": [
+         "step_length",
+         "bondline",
+         "load",
+         "damage",
+         "cover_overlap",
+         "patch_overlap"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "For set: step_length, bondline (the adhesive's thickness), load (per unit width), damage (its diameter), cover_overlap (a flush repair's cover plies) or patch_overlap (a patch bonded on top)"
+     },
+     "value": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "For set: the value, as the engineer wrote it"
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "maxLength": 20,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The unit the engineer wrote the value in (mm, in, N/mm, lb/in, ...); leave out when none was written and the file's own unit is meant. Never convert"
+     },
+     "count": {
+      "anyOf": [
+       {
+        "maximum": 40,
+        "minimum": 1,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "For the steps' actions: how many steps, or plies per step for regroup"
+     },
+     "angles": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "number"
+        },
+        "maxItems": 40,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "For add_steps or set_steps where the patch's plies are listed: the angles of a new step's plies, in degrees"
+     }
+    },
+    "required": [
+     "repair",
+     "action"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/repairs/changes",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.sweep_repair",
+   "name": "sweep_repair",
+   "group": "repair",
+   "kind": "reads",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Work the repair by hand at every value of one quantity, about 25 of them: each row is a whole repair, with its width, its largest shear stress in the adhesive and the load at the adhesive's elastic limit. With a load, the pick is the smallest repair whose adhesive is still elastic at it (the nearest to the repair as it stands when the quantity leaves the width alone), and that pick is solved as a slice: `check` says what the slice gives and whether it holds the pick. Nothing is applied.",
+   "takes": {},
+   "input": {
+    "properties": {
+     "repair": {
+      "description": "The repair file (.toml) on this machine, by its full path, or example for Anisotropy's example of a flush stepped repair, or example-external for its example of a patch bonded on top",
+      "type": "string"
+     },
+     "quantity": {
+      "description": "What is varied: step_length, bondline (the adhesive's thickness), cover_overlap, patch_overlap, or steps (the same plies cut in every number of steps that divides them)",
+      "enum": [
+       "step_length",
+       "bondline",
+       "cover_overlap",
+       "patch_overlap",
+       "steps"
+      ],
+      "type": "string"
+     },
+     "start": {
+      "anyOf": [
+       {
+        "exclusiveMinimum": 0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The range's first value, with end; leave both out for a fifth of the value to twice it"
+     },
+     "end": {
+      "anyOf": [
+       {
+        "exclusiveMinimum": 0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The range's last value"
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "maxLength": 20,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The unit the range was written in; leave out for the file's own"
+     },
+     "load": {
+      "anyOf": [
+       {
+        "exclusiveMinimum": 0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The load per unit width the adhesive is to stay elastic at, when the engineer names one: the sweep then picks the smallest repair that does"
+     },
+     "load_unit": {
+      "anyOf": [
+       {
+        "maxLength": 20,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The unit the load was written in (N/mm, lb/in, ...); leave out for the file's own"
+     }
+    },
+    "required": [
+     "repair",
+     "quantity"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/repairs/sweeps",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.follow_repair_bond",
+   "name": "follow_repair_bond",
+   "group": "repair",
+   "kind": "starts_run",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Follow the repair's bond past the adhesive's elastic limit until it lets go, in our own solver of the slice (about ten seconds, at most two minutes): the load where the bond first softens and where, the load at which it lets go in this model with how much of it had softened and parted, and the checks of the model. Only when the engineer asks what happens past the elastic limit (where the bond softens, lets go or fails); the elastic limit load is repair_results' own answer. The plies are not checked for damage, so the load at which it lets go is not the repair's strength. Nothing is applied.",
+   "takes": {},
+   "input": {
+    "properties": {
+     "repair": {
+      "description": "The repair file (.toml) on this machine, by its full path, or example for Anisotropy's example of a flush stepped repair, or example-external for its example of a patch bonded on top",
+      "type": "string"
+     }
+    },
+    "required": [
+     "repair"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/repairs/bond",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.carry_repair_plies",
+   "name": "carry_repair_plies",
+   "group": "repair",
+   "kind": "starts_run",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Start a run that carries the repair until its plies and its bond together cannot hold the load (minutes): each ply may break across its fibres or crack along them, each over its fracture energy, beside the bond. Returns its job_id at once: follow it with repair_plies_job until it is done, refused or stopped. Its answer is the largest load the repair holds in this model, the smallest it does not and what had failed at the largest; read it with the spread a finer run gives. Only when the engineer asks what the repair carries, or what fails first, plies or bond. Nothing is applied.",
+   "takes": {},
+   "input": {
+    "properties": {
+     "repair": {
+      "description": "The repair file (.toml) on this machine, by its full path, or example for Anisotropy's example of a flush stepped repair, or example-external for its example of a patch bonded on top",
+      "type": "string"
+     },
+     "finer": {
+      "default": 0,
+      "description": "How many steps finer than the run's own mesh (0, 1 or 2; each step's elements four fifths of the one before): 1 beside a done run of 0 shows how far the load moves with the mesh",
+      "maximum": 2,
+      "minimum": 0,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "repair"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/repairs/plies",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.repair_plies_job",
+   "name": "repair_plies_job",
+   "group": "repair",
+   "kind": "polls",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "A run started by carry_repair_plies as it stands: queued, running with its stage, then done with its answer (the largest load held in this model, the smallest not held, what had failed, the bond's state), refused with the reason or stopped. Call it again while it is queued or running; never ask the engineer to ask again.",
+   "takes": {},
+   "input": {
+    "properties": {
+     "job_id": {
+      "description": "The job_id carry_repair_plies gave",
+      "maxLength": 64,
+      "minLength": 1,
+      "type": "string"
+     }
+    },
+    "required": [
+     "job_id"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "GET",
+    "path": "/v1/repairs/plies/{job_id}",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.search_repair_references",
+   "name": "search_repair_references",
+   "group": "repair",
+   "kind": "reads",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "The sections of Anisotropy's pages a question about a bonded repair finds: the theory of the stepped lap and of the solved slice, and the page Bonded repairs, written in our own words, each section ending with its sources. For why, how or what a thing is: why the shear stress peaks at the ends of a step, why a longer step stops helping, peel stress, why the elastic limit is not the strength, what a sweep's pick means. A section explains; its numbers are not the repair's.",
+   "takes": {},
+   "input": {
+    "properties": {
+     "question": {
+      "description": "The engineer's question, in their words",
+      "maxLength": 2000,
+      "minLength": 1,
+      "type": "string"
+     }
+    },
+    "required": [
+     "question"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/workspace/theory-sections",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.read_repair_shape",
+   "name": "read_repair_shape",
+   "group": "repair",
+   "kind": "reads",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Read a repair's shape as CAD makes it: each size with the names it is asked by, its unit and its value; the counts (steps, plies in each step) and the changes that change them; the features its kind may have and which it has; the plies; what the sizes work out to by the engine (the widest cut and the repair across, the cut's depth, the plies cut and left, each step's radius); what the repair cannot have; and what the engine says of the shape (judged). Nothing is computed by you or kept.",
+   "takes": {},
+   "input": {
+    "properties": {
+     "repair": {
+      "description": "The repair file (.toml) on this machine, by its full path, or example for Anisotropy's example of a flush stepped repair, or example-external for its example of a patch bonded on top",
+      "type": "string"
+     }
+    },
+    "required": [
+     "repair"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/repairs/shape-map",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.preview_repair_shape_change",
+   "name": "preview_repair_shape_change",
+   "group": "repair",
+   "kind": "checks",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Preview changes to a repair's shape, never applied: a size set, scaled or added to (the engine works the new size out), steps added, removed or regrouped, or a feature turned on or off, every change made on a copy or none, with the reason for each refused one. Returns the lines of what changed, what the engine says of the shape after (judged) and the shape after.",
+   "takes": {},
+   "input": {
+    "$defs": {
+     "RepairShapeChange": {
+      "additionalProperties": false,
+      "description": "One change to a repair's shape (ADR-0151), as the API's repair shape tools take it.",
+      "properties": {
+       "action": {
+        "description": "set: the size set to value. scale: the size times factor. add: value, signed, added to the size. add_steps, remove_steps: count steps more or fewer. set_steps: the number of steps is count. regroup: the same plies in steps of count plies each. regroup_steps: the same plies in count steps. feature: the feature turned on or off",
+        "enum": [
+         "set",
+         "scale",
+         "add",
+         "feature",
+         "add_steps",
+         "remove_steps",
+         "set_steps",
+         "regroup",
+         "regroup_steps"
+        ],
+        "type": "string"
+       },
+       "size": {
+        "anyOf": [
+         {
+          "maxLength": 40,
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For set, scale and add: a size's key as read_repair_shape names it (panel_length, step_length, damage, ...)"
+       },
+       "value": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For set: the new size; for add: the amount, negative to take away. As the engineer wrote it"
+       },
+       "unit": {
+        "anyOf": [
+         {
+          "maxLength": 20,
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "The unit the engineer wrote (mm, in, ...); leave out for the repair file's own. Never convert"
+       },
+       "factor": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For scale: the factor above 0 other than 1 (1.2 for 20 % larger, 0.5 for half)"
+       },
+       "count": {
+        "anyOf": [
+         {
+          "maximum": 40,
+          "minimum": 1,
+          "type": "integer"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For the steps' actions: how many steps, or plies in each step for regroup"
+       },
+       "angles": {
+        "anyOf": [
+         {
+          "items": {
+           "type": "number"
+          },
+          "maxItems": 40,
+          "minItems": 1,
+          "type": "array"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "The angles of new plies, in degrees, as the engineer stated them: a new step's where the patch's plies are listed, or the cover plies' (lowest first) when they are turned on"
+       },
+       "feature": {
+        "anyOf": [
+         {
+          "enum": [
+           "cover",
+           "strip"
+          ],
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For feature: cover (a flush repair's cover plies) or strip (a patch bonded on top made a band across the panel)"
+       },
+       "on": {
+        "anyOf": [
+         {
+          "type": "boolean"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For feature: true to turn it on, false to turn it off"
+       },
+       "sizes": {
+        "anyOf": [
+         {
+          "additionalProperties": {
+           "type": "number"
+          },
+          "maxProperties": 4,
+          "type": "object"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "For the cover turned on: {\"cover_overlap\": how far they reach past the widest cut}, as the engineer stated it"
+       }
+      },
+      "required": [
+       "action"
+      ],
+      "type": "object"
+     }
+    },
+    "properties": {
+     "repair": {
+      "description": "The repair file (.toml) on this machine, by its full path, or example for Anisotropy's example of a flush stepped repair, or example-external for its example of a patch bonded on top",
+      "type": "string"
+     },
+     "changes": {
+      "description": "The changes, made in order",
+      "items": {
+       "$ref": "#/$defs/RepairShapeChange"
+      },
+      "maxItems": 24,
+      "minItems": 1,
+      "type": "array"
+     }
+    },
+    "required": [
+     "repair",
+     "changes"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/repairs/shape-changes",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.list_materials",
+   "name": "list_materials",
+   "group": "materials",
+   "kind": "reads",
+   "fits": [
+    "coupon",
+    "plate",
+    "wing",
+    "repair",
+    "part"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "The materials of Anisotropy's library, each with its dataset, its source's rights class, and whether a coupon setup can name it (the `library` row takes that id). Use material_values for a material's constants.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {},
+    "required": []
+   },
+   "route": {
+    "method": "GET",
+    "path": "/v1/materials",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.material_values",
+   "name": "material_values",
+   "group": "materials",
+   "kind": "reads",
+   "fits": [
+    "coupon",
+    "plate",
+    "wing",
+    "repair",
+    "part"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "The values the engine would use for a library material, in SI units, each with the page of its source.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "material_id": {
+      "type": "string",
+      "description": "A material_id from list_materials, e.g. im7-8552"
+     },
+     "dataset": {
+      "type": "string",
+      "description": "A dataset_id of that material; leave out for its primary dataset"
+     }
+    },
+    "required": [
+     "material_id"
+    ]
+   },
+   "route": {
+    "method": "GET",
+    "path": "/v1/materials/{material_id}",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.laminate_response",
+   "name": "laminate_response",
+   "group": "materials",
+   "kind": "reads",
+   "fits": [
+    "coupon",
+    "plate",
+    "wing",
+    "repair",
+    "part"
+   ],
+   "doors": [],
+   "words": "Work a laminate by classical laminate theory in SI base units, from its ply material, its plies from the bottom face up and its six force and moment resultants per unit width: its A, B and D matrices, its mid-plane strains and curvatures, its stack described and its first ply to fail by each criterion its material's strengths allow.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "unit_system": {
+      "type": "string",
+      "enum": [
+       "SI_BASE"
+      ],
+      "description": "SI_BASE: pascals, metres, N/m and N*m/m"
+     },
+     "material": {
+      "type": "object",
+      "description": "The ply material: {\"library_id\": a library material's id such as im7-8552, \"dataset_id\": one of its datasets, or left out for its primary one} or its constants {\"E1_pa\", \"E2_pa\", \"G12_pa\": in pascals, \"nu12\", \"source_reference\": where they come from}"
+     },
+     "plies": {
+      "type": "array",
+      "description": "The plies from the bottom face up, each {\"angle_deg\": counterclockwise from x to the fibres, \"thickness_m\": in metres}",
+      "items": {
+       "type": "object"
+      }
+     },
+     "loads": {
+      "type": "object",
+      "description": "The six resultants per unit width, every one given, zeros too: {\"Nx\", \"Ny\", \"Nxy\": in N/m, \"Mx\", \"My\", \"Mxy\": in N*m/m}"
+     }
+    },
+    "required": [
+     "unit_system",
+     "material",
+     "plies",
+     "loads"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/laminates/response",
+    "body": {
+     "unit_system": {
+      "from": "unit_system"
+     },
+     "material": {
+      "from": "material"
+     },
+     "plies": {
+      "from": "plies"
+     },
+     "loads": {
+      "from": "loads"
+     }
+    }
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.solve_laminate",
+   "name": "solve_laminate",
+   "group": "materials",
+   "kind": "reads",
+   "fits": [
+    "coupon",
+    "plate",
+    "wing",
+    "repair",
+    "part"
+   ],
+   "doors": [],
+   "words": "Solve a laminate problem stated with each value in the unit it was written in (the ply material from the library or by its constants, the angles from the bottom face up, the ply thickness, the six resultants per unit width and a temperature change when given): everything it determines in the units asked for, the stack described, the strength ratio by each criterion and the answer in words made from those numbers.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "title": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "A title for the problem, when the engineer gives one"
+     },
+     "material": {
+      "type": "object",
+      "description": "The ply material: {\"library\": a library material's id, \"dataset\": one of its datasets or left out, \"strain_limits\": \"from-strengths\" only to ask for maximum strain} or the engineer's own {\"name\", \"E1\", \"E2\", \"G12\": each {\"value\": the number, \"unit\": the unit it was written in}, \"nu12\": a number, \"F1t\", \"F1c\", \"F2t\", \"F2c\", \"F6\": all five strengths or none, \"source\": where the numbers come from, \"alpha1\", \"alpha2\": thermal expansion, together or not at all}"
+     },
+     "layup": {
+      "type": "array",
+      "description": "Every ply's angle in degrees, bottom face first, mirrored plies written out",
+      "items": {
+       "type": "number"
+      }
+     },
+     "layup_notation": {
+      "type": "string",
+      "maxLength": 120,
+      "description": "The layup as the engineer wrote it, such as [0/45/-45/90]s"
+     },
+     "ply_thickness": {
+      "type": "object",
+      "description": "Each ply's thickness, {\"value\": the number, \"unit\": the unit it was written in}; left out only when the library dataset records one"
+     },
+     "loads": {
+      "type": "object",
+      "description": "The six resultants per unit width, every one given, zeros too: {\"Nx\", \"Ny\", \"Nxy\", \"Mx\", \"My\", \"Mxy\"}, each {\"value\": the number, \"unit\": the unit it was written in}"
+     },
+     "f12_star": {
+      "type": "number",
+      "description": "Tsai-Wu's normalised interaction term, only when the engineer gives one"
+     },
+     "delta_T": {
+      "type": "object",
+      "description": "A uniform temperature change, {\"value\": the number, \"unit\": the unit it was written in} (degC, K or degF); the material needs alpha1 and alpha2"
+     },
+     "report_units": {
+      "type": "string",
+      "enum": [
+       "SI",
+       "mm-MPa",
+       "US",
+       "psi"
+      ],
+      "description": "The units the answer is given in"
+     }
+    },
+    "required": [
+     "material",
+     "layup",
+     "loads",
+     "report_units"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/laminates/solve",
+    "body": {
+     "title": {
+      "from": "title"
+     },
+     "material": {
+      "from": "material"
+     },
+     "layup": {
+      "from": "layup"
+     },
+     "layup_notation": {
+      "from": "layup_notation"
+     },
+     "ply_thickness": {
+      "from": "ply_thickness"
+     },
+     "loads": {
+      "from": "loads"
+     },
+     "f12_star": {
+      "from": "f12_star"
+     },
+     "delta_T": {
+      "from": "delta_T"
+     },
+     "report_units": {
+      "from": "report_units"
+     }
+    }
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.laminate_moments_for_curvature",
+   "name": "laminate_moments_for_curvature",
+   "group": "materials",
+   "kind": "reads",
+   "fits": [
+    "coupon",
+    "plate",
+    "wing",
+    "repair",
+    "part"
+   ],
+   "doors": [],
+   "words": "Find the three moments per unit width that hold a laminate at a curvature given, flat when all three are zero, under known in-plane resultants, in SI base units, with its mid-plane strains and a check that solving forward gives the curvature back.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "unit_system": {
+      "type": "string",
+      "enum": [
+       "SI_BASE"
+      ],
+      "description": "SI_BASE: pascals, metres and N/m"
+     },
+     "stacking_order": {
+      "type": "string",
+      "enum": [
+       "bottom_to_top"
+      ],
+      "description": "The plies are listed from the bottom face up; reversing the stack reverses the moments' signs"
+     },
+     "material": {
+      "type": "object",
+      "description": "The ply material: {\"library_id\": a library material's id such as im7-8552, \"dataset_id\": one of its datasets, or left out for its primary one} or its constants {\"E1_pa\", \"E2_pa\", \"G12_pa\": in pascals, \"nu12\", \"source_reference\": where they come from}"
+     },
+     "plies": {
+      "type": "array",
+      "description": "The plies from the bottom face up, each {\"angle_deg\": counterclockwise from x to the fibres, \"thickness_m\": in metres}",
+      "items": {
+       "type": "object"
+      }
+     },
+     "forces": {
+      "type": "object",
+      "description": "The known in-plane resultants per unit width: {\"Nx\", \"Ny\", \"Nxy\": in N/m}"
+     },
+     "prescribed_curvature_per_m": {
+      "type": "array",
+      "description": "[kappa_x, kappa_y, kappa_xy] in 1/m, twist as engineering curvature; [0, 0, 0] holds the laminate flat",
+      "items": {
+       "type": "number"
+      }
+     }
+    },
+    "required": [
+     "unit_system",
+     "stacking_order",
+     "material",
+     "plies",
+     "forces",
+     "prescribed_curvature_per_m"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/laminates/prescribed-curvature",
+    "body": {
+     "unit_system": {
+      "from": "unit_system"
+     },
+     "stacking_order": {
+      "from": "stacking_order"
+     },
+     "material": {
+      "from": "material"
+     },
+     "plies": {
+      "from": "plies"
+     },
+     "forces": {
+      "from": "forces"
+     },
+     "prescribed_curvature_per_m": {
+      "from": "prescribed_curvature_per_m"
+     }
+    }
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.suggest_change",
+   "name": "suggest_change",
+   "group": "materials",
+   "kind": "reads",
+   "fits": [
+    "coupon",
+    "plate"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "The lowest margin of a coupon's or a plate's setup (the criterion that fails first, its R, the ply, its angle and mode, where) and one change to try next, which written rules offer and preview solves judge: plies added at the angle that carries the load, a weak ply turned, or the part made wider. The setup is solved as a preview first, so no result is needed; it needs the layup, the material and the load, and blank sizes are the standard's. Each candidate is solved as a preview on a copy, and the one that raises R the most is offered, or none with the reason. Nothing is applied.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "setup": {
+      "type": "object",
+      "description": "The model as the workspace keeps it: {\"form\": the coupon form's rows by key, each as text (\"length\": \"250\", \"ply_1\": \"0\", ..., one row a ply; a blank size is left to the standard and the software), \"plate\": {\"supports\": [...], \"loads\": [...], \"regions\": [...]}}; a coupon's lists are empty, and a setup_after from preview_shape_change is passed back as it came"
+     }
+    },
+    "required": [
+     "setup"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/workspace/suggestion",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.suggest_wing_change",
+   "name": "suggest_wing_change",
+   "group": "materials",
+   "kind": "reads",
+   "fits": [
+    "wing"
+   ],
+   "doors": [],
+   "words": "One change to try after a wing's result: pairs of plies added to the part of the wing whose check governs, over a stretch from the root, each worked on a copy by the hand calculation, and one offered (the lightest that makes a failing wing pass, else the most margin for each unit of mass added) or none with the reason; nothing is applied.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "wing": {
+      "type": "object",
+      "description": "The wing, as the JSON object of a wing file in the file's own units, as the wing's page keeps it"
+     }
+    },
+    "required": [
+     "wing"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/wings/suggestion",
+    "body": {
+     "wing": {
+      "from": "wing"
+     }
+    }
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.suggest_repair_change",
+   "name": "suggest_repair_change",
+   "group": "materials",
+   "kind": "reads",
+   "fits": [
+    "repair"
+   ],
+   "doors": [],
+   "words": "One change to try after a repair's result: longer steps, one more step, a longer overlap or a thicker bondline (never past 0.25 mm), each worked by hand on a copy, and one offered (past its first limit, the change that carries the load with the smallest repair; elastic, the largest rise) or none with the reason; nothing is applied.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "repair": {
+      "type": "object",
+      "description": "The repair, as the JSON object of a repair file in the file's own units, as the repair's page keeps it"
+     }
+    },
+    "required": [
+     "repair"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/repairs/suggestion",
+    "body": {
+     "repair": {
+      "from": "repair"
+     }
+    }
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.set",
+   "name": "set",
+   "group": "materials",
+   "kind": "changes",
+   "fits": [
+    "coupon",
+    "plate",
+    "wing",
+    "repair"
+   ],
+   "doors": [
+    "draft"
+   ],
+   "words": "Set a size to a value: size, value as written and its unit as written beside it.",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "set",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.scale",
+   "name": "scale",
+   "group": "materials",
+   "kind": "changes",
+   "fits": [
+    "coupon",
+    "plate",
+    "wing",
+    "repair"
+   ],
+   "doors": [
+    "draft"
+   ],
+   "words": "Make a size a share larger or smaller: size and either percent (the percentage as written, with grow true for longer, wider or bigger and false for shorter, narrower or smaller) or times (a multiple as written: a number, or double, twice, triple or half).",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "scale",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.add",
+   "name": "add",
+   "group": "materials",
+   "kind": "changes",
+   "fits": [
+    "coupon",
+    "plate",
+    "wing",
+    "repair"
+   ],
+   "doors": [
+    "draft"
+   ],
+   "words": "Add an amount to a size, or take it away: size, value as written (a minus sign to take away, when the words say shorter, narrower or smaller) and its unit.",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "add",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.feature",
+   "name": "feature",
+   "group": "materials",
+   "kind": "changes",
+   "fits": [
+    "coupon",
+    "plate",
+    "wing",
+    "repair"
+   ],
+   "doors": [
+    "draft"
+   ],
+   "words": "Turn a feature of the template on or off: feature, on, and to turn one on its sizes, each as a size and a value as written, with unit; the repair's cover plies take their angles too.",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "feature",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.add_rib",
+   "name": "add_rib",
+   "group": "materials",
+   "kind": "changes",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "draft"
+   ],
+   "words": "A wing's rib added at a place along the half span: at, as written, with unit (a length from the root, or %).",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "add_rib",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.remove_rib",
+   "name": "remove_rib",
+   "group": "materials",
+   "kind": "changes",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "draft"
+   ],
+   "words": "A wing's rib taken away: rib, its number counted from the root (the root's is 1).",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "remove_rib",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.move_rib",
+   "name": "move_rib",
+   "group": "materials",
+   "kind": "changes",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "draft"
+   ],
+   "words": "A wing's rib moved: rib, and at (where to) or by (how far, signed), with unit.",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "move_rib",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "joint.describe",
+   "name": "describe",
+   "group": "joint",
+   "kind": "changes",
+   "fits": [
+    "joint"
+   ],
+   "doors": [
+    "joint_planner"
+   ],
+   "words": "State the joint, or any part of it, in values as the sentence writes them: its units, each adherend's modulus and name, the steps (how many, each one's length, and each adherend's thickness there, as a thickness or as a number of plies with the adherend's ply thickness), the adhesives (each one's shear modulus, thickness, shear strength and name), the load per unit width and the stations. A value the sentence leaves out is kept as the joint holds it, unless the sentence states a joint of its own.",
+   "takes": {
+    "stated": "one entry for each value: its path on offer, with the step's or the adhesive's number from 1 or all in place of <n>; the value as the sentence writes it (a number, a count in digits or a word, words for a name, a unit system by its name on offer); and the unit written beside a number, or an empty string",
+    "whole": "true when the sentence states a joint of its own, so that nothing of the joint as it stands is kept; false for a change to the joint as it stands"
+   },
+   "input": null,
+   "route": null,
+   "carries": "describe",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "joint.answer",
+   "name": "answer",
+   "group": "joint",
+   "kind": "reads",
+   "fits": [
+    "joint"
+   ],
+   "doors": [
+    "joint_planner"
+   ],
+   "words": "Answer a question about the joint's result, after the description: the adhesive's shear stress along the joint and its largest, the shear stress and each adherend's force at one place (a step's start, middle or end, or a distance from the joint's start with its unit), each adherend's force at every step's end, the load each step passes, and each adhesive's elastic limit load.",
+   "takes": {
+    "question": "the engineer's question about the result, in one short sentence; a question at a place names that one place"
+   },
+   "input": null,
+   "route": null,
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "report.write_report",
+   "name": "write_report",
+   "group": "report",
+   "kind": "reads",
+   "fits": [
+    "wing"
+   ],
+   "doors": [],
+   "words": "The report of how a project's model was analysed, written from the project's runs in five sections (the problem, how it was analysed, the results, the checks, the limits): every number read from those runs, each equation from the theory pages, the verdict as the analysis gives it; nothing in the model changes.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "description": "The id of a kept project of yours"
+     }
+    },
+    "required": [
+     "project_id"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/projects/{project_id}/reports",
+    "body": {}
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "report.read_report",
+   "name": "read_report",
+   "group": "report",
+   "kind": "reads",
+   "fits": [
+    "wing"
+   ],
+   "doors": [],
+   "words": "A report of a project written earlier, as it was kept: its sections, the record it was written from, and who wrote it.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "description": "The id of a kept project of yours"
+     },
+     "report_id": {
+      "type": "string",
+      "description": "The id of a report of that project"
+     }
+    },
+    "required": [
+     "project_id",
+     "report_id"
+    ]
+   },
+   "route": {
+    "method": "GET",
+    "path": "/v1/projects/{project_id}/reports/{report_id}",
+    "body": {}
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  }
+ ]
+}

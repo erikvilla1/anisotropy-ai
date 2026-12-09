@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 
 from anisotropy_api import part_planner, part_services, part_tools
 from anisotropy_api.main import PART_TOOLS, app
-from anisotropy_api.schemas import (STEP_LIMIT_BYTES, PartDesignRequest, PartMapRequest, PartRepairRequest, PartSetupRequest,
+from anisotropy_api.schemas import (STEP_LIMIT_BYTES, PartDesignRequest, PartMapRequest, PartReadingRequest, PartRepairRequest, PartSetupRequest,
                                     PartSolveRequest, TheorySectionsRequest)
 
 from schema_limits import assert_within_limits, optional, unions
@@ -28,9 +28,10 @@ PAGES = ROOT / "tests" / "fixtures" / "part-page"
 PLANNER = ROOT / "tests" / "fixtures" / "planner"
 client = TestClient(app, headers={"X-Anisotropy-Actor": "test"})  # no lifespan: nothing is recorded here
 
-NAMES = ["read_part", "check_part_setup", "solve_part", "design_part_layup", "repair_part_wall", "part_job", "search_part_references"]
+NAMES = ["read_part", "check_part_setup", "read_part_model", "solve_part", "study_part_mesh", "design_part_layup", "repair_part_wall", "part_job", "search_part_references"]
 # The request each route reads its body as: the list may name no key it does not take, and must fill every key it needs.
 REQUESTS = {("POST", "/v1/part-maps"): PartMapRequest, ("POST", "/v1/part-setups"): PartSetupRequest,
+            ("POST", "/v1/part-readings"): PartReadingRequest,
             ("POST", "/v1/part-solves"): PartSolveRequest, ("POST", "/v1/part-designs"): PartDesignRequest,
             ("POST", "/v1/part-repairs"): PartRepairRequest, ("POST", "/v1/workspace/theory-sections"): TheorySectionsRequest}
 # The words of a JSON schema the MCP server types its arguments with (`mcp-server/src/anisotropy_mcp/part_tools.py`); any other fails here.
@@ -60,7 +61,7 @@ def made(tool: part_tools.PartTool, arguments: dict, held: dict[str, dict]) -> d
     return body
 
 
-def test_the_list_is_the_part_agents_seven_tools_each_defined_once_in_one_plain_sentence():
+def test_the_list_is_the_part_agents_nine_tools_each_defined_once_in_one_plain_sentence():
     assert [tool.name for tool in part_tools.TOOLS] == NAMES and len(set(NAMES)) == len(NAMES)
     for tool in part_tools.TOOLS:
         assert tool.kind in part_tools.KINDS and tool.method in ("GET", "POST"), tool.name
@@ -80,8 +81,10 @@ def test_every_available_service_has_the_tool_that_starts_it_and_every_tools_ser
     for tool in part_tools.TOOLS:
         assert (tool.service is not None) == (tool.kind == "starts_run"), f"{tool.name}: a service is what a run is of"
         assert tool.service is None or tool.service in part_services.SERVICE_IDS, f"{tool.name} names {tool.service}, no service"
-    started = [tool.service for tool in part_tools.TOOLS if tool.kind == "starts_run"]
+    started = [tool.service for tool in part_tools.TOOLS if tool.kind == "starts_run" and tool.name != "study_part_mesh"]
     assert len(started) == len(set(started)), "one tool starts each service"
+    # the mesh study is the static check solved on three meshes (ADR-0189): a run of the same service, never the one that starts it
+    assert part_tools.starting("static_check").name == "solve_part" and next(t for t in part_tools.TOOLS if t.name == "study_part_mesh").service == "static_check"
 
 
 def test_a_models_arguments_are_each_required_none_of_a_union_type_and_in_words_the_mcp_server_types():
@@ -126,7 +129,9 @@ def test_a_body_made_from_a_models_arguments_on_a_public_part_is_one_its_route_r
     asked = {
         "read_part": {"step_path": "/home/engineer/parts/panel.step"},
         "check_part_setup": {"part_id": "p1", "setup": PANEL["setup"]},
+        "read_part_model": {"part_id": "p1", "setup": PANEL["setup"]},
         "solve_part": {"part_id": "p1", "setup": PANEL["setup"]},
+        "study_part_mesh": {"part_id": "p1", "setup": PANEL["setup"]},
         "design_part_layup": {"part_id": "p1", "setup": PANEL["setup"],
                               "design": {"target_strength_ratio": 12, "most_plies": 16, "material": "im7-8552", "ply_thickness_mm": 0.18288,
                                          "angles_degrees": None, "regions": None, "dataset": None}},
@@ -144,13 +149,15 @@ def test_a_body_made_from_a_models_arguments_on_a_public_part_is_one_its_route_r
         if "file_base64" in body:
             assert read.file_bytes() == STEP
     assert made(part_tools.BY_NAME["solve_part"], asked["solve_part"], held)["part_map"] is PANEL["read"]["map"]  # the map held, never pasted
+    assert made(part_tools.BY_NAME["study_part_mesh"], asked["study_part_mesh"], held)["mesh_study"] is True  # a solve asked for its study
+    assert "mesh_study" not in made(part_tools.BY_NAME["solve_part"], asked["solve_part"], held)
 
 
 def test_part_job_follows_each_run_a_tool_starts_by_its_kind_at_its_routes_address():
     poll = part_tools.BY_NAME["part_job"]
     kinds = poll.input["properties"]["kind"]["enum"]
     gets = {route.path for route in app.routes if isinstance(route, APIRoute) and "GET" in route.methods}
-    started = sorted(tool.route for tool in part_tools.TOOLS if tool.kind == "starts_run")
+    started = sorted({tool.route for tool in part_tools.TOOLS if tool.kind == "starts_run"})  # a mesh study is a solve (ADR-0189)
     assert sorted(poll.route.format(kind=kind, job_id="")[:-1] for kind in kinds) == started, "a kind for each run, a run for each kind"
     for kind in kinds:
         assert poll.route.format(kind=kind, job_id="{job_id}") in gets, f"GET {poll.route} for {kind} is no route"

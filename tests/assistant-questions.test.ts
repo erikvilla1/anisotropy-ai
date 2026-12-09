@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
-import { ALL_ROUTES, banks, faults, KINDS, PAGES, pageGap, STYLES, talk, type Bank, type Question } from "./assistant-questions/harness";
+import { ALL_ROUTES, banks, faults, KINDS, ORCHESTRATOR_ROUTES, PAGES, pageGap, REPORT_ROUTES, STYLES, talk, type Bank, type Question } from "./assistant-questions/harness";
 
 // The question banks of the assistant (ADR-0121), played against the page's own readers: who answers each question, and what the page
 // says when no model reads it. A question of the results is answered from the stored results the browser tests use; a question a model
@@ -36,7 +36,10 @@ test("every bank is well formed: its kinds, styles and pages are known, it names
       assert.ok((KINDS as readonly string[]).includes(q.kind), `${where}: kind ${q.kind}`);
       assert.ok((STYLES as readonly string[]).includes(q.style), `${where}: style ${q.style}`);
       assert.ok((PAGES as readonly string[]).includes(q.page), `${where}: page ${q.page}`);
-      assert.ok((ALL_ROUTES as readonly string[]).includes(q.route), `${where}: route ${q.route}`);
+      // the orchestrator's calls and the Report agent's are routes of their own banks only, until a page takes them (ADR-0191
+      // amendment 1, ADR-0192)
+      const routes: readonly string[] = bank.feature === "orchestrator" ? ORCHESTRATOR_ROUTES : bank.feature === "report" ? REPORT_ROUTES : ALL_ROUTES;
+      assert.ok(routes.includes(q.route), `${where}: route ${q.route}`);
       if (q.offline) assert.ok((ALL_ROUTES as readonly string[]).includes(q.offline), `${where}: offline route ${q.offline}`);
       if (q.route === "model" && !bank.waiting) assert.ok(q.live || q.answer || q.offline || q.mcp, `${where}: a question a model reads says what the model should make of it`);
       // a part's page holds a part read from a STEP file and the setup a plan left on it (ADR-0172): a map of the fea library's public

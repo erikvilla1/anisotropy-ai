@@ -18,6 +18,16 @@ material. The setup (`anisotropy.part-setup.v1`) is what the engineer, our consu
   `pressure` on walls, pushing from the side `pushes_on` names toward the other, uniform or, with `"distribution": "sine"`, its value at
   the middle of its walls falling as a double half-sine to nothing on their sides, on flat walls that lie in one plane;
 - `probes`, optional: points of walls, each with its id (P1, P2, ...), where the solve reads the displacement (ADR-0168 amendment 1);
+- `pieces`, optional: named pieces of an edge or a hole (ADR-0187), each with its id (C1, C2, ...), its `wall`, the `edge` or the
+  `hole` it is cut from, an optional `name`, and `within_mm`, the box [[x0, y0, z0], [x1, y1, z1]] in the part's axes whose part of the
+  edge or hole it is; with no box it is the whole edge or hole. A support or an edge force holds or loads a piece as {"piece": "C1"} in
+  its `on`, as an Abaqus partition with its set, or an Ansys named selection, holds or loads only that piece: a bolt bearing on half
+  its bore, a clamp along part of an edge. The solve splits the part's surfaces where each box's faces cross its edge or hole, so the
+  mesh has nodes there;
+- `refine`, optional: where the mesh is made finer than the solve's one size (ADR-0188), each with its id (F1, F2, ...), `size_mm`,
+  the element size there, and the edge or hole of a wall ({"wall": "W1", "edge": "E2"} or {"wall": "W1", "hole": "H1"}) or the piece
+  ({"piece": "C1"}) it is made finer along, as an Abaqus local seed or an Ansys edge sizing does; the size grows back to the solve's
+  over three of the solve's elements;
 - `criterion`, the failure criterion of the strength ratios: optional, and the engine's own default, maximum stress, without one.
 
 An edge is named by its wall and its own id, {"wall": "W3", "edge": "E2"}, because an edge's id is unique only within its wall. Sizes are
@@ -105,6 +115,12 @@ MOST_PLIES = 500  # a region's plies: 0.1 mm plies 50 mm thick
 MOST_SUPPORTS = 200
 MOST_LOADS = 200
 MOST_PROBES = 200
+MOST_PIECES = 200
+MOST_REFINED = 200
+FINEST_MM = 0.01  # an element size below ten micrometres is a typing error, as is one past a metre
+COARSEST_MM = 1000.0
+MOST_HOLES = 4000  # holes of one wall in the map
+PIECE = "piece"  # the first of a pair that names a piece, (PIECE, "C1"), where an edge's is (wall, edge)
 MOST_MATERIALS = 50
 STRENGTH_KEYS = ("F1t", "F1c", "F2t", "F2c", "F6")
 SOURCE_LONGEST = 300  # characters of where a material's values come from: a datasheet's name and date, or a report's
@@ -127,6 +143,9 @@ _REGION_ID = re.compile(r"R[1-9][0-9]{0,5}")
 _SUPPORT_ID = re.compile(r"S[1-9][0-9]{0,5}")
 _LOAD_ID = re.compile(r"L[1-9][0-9]{0,5}")
 _PROBE_ID = re.compile(r"P[1-9][0-9]{0,5}")
+_PIECE_ID = re.compile(r"C[1-9][0-9]{0,5}")
+_HOLE_ID = re.compile(r"H[1-9][0-9]{0,5}")
+_REFINE_ID = re.compile(r"F[1-9][0-9]{0,5}")
 MATERIAL_ID = re.compile(r"M[1-9][0-9]{0,5}")
 _WALL_ID = re.compile(r"W[1-9][0-9]{0,5}")
 _EDGE_ID = re.compile(r"E[1-9][0-9]{0,5}")
@@ -149,6 +168,8 @@ class _Wall:
     thickness_mm: float | None  # a solid wall's one thickness; None for one that tapers, and for a surface
     thickness_range_mm: tuple[float, float] | None  # a solid wall's thinnest and thickest; None for a surface
     edges: dict[str, float]  # each edge's id and length along side A, in mm
+    edge_centres: dict[str, tuple[float, float, float]]  # each edge's middle, where the map gives one
+    holes: dict[str, tuple[tuple[float, float, float] | None, float]]  # each hole's centre (None when not given) and half its largest span
 
 
 @dataclass
@@ -197,6 +218,30 @@ class _Load:
 
 
 @dataclass
+class _Piece:
+    """A named piece of one edge or one hole of a wall (ADR-0187): the part of it inside a box, or the whole of it."""
+
+    id: str
+    name: str | None
+    wall: str
+    edge: str | None
+    hole: str | None
+    within_mm: tuple[tuple[float, float, float], tuple[float, float, float]] | None
+
+
+@dataclass
+class _Refine:
+    """Where the mesh is made finer (ADR-0188): along an edge or a hole of a wall, or along a piece, at `size_mm`."""
+
+    id: str
+    wall: str | None
+    edge: str | None
+    hole: str | None
+    piece: str | None
+    size_mm: float
+
+
+@dataclass
 class _Probe:
     id: str
     name: str | None
@@ -229,6 +274,8 @@ class _Setup:
     criterion: str | None  # the engine's name
     probes: list[_Probe]
     materials: list[_Material]
+    pieces: list[_Piece]
+    refine: list[_Refine]
 
 
 @dataclass
@@ -343,10 +390,12 @@ def check_part_setup(part_map: dict, setup: dict) -> dict:
     for wall in walls.values():
         if wall.id not in region_of:
             problem(wall.id, f"{_named(wall)} is in no region, so it has no layup yet: put it in a region")
-    _supports(stated.supports, walls, problem)
+    pieces = _pieces(stated.pieces, walls, problem)
+    _supports(stated.supports, walls, pieces, problem)
     thickness_of = {wall: layups[region].answer["thickness_mm"] for wall, region in region_of.items() if layups.get(region) is not None}
-    _loads(stated.loads, walls, thickness_of, problem)
+    _loads(stated.loads, walls, pieces, thickness_of, problem)
     _probes(stated.probes, walls, thickness_of, problem)
+    _refinements(stated.refine, walls, pieces, problem)
     _criterion(criterion, stated.regions, layups, problem, notes)
     for body in bodies:
         if body.kind == "block":
@@ -524,21 +573,56 @@ def _same_thickness(drawn: float, layup: float) -> bool:
 
 # ------------------------------------------------------------------------------------------------------------- supports and loads
 
-def _supports(supports: list[_Support], walls: dict[str, _Wall], problem) -> None:
+def _pieces(pieces: list[_Piece], walls: dict[str, _Wall], problem) -> dict[str, _Piece]:
+    """The pieces whose wall, edge or hole the map holds, by id; the others are problems. A box that comes nowhere near its edge or hole
+    (farther from the edge's middle than half its length, from the hole's centre than half its span) is one too; whether the box takes
+    any of it the solve judges on the file's own curves."""
+    found: dict[str, _Piece] = {}
+    for piece in pieces:
+        wall = walls.get(piece.wall)
+        if wall is None:
+            problem(piece.id, f"{piece.id} is on {piece.wall}, which is not a wall of the part map")
+            continue
+        if piece.edge is not None:
+            if piece.edge not in wall.edges:
+                problem(piece.id, f"{piece.id} is cut from edge {piece.edge} of {_named(wall)}, which has no such edge: "
+                                  + (f"its edges are {_and(list(wall.edges))}" if wall.edges else "it has none"))
+                continue
+            centre, reach, what = wall.edge_centres.get(piece.edge), wall.edges[piece.edge] / 2, f"edge {piece.edge}"
+        else:
+            assert piece.hole is not None
+            if piece.hole not in wall.holes:
+                problem(piece.id, f"{piece.id} is cut from hole {piece.hole} of {_named(wall)}, which has no such hole: "
+                                  + (f"its holes are {_and(list(wall.holes))}" if wall.holes else "it has none"))
+                continue
+            (centre, reach), what = wall.holes[piece.hole], f"hole {piece.hole}"
+        if piece.within_mm is not None and centre is not None:
+            low, high = piece.within_mm
+            gap = math.sqrt(sum(max(lo - c, 0.0, c - hi) ** 2 for c, lo, hi in zip(centre, low, high, strict=True)))
+            if gap > reach + POINT_ROUNDING_MM:
+                problem(piece.id, f"{piece.id}'s box lies {gap - reach:.4g} mm clear of {what} of {_named(wall)}, so it takes none of it: "
+                                  "state a box round the part of it the piece is")
+                continue
+        found[piece.id] = piece
+    return found
+
+
+def _supports(supports: list[_Support], walls: dict[str, _Wall], pieces: dict[str, _Piece], problem) -> None:
     if not supports:
         problem("supports", "The setup holds the part nowhere: state at least one support on an edge")
     held_by: dict[tuple[str, str], str] = {}
     for support in supports:
         if not support.on:
             problem(support.id, f"{support.id} holds no edge: list the edges it holds")
-        for pair in _edges(support.id, support.on, walls, problem):
+        for pair in _edges(support.id, support.on, walls, pieces, problem):
             if pair in held_by:
-                problem(support.id, f"edge {pair[1]} of {pair[0]} is held by both {held_by[pair]} and {support.id}: an edge is held one way")
+                what = f"piece {pair[1]}" if pair[1] in pieces else f"edge {pair[1]} of {pair[0]}"
+                problem(support.id, f"{what} is held by both {held_by[pair]} and {support.id}: an edge is held one way")
             else:
                 held_by[pair] = support.id
 
 
-def _loads(loads: list[_Load], walls: dict[str, _Wall], thickness_of: dict[str, float], problem) -> None:
+def _loads(loads: list[_Load], walls: dict[str, _Wall], pieces: dict[str, _Piece], thickness_of: dict[str, float], problem) -> None:
     if not loads:
         problem("loads", "The setup loads the part nowhere: state at least one load")
     for load in loads:
@@ -555,8 +639,8 @@ def _loads(loads: list[_Load], walls: dict[str, _Wall], thickness_of: dict[str, 
         elif load.kind == EDGE_FORCE:
             if not load.edges:
                 problem(load.id, f"{load.id} acts on no edge: list the edges it is spread over")
-            found = _edges(load.id, load.edges, walls, problem)
-            if found and sum(walls[wall].edges[edge] for wall, edge in found) <= 0:
+            found = _edges(load.id, load.edges, walls, pieces, problem)
+            if found and not any(edge in pieces for _, edge in found) and sum(walls[wall].edges[edge] for wall, edge in found) <= 0:
                 problem(load.id, f"{load.id}'s edges have no length to spread its force over")
         else:
             pressure = load.pressure_kPa
@@ -599,6 +683,37 @@ def _one_plane(load: _Load, walls: dict[str, _Wall], problem) -> None:
             return
 
 
+def _refinements(refine: list[_Refine], walls: dict[str, _Wall], pieces: dict[str, _Piece], problem) -> None:
+    """Each place the mesh is made finer must be an edge or a hole the map holds, or a piece the setup states rightly, and be named once."""
+    seen: dict[tuple, str] = {}
+    for item in refine:
+        if item.piece is not None:
+            if item.piece not in pieces:
+                problem(item.id, f"{item.id} names piece {item.piece}, which is not a piece the setup states rightly: state it in pieces")
+                continue
+            key, what = ("piece", item.piece), f"piece {item.piece}"
+        else:
+            assert item.wall is not None
+            wall = walls.get(item.wall)
+            if wall is None:
+                problem(item.id, f"{item.id} is on {item.wall}, which is not a wall of the part map")
+                continue
+            if item.edge is not None and item.edge not in wall.edges:
+                problem(item.id, f"{item.id} names edge {item.edge} of {_named(wall)}, which has no such edge: "
+                                 + (f"its edges are {_and(list(wall.edges))}" if wall.edges else "it has none"))
+                continue
+            if item.hole is not None and item.hole not in wall.holes:
+                problem(item.id, f"{item.id} names hole {item.hole} of {_named(wall)}, which has no such hole: "
+                                 + (f"its holes are {_and(list(wall.holes))}" if wall.holes else "it has none"))
+                continue
+            key = (item.wall, item.edge, item.hole)
+            what = f"edge {item.edge} of {item.wall}" if item.edge is not None else f"hole {item.hole} of {item.wall}"
+        if key in seen:
+            problem(item.id, f"{what} is made finer by both {seen[key]} and {item.id}: state one size there")
+        else:
+            seen[key] = item.id
+
+
 def _probes(probes: list[_Probe], walls: dict[str, _Wall], thickness_of: dict[str, float], problem) -> None:
     for probe in probes:
         _on_wall(probe.id, f"{probe.id}'s point", probe.wall, probe.at_mm, walls, thickness_of, problem)
@@ -622,11 +737,20 @@ def _on_wall(owner: str, what: str, wall_id: str, at_mm: tuple[float, float, flo
                        f"a wall lies on its mid-surface, or within half its layup's thickness ({allowed - SIZE_TOLERANCE_MM - POINT_ROUNDING_MM:.4g} mm) of it")
 
 
-def _edges(owner: str, pairs: list[tuple[str, str]], walls: dict[str, _Wall], problem) -> list[tuple[str, str]]:
-    """The edges a support or a load lists that the map holds, each once; the others are problems."""
+def _edges(owner: str, pairs: list[tuple[str, str]], walls: dict[str, _Wall], pieces: dict[str, _Piece], problem) -> list[tuple[str, str]]:
+    """The edges a support or a load lists that the map holds, each once, and the pieces it lists that the setup states rightly, each as
+    (its wall, its id); the others are problems."""
     found: list[tuple[str, str]] = []
     for wall_id, edge_id in pairs:
-        if (wall_id, edge_id) in found:
+        if wall_id == PIECE:
+            piece = pieces.get(edge_id)
+            if piece is None:
+                problem(owner, f"{owner} names piece {edge_id}, which is not a piece the setup states rightly: state it in pieces")
+            elif (piece.wall, piece.id) in found:
+                problem(owner, f"{owner} lists piece {edge_id} twice")
+            else:
+                found.append((piece.wall, piece.id))
+        elif (wall_id, edge_id) in found:
             problem(owner, f"{owner} lists edge {edge_id} of {wall_id} twice")
         elif wall_id not in walls:
             problem(owner, f"{owner} names an edge of {wall_id}, which is not a wall of the part map")
@@ -819,6 +943,7 @@ def _read_map(part_map) -> tuple[dict[str, _Wall], list[_Body]]:
         centre = None if centre is None else _vector(centre, f"{what}'s centre_mm")
         thickness, spread = _drawn_thickness(entry, drawn_as, what)
         edges: dict[str, float] = {}
+        edge_centres: dict[str, tuple[float, float, float]] = {}
         for k, edge in enumerate(_list(entry.get("edges"), f"{what}'s edges", MOST_EDGES), start=1):
             if not isinstance(edge, dict):
                 raise PartSetupRefused(f"{what}'s edge {k} is not an object")
@@ -829,8 +954,22 @@ def _read_map(part_map) -> tuple[dict[str, _Wall], list[_Body]]:
             if length < 0:
                 raise PartSetupRefused(f"{what}'s edge {edge_id}'s length_mm is below zero")
             edges[edge_id] = length
+            if edge.get("centre_mm") is not None:
+                edge_centres[edge_id] = _vector(edge["centre_mm"], f"{what}'s edge {edge_id}'s centre_mm")
+        holes: dict[str, tuple[tuple[float, float, float] | None, float]] = {}
+        for k, hole in enumerate(_list(entry.get("holes") or [], f"{what}'s holes", MOST_HOLES), start=1):
+            if not isinstance(hole, dict):
+                raise PartSetupRefused(f"{what}'s hole {k} is not an object")
+            hole_id = _id(hole.get("id"), _HOLE_ID, f"{what}'s hole {k}'s id", "H1")
+            if hole_id in holes:
+                raise PartSetupRefused(f"{what} has two holes {hole_id}")
+            spans = [hole["diameter_mm"]] if hole.get("diameter_mm") is not None else hole.get("size_mm") or []
+            spans = [_number(v, f"{what}'s hole {hole_id}'s size") for v in (spans if isinstance(spans, list) else [spans])]
+            hole_centre = None if hole.get("centre_mm") is None else _vector(hole["centre_mm"], f"{what}'s hole {hole_id}'s centre_mm")
+            holes[hole_id] = (hole_centre, max(spans, default=0.0) / 2)
         walls[ident] = _Wall(id=ident, name=_name(entry.get("name"), f"{what}'s name"), drawn_as=drawn_as, area_mm2=area,
-                             normal=normal, centre_mm=centre, thickness_mm=thickness, thickness_range_mm=spread, edges=edges)
+                             normal=normal, centre_mm=centre, thickness_mm=thickness, thickness_range_mm=spread, edges=edges,
+                             edge_centres=edge_centres, holes=holes)
     bodies: list[_Body] = []
     for n, entry in enumerate(_list(part_map.get("bodies"), "The part map's bodies", MOST_BODIES), start=1):
         what = f"The part map's body {n}"
@@ -876,7 +1015,7 @@ def _drawn_thickness(entry: dict, drawn_as: str, what: str) -> tuple[float | Non
 
 def _read_setup(setup) -> _Setup:
     """The setup, refused unless it is one (see the module)."""
-    top = _object(setup, "The setup", ("schema", "regions", "supports", "loads"), ("criterion", "probes", "materials"))
+    top = _object(setup, "The setup", ("schema", "regions", "supports", "loads"), ("criterion", "probes", "materials", "pieces", "refine"))
     if top["schema"] != SCHEMA:
         raise PartSetupRefused(f"This is not a part setup this check reads: its schema is not {SCHEMA}")
     regions = [_read_region(entry, n) for n, entry in enumerate(_list(top["regions"], "The setup's regions", MOST_REGIONS), start=1)]
@@ -885,7 +1024,10 @@ def _read_setup(setup) -> _Setup:
     probes = [_read_probe(entry, n) for n, entry in enumerate(_list(top.get("probes", []), "The setup's probes", MOST_PROBES), start=1)]
     materials = [read_material(entry, n) for n, entry in
                  enumerate(_list(top.get("materials", []), "The setup's materials", MOST_MATERIALS), start=1)]
-    for kind, items in (("regions", regions), ("supports", supports), ("loads", loads), ("probes", probes), ("materials", materials)):
+    pieces = [read_piece(entry, n) for n, entry in enumerate(_list(top.get("pieces", []), "The setup's pieces", MOST_PIECES), start=1)]
+    refine = [read_refine(entry, n) for n, entry in enumerate(_list(top.get("refine", []), "The setup's refine", MOST_REFINED), start=1)]
+    for kind, items in (("regions", regions), ("supports", supports), ("loads", loads), ("probes", probes), ("materials", materials),
+                        ("pieces", pieces), ("refine", refine)):
         ids = [item.id for item in items]
         twice = sorted({ident for ident in ids if ids.count(ident) > 1})
         if twice:
@@ -897,7 +1039,7 @@ def _read_setup(setup) -> _Setup:
         if not isinstance(word, str) or word not in known:
             raise PartSetupRefused(f"The setup's criterion is one of {', '.join(name.replace('_', '-') for name in CRITERIA)}")
         criterion = known[word]
-    return _Setup(regions=regions, supports=supports, loads=loads, criterion=criterion, probes=probes, materials=materials)
+    return _Setup(regions=regions, supports=supports, loads=loads, criterion=criterion, probes=probes, materials=materials, pieces=pieces, refine=refine)
 
 
 def _read_region(entry, n: int) -> _Region:
@@ -977,13 +1119,57 @@ def _read_probe(entry, n: int) -> _Probe:
                   at_mm=_vector(probe["at_mm"], f"{ident}'s at_mm"))
 
 
+def read_piece(entry, n: int) -> _Piece:
+    """A named piece of an edge or a hole (ADR-0187): {"id": "C1", "wall": "W1", "edge": "E2" or "hole": "H1", "within_mm"?:
+    [[x0, y0, z0], [x1, y1, z1]], "name"?}. Whether the map holds its wall, edge or hole is the check's."""
+    ident = _first_id(entry, f"The setup's piece {n}", _PIECE_ID, "C1")
+    piece = _object(entry, ident, ("id", "wall"), ("name", "edge", "hole", "within_mm"))
+    if ("edge" in piece) == ("hole" in piece):
+        raise PartSetupRefused(f"{ident} is a piece of one edge or of one hole: give edge or hole, not both")
+    box = piece.get("within_mm")
+    if box is not None:
+        if not isinstance(box, list) or len(box) != 2:
+            raise PartSetupRefused(f"{ident}'s within_mm is a box, two corners [[x0, y0, z0], [x1, y1, z1]] in mm")
+        low, high = (_vector(corner, f"{ident}'s within_mm") for corner in box)
+        if any(lo > hi for lo, hi in zip(low, high, strict=True)):
+            raise PartSetupRefused(f"{ident}'s within_mm gives its lower corner first: each of x0, y0 and z0 is at most x1, y1 and z1")
+        box = (low, high)
+    return _Piece(id=ident, name=_name(piece.get("name"), f"{ident}'s name"), wall=_id(piece["wall"], _WALL_ID, f"{ident}'s wall", "W1"),
+                  edge=None if "edge" not in piece else _id(piece["edge"], _EDGE_ID, f"{ident}'s edge", "E1"),
+                  hole=None if "hole" not in piece else _id(piece["hole"], _HOLE_ID, f"{ident}'s hole", "H1"), within_mm=box)
+
+
+
+def read_refine(entry, n: int) -> _Refine:
+    """Where the mesh is made finer (ADR-0188): {"id": "F1", "size_mm": 0.5, and "wall" with "edge" or "hole", or "piece"}."""
+    ident = _first_id(entry, f"The setup's refine {n}", _REFINE_ID, "F1")
+    item = _object(entry, ident, ("id", "size_mm"), ("wall", "edge", "hole", "piece"))
+    size = _number(item["size_mm"], f"{ident}'s size_mm")
+    if not FINEST_MM <= size <= COARSEST_MM:
+        raise PartSetupRefused(f"{ident}'s size_mm is an element size from {FINEST_MM:g} to {COARSEST_MM:g} mm")
+    if "piece" in item:
+        if {"wall", "edge", "hole"} & item.keys():
+            raise PartSetupRefused(f"{ident} names a piece, or a wall with its edge or hole, not both")
+        return _Refine(id=ident, wall=None, edge=None, hole=None, piece=_id(item["piece"], _PIECE_ID, f"{ident}'s piece", "C1"), size_mm=size)
+    if "wall" not in item or ("edge" in item) == ("hole" in item):
+        raise PartSetupRefused(f"{ident} names where the mesh is finer: a wall with one edge or one hole, or a piece")
+    return _Refine(id=ident, wall=_id(item["wall"], _WALL_ID, f"{ident}'s wall", "W1"),
+                   edge=None if "edge" not in item else _id(item["edge"], _EDGE_ID, f"{ident}'s edge", "E1"),
+                   hole=None if "hole" not in item else _id(item["hole"], _HOLE_ID, f"{ident}'s hole", "H1"), piece=None, size_mm=size)
+
+
 def _pairs(value, owner: str) -> list[tuple[str, str]]:
-    """Edges as {"wall": "W3", "edge": "E2"}: an edge's id is unique only within its wall."""
+    """Edges as {"wall": "W3", "edge": "E2"}: an edge's id is unique only within its wall; a piece as {"piece": "C1"}, read as
+    (PIECE, "C1")."""
     pairs = []
     for k, entry in enumerate(_list(value, f"{owner}'s on", MOST_LISTED), start=1):
         what = f"{owner}'s edge {k}"
+        if isinstance(entry, dict) and "piece" in entry:
+            pairs.append((PIECE, _id(_object(entry, what, ("piece",))["piece"], _PIECE_ID, f"{what}'s piece", "C1")))
+            continue
         if not isinstance(entry, dict) or not {"wall", "edge"} <= entry.keys():
-            raise PartSetupRefused(f"{what} is not an edge: an edge is named by its wall and its own id, as {{\"wall\": \"W1\", \"edge\": \"E1\"}}")
+            raise PartSetupRefused(f"{what} is not an edge: an edge is named by its wall and its own id, as {{\"wall\": \"W1\", \"edge\": \"E1\"}}, "
+                                   "and a piece of one by its id, as {\"piece\": \"C1\"}")
         pair = _object(entry, what, ("wall", "edge"))
         pairs.append((_id(pair["wall"], _WALL_ID, f"{what}'s wall", "W1"), _id(pair["edge"], _EDGE_ID, f"{what}'s edge", "E1")))
     return pairs

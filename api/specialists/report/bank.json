@@ -1,0 +1,13 @@
+{
+ "agent": "report",
+ "about": "Questions the Report agent answers: every report an engineer asks of a project, with what they ask of it (route report).",
+ "questions": {
+  "routes": [
+   "report"
+  ]
+ },
+ "banks": [
+  "report.json"
+ ],
+ "count": 7
+}

@@ -227,10 +227,27 @@ export function asksWingPlan(message: string): boolean {
   return changed >= 0 && parts.some((part, i) => i !== changed && (WING_RUNS.test(part) || ANSWERS.test(part)));
 }
 
+/** A change the sentence leaves to the engine to choose: "raise the lowest margin for the least added mass", "the lightest fix". */
+const LEAVES_THE_CHANGE = /\b(?:raise|increase|improve|lift|fix)\b[^,;]*\b(?:lowest|worst|governing|negative)?\s*margins?\b|\b(?:lightest|least[- ](?:added[- ])?(?:mass|weight))\b/;
+
+/** Whether a sentence is work for more than one stage of agents (ADR-0191): not a question, more than one clause, one of them a change
+ * of plies or a change left to the engine to choose (asked as a change to try, or as the margin to raise), and another a run, a
+ * check, an answer or a change. Where the API works requests as stages, such a sentence is listed there first. */
+export function asksWingStages(message: string): boolean {
+  const text = plain(message);
+  if (isQuestion(text)) return false;
+  const parts = clauses(text, `${WING_STEP_VERBS}|suggest|raise|make|apply|if`);
+  if (parts.length < 2) return false;
+  const changes = (part: string) => changeOf(part) !== null || asksChangeToTry(part) || LEAVES_THE_CHANGE.test(part);
+  const first = parts.findIndex(changes);
+  return first >= 0 && parts.some((part, i) => i !== first && (WING_RUNS.test(part) || ANSWERS.test(part) || changes(part)));
+}
+
 /** Who answers a message on the wing's page: the planner first, for a change and a run or an answer in one sentence, where a model reads
- * and the wing is a project the API keeps (`planner`); then the page's own patterns (`readWingAsk`). */
-export function routeWingAsk(message: string, planner: boolean): WingAsk {
-  return planner && asksWingPlan(message) ? { route: "wing-plan" } : readWingAsk(message);
+ * and the wing is a project the API keeps (`planner`), and, where the API works requests as stages (`stages`), for a sentence that is
+ * work for several stages; then the page's own patterns (`readWingAsk`). */
+export function routeWingAsk(message: string, planner: boolean, stages = false): WingAsk {
+  return planner && (asksWingPlan(message) || (stages && asksWingStages(message))) ? { route: "wing-plan" } : readWingAsk(message);
 }
 
 /** Whether the wing is safe, airworthy, certified or may be signed off: answered with the margins, never with a Yes (ADR-0139). */

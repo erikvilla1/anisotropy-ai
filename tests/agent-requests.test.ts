@@ -1,0 +1,107 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { approvedOnward, currentStage, endedWords, laterWork, factLines, movesOn, readAgentRequest, requestEnded, stageHeading, stageMark } from "../lib/agent-requests";
+import { asksWingPlan, asksWingStages, routeWingAsk } from "../lib/wing-chat";
+import { proposalLabel, proposalOutline, stretchWords, wingProposals } from "../lib/wing-proposal";
+
+// A request worked as stages (ADR-0191) as the page reads it, from the API's own answers (tests/fixtures/orchestrator/wing-request.json,
+// written by api/tests/test_orchestrator.py), and which sentences the wing's chat sends to the stages.
+
+const CONTRACT = JSON.parse(readFileSync("tests/fixtures/orchestrator/wing-request.json", "utf8"));
+const at = (name: string) => readAgentRequest(CONTRACT[name]);
+
+test("each answer of a request is read: its stages, the agents as shown, the plan of a working stage and the agent each step is under", () => {
+  const staged = at("staged");
+  assert.deepEqual(staged.stages.map((s) => [s.n, s.shown, s.onlyReads, s.approval, s.fromResult, s.state]),
+    [[1, ["Optimization"], true, "none", false, "planned"], [2, ["Layup", "FEA"], false, "engineer", true, "planned"]]);
+  assert.ok(movesOn(staged) && !requestEnded(staged) && currentStage(staged)?.n === 1);
+  assert.deepEqual(stageHeading(staged), { heading: "Stage 1 of 2", aside: "Reading only" });
+  assert.deepEqual(staged.stages.map((s) => stageMark(staged, s)), ["running", "planned"]);
+
+  const planned = at("planned");
+  const two = planned.stages[1];
+  assert.equal(planned.state, "waiting");
+  assert.ok(!movesOn(planned) && two.plan?.state === "proposed" && two.plan.steps.length === 3);
+  assert.deepEqual(two.stepAgents, { 1: "Layup", 2: "FEA", 3: "FEA" });
+  assert.deepEqual(stageHeading(planned), { heading: "Stage 2 of 2", aside: "Nothing changes until you approve" });
+  assert.deepEqual(planned.stages.map((s) => stageMark(planned, s)), ["done", "waiting"]);
+
+  const done = at("done");
+  assert.ok(requestEnded(done) && currentStage(done) === null && endedWords(done) === null);
+  assert.deepEqual(stageHeading(done), { heading: "Done · 2 stages", aside: "" });
+  assert.throws(() => readAgentRequest({ ...CONTRACT.staged, state: "invented" }));
+  assert.throws(() => readAgentRequest({ ...CONTRACT.staged, stages: [{ ...CONTRACT.staged.stages[0], shown: [] }] }));
+});
+
+test("a stage that only read shows the engine's own words and numbers, and none of the page's", () => {
+  const read = at("read").stages[0];
+  const { found, more } = factLines(read);
+  assert.equal(found, "Add 2 0° plies to the spar caps from the root to 25 % span");
+  assert.equal(more[0], read.facts!.why);
+  assert.match(more[1], /^Lowest margin \+0\.666 to \+0\.\d{3}, for \+0\.051 kg\.$/);
+  assert.deepEqual(factLines(at("staged").stages[0]), { found: null, more: [] });
+  const none = { ...read, facts: { state: "none", reason: "No change of plies within the limits raises the lowest margin.", change: null, why: "x" } };
+  assert.deepEqual(factLines(none), { found: "No change of plies within the limits raises the lowest margin.", more: [] });
+});
+
+test("a request that ended early says why in words fit to show", () => {
+  const staged = at("staged");
+  assert.equal(endedWords({ ...staged, state: "question", stages: [], question: "Which part should carry the plies?" }), "Which part should carry the plies?");
+  assert.equal(endedWords({ ...staged, state: "capped", reason: "this request reached its cost limit" }), "This request reached its cost limit. Ask for what is left in a new message.");
+  assert.equal(endedWords({ ...staged, state: "stopped", reason: null }), "It stopped before the end.");
+  assert.equal(endedWords({ ...staged, state: "stopped", reason: "Traceback (most recent call last)" }), "It stopped before the end.");
+  assert.deepEqual(stageHeading({ ...staged, state: "stopped" }), { heading: "Stopped", aside: "at stage 1 of 2" });
+});
+
+test("the wing's chat sends a sentence to the stages only where the API works them, and only work for several stages", () => {
+  const founder = CONTRACT.staged.ask as string;
+  assert.ok(asksWingStages(founder) && !asksWingPlan(founder));
+  assert.equal(routeWingAsk(founder, true, true).route, "wing-plan");
+  assert.notEqual(routeWingAsk(founder, true, false).route, "wing-plan"); // with no stages it is read as it was before
+  assert.notEqual(routeWingAsk(founder, false, true).route, "wing-plan"); // and with no planner
+  for (const ask of ["Suggest one change, make it, and work the wing again by hand",
+    "Work the wing by hand; if the tip deflection is over 150 mm add 2 0° plies to the spar caps over the whole span and work it again"]) assert.ok(asksWingStages(ask), ask);
+  // one thing asked stays with the page: a question, a change alone, a run alone, a suggestion alone
+  for (const ask of ["what's the lightest change that gets the lowest margin up?", "add two 0 plies to the caps root to 30 %", "run the FE check",
+    "suggest a change", "what governs right now?", "is the wing ok?"]) assert.ok(!asksWingStages(ask), ask);
+});
+
+test("a stage's proposed change of plies is read from the plan's typed step, under its agent, and outlined between the spars", () => {
+  const two = at("planned").stages[1];
+  const [proposal, ...rest] = wingProposals(two.plan!, two.stepAgents);
+  assert.equal(rest.length, 0); // the check and the answer propose nothing
+  assert.deepEqual(proposal, { agent: "Layup", part: "spar_caps", start: 0, end: 0.25, change: "+2 × 0° plies", where: "the spar caps, root to 25 % span" });
+  assert.equal(proposalLabel(proposal), "Layup · proposed: +2 × 0° plies in the spar caps, root to 25 % span");
+  assert.equal(stretchWords(0, 1), "the whole span");
+  assert.equal(stretchWords(0.4, 1), "40 % to tip");
+  const views = JSON.parse(readFileSync("tests/fixtures/wing/caps-answer.json", "utf8")).views;
+  const outline = proposalOutline(views, proposal);
+  const [front, rear] = views.spars;
+  assert.deepEqual(outline[0], outline[outline.length - 1]); // closed
+  assert.ok(outline.every(([x, y]) => x >= front - 1e-9 && x <= rear + 1e-9 && y >= 0 && y <= 0.25 * views.half_span + 1e-9));
+  assert.ok(outline.some(([, y]) => y === 0) && outline.some(([, y]) => Math.abs(y - 0.25 * views.half_span) < 1e-9));
+  assert.deepEqual(wingProposals(at("done").stages[1].plan!, {}).map((p) => p.agent), ["Layup"]); // the reader names Layup when no agent is given
+});
+
+test("one approval a request: once approved, each later working stage whose plan is proposed is the page's to approve (ADR-0191 amendment 8)", () => {
+  const planned = at("planned");
+  const stage = (n: number, state: string, plan: boolean) => ({ ...planned.stages[1], n, state, onlyReads: false, plan: plan ? planned.stages[1].plan : null });
+  const request = { ...planned, state: "waiting", stages: [stage(1, "done", true), stage(2, "waiting", true), stage(3, "planned", false)] } as typeof planned;
+  const flows = { 2: { stage: "proposed", problem: null } };
+  assert.deepEqual(approvedOnward(request, false, flows), [], "nothing before the engineer's approval");
+  assert.deepEqual(approvedOnward(request, true, flows), [2]);
+  assert.deepEqual(approvedOnward(request, true, { 2: { stage: "approving", problem: null } }), [], "sent once");
+  assert.deepEqual(approvedOnward(request, true, { 2: { stage: "proposed", problem: "The plan could not be approved. Try again." } }), [], "a refusal waits for the engineer");
+  assert.equal(laterWork(request, 2), true);
+  assert.equal(laterWork(request, 3), false);
+});
+
+test("a repair's request is read with no project (ADR-0191 amendment 10), and one with neither a project nor a null is not", () => {
+  const contract = JSON.parse(readFileSync("tests/fixtures/orchestrator/repair-request.json", "utf8"));
+  const planned = readAgentRequest(contract.planned);
+  assert.deepEqual([planned.kind, planned.project, planned.state, planned.stages[0].shown, planned.stages[0].plan?.kind], ["repair", null, "waiting", ["Repair"], "repair"]);
+  assert.deepEqual(Object.values(planned.stages[0].stepAgents), ["Repair", "Repair", "Repair"]);
+  const { project: _, ...none } = contract.planned;
+  assert.throws(() => readAgentRequest(none));
+});

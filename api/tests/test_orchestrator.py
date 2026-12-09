@@ -1,0 +1,581 @@
+"""The orchestrator (ADR-0191): an engineer's sentence listed as stages by one call to the model, the checks that keep the list or
+refuse it (a stage's words are quotes, never the model's own), a stage that only reads run at once, a stage that works planned by the
+project's planner as a plan like any other, the next stage's words quoted from what was found, the limits, the switch, and the trace
+every row made for a request names. A scripted client plays the model, as api/tests/test_planner.py does: nothing here calls a model
+or a solver."""
+
+import dataclasses
+import json
+import os
+import uuid
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from sqlalchemy import text
+
+from anisotropy_api import main as main_module
+from anisotropy_api import orchestrator, specialists, tool_list, trace_spans
+from anisotropy_api import planner_kinds as kinds
+from anisotropy_api.assistant import EFFORT, LimitedAssistant, TemplateAssistant
+from anisotropy_api.main import RUN_ID_HEADER, app
+from anisotropy_api.records import REQUEST_KINDS, REQUEST_STATES
+from anisotropy_api.settings import (DATABASE_VARIABLE, ORCHESTRATOR_COST_CAP_DEFAULT, ORCHESTRATOR_COST_CAP_VARIABLE, ORCHESTRATOR_VARIABLE,
+                                     RECORDING_VARIABLE, load_settings)
+
+from access_tokens import EMAIL
+from conftest import needs_test_database
+from schema_limits import assert_within_limits
+from test_planner import PLATE, calls, project, scripted
+from test_planner_kinds import args, kinds_api, plan, wing_step  # noqa: F401  (kinds_api is a fixture)
+from test_wings_api import capped
+
+ROOT = Path(__file__).resolve().parents[2]
+CONTRACT = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "orchestrator" / "wing-request.json"
+PLATE_CONTRACT = CONTRACT.with_name("plate-request.json")
+CHANGE_CONTRACT = CONTRACT.with_name("wing-change.json")
+REPAIR_CONTRACT = CONTRACT.with_name("repair-request.json")
+WRITE_CONTRACT = "ANISOTROPY_WRITE_PLANNER_FIXTURES"
+WORDS = ROOT / "tests" / "fixtures" / "specialists" / "orchestrator-words.json"
+WRITE = "ANISOTROPY_WRITE_SPECIALIST_FIXTURES"
+
+ASK = "Raise the lowest margin for the least added mass, check it with the finite element model and tell me what governs."  # the founder's
+CHANGE = "Add 2 0° plies to the spar caps from the root to 25 % span"  # the engine's suggestion on the example wing with caps
+
+
+def stage(agents, does, words=(), from_result=False) -> dict:
+    return {"agents": list(agents), "does": does, "words": list(words), "from_result": from_result}
+
+
+def listed(*stages, question=None) -> dict:
+    return {"stages": list(stages), "question": question}
+
+
+GOOD = listed(stage(["optimization"], "Ask for the lightest change that raises the lowest margin", ["Raise the lowest margin for the least added mass"]),
+              stage(["layup", "fea"], "Make the suggested change, run the finite element check and say what governs",
+                    ["check it with the finite element model", "tell me what governs"], from_result=True))
+GO = {"action": "go", "quotes": [CHANGE], "because": None}
+WING_PLAN = plan(wing_step("add_plies", CHANGE, part="spar_caps", angle="0", count="2", **{"from": "root", "to": "25"}),
+                 wing_step("check", "check it with the finite element model"),
+                 wing_step("answer", "tell me what governs", question="What governs?"))
+
+
+# ------------------------------------------------------------------------------------------- the file, and what the model is shown
+
+def test_the_orchestrators_file_is_read_and_its_words_are_the_fixtures():
+    spec = specialists.orchestrator()
+    assert (spec.name, spec.shown_as, spec.model, spec.effort, spec.rules) == ("orchestrator", "Assistant", "site", EFFORT, ("voice", "decides"))
+    assert "orchestrator" not in specialists.agent_names() and "orchestrator" not in specialists.names()
+    ours = {"version": spec.version, **{call: spec.instructions(call) for call in specialists.ORCHESTRATOR_CALLS}}
+    if os.environ.get(WRITE) == "1":
+        WORDS.write_text(json.dumps(ours, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    assert json.loads(WORDS.read_text(encoding="utf-8")) == ours, f"the orchestrator's words changed: run with {WRITE}=1 and run its questions"
+    for call in specialists.ORCHESTRATOR_CALLS:
+        assert spec.instructions(call).endswith(specialists.rule("decides")) and "  " not in spec.instructions(call)
+    # a limit the code holds a list to is stated in the words: a line too long was refused twice by a real model that was never told it
+    assert f"at most {orchestrator.MAX_DOES} characters" in spec.instructions("stages")
+
+
+def test_the_model_sees_the_sentence_the_kind_and_the_agents_with_their_tools_and_nothing_of_the_project():
+    view = orchestrator.stages_view(ASK, "wing")
+    assert set(view) == {"sentence", "project", "most_stages", "agents", "tools_of_any_working_stage"}
+    assert (view["sentence"], view["project"], view["most_stages"]) == (ASK, "wing", 6)
+    assert [(a["name"], a["only_reads"], [t["name"] for t in a["tools"]]) for a in view["agents"]] == [
+        ("fea", False, ["analyze", "check", "answer"]), ("layup", False, ["add_plies", "remove_plies"]),
+        ("optimization", True, ["suggest_wing_change"])]
+    words = tool_list.step_words("wing_planner", kinds.WING_TOOLS, "wing")
+    assert view["agents"][1]["tools"][0]["does"] == words["add_plies"][0], "a tool's sentence is the one its planner shows"
+    coupon = orchestrator.stages_view("clamp it", "plate")
+    assert [a["name"] for a in coupon["agents"]] == ["fea", "layup"], "no read tool runs on a plate yet, so no read-only agent is offered"
+    assert [t["name"] for t in coupon["tools_of_any_working_stage"]] == ["row"], "the planner's own tool is any working stage's"
+    schema = orchestrator.stages_schema("wing")
+    assert schema["properties"]["stages"]["items"]["properties"]["agents"]["items"]["enum"] == ["fea", "layup", "optimization"]
+    for made in (schema, orchestrator.next_schema()):
+        assert_within_limits(made)
+        assert "minimum" not in json.dumps(made) and "maxItems" not in json.dumps(made)  # structured outputs take neither
+
+
+def test_every_read_a_stage_may_run_is_a_read_tool_of_its_agent_that_the_api_can_run():
+    named = {tool_id for by_agent in orchestrator.READS.values() for tool_id in by_agent.values()}
+    assert named == set(main_module.STAGE_READERS)
+    for kind, by_agent in orchestrator.READS.items():
+        assert kind in orchestrator.KINDS
+        for agent, tool_id in by_agent.items():
+            tool = tool_list.tool(tool_id)
+            assert tool.kind == "reads" and kind in tool.fits and tool_id in specialists.agent(agent).tools
+            assert all(tool_list.tool(t).kind == "reads" for t in specialists.agent(agent).tools), "a read-only agent owns only reads"
+    assert orchestrator.STATES == REQUEST_STATES and orchestrator.KINDS == REQUEST_KINDS
+    assert set(orchestrator.KINDS) <= set(orchestrator.PLANNER_OF) and set(orchestrator.PLANNER_OF) == set(tool_list.PROJECT_KINDS)
+
+
+# ------------------------------------------------------------------------------------------- the list's checks
+
+def test_the_founders_wing_sentence_is_two_stages_and_only_the_working_one_needs_approval():
+    checked = orchestrator.check_stages(GOOD, ASK, "wing")
+    assert checked.ok and checked.question is None
+    first, second = checked.stages
+    assert (first["n"], first["agents"], first["shown"], first["only_reads"], first["approval"]) == (1, ["optimization"], ["Optimization"], True, "none")
+    assert (second["n"], second["agents"], second["shown"], second["only_reads"], second["approval"]) == (2, ["layup", "fea"], ["Layup", "FEA"], False, "engineer")
+    assert second["from_result"] and second["words"] == ["check it with the finite element model", "tell me what governs"]
+    assert {s["state"] for s in checked.stages} == {"planned"} and all(s["plan"] is None and s["facts"] is None for s in checked.stages)
+    assert uuid.UUID(first["id"]) != uuid.UUID(second["id"])
+
+
+def refused(raw: dict, sentence: str = ASK, kind: str = "wing") -> str:
+    checked = orchestrator.check_stages(raw, sentence, kind)
+    assert not checked.ok and checked.stages == []
+    return "; ".join(checked.reasons)
+
+
+def test_a_list_is_refused_for_what_code_can_read_in_it():
+    one = stage(["layup", "fea"], "Add the plies and run the check", ["check it with the finite element model"])
+    assert "has no stage" in refused(listed())
+    assert "7 stages; a request has 6 at most" in refused(listed(*[one] * 7))
+    assert "names no agent" in refused(listed(stage([], "Do it", ["tell me what governs"])))
+    assert "names cad, which is not on offer here" in refused(listed(stage(["cad"], "Draw it", ["tell me what governs"])))
+    assert "names one agent twice" in refused(listed(stage(["fea", "fea"], "Run it", ["tell me what governs"])))
+    assert "which only reads, with other agents" in refused(listed(stage(["optimization", "layup"], "Suggest and change", ["tell me what governs"])))
+    assert "its quote is not words of the sentence" in refused(listed(stage(["fea"], "Run it", ["add 4 plies of 0 degrees to the skin"])))
+    assert "its line writes 12, which the sentence does not" in refused(listed(stage(["fea"], "Run the check on 12 plies", ["tell me what governs"])))
+    assert "states a verdict" in refused(listed(stage(["fea"], "The part passes", ["tell me what governs"])))
+    assert "stage 1 waits on a result, and no stage is before it" in refused(listed(stage(["fea"], "Run it", ["tell me what governs"], True)))
+    assert "it waits on no result" in refused(listed(one, stage(["optimization"], "Suggest", [], True)))
+    assert "carries no words of the sentence and waits on no result" in refused(listed(stage(["fea"], "Run it")))
+    assert "stages 1 and 2 work on the same model with no result between them: they are one stage" in refused(
+        listed(stage(["layup"], "Add the plies", ["Raise the lowest margin"]), stage(["fea"], "Run the check", ["check it with the finite element model"])))
+    assert "it does one or the other" in refused(listed(one, question="Which part is meant?"))
+    assert "not a question" in refused(listed(question="Tell me the part"))
+    assert "which the sentence does not" in refused(listed(question="Should it reach a margin of 0.5?"))
+
+
+def test_a_question_alone_is_kept_and_a_sentence_one_stage_can_carry_is_one_stage():
+    asked = orchestrator.check_stages(listed(question="Which part should carry the plies?"), ASK, "wing")
+    assert asked.ok and asked.question == "Which part should carry the plies?" and asked.stages == []
+    sentence = "add 2 0-degree plies to the spar caps and run the check"
+    one = orchestrator.check_stages(listed(stage(["layup", "fea"], "Add the plies and run the check", [sentence])), sentence, "wing")
+    assert one.ok and len(one.stages) == 1 and not one.stages[0]["from_result"]
+    after = listed(stage(["layup", "fea"], "Add the plies and run the check", ["add 2 0-degree plies to the spar caps and run the check"]),
+                   stage(["layup", "fea"], "Change again from what the check finds", [], True))
+    assert orchestrator.check_stages(after, sentence, "wing").ok, "a second working stage is kept when it waits on the first one's result"
+
+
+# ------------------------------------------------------------------------------------------- the next stage, from what was found
+
+def ended() -> list[dict]:
+    stages = orchestrator.check_stages(GOOD, ASK, "wing").stages
+    stages[0].update(state="done", facts={"tool": "suggest_wing_change", "state": "found", "change": CHANGE, "mass_added": 0.0513,
+                                          "why": "The lowest margin is longitudinal compression in the upper skin 0° ply, at the root.",
+                                          "reason": None, "lowest": {"check": "skin plies", "margin_ultimate": 0.666}})
+    return stages
+
+
+def test_the_next_stage_carries_quotes_of_the_facts_and_then_its_own_words_of_the_sentence():
+    stages = ended()
+    view = orchestrator.next_view(ASK, stages, 2)
+    assert view["sentence"] == ASK and view["ended"][0]["facts"]["change"] == CHANGE and view["next"]["n"] == 2
+    assert "id" not in view["ended"][0] and "plan" not in json.dumps(view["ended"])
+    chosen = orchestrator.check_next(GO, ASK, stages, 2)
+    assert chosen.ok and chosen.action == "go"
+    assert chosen.words == [CHANGE, "check it with the finite element model", "tell me what governs"]
+    assert orchestrator.sentence_of(chosen.words) == f"{CHANGE}. check it with the finite element model. tell me what governs."
+    steps = kinds.check_wing_plan(WING_PLAN, orchestrator.sentence_of(chosen.words), capped())
+    assert steps.ok, steps.reasons
+    assert [s["tool"] for s in steps.steps] == ["add_plies", "check", "answer"], "the wing's planner reads the stage's words as a sentence"
+
+
+def test_the_next_stage_is_refused_words_of_the_models_own_and_skips_or_stops_only_on_a_quoted_fact():
+    stages = ended()
+
+    def why(raw: dict) -> str:
+        chosen = orchestrator.check_next(raw, ASK, stages, 2)
+        assert not chosen.ok and chosen.words == []
+        return "; ".join(chosen.reasons)
+
+    assert "words of neither the facts nor the sentence" in why({"action": "go", "quotes": ["Add 4 0° plies to the skin"], "because": None})
+    assert "no quote is from the facts" in why({"action": "go", "quotes": ["tell me what governs"], "because": None})
+    assert "goes on with no quote" in why({"action": "go", "quotes": [], "because": None})
+    assert "the action is go, skip or stop" in why({"action": "retry", "quotes": [], "because": None})
+    assert "these words are not among the facts" in why({"action": "skip", "quotes": [], "because": "the wing already passes"})
+    assert "carries no quotes" in why({"action": "stop", "quotes": [CHANGE], "because": CHANGE})
+    skipped = orchestrator.check_next({"action": "skip", "quotes": [], "because": "The lowest margin is longitudinal compression"}, ASK, stages, 2)
+    assert skipped.ok and skipped.action == "skip" and skipped.because == "The lowest margin is longitudinal compression"
+
+
+def test_a_request_is_capped_by_its_calls_and_by_their_cost_and_its_state_follows_its_stages():
+    cap = Decimal("0.30")
+    assert orchestrator.capped_reason(0, Decimal(0), cap) is None and orchestrator.capped_reason(11, Decimal("0.29"), cap) is None
+    assert orchestrator.capped_reason(orchestrator.MAX_CALLS, Decimal(0), cap) == orchestrator.CAPPED_CALLS
+    assert orchestrator.capped_reason(3, Decimal("0.30"), cap) == orchestrator.CAPPED_COST
+    stages = ended()
+    assert orchestrator.state_of(stages) == "working" and orchestrator.current(stages)["n"] == 2
+    stages[1]["state"] = "waiting"
+    assert orchestrator.state_of(stages) == "waiting"
+    stages[1]["state"] = "done"
+    assert orchestrator.state_of(stages) == "done" and orchestrator.current(stages) is None
+    stages[1]["state"] = "failed"
+    assert orchestrator.state_of(stages) == "stopped"
+
+
+def test_with_no_model_or_past_the_days_calls_there_are_no_stages_and_nothing_is_billed():
+    for assistant in (TemplateAssistant(), LimitedAssistant(5)):
+        billed: list = []
+        made = orchestrator.make_stages(assistant, ASK, "wing", billed)
+        assert (made.state, made.stages, made.writer, billed) == ("unavailable", [], "template", [])
+
+
+# ------------------------------------------------------------------------------------------- the switch
+
+def test_the_orchestrator_is_off_unless_the_deployment_says_on_and_its_cap_is_a_number():
+    base = {RECORDING_VARIABLE: "on", DATABASE_VARIABLE: "postgresql://u:p@localhost/db"}
+    assert load_settings(base).orchestrator is False and load_settings(base).orchestrator_cost_cap_usd == ORCHESTRATOR_COST_CAP_DEFAULT
+    assert load_settings({**base, ORCHESTRATOR_VARIABLE: "off"}).orchestrator is False
+    assert load_settings({**base, ORCHESTRATOR_VARIABLE: "on", ORCHESTRATOR_COST_CAP_VARIABLE: "0.12"}).orchestrator_cost_cap_usd == Decimal("0.12")
+    assert load_settings({**base, ORCHESTRATOR_VARIABLE: " ON "}).orchestrator is True
+    with pytest.raises(RuntimeError, match="must be 'on' or 'off'"):
+        load_settings({**base, ORCHESTRATOR_VARIABLE: "yes"})
+    with pytest.raises(RuntimeError, match="needs run records on"):
+        load_settings({RECORDING_VARIABLE: "off", ORCHESTRATOR_VARIABLE: "on"})
+    for wrong in ("0", "-1", "ten", "6", "nan"):
+        with pytest.raises(RuntimeError, match="US dollars above 0"):
+            load_settings({**base, ORCHESTRATOR_COST_CAP_VARIABLE: wrong})
+
+
+@pytest.fixture
+def staged(kinds_api, monkeypatch):  # noqa: F811
+    """The wing API with the orchestrator switched on."""
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, orchestrator=True))
+    return kinds_api
+
+
+@needs_test_database
+def test_with_the_switch_off_the_routes_do_not_exist(kinds_api, monkeypatch):  # noqa: F811
+    scripted(monkeypatch, GOOD)
+    client = kinds_api.client
+    pid = project(client, {"wing": capped()}, kind="wing")
+    assert app.state.settings.orchestrator is False
+    assert client.get("/v1/workspace/assistant").json()["stages"] is False, "the page is told no sentence is worked as stages here"
+    for answered in (client.post(f"/v1/projects/{pid}/requests", json={"ask": ASK}), client.get(f"/v1/projects/{pid}/requests/{uuid.uuid4()}"),
+                     client.post(f"/v1/projects/{pid}/requests/{uuid.uuid4()}/advance")):
+        assert answered.status_code == 404 and answered.json() == {"detail": "Not Found"}
+    assert calls(kinds_api.engine) == []
+
+
+# ------------------------------------------------------------------------------------------- a request, end to end
+
+def trace_tree(engine, request_id: uuid.UUID) -> list:
+    """The request's spans, read from its rows as `scripts/trace-export.py` reads them."""
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+
+    from anisotropy_api.records import AgentPlanRow, AgentRequestRow, ModelCallRow, Run
+
+    with Session(engine, expire_on_commit=False) as session:
+        return trace_spans.spans_of(session.get(AgentRequestRow, request_id), list(session.scalars(select(AgentPlanRow).where(AgentPlanRow.trace_id == request_id))),
+                                    list(session.scalars(select(Run).where(Run.trace_id == request_id))),
+                                    list(session.scalars(select(ModelCallRow).where(ModelCallRow.trace_id == request_id))))
+
+
+def rows(engine, table: str, trace: str) -> list:
+    with engine.connect() as connection:
+        return list(connection.execute(text(f"SELECT * FROM {table} WHERE trace_id = :trace"), {"trace": trace}).mappings())  # noqa: S608
+
+
+@needs_test_database
+def test_the_founders_wing_request_end_to_end(staged, monkeypatch):
+    model = scripted(monkeypatch, GOOD, GO, WING_PLAN)
+    client = staged.client
+    pid = project(client, {"wing": capped()}, kind="wing")
+
+    assert client.get("/v1/workspace/assistant").json()["stages"] is True, "the page is told a sentence is worked as stages here"
+    asked = client.post(f"/v1/projects/{pid}/requests", json={"ask": ASK})
+    assert asked.status_code == 200, asked.text
+    body = asked.json()
+    rid = body["id"]
+    assert (body["state"], body["kind"], body["project"], body["ask"], body["writer"], body["model"]) == ("staged", "wing", pid, ASK, "anthropic", "claude-opus-5-5")
+    assert (body["calls"], body["most_calls"], body["most_stages"], body["requests_left"]) == (1, 12, 6, 30)
+    assert [(s["n"], s["agents"], s["approval"], s["state"]) for s in body["stages"]] == [(1, ["optimization"], "none", "planned"), (2, ["layup", "fea"], "engineer", "planned")]
+    [first] = model.asked
+    spec = specialists.orchestrator()
+    assert first["system"] == spec.instructions("stages") and first["output_config"]["format"]["schema"] == orchestrator.stages_schema("wing")
+    shown = first["messages"][0]["content"]
+    assert capped()["title"] not in shown and EMAIL not in shown and pid not in shown and "spar_caps" not in shown  # R-11: nothing of the project
+    [call] = calls(staged.engine)
+    assert (call.feature, call.user_email, str(call.run_id), str(call.trace_id), str(call.parent_id)) == ("plan_stages", EMAIL, body["run_id"], rid, body["run_id"])
+    [run] = rows(staged.engine, "runs", rid)
+    assert (run["endpoint"], str(run["id"]), str(run["parent_id"])) == ("/v1/projects/{project_id}/requests", asked.headers[RUN_ID_HEADER], rid)
+    assert run["response"]["stages"][1] == {"n": 2, "id": body["stages"][1]["id"], "agents": ["layup", "fea"], "state": "planned", "plan": None, "run": None}
+    with staged.engine.connect() as connection:
+        kept = connection.execute(text("SELECT orchestrator_version, cost_cap_usd FROM agent_requests WHERE id = :id"), {"id": rid}).one()
+    assert tuple(kept) == (spec.version, Decimal("0.300000"))
+
+    # stage 1 only reads: the engine's suggestion, at once, with no call to the model and no tap
+    read = client.post(f"/v1/projects/{pid}/requests/{rid}/advance")
+    assert read.status_code == 200, read.text
+    one = read.json()["stages"][0]
+    assert read.json()["state"] == "working" and one["state"] == "done" and one["plan"] is None
+    assert (one["facts"]["tool"], one["facts"]["state"], one["facts"]["change"]) == ("suggest_wing_change", "found", CHANGE)
+    assert one["facts"]["mass_unit"] == "kg" and 0.05 < one["facts"]["mass_added"] < 0.052 and "wing" not in one["facts"]
+    assert len(model.asked) == 1 and client.get(f"/v1/projects/{pid}").json()["content"]["wing"] == capped(), "nothing changed"
+    suggestion = next(r for r in rows(staged.engine, "runs", rid) if r["endpoint"] == "/v1/wings/suggestion")
+    assert str(suggestion["id"]) == one["run"] and str(suggestion["parent_id"]) == one["id"], "the read is a run of the stage"
+
+    # stage 2 waits on that result: the model quotes the suggestion, and the wing's planner plans the quotes
+    planned = client.post(f"/v1/projects/{pid}/requests/{rid}/advance")
+    assert planned.status_code == 200, planned.text
+    two = planned.json()["stages"][1]
+    assert planned.json()["state"] == "waiting" and two["state"] == "waiting" and planned.json()["calls"] == 3
+    assert two["words"] == [CHANGE, "check it with the finite element model", "tell me what governs"]
+    sentence = f"{CHANGE}. check it with the finite element model. tell me what governs."
+    the_plan = two["plan"]
+    assert (the_plan["state"], the_plan["kind"], the_plan["ask"]) == ("proposed", "wing", sentence)
+    assert the_plan["steps"] == kinds.check_wing_plan(WING_PLAN, sentence, capped()).steps
+    assert two["step_agents"] == {"1": "Layup", "2": "FEA", "3": "FEA"}, "each step is shown under the agent that owns its tool"
+    _, chose, wrote = model.asked
+    assert chose["system"] == spec.instructions("next") and CHANGE in chose["messages"][0]["content"]
+    assert wrote["system"] == kinds.WING.instructions and json.loads(wrote["messages"][0]["content"])["sentence"] == sentence
+    [plan_row] = rows(staged.engine, "agent_plans", rid)
+    assert (str(plan_row["id"]), str(plan_row["parent_id"]), plan_row["planner"]) == (the_plan["id"], two["id"], "wing")
+    features = sorted((c.feature, str(c.trace_id)) for c in calls(staged.engine))
+    assert features == [("plan_stages", rid), ("plan_stages", rid), ("plan_steps", rid)]
+    advance_run = next(r for r in rows(staged.engine, "runs", rid) if r["endpoint"].endswith("/advance") and r["response"]["state"] == "waiting")
+    assert str(advance_run["parent_id"]) == two["id"] and advance_run["inputs"] == {"request": rid, "stage": 2}
+    assert {str(c.parent_id) for c in calls(staged.engine) if c.feature == "plan_steps"} == {str(advance_run["id"])}
+
+    # nothing moves until the engineer approves the stage's plan, through the plan's own route
+    still = client.post(f"/v1/projects/{pid}/requests/{rid}/advance").json()
+    assert still["state"] == "waiting" and len(model.asked) == 3 and still["requests_left"] == 29
+    approved = client.post(f"/v1/projects/{pid}/plans/{the_plan['id']}/approve", json={"base": the_plan["base"]})
+    assert approved.status_code == 200, approved.text
+    assert client.get(f"/v1/projects/{pid}").json()["content"]["wing"] != capped(), "the approval made the change"
+    shown_now = client.get(f"/v1/projects/{pid}/requests/{rid}").json()
+    assert shown_now["state"] == "waiting" and shown_now["stages"][1]["plan"]["state"] == "running", "a look shows the plan as it stands"
+    for n, note in ((2, "lowest margin 0.894 in case 6"), (3, "The upper skin governs, at the root.")):
+        reported = client.post(f"/v1/projects/{pid}/plans/{the_plan['id']}/steps/{n}", json={"state": "done", "note": note})
+        assert reported.status_code == 200, reported.text
+    ended_ = client.post(f"/v1/projects/{pid}/requests/{rid}/advance").json()
+    assert ended_["state"] == "done" and [s["state"] for s in ended_["stages"]] == ["done", "done"]
+    assert ended_["stages"][1]["facts"]["plan"] == "done" and ended_["stages"][1]["facts"]["steps"][2]["note"] == "The upper skin governs, at the root."
+    again = client.post(f"/v1/projects/{pid}/requests/{rid}/advance")
+    assert again.status_code == 200 and again.json()["state"] == "done" and len(model.asked) == 3, "an ended request is answered as it stands"
+    # the request read back as a tree of spans (ADR-0191 amendment 4): the request, its stages, and each plan, run and call under them
+    spans = trace_tree(staged.engine, uuid.UUID(rid))
+    by_id = {span.id: span for span in spans}
+    names = lambda parent: sorted(s.name for s in spans if s.parent == parent)  # noqa: E731
+    root, stage_one, stage_two = spans[0], uuid.UUID(ended_["stages"][0]["id"]), uuid.UUID(ended_["stages"][1]["id"])
+    assert (root.id, root.parent, root.name, root.attributes["request.state"]) == (uuid.UUID(rid), None, "request wing", "done")
+    assert [s.name for s in spans if s.parent == root.id and s.name.startswith("stage")] == ["stage 1 optimization", "stage 2 layup+fea"]
+    assert names(stage_one) == ["run /v1/projects/{project_id}/requests/{request_id}/advance", "run /v1/wings/suggestion"], "the step, and its read"
+    assert "plan wing" in names(stage_two) and any(n.endswith("/advance") for n in names(stage_two))
+    models = [s for s in spans if s.name.startswith("model ")]
+    assert sorted(s.name for s in models) == ["model plan_stages", "model plan_stages", "model plan_steps"]
+    assert all(by_id[s.parent].name.startswith("run ") and s.attributes["llm.model_name"] == "claude-opus-5-5" for s in models)
+    assert all(by_id[s.parent].start <= s.start and s.end <= by_id[s.parent].end for s in spans if s.parent), "a span lies inside its parent"
+    assert len({trace_spans.span_id_of(s.id) for s in spans}) == len(spans) and trace_spans.trace_id_of(root.id) == uuid.UUID(rid).int
+    told = json.dumps([[s.name, s.attributes] for s in spans], default=str)
+    assert ASK not in told and EMAIL not in told and CHANGE not in told and "spar" not in told, "no sentence, email or content leaves in a span"
+
+    # the contract the page's tests play (tests/browser/stage-card.spec.ts): each answer of this request, in its keys
+    ours = {"staged": body, "read": read.json(), "planned": planned.json(), "approved": approved.json(), "running": shown_now, "done": ended_}
+    if os.environ.get(WRITE_CONTRACT) == "1":
+        CONTRACT.parent.mkdir(parents=True, exist_ok=True)
+        CONTRACT.write_text(json.dumps(ours, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    kept = json.loads(CONTRACT.read_text(encoding="utf-8"))
+    assert list(kept) == list(ours), f"run with {WRITE_CONTRACT}=1"
+    for name in ("staged", "read", "planned", "running", "done"):
+        assert set(kept[name]) == set(ours[name]) and kept[name]["state"] == ours[name]["state"], f"{name}: run with {WRITE_CONTRACT}=1"
+        assert [set(stage) for stage in kept[name]["stages"]] == [set(stage) for stage in ours[name]["stages"]], f"{name}: run with {WRITE_CONTRACT}=1"
+        assert [(s["agents"], s["state"], s["words"], s["step_agents"]) for s in kept[name]["stages"]] == \
+            [(s["agents"], s["state"], s["words"], s["step_agents"]) for s in ours[name]["stages"]], f"{name}: run with {WRITE_CONTRACT}=1"
+
+
+@needs_test_database
+def test_a_list_refused_twice_is_refused_with_the_reasons_and_a_question_is_asked_back(staged, monkeypatch):
+    bad = listed(stage(["fea"], "Run the check on 12 plies", ["tell me what governs"]))
+    model = scripted(monkeypatch, bad, bad, listed(question="Which part should carry the plies?"))
+    client = staged.client
+    pid = project(client, {"wing": capped()}, kind="wing")
+    body = client.post(f"/v1/projects/{pid}/requests", json={"ask": ASK}).json()
+    assert (body["state"], body["stages"], body["withheld"], body["calls"]) == ("refused", [], True, 2)
+    assert "its line writes 12, which the sentence does not" in body["reason"]
+    assert json.loads(model.asked[1]["messages"][0]["content"])["refused"]["reasons"] == ["stage 1: its line writes 12, which the sentence does not"]
+    asked = client.post(f"/v1/projects/{pid}/requests", json={"ask": ASK}).json()
+    assert (asked["state"], asked["question"], asked["stages"]) == ("question", "Which part should carry the plies?", [])
+    moved = client.post(f"/v1/projects/{pid}/requests/{asked['id']}/advance").json()
+    assert moved["state"] == "question" and len(model.asked) == 3
+
+
+@needs_test_database
+def test_a_request_past_its_cost_cap_or_its_calls_asks_the_model_no_more(staged, monkeypatch):
+    model = scripted(monkeypatch, GOOD, GO, WING_PLAN)
+    client = staged.client
+    pid = project(client, {"wing": capped()}, kind="wing")
+    rid = client.post(f"/v1/projects/{pid}/requests", json={"ask": ASK}).json()["id"]
+    assert client.post(f"/v1/projects/{pid}/requests/{rid}/advance").json()["state"] == "working"
+    with staged.engine.begin() as connection:  # the request was made under a cap its first call already reached
+        connection.execute(text("UPDATE agent_requests SET cost_cap_usd = 0.000001 WHERE id = :id"), {"id": rid})
+    capped_ = client.post(f"/v1/projects/{pid}/requests/{rid}/advance").json()
+    assert (capped_["state"], capped_["reason"]) == ("capped", orchestrator.CAPPED_COST) and len(model.asked) == 1
+    assert capped_["stages"][1]["state"] == "planned" and capped_["stages"][1]["plan"] is None
+
+
+@needs_test_database
+def test_a_stage_whose_plan_is_refused_stops_the_request_and_a_stop_quotes_the_fact(staged, monkeypatch):
+    wrong = plan(wing_step("add_plies", CHANGE, part="spar_caps", angle="0", count="4"))
+    model = scripted(monkeypatch, GOOD, GO, wrong, wrong, GOOD, {"action": "stop", "quotes": [], "because": CHANGE})
+    client = staged.client
+    pid = project(client, {"wing": capped()}, kind="wing")
+    rid = client.post(f"/v1/projects/{pid}/requests", json={"ask": ASK}).json()["id"]
+    client.post(f"/v1/projects/{pid}/requests/{rid}/advance")
+    stopped = client.post(f"/v1/projects/{pid}/requests/{rid}/advance").json()
+    assert stopped["state"] == "stopped" and stopped["stages"][1]["state"] == "failed" and stopped["stages"][1]["plan"]["state"] == "refused"
+    assert stopped["reason"] == stopped["stages"][1]["note"] == stopped["stages"][1]["plan"]["reason"] and len(model.asked) == 4
+    assert client.get(f"/v1/projects/{pid}").json()["content"]["wing"] == capped()
+
+    second = client.post(f"/v1/projects/{pid}/requests", json={"ask": ASK}).json()["id"]
+    client.post(f"/v1/projects/{pid}/requests/{second}/advance")
+    ended_ = client.post(f"/v1/projects/{pid}/requests/{second}/advance").json()
+    assert (ended_["state"], ended_["reason"]) == ("stopped", CHANGE) and ended_["stages"][1]["state"] == "skipped" and ended_["stages"][1]["plan"] is None
+
+
+@needs_test_database
+def test_a_request_is_its_projects_owners_and_a_plate_is_planned_in_one_stage(staged, monkeypatch):
+    sentence = "clamp the bottom edge, pull the top edge with 2 kN and tell me if it holds"
+    from test_planner import GOOD as PLATE_PLAN
+    scripted(monkeypatch, listed(stage(["fea"], "Hold the bottom edge, pull the top edge, run and answer", [sentence])), PLATE_PLAN)
+    client = staged.client
+    pid = project(client, PLATE)
+    body = client.post(f"/v1/projects/{pid}/requests", json={"ask": sentence}).json()
+    assert (body["state"], body["kind"], len(body["stages"])) == ("staged", "plate", 1)
+    moved = client.post(f"/v1/projects/{pid}/requests/{body['id']}/advance").json()
+    assert moved["state"] == "waiting" and moved["stages"][0]["plan"]["state"] == "proposed" and moved["stages"][0]["plan"]["ask"] == sentence + "."
+    assert set(moved["stages"][0]["step_agents"].values()) <= {"FEA", "Solver", "QA", "Report", "Setup"}
+    # the contract the plate's page plays (tests/browser/workspace.spec.ts): the request listed, and its one stage planned and waiting
+    ours = {"staged": body, "planned": moved}
+    if os.environ.get(WRITE_CONTRACT) == "1":
+        PLATE_CONTRACT.write_text(json.dumps(ours, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    kept = json.loads(PLATE_CONTRACT.read_text(encoding="utf-8"))
+    for name in ours:
+        assert set(kept[name]) == set(ours[name]) and kept[name]["state"] == ours[name]["state"], f"{name}: run with {WRITE_CONTRACT}=1"
+        assert [(set(s), s["agents"], s["state"], s["words"], s["step_agents"]) for s in kept[name]["stages"]] == \
+            [(set(s), s["agents"], s["state"], s["words"], s["step_agents"]) for s in ours[name]["stages"]], f"{name}: run with {WRITE_CONTRACT}=1"
+    other = project(client, {"wing": capped()}, kind="wing")
+    assert client.get(f"/v1/projects/{other}/requests/{body['id']}").status_code == 404, "a request is read under its own project"
+    from access_tokens import token
+    from anisotropy_api import access
+    stranger = {access.HEADER: token(email="someone.else@example.com")}
+    assert client.get(f"/v1/projects/{pid}/requests/{body['id']}", headers=stranger).status_code == 404
+    assert client.post(f"/v1/projects/{pid}/requests/{body['id']}/advance", headers=stranger).status_code == 404
+    assert client.post(f"/v1/projects/{pid}/requests", json={"ask": sentence}, headers=stranger).status_code == 404
+
+
+@needs_test_database
+def test_a_waiting_stage_is_planned_again_with_the_engineers_change_and_the_plan_it_replaced_cannot_be_approved(staged, monkeypatch):
+    more = "make it 4 plies instead of 2"
+    changed = plan(wing_step("add_plies", more, part="spar_caps", angle="0", count="4", **{"from": "root", "to": "25"}),
+                   wing_step("check", "check it with the finite element model"),
+                   wing_step("answer", "tell me what governs", question="What governs?"))
+    asks_back = {**plan(), "question": "Which part do you mean?"}
+    model = scripted(monkeypatch, GOOD, GO, WING_PLAN, asks_back, changed)
+    client = staged.client
+    pid = project(client, {"wing": capped()}, kind="wing")
+    rid = client.post(f"/v1/projects/{pid}/requests", json={"ask": ASK}).json()["id"]
+    at = f"/v1/projects/{pid}/requests/{rid}"
+    assert client.post(f"{at}/stages/1/change", json={"change": more}).status_code == 409, "a stage not waiting is not changed"
+    client.post(f"{at}/advance")
+    waiting = client.post(f"{at}/advance").json()
+    first = waiting["stages"][1]["plan"]
+    assert waiting["state"] == "waiting" and first["state"] == "proposed"
+    assert client.post(f"{at}/stages/1/change", json={"change": more}).status_code == 409, "only the stage that waits"
+    assert client.post(f"{at}/stages/2/change", json={"change": " "}).status_code == 422 and len(model.asked) == 3, "a change says something"
+
+    # a change the planner asks back on leaves the stage as it was, in the planner's words
+    asked = client.post(f"{at}/stages/2/change", json={"change": "more plies there"})
+    assert asked.status_code == 422 and asked.json()["detail"] == f"{main_module.CHANGE_NOT_PLANNED} Which part do you mean?"
+    same = client.get(at).json()
+    assert same["state"] == "waiting" and same["stages"][1]["plan"]["id"] == first["id"] and same["stages"][1]["changes"] == []
+
+    # the change planned: the stage carries the engineer's sentence after its words, and its plan is the new one
+    done = client.post(f"{at}/stages/2/change", json={"change": more})
+    assert done.status_code == 200, done.text
+    two = done.json()["stages"][1]
+    assert done.json()["state"] == "waiting" and two["state"] == "waiting"
+    assert two["words"] == [CHANGE, "check it with the finite element model", "tell me what governs", more]
+    assert (two["changes"], two["replaced"]) == ([more], [first["id"]])
+    assert two["plan"]["id"] != first["id"] and two["plan"]["state"] == "proposed"
+    assert two["plan"]["steps"][0]["change"]["count"] == 4
+    assert json.loads(model.asked[-1]["messages"][0]["content"])["sentence"].endswith(f"{more}.")
+    assert client.get(f"/v1/projects/{pid}").json()["content"]["wing"] == capped(), "nothing changed before the approval"
+    run = next(r for r in rows(staged.engine, "runs", rid) if r["endpoint"].endswith("/change") and (r["response"] or {}).get("state") == "waiting")
+    assert str(run["parent_id"]) == two["id"] and run["inputs"] == {"request": rid, "stage": 2}, "the change's words stay in the request, not the run"
+
+    # the contract the page's test plays (tests/browser/stage-card.spec.ts): the request waiting, and after the change
+    ours = {"waiting": waiting, "changed": done.json()}
+    if os.environ.get(WRITE_CONTRACT) == "1":
+        CHANGE_CONTRACT.write_text(json.dumps(ours, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    kept = json.loads(CHANGE_CONTRACT.read_text(encoding="utf-8"))
+    for name in ours:
+        assert set(kept[name]) == set(ours[name]) and kept[name]["state"] == ours[name]["state"], f"{name}: run with {WRITE_CONTRACT}=1"
+        assert [(set(s), s["state"], s["words"], s["changes"], s["step_agents"]) for s in kept[name]["stages"]] == \
+            [(set(s), s["state"], s["words"], s["changes"], s["step_agents"]) for s in ours[name]["stages"]], f"{name}: run with {WRITE_CONTRACT}=1"
+
+    # the plan that was replaced can no longer be approved; the stage's own plan can
+    old = client.post(f"/v1/projects/{pid}/plans/{first['id']}/approve", json={"base": first["base"]})
+    assert old.status_code == 409 and old.json()["detail"] == main_module.PLAN_REPLACED
+    new = client.post(f"/v1/projects/{pid}/plans/{two['plan']['id']}/approve", json={"base": two["plan"]["base"]})
+    assert new.status_code == 200, new.text
+    assert client.post(f"{at}/stages/2/change", json={"change": more}).status_code == 409, "an approved stage is not changed"
+
+
+@needs_test_database
+def test_a_repairs_sentence_is_worked_as_stages_on_the_description_the_page_sends_and_the_request_is_the_askers(staged, monkeypatch):
+    from test_planner_kinds import REPAIR_ASK, REPAIR_GOOD, repair
+    words = ["find the smallest repair that stays elastic at 300 N/mm", "then solve it"]
+    model = scripted(monkeypatch, listed(stage(["repair"], "Find the smallest repair that stays elastic, then solve it", words)), REPAIR_GOOD)
+    client = staged.client
+    at = "/v1/workspace/repair-requests"
+    asked = client.post(at, json={"ask": REPAIR_ASK, "repair": repair()})
+    assert asked.status_code == 200, asked.text
+    body = asked.json()
+    rid = body["id"]
+    assert (body["state"], body["kind"], body["project"], len(body["stages"])) == ("staged", "repair", None, 1)
+    assert [a["name"] for a in json.loads(model.asked[0]["messages"][0]["content"])["agents"]] == ["repair"]
+    assert set(json.loads(model.asked[0]["messages"][0]["content"])) == {"sentence", "project", "most_stages", "agents", "tools_of_any_working_stage"}, \
+        "nothing of the repair is shown to list the stages"
+
+    # the stage is planned on the description sent with the step, as a repair's plan, under the request's trace
+    moved = client.post(f"{at}/{rid}/advance", json={"repair": repair()})
+    assert moved.status_code == 200, moved.text
+    one = moved.json()["stages"][0]
+    assert moved.json()["state"] == "waiting" and one["plan"]["state"] == "proposed" and one["plan"]["kind"] == "repair"
+    assert one["plan"]["base"] == kinds.repair_digest(repair()) and set(one["step_agents"].values()) == {"Repair"}
+    [plan_row] = rows(staged.engine, "agent_plans", rid)
+    assert (str(plan_row["id"]), str(plan_row["parent_id"]), plan_row["project_id"]) == (one["plan"]["id"], one["id"], None)
+    assert client.get(f"{at}/{rid}").json()["stages"][0]["plan"]["id"] == one["plan"]["id"]
+    # the contract the repair's page plays (tests/browser/stage-card.spec.ts): the request listed, and its one stage planned and waiting
+    ours = {"staged": body, "planned": moved.json()}
+    if os.environ.get(WRITE_CONTRACT) == "1":
+        REPAIR_CONTRACT.write_text(json.dumps(ours, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    kept = json.loads(REPAIR_CONTRACT.read_text(encoding="utf-8"))
+    for name in ours:
+        assert set(kept[name]) == set(ours[name]) and (kept[name]["state"], kept[name]["project"]) == (ours[name]["state"], None), f"{name}: run with {WRITE_CONTRACT}=1"
+        assert [(set(s), s["agents"], s["state"], s["words"], s["step_agents"]) for s in kept[name]["stages"]] == \
+            [(set(s), s["agents"], s["state"], s["words"], s["step_agents"]) for s in ours[name]["stages"]], f"{name}: run with {WRITE_CONTRACT}=1"
+
+    # a description the engine cannot read is refused in its words, and another person has no such request
+    assert client.post(f"{at}/{rid}/advance", json={"repair": {"title": "x"}}).status_code == 422
+    from access_tokens import token
+    from anisotropy_api import access
+    stranger = {access.HEADER: token(email="someone.else@example.com")}
+    assert client.get(f"{at}/{rid}", headers=stranger).status_code == 404
+    assert client.post(f"{at}/{rid}/advance", json={"repair": repair()}, headers=stranger).status_code == 404
+    assert client.post(f"{at}/{rid}/stages/1/change", json={"repair": repair(), "change": "then solve it"}, headers=stranger).status_code == 404
+
+
+@needs_test_database
+def test_a_repairs_routes_do_not_exist_with_the_switch_off(kinds_api):  # noqa: F811
+    from test_planner_kinds import REPAIR_ASK, repair
+    client = kinds_api.client
+    at = "/v1/workspace/repair-requests"
+    for answered in (client.post(at, json={"ask": REPAIR_ASK, "repair": repair()}), client.get(f"{at}/{uuid.uuid4()}"),
+                     client.post(f"{at}/{uuid.uuid4()}/advance", json={"repair": repair()})):
+        assert answered.status_code == 404 and answered.json() == {"detail": "Not Found"}

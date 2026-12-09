@@ -127,7 +127,8 @@ def test_a_strip_clamped_and_bent_by_a_force_at_its_end_deflects_as_the_engines_
     assert support["moment_N_mm"] == pytest.approx([0.0, force * LENGTH, 0.0], abs=1e-8)  # from the solve's own moments: no roundoff
     # 20 mm wide, the strip is 4 elements of 5 mm across, narrower than 21: laid in 22 rows, 40 along (Section 20.10)
     assert answer["mesh"] == {"elements": 880, "nodes": 943, "element_size_mm": 5.0, "element": ELEMENT, "element_size_from": "the request",
-                              "rows_across": {"W1": 22}}
+                              "rows_across": {"W1": 22}, "quality": answer["mesh"]["quality"]}
+    assert answer["mesh"]["quality"]["elements"] == 880  # the elements' shapes (ADR-0190)
 
 
 
