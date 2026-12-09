@@ -42,6 +42,7 @@ from anisotropy_engine.repair.suggestion import suggest as suggest_repair
 from anisotropy_engine.wing.design_search import search_wing
 from anisotropy_engine.wing.suggestion import suggest as suggest_wing
 from anisotropy_engine.repair.design_search import search_repair
+from anisotropy_engine.shape_standing import drawn_standing, map_standing
 from anisotropy_engine.wing.shape_changes import change_wing_shape, wing_digest, wing_shape_map
 from anisotropy_engine.wing.wing_file import wing_from_dict, wing_report, wing_views
 
@@ -1047,6 +1048,16 @@ def import_shape(actor: Actor, request: Request, response: Response,
                     done=[] if out is None else out.done, digest=setup_tools.content_digest(content), content=content if out is None else out.content)
 
 
+def _shape_standing(judge: Callable[[dict[str, Any]], dict[str, Any]], part: Any) -> dict[str, Any] | None:
+    """A part's shape judged by the CAD agent's rules of thumb (ADR-0208 amendment 1), with its skills for the situations found; None when
+    the part cannot be judged (a map or a description this reader does not follow), so a reading is never stopped by its judgement."""
+    try:
+        standing = judge(part)
+    except (KeyError, TypeError, ValueError, IndexError):
+        return None
+    return {**standing, "skills": specialists.skills_for("cad", standing["situations"])}
+
+
 @app.post(PART_MAPS, response_model=PartMapResponse)
 def read_part_map(actor: Actor, request: Request, response: Response,
                   problem: Annotated[PartMapRequest, Depends(_read_part)]) -> PartMapResponse:
@@ -1093,7 +1104,8 @@ def read_part_map(actor: Actor, request: Request, response: Response,
         "seconds": seconds})
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
-    return PartMapResponse(run_id=None if run_id is None else str(run_id), state="read", map=mapped, drawing=drawing, seconds=seconds)
+    return PartMapResponse(run_id=None if run_id is None else str(run_id), state="read", map=mapped, drawing=drawing, seconds=seconds,
+                           shape=_shape_standing(map_standing, mapped))
 
 
 async def _read_part_drawing(request: Request) -> PartDrawingRequest:
@@ -1173,7 +1185,7 @@ def draw_a_part(actor: Actor, request: Request, response: Response,
         response.headers[RUN_ID_HEADER] = str(run_id)
     return PartDrawingResponse(run_id=None if run_id is None else str(run_id), state="drawn", description=head.get("description"),
                                file_base64=file, bytes=head.get("bytes"), sha256=head.get("sha256"), map=mapped, drawing=drawing,
-                               seconds=seconds)
+                               seconds=seconds, shape=_shape_standing(drawn_standing, head.get("description") or problem.description))
 
 
 async def _read_part_setup(request: Request) -> PartSetupRequest:

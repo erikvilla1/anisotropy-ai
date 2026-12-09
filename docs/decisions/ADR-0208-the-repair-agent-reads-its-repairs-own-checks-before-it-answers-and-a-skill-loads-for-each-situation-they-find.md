@@ -71,3 +71,33 @@ next steps; neither is in this record.
 
 A skill loads on a repair not in its situation, a trap of the exam is met with no skill loaded, or a client fills a `<...>` with a number
 the answer does not hold; or an engineer's repair that is sound by its manual is flagged (a limit of thumb that is too tight).
+
+## Amendment 1, 2026-12-09 (the CAD agent judges a part's shape before it is analysed: a hole near an edge, holes close, a hole large for the width, a size that reads as another unit)
+
+**Context.** The CAD agent was moved into its file in slice 2 (ADR-0185) with the part-start and first-draft planners' words: it states a shape, and does not judge one. A designer reading a drawing sees, before anything is meshed, a hole too close to an edge, two holes too close to each other, a hole large against the panel's width, and a part a few millimetres long that was meant in inches. The founder's "make them as smart as possible" (2026-12-09) covers the CAD agent as it does the Repair agent; the record keeps one number for both, as agreed with the other agent threads.
+
+**Options.** (1) Put the rules in the part-start planner's words: rejected, as for the Repair agent above. (2) Check in the fea package, where the map is read: rejected for now, since the API does not import the fea package, and a part stated in words is judged before anything is drawn. (3) **Pure rules over the description and the map, in the engine (`anisotropy_engine.shape_standing`), carried with the answers, and a skill per situation (chosen).**
+
+**Decision.** `drawn_standing(description)` judges a part stated in sizes (`anisotropy.drawn-part.v1`). `map_standing(part_map)` judges a part read from a STEP file. Both answer `anisotropy.shape-standing.v1` with four checks, each `pass`, `warn` or `not run`:
+- `edge distance`: a round hole's centre under 2 diameters from an edge beside it, measured square to the edge.
+- `hole spacing`: two round holes of one wall under 3 times the larger diameter apart.
+- `hole width`: a flat wall under 4 times as wide as a hole.
+- `units`: a longest side under 10 mm or over 20 m, or a hole under 0.5 mm.
+
+The situations are `hole-near-edge`, `holes-close`, `hole-large-for-width` and `size-looks-like-another-unit`. The limits are rules of thumb named in the module, and a warning never refuses anything. A wall that is not flat is not judged for edges or width, and a hole that is not round is not judged.
+
+Four skills in `api/specialists/cad/skills/` (`edge-distance`, `hole-spacing`, `hole-width`, `unit-slip`) ask and never move a hole or convert a size. The answers that carry `shape`, with the skills of its situations, are:
+- `POST /v1/part-maps`. A map the checks cannot follow answers no `shape` and is read all the same.
+- `POST /v1/part-drawings` and the drawn shape stage.
+- The part-start plan's panel step (`change.shape`), before the engineer draws.
+
+The MCP tool `read_part` carries the checks, and a note when skills load. No planner's words change. The part page does not show the checks and its planner is not handed them yet. Those changes are customer-visible, so they wait for the founder's word.
+
+The CAD agent's exam, version 1 (`tests/assistant-questions/cad-exam.json`, 11 questions), uses four maps made from the public skin panel (`tests/fixtures/part-agent/cad-*.json`), each with one trap. Their answers are in `tests/fixtures/cad/exam/` (`scripts/make-cad-exam-fixtures.py`). The questions are marked as page gaps: on the part page they go to the planner, which does not see the checks.
+
+**Evidence.**
+- `engine/tests/test_shape_standing.py`: an open-hole coupon six diameters wide is sound, each trap sets its situation and no other, the edge a hole is near is the one beside it, every situation is set by a case, and a solid map reads its edges by their facing.
+- `api/tests/test_shape_standing_api.py`: a skill for every situation, the part-start plan carries the shape, and the exam's answers are the API's.
+- `mcp-server/tests/test_shape_standing.py`: what the client reads.
+
+Building it found one thing: a wall's middle in the map is its area's, which holes move. An edge's inward direction is therefore snapped to the wall's own axes within 10 degrees, as a rectangle's sides run.

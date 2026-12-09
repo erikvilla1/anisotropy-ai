@@ -60,8 +60,9 @@ PLANNER = REPO / "tests" / "fixtures" / "planner"  # the plans' approvals, with 
 # The parts the stand-in reads (ADR-0177): the fea test library's public skin panel and the product's own example wing
 # (fea/tests/part_library.py), never a customer's part. A test writes one as a file with its name in it, and the stand-in answers that
 # file with the part's map as the API read the real one; the real file is read by `test_part_tools.py`'s test with the real API.
+CAD_EXAM = ("hole-near-edge", "holes-close", "hole-wide", "unit-slip")  # the CAD agent's exam (ADR-0208 amendment 1), maps of their own
 STEP_FILES = {name: f"ISO-10303-21;\n/* the stand-in's {name} */\nEND-ISO-10303-21;\n".encode("ascii")
-              for name in ("skin-panel-surface", "product-wing")}
+              for name in ("skin-panel-surface", "product-wing", *(f"cad-{case}" for case in CAD_EXAM))}
 PANEL_DESIGN = {"target_strength_ratio": 12, "most_plies": 16, "material": "im7-8552", "ply_thickness_mm": 0.18288, "angles_degrees": None,
                 "regions": None, "dataset": None}  # the panel's design the part page's fixtures hold (api/tests/test_part_designs_api.py)
 
@@ -130,6 +131,9 @@ def parts() -> dict[str, dict]:
                                    "seconds": None},
                          "repair": fixture("part-repair-wing-running.json", PART_PAGE)["polls"],
                          "repair_asked": next(step["repair"] for step in repaired["plan"]["steps"] if step.get("repair"))},
+        # the CAD agent's exam: the panel's map with one trap of its shape, as POST /v1/part-maps answers it (scripts/make-cad-exam-fixtures.py)
+        **{f"cad-{case}": {"read": fixture(f"{case}-read.json", REPO / "tests" / "fixtures" / "cad" / "exam"), "setup": None}
+           for case in CAD_EXAM},
     }
 
 

@@ -1723,6 +1723,7 @@ class PartMapResponse(Contract):
     map: dict[str, Any] | None = None
     drawing: dict[str, Any] | None = None
     seconds: float
+    shape: dict[str, Any] | None = None  # the shape judged by the CAD agent's rules of thumb, with its skills (ADR-0208 amendment 1)
 
 
 DRAWN_PART_LIMIT_BYTES = 65_536  # a part stated in sizes, as sent (ADR-0206): a panel and at most 64 holes are a few kilobytes
@@ -1759,6 +1760,7 @@ class PartDrawingResponse(Contract):
     map: dict[str, Any] | None = None
     drawing: dict[str, Any] | None = None
     seconds: float
+    shape: dict[str, Any] | None = None  # the shape judged by the CAD agent's rules of thumb, with its skills (ADR-0208 amendment 1)
 
 
 PART_SETUP_LIMIT_BYTES = FORM_LIMIT_BYTES  # a part's setup with its part map, as sent (ADR-0168): a map of 4000 walls is a few megabytes
