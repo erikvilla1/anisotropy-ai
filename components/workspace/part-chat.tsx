@@ -38,12 +38,17 @@ const NO_PLANS = "Plans are not available on this page right now, so nothing was
  * from our reference pages instead, as the wing's chat answers its own (`readPartAsk`, ADR-0127 amendment 1). It computes nothing:
  * every number it shows is the result's. */
 export function PartChat() {
-  const { apiBaseUrl, map, file, setup, adopt, startSolve, startDesign, startRepair, open: openFile } = usePart();
+  const { apiBaseUrl, map, file, setup, adopt, propose, startSolve, startDesign, startRepair, open: openFile } = usePart();
   const router = useRouter();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
   const [planning, setPlanning] = useState(false);
   const next = useRef(1);
+  // the plans waiting for an approval are told to the page, whose tree lists what they would change (ADR-0206 amendment 4)
+  useEffect(() => {
+    const flows = entries.flatMap((e) => (e.role === "plan" ? [e.flow] : e.role === "request" ? Object.values(e.flows) : []));
+    propose(flows.filter((f) => f.stage === "proposed" || f.stage === "approving").map((f) => f.plan));
+  }, [entries, propose]);
   const composer = useRef<HTMLTextAreaElement>(null);
   const planAsking = useRef<string | null>(null); // the sentence a plan's question back belongs to
   const [stages, setStages] = useState(false); // the API works a sentence as stages of agents (ADR-0191)

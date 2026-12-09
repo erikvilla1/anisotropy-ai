@@ -8,6 +8,7 @@ import {
 } from "@/lib/studio-api";
 import { planTouches } from "@/lib/part-page";
 import { designedCheck } from "@/lib/part-design";
+import { sourcesAfter, sourcesDesigned, type Sources } from "@/lib/one-tree";
 import type { PartRepairAsk, PartRepairJob } from "@/lib/part-repair";
 
 /** How often a solve under way is read again. */
@@ -27,6 +28,12 @@ export type PartState = {
   /** the setup as the plans approved left it (ADR-0171), and its check */
   setup: PartSetup;
   check: PartCheck | null;
+  /** where each thing of the setup came from, by its id: the engineer's words a plan's step quoted, or the agent (ADR-0206 amendment 4) */
+  sources: Sources;
+  /** the plans proposed in the chat and not approved yet: the tree lists what they would change, dashed */
+  proposals: readonly Plan[];
+  /** told by the chat which plans wait for an approval */
+  propose(plans: readonly Plan[]): void;
   /** what the last approved plan touched, lit on the model */
   touched: { walls: Set<string>; edges: Set<string> } | null;
   /** the solve as last read, and the setup it was started on */
@@ -81,6 +88,8 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
   const [setup, setSetup] = useState<PartSetup>(EMPTY_PART_SETUP);
   const [check, setCheck] = useState<PartCheck | null>(null);
   const [touched, setTouched] = useState<PartState["touched"]>(null);
+  const [sources, setSources] = useState<Sources>({});
+  const [proposals, setProposals] = useState<readonly Plan[]>([]);
   const [solve, setSolve] = useState<PartSolve | null>(null);
   const [solvedSetup, setSolvedSetup] = useState<string | null>(null);
   const [design, setDesign] = useState<PartDesignJob | null>(null);
@@ -100,7 +109,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     if (!isStepName(next.name)) { setProblem(NOT_A_STEP_NAME); return; }
     if (!apiBaseUrl) { setProblem("The analysis service is not set up on this page."); return; }
     if (polling.current !== null) window.clearTimeout(polling.current);
-    setFile(next); setRead(null); setSetup(EMPTY_PART_SETUP); setCheck(null); setTouched(null); setSolve(null); setSolvedSetup(null);
+    setFile(next); setRead(null); setSetup(EMPTY_PART_SETUP); setCheck(null); setTouched(null); setSources({}); setProposals([]); setSolve(null); setSolvedSetup(null);
     setDesign(null); setDesignedOn(null); setApplied(null); setKept(null); setRepair(null);
     setReading(true);
     try {
@@ -119,6 +128,11 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     setSetup(next);
     setCheck(checked);
     setTouched(planTouches(plan));
+    setSources((before) => sourcesAfter(before, plan));
+  }, []);
+  /** the same plans by their ids and states are the same proposals: the chat tells them on every change of its own */
+  const propose = useCallback((plans: readonly Plan[]) => {
+    setProposals((before) => (before.length === plans.length && before.every((p, i) => p.id === plans[i].id && p.steps === plans[i].steps) ? before : plans));
   }, []);
 
   /** A job of the part's (a solve, a design or a repair) read again every POLL_MS until it ends; one followed at a time, the latest started. */
@@ -186,6 +200,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     if (!designed) return;
     setSetup(designed.setup);
     setCheck((before) => designedCheck(designed, before));
+    setSources((before) => sourcesDesigned(before, designed.setup));
     setApplied(job.job_id);
   }, []);
   const keepDesign = useCallback((job: PartDesignJob) => setKept(job.job_id), []);
@@ -194,9 +209,9 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     : design?.state === "done" && design.result && applied === design.job_id ? design.result.part_result : null;
 
   const value = useMemo<PartState>(() => ({
-    apiBaseUrl, file, reading, map: read?.map ?? null, drawing: read?.drawing ?? null, problem, setup, check, touched, solve, solvedSetup,
+    apiBaseUrl, file, reading, map: read?.map ?? null, drawing: read?.drawing ?? null, problem, setup, check, sources, proposals, propose, touched, solve, solvedSetup,
     design, designedOn, applied, kept, repair, shownResult, open, adopt, startSolve, startDesign, startRepair, applyDesign, keepDesign,
-  }), [apiBaseUrl, file, reading, read, problem, setup, check, touched, solve, solvedSetup, design, designedOn, applied, kept, repair, shownResult, open, adopt,
+  }), [apiBaseUrl, file, reading, read, problem, setup, check, sources, proposals, propose, touched, solve, solvedSetup, design, designedOn, applied, kept, repair, shownResult, open, adopt,
     startSolve, startDesign, startRepair, applyDesign, keepDesign]);
   return <PartContext.Provider value={value}>{children}</PartContext.Provider>;
 }
