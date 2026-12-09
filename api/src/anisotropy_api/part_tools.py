@@ -106,7 +106,12 @@ SETUP = {"type": "object", "description": (
     "\"buckling\" with \"modes\": 1 to 20 (4 when left out) only when the engineer asks whether or at what load the part "
     "buckles (the loads as for a static solve; shells only), \"analysis\": \"progressive\" only when the engineer asks "
     "what load the part finally carries, its ultimate load, or how its plies fail one after another past the first (the loads as "
-    "for a static solve, at least one; shells only; every ply's strengths; no moving supports), \"connections\": [{\"id\": \"J1\", \"is\": \"bonded\", \"walls\": "
+    "for a static solve, at least one; shells only; every ply's strengths; no moving supports), \"fracture_energies\": "
+    "[{\"material\", \"fibre_tension_kj_m2\", \"fibre_compression_kj_m2\", \"matrix_mode_one_kj_m2\", \"matrix_mode_two_kj_m2\"}] "
+    "with \"analysis\": \"progressive\" only when the engineer states a ply material's fracture energies, \"law\": \"crack band\" "
+    "with \"analysis\": \"progressive\" only when the engineer asks for plies softened by their fracture energies or an ultimate "
+    "load that does not hang on the element size (a library material with published energies takes those; it runs much longer "
+    "than the default ply discount), \"connections\": [{\"id\": \"J1\", \"is\": \"bonded\", \"walls\": "
     "[the wall bonded to, the wall bonded on it], \"name\": optional, \"adhesive\": optional {\"thickness_mm\", "
     "\"shear_modulus_mpa\", \"poisson_ratio\", \"name\", \"shear_strength_mpa\", \"peel_strength_mpa\"}}] only when the map draws two "
     "flat, parallel walls one over the other, each at its mid-surface half their layups' thicknesses apart (and the adhesive's "
@@ -182,9 +187,12 @@ TOOLS: tuple[PartTool, ...] = (
               "the static answer and, beside it, the lowest factors that the loads times each would buckle the part at (a linear "
               "buckling factor, an upper bound for a real part), each with where it moves most, and the lowest factor of the loads "
               "reversed where one was found; a setup with \"analysis\": \"progressive\" answers the static answer and, beside it, "
-              "the loads raised until the part can carry no more, each failed ply discounted where it failed: the factor on the loads at "
-              "the first ply failure (Hashin's) and at the ultimate load, why it stopped, and each failure in order with its factor, "
-              "wall, ply, angle, mode (fibre or matrix, tension or compression), place and whether it spread at a constant load.",
+              "the loads raised until the part can carry no more: with the crack band, each ply softens "
+              "by its fracture energy over its element's size (law \"crack band\", the energies used and where they came from, "
+              "whether the ultimate load is settled and, if not, the element size it needs), else each failed ply is discounted where "
+              "it failed (law \"ply discount\"): the factor on the loads at the first ply failure (Hashin's) and at the ultimate "
+              "load, why it stopped, and each failure in order with its factor, wall, ply, angle, mode (fibre or matrix, tension or "
+              "compression) and place.",
         kind="starts_run", service="static_check", method="POST", route="/v1/part-solves",
         input=_input(part_id=PART, setup=SETUP),
         body={"file_base64": {"held": "file", "by": "part_id"}, "part_map": {"held": "map", "by": "part_id"}, "setup": {"from": "setup"}},

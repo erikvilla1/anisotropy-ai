@@ -18,8 +18,8 @@ from test_part_probes import CROSS_PLY, MATERIAL, PLY_MM, WIDTH
 from test_part_wall_stresses import PULL, free_to_narrow, strip  # noqa: F401 (the strip fixture)
 
 from anisotropy_engine.library import library_material
-from anisotropy_fea import part_solve
-from anisotropy_fea.part_setup import check_part_setup
+from anisotropy_fea import part_damage, part_solve
+from anisotropy_fea.part_setup import PartSetupRefused, check_part_setup
 from anisotropy_fea.part_standing import standing_of
 
 PAGE = Path(__file__).resolve().parents[2] / "tests/fixtures/part-page/skin-panel-surface.json"
@@ -42,6 +42,7 @@ def test_a_strip_free_to_narrow_fails_ply_by_ply_as_laminate_theory_says_on_any_
     assert [(ply, mode) for _, ply, mode in ours] == [(ply, mode) for _, ply, mode in theirs]
     assert all(e["elements"] == solved.answer["mesh"]["elements"] for e in found["events"])
     assert solved.answer["analysis"] == "progressive" and "The first ply fails at" in found["says"]
+    assert found["law"] == "ply discount"  # the default
     assert found["ultimate_settled"] is True and "does not depend on the mesh" in found["says"]  # every failure took the whole wall
     ultimate = next(c for c in solved.answer["checks"] if c["name"] == "ultimate load")
     assert ultimate["passed"] is (found["ultimate_factor"] > 1)
@@ -110,3 +111,62 @@ def test_an_ultimate_load_that_gathered_into_some_elements_is_said_not_settled()
     events = [{"factor": 1.2, "walls": ["W1"], "ply": 2, "angle_degrees": 90.0, "mode": "matrix tension"}]
     said = progressive_words(1.2, 2.5, "collapse", events, settled=False)
     assert "not settled" in said and "The first ply failure, 1.2 times the loads, is the number to use." in said
+
+
+@pytest.mark.parametrize("size", [5.0, 2.5])
+def test_with_fracture_energies_the_strip_softens_its_plies_and_carries_what_the_ply_discount_says(strip, size):  # noqa: F811
+    """In one state everywhere a crack band and a ply discount start every mode at the same load; the strip gives way at the ply
+    discount's last failure to within the bisection's half per cent. The published energies are used and named."""
+    path, mapped = strip
+    made = free_to_narrow(mapped, analysis="progressive", law="crack band")
+    solved = part_solve.solve(path, mapped, made, element_size_mm=size)
+    found = solved.answer["progressive"]
+    lamina = library_material(MATERIAL).lamina
+    expected = ply_discount(list(reversed(CROSS_PLY)), PULL / WIDTH * 1e3, lamina, PLY_MM * 1e-3)
+    factors = sorted({round(f, 6) for f, _, _ in expected})
+    assert found["law"] == "crack band" and found["stopped"] == "gave way"
+    assert found["first_failure_factor"] == pytest.approx(factors[0], rel=1e-4)
+    assert found["ultimate_factor"] == pytest.approx(factors[-1], rel=0.006)
+    assert [e["material"] for e in found["fracture_energies"]] == [MATERIAL]
+    assert "Camanho" in found["fracture_energies"][0]["from"]
+    assert "crack band" in found["says"]
+
+
+def test_the_check_reads_the_fracture_energies_a_setup_states(strip):  # noqa: F811
+    _, mapped = strip
+    stated = {"material": MATERIAL, "fibre_tension_kj_m2": 80.0, "fibre_compression_kj_m2": 100.0, "matrix_mode_one_kj_m2": 0.3,
+              "matrix_mode_two_kj_m2": 0.8}
+    made = free_to_narrow(mapped, analysis="progressive", fracture_energies=[stated])
+    assert not check_part_setup(mapped, made)["problems"]
+    static = free_to_narrow(mapped, fracture_energies=[stated])
+    with pytest.raises(PartSetupRefused, match="progressive failure analysis"):
+        check_part_setup(mapped, static)
+    with pytest.raises(PartSetupRefused, match="does not use them"):
+        check_part_setup(mapped, made | {"law": "ply discount"})
+    with pytest.raises(PartSetupRefused, match="progressive failure analysis's"):
+        check_part_setup(mapped, free_to_narrow(mapped, law="crack band"))
+    assert not check_part_setup(mapped, free_to_narrow(mapped, analysis="progressive", law="crack band"))["problems"]
+    other = free_to_narrow(mapped, analysis="progressive", fracture_energies=[stated | {"material": "as4-3501-6"}])
+    says = {p["where"]: p["says"] for p in check_part_setup(mapped, other)["problems"]}
+    assert "which no ply is made of" in says["fracture_energies"]
+    wrong = free_to_narrow(mapped, analysis="progressive", fracture_energies=[stated | {"matrix_mode_one_kj_m2": 0.0}])
+    with pytest.raises(PartSetupRefused, match="from 0.01 to 1000 kJ/m"):
+        check_part_setup(mapped, wrong)
+
+
+def test_the_energies_a_setup_states_are_the_ones_the_plies_soften_by(strip):  # noqa: F811
+    path, mapped = strip
+    stated = {"material": MATERIAL, "fibre_tension_kj_m2": 40.0, "fibre_compression_kj_m2": 50.0, "matrix_mode_one_kj_m2": 0.2,
+              "matrix_mode_two_kj_m2": 0.6}
+    made = free_to_narrow(mapped, analysis="progressive", fracture_energies=[stated])
+    found = part_solve.solve(path, mapped, made, element_size_mm=5.0).answer["progressive"]
+    assert found["law"] == "crack band"
+    assert found["fracture_energies"] == [stated | {"from": "stated in the setup"}]
+
+
+def test_the_crack_band_asks_for_the_energies_of_a_material_without_published_ones(strip, monkeypatch):  # noqa: F811
+    path, mapped = strip
+    monkeypatch.setattr(part_damage, "PUBLISHED_ENERGIES", {})
+    made = free_to_narrow(mapped, analysis="progressive", law="crack band")
+    with pytest.raises(part_solve.PartSolveRefused, match="none are known for"):
+        part_solve.solve(path, mapped, made, element_size_mm=5.0)

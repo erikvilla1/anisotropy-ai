@@ -68,3 +68,36 @@ Every solve of a part answered its loads with its first ply failure: the lowest 
 ## How we will know it was wrong
 
 If a coupon test's strength (an open-hole tension or compression coupon, a cross-ply strip) differs from the ultimate factor by more than the scatter of the test and the mesh's spread explain. Or if Abaqus's Hashin damage on the same shell mesh, with fracture energies near zero, follows a different path of failure.
+
+## Amendment 1 (2026-12-09): plies softened by their fracture energies, a crack band, on request
+
+- Status: Proposed; slice F7b of the FEA agent. A change to what the solver models: it merges on the founder's word.
+- Decided by: Founder, 2026-12-08 ("Yes, build it next (F7b)": each ply softens by its fracture energy over the element's size; customers state fracture energies or accept published defaults) | Drafted by: Claude Code
+
+### Context
+
+A ply discount has no length of its own, so where a failure begins at a peak of stress the ultimate load falls as the elements there shrink (13.39, 11.39 and 11.75 times the load on the skin panel, above). An analyst in Abaqus gives Hashin's damage an evolution by fracture energy, which Abaqus spreads over the element's characteristic length (Lapczyk and Hurtado 2007, after Bažant and Oh's crack band), so a crack takes its fracture energy whatever the element's size.
+
+### Decision
+
+- A progressive setup may state `"law": "crack band"` or `"law": "ply discount"` (`part_setup.read_law`). The ply discount stays the default; stating `fracture_energies` makes the crack band the law, and states each material's energies: `[{"material", "fibre_tension_kj_m2", "fibre_compression_kj_m2", "matrix_mode_one_kj_m2", "matrix_mode_two_kj_m2"}]`, each 0.01 to 1000 kJ/m². A material no ply uses, energies with the ply discount, or either outside a progressive analysis is refused in words.
+- A ply whose material states none takes its library material's published energies (`part_damage.PUBLISHED_ENERGIES`; IM7/8552 from Camanho, Maimí and Dávila 2007, Tables 3 and 5). A material with neither is refused, naming it.
+- `facet_softening.soften_to_failure`: each of Hashin's four modes, once reached at an element's middle, softens the ply linearly in its equivalent displacement until the energy released per crack area is the mode's (a matrix mode mixing its mode I and II energies by the shear's share of the work); damage never falls, at most 1 - 1e-3; the damaged lamina is Abaqus's. An element longer than its ply can soften in (the snap-back length, about 0.85 mm for IM7/8552's matrix modes, 4 mm for fibre tension) fails at once.
+- Under loads the curve is followed by the work of the loads, the factor following from it (indirect displacement control, as an arc-length method), each state found by secant iterations mixed by Anderson's method; the top of the curve is found to 0.5 % by going back to the state there in shorter steps; a crack that runs on is let run at that work or, where the work turns back, at that load. Under a support's moves alone the moves are stepped.
+- The answer's `progressive` gives `law`, the energies used and their source, the first ply failure (the same reading as the static answer and the ply discount), the ultimate load, `ultimate_settled`, `elements_too_long` and `element_needed_mm`, `cracks_ran_at`, and each section's ply and mode as reached at the ultimate load. The ultimate load is settled only where no element failed at once short of its whole wall section; otherwise the check `ultimate load` warns and says the element size it needs.
+- The MCP door's setup words offer `"law": "crack band"` only when the engineer asks for plies softened by their fracture energies or an ultimate load that does not hang on the element size, and say it runs much longer.
+
+### Why (evidence)
+
+- `cd fea && uv run --extra mesh pytest -q tests/test_facet_softening.py tests/test_part_progressive.py`: 19 passed (2026-12-09).
+- A bar pulled through one weak element: its end moves as the closed form u = sigma L / E1 + delta_f (1 - sigma / sigma_0) on elements of 1 and 0.5 mm, and the work to break it is the fracture energy times its section on both meshes.
+- The cross-ply strip through the part flow, by the published energies, on elements of 2.5 and 5 mm: the first ply failure equals laminate theory's to 1e-4 and the ultimate load is within 0.15 % of its last ply failure.
+- The skin panel pulled at its free end: 15.55, 14.45 and 14.78 times the load with hole elements of about 0.8, 0.5 and 0.35 mm (8 mm far field), and 13.64 with 0.5 mm at the holes and 2 mm elsewhere. The ply discount's 13.39, 11.39 and 11.75 fell with the hole's elements; the crack band's do not, but they spread about 7 %, because the matrix modes' cracks reach elements past 0.85 mm, which fail at once. The answer says so: not settled, elements of at most 0.85 mm needed there.
+- Each panel run took 1,000 to 1,400 solves, 19 to 41 minutes on one core: most solves are secant iterations while a crack runs. Load control with the load held while cracks ran gave the same ultimate loads (15.50, 14.53, 14.93).
+
+### Consequences
+
+- An engineer can ask for an energy-based ultimate load and is told whether it is settled and what mesh would settle it.
+- Too slow for a customer's job on a fine mesh: a tangent (Newton) solve of the damage would take a few iterations a state instead of tens. That is the next step before the crack band could be a default.
+- The panel's ultimate load still hangs on the far field's elements while the matrix cracks reach them. Bažant's strength reduction for elements past the snap-back length would keep the energy but move the onset there; not done.
+- The benchmark rule stands: no bare ultimate load where it depends on the mesh.
