@@ -1779,12 +1779,13 @@ def test_a_stage_planned_by_its_agents_alone_is_offered_their_tools_only_and_a_s
     wing = offer("product-wing")
     whole = pp.tools_on_offer(wing)
     owners = pp.SPECIALIST.owners()
-    assert pp.stage_specialist(None) is pp.SPECIALIST and pp.stage_specialist(["fea", "layup", "repair"]) is pp.SPECIALIST
+    assert pp.stage_specialist(None) is pp.SPECIALIST and pp.stage_specialist(["composite", "fea", "layup", "repair"]) is pp.SPECIALIST
     assert pp.stage_specialist(["report"]) is pp.SPECIALIST, "an agent that is not the planner's narrows nothing"
     layup = pp.stage_specialist(["layup"])
     staged = dataclasses.replace(wing, stage_tools=layup.tools_offered("part"))
     mine = [t for t in whole if owners[t] in (None, "layup")]
-    assert pp.tools_on_offer(staged) == mine and "hold" not in mine and "material" in mine
+    assert pp.tools_on_offer(staged) == mine and "hold" not in mine and "layup" in mine
+    assert "material" not in mine, "a ply material stated by its constants is the Composite agent's step (ADR-0210 amendment 2)"
     assert pp.part_schema(staged)["properties"]["steps"]["items"]["properties"]["tool"]["enum"] == mine
     assert [t["name"] for t in pp.part_view(WING_ASK, staged)["tools"]] == mine
     assert pp.part_schema(wing)["properties"]["steps"]["items"]["properties"]["tool"]["enum"] == whole

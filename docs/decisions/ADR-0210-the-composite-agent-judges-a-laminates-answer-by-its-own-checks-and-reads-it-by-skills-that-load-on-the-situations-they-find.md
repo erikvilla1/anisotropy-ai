@@ -1,6 +1,6 @@
 # ADR-0210: The Composite agent judges a laminate's answer by its own checks, and reads it by skills that load on the situations they find
 
-- Status: Proposed; slice C1 of the Composite and Layup agents' skills; amendment 1 (slice C2, the Layup agent's checks and skills)
+- Status: Proposed; slice C1 of the Composite and Layup agents' skills; amendment 1 (slice C2, the Layup agent's checks and skills); amendment 2 (slice C1b, the Composite agent's steps on a part)
 - Date: 2026-12-09
 - Decided by: Founder, 2026-12-09 ("ok yes lets make them as smart as possible", his go to give the agents other than FEA skills, self-checks and an exam the way the FEA agent has them) | Drafted by: Claude Code
 - Related: [ADR-0186](ADR-0186-the-fea-agent-reads-a-parts-whole-model-before-it-acts-its-shape-layups-supports-and-loads-with-a-rigid-body-check-the-mesh-a-solve-will-make-and-what-is-missing.md) amendments 1 to 3 (the FEA agent's self-checks, skills and exam: the pattern), [ADR-0185](ADR-0185-each-agent-the-api-asks-a-model-through-is-a-folder-of-files-its-instructions-and-tools-in-a-specialist-md-read-by-one-harness-narrowing-the-one-tool-list-never-adding-to-it.md) (agents as files), [ADR-0183](ADR-0183-every-tool-a-model-may-be-offered-is-defined-once-in-one-list-in-the-api-with-the-words-each-door-shows-the-kinds-of-project-it-fits-and-the-route-or-typed-change-that-carries-it.md) (the one tool list), ADR-0060 (a laminate problem as the chat states it), ADR-0123 (the stack's design rules), `api/src/anisotropy_api/laminate_checks.py`, `api/tests/test_laminate_checks.py`, `tests/assistant-questions/composite-exam.json`
@@ -84,3 +84,50 @@ rule the route uses).
 On the wing page, "does the wing's skin layup follow good stacking practice?" is routed to the wing's result and "any layup rule the
 ribs break, and why does it matter" to a wing change: only questions naming the design rules reach them. Not fixed here.
 
+## Amendment 2 (2026-12-09): the Composite agent states a part's ply material and chooses its failure criterion
+
+- Decided by: Founder, 2026-12-09, on the card "Should the Composite agent be allowed to change a model?": "Material and criterion
+  steps", the Composite agent owns the material steps and the failure criterion step; each change still goes through the plan the
+  engineer approves once.
+
+### Context
+
+The Composite agent read only: the material library, a material's values and laminate theory. A part's two steps that are its
+work were held elsewhere: `part.material` (a ply material stated by its constants) was the part planner's own, owned by no agent, and
+`part.criterion` (maximum stress or Tsai-Hill) was the FEA agent's. So an orchestrator stage could not name the agent whose skills
+judge a material's values and the choice of criterion for those steps.
+
+### Decision
+
+- The part planner is made of Composite, FEA, Layup and Repair, Composite first (a material comes before its layup).
+- The Composite agent owns `part.material` and `part.criterion`; the FEA agent no longer owns `part.criterion`. The planner's
+  sentence on a stated material moves, word for word, to the Composite agent's `## part` section and is placed where it stood
+  (`{{composite}}`), so the whole planner's words are unchanged to the byte (`tests/fixtures/specialists/words.json`).
+- The orchestrator offers Composite on a part with those two tools. A stage of the part's agents that leaves Composite out is offered
+  neither tool and not given the material's words, as with any agent. This supersedes the clause of ADR-0206 amendment 11 (marked there) that kept
+  `material` unowned so that any stage planning a layup could state a material before it: with Composite an agent that changes a
+  model, the orchestrator names Composite beside Layup when the sentence states a material by its constants, as it names FEA beside
+  Layup when the sentence also loads the part. Nothing live changes today: `ANISOTROPY_AGENTS_PLAN` is off on the hosted site, so
+  every part stage is planned with the planner whole, whose words and tools are unchanged. Before it is switched on, the stage-by-stage
+  run (`scripts/assistant-live.py --agents-plan`) asks the two new questions below with the rest.
+- Nothing changes on the coupon or the plate yet: their material is inside the planner's own `row`, which also sets the test and the
+  size. Giving Composite the coupon's material means splitting `row`, which changes the coupon planner's words, so it is a step of
+  its own with the coupon and plate bank checked by the real model.
+- A plan the engineer approves stays the one gate: Composite's steps are shown and approved with the rest of the plan.
+
+### Evidence
+
+- `api/tests/test_specialists.py`: the owners (part: material and criterion are Composite's), the agents' words (Composite on part),
+  the whole planner and a stage of every agent in any order are the same object, a stage of Layup and FEA lacks Composite's words and
+  tools; the planners' words fixture unchanged.
+- `api/tests/test_part_planner.py`, `api/tests/test_orchestrator.py`: a Layup stage is not offered `material`; the orchestrator
+  shows the part's agents as Composite, FEA, Layup, Repair; a plan's row records the four agents' versions.
+- `tests/assistant-questions/orchestrator.json`: two part questions, a material stated by its constants with a layup, support, load
+  and solve (one stage of Composite, Layup and FEA), and a criterion with a solve (one stage of Composite and FEA). The real-model
+  check of the orchestrator's part questions runs at the merge desk.
+
+### How we will know it was wrong
+
+The orchestrator names Composite for a sentence that only names a library material in a layup ("IM7/8552 [0/90]2s"), which is the
+Layup agent's step, or leaves Composite out of a sentence that states E1, E2, G12 and nu12; either shows in the orchestrator bank's
+part questions.

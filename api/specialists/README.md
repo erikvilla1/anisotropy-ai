@@ -25,20 +25,20 @@ project it plans for, its tools in the order the model is shown them, the agents
 
 | Agent | Owns (ids in the one tool list) | Its words on |
 | --- | --- | --- |
-| `fea/` | supports, loads, the criterion, the point read, the runs and the answers of the coupon and plate, the wing and the part; the bonded joint's description and answer | part |
+| `fea/` | supports, loads, the point read, the runs and the answers of the coupon and plate, the wing and the part; the bonded joint's description and answer | part |
 | `layup/` | a whole layup, plies added or removed on the wing, a part's layup and its design; seven skills that load on a stack's design rules not met, a bending twist and a thick wall (ADR-0210 amendment 1) | coupon-plate, wing, part |
 | `repair/` | every step of the repair page, the repair's step changes on the CAD page, a repair on a part's wall | repair, part |
 | `cad/` | the first draft's shape changes: sizes, features, ribs; the panel and holes of a part stated in words | first-draft, part-start |
-| `composite/` | reads only: the material library, a material's values, laminate theory (response, solve, moments for a curvature); five skills that load on a laminate's own checks (ADR-0210) | none yet |
+| `composite/` | a part's ply material stated by its constants and its failure criterion (ADR-0210 amendment 2); reads the material library, a material's values, laminate theory (response, solve, moments for a curvature); five skills that load on a laminate's own checks (ADR-0210) | part |
 | `optimization/` | reads only: what to try next after a coupon, wing or repair result, a repair sweep's table | none yet |
 | `report/` | reads only: a project's report written from its runs, and a report as it was written | its own call, `write` |
 
 - `specialist.md`: front matter `name`, `shown_as`, `does`, `model`, `effort`, `tools` (ids), `skills`; then its words for each
   planner under a line `## <planner>`.
-- A tool is owned by one agent at most. A tool no agent owns yet is its planner's own (Composite and Optimization start read-only, so
-  the coupon's `row` and the part's `material` stay with their planners).
-- Composite and Optimization are read-only: they own only tools of the kind `reads`, and no planner is made of them yet (the
-  orchestrator gives them a stage in slice 3). An agent with no words has no `## <planner>` section.
+- A tool is owned by one agent at most. A tool no agent owns yet is its planner's own (the coupon's `row`, which holds the
+  material and more, stays with its planner).
+- Optimization is read-only: it owns only tools of the kind `reads`, and no planner is made of it yet (the orchestrator gives it a
+  stage of its own). Composite started read-only too and took a part's `material` and `criterion` (ADR-0210 amendment 2). An agent with no words has no `## <planner>` section.
 - Report (ADR-0192) is read-only too, and part of no planner: it is asked in a call of its own (`specialists.AGENT_CALLS`), whose
   words are under `## write`. It writes only the words of a report's five sections and chooses theory and rows by id; code makes the
   record from the project's runs, places every value, equation and the verdict, and refuses words that write anything else
