@@ -1578,6 +1578,10 @@ An analyst asked whether a result can be trusted solves the model again on finer
 
 <!-- code: study, followed -->
 
+Every value a solve reads at a point is followed the same way (ADR-0189 amendment 2): how far each point moves, and at each height asked through it (Section 15.5) each ply's $`\sigma_x, \sigma_y, \tau_{xy}`$ in the wall's 0 and 90 degree directions and $`\tau_{xz}, \tau_{yz}`$, each judged by the same rule, in the shape the plate page's study shares (its name, where it is, its unit, its values, the estimate, settled, singular, the error left, and a sentence). A stress under 1 % of the largest read at its height on the finest mesh is small: its relative change says nothing of the values that matter there, so it is given and not judged. Beside the mesh the study lists what the model itself leaves out: the transverse shear is an estimate in cylindrical bending, and the second solver's check where it ran. This is computed by `point_numbers` and `model_limits`.
+
+<!-- code: point_numbers, model_limits -->
+
 The skin panel of [0/90]2s, clamped at one end and pulled 2000 N at the other, on 2.8, 1.867 and 1.244 mm (4,360, 8,114 and 15,366 elements, 17.5 s in all): the largest displacement reads 0.04847, 0.04848 and 0.04848 mm and settles at order 2.01, the error left estimated at 0.0064 %; the lowest strength ratio reads 6.232, 6.169 and 6.12 and closes at order 0.61, the clamped edge's ends, and is said not settling. Pushed down 200 N at one point instead, the displacement settles and the ratio turns back (0.7328, 0.7286, 0.7336).
 
 ## 22. The shape of a part's elements (`part_mesh_quality.py`)

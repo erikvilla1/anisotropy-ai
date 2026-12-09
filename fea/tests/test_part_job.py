@@ -88,7 +88,7 @@ def test_the_job_writes_the_part_result_the_solve_answers_and_its_stages_as_they
     assert outcome["summary"] == {"elements": 40, "nodes": written["mesh"]["nodes"], "walls": 1, "element_size_mm": 10.0,
                                   "seconds": written["seconds"], "round_a_hole": 64}
     progress = read(tmp_path / "progress.json")
-    assert list(STAGES) == ["check", "mesh", "solve", "read", "settle", "study", "twin"]
+    assert list(STAGES) == ["check", "mesh", "solve", "read", "settle", "study", "cases", "twin"]
     assert progress["stage"] is None and progress["done"] == ["check", "mesh", "solve", "read", "twin"], "a part our shell answers is not refined"
     assert set(progress["timings"]) == {"check_s", "mesh_s", "solve_s", "read_s", "twin_s"}
 

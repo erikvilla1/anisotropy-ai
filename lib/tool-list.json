@@ -247,7 +247,7 @@
    "doors": [
     "mcp"
    ],
-   "words": "Start a mesh study of a part that read_part read, with a setup that checks ready, when the engineer asks whether its mesh is fine enough or asks for a mesh or convergence study: the static check solved on three meshes, each finer everywhere by 1.5, a run of minutes that answers a job_id to follow with part_job as a solve, and once done the finest mesh's answer with its mesh_study: the lowest strength ratio and the largest displacement on each mesh, and whether each settled, is not settling as at a singular point, or is not known.",
+   "words": "Start a mesh study of a part that read_part read, with a setup that checks ready, when the engineer asks whether its mesh is fine enough or asks for a mesh or convergence study: the static check solved on three meshes, each finer everywhere by 1.5, a run of minutes that answers a job_id to follow with part_job as a solve, and once done the finest mesh's answer with its mesh_study: the lowest strength ratio and the largest displacement on each mesh, and every value read at a point (how far it moves and the stresses at each height asked), each with whether it settled and the error estimated left, is not settling as at a singular point, or is not known, and what the model leaves out beside the mesh (the transverse shear's estimate, what a second solver found).",
    "takes": {},
    "input": {
     "type": "object",
@@ -781,6 +781,51 @@
    "input": null,
    "route": null,
    "carries": "solve",
+   "service": "static_check",
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "part.study",
+   "name": "study",
+   "group": "part",
+   "kind": "starts_run",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "part_planner"
+   ],
+   "words": "Solve the part as the changes before it leave it on three meshes, each finer everywhere by 1.5, when the sentence asks how far its values can be trusted, whether the mesh is fine enough, or for a mesh or convergence study: the finest mesh's answer, and for each value (the lowest strength ratio, the largest displacement and every value read at a point) whether it settled and the error estimated left in it, with what the model itself leaves out beside the mesh. It stands in place of the solve. The software checks the setup first.",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "study",
+   "service": "static_check",
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "part.cases",
+   "name": "cases",
+   "group": "part",
+   "kind": "starts_run",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "part_planner"
+   ],
+   "words": "Solve the part as the changes before it leave it once for each of the values the sentence lists of one quantity, as cases: a layup's total thickness on the walls named, or the size of the one force or pressure it names; each case's lowest strength ratio, largest displacement and every value read at a point, side by side. It stands in place of the solve. The software checks the setup of every case first.",
+   "takes": {
+    "walls": "for total thicknesses, the walls whose layup is made thicker or thinner, by id, or [\"all\"]; null for a load",
+    "quantities": "the values listed, as [{\"what\": \"total_thickness\" or \"load_size\", \"text\": ...}], copied as written with their unit (such as \"2, 4, 8 and 16 mm thick\" or \"1, 2 and 5 kN\"); the force or pressure step whose sizes are listed gives one listed size written with its unit beside it, and each case sets its own"
+   },
+   "input": null,
+   "route": null,
+   "carries": "cases",
    "service": "static_check",
    "generated": false,
    "words_for": {},

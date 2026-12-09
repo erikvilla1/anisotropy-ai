@@ -181,8 +181,14 @@ export function wallsByRatio(result: PartResult): PartResultWall[] {
 
 /** The result in the words of the results panel: the largest displacement and where, each wall's lowest strength ratio with its ply,
  * angle and mode, each support's force and moment, and the checks that it balances as one plain line. */
+/** A part solved once for each value listed of one quantity (ADR-0171 amendment 7): what was listed, that the card's numbers are the
+ * first case's, and each case's row, its numbers as the solve read them. */
+export type CasesWords = { heading: string; rows: { value: string; ratio: string; displacement: string; points: string[] }[] };
+
 export type ResultWords = {
   displacement: string;
+  /** every case side by side, where the part was solved once for each value listed; null otherwise */
+  cases: CasesWords | null;
   probes: { id: string; where: string; moved: string }[];
   lowest: PartResultWall | null;
   /** `where` says where a wall's ratio was read when that is at a hole's edge ("at the edge of hole H1"), else it is empty. */
@@ -313,6 +319,7 @@ export function resultWords(result: PartResult, map: PartMap): ResultWords {
   const holes = holeStress(result);
   return {
     displacement: `${shown(d.largest_mm, 3)} mm, on ${wallName(named.get(d.wall), d.wall)} at ${at(d.at_mm)}`,
+    cases: casesWords(result),
     probes: (result.probes ?? []).map((p) => ({ id: p.id, where: `${p.name ? `${p.name}, ` : ""}${wallName(named.get(p.wall), p.wall)} at ${at(p.at_mm)}`,
       moved: `(${vectorShown(p.displacement_mm)}) mm` })),
     lowest,
@@ -331,6 +338,25 @@ export function resultWords(result: PartResult, map: PartMap): ResultWords {
     edges: edgePlies(result),
     second: secondSolver(result),
     basis: `${capital(criterionWords(criterion))} criterion, first ply to fail · ${result.mesh.elements.toLocaleString("en-US")} ${elementWords(result)} of ${shown(result.mesh.element_size_mm, 3)} mm · static, linear`,
+  };
+}
+
+/** The cases side by side (ADR-0171 amendment 7), each value with its unit and the numbers its solve read; null for a solve of one
+ * case. Only shown: nothing is computed from the values. */
+export function casesWords(result: PartResult): CasesWords | null {
+  const found = result.cases;
+  if (!found || !found.cases.length) return null;
+  const what = found.what === "total_thickness" ? `total thickness${found.walls?.length ? ` of ${wallList(found.walls)}` : ""}`
+    : `size of load ${found.load ?? ""}`.trim();
+  const first = `${shown(found.cases[0].value, 4)} ${found.unit}`;
+  return {
+    heading: `Solved at ${found.cases.length} values of the ${what}; the numbers above are the first case's (${first}).`,
+    rows: found.cases.map(({ value, numbers: n }) => ({
+      value: `${shown(value, 4)} ${found.unit}`,
+      ratio: n.lowest_strength_ratio === null ? "–" : `${ratioText(n.lowest_strength_ratio)} on ${n.wall}${n.ply === null ? "" : `, ply ${n.ply}`}`,
+      displacement: n.largest_displacement_mm === null ? "–" : `${shown(n.largest_displacement_mm, 3)} mm`,
+      points: n.points.map((p) => `${capital(p.name)}, ${p.where}: ${shown(p.value, 4)} ${p.unit}`),
+    })),
   };
 }
 
@@ -365,7 +391,9 @@ export function solvedLine(result: PartResult): string {
   const ratio = lowest && lowest.lowest_strength_ratio !== null ? `lowest strength ratio ${ratioText(lowest.lowest_strength_ratio)} on ${lowest.id}, ply ${lowest.ply}; ` : "";
   const coarse = coarseMesh(result);
   const unknown = unknownPast(holeStress(result), coarse);
-  return `Solved: ${ratio}largest displacement ${shown(d.largest_mm, 3)} mm on ${d.wall}`
+  const cases = result.cases?.cases ?? [];  // a part solved once for each value listed: the line is the first case's (ADR-0171 amendment 7)
+  const head = cases.length > 1 ? `Solved ${cases.length} cases; the first, at ${shown(cases[0].value, 4)} ${result.cases?.unit ?? ""}: ` : "Solved: ";
+  return `${head}${ratio}largest displacement ${shown(d.largest_mm, 3)} mm on ${d.wall}`
     + (coarse ? `; the mesh is too coarse beside a small feature, so the strength ratio of ${wallList(coarse.walls)} can read high` : "")
     + (unknown.length ? `; the stress at the holes of ${wallList(unknown)} is not known from this mesh` : "");
 }
@@ -536,6 +564,19 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
     ? [...(standing.trusted ? [standing.held ?? ""].filter(Boolean) : standing.against), ...(holes ? [holes.line] : []), ...(words.edges ? [words.edges.line] : [])]
     : said;
   const r = lowest?.lowest_strength_ratio ?? 0;
+  // how far each value can be trusted, where the solve was a mesh study (ADR-0189 amendment 2): each value's series and whether it
+  // settled, then what the model leaves out beside the mesh
+  const study = result.mesh_study;
+  if (/\b(trust|trusted|settled?|converge\w*|accurate|accuracy|mesh\s+(?:study|fine))\b/.test(q) && study && study.numbers.length) {
+    const judged = [...study.numbers, ...(study.read ?? [])];
+    const weighed = judged.filter((n) => !n.small);
+    const held = weighed.filter((n) => n.settled).length;
+    const heading = held === weighed.length ? `Every value followed has settled over ${study.meshes.length} meshes.`
+      : `${held} of the ${weighed.length} values followed ${held === 1 ? "has" : "have"} settled over ${study.meshes.length} meshes.`;
+    return { state: "done", heading,
+      more: [...judged.map((n) => n.says), ...(study.model ?? []).map((m) => `${m.kind === "second solver" ? "Second solver" : "Model"}: ${m.says}`)],
+      note: "Each value judged by the coupon's settle rule: settled when three meshes move one way and the error estimated left is under 0.5 %." };
+  }
   if (/\b(trust|trusted|checks?|checked|sure|reliable|confident|accurate|believe)\b/.test(q) && standing) {
     const heading = standing.trusted ? "Yes: every check of its own that ran holds."
       : `Not yet: ${standing.against.length === 1 ? "one of its own checks stands" : `${standing.against.length} of its own checks stand`} against it.`;
