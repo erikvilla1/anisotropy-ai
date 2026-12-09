@@ -137,8 +137,8 @@ def test_the_features_are_the_ones_the_migration_allows():
     from pathlib import Path
 
     # the last migration to name them: 0013 made the table, 0017 added the planner's `plan_steps` (ADR-0144), 0024 the orchestrator's
-    # `plan_stages` (ADR-0191)
-    spec = util.spec_from_file_location("m0024", Path(__file__).resolve().parents[1] / "alembic" / "versions" / "0024_agent_requests.py")
+    # `plan_stages` (ADR-0191), 0025 the Report agent's `write_report` (ADR-0192)
+    spec = util.spec_from_file_location("m0025", Path(__file__).resolve().parents[1] / "alembic" / "versions" / "0025_agent_reports.py")
     migration = util.module_from_spec(spec)
     spec.loader.exec_module(migration)
     assert migration.FEATURES == FEATURES  # a new feature is a new migration (ADR-0120)

@@ -279,7 +279,7 @@ class AgentPlanRow(Base):
 
 
 REQUEST_STATES = ("staged", "working", "waiting", "question", "refused", "unavailable", "capped", "done", "stopped")  # `orchestrator.STATES`
-REQUEST_KINDS = ("coupon", "plate", "wing")  # `orchestrator.KINDS`: the kept projects
+REQUEST_KINDS = ("coupon", "plate", "wing", "repair")  # `orchestrator.KINDS`: the kept projects, and a repair, which comes with each call
 
 
 class AgentRequestRow(Base):
@@ -292,7 +292,8 @@ class AgentRequestRow(Base):
     __tablename__ = "agent_requests"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    project_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    # none for a repair's request (migration 0026): a repair is no kept project, and the request is then the asker's (`owns_plan`)
+    project_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"))
     kind: Mapped[str] = mapped_column(String(8), nullable=False)
     user_email: Mapped[str | None] = mapped_column(String(320))
     actor: Mapped[str] = mapped_column(String(40), nullable=False)
@@ -311,6 +312,42 @@ class AgentRequestRow(Base):
     __table_args__ = (CheckConstraint(f"state IN ({_sql_list(REQUEST_STATES)})", name="agent_requests_state_known"),
                       CheckConstraint(f"kind IN ({_sql_list(REQUEST_KINDS)})", name="agent_requests_kind_known"),
                       CheckConstraint("cost_cap_usd > 0", name="agent_requests_cap_positive"))
+
+
+REPORT_KINDS = ("wing", "coupon", "plate")  # `report.KINDS`: the kinds of project a report is written for today (migration 0027)
+
+
+class AgentReportRow(Base):
+    """A report of a project (ADR-0192, migration 0025): how its model was analysed, written by the Report agent from the project's runs.
+    The record it was written from (`record`: its facts, the verdict and the limits in the product's sentences, the theory on offer and
+    the runs read) and its digest; the sections as shown, each the model's words or code's with their theory (its equations as the page
+    printed them) and their rows (each value as the record printed it), so a report reads as it was written; who
+    wrote them, and when a model's were set aside, why (`withheld`, `reason`); the version of the Report agent's file. It goes with its
+    project and is the project owner's (`owns_project`). Rows are only added: a report is written again as a new one. The request
+    worked as stages it was written for, when there is one, is its trace (`trace_id`, `parent_id` its stage)."""
+
+    __tablename__ = "agent_reports"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    kind: Mapped[str] = mapped_column(String(8), nullable=False)
+    user_email: Mapped[str | None] = mapped_column(String(320))
+    actor: Mapped[str] = mapped_column(String(40), nullable=False)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    record: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    record_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    sections: Mapped[list] = mapped_column(JSONB, nullable=False)
+    writer: Mapped[str] = mapped_column(String(20), nullable=False)
+    model: Mapped[str | None] = mapped_column(String(80))
+    withheld: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    reason: Mapped[str | None] = mapped_column(Text)
+    agent_version: Mapped[str] = mapped_column(String(12), nullable=False)
+    trace_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
+    parent_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (CheckConstraint(f"kind IN ({_sql_list(REPORT_KINDS)})", name="agent_reports_kind_known"),
+                      CheckConstraint("withheld = false OR writer = 'template'", name="agent_reports_withheld_by_template"))
 
 
 UPLOAD_VERDICTS = ("agrees", "differs", "incomplete", "refused")
@@ -973,6 +1010,13 @@ def fetch_request(engine: Engine, project_id: uuid.UUID, request_id: uuid.UUID) 
         return row if row is not None and row.project_id == project_id else None
 
 
+def fetch_projectless_request(engine: Engine, request_id: uuid.UUID, kind: str) -> AgentRequestRow | None:
+    """A request of that kind that goes with no project (a repair's), by its id; None when there is none. Whose it is, `owns_plan` says."""
+    with Session(engine, expire_on_commit=False) as session:
+        row = session.get(AgentRequestRow, request_id)
+        return row if row is not None and row.kind == kind and row.project_id is None else None
+
+
 def edit_request(engine: Engine, request_id: uuid.UUID, edit, now: dt.datetime) -> AgentRequestRow | None:
     """A request's stages edited in one transaction, its row locked: `edit(stages)` changes a copy in place and returns the fields
     that change beside them (the state, a reason), or None to leave the row as it is. None when the request is gone."""
@@ -997,6 +1041,31 @@ def trace_calls(engine: Engine, trace_id: uuid.UUID) -> tuple[int, Decimal]:
     with Session(engine) as session:
         count, cost = session.execute(statement).one()
         return int(count), Decimal(cost)
+
+
+# -------------------------------------------------------------------------------- reports of a project (ADR-0192)
+
+def add_report(engine: Engine, **fields) -> AgentReportRow:
+    with Session(engine, expire_on_commit=False) as session:
+        row = AgentReportRow(**fields)
+        session.add(row)
+        session.commit()
+        return row
+
+
+def fetch_report(engine: Engine, project_id: uuid.UUID, report_id: uuid.UUID) -> AgentReportRow | None:
+    """A report of a project, by its id; None when there is none or it is another project's. Whose it is, is its project's."""
+    with Session(engine, expire_on_commit=False) as session:
+        row = session.get(AgentReportRow, report_id)
+        return row if row is not None and row.project_id == project_id else None
+
+
+def list_reports(engine: Engine, project_id: uuid.UUID, limit: int = 20) -> list[AgentReportRow]:
+    """A project's reports, the newest first."""
+    statement = (select(AgentReportRow).where(AgentReportRow.project_id == project_id)
+                 .order_by(AgentReportRow.created_at.desc(), AgentReportRow.id).limit(limit))
+    with Session(engine, expire_on_commit=False) as session:
+        return list(session.scalars(statement))
 
 
 def fetch_any_plan(engine: Engine, plan_id: uuid.UUID) -> AgentPlanRow | None:

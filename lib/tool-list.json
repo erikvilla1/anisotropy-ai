@@ -31,7 +31,8 @@
   "wing",
   "repair",
   "materials",
-  "joint"
+  "joint",
+  "report"
  ],
  "tools": [
   {
@@ -4312,6 +4313,83 @@
    },
    "input": null,
    "route": null,
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "report.write_report",
+   "name": "write_report",
+   "group": "report",
+   "kind": "reads",
+   "fits": [
+    "wing",
+    "coupon",
+    "plate"
+   ],
+   "doors": [],
+   "words": "The report of how a project's model was analysed, written from the project's runs in five sections (the problem, how it was analysed, the results, the checks, the limits): every number read from those runs, each equation from the theory pages, the verdict as the analysis gives it; nothing in the model changes.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "description": "The id of a kept project of yours"
+     }
+    },
+    "required": [
+     "project_id"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/projects/{project_id}/reports",
+    "body": {}
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "report.read_report",
+   "name": "read_report",
+   "group": "report",
+   "kind": "reads",
+   "fits": [
+    "wing",
+    "coupon",
+    "plate"
+   ],
+   "doors": [],
+   "words": "A report of a project written earlier, as it was kept: its sections, the record it was written from, and who wrote it.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "project_id": {
+      "type": "string",
+      "description": "The id of a kept project of yours"
+     },
+     "report_id": {
+      "type": "string",
+      "description": "The id of a report of that project"
+     }
+    },
+    "required": [
+     "project_id",
+     "report_id"
+    ]
+   },
+   "route": {
+    "method": "GET",
+    "path": "/v1/projects/{project_id}/reports/{report_id}",
+    "body": {}
+   },
    "carries": null,
    "service": null,
    "generated": false,
