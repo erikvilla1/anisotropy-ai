@@ -211,7 +211,7 @@ def orchestrator_answer(assistant: Any, question: dict[str, Any]) -> dict[str, A
     from anisotropy_api import orchestrator
 
     if question["route"] == "stages":
-        return orchestrator_bank.staged_as_got(orchestrator.make_stages(assistant, question["ask"], question["project"], []))
+        return orchestrator_bank.staged_as_got(orchestrator.make_stages(assistant, question["ask"], question["project"], [], question.get("part_held", True)))
     stages = orchestrator_bank.given_stages(question, orchestrator.check_stages)
     chosen, reason = orchestrator.make_next(assistant, question["ask"], stages, len(stages), [])
     return orchestrator_bank.next_as_got(chosen, reason)

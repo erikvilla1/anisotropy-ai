@@ -90,7 +90,7 @@ test("a part the drawing refuses says why under the plan and opens nothing", asy
   await expect(page).toHaveURL(/\/workspace\/?$/);
 });
 
-test("where requests are worked as stages the statement goes whole to the part's request, and a number no step uses is said under the stages (ADR-0206 amendment 3)", async ({ page }) => {
+test("where requests are worked as stages a drawn part's statement goes whole to the part's request, and a number no step uses is said under the stages (ADR-0206 amendment 3)", async ({ page }) => {
   // the request as the API answers one (tests/fixtures/orchestrator/part-request.json), with one number of the statement left over
   const contract = JSON.parse(readFileSync("tests/fixtures/orchestrator/part-request.json", "utf8"));
   const sent = await api(page, () => PROPOSED);
@@ -103,12 +103,61 @@ test("where requests are worked as stages the statement goes whole to the part's
     if (path === "/v1/part-requests") { requested.push(request.postDataJSON()); return json({ ...contract.staged, ask: STATEMENT, not_placed: ["0.125 mm"] }); }
     return json({ ...contract.planned, ask: STATEMENT, not_placed: ["0.125 mm"] });
   });
-  await startWith(page, STATEMENT);
-  await page.getByTestId("workspace-part-start-draw").click();
+  // a part drawn for its statement, left for the part's page as the start box leaves one where requests are not worked as stages
+  await page.addInitScript(([key, statement, file]) => {
+    window.sessionStorage.setItem(key, JSON.stringify({ at: Date.now(), drawn: { statement, file_base64: file } }));
+  }, ["anisotropy-part-start", STATEMENT, FILE.toString("base64")]);
+  await page.goto("/workspace/part");
   const card = page.getByTestId("stage-card");
   await expect(card).toHaveAttribute("data-state", "waiting", { timeout: 15_000 });
   expect(requested.map((r) => r.ask)).toEqual([STATEMENT]);
   expect(requested[0].part_map).toEqual(PANEL.read.map);
   expect(sent.plans).toEqual([]); // listed as stages, not planned beside them
   await expect(card.getByTestId("stage-not-placed")).toHaveText("Written in your message and used by no step: 0.125 mm. Say what it is for, and it is planned.");
+});
+
+test("with stages on, a statement with no file goes whole to the part's page, whose first stage states the shape; approved, the part is drawn, opened and the next stage is planned on it (ADR-0206 amendment 9)", async ({ page }) => {
+  // the request as the API answered each step (tests/fixtures/orchestrator/part-request-before-part.json, written by api/tests/test_orchestrator.py)
+  const contract = JSON.parse(readFileSync("tests/fixtures/orchestrator/part-request-before-part.json", "utf8"));
+  const sent = await api(page, () => PROPOSED);
+  const requested: Record<string, unknown>[] = [], advanced: Record<string, unknown>[] = [], drawn: string[] = [];
+  const shapeDone = { ...contract.shape, stages: contract.shape.stages.map((s: { n: number; plan: { steps: object[] } | null }) => (s.n === 1 && s.plan
+    ? { ...s, plan: { ...s.plan, state: "done", steps: s.plan.steps.map((step) => ({ ...step, state: "done" })) } } : s)) };
+  await page.route(/\/v1\/(workspace\/assistant|part-requests.*)$/, (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in", stages: true });
+    if (path === "/v1/part-requests") { requested.push(request.postDataJSON()); return json(contract.staged); }
+    if (path.endsWith("/stages/1/draw")) { drawn.push(path); return json({ ...PANEL.read, run_id: null, state: "drawn", file_base64: FILE.toString("base64") }); }
+    if (request.method() === "GET") return json(shapeDone);
+    advanced.push(request.postDataJSON());
+    if (!drawn.length) return json(contract.shape);
+    return json(advanced.filter((a) => "part_map" in a).length === 1 ? contract.drawn : contract.planned);
+  });
+  const statement: string = contract.staged.ask;
+  await startWith(page, statement);
+  // no plan under the start box and no part drawn there: the statement is the part page's
+  await expect(page).toHaveURL(/\/workspace\/part\/?$/);
+  expect(sent.starts).toEqual([]);
+  await expect(page.getByTestId("ws-assistant").locator(".chat-user")).toHaveText([statement]);
+  const card = page.getByTestId("stage-card");
+  await expect(card).toHaveAttribute("data-state", "waiting", { timeout: 15_000 });
+  expect(requested).toEqual([{ ask: statement }]); // no part is sent, for none is held
+  expect(advanced).toEqual([{}]);
+  await expect(card.getByTestId("plan-steps").first()).toContainText("Draw a flat panel 320 mm long and 48 mm wide");
+  expect(drawn).toEqual([]); // nothing is drawn before the engineer says so
+  await expect(page.getByTestId("part-drop")).toBeVisible();
+
+  await card.getByTestId("plan-approve").click();
+  // the drawn file is opened as one brought in, and the conversation stays: it is this request's part
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-drawn", "true");
+  expect(drawn).toHaveLength(1);
+  expect(sent.maps).toEqual([{ file_base64: FILE.toString("base64") }]);
+  await expect(page.getByTestId("ws-assistant").locator(".chat-user")).toHaveText([statement]);
+  // the later stage is asked for on the drawn part's map, and its plan arrives on the same card
+  await expect.poll(() => advanced.length).toBeGreaterThanOrEqual(3);
+  for (const step of advanced.slice(1)) expect(step.part_map).toEqual(PANEL.read.map);
+  await expect(card.getByTestId("plan-steps")).toHaveCount(2);
+  expect(sent.plans).toEqual([]);
 });

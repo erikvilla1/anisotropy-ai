@@ -1,6 +1,7 @@
 """A synchronous local API. It adapts HTTP to the engine and to our coupon tool; it contains no laminate math."""
 
 import base64
+import dataclasses
 import datetime as dt
 import hashlib
 import json
@@ -3898,7 +3899,8 @@ def _requesters_request(request: Request, actor: str, project_id: uuid.UUID, req
 def _step_agents(kind: str, plan) -> dict[str, str]:
     """The agent each step of a stage's plan is shown under, by the step's number: the agent that owns its tool in the planner's file
     (ADR-0185), or the step's own role where no agent owns it yet (the server's check, a coupon's row)."""
-    spec = orchestrator.planner_of(kind)
+    # a stage that states a part's shape is planned by the planner of shapes, whatever the request's kind (ADR-0206 amendment 9)
+    spec = specialists.load(orchestrator.SHAPE_PLANNER) if getattr(plan, "kind", None) == "draft" else orchestrator.planner_of(kind)
     owners = spec.owners()
     return {str(step["n"]): (specialists.agent(owners[step["tool"]]).shown_as if owners.get(step["tool"]) else str(step.get("role") or ""))
             for step in plan.steps}
@@ -4273,7 +4275,7 @@ def _plan_repair_stage(request: Request, actor: str, engine, repair: dict[str, A
 
 
 def _list_a_request(request: Request, response: Response, actor: str, kind: str, ask: str, kept_input: BaseModel, read: Callable[[], None],
-                    endpoint: str, project_id: uuid.UUID | None = None) -> AgentRequestOutput:
+                    endpoint: str, project_id: uuid.UUID | None = None, part_held: bool = True) -> AgentRequestOutput:
     """A sentence listed as stages on what the page holds, with no kept project (a repair's, a part's): `read` refuses what was sent
     before any call to the model; then as a project's request. `kept_input` is what the run record keeps of the body."""
     _orchestrator_on(request)
@@ -4288,7 +4290,7 @@ def _list_a_request(request: Request, response: Response, actor: str, kind: str,
         if left is not None and left <= 0:
             made = orchestrator.Staged("capped", reason=planner.PLAN_LIMIT_REASON)
         else:
-            made = orchestrator.make_stages(_assistant(request, actor), ask, kind, calls)
+            made = orchestrator.make_stages(_assistant(request, actor), ask, kind, calls, part_held)
         now = dt.datetime.now(dt.timezone.utc)
         settings = getattr(request.app.state, "settings", None)
         try:
@@ -5629,6 +5631,31 @@ def _plan_part_stage(request: Request, actor: str, engine, part_map: dict[str, A
     return plan
 
 
+def _plan_stage_of_a_part(request: Request, actor: str, engine, kept, problem: PartAdvanceIn, change: str | None = None
+                          ) -> Callable[[str, list[ModelCall]], PlanOutput]:
+    """What plans the stage a part's request stands at. The stage that states the shape (ADR-0206 amendment 9) is planned from the
+    whole statement, with what the engineer asked changed in it since, by the planner of shapes, with no part; its plan is a `draft`
+    like a start's, without the step that carried the statement on, which the later stages hold. Any other stage is planned on the map
+    and the setup sent, as ever (422 when they are not sent)."""
+    stage = orchestrator.current([dict(s) for s in kept.stages])
+    if stage is not None and orchestrator.is_shape_stage(stage):
+        statement = " ".join([kept.ask, *stage.get("changes", []), *([change.strip()] if change and change.strip() else [])])
+        draw = _part_drawer(request)
+
+        def shape(_sentence: str, calls: list[ModelCall]) -> PlanOutput:
+            def make(assistant: Any) -> planner.Planned:
+                made = part_start.make_start(assistant, statement, calls, draw)
+                return dataclasses.replace(made, steps=[s for s in made.steps if s.get("tool") != "carry"])
+
+            return _plan_and_keep(request, actor, engine, statement, kind="draft", project_id=None, base=part_start.base_digest(), make=make,
+                                  calls=calls, specialist=part_start.SPECIALIST)
+
+        return shape
+    if problem.part_map is None or problem.setup is None:
+        raise HTTPException(status_code=422, detail=PART_NOT_SENT)
+    return _plan_part_stage(request, actor, engine, problem.part_map, problem.setup)
+
+
 @app.post(PART_REQUESTS, response_model=AgentRequestOutput)
 def work_a_part_request(actor: Actor, request: Request, response: Response,
                         problem: Annotated[PartRequestIn, Depends(_read_part_request)]) -> AgentRequestOutput:
@@ -5639,13 +5666,16 @@ def work_a_part_request(actor: Actor, request: Request, response: Response,
     run here. With `project`, the requester's kept model the part is of (ADR-0206 amendment 7; 404 when it is not theirs, 422 when
     it is no model), the request goes with that model and is deleted with it, its stages' plans too."""
     model_id = _requesters_model(request, actor, problem.project)[1].id if problem.project is not None else None
-    data = _map_and_setup(problem.part_map, problem.setup)
+    held = problem.part_map is not None and problem.setup is not None
+    # with no part yet (ADR-0206 amendment 9) the CAD agent's stage comes first and states the shape; nothing is there to check
+    data = _map_and_setup(problem.part_map, problem.setup) if held else b""
     receipt = PartPlanReceipt(ask=problem.ask, bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
 
     def read() -> None:
-        _read_part(request, problem.part_map, problem.setup)
+        if held:
+            _read_part(request, problem.part_map, problem.setup)
 
-    return _list_a_request(request, response, actor, "part", problem.ask, receipt, read, PART_REQUESTS, project_id=model_id)
+    return _list_a_request(request, response, actor, "part", problem.ask, receipt, read, PART_REQUESTS, project_id=model_id, part_held=held)
 
 
 @app.get(PART_REQUESTS + "/{request_id}", response_model=AgentRequestOutput)
@@ -5665,8 +5695,18 @@ def advance_a_part_request(request_id: uuid.UUID, actor: Actor, request: Request
     and ends as its plan ended. No stage of a part only reads today."""
     _orchestrator_on(request)
     engine, kept = _requesters_repair_request(request, actor, request_id, "part")
+    if problem.project is not None and kept.project_id != problem.project:
+        # a request asked before its part (ADR-0206 amendment 10) is named once on the requester's model its drawn part was kept as,
+        # so it is deleted with it; a request that names a model keeps it
+        if kept.project_id is not None:
+            raise HTTPException(status_code=409, detail="This request goes with another kept model.")
+        model_id = _requesters_model(request, actor, problem.project)[1].id
+        try:
+            kept = edit_request(engine, kept.id, lambda stages: {"project_id": model_id}, dt.datetime.now(dt.timezone.utc)) or kept
+        except SQLAlchemyError as exc:
+            raise _database_error(exc) from exc
     return _advance_request(request, response, actor, engine, kept, None, PART_REQUESTS + "/{request_id}/advance", {},
-                            _plan_part_stage(request, actor, engine, problem.part_map, problem.setup))
+                            _plan_stage_of_a_part(request, actor, engine, kept, problem))
 
 
 @app.post(PART_REQUESTS + "/{request_id}/stages/{n}/change", response_model=AgentRequestOutput)
@@ -5677,7 +5717,40 @@ def change_a_part_stage(request_id: uuid.UUID, n: int, actor: Actor, request: Re
     _orchestrator_on(request)
     engine, kept = _requesters_repair_request(request, actor, request_id, "part")
     return _change_stage(request, response, actor, engine, kept, n, problem.change, PART_REQUESTS + "/{request_id}/stages/{n}/change",
-                         _plan_part_stage(request, actor, engine, problem.part_map, problem.setup))
+                         _plan_stage_of_a_part(request, actor, engine, kept, problem, problem.change))
+
+
+PART_NOT_SENT = "This stage works on the part: send its map and its setup, as the page holds them."
+SHAPE_NOT_WAITING = "No shape of this request waits to be drawn."
+
+
+@app.post(PART_REQUESTS + "/{request_id}/stages/{n}/draw", response_model=PartDrawingResponse)
+def draw_a_part_stage(request_id: uuid.UUID, n: int, actor: Actor, request: Request, response: Response) -> PartDrawingResponse:
+    """The shape a request's first stage states, drawn on the engineer's word (ADR-0206 amendment 9): the stage's plan, proposed, holds
+    the drawn part's description; it is drawn as `/v1/part-drawings` draws one and answered with the file and its map, and the plan
+    ends done, so the request's next step finds the stage ended and plans the next on the map the page sends. A part that cannot be
+    drawn is answered `refused` with why and the plan stays proposed. 409 when the stage is not the shape's, not the one waiting, or
+    drawn already."""
+    _orchestrator_on(request)
+    engine, kept = _requesters_repair_request(request, actor, request_id, "part")
+    stage = orchestrator.current([dict(s) for s in kept.stages])
+    if kept.state != "waiting" or stage is None or stage["n"] != n or stage["state"] != "waiting" or not orchestrator.is_shape_stage(stage) or not stage.get("plan"):
+        raise HTTPException(status_code=409, detail=SHAPE_NOT_WAITING)
+    try:
+        plan = fetch_any_plan(engine, uuid.UUID(stage["plan"]))
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    panel = next((s for s in (plan.steps if plan is not None else []) if s.get("tool") == "panel"), None)
+    if plan is None or plan.kind != "draft" or plan.state != "proposed" or panel is None:
+        raise HTTPException(status_code=409, detail=SHAPE_NOT_WAITING)
+    request.state.trace = Trace(kept.id, uuid.UUID(stage["id"]))
+    drawn = draw_a_part(actor, request, response, PartDrawingRequest(description=panel["change"]["description"]))
+    if drawn.state == "drawn":
+        try:
+            update_plan(engine, plan.id, state="done", steps=[{**s, "state": "done"} for s in plan.steps], updated_at=dt.datetime.now(dt.timezone.utc))
+        except SQLAlchemyError as exc:
+            raise _database_error(exc) from exc
+    return drawn
 
 
 
