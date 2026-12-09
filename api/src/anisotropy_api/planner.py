@@ -678,23 +678,42 @@ def read_cases(raw: dict[str, Any], sentence: str, done: list[str]) -> tuple[lis
     return cases, left[0], reasons
 
 
-# words that ask the same of each of several things (ADR-0144 amendment 5): with two layups or more written whole, the sentence states cases
-EACH_WORDS = re.compile(r"\b(?:each|every|both|respectively|in turn|one (?:at a time|after (?:the )?other))\b", re.IGNORECASE)
+# words that change one layup into another rather than state two (ADR-0144 amendment 13): between the two ("from [0/90]2s to [45/-45]2s",
+# "[0/90]2s -> [45/-45]2s", "replace [0/90]2s with [45/-45]2s"), or just before one ("[45/-45]2s instead of [0/90]2s"); the page reads
+# them the same (`lib/studio-chat.ts`, caseLayups)
+LAYUP_CHANGED = re.compile(r"\s*(?:to|into|with|by|→|->|=>)\s*", re.IGNORECASE)
+LAYUP_INSTEAD = re.compile(r"\b(?:instead\s+of|rather\s+than|in\s+place\s+of)\s*$", re.IGNORECASE)
+
+
+def case_layups(sentence: str) -> list[str]:
+    """The layups of a sentence that states several cases: two or more written whole, none changed into another, however they are listed
+    ("for each layup", "for all three", "layups a to d", a table). Empty for one layup, or one changed into another (ADR-0144
+    amendment 13; amendment 5 asked for an "each")."""
+    found = [m for m in setup_tools.LAYUP_WRITTEN.finditer(sentence) if setup_tools.layup_parts(m.group(0))]
+    for i, match in enumerate(found):
+        if i and LAYUP_CHANGED.fullmatch(sentence[found[i - 1].end():match.start()]):
+            return []
+        if LAYUP_INSTEAD.search(sentence[max(0, match.start() - 24):match.start()]):
+            return []
+    written: list[str] = []
+    seen: set[tuple] = set()
+    for match in found:
+        parts = setup_tools.layup_parts(match.group(0))
+        key = (tuple(parts[0]), parts[1]) if parts else None
+        if key is not None and key not in seen:
+            seen.add(key)
+            written.append(match.group(0).strip())
+    return written if len(written) >= 2 else []
 
 
 def unlisted_cases_reason(sentence: str, listed: list[str]) -> str | None:
-    """A sentence that writes two layups or more whole and asks the same of each, planned with fewer than two cases listed: the model is
-    asked again to list them and plan the first. A sentence that changes one layup into another ("from [0/90]2s to [45/-45]2s") names
-    no "each", so it is planned as one case; cases listed but not the sentence's words are `read_cases`' to refuse."""
-    if len(listed) >= 2 or not EACH_WORDS.search(sentence):
+    """A sentence that states several layups, planned with fewer than two cases listed: the model is asked again to list them and plan
+    the first. A sentence that changes one layup into another ("from [0/90]2s to [45/-45]2s") is planned as one case; cases listed but
+    not the sentence's words are `read_cases`' to refuse."""
+    written = [] if len(listed) >= 2 else case_layups(sentence)
+    if not written:
         return None
-    written: list[str] = []
-    for found in setup_tools.LAYUP_WRITTEN.finditer(sentence):
-        if setup_tools.layup_parts(found.group(0)) and _plain(found.group(0)) not in {_plain(w) for w in written}:
-            written.append(found.group(0).strip())
-    if len(written) < 2:
-        return None
-    return (f"the sentence writes {len(written)} layups ({', '.join(written)}) and asks the same of each: list the words that state each "
+    return (f"the sentence writes {len(written)} layups ({', '.join(written)}), each its own case: list the words that state each "
             "case under cases, in the sentence's order, and plan the first alone")
 
 
