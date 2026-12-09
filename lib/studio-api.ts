@@ -1645,14 +1645,23 @@ export const EMPTY_PART_SETUP: PartSetup = { schema: "anisotropy.part-setup.v1",
 /** The setup's check (`anisotropy.part-setup-check.v1`): `ready`, or `incomplete` with its problems, each a sentence. */
 export type PartCheck = { state: string; problems: { where?: string; says: string }[]; notes: { where?: string; says: string }[]; criterion: string | null;
   criterion_stated: boolean } & Record<string, unknown>;
-/** A wall's lowest strength ratio, with `at_hole_edge` naming the hole when it was read at that hole's edge (ADR-0169 amendment 5). */
+/** A wall's lowest strength ratio, with `at_hole_edge` naming the hole when it was read at that hole's edge (ADR-0169 amendment 5),
+ * `at_held_edge` when it was read at a clamped edge, and `not_known` when it lies beside a point where the model's stress has no
+ * single value (ADR-0182 amendment 14). */
 export type PartResultWall = { id: string; name: string | null; lowest_strength_ratio: number | null; ply: number | null; angle_degrees: number | null;
-  at_mm: number[] | null; criterion: string; mode: string | null; region: string; at_hole_edge?: string | null;
+  at_mm: number[] | null; criterion: string; mode: string | null; region: string; at_hole_edge?: string | null; at_held_edge?: boolean;
+  not_known?: PartNotKnown | null;
   /** The wall's largest ply stresses over every face it reads (ADR-0198 amendment 3): each null where no face has that sign. */
   largest_stress?: Partial<Record<PartStressKey, PartStressAt | null>> | null;
   /** The face at the wall's lowest strength ratio, with its three stresses (ADR-0198 amendment 3). */
   lowest_face?: { ply: number; angle_degrees: number; face: string; height_mm?: number; stress_MPa: number[]; strength_ratio: number; mode: string | null;
     value_known?: boolean; why?: string } | null };
+/** The point beside a wall's lowest strength ratio where the model's stress has no single value (`part_shell.SINGULAR`, ADR-0182
+ * amendment 14): a point force, where a clamp ends beside a free edge, where other walls (`walls`) meet a clamped edge, or a corner of
+ * clamped edges. */
+export type PartNotKnown = { is: (typeof SINGULAR_KINDS)[number]; walls: string[] };
+/** The kinds of point where the model's stress has no finite value (`part_shell.SINGULAR`). */
+export const SINGULAR_KINDS = ["point force", "support end", "held joint", "held corner"] as const;
 /** The stresses a wall's `largest_stress` holds (ADR-0198 amendment 3): along the fibres and across them, each sign, and in-plane shear. */
 export const PART_STRESS_KEYS = ["sigma1_tension", "sigma1_compression", "sigma2_tension", "sigma2_compression", "tau12"] as const;
 export type PartStressKey = (typeof PART_STRESS_KEYS)[number];
@@ -1743,6 +1752,8 @@ export type PartDesignRegion = {
   chosen: { angles_degrees: number[]; stack: string | null; count: number; thickness_mm: number | null; mass_g: number | null };
   lowest_strength_ratio: number | null; wall: string | null; ply: number | null; angle_degrees: number | null; mode: string | null;
   meets_target: boolean | null;
+  /** The verifying solve's lowest lies beside a point where the model's stress has no finite value (ADR-0173 amendment 1). */
+  not_known?: PartNotKnown | null;
 };
 /** One region of one round of the design: the plies solved, the solve's lowest strength ratio and laminate theory's on that solve's
  * resultants, the stack the sizing chose, whether it meets the target there, and whether it changed. */
@@ -1821,6 +1832,8 @@ export function readPartDesign(d: unknown): PartDesign | null {
       lowest_strength_ratio: numberOrNull(r.lowest_strength_ratio), wall: isText(r.wall) ? r.wall : null, ply: wholeNumber(r.ply) ? r.ply : null,
       angle_degrees: numberOrNull(r.angle_degrees), mode: isText(r.mode) ? r.mode : null,
       meets_target: typeof r.meets_target === "boolean" ? r.meets_target : null,
+      not_known: isObject(r.not_known) && (SINGULAR_KINDS as readonly unknown[]).includes(r.not_known.is)
+        ? { is: r.not_known.is as PartNotKnown["is"], walls: Array.isArray(r.not_known.walls) ? r.not_known.walls.filter(isText) : [] } : null,
     });
   }
   const rounds = d.rounds.filter(isObject).map((round) => ({
