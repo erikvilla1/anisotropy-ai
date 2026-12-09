@@ -28,7 +28,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
-from .model_costs import FEATURES, ModelCall
+from .model_costs import FEATURES, SOURCES, ModelCall
 
 # Who triggered a run. Adding one is a migration, so a new consumer is a reviewed change.
 # `founder-agent` is the founder's own tooling outside this repository, an outside client of the API (ADR-0028);
@@ -455,9 +455,12 @@ class ModelCallRow(Base):
     trace_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True),
                                                        comment="The request worked as stages the call was made for (agent_requests.id); empty outside one")
     parent_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), comment="What in that request made the call: its run, else a stage or the request")
+    source: Mapped[str] = mapped_column(String(10), nullable=False, server_default=text("'live'"),
+                                        comment="Who the call was made for: live (a person on the site) or check (an answer-check run)")
 
     __table_args__ = (
         CheckConstraint(f"feature IN ({_sql_list(FEATURES)})", name="model_calls_feature_known"),
+        CheckConstraint(f"source IN ({_sql_list(SOURCES)})", name="model_calls_source_known"),
         CheckConstraint("input_tokens >= 0 AND output_tokens >= 0 AND cache_read_tokens >= 0 AND cache_write_tokens >= 0 "
                         "AND answer_characters >= 0", name="model_calls_counts_not_negative"),
         CheckConstraint("thinking_tokens IS NULL OR thinking_tokens BETWEEN 0 AND output_tokens", name="model_calls_thinking_within_output"),
@@ -555,8 +558,8 @@ def model_calls_since(engine: Engine, user_email: str, since: dt.datetime) -> in
 
 
 def record_model_calls(engine: Engine, calls: list[ModelCall], *, actor: str, user_email: str | None, run_id: uuid.UUID | None,
-                       trace_id: uuid.UUID | None = None, parent_id: uuid.UUID | None = None) -> int:
-    """One row per call (ADR-0120), in one transaction; returns how many. A database failure raises; the caller decides. A call made
+                       trace_id: uuid.UUID | None = None, parent_id: uuid.UUID | None = None, source: str = "live") -> int:
+    """One row per call (ADR-0120), in one transaction; returns how many. `source` is "check" for the calls of an answer-check run. A database failure raises; the caller decides. A call made
     for a request worked as stages names it (`trace_id`) and what made the call (`parent_id`, ADR-0191)."""
     if not calls:
         return 0
@@ -566,7 +569,7 @@ def record_model_calls(engine: Engine, calls: list[ModelCall], *, actor: str, us
                                      cache_read_tokens=c.cache_read_tokens, cache_write_tokens=c.cache_write_tokens,
                                      answer_characters=c.answer_characters, stop_reason=c.stop_reason, seconds=c.seconds, cost_usd=c.cost_usd,
                                      prices_as_of=c.prices_as_of, run_id=run_id, attempts=list(c.attempts) if c.attempts else None,
-                                     trace_id=trace_id, parent_id=parent_id)
+                                     trace_id=trace_id, parent_id=parent_id, source=source)
                         for c in calls)
         session.commit()
     return len(calls)

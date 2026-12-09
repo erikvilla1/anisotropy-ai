@@ -61,6 +61,9 @@ def report(engine: Engine, month: str, weeks: int) -> str:
             "SELECT model, sum(calls), sum(input_tokens), sum(output_tokens), sum(thinking_tokens), sum(cache_read_tokens), "
             "sum(cache_write_tokens), sum(cost_usd), sum(unpriced_calls) FROM model_costs_by_day "
             "WHERE to_char(day, 'YYYY-MM') = :month GROUP BY model ORDER BY model"), {"month": month}).all()
+        sources = connection.execute(text(
+            "SELECT source, sum(calls), sum(cost_usd), sum(unpriced_calls) FROM model_costs_by_day "
+            "WHERE to_char(day, 'YYYY-MM') = :month GROUP BY source ORDER BY source"), {"month": month}).all()
     calls = sum(int(row[1]) for row in models)
     cost = sum((row[7] or Decimal(0) for row in models), Decimal(0))
     unpriced = sum(int(row[8]) for row in models)
@@ -75,6 +78,8 @@ def report(engine: Engine, month: str, weeks: int) -> str:
     if calls:
         out += ["By model, to set beside the provider's usage page for this key (same month, UTC)",
                 table(["model", "calls", "input", "output", "of it thinking", "cache read", "cache write", "cost USD", "not priced"], models), ""]
+        out += ["By source (live = for people on the site, check = the answer checks, ADR-0121)",
+                table(["source", "calls", "cost USD", "not priced"], sources), ""]
         out.append(f"Total: {calls} call(s), {cost:.6f} USD" + (f", and {unpriced} call(s) of a model not on the price list" if unpriced else "") + ".")
     if looks:
         out.append(f"{len(looks)} week(s) flagged: see whether the model, the effort or a prompt changed that week (git log), else ask why.")
