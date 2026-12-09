@@ -688,7 +688,8 @@ test("the tension screen takes the material and the layup, builds the model, say
   await expect(page.getByTestId("build-button")).toBeDisabled();
   await expect(page.getByTestId("tension-missing")).toContainText("the material, the layup");
 
-  await page.getByLabel("Message the coupon assistant", { exact: true }).fill("Unnotched compression, 250 mm long");
+  // the test alone: a size stated beside it would be read and kept (ADR-0055 amendment 4), and here the screen chooses the size itself
+  await page.getByLabel("Message the coupon assistant", { exact: true }).fill("Unnotched compression, please");
   await page.getByLabel("Message the coupon assistant", { exact: true }).press("Enter");
   await expect(page.getByTestId("chat-not-available").last()).toContainText("Unnotched compression is not offered yet. This workspace runs the "
     + "unnotched tension coupon, under ASTM D3039 or no standard, and the open-hole tension coupon and the three-point bending coupon under no standard."); // no tool, no open validation
