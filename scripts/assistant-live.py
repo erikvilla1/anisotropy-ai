@@ -72,13 +72,18 @@ def node(script: str, *args: str) -> Any:
     return json.loads(out.stdout)
 
 
-def part_plans(assistant: Any, body: dict[str, Any]) -> dict[str, Any]:
+def part_plans(assistant: Any, body: dict[str, Any], by_stages: bool = False) -> dict[str, Any]:
     """The plan `POST /v1/part-plans` would answer for a sentence on a part (ADR-0171), in the keys of its answer the page reads, from the
     body the part's page sends (`{ask, part_map, setup}`): the map and the setup checked first, as the route checks them, then one call to
     the model and one more with the reasons. The setup's own check runs in this process from its file (`part_setup_check.py`), in the
     API's environment with no fea environment, where the route runs it in a process of the fea package's own. The route keeps the plan in
-    the database, which this run has none of; nothing is kept, approved or solved."""
-    from anisotropy_api import part_planner, planner
+    the database, which this run has none of; nothing is kept, approved or solved.
+
+    With `by_stages` (ADR-0206 amendment 11) the sentence is worked as a part's request works it with `ANISOTROPY_AGENTS_PLAN=on`: the
+    orchestrator lists its stages, and each working stage is planned by its agents alone on the setup the stages before it leave (their
+    changes made as an approval makes them). The answer is the stages' steps in order as one plan, numbered through, so the bank's
+    expectations are read against it as against one plan; a stage that asks back or is refused ends it there with that state."""
+    from anisotropy_api import orchestrator, part_planner, planner
     from part_setup_check import checker
 
     part_map, setup = body["part_map"], body["setup"]
@@ -87,10 +92,29 @@ def part_plans(assistant: Any, body: dict[str, Any]) -> dict[str, Any]:
         offer = part_planner.read_offer(part_map, setup)
     except (part_planner.CheckRefused, part_planner.PartPlanRefused) as exc:
         raise RuntimeError(f"/v1/part-plans would answer 422: {exc}") from exc
-    made = part_planner.make_part_plan(assistant, body["ask"], offer, checker, [])
-    return {"kind": "part", "state": made.state, "steps": made.steps, "done": planner.done_lines(made.steps),
-            "base": part_planner.part_digest(part_map, setup), "question": made.question, "unread": made.unread, "reason": made.reason,
-            "writer": made.writer, "model": made.model}
+    base = part_planner.part_digest(part_map, setup)
+    if not by_stages:
+        made = part_planner.make_part_plan(assistant, body["ask"], offer, checker, [])
+        return {"kind": "part", "state": made.state, "steps": made.steps, "done": planner.done_lines(made.steps),
+                "base": base, "question": made.question, "unread": made.unread, "reason": made.reason,
+                "writer": made.writer, "model": made.model}
+    listed = orchestrator.make_stages(assistant, body["ask"], "part", [])
+    answer = {"kind": "part", "state": listed.state, "steps": [], "done": [], "base": base, "question": listed.question, "unread": [],
+              "reason": listed.reason, "writer": listed.writer, "model": listed.model, "stages": [list(s["agents"]) for s in listed.stages]}
+    if listed.state != "staged":
+        return answer
+    steps: list[dict[str, Any]] = []
+    for stage in listed.stages:
+        made = part_planner.make_part_plan(assistant, orchestrator.sentence_of(stage["words"]), part_planner.read_offer(part_map, setup),
+                                           checker, [], stage["agents"])
+        answer.update(state=made.state, question=made.question, reason=made.reason, writer=made.writer, model=made.model)
+        answer["unread"] = [*answer["unread"], *made.unread]
+        if made.state != "proposed":
+            break
+        before = len(steps)
+        steps.extend([{**step, "n": before + i} for i, step in enumerate(made.steps, start=1)])
+        setup, _ = part_planner.change_part_setup(setup, part_planner.changes_of(made.steps))
+    return {**answer, "steps": steps, "done": planner.done_lines(steps)}
 
 
 def coupon_plans(assistant: Any, body: dict[str, Any]) -> dict[str, Any]:
@@ -104,7 +128,8 @@ def coupon_plans(assistant: Any, body: dict[str, Any]) -> dict[str, Any]:
             "reason": made.reason, "writer": made.writer, "model": made.model, "cases": made.cases, "case": made.case}
 
 
-def ask_readers(questions: list[dict[str, Any]], store: Store, spend: Spend, client: Any, batch: bool, dry: bool) -> tuple[dict[str, list], dict[str, Any]]:
+def ask_readers(questions: list[dict[str, Any]], store: Store, spend: Spend, client: Any, batch: bool, dry: bool,
+                agents_plan: bool = False) -> tuple[dict[str, list], dict[str, Any]]:
     """Each question's requests through the API, in the page's order: a question of the results first, the setup's proposals only when
     that reading kept nothing. A sentence of a change and a run goes to the planner (ADR-0144) as the plans route calls it, on the setup the
     page holds: the route itself keeps the project in the database, which this run has none of, and nothing is approved or run. A sentence
@@ -167,7 +192,7 @@ def ask_readers(questions: list[dict[str, Any]], store: Store, spend: Spend, cli
         if request["reader"] == "drafts":
             return drafts(request["body"])
         if request["reader"] == "part-plans":
-            return part_plans(app.state.assistant, request["body"])
+            return part_plans(app.state.assistant, request["body"], by_stages=agents_plan)
         response = api.post(f"/v1/workspace/{request['reader']}", json=request["body"])
         if response.status_code != 200:
             raise RuntimeError(f"/v1/workspace/{request['reader']} answered {response.status_code}: {response.text[:300]}")
@@ -176,7 +201,9 @@ def ask_readers(questions: list[dict[str, Any]], store: Store, spend: Spend, cli
     readings: dict[str, list] = {q["id"]: [] for q in questions}
     pending = [(q, 0) for q in questions if q["requests"]]
     while pending:
-        for _ in range(3):  # a reader that asks twice is captured again on the replay
+        # a reader that asks twice is captured again on the replay; a part's sentence worked by its stages asks once or twice for the
+        # list and for each stage, each call found only once the one before it is answered
+        for _ in range(16 if agents_plan else 3):
             wanted: dict[str, dict[str, Any]] = {}
             for q, i in pending:
                 try:
@@ -396,6 +423,7 @@ def run() -> int:
     parser.add_argument("--report", type=Path, default=None, help="where the report goes (default: in the store's folder)")
     parser.add_argument("--now", action="store_true", help="send everything at once at full price rather than in a half-price batch: done in minutes, about twice the cost")
     parser.add_argument("--no-mcp", action="store_true", help="leave out the questions an MCP client answers")
+    parser.add_argument("--agents-plan", action="store_true", help="work each part question as stages, each planned by its agents alone (ADR-0206 amendment 11), as ANISOTROPY_AGENTS_PLAN=on does")
     parser.add_argument("--dry-run", action="store_true", help="count the requests still to pay for and send nothing")
     args = parser.parse_args()
 
@@ -420,7 +448,7 @@ def run() -> int:
     readers = [q for q in questions if q["requests"]]
     mcp = [q for q in questions if q["mcp"] and not args.no_mcp]
     try:
-        readings, still = ask_readers(readers, store, spend, client, batch=not args.now, dry=args.dry_run)
+        readings, still = ask_readers(readers, store, spend, client, batch=not args.now, dry=args.dry_run, agents_plan=args.agents_plan)
         chosen, still_staged = ask_orchestrator(staged, store, spend, client, batch=not args.now, dry=args.dry_run) if staged else ({}, {})
         written, still_reported = ask_reports(reported, store, spend, client, batch=not args.now, dry=args.dry_run) if reported else ({}, {})
         records = still_reported.pop("records", {}) if not args.dry_run else {}

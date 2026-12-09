@@ -87,3 +87,32 @@ def test_a_dry_run_counts_a_part_plans_request_and_sends_nothing(tmp_path):
     assert request["system"] == pp.SPECIALIST.instructions
     assert json.loads(request["messages"][0]["content"])["sentence"] == WING_ASK
     assert "anisotropy_fea" not in sys.modules, "the setup's check runs from its file, with no fea package"
+
+
+def test_by_stages_the_sentence_is_listed_and_its_stage_planned_by_its_agents_alone(model):
+    """ADR-0206 amendment 11: the run's reader with `--agents-plan`. Work on the same model with no result between is one stage
+    (the orchestrator's own check), so a sentence that sets a part up and solves it is one stage of the agents it needs."""
+    from anisotropy_api import specialists
+    plan = ANSWERS[WING_ASK]
+    stages = {"stages": [{"agents": ["layup", "fea"], "does": "Lay up every wall, hold it, load it and solve",
+                          "words": [s["quote"] for s in plan["steps"]], "from_result": False}], "question": None}
+    scripted_model = model(stages, plan)
+    sent = body(asked(WING_ASK))
+    answer = live.part_plans(app.state.assistant, sent, by_stages=True)
+    assert (answer["state"], answer["stages"], answer["question"]) == ("proposed", [["layup", "fea"]], None), answer
+    # one plan, numbered through, with the tools the whole sentence planned at once has
+    assert [s["tool"] for s in answer["steps"]] == ["layup", "hold", "pressure", "check", "solve"]
+    assert [s["n"] for s in answer["steps"]] == [1, 2, 3, 4, 5] and answer["done"] == [s["line"] for s in answer["steps"] if s.get("change") is not None]
+    one, two = scripted_model.asked
+    assert one["system"] == specialists.orchestrator().instructions("stages")
+    alone = specialists.staged("part", ["layup", "fea"])
+    assert two["system"] == alone.instructions != pp.SPECIALIST.instructions
+    assert "repair" not in two["output_config"]["format"]["schema"]["properties"]["steps"]["items"]["properties"]["tool"]["enum"]
+    # a list the orchestrator's check refuses ends there, with no stage planned
+    split = {"stages": [{**stages["stages"][0], "agents": ["layup"], "words": stages["stages"][0]["words"][:1]},
+                        {**stages["stages"][0], "agents": ["fea"], "words": stages["stages"][0]["words"][1:]}], "question": None}
+    refused = model(split, split)
+    assert live.part_plans(app.state.assistant, sent, by_stages=True)["state"] == "refused" and len(refused.asked) == 2
+    # the sentence asked whole is planned with the planner whole, as before
+    whole = model(plan)
+    assert live.part_plans(app.state.assistant, sent)["state"] == "proposed" and whole.asked[0]["system"] == pp.SPECIALIST.instructions
