@@ -450,6 +450,20 @@ def material_reason(material: str, materials: dict[str, str], sentence: str) -> 
     return None
 
 
+# the words of a travel ("a 1 mm grip travel", "displaced by 0.5 mm", "a stroke of 2 mm"): beside a length, they name displacement
+# control as a force's unit names force (ADR-0144 amendment 13)
+TRAVEL_WORDS = re.compile(r"\b(?:travel(?:led|s)?|stroke|displace(?:d|ment)|extension|elongat(?:ed|ion))\b", re.IGNORECASE)
+
+
+def travel_written(sentence: str) -> bool:
+    """Whether the sentence writes a travel: a length within a few words of a word of travel."""
+    for found in TRAVEL_WORDS.finditer(sentence):
+        near = sentence[max(0, found.start() - 24):found.end() + 24]
+        if any(COUPON_UNITS.get(unit or "", ("",))[0] == "length" for number in numbers_written(near) for unit in units_beside(near, number)):
+            return True
+    return False
+
+
 def _free_value_reason(change: dict[str, Any], sentence: str) -> str | None:
     """Why a row cannot take the value the plan gives it from the sentence: a material not in the library, or one the sentence does not
     name by its id or its name ("AS4/8552" names as4-8552); a choice the sentence does not name ("skip the checks" names no failure
@@ -465,7 +479,8 @@ def _free_value_reason(change: dict[str, Any], sentence: str) -> str | None:
     words = list(f.get("words") or [])
     forced = key == "control" and text == "force" and any(COUPON_UNITS.get(unit or "", ("",))[0] == "force" or line_load_unit(unit or "")
                                                           for number in numbers_written(sentence) for unit in units_beside(sentence, number))
-    if words and set(words) != {"yes", "no"} and text in words and not forced and not choice_named(text, words, sentence):
+    travelled = key == "control" and text == "displacement" and travel_written(sentence)
+    if words and set(words) != {"yes", "no"} and text in words and not forced and not travelled and not choice_named(text, words, sentence):
         return f"the sentence does not name {text} for {f.get('label', key)}; a choice is set only when the sentence names it"
     if (f.get("kind") == "text" or (f.get("kind") == "list" and not words)) and _letters(text) not in _letters(sentence):
         return f"{f.get('label', key)} takes only words the sentence writes"
@@ -644,6 +659,16 @@ def _span_of(words: str, sentence: str) -> tuple[int, int] | None:
     return found.span() if found else None
 
 
+# a case stated in two places of the sentence, its layup and one of its loadings ("a. [0/90]2s … once by a 1 mm travel"): its words, each
+# copied as written, joined by an ellipsis (ADR-0144 amendment 13)
+CASE_JOIN = re.compile(r"\s*(?:…|\.\.\.)\s*")
+
+
+def case_parts(case: str) -> list[str]:
+    """The words of the sentence one case is stated by: one span, or several joined by an ellipsis (ADR-0144 amendment 13)."""
+    return [part.strip() for part in CASE_JOIN.split(case.strip()) if part.strip()]
+
+
 def read_cases(raw: dict[str, Any], sentence: str, done: list[str]) -> tuple[list[str], str | None, list[str]]:
     """The sentence's cases as the model lists them, when it asks the same of several (layups, sizes, loads), and the one this plan sets
     up: the first not planned before (`done`, the words of each), in the sentence's order (ADR-0144 amendment 5). Each case is words of
@@ -654,8 +679,9 @@ def read_cases(raw: dict[str, Any], sentence: str, done: list[str]) -> tuple[lis
     for n, item in enumerate(given if isinstance(given, list) else [], start=1):
         if not isinstance(item, str) or not item.strip():
             continue
-        if _quote_reason(item, sentence):
-            reasons.append(f"case {n} is not words of the sentence: each case is the words that state it, copied as written")
+        if any(_quote_reason(part, sentence) for part in case_parts(item)):
+            reasons.append(f"case {n} is not words of the sentence: each case is the words that state it, copied as written (its layup's "
+                           "and its loading's joined by …, when the sentence states them apart)")
         elif _plain(item) not in {_plain(c) for c in cases}:
             cases.append(item.strip())
     if len(cases) > MAX_CASES:
@@ -721,10 +747,15 @@ def own_words(sentence: str, cases: list[str], case: str | None) -> str:
     """The sentence as one case's plan reads it: the other cases' words blanked, so a step takes a value that differs between the cases
     from its own case's words, or from words every case shares (ADR-0144 amendment 5)."""
     out = sentence
-    for other in (c for c in cases if case is not None and _plain(c) != _plain(case)):
-        span = _span_of(other, out)
-        if span:
-            out = out[:span[0]] + " " * (span[1] - span[0]) + out[span[1]:]
+    if case is None:
+        return out
+    # a case stated in two places keeps both, and the words it shares with another case (a layup pulled two ways) are its own too
+    mine = {_plain(part) for part in case_parts(case)}
+    for other in (c for c in cases if _plain(c) != _plain(case)):
+        for part in case_parts(other):
+            span = None if _plain(part) in mine else _span_of(part, out)
+            if span:
+                out = out[:span[0]] + " " * (span[1] - span[0]) + out[span[1]:]
     return out
 
 
