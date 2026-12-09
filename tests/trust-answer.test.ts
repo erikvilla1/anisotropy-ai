@@ -51,7 +51,8 @@ test("a laminate thick for a shell is the model's own limit: said under the head
   assert.equal(answer.lines[0], "But the model itself limits it: the laminate is thick for a shell, so its ply stresses can be off by several percent.");
   // the second solver's line as the results card says it on a thick shell, with the values that differ, which the card folds
   const second = answer.lines.find((l) => l.startsWith("Second solver: ")) ?? "";
-  assert.ok(second.startsWith(`Second solver: ${BY_DESIGN} A second solver differs`), second);
+  assert.ok(second.startsWith(`Second solver: ${BY_DESIGN} A second solver, run on the first mesh (`), second);
+  assert.doesNotMatch(second, /\bon on\b/);
   assert.match(second, /the shear through the thickness \(4 % of the largest\)\.$/);
   assert.equal(trustAnswer(trust, printed, "has the mesh converged?").title, "Yes for the mesh: every value followed has settled.");
 });
