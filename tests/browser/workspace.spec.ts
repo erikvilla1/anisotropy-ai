@@ -54,6 +54,24 @@ async function quietApi(page: import("@playwright/test").Page, store: Record<str
   });
 }
 
+test("a model kept on the server is listed with the projects, what it holds counted, and opens on the part's page by its id (ADR-0206 amendment 6)", async ({ page }) => {
+  const id = "9d2e4f60-1a2b-4c3d-8e4f-5a6b7c8d9e0f";
+  const store: Record<string, Record<string, unknown>> = { [id]: { id, kind: "model", name: "bracket.step", actor: "studio", user_email: null, form_version: null, units: null,
+    content: { model: { schema: "anisotropy.model.v1", part_map: null, setup: { schema: "anisotropy.part-setup.v1", regions: [{}, {}], supports: [{}], loads: [] }, sources: {}, drawn: null,
+      file: { name: "bracket.step", bytes: 90, sha256: "0".repeat(64) } } },
+    designation: null, last_check_run_id: null, created_at: "2026-12-09T08:00:00+00:00", updated_at: "2026-12-09T08:00:00+00:00", jobs: [] } };
+  await quietApi(page, store);
+  await page.goto("/workspace");
+  const row = page.getByTestId("workspace-projects").locator(`[data-project="${id}"]`);
+  await expect(row).toHaveAttribute("data-kind", "model");
+  await expect(row.locator("td").nth(0)).toHaveText("bracket.step");
+  await expect(row.locator("td").nth(1)).toHaveText("FEA · Part");
+  await expect(row.locator("td").nth(2)).toHaveText("2 layups, 1 support, 0 loads");
+  await expect(page.getByTestId("workspace-projects")).toContainText("From the server"); // the other kinds' projects stay listed
+  // waited for as the click is made: the part's page takes the id out of its address again when the project cannot be opened
+  await Promise.all([page.waitForURL(new RegExp(`/workspace/part/?\\?project=${id}$`)), row.getByRole("button", { name: "Open" }).click()]);
+});
+
 test("the workspace opens on the start box, three tiles and the projects, the server's among them, and FEA opens blank in three columns (ADR-0062, ADR-0124)", async ({ page }) => {
   const store: Record<string, Record<string, unknown>> = {};
   await quietApi(page, store);

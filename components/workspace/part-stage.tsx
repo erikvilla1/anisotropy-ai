@@ -34,6 +34,27 @@ export function PartFilePicker({ compact = false }: { compact?: boolean }) {
   );
 }
 
+/** The kept model deleted with its file (ADR-0206 amendment 6): asked once more in place, since nothing of it can be brought back. */
+export function PartForget() {
+  const { kept_as, forget } = usePart();
+  const [state, setState] = useState<"idle" | "asking" | "deleting">("idle");
+  const [problem, setProblem] = useState<string | null>(null);
+  if (!kept_as) return null;
+  const go = async () => { setState("deleting"); setProblem(null); const said = await forget(); if (said) { setProblem(said); setState("idle"); } };
+  return (
+    <>
+      {state === "idle" ? <button type="button" className="studio-text-button" onClick={() => setState("asking")} data-testid="part-forget">Delete this project</button> : (
+        <span className="part-forget-ask" data-testid="part-forget-ask">
+          The model and its file are deleted for good.{" "}
+          <button type="button" className="studio-text-button" disabled={state === "deleting"} onClick={() => void go()} data-testid="part-forget-yes">Delete</button>{" "}
+          <button type="button" className="studio-text-button" disabled={state === "deleting"} onClick={() => setState("idle")} data-testid="part-forget-no">Keep</button>
+        </span>
+      )}
+      {problem ? <p className="studio-alert" role="alert" data-testid="part-forget-problem">{problem}</p> : null}
+    </>
+  );
+}
+
 /** The example part brought as a file is: fetched from the site's own files and handed to the same reader (ADR-0172 amendment 4). */
 export function PartExampleButton() {
   const { open, reading } = usePart();
@@ -74,7 +95,7 @@ function DropZone() {
           <p>Drop a STEP file of the part here.</p>
           <PartFilePicker />
           <PartExampleButton />
-          <p className="studio-hint">Each wall is read with what it is: a skin, a spar, a rib, a flange. The file is not stored.</p>
+          <p className="studio-hint">Each wall is read with what it is: a skin, a spar, a rib, a flange. The file is kept with your project, private to you, and deleted with it.</p>
         </>
       )}
       {problem ? <p className="studio-alert" role="alert" data-testid="part-problem">{problem}</p> : null}
@@ -197,6 +218,9 @@ export function PartStage() {
             {words.holes && !words.holes.known ? (
               <p className="cv-answer-note studio-alert" role="status" data-testid="part-holes" data-walls={words.holes.walls.join(" ")}>{words.holes.line}</p>
             ) : null}
+            {words.settle?.note ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-settle">{words.settle.note}</p> : null}
+            {words.curved ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-curved" data-walls={words.curved.walls.join(" ")}>{words.curved.note}</p> : null}
+            {words.singular ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-not-known" data-walls={words.singular.walls.join(" ")}>{words.singular.line}</p> : null}
             {words.edges ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-edge-plies" data-walls={words.edges.walls.join(" ")}>{words.edges.line}</p> : null}
             {words.second ? <p className="cv-answer-note" data-testid="part-second" data-verified={words.second.verified ? "true" : "false"}>{words.second.line}</p> : null}
             {standing?.alerts.map((line) => <p key={line} className="cv-answer-note studio-alert" role="status" data-testid="part-standing">{line}</p>)}
@@ -227,8 +251,8 @@ export function PartStage() {
                 <tbody>{words.walls.map((w) => (
                   <tr key={w.id} data-wall={w.id} data-lowest={w.lowest ? "true" : undefined}>
                     <th scope="row" className="studio-text-cell">{w.id}{w.name ? ` · ${w.name}` : ""}</th>
-                    <td className="studio-num" data-coarse={w.coarse ? "true" : undefined} data-unknown={w.unknown ? "true" : undefined}>
-                      {w.ratio}{w.unknown ? " (not known yet)" : w.coarse ? " (can read high)" : ""}</td><td>{w.ply}</td><td>{w.mode}</td>
+                    <td className="studio-num" data-coarse={w.coarse ? "true" : undefined} data-unknown={w.unknown ? "true" : undefined} data-not-known={w.notKnown ? "true" : undefined}>
+                      {w.ratio}{w.unknown ? " (not known yet)" : w.coarse ? " (can read high)" : w.notKnown ? " (not known from this model)" : ""}</td><td>{w.ply}</td><td>{w.mode}</td>
                   </tr>
                 ))}</tbody>
               </table>
@@ -257,6 +281,23 @@ export function PartStage() {
               ) : null}
               {words.holes.estimate ? <p className="studio-muted" data-testid="part-holes-estimate">Error left in the last, estimated: {words.holes.estimate}.</p> : null}
               <p className="studio-muted">{words.holes.line}</p>
+            </section>
+          ) : null}
+          {words.settle ? (
+            <section className="studio-panel" data-testid="part-settle-details">
+              <h3>The displacement as the mesh is refined</h3>
+              {words.settle.meshes.length ? (
+                <div className="studio-table-scroll">
+                  <table className="studio-table studio-table-compact" data-testid="part-settle-series">
+                    <thead><tr><th scope="col" className="studio-num-head">Element size</th><th scope="col" className="studio-num-head">Rows across a narrow wall</th>
+                      <th scope="col" className="studio-num-head">Elements</th><th scope="col" className="studio-num-head">Largest displacement</th></tr></thead>
+                    <tbody>{words.settle.meshes.map((m) => (
+                      <tr key={m.size}><td className="studio-num">{m.size}</td><td className="studio-num">{m.rows}</td><td className="studio-num">{m.elements}</td><td className="studio-num">{m.largest}</td></tr>
+                    ))}</tbody>
+                  </table>
+                </div>
+              ) : null}
+              <p className="studio-muted">{words.settle.line}</p>
             </section>
           ) : null}
           <section className="studio-panel">

@@ -158,5 +158,6 @@
   {"question": "does the check include buckling", "subject": "part-references", "section": "parts:when-a-static-check-is-not-enough"},
   {"question": "is the joint between the spar and the skin modelled", "subject": "part-references", "section": "parts:joints-between-walls"},
   {"question": "what does a strength ratio of 1.5 mean", "subject": "part-references", "section": "parts:the-first-ply-strength-ratio-of-a-part"},
+  {"question": "why is a layup design sized on the readings that verify it?", "subject": "part", "section": "fea:16-a-part-s-layup-designed-for-its-loads-16-1-a-wall-s-resultants"},
   {"question": "why are plus and minus 45 plies on the outside", "subject": "part", "section": "rules:45-plies-on-the-outside"}
 ]

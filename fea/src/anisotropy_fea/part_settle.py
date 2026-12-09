@@ -1,0 +1,361 @@
+"""A part our shell answers, its whole mesh refined, the element size and the rows across its narrow walls together, until its
+displacement settles (ADR-0182 amendment 10), by the rule that settles the stress at a hole (`hole_study.estimate`).
+
+How fast our shell's displacement closes as its elements shrink depends on the part (fea/docs/theory.md Section 20.11): a strip bent
+as a cantilever closes at once, a plate pinned under a pressure at about order 0.5 until its mesh is fine, and a closed box clamped at
+its root, whose clamp holds its walls from warping, at about order 0.5 over the meshes a solve here allows. So the displacement of one
+mesh is not known to have settled, and the rows the narrow walls are laid in (`part_solve.ACROSS_OURS`, amendment 9) are a floor
+under it, not its proof. The part as answered (`part_hole_study.settle`: its holes' rings refined first, until their stress settles)
+is solved again with its elements `RATIO` times smaller and its narrow walls in `RATIO` times as many rows, and so on; a wall is laid
+in rows where it is narrower than the rows times the size, which the two keep, so the same walls are laid at every step. The
+elements round a hole stay as the study of the holes left them.
+
+What is judged is each probe's displacement and the largest displacement more than `POINT_CLEAR` of the series' coarsest elements
+from every point force: under a point force, a shell that bends with shear through its thickness moves without limit as the
+elements shrink (as the logarithm of one over the size), so the displacement there is the mesh's, never settled, while anywhere a
+stated distance from it the displacement has a value the series closes on. Each is estimated by the coupon's rule, one rule in one
+place (`hole_study.estimate`), its error left a share of the largest displacement so judged, so a probe that barely moves is judged
+against what the part moves, not against itself; one whose three turn back settles only when its steps are so small that the most
+the rule would estimate from them, at its least order and larger factor of safety, is under the mark. The displacement has settled
+when every one of them has, within `MOST_MESHES` meshes; where the next mesh would pass the solve's ceiling, the last three solved,
+or, before three are, the three ending at the finest that fits, going coarser. The answer is the finest mesh's; one not settled shows the error left the rule estimates beside
+it (a rough estimate where the series closes at an order below 1), or, where it cannot estimate one, says the displacement is not
+known from this mesh.
+
+Our shell ties each wall's rotation about its normal to its rotation in its plane; where walls meet, that rotation is the other
+wall's bending rotation. Beside a fold the tie keeps its grip as the elements shrink (`facet_shell.FOLD_GRIP`, ADR-0182 amendment
+11); elsewhere it is a penalty per unit area (`facet_shell.DRILLING`), which would loosen a joint the fold finder did not see, one
+whose walls meet at a shallow angle, so that the meshes judged differ in their joints as well as their size (theory Section 20.11).
+So the finest mesh is solved once more with the penalty per area as firm as on the first judged (`corner_check`); where that moves
+the largest displacement past the mark, the estimate measures no mesh error, and the check says the displacement is not known to
+better than how the part's corners are modelled, with no error left (`joined`).
+
+A part's holes keep the study of their rings: its check is carried to the finest mesh, which reads them with the same elements round
+each hole and finer ones beyond; where the finest reads a lowest strength ratio at a hole more than `hole_study.SETTLED` from the
+one the study settled on, the stress at the holes is not known from this mesh. A part CalculiX's shells or one plane-stress layer
+answer is not refined here: their elements' answers do not close on laminate theory's as they shrink (`part_hole_study`).
+"""
+
+from __future__ import annotations
+
+import math
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+import numpy as np
+
+from . import facet_shell, hole_study, part_hole_study
+from .part_shell import ELEMENT as OUR_ELEMENT
+from .part_solve import GROWN_SPARE, HOLE_CHECK, MM, PartSolveRefused, PartTooLarge, Solved, _and, expected_elements, most_elements_for, \
+    narrow_elements, solve
+
+RATIO = hole_study.RATIO  # each step of the series: the element size over this, the rows across a narrow wall times it, to whole rows
+DISPLACEMENT_CHECK = "displacement"  # the check's name in the part-result
+REFINE_STAGE = "refine"  # the stage a job is told while the study refines the whole mesh
+MOST_MESHES = 4  # the most meshes the study solves below the ceiling, the answer's included: a cost limit, which can only end in not
+# known, never in a false settled. The default size covers a part with about 2,000 elements (`part_solve.TARGET_ELEMENTS`), so the
+# fourth holds about 23,000, near the hosted job's ceiling (`part_hole_study.STUDY_MOST`)
+POINT_CLEAR = 2.0  # the largest displacement is read more than this many of the series' coarsest elements from every point force: the
+# elements that hold the force's point and those round them on the coarsest mesh, where its displacement is the mesh's
+ROUGH_ORDER = 1.0  # an estimate made at an order the series shows below this is said to be rough: the rule's order is then its guess
+STUDY_MOST = part_hole_study.STUDY_MOST  # the study's ceiling where the solve states none: the hosted job's
+QUANTITY = "part largest displacement"  # what the series is in `hole_study.FORMAL_ORDERS`, the one table of the orders a study settles at
+
+
+def applies(solved: Solved) -> bool:
+    """Whether the study refines this solve: our shell answered it."""
+    return solved.answer["mesh"]["element"] == OUR_ELEMENT
+
+
+def rows_at(size_mm: float, size0_mm: float, rows0: int) -> int:
+    """The rows across a narrow wall at a size of the series: the answer's rows times its size over this one, to whole rows; 0, none,
+    where the answer laid none."""
+    return int(round(rows0 * size0_mm / size_mm)) if rows0 else 0
+
+
+def sized(size_mm: float) -> float:
+    return float(f"{size_mm:.6g}")
+
+
+def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: float | None = None, workdir: Path | str | None = None,
+           ccx: str | None = None, most_elements: int | None = None, on_stage: Callable[[str], None] | None = None,
+           solve_at: Callable[..., Solved] | None = None) -> Solved:
+    """The part solved and its holes settled (`part_hole_study.settle`, the same arguments) and, where our shell answered it, solved
+    again with its whole mesh refined until the displacement settles (see the module). Returns the finest solve of the series the
+    estimate is made on, with the check of its displacement (`DISPLACEMENT_CHECK`): the meshes judged (each size, rows, elements, the
+    largest displacement and the probes' displacements), each quantity's estimate, whether it settled, whether at the ceiling. `solve_at`
+    stands in for `part_solve.solve` (a test's)."""
+    run = solve_at or solve
+    first = part_hole_study.settle(step_path, part_map, setup, element_size_mm, workdir, ccx, most_elements, on_stage, solve_at=solve_at)
+    if not applies(first):
+        return first
+    stage = on_stage or (lambda _: None)
+    stage(REFINE_STAGE)
+    began = time.perf_counter()
+    size0, rows0, round_a_hole = first.model.element_size_mm, first.model.across, first.model.round_a_hole
+    rule = f"the answer's {size0:g} mm refined {RATIO:g} times a step until the displacement settled"
+    plies_of = {wall: len(region.plies) for region in first.setup.regions for wall in region.walls}
+    most = most_elements_for(most_elements or STUDY_MOST, [plies_of[wall["id"]] for wall in part_map["walls"]],
+                             [float(wall["area_mm2"]) for wall in part_map["walls"]])
+    points = [placed.point for placed in first.applied.points.values()]  # each point force's point, m
+    solved: dict[float, Solved] = {sized(size0): first}
+    entries: dict[float, dict] = {}
+    refused: list[float] = []
+    too_large: list[float] = []
+    grown = [GROWN_SPARE]
+
+    def expected(size: float) -> float:
+        return expected_elements(part_map, size, round_a_hole) + narrow_elements(part_map, size, rows_at(size, size0, rows0))
+
+    def fits(size: float) -> bool:  # as the holes' study judges a mesh's count: its estimate with the spare a mesh holds over it
+        return expected(size) * max(grown) <= most and all(size > over for over in too_large)
+
+    def entry(size: float) -> dict | None:
+        size = sized(size)
+        if size not in entries:
+            seconds = float(first.answer.get("seconds") or 0.0)
+            if size not in solved:
+                started = time.perf_counter()
+                try:
+                    solved[size] = run(step_path, part_map, setup, size, workdir, ccx, most_elements, None, round_a_hole=round_a_hole,
+                                       size_rule=rule, across=rows_at(size, size0, rows0))
+                except PartTooLarge as over:  # past the ceiling once meshed, though its estimate fitted
+                    too_large.append(size)
+                    grown.append(over.elements / expected(size))
+                    return None
+                except PartSolveRefused:  # a mesh the mesher cannot make: the study ends there
+                    refused.append(size)
+                    return None
+                seconds = time.perf_counter() - started
+            done = solved[size]
+            grown.append(int(done.answer["mesh"]["elements"]) / expected(size))
+            entries[size] = {"size_mm": size, "rows": max(done.model.laid_across.values(), default=0),
+                             "elements": int(done.answer["mesh"]["elements"]), "seconds": round(seconds, 2),
+                             "moved": np.linalg.norm(done.displacements, axis=1) / MM, "nodes": done.model.mesh.nodes,
+                             "probes": {p["id"]: float(np.linalg.norm(p["displacement_mm"])) for p in done.answer.get("probes") or []}}
+        return entries[size]
+
+    series: list[dict] = []
+    size = size0
+    limit, capped = False, False
+    while True:
+        made = entry(size)
+        if made is None:
+            limit = bool(too_large) and not refused
+            break
+        series.append(made)
+        if len(series) >= 3 and judged(series[-3:], points)["settled"]:
+            break
+        if len(series) >= MOST_MESHES:
+            capped = True
+            break
+        if not fits(size / RATIO):
+            limit = True
+            break
+        size = size / RATIO
+    chosen = series[-3:]
+    if limit and len(chosen) < 3:  # the ceiling reached before three meshes: the three ending at the finest that fits, going coarser
+        last: list[dict] = []
+        for _ in range(3):  # a size whose mesh passes the ceiling lowers what fits, and the three are sought again above it
+            over = len(too_large)
+            finest = finest_fitting(fits, series[-1]["size_mm"] if series else size0)
+            last = []
+            for step in (RATIO**2, RATIO, 1.0):
+                made = entry(finest * step)
+                if made is None:
+                    break
+                last.append(made)
+            if len(last) == 3 or len(too_large) == over:
+                break
+        chosen = last if len(last) == 3 else series[-3:]
+    if not chosen:
+        return first
+    found = judged(chosen, points)
+    answered = solved[chosen[-1]["size_mm"]]
+    if answered is not first:
+        carry_holes(first, answered)
+    check = study_check(chosen, found, series, limit, most, bool(refused), capped, answered, time.perf_counter() - began)
+    if len(chosen) >= 2 and chosen[0]["size_mm"] > chosen[-1]["size_mm"]:
+        finest, tighter = chosen[-1]["size_mm"], (chosen[0]["size_mm"] / chosen[-1]["size_mm"]) ** 2
+        corners = corner_check(entries[finest], points, float(found.get("clear_mm") or 0.0), tighter, lambda: run(
+            step_path, part_map, setup, None, workdir, ccx, None, None, model=answered.model, drilling=facet_shell.DRILLING * tighter))
+        joined(check, corners)
+    answered.answer["checks"] = [c for c in answered.answer["checks"] if c.get("name") != DISPLACEMENT_CHECK] + [check]
+    return answered
+
+
+def corner_check(made: dict, points: list[np.ndarray], clear_mm: float, tighter: float, again: Callable[[], Solved]) -> dict:
+    """Whether the series judged one model on its meshes (ADR-0182 amendments 10 and 11, fea/docs/theory.md Section 20.11). Our
+    shell ties a wall's rotation about its normal, which at a fold is the other wall's bending rotation, to the wall's own rotation in
+    its plane: beside a fold by a grip that holds as the elements shrink (`facet_shell.FOLD_GRIP`), elsewhere by a penalty per unit
+    area (`facet_shell.DRILLING`), which loosens a joint as they shrink. The finest mesh (`made`, its entry in the series) is solved
+    again by `again` with the penalty `tighter` times larger, the square of the first judged size over the finest, which ties any joint
+    the penalty holds as firmly as on the first; the share its largest displacement, read where the study reads it, moves by. A part
+    whose joints are all folds hardly moves; one that moves by more than `hole_study.SETTLED` mixed the mesh with the joint."""
+    started = time.perf_counter()
+    largest, _ = largest_away(made, points, clear_mm)
+    solved = again()
+    held, _ = largest_away({"moved": np.linalg.norm(solved.displacements, axis=1) / MM, "nodes": made["nodes"]}, points, clear_mm)
+    moved = abs(held - largest) / max(abs(largest), 1e-300)
+    return {"passed": bool(moved <= hole_study.SETTLED), "moved": float(moved), "tighter": round(float(tighter), 6),
+            "largest_mm": round(largest, 6), "held_mm": round(held, 6), "mark": hole_study.SETTLED,
+            "seconds": round(time.perf_counter() - started, 2)}
+
+
+def joined(check: dict, corners: dict) -> None:
+    """The corners' check put in the displacement's: where it moved the displacement past the mark, the study's estimate is no measure
+    of the mesh's error, so the check does not pass, states no error left and says the displacement is not known to better than how the
+    part's corners are modelled, saying what the meshes read but not the estimate, which is kept beside it as the series gave it. The
+    corners' check says its own sentence in either case."""
+    check["corners"] = corners
+    by = "less than 0.01 %" if corners["moved"] < 1e-4 else f"{100 * corners['moved']:.2g} %"
+    said = f"solved again with each joint between walls held as firmly as on the first mesh, its largest displacement moves by {by}"
+    corners["says"] = f"{said}, {'within' if corners['passed'] else 'past'} the {100 * hole_study.SETTLED:g} %"
+    if corners["passed"]:  # the study's own words stand
+        return
+    corners["left"], corners["rough"] = check["left"], check["rough"]
+    check.update({"passed": False, "settled": False, "left": None, "rough": False,
+                  "says": (f"refined whole: {check['read']}; but {said}, past the {100 * hole_study.SETTLED:g} %: where walls meet, our shell's "
+                           "joint loosens as the elements shrink, so the meshes judged differ in their joints as well as their size, and the "
+                           "displacement is not known to better than how the part's corners are modelled")})
+
+
+def finest_fitting(fits: Callable[[float], bool], start: float) -> float:
+    """The smallest element size between `start`, a size solved within the ceiling, and `start` over `RATIO` that keeps the part within
+    it (`fits` grows false as the size falls), found to a thousandth of `start`; `start` itself where nothing finer fits."""
+    low, high = start / RATIO, start
+    if fits(low):
+        return low
+    while high - low > 1e-3 * start:
+        middle = 0.5 * (low + high)
+        low, high = (low, middle) if fits(middle) else (middle, high)
+    return high
+
+
+def largest_away(made: dict, points: list[np.ndarray], clear_mm: float) -> tuple[float, int]:
+    """The largest displacement of a solve, mm, and its node, among the nodes more than `clear_mm` from every point force."""
+    moved = made["moved"]
+    keep = np.ones(moved.shape[0], dtype=bool)
+    for point in points:
+        keep &= np.linalg.norm(made["nodes"] - point, axis=1) / MM > clear_mm
+    if not keep.any():
+        keep[:] = True
+    k = int(np.flatnonzero(keep)[np.argmax(moved[keep])])
+    return float(moved[k]), k
+
+
+def share_estimate(values: list[float], sizes: list[float], scale: float) -> dict:
+    """`hole_study.estimate` of three values, its error left a share of `scale`, the largest displacement, not of the value itself;
+    and, for three that turn back, settled only when the most the rule would estimate from steps that size, at its least order and
+    larger factor of safety, is under the mark."""
+    found = hole_study.estimate(values, sizes, quantity=QUANTITY) or {"left": None, "monotone": False, "order": None}
+    found = dict(found)
+    last = abs(values[-1])
+    if found.get("left") is not None:
+        found["left"] = float(found["left"] * (last or 1.0) / scale) if last else 0.0
+    if not found.get("monotone"):
+        steps = max(abs(b - a) for a, b in zip(values[-3:], values[-2:]))
+        r = sizes[-2] / sizes[-1]
+        bound = hole_study.SAFETY_UNSURE * steps / (r**hole_study.LEAST_ORDER - 1.0) / scale
+        found["bound"] = float(bound)
+        found["left"] = float(bound) if bound < hole_study.SETTLED else None
+    found["settled"] = found["left"] is not None and found["left"] < hole_study.SETTLED
+    return found
+
+
+def judged(three: list[dict], points: list[np.ndarray]) -> dict:
+    """The estimate on three meshes of the series: the largest displacement more than `POINT_CLEAR` of their coarsest elements from
+    every point force, and each probe's, each as a share of that largest on the finest; settled when every one is."""
+    clear = POINT_CLEAR * max(e["size_mm"] for e in three) if points else 0.0
+    sizes = [e["size_mm"] for e in three]
+    largest = [largest_away(e, points, clear) for e in three]
+    scale = largest[-1][0]
+    quantities = []
+    if scale <= 0.0:  # nothing moves: nothing to settle
+        return {"settled": True, "clear_mm": clear or None, "scale_mm": 0.0, "quantities": [], "left": 0.0, "order": None}
+    values = [value for value, _ in largest]
+    quantities.append({"what": "largest", "values": [round(v, 6) for v in values], **share_estimate(values, sizes, scale)})
+    for probe in three[-1]["probes"]:
+        values = [e["probes"][probe] for e in three]
+        quantities.append({"what": probe, "values": [round(v, 6) for v in values], **share_estimate(values, sizes, scale)})
+    lefts = [q["left"] for q in quantities]
+    left = None if any(v is None for v in lefts) else max(lefts)
+    worst = max(quantities, key=lambda q: math.inf if q["left"] is None else q["left"])
+    node = largest[-1][1]
+    return {"settled": all(q["settled"] for q in quantities), "clear_mm": clear or None, "scale_mm": round(scale, 6),
+            "at_mm": [round(float(v) / MM, 6) + 0.0 for v in three[-1]["nodes"][node]], "quantities": quantities, "left": left,
+            "order": worst.get("order"), "worst": worst["what"]}
+
+
+def carry_holes(first: Solved, answered: Solved) -> None:
+    """The holes' study's check put on the finest mesh in place of that mesh's own: the same elements round each hole, finer ones
+    beyond. Where the finest reads the lowest strength ratio at a hole more than `hole_study.SETTLED` from the one the study settled on,
+    the stress at the holes is not known from this mesh."""
+    check = next((c for c in first.answer["checks"] if c.get("name") == HOLE_CHECK), None)
+    if check is None:
+        return
+    carried = dict(check)
+    if check.get("series") and check.get("settled"):
+        before, now = part_hole_study.lowest(first), part_hole_study.lowest(answered)
+        if before is not None and now is not None:
+            moved = abs(now[0] - before[0]) / (abs(before[0]) or 1.0)
+            carried["finest"] = {"ratio": now[0], "wall": now[1], "moved": round(moved, 6)}
+            if moved > hole_study.SETTLED:
+                walls = part_hole_study.holed_walls(answered)
+                carried.update({"passed": False, "settled": False, "walls": walls,
+                                "says": (f"{check['says']}; but on the finest mesh of the displacement's study, with as many elements round "
+                                         f"each hole and finer ones beyond, it read {now[0]:.4g}, {100 * moved:.2g} % from it, so the stress at "
+                                         "the holes is not known from this mesh")})
+    answered.answer["checks"] = [c for c in answered.answer["checks"] if c.get("name") != HOLE_CHECK] + [carried]
+
+
+def study_check(chosen: list[dict], found: dict, series: list[dict], limit: bool, most: int, refused: bool, capped: bool,
+                answered: Solved, seconds: float) -> dict:
+    """The check of the part's displacement as the study leaves it, in the part-result's words."""
+    settled = bool(found["settled"]) and len(chosen) == 3
+    clear = found.get("clear_mm")
+    away = f" more than {clear:.3g} mm from a point force" if clear else ""
+    largest = next((q for q in found["quantities"] if q["what"] == "largest"), None)
+    read = ", ".join(f"{v:.5g} mm" for v in (largest["values"] if largest else []))
+    at = ", ".join(f"{e['size_mm']:.3g}" for e in chosen)
+    probes = [q["what"] for q in found["quantities"] if q["what"] != "largest"]
+    each = f", and {_and(probes)} likewise" if probes else ""
+    left, order = found.get("left"), found.get("order")
+    rough = left is not None and not settled and order is not None and order < ROUGH_ORDER
+    estimated = ("the three do not move one way with shrinking steps, so the error left cannot be estimated" if left is None
+                 else f"the error left in the last is estimated at {100 * left:.2g} % of it")
+    of = f"the largest displacement{away} read {read} with elements of {at} mm{each}"
+    if len(chosen) < 3:
+        says = (f"refined whole until the part could not be meshed finer, the displacement has not settled: {of}, too few meshes to "
+                "estimate the error left, so it is not known from this mesh")
+    elif settled:
+        how = ("the element size and the rows across narrow walls together" if any(e["rows"] for e in chosen)
+               else f"its elements {RATIO:g} times smaller at each step")
+        says = (f"refined whole, {how}, until the displacement settled: {of}, and {estimated}, under the "
+                f"{100 * hole_study.SETTLED:g} % taken as settled")
+    else:
+        why = (f"refined whole as far as {most:,} elements allow" if limit and not refused
+               else "refined whole until the part could not be meshed finer" if refused
+               else f"refined whole in {len(series)} meshes, the most the study solves" if capped
+               else "refined whole")
+        says = (f"{why}, the displacement has not settled: {of}, and {estimated}"
+                + ("" if left is None else f", past the {100 * hole_study.SETTLED:g} % taken as settled")
+                + (f"; a rough estimate, since the series closes slowly (at order {order:.2g}, below {ROUGH_ORDER:g})" if rough else "")
+                + ("; the displacement is not known from this mesh" if left is None else ""))
+    d = answered.answer["displacement"]
+    under = clear and largest is not None and d["largest_mm"] > largest["values"][-1] * (1.0 + hole_study.SETTLED)
+    point = (f"; the part's largest displacement, {d['largest_mm']:.4g} mm, is under a point force, where a shell that bends with shear "
+             "through its thickness moves without limit as the elements shrink: it is the mesh's, so the displacement is read more than "
+             f"{clear:.3g} mm from it") if under else ""
+    says += point
+    keep = ("size_mm", "rows", "elements", "seconds")
+    shown = [{**{k: e[k] for k in keep}, "largest_mm": v, "probes_mm": {p: round(e["probes"][p], 6) for p in probes}}
+             for e, v in zip(chosen, largest["values"] if largest else [None] * len(chosen))]
+    solves = None if [e["size_mm"] for e in series] == [e["size_mm"] for e in chosen] else [{k: e[k] for k in keep} for e in series]
+    return {"name": DISPLACEMENT_CHECK, "passed": settled, "says": says, "read": of + point, "settled": settled, "meshes": shown, "solves": solves,
+            "quantities": [{k: q.get(k) for k in ("what", "values", "left", "order", "order_used", "safety", "monotone", "settled")}
+                           for q in found["quantities"]],
+            "left": left, "order": order, "rough": bool(rough), "clear_mm": clear, "largest_away_mm": found.get("scale_mm"),
+            "at_mm": found.get("at_mm"), "mark": hole_study.SETTLED, "ratio": RATIO, "most": most, "at_the_limit": limit,
+            "capped": capped, "seconds": round(seconds, 1)}
