@@ -129,7 +129,9 @@ def test_the_repairs_sections_are_read_but_kept_out_of_a_coupons_search():
     repair = of_subject("repair")
     # amendment 6: the solve of the slice (ADR-0132) added a section to each theory page; the finite element one names `repair_model.py`
     slice_sections = {s.id for s in repair if s.source == "fea"}
-    assert {s.id for s in repair} - slice_sections == {"engine:16-stepped-lap-bond", "engine:17-stepped-patch-repair", "engine:18-the-repair-s-plies-as-solids"}
+    # ADR-0184 amendment 6: a bonded joint's plies, checked at each step's ends, is a part of the stepped lap's section (16.1)
+    assert {s.id for s in repair} - slice_sections == {"engine:16-stepped-lap-bond", "engine:16-stepped-lap-bond-16-1-a-bonded-joint-s-plies-joint-py-adr-0184-amendment-6",
+                                                     "engine:17-stepped-patch-repair", "engine:18-the-repair-s-plies-as-solids"}
     # ADR-0140: the bond followed until it lets go added Section 12, which names `repair_bond.py`; ADR-0141: the plies
     # damaged beside it added Section 13, which names `repair_plies.py`
     assert len(slice_sections) == 19 and all(name.startswith(("fea:11-the-repair-s-slice-in-calculix",
