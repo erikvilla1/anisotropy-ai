@@ -951,6 +951,19 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
     def repair_sent(repair: str) -> dict:
         return {"toml": repair_text(repair)}
 
+    def repair_standing(found: dict) -> dict:
+        """The hand calculation judged by its own checks (ADR-0208), with a note only when the Repair agent's skills load on it."""
+        standing = found.get("standing")
+        if not isinstance(standing, dict):
+            return {}
+        shown = {"standing": {key: standing.get(key) for key in ("checks", "situations", "trusted", "skills") if key in standing}}
+        if standing.get("skills"):
+            shown["standing_note"] = ("Open with the standing: say each check that warns in its own words before any number. Its skills are "
+                                      "the Repair agent's rules for situations this repair is in (ADR-0208): follow each, and say what its Say "
+                                      "line says, filled from this answer's own numbers and names, never one of your own; offer a run or a sweep, "
+                                      "never start one or change the repair unasked.")
+        return shown
+
     @server.tool(annotations=ASKS, structured_output=False)
     def read_repair(repair: Annotated[str, Field(description=REPAIR)]) -> str:
         """The repair as the engine reads its file: its kind (flush in a stepped cut, or a patch bonded on top), units, the laminate and
@@ -960,6 +973,7 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
         report = found.get("report") or {}
         return said(four({"repair": found.get("repair"), "kind": report.get("kind"), "units": report.get("units"), "sizes": report.get("sizes"),
                           "patch_layup": report.get("patch_layup"), "solve_still_needs": [need.get("words") for need in found.get("needs") or []],
+                          **repair_standing(found),
                           "note": "Layups are listed from the bottom face up; the patch's from the deepest ply up (from the laminate upward for a patch "
                                   "bonded on top). Lengths, stresses and the load per unit width are in the file's own units."}))
 
@@ -976,7 +990,7 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
         found = ask(api.post, "/v1/repairs/analyze", sent)
         report = found.get("report") or {}
         adhesive = (found.get("repair") or {}).get("adhesive") or {}
-        answer = four({"by_hand": hand_results(report), "units": report.get("units"),
+        answer = four({**repair_standing(found), "by_hand": hand_results(report), "units": report.get("units"),
                        "adhesive_strengths": {"shear": adhesive.get("shear_strength"), "peel": adhesive.get("peel_strength")},
                        "not_a_strength": NOT_A_STRENGTH})
         solved = None

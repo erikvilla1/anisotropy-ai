@@ -33,7 +33,7 @@ from anisotropy_engine.cases import compare, engine_results, first_ply_failures,
 from anisotropy_engine.joint import joint_from_dict, joint_report
 from anisotropy_engine.laminate import Ply, abd_matrices
 from anisotropy_engine.library import library_material, list_datasets
-from anisotropy_engine.repair import RepairChange, RepairSweep, bond_needs, pick_check, ply_needs, preview_change as preview_repair_change, repair_from_dict, repair_report, repair_views, solve_needs, sweep_repair
+from anisotropy_engine.repair import RepairChange, RepairSweep, bond_needs, pick_check, ply_needs, preview_change as preview_repair_change, repair_from_dict, repair_report, repair_standing, repair_views, solve_needs, sweep_repair
 from anisotropy_engine.response import midplane_response, prescribed_curvature_response
 from anisotropy_engine.summary import first_ply_failure_summary, laminate_summary
 from anisotropy_engine.wing.analysis import analyze_wing
@@ -3804,6 +3804,7 @@ def analyze_repair_endpoint(problem: RepairRequest, actor: Actor, request: Reque
     try:
         report = repair_report(repair, data["units"], load)
         views = repair_views(repair, data["units"], load)
+        standing = _repair_standing(repair, data["units"], load)
         if not (_finite(report) and _finite(views)):
             raise FloatingPointError("Non-finite result")
     except (ValueError, TypeError, KeyError, np.linalg.LinAlgError, FloatingPointError, OverflowError, ZeroDivisionError) as exc:
@@ -3819,7 +3820,13 @@ def analyze_repair_endpoint(problem: RepairRequest, actor: Actor, request: Reque
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
     return RepairAnswer(run_id=None if run_id is None else str(run_id), engine_version=version("anisotropy-engine"), repair=data, report=report,
-                        views=views, needs=needs, bond_needs=bond_needs(repair), ply_needs=ply_needs(repair))
+                        views=views, needs=needs, bond_needs=bond_needs(repair), ply_needs=ply_needs(repair), standing=standing)
+
+
+def _repair_standing(repair, units: str, load: float | None) -> dict[str, Any]:
+    """The hand calculation judged by its own checks (ADR-0208), with the Repair agent's skills for the situations they found."""
+    standing = repair_standing(repair, units, load)
+    return {**standing, "skills": specialists.skills_for("repair", standing["situations"])}
 
 
 JOINTS = "/v1/joints/analyze"

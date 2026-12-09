@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import PANEL_DESIGN, STEP_FILES, Refused, parts, setup_of
+from conftest import PANEL_DESIGN, STEP_FILES, Refused, parts, repair_case, setup_of
 from test_server import TOOLS, VALUES
 
 BANKS = Path(__file__).resolve().parents[2] / "tests" / "assistant-questions"
@@ -64,6 +64,8 @@ def test_a_question_answered_by_a_tool_gets_what_its_bank_says(call, feature, qu
         args = {"result_id": "r1", **args}
     if question.get("part"):
         steps, args = on_a_part(call, question, args, tmp_path)
+    if question.get("repair_case") and args.get("repair") == "example":  # an exam's case is a repair file on this machine (ADR-0208)
+        args = {**args, "repair": str(repair_case(question["repair_case"]))}
     answer = call(*steps, (asked["tool"], args))[-1]
     text = compact(answer)
     found = [f"refused: {text[:200]}" if isinstance(answer, Refused) != bool(asked.get("refused")) else None]

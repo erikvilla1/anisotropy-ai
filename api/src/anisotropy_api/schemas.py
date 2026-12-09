@@ -2698,7 +2698,9 @@ class RepairAnswer(Contract):
     `repair_report` gives it (sizes, the slice's rectangles, areas, volumes, the lap and its answer), what a page draws beside the
     rectangles (`repair_views`), what a solve of the slice still needs (`solve_needs`, empty when it can be solved), what following
     the bond until it lets go still needs (`bond_needs`, ADR-0140) and what carrying the repair until its plies and its bond cannot
-    hold the load still needs (`ply_needs`, ADR-0141 amendment 1)."""
+    hold the load still needs (`ply_needs`, ADR-0141 amendment 1). `standing` is the hand calculation judged by its own checks (ADR-0208):
+    each check, the situations they found, whether the hand calculation's answer stands, and the Repair agent's skills for those
+    situations."""
 
     run_id: str | None = None
     engine_version: str
@@ -2708,6 +2710,7 @@ class RepairAnswer(Contract):
     needs: list[dict[str, str]]
     bond_needs: list[dict[str, str]] = []
     ply_needs: list[dict[str, str]] = []
+    standing: dict[str, Any] | None = None
 
 
 class JointRequest(Contract):

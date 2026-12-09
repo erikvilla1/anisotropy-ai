@@ -22,6 +22,17 @@ STUDIO = REPO / "tests" / "fixtures" / "studio"
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 WING = REPO / "tests" / "fixtures" / "wing"  # the engine's answers for the wing (ADR-0128), written by scripts/wing-choices.py
 REPAIR = REPO / "tests" / "fixtures" / "repair"  # the engine's and the solver's answers for the repair (ADR-0136), written by scripts/repair-choices.py
+
+
+def repair_case(name: str) -> Path:
+    """A case of the Repair agent's exam (ADR-0208): Anisotropy's example flush repair with one trap set, as a file on this machine."""
+    return REPAIR / "exam" / f"{name}.toml"
+
+
+def exam_case(toml: str) -> str | None:
+    """The exam case a repair file is, by its text, or None: the stand-in answers it with the API's answer to that case
+    (`scripts/make-repair-exam-fixtures.py`)."""
+    return next((path.stem for path in sorted((REPAIR / "exam").glob("*.toml")) if path.read_text(encoding="utf-8") == toml), None)
 REPAIR_SWEEP = {"quantity": "step_length", "start": 3, "end": 25, "unit": "mm", "load": 230, "load_unit": "N/mm"}  # the sweep the fixture holds
 SUGGESTION = REPO / "tests" / "fixtures" / "suggestion"  # the API's answers for one suggestion after a result (ADR-0152), held by api/tests/test_suggestions.py
 SECTIONS = [{"id": "engine:5-failure", "document": "Laminate theory", "title": "5. Failure", "text": "Tsai-Hill combines the stresses of a ply."}]
@@ -221,7 +232,10 @@ class FakeApi:
             if body.get("about") == "repair":  # the repair's questions: the API's own search of the repair's pages
                 return httpx.Response(200, json={"run_id": None, "sections": repair_sections(body["question"], body.get("limit", 2))})
             return httpx.Response(200, json={"run_id": None, "sections": self.sections})
-        if path == "/v1/repairs/analyze":  # the example's answer by its kind, whatever repair file is sent
+        if path == "/v1/repairs/analyze":  # a case of the Repair agent's exam by its file (ADR-0208), else the example's answer by its kind
+            case = exam_case(body["toml"])
+            if case is not None:
+                return httpx.Response(200, json=fixture(f"{case}-answer.json", REPAIR / "exam"))
             return httpx.Response(200, json=fixture("external-answer.json" if 'kind = "external"' in body["toml"] else "example-answer.json", REPAIR))
         if path == "/v1/repairs/solve":
             if self.no_solver:

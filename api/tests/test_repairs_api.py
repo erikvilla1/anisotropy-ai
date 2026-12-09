@@ -107,7 +107,7 @@ def test_the_pages_choices_and_its_tests_answers_are_what_the_script_writes():
         kept = json.loads((FIXTURES / f"{name}-answer.json").read_text(encoding="utf-8"))
         assert close(kept, json.loads(json.dumps(module.answer(name)))), hint
         sent = client.post(ENDPOINT, json={"repair": example(path)}).json()
-        keys = ("repair", "report", "views", "needs", "bond_needs")
+        keys = ("repair", "report", "views", "needs", "bond_needs", "standing")
         assert close({key: sent[key] for key in keys}, {key: kept[key] for key in keys}), "the browser test's answer is the API's"
 
 
