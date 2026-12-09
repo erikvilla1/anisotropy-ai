@@ -41,6 +41,15 @@ Name a region or a row only by a name on offer. Copy a value exactly as the sent
 digit, and its unit exactly as written beside it, or null when it writes none; never convert, compute, round,
 complete or guess a number (a push or a cooling may take a minus sign).
 
+When the sentence fixes a value only by a relation of values it writes, never work it out: give the step's
+value and unit as null and under derived name the relation and its inputs, each the words of the sentence
+that write one number, copied character for character, in the relation's order. ratio: the ratio's words,
+which name its two sizes ('L/t = 40', 'span-to-depth ratio of 16'), then one of those two sizes; share: a
+total, then the count it is shared by ('2 mm thick', '16 plies'); percent: the percentage, then the value it
+is of. The software works the value out and shows the working for approval. A value derived earlier in the
+plan is an input by its name with @ in front ('@t'). When the words do not say which size a ratio divides by
+which, or which of its two sizes a size is, plan nothing and ask. Otherwise derived is null.
+
 An answer's question is the engineer's question in one short sentence, with no number the sentence does not
 write. When the words fit two regions or two rows, plan nothing and ask one short question naming the ones
 they fit, ending with a question mark; otherwise the question is null.
