@@ -191,6 +191,12 @@ export function factLines(stage: Stage): { found: string | null; more: string[] 
   return { found, more };
 }
 
+/** The report a Report agent's stage wrote (ADR-0192), by its id, once the stage is done; null for any other stage. */
+export function reportOf(stage: Stage): string | null {
+  const facts = stage.facts;
+  return stage.state === "done" && facts?.tool === "write_report" && isText(facts.report) ? facts.report : null;
+}
+
 /** Why a request ended with nothing more to do, in words the page may show; null when it simply finished. */
 export function endedWords(request: AgentRequest): string | null {
   if (request.state === "done" || !requestEnded(request)) return null;

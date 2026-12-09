@@ -4325,7 +4325,9 @@
    "group": "report",
    "kind": "reads",
    "fits": [
-    "wing"
+    "wing",
+    "coupon",
+    "plate"
    ],
    "doors": [],
    "words": "The report of how a project's model was analysed, written from the project's runs in five sections (the problem, how it was analysed, the results, the checks, the limits): every number read from those runs, each equation from the theory pages, the verdict as the analysis gives it; nothing in the model changes.",
@@ -4359,7 +4361,9 @@
    "group": "report",
    "kind": "reads",
    "fits": [
-    "wing"
+    "wing",
+    "coupon",
+    "plate"
    ],
    "doors": [],
    "words": "A report of a project written earlier, as it was kept: its sections, the record it was written from, and who wrote it.",
