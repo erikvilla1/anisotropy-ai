@@ -486,6 +486,22 @@ def test_a_list_refused_twice_is_refused_with_the_reasons_and_a_question_is_aske
     assert moved["state"] == "question" and len(model.asked) == 3
 
 
+def test_a_quote_is_the_sentences_words_whatever_marks_the_statement_is_laid_out_with():
+    """A pasted statement with bold labels and a numbered list (amendment 15): a quote that leaves a mark out, or runs from one item
+    into the next, is still its words; words it does not write, and a number it does not write, are still refused."""
+    statement = ("# A wing panel\n\n**Layup.** Add 2 plies to the spar caps\n(at 0° along the span).\n\n**What I need:**\n"
+                 "1. check it with the finite element model;\n2. tell me what governs.\n- and `how sure` you are")
+
+    def reasons(*words):
+        return orchestrator.check_stages(listed(stage(["layup", "fea"], "Add the plies and check", list(words))), statement, "wing").reasons
+
+    assert reasons("Layup. Add 2 plies to the spar caps (at 0° along the span)", "check it with the finite element model; tell me what governs",
+                   "What I need: 1. check it", "and how sure you are", "**Layup.** Add 2 plies") == []
+    assert reasons("Add 3 plies to the spar caps") == ["stage 1: its quote is not words of the sentence"]
+    assert reasons("check it with the finite element model; 3. tell me what governs") == ["stage 1: its quote is not words of the sentence"]
+    assert reasons("tell me what fails") == ["stage 1: its quote is not words of the sentence"]
+
+
 def test_an_answer_is_the_words_after_the_earlier_sentence_and_the_first_working_stage_carries_it():
     earlier = "Solve the plate at total thicknesses of 25 mm, 10 mm and 5 mm."
     assert orchestrator.answer_of(earlier, "Solve the plate at total thicknesses of 25 mm, 10 mm and 5 mm. 25 mm") == "25 mm"

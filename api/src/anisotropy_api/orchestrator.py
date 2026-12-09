@@ -25,7 +25,7 @@ from decimal import Decimal
 from typing import Any
 
 from . import specialists, tool_list
-from .planner import MAX_QUESTION, _billed, _quote_reason, asked_back_reason, reason_of, stray_numbers, verdict_stated
+from .planner import MAX_QUESTION, _billed, _quote_reason, asked_back_reason, quotes, reason_of, stray_numbers, verdict_stated
 from .proposals import _plain
 
 MAX_STAGES = 6
@@ -305,7 +305,7 @@ def carry_answer(stages: list[dict[str, Any]], answer: str | None) -> list[dict[
     the answer as its last words, unless a stage already quotes it. The list is the model's, and it may leave the answer out, a few
     words that say nothing alone; the planner that asked would then be given the same words as before and ask again. The answer is
     the engineer's own words, written in the sentence, so the stage still carries quotes alone; it may be one more than `MAX_QUOTES`."""
-    if not answer or any(_plain(answer) in _plain(word) for stage in stages for word in stage["words"]):
+    if not answer or any(quotes(answer, word) for stage in stages for word in stage["words"]):
         return stages
     for stage in stages:
         if not stage["only_reads"]:
@@ -383,7 +383,7 @@ class Next:
 
 
 def _quoted_from(quote: Any, sources: list[str]) -> bool:
-    return isinstance(quote, str) and bool(quote.strip()) and len(quote) <= 400 and any(_plain(quote) in _plain(source) for source in sources)
+    return isinstance(quote, str) and bool(quote.strip()) and len(quote) <= 400 and any(quotes(quote, source) for source in sources)
 
 
 def check_next(raw: dict[str, Any], sentence: str, stages: list[dict[str, Any]], n: int) -> Next:
