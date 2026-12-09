@@ -107,7 +107,8 @@ def test_a_value_of_another_case_is_refused_whichever_words_the_step_quotes():
 def test_cases_must_be_the_sentences_words_and_hold_those_planned_before():
     made_up = of_case(PLAN_A, CASE_A, (CASE_A, "c. [90]s pulled with 1 kN"))
     assert planner.check_plan(made_up, SENTENCE, COUPON).reasons == [
-        "case 2 is not words of the sentence: each case is the words that state it, copied as written"]
+        "case 2 is not words of the sentence: each case is the words that state it, copied as written (its parts joined by …, "
+        "when the sentence states them apart)"]
     none = {**PLAN_B, "cases": [], "case": None}
     assert planner.check_plan(none, SENTENCE, COUPON, [CASE_A]).reasons[0] == (
         "the sentence's cases were planned one at a time before this plan, and it lists none: list them under cases and plan the next")
@@ -198,3 +199,66 @@ def test_each_case_is_its_own_plan_kept_with_the_cases_and_read_back(planning, m
     assert shown["cases_done"] == [CASE_A]
     too_many = planning.client.post(f"/v1/projects/{pid}/plans", json={"ask": SENTENCE, "cases_done": ["x"] * 9})
     assert too_many.status_code == 422
+
+
+# ------------------------------------------------------------------------------------------------- loadings as cases (amendment 14)
+
+# a made-up problem of two layups each loaded two ways, the layups and the loadings stated apart: no benchmark's words
+TWO_WAYS = ("A coupon of IM7/8552. Layups, bottom ply first: a. [0/45/90]s; b. [45/-45]s. Pull each coupon twice: once by a 0.5 mm "
+            "travel of the top grip, once by a force of 8 kN for a and 5 kN for b. Tell me the largest stress each time.")
+TRAVEL = "once by a 0.5 mm travel of the top grip"
+A_TRAVEL, A_FORCE = f"a. [0/45/90]s … {TRAVEL}", "a. [0/45/90]s … 8 kN for a"
+B_TRAVEL, B_FORCE = f"b. [45/-45]s … {TRAVEL}", "b. [45/-45]s … 5 kN for b"
+LOADINGS = (A_TRAVEL, A_FORCE, B_TRAVEL, B_FORCE)
+
+
+def loading_plan(layup: str, control: str, quote: str, value: str, unit: str) -> dict:
+    return plan(step("layup", layup, value=layup),
+                step("row", quote, key="control", value=control),
+                step("row", quote, key="value", value=value, unit=unit),
+                step("run", "Pull each coupon twice"),
+                step("answer", "Tell me the largest stress each time", question="What is the largest stress?"))
+
+
+def test_one_coupon_loaded_two_ways_is_a_case_for_each_loading_its_layups_and_loadings_stated_apart():
+    # the coupon is pulled by a force before the first case; "a 0.5 mm travel" names displacement control, as "8 kN" names force
+    pulled = {**COUPON, "form": {**COUPON["form"], "control": "force", "value": "10"}}
+    first = of_case(loading_plan("[0/45/90]s", "displacement", TRAVEL, "0.5", "mm"), A_TRAVEL, LOADINGS)
+    checked = planner.check_plan(first, TWO_WAYS, pulled)
+    assert checked.ok, checked.reasons
+    assert (checked.cases, checked.case) == (list(LOADINGS), A_TRAVEL)
+    second = of_case(loading_plan("[0/45/90]s", "force", "8 kN for a", "8", "kN"), A_FORCE, LOADINGS)
+    after = planner.check_plan(second, TWO_WAYS, COUPON, [A_TRAVEL])
+    assert after.ok, after.reasons
+    assert after.case == A_FORCE
+    # the case's own words are both of its places; another case's are blanked, the travel the force case does not share among them
+    own = planner.own_words(TWO_WAYS, list(LOADINGS), A_FORCE)
+    assert "a. [0/45/90]s" in own and "8 kN for a" in own
+    assert "b. [45/-45]s" not in own and "5 kN for b" not in own and TRAVEL not in own
+    assert TRAVEL in planner.own_words(TWO_WAYS, list(LOADINGS), B_TRAVEL)
+
+
+def test_a_loading_of_another_case_is_refused_and_a_case_must_be_the_sentences_words_in_each_of_its_places():
+    theirs = of_case(loading_plan("[0/45/90]s", "force", "5 kN for b", "5", "kN"), A_FORCE, LOADINGS)
+    assert planner.check_plan(theirs, TWO_WAYS, COUPON, [A_TRAVEL]).reasons[0] == (
+        "step 2: its words are another case's, and this plan sets up case 2")
+    made_up = of_case(loading_plan("[0/45/90]s", "displacement", TRAVEL, "0.5", "mm"), A_TRAVEL,
+                      (A_TRAVEL, "a. [0/45/90]s … once by a 2 mm travel"))
+    assert planner.check_plan(made_up, TWO_WAYS, COUPON).reasons[0].startswith("case 2 is not words of the sentence")
+    assert planner.case_parts(A_TRAVEL) == ["a. [0/45/90]s", TRAVEL]
+    assert planner.case_parts("a. [0/45/90]s ... 8 kN for a") == ["a. [0/45/90]s", "8 kN for a"]
+    assert planner.case_parts(CASE_A) == [CASE_A]
+
+
+def test_the_coupon_planner_is_told_that_loadings_are_cases_and_never_not_offered():
+    words = (Path(planner.__file__).resolve().parents[2] / "specialists" / "planners" / "coupon-plate" / "specialist.md").read_text()
+    assert "loaded more than one way" in words and "joined by ' … '" in words
+    assert "to run more than once" not in words
+
+
+def test_a_travel_written_as_a_length_names_displacement_control_and_a_length_alone_does_not():
+    assert planner.travel_written("pull it by a 1 mm grip travel")
+    assert planner.travel_written("displaced by 0.5 mm at the top")
+    assert planner.travel_written("a stroke of 2 mm")
+    assert not planner.travel_written("a strip 200 mm long, pulled with 8 kN")
+    assert not planner.travel_written("the travel of the grips is recorded; 8 kN")

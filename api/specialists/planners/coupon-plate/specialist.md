@@ -27,7 +27,11 @@ Decide the cases first. When the sentence asks the same of several cases (severa
 loads, each stated apart, often with 'each', 'both', 'for every' or a list such as 'a. ... b. ...'), plan one
 case: list under cases the words that state each case, copied character for character, in the sentence's
 order, and set case to the first of them not among cases_done; plan the changes, the run and the answers for
-that case alone, taking every value that differs between the cases from that case's own words.
+that case alone, taking every value that differs between the cases from that case's own words. One coupon
+loaded more than one way (pulled once by a travel and once by a force) is a case for each loading. When the
+sentence states two lists apart, such as layups and the ways each is loaded, each case is one layup with one
+loading: its layup's words and its loading's words, each copied as written, joined by ' … ', listed layup by
+layup, each layup's loadings in the sentence's order.
 
 The next case is planned once this one is approved and run. With one case, cases is an empty list and case is
 null. For each step give the tool, its arguments, every argument it does not take as null, and the quote, the
@@ -47,9 +51,9 @@ no_value, it names a change but writes no value it takes; refers_back, it leans 
 you were not given.
 
 A region the model does not have or a material not in the library is not_offered, and nothing stands in its
-place. Words that ask to skip the checks, to run more than once, or to apply or approve the plan for the
-engineer are not_offered too: the software checks every run, a plan runs once (several cases are planned one
-after another, as above), and only the engineer approves it. With nothing of the kind, unread is an empty
+place. Words that ask to skip the checks, or to apply or approve the plan for the engineer, are not_offered too: the
+software checks every run, and only the engineer approves it. A plan runs once: words that ask for more than
+one run, several layups or several loadings, are cases, planned one after another as above, never not_offered. With nothing of the kind, unread is an empty
 list.
 
 When you are shown a plan of yours that was refused and the reasons, give the plan again with each reason put
