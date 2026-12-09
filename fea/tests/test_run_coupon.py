@@ -423,7 +423,7 @@ def test_a_second_solver_that_fails_leaves_the_result_standing_with_its_check_op
     monkeypatch.setattr(tool, "script", script)
     monkeypatch.setattr(tool, "package", package)
     monkeypatch.setattr(tool, "outcome_line", lambda folder: pytest.fail("the result line read a record"))
-    monkeypatch.setattr(tool, "write_qa", lambda path, checklist, record, study, not_run=None, fields=None, hole=None: seen.update(qa=not_run))
+    monkeypatch.setattr(tool, "write_qa", lambda path, checklist, record, study, not_run=None, fields=None, hole=None, bend=None, plate=None: seen.update(qa=not_run))
     record = paths.verification(DESIGNATION) / f"{DESIGNATION}-calculix.toml"
     record.parent.mkdir(parents=True)
     record.write_text("an earlier attempt's record", encoding="utf-8")
@@ -678,3 +678,87 @@ def test_the_runs_checks_say_a_shell_thick_for_its_theory_from_the_fields_it_wro
     for given in (fields, tmp_path / "no-such-fields.json", None):
         written = json.loads(tool.write_qa(tmp_path / "qa.json", None, None, study, fields=given).read_text(encoding="utf-8"))
         assert not any(c["check"] == "PHYS-SHELL-THICKNESS" for c in written["checks"]), given
+
+
+@needs_ccx
+def test_a_bending_coupons_mesh_is_refined_until_its_answer_and_deflection_settle_before_the_decks(tool, tmp_path):
+    """ADR-0030 amendment 16: a bending coupon's mesh is refined by our engine alone, before the decks, until its answer and its
+    deflection settle by the open-hole coupon's rule. The main spec then states the columns and rows the study settled on and the twin
+    keeps the mesh as built; the answer is the study's last; the run's checks say the mesh settled; and the rows as typed, with the
+    study's columns and rows put in, give the run's own Abaqus deck, every keyword and data line of it (the file the page offers)."""
+    from test_three_point_bending import SCREEN, STRENGTHS
+
+    values = {**SCREEN, "control": "force", "value": 50.0, "criteria": "maximum stress", **STRENGTHS}
+    path = tmp_path / "values.json"
+    path.write_text(json.dumps(values), encoding="utf-8")
+    outcome = tool.run(str(path), "A. Engineer", pdf=False, theory=False)
+    name, out = outcome.coupon, outcome.attempt / "run"
+    study = json.loads((out / tool.BEND_STUDY).read_text(encoding="utf-8"))
+    assert study["applies"] and study["settled"] and study["bend"] == "deflection" and study["on"] == "factor"
+    twin = tool.load_spec(paths.ours(name) / f"{name}-nodal.toml").mesh
+    main = tool.load_spec(paths.ours(name) / f"{name}.toml").mesh
+    assert (twin.nx, list(twin.y_seeds)) == (study["first"]["nx"], study["first"]["y_seeds"])  # the twin keeps the mesh as built
+    assert (main.nx, list(main.y_seeds)) == (study["mesh"]["nx"], study["mesh"]["y_seeds"])  # the answer's mesh is the study's
+    assert study["mesh"]["elements"] > study["first"]["elements"]  # it refined
+    summary = json.loads((out / "kernel" / f"{name}-fields.json").read_text(encoding="utf-8"))["summary"]
+    assert summary["bend_study"]["settled"] and summary["bend_study"]["meshes"] == len(study["solves"])
+    assert summary["verdict"]["factor"] == pytest.approx(study["series"][-1]["factor"], rel=1e-9)
+    qa = json.loads((out / "qa.json").read_text(encoding="utf-8"))
+    assert next(c for c in qa["checks"] if c["check"] == "FEA-BEND-SETTLED")["verdict"] == "pass"
+    assert "It compared the first mesh" in next(c for c in qa["checks"] if c["check"] == "FEA-SECOND-SOLVER")["message"]
+    assert "bend_study" in outcome.outputs
+    mesh = summary["bend_study"]["mesh"]
+    settled = tmp_path / "settled-values.json"
+    settled.write_text(json.dumps({**values, "element_size": None, "mesh_nx": mesh["nx"],
+                                   "mesh_partitions": ", ".join(f"{p:g}" for p in mesh["partitions"]),
+                                   "mesh_seeds": ", ".join(str(n) for n in mesh["y_seeds"])}), encoding="utf-8")
+    made = importlib.util.spec_from_file_location("studio_tool_for_settled_mesh", TOOLS / "studio_tool.py")
+    studio = importlib.util.module_from_spec(made)
+    made.loader.exec_module(studio)
+    assert studio.model_file(settled, "abaqus", tmp_path / "download", tmp_path / "root") == "written"
+    lines = lambda path: [line for line in path.read_text(encoding="utf-8").splitlines() if not line.startswith("**")]  # noqa: E731
+    assert lines(next((tmp_path / "download").glob("*.inp"))) == lines(paths.ours(name) / "decks" / f"{name}-abaqus.inp")
+
+
+@needs_ccx
+def test_a_plates_mesh_is_refined_until_its_answer_and_largest_deflection_settle_before_the_decks(tool, tmp_path):
+    """ADR-0030 amendment 17: a plate loaded out of its plane has its mesh refined by our engine alone, before the decks, until its
+    answer and its largest deflection settle by the one rule. The main spec then states the columns and rows the study settled on and
+    the twin keeps the mesh as built; the answer is the study's last; the run's checks say the mesh settled; and the rows as typed, with
+    the study's columns and rows put in as the page puts them (`withSettledPlateMesh`: a partition at mid-length, half the rows either
+    side), give the run's own Abaqus deck, every keyword and data line of it (the file the page offers). A made-up plate, every ply along
+    it, its edges simply supported and held in their plane."""
+    from anisotropy_fea.intake import FORM_VERSION
+
+    hard = [{"region": "Edge-Left", "dofs": [2, 3, 4]}, {"region": "Edge-Right", "dofs": [2, 3, 4]},
+            {"region": "Edge-Bottom", "dofs": [1, 3, 5]}, {"region": "Edge-Top", "dofs": [1, 3, 5]}]
+    values = {"form_version": FORM_VERSION, "input": "plate", "test": "plate", "library": "im7-8552", "angles": [0, 0, 0, 0], "symmetric": "yes",
+              "length": 200.0, "width": 200.0, "element_size": 25.0, "nonlinear_geometry": False, "criteria": "all", "supports": hard,
+              "loads": [{"region": "Face", "pressure": 0.03}]}
+    path = tmp_path / "values.json"
+    path.write_text(json.dumps(values), encoding="utf-8")
+    outcome = tool.run(str(path), "A. Engineer", pdf=False, theory=False)
+    name, out = outcome.coupon, outcome.attempt / "run"
+    study = json.loads((out / tool.PLATE_STUDY).read_text(encoding="utf-8"))
+    assert study["applies"] and study["settled"] and not study["corner"] and study["on"] == "factor"
+    twin = tool.load_spec(paths.ours(name) / f"{name}-nodal.toml").mesh
+    main = tool.load_spec(paths.ours(name) / f"{name}.toml").mesh
+    assert (twin.nx, twin.ny) == (study["first"]["nx"], study["first"]["ny"]) == (8, 8)  # the twin keeps the mesh as built
+    assert (main.nx, list(main.y_seeds)) == (study["mesh"]["nx"], [study["mesh"]["ny"] // 2] * 2) == (40, [20, 20])  # the study's mesh
+    summary = json.loads((out / "kernel" / f"{name}-fields.json").read_text(encoding="utf-8"))["summary"]
+    assert summary["plate_study"]["settled"] and summary["plate_study"]["meshes"] == len(study["solves"]) == 5
+    assert summary["verdict"]["factor"] == pytest.approx(study["series"][-1]["factor"], rel=1e-9)
+    qa = json.loads((out / "qa.json").read_text(encoding="utf-8"))
+    assert next(c for c in qa["checks"] if c["check"] == "FEA-PLATE-SETTLED")["verdict"] == "pass"
+    assert "It compared the first mesh" in next(c for c in qa["checks"] if c["check"] == "FEA-SECOND-SOLVER")["message"]
+    assert "plate_study" in outcome.outputs
+    mesh = summary["plate_study"]["mesh"]
+    settled = tmp_path / "settled-values.json"
+    settled.write_text(json.dumps({**values, "element_size": None, "mesh_nx": mesh["nx"], "mesh_partitions": f"{values['length'] / 2:g}",
+                                   "mesh_seeds": f"{mesh['ny'] // 2}, {mesh['ny'] // 2}"}), encoding="utf-8")
+    made = importlib.util.spec_from_file_location("studio_tool_for_settled_plate", TOOLS / "studio_tool.py")
+    studio = importlib.util.module_from_spec(made)
+    made.loader.exec_module(studio)
+    assert studio.model_file(settled, "abaqus", tmp_path / "download", tmp_path / "root") == "written"
+    lines = lambda path: [line for line in path.read_text(encoding="utf-8").splitlines() if not line.startswith("**")]  # noqa: E731
+    assert lines(next((tmp_path / "download").glob("*.inp"))) == lines(paths.ours(name) / "decks" / f"{name}-abaqus.inp")

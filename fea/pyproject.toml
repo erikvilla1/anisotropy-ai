@@ -20,6 +20,7 @@ dev = [
     "mapdl-archive>=0.4.2",
     "matplotlib>=3.11.2",
     "pytest>=8",
+    "pytest-xdist>=3.6",
 ]
 
 [tool.uv.sources]

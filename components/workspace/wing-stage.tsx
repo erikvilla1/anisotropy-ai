@@ -313,7 +313,7 @@ export function WingStage() {
 
 function Answer({ answer, stale, problem }: { answer: WingAnswer; stale: boolean; problem: string }) {
   const { report, views } = answer;
-  const { feCheck, feCheckStale } = useWing();
+  const { feCheck, feCheckStale, proposals } = useWing();
   const governingIndex = useMemo(() => Math.max(0, report.cases.findIndex((c) => report.governing && c.number === report.governing.case && c.altitude === report.governing.altitude)), [report]);
   const [chosen, setChosen] = useState<number | null>(null);
   const [check, setCheck] = useState<CheckChoice>("lowest");
@@ -481,7 +481,7 @@ function Answer({ answer, stale, problem }: { answer: WingAnswer; stale: boolean
     return (
       <div className={`wing-stage${model ? " wing-model-stage" : " wing-canvas"}`} data-testid="wing-stage" data-state={stale ? "stale" : "current"} data-shows={model ? "model" : "charts"}>
         {model ? (
-          <WingModel3D views={views} report={report} shapeCase={bent ? index : null} inside={inside} look={look} picked={picked?.part ?? null} pickedAt={picked?.at ?? null}
+          <WingModel3D views={views} report={report} shapeCase={bent ? index : null} inside={inside} look={look} picked={picked?.part ?? null} pickedAt={picked?.at ?? null} proposals={proposals}
             onPick={pick} />
         ) : chosenCase ? (
           <div className="wing-views wing-canvas-views">

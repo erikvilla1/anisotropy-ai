@@ -204,8 +204,20 @@ def sheet():
     return solve_slice(*stated(SHEET, **SOLVE, **{"cover.nu23": 0.3}))
 
 
+def coupon_repair(width_mm: float = 26.0):
+    """The example cut straight across a coupon far narrower than the repair is long (ADR-0131 amendment 4)."""
+    data = tomllib.loads(EXAMPLE.read_text(encoding="utf-8"))
+    data["patch"], data["panel"] = {"shape": "strip"}, {**data["panel"], "width": width_mm}
+    return repair_from_dict(data)
+
+
+@pytest.fixture(scope="module")
+def coupon():
+    return solve_slice(*coupon_repair())
+
+
 @needs_ccx
-@pytest.mark.parametrize("name", ["strip", "example", "bonded", "sheet"])
+@pytest.mark.parametrize("name", ["strip", "example", "bonded", "sheet", "coupon"])
 def test_the_forces_add_up_and_the_far_field_is_the_laminate_theorys(name, request):
     answer = request.getfixturevalue(name)
     model, load = answer.model, answer.model.load_n_per_m
@@ -432,3 +444,48 @@ def test_a_cover_of_its_own_material_is_its_own_section_with_its_own_constants()
     assert heights.max() <= repair.cover_ply_thickness_m * (1 + 1e-9)
     with pytest.raises(SliceModelError, match="through-thickness constants"):
         build_slice_model(stated(SHEET, **SOLVE)[0], load)  # the sheet's own nu23 is asked for
+
+
+def across_the_width(answer) -> np.ndarray:
+    """The force across the width that every station of a solved slice carries (N/m): each element's stress across the width
+    times its height, summed through the thickness."""
+    mesh = answer.model.mesh
+    height = np.diff(mesh.z_lines_m)[mesh.cell[:, 1]]
+    return np.bincount(mesh.cell[:, 0], weights=answer.results.stress[:, 1] * height, minlength=len(mesh.r_lines_m) - 1)
+
+
+def test_a_strips_stations_strain_across_the_width_as_their_own_stacks_and_a_round_repair_as_the_far_field():
+    """ADR-0132 amendment 3. The far field's strain where a station is laminate alone; elsewhere each stack's own, worked here
+    by laminate theory from the engine's reduced stiffnesses, independently of `width_strains`' grouping of columns."""
+    from anisotropy_engine.repair.solid import plane_stress_stiffness
+
+    repair, load = coupon_repair()
+    model = build_slice_model(repair, load)
+    round_ = build_slice_model(stated()[0], load)
+    assert np.all(round_.width == round_.far.strain_width)
+    mesh = model.mesh
+    kinds = np.array([part.kind for part in mesh.regions])[mesh.region]
+    height = np.diff(mesh.z_lines_m)[mesh.cell[:, 1]]
+    for column in np.unique(mesh.cell[:, 0]):
+        inside = np.flatnonzero(mesh.cell[:, 0] == column)
+        if np.all(kinds[inside] == "parent") and len(inside) == repair.plies:
+            assert np.all(model.width[inside] == model.far.strain_width)
+            continue
+        a = sum(plane_stress_stiffness(model.stiffness[mesh.region[e]])[:2, :2] * height[e] for e in inside)
+        strain = np.linalg.solve(a, [load, 0.0])  # along the load and across the width, no force across it
+        assert np.all(model.width[inside] == model.width[inside[0]]) and model.width[inside[0]] == pytest.approx(strain[1], rel=1e-9)
+    assert len(set(model.width.tolist())) > 2, "the patch's and the cover's stations are stacks of their own"
+    assert "*TEMPERATURE\nNALL, 1\n" in model.deck and "0., 0., -1." not in model.deck
+
+
+@needs_ccx
+def test_a_strip_carries_no_force_across_its_width_where_a_round_repairs_panel_holds_it(coupon, example):
+    """A station of the strip carries next to nothing across its width (laminate theory's stack strains alike through the
+    thickness; the slice's does not quite, beside a step). The round repair's panel holds the patch to the far field's
+    strain, so the stations through its patch and cover ply carry a force across the width."""
+    load = coupon.model.load_n_per_m
+    middle = int(np.argmin(coupon.stations_m))
+    free, held = across_the_width(coupon), across_the_width(example)
+    assert abs(free[middle]) < 1e-4 * abs(load)  # 6e-6 of it when written
+    assert abs(held[int(np.argmin(example.stations_m))]) > 1e-2 * abs(load)  # 0.022 of it when written
+    assert abs(free[-1]) < 1e-6 * abs(load) and abs(held[-1]) < 1e-6 * abs(load)  # the far field, alike

@@ -64,13 +64,13 @@ def spec_of(values: dict, folder: Path):
 def test_the_error_left_is_the_grid_convergence_index_with_the_formal_order_and_1_25_where_the_series_confirms_it_and_3_where_not():
     """ADR-0030 amendment 13: where the order the series shows is within a tenth of the formal order 2, the estimate takes the formal
     order and 1.25; otherwise 3, the order held between 0.5 and 2 (the form reported for Roache's index)."""
-    found = hs.estimate([1.10, 1.04, 1.04 - 0.06 / 2.25])  # steps of 1.5 shrinking by 1.5^2: order 2
+    found = hs.estimate([1.10, 1.04, 1.04 - 0.06 / 2.25], quantity=hs.HOLE_EDGE)  # steps of 1.5 shrinking by 1.5^2: order 2
     assert found["monotone"] and found["order"] == pytest.approx(2.0) and (found["order_used"], found["safety"]) == (2.0, 1.25)
     assert found["left"] == pytest.approx(1.25 * (0.06 / 2.25) / (1.5**2 - 1) / (1.04 - 0.06 / 2.25))
-    found = hs.estimate([1.10, 1.04, 1.01])  # ratio 0.5: order ln 2 / ln 1.5 = 1.71, not within a tenth of 2
+    found = hs.estimate([1.10, 1.04, 1.01], quantity=hs.HOLE_EDGE)  # ratio 0.5: order ln 2 / ln 1.5 = 1.71, not within a tenth of 2
     assert found["order"] == pytest.approx(math.log(2) / math.log(1.5)) and found["order_used"] == found["order"] and found["safety"] == 3.0
     assert found["left"] == pytest.approx(3.0 * 0.03 / (2.0 - 1.0) / 1.01)
-    slow = hs.estimate([1.10, 1.09, 1.0815])  # ratio 0.85: order 0.40, held at 0.5
+    slow = hs.estimate([1.10, 1.09, 1.0815], quantity=hs.HOLE_EDGE)  # ratio 0.85: order 0.40, held at 0.5
     assert slow["order"] < 0.5 and slow["order_used"] == 0.5 and slow["safety"] == 3.0
 
 
@@ -78,17 +78,17 @@ def test_a_series_whose_last_step_shrinks_by_chance_shows_an_order_its_elements_
     """A free mesh's wobble shrank one step of a part's series: an order of 5.3, and an estimate of 0.1 % that called the answer settled
     2.7 % from the closed form (ADR-0169 amendment 5). Planted here, steps of -0.05 then -0.006: order 5.2. Taken as the series shows it,
     times 1.5, it would settle; held to 2 with the factor of 3 it does not."""
-    found = hs.estimate([1.10, 1.05, 1.044])
+    found = hs.estimate([1.10, 1.05, 1.044], quantity=hs.HOLE_EDGE)
     assert found["order"] > 5.0 and (found["order_used"], found["safety"]) == (2.0, 3.0)
     assert found["left"] == pytest.approx(3.0 * 0.006 / (1.5**2 - 1) / 1.044) and not hs.settled(found)
     as_shown = 1.5 * 0.006 / (1.5 ** found["order"] - 1) / 1.044
     assert as_shown < hs.SETTLED, "the old factor on the order as shown would have settled it"
-    assert hs.estimate([1.0, 1.0]) is None  # three answers or no estimate
-    assert hs.estimate([1.0, 1.0, 1.0])["left"] == 0.0 and hs.settled(hs.estimate([1.0, 1.0, 1.0]))  # the rows do not move it
+    assert hs.estimate([1.0, 1.0], quantity=hs.HOLE_EDGE) is None  # three answers or no estimate
+    assert hs.estimate([1.0, 1.0, 1.0], quantity=hs.HOLE_EDGE)["left"] == 0.0 and hs.settled(hs.estimate([1.0, 1.0, 1.0], quantity=hs.HOLE_EDGE))  # the rows do not move it
     # a series that turns back, or whose steps grow, holds no estimate, so it never settles
-    assert hs.estimate([1.0, 0.98, 0.99])["monotone"] is False and not hs.settled(hs.estimate([1.0, 0.98, 0.99]))
-    assert hs.estimate([1.0, 0.99, 0.97])["monotone"] is False
-    assert hs.estimate([1.0, 1.0, 0.99])["monotone"] is False
+    assert hs.estimate([1.0, 0.98, 0.99], quantity=hs.HOLE_EDGE)["monotone"] is False and not hs.settled(hs.estimate([1.0, 0.98, 0.99], quantity=hs.HOLE_EDGE))
+    assert hs.estimate([1.0, 0.99, 0.97], quantity=hs.HOLE_EDGE)["monotone"] is False
+    assert hs.estimate([1.0, 1.0, 0.99], quantity=hs.HOLE_EDGE)["monotone"] is False
 
 
 def test_uneven_steps_are_measured_by_their_own_sizes():
@@ -98,7 +98,7 @@ def test_uneven_steps_are_measured_by_their_own_sizes():
     h = [hs.size(n, r) for n, r in rows]
     answers = [1.0 + 50.0 * x**2 for x in h]
     for k in range(3, 6):
-        found = hs.estimate(answers[:k], h[:k])
+        found = hs.estimate(answers[:k], h[:k], quantity=hs.HOLE_EDGE)
         assert found["order"] == pytest.approx(2.0, rel=1e-9)
         assert found["left"] == pytest.approx(hs.SAFETY * (answers[k - 1] - 1.0) / answers[k - 1], rel=1e-9)
     assert hs.size(64, 12) == pytest.approx(1.0 / (64 * 12) ** 0.5)

@@ -1,0 +1,398 @@
+"""The orchestrator (ADR-0191): one engineer's sentence worked as a short list of stages, each the work of the agents it names.
+
+It is design A of the agents' plan, staged: the orchestrator chooses who works next and changes nothing itself.
+
+- A stage of agents that change or run the model is planned by the open project's planner (ADR-0144, the planners of
+  `api/specialists/planners/`), as one plan in one call, and waits for the engineer's approval as every plan does. What the stage
+  carries is its words: quotes, each copied from the engineer's sentence or from a sentence among the facts an earlier stage found. The
+  orchestrator never writes a word a stage carries, so every guard of the planner reads the engineer's words or the product's own.
+- A stage of an agent that only reads runs one of its read tools on the project as it stands, at once, with no tap, and keeps what it
+  found as the stage's facts (`READS`).
+- After a stage, the next one goes on as listed. Only a stage whose work waits on a result (`from_result`) asks the model again, for
+  quotes from the facts; it may be skipped or the request stopped, with the fact that shows why quoted.
+
+The limits are code's: at most `MAX_STAGES` stages, at most `MAX_CALLS` calls to the model for one request (its stages' planners'
+among them) and a cost cap in US dollars at the price list (`settings`, ADR-0120). Nothing here calls a route or the database: the
+API's routes carry a request (`main.py`), and this module makes and checks what the model is shown and what it answers.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from decimal import Decimal
+from typing import Any
+
+from . import specialists, tool_list
+from .planner import MAX_QUESTION, _billed, _quote_reason, asked_back_reason, reason_of, stray_numbers, verdict_stated
+from .proposals import _plain
+
+MAX_STAGES = 6
+MAX_CALLS = 12  # the calls to the model one request may make, its stages' planners' among them
+COST_CAP_DEFAULT = Decimal("0.30")  # US dollars at the price list; the plan's estimate for three stages is 10 to 16 cents
+MAX_DOES = 160
+MAX_QUOTES = 8  # the quotes one stage carries
+STATES = ("staged", "working", "waiting", "question", "refused", "unavailable", "capped", "done", "stopped")
+ENDED = ("question", "refused", "unavailable", "capped", "done", "stopped")  # a request's states once nothing more will happen to it
+STAGE_STATES = ("planned", "waiting", "done", "skipped", "failed")
+KINDS = ("coupon", "plate", "wing", "repair", "part", "joint")  # what a request is taken on today: the kept projects, and a repair, a part and a joint, whose description comes with each call
+PLANNER_OF = {"coupon": "coupon-plate", "plate": "coupon-plate", "wing": "wing", "repair": "repair", "part": "part", "joint": "joint"}
+# The read tools a stage of a read-only agent may run, by kind of project and then by agent: ids of the one tool list (ADR-0183),
+# each of the kind `reads`. A tool is here once the API can run it on the kept project with no input from a model (`main.STAGE_READERS`).
+READS: dict[str, dict[str, str]] = {"wing": {"optimization": "materials.suggest_wing_change", "report": "report.write_report"},
+                                     "coupon": {"report": "report.write_report"}, "plate": {"report": "report.write_report"}}
+# The read-only agents whose stage is the request's last (ADR-0192): a report tells what the stages before it did, so none comes after.
+LAST: frozenset[str] = frozenset({"report"})
+# The read tools that call the model, so a stage that runs one counts in the request's calls and cost, and is capped before it runs.
+CALLS_MODEL: frozenset[str] = frozenset({"report.write_report"})
+ACTIONS = ("go", "skip", "stop")
+CAPPED_CALLS = "this request reached the most steps of thinking one request may take"
+CAPPED_COST = "this request reached its cost limit"
+NO_STAGE = "the list has no stage and asks no question"
+
+
+def planner_of(kind: str) -> specialists.Specialist:
+    """The planner a stage on a project of that kind is planned by."""
+    return specialists.load(PLANNER_OF[kind])
+
+
+def offer(kind: str) -> list[dict[str, Any]]:
+    """The agents on offer on a project of that kind, as the model is shown them, in the order of the planner's file and then the
+    read-only agents by name: each with what it does, whether it only reads, and its tools by the name and the sentence its planner
+    shows (a read tool's, the list's own). An agent with no tool that fits the kind is not offered. The planner's own tools, which no
+    agent owns yet (a coupon's `row`), are any working stage's (`shared`)."""
+    planner = planner_of(kind)
+    names = planner.tools_offered(kind)
+    words = tool_list.step_words(planner.door, names, kind)  # type: ignore[arg-type]
+    owners = planner.owners()
+    found: list[dict[str, Any]] = []
+    for name in planner.agents:
+        spec = specialists.agent(name)
+        tools = [{"name": t, "does": words[t][0]} for t in names if owners.get(t) == name]
+        if tools:
+            found.append({"name": name, "shown_as": spec.shown_as, "does": spec.does, "only_reads": False, "tools": tools})
+    for name, tool_id in sorted(READS.get(kind, {}).items()):
+        spec = specialists.agent(name)
+        tool = tool_list.tool(tool_id)
+        if tool.kind != "reads" or tool_id not in spec.tools or kind not in tool.fits:
+            raise specialists.SpecialistFileError(f"{tool_id} is no read tool of {name} on a {kind}")
+        found.append({"name": name, "shown_as": spec.shown_as, "does": spec.does, "only_reads": True, "tools": [{"name": tool.name, "does": tool.words}]})
+    return found
+
+
+def shared_tools(kind: str) -> list[dict[str, str]]:
+    planner = planner_of(kind)
+    names = planner.tools_offered(kind)
+    words = tool_list.step_words(planner.door, names, kind)  # type: ignore[arg-type]
+    return [{"name": t, "does": words[t][0]} for t, owner in planner.owners().items() if owner is None and t in names]
+
+
+def stages_view(sentence: str, kind: str, refused: dict[str, Any] | None = None) -> dict[str, Any]:
+    """What the model is shown to choose the stages: the sentence, the kind of project, the most stages, the agents and the tools any
+    working stage has; with a list of its own that was refused, that list and the reasons. Nothing of the project itself."""
+    view: dict[str, Any] = {"sentence": sentence, "project": kind, "most_stages": MAX_STAGES, "agents": offer(kind),
+                            "tools_of_any_working_stage": shared_tools(kind)}
+    if refused is not None:
+        view["refused"] = refused
+    return view
+
+
+def stages_schema(kind: str) -> dict[str, Any]:
+    names = [a["name"] for a in offer(kind)]
+    stage = {"type": "object", "additionalProperties": False, "required": ["agents", "does", "words", "from_result"],
+             "properties": {"agents": {"type": "array", "items": {"type": "string", "enum": names}},
+                            "does": {"type": "string"},
+                            "words": {"type": "array", "items": {"type": "string"}},
+                            "from_result": {"type": "boolean"}}}
+    return {"type": "object", "additionalProperties": False, "required": ["stages", "question"],
+            "properties": {"stages": {"type": "array", "items": stage}, "question": {"anyOf": [{"type": "string"}, {"type": "null"}]}}}
+
+
+@dataclass
+class Checked:
+    """What the checks make of the model's list: the stages when it is kept, the question it asks back, and why it cannot be kept."""
+
+    stages: list[dict[str, Any]] = field(default_factory=list)
+    question: str | None = None
+    reasons: list[str] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return not self.reasons
+
+
+def _does_reason(does: Any, sentence: str) -> str | None:
+    if not isinstance(does, str) or not does.strip() or "\n" in does.strip():
+        return "it says in no one line what it does"
+    if len(does.strip()) > MAX_DOES:
+        return f"its line is longer than {MAX_DOES} characters"
+    stray = stray_numbers(does, sentence)
+    if stray:
+        return f"its line writes {', '.join(stray)}, which the sentence does not"
+    stated = verdict_stated(does)
+    if stated:
+        return f"its line states a verdict (“{stated}”) before anything has run"
+    return None
+
+
+def check_stages(raw: dict[str, Any], sentence: str, kind: str) -> Checked:
+    """The model's list read by code (the header's rules): a question alone, or one to `MAX_STAGES` stages, each of agents on offer, an
+    agent that only reads alone in its stage, the words quotes of the sentence, the line with no number of its own and no verdict, no
+    stage waiting on a result that no earlier stage gives, and no two working stages in a row with no result between them. Whether a
+    stage only reads, and so needs no approval, is read from its agents here, never from the model."""
+    found = Checked()
+    offered = {a["name"]: a for a in offer(kind)}
+    question = raw.get("question")
+    listed = raw.get("stages")
+    if not isinstance(listed, list):
+        listed = []
+    if question is not None:
+        if not isinstance(question, str) or not question.strip():
+            found.reasons.append("the question back has no words")
+        else:
+            reason = asked_back_reason(question, sentence)
+            if reason:
+                found.reasons.append(reason)
+            if listed:
+                found.reasons.append("the list holds stages and asks a question: it does one or the other")
+        if found.ok:
+            found.question = question.strip()[:MAX_QUESTION]
+        return found
+    if not listed:
+        found.reasons.append(NO_STAGE)
+        return found
+    if len(listed) > MAX_STAGES:
+        found.reasons.append(f"the list has {len(listed)} stages; a request has {MAX_STAGES} at most")
+        return found
+    before_reads = False
+    before_works = False
+    for n, entry in enumerate(listed, 1):
+        entry = entry if isinstance(entry, dict) else {}
+        agents = entry.get("agents")
+        agents = [a for a in agents if isinstance(a, str)] if isinstance(agents, list) else []
+        from_result = entry.get("from_result") is True
+        words = entry.get("words")
+        words = list(words) if isinstance(words, list) else []
+        unknown = [a for a in agents if a not in offered]
+        if not agents:
+            found.reasons.append(f"stage {n} names no agent")
+            continue
+        if unknown:
+            found.reasons.append(f"stage {n} names {', '.join(unknown)}, which is not on offer here")
+            continue
+        if len(set(agents)) != len(agents):
+            found.reasons.append(f"stage {n} names one agent twice")
+            continue
+        only_reads = [a for a in agents if offered[a]["only_reads"]]
+        if only_reads and len(agents) > 1:
+            found.reasons.append(f"stage {n} puts {', '.join(only_reads)}, which only reads, with other agents: it has a stage of its own")
+            continue
+        reads = bool(only_reads)
+        does = _does_reason(entry.get("does"), sentence)
+        if does:
+            found.reasons.append(f"stage {n}: {does}")
+        if len(words) > MAX_QUOTES:
+            found.reasons.append(f"stage {n} carries {len(words)} quotes; a stage carries {MAX_QUOTES} at most")
+        for quote in words[:MAX_QUOTES]:
+            reason = _quote_reason(quote, sentence)
+            if reason:
+                found.reasons.append(f"stage {n}: {reason}")
+        if from_result and n == 1:
+            found.reasons.append("stage 1 waits on a result, and no stage is before it")
+        if from_result and reads:
+            found.reasons.append(f"stage {n} only reads the project as it stands: it waits on no result")
+        last = [a for a in agents if a in LAST]
+        if last and n != len(listed):
+            found.reasons.append(f"stage {n} is {last[0]}'s, which comes last: it tells what the stages before it did")
+        if not reads and not from_result and not words:
+            found.reasons.append(f"stage {n} carries no words of the sentence and waits on no result, so it has nothing to do")
+        if not reads and not from_result and before_works and not before_reads:
+            found.reasons.append(f"stages {n - 1} and {n} work on the same model with no result between them: they are one stage")
+        before_reads, before_works = reads, not reads
+        found.stages.append({
+            "n": n, "id": str(uuid.uuid4()), "agents": agents, "shown": [offered[a]["shown_as"] for a in agents],
+            "does": str(entry.get("does") or "").strip(), "words": [str(q).strip() for q in words if isinstance(q, str)],
+            "from_result": from_result, "only_reads": reads, "approval": "none" if reads else "engineer", "state": "planned",
+            "plan": None, "run": None, "facts": None, "note": None})
+    if not found.ok:
+        found.stages = []
+    return found
+
+
+@dataclass
+class Staged:
+    """What a request comes to at its start: a list of stages, a question asked back, a list refused with the reasons, or no reading."""
+
+    state: str
+    stages: list[dict[str, Any]] = field(default_factory=list)
+    question: str | None = None
+    reason: str | None = None
+    writer: str = "template"
+    model: str | None = None
+
+
+def _twice(assistant: Any, calls: list, view: Callable[[dict[str, Any] | None], dict[str, Any]], schema: dict[str, Any], system: str,
+           check: Callable[[dict[str, Any]], Any], key: str) -> tuple[Any | None, Any, str | None]:
+    """One call, and one more with the reasons when its answer fails the checks (as a plan's, `planner.plan_with`). The reading, what
+    the checks made of it, and why there is none. Every call made is added to `calls`."""
+    reading = _billed(calls, assistant.stages(view(None), schema, system))
+    if reading.raw is None:
+        return None, None, reading.reason
+    checked = check(reading.raw)
+    if not checked.ok:
+        again = _billed(calls, assistant.stages(view({key: reading.raw, "reasons": checked.reasons}), schema, system))
+        if again.raw is None:
+            return reading, checked, None
+        reading, checked = again, check(again.raw)
+    return reading, checked, None
+
+
+def make_stages(assistant: Any, sentence: str, kind: str, calls: list) -> Staged:
+    """The stages for a sentence on a project of that kind: `staged`, a `question` asked back, `refused` with why, or `unavailable`
+    with no model (the page then asks the open page's planner as before)."""
+    system = specialists.orchestrator().instructions("stages")
+    reading, checked, reason = _twice(assistant, calls, lambda refused: stages_view(sentence, kind, refused), stages_schema(kind), system,
+                                      lambda raw: check_stages(raw, sentence, kind), "list")
+    if reading is None:
+        return Staged("unavailable", reason=reason)
+    if not checked.ok:
+        return Staged("refused", reason=reason_of(checked.reasons))
+    if checked.question is not None:
+        return Staged("question", question=checked.question, writer=reading.writer, model=reading.model)
+    return Staged("staged", stages=checked.stages, writer=reading.writer, model=reading.model)
+
+
+# ----------------------------------------------------------------------------------------------- what a stage found, and the next one
+
+def strings(value: Any) -> list[str]:
+    """Every sentence among a stage's facts: its text values, however deep."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [s for v in value.values() for s in strings(v)]
+    if isinstance(value, (list, tuple)):
+        return [s for v in value for s in strings(v)]
+    return []
+
+
+def plan_facts(plan_state: str, steps: list[dict[str, Any]]) -> dict[str, Any]:
+    """What a stage's plan came to, as the next stage may be shown it: how the plan ended, and each step's line, state and note, which
+    the server and the page wrote from results. Never a change's own values, which the line already says."""
+    return {"plan": plan_state, "steps": [{"tool": s.get("tool"), "line": s.get("line"), "state": s.get("state"), "note": s.get("note")} for s in steps]}
+
+
+def ended_stages(stages: list[dict[str, Any]], n: int) -> list[dict[str, Any]]:
+    return [{"n": s["n"], "agents": s["agents"], "does": s["does"], "state": s["state"], "facts": s["facts"]} for s in stages if s["n"] < n]
+
+
+def next_view(sentence: str, stages: list[dict[str, Any]], n: int, refused: dict[str, Any] | None = None) -> dict[str, Any]:
+    stage = stages[n - 1]
+    view: dict[str, Any] = {"sentence": sentence, "ended": ended_stages(stages, n),
+                            "next": {"n": n, "agents": stage["agents"], "does": stage["does"], "words_of_the_sentence": stage["words"]}}
+    if refused is not None:
+        view["refused"] = refused
+    return view
+
+
+def next_schema() -> dict[str, Any]:
+    return {"type": "object", "additionalProperties": False, "required": ["action", "quotes", "because"],
+            "properties": {"action": {"type": "string", "enum": list(ACTIONS)}, "quotes": {"type": "array", "items": {"type": "string"}},
+                           "because": {"anyOf": [{"type": "string"}, {"type": "null"}]}}}
+
+
+@dataclass
+class Next:
+    """What the next stage does, once checked: go with the words it carries, be skipped, or the request stopped, with the fact quoted."""
+
+    action: str = "go"
+    words: list[str] = field(default_factory=list)
+    because: str | None = None
+    reasons: list[str] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return not self.reasons
+
+
+def _quoted_from(quote: Any, sources: list[str]) -> bool:
+    return isinstance(quote, str) and bool(quote.strip()) and len(quote) <= 400 and any(_plain(quote) in _plain(source) for source in sources)
+
+
+def check_next(raw: dict[str, Any], sentence: str, stages: list[dict[str, Any]], n: int) -> Next:
+    """The model's answer for a stage that waits on a result, read by code: with `go`, quotes, each a span of a sentence among the
+    earlier stages' facts or of the engineer's sentence, and one of the facts' at least (a stage that takes nothing from a result does
+    not wait on one); with `skip` or `stop`, one quote of the facts that shows why, and no quotes. The stage then carries the quotes
+    chosen and, after them, the words of the sentence its list gave it."""
+    found = Next()
+    facts = [s for stage in stages if stage["n"] < n for s in strings(stage["facts"])]
+    action = raw.get("action")
+    quotes = raw.get("quotes") if isinstance(raw.get("quotes"), list) else []
+    because = raw.get("because")
+    if action not in ACTIONS:
+        found.reasons.append("the action is go, skip or stop")
+        return found
+    found.action = action
+    if action == "go":
+        if not quotes:
+            found.reasons.append("it goes on with no quote of what was found")
+        if len(quotes) > MAX_QUOTES:
+            found.reasons.append(f"it carries {len(quotes)} quotes; a stage carries {MAX_QUOTES} at most")
+        for quote in quotes[:MAX_QUOTES]:
+            if not _quoted_from(quote, [*facts, sentence]):
+                found.reasons.append(f"“{str(quote)[:60]}” is words of neither the facts nor the sentence")
+        if quotes and not any(_quoted_from(q, facts) for q in quotes):
+            found.reasons.append("no quote is from the facts, and this stage waits on what was found")
+        if found.ok:
+            chosen = [q.strip() for q in quotes]
+            found.words = chosen + [w for w in stages[n - 1]["words"] if _plain(w) not in {_plain(q) for q in chosen}]
+        return found
+    if quotes:
+        found.reasons.append(f"a stage that is to {action} carries no quotes")
+    if not _quoted_from(because, facts):
+        found.reasons.append(f"to {action}, because quotes the fact that shows it, and these words are not among the facts")
+    else:
+        found.because = because.strip()
+    return found
+
+
+def make_next(assistant: Any, sentence: str, stages: list[dict[str, Any]], n: int, calls: list) -> tuple[Next | None, str | None]:
+    """What stage `n` does, asked of the model once the stages before it have ended; None with the reason when no model answered."""
+    system = specialists.orchestrator().instructions("next")
+    reading, checked, reason = _twice(assistant, calls, lambda refused: next_view(sentence, stages, n, refused), next_schema(), system,
+                                      lambda raw: check_next(raw, sentence, stages, n), "answer")
+    if reading is None:
+        return None, reason or "the next stage could not be chosen"
+    return checked, None
+
+
+def sentence_of(words: list[str]) -> str:
+    """A stage's words as its planner reads them: its quotes in order, each a sentence."""
+    return " ".join(w.strip().rstrip(".") + "." for w in words if w.strip())
+
+
+# ----------------------------------------------------------------------------------------------- the limits and the request's state
+
+def capped_reason(calls_made: int, spent: Decimal, cap: Decimal) -> str | None:
+    """Why a request may ask the model no more: its calls reached `MAX_CALLS`, or their cost at the price list reached the cap."""
+    if calls_made >= MAX_CALLS:
+        return CAPPED_CALLS
+    if spent >= cap:
+        return CAPPED_COST
+    return None
+
+
+def current(stages: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The stage a request stands at: the first that has not ended."""
+    return next((s for s in stages if s["state"] in ("planned", "waiting")), None)
+
+
+def state_of(stages: list[dict[str, Any]]) -> str:
+    """A request's state from its stages: stopped once one failed, done once every one ended, waiting on the engineer or a run while one
+    stage's plan is open, working otherwise (the page asks for the next step)."""
+    if any(s["state"] == "failed" for s in stages):
+        return "stopped"
+    stage = current(stages)
+    if stage is None:
+        return "done"
+    return "waiting" if stage["state"] == "waiting" else "working"

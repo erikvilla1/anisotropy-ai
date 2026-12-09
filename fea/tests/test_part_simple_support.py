@@ -120,9 +120,11 @@ def test_a_simply_supported_edge_along_an_axis_is_held_in_the_parts_axes_and_one
     assert abs(hold.axes[0] @ np.cross(t, Z)) == pytest.approx(1.0)
     assert np.allclose(hold.axes @ hold.axes.T, np.eye(3)) and np.linalg.det(hold.axes) == pytest.approx(1.0)
     assert np.linalg.norm(hold.axes[1:] @ t) == pytest.approx(1.0) and np.linalg.norm(hold.axes[1:] @ Z) == pytest.approx(1.0)
-    # a turning held about a direction the displacements are held in is no simple support of any edge
+    # a turning held about a direction the displacements are held in is no simple support of any edge: along the part's axes it is
+    # the freedoms the supports name (ADR-0193: an edge held in y, z and ry), along none of them it cannot be put together
+    assert node_hold([Z, Y], [Y], node=6) == Hold((2, 3, 5))
     with pytest.raises(PartSolveRefused, match="cannot be put together"):
-        node_hold([Z, Y], [Y], node=6)
+        node_hold([Z, t], [t], node=6)
 
 
 

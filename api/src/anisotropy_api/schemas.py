@@ -1306,12 +1306,14 @@ class CouponTests(Contract):
 
 class AssistantInfo(Contract):
     """Whether a model reads messages here (ADR-0088): the page asks once, and with none it reads with its own patterns. `checked`: whether
-    the model is one the real-model Assistant check has been run with (ADR-0121 amendment 8); null with no model."""
+    the model is one the real-model Assistant check has been run with (ADR-0121 amendment 8); null with no model. `stages`: whether a
+    sentence is worked as stages of agents here (ADR-0191 amendment 2): a model reads and the orchestrator's switch is on."""
 
     proposes: bool
     provider: str | None
     model: str | None
     checked: bool | None = None
+    stages: bool = False
 
 
 class CouponSummary(Contract):
@@ -1680,12 +1682,34 @@ class PartSetupResponse(Contract):
     seconds: float
 
 
+class PartReadingRequest(Contract):
+    """A part's whole model to read at once (ADR-0186): `part_map` and `setup` as `/v1/part-setups` takes them, and optionally the
+    element size in millimetres a solve will be asked for (without it, the solve's own)."""
+
+    part_map: dict[str, Any]
+    setup: dict[str, Any]
+    element_size_mm: Annotated[float, Field(gt=0)] | None = None
+
+
+class PartReadingResponse(Contract):
+    """A part's whole model read at once (ADR-0186): `read`, with `reading` the fea package's answer (`anisotropy.part-reading.v1`: the
+    shape, the layups, the supports and loads with their sums and whether the part can still move as a rigid body, the mesh the solve
+    will make and the features it is too coarse beside, what is missing, and a few plain sentences), or `refused`, with `problem` saying
+    why the map or the setup is not one. Nothing is kept."""
+
+    run_id: str | None
+    state: Literal["read", "refused"]
+    problem: str | None = None
+    reading: dict[str, Any] | None = None
+    seconds: float
+
+
 PART_SOLVE_BODY_LIMIT = STEP_BASE64_LIMIT + PART_SETUP_LIMIT_BYTES + VALUES_LIMIT_BYTES  # a part's solve as sent (ADR-0170): the file as
 # base64, the map with its setup, and the JSON around them
 
 
-class PartSolveRequest(Contract):
-    """A part's solve started as a job (ADR-0170): the STEP file as base64, its part map as `/v1/part-maps` answered it and the setup
+class PartJobRequest(Contract):
+    """What every job on a part is sent (ADR-0170): the STEP file as base64, its part map as `/v1/part-maps` answered it and the setup
     (`anisotropy.part-setup.v1`), as `/v1/part-setups` takes them, and optionally the element size in millimetres (without it, the solve's
     own: about 2000 elements over the part). The file's name is not sent: nothing here uses it."""
 
@@ -1708,15 +1732,29 @@ class PartSolveRequest(Contract):
         return self._file
 
 
-class PartSolveReceipt(Contract):
-    """What a part's solve keeps of its request (ADR-0170), in its job's row and its run record: the STEP file's size and SHA-256, the
-    SHA-256 of its map and setup as the setup's check read them (the `/v1/part-setups` record's own digest), and the element size asked
-    for, never the file, its name, the map or the setup. The record of a solve that ran adds the counts of walls and regions."""
+class PartSolveRequest(PartJobRequest):
+    """A part's solve started as a job (ADR-0170): what every job on a part is sent, and `mesh_study`: true solves the part on three
+    meshes, each finer everywhere by 1.5, and answers with the study (ADR-0189). A design or a repair is not sent it."""
+
+    mesh_study: bool = False
+
+
+class PartJobReceipt(Contract):
+    """What every job on a part keeps of its request (ADR-0170), in its job's row and its run record: the STEP file's size and SHA-256,
+    the SHA-256 of its map and setup as the setup's check read them (the `/v1/part-setups` record's own digest), and the element size
+    asked for, never the file, its name, the map or the setup. The record of a solve that ran adds the counts of walls and regions."""
 
     bytes: int
     sha256: str
     setup_sha256: str
     element_size_mm: float | None
+
+
+class PartSolveReceipt(PartJobReceipt):
+    """What a part's solve keeps of its request (ADR-0170): what every job on a part keeps, and whether a mesh study was asked for
+    (ADR-0189)."""
+
+    mesh_study: bool = False
 
 
 class PartSolveOutput(Contract):
@@ -1739,7 +1777,7 @@ class PartSolveOutput(Contract):
     problem: str | None = None
 
 
-class PartDesignRequest(PartSolveRequest):
+class PartDesignRequest(PartJobRequest):
     """A part's layup design started as a job (ADR-0174): a part's solve's request and `design`, the design ADR-0173 reads
     (`target_strength_ratio`, `material`, `dataset`, `ply_thickness_mm`, `most_plies`, `angles_degrees`, `regions`), judged by the fea
     package's own reader before any job starts, never here."""
@@ -1747,7 +1785,7 @@ class PartDesignRequest(PartSolveRequest):
     design: dict[str, Any]
 
 
-class PartDesignReceipt(PartSolveReceipt):
+class PartDesignReceipt(PartJobReceipt):
     """What a part's layup design keeps of its request (ADR-0174), as a part's solve keeps its own, and the SHA-256 of the design as
     sent: never the file, the map, the setup or the design."""
 
@@ -1761,7 +1799,7 @@ class PartDesignOutput(PartSolveOutput):
     `problem`, the design's or the solve's own sentence, or `stopped` with what to do."""
 
 
-class PartRepairRequest(PartSolveRequest):
+class PartRepairRequest(PartJobRequest):
     """A repair on a wall of a part started as a job (ADR-0176): a part's solve's request and `repair`, the repair ADR-0175 reads (`wall`,
     `at`, `damage_diameter_mm`, `kind`, `cut_from`, `steps`, `step_length_mm`, `plies_per_step`, `cover`, `patch`, `adhesive`), judged by
     the fea package's own reader (`part_repair.read_repair`) before any job starts, never here."""
@@ -1769,7 +1807,7 @@ class PartRepairRequest(PartSolveRequest):
     repair: dict[str, Any]
 
 
-class PartRepairReceipt(PartSolveReceipt):
+class PartRepairReceipt(PartJobReceipt):
     """What a repair on a wall of a part keeps of its request (ADR-0176), as a part's solve keeps its own, and the SHA-256 of the repair
     as sent: never the file, the map, the setup or the repair."""
 
@@ -1902,7 +1940,7 @@ class PlanStep(Contract):
     role: Literal["Geometry", "Setup", "Solver", "QA", "Report"]
     tool: Literal["hold", "move", "force", "pressure", "free", "unload", "row", "check", "run", "qa", "answer",
                   "add_plies", "remove_plies", "analyze", "layup", "criterion",
-                  "describe", "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps", "sweep", "use_pick", "solve", "bond",
+                  "describe", "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps", "sweep", "use_pick", "solve", "bond", "plies",
                   "template", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib", "fea", "design", "repair", "coupon"]
     line: str
     quote: str | None
@@ -2053,6 +2091,23 @@ def _joint_held(joint: dict[str, Any]) -> None:
         raise ValueError(f"the joint is {size} bytes; a joint's table is far below {VALUES_LIMIT_BYTES}")
 
 
+class JointAdvanceIn(Contract):
+    """One step of a joint's request (ADR-0191 amendment 11): the table as the page holds it now."""
+
+    joint: dict[str, Any]
+
+    @model_validator(mode="after")
+    def stated(self) -> Self:
+        _joint_held(self.joint)
+        return self
+
+
+class JointStageChangeIn(JointAdvanceIn):
+    """What the engineer wants changed in a joint's stage that waits for approval, with the table as the page holds it now."""
+
+    change: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
+
+
 class JointApproveRequest(Contract):
     """A joint's plan approved: the table as the page holds it now, whose digest must be the plan's `base`, and that `base`."""
 
@@ -2113,6 +2168,19 @@ class PartPlanRequest(PlanRequest):
 
     part_map: dict[str, Any]
     setup: dict[str, Any]
+
+
+class PartAdvanceIn(Contract):
+    """One step of a part's request (ADR-0191 amendment 11): the map and the setup as the page holds them now."""
+
+    part_map: dict[str, Any]
+    setup: dict[str, Any]
+
+
+class PartStageChangeIn(PartAdvanceIn):
+    """A part's waiting stage planned again: what the engineer wants changed, in their words, with the map and the setup."""
+
+    change: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
 
 
 class PartPlanReceipt(Contract):
@@ -2666,3 +2734,176 @@ class RepairShapeAnswer(Contract):
     run_id: str | None = None
     step: str
     parts: dict[str, Any]
+
+
+# ----------------------------------------------------------------------------------------------- a request worked as stages (ADR-0191)
+
+MAX_REPORT_ASK = 1000
+
+
+class ReportRequest(Contract):
+    """A report asked of a kept project (ADR-0192): the project is the route's, and the report is written of it as it stands; `ask` is
+    what the engineer asked of the report in their own words, if anything (its reader, its length, what it dwells on)."""
+
+    ask: Annotated[str | None, Field(max_length=MAX_REPORT_ASK)] = None
+
+
+class ReportReceipt(Contract):
+    """What a report was asked of, as its run record keeps it: the project, the report's id and the engineer's words, if any."""
+
+    project: str
+    report: str
+    ask: str | None = None
+
+
+class ReportTheory(Contract):
+    """A theory section a report's method rests on: its id, how the report names it, and its equations as its page prints them (TeX)."""
+
+    id: str
+    cited: str
+    equations: list[str]
+
+
+class ReportRow(Contract):
+    """One row of a report's table: a fact of the record by its id, its label, and its value and unit as the record prints them."""
+
+    id: str
+    label: str
+    value: str
+    unit: str
+
+
+class ReportSection(Contract):
+    """One of a report's five sections, as a page shows it: its heading; in the results, the verdict as the analysis gives it; in the
+    limits, the record's limits as code states them (none in a report kept before they were); the words; the theory sections it rests
+    on with their equations; the rows of its table."""
+
+    key: Literal["problem", "method", "results", "checks", "limits"]
+    heading: str
+    verdict: list[str]
+    stated: list[str] = []
+    paragraphs: list[str]
+    theory: list[ReportTheory]
+    rows: list[ReportRow]
+
+
+class ReportOutput(Contract):
+    """A report of a project (ADR-0192): its id, the project and its kind, the title, when it was written, its sections, who wrote the
+    words (`template` when code wrote them from the record alone) and the model, whether a model's words were set aside and why, the
+    version of the Report agent's file, the digest of the record, the runs it was read from, and the record itself (its facts, the
+    verdict and the limits as the product wrote them)."""
+
+    id: str
+    project: str
+    kind: Literal["wing", "coupon", "plate"]
+    title: str
+    written_at: str
+    sections: list[ReportSection]
+    writer: str
+    model: str | None
+    withheld: bool
+    reason: str | None
+    agent_version: str
+    record_sha256: str
+    runs: list[dict[str, Any]]
+    record: dict[str, Any]
+    run_id: str | None = None
+
+
+class ReportSummary(Contract):
+    """One report in a project's list: enough to pick it."""
+
+    id: str
+    title: str
+    written_at: str
+    writer: str
+    withheld: bool
+
+
+class AgentRequestIn(Contract):
+    """An engineer's sentence for the orchestrator (ADR-0191): one call to the model lists the stages, each the work of the agents it names."""
+
+    ask: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
+
+
+class StageChangeIn(Contract):
+    """What the engineer wants changed in a stage that waits for their approval (ADR-0191 amendment 7), in their own words."""
+
+    change: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
+
+
+class RepairAdvanceIn(Contract):
+    """A repair's request asked for its next step (ADR-0191 amendment 10), with the repair's description as the page holds it now: the
+    stage is planned on it, as a repair's plan is."""
+
+    repair: dict[str, Any]
+
+    @model_validator(mode="after")
+    def stated(self) -> Self:
+        repair_stated(self.repair)
+        return self
+
+
+class RepairStageChangeIn(RepairAdvanceIn):
+    """What the engineer wants changed in a repair's stage that waits for approval, with the description as the page holds it now."""
+
+    change: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
+
+
+class AdvanceReceipt(Contract):
+    """What a request's next step was asked on, as its run record keeps it: the request and the stage it stood at."""
+
+    request: str
+    stage: int | None
+
+
+class StageOutput(Contract):
+    """One stage of a request (ADR-0191): its agents by name and as shown, in one line what it does, the words it carries (quotes of the
+    engineer's sentence, or of what an earlier stage found), whether it waits on a result and whether it only reads, the approval it
+    needs (`engineer` for a stage that changes or runs the model, `none` for one that only reads), its state, the plan it was planned
+    as, as the plan's own route answers it, with the agent each step is shown under (`step_agents`, by the step's number), the run that
+    read for it, what it found and a note when it was skipped or failed."""
+
+    n: int
+    id: str
+    agents: list[str]
+    shown: list[str]
+    does: str
+    words: list[str]
+    from_result: bool
+    only_reads: bool
+    approval: Literal["none", "engineer"]
+    state: Literal["planned", "waiting", "done", "skipped", "failed"]
+    plan: PlanOutput | None = None
+    step_agents: dict[str, str] = {}
+    run: str | None = None
+    facts: dict[str, Any] | None = None
+    note: str | None = None
+    # what the engineer asked to change before approving, in their words and in order, and the plans those changes replaced
+    changes: list[str] = []
+    replaced: list[str] = []
+
+
+class AgentRequestOutput(Contract):
+    """A request worked as stages, as the page reads it (ADR-0191): the sentence, the project, the stages, the request's state
+    (`staged`: listed, nothing started; `working`: ask for its next step; `waiting`: a stage's plan waits for the engineer or its run;
+    `question`, `refused`, `unavailable`, `capped`, `done`, `stopped`), the question asked back or why it ended, who listed the stages,
+    how many calls to the model it has made of the most it may, and how many planned requests the person has left today."""
+
+    id: str
+    kind: Literal["coupon", "plate", "wing", "repair", "part", "joint"]
+    project: str | None  # none for a repair's request: a repair is no kept project
+    ask: str
+    state: Literal["staged", "working", "waiting", "question", "refused", "unavailable", "capped", "done", "stopped"]
+    stages: list[StageOutput]
+    question: str | None
+    reason: str | None
+    writer: str
+    model: str | None
+    calls: int
+    most_calls: int
+    most_stages: int
+    requests_left: int | None
+    created_at: str
+    withheld: bool = False
+    run_id: str | None = None

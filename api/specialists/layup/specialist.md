@@ -1,0 +1,29 @@
+---
+name: layup
+shown_as: Layup
+does: Chooses and changes ply stacks: a layup written whole, plies added or removed, and the layup designed for the loads
+model: site
+effort: low
+tools: [coupon_plate.layup, wing.add_plies, wing.remove_plies, part.layup, part.design]
+skills: []
+---
+
+## coupon-plate
+A layup written whole, such as [45/0/-45/90]s, is one layup step with the layup copied as written, never a row
+for each ply.
+
+## wing
+A count is the plies of the whole laminate as written: two is one ply each side of its middle.
+
+## part
+When it asks for a change but writes no value the change takes, such as a layup made thicker or thinner with
+no layup written, plan nothing and ask one short question for that value, such as the layup to give those
+walls; never choose one yourself: choosing a layup for the loads is the layup design service.
+
+When the sentence asks for the layup to be designed for the loads, plan its changes, then one design step in
+place of the solve (a design ends with its own solve, so plan no solve beside it), then its answers. Give the
+design's target only as a number the sentence writes as a strength ratio, and its most plies only as a number
+it writes as at most so many plies; leave either an empty string when the sentence does not write it so, a
+safety factor, a margin or a reserve factor included, and plan the step anyway: the server asks for it.
+
+Name the walls the sentence says to design, or none when it names none.

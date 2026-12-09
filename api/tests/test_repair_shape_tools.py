@@ -59,7 +59,7 @@ def test_a_flush_repair_is_read_by_its_sizes_its_counts_and_its_cover_plies():
     counts = by_key(reading["counts"])
     assert counts["steps"]["value"] == 4 and counts["steps"]["changed_by"] == ["add_steps", "remove_steps", "set_steps", "regroup_steps"]
     assert counts["plies_per_step"]["value"] is None and counts["plies_per_step"]["chosen"]["value"] == 1  # one unless said
-    assert [(f["id"], f["on"]) for f in reading["features"]] == [("cover", True)]
+    assert [(f["id"], f["on"]) for f in reading["features"]] == [("cover", True), ("strip", False)]
     # the patch's angles are left out of the file: the engine took those of the plies removed, deepest first
     assert reading["plies"]["patch"]["layup"] is None and reading["plies"]["patch"]["chosen"]["layup"] == [90.0, -45.0, 0.0, 45.0]
     assert reading["plies"]["patch"]["material_chosen"].startswith("the laminate's own material")
@@ -143,6 +143,24 @@ def test_a_feature_is_turned_on_with_what_it_needs_and_none_is_chosen():
     assert changed(strip.repair, {"action": "feature", "feature": "strip", "on": False}).repair["patch"]["shape"] == "round"
 
 
+def test_a_flush_repair_is_made_a_strip_cut_straight_across_the_panel_and_round_again():
+    # ADR-0131 amendment 4: a flush repair is round unless its [patch] says strip; the file holds no [patch] when nothing is in it
+    strip = changed(FLUSH, {"action": "feature", "feature": "strip", "on": True})
+    assert strip.done == ["Outline: round → strip cut straight across the panel's width"] and strip.repair["patch"] == {"shape": "strip"}
+    assert tools.judged(strip.repair).state == "pass"
+    reading = tools.repair_shape_map(strip.repair)
+    assert [(f["id"], f["on"]) for f in reading["features"]] == [("cover", True), ("strip", True)]
+    assert "straight across the panel's whole width" in {f["id"]: f for f in reading["features"]}["strip"]["detail"]
+    labels = {row["key"]: row["label"] for row in reading["worked_out"]}
+    assert labels["patch_diameter"] == "Widest cut, along the load" and labels["repair_diameter"].startswith("Repair, along the load")
+    round_again = changed(strip.repair, {"action": "feature", "feature": "strip", "on": False})
+    assert round_again.done == ["Outline: strip → round"] and round_again.repair == FLUSH
+    held = changed({**FLUSH, "patch": {"layup": [90, -45, 0, 45]}}, {"action": "feature", "feature": "strip", "on": True})
+    assert held.repair["patch"] == {"layup": [90, -45, 0, 45], "shape": "strip"}
+    assert changed(held.repair, {"action": "feature", "feature": "strip", "on": False}).repair["patch"] == {"layup": [90, -45, 0, 45]}
+    assert changed(strip.repair, {"action": "feature", "feature": "strip", "on": True}).refused[0]["reason"] == "the repair is already a strip"
+
+
 @pytest.mark.parametrize(("data", "change", "reason"), [
     (FLUSH, {"action": "set", "size": "steps", "value": 5}, "Steps is a count: change it with add_steps, remove_steps, set_steps, regroup_steps"),
     (FLUSH, {"action": "scale", "size": "plies_per_step", "factor": 2}, "Plies in each step is a count: change it with regroup"),
@@ -154,10 +172,10 @@ def test_a_feature_is_turned_on_with_what_it_needs_and_none_is_chosen():
     (FLUSH, {"action": "add", "size": "step_length", "value": 0}, "0 is not an amount to add: a number other than 0, negative to take away"),
     (FLUSH, {"action": "add", "size": "panel_width", "value": -200}, "Panel width must be above 0; it would be 0 mm"),
     (FLUSH, {"action": "set", "size": "bondline", "value": -1}, "The bondline's thickness must be more than zero, got −1 mm"),
-    (FLUSH, {"action": "feature", "feature": "strip", "on": True}, "A flush repair is round: a strip patch belongs to a patch bonded on top"),
     (EXTERNAL, {"action": "feature", "feature": "cover", "on": True}, "A patch bonded on top has no cover plies: its longest plies are its first step"),
     (FLUSH, {"action": "feature", "feature": "cover", "on": True}, "the cover plies are already there: change their overlap instead"),
-    (FLUSH, {"action": "feature", "feature": "slot", "on": True}, "slot is not a feature of this repair; it has cover"),
+    (FLUSH, {"action": "feature", "feature": "slot", "on": True}, "slot is not a feature of this repair; it has cover, strip"),
+    (FLUSH, {"action": "feature", "feature": "strip", "on": False}, "the repair is already round"),
     (FLUSH, {"action": "feature", "feature": "cover"}, "a feature is turned on (true) or off (false)"),
     (FLUSH, {"action": "remove_steps", "count": 4}, "The repair has 4 steps: at least one must stay"),
     (FLUSH, {"action": "regroup", "count": 3}, "4 plies cannot be grouped in steps of 3: steps of 1, 2, 4 divide them"),
@@ -171,7 +189,7 @@ def test_a_change_the_shape_cannot_take_is_refused_in_words(data, change, reason
 
 def test_every_change_or_none_and_each_refusal_by_its_place():
     out = changed(FLUSH, {"action": "set", "size": "panel_length", "value": 400}, {"action": "set", "size": "steps", "value": 5},
-                  {"action": "add_steps", "count": 1}, {"action": "feature", "feature": "strip", "on": True})
+                  {"action": "add_steps", "count": 1}, {"action": "feature", "feature": "cover", "on": True})
     assert [r["change"] for r in out.refused] == [2, 4] and out.done == [] and out.repair is FLUSH
     assert changed(FLUSH).refused == [{"change": 0, "reason": "no change was given"}]
     assert changed(FLUSH, *([{"action": "add_steps", "count": 1}] * 25)).refused[0]["reason"] == "at most 24 changes at a time; 25 were given"
