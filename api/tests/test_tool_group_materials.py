@@ -19,13 +19,13 @@ ROOT = Path(__file__).resolve().parents[2]
 BEFORE = json.loads((ROOT / "tests" / "fixtures" / "tool-list" / "materials-draft-before.json").read_text(encoding="utf-8"))
 
 NAMES = ["list_materials", "material_values", "laminate_response", "solve_laminate", "laminate_moments_for_curvature", "suggest_change",
-         "suggest_wing_change", "suggest_repair_change", "search_repair_designs", "search_wing_designs", "set", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib"]
+         "suggest_wing_change", "suggest_repair_change", "search_repair_designs", "search_wing_designs", "search_setup_designs", "set", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib"]
 REQUESTS = {"laminate_response": AnalysisRequest, "solve_laminate": LaminateProblem, "laminate_moments_for_curvature": PrescribedCurvatureRequest,
             "suggest_wing_change": WingRequest, "suggest_repair_change": RepairRequest}
 # Who shows each tool today: the MCP server (by hand), the first draft, or no door yet (a route only a page calls).
 DOORS = {"list_materials": ("mcp",), "material_values": ("mcp",), "suggest_change": ("mcp",), "laminate_response": (), "solve_laminate": (),
          "laminate_moments_for_curvature": (), "suggest_wing_change": (), "suggest_repair_change": (), "search_repair_designs": ("mcp",),
-         "search_wing_designs": ("mcp",)}
+         "search_wing_designs": ("mcp",), "search_setup_designs": ("mcp",)}
 # The kinds of project a draft's template is (`draft.PAGES`: the two repairs are both a repair).
 TEMPLATE_KIND = {"coupon": "coupon", "plate": "plate", "wing": "wing", "repair": "repair", "repair_on_top": "repair"}
 

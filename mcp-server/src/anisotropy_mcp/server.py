@@ -13,6 +13,7 @@ import json
 import logging
 import math
 import re
+import time
 from collections import OrderedDict
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -128,6 +129,9 @@ class PlateChange(BaseModel):
 
 
 SHAPE_SETUP = tool_list.argument("coupon_plate.read_shape", "setup")
+# A coupon's or a plate's search runs as a job (ADR-0209 amendment 2): the tool waits this long for it, asking this often, then answers its id.
+SEARCH_WAIT_S = 50.0
+SEARCH_POLL_S = 2.0
 
 
 
@@ -1252,7 +1256,7 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
                              "same mesh. Give the title, R before and after, and the reason; with state none, the reason. Nothing is applied: the "
                              "engineer applies the change on the workspace page."})
 
-    def searched(found: dict, row_of) -> str:
+    def searched(found: dict, row_of, extra: dict | None = None) -> str:
         """A bounded search's answer for the client (ADR-0209): the best designs in rank in sentences and numbers, never the design files;
         what was worked; the situations and, only when they load, the Optimization agent's skills with a note."""
         answer = {"state": found.get("state"), "reason": found.get("reason"), "ranked_by": found.get("ranked_by"),
@@ -1261,7 +1265,7 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
                             **{key: row[key] for key in ("carries", "passes", "mass_added", "margin_added") if key in row}}
                            for row in found.get("best") or []],
                   "worked": found.get("worked"), "rounds": found.get("rounds"), "capped": found.get("capped"), "bounds": found.get("bounds"),
-                  "situations": found.get("situations"), "applied": False}
+                  "situations": found.get("situations"), "applied": False, **(extra or {})}
         if found.get("skills"):
             answer["skills"] = found["skills"]
             answer["note"] = ("Each skill is the Optimization agent's rule for a situation this search is in (ADR-0209): follow it, and say what "
@@ -1289,6 +1293,46 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
         return searched(found, lambda judged: {"passes": judged.get("passes"), "mass": judged.get("mass"),
                                                "lowest_margin": (judged.get("governing") or {}).get("margin_ultimate"),
                                                "governs": {key: (judged.get("governing") or {}).get(key) for key in ("check", "case", "label")}})
+
+    def setup_searched(job: dict) -> str:
+        """A coupon's or a plate's search as it stands: running with its id, or its answer as `searched` gives the others."""
+        if job.get("state") == "running":
+            return said({"state": "running", "search": job.get("search"), "worked": job.get("worked"), "rounds": job.get("rounds"),
+                         "bounds": job.get("bounds"), "seconds": job.get("seconds"), "applied": False,
+                         "note": "The search is still running: each try is a preview solve. Tell the engineer how many setups it has worked so "
+                                 "far, and ask for it again with search set to this id."})
+        if job.get("state") != "done" or not job.get("answer"):
+            return said({"state": job.get("state"), "reason": job.get("reason"), "applied": False,
+                         "note": "No search was made: give the reason in one line."})
+        answer = job["answer"]
+        return searched(answer, lambda judged: {key: judged.get(key) for key in ("name", "factor", "fails", "ply", "angle", "mode_words", "layup", "plies", "width")},
+                        {"search": job.get("search"), "stopped": answer.get("stopped"),
+                         "measures": "factor is R, the load factor at first-ply failure, from a preview solve; fails: a ply fails at the load stated. "
+                                     "mass_added is a share of the stated part's mass, the length and ply thickness kept (0.25 is 25 % more)."})
+
+    @server.tool(annotations=ASKS, structured_output=False)
+    def search_setup_designs(setup: Annotated[dict[str, Any] | None, Field(description=tool_list.argument("materials.search_setup_designs", "setup"))] = None,
+                             search: Annotated[str | None, Field(description=tool_list.argument("materials.search_setup_designs", "search"))] = None) -> str:
+        """Search for better coupons or plates within set bounds: the written rules of one suggestion (plies added at the angle that
+        carries the load, a weak ply turned, the part made 25 % wider) applied round after round to the best setups found, each judged by a
+        preview solve, at most 40 in at most 3 rounds, and the 3 best offered in rank (a setup that fails at its load: those that hold
+        first, the lightest first; one that holds: the most R per unit of mass added), each with its changes in lines, its R and the mass
+        it adds; or none with the reason. A try is a preview solve, so a search takes from half a minute to minutes: it starts a search and
+        answers it when done, or its id to ask again with. Nothing is applied."""
+        if (setup is None) == (search is None):
+            raise ToolError("Give setup to start a search, or search (the id a search answered) to ask for it again: one of the two.")
+        if search is not None:
+            if not all(c.isalnum() or c == "-" for c in search):
+                raise ToolError("A search's id is letters, digits and hyphens, as search_setup_designs gave it.")
+            job = ask(api.get, f"/v1/workspace/searches/{search}")
+        else:
+            job = ask(api.post, "/v1/workspace/searches", {"content": setup_sent(setup)})
+        waited = 0.0
+        while job.get("state") == "running" and waited < SEARCH_WAIT_S:
+            time.sleep(SEARCH_POLL_S)
+            waited += SEARCH_POLL_S
+            job = ask(api.get, f"/v1/workspace/searches/{job['search']}")
+        return setup_searched(job)
 
     return server
 

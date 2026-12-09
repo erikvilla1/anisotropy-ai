@@ -14,7 +14,7 @@ client = TestClient(app, headers={"X-Anisotropy-Actor": "test"})
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES = ROOT / "engine" / "examples"
 OUT = ROOT / "tests" / "fixtures" / "optimization"
-SKILLS = ("offer-the-options", "nothing-better", "goal-not-reached", "search-was-bounded", "check-the-pick", "at-an-offer-bound")
+SKILLS = ("offer-the-options", "nothing-better", "goal-not-reached", "search-was-bounded", "check-the-pick", "at-an-offer-bound", "run-the-pick")
 CASES = {"repair-example": (REPAIR_SEARCH, EXAMPLES / "example-patch-repair.toml"),
          "repair-external": (REPAIR_SEARCH, EXAMPLES / "example-external-patch-repair.toml"),
          "repair-past-limit": (REPAIR_SEARCH, ROOT / "tests" / "fixtures" / "repair" / "exam" / "past-limit.toml"),
@@ -38,7 +38,7 @@ def test_the_optimization_agent_has_a_skill_for_every_situation_a_search_names_e
         assert found.loads_when and set(found.on) <= set(SITUATIONS), found.name
         assert "Say: \"" in found.says and found.says.endswith(("\"", "?\"")), found.name
         assert len(found.says.split()) <= 110, f"{found.name}: a skill is a short note, {len(found.says.split())} words"
-    assert {"materials.search_repair_designs", "materials.search_wing_designs"} <= set(specialists.agent("optimization").tools)
+    assert {"materials.search_repair_designs", "materials.search_wing_designs", "materials.search_setup_designs"} <= set(specialists.agent("optimization").tools)
 
 
 def test_a_search_answers_with_the_skills_of_its_situations_and_applies_nothing():
@@ -65,4 +65,5 @@ def test_each_case_of_the_optimization_exam_is_answered_as_its_fixture_holds():
         for key in ("state", "before", "best", "worked", "rounds", "capped", "situations", "skills", "reason", "ranked_by"):
             assert sent[key] == kept[key], f"{name}: {key}"
     situations = {s for name in CASES for s in json.loads((OUT / f"{name}-search.json").read_text(encoding="utf-8"))["situations"]}
-    assert situations == set(SITUATIONS) - {"search-capped"}  # the bound on tries is held by the engine's tests, with a smaller bound
+    # the bound on tries is held by the engine's tests, with a smaller bound; the previews' ranking by the coupon's and the plate's cases
+    assert situations == set(SITUATIONS) - {"search-capped", "preview-ranked"}

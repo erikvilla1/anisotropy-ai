@@ -35,6 +35,17 @@ def test_a_search_ends_within_its_bounds_and_says_when_the_bound_on_tries_stoppe
     assert not free["capped"] and free["rounds"] == 2 and free["worked"] <= 40
 
 
+def test_a_round_judged_in_parallel_gives_the_same_answer_and_a_time_bound_stops_before_a_round():
+    one = search({"x": 0, "c": 0}, toy(), tries=20)
+    told = []
+    four = search({"x": 0, "c": 0}, toy(), tries=20, parallel=4, progress=lambda worked, round_: told.append((worked, round_)))
+    assert {**one, "seconds": 0} == {**four, "seconds": 0}
+    assert told and told[-1] == (four["worked"], four["rounds"])
+    late = search({"x": 0, "c": 0}, toy(), seconds=0.0)
+    assert late["rounds"] == 1 and late["capped"] and late["stopped"] == "time"  # the first round always runs
+    assert one["stopped"] in (None, "tries") and not search({"x": 0, "c": 0}, toy(), tries=40, rounds=1)["stopped"]
+
+
 def test_a_search_combines_changes_round_after_round_and_offers_three_real_choices_best_first():
     found = search({"x": 0, "c": 0}, toy(), rounds=3, beam=3, keep=3)
     best = found["best"]
@@ -63,9 +74,12 @@ def test_a_change_the_design_cannot_take_is_kept_as_refused_with_the_reason():
 
 
 def test_every_situation_is_one_the_answer_can_be_in():
-    assert set(SITUATIONS) == {"designs-found", "nothing-better", "goal-not-reached", "search-capped", "hand-ranked", "at-an-offer-bound"}
+    assert set(SITUATIONS) == {"designs-found", "nothing-better", "goal-not-reached", "search-capped", "hand-ranked", "at-an-offer-bound",
+                               "preview-ranked"}
     found = {"best": [{}], "capped": False}
     assert situations(found, goal=False, hand=False, bound=True) == ["designs-found", "goal-not-reached", "at-an-offer-bound"]
+    assert situations(found, goal=None, hand=False, preview=True) == ["designs-found", "preview-ranked"]
+    assert situations({"best": [], "capped": False}, goal=None, hand=False, preview=True) == ["nothing-better"]
 
 
 def test_the_repair_search_raises_the_first_limit_and_says_a_bondline_at_its_bound():
