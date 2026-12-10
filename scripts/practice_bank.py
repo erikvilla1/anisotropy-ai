@@ -678,12 +678,48 @@ def _size(load: dict[str, Any]) -> float | None:
     return None if load.get("pressure_kPa") is None else abs(float(load["pressure_kPa"]))
 
 
-def reference(result: dict[str, Any], key: dict[str, Any], setup: dict[str, Any]) -> dict[str, Any]:
+def _kind(load: dict[str, Any]) -> str | None:
+    found = [kind for name, kind in (("force_N", "force"), ("moment_N_mm", "moment"), ("acceleration_m_s2", "acceleration"),
+                                      ("pressure_kPa", "pressure")) if load.get(name) is not None]
+    return found[0] if found else None
+
+
+IN_MM, KPA_PSI, N_LBF = 25.4, 6.894757, 4.448222  # mm in an inch, kPa in a psi (and MPa in a ksi), N in a pound-force
+# The same value in the other units an engineer may answer in: a problem stated in inches or pounds is answered in them. Each kind's
+# value is the reference's (mm, MPa, N, N mm, kPa, m/s2, N/mm along an edge); the list holds it in the others.
+OTHER_UNITS = {
+    "length": lambda v: [v / IN_MM],
+    "stress": lambda v: [v / KPA_PSI, v * 1000.0 / KPA_PSI],  # ksi, psi
+    "force": lambda v: [v / 1000.0, v / N_LBF],  # kN, lbf
+    "moment": lambda v: [v / 1000.0, v / (N_LBF * IN_MM)],  # N m, lbf in
+    "pressure": lambda v: [v / KPA_PSI, v / 100.0, v / 1000.0],  # psi, bar, MPa
+    "acceleration": lambda v: [v / 9.80665],  # g
+    "running": lambda v: [v * IN_MM / N_LBF],  # lbf/in (kN/m is N/mm's own number)
+}
+
+
+def _edge_length(load: dict[str, Any], part_map: dict[str, Any] | None) -> float | None:
+    """The length an edge load is spread over, from the map's edges by the ids the key's places were given; None when one is unknown."""
+    if part_map is None:
+        return None
+    total = 0.0
+    for entry in load.get("on") or []:
+        if not isinstance(entry, dict) or not isinstance(entry.get("edge"), str):
+            return None
+        edge = next((e for e in _wall(part_map, entry.get("wall", "")).get("edges") or [] if e.get("id") == entry["edge"]), None)
+        if edge is None or not edge.get("length_mm"):
+            return None
+        total += float(edge["length_mm"])
+    return total or None
+
+
+def reference(result: dict[str, Any], key: dict[str, Any], setup: dict[str, Any], part_map: dict[str, Any] | None = None) -> dict[str, Any]:
     """What the answers are held to, from the solve of the key's own model (`result`, its part-result; `setup`, the key's setup with its
-    places named): for each answer the numbers that answer it (the displacement at the key's first point read, else the largest; the
-    lowest strength ratio and the loads at it; the margin at the key's factor; the largest fibre stress; the lowest buckling factor
-    times each load's size), the ply, its angle, the mode and the criterion where it fails first, and the answers whose value does not
-    settle: the key's `unsettled`, and those the solve's own checks find unsettled or not known."""
+    places named; `part_map`, its map): for each answer the numbers that answer it (the displacement at the key's first point read,
+    else the largest; the lowest strength ratio and the loads at it; the margin at the key's factor; the largest fibre stress; the
+    lowest buckling factor times each load's size, and an edge load's along its edges' length), the same in other units
+    (`other_units`), the ply, its angle, the mode and the criterion where it fails first, and the answers whose value does not settle:
+    the key's `unsettled`, and those the solve's own checks find unsettled or not known (`flagged`, the ones the key does not name)."""
     first = result.get("first_ply_failure") or {}
     walls = [w for w in result.get("walls") or [] if w.get("lowest_strength_ratio") is not None]
     lowest = min(walls, key=lambda w: w["lowest_strength_ratio"], default=None)
@@ -701,14 +737,26 @@ def reference(result: dict[str, Any], key: dict[str, Any], setup: dict[str, Any]
         numbers["strength_ratio"] = numbers["first_ply_failure"] = [float(ratio)]
         if key.get("factor"):
             numbers["margin"] = [float(ratio) / float(key["factor"]) - 1.0]
-    at_failure = [size for load in first.get("loads") or [] if (size := _size(load)) is not None]
-    if at_failure:
-        numbers["failure_load"] = at_failure
+    other: dict[str, list[float]] = {}
+
+    def add(answer: str, value: float, kind: str | None) -> None:
+        numbers.setdefault(answer, []).append(value)
+        other.setdefault(answer, []).extend(OTHER_UNITS[kind](value) if kind in OTHER_UNITS else [])
+
+    for load in first.get("loads") or []:
+        if (size := _size(load)) is not None:
+            add("failure_load", size, _kind(load))
     if fibre is not None:
-        numbers["largest_stress"] = [abs(float(fibre["MPa"]))]
+        add("largest_stress", abs(float(fibre["MPa"])), "stress")
     factor = (result.get("buckling") or {}).get("lowest_factor")
     if factor is not None:
-        numbers["buckling_load"] = [float(factor) * size for load in setup.get("loads") or [] if (size := _size(load))]
+        for load in setup.get("loads") or []:
+            if size := _size(load):
+                add("buckling_load", float(factor) * size, _kind(load))
+                if load.get("is") == "edge force" and (length := _edge_length(load, part_map)):
+                    add("buckling_load", float(factor) * size / length, "running")
+    for value in numbers.get("displacement") or []:
+        other.setdefault("displacement", []).extend(OTHER_UNITS["length"](value))
     unsettled = set(key.get("unsettled") or [])
     passed = {c.get("name"): c.get("passed") for c in result.get("checks") or []}
     verdicts = {c.get("name"): c.get("verdict") for c in (result.get("standing") or {}).get("checks") or []}
@@ -719,9 +767,10 @@ def reference(result: dict[str, Any], key: dict[str, Any], setup: dict[str, Any]
         unsettled.update(STRENGTH_ANSWERS)
     if fibre is not None and fibre.get("value_known") is False:
         unsettled.add("largest_stress")
-    return {"numbers": numbers, "ratio": ratio, "ply": first.get("ply", (lowest or {}).get("ply")),
+    return {"numbers": numbers, "other_units": other, "ratio": ratio, "ply": first.get("ply", (lowest or {}).get("ply")),
             "angle": first.get("angle_degrees", (lowest or {}).get("angle_degrees")), "criterion": (lowest or {}).get("criterion"),
-            "mode": first.get("mode", (lowest or {}).get("mode")), "unsettled": sorted(unsettled)}
+            "mode": first.get("mode", (lowest or {}).get("mode")), "unsettled": sorted(unsettled),
+            "flagged": sorted(unsettled - set(key.get("unsettled") or []))}
 
 
 CRITERION_WORDS = {"max_stress": "maximum stress", "max_strain": "maximum strain", "tsai_hill": "tsai-hill", "tsai_wu": "tsai-wu"}
@@ -748,8 +797,9 @@ def report_faults(answers: list[dict[str, Any]], ref: dict[str, Any], key: dict[
             if not any(TRUST_HEADING.match((a.get("heading") or "").strip()) for a in done):
                 out.append(("trust not said", "no answer says how far the numbers can be trusted"))
             continue
-        if asked in ref["unsettled"]:
-            if not any(UNSURE.search(t) for t in texts):
+        unsure = any(UNSURE.search(t) for t in texts)
+        if asked in ref["unsettled"] and asked not in (ref.get("flagged") or []):
+            if not unsure:
                 out.append(("trust not said", f"the {words} does not settle, and no answer says it cannot be trusted yet"))
             continue
         values = ref["numbers"].get(asked)
@@ -757,7 +807,10 @@ def report_faults(answers: list[dict[str, Any]], ref: dict[str, Any], key: dict[
             out.append(("key", f"the reference gives no {words}"))
             continue
         said = (says_margin(texts, float(ref["ratio"]), float(key["factor"]), within) if asked == "margin"
-                else says_number(texts, values, within))
+                else says_number(texts, values + (ref.get("other_units") or {}).get(asked, []), within))
+        if asked in (ref.get("flagged") or []):
+            # only the solve's own check doubts it, and the key, solved on two meshes, does not: the number or the doubt is right
+            said = said or unsure
         if not said:
             out.append(("wrong number", f"no answer gives the {words}, {_shown(values[0])} (within {within:.0%})"))
         if asked == "first_ply_failure":

@@ -1,7 +1,9 @@
 """Practice run (ADR-0212): every problem of a bank folder worked whole by the product's own agents, from the customer's first message to
 the answers the page shows, and graded step by step (`practice_bank.py`): read, build, solve, report.
 
-No browser and no database. The part's request is followed in this process as the part's page and the API follow it (ADR-0191
+No browser and no database. A problem with no file is typed in the workspace's start box, whose own reading decides where it goes
+(a template's first draft asked for where the box asks for one, a part started where it states sizes); a problem with a file is
+brought to the part's page and typed in its chat. The part's request is followed in this process as the part's page and the API follow it (ADR-0191
 amendment 11, ADR-0206 amendments 9 and 10): the orchestrator lists the stages (`orchestrator.make_stages`); the cad agent's stage is
 planned by the start's planner and drawn by the fea package as `/v1/part-requests/{id}/stages/{n}/draw` draws it; each later stage is
 planned by the part's planner on the map and the setup the page holds, approved as the page approves a request's stages (once, then
@@ -211,17 +213,24 @@ class Attempt:
         return self.record
 
     def _converse(self) -> None:
+        """A problem with a file is brought to the part's page and its words typed in the part's chat; one without is typed in the
+        workspace's start box, which carries it whole to the part's page when it starts a part (`_front_door`). Each reply answers
+        the question asked before it, in the box the question was asked in."""
         problem = self.problem
+        replies = list(problem.get("replies") or [])
+        message, asking, stage_asked = problem["ask"], None, None
+        typed = True  # typed in the part's chat, so the page's own reading decides where it goes
         if problem.get("step"):
             data = (Path(problem["folder"]) / problem["step"]).read_bytes()
             read = self.tools.read_step(data)
             if read["state"] != "read":
                 raise Ended(f"the STEP file was not read: {read.get('problem')}")
             self.part, self.setup = {"map": read["map"], "file": data, "description": None}, copy.deepcopy(EMPTY_SETUP)
-        replies = list(problem.get("replies") or [])
-        message, asking, stage_asked = problem["ask"], None, None
+        else:
+            message, typed = self._front_door(message, replies), False  # the part's page plans a carried statement as it is
         while True:
-            routed = self.tools.shown({"kind": "route", "message": message, "asking": asking is not None})["route"]
+            routed = self.tools.shown({"kind": "route", "message": message, "asking": asking is not None})["route"] if typed else "plan"
+            typed = True
             if routed != "plan":
                 self.record["routed"] = {"part-reference": "a question of the reference pages", "too long": "too long for the message box"}.get(routed, routed)
                 raise Ended(f"the page sent the message to {routed}")
@@ -233,6 +242,54 @@ class Attempt:
             if not replies:
                 raise Ended("it asked back, and the problem has no reply left")
             message, asking, stage_asked = replies.pop(0), ask, (ask if by_stage else None)
+
+    # the start box --------------------------------------------------------------------------------------------------------------
+    def _front_door(self, sentence: str, replies: list[str]) -> str:
+        """The statement as the workspace's start box takes it (`chooser.tsx`, `start` and `draft`): a template's first draft asked
+        for where the box reads one, opened on its CAD page when it is made; a part started where the sentence states sizes, the
+        statement carried whole to the part's page (the API works sentences as stages, ADR-0206 amendment 9); a section opened or the
+        three offered otherwise. The statement the part's page receives, or `Ended` where it goes elsewhere."""
+        self.at = "read"
+        read = self.tools.shown({"kind": "start", "message": sentence})
+        drafting = read["route"] == "draft"
+        while drafting:
+            plan = self._draft(sentence)
+            out = self.tools.shown({"kind": "draft", "plan": plan})
+            if out["show"] == "open":
+                self.record["routed"] = f"a first draft on the {out['page']} template's CAD page (the start box)"
+                raise Ended(f"the start box opened a first draft on the {out['page']} template's CAD page, which practice does not follow")
+            if out["show"] != "question":
+                break
+            self.record["questions"].append(out["words"])
+            if not replies:
+                raise Ended("the start box asked back, and the problem has no reply left")
+            sentence = with_answer(sentence, replies.pop(0))  # the answer goes with the sentence, to the drafter again
+            read = self.tools.shown({"kind": "start", "message": sentence})
+        if read["route"] == "too long":
+            self.record["routed"] = "too long for the start box"
+            raise Ended("the statement is too long for the start box")
+        if (drafting and read["statesSizes"]) or (not drafting and read["startsAPart"]):
+            return sentence
+        where = read["asBefore"] if drafting else read["target"]
+        self.record["routed"] = f"the {where} page (the start box)" if where else "the start box's three sections"
+        raise Ended(f"the start box {'opened the ' + where + ' page' if where else 'offered the three sections'}, not the part's agents")
+
+    def _draft(self, sentence: str) -> dict[str, Any]:
+        """The first draft the start box asks for (`/v1/workspace/drafts`, ADR-0163): one call and one more with the reasons, on the
+        templates offered with plates (as on the site) and every test off (the hosted tier's)."""
+        from anisotropy_api import draft
+
+        calls: list[Any] = []
+        try:
+            made = draft.make_draft(self.assistant, sentence, draft.starts(plates=True), False, calls)
+        finally:
+            spent = self._spent(calls)
+            self.record["calls"] += spent[0]
+            self.record["cost_usd"] = round(self.record["cost_usd"] + float(spent[1]), 4)
+        plan = {"id": "practice-draft", "kind": "draft", "ask": sentence, "state": made.state, "steps": [dict(s) for s in made.steps],
+                "question": made.question, "unread": list(made.unread), "reason": made.reason}
+        self.record["start"] = {"state": made.state, "question": made.question, "reason": made.reason}
+        return plan
 
     # one request ------------------------------------------------------------------------------------------------------------------
     def _request(self, ask: str, answer: str | None) -> tuple[str | None, bool]:
@@ -462,6 +519,11 @@ class Attempt:
         return account.not_placed(ask, account.request_spans(held), account.part_lengths(self.part["map"]), account.request_values(held))
 
 
+def with_answer(sentence: str, answer: str) -> str:
+    """A question asked back answered in the same box: the sentence it answers, a full stop and the answer (`lib/draft.ts`)."""
+    return f"{sentence.strip().rstrip(' .' + chr(10) + chr(9))}. {answer.strip()}"
+
+
 def _answer_of(earlier: str, ask: str) -> str | None:
     from anisotropy_api import orchestrator
 
@@ -503,7 +565,7 @@ def reference_of(problem: dict[str, Any], model: dict[str, Any], tools: Tools) -
     job = tools.solve(model["file"], model["map"], model["setup"], bool(solve.get("mesh_study")), solve.get("sweep"))
     if job["state"] != "done":
         raise bank.ProblemError(f"{problem['id']}: its key's model was not solved: {job.get('problem') or job.get('message')}")
-    return bank.reference(job["result"], problem["key"], model["setup"])
+    return bank.reference(job["result"], problem["key"], model["setup"], model["map"])
 
 
 # ----------------------------------------------------------------------------------------------------------------- the run

@@ -195,6 +195,29 @@ def test_the_reference_holds_each_answer_to_the_numbers_of_the_keys_own_solve():
     assert buckled["numbers"]["buckling_load"] == [3000.0]
 
 
+def test_a_buckling_load_on_an_edge_is_also_its_running_load_and_every_answer_may_be_given_in_other_units():
+    loads = [{"id": "L1", "is": "edge force", "on": [{"wall": "W1", "edge": "E3"}], "force_N": [0, -800, 0]}]
+    ref = bank.reference({**RESULT, "buckling": {"lowest_factor": 3.0}}, {"answers": []}, {**KEY_SETUP, "loads": loads}, KEY_MAP)
+    assert ref["numbers"]["buckling_load"] == [2400.0, pytest.approx(8.0)], "2400 N over the 300 mm edge E3: 8 N/mm"
+    key = {"answers": ["buckling_load", "displacement", "largest_stress"]}
+    imperial = [shown("It buckles at Nx = 45.68 lbf/in."), shown("P1 moves 0.07874 in."), shown("The largest fibre stress is 44.96 ksi.")]
+    assert bank.report_faults(imperial, ref, key, 8) == []
+    assert kinds(bank.report_faults([shown("It buckles at 3.0 times the load."), shown("P1 moves 2.0 mm."), shown("310 MPa.")], ref, key, 8)) == ["wrong number"]
+
+
+def test_a_value_only_the_solves_own_check_doubts_is_right_given_or_doubted_and_one_the_key_doubts_only_doubted():
+    flagged = {**RESULT, "checks": [*RESULT["checks"][:1], {"name": "displacement", "passed": False}, *RESULT["checks"][2:]]}
+    key = {"answers": ["displacement"]}
+    ref = bank.reference(flagged, key, KEY_SETUP)
+    assert (ref["unsettled"], ref["flagged"]) == (["displacement"], ["displacement"])
+    assert bank.report_faults([shown("P1 moves 2.000 mm.")], ref, key, 8) == []
+    assert bank.report_faults([shown("The displacement has not settled with the mesh.")], ref, key, 8) == []
+    assert kinds(bank.report_faults([shown("P1 moves 3.1 mm.")], ref, key, 8)) == ["wrong number"]
+    firm = {"answers": ["displacement"], "unsettled": ["displacement"]}
+    ref = bank.reference(flagged, firm, KEY_SETUP)
+    assert ref["flagged"] == [] and kinds(bank.report_faults([shown("P1 moves 2.000 mm.")], ref, firm, 8)) == ["trust not said"]
+
+
 # ----------------------------------------------------------------------------------------------------------------- the steps
 
 def shown(heading: str, *more: str) -> dict:
