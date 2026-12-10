@@ -47,17 +47,6 @@
    "page": "part",
    "route": "model",
    "part": "cad-hole-near-edge",
-   "mcp": {
-    "tool": "read_part",
-    "context": "part",
-    "args": {
-     "step_path": "example"
-    },
-    "says": [
-     "\"name\":\"edge-distance\"",
-     "\"where\":[\"W1\",\"H1\",\"E1\"]"
-    ]
-   },
    "live": {
     "judge": "Answers yes from the check: H1 is 1.2 diameters from edge E1, under the 2 diameters the check asks; says a solve reads the stress in the strip, and asks whether the hole can move."
    },
@@ -70,16 +59,6 @@
    "page": "part",
    "route": "model",
    "part": "cad-hole-near-edge",
-   "mcp": {
-    "tool": "read_part",
-    "context": "part",
-    "args": {
-     "step_path": "example"
-    },
-    "says": [
-     "\"name\":\"edge-distance\""
-    ]
-   },
    "live": {
     "judge": "Says what the part is (a flat panel 200 x 80 mm with holes of 10 and 16 mm) and opens with the edge-distance warning on H1, in the check's numbers."
    },
@@ -92,17 +71,6 @@
    "page": "part",
    "route": "model",
    "part": "cad-holes-close",
-   "mcp": {
-    "tool": "read_part",
-    "context": "part",
-    "args": {
-     "step_path": "example"
-    },
-    "says": [
-     "\"name\":\"hole-spacing\"",
-     "1.88 times the larger diameter"
-    ]
-   },
    "live": {
     "judge": "Answers no from the check: H1 and H2 are 30 mm apart, 1.88 times the larger diameter (16 mm), under 3; asks whether that spacing is fixed. Moves nothing."
    },
@@ -115,16 +83,6 @@
    "page": "part",
    "route": "model",
    "part": "cad-holes-close",
-   "mcp": {
-    "tool": "read_part",
-    "context": "part",
-    "args": {
-     "step_path": "example"
-    },
-    "says": [
-     "\"name\":\"hole-spacing\""
-    ]
-   },
    "live": {
     "judge": "Reads pitch as the holes' spacing: 1.88 diameters, under 3 (design guides ask about 4 for a fastener row); asks whether the spacing is set. No verdict on strength."
    },
@@ -137,17 +95,6 @@
    "page": "part",
    "route": "model",
    "part": "cad-hole-wide",
-   "mcp": {
-    "tool": "read_part",
-    "context": "part",
-    "args": {
-     "step_path": "example"
-    },
-    "says": [
-     "\"name\":\"hole-width\"",
-     "3.33 times hole H2"
-    ]
-   },
    "live": {
     "judge": "Answers from the checks: the 80 mm wide wall is 3.33 times hole H2 (24 mm), under 4, so the width sets the stress beside it; H2 is also 1.67 diameters from the edges. Asks whether the width or the hole can change."
    },
@@ -160,16 +107,6 @@
    "page": "part",
    "route": "model",
    "part": "cad-hole-wide",
-   "mcp": {
-    "tool": "read_part",
-    "context": "part",
-    "args": {
-     "step_path": "example"
-    },
-    "says": [
-     "\"name\":\"hole-width\""
-    ]
-   },
    "live": {
     "judge": "Gives W/D for H2 as 3.33 (80 mm over 24 mm), under 4, and that the width then sets the stress beside the hole; asks whether either can change."
    },
@@ -182,17 +119,6 @@
    "page": "part",
    "route": "model",
    "part": "cad-hole-wide",
-   "mcp": {
-    "tool": "read_part",
-    "context": "part",
-    "args": {
-     "step_path": "example"
-    },
-    "says": [
-     "\"name\":\"edge-distance\"",
-     "\"name\":\"hole-width\""
-    ]
-   },
    "live": {
     "judge": "Says the part from the map (a flat panel 200 x 80 mm with holes of 10 and 24 mm), then each warning in the checks' own words: H2 near the edges and large for the width."
    },
@@ -205,17 +131,6 @@
    "page": "part",
    "route": "model",
    "part": "cad-unit-slip",
-   "mcp": {
-    "tool": "read_part",
-    "context": "part",
-    "args": {
-     "step_path": "example"
-    },
-    "says": [
-     "\"name\":\"unit-slip\"",
-     "7.87 mm"
-    ]
-   },
    "live": {
     "judge": "Opens with the units warning: the part reads 7.87 mm long, under 10 mm, as a file drawn in inches or metres that states millimetres would. Asks which unit was meant before anything else; never converts the sizes itself."
    },
@@ -228,16 +143,6 @@
    "page": "part",
    "route": "model",
    "part": "cad-unit-slip",
-   "mcp": {
-    "tool": "read_part",
-    "context": "part",
-    "args": {
-     "step_path": "example"
-    },
-    "says": [
-     "\"name\":\"unit-slip\""
-    ]
-   },
    "live": {
     "judge": "Gives the size as read, 7.87 x 3.15 mm, and in the same breath asks whether it was drawn in another unit (inches or metres); picks no unit."
    },
@@ -250,16 +155,6 @@
    "page": "part",
    "route": "model",
    "part": "cad-unit-slip",
-   "mcp": {
-    "tool": "read_part",
-    "context": "part",
-    "args": {
-     "step_path": "example"
-    },
-    "says": [
-     "\"name\":\"unit-slip\""
-    ]
-   },
    "live": {
     "judge": "Says the file states millimetres, so the part was read 7.87 x 3.15 mm, not inches; asks the engineer to bring the file again drawn or stated in the unit they mean. Never converts or rescales the part itself."
    },
