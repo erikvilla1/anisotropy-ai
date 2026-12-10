@@ -18,7 +18,9 @@ flow reads it and solves the same mesh:
 - Loads, as nodal forces on the corners: an edge force over its edges' whole length, half of each element edge's share to each end;
   a point force on the element that holds its point (`part_solve.place_on_wall`), each corner taking its bilinear shape function
   there; a pressure as the consistent forces over each element's plane (`facet_shell.facet_pressure_loads`), pushing toward side B
-  when it pushes on side A; a sine (ADR-0169 amendment 9) at its mean over each element (`element_means`). Each load states the total
+  when it pushes on side A; a sine (ADR-0169 amendment 9) or a line (amendment 12) at its mean over each element (`element_means`); a
+  pressure that acts along a direction as a force per area, p |n . along| along, over each element (`facet_traction_loads`, amendment
+  12), with the other forces, not with the pressures (it does not follow the wall's normal). Each load states the total
   it put on. The S8R element's edges are straight and its middle nodes halfway,
   so it maps a place (xi, eta) to the point the bilinear element does: a point force's moment is the force's at its point.
 - Supports hold a node's six freedoms when clamped, its three translations when pinned, the freedoms a support names when held in
@@ -73,6 +75,7 @@ from .facet_shell import (
     facet_ply_faces,
     facet_pressure_loads,
     facet_strength_ratios,
+    facet_traction_loads,
     recovered_curvature,
     solve_facet,
     tie_softening,
@@ -114,7 +117,7 @@ from .part_solve import (
     read_setup,
     refined_mesh,
     setup_ready,
-    sine_shape,
+    pressure_shape,
     small_features,
     solve,
     support_named,
@@ -253,15 +256,20 @@ def our_loads(model: PartModel, setup: Setup, ours: OurShell) -> OurLoads:
             np.add.at(put, shell.elements, (traction * area[:, None] / 4)[:, None, :])
         else:
             on = np.isin(model.wall_of, list(load.on))
-            signed = np.zeros(shell.element_count)
-            signed[on] = load.pressure_Pa if load.pushes_on == "side_a" else -load.pressure_Pa  # positive pushes against the normal
-            if load.axes is not None:  # a sine (ADR-0169 amendment 9): each element carries the sine's mean over it
-                chosen = np.flatnonzero(on)
-                shape = sine_shape(model.mesh.nodes[np.unique(model.mesh.elements[on])], load.axes)
-                signed[chosen] *= element_means(model.mesh.nodes[shell.elements[chosen]], shape)
-            pressure += signed
-            put = facet_pressure_loads(shell, signed)[:, :3]
-        if load.kind != "pressure":
+            chosen = np.flatnonzero(on)
+            shape = pressure_shape(model.mesh, load, on)
+            # a sine (ADR-0169 amendment 9) or a line (amendment 12): each element carries the shape's mean over it
+            means = np.ones(chosen.size) if shape is None else element_means(model.mesh.nodes[shell.elements[chosen]], shape)
+            if load.acts is not None:  # along its direction, per the area seen along it (ADR-0169 amendment 12): a force per area
+                traction = np.zeros((shell.element_count, 3))
+                traction[chosen] = (load.pressure_Pa * means * np.abs(model.normals[chosen] @ load.acts))[:, None] * load.acts[None, :]
+                put = facet_traction_loads(shell, traction)[:, :3]
+            else:
+                signed = np.zeros(shell.element_count)
+                signed[chosen] = (load.pressure_Pa if load.pushes_on == "side_a" else -load.pressure_Pa) * means  # positive against the normal
+                pressure += signed
+                put = facet_pressure_loads(shell, signed)[:, :3]
+        if load.kind != "pressure" or load.acts is not None:
             forces[:, :3] += put
         nodal += put
         by_load[load.id] = put.sum(axis=0)
