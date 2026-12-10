@@ -421,7 +421,7 @@
    }
   },
   {
-   "ask": "Unidirectional [0]4 IM7/8552 under Nx = 500 N/mm: margin?",
+   "ask": "Quasi-isotropic [0/45/-45/90]s IM7/8552 under Nx = -200 N/mm compression: margin?",
    "kind": "value",
    "style": "jargon",
    "page": "start",
@@ -434,13 +434,17 @@
      },
      "layup": [
       0,
-      0,
-      0,
+      45,
+      -45,
+      90,
+      90,
+      -45,
+      45,
       0
      ],
      "loads": {
       "Nx": {
-       "value": 500,
+       "value": -200,
        "unit": "N/mm"
       },
       "Ny": {
@@ -469,12 +473,12 @@
       "value": 0.125,
       "unit": "mm"
      },
-     "layup_notation": "[0]4"
+     "layup_notation": "[0/45/-45/90]s"
     },
     "says": [
      "\"situations\":[]",
      "\"skills\":[]",
-     "fails along its fibres (longitudinal tension)"
+     "fails along its fibres (longitudinal compression)"
     ]
    }
   },
