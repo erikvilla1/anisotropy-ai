@@ -1237,11 +1237,19 @@ test("a file that is a library design is proposed as it with its named sizes, da
   await expect(rows.nth(3)).toHaveText("How many lightening holes3");
   for (const n of [0, 1, 2, 3]) await expect(rows.nth(n)).toHaveAttribute("data-proposed", "true");
   await expect(page.getByTestId("part-design-offer")).toBeVisible();
+  // and said where the engineer talks, with the same two answers
+  const said = page.getByTestId("part-read-design");
+  await expect(said).toHaveAttribute("data-proposed", "true");
+  await expect(said).toContainText("It reads as the library's Lightened plate. 2 of its 3 named sizes are read off your file; the other is proposed as the design has it.");
+  await expect(page.getByTestId("part-read-design-take")).toBeVisible();
   expect((kept.projects.get(id)!.content as { model: { design: unknown } }).model.design ?? null).toBeNull();
 
   // taken: the rows are the model's, a size the file's shape gave is from the file, and the model is saved naming the design
   await page.getByTestId("part-design-take").click();
   await expect(page.getByTestId("part-design-offer")).toHaveCount(0);
+  await expect(said).not.toHaveAttribute("data-proposed", "true");
+  await expect(said).toContainText("This part is the library's Lightened plate. Name a size and its new value to change it");
+  await expect(page.getByTestId("part-read-design-take")).toHaveCount(0);
   await expect(page.locator('[data-size="length_mm"]')).toHaveAttribute("data-source", "file");
   await expect(page.locator('[data-size="hole_count"]')).toHaveAttribute("data-source", "agent");
   await expect.poll(() => (kept.projects.get(id)!.content as { model: { design: unknown } }).model.design)
@@ -1267,8 +1275,9 @@ test("a proposed design not taken is put away and the model names none; a part t
   await expect(page.getByTestId("part-design-offer")).toBeVisible();
   await expect(page).toHaveURL(/[?&]project=/); // the model is kept before it is read back
   const id = new URL(page.url()).searchParams.get("project")!;
-  await page.getByTestId("part-design-leave").click();
+  await page.getByTestId("part-read-design-leave").click(); // answered in the chat, as it can be in the tree
   await expect(page.getByTestId("part-tree-design")).toHaveCount(0);
+  await expect(page.getByTestId("part-read-design")).toHaveCount(0);
   expect((kept.projects.get(id)!.content as { model: { design: unknown } }).model.design ?? null).toBeNull();
 
   await page.unroute(/\/v1\/(part-matches|designs\/.*)$/);

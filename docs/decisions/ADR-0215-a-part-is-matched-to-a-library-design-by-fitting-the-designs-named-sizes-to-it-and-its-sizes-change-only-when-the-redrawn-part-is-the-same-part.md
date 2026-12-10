@@ -100,8 +100,10 @@ with the sentence's words, the kept file and the saved record are replaced, the 
 carried is listed in the conversation under "Not carried over to the part drawn again". Each model call is counted under the
 request's trace as every stage's is.
 
-Not built yet: the match on the stage card, which lands with what uses it and is added here. (Designs of several walls are
-fitted since amendment 1.) The start box's own plan (deployments that do not work in stages) draws a design's description
+The match is also said in the conversation, in the card that says what the part reads as (`lib/one-tree.ts` `designWords`,
+`part-chat.tsx`): proposed, with how many of its named sizes the file's shape gave and the same two answers as the tree; taken, that
+a sentence can change a size. A request's own stage card shows a design only through its steps (`use_design`, `change_size`), since
+a file's match is proposed before any request is asked. (Designs of several walls are fitted since amendment 1.) The start box's own plan (deployments that do not work in stages) draws a design's description
 and does not name the design on the model. A size is changed only on a part whose model names a design: a part read from a file
 with no design taken answers as before, and a change that no named size makes is listed as not read.
 

@@ -133,3 +133,15 @@ test("a kept model is read back with its setup, its sources and its file's recei
   }
   assert.equal(readKeptModel(record(model, "fea")), null);
 });
+
+test("the library design a part is, said in the chat: how many sizes the file gave while proposed, what a sentence can do once taken (ADR-0215)", async () => {
+  const { designWords } = await import("../lib/one-tree");
+  const size = (name: string, measured: boolean) => ({ name, role: name, value: 1, unit: "mm", measured });
+  const plate = { name: "Lightened plate", proposed: true, sizes: [size("length_mm", true), size("width_mm", true), size("hole_count", false)] };
+  assert.equal(designWords(plate), "It reads as the library's Lightened plate. 2 of its 3 named sizes are read off your file; the other is proposed as the design has it.");
+  assert.equal(designWords({ ...plate, sizes: plate.sizes.slice(0, 2) }), "It reads as the library's Lightened plate. All 2 of its named sizes are read off your file.");
+  assert.equal(designWords({ ...plate, sizes: [size("a_mm", true), size("b_mm", false), size("c_mm", false)] }),
+    "It reads as the library's Lightened plate. 1 of its 3 named sizes is read off your file; the other 2 are proposed as the design has them.");
+  assert.match(designWords({ ...plate, sizes: [size("a_mm", false)] }), /None of its named sizes could be read off your file/);
+  assert.match(designWords({ ...plate, proposed: false }), /^This part is the library's Lightened plate\. Name a size and its new value to change it/);
+});

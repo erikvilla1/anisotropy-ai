@@ -119,6 +119,19 @@ export type PartModel = {
  * its value, and whether it still waits for the engineer's word. */
 export type TreeDesign = { name: string; proposed: boolean; sizes: readonly { name: string; role: string; value: number; unit: string; measured: boolean }[] };
 
+/** The library design a part is, in a sentence or two (ADR-0215): proposed, with how many of its named sizes the file's shape gave;
+ * or the part's own, with what a sentence can do with it. */
+export function designWords(design: TreeDesign): string {
+  if (!design.proposed) {
+    return `This part is the library's ${design.name}. Name a size and its new value to change it: the part is drawn again and what you set up on it is carried over.`;
+  }
+  const all = design.sizes.length, read = design.sizes.filter((size) => size.measured).length, rest = all - read;
+  const sizes = read === all ? (all === 1 ? "Its one named size is read off your file" : `All ${all} of its named sizes are read off your file`)
+    : read === 0 ? "None of its named sizes could be read off your file: they are proposed as the design has them"
+    : `${read} of its ${all} named sizes ${read === 1 ? "is" : "are"} read off your file; the other ${rest === 1 ? "is proposed as the design has it" : `${rest} are proposed as the design has them`}`;
+  return `It reads as the library's ${design.name}. ${sizes}.`;
+}
+
 const SIZE_UNITS: Record<string, string> = { mm: " mm", degrees: "°", count: "" };
 /** A named size's value as the tree says it: at most four decimals, no trailing zeros, with its unit. */
 export const sizeWords = (value: number, unit: string): string => `${Number(value.toFixed(4))}${SIZE_UNITS[unit] ?? ` ${unit}`}`;

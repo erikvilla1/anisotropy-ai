@@ -10,6 +10,7 @@ import { couponHandoff, partReferenceAnswer, readPartAsk } from "@/lib/part-chat
 import { customerText } from "@/lib/studio-copy";
 import { checksToWarn, readOwnChecks } from "@/lib/agent-checks";
 import { EXAMPLE_PART } from "@/lib/part-page";
+import { designWords } from "@/lib/one-tree";
 import { bytesOf, DRAWN_FILE_NAME, statedDesign, takePartStart } from "@/lib/part-start";
 import { tabStorage } from "@/components/studio/project-context";
 import { goTo } from "./go-to";
@@ -41,7 +42,7 @@ const NO_PLANS = "Plans are not available on this page right now, so nothing was
  * from our reference pages instead, as the wing's chat answers its own (`readPartAsk`, ADR-0127 amendment 1). It computes nothing:
  * every number it shows is the result's. */
 export function PartChat() {
-  const { apiBaseUrl, map, shape, file, setup, kept_as, adopt, propose, startSolve, startDesign, startRepair, open: openFile, modelDesign, redraw } = usePart();
+  const { apiBaseUrl, map, shape, file, setup, kept_as, adopt, propose, startSolve, startDesign, startRepair, open: openFile, modelDesign, redraw, libraryDesign, takeDesign, leaveDesign } = usePart();
   const router = useRouter();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
@@ -438,6 +439,19 @@ export function PartChat() {
               <div>
                 <h4>{capital(map.kind.is)}, {map.walls.length} walls</h4>
                 <p>{capital(map.kind.says)}.</p>
+                {libraryDesign ? (
+                  // the library design the file was matched to (ADR-0215), said where the engineer talks as the tree shows it: a
+                  // proposal until taken, then the part's own named sizes, which a sentence can change
+                  <div data-testid="part-read-design" data-proposed={libraryDesign.proposed ? "true" : undefined}>
+                    <p>{designWords(libraryDesign)}</p>
+                    {libraryDesign.proposed ? (
+                      <div className="studio-buttons">
+                        <button type="button" className="studio-text-button" onClick={takeDesign} data-testid="part-read-design-take">Use these named sizes</button>
+                        <button type="button" className="studio-text-button" onClick={leaveDesign} data-testid="part-read-design-leave">Not this design</button>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
                 {open.length ? (
                   <>
                     <p className="chat-note">Not in the file yet:</p>
