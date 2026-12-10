@@ -922,3 +922,53 @@ def test_a_repairs_plan_has_no_project_and_a_projects_plan_has_one(kinds_api):
     for kind in ("wing", "beam"):
         with pytest.raises(IntegrityError), kinds_api.engine.begin() as connection:
             connection.execute(insert, {"id": str(uuid.uuid4()), "kind": kind, "base": "0" * 64})
+
+
+GRIPPED_ASK = "Grip the strip at its ends 200 mm apart, read the strain over a 40 mm gauge on the back face, and carry it until it cannot hold the load"
+
+
+def test_a_strips_grips_and_gauge_are_typed_steps_kept_before_the_plies_run_and_never_dropped():
+    # ADR-0218: how the panel is held and the gauge a test reads are the hold and gauge steps, each the engine's own description of its
+    # paths, their numbers the sentence's; a sentence that states them and asks for a run keeps them before it
+    strip = repair()
+    strip.setdefault("patch", {})["shape"] = "strip"
+    strip["panel"]["width"] = 26.0
+    hold = repair_step("hold", "Grip the strip at its ends 200 mm apart", choice="ends", value="200", unit="mm")
+    gauge = repair_step("gauge", "read the strain over a 40 mm gauge on the back face", value="40", unit="mm", choice="back")
+    carried = repair_step("plies", "carry it until it cannot hold the load")
+    checked = kinds.check_repair_plan(plan(hold, gauge, carried), GRIPPED_ASK, strip)
+    assert checked.ok, checked.reasons
+    assert [(s["role"], s["tool"]) for s in checked.steps] == [("Setup", "hold"), ("Setup", "gauge"), ("Solver", "plies")]
+    assert checked.steps[0]["line"] == "The panel's length 200 mm. The panel gripped at its ends, free to bend between them."
+    assert checked.steps[1]["line"] == "A gauge 40 mm long on the back face, centred on the repair."
+    held = RepairChange(**checked.steps[0]["change"])
+    assert held.action == "describe" and {s.path for s in held.stated} == {"panel.held", "panel.length"}
+    after = preview_repair_change(preview_repair_change(strip, held)["repair"], RepairChange(**checked.steps[1]["change"]))["repair"]
+    assert after["panel"]["held"] == "ends" and after["panel"]["gauge"] == 40.0 and after["panel"]["length"] == 200.0
+    made = repair_from_dict(after)[0]
+    assert made.panel_held == "ends" and made.gauge_length_m == pytest.approx(0.04) and made.gauge_face == "back"
+    # a number the sentence does not write, a gauge with no length and a face that is no face are refused in words
+    assert not kinds.check_repair_plan(plan(hold, repair_step("gauge", "a 40 mm gauge", value="45", unit="mm"), carried), GRIPPED_ASK, strip).ok
+    assert "a gauge is stated by its length" in kinds.check_repair_plan(plan(repair_step("gauge", "read the strain over a 40 mm gauge on the back face",
+                                                                                         value=None, choice="back")), GRIPPED_ASK, strip).reasons[0]
+    assert "is one of back, front" in kinds.check_repair_plan(plan(repair_step("gauge", "a 40 mm gauge", value="40", unit="mm", choice="ends")),
+                                                             GRIPPED_ASK, strip).reasons[0]
+    # a round repair is gripped by no test: the engine's own words refuse it, never a dropped grip
+    round_ = kinds.check_repair_plan(plan(hold, carried), GRIPPED_ASK, repair())
+    assert not round_.ok and "strip" in " ".join(round_.reasons)
+
+
+def test_a_plys_weave_is_a_typed_step_and_a_library_record_says_its_own():
+    # ADR-0218: the weave step states how a table's fibres run; the library's record holds its own, so a woven im7-8552 is refused in words
+    ask = "make the laminate a woven fabric"
+    woven = repair_step("weave", "make the laminate a woven fabric", table="parent", choice="woven")
+    refused = kinds.check_repair_plan(plan(woven), ask, repair())
+    assert not refused.ok and "its weave is 'tape', not 'woven'" in " ".join(refused.reasons)
+    typed = repair()
+    typed["parent"] = {"name": "glass-epoxy", "E1": 25000.0, "E2": 24000.0, "G12": 4000.0, "nu12": 0.12, "ply_thickness": 0.2, "E3": 9000.0,
+                       "G13": 3500.0, "G23": 3500.0, "nu13": 0.3, "nu23": 0.3, "layup": typed["parent"]["layup"]}
+    checked = kinds.check_repair_plan(plan(woven), ask, typed)
+    assert checked.ok, checked.reasons
+    assert checked.steps[0]["tool"] == "weave" and checked.steps[0]["line"].startswith("The laminate: a woven fabric, its fibres running both ways")
+    assert "is the laminate's (parent)" in kinds.check_repair_plan(plan(repair_step("weave", "make the laminate a woven fabric", table="skin", choice="woven")),
+                                                                   ask, typed).reasons[0]

@@ -197,7 +197,7 @@ OWNERS = {
     "part": {"material": "composite", "layup": "layup", "hold": "fea", "force": "fea", "point_force": "fea", "pressure": "fea",
              "criterion": "composite", "free": "fea", "unload": "fea", "probe": "fea", "solve": "fea", "study": "fea", "cases": "fea", "design": "layup", "repair": "repair",
              "answer": "fea", "coupon": "fea"},
-    "repair": {name: "repair" for name in ("describe", "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps",
+    "repair": {name: "repair" for name in ("describe", "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps", "hold", "gauge", "weave",
                                            "sweep", "use_pick", "solve", "bond", "plies", "answer")},
     "wing": {"add_plies": "layup", "remove_plies": "layup", "analyze": "fea", "check": "fea", "answer": "fea"},
     "joint": {"describe": "fea", "answer": "fea"},

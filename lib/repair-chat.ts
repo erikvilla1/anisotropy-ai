@@ -9,7 +9,7 @@
  */
 import {
   ADHESIVE_FIELDS, answerWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, COVER_FIELDS, DAMAGE_FIELDS, EXTERNAL_PATCH_FIELDS, FIRST_WORDS, inSentence, kindOf, LET_GO_IS_NOT_THE_STRENGTH,
-  NOT_THE_STRENGTH, PANEL_FIELDS, peakPlace, pliesNeedsWords, pliesWords, plyBefore, plyName, REPAIR_UNIT_LABELS, repairVerdict, shown, sliceWords, unitsOf, unitText, valueAt,
+  NOT_THE_STRENGTH, PANEL_FIELDS, PANEL_HOLDS, peakPlace, pliesNeedsWords, pliesWords, plyBefore, plyName, REPAIR_UNIT_LABELS, repairVerdict, shown, sliceWords, unitsOf, unitText, valueAt,
   type BondReport, type PliesPlace, type PliesReport, type RepairDescription, type RepairField, type RepairKind, type RepairReport, type SliceReport, type SolveNeed,
 } from "./repair";
 import { ANSWERS, clauses, isQuestion } from "./ask-words";
@@ -26,6 +26,26 @@ export type RepairRoute = (typeof REPAIR_ROUTES)[number];
 
 /** What a change may set, by the engine's names. */
 export type RepairQuantity = "step_length" | "bondline" | "load" | "damage" | "cover_overlap" | "patch_overlap";
+/** What a sentence may state of a strip's test or a ply that the page's own patterns do not read (ADR-0218): how the panel is held, the
+ * gauge a test reads its strain over, and how a ply's fibres run. The planner states each as a typed step; with no model the page says
+ * where each is set, and never starts a run that leaves them out. */
+export type RepairSetup = "held" | "gauge" | "weave";
+const HELD_WORDS = /\bgrip(?:s|ped|ping)?\b|\b(?:held|clamped|fixed|mounted|hold|clamp|fix|mount)\b[^,;.]*\b(?:at|by) (?:its|the|both) (?:two )?ends\b|\btest(?:ing)? (?:machine|frame)\b|\bheld flat\b|\bflat on its back face\b/;
+const GAUGE_WORDS = /\b(?:strain )?(?:gauge|gage)s?\b|\bextensometers?\b/;
+const GAUGE_STATED = /\b(?:put|place|add|use|attach|mount|fit|stick|bond)\b|\bread(?:s|ing)? (?:the )?strains?\b|\bmeasur\w* (?:the )?strains?\b|\bon the (?:back|front) face\b/;
+const GAUGE_LENGTH = /(?<![\w.])\d+(?:[.,]\d+)*\s*(?:mm|cm|in(?:ch(?:es)?)?|m)(?![\w/])/;
+const WEAVE_WORDS = /\bwoven\b|\bweaves?\b|\bfabrics?\b|\b(?:plain|twill|satin)[- ]weave\b|\b(?:ud|uni-?directional) (?:tapes?|plies|ply)\b|\btapes?\b(?= plies\b|\s*$)/;
+
+/** What a statement says of a strip's test or a ply's weave (`RepairSetup`); none for a question, which asks of them. */
+export function setupOf(text: string): RepairSetup[] {
+  if (isQuestion(text) || DEFINING.test(text) || ASKING.test(text)) return [];
+  const found: RepairSetup[] = [];
+  if (HELD_WORDS.test(text)) found.push("held");
+  if (GAUGE_WORDS.test(text) && (GAUGE_LENGTH.test(text) || GAUGE_STATED.test(text))) found.push("gauge");
+  if (WEAVE_WORDS.test(text)) found.push("weave");
+  return found;
+}
+
 /** What a sweep may vary: `steps` is the same plies grouped in every number of steps that divides them. */
 export type SweepQuantity = "step_length" | "bondline" | "cover_overlap" | "patch_overlap" | "steps";
 /** A change as the engine's `RepairChange` takes it. `unit` is the engine's spelling of the unit the message writes, or the message's
@@ -53,7 +73,7 @@ export type RepairAsk =
   /** A question of why, how or what a thing is: the reference pages answer it, beside the repair's own number on what it names. */
   | { route: "repair-reference"; topic: RepairTopic | null }
   | { route: "repair-command"; command: "solve" | "bond" | "plies" | "report" | "shape" | "undo" }
-  | { route: "repair-unread" }
+  | { route: "repair-unread"; states?: readonly RepairSetup[] }
   /** A change or a sweep and, in the same sentence, a sweep, the solve, the bond or an answer: the API plans it (ADR-0144, step 5). */
   | { route: "repair-plan" }
   /** One change to try, asked for: the engine's rules offer it, worked by hand on a copy (ADR-0165 amendment 1). */
@@ -386,6 +406,10 @@ export function readRepairAsk(message: string, kind: RepairKind = "flush", befor
   const follows = following(text, before);
   if (follows) return follows;
   if (/^(?:undo|revert|go back|put it back|change it back)(?: that| it| the last change| the change| please)*$/.test(text)) return { route: "repair-command", command: "undo" };
+  // grips, a gauge or a weave stated (ADR-0218): the planner reads them where a model reads; here the page says where they are set, and
+  // never starts a run or makes a change that leaves them out
+  const states = setupOf(text);
+  if (states.length) return { route: "repair-unread", states };
   if (asksSearch(message)) return { route: "repair-search" }; // "find me a better repair", "optimise it" (ADR-0209)
   if (asksChangeToTry(message)) return { route: "repair-suggest" }; // "what should I change?", "how can I make the repair stronger?" (ADR-0165 amendment 1)
   // "show me the working", "how was the elastic limit calculated?" (results plan, slice 6; ADR-0160); "what are the steps?" is the patch's
@@ -471,7 +495,7 @@ export function describesRepair(message: string): boolean {
  * load"), or describes the repair in values (`describesRepair`). The API plans it where a model reads (ADR-0144, step 5). A single change, a sweep alone and a command alone stay with the page's patterns, and a question is never a plan. */
 export function asksRepairPlan(message: string, kind: RepairKind = "flush"): boolean {
   if (isQuestion(plain(message))) return false;
-  if (describesRepair(message)) return true;
+  if (describesRepair(message) || setupOf(plain(message).replace(/[?!.]+$/, "").trim()).length) return true; // grips, a gauge, a weave (ADR-0218)
   const text = plain(message).replace(/[?!.]+$/, "").trim();
   const asks = new Set(clauses(text, REPAIR_STEP_VERBS).map((part) => {
     if (USES.test(part)) return "use";
@@ -494,6 +518,20 @@ export function routeRepairAsk(message: string, kind: RepairKind, before: Repair
 }
 
 // ---------------------------------------------------------------------------------------------------- the page's answers
+
+/** Where grips, a gauge and a ply's weave are set, where no model reads them into a plan (ADR-0218): nothing is started without them. */
+function setupAnswer(states: readonly RepairSetup[]): RepairSaid {
+  const panel = states.includes("held") || states.includes("gauge");
+  const lines = [
+    ...(panel ? [`Under Load, set “How the panel is held” to “${PANEL_HOLDS.find((h) => h.id === "ends")?.label}” (a strip only); its gauge's length and face show once it is gripped.`] : []),
+    ...(states.includes("weave") ? ["A typed material's “How its fibres run” is set in its own step (Laminate, Patch or Cover plies); a library material's record says its own."] : []),
+    "Nothing was changed or started from this message.",
+  ];
+  const what = [...(states.includes("held") ? ["grips"] : []), ...(states.includes("gauge") ? ["a gauge"] : []), ...(states.includes("weave") ? ["a ply's weave"] : [])];
+  const listed = what.length === 1 ? what[0] : `${what.slice(0, -1).join(", ")} and ${what[what.length - 1]}`;
+  return said("redirect", `${capital(listed)} ${what.length === 1 && what[0] !== "grips" ? "is" : "are"} set in the steps`, lines, { states },
+    panel ? "repair-loads" : "repair-laminate");
+}
 
 /** What the chat says: its kind, the answer as the heading, the lines under it (the basis first), what it read, the step it points to
  * and what the engineer may start from it. */
@@ -1019,7 +1057,7 @@ export function repairAnswer(ask: RepairAsk, held: RepairHeld): RepairSaid {
     case "repair-reference":
       return said("reference", "Answered from our reference pages", ask.topic ? whyFacts(ask.topic, held) : [], { topic: ask.topic });
     case "repair-unread":
-      return said("redirect", "Not a message I can read yet", [REPAIR_EXAMPLES]);
+      return ask.states?.length ? setupAnswer(ask.states) : said("redirect", "Not a message I can read yet", [REPAIR_EXAMPLES]);
     case "repair-search": // the page asks the API, which searches within its bounds (ADR-0209); these are its first words
       return held.report ? said("search", "Searching for better repairs…", [])
         : said("search", "No result to search from yet", ["A search starts from the repair's result: fill in the steps until the repair is worked, then ask again."]);
