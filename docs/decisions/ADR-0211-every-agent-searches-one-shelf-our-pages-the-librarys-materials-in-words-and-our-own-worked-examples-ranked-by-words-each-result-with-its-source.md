@@ -18,7 +18,7 @@
 1. **One shelf of everything, ranked by words alone (chosen).** One tool for every agent and every kind of project; a material or a worked example is found by its description; nothing new to host.
 2. **The same shelf ranked by words and meaning (ADR-0178).** Measured on the 210 scored questions: found first 147 against 136 by words, but seven questions leave the first three to gain ten, so ADR-0178's rule fails. Rejected.
 3. **A shelf per kind of project** (its own theory, every reference page, the materials and the examples), taken by a `kind` argument: 144 found first and 186 in the first three against 136 and 181. Rejected for now: a small gain for an argument the model must get right.
-4. **Replace the three searches of a kind with the one shelf.** Each kind's own search finds 195 of the 210 sections in its first three (93 %), the shelf 181 (86 %). Rejected: they stay, and the shelf is for what they do not reach.
+4. **Replace the three searches of a kind with the one shelf.** Of the 194 scored questions of a kind, each kind's own search finds 180 in its first three (93 %), the shelf 166 (86 %); a coupon's fall most, 39 of 49 to 32. Rejected: they stay, and the shelf is for what they do not reach (a coupon or a plate had no search tool at all).
 5. **A vector store now.** Rejected by the founder's choice: later, with case records.
 6. **Materials described with their values.** Rejected: a value is the library's, given with its dataset and its source's page by `material_values` (ADR-0001, ADR-0051); a value copied into words can be read without its basis.
 7. **The textbook's printed problems among the examples.** Rejected: a licensed reference's problem is not ours to show (ADR-0018).
