@@ -69,8 +69,8 @@ def test_the_first_design_whose_drawing_is_the_part_is_answered_with_its_sizes_a
     answer = client.post(PART_MATCHES, json={"part_map": {"play": "SECOND"}})
     assert answer.status_code == 200, answer.text
     body = answer.json()
-    flat = [d["id"] for d in design_library.ours() if {m["move"] for m in d["recipe"]["moves"]} <= {"sheet", "cutout"}]
-    assert body["state"] == "matched" and body["held"] == len(flat) and body["problem"] is None and body["run_id"] is None
+    # every design of ours is held, whatever moves build it (a design of several walls is fitted by drawing it)
+    assert body["state"] == "matched" and body["held"] == len(design_library.ours()) and body["problem"] is None and body["run_id"] is None
     match = body["match"]
     plate = design_library.design("lightened-plate")
     assert (match["design"], match["name"], match["kind"]) == ("lightened-plate", plate["name"], plate["kind"])
@@ -105,7 +105,7 @@ def test_a_tool_that_cannot_run_is_a_503_that_names_no_folder(tmp_path, monkeypa
 
 
 @needs_gmsh
-@pytest.mark.parametrize("design_id", ["lightened-plate", "flat-wing-rib"])
+@pytest.mark.parametrize("design_id", ["lightened-plate", "flat-wing-rib", "c-channel", "hat-stringer", "tube-spar", "angle-bracket"])
 def test_a_library_design_drawn_at_other_sizes_is_matched_by_the_real_tool(real_tool, monkeypatch, design_id):  # noqa: F811
     live, folder = real_tool
     monkeypatch.setattr(app.state, "live", live, raising=False)

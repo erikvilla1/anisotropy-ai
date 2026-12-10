@@ -1,6 +1,6 @@
 # ADR-0215: A part is matched to a library design by fitting the design's named sizes to it, and its sizes change only when the redrawn part is the same part
 
-- Status: Proposed
+- Status: Proposed; a design built with any moves is fitted by drawing it since amendment 1
 - Date: 2026-12-10
 - Decided by: Founder, 2026-12-10 ("ok let's create the plan and i want it done fast so parallel agents deployed etc, make no mistakes" and "everything should be on and i approve the plan", on the design library build plan) | Drafted by: Claude Code
 - Related: [ADR-0206](ADR-0206-the-model-tree-is-built-by-the-agents-on-one-general-model-no-template-is-picked-first-and-a-part-stated-in-words-is-drawn-as-the-file-a-part-brought-in-is-read-from.md), [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md), `fea/src/anisotropy_fea/part_fit.py`, `fea/tests/test_part_fit.py`, `api/src/anisotropy_api/schemas.py` (`model_problem`), `lib/studio-api.ts` (`readKeptModel`)
@@ -100,8 +100,8 @@ with the sentence's words, the kept file and the saved record are replaced, the 
 carried is listed in the conversation under "Not carried over to the part drawn again". Each model call is counted under the
 request's trace as every stage's is.
 
-Not built yet: the fit of designs with several walls (door 1 proposes flat designs only) and the match on the stage card; each lands
-with what uses it and is added here. The start box's own plan (deployments that do not work in stages) draws a design's description
+Not built yet: the match on the stage card, which lands with what uses it and is added here. (Designs of several walls are
+fitted since amendment 1.) The start box's own plan (deployments that do not work in stages) draws a design's description
 and does not name the design on the model. A size is changed only on a part whose model names a design: a part read from a file
 with no design taken answers as before, and a change that no named size makes is listed as not read.
 
@@ -142,3 +142,35 @@ several walls is not fitted yet and says so.
 
 A file that is a library design at other sizes is answered "no fit", or is fitted to sizes whose redraw is another part, in more than
 one of twenty such files tried; or a fit takes longer than a second on a part of fifty holes.
+
+## Amendment 1, 2026-12-10 (a design built with any moves is fitted by drawing it; within the plan the founder approved, not put to him as its own choice)
+
+**Context.** Decision 2 fits a design of one flat sheet and its cutouts. Six of the library's eight designs are built with other
+moves (a profile, a tube, a flange) and read as several walls or a curved one, so a customer's channel, stringer, spar or bracket
+was never proposed from a file. Decision 2 said other moves would be added "by stating what the map measures of them".
+
+**Options.** (a) Write, for each move, the linear form of every number the map measures of it, as the flat fit does for a sheet:
+exact and draws nothing, but each new move needs its own algebra kept in step with how `part_recipe` builds it, and a flange's
+angle is not linear. (b) Fit by drawing: draw the description at its own sizes and once more with each size moved by 1 mm or 1
+degree, read every drawing with the part reader, and take from the differences how each measured number moves with each size;
+then solve as the flat fit solves. No rule for any move, present or future; costs one drawing a size, each a fraction of a second.
+(c) A general optimiser over the sizes with the redrawn part's distance as its cost: no structure to rely on, hundreds of drawings.
+
+**Decision.** (b), for every design that is not one flat sheet and its cutouts; the flat fit stays as it is. `part_fit.fit_drawn`
+measures of each wall its centre (a flat wall's with its round holes filled, which the outline alone moves), each edge's and hole's
+centre, each round hole's diameter and a curved wall's radii. The file is laid in the description's axes by laying the design's
+largest flat wall on each flat wall of the file, each of the eight ways round (a part with no flat wall: its run along the
+file's, both ways). The sizes found are then drawn; where that drawing is further than 0.001 mm from what the sums foretold (an
+angle), the sizes are solved again from it, at most six times. A count is the one that gives the part's number of holes; where the
+description cannot be drawn with that count at the design's other sizes, the copies' places are counted from the drawing's first
+two, since a repeat is copies one step apart. As before, the fit only proposes: `match_design` draws the description at the
+fitted sizes and `same_part` decides. The tool draws at most three designs a part; the route holds a part against every design the
+requester may see, the closest by the library's find first.
+
+**Evidence.** `fea/tests/test_part_fit.py`: each of the six designs matched and changeable at its own sizes and at 1.3 times them,
+turned and moved anywhere (12 cases); the bracket with three bolts at another pitch and its flange at 100 degrees read to 0.001
+(mm and degrees); a Z against a channel, a hat against a channel, a channel against a flat panel and a bracket with one more hole
+each answered with why not. `api/tests/test_part_match_api.py`: four of them through the real tool and the route. One fit took
+0.3 to 3 seconds on the build machine (the bracket, with its angle, the longest). No evidence yet on files written by another CAD
+program.
+

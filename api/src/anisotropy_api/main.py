@@ -1429,16 +1429,15 @@ async def _read_part_match(request: Request) -> PartMatchRequest:
 
 
 MOST_MATCHED = 64  # the designs one part is held against: the tool's own limit (`studio_tool.MOST_DESIGNS`)
-FLAT_MOVES = {"sheet", "cutout"}  # the building moves a design is fitted by today (ADR-0215): a sheet and its cutouts
 
 
 @app.post(PART_MATCHES, response_model=PartMatchResponse)
 def match_a_part(actor: Actor, request: Request, response: Response,
                  problem: Annotated[PartMatchRequest, Depends(_read_part_match)]) -> PartMatchResponse:
     """The library design a read part is (ADR-0215). The body is JSON: `part_map`, the map as `/v1/part-maps` answered it. The part
-    is held against the designs the requester may see (ADR-0214) whose moves the fit reads, the closest by `find_designs` first: the fea package, in
-    a process of its own, fits each design's named sizes to the map by algebra, draws the first that fit at those sizes and compares
-    each drawing's map with the part's (`studio_tool.py part-match`). Answered `matched` with the first design whose drawing is this
+    is held against the designs the requester may see (ADR-0214), the closest by `find_designs` first: the fea package, in
+    a process of its own, fits each design's named sizes to the map (a flat sheet's by algebra, any other design's by drawing it),
+    draws the first that fit at those sizes and compares each drawing's map with the part's (`studio_tool.py part-match`). Answered `matched` with the first design whose drawing is this
     part, its named sizes as the part has them and the description that draws it; or `none`. No model is called and nothing is kept:
     the answer is a proposal the page shows for the engineer to accept. The run record holds the request's size and SHA-256, the
     state, the design matched and how many were held. 413 and 422 as for `/v1/part-setups`, 429 when the readers stay busy, 503 when
@@ -1457,7 +1456,7 @@ def match_a_part(actor: Actor, request: Request, response: Response,
         raise _database_error(exc) from exc
     rank = {design_id: n for n, design_id in enumerate(closest)}
     found = sorted(found, key=lambda design: rank.get(design["id"], len(rank)))  # a stable sort: the library's order among the rest
-    held = [design for design in found if {move.get("move") for move in design["recipe"]["moves"]} <= FLAT_MOVES][:MOST_MATCHED]
+    held = found[:MOST_MATCHED]  # designs of any moves: one of several walls is fitted by drawing it (`part_fit.fit_drawn`)
     try:
         data = json.dumps({"part_map": problem.part_map, "designs": [{"id": design["id"], "description": design["recipe"]} for design in held]},
                           ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")

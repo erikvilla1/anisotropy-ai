@@ -11,7 +11,7 @@ import pytest
 
 from anisotropy_fea import drawn_part, part_map
 from anisotropy_fea import part_recipe
-from anisotropy_fea.part_fit import Fit, fit_sizes, form_of, match_design, value_of
+from anisotropy_fea.part_fit import Fit, fit_drawn, fit_sizes, form_of, match_design, value_of
 
 pytest.importorskip("gmsh")
 
@@ -36,7 +36,7 @@ def moved(found, rotation, shift):
     rotation, shift = np.asarray(rotation, dtype=float), np.asarray(shift, dtype=float)
     out = copy.deepcopy(found)
     place = lambda p: [float(v) for v in rotation @ np.asarray(p, dtype=float) + shift]  # noqa: E731
-    turn = lambda d: [float(v) for v in rotation @ np.asarray(d, dtype=float)]  # noqa: E731
+    turn = lambda d: None if d is None else [float(v) for v in rotation @ np.asarray(d, dtype=float)]  # noqa: E731  (a curved wall has no normal)
     for wall in out["walls"]:
         wall["centre_mm"], wall["normal"], wall["along"] = place(wall["centre_mm"]), turn(wall["normal"]), turn(wall["along"])
         for entry in wall["edges"] + wall["holes"]:
@@ -199,6 +199,16 @@ def test_the_tool_holds_a_read_part_against_designs_in_the_order_asked(tmp_path)
     # of many designs every one is fitted, and only the first three that fit are drawn: a fourth that fits says so and no more
     many = held({"part_map": theirs, "designs": [{"id": f"row-{n}", "description": DESIGN} for n in range(5)]}, "many")
     assert [(m["fits"], m["drawn"], m["changeable"]) for m in many["matches"]] == [(True, True, True)] * 3 + [(True, False, False)] * 2
+    # a part of several walls: no flat design fits it, so the first three designs built with other moves are fitted by drawing
+    # them, in the order asked; the one after them is not drawn
+    by_id = {p.id: p.values[0] for p in _library_designs(flat=False)}
+    channel = moved(drawn_at(by_id["c-channel"], {"length_mm": 520, "web_mm": 78, "flange_mm": 39}, tmp_path / "channel.step"), about([0, 1, 0], 90), [5, 6, 7])
+    asked_for = ["z-stiffener", "c-channel", "hat-stringer", "box-spar"]
+    walls = held({"part_map": channel, "designs": [{"id": "rib", "description": RIB}, *({"id": name, "description": by_id[name]} for name in asked_for)]}, "walls")
+    assert [(m["id"], m["fits"], m["drawn"], m["changeable"]) for m in walls["matches"]] == [
+        ("rib", False, False, False), ("z-stiffener", False, True, False), ("c-channel", True, True, True), ("hat-stringer", False, True, False),
+        ("box-spar", False, False, False)]
+    assert walls["matches"][2]["sizes"] == {"length_mm": 520.0, "web_mm": 78.0, "flange_mm": 39.0}
     for bad in ({"part_map": theirs}, {"part_map": theirs, "designs": []}, {"part_map": theirs, "designs": [{"id": "x"}] }, {"part_map": theirs, "designs": [{"id": "x", "description": DESIGN}] * 65}, []):
         assert held(bad, "bad")["state"] == "refused"
     # a map that holds too little to fit is said so, never a traceback
@@ -206,6 +216,72 @@ def test_the_tool_holds_a_read_part_against_designs_in_the_order_asked(tmp_path)
     assert odd["state"] == "matched" and not odd["matches"][0]["fits"]
     holes = [{"id": f"H{n}", "is": "round", "diameter_mm": 8} for n in range(3)]
     assert held({"part_map": {"walls": [{"shape": {"is": "flat"}, "holes": holes}]}, "designs": [{"id": "x", "description": DESIGN}]}, "odder")["state"] == "refused"
+
+
+def _library_designs(flat):
+    import json
+    from pathlib import Path
+
+    found = []
+    for path in sorted((Path(__file__).resolve().parents[2] / "library" / "designs").glob("*.json")):
+        design = json.loads(path.read_text(encoding="utf-8"))
+        if ({move["move"] for move in design["recipe"]["moves"]} <= {"sheet", "cutout"}) == flat:
+            found.append(pytest.param(design["recipe"], id=design["id"]))
+    return found
+
+
+ANYWHERE = (about([1, 2, 3], 37) @ about([1, 0, 0], 180), [250, -80, 33.3])
+
+
+@pytest.mark.parametrize("recipe", _library_designs(flat=False))
+@pytest.mark.parametrize("scale", [1.0, 1.3])
+def test_each_library_design_of_several_walls_or_a_curved_one_is_matched_at_its_own_sizes_and_a_third_larger_wherever_it_lies(tmp_path, recipe, scale):
+    # a channel, a Z, a hat, a box, a tube, a bracket: fitted with no rule for any of them, by drawing the design with each size moved
+    asked = {name: (value if not name.endswith("_mm") else round(value * scale, 3)) for name, value in recipe["sizes"].items()}
+    theirs = moved(drawn_at(recipe, asked, tmp_path / "theirs.step"), *ANYWHERE)
+    found = match_design(recipe, theirs, tmp_path / "ours.step")
+    assert found["fits"] and found["changeable"], found["why_not"]
+    assert found["sizes"] == pytest.approx({name: float(value) for name, value in asked.items()}, abs=2e-3)
+    assert found["description"]["moves"] == recipe["moves"]
+    assert part_recipe.same_part(drawn_at(found["description"], {}, tmp_path / "again.step"), theirs, 0.01, motion=found["motion"]) == (True, [])
+
+
+BRACKET = next(p.values[0] for p in _library_designs(flat=False) if p.id == "angle-bracket")
+CHANNEL = next(p.values[0] for p in _library_designs(flat=False) if p.id == "c-channel")
+
+
+def test_a_bracket_with_another_count_of_bolts_and_its_flange_at_another_angle_is_read_off_the_file(tmp_path):
+    # three bolts cannot be drawn at the design's own pitch (the third leaves the base), so their places are counted from the first
+    # two; an angle bends what the sizes move, so the design is drawn again at the sizes found until the drawing is what was foretold
+    asked = {"base_w_mm": 104, "base_d_mm": 78, "flange_h_mm": 65, "flange_angle_degrees": 100, "bolt_d_mm": 8.45, "bolt_count": 3,
+             "bolt_pitch_mm": 30, "bolt_back_mm": 26}
+    with pytest.raises(part_recipe.RecipeRefused):
+        drawn_at(BRACKET, {"bolt_count": 3}, tmp_path / "no.step")
+    theirs = moved(drawn_at(BRACKET, asked, tmp_path / "theirs.step"), *ANYWHERE)
+    fit = fit_drawn(BRACKET, theirs, tmp_path / "ours.step")[0]
+    assert fit.sizes == pytest.approx({name: float(value) for name, value in asked.items()}, abs=1e-3) and fit.kept == ()
+    assert fit.misfit_mm <= 1e-3 and abs(np.linalg.det(np.asarray(fit.motion["rotation"])) - 1) < 1e-8
+    found = match_design(BRACKET, theirs, tmp_path / "ours.step")
+    assert found["changeable"] and found["sizes"]["bolt_count"] == 3.0, found["why_not"]
+
+
+def test_a_part_of_several_walls_that_is_not_the_design_says_why_and_is_not_changeable(tmp_path):
+    channel = drawn_at(CHANNEL, {}, tmp_path / "channel.step")
+    zed = next(p.values[0] for p in _library_designs(flat=False) if p.id == "z-stiffener")
+    # a Z has three walls as a channel has, and its flanges turn opposite ways: no sizes of it lay its walls on a channel's
+    other = match_design(zed, channel, tmp_path / "zed.step")
+    assert not other["fits"] and not other["changeable"] and "no sizes of the design lay its walls" in other["why_not"][0]
+    # another count of walls is said before any size is tried
+    hat = next(p.values[0] for p in _library_designs(flat=False) if p.id == "hat-stringer")
+    assert "the design draws 5 walls" in match_design(hat, channel, tmp_path / "hat.step")["why_not"][0]
+    # a flat panel is no channel, and a channel no flat panel
+    panel = drawn_at(DESIGN, {}, tmp_path / "panel.step")
+    assert "the design draws 3 walls" in match_design(CHANNEL, panel, tmp_path / "c.step")["why_not"][0]
+    assert not match_design(DESIGN, channel, tmp_path / "p.step")["fits"]
+    # a bracket with one more hole in its base, off the row of bolts: three holes as three bolts would be, and no sizes put a row there
+    holed = {**BRACKET, "moves": [*BRACKET["moves"], {"id": "drain", "move": "cutout", "in": "base", "shape": {"is": "round", "diameter_mm": 5}, "at_mm": [40, 12]}]}
+    found = match_design(BRACKET, drawn_at(holed, {}, tmp_path / "holed.step"), tmp_path / "b.step")
+    assert not found["fits"] and not found["changeable"] and found["why_not"]
 
 
 def _flat_library_designs():
