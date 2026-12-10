@@ -634,6 +634,8 @@ def test_the_tool_writes_the_check_or_the_refusal_as_part_setup_json(maps, tmp_p
     assert done.returncode == 0 and done.stdout.startswith("ready: 0 problems"), done.stdout + done.stderr
     answer = json.loads((out / "part-setup.json").read_text(encoding="utf-8"))
     assert answer["state"] == "ready" and answer["check"]["regions"][0]["thickness_mm"] == pytest.approx(8 * T, rel=1e-12)
+    walls = len(maps["stiffened-skin-surfaces"]["walls"])  # a ready setup is also read as a plate, or said not to be one (ADR-0206 amendment 13)
+    assert answer["plate"] == {"is": False, "reasons": [f"The part has {walls} walls, and a plate is one flat wall"], "left_out": []}
     request.write_text(json.dumps({"part_map": maps["stiffened-skin-surfaces"], "setup": {**skin_and_stiffener(), "schema": "v0"}}), encoding="utf-8")
     done = subprocess.run([sys.executable, str(STUDIO), "part-setup", str(request), "--out", str(out)],
                           capture_output=True, text=True, encoding="utf-8", timeout=180)
