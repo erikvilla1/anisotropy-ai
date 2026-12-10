@@ -16,7 +16,8 @@ from anisotropy_engine.wing.loads import flight_cases
 from anisotropy_fea import part_solve
 from anisotropy_fea.part_map import read_part_map
 from anisotropy_fea.part_setup import check_part_setup
-from anisotropy_fea.wing_as_part import NO_LOADS, NOT_STATED, case_name, part_of_wing
+from anisotropy_fea.part_cases import load_case_setups
+from anisotropy_fea.wing_as_part import ALL_CASES, NO_LOADS, NOT_STATED, case_name, part_of_wing
 from anisotropy_fea.wing_model import build_wing_model, case_load, fibre_axes
 from anisotropy_fea.wing_shape import build_wing_shape
 
@@ -46,7 +47,7 @@ def test_the_example_wing_with_its_foam_core_is_not_stated_and_why_is_said():
 
 def test_the_layups_are_the_wings_mirrored_stacks_and_a_ribs_angles_change_sign():
     found = part_of_wing(wing()[0])
-    assert found.reasons == () and found.not_stated == (NO_LOADS, *NOT_STATED) and len(NOT_STATED) == 3
+    assert found.reasons == () and found.not_stated == (NO_LOADS, *NOT_STATED) and len(NOT_STATED) == 2
     assert [ply["angle_degrees"] for ply in found.layups["skin"]] == [0, 45, -45, 0, 0, -45, 45, 0]
     assert [ply["angle_degrees"] for ply in found.layups["spar"]] == [45, -45, 0, 0, 0, 0, -45, 45]
     assert [ply["angle_degrees"] for ply in found.layups["rib"]] == [-45, 45, 45, -45]
@@ -158,5 +159,15 @@ def test_each_load_pattern_and_a_flight_case_put_the_wings_own_forces_on_the_par
         ours = on_the_part(setup)
         wings = resultants(theirs.mesh.nodes, case_load(theirs, cases[name]), x_ac)
         assert np.abs((ours - wings) / scale).max() < 0.005 * np.abs(wings / scale).max(), (name, ours, wings)
+
+    # every flight case as a load case of one setup: the check takes it, and each case's own setup puts the wing's forces on
+    whole = found.setup_on(mapped, ALL_CASES)
+    assert check_part_setup(mapped, whole)["state"] == "ready", check_part_setup(mapped, whole)["problems"]
+    assert [pattern["name"] for pattern in whole["patterns"]] == list(found.patterns) and len(whole["cases"]) == len(found.cases)
+    assert max(abs(item["factor"]) for case in whole["cases"] for item in case["sum"]) == 1.0
+    each = {case["name"]: setup for case, setup, _ in load_case_setups(whole)}
+    for name in (worst, with_aileron, next(name for name in found.cases if found.cases[name]["lift"] < 0)):
+        wings = resultants(theirs.mesh.nodes, case_load(theirs, cases[name]), x_ac)
+        assert np.abs((on_the_part(each[name]) - wings) / scale).max() < 0.005 * np.abs(wings / scale).max(), name
     with pytest.raises(ValueError, match="no flight case named"):
         found.setup_on(mapped, "a gust on Mars")

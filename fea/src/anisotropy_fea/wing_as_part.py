@@ -35,11 +35,14 @@ What is carried, and how:
   holds each pattern's force and its moments about the root and the aerodynamic centre on the part's mesh against the wing's own
   model's.
 
+- the flight cases together (ADR-0206 amendment 23): `setup_on(part_map, ALL_CASES)` states every pattern once
+  (L1, L2, ..., each at the largest size any case takes it at, so the factors lie from -1 to 1), a pattern of the setup for each (LP1 "lift", ...), and a load case for every flight case (LC1, ...) that sums the
+  patterns by the case's factors (ADR-0169 amendment 13), a pattern a case has none of left out of its sum.
+
 What the one model cannot state of a wing yet is said in a sentence each. `reasons` are what stops the layups being stated at all
 (no setup is answered): a sandwich core, spar caps, zones along the span, a rib with no layup. `not_stated` is what a setup is
-answered without: the flight cases together (a setup has one set of loads, so each case is a setup of its own), the wing's own
-checks (its section by hand, buckling of each bay, divergence, reversal and flutter) and the root zone its results are read
-outside of; and, with no flight envelope given, the flight loads.
+answered without: the wing's own checks (its section by hand, buckling of each bay, divergence, reversal and flutter) and the
+root zone its results are read outside of; and, with no flight envelope given, the flight loads.
 """
 
 from __future__ import annotations
@@ -69,9 +72,8 @@ SPAN_POINTS = 51  # points of the lift's line along the span, the most a pressur
 STEP_MM = 1e-3  # the two points of a step in a line lie this far apart
 UP = [0.0, 0.0, 1.0]
 NO_LOADS = "The flight loads: they come from the wing's flight envelope, and none was given with the wing"
+ALL_CASES = "all"  # `setup_on`'s case for every flight case as a load case of one setup
 NOT_STATED = (
-    "The flight cases together: each is a sum of the load patterns with the envelope's factors, and a part's setup has one set of "
-    "loads, so each case is stated as a setup of its own",
     "The wing's own checks: its section worked by hand, the buckling of each bay, divergence, aileron reversal and flutter",
     "The root zone: the wing's results are read outside one web height of the clamped root, and a part's results are read everywhere",
 )
@@ -92,11 +94,16 @@ class WingAsPart:
 
     def setup_on(self, part_map: dict, case: str | None = None) -> dict[str, Any]:
         """The setup on the map of the wing's shape: the material, a region for the skins, the webs and the ribs, the root clamped
-        and, with a flight case named (`cases`), that case's loads at limit load: each pattern's pressure on the two skins times the
+        and, with a flight case named (`cases`; `ALL_CASES` for every case as a load case of the one setup), that case's loads at limit load: each pattern's pressure on the two skins times the
         case's factor (downward, along -z, where the factor is below zero), a pattern the case has none of left out. With no case it states no load, so the setup's check answers it
         incomplete for that alone."""
         if self.reasons or self.material is None:
             raise ValueError("This wing is not stated on the one model: read its reasons")
+        if case == ALL_CASES and self.cases:
+            case = None
+            every = True
+        else:
+            every = False
         if case is not None and case not in self.cases:
             raise ValueError(f"The wing has no flight case named {case}: its cases are {', '.join(self.cases) or 'none, for no flight envelope was given'}")
         walls: dict[str, list[str]] = {kind: [] for kind in REGION}
@@ -121,8 +128,19 @@ class WingAsPart:
                     acts = {**pattern["acts"], "along": [0.0, 0.0, 1.0 if factor > 0 else -1.0]}
                     loads.append({"id": f"L{len(loads) + 1}", "is": "pressure", "on": walls["skin"], **pattern, "acts": acts,
                                   "pressure_kPa": _plain(pattern["pressure_kPa"] * abs(factor))})
-        return {"schema": SETUP_SCHEMA, "materials": [self.material], "regions": regions,
-                "supports": [{"id": "S1", "holds": "clamped", "on": root}], "loads": loads}
+        setup = {"schema": SETUP_SCHEMA, "materials": [self.material], "regions": regions,
+                 "supports": [{"id": "S1", "holds": "clamped", "on": root}], "loads": loads}
+        if every:  # every pattern once, and each flight case a sum of them by its factors (ADR-0169 amendment 13)
+            # a pattern is stated at the largest size any case takes it at, so a case's factor is its share of that, from -1 to 1
+            most = {name: max(abs(factors[name]) for factors in self.cases.values()) for name in self.patterns}
+            names = [name for name in self.patterns if most[name]]
+            setup["loads"] = [{"id": f"L{n}", "is": "pressure", "on": walls["skin"], **self.patterns[name],
+                               "pressure_kPa": _plain(self.patterns[name]["pressure_kPa"] * most[name])} for n, name in enumerate(names, start=1)]
+            setup["patterns"] = [{"id": f"LP{n}", "name": name, "loads": [f"L{n}"]} for n, name in enumerate(names, start=1)]
+            setup["cases"] = [{"id": f"LC{k}", "name": title,
+                               "sum": [{"pattern": f"LP{n}", "factor": _plain(factors[name] / most[name])} for n, name in enumerate(names, start=1) if factors[name]]}
+                              for k, (title, factors) in enumerate(self.cases.items(), start=1)]
+        return setup
 
 
 def _plain(value: float) -> float:
