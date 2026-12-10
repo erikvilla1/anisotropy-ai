@@ -56,9 +56,12 @@ reader (ADR-0174), or a repair on one wall, "repair", read by the repair's own r
 part-setup.json says `ready` or `incomplete` with the check (`part_setup`) and the design or the repair read or refused, or
 `refused` with the sentence that says why; like `part-map` it is asked for as a process of its own, with `--limit-s`, and never of
 `serve`. `part-draw` draws a part stated in sizes (ADR-0206): the request is JSON, a description `anisotropy.drawn-part.v1`
-(`drawn_part`), and part-drawn.json says `drawn`, with the description as read, the STEP file it was drawn as (base64, with its size
+(`drawn_part`) or `anisotropy.drawn-part.v2` (`part_recipe`, ADR-0213, answered with its `features` too), and part-drawn.json says `drawn`, with the description as read, the STEP file it was drawn as (base64, with its size
 and SHA-256), and the part map and drawing `part-map` reads from that very file, so a drawn part is from then on a part read from a
-file; `refused` with the sentence that says why; or `unavailable` without Gmsh. As `part-map`, a process of its own. `part-solve` solves a part's surfaces as the part flow does (ADR-0169) from a request {"step": <the STEP file's name, in the
+file; `refused` with the sentence that says why; or `unavailable` without Gmsh. As `part-map`, a process of its own. `part-resize` draws a
+v2 description again at other named sizes and carries its setup over (ADR-0213 amendment 2): part-resized.json says `drawn`, with
+the new description, file, map, drawing and features, and the setup carried with `not_found`, what could not be; `refused`; or
+`unavailable`; a process of its own too. `part-solve` solves a part's surfaces as the part flow does (ADR-0169) from a request {"step": <the STEP file's name, in the
 request's own folder>, "part_map": <the map>, "setup": <the setup>}, and writes part-result.json: `solved` with the part-result,
 `refused` with the reason, or `unavailable` without Gmsh or CalculiX; it is asked for as a process of its own, as `step` is. The part
 flow answers from our own shell, a part with a hole from CalculiX's (`part_solve.answering_shell`, ADR-0182 amendment 4); `--shell
@@ -612,8 +615,10 @@ def part_map_read(step_path: Path, out: Path) -> str:
 
 def part_draw(request_path: Path, out: Path) -> str:
     """A part stated in sizes drawn as a STEP file and read back into its part map (ADR-0206): part-drawn.json, always. The request is
-    JSON, a description `anisotropy.drawn-part.v1`. Returns `drawn` (the description as read, the file as base64 with its size and
-    SHA-256, and the map and the drawing `part-map` answers for that file), `refused` (what the description states cannot be drawn, in a
+    JSON, a description `anisotropy.drawn-part.v1`, or `anisotropy.drawn-part.v2` (`part_recipe`, ADR-0213: sheets, cutouts and the
+    other building moves, read back by the reader before it is answered). Returns `drawn` (the description as read, the file as base64
+    with its size and SHA-256, the map and the drawing `part-map` answers for that file, and for a v2 description `features`, what each
+    move became in the map), `refused` (what the description states cannot be drawn, in a
     sentence) or `unavailable` (no Gmsh here). The map is read from the file written, never made from the description: what the part
     flow knows of a drawn part is what it would know of the same file brought in."""
     import base64
@@ -621,6 +626,8 @@ def part_draw(request_path: Path, out: Path) -> str:
     from anisotropy_fea.drawn_part import draw_part, read_drawn_part
     from anisotropy_fea.mesher import gmsh_available
     from anisotropy_fea.part_map import PartMapRefused, read_part
+    from anisotropy_fea.part_recipe import SCHEMA as RECIPE_SCHEMA
+    from anisotropy_fea.part_recipe import draw_recipe, read_recipe
     from anisotropy_fea.wing_shape import ShapeError
 
     def answer(state: str, **data) -> str:
@@ -636,6 +643,15 @@ def part_draw(request_path: Path, out: Path) -> str:
         return answer("refused", problem="The part's description is not JSON")
     out.mkdir(parents=True, exist_ok=True)
     path = out / "drawn.step"
+    if isinstance(description, dict) and description.get("schema") == RECIPE_SCHEMA:  # building moves (ADR-0213): its features too
+        try:
+            recipe = read_recipe(description)
+            drawn = draw_recipe(recipe, path)
+        except (ShapeError, PartMapRefused) as exc:
+            return answer("refused", problem=str(exc))
+        data = path.read_bytes()
+        return answer("drawn", description=recipe.stated(), file_base64=base64.b64encode(data).decode("ascii"), bytes=len(data),
+                      sha256=hashlib.sha256(data).hexdigest(), map=drawn.part_map, drawing=drawn.drawing, features=drawn.features)
     try:
         part = read_drawn_part(description)
         draw_part(part, path)
@@ -647,6 +663,65 @@ def part_draw(request_path: Path, out: Path) -> str:
                   sha256=hashlib.sha256(data).hexdigest(), map=mapped, drawing=drawing)
 
 
+def part_resize(request_path: Path, out: Path) -> str:
+    """A part described by building moves drawn again at other named sizes, and its setup carried to the new drawing (ADR-0213
+    amendment 2): part-resized.json, always. The request is JSON {"description": an `anisotropy.drawn-part.v2`, "sizes": {name: value},
+    the sizes changed, "setup"?: an `anisotropy.part-setup.v1` stated on the description's drawing at its own sizes}. Both drawings are
+    made and read back (`part_recipe.draw_recipe`); the setup is carried by feature, edge name and place (`part_replace.replace_setup`).
+    Returns `drawn` (the new description, the new file as base64 with its size and SHA-256, its map, drawing and features, and with a
+    setup the setup carried and `not_found`, everything that could not be carried, each with where it was and why), `refused` (the
+    request, the sizes or either drawing cannot be, in a sentence) or `unavailable` (no Gmsh here)."""
+    import base64
+    import tempfile
+
+    from anisotropy_fea.mesher import gmsh_available
+    from anisotropy_fea.part_map import PartMapRefused
+    from anisotropy_fea.part_recipe import SCHEMA as RECIPE_SCHEMA
+    from anisotropy_fea.part_recipe import draw_recipe, read_recipe, with_sizes
+    from anisotropy_fea.part_replace import replace_setup
+    from anisotropy_fea.part_setup import PartSetupRefused, check_part_setup
+    from anisotropy_fea.wing_shape import ShapeError
+
+    def answer(state: str, **data) -> str:
+        write_json(out / "part-resized.json", {"state": state, **data})
+        print(f"{state}: {data.get('problem') or 'a part drawn at new sizes'}")
+        return state
+
+    if gmsh_available() is None:
+        return answer("unavailable", problem="Gmsh is not available; from fea/ run `uv sync --extra mesh` (on Linux the wheel also needs libGLU: apt install libglu1-mesa)")
+    try:
+        request = json.loads(request_path.read_bytes())
+    except (ValueError, RecursionError):
+        return answer("refused", problem="The request is not JSON")
+    out.mkdir(parents=True, exist_ok=True)
+    if not isinstance(request, dict) or set(request) - {"description", "sizes", "setup"} or not {"description", "sizes"} <= set(request):
+        return answer("refused", problem="A resize request states a description and the sizes changed, and may state a setup; nothing else")
+    if not isinstance(request["description"], dict) or request["description"].get("schema") != RECIPE_SCHEMA:
+        return answer("refused", problem=f"Only a description of building moves ({RECIPE_SCHEMA}) has named sizes to change")
+    if not isinstance(request["sizes"], dict) or not request["sizes"]:
+        return answer("refused", problem="The sizes changed are an object of at least one name and its new value")
+    if "setup" in request and not isinstance(request["setup"], dict):
+        return answer("refused", problem="A setup is a JSON object")
+    path = out / "drawn.step"
+    try:
+        recipe = read_recipe(request["description"])
+        resized = with_sizes(recipe, request["sizes"])
+        with tempfile.TemporaryDirectory() as folder:
+            new = draw_recipe(resized, path)
+            data = {}
+            if "setup" in request:
+                old = draw_recipe(recipe, Path(folder) / "before.step")
+                check_part_setup(old.part_map, request["setup"])  # refuses a setup that is not one; one not ready yet is carried as it is
+                setup, not_found = replace_setup(request["setup"], old, new)
+                data = {"setup": setup, "not_found": not_found}
+    except (ShapeError, PartMapRefused, PartSetupRefused) as exc:
+        path.unlink(missing_ok=True)
+        return answer("refused", problem=str(exc))
+    written = path.read_bytes()
+    return answer("drawn", description=resized.stated(), file_base64=base64.b64encode(written).decode("ascii"), bytes=len(written),
+                  sha256=hashlib.sha256(written).hexdigest(), map=new.part_map, drawing=new.drawing, features=new.features, **data)
+
+
 def part_setup_check(request_path: Path, out: Path) -> str:
     """A part's setup checked against its part map (ADR-0168): part-setup.json, always. The request is JSON, {"part_map": the map as
     `part-map` answered it, "setup": the setup, `anisotropy.part-setup.v1`, and optionally "design", a layup design asked for on it, or
@@ -655,8 +730,10 @@ def part_setup_check(request_path: Path, out: Path) -> str:
     the setup is not one: the sentence says which). With a design, the answer also holds `design`, read by the design's own reader and
     its family of stacks (`part_design.read_design`, `candidate_stacks`, ADR-0174): `read` with what it was read as, or `refused` with the
     sentence that says which value and why. With a repair and a ready setup, it holds `repair`, read by the repair's own reader
-    (`part_repair.read_repair`, ADR-0175, ADR-0176) alike, or `unavailable` where the fea package has no repair. Nothing is kept or
-    changed."""
+    (`part_repair.read_repair`, ADR-0175, ADR-0176) alike, or `unavailable` where the fea package has no repair. A ready setup asked
+    with neither also holds `plate` (ADR-0206 amendment 13): `is` true with the `values` the plate engine takes for the same problem
+    (`part_as_plate.plate_of`), or false with the `reasons` the model is no plate, and `left_out`, what a plate's values do not hold.
+    Nothing is kept or changed."""
     from anisotropy_fea.part_setup import PartSetupRefused, check_part_setup, read_request_with_run
 
     def answer(state: str, **data) -> str:
@@ -676,6 +753,12 @@ def part_setup_check(request_path: Path, out: Path) -> str:
         return answer(checked["state"], check=checked, design=_design_read(design, setup))
     if repair is not None and checked["state"] == "ready":  # the repair's reader reads the setup's regions: only one the check reads
         return answer(checked["state"], check=checked, repair=_repair_read(repair, setup, part_map))
+    if checked["state"] == "ready":  # the model as the plate the plate engine takes, or why it is none (ADR-0206 amendment 12)
+        from anisotropy_fea.part_as_plate import plate_of
+
+        found = plate_of(part_map, setup)
+        plate = ({"is": True, "values": found.values} if found.values is not None else {"is": False, "reasons": list(found.reasons)})
+        return answer(checked["state"], check=checked, plate={**plate, "left_out": list(found.left_out)})
     return answer(checked["state"], check=checked)
 
 
@@ -830,7 +913,12 @@ def main() -> None:
     p.add_argument("file", type=Path)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--limit-s", type=float, help="end this process after this many seconds, or this much processor time (as for step)")
-    p = commands.add_parser("part-draw", help="a part stated in sizes (JSON: anisotropy.drawn-part.v1) drawn as a STEP file and read into its part map")
+    p = commands.add_parser("part-draw", help="a part stated in sizes (JSON: anisotropy.drawn-part.v1 or v2) drawn as a STEP file and read into its part map")
+    p.add_argument("request", type=Path)
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--limit-s", type=float, help="end this process after this many seconds, or this much processor time (as for step)")
+    p = commands.add_parser("part-resize", help="a v2 part drawn again at other named sizes and its setup carried over (JSON: description, "
+                            "sizes, setup?)")
     p.add_argument("request", type=Path)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--limit-s", type=float, help="end this process after this many seconds, or this much processor time (as for step)")
@@ -896,6 +984,9 @@ def answer_command(args: argparse.Namespace) -> None:
         elif args.command == "part-draw":
             hold_to(args.limit_s)
             part_draw(args.request, args.out)
+        elif args.command == "part-resize":
+            hold_to(args.limit_s)
+            part_resize(args.request, args.out)
         elif args.command == "part-setup":
             hold_to(args.limit_s)
             part_setup_check(args.request, args.out)

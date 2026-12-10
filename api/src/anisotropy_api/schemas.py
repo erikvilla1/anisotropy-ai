@@ -1326,13 +1326,16 @@ class CouponTests(Contract):
 class AssistantInfo(Contract):
     """Whether a model reads messages here (ADR-0088): the page asks once, and with none it reads with its own patterns. `checked`: whether
     the model is one the real-model Assistant check has been run with (ADR-0121 amendment 8); null with no model. `stages`: whether a
-    sentence is worked as stages of agents here (ADR-0191 amendment 2): a model reads and the orchestrator's switch is on."""
+    sentence is worked as stages of agents here (ADR-0191 amendment 2): a model reads and the orchestrator's switch is on.
+    `plates_on_model`: whether a plate stated with its sizes in the start box starts as a part on the one model (ADR-0206 amendment 16):
+    stages are worked and the deployment's switch is on."""
 
     proposes: bool
     provider: str | None
     model: str | None
     checked: bool | None = None
     stages: bool = False
+    plates_on_model: bool = False
 
 
 class CouponSummary(Contract):
@@ -1733,12 +1736,14 @@ class PartMapResponse(Contract):
     shape: dict[str, Any] | None = None  # the shape judged by the CAD agent's rules of thumb, with its skills (ADR-0208 amendment 1)
 
 
-DRAWN_PART_LIMIT_BYTES = 65_536  # a part stated in sizes, as sent (ADR-0206): a panel and at most 64 holes are a few kilobytes
+DRAWN_PART_LIMIT_BYTES = 65_536  # a part stated in sizes, as sent (ADR-0206): a panel and at most 64 holes are a few kilobytes; a v2
+# description of 64 moves with polygons of 200 corners (ADR-0213) is well under it
 
 
 class PartDrawingRequest(Contract):
     """A part stated in sizes, to be drawn as the file the part flow reads (ADR-0206): `description`, an `anisotropy.drawn-part.v1`
-    (a flat panel's length and width and its round holes, in millimetres), read and judged by the fea package and by nothing here."""
+    (a flat panel's length and width and its round holes, in millimetres) or an `anisotropy.drawn-part.v2` (named sizes and building
+    moves: sheets and their cutouts, ADR-0213), read and judged by the fea package and by nothing here."""
 
     description: dict[str, Any]
 
@@ -1754,8 +1759,9 @@ class PartDrawingReceipt(Contract):
 class PartDrawingResponse(Contract):
     """A part drawn from its sizes (ADR-0206). `state` is `drawn`, with `description` as it was read, `file_base64` the STEP file it
     was drawn as (with `bytes` and `sha256`), and `map` and `drawing` exactly as `/v1/part-maps` answers them for that file: the page
-    holds the file, the map and the drawing as it holds a part brought in. Or `refused`, with `problem` saying what cannot be drawn.
-    Nothing is kept or changed."""
+    holds the file, the map and the drawing as it holds a part brought in; for a v2 description `features` too, what each move became
+    in the map (a wall, a hole, a notch's edges, ADR-0213). Or `refused`, with `problem` saying what cannot be drawn. Nothing is kept or
+    changed."""
 
     run_id: str | None
     state: Literal["drawn", "refused"]
@@ -1768,6 +1774,7 @@ class PartDrawingResponse(Contract):
     drawing: dict[str, Any] | None = None
     seconds: float
     shape: dict[str, Any] | None = None  # the shape judged by the CAD agent's rules of thumb, with its skills (ADR-0208 amendment 1)
+    features: dict[str, Any] | None = None  # a v2 description's moves, each as what it became in the map (ADR-0213)
 
 
 PART_SETUP_LIMIT_BYTES = FORM_LIMIT_BYTES  # a part's setup with its part map, as sent (ADR-0168): a map of 4000 walls is a few megabytes
@@ -1798,6 +1805,23 @@ class PartSetupResponse(Contract):
 
     run_id: str | None
     state: Literal["ready", "incomplete", "refused"]
+    problem: str | None = None
+    check: dict[str, Any] | None = None
+    seconds: float
+
+
+class PartPlateResponse(Contract):
+    """A part's model as the plate the plate engine takes (ADR-0206 amendment 13). `state` is `plate`, with `values` the plate's
+    values for the same problem, as a plate set up on the model tree sends them; `no plate`, with `reasons`, a sentence each, why this
+    model is none; `incomplete`, with the setup's `check` (its problems), since only a ready setup is read as a plate; or `refused`,
+    with `problem` saying why the map or the setup is not one. `left_out` names what the setup holds that a plate's values do not.
+    Nothing is kept."""
+
+    run_id: str | None
+    state: Literal["plate", "no plate", "incomplete", "refused"]
+    values: dict[str, Any] | None = None
+    reasons: list[str] = []
+    left_out: list[str] = []
     problem: str | None = None
     check: dict[str, Any] | None = None
     seconds: float
@@ -3167,3 +3191,87 @@ class AgentRequestOutput(Contract):
     withheld: bool = False
     run_id: str | None = None
     not_placed: list[str] | None = None
+
+
+class LibraryDesignSize(Contract):
+    """One named size of a library design (ADR-0214): what it sizes, its value in its unit, where the value came from."""
+
+    name: str
+    role: str
+    value: float | int
+    unit: Literal["mm", "count", "degrees"]
+    came_from: Literal["file", "said", "agent", "rule"]
+
+
+class LibraryDesign(Contract):
+    """A design of the library (ADR-0214) as `GET /v1/designs/{design_id}` answers it: what it is, the kind our part reader names it, its
+    named sizes, the recipe that draws it (`anisotropy.drawn-part.v2`, or none), its usual setup (or none), where it comes from and under
+    what licence, what its drawing reads as, whether a STEP file is kept with it, and whether it is the requester's own."""
+
+    id: str
+    name: str
+    called: list[str]
+    kind: str
+    words: str
+    recipe: dict[str, Any] | None
+    sizes: list[LibraryDesignSize]
+    model: dict[str, Any] | None
+    source: Literal["ours", "nist-edm", "calculix-examples", "customer-job"]
+    licence: str
+    reads_as: dict[str, Any] | None
+    has_step: bool
+    yours: bool
+
+
+class LibraryDesignListed(Contract):
+    """A design as `GET /v1/designs` lists it: without its recipe and usual setup, which its own route answers."""
+
+    id: str
+    name: str
+    called: list[str]
+    kind: str
+    words: str
+    sizes: list[LibraryDesignSize]
+    source: Literal["ours", "nist-edm", "calculix-examples", "customer-job"]
+    licence: str
+    has_step: bool
+    yours: bool
+
+
+class DesignFindRequest(Contract):
+    """What `POST /v1/designs/find` is asked (ADR-0214): the engineer's words, a part map our reader made, or both."""
+
+    words: str | None = Field(default=None, min_length=1, max_length=4000)
+    part_map: dict[str, Any] | None = None
+    limit: int = Field(default=3, ge=1, le=8)
+
+
+class DesignFindRecorded(Contract):
+    """What a find's run record keeps of the request (ADR-0026): the words, and of a part map only its kind and counts, never its sizes."""
+
+    words: str | None
+    part_kind: str | None
+    part_walls: int | None
+    limit: int
+
+
+class LibraryFound(Contract):
+    """One design a find answered (ADR-0214): its id, name and kind, what it is, why it was found, how close (0 to 1), whether it is the
+    requester's own, and its named sizes."""
+
+    design: str
+    name: str
+    kind: str
+    words: str
+    why: list[str]
+    score: float
+    yours: bool
+    named: str | None = None  # the name the words call it by ("wing rib"), or None when found by meaning or by the map alone
+    sizes: list[dict[str, Any]]
+
+
+class DesignFindResponse(Contract):
+    """The designs found, best first; none when none is close, and the part is then built from moves alone."""
+
+    run_id: str | None
+    designs: list[LibraryFound]

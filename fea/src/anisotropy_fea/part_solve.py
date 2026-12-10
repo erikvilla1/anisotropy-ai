@@ -152,6 +152,7 @@ from .part_map import TOUCH_MM
 from .mesh import _shear_of, _shear_profile
 from .part_setup import FREEDOMS, HOLDS, TSAI_WU_NEEDS, Adhesive, PartSetupRefused, check_part_setup, held_freedoms, read_fracture_energies, read_law
 from .part_mesh_quality import mesh_quality
+from .part_rigid import held_check, held_whole
 from .plate_step import HEADER, NOT_READ, PlateStepRefused, _plain, _refuse_numbers
 from .wing_model import (
     ANGLE_STEP_DEG,
@@ -2235,9 +2236,11 @@ class Hold:
     axes: np.ndarray | None = None
 
 
-def held_nodes(model: PartModel, setup: Setup) -> tuple[dict[str, np.ndarray], dict[int, Hold]]:
+def held_nodes(model: PartModel, setup: Setup, whole: bool = True) -> tuple[dict[str, np.ndarray], dict[int, Hold]]:
     """Each support's nodes (a node on two supports' edges counted with the first that lists it) and every held node's `Hold`: the
-    directions all the supports at it hold (`held_directions`), in the part's axes where they lie along them (`node_hold`)."""
+    directions all the supports at it hold (`held_directions`), in the part's axes where they lie along them (`node_hold`). With
+    `whole`, a part the supports leave free to move as a whole in a way no load pushes it is held at the fewest points that stop it
+    too, each where it carries no force (`part_rigid.held_whole`, ADR-0169 amendment 10)."""
     owned, taken = {}, set()
     moves: dict[int, list[np.ndarray]] = defaultdict(list)
     turns: dict[int, list[np.ndarray]] = defaultdict(list)
@@ -2249,7 +2252,8 @@ def held_nodes(model: PartModel, setup: Setup) -> tuple[dict[str, np.ndarray], d
         mine = np.array([n for n in nodes.tolist() if n not in taken], dtype=np.int64)
         taken.update(mine.tolist())
         owned[support.id] = mine
-    return owned, {node: node_hold(moves[node], turns[node], node) for node in moves}
+    holds = {node: node_hold(moves[node], turns[node], node) for node in moves}
+    return owned, (held_whole(model, setup, holds) if whole else holds)
 
 
 def held_directions(model: PartModel, support: Support) -> dict[int, tuple[list[np.ndarray], list[np.ndarray]]]:
@@ -2558,7 +2562,9 @@ def write_deck(model: PartModel, setup: Setup, applied: Applied, plane: bool = T
 @dataclass(frozen=True)
 class HeldGroup:
     """Held nodes that share their freedoms and axes: `name` the set's name in every file we write (HELD6 clamped, HELD3 pinned,
-    HELD<freedoms> in the part's axes, OWNAXES<k> in their own), `axes` None in the part's axes."""
+    HELDM<freedoms> any other freedoms in the part's axes, OWNAXES<k> in their own), `axes` None in the part's axes. Every name is a
+    set of its own: a node held in z alone is HELDM3, never HELD3, which CalculiX, Abaqus and Ansys would read as one set with the
+    pinned nodes, holding it as they are (ADR-0193 amendment 5)."""
     name: str
     freedoms: tuple[int, ...]
     axes: np.ndarray | None
@@ -2577,7 +2583,7 @@ def held_groups(holds: dict[int, Hold]) -> list[HeldGroup]:
             key = (hold.freedoms, *np.round(hold.axes[:2].ravel(), 9).tolist())
             turned.setdefault(key, (hold.freedoms, hold.axes, []))[2].append(node)
     named = {(1, 2, 3, 4, 5, 6): "HELD6", (1, 2, 3): "HELD3"}
-    groups = [HeldGroup(named.get(freedoms, f"HELD{''.join(map(str, freedoms))}"), freedoms, None, np.asarray(nodes))
+    groups = [HeldGroup(named.get(freedoms, f"HELDM{''.join(map(str, freedoms))}"), freedoms, None, np.asarray(nodes))
               for freedoms, nodes in sorted(in_part.items(), key=lambda item: (-len(item[0]), item[0]))]
     groups += [HeldGroup(f"OWNAXES{k}", freedoms, axes, np.asarray(nodes)) for k, (freedoms, axes, nodes) in enumerate(turned.values(), start=1)]
     return groups
@@ -3017,6 +3023,9 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
                                            (Points(e_element, e_ply, e_places, e_heights, e_local, e_ratio,
                                                    np.zeros(e_element.size, dtype=np.int64)), e_hole)], walls_out)
     checks.append(small_features(model, part_map, walls_out))
+    whole = held_check(model, setup, held_nodes(model, setup, whole=False)[1])  # held as a whole, and where (ADR-0169 am. 10)
+    if whole is not None:
+        checks.append(whole)
     if axis is not None:
         checks.append(plane_check(u, axis))
     peaks = hole_peaks(model, setup, walls_out)
@@ -3677,12 +3686,17 @@ def hole_peaks(model: PartModel, setup: Setup, walls_out: list[dict], measured_t
                 "says": (f"{model.round_a_hole} elements round a hole are not measured for the stress beside it, so the strength ratio "
                          f"of {_and(past)} is not known from this mesh")}
     worst = max((entry for entry in peaks if entry["wall"] in past), key=lambda entry: entry["peak"])
+    # a hole the setup refines (`refine`) has more elements round it than the count measured: say how many, not the count measured
+    finer = min((int(hole["elements"]) for hole in model.holes if hole["wall"] in past), default=ROUND_A_HOLE)
+    meshed = ("" if finer <= ROUND_A_HOLE else
+              f"; this mesh has {finer} or more elements round each of their holes, finer than that but not measured, and a study "
+              "of the holes, refining them until the answer settles, says whether it holds")
     return {"name": HOLE_CHECK, "passed": False, "walls": past, "peaks": peaks, "measured_to": measured_to, "fails_all_the_same": fails,
             "says": (f"beside its holes the laminate of {_and(past)} peaks at {worst['peak']:.4g} times the far stress, pulled at "
                      f"{worst['along_degrees']:g} degrees to its 0 degree direction, past the {measured_to:.4g} that {ROUND_A_HOLE} "
                      f"elements round a hole are measured to read within 1 %: a peak this sharp is read low, so the strength ratio of "
                      f"{_and(past)} can read high, and it is not known from this mesh"
-                     + (", though a ply fails all the same" if fails else ""))}
+                     + (", though a ply fails all the same" if fails else "") + meshed)}
 
 
 def support_reactions(model: PartModel, setup: Setup, applied: Applied, printed, element: np.ndarray, point: np.ndarray,

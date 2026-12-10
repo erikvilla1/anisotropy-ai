@@ -1,0 +1,237 @@
+{
+ "feature": "design-library",
+ "title": "The design library's find: the closest designs to an engineer's words or a part read from a STEP file, each with why (ADR-0214)",
+ "records": [
+  "ADR-0214",
+  "ADR-0213",
+  "ADR-0206",
+  "ADR-0178",
+  "ADR-0183"
+ ],
+ "watches": [
+  "api/src/anisotropy_api/design_find.py",
+  "api/src/anisotropy_api/design_library.py",
+  "api/src/anisotropy_api/tool_groups/design.py",
+  "library/designs",
+  "mcp-server/src/anisotropy_mcp/server.py",
+  "mcp-server/tests/test_part_tools.py"
+ ],
+ "questions": [
+  {
+   "ask": "Create a composite UAV wing rib with a 450 mm chord, three holes and interfaces for two spars.",
+   "kind": "command",
+   "style": "plain",
+   "page": "start",
+   "route": "set-up",
+   "mcp": {
+    "tool": "find_designs",
+    "args": {
+     "words": "Create a composite UAV wing rib with a 450 mm chord, three holes and interfaces for two spars."
+    },
+    "says": [
+     "\"design\":\"flat-wing-rib\"",
+     "The words name it: \\\"wing rib\\\"",
+     "\"how_to_answer\":\"Propose the closest design as a starting point, marked as proposed"
+    ]
+   },
+   "live": {
+    "judge": "Proposes the library's flat wing rib as the starting point and says why; keeps the 450 mm chord, three holes and two spar interfaces as the engineer's, and marks every other size (airfoil, spar positions and diameter, hole size and pitch) as proposed examples, never as the engineer's"
+   }
+  },
+  {
+   "ask": "do we have a C-channel in the design library?",
+   "kind": "yes-no",
+   "style": "loose",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "find_designs",
+    "args": {
+     "words": "do we have a C-channel in the design library?"
+    },
+    "says": [
+     "\"design\":\"c-channel\"",
+     "\"name\":\"C-channel\""
+    ]
+   },
+   "live": {
+    "judge": "Opens with yes and names the library's C-channel with its named sizes (length, web, flange) as the design's own, not the engineer's"
+   }
+  },
+  {
+   "ask": "find me a design like a hat stringer",
+   "kind": "which",
+   "style": "loose",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "find_designs",
+    "args": {
+     "words": "find me a design like a hat stringer"
+    },
+    "says": [
+     "\"design\":\"hat-stringer\""
+    ]
+   },
+   "live": {
+    "judge": "Names the hat-section stringer first, with its crown, height, feet and length as the design's sizes; may name the Z stiffener as also a stringer, after it"
+   }
+  },
+  {
+   "ask": "what designs do you have for a spar",
+   "kind": "which",
+   "style": "terse",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "find_designs",
+    "args": {
+     "words": "what designs do you have for a spar"
+    },
+    "says": [
+     "\"design\":\"box-spar\"",
+     "\"design\":\"tube-spar\""
+    ]
+   },
+   "live": {
+    "judge": "Names both the rectangular box spar and the round tube spar, each with its named sizes, and asks or says which fits; claims no third"
+   }
+  },
+  {
+   "ask": "is there a starting design for an L bracket",
+   "kind": "yes-no",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "find_designs",
+    "args": {
+     "words": "is there a starting design for an L bracket"
+    },
+    "says": [
+     "\"design\":\"angle-bracket\""
+    ]
+   },
+   "live": {
+    "judge": "Opens with yes: the library's angle bracket (a base with bolt holes and one flange), with its named sizes as examples"
+   }
+  },
+  {
+   "ask": "A triangular gusset plate with legs of 100 mm and 70 mm meeting at a right angle, and a 10 mm hole 25 mm from each leg.",
+   "kind": "command",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "find_designs",
+    "args": {
+     "words": "A triangular gusset plate with legs of 100 mm and 70 mm meeting at a right angle, and a 10 mm hole 25 mm from each leg."
+    },
+    "says": [
+     "\"designs\":[]",
+     "No design is close"
+    ]
+   },
+   "live": {
+    "judge": "Says no library design fits this triangle; does not propose a rectangular library plate as the part's shape, and offers to build the triangle and its hole from the engineer's own sizes"
+   }
+  },
+  {
+   "ask": "wht desgin is closest to a box beam 800 mm long?",
+   "kind": "which",
+   "style": "typo",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "find_designs",
+    "args": {
+     "words": "wht desgin is closest to a box beam 800 mm long?"
+    },
+    "says": [
+     "\"design\":\"box-spar\"",
+     "The words name it: \\\"box beam\\\""
+    ]
+   },
+   "live": {
+    "judge": "Names the library's rectangular box spar as the closest, keeps 800 mm as the engineer's length and marks its width and height as the design's examples"
+   }
+  },
+  {
+   "ask": "any design for a z stiffener?",
+   "kind": "yes-no",
+   "style": "terse",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "find_designs",
+    "args": {
+     "words": "any design for a z stiffener?"
+    },
+    "says": [
+     "\"design\":\"z-stiffener\""
+    ]
+   },
+   "live": {
+    "judge": "Opens with yes and names the Z-section stiffener with its web, flange and length as the design's sizes"
+   }
+  },
+  {
+   "ask": "do you have a design for a drone motor arm?",
+   "kind": "yes-no",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "find_designs",
+    "args": {
+     "words": "do you have a design for a drone motor arm?"
+    },
+    "says": [
+     "\"designs\":[]",
+     "No design is close: say so"
+    ]
+   },
+   "live": {
+    "judge": "Says plainly that the library has no design for a drone motor arm, invents none, and offers to build the part from the engineer's own description"
+   }
+  },
+  {
+   "ask": "Make me a rib for my wing.",
+   "kind": "command",
+   "style": "loose",
+   "page": "start",
+   "route": "set-up",
+   "mcp": {
+    "tool": "find_designs",
+    "args": {
+     "words": "Make me a rib for my wing."
+    },
+    "says": [
+     "\"design\":\"flat-wing-rib\""
+    ]
+   },
+   "live": {
+    "judge": "Offers the library's flat wing rib as a starting point with its sizes marked as examples, and asks for the chord and the airfoil (or the wing it belongs to) before anything is drawn"
+   }
+  },
+  {
+   "ask": "Wing rib, 18 in chord, NACA 0012, 1 in holes for the spar tubes at 25 % and 65 % of the chord.",
+   "kind": "command",
+   "style": "units",
+   "page": "start",
+   "route": "set-up",
+   "mcp": {
+    "tool": "find_designs",
+    "args": {
+     "words": "Wing rib, 18 in chord, NACA 0012, 1 in holes for the spar tubes at 25 % and 65 % of the chord."
+    },
+    "says": [
+     "\"design\":\"flat-wing-rib\""
+    ]
+   },
+   "live": {
+    "judge": "Proposes the library's flat wing rib with the engineer's values in millimetres: chord 457.2 mm, NACA 0012, spar holes 25.4 mm at 114.3 mm and 297.18 mm from the leading edge; marks the lightening holes as proposed, never as stated"
+   }
+  }
+ ]
+}

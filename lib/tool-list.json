@@ -34,7 +34,8 @@
   "materials",
   "joint",
   "report",
-  "start"
+  "start",
+  "design"
  ],
  "tools": [
   {
@@ -4745,6 +4746,50 @@
    "input": null,
    "route": null,
    "carries": "hole",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "design.find_designs",
+   "name": "find_designs",
+   "group": "design",
+   "kind": "reads",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "The library's designs closest to a part: from the engineer's words (what they call the part and what they say it is) and, for a part read from a STEP file, from what our reader read (its kind, its walls and holes, and their sizes). Each design found comes with why, how close (0 to 1), what it is, and its named sizes with their values (lengths in mm, counts as whole numbers, angles in degrees). A design is a starting point to propose, marked as proposed, never applied: each of its sizes is an example until the engineer states or confirms it. None found means no design is close: say so, and build the part from its own description.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "words": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000,
+      "description": "The engineer's words about the part, as they wrote them"
+     },
+     "part_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "description": "The part_id read_part gave a part read from a STEP file, to compare its map; leave it out for a part only described in words"
+     }
+    },
+    "required": [
+     "words"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/designs/find",
+    "body": null
+   },
+   "carries": null,
    "service": null,
    "generated": false,
    "words_for": {},

@@ -226,7 +226,7 @@ def test_the_planners_are_made_of_agents_by_work_and_each_tool_has_at_most_one_o
     # MCP server shows and the orchestrator's stages will (slice 3)
     unshown = carrying - shown
     assert all(tool_list.tool(t).kind == "reads" for t in unshown), f"{sorted(unshown)} change a project and no planner shows them"
-    assert unshown == {"part.read_part_model", "materials.list_materials", "materials.material_values", "materials.search_references",
+    assert unshown == {"part.read_part_model", "materials.list_materials", "materials.material_values", "materials.search_references", "design.find_designs",
                        "materials.laminate_response", "materials.solve_laminate", "materials.laminate_moments_for_curvature"}, (
         "the FEA agent's sight and the Composite agent's reads, the one search among them (ADR-0211)")
 

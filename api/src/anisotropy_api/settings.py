@@ -83,6 +83,7 @@ ORCHESTRATOR_COST_CAP_VARIABLE = "ANISOTROPY_ORCHESTRATOR_COST_CAP_USD"
 # words and the tools of that stage's agents only; unset, blank or `off`, every stage is planned with the part planner whole, as before.
 # It changes what the model is shown, so it is set only after the part's questions were asked of the real model with it on.
 AGENTS_PLAN_VARIABLE = "ANISOTROPY_AGENTS_PLAN"
+PLATES_ON_MODEL_VARIABLE = "ANISOTROPY_PLATES_ON_MODEL"  # a plate typed in the start box starts as a part on the one model (ADR-0206 amendment 16)
 ORCHESTRATOR_COST_CAP_DEFAULT = Decimal("0.30")
 ORCHESTRATOR_COST_CAP_MOST = Decimal("5")
 EMAIL = re.compile(r"^[^@\s,]+@[^@\s,]+\.[^@\s,]+$")
@@ -159,6 +160,7 @@ class Settings:
     orchestrator: bool = False  # a request worked as stages of agents is offered (ADR-0191); False: its routes answer 404
     orchestrator_cost_cap_usd: Decimal = ORCHESTRATOR_COST_CAP_DEFAULT  # the most one request's calls to the model may cost
     agents_plan: bool = False  # a working stage of a part's request is planned by its agents alone (ADR-0206 amendment 11)
+    plates_on_model: bool = False  # a plate stated in the start box starts as a part on the one model (ADR-0206 amendment 16)
 
 
 def environment() -> Mapping[str, str]:
@@ -195,7 +197,8 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
                     founder_emails=founder_emails(environ, access_on=access_settings(environ).on),
                     connector_uploads=connector_uploads(environ, access_on=access_settings(environ).on),
                     orchestrator=orchestrator(environ, records_on=switch == "on"), orchestrator_cost_cap_usd=orchestrator_cost_cap(environ),
-                    agents_plan=agents_plan(environ, orchestrator_on=orchestrator(environ, records_on=switch == "on")))
+                    agents_plan=agents_plan(environ, orchestrator_on=orchestrator(environ, records_on=switch == "on")),
+                    plates_on_model=plates_on_model(environ, orchestrator_on=orchestrator(environ, records_on=switch == "on")))
 
 
 def orchestrator(environ: Mapping[str, str], *, records_on: bool) -> bool:
@@ -210,6 +213,20 @@ def orchestrator(environ: Mapping[str, str], *, records_on: bool) -> bool:
         raise RuntimeError(f"{ORCHESTRATOR_VARIABLE} keeps each request in the agent_requests table, which needs run records on; "
                            f"unset it, or set {RECORDING_VARIABLE}=on with {DATABASE_VARIABLE}")
     return raw == "on"
+
+
+def plates_on_model(environ: Mapping[str, str], *, orchestrator_on: bool) -> bool:
+    """Whether a plate stated with its sizes in the start box starts as a part on the one model, drawn by the CAD agent's stage and set
+    up by the stages after it (ADR-0206 amendment 16): `on`; unset, blank or `off` sends it for a first draft on the plate's own page as
+    before. Any other word is refused at startup, and so is `on` without the orchestrator, whose stages work the statement (ADR-0003)."""
+    raw = environ.get(PLATES_ON_MODEL_VARIABLE, "").strip().lower()
+    if not raw:
+        return False
+    if raw not in {"on", "off"}:
+        raise RuntimeError(f"{PLATES_ON_MODEL_VARIABLE} must be 'on' or 'off', not {raw!r}; unset it to keep a plate on its own page")
+    if raw == "on" and not orchestrator_on:
+        raise RuntimeError(f"{PLATES_ON_MODEL_VARIABLE} starts a plate as stages of agents; unset it, or set {ORCHESTRATOR_VARIABLE}=on")
+    return True if raw == "on" else False
 
 
 def agents_plan(environ: Mapping[str, str], *, orchestrator_on: bool) -> bool:

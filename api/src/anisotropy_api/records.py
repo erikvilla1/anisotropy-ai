@@ -468,6 +468,86 @@ class ModelCallRow(Base):
     )
 
 
+# The design library (ADR-0214, migration 0031): where a design comes from, where a named size's value came from, and its units.
+DESIGN_SOURCES = ("ours", "nist-edm", "calculix-examples", "customer-job")
+CUSTOMER_SOURCE = "customer-job"
+SIZE_CAME_FROM = ("file", "said", "agent", "rule")
+SIZE_UNITS = ("mm", "count", "degrees")
+
+
+class DesignRow(Base):
+    """A design of the library (ADR-0214, migration 0031): a kind of part described so the agents can start from it. Ours and the public
+    sources' are the repository's files (`library/designs/`), written here at startup (`write_our_designs`), with no owner; a customer's
+    is kept here alone under its owner (the signed-in email, or locally the actor, as a project's) and the project it came from, and goes
+    with that project. Nothing reads a customer's design for anyone but its owner; `consent_shared` records a yes, never assumed."""
+
+    __tablename__ = "designs"
+
+    id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    kind: Mapped[str] = mapped_column(String(40), nullable=False)
+    called: Mapped[list] = mapped_column(JSONB, nullable=False)  # the names an engineer calls such a part, lower case
+    words: Mapped[str] = mapped_column(Text, nullable=False)
+    source: Mapped[str] = mapped_column(String(30), nullable=False)
+    licence: Mapped[str] = mapped_column(Text, nullable=False)
+    actor: Mapped[str | None] = mapped_column(String(40))
+    user_email: Mapped[str | None] = mapped_column(String(320))
+    project_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"))
+    consent_shared: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    consent_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    recipe: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    model: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    reads_as: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    step: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint(f"source IN ({_sql_list(DESIGN_SOURCES)})", name="designs_source_known"),
+        CheckConstraint("(source = 'customer-job') = (actor IS NOT NULL)", name="designs_customer_has_owner"),
+        CheckConstraint("(source = 'customer-job') = (project_id IS NOT NULL)", name="designs_customer_has_project"),
+        CheckConstraint("actor IS NOT NULL OR user_email IS NULL", name="designs_email_has_actor"),
+        CheckConstraint("consent_shared = (consent_at IS NOT NULL)", name="designs_consent_recorded"),
+        CheckConstraint("NOT consent_shared OR source = 'customer-job'", name="designs_consent_customers_only"),
+    )
+
+
+class DesignSizeRow(Base):
+    """One named size of a design (ADR-0214): what it sizes in words, its value in its unit, and where the value came from (the file
+    read, what the engineer said, an agent's proposal, or our own rule). Kept in the design's order (`position`)."""
+
+    __tablename__ = "design_sizes"
+
+    design_id: Mapped[str] = mapped_column(String(80), ForeignKey("designs.id", ondelete="CASCADE"), primary_key=True)
+    name: Mapped[str] = mapped_column(String(60), primary_key=True)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    role: Mapped[str] = mapped_column(Text, nullable=False)
+    value: Mapped[float] = mapped_column(Float, nullable=False)
+    unit: Mapped[str] = mapped_column(String(10), nullable=False)
+    came_from: Mapped[str] = mapped_column(String(10), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint(f"unit IN ({_sql_list(SIZE_UNITS)})", name="design_sizes_unit_known"),
+        CheckConstraint(f"came_from IN ({_sql_list(SIZE_CAME_FROM)})", name="design_sizes_came_from_known"),
+        CheckConstraint("value NOT IN ('NaN'::float8, 'Infinity'::float8, '-Infinity'::float8)", name="design_sizes_value_finite"),
+    )
+
+
+class DesignResultRow(Base):
+    """What a solve of a design answered (ADR-0214): the job, the analysis, its summary as printed, the solver and whether it settled."""
+
+    __tablename__ = "design_results"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    design_id: Mapped[str] = mapped_column(String(80), ForeignKey("designs.id", ondelete="CASCADE"), nullable=False)
+    job_id: Mapped[str | None] = mapped_column(String(64))
+    analysis: Mapped[str] = mapped_column(Text, nullable=False)
+    summary: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    solver: Mapped[str] = mapped_column(Text, nullable=False)
+    settled: Mapped[bool | None] = mapped_column(Boolean)
+    made_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 CONNECT_TIMEOUT_S = 5
 # TCP keepalives and the user timeout, libpq's own parameters: a connection whose network went away under it (a container's can,
 # ADR-0056 amendment 5) fails within about half a minute instead of waiting for an answer that never comes. A system without one of
@@ -1428,3 +1508,100 @@ def queue_position(engine: Engine, job_id: uuid.UUID, queued_at: dt.datetime) ->
     """How many queued jobs were queued before this one."""
     with Session(engine) as session:
         return session.scalar(select(func.count()).select_from(JobRow).where(JobRow.state == "queued", JobRow.started_at < queued_at, JobRow.id != job_id))
+
+
+# ------------------------------------------------------------------------------------------------------------ the design library
+
+
+def _design_sizes(design_id: str, sizes: list[dict]) -> list[DesignSizeRow]:
+    return [DesignSizeRow(design_id=design_id, name=size["name"], position=n, role=size["role"], value=float(size["value"]),
+                          unit=size["unit"], came_from=size["came_from"]) for n, size in enumerate(sizes)]
+
+
+def write_our_designs(engine: Engine, designs: list[dict], now: dt.datetime) -> tuple[int, int]:
+    """Our designs and the public sources' as the repository's files state them (ADR-0214), written over what the table held of them,
+    sizes and all; one the files no longer hold is removed with its sizes and results. A customer's design is never touched here.
+    Answers (written, removed)."""
+    listed = {design["id"] for design in designs}
+    with Session(engine) as session:
+        taken = session.scalars(select(DesignRow.id).where(DesignRow.id.in_(listed), DesignRow.source == CUSTOMER_SOURCE)).all()
+        if taken:
+            raise ValueError(f"a customer's design holds the id {', '.join(sorted(taken))}, which one of ours names")
+        gone = session.scalars(select(DesignRow.id).where(DesignRow.source != CUSTOMER_SOURCE, DesignRow.id.not_in(listed))).all()
+        if gone:
+            session.execute(delete(DesignRow).where(DesignRow.id.in_(gone)))
+        for design in designs:
+            row = session.get(DesignRow, design["id"])
+            if row is None:
+                row = DesignRow(id=design["id"], created_at=now)
+                session.add(row)
+            row.name, row.kind, row.called, row.words = design["name"], design["kind"], design["called"], design["words"]
+            row.source, row.licence = design["source"], design["licence"]
+            row.recipe, row.model, row.reads_as, row.step, row.updated_at = design["recipe"], design["model"], design["reads_as"], design["step"], now
+            session.execute(delete(DesignSizeRow).where(DesignSizeRow.design_id == design["id"]))
+            session.flush()
+            session.add_all(_design_sizes(design["id"], design["sizes"]))
+        session.commit()
+    return len(designs), len(gone)
+
+
+def owns_design(row: DesignRow, actor: str, user_email: str | None) -> bool:
+    """A customer's design is its owner's alone, as a project is (`owns_project`): the signed-in email behind Access, the actor locally."""
+    if row.source != CUSTOMER_SOURCE:
+        return False
+    if user_email is not None:
+        return row.user_email == user_email
+    return row.user_email is None and row.actor == actor
+
+
+def _owners_designs(statement, actor: str, user_email: str | None):
+    statement = statement.where(DesignRow.source == CUSTOMER_SOURCE)
+    if user_email is not None:
+        return statement.where(DesignRow.user_email == user_email)
+    return statement.where(DesignRow.user_email.is_(None), DesignRow.actor == actor)
+
+
+def owners_designs(engine: Engine, *, actor: str, user_email: str | None) -> list[tuple[DesignRow, list[DesignSizeRow]]]:
+    """The requester's own designs (ADR-0214), the last changed first, each with its sizes in order: never another owner's, consent or not."""
+    with Session(engine, expire_on_commit=False) as session:
+        rows = list(session.scalars(_owners_designs(select(DesignRow), actor, user_email).order_by(DesignRow.updated_at.desc(), DesignRow.id)))
+        sizes = _sizes_of(session, [row.id for row in rows])
+    return [(row, sizes.get(row.id, [])) for row in rows]
+
+
+def _sizes_of(session: Session, ids: list[str]) -> dict[str, list[DesignSizeRow]]:
+    found: dict[str, list[DesignSizeRow]] = {}
+    if ids:
+        for size in session.scalars(select(DesignSizeRow).where(DesignSizeRow.design_id.in_(ids)).order_by(DesignSizeRow.design_id, DesignSizeRow.position)):
+            found.setdefault(size.design_id, []).append(size)
+    return found
+
+
+def fetch_owners_design(engine: Engine, design_id: str, *, actor: str, user_email: str | None) -> tuple[DesignRow, list[DesignSizeRow]] | None:
+    """One of the requester's own designs with its sizes, or None: unknown and another owner's are answered alike."""
+    with Session(engine, expire_on_commit=False) as session:
+        row = session.get(DesignRow, design_id)
+        if row is None or not owns_design(row, actor, user_email):
+            return None
+        return row, _sizes_of(session, [row.id]).get(row.id, [])
+
+
+def keep_customer_design(engine: Engine, design: dict, *, project_id: uuid.UUID, actor: str, user_email: str | None, now: dt.datetime) -> bool:
+    """A customer's finished model kept on their own shelf (ADR-0214 amendment 1): one design per model project, its id the project's,
+    written over the one kept before with its sizes; owned as the project is, and never shared: `consent_shared` is left as it was,
+    false unless the owner said yes. False, writing nothing, when the id is held by one of ours or by another owner's design."""
+    with Session(engine) as session:
+        row = session.get(DesignRow, design["id"])
+        if row is not None and (row.source != CUSTOMER_SOURCE or row.project_id != project_id or not owns_design(row, actor, user_email)):
+            return False
+        if row is None:
+            row = DesignRow(id=design["id"], source=CUSTOMER_SOURCE, actor=actor, user_email=user_email, project_id=project_id,
+                            consent_shared=False, consent_at=None, created_at=now)
+            session.add(row)
+        row.name, row.kind, row.called, row.words, row.licence = design["name"], design["kind"], design["called"], design["words"], design["licence"]
+        row.recipe, row.model, row.reads_as, row.step, row.updated_at = design["recipe"], design["model"], design["reads_as"], design["step"], now
+        session.execute(delete(DesignSizeRow).where(DesignSizeRow.design_id == design["id"]))
+        session.flush()
+        session.add_all(_design_sizes(design["id"], design["sizes"]))
+        session.commit()
+    return True
