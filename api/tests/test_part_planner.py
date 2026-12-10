@@ -489,6 +489,18 @@ def test_how_far_the_values_can_be_trusted_is_a_study_in_place_of_the_solve_carr
     assert not refused.ok and any("a study solves the part on three meshes, so the plan holds no solve beside it" in r for r in refused.reasons)
 
 
+def test_the_words_say_what_the_sentence_asks_to_be_told_of_a_study_or_a_point_is_one_answer_after_it():
+    """A real-model check (2026-12-10) planned the study for "tell me how far I can trust the values" with no answer step, and the
+    three heights of one point as three answers: the study's and the answer's words name the answer after any run, and a point's
+    heights together are one answer."""
+    study, _ = pp.TOOL_WORDS["study"]
+    answer, _ = pp.TOOL_WORDS["answer"]
+    probe, _ = pp.TOOL_WORDS["probe"]
+    assert "how far the values can be trusted, is an answer after it" in study
+    assert "the solve, the study or the cases" in answer and "how far its values can be trusted" in answer
+    assert "every height together, is one answer after the solve" in probe
+
+
 def test_listed_total_thicknesses_are_cases_carried_as_the_solve_with_its_sweep():
     """ADR-0171 amendment 7: the same part at several listed total thicknesses is one cases step in place of the solve; the page's
     solve carries the sweep (the walls, each thickness in mm), its line lists the cases as written; each case's setup is checked."""
@@ -500,7 +512,7 @@ def test_listed_total_thicknesses_are_cases_carried_as_the_solve_with_its_sweep(
     solve = next(s for s in out.steps if s["tool"] == "solve")
     assert solve["sweep"]["what"] == "total_thickness" and solve["sweep"]["values"] == [1.0, 2.0, 4.0]
     assert set(solve["sweep"]["walls"]) == set(offer("skin-panel-surface").walls)
-    assert solve["line"].startswith("Solve the part once for each total thickness of ") and "1 mm, 2 mm and 4 mm (3 cases)" in solve["line"]
+    assert solve["line"].startswith("Solve the part at each total thickness of ") and "1 mm, 2 mm and 4 mm (3 cases)" in solve["line"]
     assert not any("sweep" in s for s in out.steps if s is not solve)
 
 
@@ -1287,8 +1299,8 @@ REFUSALS = [
     ("two solves", plan(*PANEL_PLAN["steps"], step("solve", "solve")), PANEL_ASK, "skin-panel-surface", ["step 5: the plan solves the part once"]),
     ("an answer before the solve", plan(step("answer", "tell me if it holds", question="Does it hold?"), step("solve", "solve")),
      "tell me if it holds and solve", "skin-panel-surface",
-     ["step 1: an answer reads the result of the solve, so it comes after the solve (or the design or the repair, which each solve the "
-      "part)"]),
+     ["step 1: an answer reads the result of the solve, so it comes after the solve (or the study, the cases, the design or the "
+      "repair, which each solve the part)"]),
     ("a change after the solve", plan(step("solve", "solve"), PANEL_PLAN["steps"][1]), "solve, clamp the end at x = 0", "skin-panel-surface",
      ["step 2: a change after the solve would not be in it: the changes come before the solve"]),
     ("a wall the part does not have", with_args(plan(PANEL_PLAN["steps"][0]), 1, walls=["W7"]), "Lay up IM7/8552 [0/90]2s on all walls",
