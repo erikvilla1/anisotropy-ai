@@ -49,6 +49,7 @@ from .abaqus_coupon import NotABuildScript, coupon_data
 from .access import CONNECTOR_PAIR, CONNECTOR_RUNS, CONNECTOR_UPLOADS, AccessMiddleware
 from .access import verifier as access_verifier
 from .assistant import CHECKED_MODELS, PROPOSAL_SCHEMA, Assistant, LimitedAssistant, TemplateAssistant, assistant_for, model_view_of_facts
+from .laminate_checks import laminate_checks
 from .laminate_problems import case_of, facts_of, sentences_of, unit_labels
 from .plate_proposals import PLATE_SYSTEM, KeptPlate, plate_guard, plate_schema, plate_size, plate_view
 from .proposals import model_view_of_form, source_guard
@@ -96,7 +97,7 @@ from .schemas import (
     MAX_REPORT_ASK, ReportOutput, ReportReceipt, ReportRequest, ReportRow, ReportSection, ReportSummary, ReportTheory,
 )
 from .records import delete_project, fetch_projectless_request, stage_question
-from .schemas import ModelFileInput, PartRequestIn, ModelFileOutput, JointAdvanceIn, JointStageChangeIn, PartAdvanceIn, PartStageChangeIn, RepairAdvanceIn, RepairStageChangeIn
+from .schemas import LibraryChoice, ModelFileInput, PartRequestIn, ModelFileOutput, JointAdvanceIn, JointStageChangeIn, PartAdvanceIn, PartStageChangeIn, RepairAdvanceIn, RepairStageChangeIn
 from . import planner, planner_kinds, setup_tools, shape_tools, suggestions, wing_shape_tools
 from . import account, draft, joint_planner, orchestrator, part_planner, part_start, part_tools, repair_shape_tools, specialists, tool_list
 from . import report as report_agent
@@ -3448,12 +3449,15 @@ def solve_laminate_problem(problem: LaminateProblem, actor: Actor, request: Requ
             raise HTTPException(status_code=422, detail=str(exc) or exc.__class__.__name__) from exc
         facts = facts_of(case, results, solution, failures, summary)
         template = sentences_of(facts)
+        # the Composite agent's self-checks and the skills they load (ADR-0210); the template and the model's words are unchanged
+        judged = laminate_checks(facts, solution.plies, solution.materials["material"], typed=not isinstance(problem.material, LibraryChoice))
         draft = _billed(calls, assistant.explain_laminate(facts, template))
         return LaminateAnswer(
             run_id=None, engine_version=version("anisotropy-engine"), report_units=problem.report_units, units=unit_labels(problem.report_units),
             case=case, results={key: _json_value(value) for key, (value, _scale) in results.items()}, criteria=list(failures),
             summary=LaminateSummaryOutput.of(summary), material=None if cited is None else MaterialProvenance.of(cited),
             writer=draft.writer, model=draft.model, prose=list(draft.prose), withheld=draft.withheld, reason=draft.reason, facts=facts,
+            checks=judged["checks"], situations=judged["situations"], skills=specialists.skills_for("composite", judged["situations"]),
         )
 
     return _deliver(request, response, actor, problem, compute, llm_of=lambda body: (body.writer, body.model) if body.model else (None, None),

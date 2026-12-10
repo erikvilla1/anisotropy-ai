@@ -5,5 +5,5 @@ does: Reads materials and how a laminate behaves: the material library and its s
 model: site
 effort: low
 tools: [materials.list_materials, materials.material_values, materials.laminate_response, materials.solve_laminate, materials.laminate_moments_for_curvature]
-skills: []
+skills: [criterion-choice, reading-a-ply-result, fibre-direction, units-and-values, strengths-missing]
 ---
