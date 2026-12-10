@@ -1,0 +1,121 @@
+"""A design's named sizes fitted to a part read from a file (ADR-0215). Panels are drawn by `drawn_part` and read by `part_map`, so
+what is fitted is what a customer's file would give; a file lying elsewhere is that map with every place moved."""
+
+from __future__ import annotations
+
+import copy
+import math
+
+import numpy as np
+import pytest
+
+from anisotropy_fea import drawn_part, part_map
+from anisotropy_fea.part_fit import Fit, fit_sizes, form_of, value_of
+
+pytest.importorskip("gmsh")
+
+DESIGN = {"schema": "anisotropy.drawn-part.v2",
+          "sizes": {"length_mm": 300, "width_mm": 120, "hole_d_mm": 8, "edge_mm": 20, "pitch_mm": 40, "hole_count": 3, "lean_degrees": 0},
+          "moves": [
+              {"id": "panel", "move": "sheet", "outline": {"is": "rectangle", "length_mm": {"size": "length_mm"}, "width_mm": {"size": "width_mm"}}},
+              {"id": "row", "move": "cutout", "in": "panel", "shape": {"is": "round", "diameter_mm": {"size": "hole_d_mm"}},
+               "at_mm": [{"size": "width_mm", "times": 0.5}, {"size": "edge_mm"}],
+               "repeat": {"count": {"size": "hole_count"}, "step_mm": [0, {"size": "pitch_mm"}]}}]}
+
+
+def read(length, width, holes, tmp_path, name="part"):
+    """The map of a panel drawn with round holes [(diameter, x, y), ...]."""
+    part = drawn_part.read_drawn_part({"schema": drawn_part.SCHEMA, "panel": {"length_mm": length, "width_mm": width},
+                                       "holes": [{"diameter_mm": d, "at_mm": [x, y]} for d, x, y in holes]})
+    return part_map.read_part_map(drawn_part.draw_part(part, tmp_path / f"{name}.step"))
+
+
+def moved(found, rotation, shift):
+    """The map of the same part lying elsewhere: every place turned and shifted, every direction turned."""
+    rotation, shift = np.asarray(rotation, dtype=float), np.asarray(shift, dtype=float)
+    out = copy.deepcopy(found)
+    place = lambda p: [float(v) for v in rotation @ np.asarray(p, dtype=float) + shift]  # noqa: E731
+    turn = lambda d: [float(v) for v in rotation @ np.asarray(d, dtype=float)]  # noqa: E731
+    for wall in out["walls"]:
+        wall["centre_mm"], wall["normal"], wall["along"] = place(wall["centre_mm"]), turn(wall["normal"]), turn(wall["along"])
+        for entry in wall["edges"] + wall["holes"]:
+            entry["centre_mm"] = place(entry["centre_mm"])
+    return out
+
+
+def about(axis, degrees):
+    axis = np.asarray(axis, dtype=float) / np.linalg.norm(axis)
+    k = np.asarray([[0, -axis[2], axis[1]], [axis[2], 0, -axis[0]], [-axis[1], axis[0], 0]])
+    a = math.radians(degrees)
+    return np.eye(3) + math.sin(a) * k + (1 - math.cos(a)) * k @ k
+
+
+def test_a_number_of_a_move_is_read_as_its_linear_form():
+    sizes = {"foot_mm": 30, "crown_mm": 12}
+    assert form_of(7, sizes) == ({}, 7.0)
+    form = form_of({"size": "foot_mm", "times": 2, "plus": {"size": "crown_mm", "plus": 5}}, sizes)
+    assert form == ({"crown_mm": 1.0, "foot_mm": 2.0}, 5.0) and value_of(form, sizes) == 77
+    assert value_of(form_of({"size": "foot_mm", "plus": {"size": "foot_mm", "times": -0.5}}, sizes), sizes) == 15
+
+
+def test_the_designs_own_part_gives_the_designs_own_sizes(tmp_path):
+    found = read(300, 120, [(8, 60, 20), (8, 60, 60), (8, 60, 100)], tmp_path)
+    fit = fit_sizes(DESIGN, found)
+    assert fit.sizes == {name: float(value) for name, value in DESIGN["sizes"].items()} and fit.reasons == ()
+    assert fit.measured == ("edge_mm", "hole_d_mm", "length_mm", "pitch_mm", "width_mm") and fit.kept == ("hole_count", "lean_degrees")
+    assert fit.misfit_mm == 0 and fit.motion == {"rotation": [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], "shift_mm": [0.0, 0.0, 0.0]}
+
+
+def test_another_size_of_the_same_kind_of_part_is_read_off_the_file(tmp_path):
+    # longer, narrower, five larger holes at another pitch and edge distance
+    found = read(412.5, 90, [(6.35, 45, 31.75 + 25.4 * k) for k in range(5)], tmp_path)
+    fit = fit_sizes(DESIGN, found)
+    assert fit.sizes == {"length_mm": 412.5, "width_mm": 90.0, "hole_d_mm": 6.35, "edge_mm": 31.75, "pitch_mm": 25.4, "hole_count": 5.0, "lean_degrees": 0.0}
+    assert "hole_count" in fit.measured and fit.kept == ("lean_degrees",)
+
+
+@pytest.mark.parametrize("rotation, shift", [
+    (about([0, 0, 1], 90), [10, -40, 5]),                      # turned in its plane
+    (about([1, 0, 0], 180), [0, 0, 0]),                        # side A down
+    (about([1, 2, 3], 37) @ about([0, 0, 1], 180), [250, -80, 33.3]),  # anywhere
+])
+def test_a_file_lying_anywhere_gives_the_same_sizes_and_the_motion_that_lays_it_in_the_designs_axes(tmp_path, rotation, shift):
+    drawn = read(412.5, 90, [(6.35, 45, 31.75 + 25.4 * k) for k in range(5)], tmp_path)
+    fit = fit_sizes(DESIGN, moved(drawn, rotation, shift))
+    assert fit.sizes == {"length_mm": 412.5, "width_mm": 90.0, "hole_d_mm": 6.35, "edge_mm": 31.75, "pitch_mm": 25.4, "hole_count": 5.0, "lean_degrees": 0.0}
+    # the motion puts each hole of the file where the fitted description draws it, on the sheet's own plane (z = 0)
+    back, by = np.asarray(fit.motion["rotation"]), np.asarray(fit.motion["shift_mm"])
+    assert abs(np.linalg.det(back) - 1) < 1e-8
+    places = sorted((tuple(back @ np.asarray(h["centre_mm"]) + by) for h in moved(drawn, rotation, shift)["walls"][0]["holes"]), key=lambda place: place[1])
+    assert np.allclose(places, [(45.0, 31.75 + 25.4 * k, 0.0) for k in range(5)], atol=1e-4)
+
+
+def test_a_part_the_design_cannot_be_says_why(tmp_path):
+    # holes that are not a row: no sizes lay the design's row on them
+    scattered = fit_sizes(DESIGN, read(300, 120, [(8, 30, 20), (8, 90, 150), (8, 60, 270)], tmp_path))
+    assert scattered.sizes is None and "no sizes of the design lay its holes and edges on the part's" in scattered.reasons[0]
+    # no holes at all: a row has at least one
+    assert "the part has 0 holes" in fit_sizes(DESIGN, read(300, 120, [], tmp_path, "bare")).reasons[0]
+    # two repeats: which count changed is not the file's to say
+    two = copy.deepcopy(DESIGN)
+    two["sizes"]["other_count"] = 2
+    two["moves"].append({**copy.deepcopy(DESIGN["moves"][1]), "id": "second", "at_mm": [10, 10], "repeat": {"count": {"size": "other_count"}, "step_mm": [0, 30]}})
+    assert "that no one count of it changes" in fit_sizes(two, read(300, 120, [(8, 60, 20)], tmp_path, "one")).reasons[0]
+    # a design built with more than a sheet and its cutouts, a part of several walls, another schema
+    bent = copy.deepcopy(DESIGN)
+    bent["moves"].append({"id": "lip", "move": "flange", "on": {"wall": "panel", "edge_at_mm": [60, 0, 0]}, "height_mm": 20, "angle_degrees": 90, "side": "a"})
+    found = read(300, 120, [(8, 60, 20), (8, 60, 60), (8, 60, 100)], tmp_path, "row")
+    assert fit_sizes(bent, found).reasons == ("sizes are fitted to a design of one flat sheet and its cutouts; this design is built with flange",)
+    assert "one flat wall; this part is 2 walls" in fit_sizes(DESIGN, {**found, "walls": found["walls"] * 2}).reasons[0]
+    assert fit_sizes({**DESIGN, "schema": drawn_part.SCHEMA}, found) == Fit(None, reasons=("the design is not stated as anisotropy.drawn-part.v2 with named sizes",))
+
+
+def test_a_size_the_file_does_not_show_stays_as_the_design_has_it_and_a_notch_is_not_looked_for(tmp_path):
+    design = copy.deepcopy(DESIGN)
+    design["sizes"]["notch_d_mm"] = 30
+    design["moves"].append({"id": "relief", "move": "cutout", "in": "panel", "shape": {"is": "round", "diameter_mm": {"size": "notch_d_mm"}}, "at_mm": [0, 150]})
+    found = read(300, 120, [(8, 60, 20), (8, 60, 60), (8, 60, 100)], tmp_path)
+    features = {"panel": {"is": "wall"}, "row": {"is": "holes"}, "row.1": {"is": "hole"}, "row.2": {"is": "hole"}, "row.3": {"is": "hole"},
+                "relief": {"is": "notch"}}
+    fit = fit_sizes(design, found, features=features)
+    assert fit.sizes is not None and fit.sizes["notch_d_mm"] == 30 and "notch_d_mm" in fit.kept

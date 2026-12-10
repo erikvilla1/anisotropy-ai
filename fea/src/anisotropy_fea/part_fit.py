@@ -1,0 +1,339 @@
+"""The named sizes of a design, fitted to a part read from a file (ADR-0215).
+
+A library design is a description of a part with named sizes (`anisotropy.drawn-part.v2`): every number of a move is a plain number
+or a reference to sizes, value = sum of times x size + plus, which is linear in the sizes. A customer's STEP file is the same kind of
+part at other sizes, in any position. This module finds the sizes at which the description would be that part: it reads what the
+part map measures (a hole's centre and diameter, an edge's centre, a wall's two spans), pairs each with the number of the description
+it is, and solves for the sizes and for the motion that lays the file in the description's own axes.
+
+It decides nothing about the part. What it answers is a proposal: whether the sizes can be changed is decided by drawing the
+description at the fitted sizes and comparing that drawing's map with the file's (`part_recipe.same_part`), which the caller does.
+A size the map does not measure (an angle, a flange's height) is left at the design's own value and named in `kept`.
+
+No number here is a tolerance on a result: `TOLERANCE_MM` is how far a measured place may lie from where the fitted description puts
+it before the fit is said not to hold.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import Any
+
+import numpy as np
+from scipy.optimize import linear_sum_assignment
+
+SCHEMA = "anisotropy.drawn-part.v2"
+TOLERANCE_MM = 0.05  # a measured place against the fitted description's: the map states its places to a micrometre
+PRIOR = 1e-4  # the weight of "as the design has it": it decides only what the file's shape leaves open
+ROUNDS = 8  # pairings tried from one starting turn: a pairing that no longer changes ends them sooner
+DIGITS = 4  # a fitted size is stated to a tenth of a micrometre
+
+__all__ = ["TOLERANCE_MM", "Fit", "fit_sizes", "form_of", "value_of"]
+
+Form = tuple[dict[str, float], float]
+
+
+class _NoFit(Exception):
+    """Why the sizes cannot be fitted, as one sentence."""
+
+
+@dataclass(frozen=True)
+class Fit:
+    """A design's sizes fitted to a read part. `sizes` holds every named size of the design, or is None with `reasons` saying why
+    none could be fitted. `measured` names the sizes the file's shape gave, `kept` those left at the design's value. `motion` lays
+    a place of the file in the description's axes: place = rotation x (place in the file) + shift_mm. `misfit_mm` is the farthest a
+    measured place or size lies from the fitted description's."""
+
+    sizes: dict[str, float] | None
+    measured: tuple[str, ...] = ()
+    kept: tuple[str, ...] = ()
+    motion: dict[str, Any] | None = None
+    misfit_mm: float | None = None
+    reasons: tuple[str, ...] = ()
+
+
+def form_of(value: Any, sizes: dict[str, Any]) -> Form:
+    """A number of a move as its linear form in the named sizes: ({size: times}, plus). A reference's `plus` may be a number or
+    another reference, to any depth. A reference to a size the description does not hold is refused."""
+    if isinstance(value, bool):
+        raise _NoFit("a number of the design is stated as true or false")
+    if isinstance(value, (int, float)):
+        if not math.isfinite(value):
+            raise _NoFit("a number of the design is not finite")
+        return {}, float(value)
+    if not isinstance(value, dict) or not isinstance(value.get("size"), str):
+        raise _NoFit("a number of the design is neither a number nor a reference to a named size")
+    name = value["size"]
+    if name not in sizes:
+        raise _NoFit(f"the design refers to a size it does not hold, {name}")
+    times = value.get("times", 1)
+    if isinstance(times, bool) or not isinstance(times, (int, float)) or not math.isfinite(times):
+        raise _NoFit(f"the design's reference to {name} has a `times` that is no number")
+    terms, plus = form_of(value.get("plus", 0), sizes)
+    terms = dict(terms)
+    terms[name] = terms.get(name, 0.0) + float(times)
+    return terms, plus
+
+
+def value_of(form: Form, sizes: dict[str, float]) -> float:
+    """A linear form's value at the given sizes."""
+    return form[1] + sum(times * float(sizes[name]) for name, times in form[0].items())
+
+
+def _plus(a: Form, b: Form, times: float = 1.0) -> Form:
+    terms = dict(a[0])
+    for name, k in b[0].items():
+        terms[name] = terms.get(name, 0.0) + times * k
+    return terms, a[1] + times * b[1]
+
+
+def _half(a: Form, b: Form) -> Form:
+    terms, plus = _plus(a, b)
+    return {name: k / 2 for name, k in terms.items()}, plus / 2
+
+
+def _pair(value: Any, sizes: dict[str, Any], what: str) -> tuple[Form, Form]:
+    if not isinstance(value, list) or len(value) != 2:
+        raise _NoFit(f"{what} is not stated as two distances")
+    return form_of(value[0], sizes), form_of(value[1], sizes)
+
+
+@dataclass(frozen=True)
+class _Described:
+    """What a description says that a map measures: each hole's centre and (round) diameter or (slot) two spans as forms, the
+    outline's edge centres when its edges are straight, and its two spans along x and y when it states them."""
+
+    holes: tuple[dict[str, Any], ...]
+    edges: tuple[tuple[Form, Form], ...]
+    spans: tuple[Form | None, Form | None]
+
+
+def _described(description: dict[str, Any], sizes: dict[str, float], holes_of: set[str] | None) -> _Described:
+    moves = description.get("moves")
+    if not isinstance(moves, list) or not moves:
+        raise _NoFit("the design states no moves")
+    sheets = [m for m in moves if isinstance(m, dict) and m.get("move") == "sheet"]
+    others = sorted({str(m.get("move")) for m in moves if not isinstance(m, dict) or m.get("move") not in ("sheet", "cutout")})
+    if others or len(sheets) != 1:
+        raise _NoFit("sizes are fitted to a design of one flat sheet and its cutouts; this design is built with "
+                     + (", ".join(others) if others else f"{len(sheets)} sheets"))
+    sheet = sheets[0]
+    outline = sheet.get("outline") if isinstance(sheet.get("outline"), dict) else {}
+    edges: list[tuple[Form, Form]] = []
+    spans: tuple[Form | None, Form | None] = (None, None)
+    zero: Form = ({}, 0.0)
+    if outline.get("is") == "rectangle":
+        width, length = form_of(outline.get("width_mm"), sizes), form_of(outline.get("length_mm"), sizes)
+        corners = [(zero, zero), (width, zero), (width, length), (zero, length)]
+        spans = (width, length)
+    elif outline.get("is") == "polygon":
+        listed = outline.get("points_mm")
+        if not isinstance(listed, list) or len(listed) < 3:
+            raise _NoFit("the design's polygon states fewer than three points")
+        corners = [_pair(point, sizes, "a point of the design's polygon") for point in listed]
+    elif outline.get("is") == "airfoil":
+        corners = []
+        spans = (form_of(outline.get("chord_mm"), sizes), None)
+    else:
+        raise _NoFit("the design's sheet has an outline that is no rectangle, polygon or airfoil")
+    for n, (x, y) in enumerate(corners):
+        nx, ny = corners[(n + 1) % len(corners)]
+        edges.append((_half(x, nx), _half(y, ny)))
+    holes: list[dict[str, Any]] = []
+    for move in moves:
+        if move.get("move") != "cutout":
+            continue
+        name = str(move.get("id"))
+        if holes_of is not None and name not in holes_of and not any(h.startswith(name + ".") for h in holes_of):
+            continue  # a cutout that crosses the outline is a notch: the map lists no hole for it
+        x, y = _pair(move.get("at_mm"), sizes, f"the place of {name}")
+        shape = move.get("shape") if isinstance(move.get("shape"), dict) else {}
+        described: dict[str, Any] = {"is": shape.get("is")}
+        if shape.get("is") == "round":
+            described["diameter"] = form_of(shape.get("diameter_mm"), sizes)
+        elif shape.get("is") == "slot":
+            described["spans"] = (form_of(shape.get("length_mm"), sizes), form_of(shape.get("width_mm"), sizes))
+        repeat = move.get("repeat")
+        if repeat is None:
+            holes.append({"id": name, "x": x, "y": y, **described})
+            continue
+        if not isinstance(repeat, dict):
+            raise _NoFit(f"the repeat of {name} is not stated as a count and a step")
+        count = value_of(form_of(repeat.get("count"), sizes), sizes)
+        if count != int(count) or count < 1:
+            raise _NoFit(f"the repeat of {name} states {count:g} copies")
+        dx, dy = _pair(repeat.get("step_mm"), sizes, f"the step of {name}")
+        for k in range(int(count)):
+            holes.append({"id": f"{name}.{k + 1}", "x": _plus(x, dx, k), "y": _plus(y, dy, k), **described})
+    return _Described(tuple(holes), tuple(edges), spans)
+
+
+def _counts(description: dict[str, Any], sizes: dict[str, float], holes_of: set[str] | None, found: int) -> dict[str, float]:
+    """The sizes with the one count that gives the part's number of holes, when the design's own counts do not."""
+    if len(_described(description, sizes, holes_of).holes) == found:
+        return sizes
+    counted = sorted({name for move in description["moves"] if isinstance(move, dict) and isinstance(move.get("repeat"), dict)
+                      for name in form_of(move["repeat"].get("count"), sizes)[0]})
+    if len(counted) == 1:
+        for n in range(1, found + 1):
+            tried = {**sizes, counted[0]: float(n)}
+            try:
+                if len(_described(description, tried, holes_of).holes) == found:
+                    return tried
+            except _NoFit:
+                continue
+    raise _NoFit(f"the part has {found} hole{'' if found == 1 else 's'}, and the design has "
+                 f"{len(_described(description, sizes, holes_of).holes)} that no one count of it changes to that")
+
+
+def _matched(wanted: np.ndarray, found: np.ndarray, penalty: np.ndarray | None = None) -> list[int]:
+    """For each wanted place, the found place it is paired with: the pairing of least summed distance."""
+    cost = np.linalg.norm(wanted[:, None, :] - found[None, :, :], axis=2)
+    if penalty is not None:
+        cost = cost + penalty
+    rows, columns = linear_sum_assignment(cost)
+    return [int(columns[list(rows).index(n)]) for n in range(len(wanted))]
+
+
+def fit_sizes(description: Any, part_map: Any, *, features: dict[str, Any] | None = None, tolerance_mm: float = TOLERANCE_MM) -> Fit:
+    """The design's named sizes at which its description is the read part, with the motion that lays the file in the description's
+    axes; or no sizes and the reason. `features` is what drawing the description at its own sizes answered for each move: with it a
+    cutout that became a notch is not looked for among the part's holes."""
+    try:
+        return _fit(description, part_map, features, tolerance_mm)
+    except _NoFit as stopped:
+        return Fit(None, reasons=(str(stopped),))
+
+
+def _fit(description: Any, part_map: Any, features: dict[str, Any] | None, tolerance_mm: float) -> Fit:
+    if not isinstance(description, dict) or description.get("schema") != SCHEMA or not isinstance(description.get("sizes"), dict):
+        raise _NoFit(f"the design is not stated as {SCHEMA} with named sizes")
+    design = {}
+    for name, value in description["sizes"].items():
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            raise _NoFit(f"the design's size {name} is no number")
+        design[str(name)] = float(value)
+    walls = part_map.get("walls") if isinstance(part_map, dict) else None
+    if not isinstance(walls, list) or len(walls) != 1 or walls[0].get("shape", {}).get("is") != "flat":
+        raise _NoFit("sizes are fitted to a part that is one flat wall; this part is "
+                     + (f"{len(walls)} walls" if isinstance(walls, list) and len(walls) != 1 else "not flat"))
+    wall = walls[0]
+    holes_of = None if features is None else {name for name, feature in features.items() if isinstance(feature, dict) and feature.get("is") == "hole"}
+    read_holes = wall.get("holes", [])
+    sizes = _counts(description, design, holes_of, len(read_holes))
+    counts = {name for name in sizes if name.endswith("_count")}
+    described = _described(description, sizes, holes_of)
+
+    # the file's places in the wall's own plane: u along the way the wall runs, v across it
+    centre, normal, along = (np.asarray(wall[key], dtype=float) for key in ("centre_mm", "normal", "along"))
+    across = np.cross(normal, along)
+    flat = lambda place: np.asarray([(np.asarray(place, dtype=float) - centre) @ along, (np.asarray(place, dtype=float) - centre) @ across])  # noqa: E731
+    hole_places = np.asarray([flat(h["centre_mm"]) for h in read_holes]).reshape(-1, 2)
+    read_edges = wall.get("edges", [])
+    use_edges = bool(described.edges) and len(read_edges) == len(described.edges)
+    edge_places = np.asarray([flat(e["centre_mm"]) for e in read_edges]).reshape(-1, 2) if use_edges else np.zeros((0, 2))
+    if not len(hole_places) and not use_edges and described.spans == (None, None):
+        raise _NoFit("the part shows no hole, straight edge or span that the design states")
+    kind = np.asarray([[0.0 if (d["is"] == "round") == (h.get("is") == "round") else 1e6 for h in read_holes] for d in described.holes]).reshape(len(described.holes), -1)
+
+    names = sorted(name for name in sizes if name not in counts)
+    column = {name: n for n, name in enumerate(names)}
+    unknowns = len(names) + 2  # the sizes, then the shift in x and in y
+
+    def row(form: Form, shift: int | None) -> tuple[np.ndarray, float]:
+        """`form - shift = target` as a row of the sizes and the shift; the form's fixed part goes to the right side."""
+        line = np.zeros(unknowns)
+        fixed = form[1]
+        for name, times in form[0].items():
+            if name in column:
+                line[column[name]] += times
+            else:
+                fixed += times * sizes[name]
+        if shift is not None:
+            line[len(names) + shift] = 1.0  # place in the description = turned place in the file + shift
+        return line, fixed
+
+    best: tuple[float, float, dict[str, float], np.ndarray, np.ndarray, set[str]] | None = None
+    for quarter in range(4):
+        for mirror in (1.0, -1.0):
+            angle = quarter * math.pi / 2
+            turn = np.asarray([[math.cos(angle), -math.sin(angle)], [math.sin(angle), math.cos(angle)]]) @ np.diag([1.0, mirror])
+            now = dict(sizes)
+            pairing: tuple[list[int], list[int]] | None = None
+            shift = None
+            for _ in range(ROUNDS):
+                want_holes = np.asarray([[value_of(h["x"], now), value_of(h["y"], now)] for h in described.holes]).reshape(-1, 2)
+                want_edges = np.asarray([[value_of(x, now), value_of(y, now)] for x, y in described.edges]).reshape(-1, 2) if use_edges else np.zeros((0, 2))
+                turned_holes, turned_edges = hole_places @ turn.T, edge_places @ turn.T
+                if shift is None:  # the two sets laid centre on centre to start
+                    wanted, turned = np.vstack([want_holes, want_edges]), np.vstack([turned_holes, turned_edges])
+                    shift = wanted.mean(axis=0) - turned.mean(axis=0) if len(wanted) else np.zeros(2)
+                paired = (_matched(want_holes, turned_holes + shift, kind) if len(want_holes) else [],
+                          _matched(want_edges, turned_edges + shift) if len(want_edges) else [])
+                if paired == pairing:
+                    break
+                pairing = paired
+                lines, targets, weights, seen = [], [], [], set()
+
+                def add(form: Form, target: float, axis: int | None = None, weight: float = 1.0, *,
+                        lines: list = lines, targets: list = targets, weights: list = weights, seen: set = seen) -> None:
+                    line, fixed = row(form, None)
+                    if axis is not None:
+                        line[len(names) + axis] = -1.0
+                    lines.append(line * weight)
+                    targets.append((target - fixed) * weight)
+                    weights.append(weight)
+                    if weight == 1.0:
+                        seen.update(name for name in form[0] if name in column)
+
+                for n, hole in enumerate(described.holes):
+                    found = read_holes[paired[0][n]]
+                    place = turned_holes[paired[0][n]]
+                    add(hole["x"], place[0], 0)
+                    add(hole["y"], place[1], 1)
+                    if "diameter" in hole and found.get("is") == "round":
+                        add(hole["diameter"], float(found["diameter_mm"]))
+                    if "spans" in hole and found.get("is") != "round" and isinstance(found.get("size_mm"), list):
+                        add(hole["spans"][0], float(max(found["size_mm"])))
+                        add(hole["spans"][1], float(min(found["size_mm"])))
+                for n, (x, y) in enumerate(described.edges if use_edges else ()):
+                    place = turned_edges[paired[1][n]]
+                    add(x, place[0], 0)
+                    add(y, place[1], 1)
+                if not use_edges:  # an outline of curves: its spans along the description's x and y, as the wall's two spans
+                    spans = [float(s) for s in wall["size_mm"]]
+                    for axis, form in enumerate(described.spans):
+                        if form is not None:
+                            add(form, spans[(axis + quarter) % 2])
+                for name in names:  # what the shape leaves open stays as the design has it
+                    add(({name: 1.0}, 0.0), sizes[name], weight=PRIOR)
+                for axis in (0, 1):
+                    line = np.zeros(unknowns)
+                    line[len(names) + axis] = -PRIOR
+                    lines.append(line)
+                    targets.append(-PRIOR * float(shift[axis]))
+                    weights.append(PRIOR)
+                matrix, right = np.asarray(lines), np.asarray(targets)
+                solved, *_ = np.linalg.lstsq(matrix, right, rcond=None)
+                now = {**sizes, **{name: float(solved[column[name]]) for name in names}}
+                shift = solved[len(names):]
+                real = np.asarray(weights) == 1.0
+                misfit = float(np.max(np.abs(matrix[real] @ solved - right[real]))) if real.any() else 0.0
+                measured = seen
+            far = sum(((now[name] - sizes[name]) / (abs(sizes[name]) or 1.0)) ** 2 for name in names)
+            key = (0.0 if misfit <= tolerance_mm else misfit, far)
+            if best is None or key < (0.0 if best[0] <= tolerance_mm else best[0], best[1]):
+                best = (misfit, far, now, turn, np.asarray(shift, dtype=float), set(measured))
+
+    assert best is not None
+    misfit, _, fitted, turn, shift, measured = best
+    if misfit > tolerance_mm:
+        raise _NoFit(f"no sizes of the design lay its holes and edges on the part's: the nearest is {misfit:.3g} mm away")
+    stated = {name: (float(int(value)) if name in counts else round(value, DIGITS) + 0.0) for name, value in fitted.items()}
+    moved = set(measured) | {name for name in counts if stated[name] != design[name]}
+    rotation = np.vstack([turn[0, 0] * along + turn[0, 1] * across, turn[1, 0] * along + turn[1, 1] * across, float(np.linalg.det(turn)) * normal])
+    place = np.asarray([shift[0], shift[1], 0.0]) - rotation @ centre
+    return Fit(stated, measured=tuple(sorted(moved)), kept=tuple(sorted(set(stated) - moved)),
+               motion={"rotation": [[round(float(v), 9) + 0.0 for v in line] for line in rotation], "shift_mm": [round(float(v), 6) + 0.0 for v in place]},
+               misfit_mm=round(misfit, 6))

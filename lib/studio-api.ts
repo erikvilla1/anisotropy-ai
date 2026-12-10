@@ -2020,7 +2020,14 @@ export type ModelSources = Record<string, { source: "said" | "file" | "agent" | 
  * receipt of the file the part was read from, which the server writes. */
 export type KeptModel = { id: string; name: string; partMap: PartMap; setup: PartSetup; sources: ModelSources; file: { name: string; bytes: number } | null;
   /** the last solve that ended done, and the setup it was solved on: read again when the model is opened */
-  solve: KeptSolve | null };
+  solve: KeptSolve | null;
+  /** the description the part is drawn from (`anisotropy.drawn-part.v1` or `.v2`), or null for a part known by its file alone */
+  drawn: Record<string, unknown> | null;
+  /** the library design the part is, with its named sizes as this part has them (ADR-0215), or null */
+  design: ModelDesign | null };
+/** A library design named on a model: its id and its named sizes. The sizes can be changed only while the model holds the
+ * description that draws the part (`drawn`); a part matched by its file alone shows them as read. */
+export type ModelDesign = { id: string; sizes: Record<string, number> };
 export type KeptSolve = { job: string; setup: PartSetup };
 
 const SOURCES = ["said", "file", "agent", "rule"];
@@ -2037,12 +2044,25 @@ export function readKeptModel(record: ProjectRecord): KeptModel | null {
   const file = isObject(model.file) && typeof model.file.name === "string" && typeof model.file.bytes === "number"
     ? { name: model.file.name, bytes: model.file.bytes } : null; // the file's digest stays the server's
   const solved = isObject(model.solve) && typeof model.solve.job === "string" && isObject(model.solve.setup) ? { job: model.solve.job, setup: model.solve.setup as unknown as PartSetup } : null;
-  return { id: record.id, name: record.name, partMap: model.part_map as unknown as PartMap, setup: model.setup as unknown as PartSetup, sources, file, solve: solved };
+  return { id: record.id, name: record.name, partMap: model.part_map as unknown as PartMap, setup: model.setup as unknown as PartSetup, sources, file, solve: solved,
+    drawn: isObject(model.drawn) ? model.drawn : null, design: readModelDesign(model.design) };
+}
+
+const SIZE_ENDINGS = ["_mm", "_count", "_degrees"];
+/** A model's design as kept, or null when there is none or it does not read: an id and sizes that are numbers under size names. */
+export function readModelDesign(value: unknown): ModelDesign | null {
+  if (!isObject(value) || typeof value.id !== "string" || !value.id || !isObject(value.sizes)) return null;
+  const sizes: Record<string, number> = {};
+  for (const [name, size] of Object.entries(value.sizes)) {
+    if (typeof size !== "number" || !Number.isFinite(size) || !SIZE_ENDINGS.some((ending) => name.endsWith(ending))) return null;
+    sizes[name] = size;
+  }
+  return { id: value.id, sizes };
 }
 
 /** The model as the page holds it, kept under its id: created the first time, replaced after. The file's receipt stays the server's. */
-export async function saveModel(apiBase: string, id: string, name: string, model: { partMap: PartMap; setup: PartSetup; sources: ModelSources; solve?: KeptSolve | null }, signal?: AbortSignal): Promise<KeptModel | null> {
-  const content = { model: { schema: MODEL_SCHEMA, part_map: model.partMap, setup: model.setup, sources: model.sources, drawn: null, solve: model.solve ?? null } };
+export async function saveModel(apiBase: string, id: string, name: string, model: { partMap: PartMap; setup: PartSetup; sources: ModelSources; solve?: KeptSolve | null; drawn?: Record<string, unknown> | null; design?: ModelDesign | null }, signal?: AbortSignal): Promise<KeptModel | null> {
+  const content = { model: { schema: MODEL_SCHEMA, part_map: model.partMap, setup: model.setup, sources: model.sources, drawn: model.drawn ?? null, design: model.design ?? null, solve: model.solve ?? null } };
   return readKeptModel(await putProject(apiBase, id, { kind: "model", name, content, form_version: null, units: null }, signal));
 }
 

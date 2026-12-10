@@ -92,6 +92,14 @@ test("a kept model is read back with its setup, its sources and its file's recei
   assert.equal(kept.solve, null);
   assert.deepEqual(readKeptModel(record({ ...model, solve: { job: "j1", setup: EMPTY_PART_SETUP } }))!.solve, { job: "j1", setup: EMPTY_PART_SETUP });
   assert.equal(readKeptModel(record({ ...model, solve: { job: 3, setup: EMPTY_PART_SETUP } }))!.solve, null);
+  // the library design its part is and the description it is drawn from (ADR-0215): kept as they are, a design that does not read is none
+  assert.deepEqual([kept.design, kept.drawn], [null, null]);
+  const drawn = { schema: "anisotropy.drawn-part.v2", sizes: { length_mm: 200 }, moves: [] };
+  const named = readKeptModel(record({ ...model, drawn, design: { id: "plate-with-holes", sizes: { length_mm: 200, hole_count: 2 } } }))!;
+  assert.deepEqual([named.design, named.drawn], [{ id: "plate-with-holes", sizes: { length_mm: 200, hole_count: 2 } }, drawn]);
+  for (const bad of [{ id: "x" }, { id: "", sizes: {} }, { id: "x", sizes: { length: 200 } }, { id: "x", sizes: { length_mm: "200" } }, "x"]) {
+    assert.equal(readKeptModel(record({ ...model, design: bad }))!.design, null);
+  }
   // as the list gives it (no map), of another schema, with no setup, or of another kind: no model to open
   for (const not of [{ ...model, part_map: null }, { ...model, schema: "anisotropy.model.v2" }, { ...model, setup: null }, { ...model, setup: { regions: [] } }]) {
     assert.equal(readKeptModel(record(not)), null);

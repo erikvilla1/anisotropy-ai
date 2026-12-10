@@ -4,6 +4,7 @@ import base64
 import binascii
 import hashlib
 import json
+import math
 import uuid
 from typing import Annotated, Any, Literal, Self
 
@@ -1355,9 +1356,10 @@ class CouponSummary(Contract):
 
 PROJECT_KINDS = ("fea", "laminate")
 MODEL_SCHEMA = "anisotropy.model.v1"
-MODEL_KEYS = ("schema", "part_map", "setup", "sources", "drawn", "file", "solve")
+MODEL_KEYS = ("schema", "part_map", "setup", "sources", "drawn", "design", "file", "solve")
 MODEL_LIMIT_BYTES = 2_000_000  # a part map lists every wall and edge: a nine-wall wing's is 15 kB, a part of hundreds of walls far more
 MODEL_SOURCES = ("said", "file", "agent", "rule")
+MODEL_SIZE_ENDINGS = ("_mm", "_count", "_degrees")  # how a named size of a drawn part is named (anisotropy.drawn-part.v2)
 
 
 def model_problem(content: dict[str, Any]) -> None:
@@ -1365,7 +1367,9 @@ def model_problem(content: dict[str, Any]) -> None:
     (ADR-0167), the setup on it (ADR-0168) and where each thing of the setup came from, by its id. The map and the setup are checked
     by the fea package where they are used (`/v1/part-setups`, a plan, a solve), never here; here only the shape of the record. `drawn`
     holds the description a part stated in words was drawn from (`anisotropy.drawn-part.v1`), or null; `file` is the kept file's
-    receipt, written by the server alone."""
+    receipt, written by the server alone. `design` names the library design the part was drawn from or is proposed to be (ADR-0215),
+    its `id` and its named `sizes` as this part has them, or null; the sizes can be changed only while `drawn` holds the description
+    that draws this part."""
     model = content.get("model")
     if not isinstance(model, dict) or set(content) != {"model"}:
         raise ValueError("a model project's content holds the model as an object under `model`, and nothing beside it (ADR-0206)")
@@ -1383,6 +1387,14 @@ def model_problem(content: dict[str, Any]) -> None:
         raise ValueError(f"a model's `sources` name, by a setup id, a `source` ({', '.join(MODEL_SOURCES)}) and the `quote` it was read from or null")
     if model.get("drawn") is not None and not isinstance(model["drawn"], dict):
         raise ValueError("a model's `drawn` is the description its part was drawn from, or null")
+    design = model.get("design")
+    if design is not None and not (
+            isinstance(design, dict) and set(design) == {"id", "sizes"} and isinstance(design["id"], str) and 0 < len(design["id"]) <= 200
+            and isinstance(design["sizes"], dict) and all(
+                isinstance(name, str) and name.endswith(MODEL_SIZE_ENDINGS) and isinstance(value, (int, float)) and not isinstance(value, bool)
+                and math.isfinite(value) for name, value in design["sizes"].items())):
+        raise ValueError("a model's `design` is the library design its part is, its `id` and its named `sizes` (each a number, named "
+                         f"with an ending of {', '.join(MODEL_SIZE_ENDINGS)}), or null (ADR-0215)")
     solve = model.get("solve")
     if solve is not None and not (isinstance(solve, dict) and set(solve) == {"job", "setup"} and isinstance(solve["job"], str) and isinstance(solve["setup"], dict)):
         raise ValueError("a model's `solve` is its last done solve, the `job` and the `setup` it was solved on, or null (ADR-0206 amendment 8)")
