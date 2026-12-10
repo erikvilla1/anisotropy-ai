@@ -61,6 +61,7 @@ docs/         Decision records, theory, evaluations, manuals and the documentati
 engine/       The laminate analysis engine (Python)
 fea/          The finite element package: decks, kernel, checks and the coupon tool (Python)
 lib/          Client logic, material records and physics references
+library/      Our design library: each design as a reviewed file the API writes into its tables (ADR-0214)
 mcp-server/   Anisotropy as tools for an MCP client such as Claude Desktop or Claude Code, on your own machine (Python)
 public/       Brand marks, images and other files the site serves
 scripts/      Build, export and asset scripts
