@@ -477,7 +477,7 @@ test("a command is started or pointed to, and what cannot be read is said with e
 test("every route is reached, and no answer names a tool or calls a number a strength", () => {
   const messages: Record<(typeof REPAIR_ROUTES)[number], string> = {
     "repair-change": "add a step", "repair-sweep": "sweep the step length", "repair-result": "what is the largest shear?", "repair-reference": "why does the shear peak?",
-    "repair-command": "solve the slice", "repair-unread": "hello", "repair-plan": "add a step and solve the slice", "repair-suggest": "what should I change?",
+    "repair-command": "solve the slice", "repair-unread": "hello", "repair-plan": "add a step and solve the slice", "repair-suggest": "what should I change?", "repair-search": "find me a better repair",
   };
   // a planned request goes to the planner only where a model reads (ADR-0144, step 5); the rest read the same with or without one
   for (const route of REPAIR_ROUTES) assert.equal(routeRepairAsk(messages[route], "flush", undefined, true).route, route);

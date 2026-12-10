@@ -5,7 +5,7 @@ does: States, sizes, sweeps and solves a stepped bonded repair, on the repair pa
 model: site
 effort: low
 tools: [repair.describe, repair.set, repair.add_steps, repair.remove_steps, repair.set_steps, repair.regroup, repair.regroup_steps, repair.sweep, repair.use_pick, repair.solve, repair.bond, repair.plies, repair.answer, part.repair]
-skills: []
+skills: [past-the-elastic-limit, state-the-load, elastic-trough, stiffness-balance, ply-for-ply, step-slope, thick-bondline, peel-at-the-edge]
 ---
 
 ## repair

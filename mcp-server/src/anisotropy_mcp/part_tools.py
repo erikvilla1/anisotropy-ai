@@ -211,10 +211,19 @@ def read_answer(found: dict, files: dict[str, bytes], parts: Parts) -> dict:
     """A part read: its map, held here with its file under a new part_id; or the reader's refusal."""
     if found.get("state") == "read" and isinstance(found.get("map"), dict) and len(files) == 1:
         part_id = parts.keep(next(iter(files.values())), found["map"])
-        return {"part_id": part_id, "state": "read", "map": plain(found["map"]), "seconds": found.get("seconds"),
-                "note": "The part map, as the file was read: its walls (W1, W2, ...) with their edges (E1, ...) and holes, its bodies, how the "
-                        "walls join, its axes and kind, and what is open. A setup names walls and edges by these ids. Pass the part_id to the "
-                        "other part tools; the map and the file are held here."}
+        answer = {"part_id": part_id, "state": "read", "map": plain(found["map"]), "seconds": found.get("seconds"),
+                  "note": "The part map, as the file was read: its walls (W1, W2, ...) with their edges (E1, ...) and holes, its bodies, how the "
+                          "walls join, its axes and kind, and what is open. A setup names walls and edges by these ids. Pass the part_id to the "
+                          "other part tools; the map and the file are held here."}
+        shape = found.get("shape")
+        if isinstance(shape, dict):
+            answer["shape"] = {key: shape[key] for key in ("checks", "situations", "skills") if key in shape}
+            if shape.get("skills"):
+                answer["shape_note"] = ("The shape's checks are the CAD agent's rules of thumb (ADR-0208 amendment 1): say each that warns, "
+                                        "in its own words, before what the part is. Its skills are the CAD agent's rules for these "
+                                        "situations: follow each, and say what its Say line says, its <...> filled from the checks' own "
+                                        "numbers and ids; never move a hole or change a size yourself.")
+        return answer
     return {"state": found.get("state"), "problem": found.get("problem"),
             "note": "Nothing was read: say the reason as written, and what the engineer can give instead."}
 

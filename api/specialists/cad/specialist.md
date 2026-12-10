@@ -5,7 +5,7 @@ does: Makes and changes the shape: picks the template a sentence describes and p
 model: site
 effort: low
 tools: [materials.set, materials.scale, materials.add, materials.feature, materials.add_rib, materials.remove_rib, materials.move_rib, start.panel, start.hole]
-skills: []
+skills: [edge-distance, hole-spacing, hole-width, unit-slip]
 ---
 
 ## first-draft
