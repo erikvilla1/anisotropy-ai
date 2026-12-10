@@ -367,57 +367,7 @@
   {
    "words": "A triangular gusset plate with legs of 100 mm and 70 mm meeting at a right angle, and a 10 mm hole 25 mm from each leg.",
    "part": null,
-   "designs": [
-    {
-     "design": "lightened-plate",
-     "name": "Lightened flat plate",
-     "kind": "plate",
-     "words": "A flat rectangular plate with a row of round lightening holes along its middle. Also called a lightened panel, a perforated plate or a web plate with lightening holes; used where a flat wall must be light.",
-     "why": [
-      "The words name it: \"plate\"."
-     ],
-     "score": 0.645,
-     "yours": false,
-     "sizes": [
-      {
-       "name": "length_mm",
-       "role": "the plate's length, along y",
-       "value": 250.0,
-       "unit": "mm"
-      },
-      {
-       "name": "width_mm",
-       "role": "the plate's width, across x",
-       "value": 150.0,
-       "unit": "mm"
-      },
-      {
-       "name": "hole_d_mm",
-       "role": "the diameter of each lightening hole",
-       "value": 40.0,
-       "unit": "mm"
-      },
-      {
-       "name": "hole_count",
-       "role": "how many lightening holes",
-       "value": 3,
-       "unit": "count"
-      },
-      {
-       "name": "hole_pitch_mm",
-       "role": "the spacing between holes, centre to centre, along the length",
-       "value": 70.0,
-       "unit": "mm"
-      },
-      {
-       "name": "first_hole_at_mm",
-       "role": "the first hole's centre from the near short edge, along the length",
-       "value": 55.0,
-       "unit": "mm"
-      }
-     ]
-    }
-   ]
+   "designs": []
   },
   {
    "words": "wht desgin is closest to a box beam 800 mm long?",

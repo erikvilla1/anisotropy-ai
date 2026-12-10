@@ -75,6 +75,7 @@ tubes from named sizes; a design's recipe is one of those.
 - 2026-12-10, part 2 (B3): the find, its route and the MCP tool, with the bank `tests/assistant-questions/design-library.json` (11
   questions) and the stand-in's answers written from the real find (`tests/fixtures/design-library/find.json`). Calibrated on the data
   thread's exam draft and made-up sentences: every sentence that names a library part finds it first; "a drone motor arm", "an I-beam" and
-  "a cylindrical pressure vessel" find none; a triangular gusset plate finds the rectangular lightened plate by the word "plate" alone, and
-  its why says so, so the CAD agent judges that the outline differs (the bank asks a model to say no design fits).
+  "a cylindrical pressure vessel" find none. A design is called only by names that say what it is: the lightened plate
+  answers to "lightened plate" or "plate with lightening holes", never to a bare "plate" or "panel" (the model-tree thread found a
+  bare name put it before nearly every plain panel), and the Z stiffener not to a bare "stiffener"; a triangular gusset now finds none.
 - The private shelf (keeping a finished model as the customer's design) follows in amendment 1.
