@@ -27,7 +27,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, ValidationError
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from anisotropy_engine.cases import compare, engine_results, first_ply_failures, solve_case, validate_case_inputs
 from anisotropy_engine.joint import joint_from_dict, joint_report
@@ -107,6 +107,8 @@ from . import account, draft, joint_planner, orchestrator, part_planner, part_st
 from . import report as report_agent
 from . import report_document
 from .schemas import RepairShapeChangesOutput, RepairShapeChangesRequest
+from . import design_library
+from .schemas import LibraryDesign, LibraryDesignListed
 
 RUN_ID_HEADER = "X-Anisotropy-Run-Id"
 # What a request's calls to the model cost, on the answer to a request with no signed-in email only: the site check's service token (ADR-0138)
@@ -135,6 +137,7 @@ MAX_MODEL_BYTES = 20_000_000  # the deck as sent; the fea package's own limit (`
 IMPORTED_SHAPES = "/v1/imported-shapes"  # a flat panel brought in as a STEP file for a plate's sizes, answered and not kept (ADR-0147)
 PART_MAPS = "/v1/part-maps"  # any part brought in as a STEP file, read into a part map, answered and not kept (ADR-0167); no chat reaches it yet
 PART_SETUPS = "/v1/part-setups"  # a part's setup checked against its part map, answered and not kept (ADR-0168); no chat reaches it yet
+DESIGNS = "/v1/designs"  # the design library (ADR-0214): ours to every signed-in person, a customer's to its owner alone
 PART_DRAWINGS = "/v1/part-drawings"  # a part stated in sizes drawn as a STEP file and read into its part map, answered and not kept (ADR-0206); no chat reaches it yet
 PART_READINGS = "/v1/part-readings"  # a part's whole model read at once, the FEA agent's first look, answered and not kept (ADR-0186)
 PART_SOLVES = "/v1/part-solves"  # a part's solve, a job like a wing's check; its file kept only while it runs (ADR-0170)
@@ -241,6 +244,15 @@ async def lifespan(app: FastAPI):
         if role is None:
             files, people = restore_owners(store, OWNERS_FEA)
             print(f"restored {files} file(s) of the coupons of {people} signed-in owner(s)", flush=True)
+    if app.state.records is not None and role != "solver":
+        # our designs as the repository's files state them, into the library's tables (ADR-0214): a file that does not read stops here
+        try:
+            written, removed = design_library.write_ours(app.state.records, dt.datetime.now(dt.timezone.utc))
+            print(f"wrote {written} of our designs into the library, removed {removed}", flush=True)
+        except IntegrityError as exc:  # another process of the API wrote them at the same moment: the files are the same
+            print(f"our designs were being written by another process: {str(exc).splitlines()[0]}", flush=True)
+    else:
+        design_library.ours()  # read once, so a file that does not read stops the start, not a request
     orphans = []
     if app.state.records is not None and role is None:
         orphans = stop_orphans(app.state.records, "the API stopped while this job ran, so it did not finish; start it again")
@@ -6271,3 +6283,37 @@ def analyze_prescribed_curvature(problem: PrescribedCurvatureRequest, actor: Act
         )
 
     return _deliver(request, response, actor, problem, compute)
+
+
+# ------------------------------------------------------------------------------------------------------------ the design library
+
+
+def _designs_engine(request: Request):
+    """The run records' database for a customer's own designs, or None where records are off: then ours alone are read."""
+    return getattr(request.app.state, "records", None)
+
+
+@app.get(DESIGNS, response_model=list[LibraryDesignListed])
+def list_designs(actor: Actor, request: Request) -> list[LibraryDesignListed]:
+    """The design library (ADR-0214): our designs, then the requester's own (by signed-in email behind Access, by actor locally), each
+    with its named sizes, without its recipe and usual setup (its own route answers those). Nothing is computed or drawn; no model is
+    called. A customer's design is never listed to anyone but its owner."""
+    try:
+        found = design_library.designs(engine=_designs_engine(request), actor=actor, user_email=getattr(request.state, "user_email", None))
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    return [LibraryDesignListed(**{key: design[key] for key in LibraryDesignListed.model_fields}) for design in found]
+
+
+@app.get(DESIGNS + "/{design_id}", response_model=LibraryDesign)
+def read_library_design(design_id: str, actor: Actor, request: Request) -> LibraryDesign:
+    """One design of the library (ADR-0214) with its recipe, its named sizes and its usual setup: ours to everyone, a customer's to its
+    owner; 404 for an id unknown or not theirs, alike."""
+    try:
+        found = design_library.design(design_id, engine=_designs_engine(request), actor=actor,
+                                      user_email=getattr(request.state, "user_email", None))
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    if found is None:
+        raise HTTPException(status_code=404, detail=f"No design {design_id} in the library")
+    return LibraryDesign(**found)
