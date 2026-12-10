@@ -244,17 +244,6 @@
      "pushes_on": "side_a"
     }
    ],
-   "probes": [
-    {
-     "id": "P1",
-     "at_mm": [
-      200,
-      300,
-      0
-     ],
-     "wall": "W1"
-    }
-   ],
    "criterion": "max_stress"
   },
   "asks": [

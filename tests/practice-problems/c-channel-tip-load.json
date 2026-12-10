@@ -8,7 +8,7 @@
   "library_material",
   "cantilever"
  ],
- "ask": "I've attached a C-channel as a STEP file. It's AS4/8552, 0.19 mm plies, [0/45/-45/90]s with 0° along the channel's length, the same layup on the web and both flanges. One end is fixed to a wall. At the other end a 250 N load acts downward in the plane of the web, spread along the web's end. How far does the tip move, what's the lowest strength ratio by max stress and where, and how confident are you in that number?",
+ "ask": "I've attached a C-channel as a STEP file. It's AS4/8552, 0.19 mm plies, [0/45/-45/90]s with 0° along the channel's length, the same layup on the web and both flanges. One end is fixed to a wall. At the other end a 250 N load acts downward in the plane of the web, spread along the web's end. How far does the loaded end of the web move, what's the lowest strength ratio by max stress and where, and how confident are you in that number?",
  "step": "c-channel.step",
  "key": {
   "setup": {

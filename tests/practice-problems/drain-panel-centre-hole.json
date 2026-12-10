@@ -184,17 +184,6 @@
      "pushes_on": "side_a"
     }
    ],
-   "probes": [
-    {
-     "id": "P1",
-     "at_mm": [
-      125,
-      62.5,
-      0
-     ],
-     "wall": "W1"
-    }
-   ],
    "criterion": "tsai_wu",
    "f12_star": -0.5
   },
