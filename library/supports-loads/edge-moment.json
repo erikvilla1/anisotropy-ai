@@ -1,0 +1,94 @@
+{
+ "schema": "anisotropy.support-load.v1",
+ "id": "edge-moment",
+ "is": "load",
+ "name": "Edge moment",
+ "means": "A couple spread along one or more edges: a moment, in N mm about the part's axes, with no net force.",
+ "states": {
+  "id": "L1",
+  "is": "edge moment",
+  "on": [
+   {
+    "wall": "W1",
+    "edge": "E3"
+   }
+  ],
+  "moment_N_mm": [
+   2000,
+   0,
+   0
+  ]
+ },
+ "words": [
+  "moment",
+  "bending moment",
+  "torque",
+  "twisting moment",
+  "couple",
+  "N mm",
+  "N m",
+  "end moment"
+ ],
+ "when": "A cut through a larger structure where the rest is replaced by its forces and moments, a bolt line that carries a moment, an end twisted or bent.",
+ "instead": [
+  {
+   "entry": "edge-force",
+   "when": "the load is a force"
+  },
+  {
+   "entry": "point-force",
+   "when": "a force is applied off the edge, making a moment about it (state the force where it acts)"
+  }
+ ],
+ "example": {
+  "says": "Clamp E1 of a made-up strip 200 mm long (y) and 50 mm wide (x), its ends E1 (y = 0) and E3 (y = 200), its sides E4 (x = 0) and E2 (x = 50) and bend its free end E3 with 2 N m about the x axis.",
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 200,
+    "width_mm": 50
+   },
+   "holes": []
+  },
+  "setup": {
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E1"
+      }
+     ],
+     "holds": "clamped"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "edge moment",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E3"
+      }
+     ],
+     "moment_N_mm": [
+      2000,
+      0,
+      0
+     ]
+    }
+   ]
+  }
+ },
+ "check": "moment_N_mm is the total couple, in N mm (1 N m is 1000 N mm). A moment about the edge's own line twists the end; about the axis across it, it bends. The supports carry the same moment back and no force.",
+ "mistake": "N m entered as N mm (a thousand times too small), or a moment at one point: a concentrated couple cannot be stated yet; spread it over a short piece of edge.",
+ "related": [
+  "edge-force"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ }
+}

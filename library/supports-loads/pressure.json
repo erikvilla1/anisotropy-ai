@@ -1,0 +1,100 @@
+{
+ "schema": "anisotropy.support-load.v1",
+ "id": "pressure",
+ "is": "load",
+ "name": "Pressure",
+ "means": "A pressure on whole walls, pushing from the side named toward the other, uniform or, with the distribution \"sine\", falling as a double half-sine from its value at the walls' middle to nothing at their sides.",
+ "states": {
+  "id": "L1",
+  "is": "pressure",
+  "on": [
+   "W1"
+  ],
+  "pressure_kPa": 4.0,
+  "pushes_on": "side_a"
+ },
+ "words": [
+  "pressure",
+  "uniform pressure",
+  "distributed load",
+  "surface load",
+  "kPa",
+  "psi",
+  "air load",
+  "sinusoidal pressure",
+  "sine load"
+ ],
+ "when": "A load spread over a face: air, fluid at one depth, a distributed weight. The sine form is the classic plate-theory load on flat walls lying in one plane.",
+ "instead": [
+  {
+   "entry": "pressure-on-a-skin",
+   "when": "you are unsure which side it pushes from"
+  },
+  {
+   "entry": "point-force",
+   "when": "the load acts over a small area"
+  },
+  {
+   "entry": "acceleration",
+   "when": "the load is the part's own weight"
+  }
+ ],
+ "example": {
+  "says": "Clamp all four edges of a made-up 400 by 250 mm panel and press it with 4 kPa from above.",
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 400,
+    "width_mm": 250
+   },
+   "holes": []
+  },
+  "setup": {
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E1"
+      },
+      {
+       "wall": "W1",
+       "edge": "E2"
+      },
+      {
+       "wall": "W1",
+       "edge": "E3"
+      },
+      {
+       "wall": "W1",
+       "edge": "E4"
+      }
+     ],
+     "holds": "clamped"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "pressure",
+     "on": [
+      "W1"
+     ],
+     "pressure_kPa": 4.0,
+     "pushes_on": "side_a"
+    }
+   ]
+  }
+ },
+ "check": "The reactions sum to the pressure times the walls' area. The deflection goes away from the side the pressure pushes on; if it goes the other way, pushes_on names the wrong side.",
+ "mistake": "Units: pressure_kPa is kilopascals (1 psi is 6.895 kPa, 1 MPa is 1000 kPa). And naming the side it pushes toward instead of the side it pushes from.",
+ "related": [
+  "pressure-on-a-skin",
+  "acceleration"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ }
+}
