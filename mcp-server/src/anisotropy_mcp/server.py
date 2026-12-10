@@ -133,7 +133,7 @@ class PlateChange(BaseModel):
 SHAPE_SETUP = tool_list.argument("coupon_plate.read_shape", "setup")
 # A coupon's or a plate's search runs as a job (ADR-0209 amendment 2): the tool waits this long for it, asking this often, then answers its id.
 SHELF_SHOWN = 4  # results of the one search (ADR-0211): a page, a material and an example can each find a place
-SHELF_KINDS = {"materials": "material", "examples": "example", "supports-loads": "support or load"}  # a result's kind by its id's first word; every other is a page
+SHELF_KINDS = {"materials": "material", "examples": "example", "supports-loads": "support or load", "repairs-joints": "repair or joint"}  # a result's kind by its id's first word; every other is a page
 SEARCH_WAIT_S = 50.0
 SEARCH_POLL_S = 2.0
 
@@ -1206,7 +1206,8 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
         """The sections of Anisotropy's pages a question about a bonded repair finds: the theory of the stepped lap and of the solved
         slice, and the page Bonded repairs, written in our own words, each section ending with its sources. For why, how or what a thing
         is: why the shear stress peaks at the ends of a step, why a longer step stops helping, peel stress, why the elastic limit is not
-        the strength, what a sweep's pick means. A section explains; its numbers are not the repair's."""
+        the strength, what a sweep's pick means; and Anisotropy's repair and joint knowledge: each kind of repair and bonded joint, how
+        the load crosses it, how the repair states it, its usual mistake. A section explains; its numbers are not the repair's."""
         sections = ask(api.post, "/v1/workspace/theory-sections", {"question": question, "about": "repair", "limit": 3}).get("sections", [])
         return said({"question": question, "sections": [{"id": s["id"], "from": f"{s['document']}, {s['title']}", "text": s["text"]} for s in sections],
                      "how_to_answer": ("Explain from these sections and name the one you rest on. A number about the repair comes from repair_results, "

@@ -1,0 +1,97 @@
+{
+ "schema": "anisotropy.repair-joint.v1",
+ "id": "adhesive-fracture-energy",
+ "is": "adhesive",
+ "name": "An adhesive's fracture energies",
+ "means": "The energy it takes to part a unit area of the bond, once by pulling it open (peel, mode I) and once by sliding it (shear, mode II). With its strengths, they describe how a bond softens and lets go after its peak.",
+ "carries": "Past its strength the bond does not drop the load at once: it softens over a length while that energy is spent, and the load moves on to the bond next to it. A tougher adhesive spreads the damage further and holds more.",
+ "states": {
+  "adhesive": {
+   "shear_modulus": 900,
+   "thickness": 0.15,
+   "shear_strength": 35,
+   "poisson": 0.35,
+   "peel_strength": 40,
+   "peel_energy": 0.6,
+   "shear_energy": 2.5
+  }
+ },
+ "words": [
+  "toughness",
+  "adhesive toughness",
+  "critical energy release rate"
+ ],
+ "example": {
+  "says": "Follow the bond until it lets go: shear strength 35 MPa, peel strength 40 MPa, Poisson 0.35, peel energy 0.6 N/mm, shear energy 2.5 N/mm.",
+  "setup": {
+   "units": "mm-MPa",
+   "parent": {
+    "library": "as4-8552",
+    "ply_thickness": 0.19,
+    "layup": [
+     45,
+     0,
+     -45,
+     90,
+     0,
+     45,
+     0,
+     -45,
+     -45,
+     0,
+     45,
+     0,
+     90,
+     -45,
+     0,
+     45
+    ],
+    "nu23": 0.4
+   },
+   "adhesive": {
+    "shear_modulus": 900,
+    "thickness": 0.15,
+    "shear_strength": 35,
+    "poisson": 0.35,
+    "peel_strength": 40,
+    "peel_energy": 0.6,
+    "shear_energy": 2.5
+   },
+   "panel": {
+    "length": 260,
+    "width": 220
+   },
+   "applied": {
+    "load": 150
+   },
+   "damage": {
+    "diameter": 20
+   },
+   "steps": {
+    "count": 3,
+    "length": 10
+   }
+  }
+ },
+ "mistake": "Mixing units: energy per area is N/mm (kJ/m^2) in mm-MPa, J/m^2 in SI. A value off by a thousand gives a bond that never or always lets go.",
+ "related": [
+  "bond-lets-go",
+  "film-adhesive"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ },
+ "when": "When the question is the load at which the bond lets go, not only where it first stops being elastic.",
+ "instead": [
+  {
+   "entry": "adhesive-shear-peak",
+   "when": "only the first sign of distress is asked"
+  },
+  {
+   "entry": "elastic-limit-load",
+   "when": "a quick comparison of designs is enough"
+  }
+ ],
+ "check": "Both energies stated in the unit system's force per length, with the adhesive's peel and shear strength and Poisson's ratio, which following the bond needs."
+}

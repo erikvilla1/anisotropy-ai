@@ -1,0 +1,110 @@
+{
+ "schema": "anisotropy.repair-joint.v1",
+ "id": "partial-depth-damage",
+ "is": "damage",
+ "name": "Partial-depth damage",
+ "means": "Damage that reaches only some of the plies from one face, so the cut stops short of the far face and the plies below it are left whole.",
+ "carries": "The plies under the cut carry their share past the repair without a break, and the patch replaces only what was removed, so the repair has less to pass through its bondline than one through the whole thickness.",
+ "states": {
+  "parent": {
+   "library": "as4-8552",
+   "ply_thickness": 0.19,
+   "layup": [
+    45,
+    0,
+    -45,
+    90,
+    0,
+    45,
+    0,
+    -45,
+    -45,
+    0,
+    45,
+    0,
+    90,
+    -45,
+    0,
+    45
+   ]
+  },
+  "steps": {
+   "count": 2,
+   "length": 10,
+   "plies": 2
+  }
+ },
+ "words": [
+  "not through",
+  "surface damage",
+  "shallow damage",
+  "partial thickness",
+  "blind repair"
+ ],
+ "example": {
+  "says": "Damage in the top four plies of a 16-ply panel: two 10 mm steps of two plies over a 16 mm cut.",
+  "setup": {
+   "units": "mm-MPa",
+   "parent": {
+    "library": "as4-8552",
+    "ply_thickness": 0.19,
+    "layup": [
+     45,
+     0,
+     -45,
+     90,
+     0,
+     45,
+     0,
+     -45,
+     -45,
+     0,
+     45,
+     0,
+     90,
+     -45,
+     0,
+     45
+    ]
+   },
+   "adhesive": {
+    "shear_modulus": 900,
+    "thickness": 0.15,
+    "shear_strength": 35
+   },
+   "panel": {
+    "length": 260,
+    "width": 220
+   },
+   "applied": {
+    "load": 150
+   },
+   "damage": {
+    "diameter": 16
+   },
+   "steps": {
+    "count": 2,
+    "length": 10,
+    "plies": 2
+   }
+  }
+ },
+ "mistake": "Cutting deeper than the damage. Every extra ply removed is load the repair must take back through its bondline; cut as deep as the damage needs, no deeper.",
+ "related": [
+  "damage-cutout",
+  "stepped-flush-repair",
+  "resin-filled-pocket"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ },
+ "when": "Impact, abrasion or a delamination near one face, confirmed by inspection not to reach the far face.",
+ "instead": [
+  {
+   "entry": "external-doubler-patch",
+   "when": "the damage goes through every ply (a flush repair with a backing cannot be stated yet)"
+  }
+ ],
+ "check": "How many plies the steps remove (steps times plies per step) against the plies the damage reached."
+}
