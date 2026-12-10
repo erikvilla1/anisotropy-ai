@@ -1225,6 +1225,7 @@ test("a file that is a library design is proposed as it with its named sizes, da
   const asked = await library(page, MATCH);
   await drop(page, "plate.step");
   await expect(page.getByTestId("part-forget")).toBeVisible();
+  await expect(page).toHaveURL(/[?&]project=/); // the model is kept before it is read back
   const id = new URL(page.url()).searchParams.get("project")!;
 
   // proposed: the part's map alone was sent, the rows are dashed and say who proposes, and the model names no design yet
@@ -1264,6 +1265,7 @@ test("a proposed design not taken is put away and the model names none; a part t
   await library(page, MATCH);
   await drop(page, "plate.step");
   await expect(page.getByTestId("part-design-offer")).toBeVisible();
+  await expect(page).toHaveURL(/[?&]project=/); // the model is kept before it is read back
   const id = new URL(page.url()).searchParams.get("project")!;
   await page.getByTestId("part-design-leave").click();
   await expect(page.getByTestId("part-tree-design")).toHaveCount(0);
