@@ -1326,13 +1326,16 @@ class CouponTests(Contract):
 class AssistantInfo(Contract):
     """Whether a model reads messages here (ADR-0088): the page asks once, and with none it reads with its own patterns. `checked`: whether
     the model is one the real-model Assistant check has been run with (ADR-0121 amendment 8); null with no model. `stages`: whether a
-    sentence is worked as stages of agents here (ADR-0191 amendment 2): a model reads and the orchestrator's switch is on."""
+    sentence is worked as stages of agents here (ADR-0191 amendment 2): a model reads and the orchestrator's switch is on.
+    `plates_on_model`: whether a plate stated with its sizes in the start box starts as a part on the one model (ADR-0206 amendment 16):
+    stages are worked and the deployment's switch is on."""
 
     proposes: bool
     provider: str | None
     model: str | None
     checked: bool | None = None
     stages: bool = False
+    plates_on_model: bool = False
 
 
 class CouponSummary(Contract):
@@ -1802,6 +1805,23 @@ class PartSetupResponse(Contract):
 
     run_id: str | None
     state: Literal["ready", "incomplete", "refused"]
+    problem: str | None = None
+    check: dict[str, Any] | None = None
+    seconds: float
+
+
+class PartPlateResponse(Contract):
+    """A part's model as the plate the plate engine takes (ADR-0206 amendment 13). `state` is `plate`, with `values` the plate's
+    values for the same problem, as a plate set up on the model tree sends them; `no plate`, with `reasons`, a sentence each, why this
+    model is none; `incomplete`, with the setup's `check` (its problems), since only a ready setup is read as a plate; or `refused`,
+    with `problem` saying why the map or the setup is not one. `left_out` names what the setup holds that a plate's values do not.
+    Nothing is kept."""
+
+    run_id: str | None
+    state: Literal["plate", "no plate", "incomplete", "refused"]
+    values: dict[str, Any] | None = None
+    reasons: list[str] = []
+    left_out: list[str] = []
     problem: str | None = None
     check: dict[str, Any] | None = None
     seconds: float

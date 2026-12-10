@@ -126,6 +126,33 @@ async function keeping(page: Page) {
   return kept;
 }
 
+/** The plate engine as the part's page meets it (ADR-0206 amendment 13): the model read as a plate's values or said to be none, the
+ * plate's own check, its run started and polled to its end, and its results, played from the plate page's own public fixtures. Set
+ * after `api`, so these paths are answered here. */
+async function plateEngine(page: Page, plate: Record<string, unknown>) {
+  const studio = (name: string, dir = "studio-plate") => JSON.parse(readFileSync(`tests/fixtures/${dir}/${name}.json`, "utf8"));
+  const asked = { plates: [] as Record<string, unknown>[], checks: [] as Record<string, unknown>[], runs: [] as Record<string, unknown>[] };
+  let polls = 0;
+  await page.route(/\/v1\/(part-plates|coupon-jobs|coupon-tests)(\/.*)?$/, (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/coupon-tests") return json({ all: false, plates: true, ansys_model: true });
+    if (path === "/v1/part-plates") { asked.plates.push(request.postDataJSON()); return json({ run_id: null, seconds: 0.1, ...plate }); }
+    if (path === "/v1/coupon-jobs/check") {
+      asked.checks.push(request.postDataJSON());
+      const checklist = studio("checklist");
+      return json({ run_id: "run-p", state: checklist.state, designation: checklist.designation, checklist, preview: studio("preview") });
+    }
+    if (path === "/v1/coupon-jobs" && request.method() === "POST") { asked.runs.push(request.postDataJSON()); return json(studio("job-running", "studio"), 202); }
+    if (path.endsWith("/files/fields")) return json(studio("fields"));
+    if (path.endsWith("/files/explanation")) return json(studio("explanation"));
+    if (/^\/v1\/coupon-jobs\/[^/]+$/.test(path)) { polls += 1; return json(studio(polls < 2 ? "job-running" : "job-done", "studio")); }
+    return json({ detail: "not in this scenario" }, 404);
+  });
+  return asked;
+}
+
 async function drop(page: Page, name: string) {
   await page.goto("/workspace/part");
   await expect(page.getByTestId("part-drop")).toBeVisible();
@@ -924,6 +951,56 @@ test("a repair the API refuses at its start (422) says its sentence in the chat 
 
 /** Pictures of the part's page beside the wing's at the same window sizes, for a review: taken only when PART_SHOTS names the folder they
  * go to. Each page is shown as an engineer leaves it: the part solved, the wing worked on its example. */
+test("a flat panel is offered the plate engine: the server states it as a plate, the plate's own check and run follow, and its results sit in the details", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const approval = planner("part-approve-answered");
+  await api(page, PANEL, [planner("part-plan-answered")], approval);
+  const values = { form_version: "0.10", input: "plate", test: "plate", length: 200, width: 100, angles: [90, 0, 90, 0], symmetric: "yes" };
+  const plate = await plateEngine(page, { state: "plate", values, reasons: [], left_out: ["its probes, the points where the part's solve reads a displacement"],
+    problem: null, check: null });
+  await drop(page, "skin-panel.stp");
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-walls", "1");
+  await expect(page.getByTestId("part-plate-offer")).toHaveCount(0); // nothing is held or loaded yet: there is no problem to solve
+  await say(page, "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, pull the end at x = 200 with 2 kN and solve and tell me which wall has the lowest strength ratio");
+  await page.getByTestId("plan-approve").click();
+  await expect(page.getByTestId("plan-answer").getByTestId("plan-answer-heading")).toContainText("lowest strength ratio", { timeout: 30_000 });
+  await expect(page.getByTestId("part-plate-run")).toHaveText("Solve it as a plate too");
+  await page.getByTestId("part-plate-run").click();
+  const results = page.getByTestId("part-plate-results");
+  await expect(results).toBeVisible();
+  await expect(results.getByTestId("job-results")).toHaveAttribute("data-job", /.+/);
+  await expect(results.getByTestId("part-plate-left-out")).toContainText("its probes");
+  await expect(results.getByText("Loading results…")).toHaveCount(0, { timeout: 30_000 }); // the plate engine's own results view took its place
+  await expect(results.getByTestId("job-results").locator("canvas, table").first()).toBeVisible();
+  // the plate's answer stays inside its own panel: the part's answer card is still the part's alone
+  await expect(page.getByTestId("part-card-answer")).toHaveCount(1);
+  await expect(page.getByTestId("part-card-answer").locator("xpath=..")).not.toContainText("Deflection w");
+  // the page sent the model and its setup as it holds them, then the server's values unchanged to the plate's own check and run
+  expect(plate.plates).toHaveLength(1);
+  expect(Object.keys(plate.plates[0]).sort()).toEqual(["part_map", "setup"]);
+  expect((plate.checks[0] as { values: unknown }).values).toEqual(values);
+  expect(plate.runs[0]).toMatchObject({ values, run_by: "studio", pdf: false });
+  await expect(page.getByTestId("part-plate-run")).toHaveText("Solve it as a plate again");
+  if (process.env.PART_SHOTS) { await results.scrollIntoViewIfNeeded(); await page.setViewportSize({ width: 1440, height: 1400 }); await page.waitForTimeout(1500); await page.screenshot({ path: `${process.env.PART_SHOTS}/part-plate.png` }); }
+  expect(errors).toEqual([]);
+});
+
+test("a panel the plate engine does not take is said in the server's sentences and nothing is run", async ({ page }) => {
+  const approval = planner("part-approve-answered");
+  await api(page, PANEL, [planner("part-plan-answered")], approval);
+  const plate = await plateEngine(page, { state: "no plate", values: null, reasons: ["L1 is a force at a point, and a plate's forces are on edges"], left_out: [],
+    problem: null, check: null });
+  await drop(page, "skin-panel.stp");
+  await say(page, "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, pull the end at x = 200 with 2 kN and solve and tell me which wall has the lowest strength ratio");
+  await page.getByTestId("plan-approve").click();
+  await page.getByTestId("part-plate-run").click();
+  await expect(page.getByTestId("part-plate-said")).toHaveText("L1 is a force at a point, and a plate's forces are on edges");
+  await expect(page.getByTestId("part-plate-results")).toHaveCount(0);
+  expect(plate.checks).toEqual([]);
+  expect(plate.runs).toEqual([]);
+});
+
 const SHOTS = process.env.PART_SHOTS;
 const SIZES = [{ width: 1440, height: 900 }, { width: 1568, height: 717 }, { width: 390, height: 844 }];
 
