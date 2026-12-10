@@ -1,0 +1,99 @@
+{
+ "schema": "anisotropy.support-load.v1",
+ "id": "mass-on-a-bracket",
+ "is": "situation",
+ "name": "A mass carried by a bracket",
+ "means": "A component (a box, a motor) carried by a part: for a static load, its weight (times the g-load) where it attaches, as a force on the piece it bears on.",
+ "states": {
+  "loads": [
+   {
+    "id": "L1",
+    "is": "point force",
+    "wall": "W1",
+    "at_mm": [
+     25,
+     190,
+     0
+    ],
+    "force_N": [
+     0,
+     0,
+     -49.05
+    ]
+   }
+  ]
+ },
+ "words": [
+  "mass",
+  "component mass",
+  "equipment",
+  "box on a bracket",
+  "motor mount",
+  "carried mass",
+  "kg on the bracket"
+ ],
+ "when": "A static check: the mass's weight is m x 9.81 N (times the g-load), stated where it attaches, spread over its pad or bolts rather than at one point.",
+ "instead": [
+  {
+   "entry": "acceleration",
+   "when": "the load is the part's own weight"
+  },
+  {
+   "entry": "bolt-or-pin-in-a-hole",
+   "when": "the mass is bolted through holes"
+  }
+ ],
+ "example": {
+  "says": "Clamp E1 of a made-up strip 200 mm long (y) and 50 mm wide (x), its ends E1 (y = 0) and E3 (y = 200), its sides E4 (x = 0) and E2 (x = 50); a 5 kg box sits near its free end, under 1 g.",
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 200,
+    "width_mm": 50
+   },
+   "holes": []
+  },
+  "setup": {
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E1"
+      }
+     ],
+     "holds": "clamped"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "point force",
+     "wall": "W1",
+     "at_mm": [
+      25,
+      190,
+      0
+     ],
+     "force_N": [
+      0,
+      0,
+      -49.05
+     ]
+    }
+   ]
+  }
+ },
+ "check": "The reaction equals m g. A mass whose centre sits off the bracket also puts a moment on it: state that moment where it attaches (an edge moment over a short piece), or the bracket reads too little bending.",
+ "mistake": "Taking a carried mass into a frequencies answer: the part's natural frequencies count only its walls' own mass, so a heavy component's effect on them is not in the answer yet.",
+ "related": [
+  "point-force",
+  "acceleration",
+  "g-load"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ }
+}

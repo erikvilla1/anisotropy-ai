@@ -1,0 +1,103 @@
+{
+ "schema": "anisotropy.support-load.v1",
+ "id": "panel-on-two-beams",
+ "is": "situation",
+ "name": "A panel resting on two beams",
+ "means": "A panel carried along two parallel edges by beams or stringers, the other two edges free: each carried edge simply supported, with the panel's pressure between.",
+ "states": {
+  "supports": [
+   {
+    "id": "S1",
+    "on": [
+     {
+      "wall": "W1",
+      "edge": "E2"
+     },
+     {
+      "wall": "W1",
+      "edge": "E4"
+     }
+    ],
+    "holds": "simply supported"
+   }
+  ]
+ },
+ "words": [
+  "panel on beams",
+  "resting on two beams",
+  "supported on two edges",
+  "two long edges supported",
+  "one-way slab",
+  "deck panel",
+  "deck plate",
+  "between two stringers"
+ ],
+ "when": "The panel rests on the beams and can turn on them. Two parallel simply supported edges stop it moving up and down but not sliding along them: with no load in its plane, the solve holds it as a whole at the fewest points, with no force, and says where.",
+ "instead": [
+  {
+   "entry": "pinned",
+   "when": "the panel is fastened to the beams along the edges"
+  },
+  {
+   "entry": "clamped",
+   "when": "it is bonded or cocured to stiff beams"
+  },
+  {
+   "entry": "bolted-edge-row",
+   "when": "it is bolted to them at a few points"
+  }
+ ],
+ "example": {
+  "says": "A made-up deck plate 400 by 250 mm spans between two stringers along its long edges and carries 3 kPa.",
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 400,
+    "width_mm": 250
+   },
+   "holes": []
+  },
+  "setup": {
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E2"
+      },
+      {
+       "wall": "W1",
+       "edge": "E4"
+      }
+     ],
+     "holds": "simply supported"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "pressure",
+     "on": [
+      "W1"
+     ],
+     "pressure_kPa": 3.0,
+     "pushes_on": "side_a"
+    }
+   ]
+  }
+ },
+ "check": "The two beams each carry half the load. The panel bends one way, like a beam spanning between them; the free edges sag most. The answer's check \"held as a whole\" says where the solve held it.",
+ "mistake": "Adding a load along the beams with only these holds: such a load pushes the panel off and the solve refuses it. Hold one edge along itself too (pinned or a roller) when a load acts in the panel's plane.",
+ "related": [
+  "simply-supported",
+  "pressure-on-a-skin"
+ ],
+ "findings": [
+  "A panel on two simply supported edges alone used to be refused as moving without bound; it is held as a whole since the part solver fix of 2026-12-10."
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ }
+}

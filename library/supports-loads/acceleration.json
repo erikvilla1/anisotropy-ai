@@ -1,0 +1,90 @@
+{
+ "schema": "anisotropy.support-load.v1",
+ "id": "acceleration",
+ "is": "load",
+ "name": "Acceleration or gravity of the part's own mass",
+ "means": "Each wall's own mass times an acceleration: gravity, or a g-load in a manoeuvre or a drop.",
+ "states": {
+  "id": "L1",
+  "is": "acceleration",
+  "on": [
+   "W1"
+  ],
+  "acceleration_m_s2": [
+   0,
+   0,
+   -9.81
+  ]
+ },
+ "words": [
+  "gravity",
+  "own weight",
+  "self weight",
+  "dead weight",
+  "g-load",
+  "g load",
+  "inertia load",
+  "acceleration",
+  "9.81"
+ ],
+ "when": "The part's own weight matters, or it is accelerated as a whole (a 3 g pull-up, a landing, a drop).",
+ "instead": [
+  {
+   "entry": "g-load",
+   "when": "the part also carries masses that are not its walls"
+  },
+  {
+   "entry": "point-force",
+   "when": "a mass the part carries is replaced by its weight where it attaches"
+  }
+ ],
+ "example": {
+  "says": "Clamp E1 of a made-up strip 200 mm long (y) and 50 mm wide (x), its ends E1 (y = 0) and E3 (y = 200), its sides E4 (x = 0) and E2 (x = 50) and let it hang under its own weight, z up.",
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 200,
+    "width_mm": 50
+   },
+   "holes": []
+  },
+  "setup": {
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E1"
+      }
+     ],
+     "holds": "clamped"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "acceleration",
+     "on": [
+      "W1"
+     ],
+     "acceleration_m_s2": [
+      0,
+      0,
+      -9.81
+     ]
+    }
+   ]
+  }
+ },
+ "check": "Every ply needs a density. The reactions sum to the walls' mass times the acceleration. Gravity points down: [0, 0, -9.81] only where z is up in the part's axes.",
+ "mistake": "Sign and axis: gravity along the part's up axis rather than down, or a g-load given in g rather than m/s^2 (3 g is 29.43 m/s^2). Masses the part carries are not in it.",
+ "related": [
+  "g-load",
+  "pressure"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ }
+}

@@ -1,0 +1,96 @@
+{
+ "schema": "anisotropy.support-load.v1",
+ "id": "pinned",
+ "is": "support",
+ "name": "Pinned edge",
+ "means": "The edge cannot move in any direction, but it is free to turn: the three translations are held and the rotations are free, as on a hinge line.",
+ "holds": [
+  "x",
+  "y",
+  "z"
+ ],
+ "states": {
+  "id": "S1",
+  "on": [
+   {
+    "wall": "W1",
+    "edge": "E1"
+   }
+  ],
+  "holds": "pinned"
+ },
+ "words": [
+  "pinned",
+  "pin",
+  "hinged",
+  "hinge",
+  "held in place but free to rotate",
+  "translations fixed"
+ ],
+ "when": "The edge is held along a line that cannot carry a bending moment: a hinge, a single row of fasteners close together, a knife edge that also stops sliding.",
+ "instead": [
+  {
+   "entry": "simply-supported",
+   "when": "the edge may slide across itself in the wall's plane, as a plate resting on a ledge"
+  },
+  {
+   "entry": "clamped",
+   "when": "the edge cannot turn either"
+  },
+  {
+   "entry": "bolt-or-pin-in-a-hole",
+   "when": "the pin goes through a hole rather than along an edge"
+  }
+ ],
+ "example": {
+  "says": "Pin both ends of a made-up strip 200 mm long (y) and 50 mm wide (x), its ends E1 (y = 0) and E3 (y = 200), its sides E4 (x = 0) and E2 (x = 50), and press its face with 2 kPa from above.",
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 200,
+    "width_mm": 50
+   },
+   "holes": []
+  },
+  "setup": {
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E1"
+      },
+      {
+       "wall": "W1",
+       "edge": "E3"
+      }
+     ],
+     "holds": "pinned"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "pressure",
+     "on": [
+      "W1"
+     ],
+     "pressure_kPa": 2.0,
+     "pushes_on": "side_a"
+    }
+   ]
+  }
+ },
+ "check": "The pinned edges carry no moment, so the part bends most between them. Pinning both ends of a strip also stops them moving toward each other, so under a large deflection the strip pulls like a membrane; in a linear solve this shows as reactions along the strip as well as across it.",
+ "mistake": "Taking another program's \"simply supported\" for ours: on a shell edge some programs' simply supported holds the three translations, which is our pinned, not our simply supported.",
+ "related": [
+  "simply-supported",
+  "clamped",
+  "roller"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ }
+}
