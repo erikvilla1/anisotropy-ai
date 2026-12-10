@@ -9,8 +9,8 @@ from pathlib import Path
 
 import tomllib
 
-from anisotropy_api.theory import (MAX_SECTION_CHARS, SOURCES, example_sections, find, material_section, material_sections, of_subject, part_sections,
-                                   repair_sections, sections, shelf_sections, split, wing_sections, words_of)
+from anisotropy_api.theory import (MAX_SECTION_CHARS, SHELF_SUBJECTS, SOURCES, example_sections, find, material_section, material_sections, of_subject, part_sections,
+                                   repair_sections, sections, shelf_sections, split, support_load_sections, wing_sections, words_of)
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -427,3 +427,27 @@ def test_the_one_shelf_finds_a_material_and_a_worked_example_and_a_kinds_own_sea
         assert [s.id for s, _ in find(question, among=shelf, limit=3)][:1] == [section], question
         for among in (None, wing_sections(), repair_sections(), part_sections()):
             assert not any(s.subject in {"materials", "examples"} for s, _ in find(question, among=among, limit=5)), question
+
+
+SUPPORTS_LOADS = Path(__file__).resolve().parents[2] / "library" / "supports-loads"
+
+
+def test_the_shelf_holds_every_support_and_load_of_the_library_and_what_a_setup_cannot_state_yet():
+    # ADR-0216: one section per entry and one per gap, each with its source, found only by the one shelf
+    entries = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(SUPPORTS_LOADS.glob("*.json")) if path.name != "not-yet.json"]
+    gaps = json.loads((SUPPORTS_LOADS / "not-yet.json").read_text(encoding="utf-8"))["gaps"]
+    held = support_load_sections()
+    assert [s.id for s in held] == [f"supports-loads:{e['id']}" for e in entries] + [f"supports-loads:{g['id']}" for g in gaps]
+    assert set(held) <= set(shelf_sections()) and "supports-loads" in SHELF_SUBJECTS
+    for section, entry in zip(held, entries):
+        assert section.document == "Supports and loads" and section.subject == "supports-loads" and section.title == entry["name"]
+        assert f"Stated in a part's setup as: {json.dumps(entry['states'], ensure_ascii=False, separators=(', ', ': '))}" in section.text
+        for said in (entry["means"], entry["when"], entry["check"], entry["mistake"]):
+            assert said in section.text, (entry["id"], said)
+        assert section.text.endswith("never a project's.") and not NEVER_SHOWN.search(f"{section.title}\n{section.text}"), entry["id"]
+        # a setup's own keys (acceleration_m_s2) are the setup's words, so only our code's paths are kept out
+        assert not re.search(r"\b(?:engine|fea|api|docs|library)/", section.text), entry["id"]
+    for section in held[len(entries):]:
+        assert section.title.startswith("Not yet: ") and "cannot" in section.text
+    for among in (None, wing_sections(), repair_sections(), part_sections()):  # a kind's own search does not hold them
+        assert not any(s.subject == "supports-loads" for s, _ in find("encastre clamped edge roller symmetry", among=among, limit=10))

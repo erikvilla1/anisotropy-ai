@@ -1,0 +1,136 @@
+{
+ "schema": "anisotropy.support-load.v1",
+ "id": "rib-on-tube-spars",
+ "is": "situation",
+ "name": "A rib held at its tube spar holes",
+ "means": "A flat rib threaded on two tube spars: it is held at each spar's hole and loaded in its plane by the skin it carries.",
+ "states": {
+  "pieces": [
+   {
+    "id": "C1",
+    "wall": "W1",
+    "hole": "H1"
+   },
+   {
+    "id": "C2",
+    "wall": "W1",
+    "hole": "H2"
+   }
+  ],
+  "supports": [
+   {
+    "id": "S1",
+    "on": [
+     {
+      "piece": "C1"
+     },
+     {
+      "piece": "C2"
+     }
+    ],
+    "holds": "pinned"
+   }
+  ]
+ },
+ "words": [
+  "rib",
+  "wing rib",
+  "spar holes",
+  "tube spar",
+  "threaded on spars",
+  "rib on spars",
+  "rib attached to spars"
+ ],
+ "when": "The rib is bonded or pinned to round tube spars through holes, so each bore is held by its spar. Pinned holds the bore's translations; clamped holds its turns as well, where a thick bonded collar stops the rib turning on the tube.",
+ "instead": [
+  {
+   "entry": "bolt-or-pin-in-a-hole",
+   "when": "the load comes in through a hole rather than the rib being held there"
+  },
+  {
+   "entry": "clamped",
+   "when": "the rib is joined along a straight edge to a spar's web"
+  }
+ ],
+ "example": {
+  "says": "A made-up flat rib 200 by 80 mm, held at two 20 mm spar holes, carries 300 N from the skin along one long edge, in its plane.",
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 200,
+    "width_mm": 80
+   },
+   "holes": [
+    {
+     "diameter_mm": 20,
+     "at_mm": [
+      40,
+      50
+     ]
+    },
+    {
+     "diameter_mm": 20,
+     "at_mm": [
+      40,
+      150
+     ]
+    }
+   ]
+  },
+  "setup": {
+   "pieces": [
+    {
+     "id": "C1",
+     "wall": "W1",
+     "hole": "H1"
+    },
+    {
+     "id": "C2",
+     "wall": "W1",
+     "hole": "H2"
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "piece": "C1"
+      },
+      {
+       "piece": "C2"
+      }
+     ],
+     "holds": "pinned"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "edge force",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E2"
+      }
+     ],
+     "force_N": [
+      -300,
+      0,
+      0
+     ]
+    }
+   ]
+  }
+ },
+ "check": "The two holes' reactions sum to the skin's load. The rib's stress peaks at the spar holes' edges: refine the holes and read the answer's settle study there.",
+ "mistake": "Holding the rib along its edges as if the skin held it, when the skin is what loads it; and an out-of-plane pressure on a thin rib, which is not how a rib is loaded.",
+ "related": [
+  "bolt-or-pin-in-a-hole",
+  "edge-force"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ }
+}
