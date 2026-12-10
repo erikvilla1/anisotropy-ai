@@ -26,9 +26,11 @@ from pathlib import Path
 
 from anisotropy_engine.library import library_core, library_material, list_datasets
 from anisotropy_engine.repair import (RepairChange, RepairSweep, bond_needs, pick_check, ply_needs, preview_change, repair_from_dict,
-                                      repair_report, repair_views, solve_needs, sweep_repair)
+                                      repair_report, repair_standing, repair_views, solve_needs, sweep_repair)
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "api" / "src"))  # the agents' files are read by the standard library alone (ADR-0185)
+from anisotropy_api.specialists import skills_for  # noqa: E402
 EXAMPLES = {"example": ROOT / "engine" / "examples" / "example-patch-repair.toml",
             "external": ROOT / "engine" / "examples" / "example-external-patch-repair.toml"}
 OUT = ROOT / "lib" / "repair-choices.json"
@@ -73,8 +75,10 @@ def answer(name: str) -> dict:
     """The API's answer to an example repair (POST /v1/repairs/analyze), with no run id."""
     data = example(name)
     repair, load = repair_from_dict(data)
+    standing = repair_standing(repair, data["units"], load)  # with the Repair agent's skills, as the API adds them (ADR-0208)
     return {"run_id": None, "engine_version": "0.1.0", "repair": data, "report": repair_report(repair, data["units"], load),
-            "views": repair_views(repair, data["units"], load), "needs": solve_needs(repair, load), "bond_needs": bond_needs(repair), "ply_needs": ply_needs(repair)}
+            "views": repair_views(repair, data["units"], load), "needs": solve_needs(repair, load), "bond_needs": bond_needs(repair), "ply_needs": ply_needs(repair),
+            "standing": {**standing, "skills": skills_for("repair", standing["situations"])}}
 
 
 def answer_text(name: str) -> str:

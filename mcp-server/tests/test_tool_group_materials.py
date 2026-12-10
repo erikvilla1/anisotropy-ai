@@ -14,7 +14,8 @@ from anisotropy_mcp.api import Api
 from anisotropy_mcp.server import build
 
 HAND_WRITTEN = {"list_materials": "materials.list_materials", "material_values": "materials.material_values",
-                "suggest_change": "materials.suggest_change"}
+                "suggest_change": "materials.suggest_change", "search_repair_designs": "materials.search_repair_designs",
+                "search_wing_designs": "materials.search_wing_designs", "search_setup_designs": "materials.search_setup_designs"}
 
 
 def _tools() -> dict:
