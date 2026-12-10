@@ -22,7 +22,7 @@ FIELDS = fixture("fields.json")
 EXPLANATION = fixture("explanation.json")
 # the part agent's tools, registered from the shared list first (ADR-0177, `tests/test_part_tools.py`), then the server's own
 PART_TOOLS = ["read_part", "check_part_setup", "read_part_model", "solve_part", "study_part_mesh", "design_part_layup", "repair_part_wall", "part_job", "search_part_references"]
-TOOLS = [*PART_TOOLS, "list_materials", "material_values", "solve_laminate", "describe_coupon_form", "check_setup", "read_plate", "preview_plate_change", "read_shape", "preview_shape_change",
+TOOLS = [*PART_TOOLS, "list_materials", "material_values", "find_designs", "solve_laminate", "describe_coupon_form", "check_setup", "read_plate", "preview_plate_change", "read_shape", "preview_shape_change",
          "solve_coupon", "result_values", "result_extreme", "explain_result",
          "read_wing", "wing_results", "wing_rules", "wing_strengths", "search_wing_references", "preview_wing_change",
          "read_repair", "repair_results", "preview_repair_change", "sweep_repair", "follow_repair_bond", "carry_repair_plies",

@@ -103,6 +103,12 @@ def fixture(name: str, folder: Path = STUDIO) -> dict:
 
 
 @cache
+def design_answers() -> list[dict]:
+    """The design library's find as the API answers the bank's questions (`tests/fixtures/design-library/find.json`, ADR-0214)."""
+    return json.loads((REPO / "tests" / "fixtures" / "design-library" / "find.json").read_text(encoding="utf-8"))["answers"]
+
+
+@cache
 def parts() -> dict[str, dict]:
     """What the stand-in answers for each part (ADR-0177), every answer the API's own: the map as `POST /v1/part-maps` read the real file,
     the setup the part page holds on it and the API's check of that setup, and each run's polls from its start to its end. For the
@@ -257,6 +263,13 @@ class FakeApi:
                 if sent == plain_changes(asked, "preview_shape_change"):
                     return httpx.Response(200, json=answer)
             return httpx.Response(422, json={"detail": "not in this stand-in"})
+        if path == "/v1/designs/find":  # the library's find (ADR-0214): the API's own answers to the bank's questions, written by
+            # api/tests/test_design_find.py from the real find; a part's map is the stand-in's own map of the part asked
+            found = [a for a in design_answers() if a["words"] == body.get("words") and (a["part"] is None) == (body.get("part_map") is None)
+                     and (a["part"] is None or body["part_map"] == parts()[a["part"]]["read"]["map"])]
+            if not found:
+                return httpx.Response(422, json={"detail": "not in this stand-in"})
+            return httpx.Response(200, json={"run_id": None, "designs": found[0]["designs"]})
         if path.startswith("/v1/part-"):
             return self.part(request.method, path, body)
         if path == "/v1/workspace/theory-sections" and body.get("about") == "part":

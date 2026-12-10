@@ -736,6 +736,20 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
             raise ToolError("A material's id and a dataset's id are letters, digits and hyphens, as list_materials gives them.")
         return said(ask(api.get, f"/v1/materials/{material_id}" + (f"?dataset={dataset}" if dataset else "")))
 
+    @server.tool(description=tool_list.words("design.find_designs"), annotations=ASKS, structured_output=False)
+    def find_designs(words: Annotated[str, Field(min_length=1, max_length=4000, description=tool_list.argument("design.find_designs", "words"))],
+                     part_id: Annotated[str | None, Field(min_length=1, max_length=40, description=tool_list.argument("design.find_designs", "part_id"))] = None) -> str:
+        # the design library's find (ADR-0214): a part read in this session is compared by its map, which stays on this machine but for
+        # the request; nothing is drawn, applied or computed
+        asked: dict[str, Any] = {"words": words}
+        if part_id is not None:
+            asked["part_map"] = parts.of(part_id)["map"]
+        found = ask(api.post, "/v1/designs/find", asked).get("designs", [])
+        return said({"designs": found,
+                     "how_to_answer": ("Propose the closest design as a starting point, marked as proposed, and say why it was found. Each of "
+                                       "its sizes is an example until the engineer states or confirms it: never present one as theirs. "
+                                       + ("" if found else "No design is close: say so, and build the part from its own description."))})
+
     @server.tool(description=tool_list.words("materials.solve_laminate"), annotations=READS, structured_output=False)
     def solve_laminate(material: Annotated[dict[str, Any], Field(description=tool_list.argument("materials.solve_laminate", "material"))],
                        layup: Annotated[list[float], Field(min_length=1, max_length=400, description=tool_list.argument("materials.solve_laminate", "layup"))],

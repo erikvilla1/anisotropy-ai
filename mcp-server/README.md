@@ -67,6 +67,7 @@ The hosted site sits behind a sign-in, which this server does not carry: it reac
 | --- | --- | --- |
 | `list_materials` | The library's materials and whether a coupon setup can name each | `GET /v1/materials` |
 | `material_values` | The SI values the engine would use for a material, each with its page | `GET /v1/materials/{id}` |
+| `find_designs` | The design library's closest designs to the words, and to a part read with `read_part` (ADR-0214), each with why, how close and its named sizes | `POST /v1/designs/find` |
 | `describe_coupon_form` | The rows a setup is made of, what this API offers, and an example | `GET /v1/coupon-tests`; the rows are `lib/coupon-form-definition.json` |
 | `check_setup` | The setup check, item by item, with the rows to change | `POST /v1/coupon-jobs/check` |
 | `solve_coupon` | The check and our kernel's answer, the package's sentences, and a `result_id` | `POST /v1/coupon-jobs/live` |
