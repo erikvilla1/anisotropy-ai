@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { routeWorkspace } from "../lib/draft";
-import { PART_START_KEY, bytesOf, lengthsIn, putPartStart, startOutcome, startsAPart, statesSizes, takePartStart } from "../lib/part-start";
+import { PART_START_KEY, bytesOf, lengthsIn, plateStartsOnModel, putPartStart, startOutcome, startsAPart, statesSizes, takePartStart } from "../lib/part-start";
 import { readPartDrawn, readPlanOutput } from "../lib/studio-api";
 
 // ADR-0206 amendment 2: a whole problem with no file, sent from the start box, read for the shape of its part, drawn and handed to the part's page
@@ -81,4 +81,22 @@ test("a drawn part waits for the part's page in this tab and is taken once, with
   assert.equal(takePartStart(tab, 1000), null);
   assert.deepEqual([...bytesOf(drawn.file_base64)!].map((b) => String.fromCharCode(b)).join(""), "ISO-10303-21;");
   assert.equal(bytesOf("not base64 !"), null);
+});
+
+// ADR-0206 amendment 16: a plate stated with its sizes starts on the one model where the deployment says so
+
+test("a plate with its sizes starts on the one model only where the deployment says so; a coupon of a test and a plate with no sizes keep their page", () => {
+  const READS = { modelReads: true, plates: true };
+  const on = { platesOnModel: true, plates: true }, off = { platesOnModel: false, plates: true };
+  const plate = "Analyse a flat plate 300 mm by 200 mm, [0/45/-45/90]s IM7/8552, simply supported on all edges under 10 kPa";
+  const ask = routeWorkspace(plate, READS);
+  assert.deepEqual(ask, { route: "draft", page: "coupon" }, "today it is sent for a first draft on the plate's page");
+  assert.equal(plateStartsOnModel(plate, ask, on), true);
+  assert.equal(plateStartsOnModel(plate, ask, off), false, "the switch is off: as before");
+  const bare = "Analyse a carbon plate clamped on all edges under 10 kPa";
+  assert.equal(plateStartsOnModel(bare, routeWorkspace(bare, READS), on), false, "no sizes to draw a panel from");
+  const coupon = "Run a tension test of a [0/90]2s IM7/8552 coupon 250 mm long and 25 mm wide";
+  assert.equal(plateStartsOnModel(coupon, routeWorkspace(coupon, READS), on), false, "a coupon of a test keeps its page");
+  const wing = "Design a wing with a 2 m span and a 300 mm chord, check it at 500 N";
+  assert.equal(plateStartsOnModel(wing, routeWorkspace(wing, READS), on), false);
 });
