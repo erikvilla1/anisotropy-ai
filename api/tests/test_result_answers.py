@@ -235,6 +235,20 @@ def test_a_parts_question_searches_the_parts_shelf_and_a_coupons_does_not():
     assert not any(s["id"].startswith(("parts:", "rules:", "fea:15-", "fea:16-", "fea:17-")) for s in coupon)
 
 
+def test_any_projects_question_can_search_the_one_shelf_of_pages_materials_and_worked_examples():
+    # ADR-0211: `about="all"` is the one search every agent calls (the MCP server's search_references): every page of every subject, the
+    # library's materials in words only and our own worked examples, each with its source; no other search finds a material or an example
+    asked = "which library material is a glass fabric with a paste adhesive"
+    shelf = client.post("/v1/workspace/theory-sections", json={"question": asked, "about": "all", "limit": 4}).json()["sections"]
+    assert shelf[0]["id"] == "materials:7781-ea9396" and shelf[0]["document"] == "Material library" and "Source: " in shelf[0]["text"]
+    example = client.post("/v1/workspace/theory-sections", json={"question": "is there a worked example of a sandwich wing", "about": "all"}).json()
+    assert example["sections"][0]["id"] == "examples:constructed-straight-sandwich-wing" and example["sections"][0]["document"] == "Worked examples"
+    for about in ("coupon", "wing", "repair", "part"):
+        found = client.post("/v1/workspace/theory-sections", json={"question": asked, "about": about, "limit": 5}).json()["sections"]
+        assert not any(s["id"].startswith(("materials:", "examples:")) for s in found), about
+    assert client.post("/v1/workspace/theory-sections", json={"question": asked, "about": "every"}).status_code == 422
+
+
 @pytest.mark.parametrize("change, where", [({"question": ""}, "question"), ({"question": "x" * 2001}, "question"), ({"limit": 0}, "limit"),
                                            ({"limit": 6}, "limit"), ({"facts": {"a": 1}}, "facts")])
 def test_a_malformed_request_for_sections_is_refused(change, where):
