@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import {
   ADHESIVE_FIELDS, type MaterialTable, bondNeedsWords, bondWords, COVER_FIELDS, ENERGY_FIELDS, isWoven, SHEAR_FIELDS, THROUGH_FIELDS, WEAVES, withWeave, WOVEN_ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_PATCH_FIELDS, EXTERNAL_REPAIR, FLUSH_PATCH_FIELD, kindOf, layupText,
-  DELAMINATION_FIELDS, DELAMINATION_PLACES, delaminationPlace, withDelamination, materialMode, needsWords, POCKET_FIELDS, POCKET_FILLS, pocketFill, withPocket, GAUGE_FACES, GAUGE_FIELD, PANEL_FIELDS, PANEL_HOLDS, panelGauge, panelHeld, PART_WORDS, pliesFinerLine, pliesLine, pliesNeedsWords, REPAIR_KINDS, REPAIR_MATERIALS, REPAIR_UNIT_LABELS, REPAIR_UNIT_WORDS, repairFileName, repairToml, shown,
+  DELAMINATION_FIELDS, DELAMINATION_PLACES, delaminationPlace, withDelamination, materialMode, needsWords, POCKET_FIELDS, POCKET_FILLS, pocketFill, withPocket, GAUGE_FACES, GAUGE_FIELD, PANEL_FIELDS, PANEL_HOLDS, panelGauge, panelHeld, PART_WORDS, pliesFinerLine, pliesLine, pliesSettleLine, SETTLE_OFFER, pliesNeedsWords, REPAIR_KINDS, REPAIR_MATERIALS, REPAIR_UNIT_LABELS, REPAIR_UNIT_WORDS, repairFileName, repairToml, shown,
   STRENGTH_FIELDS, TYPED_MATERIAL_FIELDS, stepLengths, unitsOf, unitText, valueAt, withLaminateMaterial, withLibraryMaterial, withTypedMaterial,
   type RegionKind, type RepairField, type RepairKind, type RepairShape, type RepairUnitKind, type RepairValue,
 } from "@/lib/repair";
@@ -258,11 +258,17 @@ export function RepairFromCad() {
  * bond cannot hold the load (ADR-0141): a job the page starts and follows, with a second run on a finer mesh once it is done. */
 function SolvePanel() {
   const { repair, answer, stale, working, problem, solve, solveStale, solving, solveProblem, cutFaces, setCutFaces, solveSlice, apiBaseUrl,
-    bond, bondStale, following, bondProblem, bondNeeds, followBond, plies, pliesFiner, pliesStale, carrying, pliesProblem, pliesNeeds, carryPlies } = useRepair();
+    bond, bondStale, following, bondProblem, bondNeeds, followBond, plies, pliesFiner, pliesSettle, pliesSettleAsked, pliesStale, carrying, pliesProblem, pliesNeeds, carryPlies,
+    settlePlies } = useRepair();
   const canCarry = answer !== null && !stale && !problem && pliesNeeds !== null && pliesNeeds.length === 0;
   const carried = plies ? pliesLine(plies, pliesStale) : null;
   const finerSaid = plies && pliesFiner && !pliesStale ? pliesFinerLine(plies, pliesFiner) : null;
-  const canCheck = canCarry && plies !== null && plies.state === "done" && plies.report !== null && !pliesStale && !pliesUnderWay(pliesFiner);
+  const canCheck = canCarry && plies !== null && plies.state === "done" && plies.report !== null && !pliesStale && !pliesUnderWay(pliesFiner)
+    && !pliesUnderWay(pliesSettle) && !pliesSettleAsked;
+  // a break set the load (ADR-0141 amendment 6): it can be settled on three meshes, the run one step finer and one two steps finer (amendment 7)
+  const settling = pliesSettleAsked || pliesUnderWay(pliesSettle);
+  const canSettle = canCarry && plies?.state === "done" && plies.report?.unsettled?.break_set === true && !pliesStale;
+  const settleSaid = pliesSettle && !pliesStale ? pliesSettleLine(pliesSettle) : null;
   const canFollow = answer !== null && !stale && !problem && bondNeeds !== null && bondNeeds.length === 0;
   const needs = answer && !stale ? answer.needs : [];
   const ready = answer !== null && !stale && !problem && needs.length === 0;
@@ -318,10 +324,19 @@ function SolvePanel() {
                 {pliesFiner ? "Carry it on the finer mesh again" : "Carry it on a finer mesh"}
               </button>
             ) : null}
+            {canSettle ? (
+              <button type="button" className="studio-button" disabled={carrying || settling} onClick={() => void settlePlies()}
+                data-testid="repair-plies-settle-button">
+                {settling ? "Settling on three meshes…" : pliesSettle ? "Settle on three meshes again" : "Settle on three meshes"}
+              </button>
+            ) : null}
           </div>
+          {canSettle && !pliesSettle && !settling ? <p className="studio-hint" data-testid="repair-plies-settle-offer">{SETTLE_OFFER}</p> : null}
           {pliesProblem ? <p className="studio-alert" role="alert" data-testid="repair-plies-problem">{pliesProblem}</p> : null}
           {carried ? <p className={carried.alert ? "studio-alert" : "studio-status"} role={carried.alert ? "alert" : "status"} data-testid="repair-plies-status" data-state={plies?.state}>{carried.text}</p> : null}
           {finerSaid ? <p className={finerSaid.alert ? "studio-alert" : "studio-status"} role={finerSaid.alert ? "alert" : "status"} data-testid="repair-plies-finer-status" data-state={pliesFiner?.state}>{finerSaid.text}</p> : null}
+          {settleSaid ? <p className={settleSaid.alert ? "studio-alert" : "studio-status"} role={settleSaid.alert ? "alert" : "status"} data-testid="repair-plies-settle-status" data-state={pliesSettle?.state}>{settleSaid.text}</p>
+            : pliesSettleAsked && !pliesStale ? <p className="studio-status" role="status" data-testid="repair-plies-settle-status" data-state="waiting">Settling on three meshes: the run on the finer mesh comes first…</p> : null}
         </>
       ) : null}
     </StepPanel>

@@ -522,7 +522,7 @@ const numbered = (n: number, one: string, many: string): string => `${n} ${n ===
  * damaging (ADR-0141), with its second run on a finer mesh when there is one, and `pliesRunning` what a run under way is doing. */
 export type RepairHeld = { repair: RepairDescription; report: RepairReport | null; slice: SliceReport | null; sliceStale: boolean; needs: readonly SolveNeed[];
   bond?: BondReport | null; bondStale?: boolean; bondNeeds?: readonly SolveNeed[] | null;
-  plies?: PliesReport | null; pliesFiner?: PliesReport | null; pliesStale?: boolean; pliesNeeds?: readonly SolveNeed[] | null; pliesRunning?: string | null };
+  plies?: PliesReport | null; pliesFiner?: PliesReport | null; pliesSettle?: PliesReport | null; pliesStale?: boolean; pliesNeeds?: readonly SolveNeed[] | null; pliesRunning?: string | null };
 
 /** A change as the page read it, before the engine words it: what the engineer checks the reading by. */
 export function changeLine(found: RepairChange): string {
@@ -613,7 +613,7 @@ function carriesAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held
     if (needs.length) return said("none", heading, [pliesNeedsWords(needs)], {}, pliesPanel(needs));
     return said("none", heading, [held.pliesStale ? "It was carried as it was: carry it again for the repair as it stands." : CARRY_FIRST], {}, "repair-solve", "plies");
   }
-  const words = pliesWords(plies, held.pliesFiner ?? null);
+  const words = pliesWords(plies, held.pliesFiner ?? null, held.pliesSettle ?? null);
   const data = { held: plies.load.held, not_held: plies.load.not_held, onset: plies.onset.known === false ? null : plies.onset.load };
   if (ask.failed) return said("result", failedHeading(plies, ask.crack), [...words.failed, ...(words.gives ? [words.gives] : []), `${words.headline}. ${CARRIES_IS_NOT_THE_STRENGTH}`], data, "repair-solve");
   return said("result", words.headline, [words.bracket, words.softens, ...(words.gives ? [words.gives] : []), ...(held.pliesFiner ? [words.mesh] : []), ...(words.unsettled ? [words.unsettled] : []), CARRIES_IS_NOT_THE_STRENGTH],

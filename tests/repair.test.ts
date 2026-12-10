@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  ADHESIVE_FIELDS, answerWords, bondModelWords, bondNeedsWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, DAMAGE_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_REPAIR, inSentence, kindOf, layupText, LET_GO_IS_NOT_THE_STRENGTH, BOND_ONSET_UNSETTLED, LIMITS, materialMode, modelWords, needsWords, NOT_THE_STRENGTH, peakPlace, PLIES_NO_ANSWER, pliesFinerLine, pliesLine,
+  ADHESIVE_FIELDS, answerWords, bondModelWords, bondNeedsWords, bondWords, CARRIES_IS_NOT_THE_STRENGTH, DAMAGE_FIELDS, ENERGY_FIELDS, EXAMPLE_REPAIR, EXTERNAL_REPAIR, inSentence, kindOf, layupText, LET_GO_IS_NOT_THE_STRENGTH, BOND_ONSET_UNSETTLED, LIMITS, materialMode, modelWords, needsWords, NOT_THE_STRENGTH, peakPlace, PLIES_NO_ANSWER, pliesFinerLine, pliesLine, pliesSettleLine, settleWords,
   patchOffWords, pliesModelWords, pliesNeedsWords, pliesProgress, pliesWords, plyBefore, plyName,
   REPAIR_MATERIALS, REPAIR_UNIT_LABELS, repairFileName, repairVerdict, repairToml, sameRepair, sentence, shown, sliceWords, SHEAR_FIELDS, statedGroups, stepLengths, twoAnswersDiffer, unitsOf, valueAt, withKind, withKindKept, withLaminateMaterial, withLibraryMaterial,
   withTypedMaterial, withValue, WHY_TWO_ANSWERS, PANEL_HOLDS, panelHeld, GAUGE_FACES, GAUGE_FIELD, gaugeWords, isWoven, orderWords, overStrip, panelGauge, withWeave, WOVEN_ENERGY_FIELDS, pocketFill, withPocket, POCKET_FIELDS, PART_WORDS, DELAMINATION_FIELDS, DELAMINATION_PLACES, delaminationPlace, withDelamination, type PliesEvent, type RepairAnswer, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve,
@@ -14,7 +14,7 @@ const read = <T>(name: string): T => JSON.parse(readFileSync(`tests/fixtures/rep
 const ANSWER = read<RepairAnswer>("example-answer"), EXTERNAL = read<RepairAnswer>("external-answer");
 const SOLVE = read<RepairSolve>("example-solve"), EXTERNAL_SOLVE = read<RepairSolve>("external-solve");
 const BOND = read<RepairBond>("example-bond"), EXTERNAL_BOND = read<RepairBond>("external-bond");
-const PLIES = read<RepairPliesJob>("example-plies"), PLIES_FINER = read<RepairPliesJob>("example-plies-finer");
+const PLIES = read<RepairPliesJob>("example-plies"), PLIES_FINER = read<RepairPliesJob>("example-plies-finer"), PLIES_SETTLE = read<RepairPliesJob>("example-plies-settle");
 
 test("each example saves as the repair file the engine reads back as the example (api/tests/test_repairs_api.py reads the same files)", () => {
   assert.equal(repairToml(EXAMPLE_REPAIR), readFileSync("tests/fixtures/repair/example-saved.toml", "utf-8"));
@@ -517,6 +517,24 @@ test("a ply run is a job: one line while it is under way, when it ends without a
   assert.deepEqual(pliesFinerLine(PLIES, { ...refused, finer: 1 }), { alert: true, text: `The run on the finer mesh ended without an answer. ${refused.message}` });
   assert.deepEqual(pliesFinerLine(PLIES, { ...queued, state: "stopped", finer: 1 }), { alert: true, text: "The run on the finer mesh ended without an answer. Start it again." });
   assert.deepEqual(pliesFinerLine(PLIES, PLIES_FINER), { alert: false, text: "On a mesh a fifth finer (7,458 elements against 6,322) that mesh gives 1,173 N/mm: the load moves 0.3 % between the two meshes." });
+  // the third, two steps finer, joins the two as a study and says how much of the load may still move (ADR-0141 amendment 7); the
+  // example's load rises a little more at each step, so the meshes do not say
+  const SETTLED = "On three meshes (6,322, 7,458 and 9,008 elements) the load held is 1,169, 1,173 and 1,179 N/mm: the meshes do not close one way, so how far the load may still move is not known from them.";
+  assert.deepEqual(pliesSettleLine({ ...queued, finer: 2 }), { alert: false, text: "Settling on three meshes: waiting to start…" });
+  assert.deepEqual(pliesSettleLine({ ...running, finer: 2, stage: "close" }), { alert: false, text: "Settling on three meshes: closing in on the largest load it holds on the finest…" });
+  assert.deepEqual(pliesSettleLine({ ...refused, finer: 2 }), { alert: true, text: `The run that settles the load ended without an answer. ${refused.message}` });
+  assert.deepEqual(pliesSettleLine(PLIES_SETTLE), { alert: false, text: SETTLED });
+  assert.deepEqual(PLIES_SETTLE.settles, [PLIES.job_id, PLIES_FINER.job_id]);
+  assert.equal(pliesWords(PLIES.report!, PLIES_FINER.report!, PLIES_SETTLE.report!).mesh, `${pliesFinerLine(PLIES, PLIES_FINER).text} ${SETTLED}`);
+  assert.equal(pliesWords(PLIES.report!, null, PLIES_SETTLE.report!).mesh, "This is one mesh. Carry it on a finer one to see how far the load moves with the mesh.");
+  assert.equal(settleWords(PLIES_FINER.report!), ""); // a run that is no study's last says nothing of one
+  assert.deepEqual(pliesSettleLine({ ...PLIES_SETTLE, report: { ...PLIES_SETTLE.report!, study: undefined } }),
+    { alert: false, text: "The finest run did not join the two coarser runs, so the load is not settled. Settle it again." });
+  const study = PLIES_SETTLE.report!.study!;
+  const closing = { ...PLIES_SETTLE.report!, study: { ...study, estimate: { ...study.estimate!, left: 0.0236 } } };
+  assert.equal(settleWords(closing), "On three meshes (6,322, 7,458 and 9,008 elements) the load held is 1,169, 1,173 and 1,179 N/mm: about 2.4 % of the load on the finest may still move with the mesh.");
+  const timed = { ...closing, study: { ...closing.study, meshes: [...study.meshes.slice(0, 2), { ...study.meshes[2], not_held: null, ended: "time" }] } };
+  assert.match(settleWords(timed), / On a mesh whose run's time came before a load it cannot hold was found, that load is the least it carries\.$/);
   // what a run still needs, in the page's words for its fields: the example needs nothing, the patch on top states no fracture energies
   assert.deepEqual(ANSWER.ply_needs, []);
   assert.equal(pliesNeedsWords([]), "");

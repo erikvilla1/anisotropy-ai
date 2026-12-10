@@ -1039,9 +1039,12 @@ function readRepairPlies(payload: unknown): RepairPliesJob {
 
 /** Start carrying a repair until its plies and its bond cannot hold the load (ADR-0141 amendment 1): a job, since it takes minutes.
  * The engine reads the description first; a repair that lacks the plies' fracture energies is refused with the list. `finer` asks
- * for a mesh that many steps finer than the run's own. Poll it with `getRepairPlies` until it is neither queued nor running. */
-export async function startRepairPlies(apiBaseUrl: string, repair: RepairDescription, finer = 0, signal?: AbortSignal): Promise<RepairPliesJob> {
-  return readRepairPlies(await call(`${base(apiBaseUrl)}/v1/repairs/plies`, { method: "POST", headers, body: JSON.stringify({ repair, finer }), signal }, "starting the repair's run"));
+ * for a mesh that many steps finer than the run's own. `settles` (with `finer` 2) names the same repair's done runs on its own mesh and
+ * one step finer: the run joins them as the last of a study and says how far the load may still move (ADR-0141 amendment 7). Poll it
+ * with `getRepairPlies` until it is neither queued nor running. */
+export async function startRepairPlies(apiBaseUrl: string, repair: RepairDescription, finer = 0, signal?: AbortSignal, settles?: readonly string[]): Promise<RepairPliesJob> {
+  const body = JSON.stringify(settles ? { repair, finer, settles } : { repair, finer });
+  return readRepairPlies(await call(`${base(apiBaseUrl)}/v1/repairs/plies`, { method: "POST", headers, body, signal }, "starting the repair's run"));
 }
 
 export async function getRepairPlies(apiBaseUrl: string, jobId: string, signal?: AbortSignal): Promise<RepairPliesJob> {

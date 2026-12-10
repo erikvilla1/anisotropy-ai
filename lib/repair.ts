@@ -565,6 +565,11 @@ export type PliesReport = {
     share: number; modulus?: number; modulus_share?: number };
   /** Why the panel without its repair was not carried, when it was not. */
   unrepaired_not_carried?: string;
+  /** A run made as the last of a study (ADR-0141 amendment 7): the same repair on each mesh, coarsest first, in the report's units; the
+   * spread of the load held across them; and how far it may still move with the mesh (`left`, a fraction of the load; null where the
+   * meshes do not close one way), from the last three. */
+  study?: { meshes: { element_size: number; elements: number; held: number; not_held: number | null; ended: string }[]; spread: number;
+    estimate: { left: number | null; order: number | null; monotone: boolean; oscillating: boolean; settled: boolean } | null };
 };
 /** A ply run as the analysis service has it (ADR-0141 amendment 1): a job, queued or running with its stage, then done with its
  * report, refused with the reason, or stopped with what to do. `finer` is how many steps finer than its own mesh it was made on. */
@@ -572,6 +577,8 @@ export type RepairPliesJob = {
   job_id: string; state: "queued" | "running" | "done" | "stopped" | "refused"; repair: string | null; finer: number; started_at: string;
   finished_at: string | null; stage: string | null; stages_done: string[]; stages: string[]; message: string | null; run_id: string | null;
   headline: string | null; report: PliesReport | null;
+  /** The same repair's runs on its own mesh and one step finer that a run two steps finer joins as the last of a study (ADR-0141 amendment 7). */
+  settles?: string[] | null;
 };
 export type RepairShape = { run_id: string | null; step: string;
   parts: { title: string; units: { length: string; volume: string }; parts: { name: string; kind: RegionKind; angle: number | null; volume: number }[]; volumes: Record<RegionKind, number> } };
@@ -751,6 +758,35 @@ export function pliesLine(job: RepairPliesJob, stale: boolean): { alert: boolean
   return { alert: false, text: `${words.headline}. ${words.short}` };
 }
 
+/** The third run of a repair, two steps finer, that settles its load on three meshes (ADR-0141 amendment 7), in one line: under way,
+ * ended without an answer, or the loads on the three meshes and how far the load may still move. */
+export function pliesSettleLine(settle: RepairPliesJob): { alert: boolean; text: string } {
+  if (settle.state === "queued") return { alert: false, text: "Settling on three meshes: waiting to start…" };
+  if (settle.state === "running") return { alert: false, text: `Settling on three meshes: ${PLIES_STAGE_WORDS[settle.stage ?? ""] ?? "carrying the repair"} on the finest…` };
+  if (settle.state !== "done" || !settle.report) return { alert: true, text: `The run that settles the load ended without an answer. ${settle.message ?? "Start it again."}` };
+  return { alert: false, text: settleWords(settle.report) || "The finest run did not join the two coarser runs, so the load is not settled. Settle it again." };
+}
+
+/** Said beside the settle button (ADR-0141 amendment 7): what settling does and what it takes. */
+export const SETTLE_OFFER = "A break set this load, so it is what this mesh gives. Settling carries the same repair on a mesh two steps finer, "
+  + "about as long again as the run on the finer mesh, and from the three meshes says about how much the load may still move with the mesh.";
+
+/** A study on three meshes in words (ADR-0141 amendment 7, the fea report's `estimate_words`): the load held on each mesh, finest last,
+ * and how much of it may still move with the mesh, or that the meshes do not close one way. Empty for a run that is not the last of a
+ * study. The load is still what the meshes give, never the repair's strength. */
+export function settleWords(report: PliesReport): string {
+  const study = report.study;
+  if (!study || study.meshes.length < 3 || !study.estimate) return "";
+  const force = unitText(report.units.force), meshes = study.meshes;
+  const list = (values: string[]) => `${values.slice(0, -1).join(", ")} and ${values[values.length - 1]}`;
+  const left = study.estimate.left;
+  return `On three meshes (${list(meshes.map((mesh) => mesh.elements.toLocaleString("en-US")))} elements) the load held is `
+    + `${list(meshes.map((mesh) => shown(mesh.held)))} ${force}`
+    + (left === null ? ": the meshes do not close one way, so how far the load may still move is not known from them."
+      : `: about ${shown(100 * left, 2)} % of the load on the finest may still move with the mesh.`)
+    + (meshes.some((mesh) => mesh.not_held === null) ? " On a mesh whose run's time came before a load it cannot hold was found, that load is the least it carries." : "");
+}
+
 /** The second run of a repair, on a finer mesh, in one line: under way, ended without an answer, or how far the load moved. */
 export function pliesFinerLine(job: RepairPliesJob, finer: RepairPliesJob): { alert: boolean; text: string } {
   if (finer.state === "queued") return { alert: false, text: "On the finer mesh: waiting to start…" };
@@ -879,9 +915,10 @@ function flippedWords(count: number | undefined): string {
 
 /** A ply run in the page's words (ADR-0141): the load the slice carries in this model as the short form, with the load it does not
  * carry beside it; what first softens; what had failed at the largest load held, from the run's own counts; what gives; and how far
- * the load moves on a finer mesh when a second run was made (`finer`, for the same repair). The load is never called the repair's
+ * the load moves on a finer mesh when a second run was made (`finer`, for the same repair), and with a third (`settled`, two steps
+ * finer, the last of a study) how much of it may still move (ADR-0141 amendment 7). The load is never called the repair's
  * strength, and a run whose time came first says so. */
-export function pliesWords(report: PliesReport, finer: PliesReport | null = null): { headline: string; short: string; card: string; bracket: string;
+export function pliesWords(report: PliesReport, finer: PliesReport | null = null, settled: PliesReport | null = null): { headline: string; short: string; card: string; bracket: string;
   softens: string; failed: string[]; gives: string; mesh: string; gauge: string; panel: string; unsettled: string } {
   const force = unitText(report.units.force), length = unitText(report.units.length);
   const load = report.load, at = report.at_held, onset = report.onset;
@@ -940,6 +977,8 @@ export function pliesWords(report: PliesReport, finer: PliesReport | null = null
     mesh = `On a mesh a fifth finer (${finer.model.elements.toLocaleString("en-US")} elements against ${report.model.elements.toLocaleString("en-US")}) ${verb} `
       + `${finer.load.not_held === null ? "at least " : ""}${shown(finer.load.held)} ${force}: the load moves ${shown(100 * moved, 2)} % between the two meshes.`
       + (moved > 0.02 ? " That is more than 2 %: read the load with it in mind." : "");
+    const settledWords = settled ? settleWords(settled) : "";
+    if (settledWords) mesh += ` ${settledWords}`;
   }
   return {
     headline, bracket, softens, failed, gives, mesh, gauge, panel, unsettled: unsettledWords(report),

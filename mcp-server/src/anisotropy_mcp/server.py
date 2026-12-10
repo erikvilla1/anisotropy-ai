@@ -1125,6 +1125,12 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
                 load["apart"] = f"{100 * apart:.2g} % of the load held"
             if isinstance(study, dict) and isinstance(study.get("spread"), (int, float)):
                 study = {**study, "spread": f"{100 * study['spread']:.2g} % of the load across the meshes"}
+            estimate = study.get("estimate") if isinstance(study, dict) else None
+            if isinstance(estimate, dict):  # how far the load may still move (ADR-0141 amendment 7), said as the page says it
+                left = estimate.get("left")
+                study = {**study, "estimate": (f"about {100 * left:.2g} % of the load on the finest mesh may still move with the mesh"
+                                               if isinstance(left, (int, float)) else
+                                               "the meshes do not close one way, so how far the load may still move is not known from them")}
             shown |= four({"headline": found.get("headline"), "units": report.get("units"), "load": load, "onset": report.get("onset"),
                            "failed": report.get("failed"), "bond_at_held": (report.get("at_held") or {}).get("bond"), "ended": report.get("ended"),
                            "study": study, "checks": report.get("checks"),

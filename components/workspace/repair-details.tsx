@@ -179,9 +179,9 @@ export function BondResults({ bond, stale, slice = null }: { bond: BondReport; s
  * first softens, the load the slice holds and the one it does not, what had failed at the largest load held, how far the load
  * moves on a finer mesh when a second run was made, and every load held on the way. The load is said to be not the repair's strength
  * wherever it is read. */
-export function PliesResults({ plies, finer = null, stale }: { plies: PliesReport; finer?: PliesReport | null; stale: boolean }) {
+export function PliesResults({ plies, finer = null, third = null, stale }: { plies: PliesReport; finer?: PliesReport | null; third?: PliesReport | null; stale: boolean }) {
   const force = unitText(plies.units.force), length = unitText(plies.units.length);
-  const words = pliesWords(plies, stale ? null : finer), gauged = plies.levels.some((level) => level.gauge_strain !== undefined), order = orderWords(plies);
+  const words = pliesWords(plies, stale ? null : finer, stale ? null : third), gauged = plies.levels.some((level) => level.gauge_strain !== undefined), order = orderWords(plies);
   return (
     <div className="repair-slice-results" data-testid="repair-plies-results" data-stale={stale ? "true" : "false"}>
       {stale ? <p className="studio-alert" role="status" data-testid="repair-plies-stale">This is the repair as it was when it was carried. It has changed since: carry it again.</p> : null}

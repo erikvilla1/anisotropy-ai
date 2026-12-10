@@ -12,6 +12,9 @@ const BOND = read("example-bond");
 // the repair carried until its plies and its bond cannot hold the load (ADR-0141): the solver's own run of the flush example, as the
 // job's answer once it is done, and the same on a mesh one step finer
 const PLIES = read("example-plies"), PLIES_FINER = read("example-plies-finer");
+// and the run two steps finer that joins the two as the last of a study (ADR-0141 amendment 7)
+const PLIES_SETTLE = read("example-plies-settle");
+const SETTLED = "On three meshes (6,322, 7,458 and 9,008 elements) the load held is 1,169, 1,173 and 1,179 N/mm: the meshes do not close one way, so how far the load may still move is not known from them.";
 // the chat's (ADR-0136): the engine's previews of two changes, its sweep of the step length to a load, and what the solved slice of
 // that sweep's pick says of it, as the API puts the two together
 const STEP_CHANGE = read("example-step-change"), LENGTH_CHANGE = read("example-change"), SWEEP = { ...read("example-sweep"), check: read("example-sweep-check") };
@@ -29,7 +32,7 @@ const SHAPE = { run_id: null, step: "ISO-10303-21;\nEND-ISO-10303-21;\n", parts:
   parts: [{ name: "Laminate ply 1 (45°)", kind: "parent", angle: 45, volume: 10972.8 }, { name: "Patch ply 1 (90°)", kind: "patch", angle: 90, volume: 89.77 },
     { name: "Adhesive on the floor", kind: "adhesive", angle: null, volume: 49.09 }], volumes: { parent: 85089, patch: 2678.8, cover: 2244.3, adhesive: 1241.5 } } };
 
-type Sent = { repair?: Record<string, Record<string, unknown> & unknown>; toml?: string; cut_faces?: string; finer?: number };
+type Sent = { repair?: Record<string, Record<string, unknown> & unknown>; toml?: string; cut_faces?: string; finer?: number; settles?: string[] };
 type Reply = { status: number; body: unknown };
 const solves: Sent[] = []; // what "Solve the slice" sent, in the test that runs
 const shapes: Sent[] = []; // what Download STEP sent
@@ -40,8 +43,8 @@ const carries: Sent[] = []; // what "Carry the repair" sent
 /** A ply run in a test: each job is looked at `looks` times while it is under way (queued, then raising the load) before it is done,
  * by default with the solver's run of the flush example on the mesh asked for; `start` may refuse. */
 const carry: { looks: number; seen: Record<string, number>; start(body: Sent): Reply; done(id: string): unknown } = {
-  looks: 2, seen: {}, start: (body) => ({ status: 202, body: { ...(body.finer ? PLIES_FINER : PLIES), state: "queued", stage: null, stages_done: [], finished_at: null, headline: null, report: null } }),
-  done: (id) => (id === PLIES_FINER.job_id ? PLIES_FINER : PLIES),
+  looks: 2, seen: {}, start: (body) => ({ status: 202, body: { ...([PLIES, PLIES_FINER, PLIES_SETTLE][body.finer ?? 0]), state: "queued", stage: null, stages_done: [], finished_at: null, headline: null, report: null } }),
+  done: (id) => (id === PLIES_FINER.job_id ? PLIES_FINER : id === PLIES_SETTLE.job_id ? PLIES_SETTLE : PLIES),
 };
 type Asked = Sent & { change?: Record<string, unknown>; sweep?: Record<string, unknown>; question?: string; about?: string };
 const changes: Asked[] = []; // what the chat sent for a preview
@@ -64,8 +67,8 @@ async function playRepairs(page: Page, answer: (body: Sent) => Reply = (body) =>
   follow.bond = () => ({ status: 200, body: BOND });
   carries.length = 0;
   carry.looks = 2; carry.seen = {};
-  carry.start = (body) => ({ status: 202, body: { ...(body.finer ? PLIES_FINER : PLIES), state: "queued", stage: null, stages_done: [], finished_at: null, headline: null, report: null } });
-  carry.done = (id) => (id === PLIES_FINER.job_id ? PLIES_FINER : PLIES);
+  carry.start = (body) => ({ status: 202, body: { ...([PLIES, PLIES_FINER, PLIES_SETTLE][body.finer ?? 0]), state: "queued", stage: null, stages_done: [], finished_at: null, headline: null, report: null } });
+  carry.done = (id) => (id === PLIES_FINER.job_id ? PLIES_FINER : id === PLIES_SETTLE.job_id ? PLIES_SETTLE : PLIES);
   changes.length = 0;
   sweeps.length = 0;
   searched.length = 0;
@@ -602,14 +605,25 @@ test("the repair is carried until it cannot hold the load as a job: its stage wh
   expect(carries).toHaveLength(2);
   expect(carries[1].finer).toBe(1);
   await expect(page.getByTestId("repair-plies-finer-button")).toHaveText("Carry it on the finer mesh again");
+  // a break set the load, so it is offered settled on three meshes: the run two steps finer joins the two done runs (ADR-0141 amendment 7)
+  await expect(page.getByTestId("repair-plies-settle-offer")).toContainText("A break set this load, so it is what this mesh gives.");
+  await page.getByTestId("repair-plies-settle-button").click();
+  await expect(page.getByTestId("repair-plies-settle-status")).toHaveText(SETTLED);
+  expect(carries).toHaveLength(3);
+  expect(carries[2].finer).toBe(2);
+  expect(carries[2].settles).toEqual([PLIES.job_id, PLIES_FINER.job_id]);
+  await expect(page.getByTestId("repair-plies-settle-button")).toHaveText("Settle on three meshes again");
+  await expect(page.getByTestId("repair-plies-settle-offer")).toHaveCount(0);
   await page.getByTestId("details-toggle").click();
   await expect(page.getByTestId("repair-plies-mesh")).toContainText("the load moves 0.3 % between the two meshes");
+  await expect(page.getByTestId("repair-plies-mesh")).toContainText(SETTLED);
   await page.getByTestId("details-toggle").click();
   // the chat answers from the run: the load with what it does not carry, what had failed, a yes or no, and still no verdict
   const most = await ask(page, "what is the largest load it carries");
   await expect(most.getByTestId("repair-chat-heading")).toHaveText("This mesh gives 1,169 N/mm in this model");
   await expect(most).toContainText("It holds 1,169 N/mm and does not hold 1,174 N/mm.");
   await expect(most).toContainText("the load moves 0.3 % between the two meshes");
+  await expect(most).toContainText(SETTLED);
   await expect(most).toContainText("Not the repair's strength");
   const fibres = await ask(page, "do the fibres break");
   await expect(fibres.getByTestId("repair-chat-heading")).toHaveText("Yes: fibres are broken in 13 elements at 1,169 N/mm");
@@ -626,6 +640,7 @@ test("the repair is carried until it cannot hold the load as a job: its stage wh
   const printed = page.getByTestId("repair-report-plies");
   await expect(printed.getByTestId("repair-held-curve")).toBeVisible();
   await expect(printed.getByTestId("repair-plies-mesh")).toContainText("On a mesh a fifth finer (7,458 elements against 6,322) that mesh gives 1,173 N/mm");
+  await expect(printed.getByTestId("repair-plies-mesh")).toContainText(SETTLED);
   await expect(page.getByTestId("repair-report-stated")).toContainText("Energy of a fibre break, pulled");
   await expect(page.getByTestId("repair-limits")).toContainText("the load it carries in this model is not the repair's strength");
   expect(bannedIn(await page.locator("main").innerText())).toEqual([]);
@@ -636,16 +651,39 @@ test("the repair is carried until it cannot hold the load as a job: its stage wh
   await expect(page.getByTestId("repair-plies-short")).toHaveText("The repair was carried as it was. Carry it again for this one.");
   await expect(page.getByTestId("repair-plies-here")).toHaveText("Carry the repair again");
   await expect(page.getByTestId("repair-plies-finer-button")).toHaveCount(0); // a finer mesh is offered for a run of this repair only
+  await expect(page.getByTestId("repair-plies-settle-button")).toHaveCount(0); // and so is settling it
   const stale = await ask(page, "what is the largest load it carries");
   await expect(stale.getByTestId("repair-chat-heading")).toHaveText("The repair is not carried to that load yet");
   await expect(stale).toContainText("It was carried as it was: carry it again for the repair as it stands.");
   carry.looks = 0;
   await stale.getByTestId("repair-chat-plies").click();
-  await expect.poll(() => carries.length).toBe(3);
-  expect((carries[2].repair?.applied as Record<string, unknown>).load).toBe(120);
+  await expect.poll(() => carries.length).toBe(4);
+  expect((carries[3].repair?.applied as Record<string, unknown>).load).toBe(120);
   await expect(page.getByTestId("repair-plies-short")).toContainText("Carried with the plies damaging:");
 });
 
+test("settling a break-set load on three meshes carries it one step finer first when no such run is done, then two steps finer (ADR-0141 amendment 7)", async ({ page }) => {
+  await playRepairs(page);
+  await page.goto("/workspace/repair");
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
+  carry.looks = 0;
+  await page.getByTestId("repair-plies-here").click();
+  await expect(page.getByTestId("repair-plies-short")).toContainText("this mesh gives 1,169 N/mm");
+  const solvePanel = page.locator("#panel-repair-solve");
+  if (!(await solvePanel.evaluate((panel) => (panel as HTMLDetailsElement).open))) await solvePanel.locator("> summary").click();
+  carry.looks = 1;
+  await page.getByTestId("repair-plies-settle-button").click();
+  await expect(page.getByTestId("repair-plies-settle-status")).toHaveText(SETTLED);
+  expect(carries.map((sent) => sent.finer)).toEqual([0, 1, 2]);
+  expect(carries[1].settles).toBeUndefined();
+  expect(carries[2].settles).toEqual([PLIES.job_id, PLIES_FINER.job_id]);
+  await expect(page.getByTestId("repair-plies-finer-status")).toContainText("On a mesh a fifth finer (7,458 elements against 6,322)");
+  // it is kept over a reload, and not started again
+  await page.reload();
+  if (!(await solvePanel.evaluate((panel) => (panel as HTMLDetailsElement).open))) await solvePanel.locator("> summary").click();
+  await expect(page.getByTestId("repair-plies-settle-status")).toHaveText(SETTLED);
+  expect(carries).toHaveLength(3);
+});
 test("a ply run that is refused or stopped says why, a repair that lacks what it needs says what, and the chat starts one by its words (ADR-0141)", async ({ page }) => {
   await playRepairs(page);
   const queued = { ...PLIES, state: "queued", stage: null, stages_done: [], finished_at: null, headline: null, report: null };
