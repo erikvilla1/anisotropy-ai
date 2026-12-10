@@ -59,7 +59,7 @@ from .general_answers import general_guard, general_schema, general_view
 from .result_answers import SECTIONS_SHOWN, answer_guard, answer_schema, answer_view
 from .result_questions import model_view, question_guard, question_schema
 from .meaning import model as meaning_model
-from .theory import find as find_theory, part_sections, repair_sections, wing_sections
+from .theory import find as find_theory, part_sections, repair_sections, shelf_sections, wing_sections
 from .live import LiveBusy, LiveRefused, LiveSolver, LiveTimedOut, StepRead
 from .model_costs import ModelCall
 from .processes import run_tool
@@ -6224,13 +6224,15 @@ def find_theory_sections(asked: TheorySectionsRequest, actor: Actor, request: Re
     """The sections of our theory pages a question's words find, with their text (ADR-0107): what `result-answers` hands the API's own
     model, handed to a reader whose own model writes, such as an MCP client; a wing's question (`about="wing"`) searches the wing's theory
     and the reference pages instead (ADR-0128), a repair's (`about="repair"`) the repair's theory and the page "Bonded repairs"
-    (ADR-0136), and a part's (`about="part"`) the part's theory, the page "Thin-walled parts" and the reference pages of the wing and the
-    repair (ADR-0127 amendment 1). No result is sent here, no model is called and nothing is computed: the sections are the
-    documents' text, cut and ranked (`theory.py`). Recorded with its actor (ADR-0026) as the question and
-    the ids of the sections found, never their text, so the questions that find nothing can be read back."""
+    (ADR-0136), a part's (`about="part"`) the part's theory, the page "Thin-walled parts" and the reference pages of the wing and the
+    repair (ADR-0127 amendment 1), and any question of any project (`about="all"`) the one shelf every agent searches: every page of
+    every subject, the library's materials in words only and our own worked examples (ADR-0211). No result is sent here, no model is
+    called and nothing is computed: the sections are the documents' text, cut and ranked (`theory.py`). Recorded with its actor
+    (ADR-0026) as the question and the ids of the sections found, never their text, so the questions that find nothing can be read
+    back."""
     # a wing's question: its theory and the reference pages (ADR-0127); a repair's: its theory and the page "Bonded repairs" (ADR-0136);
-    # a part's: its theory, its page and both (ADR-0127 amendment 1)
-    among = {"wing": wing_sections, "repair": repair_sections, "part": part_sections}.get(asked.about, lambda: None)()
+    # a part's: its theory, its page and both (ADR-0127 amendment 1); any project's: the one shelf (ADR-0211)
+    among = {"wing": wing_sections, "repair": repair_sections, "part": part_sections, "all": shelf_sections}.get(asked.about, lambda: None)()
     found = [section for section, _ in find_theory(asked.question, among=among, limit=asked.limit)]
     run_id = _record(request, actor, asked, response={"sections": [section.id for section in found]})
     if run_id is not None:
