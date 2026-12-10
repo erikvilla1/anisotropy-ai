@@ -1729,6 +1729,7 @@ class PartMapResponse(Contract):
     map: dict[str, Any] | None = None
     drawing: dict[str, Any] | None = None
     seconds: float
+    shape: dict[str, Any] | None = None  # the shape judged by the CAD agent's rules of thumb, with its skills (ADR-0208 amendment 1)
 
 
 DRAWN_PART_LIMIT_BYTES = 65_536  # a part stated in sizes, as sent (ADR-0206): a panel and at most 64 holes are a few kilobytes
@@ -1765,6 +1766,7 @@ class PartDrawingResponse(Contract):
     map: dict[str, Any] | None = None
     drawing: dict[str, Any] | None = None
     seconds: float
+    shape: dict[str, Any] | None = None  # the shape judged by the CAD agent's rules of thumb, with its skills (ADR-0208 amendment 1)
 
 
 PART_SETUP_LIMIT_BYTES = FORM_LIMIT_BYTES  # a part's setup with its part map, as sent (ADR-0168): a map of 4000 walls is a few megabytes
@@ -2798,6 +2800,65 @@ class RepairChangeRequest(RepairRequest):
     in the unit as written, or steps added, removed or regrouped. The repair sent is never kept or changed."""
 
     change: RepairChange
+
+
+class DesignSearch(Contract):
+    """A bounded search for a better design (ADR-0209), a repair's or a wing's: `found` with up to three designs, `none` with the reason.
+    The design as stated, judged (`before`); the best designs in rank, each with its chain of changes (rule, title, why, the change as the
+    kind's tools state it), the sentences of those changes, the design file they make and its judgement (with, for a repair, whether it
+    carries the load stated; for a wing, the mass and margin it adds and whether it passes); every design tried, in order, refused or
+    worked; how many were worked and in how many rounds, whether the bound on tries stopped it, the bounds, the situations the answer is
+    in and the Optimization agent's skills for them. Every number is the engine's hand calculation, in the file's units. Nothing is
+    applied: picking one is the engineer's. A coupon's or a plate's (amendment 2) is judged by preview solves of our kernel, not by hand,
+    and carries the stated setup's digest and which bound stopped it, if one did (`stopped`: tries or time)."""
+
+    run_id: str | None = None
+    engine_version: str
+    kind: Literal["repair", "wing", "coupon", "plate"]
+    state: Literal["found", "none"]
+    before: dict[str, Any]
+    best: list[dict[str, Any]]
+    tried: list[dict[str, Any]]
+    worked: int
+    rounds: int
+    capped: bool
+    bounds: dict[str, int] | None = None
+    seconds: float | None = None
+    reason: str | None = None
+    ranked_by: str | None = None
+    units: dict[str, str] | None = None
+    past: bool | None = None
+    any_carries: bool | None = None
+    fails: bool | None = None
+    any_passes: bool | None = None
+    digest: str | None = None
+    stopped: Literal["tries", "time"] | None = None
+    situations: list[str] = []
+    skills: list[dict[str, str]] = []
+
+
+class SetupSearchReceipt(Contract):
+    """What the run record keeps of a coupon's or a plate's search (ADR-0209 amendment 2): its id and the stated setup's digest; its
+    answer holds the state, the counts and the best setups' changes and R."""
+
+    search: str
+    setup_sha256: str
+
+
+class SetupSearchJob(Contract):
+    """A coupon's or a plate's search as it stands (ADR-0209 amendment 2): `running` with the setups worked so far and the round, `done`
+    with the answer, `unsolved` when the setup as stated gives no first-ply failure to raise (the reason), `failed` when the search could
+    not finish here. Nothing is applied."""
+
+    search: str
+    kind: Literal["coupon", "plate"]
+    state: Literal["running", "done", "unsolved", "failed"]
+    worked: int
+    rounds: int
+    bounds: dict[str, int]
+    seconds: float
+    reason: str | None = None
+    answer: DesignSearch | None = None
 
 
 class RepairSuggestion(Contract):
