@@ -1,0 +1,102 @@
+{
+ "schema": "anisotropy.support-load.v1",
+ "id": "moved-support",
+ "is": "support",
+ "name": "Moved support (a set displacement)",
+ "means": "A support whose held translations are set to given values instead of zero: a fixture that pushes an edge by a set amount, an assembly mismatch, a stretch applied by displacement.",
+ "holds": [
+  "the translations its holds name, set to the moves_mm values"
+ ],
+ "states": {
+  "id": "S2",
+  "on": [
+   {
+    "wall": "W1",
+    "edge": "E3"
+   }
+  ],
+  "holds": "held",
+  "freedoms": [
+   "z"
+  ],
+  "moves_mm": [
+   0,
+   0,
+   -2
+  ]
+ },
+ "words": [
+  "displacement",
+  "prescribed displacement",
+  "enforced displacement",
+  "imposed displacement",
+  "pushed by",
+  "deflected by",
+  "set displacement"
+ ],
+ "when": "What is known is how far the edge moves, not the force: a test run by displacement, a fit-up mismatch, a part forced onto a fixture.",
+ "instead": [
+  {
+   "entry": "edge-force",
+   "when": "the force is known"
+  },
+  {
+   "entry": "gripped-end",
+   "when": "the edge is gripped in a test machine"
+  }
+ ],
+ "example": {
+  "says": "Clamp E1 of a made-up strip 200 mm long (y) and 50 mm wide (x), its ends E1 (y = 0) and E3 (y = 200), its sides E4 (x = 0) and E2 (x = 50) and push E3 down by 2 mm, holding it only up and down.",
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 200,
+    "width_mm": 50
+   },
+   "holes": []
+  },
+  "setup": {
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E1"
+      }
+     ],
+     "holds": "clamped"
+    },
+    {
+     "id": "S2",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E3"
+      }
+     ],
+     "holds": "held",
+     "freedoms": [
+      "z"
+     ],
+     "moves_mm": [
+      0,
+      0,
+      -2
+     ]
+    }
+   ],
+   "loads": []
+  }
+ },
+ "check": "The moved support's reaction is the force that displacement takes. A value along a translation the support does not hold is refused; a turn cannot be set to a value yet. A frequencies or progressive failure analysis does not take a moved support.",
+ "mistake": "Moving a simply supported edge (not taken) or setting a translation the support leaves free; and running a linear solve for a displacement large beside the part's thickness, where the stiffening of a large deflection is not in the answer.",
+ "related": [
+  "roller",
+  "gripped-end"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ }
+}
