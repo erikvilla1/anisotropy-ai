@@ -1190,3 +1190,90 @@ test("a part's sentence is worked as a stage on the map and the setup the page h
   await expect(page.locator("body")).not.toContainText("CalculiX");
   expect(errors).toEqual([]);
 });
+
+// ------------------------------------------------------------------------------------------- a part matched to a library design (ADR-0215)
+
+const MATCH = { design: "lightened-plate", name: "Lightened plate", kind: "plate",
+  drawn: { schema: "anisotropy.drawn-part.v2", sizes: { length_mm: 400, width_mm: 150, hole_count: 3 }, moves: [] },
+  sizes: [{ name: "length_mm", role: "the plate's length, along y", value: 400, unit: "mm", measured: true },
+    { name: "width_mm", role: "the plate's width, across x", value: 150, unit: "mm", measured: true },
+    { name: "hole_count", role: "how many lightening holes", value: 3, unit: "count", measured: false }] };
+
+/** The design library as the part's page meets it: the read part held against it, and a design read by its id. Set after `api`. */
+async function library(page: Page, match: typeof MATCH | null) {
+  const asked = { matches: [] as Record<string, unknown>[], designs: [] as string[] };
+  await page.route(/\/v1\/(part-matches|designs\/.*)$/, (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/part-matches") {
+      asked.matches.push(request.postDataJSON());
+      return json({ run_id: null, state: match ? "matched" : "none", match, held: 2, problem: null, seconds: 0.4 });
+    }
+    asked.designs.push(path.slice("/v1/designs/".length));
+    return match && path.endsWith(`/${match.design}`) ? json({ id: match.design, name: match.name, sizes: match.sizes.map(({ name, role, unit }) => ({ name, role, unit, value: 1, came_from: "rule" })) })
+      : json({ detail: "No such design" }, 404);
+  });
+  return asked;
+}
+
+test("a file that is a library design is proposed as it with its named sizes, dashed; taken, the model names it and a reload shows it again (ADR-0215)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  await api(page, PANEL, [planner("part-plan-proposed")], planner("part-approve"));
+  const kept = await keeping(page);
+  const asked = await library(page, MATCH);
+  await drop(page, "plate.step");
+  await expect(page.getByTestId("part-forget")).toBeVisible();
+  const id = new URL(page.url()).searchParams.get("project")!;
+
+  // proposed: the part's map alone was sent, the rows are dashed and say who proposes, and the model names no design yet
+  const rows = page.getByTestId("part-tree-design").locator("[data-row]");
+  await expect(rows).toHaveCount(4);
+  expect(asked.matches).toEqual([{ part_map: PANEL.read.map }]);
+  await expect(rows.nth(0)).toHaveText("This part isLightened plate");
+  await expect(rows.nth(1)).toHaveText("The plate's length, along y400 mm");
+  await expect(rows.nth(3)).toHaveText("How many lightening holes3");
+  for (const n of [0, 1, 2, 3]) await expect(rows.nth(n)).toHaveAttribute("data-proposed", "true");
+  await expect(page.getByTestId("part-design-offer")).toBeVisible();
+  expect((kept.projects.get(id)!.content as { model: { design: unknown } }).model.design ?? null).toBeNull();
+
+  // taken: the rows are the model's, a size the file's shape gave is from the file, and the model is saved naming the design
+  await page.getByTestId("part-design-take").click();
+  await expect(page.getByTestId("part-design-offer")).toHaveCount(0);
+  await expect(page.locator('[data-size="length_mm"]')).toHaveAttribute("data-source", "file");
+  await expect(page.locator('[data-size="hole_count"]')).toHaveAttribute("data-source", "agent");
+  await expect.poll(() => (kept.projects.get(id)!.content as { model: { design: unknown } }).model.design)
+    .toEqual({ id: "lightened-plate", sizes: { length_mm: 400, width_mm: 150, hole_count: 3 } });
+  expect((kept.projects.get(id)!.content as { model: { drawn: unknown } }).model.drawn).toEqual(MATCH.drawn);
+
+  // a reload: the kept model names its design, read again from the library by its id for what each size is; nothing is proposed anew
+  await page.reload();
+  await expect(page.locator('[data-size="length_mm"]')).toHaveText("The plate's length, along y400 mm");
+  await expect(page.getByTestId("part-design-offer")).toHaveCount(0);
+  expect(asked.matches).toHaveLength(1);
+  expect(asked.designs).toEqual(["lightened-plate"]);
+  expect(errors).toEqual([]);
+});
+
+test("a proposed design not taken is put away and the model names none; a part that is no design shows no design at all (ADR-0215)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  await api(page, PANEL, [planner("part-plan-proposed")], planner("part-approve"));
+  const kept = await keeping(page);
+  await library(page, MATCH);
+  await drop(page, "plate.step");
+  await expect(page.getByTestId("part-design-offer")).toBeVisible();
+  const id = new URL(page.url()).searchParams.get("project")!;
+  await page.getByTestId("part-design-leave").click();
+  await expect(page.getByTestId("part-tree-design")).toHaveCount(0);
+  expect((kept.projects.get(id)!.content as { model: { design: unknown } }).model.design ?? null).toBeNull();
+
+  await page.unroute(/\/v1\/(part-matches|designs\/.*)$/);
+  const none = await library(page, null);
+  await drop(page, "other.step");
+  await expect(page.getByTestId("part-forget")).toBeVisible();
+  await expect.poll(() => none.matches.length).toBe(1);
+  await expect(page.getByTestId("part-tree-design")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

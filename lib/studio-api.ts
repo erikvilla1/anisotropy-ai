@@ -2213,6 +2213,42 @@ export async function partAsPlate(apiBase: string, partMap: PartMap, setup: Part
   return readPartPlate(await call(`${base(apiBase)}/v1/part-plates`, { method: "POST", headers, body, signal }, "reading the part as a plate"));
 }
 
+// ------------------------------------------------------------------------------------------ a part held against the design library (ADR-0215)
+
+/** One named size of a matched design as the part has it; `measured` says the file's shape gave the value. */
+export type PartMatchSize = { name: string; role: string; value: number; unit: string; measured: boolean };
+/** The library design a read part is: its id, name and kind, its named sizes as the part has them, and the description that draws it. */
+export type PartMatch = { design: string; name: string; kind: string; sizes: PartMatchSize[]; drawn: Record<string, unknown> };
+
+/** `/v1/part-matches` read: the match, or null when the part is no design of the library or the answer does not read. */
+export function readPartMatch(payload: unknown): PartMatch | null {
+  if (!isObject(payload) || payload.state !== "matched" || !isObject(payload.match)) return null;
+  const m = payload.match;
+  if (typeof m.design !== "string" || typeof m.name !== "string" || typeof m.kind !== "string" || !Array.isArray(m.sizes) || !isObject(m.drawn)) return null;
+  const sizes: PartMatchSize[] = [];
+  for (const size of m.sizes) {
+    if (!isObject(size) || typeof size.name !== "string" || typeof size.role !== "string" || typeof size.value !== "number" || !Number.isFinite(size.value)
+      || typeof size.unit !== "string" || typeof size.measured !== "boolean") return null;
+    sizes.push({ name: size.name, role: size.role, value: size.value, unit: size.unit, measured: size.measured });
+  }
+  return { design: m.design, name: m.name, kind: m.kind, sizes, drawn: m.drawn };
+}
+
+/** The library design a read part is, with its named sizes, or null: no model is asked, the part's map is held against the library. */
+export async function matchPart(apiBase: string, partMap: PartMap, signal?: AbortSignal): Promise<PartMatch | null> {
+  const body = JSON.stringify({ part_map: partMap });
+  return readPartMatch(await call(`${base(apiBase)}/v1/part-matches`, { method: "POST", headers, body, signal }, "holding the part against the library"));
+}
+
+/** A library design's name and what each of its named sizes is, for a kept model that names it; null when it is no longer there. */
+export async function readDesignNames(apiBase: string, id: string, signal?: AbortSignal): Promise<{ name: string; sizes: { name: string; role: string; unit: string }[] } | null> {
+  const payload = await call(`${base(apiBase)}/v1/designs/${encodeURIComponent(id)}`, { method: "GET", headers, signal }, "reading the design");
+  if (!isObject(payload) || typeof payload.name !== "string" || !Array.isArray(payload.sizes)) return null;
+  const sizes = payload.sizes.filter((s): s is { name: string; role: string; unit: string } => isObject(s) && typeof s.name === "string" && typeof s.role === "string" && typeof s.unit === "string")
+    .map((s) => ({ name: s.name, role: s.role, unit: s.unit }));
+  return { name: payload.name, sizes };
+}
+
 /** A part's solve as it stands now. */
 export async function readPartSolveJob(apiBase: string, job: string, signal?: AbortSignal): Promise<PartSolve> {
   return readPartSolve(await call(`${base(apiBase)}/v1/part-solves/${encodeURIComponent(job)}`, { method: "GET", headers, signal }, "reading the solve",

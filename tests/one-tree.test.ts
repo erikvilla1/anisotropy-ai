@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { EMPTY_PART_SETUP, readKeptModel, readPartRead, readPlanOutput, readProjectRecord, type PartMap, type PartSetup, type Plan } from "../lib/studio-api";
 import { setupRows } from "../lib/part-page";
-import { partTree, proposedRows, sourcesAfter, sourcesDesigned, sourceWords, TREE_GROUPS, type OneTree } from "../lib/one-tree";
+import { partTree, proposedRows, sizeSources, sourcesAfter, sourcesDesigned, sourceWords, TREE_GROUPS, type OneTree } from "../lib/one-tree";
 
 // The one model tree (ADR-0206 amendment 4) on the API's own answers: a part's map as it was read (tests/fixtures/part-page/) and the
 // plans and approvals of the API's contract (tests/fixtures/planner/part-*.json).
@@ -74,6 +74,31 @@ test("a setup the check found incomplete says the check's own problems, and a st
   assert.deepEqual([group(tree, "analysis")!.rows[0].source, group(tree, "analysis")!.rows[0].quote], ["said", "use Tsai-Wu"]);
   const half = partTree({ ...bare, setup: { ...EMPTY_PART_SETUP, regions: [{ ...(approval.setup as PartSetup).regions[0] }] } });
   assert.match(half.needed[0], /^A layup on W5/);
+});
+
+test("a library design on a model is a group of its own: the design by name, then its named sizes, dashed while proposed (ADR-0215)", () => {
+  const design = { name: "Lightened plate", proposed: true, sizes: [
+    { name: "length_mm", role: "the plate's length, along y", value: 400.00004, unit: "mm", measured: true },
+    { name: "hole_count", role: "how many holes", value: 3, unit: "count", measured: false },
+    { name: "lean_degrees", role: "the slot's lean", value: 12.5, unit: "degrees", measured: false }] };
+  const proposed = partTree({ ...bare, design });
+  assert.deepEqual(proposed.groups.map((g) => g.id).slice(0, 2), ["geometry", "design"]);
+  const rows = group(proposed, "design")!.rows;
+  assert.deepEqual(rows.map((r) => [r.id, r.label, r.value, r.source, r.proposed]), [
+    ["design", "This part is", "Lightened plate", "agent", true],
+    ["length_mm", "The plate's length, along y", "400 mm", "file", true],
+    ["hole_count", "How many holes", "3", "agent", true],
+    ["lean_degrees", "The slot's lean", "12.5°", "agent", true]]);
+  assert.deepEqual(rows.map(sourceWords), ["agent proposes", "agent proposes", "agent proposes", "agent proposes"]);
+  // taken, the same rows are the model's: a size the file's shape gave is from the file
+  // taken, the same rows are the model's, each size from where the model's sources say: the file, the engineer's words, or the agent
+  const sources = { ...sizeSources(design), lean_degrees: { source: "said" as const, quote: "lean the slot 12.5 degrees" } };
+  assert.deepEqual(sizeSources(design).length_mm, { source: "file", quote: null });
+  const taken = group(partTree({ ...bare, sources, design: { ...design, proposed: false } }), "design")!.rows;
+  assert.deepEqual(taken.map(sourceWords), ["agent, approved", "from the file", "agent, approved", "you said"]);
+  assert.equal(taken[3].quote, "lean the slot 12.5 degrees");
+  assert.equal(group(partTree({ ...bare, design: null }), "design"), undefined);
+  assert.equal(group(partTree(bare), "design"), undefined);
 });
 
 test("a kept model is read back with its setup, its sources and its file's receipt, and anything else is no model (ADR-0206 amendment 6)", () => {

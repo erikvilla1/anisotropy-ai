@@ -12,9 +12,9 @@ export type RowSource = "said" | "file" | "agent" | "rule";
 export const SOURCE_WORDS: Record<RowSource, string> = { said: "you said", file: "from the file", agent: "agent", rule: "our rule" };
 
 /** The groups, in the order a model is built and read: solver-neutral, the same for every kind of problem. */
-export const TREE_GROUPS = ["geometry", "materials", "layups", "supports", "loads", "reads", "analysis", "mesh", "record"] as const;
+export const TREE_GROUPS = ["geometry", "design", "materials", "layups", "supports", "loads", "reads", "analysis", "mesh", "record"] as const;
 export type TreeGroupId = (typeof TREE_GROUPS)[number];
-export const GROUP_TITLES: Record<TreeGroupId, string> = { geometry: "Geometry", materials: "Materials", layups: "Layups", supports: "Supports",
+export const GROUP_TITLES: Record<TreeGroupId, string> = { geometry: "Geometry", design: "Design", materials: "Materials", layups: "Layups", supports: "Supports",
   loads: "Loads", reads: "Points read", analysis: "Analysis", mesh: "Mesh", record: "Record" };
 
 export type TreeRow = {
@@ -112,7 +112,35 @@ export type PartModel = {
   /** the file's name as the page shows it, and whether the part was drawn from the engineer's words (ADR-0206) and not brought */
   fileName: string | null; drawn: boolean;
   sources: Sources; proposals: readonly Plan[];
+  /** the library design the part is (ADR-0215), with its named sizes as this part has them; `proposed` while nobody accepted it */
+  design?: TreeDesign | null;
 };
+/** A library design on a model, as the tree lists it: its name, each named size with what it is and whether the file's shape gave
+ * its value, and whether it still waits for the engineer's word. */
+export type TreeDesign = { name: string; proposed: boolean; sizes: readonly { name: string; role: string; value: number; unit: string; measured: boolean }[] };
+
+const SIZE_UNITS: Record<string, string> = { mm: " mm", degrees: "°", count: "" };
+/** A named size's value as the tree says it: at most four decimals, no trailing zeros, with its unit. */
+export const sizeWords = (value: number, unit: string): string => `${Number(value.toFixed(4))}${SIZE_UNITS[unit] ?? ` ${unit}`}`;
+
+/** Where each named size of a design came from as a model keeps it, by the size's own name: read off the file's shape, or the
+ * design's own value, the agent's to state. */
+export function sizeSources(design: Pick<TreeDesign, "sizes">): Sources {
+  return Object.fromEntries(design.sizes.map((size) => [size.name, { source: size.measured ? "file" as const : "agent" as const, quote: null }]));
+}
+
+/** The rows of a model's library design: the design by its name, then each named size, by what it is. Proposed, a size says what
+ * the file's shape gave; the model's own, where the model's sources say it came from (the engineer's words, the file, the agent). */
+export function designRows(design: TreeDesign | null | undefined, sources: Sources = {}): TreeRow[] {
+  if (!design) return [];
+  const proposed = design.proposed;
+  const offered = sizeSources(design);
+  return [
+    { id: "design", numbered: false, label: "This part is", value: design.name, detail: null, source: "agent", quote: null, proposed },
+    ...design.sizes.map((size): TreeRow => ({ id: size.name, numbered: false, label: capital(size.role), value: sizeWords(size.value, size.unit), detail: null,
+      ...(proposed ? offered[size.name] : sources[size.name] ?? { source: "agent" as const, quote: null }), proposed })),
+  ];
+}
 
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 const NONE_STATED = " (none stated)";
@@ -143,6 +171,7 @@ export function partTree(model: PartModel): OneTree {
   const ruled = !stated && Boolean(check?.criterion);
   const found: Record<TreeGroupId, TreeRow[]> = {
     geometry: map.walls.map((w) => ({ id: w.id, numbered: true, label: w.name ?? "", value: capital(w.role.is), detail: null, source: shape, quote: null, proposed: false })),
+    design: designRows(model.design, sources),
     materials: rows.materials.map((m) => ({ id: m.id, numbered: true, label: m.name, value: m.constants, detail: null, ...from(m.id) })),
     layups: rows.regions.map((r) => ({ id: r.id, numbered: true, label: r.walls, value: r.layup, detail: r.detail, ...from(r.id) })),
     supports: rows.supports.map((s) => ({ id: s.id, numbered: true, label: s.holds, value: s.on, detail: null, ...from(s.id) })),
