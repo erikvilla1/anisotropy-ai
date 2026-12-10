@@ -8,11 +8,18 @@ import { JobProgress } from "./job-progress";
 import { ResultsView } from "./results-view";
 import { useOffered } from "./project-context";
 
-/** The viewer window: one job by its id in the address, polled until it ends; the fields as soon as our engine has run. */
+/** The viewer window: one job by its id in the address. */
 export function StudioViewer({ apiBaseUrl }: { apiBaseUrl: string }) {
-  const offered = useOffered(apiBaseUrl); // the product's view says the second solver's check without its counts
   const params = useSearchParams();
   const jobId = params.get("job") ?? "";
+  if (!jobId) return <p className="studio-alert">No results to show. Open this page from a run&apos;s &ldquo;Open results in a new window&rdquo; link.</p>;
+  return <JobResults apiBaseUrl={apiBaseUrl} jobId={jobId} />;
+}
+
+/** One run's results by its id, polled until it ends; the fields as soon as our engine has run. The viewer window shows it, and the
+ * part's page for a panel solved by the plate engine (ADR-0206 amendment 13), there without the run's files. */
+export function JobResults({ apiBaseUrl, jobId, showFiles = true }: { apiBaseUrl: string; jobId: string; showFiles?: boolean }) {
+  const offered = useOffered(apiBaseUrl); // the product's view says the second solver's check without its counts
   const [job, setJob] = useState<JobStatus | null>(null);
   const [fields, setFields] = useState<Fields | null>(null);
   const [explanation, setExplanation] = useState<Explanation | null>(null);
@@ -49,14 +56,13 @@ export function StudioViewer({ apiBaseUrl }: { apiBaseUrl: string }) {
       }
     })();
   }, [job, apiBaseUrl]);
-  if (!jobId) return <p className="studio-alert">No results to show. Open this page from a run&apos;s &ldquo;Open results in a new window&rdquo; link.</p>;
   return (
-    <div className="studio-viewer">
+    <div className="studio-viewer" data-testid="job-results" data-job={jobId}>
       {message ? <p className="studio-alert" role="alert">{message}</p> : null}
       {job ? <JobProgress job={job} brief={!offered.all} beside={fields?.summary.calculix ?? null} thickness={fields?.summary.shell_thickness ?? null}
         firstMesh={firstMeshOf(fields?.summary)} /> : null}
       {/* a problem replaces the loading line, so a gone job does not say it is still loading (audit fea-screens-2) */}
-      {fields ? <ResultsView fields={fields} explanation={explanation} job={job} apiBase={apiBaseUrl} preview={null} />
+      {fields ? <ResultsView fields={fields} explanation={explanation} job={job} apiBase={apiBaseUrl} preview={null} showFiles={showFiles} />
         : message ? null : <p className="studio-status" role="status">Loading results…</p>}
     </div>
   );
