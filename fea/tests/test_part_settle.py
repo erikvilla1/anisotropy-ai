@@ -189,10 +189,23 @@ def test_at_the_ceiling_before_three_meshes_the_study_solves_the_three_ending_at
     assert all(expected_elements(PART_MAP, s) <= 3000 for s, _, _ in asked)
 
 
-def test_at_the_ceiling_after_three_meshes_the_last_three_are_judged():
+def test_at_the_ceiling_after_three_meshes_not_settled_the_study_spends_the_room_left_on_the_three_ending_at_the_finest_that_fits():
+    """ADR-0182 amendment 17. A practice problem (2026-12-10) stopped at three meshes because the next 1.5 times finer passed the
+    ceiling, though a mesh between them fitted, and its three, not yet closing one way, were said not known. Where the three have
+    not settled and a finer mesh fits, the study solves the three ending at the finest that fits, in even steps, and judges them."""
     solve_at, asked = stand_in(lambda s: 1.0 - 0.05 * (s / SIZE) ** 0.45)
     check = the_check(part_settle.settle("part.step", PART_MAP, {}, most_elements=12_000, solve_at=solve_at))
-    assert len(asked) == 3 and check["at_the_limit"] and check["says"].startswith("refined whole as far as 12,000 elements allow")
+    finest = math.sqrt(SIDE * SIDE * part_settle.GROWN_SPARE / 12_000)
+    assert len(asked) > 3 and check["at_the_limit"] and check["says"].startswith("refined whole as far as 12,000 elements allow")
+    assert [m["size_mm"] for m in check["meshes"]] == pytest.approx([2.25 * finest, 1.5 * finest, finest], rel=2e-3)
+    assert all(expected_elements(PART_MAP, s) * part_settle.GROWN_SPARE <= 12_000 for s, _, _ in asked)
+
+
+def test_at_the_ceiling_after_three_meshes_with_no_room_left_the_last_three_are_judged():
+    solve_at, asked = stand_in(lambda s: 1.0 - 0.05 * (s / SIZE) ** 0.45)
+    most = math.ceil(expected_elements(PART_MAP, SIZE / 2.25) * part_settle.GROWN_SPARE) + 1
+    check = the_check(part_settle.settle("part.step", PART_MAP, {}, most_elements=most, solve_at=solve_at))
+    assert len(asked) == 3 and check["at_the_limit"] and check["says"].startswith(f"refined whole as far as {most:,} elements allow")
 
 
 def test_a_part_calculix_answers_is_solved_once_with_no_displacement_check():

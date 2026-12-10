@@ -156,7 +156,10 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
             break
         size = size / RATIO
     chosen = series[-3:]
-    if limit and len(chosen) < 3:  # the ceiling reached before three meshes: the three ending at the finest that fits, going coarser
+    # the ceiling reached before three meshes, or before the three settled, with room left below it: the three ending at the finest
+    # that fits, going coarser in even steps, so that the study spends what the ceiling allows (ADR-0182 amendment 17)
+    room = bool(series) and finest_fitting(fits, series[-1]["size_mm"]) < series[-1]["size_mm"] * (1 - 1e-3)
+    if limit and (len(chosen) < 3 or (room and not judged(chosen, points)["settled"])):
         last: list[dict] = []
         for _ in range(3):  # a size whose mesh passes the ceiling lowers what fits, and the three are sought again above it
             over = len(too_large)

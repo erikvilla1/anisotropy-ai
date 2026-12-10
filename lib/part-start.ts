@@ -7,7 +7,7 @@
  * Pure: `tests/part-start.test.ts` runs it in Node. */
 
 import type { Plan } from "./studio-api";
-import type { WorkspaceAsk } from "./draft";
+import { draftsPlate, type WorkspaceAsk } from "./draft";
 import { readJoint, readRepair } from "./work-intent";
 
 const NUMBER = String.raw`\d+(?:[.,]\d+)?`;
@@ -33,6 +33,13 @@ export function startsAPart(text: string, ask: WorkspaceAsk): boolean {
   if (!statesSizes(text)) return false;
   if (ask.route === "workspace-pick") return true;
   return ask.route === "workspace-open" && ask.target === "fea" && !readRepair(text) && !readJoint(text);
+}
+
+/** Whether a plate stated in the start box starts as a part on the one model, in place of a first draft on the plate's own page
+ * (ADR-0206 amendment 16): the deployment says so (`plates_on_model`, which needs stages), the sentence would be drafted as a flat
+ * plate, and it states the two sizes a panel is drawn from. A coupon of a test keeps its page. */
+export function plateStartsOnModel(text: string, ask: WorkspaceAsk, opts: { platesOnModel: boolean; plates: boolean }): boolean {
+  return opts.platesOnModel && ask.route === "draft" && ask.page === "coupon" && statesSizes(text) && draftsPlate(text, opts.plates);
 }
 
 /** A part's start as the start box shows it: the plan's lines, the description to draw and the statement that goes on whole. */
