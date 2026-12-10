@@ -1,0 +1,69 @@
+{
+ "schema": "anisotropy.design.v1",
+ "id": "tube-spar",
+ "name": "Round tube spar",
+ "called": [
+  "tube",
+  "round tube",
+  "tube spar",
+  "pipe",
+  "boom",
+  "strut",
+  "spar"
+ ],
+ "kind": "tube",
+ "words": "A round tube, drawn at its wall's mid-surface: its diameter is the outside diameter less one wall thickness. Also called a tube spar, a round tube, a pipe or a boom; used as a wing spar, a strut or a tail boom.",
+ "source": "ours",
+ "licence": "ours",
+ "sizes": [
+  {
+   "name": "length_mm",
+   "role": "the tube's length, along x",
+   "value": 1000,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "diameter_mm",
+   "role": "the tube's mid-surface diameter",
+   "value": 24,
+   "unit": "mm",
+   "came_from": "rule"
+  }
+ ],
+ "recipe": {
+  "schema": "anisotropy.drawn-part.v2",
+  "sizes": {
+   "length_mm": 1000,
+   "diameter_mm": 24
+  },
+  "moves": [
+   {
+    "id": "tube",
+    "move": "tube",
+    "section": {
+     "is": "round",
+     "diameter_mm": {
+      "size": "diameter_mm"
+     }
+    },
+    "length_mm": {
+     "size": "length_mm"
+    },
+    "along": "x"
+   }
+  ]
+ },
+ "model": null,
+ "step": null,
+ "reads_as": {
+  "kind": "tube",
+  "walls": [
+   [
+    1000,
+    24
+   ]
+  ],
+  "holes": 0
+ }
+}
