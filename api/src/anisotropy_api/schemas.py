@@ -943,6 +943,12 @@ class LaminateAnswer(Contract):
     withheld: bool
     reason: str | None
     facts: dict[str, Any]
+    checks: list[dict[str, str]] = Field(default_factory=list, description=(
+        "The answer's own checks (ADR-0210), each {name, verdict: pass|warn|fail|not run, says}: the values' span, the fibre axes, the "
+        "strengths, the first ply, the failure mode, whether the criteria agree, and whether the load runs along any fibre"))
+    situations: list[str] = Field(default_factory=list, description="The situations the checks find, which the agents' skills load on")
+    skills: list[dict[str, str]] = Field(default_factory=list, description=(
+        "The agents' skills that load on those situations, each {name, when, says}: the rule to read the answer by and what to say"))
 
 
 Key = Annotated[str, Field(min_length=1, max_length=48, pattern=r"^[A-Za-z][A-Za-z0-9_]*$")]
