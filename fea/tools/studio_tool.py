@@ -432,7 +432,8 @@ def shape_file(spec, out: Path, stem: str) -> str:
     return "written"
 
 
-MOST_DESIGNS = 3  # the designs one read part is held against in one call: each is a drawing (ADR-0215)
+MOST_DESIGNS = 64  # the designs one read part is held against in one call (ADR-0215): each is fitted by algebra
+MOST_DRAWN = 3  # of those, the designs drawn to see whether the part is the design: each is up to ten drawings
 STEP_LIMIT_OVER_S = 5  # the reader's processor time past its own limit before the system kills it outright
 
 
@@ -664,12 +665,15 @@ def part_draw(request_path: Path, out: Path) -> str:
 def part_match(request_path: Path, out: Path) -> str:
     """A read part held against library designs (ADR-0215): part-match.json, always. The request is JSON, {"part_map": the map as
     `part-map` answered it, "designs": [{"id", "description": `anisotropy.drawn-part.v2`}, ...]}, at most `MOST_DESIGNS` of them, the
-    closest first. Each design's named sizes are fitted to the map, the description is drawn at them and that drawing's map compared
-    with the part's (`part_fit.match_design`). Returns `matched` with `matches`, one per design in the order asked: its `id`, `fits`,
-    the `sizes` with which were `measured` and which `kept`, `changeable` (the redrawn part is the same part) with the `description`
-    at those sizes, and `why_not`; `refused` (the request is not one) or `unavailable` (no Gmsh here). Nothing is kept."""
+    closest first. Every design's named sizes are fitted to the map by algebra (`part_fit.fit_sizes`), which draws nothing. The first
+    `MOST_DRAWN` that fit are then drawn at those sizes and each drawing's map compared with the part's (`part_fit.match_design`);
+    where fewer fit, the first designs that did not are held again with a drawing of their own, which finds a cutout that is a notch.
+    Returns `matched` with `matches`, one per design in the order asked: its `id`, `fits`, the `sizes` with which were `measured` and
+    which `kept`, `changeable` (the redrawn part is the same part) with the `description` at those sizes, `why_not`, and `drawn`,
+    whether a drawing was made for it (a design that fits and was not drawn is not known to be changeable or not); `refused` (the
+    request is not one) or `unavailable` (no Gmsh here). Nothing is kept."""
     from anisotropy_fea.mesher import gmsh_available
-    from anisotropy_fea.part_fit import match_design
+    from anisotropy_fea.part_fit import fit_sizes, match_design
 
     def answer(state: str, **data) -> str:
         write_json(out / "part-match.json", {"state": state, **data})
@@ -688,13 +692,19 @@ def part_match(request_path: Path, out: Path) -> str:
     if not 1 <= len(designs) <= MOST_DESIGNS or any(not isinstance(d, dict) or set(d) != {"id", "description"} or not isinstance(d["id"], str) for d in designs):
         return answer("refused", problem=f"`designs` lists 1 to {MOST_DESIGNS} designs, each with its `id` and its `description`")
     out.mkdir(parents=True, exist_ok=True)
+    keys = ("fits", "sizes", "measured", "kept", "changeable", "description", "why_not")
+    try:
+        fits = [fit_sizes(design["description"], request["part_map"]) for design in designs]
+        order = [n for n, fit in enumerate(fits) if fit.sizes is not None][:MOST_DRAWN]
+        order += [n for n, fit in enumerate(fits) if fit.sizes is None][:MOST_DRAWN - len(order)]
+        held = {n: match_design(designs[n]["description"], request["part_map"], out / f"design-{n}.step") for n in order}
+    except (KeyError, TypeError, ValueError, IndexError) as exc:  # a map that is not one: said, never a traceback
+        return answer("refused", problem=f"The part map could not be read as one: {type(exc).__name__}")
     matches = []
-    for n, design in enumerate(designs):
-        try:
-            found = match_design(design["description"], request["part_map"], out / f"design-{n}.step")
-        except (KeyError, TypeError, ValueError, IndexError) as exc:  # a map that is not one: said, never a traceback
-            return answer("refused", problem=f"The part map could not be read as one: {type(exc).__name__}")
-        matches.append({"id": design["id"], **{key: found[key] for key in ("fits", "sizes", "measured", "kept", "changeable", "description", "why_not")}})
+    for n, (design, fit) in enumerate(zip(designs, fits, strict=True)):
+        found = held.get(n) or {"fits": fit.sizes is not None, "sizes": fit.sizes, "measured": list(fit.measured), "kept": list(fit.kept),
+                                "changeable": False, "description": None, "why_not": list(fit.reasons)}
+        matches.append({"id": design["id"], **{key: found[key] for key in keys}, "drawn": n in held})
     return answer("matched", matches=matches)
 
 
@@ -893,7 +903,7 @@ def main() -> None:
     p.add_argument("request", type=Path)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--limit-s", type=float, help="end this process after this many seconds, or this much processor time (as for step)")
-    p = commands.add_parser("part-match", help="a read part held against library designs (JSON: part_map and designs): each design's sizes fitted, redrawn and compared")
+    p = commands.add_parser("part-match", help="a read part held against library designs (JSON: part_map and designs): each design's sizes fitted, the first that fit redrawn and compared")
     p.add_argument("request", type=Path)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--limit-s", type=float, help="end this process after this many seconds, as for part-map")

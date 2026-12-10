@@ -438,6 +438,15 @@ class LiveSolver:
         return self._read_file(content, {}, lambda source, files, out: ["part-draw", str(source), "--out", str(out), "--limit-s", limit],
                                "part-drawn.json", source_name="request.json")
 
+    def match_part(self, content: bytes) -> StepRead:
+        """A read part held against library designs (ADR-0215), by `studio_tool.py part-match`, as `draw_part` draws a part: the
+        request (the map and the designs' descriptions, as JSON) is written to a folder of its own as `request.json` and held by a
+        fresh process with none of the service's keys, stopped whole when it outlasts the time allowed, and the folder, the drawings
+        in it, removed whatever happens. Answered `matched` with a match per design, `refused` with why, or `unavailable` (no Gmsh)."""
+        limit = f"{self.timeout_s + STEP_OWN_LIMIT_OVER_S:g}"
+        return self._read_file(content, {}, lambda source, files, out: ["part-match", str(source), "--out", str(out), "--limit-s", limit],
+                               "part-match.json", source_name="request.json")
+
     def check_part_setup(self, content: bytes) -> StepRead:
         """A part's setup checked against its part map (ADR-0168), by `studio_tool.py part-setup`, as `read_part` reads a part's file:
         the request (the map and the setup, as JSON) is from outside, so it is written to a folder of its own as `request.json`, checked

@@ -1822,6 +1822,47 @@ class PartSetupResponse(Contract):
     seconds: float
 
 
+class PartMatchRequest(Contract):
+    """A read part to hold against the design library (ADR-0215): `part_map`, the map as `/v1/part-maps` answered it."""
+
+    part_map: dict[str, Any]
+
+
+class PartMatchSize(Contract):
+    """One named size of a matched design as the part has it: `measured` says the file's shape gave the value, false that it is the
+    design's own value, which the file does not show."""
+
+    name: str
+    role: str
+    value: float
+    unit: str
+    measured: bool
+
+
+class PartMatch(Contract):
+    """The library design a read part is (ADR-0215): the design's `design` id, `name` and `kind`, its named `sizes` as this part has
+    them, and `drawn`, the design's description at those sizes, which draws this part: its sizes can be changed."""
+
+    design: str
+    name: str
+    kind: str
+    sizes: list[PartMatchSize]
+    drawn: dict[str, Any]
+
+
+class PartMatchResponse(Contract):
+    """A read part held against the design library (ADR-0215). `state` is `matched`, with `match`: the part is that design at the
+    sizes given, shown as a proposal for the engineer to accept; `none`: no design of the library, drawn at sizes fitted to the part,
+    is this part; or `refused`, with `problem`. `held` counts the designs it was held against. Nothing is kept."""
+
+    run_id: str | None
+    state: Literal["matched", "none", "refused"]
+    match: PartMatch | None = None
+    held: int = 0
+    problem: str | None = None
+    seconds: float
+
+
 class PartPlateResponse(Contract):
     """A part's model as the plate the plate engine takes (ADR-0206 amendment 13). `state` is `plate`, with `values` the plate's
     values for the same problem, as a plate set up on the model tree sends them; `no plate`, with `reasons`, a sentence each, why this

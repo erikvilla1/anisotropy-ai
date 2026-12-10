@@ -83,7 +83,7 @@ from .schemas import (
     SetupSearchJob,
     SetupSearchReceipt,
     AbaqusExchange, AnalysisRequest, AnalysisResponse, AssistantInfo, CaseRequest, CouponTests, CaseResponse, ComparisonOutput, CouponCheckRequest, CouponCheckResponse, CouponJobOutput,
-    CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartDrawingReceipt, PartDrawingRequest, PartDrawingResponse, PartMapReceipt, PartMapRequest, PartMapResponse, PartPlateResponse, PartReadingRequest, PartReadingResponse, PartSetupReceipt, PartSetupRequest, PartSetupResponse, PartDesignOutput, PartDesignReceipt, PartDesignRequest, PartRepairOutput, PartRepairReceipt, PartRepairRequest, PartSolveOutput, PartSolveReceipt, PartSolveRequest, PartJobRequest, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
+    CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartDrawingReceipt, PartDrawingRequest, PartDrawingResponse, PartMapReceipt, PartMapRequest, PartMapResponse, PartMatchRequest, PartMatchResponse, PartPlateResponse, PartReadingRequest, PartReadingResponse, PartSetupReceipt, PartSetupRequest, PartSetupResponse, PartDesignOutput, PartDesignReceipt, PartDesignRequest, PartRepairOutput, PartRepairReceipt, PartRepairRequest, PartSolveOutput, PartSolveReceipt, PartSolveRequest, PartJobRequest, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
     WingRequest, WingShapeAnswer, JointAnswer, JointRequest, RepairAnswer, RepairBondAnswer, RepairChangePreview, RepairChangeRequest, RepairPliesOutput, RepairPliesRequest, RepairRequest, RepairShapeAnswer, RepairSolveAnswer, RepairSolveRequest,
     RepairSweepAnswer, RepairSweepRequest,
     CouponJobRequest, CouponSummary, CouponValuesOutput, ExplainReceipt, ExplainRequest, ExplainResponse, FirstPlyFailureOutput, LaminateAnswer,
@@ -139,6 +139,7 @@ PART_MAPS = "/v1/part-maps"  # any part brought in as a STEP file, read into a p
 PART_SETUPS = "/v1/part-setups"  # a part's setup checked against its part map, answered and not kept (ADR-0168); no chat reaches it yet
 DESIGNS = "/v1/designs"  # the design library (ADR-0214): ours to every signed-in person, a customer's to its owner alone
 PART_DRAWINGS = "/v1/part-drawings"  # a part stated in sizes drawn as a STEP file and read into its part map, answered and not kept (ADR-0206; building moves, ADR-0213)
+PART_MATCHES = "/v1/part-matches"  # a read part held against the design library: the design it is and its named sizes, answered and not kept (ADR-0215)
 PART_PLATES = "/v1/part-plates"  # a part's model as the plate the plate engine takes, or why it is none, answered and not kept (ADR-0206 amendment 13)
 PART_READINGS = "/v1/part-readings"  # a part's whole model read at once, the FEA agent's first look, answered and not kept (ADR-0186)
 PART_SOLVES = "/v1/part-solves"  # a part's solve, a job like a wing's check; its file kept only while it runs (ADR-0170)
@@ -1335,6 +1336,87 @@ def part_as_plate(actor: Actor, request: Request, response: Response,
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
     return PartPlateResponse(run_id=None if run_id is None else str(run_id), left_out=left_out, seconds=seconds, **answer)
+
+
+async def _read_part_match(request: Request) -> PartMatchRequest:
+    """The request of a read part to hold against the library (ADR-0215), held to the size a setup's check is held to."""
+    return await _read_with_a_map(request, PartMatchRequest, "A part map")
+
+
+MOST_MATCHED = 64  # the designs one part is held against: the tool's own limit (`studio_tool.MOST_DESIGNS`)
+FLAT_MOVES = {"sheet", "cutout"}  # the building moves a design is fitted by today (ADR-0215): a sheet and its cutouts
+
+
+@app.post(PART_MATCHES, response_model=PartMatchResponse)
+def match_a_part(actor: Actor, request: Request, response: Response,
+                 problem: Annotated[PartMatchRequest, Depends(_read_part_match)]) -> PartMatchResponse:
+    """The library design a read part is (ADR-0215). The body is JSON: `part_map`, the map as `/v1/part-maps` answered it. The part
+    is held against the designs the requester may see (ours, then their own, ADR-0214) whose moves the fit reads: the fea package, in
+    a process of its own, fits each design's named sizes to the map by algebra, draws the first that fit at those sizes and compares
+    each drawing's map with the part's (`studio_tool.py part-match`). Answered `matched` with the first design whose drawing is this
+    part, its named sizes as the part has them and the description that draws it; or `none`. No model is called and nothing is kept:
+    the answer is a proposal the page shows for the engineer to accept. The run record holds the request's size and SHA-256, the
+    state, the design matched and how many were held. 413 and 422 as for `/v1/part-setups`, 429 when the readers stay busy, 503 when
+    none can run or Gmsh is not installed."""
+    try:
+        found = design_library.designs(engine=_designs_engine(request), actor=actor, user_email=getattr(request.state, "user_email", None))
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    held = [design for design in found if {move.get("move") for move in design["recipe"]["moves"]} <= FLAT_MOVES][:MOST_MATCHED]
+    try:
+        data = json.dumps({"part_map": problem.part_map, "designs": [{"id": design["id"], "description": design["recipe"]} for design in held]},
+                          ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="The part map holds a number that is not finite") from exc
+    receipt = PartSetupReceipt(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+    if not held:
+        run_id = _record(request, actor, receipt, response={"state": "none", "held": 0, "seconds": 0.0})
+        return PartMatchResponse(run_id=None if run_id is None else str(run_id), state="none", seconds=0.0)
+    live: LiveSolver = request.app.state.live
+    try:
+        with live.one_read_of(_email(request)):
+            answered = live.match_part(data)
+    except LiveBusy as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except LiveRefused as exc:  # the cause may name a folder of this machine: it stays in the log, and the answer names none
+        print(f"a part was not held against the library: {exc}", flush=True)
+        raise HTTPException(status_code=503, detail=PART_NOT_DRAWN) from exc
+    if answered.state == "unavailable":
+        print(f"a part was not held against the library: {answered.head.get('problem', 'no reason given')}", flush=True)
+        run_id = _record(request, actor, receipt, error="the shape builder is not installed")
+        raise HTTPException(status_code=503, detail=SHAPE_BUILDER_ABSENT, headers=_run_header(run_id))
+    seconds = round(answered.seconds, 3)
+    matches = answered.head.get("matches")
+    if answered.state != "matched" or not isinstance(matches, list):
+        if answered.head.get("stopped") == "time":
+            words = f"Holding this part against the library took longer than {live.timeout_s:g} seconds, so it was stopped."
+        elif answered.head.get("stopped") == "ended" or answered.state == "matched":
+            words = "This part could not be held against the library: it stopped before it finished."
+        else:
+            words = str(answered.head.get("problem") or "The part was not held against the library").strip()[:STEP_WORDS_LIMIT].rstrip(".") + "."
+        run_id = _record(request, actor, receipt, error=words)
+        if run_id is not None:
+            response.headers[RUN_ID_HEADER] = str(run_id)
+        return PartMatchResponse(run_id=None if run_id is None else str(run_id), state="refused", problem=words, held=len(held), seconds=seconds)
+    by_id = {design["id"]: design for design in held}
+    match = None
+    for entry in matches:  # the first design, in the order held, whose drawing at the fitted sizes is this part
+        design = by_id.get(entry.get("id")) if isinstance(entry, dict) else None
+        sizes, drawn = (entry.get("sizes"), entry.get("description")) if isinstance(entry, dict) else (None, None)
+        if design is None or entry.get("changeable") is not True or not isinstance(sizes, dict) or not isinstance(drawn, dict):
+            continue
+        if any(not isinstance(sizes.get(size["name"]), (int, float)) for size in design["sizes"]):
+            continue
+        measured = set(entry.get("measured") or [])
+        match = {"design": design["id"], "name": design["name"], "kind": design["kind"], "drawn": drawn,
+                 "sizes": [{"name": size["name"], "role": size["role"], "value": float(sizes[size["name"]]), "unit": size["unit"],
+                            "measured": size["name"] in measured} for size in design["sizes"]]}
+        break
+    state = "none" if match is None else "matched"
+    run_id = _record(request, actor, receipt, response={"state": state, "design": None if match is None else match["design"], "held": len(held), "seconds": seconds})
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return PartMatchResponse(run_id=None if run_id is None else str(run_id), state=state, match=match, held=len(held), seconds=seconds)
 
 
 async def _read_part_reading(request: Request) -> PartReadingRequest:
