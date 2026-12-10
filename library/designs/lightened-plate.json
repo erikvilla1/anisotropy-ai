@@ -1,0 +1,131 @@
+{
+ "schema": "anisotropy.design.v1",
+ "id": "lightened-plate",
+ "name": "Lightened flat plate",
+ "called": [
+  "plate",
+  "flat plate",
+  "panel",
+  "flat panel",
+  "lightened plate",
+  "perforated plate",
+  "web plate"
+ ],
+ "kind": "plate",
+ "words": "A flat rectangular plate with a row of round lightening holes along its middle. Also called a lightened panel, a perforated plate or a web plate with lightening holes; used where a flat wall must be light.",
+ "source": "ours",
+ "licence": "ours",
+ "sizes": [
+  {
+   "name": "length_mm",
+   "role": "the plate's length, along y",
+   "value": 250,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "width_mm",
+   "role": "the plate's width, across x",
+   "value": 150,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "hole_d_mm",
+   "role": "the diameter of each lightening hole",
+   "value": 40,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "hole_count",
+   "role": "how many lightening holes",
+   "value": 3,
+   "unit": "count",
+   "came_from": "rule"
+  },
+  {
+   "name": "hole_pitch_mm",
+   "role": "the spacing between holes, centre to centre, along the length",
+   "value": 70,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "first_hole_at_mm",
+   "role": "the first hole's centre from the near short edge, along the length",
+   "value": 55,
+   "unit": "mm",
+   "came_from": "rule"
+  }
+ ],
+ "recipe": {
+  "schema": "anisotropy.drawn-part.v2",
+  "sizes": {
+   "length_mm": 250,
+   "width_mm": 150,
+   "hole_d_mm": 40,
+   "hole_count": 3,
+   "hole_pitch_mm": 70,
+   "first_hole_at_mm": 55
+  },
+  "moves": [
+   {
+    "id": "plate",
+    "move": "sheet",
+    "outline": {
+     "is": "rectangle",
+     "length_mm": {
+      "size": "length_mm"
+     },
+     "width_mm": {
+      "size": "width_mm"
+     }
+    }
+   },
+   {
+    "id": "lightening",
+    "move": "cutout",
+    "in": "plate",
+    "shape": {
+     "is": "round",
+     "diameter_mm": {
+      "size": "hole_d_mm"
+     }
+    },
+    "at_mm": [
+     {
+      "size": "width_mm",
+      "times": 0.5
+     },
+     {
+      "size": "first_hole_at_mm"
+     }
+    ],
+    "repeat": {
+     "count": {
+      "size": "hole_count"
+     },
+     "step_mm": [
+      0,
+      {
+       "size": "hole_pitch_mm"
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "model": null,
+ "step": null,
+ "reads_as": {
+  "kind": "plate",
+  "walls": [
+   [
+    250,
+    150
+   ]
+  ],
+  "holes": 3
+ }
+}
