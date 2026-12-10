@@ -1,0 +1,779 @@
+{
+ "about": "The design library's find (ADR-0214) as the API answers the questions of tests/assistant-questions/design-library.json; written by api/tests/test_design_find.py with ANISOTROPY_WRITE_DESIGN_FIXTURES=1; read by the MCP server's stand-in API.",
+ "answers": [
+  {
+   "words": "Create a composite UAV wing rib with a 450 mm chord, three holes and interfaces for two spars.",
+   "part": null,
+   "designs": [
+    {
+     "design": "flat-wing-rib",
+     "name": "Flat wing rib",
+     "kind": "plate",
+     "words": "A flat rib of a wing: one web cut to the wing's airfoil, with round holes for two tube spars and a row of lightening holes between them. Also called a wing rib, an airfoil rib, a former or a wing bulkhead; used in small aircraft and drone (UAV) wings to hold the skin's shape and carry it to the spars.",
+     "why": [
+      "The words name it: \"wing rib\"."
+     ],
+     "score": 0.83,
+     "yours": false,
+     "named": "wing rib",
+     "sizes": [
+      {
+       "name": "chord_mm",
+       "role": "the chord, leading edge to trailing edge, along x",
+       "value": 450.0,
+       "unit": "mm"
+      },
+      {
+       "name": "front_spar_at_mm",
+       "role": "the front spar hole's centre from the leading edge, on the chord line",
+       "value": 112.5,
+       "unit": "mm"
+      },
+      {
+       "name": "rear_spar_at_mm",
+       "role": "the rear spar hole's centre from the leading edge, on the chord line",
+       "value": 292.5,
+       "unit": "mm"
+      },
+      {
+       "name": "spar_d_mm",
+       "role": "the diameter of each spar hole",
+       "value": 20.0,
+       "unit": "mm"
+      },
+      {
+       "name": "hole_d_mm",
+       "role": "the diameter of each lightening hole",
+       "value": 30.0,
+       "unit": "mm"
+      },
+      {
+       "name": "hole_count",
+       "role": "how many lightening holes",
+       "value": 3,
+       "unit": "count"
+      },
+      {
+       "name": "hole_pitch_mm",
+       "role": "the spacing between lightening holes, centre to centre, along the chord",
+       "value": 42.5,
+       "unit": "mm"
+      },
+      {
+       "name": "first_hole_at_mm",
+       "role": "the first lightening hole's centre from the leading edge, on the chord line",
+       "value": 160.0,
+       "unit": "mm"
+      }
+     ]
+    },
+    {
+     "design": "box-spar",
+     "name": "Rectangular box spar",
+     "kind": "box beam",
+     "words": "A rectangular box beam open at its ends: four flat walls joined into a ring round its length. Also called a box spar, a box section or a rectangular tube; used as a wing spar or a beam.",
+     "why": [
+      "The words name it: \"spar\", after the part named first."
+     ],
+     "score": 0.485,
+     "yours": false,
+     "named": "spar",
+     "sizes": [
+      {
+       "name": "length_mm",
+       "role": "the box's length, along x",
+       "value": 800.0,
+       "unit": "mm"
+      },
+      {
+       "name": "width_mm",
+       "role": "the box's width, between the side walls' mid-surfaces (y)",
+       "value": 30.0,
+       "unit": "mm"
+      },
+      {
+       "name": "height_mm",
+       "role": "the box's height, between the top and bottom walls' mid-surfaces (z)",
+       "value": 40.0,
+       "unit": "mm"
+      }
+     ]
+    },
+    {
+     "design": "tube-spar",
+     "name": "Round tube spar",
+     "kind": "tube",
+     "words": "A round tube, drawn at its wall's mid-surface: its diameter is the outside diameter less one wall thickness. Also called a tube spar, a round tube, a pipe or a boom; used as a wing spar, a strut or a tail boom.",
+     "why": [
+      "The words name it: \"spar\", after the part named first."
+     ],
+     "score": 0.465,
+     "yours": false,
+     "named": "spar",
+     "sizes": [
+      {
+       "name": "length_mm",
+       "role": "the tube's length, along x",
+       "value": 1000.0,
+       "unit": "mm"
+      },
+      {
+       "name": "diameter_mm",
+       "role": "the tube's mid-surface diameter",
+       "value": 24.0,
+       "unit": "mm"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "words": "do we have a C-channel in the design library?",
+   "part": null,
+   "designs": [
+    {
+     "design": "c-channel",
+     "name": "C-channel",
+     "kind": "bent strip",
+     "words": "A C-channel or U-channel: a flat web with two equal flanges along its long edges, both turned the same way. Also called a channel section, a C-section or a U-section; used as a beam, a spar cap, a frame or an edge member.",
+     "why": [
+      "The words name it: \"c-channel\"."
+     ],
+     "score": 0.73,
+     "yours": false,
+     "named": "c-channel",
+     "sizes": [
+      {
+       "name": "length_mm",
+       "role": "the channel's length, along x",
+       "value": 400.0,
+       "unit": "mm"
+      },
+      {
+       "name": "web_mm",
+       "role": "the web's height, between the two flanges' mid-surfaces",
+       "value": 60.0,
+       "unit": "mm"
+      },
+      {
+       "name": "flange_mm",
+       "role": "each flange's width, from the web's mid-surface",
+       "value": 30.0,
+       "unit": "mm"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "words": "find me a design like a hat stringer",
+   "part": null,
+   "designs": [
+    {
+     "design": "hat-stringer",
+     "name": "Hat-section stringer",
+     "kind": "bent strip",
+     "words": "A hat-section stringer: a crown on two webs, each web on a foot that lies flat on the skin. Also called a hat stiffener, an omega stringer or a top-hat section; used to stiffen a skin panel along its length.",
+     "why": [
+      "The words name it: \"hat stringer\"."
+     ],
+     "score": 0.841,
+     "yours": false,
+     "named": "hat stringer",
+     "sizes": [
+      {
+       "name": "length_mm",
+       "role": "the stringer's length, along x",
+       "value": 500.0,
+       "unit": "mm"
+      },
+      {
+       "name": "crown_mm",
+       "role": "the crown's width, between the webs' mid-surfaces",
+       "value": 20.0,
+       "unit": "mm"
+      },
+      {
+       "name": "height_mm",
+       "role": "the height from the feet's mid-surface to the crown's",
+       "value": 25.0,
+       "unit": "mm"
+      },
+      {
+       "name": "foot_mm",
+       "role": "each foot's width, from its web's mid-surface",
+       "value": 15.0,
+       "unit": "mm"
+      }
+     ]
+    },
+    {
+     "design": "z-stiffener",
+     "name": "Z-section stiffener",
+     "kind": "bent strip",
+     "words": "A Z-section stiffener: a web with one flange at each edge, turned opposite ways. Also called a Z-stringer, a zed section or a Z-frame; used to stiffen a skin or as a frame.",
+     "why": [
+      "The words name it: \"stringer\", after the part named first."
+     ],
+     "score": 0.431,
+     "yours": false,
+     "named": "stringer",
+     "sizes": [
+      {
+       "name": "length_mm",
+       "role": "the stiffener's length, along x",
+       "value": 500.0,
+       "unit": "mm"
+      },
+      {
+       "name": "web_mm",
+       "role": "the web's height, between the flanges' mid-surfaces",
+       "value": 30.0,
+       "unit": "mm"
+      },
+      {
+       "name": "flange_mm",
+       "role": "each flange's width, from the web's mid-surface",
+       "value": 15.0,
+       "unit": "mm"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "words": "what designs do you have for a spar",
+   "part": null,
+   "designs": [
+    {
+     "design": "box-spar",
+     "name": "Rectangular box spar",
+     "kind": "box beam",
+     "words": "A rectangular box beam open at its ends: four flat walls joined into a ring round its length. Also called a box spar, a box section or a rectangular tube; used as a wing spar or a beam.",
+     "why": [
+      "The words name it: \"spar\"."
+     ],
+     "score": 0.718,
+     "yours": false,
+     "named": "spar",
+     "sizes": [
+      {
+       "name": "length_mm",
+       "role": "the box's length, along x",
+       "value": 800.0,
+       "unit": "mm"
+      },
+      {
+       "name": "width_mm",
+       "role": "the box's width, between the side walls' mid-surfaces (y)",
+       "value": 30.0,
+       "unit": "mm"
+      },
+      {
+       "name": "height_mm",
+       "role": "the box's height, between the top and bottom walls' mid-surfaces (z)",
+       "value": 40.0,
+       "unit": "mm"
+      }
+     ]
+    },
+    {
+     "design": "tube-spar",
+     "name": "Round tube spar",
+     "kind": "tube",
+     "words": "A round tube, drawn at its wall's mid-surface: its diameter is the outside diameter less one wall thickness. Also called a tube spar, a round tube, a pipe or a boom; used as a wing spar, a strut or a tail boom.",
+     "why": [
+      "The words name it: \"spar\"."
+     ],
+     "score": 0.678,
+     "yours": false,
+     "named": "spar",
+     "sizes": [
+      {
+       "name": "length_mm",
+       "role": "the tube's length, along x",
+       "value": 1000.0,
+       "unit": "mm"
+      },
+      {
+       "name": "diameter_mm",
+       "role": "the tube's mid-surface diameter",
+       "value": 24.0,
+       "unit": "mm"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "words": "is there a starting design for an L bracket",
+   "part": null,
+   "designs": [
+    {
+     "design": "angle-bracket",
+     "name": "Angle bracket",
+     "kind": "angle",
+     "words": "An angle bracket: a flat base with a row of bolt holes and one flange standing up along its back edge. Also called an L bracket, an angle clip, a cleat or a mounting bracket; used to fasten one part square to another.",
+     "why": [
+      "The words name it: \"l bracket\"."
+     ],
+     "score": 0.766,
+     "yours": false,
+     "named": "l bracket",
+     "sizes": [
+      {
+       "name": "base_w_mm",
+       "role": "the base's width, along the back edge (x)",
+       "value": 80.0,
+       "unit": "mm"
+      },
+      {
+       "name": "base_d_mm",
+       "role": "the base's depth, from the front edge to the back edge (y)",
+       "value": 60.0,
+       "unit": "mm"
+      },
+      {
+       "name": "flange_h_mm",
+       "role": "the flange's height, from the base's mid-surface",
+       "value": 50.0,
+       "unit": "mm"
+      },
+      {
+       "name": "flange_angle_degrees",
+       "role": "the flange's turn from the base's plane",
+       "value": 90.0,
+       "unit": "degrees"
+      },
+      {
+       "name": "bolt_d_mm",
+       "role": "the diameter of each bolt hole",
+       "value": 6.5,
+       "unit": "mm"
+      },
+      {
+       "name": "bolt_count",
+       "role": "how many bolt holes, in one row along the back edge",
+       "value": 2,
+       "unit": "count"
+      },
+      {
+       "name": "bolt_pitch_mm",
+       "role": "the spacing between bolt holes, centre to centre",
+       "value": 40.0,
+       "unit": "mm"
+      },
+      {
+       "name": "bolt_back_mm",
+       "role": "the bolt row's distance from the back edge",
+       "value": 20.0,
+       "unit": "mm"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "words": "A triangular gusset plate with legs of 100 mm and 70 mm meeting at a right angle, and a 10 mm hole 25 mm from each leg.",
+   "part": null,
+   "designs": []
+  },
+  {
+   "words": "wht desgin is closest to a box beam 800 mm long?",
+   "part": null,
+   "designs": [
+    {
+     "design": "box-spar",
+     "name": "Rectangular box spar",
+     "kind": "box beam",
+     "words": "A rectangular box beam open at its ends: four flat walls joined into a ring round its length. Also called a box spar, a box section or a rectangular tube; used as a wing spar or a beam.",
+     "why": [
+      "The words name it: \"box beam\"."
+     ],
+     "score": 0.694,
+     "yours": false,
+     "named": "box beam",
+     "sizes": [
+      {
+       "name": "length_mm",
+       "role": "the box's length, along x",
+       "value": 800.0,
+       "unit": "mm"
+      },
+      {
+       "name": "width_mm",
+       "role": "the box's width, between the side walls' mid-surfaces (y)",
+       "value": 30.0,
+       "unit": "mm"
+      },
+      {
+       "name": "height_mm",
+       "role": "the box's height, between the top and bottom walls' mid-surfaces (z)",
+       "value": 40.0,
+       "unit": "mm"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "words": "any design for a z stiffener?",
+   "part": null,
+   "designs": [
+    {
+     "design": "z-stiffener",
+     "name": "Z-section stiffener",
+     "kind": "bent strip",
+     "words": "A Z-section stiffener: a web with one flange at each edge, turned opposite ways. Also called a Z-stringer, a zed section or a Z-frame; used to stiffen a skin or as a frame.",
+     "why": [
+      "The words name it: \"z stiffener\"."
+     ],
+     "score": 0.854,
+     "yours": false,
+     "named": "z stiffener",
+     "sizes": [
+      {
+       "name": "length_mm",
+       "role": "the stiffener's length, along x",
+       "value": 500.0,
+       "unit": "mm"
+      },
+      {
+       "name": "web_mm",
+       "role": "the web's height, between the flanges' mid-surfaces",
+       "value": 30.0,
+       "unit": "mm"
+      },
+      {
+       "name": "flange_mm",
+       "role": "each flange's width, from the web's mid-surface",
+       "value": 15.0,
+       "unit": "mm"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "words": "do you have a design for a drone motor arm?",
+   "part": null,
+   "designs": []
+  },
+  {
+   "words": "Make me a rib for my wing.",
+   "part": null,
+   "designs": [
+    {
+     "design": "flat-wing-rib",
+     "name": "Flat wing rib",
+     "kind": "plate",
+     "words": "A flat rib of a wing: one web cut to the wing's airfoil, with round holes for two tube spars and a row of lightening holes between them. Also called a wing rib, an airfoil rib, a former or a wing bulkhead; used in small aircraft and drone (UAV) wings to hold the skin's shape and carry it to the spars.",
+     "why": [
+      "The words name it: \"rib\"."
+     ],
+     "score": 0.851,
+     "yours": false,
+     "named": "rib",
+     "sizes": [
+      {
+       "name": "chord_mm",
+       "role": "the chord, leading edge to trailing edge, along x",
+       "value": 450.0,
+       "unit": "mm"
+      },
+      {
+       "name": "front_spar_at_mm",
+       "role": "the front spar hole's centre from the leading edge, on the chord line",
+       "value": 112.5,
+       "unit": "mm"
+      },
+      {
+       "name": "rear_spar_at_mm",
+       "role": "the rear spar hole's centre from the leading edge, on the chord line",
+       "value": 292.5,
+       "unit": "mm"
+      },
+      {
+       "name": "spar_d_mm",
+       "role": "the diameter of each spar hole",
+       "value": 20.0,
+       "unit": "mm"
+      },
+      {
+       "name": "hole_d_mm",
+       "role": "the diameter of each lightening hole",
+       "value": 30.0,
+       "unit": "mm"
+      },
+      {
+       "name": "hole_count",
+       "role": "how many lightening holes",
+       "value": 3,
+       "unit": "count"
+      },
+      {
+       "name": "hole_pitch_mm",
+       "role": "the spacing between lightening holes, centre to centre, along the chord",
+       "value": 42.5,
+       "unit": "mm"
+      },
+      {
+       "name": "first_hole_at_mm",
+       "role": "the first lightening hole's centre from the leading edge, on the chord line",
+       "value": 160.0,
+       "unit": "mm"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "words": "Wing rib, 18 in chord, NACA 0012, 1 in holes for the spar tubes at 25 % and 65 % of the chord.",
+   "part": null,
+   "designs": [
+    {
+     "design": "flat-wing-rib",
+     "name": "Flat wing rib",
+     "kind": "plate",
+     "words": "A flat rib of a wing: one web cut to the wing's airfoil, with round holes for two tube spars and a row of lightening holes between them. Also called a wing rib, an airfoil rib, a former or a wing bulkhead; used in small aircraft and drone (UAV) wings to hold the skin's shape and carry it to the spars.",
+     "why": [
+      "The words name it: \"wing rib\"."
+     ],
+     "score": 0.753,
+     "yours": false,
+     "named": "wing rib",
+     "sizes": [
+      {
+       "name": "chord_mm",
+       "role": "the chord, leading edge to trailing edge, along x",
+       "value": 450.0,
+       "unit": "mm"
+      },
+      {
+       "name": "front_spar_at_mm",
+       "role": "the front spar hole's centre from the leading edge, on the chord line",
+       "value": 112.5,
+       "unit": "mm"
+      },
+      {
+       "name": "rear_spar_at_mm",
+       "role": "the rear spar hole's centre from the leading edge, on the chord line",
+       "value": 292.5,
+       "unit": "mm"
+      },
+      {
+       "name": "spar_d_mm",
+       "role": "the diameter of each spar hole",
+       "value": 20.0,
+       "unit": "mm"
+      },
+      {
+       "name": "hole_d_mm",
+       "role": "the diameter of each lightening hole",
+       "value": 30.0,
+       "unit": "mm"
+      },
+      {
+       "name": "hole_count",
+       "role": "how many lightening holes",
+       "value": 3,
+       "unit": "count"
+      },
+      {
+       "name": "hole_pitch_mm",
+       "role": "the spacing between lightening holes, centre to centre, along the chord",
+       "value": 42.5,
+       "unit": "mm"
+      },
+      {
+       "name": "first_hole_at_mm",
+       "role": "the first lightening hole's centre from the leading edge, on the chord line",
+       "value": 160.0,
+       "unit": "mm"
+      }
+     ]
+    },
+    {
+     "design": "tube-spar",
+     "name": "Round tube spar",
+     "kind": "tube",
+     "words": "A round tube, drawn at its wall's mid-surface: its diameter is the outside diameter less one wall thickness. Also called a tube spar, a round tube, a pipe or a boom; used as a wing spar, a strut or a tail boom.",
+     "why": [
+      "The words name it: \"spar\", after the part named first."
+     ],
+     "score": 0.483,
+     "yours": false,
+     "named": "spar",
+     "sizes": [
+      {
+       "name": "length_mm",
+       "role": "the tube's length, along x",
+       "value": 1000.0,
+       "unit": "mm"
+      },
+      {
+       "name": "diameter_mm",
+       "role": "the tube's mid-surface diameter",
+       "value": 24.0,
+       "unit": "mm"
+      }
+     ]
+    },
+    {
+     "design": "box-spar",
+     "name": "Rectangular box spar",
+     "kind": "box beam",
+     "words": "A rectangular box beam open at its ends: four flat walls joined into a ring round its length. Also called a box spar, a box section or a rectangular tube; used as a wing spar or a beam.",
+     "why": [
+      "The words name it: \"spar\", after the part named first."
+     ],
+     "score": 0.444,
+     "yours": false,
+     "named": "spar",
+     "sizes": [
+      {
+       "name": "length_mm",
+       "role": "the box's length, along x",
+       "value": 800.0,
+       "unit": "mm"
+      },
+      {
+       "name": "width_mm",
+       "role": "the box's width, between the side walls' mid-surfaces (y)",
+       "value": 30.0,
+       "unit": "mm"
+      },
+      {
+       "name": "height_mm",
+       "role": "the box's height, between the top and bottom walls' mid-surfaces (z)",
+       "value": 40.0,
+       "unit": "mm"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "words": "what is this part, is it like anything in the library?",
+   "part": "skin-panel-surface",
+   "designs": [
+    {
+     "design": "lightened-plate",
+     "name": "Lightened flat plate",
+     "kind": "plate",
+     "words": "A flat rectangular plate with a row of round lightening holes along its middle. Also called a lightened panel, a perforated plate or a web plate with lightening holes; used where a flat wall must be light.",
+     "why": [
+      "Our reader reads the part as a plate, as this design.",
+      "1 wall, as this design: the part's 200 x 80 mm, this design's 250 x 150 mm; its named sizes change them.",
+      "The part has 2 holes, this design 3."
+     ],
+     "score": 0.317,
+     "yours": false,
+     "named": null,
+     "sizes": [
+      {
+       "name": "length_mm",
+       "role": "the plate's length, along y",
+       "value": 250.0,
+       "unit": "mm"
+      },
+      {
+       "name": "width_mm",
+       "role": "the plate's width, across x",
+       "value": 150.0,
+       "unit": "mm"
+      },
+      {
+       "name": "hole_d_mm",
+       "role": "the diameter of each lightening hole",
+       "value": 40.0,
+       "unit": "mm"
+      },
+      {
+       "name": "hole_count",
+       "role": "how many lightening holes",
+       "value": 3,
+       "unit": "count"
+      },
+      {
+       "name": "hole_pitch_mm",
+       "role": "the spacing between holes, centre to centre, along the length",
+       "value": 70.0,
+       "unit": "mm"
+      },
+      {
+       "name": "first_hole_at_mm",
+       "role": "the first hole's centre from the near short edge, along the length",
+       "value": 55.0,
+       "unit": "mm"
+      }
+     ]
+    },
+    {
+     "design": "flat-wing-rib",
+     "name": "Flat wing rib",
+     "kind": "plate",
+     "words": "A flat rib of a wing: one web cut to the wing's airfoil, with round holes for two tube spars and a row of lightening holes between them. Also called a wing rib, an airfoil rib, a former or a wing bulkhead; used in small aircraft and drone (UAV) wings to hold the skin's shape and carry it to the spars.",
+     "why": [
+      "Our reader reads the part as a plate, as this design.",
+      "1 wall, as this design: the part's 200 x 80 mm, this design's 450 x 53.2 mm; its named sizes change them.",
+      "The part has 2 holes, this design 5."
+     ],
+     "score": 0.289,
+     "yours": false,
+     "named": null,
+     "sizes": [
+      {
+       "name": "chord_mm",
+       "role": "the chord, leading edge to trailing edge, along x",
+       "value": 450.0,
+       "unit": "mm"
+      },
+      {
+       "name": "front_spar_at_mm",
+       "role": "the front spar hole's centre from the leading edge, on the chord line",
+       "value": 112.5,
+       "unit": "mm"
+      },
+      {
+       "name": "rear_spar_at_mm",
+       "role": "the rear spar hole's centre from the leading edge, on the chord line",
+       "value": 292.5,
+       "unit": "mm"
+      },
+      {
+       "name": "spar_d_mm",
+       "role": "the diameter of each spar hole",
+       "value": 20.0,
+       "unit": "mm"
+      },
+      {
+       "name": "hole_d_mm",
+       "role": "the diameter of each lightening hole",
+       "value": 30.0,
+       "unit": "mm"
+      },
+      {
+       "name": "hole_count",
+       "role": "how many lightening holes",
+       "value": 3,
+       "unit": "count"
+      },
+      {
+       "name": "hole_pitch_mm",
+       "role": "the spacing between lightening holes, centre to centre, along the chord",
+       "value": 42.5,
+       "unit": "mm"
+      },
+      {
+       "name": "first_hole_at_mm",
+       "role": "the first lightening hole's centre from the leading edge, on the chord line",
+       "value": 160.0,
+       "unit": "mm"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

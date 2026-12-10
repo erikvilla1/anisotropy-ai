@@ -31,8 +31,8 @@ from typing import Any
 
 from sqlalchemy import Engine
 
-from .records import (CUSTOMER_SOURCE, DESIGN_SOURCES, SIZE_CAME_FROM, DesignRow, DesignSizeRow, fetch_owners_design, owners_designs,
-                      write_our_designs)
+from .records import (CUSTOMER_SOURCE, DESIGN_SOURCES, SIZE_CAME_FROM, DesignRow, DesignSizeRow, fetch_owners_design, keep_customer_design,
+                      owners_designs, write_our_designs)
 
 SCHEMA = "anisotropy.design.v1"
 RECIPE_SCHEMA = "anisotropy.drawn-part.v2"
@@ -186,9 +186,10 @@ def read_design(found: Any, *, ours: bool = True) -> dict[str, Any]:
     if design["step"] is not None and (not isinstance(design["step"], str) or not design["step"].endswith(".step")):
         raise DesignRefused("the design's STEP file is not named as a .step file")
     called = design["called"]
-    if not isinstance(called, list) or not 1 <= len(called) <= MOST_CALLED or not all(isinstance(c, str) and CALLED.fullmatch(c) for c in called) \
+    fewest = 1 if ours else 0  # a customer's design may have no name of its own: it is found by its words and its map
+    if not isinstance(called, list) or not fewest <= len(called) <= MOST_CALLED or not all(isinstance(c, str) and CALLED.fullmatch(c) for c in called) \
             or len(set(called)) != len(called):
-        raise DesignRefused(f"what the design is called is not 1 to {MOST_CALLED} different names in lower-case words")
+        raise DesignRefused(f"what the design is called is not {fewest} to {MOST_CALLED} different names in lower-case words")
     reads_as = None if design["reads_as"] is None else _reads_as(design["reads_as"], design["kind"])
     if recipe is not None and reads_as is None:
         raise DesignRefused("a design with a recipe says what its drawing reads as")
@@ -262,3 +263,86 @@ def designs(*, engine: Engine | None = None, actor: str = "", user_email: str | 
 def write_ours(engine: Engine, now) -> tuple[int, int]:
     """Our designs written into the tables as the repository's files state them (`records.write_our_designs`): (written, removed)."""
     return write_our_designs(engine, list(ours()), now)
+
+
+# ----------------------------------------------------------------------------- a customer's finished model kept on their shelf (amendment 1)
+
+CUSTOMER_LICENCE = "yours: kept for you alone, shared with no one unless you say yes"
+MODEL_SOURCES = ("said", "file", "agent", "rule")  # where a model's value came from (schemas.MODEL_SOURCES), as a size's came_from
+
+
+def _map_kind(part_map: Any) -> str | None:
+    if not isinstance(part_map, dict):
+        return None
+    kind = part_map.get("kind")
+    kind = kind.get("is") if isinstance(kind, dict) else kind
+    return kind if kind in KINDS else None
+
+
+def _map_reads(part_map: dict[str, Any], kind: str) -> dict[str, Any] | None:
+    walls = part_map.get("walls")
+    try:
+        sizes = [[float(a), float(b)] for a, b in (wall["size_mm"] for wall in walls)]
+        holes = sum(len(wall.get("holes") or []) for wall in walls)
+    except (TypeError, KeyError, ValueError):
+        return None
+    if not sizes or not all(math.isfinite(v) for pair in sizes for v in pair):
+        return None
+    return {"kind": kind, "walls": sizes, "holes": holes}
+
+
+def _started_from(model: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, str]]:
+    """The design of ours a model was started from (its `design` {id, sizes}, ADR-0215), and where each named size came from, by name,
+    as the model's `sources` say it under the size's own name: said, file, agent or rule; a size they do not name is the agent's."""
+    stated = model.get("design")
+    base = _ours_by_id().get(stated.get("id")) if isinstance(stated, dict) and isinstance(stated.get("id"), str) else None
+    sources = model.get("sources") if isinstance(model.get("sources"), dict) else {}
+    came = {name: entry["source"] for name, entry in sources.items()
+            if isinstance(name, str) and SIZE_NAME.fullmatch(name) and isinstance(entry, dict) and entry.get("source") in MODEL_SOURCES}
+    return base, came
+
+
+def kept_design(project_id: uuid.UUID, name: str, model: Any) -> dict[str, Any] | None:
+    """A model project's finished model as a design of its owner's (`SCHEMA`, source `customer-job`), read as strictly as ours: None
+    when the model is not finished (no done solve) or its part is not one our reader names. Its id is the project's; its sizes and
+    recipe are the description the part was drawn from (`anisotropy.drawn-part.v2`), each size's role from the design of ours it was
+    started from and where it came from as the model says (`agent` when it does not say); a part read from a file keeps its map's
+    reading alone. The setup and where each value came from go in `model`, with the job it was solved by; the part's map does not."""
+    if not isinstance(model, dict) or not isinstance(model.get("solve"), dict) or not isinstance(model["solve"].get("job"), str):
+        return None
+    kind = _map_kind(model.get("part_map"))
+    reads = _map_reads(model["part_map"], kind) if kind is not None else None
+    if reads is None:
+        return None
+    base, came = _started_from(model)
+    roles = {size["name"]: size["role"] for size in base["sizes"]} if base is not None else {}
+    drawn = model.get("drawn")
+    recipe = drawn if isinstance(drawn, dict) and drawn.get("schema") == RECIPE_SCHEMA and isinstance(drawn.get("sizes"), dict) else None
+    sizes = [] if recipe is None else [
+        {"name": size, "role": roles.get(size, size.rsplit("_", 1)[0].replace("_", " ")), "value": value,
+         "unit": next((unit for ending, unit in UNIT_OF.items() if isinstance(size, str) and size.endswith(ending)), None),
+         "came_from": came.get(size, "agent")} for size, value in recipe["sizes"].items()]
+    title = name.strip()[:120] if isinstance(name, str) and name.strip() else f"Your {kind}"
+    words = f"{title}: your {kind}, kept from your finished model." + (f" Started from our {base['name'].lower()}." if base is not None else "")
+    found = {"schema": SCHEMA, "id": str(project_id), "name": title, "called": list(base["called"]) if base is not None else [], "kind": kind,
+             "words": words, "source": CUSTOMER_SOURCE, "licence": CUSTOMER_LICENCE, "sizes": sizes, "recipe": recipe,
+             "model": {"setup": model.get("setup"), "sources": model.get("sources") or {}, "solved_by": model["solve"]["job"],
+                       "started_from": base["id"] if base is not None else None},
+             "step": f"models/{project_id}/part.step" if isinstance(model.get("file"), dict) else None, "reads_as": reads}
+    try:
+        return read_design(found, ours=False)
+    except DesignRefused:  # a description this library cannot hold as a recipe: the model is kept by its map's reading alone
+        pass
+    try:
+        return read_design({**found, "sizes": [], "recipe": None}, ours=False)
+    except DesignRefused:
+        return None
+
+
+def keep(engine: Engine, *, project_id: uuid.UUID, name: str, model: Any, actor: str, user_email: str | None, now) -> str | None:
+    """A finished model kept on its owner's shelf (`kept_design`, `records.keep_customer_design`): the design's id, or None when there
+    is nothing finished to keep or the id is not theirs to write."""
+    design = kept_design(project_id, name, model)
+    if design is None:
+        return None
+    return design["id"] if keep_customer_design(engine, design, project_id=project_id, actor=actor, user_email=user_email, now=now) else None

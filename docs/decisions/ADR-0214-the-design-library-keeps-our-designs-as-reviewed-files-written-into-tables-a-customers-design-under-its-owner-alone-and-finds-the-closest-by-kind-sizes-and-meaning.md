@@ -39,9 +39,15 @@ tubes from named sizes; a design's recipe is one of those.
   one else whatever the column says.
 - Routes: `GET /v1/designs` (ours, then the requester's own; no recipe), `GET /v1/designs/{id}` (whole; 404 alike for unknown and another's).
   Always on (the founder: "everything should be on").
-- Find: the closest designs to words and/or a part map, by the names the words give it (`called`), the part's kind, its walls and holes compared as numbers with each design's
-  `reads_as`, and its words by meaning (ADR-0178), each with why; in-process for the CAD stage and a tool `find_designs` in the one tool
-  list for MCP clients, owned by the CAD agent. (Built in the next change; see As built.)
+- Find (`design_find.py`, `POST /v1/designs/find`, tool `design.find_designs`): the closest designs to an engineer's words, a part map
+  our reader made, or both, best first, each with why, how close (0 to 1), what it is and its named sizes; none when none is close (the
+  part is then built from moves alone). The words: a design lists what an engineer calls such a part (`called`); a name found as whole
+  words leads, the one named earliest first (0.5, a later one 0.3), plus half its closeness in meaning (ADR-0178); a design the words do
+  not name is found by meaning alone only at a cosine of 0.6 or more. A map: only designs of the kind our reader names and of the same
+  count of walls (another's recipe could not draw it): 0.3, plus 0.2 for the same count of holes, plus 0.5 times how close the walls'
+  sizes are (one less the mean share each differs, largest wall to largest). Both: the mean. Code alone: no model is called. The CAD
+  stage calls it in its own process (ADR-0215); the tool is shown by the MCP server alone, owned by the CAD agent, so no planner's words
+  change. A run record keeps the words and a map's kind and wall count, never its sizes.
 
 ## Why (evidence)
 
@@ -65,5 +71,41 @@ tubes from named sizes; a design's recipe is one of those.
 
 ## As built
 
-- 2026-12-10, part 1 (B1, B2 files): the tables, the reader, our eight designs, the two routes, writing ours at start. Find and the tool
-  follow in part 2; the private shelf (keeping a finished model as the customer's design) in amendment 1.
+- 2026-12-10, part 1 (B1, B2 files, PR #611): the tables, the reader, our eight designs, the two routes, writing ours at start.
+- 2026-12-10, part 2 (B3): the find, its route and the MCP tool, with the bank `tests/assistant-questions/design-library.json` (11
+  questions) and the stand-in's answers written from the real find (`tests/fixtures/design-library/find.json`). Calibrated on the data
+  thread's exam draft and made-up sentences: every sentence that names a library part finds it first; "a drone motor arm", "an I-beam" and
+  "a cylindrical pressure vessel" find none. A design is called only by names that say what it is: the lightened plate
+  answers to "lightened plate" or "plate with lightening holes", never to a bare "plate" or "panel" (the model-tree thread found a
+  bare name put it before nearly every plain panel), and the Z stiffener not to a bare "stiffener"; a triangular gusset now finds none.
+- 2026-12-10, part 3 (amendment 1, B4): the private shelf, `design_library.kept_design` and `keep`, `records.keep_customer_design`, called
+  from `PUT /v1/projects/{id}` for a model; `api/tests/test_design_keep.py` (5 tests).
+
+## Amendment 1, 2026-12-10 (a customer's finished model kept on their own shelf; within the founder's approval of the plan)
+
+**Context.** The build brief's B4: a finished model is saved to the customer's own shelf, owner them, consent false, so a part they
+describe or bring later is found beside ours. A model project (ADR-0206 amendment 6) already holds the part's map, its setup, where each
+value came from, the description it was drawn from (`drawn`) and its last done solve (`solve`).
+
+**Options.**
+1. A keep button or tool the engineer or an agent calls: rejected for now. Nothing on the page or in the tool list would call it until the
+   stage card changes, and a model would be kept or not by whoever remembered.
+2. **Kept when the model is saved with a done solve (chosen).** "Finished" is the model's own record: a `solve` that is not null. Each save
+   of a model project writes its design again, so the shelf holds the model as it last stood; the project saves whatever comes of it.
+
+**Decision.**
+- One design per model project, its id the project's id, source `customer-job`, owner the project's (actor and email), `project_id` the
+  project, so it is deleted with it (`ON DELETE CASCADE`). `consent_shared` is false when made and never changed here.
+- Kept only when the model has a done solve and its part map's kind is one our reader names; else nothing is written.
+- Its sizes and recipe are the model's `drawn` description when it is an `anisotropy.drawn-part.v2` this library can hold (every size
+  used, every size named); otherwise the design keeps its map's reading alone (`reads_as`), with no sizes and no recipe.
+- A size's role is the one the design of ours it was started from gives it (the model's `design` key {id, sizes}, ADR-0215, when
+  present), else its name in words; where it came from is what the model's `sources` say under the size's own name, else `agent`: a size
+  is never claimed as said by the engineer unless the model says so. What it is called is that design's names, else none (found by its words and map).
+- `model` holds the setup, where each value came from, the job it was solved by and the design it was started from; never the part map.
+  `step` names the kept file's place when the model keeps one (`has_step`); the file itself stays where the project keeps it.
+- A design id held by one of ours, by another project's design or by another owner is never written over.
+- No result row is written: the solve's summary is not in the model, and a result is not invented.
+
+**Consequences.** A customer's past parts are found for them alone (`yours: true`) by `find_designs` and listed by `GET /v1/designs`. A
+customer may not yet remove one design and keep the project; deleting the project removes it.
