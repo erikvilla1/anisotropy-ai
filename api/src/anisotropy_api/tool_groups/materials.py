@@ -4,7 +4,8 @@ suggestions, each defined once.
 - The library (`GET /v1/materials`, `GET /v1/materials/{material_id}`): the MCP server's `list_materials` and `material_values`, written
   there by hand (`list_materials` adds what the coupon form's library takes, which no route answers), with their words here.
 - Laminate theory (`/v1/laminates/response`, `/v1/laminates/solve`, `/v1/laminates/prescribed-curvature`): called by the calculator and the
-  chat's laminate mode alone today, so offered by no door yet; listed so an agent's file can name them (slice 2). Each input names the keys
+  chat's laminate mode, and listed so an agent's file can name them (slice 2); `solve_laminate` is the MCP server's too (ADR-0210), its
+  answer carrying the Composite agent's self-checks and the skills they load. Each input names the keys
   its route's request takes and needs (`api/tests/test_tool_group_materials.py` holds the two equal) and its body sends each as given.
 - The suggestions: a coupon's or a plate's (`/v1/workspace/suggestion`, the MCP server's `suggest_change`, by hand), a wing's and a
   repair's (`/v1/wings/suggestion`, `/v1/repairs/suggestion`, the pages' alone today, offered by no door yet).
@@ -107,7 +108,7 @@ LAMINATES: tuple[Tool, ...] = (
                "its stack described and its first ply to fail by each criterion its material's strengths allow.",
          input=LAMINATE_RESPONSE_INPUT,
          route=Route(method="POST", path="/v1/laminates/response", body=_sent(LAMINATE_RESPONSE_INPUT))),
-    Tool(group="materials", name="solve_laminate", kind="reads", fits=ALL, doors=(),
+    Tool(group="materials", name="solve_laminate", kind="reads", fits=ALL, doors=("mcp",),
          words="Solve a laminate problem stated with each value in the unit it was written in (the ply material from the library or by "
                "its constants, the angles from the bottom face up, the ply thickness, the six resultants per unit width and a temperature "
                "change when given): everything it determines in the units asked for, the stack described, the strength ratio by each "
