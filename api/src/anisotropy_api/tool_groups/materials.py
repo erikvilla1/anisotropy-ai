@@ -49,9 +49,11 @@ LIBRARY: tuple[Tool, ...] = (
          route=Route(method="GET", path="/v1/materials/{material_id}")),
     Tool(group="materials", name="search_references", kind="reads", fits=(*ALL, "joint"), doors=("mcp",),
          words=("One search of everything Anisotropy has written, for any project: the theory and reference pages of every subject, the "
-                "library's materials described in words, our own worked examples and the named airfoils we hold, each result ending with "
-                "its source. For why, how, what a thing is, a rule, a method, a test or a basis, which library material suits a use, how a "
-                "like problem was worked, or whether an airfoil is held. A material is described, never valued: its values come from material_values by its id. A result explains; its "
+                "library's materials described in words, our own worked examples, what each support and load means and how a part's "
+                "setup states it, each kind of bonded repair and joint, and the named airfoils we hold, each result ending with its source. "
+                "For why, how, what a thing is, a rule, a method, a test or a basis, which library material suits a use, how a like problem "
+                "was worked, which support or load fits a part, which repair or joint fits and its usual mistake, or whether an airfoil is "
+                "held. A material is described, never valued: its values come from material_values by its id. A result explains; its "
                 "numbers are never the project's."),
          input={"type": "object", "properties": {"question": {"type": "string", "minLength": 1, "maxLength": 2000,
                                                               "description": "The engineer's question, in their words"}},

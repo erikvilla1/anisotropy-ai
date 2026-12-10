@@ -1,0 +1,88 @@
+{
+ "schema": "anisotropy.repair-joint.v1",
+ "id": "double-lap-joint",
+ "is": "joint",
+ "name": "Double lap joint",
+ "means": "A middle adherend is bonded between two outer straps (or an outer adherend between two inner ones), so the joint is symmetric through its thickness.",
+ "carries": "Each bondline takes half the load from the middle adherend into a strap. With the joint symmetric, there is no net offset and the middle adherend does not bend, though each strap still peels at its own end. By that symmetry, one bondline with half the middle adherend's thickness, one strap and half the load works the same as the whole.",
+ "states": {
+  "adherends": {
+   "load_in": {
+    "modulus": 60000
+   },
+   "load_out": {
+    "modulus": 60000
+   }
+  },
+  "steps": [
+   {
+    "length": 30,
+    "load_in_thickness": 2,
+    "load_out_thickness": 2
+   }
+  ],
+  "applied": {
+   "load": 200
+  }
+ },
+ "words": [
+  "double strap",
+  "double shear joint",
+  "butt strap joint",
+  "splice plates both sides",
+  "symmetric lap"
+ ],
+ "example": {
+  "says": "A 4 mm laminate between two 2 mm straps, each lapping 30 mm, under 400 N/mm: stated as its half, a 2 mm adherend, one strap, 200 N/mm.",
+  "setup": {
+   "units": "mm-MPa",
+   "adherends": {
+    "load_in": {
+     "modulus": 60000
+    },
+    "load_out": {
+     "modulus": 60000
+    }
+   },
+   "steps": [
+    {
+     "length": 30,
+     "load_in_thickness": 2,
+     "load_out_thickness": 2
+    }
+   ],
+   "adhesives": [
+    {
+     "shear_modulus": 900,
+     "thickness": 0.15,
+     "shear_strength": 35
+    }
+   ],
+   "applied": {
+    "load": 200
+   }
+  }
+ },
+ "mistake": "Stating the whole thickness of the middle adherend and the whole load for one bondline. Half of each go to each bondline; stated whole, the shear is wrong.",
+ "related": [
+  "single-lap-joint",
+  "overlap",
+  "stepped-lap-joint"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ },
+ "when": "Joints that can be reached from both faces and must carry more than a single lap, with no bending of the middle adherend.",
+ "instead": [
+  {
+   "entry": "single-lap-joint",
+   "when": "only one face can be reached"
+  },
+  {
+   "entry": "stepped-lap-joint",
+   "when": "the adherends are thick and the straps' end peel limits the load"
+  }
+ ],
+ "check": "That the half model is stated (half the middle thickness, half the load), the shear peak at each end, and the strap's end peel."
+}

@@ -1,0 +1,150 @@
+{
+ "schema": "anisotropy.repair-joint-gaps.v1",
+ "says": "What our repair and joint descriptions cannot state yet, or the chat cannot yet read. No entry promises these.",
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ },
+ "gaps": [
+  {
+   "id": "smooth-taper",
+   "name": "A smooth taper with no ledges",
+   "words": [
+    "smooth taper",
+    "continuous taper",
+    "taper with no ledges",
+    "machined taper"
+   ],
+   "says": "A smooth taper with no ledges cannot be stated yet: our cut and our joint are stepped, so a taper is stated as many short steps of one ply.",
+   "instead": "State one ply a step with a step length of the taper's length per ply, and check the answer settles as the steps get finer."
+  },
+  {
+   "id": "backing-plate",
+   "name": "A backing under a cut through every ply",
+   "words": [
+    "backing plate",
+    "backing ply",
+    "through hole flush repair",
+    "back side doubler"
+   ],
+   "says": "A flush repair whose cut goes through every ply with a backing behind it cannot be stated yet.",
+   "instead": "State an external patch over a round hole through every ply, or a flush repair whose cut stops one ply short."
+  },
+  {
+   "id": "patch-on-both-faces",
+   "name": "A patch on both faces",
+   "words": [
+    "two sided repair",
+    "double sided patch",
+    "patch both sides"
+   ],
+   "says": "A repair with a patch on both faces cannot be stated yet.",
+   "instead": "State the patch on one face; the other face's patch is not counted."
+  },
+  {
+   "id": "damage-left-in-place",
+   "name": "Damage left in place under a patch",
+   "words": [
+    "patch over damage",
+    "no cut out",
+    "leave the damage"
+   ],
+   "says": "An external patch over damage left in place cannot be stated: our external patch is over a clean round hole through every ply.",
+   "instead": "State the damage as cut out to a clean hole, which is also the usual practice."
+  },
+  {
+   "id": "curved-laminate",
+   "name": "A repair on a curved skin",
+   "words": [
+    "curved panel",
+    "repair on a fuselage",
+    "curved skin",
+    "cylinder"
+   ],
+   "says": "A repair on a curved laminate cannot be stated yet: the repair's laminate is flat.",
+   "instead": "State it flat where the curve's radius is large against the repair."
+  },
+  {
+   "id": "other-repair-shapes",
+   "name": "A flush repair that is neither round nor a strip",
+   "words": [
+    "oval repair",
+    "rectangular repair",
+    "elliptical cut"
+   ],
+   "says": "A flush repair is round or a strip across the whole width; an oval or rectangular cut cannot be stated yet.",
+   "instead": "State the round repair that covers the cut, or a strip when the damage runs across the width."
+  },
+  {
+   "id": "patch-ply-thickness",
+   "name": "Flush patch plies of another thickness",
+   "words": [
+    "thicker patch plies",
+    "thinner patch plies",
+    "different ply thickness in the patch"
+   ],
+   "says": "A flush patch whose plies are thicker or thinner than the laminate's cannot be stated yet.",
+   "instead": "An external patch may have plies of its own thickness; in a flush repair, use the laminate's ply thickness."
+  },
+  {
+   "id": "joint-peel-and-bending",
+   "name": "Peel and bending in the joint's hand calculation",
+   "words": [
+    "eccentricity",
+    "offset load path",
+    "adherend bending",
+    "hand calculation peel"
+   ],
+   "says": "The bonded joint worked by hand shears the adhesive and stretches the adherends only: the peel and the bending an offset load path causes are not in it.",
+   "instead": "Read it as the shear alone and say the peel and bending are left out; the repair page's solve of an external patch reads peel."
+  },
+  {
+   "id": "yielding-adhesive",
+   "name": "An adhesive that yields in the joint's hand calculation",
+   "words": [
+    "plastic adhesive",
+    "elastic plastic adhesive",
+    "adhesive yielding"
+   ],
+   "says": "The joint's hand calculation is elastic: past the elastic limit load it does not follow a yielding adhesive.",
+   "instead": "Give the elastic limit load as such; on a repair, follow the bond until it lets go with its fracture energies."
+  },
+  {
+   "id": "repair-gauge-grips-weave-in-chat",
+   "name": "A gauge, grips or a woven ply stated in the repair chat",
+   "words": [
+    "strain gauge",
+    "gauge length",
+    "grip the strip",
+    "woven patch",
+    "fabric plies"
+   ],
+   "says": "The repair's file states a gauge, gripped ends and a woven ply, but the repair chat cannot yet read them from a sentence.",
+   "instead": "Open a repair file that states them, or set them on the repair page."
+  },
+  {
+   "id": "joint-chat-reference",
+   "name": "A what-is question on the joint page",
+   "words": [
+    "joint page question",
+    "what is on the joint page"
+   ],
+   "says": "The joint page's chat answers its joint's numbers; a question of what a kind of joint is goes to the one search, not to the joint page itself.",
+   "instead": "Ask it on the repair page, or through the one search an outside agent calls."
+  },
+  {
+   "id": "environment-and-fatigue",
+   "name": "Hot and wet, temperature, and fatigue of a bond",
+   "words": [
+    "hot wet",
+    "temperature",
+    "moisture",
+    "fatigue",
+    "creep",
+    "durability"
+   ],
+   "says": "Temperature, moisture, creep and repeated loads cannot be stated yet: neither the repair nor the joint follows them.",
+   "instead": "State the adhesive's and the plies' values at the part's worst condition, and treat fatigue apart."
+  }
+ ]
+}

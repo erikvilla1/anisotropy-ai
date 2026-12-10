@@ -32,7 +32,12 @@ holds a quantity is left out, so a material's section never gives a number of it
 our own worked examples, one section each, subject "examples" (`example_sections`): the solved checks of `engine/validation/` that are
 ours (their source opens "Constructed" or "Synthetic"; a printed problem is its publisher's, held only to check our code against), each
 its title and the source that states it, numbers and all, which are the example's and never a project's. Both are read from the files
-in the checkout, with the standard library, as the pages are.
+in the checkout, with the standard library, as the pages are. And the supports and loads library (ADR-0216), subject "supports-loads"
+(`support_load_sections`): one section per entry of `library/supports-loads/`, what a support or a load means, how a part's setup
+states it, a worked example on a made-up part, what to check and the usual mistake, and one per thing a setup cannot state yet. And the
+repair and joint knowledge (ADR-0217), subject "repairs-joints" (`repair_joint_sections`): one section per entry of `library/repairs-joints/`,
+each kind of bonded repair and joint, damage, adhesive, check and term in words, how the load crosses it and how our repair or joint
+states it, never its example's numbers, and one per thing our descriptions cannot state yet; the repair's chat searches the entries too.
 """
 
 from __future__ import annotations
@@ -67,7 +72,7 @@ SOURCES: dict[str, tuple[str, Path]] = {  # by id: the name an engineer reads, a
 # a page whose every section is of one subject
 SUBJECT_OF = {"rules": "references", "tests": "references", "allowables": "references", "repairs": "repair-references", "parts": "part-references"}
 WING_SUBJECTS = ("wing", "references")  # what the wing's chat searches
-REPAIR_SUBJECTS = ("repair", "repair-references")  # what the repair's chat searches
+REPAIR_SUBJECTS = ("repair", "repair-references", "repairs-joints")  # what the repair's chat searches (the knowledge entries: ADR-0217)
 PART_SUBJECTS = ("part", "our-shell", "part-references", "references", "repair-references")  # what the part's chat searches
 HEADING = re.compile(r"^(#{2,3})\s+(.*?)\s*$")
 MARKER = re.compile(r"^<!-- code: .*? -->\n?", re.MULTILINE)  # the line that pairs an equation with its function: the code's, not a reader's
@@ -194,8 +199,9 @@ def wing_sections() -> tuple[Section, ...]:
 
 
 def repair_sections() -> tuple[Section, ...]:
-    """What the repair's chat searches: the repair's theory and the page "Bonded repairs" (ADR-0136)."""
-    return tuple(section for section in sections() if section.subject in REPAIR_SUBJECTS)
+    """What the repair's chat searches: the repair's theory, the page "Bonded repairs" (ADR-0136) and the repair and joint knowledge
+    entries (ADR-0217)."""
+    return tuple(section for section in sections() if section.subject in REPAIR_SUBJECTS) + repair_entry_sections()
 
 
 def part_sections() -> tuple[Section, ...]:
@@ -221,7 +227,7 @@ QUANTITY = re.compile(rf"\d[\d.,]*\s*{UNIT}|\d+\.\d+|\d\s*(?:to|–|-)\s*\d|§\s
 END = re.compile(rf"\s*[+-]?\d[\d.,]*(?:\s*(?:to|–|-)\s*\d[\d.,]*)?\s*{UNIT}\s*(?:\([^()]*\))?\s*$")
 DANGLING = re.compile(r"\b(?:at|to|of|on|in|with|by|from|for|and|or|the|a|an|is|are|was|were|be)$", re.IGNORECASE)
 LEANS = re.compile(r"(?:as|which|and|or|but|so|with|while|where|that)\b")  # a clause that opens so goes on from the one before
-SHELF_SUBJECTS = ("materials", "examples", "airfoils")
+SHELF_SUBJECTS = ("materials", "examples", "supports-loads", "repairs-joints", "airfoils")
 
 
 def cut(text: str, marks: str) -> list[tuple[str, str]]:
@@ -333,6 +339,104 @@ def example_sections() -> tuple[Section, ...]:
             found.append(Section(f"examples:{path.stem}", "examples", "Worked examples", str(case["title"]), text, "examples",
                                  f"worked example, {also}"))
     return tuple(found)
+
+
+# The supports and loads library (ADR-0216): one reviewed file an entry, what a support or a load means and how a part's setup states it
+SUPPORTS_LOADS = REPO / "library" / "supports-loads"
+GAPS_FILE = "not-yet.json"  # what a part's setup cannot state yet, beside the entries
+SUPPORT_LOAD_SOURCE = ("Source: Anisotropy's own library of supports and loads, in our words; its instance is a made-up part, and our tests "
+                       "check its setup with the part's own setup check on every change. Its numbers are that made-up part's, never a project's.")
+
+
+def compact(value) -> str:
+    """A setup's fragment as one line of JSON, as the engineer or the agent writes it."""
+    return json.dumps(value, ensure_ascii=False, separators=(", ", ": "))
+
+
+def support_load_section(entry: dict, names: dict[str, str]) -> Section:
+    """One entry of the supports and loads library as the shelf holds it: what it means, what it holds, how a part's setup states it,
+    when it is right and what to use instead, a worked example with its setup, what to check in the answer, the usual mistake, the
+    words it is called by, the findings it rests on and its source."""
+    lines = [entry["means"]]
+    if entry.get("holds"):
+        lines.append("Holds: " + ", ".join(entry["holds"]) + ".")
+    lines += [f"Stated in a part's setup as: {compact(entry['states'])}", f"When it is right: {entry['when']}",
+              "Instead: " + "; ".join(f"{names[other['entry']]} when {other['when']}" for other in entry["instead"]) + ".",
+              f"For instance: {entry['example']['says']} Its setup: {compact(entry['example']['setup'])}",
+              f"Check the answer: {entry['check']}", f"The usual mistake: {entry['mistake']}",
+              "Also called: " + ", ".join(entry["words"]) + "."]
+    lines += [f"Rests on: {finding}" for finding in entry.get("findings", [])]
+    lines.append(SUPPORT_LOAD_SOURCE)
+    return Section(f"supports-loads:{entry['id']}", "supports-loads", "Supports and loads", entry["name"], "\n\n".join(lines),
+                   "supports-loads", ", ".join([entry["is"], *entry["words"]]))
+
+
+def gap_section(gap: dict) -> Section:
+    """What a part's setup cannot state yet, found by its words so an agent says so rather than promising it."""
+    text = f"{gap['says']}\n\nWhat can be done instead: {gap['instead']}\n\nAlso called: {', '.join(gap['words'])}.\n\n{SUPPORT_LOAD_SOURCE}"
+    return Section(f"supports-loads:{gap['id']}", "supports-loads", "Supports and loads", f"Not yet: {gap['name']}", text,
+                   "supports-loads", ", ".join(["cannot be stated yet", *gap["words"]]))
+
+
+@lru_cache(maxsize=1)
+def support_load_sections() -> tuple[Section, ...]:
+    """Every entry of the supports and loads library, by its file's name, then what cannot be stated yet (ADR-0216)."""
+    entries = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(SUPPORTS_LOADS.glob("*.json")) if path.name != GAPS_FILE]
+    names = {entry["id"]: entry["name"].lower() for entry in entries}
+    gaps = json.loads((SUPPORTS_LOADS / GAPS_FILE).read_text(encoding="utf-8"))["gaps"]
+    return tuple(support_load_section(entry, names) for entry in entries) + tuple(gap_section(gap) for gap in gaps)
+
+# The repair and bonded-joint knowledge entries (ADR-0217): reviewed JSON of ours, one entry a file, each a kind of repair or joint, a
+# damage, an adhesive, a check or a term, in words, with the fragment of a repair or joint table that states it.
+REPAIRS_JOINTS = REPO / "library" / "repairs-joints"
+ENTRY_KINDS = {"repair": "kind of repair", "joint": "kind of bonded joint", "damage": "damage", "adhesive": "adhesive", "check": "check",
+               "term": "term"}
+# how each table of a fragment is stated, in words: the repair description's (`repair/repair_file.py`) and the joint's (`joint.py`)
+STATED = {"kind": "the repair's kind (flush unless said, or external)", "damage": "the damage's diameter (the deepest cut, or the hole)",
+          "steps": "the steps (a repair's count, length and plies a step; a joint's list of steps, each its length and both adherends' "
+                   "thicknesses)", "cover": "the cover plies (their angles and how far they reach past the widest cut)",
+          "patch": "the patch (its angles, its overlap past the hole and its shape)", "pocket": "the pocket (what fills the deepest step)",
+          "adhesive": "the adhesive (its shear modulus, the bondline's thickness, and its strengths, Poisson's ratio and fracture energies "
+                      "when wanted)", "adherends": "the adherends (the modulus along the load of the one the load comes in through and "
+                                                   "of the one it leaves through)", "applied": "the load per unit width",
+          "parent": "the laminate (its material and its angles, bottom face first)"}
+
+
+REPAIR_JOINT_SOURCE = "Source: Anisotropy's own repair and joint knowledge, in our words; a general rule, never a project's number."
+
+
+def entry_section(entry: dict, names: dict[str, str]) -> Section:
+    """One knowledge entry as the shelf holds it (ADR-0217): what it is, how the load crosses it, when it is right and what instead, the
+    usual mistake, what to check and how our model states it. Its example (a sentence and a whole table of made-up values) is the entry's
+    proof, never a section's: no number of it is handed to a reader, so the reader takes its numbers from the project."""
+    lines = [entry["means"], f"How the load goes: {entry['carries']}", f"When it is right: {entry['when']}",
+             "Instead: " + "; ".join(f"{names[other['entry']]} when {other['when']}" for other in entry["instead"]) + ".",
+             f"The usual mistake: {entry['mistake']}", f"Check the answer: {entry['check']}",
+             "Stated on our model by " + "; ".join(STATED[table] for table in entry["states"]) + ".", REPAIR_JOINT_SOURCE]
+    return Section(f"repairs-joints:{entry['id']}", "repairs-joints", "Repair and joint knowledge", entry["name"], "\n\n".join(lines),
+                   "repairs-joints", f"{ENTRY_KINDS[entry['is']]}, {', '.join(entry['words'])}")
+
+
+def repair_joint_gap_section(gap: dict) -> Section:
+    """What our repair and joint descriptions cannot state yet, found by its words so an agent says so rather than promising it."""
+    text = f"{gap['says']}\n\nWhat can be done instead: {gap['instead']}\n\n{REPAIR_JOINT_SOURCE}"
+    return Section(f"repairs-joints:{gap['id']}", "repairs-joints", "Repair and joint knowledge", f"Not yet: {gap['name']}", text,
+                   "repairs-joints", ", ".join(["cannot be stated yet", *gap["words"]]))
+
+
+@lru_cache(maxsize=1)
+def repair_entry_sections() -> tuple[Section, ...]:
+    """Every repair and joint knowledge entry, by its file's name, one section each (ADR-0217): what the repair's chat searches beside
+    its pages."""
+    entries = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(REPAIRS_JOINTS.glob("*.json")) if path.name != GAPS_FILE]
+    names = {entry["id"]: entry["name"].lower() for entry in entries}
+    return tuple(entry_section(entry, names) for entry in entries)
+
+
+def repair_joint_sections() -> tuple[Section, ...]:
+    """The entries, then what our repair and joint descriptions cannot state yet: what the one shelf holds of them (ADR-0217)."""
+    gaps = json.loads((REPAIRS_JOINTS / GAPS_FILE).read_text(encoding="utf-8"))["gaps"]
+    return repair_entry_sections() + tuple(repair_joint_gap_section(gap) for gap in gaps)
 
 
 # The airfoil shelf (ADR-0218): named outlines, one reviewed file an entry, proved by `airfoil_library.proof` in our tests
@@ -453,8 +557,9 @@ def airfoil_sections() -> tuple[Section, ...]:
 
 def shelf_sections() -> tuple[Section, ...]:
     """What the one search every agent calls holds (ADR-0211): every page's sections of every subject, the library's materials, our
-    worked examples and the airfoil shelf (ADR-0218)."""
-    return sections() + material_sections() + example_sections() + airfoil_sections()
+    worked examples, the supports and loads library (ADR-0216), the repair and joint knowledge entries (ADR-0217) and the airfoil
+    shelf (ADR-0218)."""
+    return sections() + material_sections() + example_sections() + support_load_sections() + repair_joint_sections() + airfoil_sections()
 
 
 def find(question: str, among: tuple[Section, ...] | None = None, limit: int = 2) -> list[tuple[Section, float]]:

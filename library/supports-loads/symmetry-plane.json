@@ -1,0 +1,101 @@
+{
+ "schema": "anisotropy.support-load.v1",
+ "id": "symmetry-plane",
+ "is": "support",
+ "name": "Symmetry plane",
+ "means": "The edge is a cut through a part that is mirrored across a plane: the translation across the plane and the turns about the plane's two other axes are held, so the model is half or a quarter of the whole.",
+ "holds": [
+  "the translation along the plane's normal",
+  "the turns about the other two axes"
+ ],
+ "states": {
+  "id": "S2",
+  "on": [
+   {
+    "wall": "W1",
+    "edge": "E3"
+   }
+  ],
+  "holds": "symmetry",
+  "normal": "y"
+ },
+ "words": [
+  "symmetry",
+  "symmetric",
+  "mirror",
+  "quarter model",
+  "half model",
+  "XSYMM",
+  "YSYMM",
+  "ZSYMM",
+  "symmetry boundary condition"
+ ],
+ "when": "The shape, the supports, the loads and the layup are all mirror images across the plane. A ply at an angle is not its own mirror (a +45 ply mirrors to -45), so a layup with angled plies is rarely symmetric about an in-plane cut, and an unsymmetric layup never is.",
+ "instead": [
+  {
+   "entry": "roller",
+   "when": "only some freedoms are held for another reason"
+  },
+  {
+   "entry": "clamped",
+   "when": "the whole part is modelled; no cut is needed"
+  }
+ ],
+ "example": {
+  "says": "Model half of a 400 mm long strip as a made-up strip 200 mm long (y) and 50 mm wide (x), its ends E1 (y = 0) and E3 (y = 200), its sides E4 (x = 0) and E2 (x = 50): clamp E1, cut at E3 (y = 200) as a symmetry plane, and press it with 2 kPa.",
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 200,
+    "width_mm": 50
+   },
+   "holes": []
+  },
+  "setup": {
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E1"
+      }
+     ],
+     "holds": "clamped"
+    },
+    {
+     "id": "S2",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E3"
+      }
+     ],
+     "holds": "symmetry",
+     "normal": "y"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "pressure",
+     "on": [
+      "W1"
+     ],
+     "pressure_kPa": 2.0,
+     "pushes_on": "side_a"
+    }
+   ]
+  }
+ },
+ "check": "A load on the cut counts half (or a quarter) of the whole part's. The reactions and the mass are those of the piece modelled, not of the whole part. A buckling or vibration answer of a cut model holds only the mirrored shapes and misses the others.",
+ "mistake": "Cutting a part whose layup, load or holes are not mirrored, or reading a buckling factor from a half model: the lowest buckling shape is often not mirrored.",
+ "related": [
+  "roller",
+  "clamped"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ }
+}

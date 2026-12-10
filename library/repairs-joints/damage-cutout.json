@@ -1,0 +1,87 @@
+{
+ "schema": "anisotropy.repair-joint.v1",
+ "id": "damage-cutout",
+ "is": "damage",
+ "name": "Damage cut out to a clean shape",
+ "means": "Before a repair, the damaged area (cracked, crushed or delaminated plies) is found by inspection and cut out to a clean round hole or band, a little past the damage, so the repair starts from sound laminate with smooth edges.",
+ "carries": "Nothing: the cut-out carries no load, which is the point. Its size sets how far the load has to detour and how big the patch must be.",
+ "states": {
+  "damage": {
+   "diameter": 22
+  }
+ },
+ "words": [
+  "damage removal",
+  "cleanup",
+  "trim the damage",
+  "cut out",
+  "routed hole",
+  "damage diameter"
+ ],
+ "example": {
+  "says": "Damage cleaned up to a 22 mm round cut, repaired in two 12 mm steps of two plies.",
+  "setup": {
+   "units": "mm-MPa",
+   "parent": {
+    "library": "as4-8552",
+    "ply_thickness": 0.19,
+    "layup": [
+     45,
+     0,
+     -45,
+     90,
+     0,
+     45,
+     0,
+     -45,
+     -45,
+     0,
+     45,
+     0,
+     90,
+     -45,
+     0,
+     45
+    ]
+   },
+   "adhesive": {
+    "shear_modulus": 900,
+    "thickness": 0.15,
+    "shear_strength": 35
+   },
+   "panel": {
+    "length": 260,
+    "width": 220
+   },
+   "applied": {
+    "load": 150
+   },
+   "damage": {
+    "diameter": 22
+   },
+   "steps": {
+    "count": 2,
+    "length": 12,
+    "plies": 2
+   }
+  }
+ },
+ "mistake": "Stating the visible dent as the damage. Impact damage in a laminate is often wider inside than on the surface; the cut-out comes from inspection, and its diameter is what our repair calls the damage.",
+ "related": [
+  "partial-depth-damage",
+  "stepped-flush-repair",
+  "external-doubler-patch"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ },
+ "when": "Every bonded repair: damage left in place under a patch keeps growing and the patch bonds to plies that cannot carry.",
+ "instead": [
+  {
+   "entry": "partial-depth-damage",
+   "when": "the damage stops short of the far face, so the cut does too"
+  }
+ ],
+ "check": "That the stated damage diameter is the cleaned-up cut, not the visible mark, and that the repair's steps start from it."
+}
