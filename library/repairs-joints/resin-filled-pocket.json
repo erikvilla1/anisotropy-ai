@@ -1,0 +1,94 @@
+{
+ "schema": "anisotropy.repair-joint.v1",
+ "id": "resin-filled-pocket",
+ "is": "repair",
+ "name": "Resin-filled pocket (potted or filler repair)",
+ "means": "The deepest step of a flush cut is filled with a cast resin (a potting or filler compound) instead of patch plies, and patch plies are laid over it in the steps above.",
+ "carries": "The resin is far less stiff than the plies, so it carries little of the load: the plies around and above the pocket carry it, and the resin mainly fills the space, seals it and supports the plies laid over it.",
+ "states": {
+  "pocket": {
+   "fill": "resin",
+   "E": 3000,
+   "nu": 0.35,
+   "name": "Potting resin"
+  }
+ },
+ "words": [
+  "potted repair",
+  "filler repair",
+  "resin fill",
+  "potting compound",
+  "cosmetic fill",
+  "filled pocket"
+ ],
+ "example": {
+  "says": "Fill the deepest of three 10 mm steps over a 12 mm damage with a potting resin (E 3000 MPa, Poisson 0.35), plies in the two steps above.",
+  "setup": {
+   "units": "mm-MPa",
+   "parent": {
+    "library": "as4-8552",
+    "ply_thickness": 0.19,
+    "layup": [
+     45,
+     0,
+     -45,
+     90,
+     0,
+     45,
+     0,
+     -45,
+     -45,
+     0,
+     45,
+     0,
+     90,
+     -45,
+     0,
+     45
+    ]
+   },
+   "adhesive": {
+    "shear_modulus": 900,
+    "thickness": 0.15,
+    "shear_strength": 35
+   },
+   "panel": {
+    "length": 260,
+    "width": 220
+   },
+   "applied": {
+    "load": 150
+   },
+   "damage": {
+    "diameter": 12
+   },
+   "steps": {
+    "count": 3,
+    "length": 10
+   },
+   "pocket": {
+    "fill": "resin",
+    "E": 3000,
+    "nu": 0.35,
+    "name": "Potting resin"
+   }
+  }
+ },
+ "mistake": "Counting the resin as structure. A filled pocket restores shape and seals, not strength; the load it seems to carry in a stiffness-blind calculation goes round it in the real part.",
+ "related": [
+  "stepped-flush-repair",
+  "partial-depth-damage"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ },
+ "when": "Small, shallow damage and core or edge damage where filling and sealing matter more than restoring strength.",
+ "instead": [
+  {
+   "entry": "ply-by-ply-replacement",
+   "when": "the repair must restore stiffness and strength, so every step is filled with plies"
+  }
+ ],
+ "check": "That the load path through the plies is enough without the resin, and the shear on the ledge just above the pocket."
+}

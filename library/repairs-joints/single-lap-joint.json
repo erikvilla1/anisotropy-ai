@@ -1,0 +1,86 @@
+{
+ "schema": "anisotropy.repair-joint.v1",
+ "id": "single-lap-joint",
+ "is": "joint",
+ "name": "Single lap joint",
+ "means": "Two flat adherends overlap and are bonded on one face each, the load pulling them apart along their length.",
+ "carries": "Load in one adherend crosses the bondline in shear over the overlap and continues in the other. The two adherends are not in line, so the pull is offset: the overlap turns, the adherends bend at its ends, and the adhesive is peeled open there as well as sheared. The shear peaks at both ends of the overlap and is low in the middle.",
+ "states": {
+  "adherends": {
+   "load_in": {
+    "modulus": 60000
+   },
+   "load_out": {
+    "modulus": 60000
+   }
+  },
+  "steps": [
+   {
+    "length": 25,
+    "load_in_thickness": 2,
+    "load_out_thickness": 2
+   }
+  ]
+ },
+ "words": [
+  "lap joint",
+  "lap shear",
+  "single overlap",
+  "lap splice",
+  "bonded lap"
+ ],
+ "example": {
+  "says": "Two 2 mm carbon strips overlapped 25 mm, bonded with a 0.15 mm film adhesive, pulled at 200 N per mm of width.",
+  "setup": {
+   "units": "mm-MPa",
+   "adherends": {
+    "load_in": {
+     "modulus": 60000
+    },
+    "load_out": {
+     "modulus": 60000
+    }
+   },
+   "steps": [
+    {
+     "length": 25,
+     "load_in_thickness": 2,
+     "load_out_thickness": 2
+    }
+   ],
+   "adhesives": [
+    {
+     "shear_modulus": 900,
+     "thickness": 0.15,
+     "shear_strength": 35
+    }
+   ],
+   "applied": {
+    "load": 200
+   }
+  }
+ },
+ "mistake": "Trusting a shear-only calculation of a single lap. The bending and peel from the offset often govern; a longer overlap lowers the shear peak only up to a point, after which more length adds nothing.",
+ "related": [
+  "double-lap-joint",
+  "peel-stress",
+  "adhesive-shear-peak",
+  "overlap"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ },
+ "when": "Thin adherends and modest loads, coupons for adhesive testing, and places where only one face can be reached.",
+ "instead": [
+  {
+   "entry": "double-lap-joint",
+   "when": "both faces can be reached and the offset must go"
+  },
+  {
+   "entry": "stepped-lap-joint",
+   "when": "the adherends are thick and highly loaded"
+  }
+ ],
+ "check": "The shear peak and where it is; that peel and bending were looked at (they are not in the hand calculation); the elastic limit load."
+}

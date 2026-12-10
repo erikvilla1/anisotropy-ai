@@ -138,7 +138,7 @@ IMPORTED_SHAPES = "/v1/imported-shapes"  # a flat panel brought in as a STEP fil
 PART_MAPS = "/v1/part-maps"  # any part brought in as a STEP file, read into a part map, answered and not kept (ADR-0167); no chat reaches it yet
 PART_SETUPS = "/v1/part-setups"  # a part's setup checked against its part map, answered and not kept (ADR-0168); no chat reaches it yet
 DESIGNS = "/v1/designs"  # the design library (ADR-0214): ours to every signed-in person, a customer's to its owner alone
-PART_DRAWINGS = "/v1/part-drawings"  # a part stated in sizes drawn as a STEP file and read into its part map, answered and not kept (ADR-0206); no chat reaches it yet
+PART_DRAWINGS = "/v1/part-drawings"  # a part stated in sizes drawn as a STEP file and read into its part map, answered and not kept (ADR-0206; building moves, ADR-0213); no chat reaches it yet
 PART_PLATES = "/v1/part-plates"  # a part's model as the plate the plate engine takes, or why it is none, answered and not kept (ADR-0206 amendment 13)
 PART_READINGS = "/v1/part-readings"  # a part's whole model read at once, the FEA agent's first look, answered and not kept (ADR-0186)
 PART_SOLVES = "/v1/part-solves"  # a part's solve, a job like a wing's check; its file kept only while it runs (ADR-0170)
@@ -1157,8 +1157,10 @@ def draw_a_part(actor: Actor, request: Request, response: Response,
                 problem: Annotated[PartDrawingRequest, Depends(_read_part_drawing)]) -> PartDrawingResponse:
     """A part stated in sizes drawn as the file the part flow reads (ADR-0206). The body is JSON: `description`, an
     `anisotropy.drawn-part.v1`: a flat panel's length and width and its round holes, each by its diameter and its centre, in
-    millimetres. The fea package reads the description strictly, draws the panel as one surface with its geometry kernel in a process
-    of its own, writes it as a STEP file and reads that file into a part map exactly as `/v1/part-maps` reads a file brought in. The
+    millimetres; or an `anisotropy.drawn-part.v2`: named sizes and building moves, sheets of any outline with their cutouts
+    (ADR-0213), answered with `features` too, what each move became in the map. The fea package reads the description strictly, draws
+    the part with its geometry kernel in a process of its own, writes it as a STEP file and reads that file into a part map exactly as
+    `/v1/part-maps` reads a file brought in (and a v2 part is checked against that reading before it is answered). The
     answer is the file (base64), its map and the drawing beside it, so a part from sizes is from here on a part from a file; or
     `refused` with what cannot be drawn. No model is called, nothing is defaulted and nothing is kept: the file is gone from this
     machine once answered. The run record holds the description's size and SHA-256 and, for a part drawn, the file's size and SHA-256
@@ -1200,9 +1202,13 @@ def draw_a_part(actor: Actor, request: Request, response: Response,
         "holes": sum(len(wall.get("holes") or []) for wall in walls), "seconds": seconds})
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
+    described = head.get("description") or problem.description
+    features = head.get("features") if isinstance(head.get("features"), dict) else None
+    # A v1 panel is judged by its sizes, as before; building moves (ADR-0213) by the map read from their file, as any part brought in.
+    shape = _shape_standing(map_standing, mapped) if features is not None else _shape_standing(drawn_standing, described)
     return PartDrawingResponse(run_id=None if run_id is None else str(run_id), state="drawn", description=head.get("description"),
                                file_base64=file, bytes=head.get("bytes"), sha256=head.get("sha256"), map=mapped, drawing=drawing,
-                               seconds=seconds, shape=_shape_standing(drawn_standing, head.get("description") or problem.description))
+                               seconds=seconds, shape=shape, features=features)
 
 
 async def _read_part_setup(request: Request) -> PartSetupRequest:
