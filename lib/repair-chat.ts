@@ -319,7 +319,9 @@ const BOND_STARTS = /\bsoftens?\b|\bsoftening\b|\bstarts?\b|\bbegins?\b|\binitia
 const LARGEST_LOAD = /\b(?:largest|maximum|max|highest|biggest|most|ultimate|failure|collapse) load\b|\bload capacity\b/;
 const PLIES_FAIL = /\b(?:pl(?:y|ies)|fib(?:er|re)s?|matrix)\b.*\b(?:damag\w*|breaks?|broken|breaking|cracks?|cracked|cracking|gives? (?:way|out))\b|\b(?:damag\w*|breaks?|broken|cracks?|cracked|cracking)\b.*\b(?:pl(?:y|ies)|fib(?:er|re)s?|matrix)\b|\bwhat (?:had|has) failed\b|\bwhat gives\b/;
 const CARRIES = new RegExp(`${LARGEST_LOAD.source}|${PLIES_FAIL.source}|\\b(?:how much|what|which) load\\b.*\\b(?:carr(?:y|ies)|holds?|takes?|withstands?|fails?|breaks?)\\b`
-  + "|\\bhow much (?:load )?(?:can|does|will|would) (?:it|the repair|this|the slice) (?:carry|hold|take)\\b|\\bwhen does (?:the repair|it|the slice) (?:fail|break|come apart)\\b");
+  + "|\\bhow much (?:load )?(?:can|does|will|would) (?:it|the repair|this|the slice) (?:carry|hold|take)\\b|\\bwhen does (?:the repair|it|the slice) (?:fail|break|come apart)\\b"
+  // whether that load has settled with the mesh, which three meshes say (ADR-0141 amendment 7)
+  + "|\\bload\\b.*\\b(?:settled?|settles|converged?|converges)\\b|\\b(?:settled?|converged?)\\b.*\\bload\\b");
 /** A part of the repair named as what carries: the force in the patch or the laminate under the stated load, not the largest load. */
 const PART_CARRIES = /\b(?:patch|laminate|cover)\b.*\b(?:carr(?:y|ies)|takes?|picks? up|share)\b/;
 
