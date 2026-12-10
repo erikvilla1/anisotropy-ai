@@ -85,7 +85,7 @@ from .facet_shell import (
 from .fields import THICK_FROM
 from .free_edges import DEPTH, carried_weights, sides_of
 from .part_mesh_quality import mesh_quality
-from .mesh import KernelError, ply_shear_moduli, shear_stiffness_of_plies
+from .mesh import KernelError, _shear_of, _shear_profile, ply_shear_moduli, shear_stiffness_of_plies
 from .part_solve import (
     bonds_answer,
     MESH_CHECK,
@@ -112,6 +112,9 @@ from .part_solve import (
     path_reading,
     probe_reading,
     first_ply_failure,
+    CORE_HEIGHTS,
+    core_shear_answer,
+    has_core,
     wall_hot_spots,
     wall_stresses,
     hole_peaks,
@@ -902,6 +905,8 @@ def second_solver_check(ours: Solved, step_path: Path | str, part_map: dict, set
     """The twin of a part our shell answers (ADR-0182 amendment 4): CalculiX's composite shell solves the answer's own mesh and setup
     (`part_solve.solve`, the model given, so nothing is meshed again) and `twin_check` compares the two. When CalculiX cannot solve it
     here, `twin_not_run` says why in words that name no tool or folder; the answer stands either way."""
+    if has_core(ours.setup):
+        return twin_not_run("its shells take a sandwich core's shear side by side with the faces', so the core reads far too stiff there")
     try:
         theirs = solve(step_path, part_map, setup, model=ours.model, most_elements=most_elements, ccx=ccx, shell="calculix")
     except CalculixError:  # `part_solve.solver_refusal` keeps only a solver that is not there as this error
@@ -1087,7 +1092,7 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
                 meeting = sorted({str(model.wall_of[e]) for e in np.flatnonzero((shell.elements == node).any(axis=1))} - {wall["id"]})
                 entry["not_known"] = {"is": SINGULAR[kind], "walls": meeting if SINGULAR[kind] == "held joint" else []}
         walls_out.append(entry)
-    unrated = sorted({ply_.material for region in setup.regions for ply_ in region.plies if ply_.lamina.strengths is None})
+    unrated = sorted({ply_.material for region in setup.regions for ply_ in region.plies if ply_.lamina.strengths is None and not ply_.core})
 
     size_u = np.linalg.norm(u, axis=1)
     worst = int(np.argmax(size_u))
@@ -1114,6 +1119,7 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
                          "vector_mm": _mm_point(u[worst])},
         "walls": walls_out,
         **layer_answers(bonds_answer(model), model, setup, ours, solution),
+        **({"core_shear": core_shear_answer(model, setup, part_map, our_core_shear(model, setup, ours, solution))} if has_core(setup) else {}),
         "first_ply_failure": first_ply_failure(setup, walls_out),
         "strength_ratios_missing": None if not unrated else
             f"{_and(unrated)} {'states' if len(unrated) == 1 else 'state'} no strengths, so {'its plies have' if len(unrated) == 1 else 'their plies have'} "
@@ -1134,6 +1140,38 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
         "checks": checks,
     }
     return answer, u, points, edges
+
+
+def our_core_shear(model: PartModel, setup: Setup, ours: OurShell, solution: FacetSolution) -> dict[str, tuple[float, int, np.ndarray]]:
+    """Each cored wall's largest transverse shear in a core layer (ADR-0169 amendment 14): in every element, its shear forces through the
+    plies' equilibrium (`mesh.shear_through_thickness`, as a probe reads it) at `CORE_HEIGHTS` of each core layer, the resultant
+    sqrt(tau_xz^2 + tau_yz^2) the same in any axes of the wall's plane; with its core ply, counted from side A from 0, and the element's
+    middle. A free face carries none."""
+    shell = ours.shell
+    middles = shell.nodes[shell.elements].mean(axis=1)
+    best: dict[str, tuple[float, int, np.ndarray]] = {}
+    for r, region in enumerate(setup.regions):
+        count = len(region.plies)
+        cores = [k for k, ply in enumerate(region.plies) if ply.core]
+        mine = np.flatnonzero(model.region_of == r)
+        if not cores or not mine.size:
+            continue
+        profile = _shear_profile(ours.plies[r])
+        forces = solution.shear_force[mine]  # (n, 2) N/m
+        largest, which = np.zeros(mine.size), np.zeros(mine.size, dtype=int)
+        for k in cores:
+            j = count - 1 - k  # the engine's ply, side B first
+            for t in CORE_HEIGHTS:
+                if (j == 0 and t == 0.0) or (j == count - 1 and t == 1.0):
+                    continue
+                size = np.linalg.norm(forces @ _shear_of(profile[j][2](t)).T, axis=1)
+                higher = size > largest
+                largest[higher], which[higher] = size[higher], k
+        for wall in np.unique(model.wall_of[mine]).tolist():
+            on = np.flatnonzero(model.wall_of[mine] == wall)
+            i = int(on[np.argmax(largest[on])])
+            best[wall] = (float(largest[i]), int(which[i]), middles[mine[i]])
+    return best
 
 
 def our_reactions(model: PartModel, setup: Setup, ours: OurShell, loads: OurLoads, owned: dict[str, np.ndarray],

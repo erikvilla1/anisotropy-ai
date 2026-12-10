@@ -168,6 +168,9 @@ def read_repair(repair, setup: dict, part_map: dict) -> RepairAsked:
     except PartSolveRefused as refused:
         raise PartRepairRefused(str(refused)) from None
     plies = region["plies"]
+    if any("core" in ply for ply in plies):  # ADR-0169 amendment 14
+        raise PartRepairRefused(f"Region {region['id']}, which holds {_wall_words(wall, lower=True)}, has a sandwich core layer: the "
+                                "engine's repair cuts a laminate of one ply material")
     materials = {(ply["material"], ply.get("dataset")) for ply in plies}
     if len(materials) > 1:
         raise PartRepairRefused(f"Region {region['id']}, which holds {_wall_words(wall, lower=True)}, has plies of {len(materials)} materials: "
