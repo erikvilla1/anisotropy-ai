@@ -1,0 +1,84 @@
+# ADR-0215: A part is matched to a library design by fitting the design's named sizes to it, and its sizes change only when the redrawn part is the same part
+
+- Status: Proposed
+- Date: 2026-12-10
+- Decided by: Founder, 2026-12-10 ("ok let's create the plan and i want it done fast so parallel agents deployed etc, make no mistakes" and "everything should be on and i approve the plan", on the design library build plan) | Drafted by: Claude Code
+- Related: [ADR-0206](ADR-0206-the-model-tree-is-built-by-the-agents-on-one-general-model-no-template-is-picked-first-and-a-part-stated-in-words-is-drawn-as-the-file-a-part-brought-in-is-read-from.md), [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md), `fea/src/anisotropy_fea/part_fit.py`, `fea/tests/test_part_fit.py`, `api/src/anisotropy_api/schemas.py` (`model_problem`), `lib/studio-api.ts` (`readKeptModel`)
+- Area: fea, api, website, assistant
+
+## Context
+
+The design library build gives the product designs: a part described once with named sizes (`anisotropy.drawn-part.v2`, ADR-0213) and
+kept on a shelf (ADR-0214). This record is the third stream of that build: the library in the part flow. A customer reaches a design
+through two doors. They bring a STEP file that is a design at other sizes, or they state a part in words.
+
+A file brought in is read into a part map (ADR-0167). The map holds no named size: it holds walls, edges and holes, each with a place.
+The file lies in any position. A model's record (`anisotropy.model.v1`, ADR-0206 amendment 6) keeps a map, a setup, sources and the
+description a part was drawn from; it refuses a key it does not know.
+
+Every number of a design's move is a plain number or a reference to named sizes, value = sum of times x size + plus. That is linear in
+the sizes.
+
+## Options considered
+
+1. Ask the model which design a file is and what its sizes are. Rejected: a size is a measurement, and a measurement read off a file
+   by a model is a number nobody computed (ADR-0001). It also costs a request for every file opened.
+2. Measure each size by a rule written for each design (a rib's chord, a bracket's leg). Rejected: a rule per design is a planner per
+   kind of part, which the build forbids; a new design would need new code.
+3. Search the sizes by redrawing: draw the design at trial sizes with the CAD kernel until its map equals the file's. General, but
+   each trial is a kernel run, the map is not smooth in the sizes, and a count is whole.
+4. Fit the sizes by algebra, then check by one redraw. Read what the map measures (a hole's centre and diameter, a straight edge's
+   centre, a wall's two spans), pair each with the number of the description it is, and solve the linear equations for the sizes and
+   the motion that lays the file in the description's axes. Then draw the description once at the fitted sizes and compare maps.
+   Chosen.
+
+For where the match is kept: a new table beside the model (rejected, a second record of one model to keep in step), or one additive
+key on the model's record (chosen).
+
+## Decision
+
+1. **The fit is algebra and proposes; the redraw decides.** `part_fit.fit_sizes(description, part_map)` answers the design's sizes at
+   which its description is the read part, which sizes the file's shape gave (`measured`) and which were left at the design's value
+   (`kept`), the motion from the file to the description's axes, and the largest misfit; or no sizes and the reason in one sentence.
+   A size the map does not measure (an angle, a notch's size) stays at the design's value. Whether the sizes may be changed is decided
+   by drawing the description at the fitted sizes and comparing that drawing's map with the file's within tolerance
+   (`part_recipe.same_part`). A part that fits but does not redraw as the same part is shown its match and its sizes as read, and is
+   told a direct edit of the file is needed to change them.
+2. **What the fit covers.** A design of one flat sheet (rectangle, polygon or airfoil outline) and its cutouts, on a part of one flat
+   wall. The file may lie anywhere, turned or with side A down: eight starting turns are tried, holes and edges are paired by least
+   summed distance, and the pairing and the solve are repeated until the pairing stays. One count of a repeat is solved from the
+   part's number of holes. Any other design answers the reason, never a guess. Other moves (flange, profile, tube) are added by
+   stating what the map measures of them, not by a rule for a kind of part.
+3. **A weak pull to the design's own sizes** (weight 1e-4 against 1 for a measurement) decides only what the file leaves open, and
+   between turns that fit equally (a rectangle with no holes fits both ways round) the one nearest the design's sizes is taken.
+4. **The model's record gains `design`**: null, or `{id, sizes}`, the library design's id and its named sizes as this part has them,
+   each a finite number under a name ending in `_mm`, `_count` or `_degrees`. Nothing else is kept under it. The sizes can be changed
+   only while `drawn` holds the description that draws the part.
+5. **Always on.** The founder approved the plan with everything on, so nothing here reads a switch.
+
+## As built (2026-12-10)
+
+Built so far: `fea/src/anisotropy_fea/part_fit.py` (`fit_sizes`, `form_of`, `value_of`, `Fit`); the `design` key in
+`schemas.model_problem` and in the page's `readKeptModel` and `saveModel` (`lib/studio-api.ts`). Not built yet: the proposal shown on
+the part's page and stage card, the CAD stage's `use_design`, and `change_size`; each lands with what uses it and is added here.
+
+## Why (evidence)
+
+- `cd fea && uv run pytest -q tests/test_part_fit.py`: 8 passed. Panels are drawn by `drawn_part` and read by `part_map`, so the fit
+  is given what a file gives. The design's own part gives the design's own sizes exactly. A panel of other sizes with five holes at
+  another pitch gives its seven sizes exactly, the count included. The same map turned in its plane, laid side A down, or turned 37
+  degrees about a skew axis and shifted gives the same sizes, and the answered motion lays each hole within 0.0001 mm of where the
+  fitted description draws it. Scattered holes, no holes, two repeats and a design with a flange each answer their reason.
+- `cd api && uv run pytest -q tests/test_projects.py`: 21 passed; a model keeps its design and refuses seven malformed ones.
+- The redraw-and-compare step: no evidence yet (it uses `part_recipe`, which is not on main).
+
+## Consequences
+
+A new design needs no code to be recognised when it is a sheet with cutouts. A file is matched without a model request. The fit
+depends on the map stating holes, edges and spans as it does today (ADR-0167); a change there is caught by the tests above. A part of
+several walls is not fitted yet and says so.
+
+## How we will know it was wrong
+
+A file that is a library design at other sizes is answered "no fit", or is fitted to sizes whose redraw is another part, in more than
+one of twenty such files tried; or a fit takes longer than a second on a part of fifty holes.
