@@ -16,6 +16,7 @@ import { CardVerdictLine } from "./card-verdict";
 import { usePart } from "./part-context";
 import { PartModel3D } from "./part-model-3d";
 import { PartModelFiles } from "./part-model-files";
+import { PlateOffer, PlateResults, usePlateRun } from "./part-plate";
 
 const css = (rgb: readonly [number, number, number]) => `rgb(${rgb.join(",")})`;
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
@@ -135,6 +136,7 @@ function Legend({ map, result }: { map: PartMap; result: PartResult | null }) {
 export function PartStage() {
   const { map, drawing, solve, setup, solvedSetup, touched, design, applied, kept, repair, shownResult } = usePart();
   const slots = useCanvasSlots();
+  const plate = usePlateRun(); // the panel solved by the plate engine beside the part's own solve (ADR-0206 amendment 13)
   const [pointed, setPointed] = useState<{ id: string; at: { x: number; y: number } } | null>(null);
   const [picked, setPicked] = useState<{ id: string; at: { x: number; y: number } } | null>(null);
   // the result the walls are coloured by: the solve's, or the verifying solve of a design applied (ADR-0172 amendment 2)
@@ -246,7 +248,9 @@ export function PartStage() {
             <p className="cv-answer-note">Tell the assistant what to do with it: the layup, the supports, the loads, then solve.</p>
           </section>
         )}
+        <PlateOffer plate={plate} onStarted={() => slots?.setDetails(true)} />
       </Slot>
+      {plate.job ? <Slot name="details"><PlateResults plate={plate} /></Slot> : null}
       {repaired ? <Slot name="details"><RepairDetails repair={repaired} map={map} /></Slot> : null}
       {designed ? <Slot name="details"><DesignDetails design={designed} map={map} /></Slot> : null}
       {words && result && !designed && !repaired ? (

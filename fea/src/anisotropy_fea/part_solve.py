@@ -2558,7 +2558,9 @@ def write_deck(model: PartModel, setup: Setup, applied: Applied, plane: bool = T
 @dataclass(frozen=True)
 class HeldGroup:
     """Held nodes that share their freedoms and axes: `name` the set's name in every file we write (HELD6 clamped, HELD3 pinned,
-    HELD<freedoms> in the part's axes, OWNAXES<k> in their own), `axes` None in the part's axes."""
+    HELDM<freedoms> any other freedoms in the part's axes, OWNAXES<k> in their own), `axes` None in the part's axes. Every name is a
+    set of its own: a node held in z alone is HELDM3, never HELD3, which CalculiX, Abaqus and Ansys would read as one set with the
+    pinned nodes, holding it as they are (ADR-0193 amendment 5)."""
     name: str
     freedoms: tuple[int, ...]
     axes: np.ndarray | None
@@ -2577,7 +2579,7 @@ def held_groups(holds: dict[int, Hold]) -> list[HeldGroup]:
             key = (hold.freedoms, *np.round(hold.axes[:2].ravel(), 9).tolist())
             turned.setdefault(key, (hold.freedoms, hold.axes, []))[2].append(node)
     named = {(1, 2, 3, 4, 5, 6): "HELD6", (1, 2, 3): "HELD3"}
-    groups = [HeldGroup(named.get(freedoms, f"HELD{''.join(map(str, freedoms))}"), freedoms, None, np.asarray(nodes))
+    groups = [HeldGroup(named.get(freedoms, f"HELDM{''.join(map(str, freedoms))}"), freedoms, None, np.asarray(nodes))
               for freedoms, nodes in sorted(in_part.items(), key=lambda item: (-len(item[0]), item[0]))]
     groups += [HeldGroup(f"OWNAXES{k}", freedoms, axes, np.asarray(nodes)) for k, (freedoms, axes, nodes) in enumerate(turned.values(), start=1)]
     return groups

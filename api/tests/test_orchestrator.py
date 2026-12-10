@@ -884,6 +884,26 @@ def test_with_the_setting_on_a_parts_stage_is_planned_by_its_agents_alone_and_wi
         assert sorted(row["agents"]) == (["fea", "layup"] if on else ["composite", "fea", "layup", "repair"]), "the agents whose words were placed"
 
 
+@needs_test_database
+def test_a_plate_starts_on_the_one_model_only_where_the_deployment_says_on_and_stages_are_worked(staged, monkeypatch):
+    from anisotropy_api.settings import PLATES_ON_MODEL_VARIABLE
+    base = {"ANISOTROPY_RUN_RECORDS": "on", "DATABASE_URL": "postgresql://u:p@localhost/x"}
+    assert load_settings({**base, ORCHESTRATOR_VARIABLE: "on"}).plates_on_model is False
+    assert load_settings({**base, ORCHESTRATOR_VARIABLE: "on", PLATES_ON_MODEL_VARIABLE: " On "}).plates_on_model is True
+    with pytest.raises(RuntimeError, match="must be 'on' or 'off'"):
+        load_settings({**base, ORCHESTRATOR_VARIABLE: "on", PLATES_ON_MODEL_VARIABLE: "yes"})
+    with pytest.raises(RuntimeError, match=f"set {ORCHESTRATOR_VARIABLE}=on"):
+        load_settings({**base, PLATES_ON_MODEL_VARIABLE: "on"})
+    scripted(monkeypatch, GOOD)  # a model reads, so stages are worked
+    client = staged.client
+    assert client.get("/v1/workspace/assistant").json() | {"model": None} == {
+        "proposes": True, "provider": "anthropic", "model": None, "checked": True, "stages": True, "plates_on_model": False}
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, plates_on_model=True))
+    assert client.get("/v1/workspace/assistant").json()["plates_on_model"] is True
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, orchestrator=False))
+    assert client.get("/v1/workspace/assistant").json()["plates_on_model"] is False, "no stages, no start on the one model"
+
+
 def test_agents_plan_alone_only_where_the_deployment_says_on_and_the_orchestrator_is_on():
     from anisotropy_api.settings import AGENTS_PLAN_VARIABLE
     base = {RECORDING_VARIABLE: "on", DATABASE_VARIABLE: "postgresql://u:p@localhost/db"}
