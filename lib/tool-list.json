@@ -3966,7 +3966,7 @@
      },
      "loads": {
       "type": "object",
-      "description": "The six resultants per unit width, every one given, zeros too: {\"Nx\", \"Ny\", \"Nxy\", \"Mx\", \"My\", \"Mxy\"}, each {\"value\": the number, \"unit\": the unit it was written in}"
+      "description": "The six resultants per unit width, every one given, zeros too: {\"Nx\", \"Ny\", \"Nxy\", \"Mx\", \"My\", \"Mxy\"}, each {\"value\": the number, \"unit\": the unit it was written in}. Nx, Ny and Nxy are forces per width, in N/m, N/mm, kN/m, kN/mm, lb/in, kip/in; Mx, My and Mxy are moments per width, in N*m/m, N*mm/mm, kN*m/m, lb*in/in, kip*in/in (a zero moment too: N alone is no moment's unit)"
      },
      "f12_star": {
       "type": "number",

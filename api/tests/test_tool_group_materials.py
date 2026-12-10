@@ -93,3 +93,13 @@ def test_the_one_search_fits_every_kind_reads_the_shelf_and_says_a_material_is_n
     assert t.kind == "reads" and t.fits == tool_list.PROJECT_KINDS and t.route.path == "/v1/workspace/theory-sections" and t.route.body is None
     assert list(t.input["properties"]) == ["question"] and t.input["required"] == ["question"]
     assert "never valued" in t.words and "material_values" in t.words and "never the project's" in t.words
+
+
+def test_the_laminate_loads_name_each_resultants_units_from_the_engines_table():
+    """A model sent zero moments in "N" and was refused twice (merge desk, 2026-12-10): the argument names the units each kind takes."""
+    from anisotropy_engine.units import units_of
+
+    words = tool_list.tool("materials.solve_laminate").input["properties"]["loads"]["description"]
+    forces, moments = words.split("Mx, My and Mxy are")
+    assert all(unit in forces for unit in units_of("N")) and all(unit in moments for unit in units_of("M"))
+    assert "N*mm/mm" in moments and "a zero moment too" in moments

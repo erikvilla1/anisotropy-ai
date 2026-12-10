@@ -35,11 +35,19 @@ from typing import Any
 
 from anisotropy_engine.lamina import Lamina
 from anisotropy_engine.laminate import Ply
+from anisotropy_engine.layup_rules import layup_rules
+from anisotropy_engine.summary import LaminateSummary
 
 from .laminate_problems import CRITERION_WORDS, MODE_COMPONENTS
 
 SITUATIONS = ("values-unlikely", "fibre-axes-swapped", "no-strengths", "fails-at-load", "matrix-first", "criteria-differ",
               "load-across-fibres")
+# The Layup agent's situations (ADR-0210 amendment 1): a design rule of the stack not met (ADR-0123), named by `RULE_SITUATIONS`, and a
+# bending-twisting coupling under a stated moment; a wall too thick for a shell is the FEA reading's own `thick-wall`.
+LAYUP_SITUATIONS = ("unbalanced", "unsymmetric", "few-directions", "plies-in-a-row", "ply-drop", "bend-twist")
+RULE_SITUATIONS = {"balance": "unbalanced", "symmetry": "unsymmetric", "ten_percent": "few-directions", "in_a_row": "plies-in-a-row",
+                   "drop_count": "ply-drop", "drop_ratio": "ply-drop", "drop_cover": "ply-drop"}
+RULE_NAMES = {"balance": "balance", "symmetry": "symmetry", "ten_percent": "10 % rule", "in_a_row": "plies in a row"}
 MATRIX_MODES = ("transverse tension", "transverse compression", "in-plane shear")
 FIBRE_MODES = ("longitudinal tension", "longitudinal compression")
 CRITERIA_SPREAD = 0.10  # the criteria differ when the largest of their lowest ratios is more than 10 % above the smallest
@@ -206,3 +214,26 @@ def laminate_checks(facts: dict[str, Any], plies: Sequence[Ply], material: Lamin
     present = set(found) | {name for name, on in (("values-unlikely", unlikely), ("fibre-axes-swapped", swapped),
                                                    ("load-across-fibres", across)) if on}
     return {"checks": checks, "situations": [name for name in SITUATIONS if name in present]}
+
+
+def rule_situations(rules: Sequence[dict[str, Any]]) -> list[str]:
+    """The Layup agent's situations of design rules as the engine judged them (`{rule, met, ...}`), in `LAYUP_SITUATIONS` order."""
+    found = {RULE_SITUATIONS[r["rule"]] for r in rules if not r.get("met", True) and r.get("rule") in RULE_SITUATIONS}
+    return [name for name in LAYUP_SITUATIONS if name in found]
+
+
+def layup_checks(facts: dict[str, Any], plies: Sequence[Ply], summary: LaminateSummary) -> dict[str, Any]:
+    """The stack's own checks (ADR-0210 amendment 1): the four design rules of one stack in the engine's words (`layup_rules`, ADR-0123),
+    and, where a moment is stated, whether bending twists it (D16, D26 not zero). A rule not met warns; no number changes with it."""
+    checks = [_check(RULE_NAMES[rule.rule], "pass" if rule.met else "warn", rule.words) for rule in layup_rules(plies)]
+    found = rule_situations([{"rule": rule.rule, "met": rule.met} for rule in layup_rules(plies)])
+    moments = any(float(facts.get(name) or 0) != 0 for name in ("Mx", "My", "Mxy"))
+    if not moments:
+        checks.append(_check("bending twist", "not run", "no moment is stated"))
+    elif summary.coupling.bending_twisting:
+        checks.append(_check("bending twist", "warn", "D16 and D26 are not zero: a moment also twists the laminate, so a plate of it held at "
+                                                      "its corners or edges carries a twist the stated moment does not name"))
+        found = [*found, "bend-twist"]
+    else:
+        checks.append(_check("bending twist", "pass", "D16 and D26 are zero: a moment bends the laminate without twisting it"))
+    return {"checks": checks, "situations": [name for name in LAYUP_SITUATIONS if name in found]}
