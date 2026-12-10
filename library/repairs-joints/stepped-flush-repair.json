@@ -1,0 +1,110 @@
+{
+ "schema": "anisotropy.repair-joint.v1",
+ "id": "stepped-flush-repair",
+ "is": "repair",
+ "name": "Stepped flush repair",
+ "means": "The damaged laminate is cut away in steps from one face, each step one or more plies deep and wider than the one below it, so every step leaves a flat ledge. The cavity is lined with adhesive and filled with patch plies, a group for each step, so the repaired face ends level with the laminate around it.",
+ "carries": "Load in the laminate reaches the cut and has nowhere to go but through the adhesive on the ledges: each ledge passes its share from the laminate's remaining plies into the patch group lying on it, the patch carries it across the hole, and the ledges on the far side hand it back. The adhesive's shear peaks at the ends of every ledge, where one stack stops and the other starts.",
+ "states": {
+  "damage": {
+   "diameter": 20
+  },
+  "steps": {
+   "count": 3,
+   "length": 10,
+   "plies": 2
+  },
+  "cover": {
+   "layup": [
+    45
+   ],
+   "overlap": 10
+  }
+ },
+ "words": [
+  "stepped repair",
+  "step-sanded repair",
+  "flush patch",
+  "stepped scarf",
+  "stepped patch repair",
+  "flush bonded repair"
+ ],
+ "example": {
+  "says": "Repair a 20 mm hole in a 16-ply carbon panel with three 10 mm steps, two plies each, and one 45 degree cover ply reaching 10 mm past the cut.",
+  "setup": {
+   "units": "mm-MPa",
+   "parent": {
+    "library": "as4-8552",
+    "ply_thickness": 0.19,
+    "layup": [
+     45,
+     0,
+     -45,
+     90,
+     0,
+     45,
+     0,
+     -45,
+     -45,
+     0,
+     45,
+     0,
+     90,
+     -45,
+     0,
+     45
+    ]
+   },
+   "adhesive": {
+    "shear_modulus": 900,
+    "thickness": 0.15,
+    "shear_strength": 35
+   },
+   "panel": {
+    "length": 260,
+    "width": 220
+   },
+   "applied": {
+    "load": 150
+   },
+   "damage": {
+    "diameter": 20
+   },
+   "steps": {
+    "count": 3,
+    "length": 10,
+    "plies": 2
+   },
+   "cover": {
+    "layup": [
+     45
+    ],
+    "overlap": 10
+   }
+  }
+ },
+ "mistake": "Making the steps short to keep the repair small. Each ledge must be long enough for its shear to fall away between its two peaks; a ledge shorter than that carries the peak along its whole length and the bond is weaker than the steps' count suggests.",
+ "related": [
+  "step-length",
+  "cover-ply",
+  "ply-by-ply-replacement",
+  "scarf-repair",
+  "adhesive-shear-peak"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ },
+ "when": "A thin-skinned or aerodynamic surface that must stay flush, where the laminate is thick enough to cut in steps and the shop can sand or machine ledges to a set length.",
+ "instead": [
+  {
+   "entry": "external-doubler-patch",
+   "when": "the surface need not stay flush or the shop cannot cut steps"
+  },
+  {
+   "entry": "scarf-repair",
+   "when": "the laminate is thick and a smooth taper can be machined"
+  }
+ ],
+ "check": "The adhesive's highest shear and which ledge end it sits at, the elastic limit load against the load the laminate must carry, and, from the solve, the peel at the outermost ledge and under any cover ply's edge."
+}

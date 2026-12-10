@@ -1,0 +1,106 @@
+{
+ "schema": "anisotropy.repair-joint.v1",
+ "id": "peel-stress",
+ "is": "check",
+ "name": "Peel stress",
+ "means": "The stress pulling the adherends apart through the bondline's thickness, highest at the ends of an overlap or a patch. Adhesives and laminates are weak this way, so peel often decides.",
+ "carries": "It comes from the offset load path: the adherends bend where the overlap ends, and the adhesive is pulled open to hold them together. Thick adherends and abrupt ends make it worse; tapered ends ease it.",
+ "states": {
+  "adhesive": {
+   "shear_modulus": 900,
+   "thickness": 0.15,
+   "shear_strength": 35,
+   "poisson": 0.35,
+   "peel_strength": 40
+  }
+ },
+ "words": [
+  "peel",
+  "through-thickness stress",
+  "normal stress in the bondline",
+  "cleavage",
+  "sigma z"
+ ],
+ "example": {
+  "says": "Solve the external patch and show the peel at its edge; peel strength 40 MPa.",
+  "setup": {
+   "units": "mm-MPa",
+   "parent": {
+    "library": "as4-8552",
+    "ply_thickness": 0.19,
+    "layup": [
+     45,
+     0,
+     -45,
+     90,
+     0,
+     45,
+     0,
+     -45,
+     -45,
+     0,
+     45,
+     0,
+     90,
+     -45,
+     0,
+     45
+    ],
+    "nu23": 0.4
+   },
+   "adhesive": {
+    "shear_modulus": 900,
+    "thickness": 0.15,
+    "shear_strength": 35,
+    "poisson": 0.35,
+    "peel_strength": 40
+   },
+   "panel": {
+    "length": 260,
+    "width": 220
+   },
+   "applied": {
+    "load": 150
+   },
+   "kind": "external",
+   "damage": {
+    "diameter": 15
+   },
+   "steps": {
+    "count": 3,
+    "length": 8,
+    "plies": 2
+   },
+   "patch": {
+    "layup": [
+     0,
+     45,
+     -45,
+     0,
+     0,
+     90
+    ],
+    "overlap": 12,
+    "shape": "round"
+   }
+  }
+ },
+ "mistake": "Reading peel from the hand calculation. The hand calculation shears the adhesive only; peel comes from the solved slice, and is judged only when the adhesive's peel strength is stated.",
+ "related": [
+  "external-doubler-patch",
+  "single-lap-joint",
+  "cover-ply"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ },
+ "when": "External patches, single laps, the ends of cover plies, and any thick adherend ending abruptly.",
+ "instead": [
+  {
+   "entry": "adhesive-shear-peak",
+   "when": "the joint is symmetric and in line, so peel is small"
+  }
+ ],
+ "check": "The solve's peel at the overlap ends against the adhesive's peel strength, or the laminate's through-thickness strength if lower."
+}

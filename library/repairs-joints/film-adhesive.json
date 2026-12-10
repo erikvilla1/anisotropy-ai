@@ -1,0 +1,87 @@
+{
+ "schema": "anisotropy.repair-joint.v1",
+ "id": "film-adhesive",
+ "is": "adhesive",
+ "name": "Film adhesive",
+ "means": "An adhesive supplied as a thin sheet, often on a light carrier cloth, laid on the bond surface and cured under heat and pressure. Its thickness is set by the film and the carrier, so the bondline is even.",
+ "carries": "It shears to pass load between the adherends; its shear modulus and the bondline's thickness set how the shear spreads, and its shear strength sets where it stops being elastic.",
+ "states": {
+  "adhesive": {
+   "shear_modulus": 900,
+   "thickness": 0.15,
+   "shear_strength": 35
+  }
+ },
+ "words": [
+  "film glue",
+  "supported film",
+  "structural film adhesive",
+  "adhesive film",
+  "film"
+ ],
+ "example": {
+  "says": "Bond a 20 mm three-step repair with a film adhesive: shear modulus 900 MPa, 0.15 mm thick, shear strength 35 MPa.",
+  "setup": {
+   "units": "mm-MPa",
+   "parent": {
+    "library": "as4-8552",
+    "ply_thickness": 0.19,
+    "layup": [
+     45,
+     0,
+     -45,
+     90,
+     0,
+     45,
+     0,
+     -45,
+     -45,
+     0,
+     45,
+     0,
+     90,
+     -45,
+     0,
+     45
+    ]
+   },
+   "adhesive": {
+    "shear_modulus": 900,
+    "thickness": 0.15,
+    "shear_strength": 35
+   },
+   "panel": {
+    "length": 260,
+    "width": 220
+   },
+   "applied": {
+    "load": 150
+   },
+   "damage": {
+    "diameter": 20
+   },
+   "steps": {
+    "count": 3,
+    "length": 10
+   }
+  }
+ },
+ "mistake": "Using room-temperature, dry values for a part that runs hot and wet. An adhesive's stiffness and strength fall with temperature and moisture; state the values for the part's worst condition.",
+ "related": [
+  "paste-adhesive",
+  "bondline-thickness",
+  "adhesive-shear-peak"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ },
+ "when": "Shop repairs and joints cured in an oven or autoclave, where an even, known bondline is wanted.",
+ "instead": [
+  {
+   "entry": "paste-adhesive",
+   "when": "heat and pressure are not to hand or the gap is uneven"
+  }
+ ],
+ "check": "That the stated shear modulus, thickness and strength are the film's at the part's condition. Our library holds no adhesives, so these come from the adhesive's own data."
+}

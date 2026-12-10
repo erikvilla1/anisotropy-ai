@@ -1,0 +1,90 @@
+{
+ "schema": "anisotropy.repair-joint.v1",
+ "id": "scarf-repair",
+ "is": "repair",
+ "name": "Scarf repair",
+ "means": "The damaged laminate is cut away on a smooth, shallow taper (a scarf) instead of steps, and patch plies are laid into the taper, each reaching a little further out than the one below. The repaired face stays flush.",
+ "carries": "As in a stepped repair, the load crosses from the laminate into the patch through the adhesive on the taper. With no ledge ends and both sides alike in stiffness, the shear is spread along the taper almost evenly, which is why a scarf carries the most for its length.",
+ "states": {
+  "steps": {
+   "count": 6,
+   "length": 5
+  }
+ },
+ "words": [
+  "scarf",
+  "tapered repair",
+  "flush scarf repair",
+  "scarfed patch"
+ ],
+ "example": {
+  "says": "A scarf repair of a 25 mm hole through the top six plies of a 16-ply panel, one ply per step on a 5 mm taper step.",
+  "setup": {
+   "units": "mm-MPa",
+   "parent": {
+    "library": "as4-8552",
+    "ply_thickness": 0.19,
+    "layup": [
+     45,
+     0,
+     -45,
+     90,
+     0,
+     45,
+     0,
+     -45,
+     -45,
+     0,
+     45,
+     0,
+     90,
+     -45,
+     0,
+     45
+    ]
+   },
+   "adhesive": {
+    "shear_modulus": 900,
+    "thickness": 0.15,
+    "shear_strength": 35
+   },
+   "panel": {
+    "length": 260,
+    "width": 220
+   },
+   "applied": {
+    "load": 150
+   },
+   "damage": {
+    "diameter": 25
+   },
+   "steps": {
+    "count": 6,
+    "length": 5
+   }
+  }
+ },
+ "mistake": "Reading a scarf as having no shear peak. The tip of the taper is a feather edge of a ply or two, and where the patch and the laminate differ in stiffness, or the patch plies do not match the angles they replace, the shear gathers at the ends of the taper.",
+ "related": [
+  "taper-ratio",
+  "stepped-flush-repair",
+  "scarf-joint",
+  "ply-by-ply-replacement"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ },
+ "when": "Thick laminates and primary structure where the strength must come back as fully as possible and the taper can be machined or sanded smoothly.",
+ "instead": [
+  {
+   "entry": "stepped-flush-repair",
+   "when": "ledges are easier to make and to check"
+  },
+  {
+   "entry": "external-doubler-patch",
+   "when": "a quick repair is wanted and the surface need not stay flush"
+  }
+ ],
+ "check": "The shear along the taper (even, or gathering at one end), the patch's ply angles against the plies removed, and the elastic limit load."
+}

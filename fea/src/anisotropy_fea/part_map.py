@@ -235,6 +235,8 @@ def _read(step_path: Path | str, most_triangles: int | None) -> tuple[dict, dict
             gmsh.model.occ.synchronize()
         except Exception as exc:  # the kernel's own failure: a plain refusal, the cause chained for the log
             raise PartMapRefused(NOT_READ) from exc
+        if not gmsh.model.getEntities(2) and (unread := _unread_faces(plain)):
+            raise PartMapRefused(unread)
         checked = _unit_checked(gmsh, plain, factor)  # before the map, which cuts the surfaces where they meet and adds corners
         try:
             mapped, drawing = _map(gmsh, names, most_triangles)
@@ -253,6 +255,22 @@ def _read(step_path: Path | str, most_triangles: int | None) -> tuple[dict, dict
             gmsh.finalize()
         else:
             gmsh.model.remove()
+
+
+_FACE_STATED = re.compile(rb"=\s*(?:ADVANCED_FACE|FACE_SURFACE)\s*\(")
+
+
+def _unread_faces(plain: bytes) -> str | None:
+    """Why a file whose text states faces was read by the kernel as none, or None when it states none (then it holds no surface). The
+    kernel reads a shape through the product that names it (a SHAPE_DEFINITION_REPRESENTATION); a file without one, as some older
+    exporters write, is read as empty, and the refusal must not say the file holds no solid."""
+    faces = len(_FACE_STATED.findall(plain))
+    if not faces:
+        return None
+    why = ("" if b"SHAPE_DEFINITION_REPRESENTATION" in plain else
+           ": no product in the file names the shape its faces make (it has no SHAPE_DEFINITION_REPRESENTATION), and a shape is read "
+           "through the product that names it")
+    return f"The file states {_count(faces, 'face')}, and none of them could be read{why}. Nothing was read from it"
 
 
 def _names_safe(plain: bytes) -> bool:

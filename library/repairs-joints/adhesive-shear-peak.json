@@ -1,0 +1,88 @@
+{
+ "schema": "anisotropy.repair-joint.v1",
+ "id": "adhesive-shear-peak",
+ "is": "check",
+ "name": "The adhesive's shear peak",
+ "means": "The highest shear stress in the bondline, and where it is. In a lap or a stepped repair it sits at the end of a step or overlap, where one adherend stops and the other starts.",
+ "carries": "It is where the load crosses fastest: the adherends stretch by different amounts there, and the adhesive between them shears by the difference.",
+ "states": {
+  "adhesive": {
+   "shear_modulus": 900,
+   "thickness": 0.15,
+   "shear_strength": 35
+  },
+  "applied": {
+   "load": 150
+  }
+ },
+ "words": [
+  "peak shear",
+  "tau max",
+  "max in the glue line"
+ ],
+ "example": {
+  "says": "Where is the shear highest in a three-step, 10 mm repair under 150 N/mm?",
+  "setup": {
+   "units": "mm-MPa",
+   "parent": {
+    "library": "as4-8552",
+    "ply_thickness": 0.19,
+    "layup": [
+     45,
+     0,
+     -45,
+     90,
+     0,
+     45,
+     0,
+     -45,
+     -45,
+     0,
+     45,
+     0,
+     90,
+     -45,
+     0,
+     45
+    ]
+   },
+   "adhesive": {
+    "shear_modulus": 900,
+    "thickness": 0.15,
+    "shear_strength": 35
+   },
+   "panel": {
+    "length": 260,
+    "width": 220
+   },
+   "applied": {
+    "load": 150
+   },
+   "damage": {
+    "diameter": 20
+   },
+   "steps": {
+    "count": 3,
+    "length": 10
+   }
+  }
+ },
+ "mistake": "Comparing the peak with the adhesive's strength and calling the joint failed. Most structural adhesives yield and carry on; the peak reaching the strength marks the end of the elastic range, not the bond's failure.",
+ "related": [
+  "elastic-limit-load",
+  "peel-stress",
+  "step-length"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ },
+ "when": "Every repair and joint: it is the first number to read, and the hand calculation gives it at once.",
+ "instead": [
+  {
+   "entry": "peel-stress",
+   "when": "the load path is offset, as in an external patch or a single lap, which shear alone misses"
+  }
+ ],
+ "check": "Its value, which step end it is at, and the elastic limit load it gives."
+}
