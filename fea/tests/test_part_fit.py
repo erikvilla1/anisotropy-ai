@@ -10,12 +10,13 @@ import numpy as np
 import pytest
 
 from anisotropy_fea import drawn_part, part_map
-from anisotropy_fea.part_fit import Fit, fit_sizes, form_of, value_of
+from anisotropy_fea import part_recipe
+from anisotropy_fea.part_fit import Fit, fit_sizes, form_of, match_design, value_of
 
 pytest.importorskip("gmsh")
 
 DESIGN = {"schema": "anisotropy.drawn-part.v2",
-          "sizes": {"length_mm": 300, "width_mm": 120, "hole_d_mm": 8, "edge_mm": 20, "pitch_mm": 40, "hole_count": 3, "lean_degrees": 0},
+          "sizes": {"length_mm": 300, "width_mm": 120, "hole_d_mm": 8, "edge_mm": 20, "pitch_mm": 40, "hole_count": 3},
           "moves": [
               {"id": "panel", "move": "sheet", "outline": {"is": "rectangle", "length_mm": {"size": "length_mm"}, "width_mm": {"size": "width_mm"}}},
               {"id": "row", "move": "cutout", "in": "panel", "shape": {"is": "round", "diameter_mm": {"size": "hole_d_mm"}},
@@ -62,7 +63,7 @@ def test_the_designs_own_part_gives_the_designs_own_sizes(tmp_path):
     found = read(300, 120, [(8, 60, 20), (8, 60, 60), (8, 60, 100)], tmp_path)
     fit = fit_sizes(DESIGN, found)
     assert fit.sizes == {name: float(value) for name, value in DESIGN["sizes"].items()} and fit.reasons == ()
-    assert fit.measured == ("edge_mm", "hole_d_mm", "length_mm", "pitch_mm", "width_mm") and fit.kept == ("hole_count", "lean_degrees")
+    assert fit.measured == ("edge_mm", "hole_d_mm", "length_mm", "pitch_mm", "width_mm") and fit.kept == ("hole_count",)
     assert fit.misfit_mm == 0 and fit.motion == {"rotation": [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], "shift_mm": [0.0, 0.0, 0.0]}
 
 
@@ -70,8 +71,8 @@ def test_another_size_of_the_same_kind_of_part_is_read_off_the_file(tmp_path):
     # longer, narrower, five larger holes at another pitch and edge distance
     found = read(412.5, 90, [(6.35, 45, 31.75 + 25.4 * k) for k in range(5)], tmp_path)
     fit = fit_sizes(DESIGN, found)
-    assert fit.sizes == {"length_mm": 412.5, "width_mm": 90.0, "hole_d_mm": 6.35, "edge_mm": 31.75, "pitch_mm": 25.4, "hole_count": 5.0, "lean_degrees": 0.0}
-    assert "hole_count" in fit.measured and fit.kept == ("lean_degrees",)
+    assert fit.sizes == {"length_mm": 412.5, "width_mm": 90.0, "hole_d_mm": 6.35, "edge_mm": 31.75, "pitch_mm": 25.4, "hole_count": 5.0}
+    assert "hole_count" in fit.measured and fit.kept == ()
 
 
 @pytest.mark.parametrize("rotation, shift", [
@@ -82,7 +83,7 @@ def test_another_size_of_the_same_kind_of_part_is_read_off_the_file(tmp_path):
 def test_a_file_lying_anywhere_gives_the_same_sizes_and_the_motion_that_lays_it_in_the_designs_axes(tmp_path, rotation, shift):
     drawn = read(412.5, 90, [(6.35, 45, 31.75 + 25.4 * k) for k in range(5)], tmp_path)
     fit = fit_sizes(DESIGN, moved(drawn, rotation, shift))
-    assert fit.sizes == {"length_mm": 412.5, "width_mm": 90.0, "hole_d_mm": 6.35, "edge_mm": 31.75, "pitch_mm": 25.4, "hole_count": 5.0, "lean_degrees": 0.0}
+    assert fit.sizes == {"length_mm": 412.5, "width_mm": 90.0, "hole_d_mm": 6.35, "edge_mm": 31.75, "pitch_mm": 25.4, "hole_count": 5.0}
     # the motion puts each hole of the file where the fitted description draws it, on the sheet's own plane (z = 0)
     back, by = np.asarray(fit.motion["rotation"]), np.asarray(fit.motion["shift_mm"])
     assert abs(np.linalg.det(back) - 1) < 1e-8
@@ -119,3 +120,53 @@ def test_a_size_the_file_does_not_show_stays_as_the_design_has_it_and_a_notch_is
                 "relief": {"is": "notch"}}
     fit = fit_sizes(design, found, features=features)
     assert fit.sizes is not None and fit.sizes["notch_d_mm"] == 30 and "notch_d_mm" in fit.kept
+
+
+# ------------------------------------------------------------------------------------------- fitted, redrawn and compared (door 1)
+
+RIB = {"schema": "anisotropy.drawn-part.v2",
+       "sizes": {"chord_mm": 450, "front_spar_at_mm": 112.5, "rear_spar_at_mm": 292.5, "spar_d_mm": 20, "hole_d_mm": 14, "hole_count": 3, "hole_pitch_mm": 42.5},
+       "moves": [
+           {"id": "web", "move": "sheet", "outline": {"is": "airfoil", "naca": "0012", "chord_mm": {"size": "chord_mm"}}},
+           {"id": "front-spar", "move": "cutout", "in": "web", "shape": {"is": "round", "diameter_mm": {"size": "spar_d_mm"}}, "at_mm": [{"size": "front_spar_at_mm"}, 0]},
+           {"id": "rear-spar", "move": "cutout", "in": "web", "shape": {"is": "round", "diameter_mm": {"size": "spar_d_mm"}}, "at_mm": [{"size": "rear_spar_at_mm"}, 0]},
+           {"id": "lightening", "move": "cutout", "in": "web", "shape": {"is": "round", "diameter_mm": {"size": "hole_d_mm"}},
+            "at_mm": [160, 0], "repeat": {"count": {"size": "hole_count"}, "step_mm": [{"size": "hole_pitch_mm"}, 0]}}]}
+
+
+def drawn_at(design, sizes, path):
+    return part_recipe.draw_recipe(part_recipe.with_sizes(part_recipe.read_recipe(design), sizes), path).part_map
+
+
+def test_a_file_that_is_the_design_at_other_sizes_is_matched_and_its_sizes_can_be_changed(tmp_path):
+    asked = {"length_mm": 412.5, "width_mm": 90, "hole_d_mm": 6.35, "edge_mm": 31.75, "pitch_mm": 25.4, "hole_count": 5}
+    theirs = moved(drawn_at(DESIGN, asked, tmp_path / "theirs.step"), about([1, 2, 3], 37), [250, -80, 33.3])
+    found = match_design(DESIGN, theirs, tmp_path / "ours.step")
+    assert found["fits"] and found["changeable"] and found["why_not"] == []
+    assert found["sizes"] == {**{name: float(value) for name, value in asked.items()}}
+    # the description answered is the design at the file's sizes: drawn again, it is the same part
+    assert found["description"]["sizes"] == asked and found["description"]["moves"] == DESIGN["moves"]
+    assert part_recipe.same_part(drawn_at(found["description"], {}, tmp_path / "again.step"), theirs, 0.01, motion=found["motion"]) == (True, [])
+
+
+def test_a_rib_of_another_chord_with_its_spars_elsewhere_is_matched(tmp_path):
+    asked = {"chord_mm": 600, "front_spar_at_mm": 120, "rear_spar_at_mm": 400, "spar_d_mm": 25, "hole_d_mm": 18, "hole_count": 4, "hole_pitch_mm": 50}
+    theirs = moved(drawn_at(RIB, asked, tmp_path / "theirs.step"), about([0, 1, 0], 90), [0, 0, 1200])
+    found = match_design(RIB, theirs, tmp_path / "ours.step")
+    assert found["fits"] and found["changeable"], found["why_not"]
+    assert found["sizes"] == {name: float(value) for name, value in asked.items()} and found["kept"] == []
+
+
+def test_a_part_that_fits_the_sizes_but_is_not_the_design_is_matched_and_not_changeable(tmp_path):
+    # a slot where the design has a round hole of the same centre: the centres fit, the redrawn part is another
+    slotted = {**DESIGN, "sizes": {"length_mm": 300, "width_mm": 120, "edge_mm": 20, "lean_degrees": 0},
+               "moves": [DESIGN["moves"][0], {"id": "slot", "move": "cutout", "in": "panel", "shape": {"is": "slot", "length_mm": 30, "width_mm": 8, "angle_degrees": {"size": "lean_degrees"}},
+                                              "at_mm": [{"size": "width_mm", "times": 0.5}, {"size": "edge_mm"}]}]}
+    one_hole = {**DESIGN, "sizes": {**DESIGN["sizes"], "hole_count": 1}}
+    found = match_design(one_hole, drawn_at(slotted, {}, tmp_path / "theirs.step"), tmp_path / "ours.step")
+    assert found["fits"] and not found["changeable"] and found["description"] is None
+    assert found["kept"] == ["hole_count", "hole_d_mm", "pitch_mm"]  # one copy shows no pitch, a slot no diameter
+    assert any("hole H1 is round against other" in said for said in found["why_not"])
+    # a description that cannot be read answers its refusal, and nothing fits
+    refused = match_design({**DESIGN, "sizes": {}}, drawn_at(DESIGN, {}, tmp_path / "own.step"), tmp_path / "none.step")
+    assert not refused["fits"] and refused["why_not"]

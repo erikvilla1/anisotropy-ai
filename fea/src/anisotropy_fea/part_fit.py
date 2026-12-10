@@ -29,7 +29,9 @@ PRIOR = 1e-4  # the weight of "as the design has it": it decides only what the f
 ROUNDS = 8  # pairings tried from one starting turn: a pairing that no longer changes ends them sooner
 DIGITS = 4  # a fitted size is stated to a tenth of a micrometre
 
-__all__ = ["TOLERANCE_MM", "Fit", "fit_sizes", "form_of", "value_of"]
+SAME_PART_MM = 0.01  # how near the description redrawn at the fitted sizes must lie to the file for its sizes to be changeable
+
+__all__ = ["SAME_PART_MM", "TOLERANCE_MM", "Fit", "fit_sizes", "form_of", "match_design", "value_of"]
 
 Form = tuple[dict[str, float], float]
 
@@ -85,7 +87,7 @@ def _plus(a: Form, b: Form, times: float = 1.0) -> Form:
     terms = dict(a[0])
     for name, k in b[0].items():
         terms[name] = terms.get(name, 0.0) + times * k
-    return terms, a[1] + times * b[1]
+    return {name: k for name, k in terms.items() if k}, a[1] + times * b[1]
 
 
 def _half(a: Form, b: Form) -> Form:
@@ -132,11 +134,14 @@ def _described(description: dict[str, Any], sizes: dict[str, float], holes_of: s
         if not isinstance(listed, list) or len(listed) < 3:
             raise _NoFit("the design's polygon states fewer than three points")
         corners = [_pair(point, sizes, "a point of the design's polygon") for point in listed]
+    elif outline.get("is") == "circle":
+        corners = []
+        spans = (form_of(outline.get("diameter_mm"), sizes),) * 2
     elif outline.get("is") == "airfoil":
         corners = []
         spans = (form_of(outline.get("chord_mm"), sizes), None)
     else:
-        raise _NoFit("the design's sheet has an outline that is no rectangle, polygon or airfoil")
+        raise _NoFit("the design's sheet has an outline that is no rectangle, circle, polygon or airfoil")
     for n, (x, y) in enumerate(corners):
         nx, ny = corners[(n + 1) % len(corners)]
         edges.append((_half(x, nx), _half(y, ny)))
@@ -337,3 +342,38 @@ def _fit(description: Any, part_map: Any, features: dict[str, Any] | None, toler
     return Fit(stated, measured=tuple(sorted(moved)), kept=tuple(sorted(set(stated) - moved)),
                motion={"rotation": [[round(float(v), 9) + 0.0 for v in line] for line in rotation], "shift_mm": [round(float(v), 6) + 0.0 for v in place]},
                misfit_mm=round(misfit, 6))
+
+
+def match_design(description: Any, part_map: Any, step_path: Any, *, tolerance_mm: float = SAME_PART_MM) -> dict[str, Any]:
+    """Whether a read part is this design at some sizes, and whether those sizes can be changed (ADR-0215). The sizes are fitted
+    (`fit_sizes`); the description is then drawn at them as `step_path` and that drawing's map compared with the part's
+    (`part_recipe.same_part`), the file laid in the description's axes by the fitted motion. Answered: `fits`, and with it `sizes`,
+    `measured`, `kept` and `motion`; `changeable`, true only when the redrawn part is the same part, with the `description` at the
+    fitted sizes that draws it; and `why_not`, the sentences that say why it does not fit or cannot be changed."""
+    from .part_map import PartMapRefused
+    from .part_recipe import RecipeRefused, draw_recipe, read_recipe, same_part, with_sizes
+    from .wing_shape import ShapeError
+
+    none = {"fits": False, "sizes": None, "measured": [], "kept": [], "motion": None, "changeable": False, "description": None}
+    try:
+        recipe = read_recipe(description)
+    except RecipeRefused as refused:
+        return {**none, "why_not": [str(refused)]}
+    stated = recipe.stated()
+    fit = fit_sizes(stated, part_map)
+    if fit.sizes is None:  # a cutout that is a notch is no hole of the part: what each move became says which, at the cost of a drawing
+        try:
+            features = draw_recipe(recipe, step_path).features
+        except (ShapeError, PartMapRefused) as refused:
+            return {**none, "why_not": [*fit.reasons, str(refused)]}
+        fit = fit_sizes(stated, part_map, features=features)
+    if fit.sizes is None:
+        return {**none, "why_not": list(fit.reasons)}
+    found = {"fits": True, "sizes": fit.sizes, "measured": list(fit.measured), "kept": list(fit.kept), "motion": fit.motion}
+    try:
+        fitted = with_sizes(recipe, {name: (int(value) if name.endswith("_count") else value) for name, value in fit.sizes.items()})
+        drawn = draw_recipe(fitted, step_path)
+    except (ShapeError, PartMapRefused) as refused:
+        return {**found, "changeable": False, "description": None, "why_not": [f"The design cannot be drawn at these sizes: {refused}"]}
+    same, differences = same_part(drawn.part_map, part_map, tolerance_mm, motion=fit.motion)
+    return {**found, "changeable": same, "description": fitted.stated() if same else None, "why_not": differences}
