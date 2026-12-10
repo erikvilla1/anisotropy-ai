@@ -1032,6 +1032,7 @@ test("a part whose setup bonds walls is offered the joint's hand calculation: th
   await say(page, BONDED_ASK);
   await page.getByTestId("plan-approve").click();
   await expect(page.getByTestId("part-joint-work")).toHaveText("Work the bond by hand too", { timeout: 30_000 });
+  await expect(page.getByTestId("part-tree-connections").locator("[data-connection='J1']")).toContainText("W2 on W1"); // the bond is a row of the tree
   await page.getByTestId("part-joint-work").click();
   const worked = page.getByTestId("part-joint-worked");
   await expect(worked).toBeVisible();
