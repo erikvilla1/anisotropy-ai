@@ -1,12 +1,15 @@
-"""The Composite agent's self-checks of a laminate's answer and the skills they load (ADR-0210), on made-up laminates."""
+"""The Composite and Layup agents' self-checks of a laminate's answer and the skills they load (ADR-0210 and its amendment 1), on
+made-up laminates."""
 
 from __future__ import annotations
+
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from anisotropy_api import laminate_checks as lc
-from anisotropy_api import specialists
+from anisotropy_api import main, specialists
 from anisotropy_api.main import app
 
 HEADERS = {"X-Anisotropy-Actor": "test"}
@@ -38,12 +41,16 @@ def verdicts(answer):
     return {check["name"]: check["verdict"] for check in answer["checks"]}
 
 
+QUASI = [0, 45, -45, 90, 90, -45, 45, 0]
+
+
 def test_a_sound_laminate_finds_nothing_and_loads_no_skill():
-    answer = solve(IM7, [0, 0, 0, 0], loads(500))
+    answer = solve(IM7, QUASI, loads(-200))
     assert answer["situations"] == [] and answer["skills"] == []
-    assert set(verdicts(answer).values()) == {"pass"}
+    assert set(verdicts(answer).values()) == {"pass", "not run"} and verdicts(answer)["bending twist"] == "not run"
     assert [c["name"] for c in answer["checks"]] == ["values", "fibre axes", "strengths", "first ply", "failure mode", "criteria agree",
-                                                     "load along fibres"]
+                                                     "load along fibres", "10 % rule", "plies in a row", "balance", "symmetry",
+                                                     "bending twist"]
 
 
 def test_the_stated_loads_past_first_ply_failure_fail_and_a_matrix_crack_first_warns():
@@ -99,7 +106,7 @@ def test_swapped_fibre_axes_are_warned():
 
 
 def test_no_strengths_judge_no_failure():
-    answer = solve(own(), [0, 90, 90, 0], loads(100))
+    answer = solve(own(), QUASI, loads(100))
     assert answer["situations"] == ["no-strengths"]
     assert verdicts(answer)["strengths"] == verdicts(answer)["first ply"] == "not run"
     assert [s["name"] for s in answer["skills"]] == ["strengths-missing"]
@@ -118,6 +125,46 @@ def test_the_principal_resultant_is_the_largest_in_size_and_its_direction(nx, ny
     assert found == pytest.approx((value, direction))
 
 
-def test_every_situation_a_check_can_find_loads_a_skill_of_the_composite_agent():
-    loaded = {on for name in specialists.agent("composite").skills for on in specialists.skill("composite", name).on}
-    assert set(lc.SITUATIONS) == loaded
+def test_every_situation_a_check_can_find_loads_a_skill_of_its_agent():
+    def loaded(agent):
+        return {on for name in specialists.agent(agent).skills for on in specialists.skill(agent, name).on}
+    assert set(lc.SITUATIONS) == loaded("composite")
+    assert set(lc.LAYUP_SITUATIONS) | {"thick-wall"} == loaded("layup")  # a wall thick for a shell is the FEA reading's situation
+    assert set(lc.RULE_SITUATIONS.values()) <= set(lc.LAYUP_SITUATIONS)
+
+
+# ------------------------------------------------------------------------------------------------- the Layup agent (amendment 1)
+
+@pytest.mark.parametrize(("layup", "applied", "found", "skills"), [
+    ([45, 45, 45, 45, 45, -45, -45, -45, -45, -45], loads(100), ["unsymmetric", "few-directions", "plies-in-a-row"],
+     ["symmetry", "ten-percent", "plies-in-a-row"]),
+    ([0, 45, 90, -45], loads(100), ["unsymmetric"], ["symmetry"]),
+    ([0, 45, 90, 90, 45, 0], loads(100), ["unbalanced", "few-directions"], ["balance", "ten-percent"]),
+    (QUASI, loads(mx=10), ["bend-twist"], ["bend-twist"]),
+    ([0, 0, 0, 0], loads(500), ["few-directions"], ["ten-percent"]),
+])
+def test_a_stack_breaking_a_design_rule_loads_the_layup_agents_skill(layup, applied, found, skills):
+    answer = solve(IM7, layup, applied)
+    layup_found = [s for s in answer["situations"] if s in lc.LAYUP_SITUATIONS]
+    assert layup_found == found
+    assert [s["name"] for s in answer["skills"] if s["name"] in specialists.agent("layup").skills] == skills
+
+
+def test_a_rule_met_loads_nothing_and_drops_name_one_situation():
+    assert lc.rule_situations([{"rule": "balance", "met": True}, {"rule": "drop_ratio", "met": False},
+                               {"rule": "drop_cover", "met": False}, {"rule": "ten_percent", "met": False}]) == ["few-directions", "ply-drop"]
+
+
+def test_the_wings_answer_carries_the_layup_agents_skills_for_its_rules_not_met():
+    wing = (Path(__file__).resolve().parents[2] / "engine" / "examples" / "example-wing.toml").read_text(encoding="utf-8")
+    answer = TestClient(app).post("/v1/wings/analyze", json={"toml": wing}, headers=HEADERS).json()
+    unmet = {r["rule"] for r in answer["report"]["rules"] if not r["met"]}
+    assert answer["situations"] == lc.rule_situations(answer["report"]["rules"]) and unmet
+    assert all(set(skill["on"]) & set(answer["situations"]) for skill in answer["skills"])
+
+
+def test_a_parts_layup_not_balanced_or_not_symmetric_is_a_layup_situation():
+    reading = {"regions": {"regions": [{"balanced": False, "symmetric": True}, {"balanced": True, "symmetric": False}]}}
+    assert main._layup_situations(reading) == ["unbalanced", "unsymmetric"]
+    assert main._layup_situations({"regions": {"regions": [{"balanced": True, "symmetric": True}]}}) == []
+    assert [s["name"] for s in main._skills_on(["thick-wall"])] == ["shell-or-solid", "thick-laminate"]

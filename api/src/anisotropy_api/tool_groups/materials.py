@@ -21,6 +21,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from anisotropy_engine.units import units_of
+
 from ..tool_list import Route, Tool
 from .repair import REPAIR as REPAIR_FILE  # the searches' files, as the MCP server's repair and wing tools take them
 from .wing import WING_FILE
@@ -82,7 +84,9 @@ LAMINATE_PROBLEM_INPUT = {"type": "object", "properties": {
     "ply_thickness": {"type": "object", "description": "Each ply's thickness, " + QUANTITY + "; left out only when the library dataset "
                                                        "records one"},
     "loads": {"type": "object", "description": "The six resultants per unit width, every one given, zeros too: {\"Nx\", \"Ny\", \"Nxy\", "
-                                               "\"Mx\", \"My\", \"Mxy\"}, each " + QUANTITY},
+                                               "\"Mx\", \"My\", \"Mxy\"}, each " + QUANTITY + ". Nx, Ny and Nxy are forces per width, in "
+                                               + ", ".join(units_of("N")) + "; Mx, My and Mxy are moments per width, in "
+                                               + ", ".join(units_of("M")) + " (a zero moment too: N alone is no moment's unit)"},
     "f12_star": {"type": "number", "description": "Tsai-Wu's normalised interaction term, only when the engineer gives one"},
     "delta_T": {"type": "object", "description": "A uniform temperature change, " + QUANTITY + " (degC, K or degF); the material needs "
                                                  "alpha1 and alpha2"},
