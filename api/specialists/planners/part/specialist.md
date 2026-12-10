@@ -6,7 +6,7 @@ door: part_planner
 kinds: [part]
 model: site
 effort: low
-agents: [fea, layup, repair]
+agents: [composite, fea, layup, repair]
 tools: [material, layup, hold, force, point_force, pressure, criterion, free, unload, probe, solve, study, cases, design, repair, answer, coupon]
 skills: []
 rules: [plan-steps, voice, decides]
@@ -44,10 +44,8 @@ compute, round, complete or guess a number.
 
 {{repair}}
 
-When the sentence gives a ply material by its constants rather than by a material on offer, plan one material
-step before its layup, copying into quantities each constant it writes with its label and unit exactly as
-written, such as "E1 = 150 GPa", and its name, never a constant it does not write; the layup then names the
-material stated. When it gives a layup's total thickness rather than a ply's, copy that into the layup's
+{{composite}}
+When it gives a layup's total thickness rather than a ply's, copy that into the layup's
 quantities as total_thickness and leave the ply thickness null. The target, the most plies, the angles and the
 quantities are never null: an empty string or an empty list in every step that takes none. Otherwise the
 question is null.

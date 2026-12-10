@@ -317,6 +317,11 @@ def sentences_of(explanation: dict) -> list[str]:
     return [VIEWER_ASIDE.sub(".", sentence) for sentence in explanation.get("sentences", [])]
 
 
+# A design rule not met, by the situation the Layup agent's skills load on (the API's `laminate_checks.RULE_SITUATIONS`, ADR-0210 amendment 1)
+RULE_SITUATIONS = {"balance": "unbalanced", "symmetry": "unsymmetric", "ten_percent": "few-directions", "in_a_row": "plies-in-a-row",
+                   "drop_count": "ply-drop", "drop_ratio": "ply-drop", "drop_cover": "ply-drop"}
+
+
 def said(result: dict) -> str:
     """A tool's answer as the client's model reads it: compact JSON, the numbers as the API wrote them."""
     return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
@@ -921,9 +926,13 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
         """The design rules judged on each layup of the wing and at each ply drop along the span: the 10 % rule, plies of one angle in a
         row, balance, symmetry, plies ending at one place, the ply drop ratio and the outside ply over the drop, each met or not with the
         wing's own sentence, and the limits the wing sets."""
-        report = wing_answer(wing)["report"]
+        answer = wing_answer(wing)
+        report = answer["report"]
         rules = [rule for rule in report.get("rules", []) if part is None or rule.get("part") == part]
-        return said({"limits": report.get("rule_limits"), "rules": rules,
+        # the Layup agent's skills for the rules shown that are not met (ADR-0210 amendment 1)
+        names = {RULE_SITUATIONS.get(rule.get("rule")) for rule in rules if not rule.get("met", True)}
+        skills = [{k: v for k, v in skill.items() if k != "on"} for skill in answer.get("skills", []) if names & set(skill.get("on", []))]
+        return said({"limits": report.get("rule_limits"), "rules": rules, "skills": skills,
                      "note": "A rule not met is a warning: no margin changes with it. The limits are the wing file's [design_rules], or the defaults "
                              "(10 %, 4 in a row, 20 to 1, 2 per place); `span` is the stretch a layup holds over and `at` a ply drop's place, as "
                              "fractions of the half span." + ("" if rules else " No rule of this part: the wing has no such part, or no ply drop.")})
