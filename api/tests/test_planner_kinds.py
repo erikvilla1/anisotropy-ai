@@ -606,7 +606,7 @@ def test_a_wing_worked_by_hand_answers_the_routes_own_answer_and_needs_no_solver
     [run] = done.json()["runs"]
     wing = done.json()["project"]["content"]["wing"]
     direct = client.post("/v1/wings/analyze", json={"wing": wing}).json()
-    assert run["tool"] == "analyze" and set(run["answer"]) == {"engine_version", "wing", "report", "views"}
+    assert run["tool"] == "analyze" and set(run["answer"]) == {"engine_version", "wing", "report", "views", "situations", "skills"}
     timed = lambda report: {key: value for key, value in report.items() if key != "seconds"}  # noqa: E731 - how long it took differs
     assert run["answer"]["wing"] == wing and close(timed(run["answer"]["report"]), timed(direct["report"])), "the hand calculation of the changed wing"
     assert done.json()["plan"]["state"] == "done" and [s["state"] for s in done.json()["plan"]["steps"]] == ["done", "done"]
