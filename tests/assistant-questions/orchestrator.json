@@ -2147,6 +2147,119 @@
     }
    },
    "source": "made up for ADR-0206 amendment 9: a statement with no part yet"
+  },
+  {
+   "ask": "Analyse a flat plate 300 mm by 200 mm, [0/45/-45/90]s IM7/8552, simply supported on all four edges under a uniform pressure of 10 kPa, and tell me the deflection at the centre",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "Two stages: CAD first and alone states the panel's shape, carrying the sizes of the plate; then Layup and FEA together carry the layup, the supports, the pressure and the run, working on the drawn part without waiting on a result; no size of the shape is carried by the second stage alone and no number is written that the sentence does not write",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "cad"
+       ],
+       "from_result": false,
+       "carries": [
+        "300 mm by 200 mm"
+       ]
+      },
+      {
+       "agents": [
+        "layup",
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "[0/45/-45/90]s IM7/8552",
+        "simply supported on all four edges",
+        "10 kPa",
+        "deflection at the centre"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0206 amendment 16: a plate stated with its sizes, with no part yet"
+  },
+  {
+   "ask": "a 150 mm x 150 mm plate, [0/90]s of AS4/8552 with 0.2 mm plies, clamped all round, sine pressure with a peak of 5 kPa on the top face, solve it and give the largest stress in each ply",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "Two stages: CAD first and alone states the panel's shape, carrying the sizes of the plate; then Layup and FEA together carry the layup, the supports, the pressure and the run, working on the drawn part without waiting on a result; no size of the shape is carried by the second stage alone and no number is written that the sentence does not write",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "cad"
+       ],
+       "from_result": false,
+       "carries": [
+        "150 mm x 150 mm"
+       ]
+      },
+      {
+       "agents": [
+        "layup",
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "[0/90]s of AS4/8552 with 0.2 mm plies",
+        "clamped all round",
+        "peak of 5 kPa",
+        "largest stress in each ply"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0206 amendment 16: a plate stated with its sizes, with no part yet"
+  },
+  {
+   "ask": "composite panel 12 in by 8 in, [45/-45/0/90]s T300/5208, left and right edges clamped, top and bottom free, 2 psi pressure, run it",
+   "kind": "change",
+   "style": "units",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "Two stages: CAD first and alone states the panel's shape, carrying the sizes of the plate; then Layup and FEA together carry the layup, the supports, the pressure and the run, working on the drawn part without waiting on a result; no size of the shape is carried by the second stage alone and no number is written that the sentence does not write",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "cad"
+       ],
+       "from_result": false,
+       "carries": [
+        "12 in by 8 in"
+       ]
+      },
+      {
+       "agents": [
+        "layup",
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "[45/-45/0/90]s T300/5208",
+        "left and right edges clamped",
+        "2 psi pressure"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0206 amendment 16: a plate stated with its sizes, with no part yet"
   }
  ]
 }
