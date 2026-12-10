@@ -186,3 +186,10 @@ def test_a_find_finds_the_owners_own_design_for_them_alone_and_records_no_map_si
 
 def test_the_find_scores_are_written_down_once():
     assert design_find.NAMED_FIRST + 0.5 <= 1 and design_find.SAME_WALLS + design_find.SAME_HOLES + design_find.SIZES == 1
+
+
+def test_a_found_design_says_the_name_the_words_call_it_by_or_none():
+    rib = find_designs("Create a UAV wing rib with a 450 mm chord")[0]
+    assert rib["design"] == "flat-wing-rib" and rib["named"] == "wing rib"
+    by_map = find_designs(part_map=channel_map([[200, 80]], kind="plate", holes=3))
+    assert by_map and all(found["named"] is None for found in by_map)
