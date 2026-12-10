@@ -78,6 +78,7 @@ from .part_solve import (
     _round,
     _to_segments,
     _where,
+    pressure_shape,
     material_names,
     mesh_digest,
     path_places,
@@ -233,15 +234,17 @@ def _face_shape(xi: float, eta: float) -> tuple[np.ndarray, np.ndarray, np.ndarr
     return serendipity(xi, eta)
 
 
-def face_forces(nodes_xyz: np.ndarray, traction: np.ndarray) -> np.ndarray:
-    """The consistent nodal forces of a uniform traction (N/m^2, a vector) over an eight-node face (its nodes in S8R order), (8, 3)."""
+def face_forces(nodes_xyz: np.ndarray, traction: np.ndarray, shape=None) -> np.ndarray:
+    """The consistent nodal forces of a traction (N/m^2, a vector) over an eight-node face (its nodes in S8R order), (8, 3): uniform, or
+    scaled at each Gauss point by `shape` at its place (m), (k, 3) to (k,), a pressure's sine or line (ADR-0169 amendments 9, 12)."""
     out = np.zeros((8, 3))
     points, weights = GAUSS
     for xi, wx in zip(points, weights, strict=True):
         for eta, wy in zip(points, weights, strict=True):
             n, dxi, deta = _face_shape(float(xi), float(eta))
             area = float(np.linalg.norm(np.cross(dxi @ nodes_xyz, deta @ nodes_xyz)))
-            out += wx * wy * area * n[:, None] * traction[None, :]
+            factor = 1.0 if shape is None else float(shape((n @ nodes_xyz)[None, :])[0])
+            out += wx * wy * area * factor * n[:, None] * traction[None, :]
     return out
 
 
@@ -283,14 +286,19 @@ def solid_loads(model: PartModel, solid: SolidModel, setup: Setup) -> Applied:
             for face in faces:
                 np.add.at(nodal, face, face_forces(solid.nodes[face], traction))
         elif load.kind == "pressure":
-            on = np.flatnonzero(np.isin(model.wall_of, list(load.on)))
-            for e in on.tolist():
+            mask = np.isin(model.wall_of, list(load.on))
+            shape = pressure_shape(mesh, load, mask)  # a sine or a line, at each Gauss point of the face (ADR-0169 am. 9, 12)
+            for e in np.flatnonzero(mask).tolist():
                 r = int(model.region_of[e])
                 top = len(solid.heights[r]) - 1
-                level = top if load.pushes_on == "side_a" else 0
-                face = solid.level_node[mesh.elements[e], level]
-                toward = -model.normals[e] if load.pushes_on == "side_a" else model.normals[e]  # it pushes toward the other side
-                np.add.at(nodal, face, face_forces(solid.nodes[face], load.pressure_Pa * toward))
+                if load.acts is not None:  # along its direction, per the area seen along it, on the face it comes from (am. 12)
+                    side_a = float(model.normals[e] @ load.acts) < 0  # it pushes against the normal, out of side A: it comes from A
+                    traction = load.pressure_Pa * abs(float(model.normals[e] @ load.acts)) * load.acts
+                else:
+                    side_a = load.pushes_on == "side_a"
+                    traction = load.pressure_Pa * (-model.normals[e] if side_a else model.normals[e])  # toward the other side
+                face = solid.level_node[mesh.elements[e], top if side_a else 0]
+                np.add.at(nodal, face, face_forces(solid.nodes[face], traction, shape))
         elif load.kind == "point force":
             placed = _placed(model, setup, load.on[0], load.at_m, f"Load {load.id}'s point")
             r = int(model.region_of[placed.element])
