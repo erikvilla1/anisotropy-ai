@@ -184,3 +184,27 @@ def test_the_real_tool_refuses_a_hole_that_leaves_the_panel_and_a_description_of
     assert body["state"] == "refused" and "does not lie inside the panel" in body["problem"] and body["file_base64"] is None
     body = client.post(PART_DRAWINGS, json={"description": {**DESCRIPTION, "layup": "[0/90]s"}}).json()
     assert body["state"] == "refused" and "states layup, which a drawn part does not have" in body["problem"]
+
+
+@needs_gmsh
+def test_a_part_of_building_moves_is_drawn_with_its_features_and_judged_by_its_map(real_tool, monkeypatch):  # noqa: F811
+    live, folder = real_tool
+    monkeypatch.setattr(app.state, "live", live, raising=False)
+    monkeypatch.setattr(app.state, "settings", None, raising=False)
+    described = {"schema": "anisotropy.drawn-part.v2", "sizes": {"slot_mm": 40},
+                 "moves": [{"id": "plate", "move": "sheet", "outline": {"is": "rectangle", "length_mm": 200, "width_mm": 120}},
+                           {"id": "slot", "move": "cutout", "in": "plate", "at_mm": [60, 100],
+                            "shape": {"is": "slot", "length_mm": {"size": "slot_mm"}, "width_mm": 10, "angle_degrees": 90}},
+                           {"id": "notch", "move": "cutout", "in": "plate", "at_mm": [120, 100],
+                            "shape": {"is": "rectangle", "width_mm": 30, "height_mm": 20}}]}
+    answer = client.post(PART_DRAWINGS, json={"description": described})
+    assert answer.status_code == 200, answer.text
+    body = answer.json()
+    assert body["state"] == "drawn" and body["description"] == described
+    assert body["features"]["slot"]["is"] == "hole" and body["features"]["notch"]["is"] == "notch"
+    assert body["shape"] is not None and "situations" in body["shape"]
+    brought_in = client.post(PART_MAPS, json={"file_base64": body["file_base64"]}).json()
+    assert brought_in["map"] == body["map"]
+    refused = client.post(PART_DRAWINGS, json={"description": {**described, "sizes": {"slot_mm": 400}}}).json()
+    assert refused["state"] == "refused" and "slot" in refused["problem"] and refused["features"] is None
+    assert not any((folder / "live").iterdir())
