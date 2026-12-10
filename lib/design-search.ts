@@ -14,7 +14,7 @@ export type WingFound = {
   passes: boolean; mass_added: number; margin_added: number; rules: WingRule[];
 };
 export type DesignSearch<Found> = {
-  run_id: string | null; kind: "repair" | "wing"; state: "found" | "none"; before: Record<string, unknown>; best: Found[];
+  run_id: string | null; kind: "repair" | "wing" | "coupon" | "plate"; state: "found" | "none"; before: Record<string, unknown>; best: Found[];
   worked: number; rounds: number; capped: boolean; bounds: { tries: number; rounds: number } | null; reason: string | null;
   ranked_by: string | null; situations: string[];
 };
@@ -23,9 +23,9 @@ export type WingSearch = DesignSearch<WingFound> & { before: WingSummary & { uni
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** The API's answer, checked: a kind and state it knows, the counts, and each design with its words and judgement. */
-export function readDesignSearch<Found>(payload: unknown, kind: "repair" | "wing"): DesignSearch<Found> {
+export function readDesignSearch<Found>(payload: unknown, kind: "repair" | "wing" | "setup"): DesignSearch<Found> {
   const unreadable = () => new Error("The search could not be read.");
-  if (!isObject(payload) || payload.kind !== kind || !["found", "none"].includes(String(payload.state)) || !Array.isArray(payload.best)
+  if (!isObject(payload) || !(kind === "setup" ? ["coupon", "plate"].includes(String(payload.kind)) : payload.kind === kind) || !["found", "none"].includes(String(payload.state)) || !Array.isArray(payload.best)
     || typeof payload.worked !== "number" || !isObject(payload.before)) throw unreadable();
   for (const row of payload.best) {
     if (!isObject(row) || typeof row.rank !== "number" || !Array.isArray(row.words) || !isObject(row.design) || !isObject(row.judged)) throw unreadable();
@@ -115,7 +115,7 @@ export function chainTitle(titles: string[]): string {
 /** Whether a message asks for a search of many designs rather than one change: find a better design, search for or compare designs,
  * optimise, a trade study, the best options. */
 const SEARCH = [
-  /\b(?:find|s(?:ea|e|a)rch(?:\s+for)?|look\s+for|show)\s+(?:me\s+)?(?:a\s+|some\s+|the\s+)?(?:bett?er|lighter|best|other)\s+(?:designs?|options?|wings?|repairs?|ways?|alternatives?)\b/i,
+  /\b(?:find|s(?:ea|e|a)rch(?:\s+for)?|look\s+for|show)\s+(?:me\s+)?(?:a\s+|some\s+|the\s+)?(?:bett?er|lighter|best|other)\s+(?:designs?|options?|wings?|repairs?|ways?|alternatives?|coupons?|plates?|setups?|layups?|laminates?)\b/i,
   /\bs(?:ea|e|a)rch\s+(?:for\s+)?(?:bett?er\s+)?(?:designs?|options?)\b/i,
   /\boptimi[sz](?:e|ation)\b/i,
   /\btrade\s+stud(?:y|ies)\b/i,
@@ -126,3 +126,82 @@ const SEARCH = [
 export function asksSearch(text: string): boolean {
   return SEARCH.some((pattern) => pattern.test(text));
 }
+
+// ----------------------------------------------------------------------------------------------- a coupon's or a plate's (amendment 2)
+
+/** A coupon's or a plate's lowest margin as a search judges it (`setup_search.py`): the preview's R (or its failure index, with
+ * nonlinear geometry), whether a ply fails at the load stated, the laminate and the width. */
+export type SetupJudged = { name: string; factor: number; index: number | null; fails: boolean; measure: "factor" | "index"; ply: number | null;
+  angle: number | null; plies: number | null; layup: string | null; width: number | null };
+export type SetupStep = SearchStep & { change: { kind: string; rows?: { action: "row"; key: string; value: string }[]; done?: string[] } };
+export type SetupFound = { rank: number; changes: SetupStep[]; words: string[]; design: { form: Record<string, string>; plate: unknown };
+  judged: SetupJudged; passes: boolean; mass_added: number; digest: string };
+export type SetupSearch = DesignSearch<SetupFound> & { before: SetupJudged; fails: boolean | null; any_passes: boolean | null; digest: string;
+  stopped: "tries" | "time" | null };
+/** The search as it stands (`GET /v1/workspace/searches/{id}`): running with what it has worked, or done with its answer. */
+export type SetupSearchJob = { search: string; kind: "coupon" | "plate"; state: "running" | "done" | "unsolved" | "failed"; worked: number; rounds: number;
+  bounds: { tries: number; rounds: number }; seconds: number; reason: string | null; answer: SetupSearch | null };
+
+export function readSetupSearchJob(payload: unknown): SetupSearchJob {
+  if (!isObject(payload) || typeof payload.search !== "string" || !["running", "done", "unsolved", "failed"].includes(String(payload.state))
+    || typeof payload.worked !== "number") throw new Error("The search could not be read.");
+  const answer = payload.answer ? readDesignSearch<SetupFound>(payload.answer, "setup") as SetupSearch : null;
+  if (payload.state === "done" && !answer) throw new Error("The search could not be read.");
+  return { rounds: 0, bounds: { tries: 40, rounds: 3 }, seconds: 0, reason: null, ...payload, answer } as SetupSearchJob;
+}
+
+const COUNT_WORDS = ["", "", "twice", "three times", "four times", "five times", "six times"];
+
+/** A setup's changes by their titles, a title repeated in a row said once with how many times: "Add two 0° plies, three times". */
+export function setupChainTitle(titles: string[]): string {
+  const runs: { title: string; n: number }[] = [];
+  for (const title of titles) {
+    const last = runs.at(-1);
+    if (last && last.title === title) last.n += 1;
+    else runs.push({ title, n: 1 });
+  }
+  return runs.map((r, i) => {
+    const said = i ? `${r.title.charAt(0).toLowerCase()}${r.title.slice(1)}` : r.title;
+    return r.n > 1 ? `${said}, ${COUNT_WORDS[r.n] ?? `${r.n} times`}` : said;
+  }).join("; then ");
+}
+
+const percent = (share: number) => `${shown(share * 100)} %`;
+
+/** How a coupon's or a plate's search is said: how many setups do better, each with its changes, its R (or failure index) against the
+ * setup's and the mass it adds, the rule they are ranked by, that the values are previews' and what was worked; none found, with the
+ * reason. Every number is the API's, printed by `print`. */
+export function setupSearchLines(answer: SetupSearch, print: (value: number) => string): SearchLines {
+  const index = answer.before.measure === "index";
+  const measure = (j: SetupJudged) => (index ? `failure index ${j.index !== null ? print(j.index) : "–"}` : `R ${print(j.factor)}`);
+  const stoppedBy = answer.stopped === "time" ? "; it stopped at its ten minutes, so there may be better ones" : answer.capped ? "; the bound stopped the search, so there may be better ones" : "";
+  const worked = `${answer.worked} setups solved as quick previews in ${answer.rounds} ${answer.rounds === 1 ? "round" : "rounds"}${answer.bounds ? `, at most ${answer.bounds.tries}` : ""}${stoppedBy}.`;
+  if (answer.state !== "found" || !answer.best.length) return { heading: "No setup does better than yours", basis: answer.reason, rows: [], note: worked };
+  const count = answer.best.length;
+  const heading = answer.fails && !answer.any_passes ? `None of the setups tried holds at the load; the ${count === 1 ? "closest" : `${count} closest`}`
+    : `${count} ${count === 1 ? "setup does" : "setups do"} better than yours`;
+  const rows = answer.best.map((row) => ({
+    rank: row.rank, title: setupChainTitle(row.changes.map((c) => c.title)),
+    line: `${index ? "Failure index" : "R"} ${measure(answer.before).replace(/^\S+(?: index)? /, "")} → ${measure(row.judged).replace(/^\S+(?: index)? /, "")} · ${row.mass_added > 0 ? `${percent(row.mass_added)} more mass` : "no more mass"}${answer.fails && !row.passes ? " (still fails at the load)" : ""}`,
+  }));
+  return { heading, basis: answer.ranked_by, rows,
+           note: `From quick previews, at the setup's own mesh: run the one you apply to confirm it. ${worked}` };
+}
+
+/** The rows that make a found setup from the setup as it stands: the rows its changes set, in order; or, when a change is not written as
+ * rows, each row the found setup states that differs. */
+export function setupRows(form: Record<string, string>, found: SetupFound): Record<string, string> {
+  const rows: Record<string, string> = {};
+  const written = found.changes.every((step) => step.change.rows?.length && step.change.rows.every((row) => row.action === "row"));
+  if (written) for (const step of found.changes) for (const row of step.change.rows ?? []) rows[row.key] = row.value;
+  // a change not written as rows: each row the setup found states that differs (a blank there is a row the search was not sent, never
+  // one to clear)
+  else for (const [key, value] of Object.entries(found.design.form)) if (value !== "" && (form[key] ?? "") !== value) rows[key] = value;
+  for (const key of Object.keys(rows)) if ((form[key] ?? "") === rows[key]) delete rows[key];
+  return rows;
+}
+
+/** What the coupon's chat says while a search runs, as the API works it. */
+export const SETUP_SEARCHING = { heading: "Searching for better setups…",
+  line: "Each setup tried is solved as a quick preview, so this takes from half a minute to a few minutes. Nothing changes until you apply one." };
+

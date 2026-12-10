@@ -81,9 +81,10 @@ const PLATE_CALCULIX = { record: "plate-pressure-isotropic-calculix.toml", units
   gauge: [{"ply": 1, "face": "bottom", "ours": [-28.46797644362712, -28.467976443628366, -0.14300961343284457], "calculix": [-28.478205255666314, -28.478205255666314, -0.14227554610702475], "agrees": [true, true, true]}, {"ply": 1, "face": "top", "ours": [28.46797644362712, 28.467976443628366, 0.14300961343284457], "calculix": [28.478205255666314, 28.478205255666314, 0.14227554610702475], "agrees": [true, true, true]}] };
 
 async function mockApi(page: Page, calls: { checks: unknown[]; solves: unknown[]; fieldsReads?: number; tows?: unknown[]; lives?: unknown[]; wakes?: number;
-    reports?: number; reportReads?: string[]; suggestions?: unknown[] },
+    reports?: number; reportReads?: string[]; suggestions?: unknown[]; searches?: unknown[]; searchReads?: number },
   options: { missFirstFieldsRead?: boolean; live?: boolean; allTests?: boolean; plates?: boolean; ansysModel?: boolean; writer?: "template" | "model"; jobs?: (poll: number) => unknown;
     report?: () => { status: number; body: unknown }; suggestion?: () => { status: number; body: unknown }; plateCalculix?: Record<string, unknown>;
+    search?: (poll: number) => { status: number; body: unknown };
     plateThickness?: Record<string, unknown> } = {}) {
   let polls = 0;
   calls.fieldsReads = 0;
@@ -202,9 +203,52 @@ async function mockApi(page: Page, calls: { checks: unknown[]; solves: unknown[]
       const answer = options.suggestion();
       return json(route, answer.body, answer.status);
     }
+    if (path.startsWith("/v1/workspace/searches") && options.search) { // a search of many setups (ADR-0209 amendment 2): started, then read
+      if (request.method() === "POST") (calls.searches ??= []).push(request.postDataJSON());
+      calls.searchReads = request.method() === "GET" ? (calls.searchReads ?? 0) + 1 : 0;
+      const answer = options.search(calls.searchReads);
+      return json(route, answer.body, answer.status);
+    }
     return json(route, { detail: `no stand-in for ${request.method()} ${path}` }, 404);
   });
 }
+
+test("a search for better setups runs as a job, offers the setups found in rank with R and the mass they add, and Apply sets the rows of the one picked (ADR-0209 amendment 3)", async ({ page }) => {
+  const browserErrors: string[] = [];
+  page.on("pageerror", (error) => browserErrors.push(error.message));
+  const calls = { checks: [] as unknown[], solves: [] as unknown[], searches: [] as unknown[] };
+  // the API's own search of the coupon under a 20 kN force (held by api/tests/test_setup_search.py): running once, then done
+  const held = fixture("coupon-forced-setup-search", "optimization").job;
+  await mockApi(page, calls, { search: (poll) => ({ status: poll ? 200 : 202, body: poll ? held : { ...held, state: "running", answer: null, worked: 3, rounds: 1 } }) });
+  await page.goto("/workspace/fea?for=coupon");
+  const message = page.getByLabel("Message the coupon assistant", { exact: true });
+  const say = async (text: string) => { await message.fill(text); await message.press("Enter"); };
+  await page.getByRole("button", { name: "Start from the IM7/8552 example" }).click();
+  await say("A. Engineer");
+  await expect(page.getByTestId("chat-check").last()).toHaveAttribute("data-state", "ready");
+  await say("find me a lighter coupon that holds");
+  const card = page.getByTestId("setup-search").last();
+  await expect(card.getByTestId("setup-search-progress")).toHaveText("3 setups solved so far, round 1 of 3.");
+  await expect(card.getByTestId("setup-search-heading")).toHaveText("3 setups do better than yours");
+  await expect(card.getByTestId("setup-search-basis")).toHaveText(held.answer.ranked_by);
+  const designs = card.getByTestId("setup-search-designs").locator("li");
+  await expect(designs).toHaveCount(3);
+  await expect(designs.first()).toContainText("Add two 0° plies");
+  await expect(designs.first()).toContainText(`R ${printed(held.answer.before.factor)} → ${printed(held.answer.best[0].judged.factor)} · 25 % more mass`);
+  await expect(designs.nth(2)).toContainText("Add two 0° plies, three times");
+  await expect(card.getByTestId("setup-search-note")).toContainText("9 setups solved as quick previews in 3 rounds, at most 40.");
+  const sent = calls.searches[0] as { content: { form: Record<string, string> } };
+  expect([sent.content.form.ply_4, sent.content.form.ply_5 ?? ""]).toEqual(["90", ""]); // the setup on the page
+  const checked = calls.checks.length;
+  await designs.nth(1).getByTestId("setup-search-apply").click(); // the rows of the second go in, and the setup is checked again
+  await expect(card).toHaveAttribute("data-state", "applied");
+  await expect(designs.nth(1).getByTestId("setup-search-applied")).toContainText("Run the analysis to confirm the new result.");
+  await expect(card.getByTestId("setup-search-apply")).toHaveCount(0);
+  await expect.poll(() => calls.checks.length).toBe(checked + 1);
+  const values = (calls.checks.at(-1) as { values: Record<string, unknown> }).values;
+  expect([values.ply_5, values.ply_6, values.ply_7 ?? null]).toEqual([0, 0, null]);
+  expect(browserErrors).toEqual([]);
+});
 
 test("the studio checks a setup, solves it, shows the fields as soon as our engine has run, and lists the files", async ({ page }) => {
   const browserErrors: string[] = [];
