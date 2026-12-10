@@ -1787,6 +1787,11 @@ class PartDrawingResponse(Contract):
     seconds: float
     shape: dict[str, Any] | None = None  # the shape judged by the CAD agent's rules of thumb, with its skills (ADR-0208 amendment 1)
     features: dict[str, Any] | None = None  # a v2 description's moves, each as what it became in the map (ADR-0213)
+    # a part drawn again at other named sizes (ADR-0215): the setup carried over to the new drawing, everything of it that could not be
+    # carried (each with where it was and why), and the design the part is with its sizes as drawn
+    setup: dict[str, Any] | None = None
+    not_found: list[dict[str, Any]] | None = None
+    design: dict[str, Any] | None = None
 
 
 PART_SETUP_LIMIT_BYTES = FORM_LIMIT_BYTES  # a part's setup with its part map, as sent (ADR-0168): a map of 4000 walls is a few megabytes
@@ -2168,7 +2173,7 @@ class PlanStep(Contract):
     tool: Literal["hold", "move", "force", "pressure", "free", "unload", "row", "check", "run", "qa", "answer",
                   "add_plies", "remove_plies", "analyze", "layup", "criterion",
                   "describe", "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps", "sweep", "use_pick", "solve", "bond", "plies",
-                  "template", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib", "fea", "design", "repair", "coupon", "panel", "hole", "use_design", "carry"]
+                  "template", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib", "fea", "design", "repair", "coupon", "panel", "hole", "use_design", "change_size", "carry"]
     line: str
     quote: str | None
     regions: list[str]
@@ -2404,6 +2409,16 @@ def _map_with_setup(part_map: Any, setup: Any) -> None:
         raise ValueError("a part's map and its setup come together, or neither when no part is held yet")
 
 
+class PartDesignHeld(Contract):
+    """The library design a held part is, as the page's model names it (ADR-0215): the design's `id`, its named `sizes` as the part
+    has them, and `description`, the `anisotropy.drawn-part.v2` that draws the part at those sizes. With it the part's sizes can be
+    changed by a sentence."""
+
+    id: Annotated[str, Field(min_length=1, max_length=200)]
+    sizes: dict[str, float]
+    description: dict[str, Any]
+
+
 class PartRequestIn(PlanRequest):
     """A part's sentence to be worked as stages (ADR-0191 amendment 11): with the part's map and setup as the page holds them, or
     with neither when the part is still to be drawn from the sentence (ADR-0206 amendment 9: a statement in words, no file). `project`
@@ -2413,12 +2428,15 @@ class PartRequestIn(PlanRequest):
     part_map: dict[str, Any] | None = None
     setup: dict[str, Any] | None = None
     project: uuid.UUID | None = None
+    design: PartDesignHeld | None = None
 
     @model_validator(mode="after")
     def held(self) -> Self:
         _map_with_setup(self.part_map, self.setup)
         if self.part_map is None and self.project is not None:
             raise ValueError("a kept model has its part: send its map and setup with it")
+        if self.part_map is None and self.design is not None:
+            raise ValueError("a design is of a part held: send its map and setup with it")
         return self
 
 
@@ -2430,13 +2448,24 @@ class PartAdvanceIn(Contract):
     setup: dict[str, Any] | None = None
     # the kept model the drawn part became (ADR-0206 amendment 10): a request asked before its part is named on it once, from here on
     project: uuid.UUID | None = None
+    design: PartDesignHeld | None = None
 
     @model_validator(mode="after")
     def held(self) -> Self:
         _map_with_setup(self.part_map, self.setup)
         if self.project is not None and self.part_map is None:
             raise ValueError("a kept model has its part: send its map and its setup with it")
+        if self.part_map is None and self.design is not None:
+            raise ValueError("a design is of a part held: send its map and its setup with it")
         return self
+
+
+class PartStageDrawIn(Contract):
+    """What a shape stage's drawing is sent (ADR-0215): nothing for a part stated in words; for named sizes changed on a part held,
+    `setup`, the part's setup as the page holds it, carried over to the part drawn again, and `part_map`, the map it is stated on."""
+
+    setup: dict[str, Any] | None = None
+    part_map: dict[str, Any] | None = None
 
 
 class PartStageChangeIn(PartAdvanceIn):

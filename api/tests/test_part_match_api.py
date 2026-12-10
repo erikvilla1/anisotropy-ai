@@ -135,3 +135,19 @@ def test_a_part_that_is_no_design_of_the_library_is_none_by_the_real_tool(real_t
     drawn = client.post(PART_DRAWINGS, json={"description": panel}).json()
     body = client.post(PART_MATCHES, json={"part_map": drawn["map"]}).json()
     assert body["state"] == "none" and body["match"] is None, body
+
+
+@needs_gmsh
+def test_the_real_tool_draws_a_design_again_at_another_size_and_answers_what_the_stages_drawing_reads(real_tool):  # noqa: F811
+    # what `main._resize_a_part` reads of `studio_tool.py part-resize` (ADR-0215): the file, the map, the setup carried and what was not
+    live, folder = real_tool
+    recipe = design_library.design("flat-wing-rib")["recipe"]
+    setup = {"schema": "anisotropy.part-setup.v1", "regions": [], "supports": [], "loads": []}
+    found = live.resize_part(json.dumps({"description": recipe, "sizes": {"hole_count": 2}, "setup": setup}).encode("utf-8"))
+    assert found.state == "drawn", found.head
+    head = found.head
+    assert isinstance(head["file_base64"], str) and head["description"]["sizes"]["hole_count"] == 2 and head["setup"]["supports"] == [] and head["not_found"] == []
+    assert sum(len(wall["holes"]) for wall in head["map"]["walls"]) == 4, "two spar holes and two lightening holes"
+    refused = live.resize_part(json.dumps({"description": recipe, "sizes": {"hole_d_mm": 200}, "setup": setup}).encode("utf-8"))
+    assert refused.state == "refused" and refused.head["problem"]
+    assert not any((folder / "live").iterdir())
