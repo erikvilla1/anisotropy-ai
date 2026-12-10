@@ -101,6 +101,7 @@ from .part_solve import (
     _where,
     acceleration_traction,
     build_model,
+    held_check,
     held_nodes,
     path_places,
     path_reading,
@@ -1033,6 +1034,9 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
     wall_hot_spots(model, setup, points, walls_out)
     wall_stresses(model, setup, part_map, [(points, None), (edges, np.asarray(edge_hole, dtype=object))], walls_out)
     checks.append(small_features(model, part_map, walls_out))
+    whole = held_check(model, setup, held_nodes(model, setup, whole=False)[1])  # held as a whole, and where (ADR-0169 am. 10)
+    if whole is not None:
+        checks.append(whole)
     peaks = hole_peaks(model, setup, walls_out, PEAK_MEASURED)  # one mesh's check; the study puts its own in its place
     if peaks is not None:
         checks.append(peaks)
