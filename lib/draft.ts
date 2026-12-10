@@ -76,6 +76,11 @@ export function draftPart(text: string, plates: boolean): DraftPage | null {
   return null;
 }
 
+/** Whether the part a sentence would be drafted as is a flat plate, not a coupon of a test (`draftPart`'s last rule). */
+export function draftsPlate(text: string, plates: boolean): boolean {
+  return draftPart(text, plates) === "coupon" && readIntent(text.trim())?.target !== "coupon";
+}
+
 /** Every way the start box answers (ADR-0124, ADR-0163), in the order `routeWorkspace` tries them. The question banks ask at least one
  * question that takes each (`tests/assistant-questions/draft.json`, page "workspace"). */
 export const WORKSPACE_ROUTES = ["draft", "workspace-open", "workspace-pick"] as const;

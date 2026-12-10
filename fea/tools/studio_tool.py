@@ -655,8 +655,10 @@ def part_setup_check(request_path: Path, out: Path) -> str:
     the setup is not one: the sentence says which). With a design, the answer also holds `design`, read by the design's own reader and
     its family of stacks (`part_design.read_design`, `candidate_stacks`, ADR-0174): `read` with what it was read as, or `refused` with the
     sentence that says which value and why. With a repair and a ready setup, it holds `repair`, read by the repair's own reader
-    (`part_repair.read_repair`, ADR-0175, ADR-0176) alike, or `unavailable` where the fea package has no repair. Nothing is kept or
-    changed."""
+    (`part_repair.read_repair`, ADR-0175, ADR-0176) alike, or `unavailable` where the fea package has no repair. A ready setup asked
+    with neither also holds `plate` (ADR-0206 amendment 13): `is` true with the `values` the plate engine takes for the same problem
+    (`part_as_plate.plate_of`), or false with the `reasons` the model is no plate, and `left_out`, what a plate's values do not hold.
+    Nothing is kept or changed."""
     from anisotropy_fea.part_setup import PartSetupRefused, check_part_setup, read_request_with_run
 
     def answer(state: str, **data) -> str:
@@ -676,6 +678,12 @@ def part_setup_check(request_path: Path, out: Path) -> str:
         return answer(checked["state"], check=checked, design=_design_read(design, setup))
     if repair is not None and checked["state"] == "ready":  # the repair's reader reads the setup's regions: only one the check reads
         return answer(checked["state"], check=checked, repair=_repair_read(repair, setup, part_map))
+    if checked["state"] == "ready":  # the model as the plate the plate engine takes, or why it is none (ADR-0206 amendment 12)
+        from anisotropy_fea.part_as_plate import plate_of
+
+        found = plate_of(part_map, setup)
+        plate = ({"is": True, "values": found.values} if found.values is not None else {"is": False, "reasons": list(found.reasons)})
+        return answer(checked["state"], check=checked, plate={**plate, "left_out": list(found.left_out)})
     return answer(checked["state"], check=checked)
 
 

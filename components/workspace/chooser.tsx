@@ -10,7 +10,7 @@ import { printed } from "@/lib/studio-colors";
 import { MAX_MESSAGE, StudioError, askDraft, askPartStart, assistantInfo, drawPart, listJobs, listProjects, noProjectStore, type ProjectRecord } from "@/lib/studio-api";
 import { browserStorage, tabStorage, useOffered } from "@/components/studio/project-context";
 import { draftOutcome, putDraft, routeWorkspace, withAnswer, type Draft } from "@/lib/draft";
-import { putPartStart, startOutcome, startsAPart, statesSizes, type PartStart } from "@/lib/part-start";
+import { plateStartsOnModel, putPartStart, startOutcome, startsAPart, statesSizes, type PartStart } from "@/lib/part-start";
 import { canCarry } from "@/lib/handoff";
 import { isTestEnabled } from "@/lib/enabled-tests";
 import { problemLines } from "@/lib/laminate-chat";
@@ -243,7 +243,9 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
     const modelReads = info?.proposes ?? false;
     staged.current = info?.stages === true;
     const ask = routeWorkspace(text, { modelReads, plates: offered.plates });
-    if (ask.route === "draft") await draft(text);
+    // a plate with its sizes starts on the one model where the deployment says so, drawn and set up by the stages (ADR-0206 amendment 16)
+    if (staged.current && plateStartsOnModel(text, ask, { platesOnModel: info?.plates_on_model === true, plates: offered.plates })) await startPart(text, () => draft(text));
+    else if (ask.route === "draft") await draft(text);
     else if (modelReads && startsAPart(text, ask)) await startPart(text, () => (ask.route === "workspace-open" ? carry(ask.target, text) : setUnplaced(text)));
     else if (ask.route === "workspace-open") carry(ask.target, text);
     else setUnplaced(text);

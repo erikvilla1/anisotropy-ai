@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 from anisotropy_api import setup_tools as tools
 from anisotropy_api.coupon_jobs import FEA, STUDIO
 from anisotropy_api.live import STEP_ENVIRONMENT, STEP_OWN_LIMIT_OVER_S, LiveSolver
-from anisotropy_api.main import PART_MAPS, PART_SETUPS, SETUP_BUSY, SETUP_NOT_CHECKED, app
+from anisotropy_api.main import PART_MAPS, PART_PLATES, PART_SETUPS, SETUP_BUSY, SETUP_NOT_CHECKED, app
 from anisotropy_api.schemas import PART_SETUP_LIMIT_BYTES
 
 from test_coupon_step_api import needs_gmsh
@@ -45,6 +45,10 @@ check = {"schema": "anisotropy.part-setup-check.v1", "problems": [], "notes": []
          "walls": [{"id": "W1", "region": "R1"}, {"id": "W2", "region": "R1"}], "mass_g": 46.2, "mass_missing": None,
          "seen": seen}  # what the tool was given, passed on inside the check for the tests to read
 if word == "READY":
+    say({"state": "ready", "check": {**check, "state": "ready"}, "plate": {"is": False, "reasons": ["The part has 2 walls, and a plate is one flat wall"], "left_out": []}})
+elif word == "PLATE":
+    say({"state": "ready", "check": {**check, "state": "ready"}, "plate": {"is": True, "values": {"test": "plate", "length": 200.0}, "left_out": ["its probes"]}})
+elif word == "HALF":
     say({"state": "ready", "check": {**check, "state": "ready"}})
 elif word == "INCOMPLETE":
     problems = [{"where": "W2", "says": "W2 (Stiffener) is in no region, so it has no layup yet: put it in a region"}]
@@ -89,6 +93,27 @@ def test_a_ready_setup_is_answered_with_its_check_and_nothing_of_the_request_is_
     assert body["state"] == "ready" and body["problem"] is None and body["run_id"] is None and body["seconds"] > 0
     assert body["check"]["schema"] == "anisotropy.part-setup-check.v1" and body["check"]["regions"][0]["thickness_mm"] == 1.46304
     assert body["check"]["seen"]["map"] == "anisotropy.part-map.v1"  # the map reached the checker as sent
+    assert "plate" not in body  # the check's own answer is what it was: the plate is asked for by its own route
+    assert nothing_left(tmp_path)
+
+
+def test_a_parts_model_is_answered_as_the_plate_it_is_or_with_why_it_is_none(tool, tmp_path):
+    """`POST /v1/part-plates` (ADR-0206 amendment 13) asks the same checker and answers the plate beside its check, in one of four
+    states; nothing of the request is kept."""
+    def asked(word: str) -> dict:
+        answer = client.post(PART_PLATES, json=sent(word))
+        assert answer.status_code == 200, answer.text
+        return {key: value for key, value in answer.json().items() if key not in ("seconds", "run_id")}
+
+    nothing = {"values": None, "reasons": [], "left_out": [], "problem": None, "check": None}
+    assert asked("PLATE") == nothing | {"state": "plate", "values": {"test": "plate", "length": 200.0}, "left_out": ["its probes"]}
+    assert asked("READY") == nothing | {"state": "no plate", "reasons": ["The part has 2 walls, and a plate is one flat wall"]}
+    incomplete = asked("INCOMPLETE")
+    assert incomplete["state"] == "incomplete" and incomplete["check"]["problems"][0]["where"] == "W2" and incomplete["values"] is None
+    assert asked("REFUSED") == nothing | {"state": "refused", "problem": "The setup's regions are not a list."}
+    # a checker that answers a ready setup with no plate beside it (an older tool) is said not to have finished, never read as no plate
+    assert asked("HALF") == nothing | {"state": "refused", "problem": "This setup could not be read as a plate: the check stopped before it finished."}
+    assert client.post(PART_PLATES, json={"part_map": MAP}).status_code == 422
     assert nothing_left(tmp_path)
 
 
@@ -197,4 +222,17 @@ def test_a_plate_the_product_writes_read_into_a_map_and_given_its_own_layup_is_r
     assert region["thickness_mm"] == pytest.approx(wall["thickness_mm"], abs=1e-6) == pytest.approx(1.46304, abs=1e-6)
     assert region["Ex_MPa"] == pytest.approx(region["Ey_MPa"], rel=1e-9) and check["criterion"] == "tsai_hill"
     assert check["mass_g"] == pytest.approx(1580 * 1.46304e-3 * wall["area_mm2"] * 1e-6 * 1e3, rel=1e-9)
+    # and back again (ADR-0206 amendment 13): the model is the plate it was drawn from, its size, hole, edges and load in the plate's
+    # own words, the plies' angles counted from the plate's length where the setup counts them from x
+    plate = client.post(PART_PLATES, json={"part_map": mapped, "setup": setup}).json()
+    assert {key: plate[key] for key in ("state", "left_out", "values")} == {"state": "plate", "left_out": [], "values": {
+        "form_version": tools.plate_values(ROWS)["form_version"], "input": "plate", "test": "plate",
+        "length": 123.4, "width": 77.7, "hole_diameter": 21.7, "angles": [-45.0, 90.0, 45.0, 0.0], "symmetric": "yes",
+        "ply_thickness": 0.18288, "library": "im7-8552", "criteria": "tsai-hill",
+        "supports": [{"region": "Edge-Left", "dofs": [1, 2, 3]}], "loads": [{"region": "Edge-Right", "dof": 1, "total": 1000.0}], "regions": []}}
+    # and the plate's own door takes those values: the same plate is drawn from them again, the file it was read from
+    again = client.post("/v1/coupon-jobs/model", params={"program": "step"}, json={"values": plate["values"]})
+    assert again.status_code == 200, again.text
+    remapped = client.post(PART_MAPS, json={"file_base64": base64.b64encode(again.content).decode("ascii")}).json()["map"]
+    assert remapped["walls"][0]["size_mm"] == wall["size_mm"] and remapped["walls"][0]["holes"][0]["diameter_mm"] == 21.7
     assert not any((Path(folder) / "live").iterdir())
