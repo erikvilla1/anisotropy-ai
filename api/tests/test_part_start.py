@@ -59,10 +59,10 @@ INCHES_GOOD = started(step("panel", "a plate 12 in by 3 in", length="12", length
 
 def test_the_planner_is_a_file_with_its_own_door_and_the_cad_agents_two_steps():
     spec = part_start.SPECIALIST
-    assert (spec.name, spec.door, spec.kinds, spec.agents, spec.tools) == ("part-start", "start", ("part",), ("cad",), ("panel", "hole", "use_design"))
+    assert (spec.name, spec.door, spec.kinds, spec.agents, spec.tools) == ("part-start", "start", ("part",), ("cad",), ("panel", "hole", "use_design", "change_size"))
     # the two steps every statement is shown; `use_design` is the third, shown only with designs found (ADR-0215)
-    assert part_start.TOOLS == ("panel", "hole") and spec.owners() == {"panel": "cad", "hole": "cad", "use_design": "cad"}
-    assert [t.id for t in tool_list.offered("start")] == ["start.panel", "start.hole", "start.use_design"]
+    assert part_start.TOOLS == ("panel", "hole") and spec.owners() == {"panel": "cad", "hole": "cad", "use_design": "cad", "change_size": "cad"}
+    assert [t.id for t in tool_list.offered("start")] == ["start.panel", "start.hole", "start.use_design", "start.change_size"]
     assert all(t.fits == ("part",) and t.kind == "changes" and t.route is None for t in tool_list.offered("start"))
     words = spec.instructions
     assert "template" not in words.lower() and "never choose a size or a place" in words
@@ -395,3 +395,67 @@ def test_the_schema_with_designs_stays_inside_what_structured_outputs_take():
             return (isinstance(node.get("type"), list) or "anyOf" in node) + sum(unions(v) for v in node.values())
         return sum(unions(v) for v in node) if isinstance(node, list) else 0
     assert unions(part_start.start_schema(True)) <= MOST_UNIONS
+
+
+# ------------------------------------------------------------------------------------------- a named size of a drawn design changed (ADR-0215)
+RIB_PART = part_start.part_shown(RIB_DESIGN, RIB_DESIGN["recipe"]["sizes"])
+
+
+def resize(*changes):
+    return {"steps": [{"tool": "change_size", "args": {"name": name, "value": value, "unit": unit, "how": how}, "quote": quote}
+                      for name, value, unit, how, quote in changes], "question": None, "unread": []}
+
+
+def test_a_size_change_is_shown_the_part_as_its_design_and_one_step_and_never_the_steps_that_state_a_new_shape():
+    view = part_start.resize_view("Make the chord 500 mm.", RIB_PART)
+    assert set(view) == {"statement", "part", "tools", "part_rule"} and list(view["tools"]) == ["change_size"]
+    assert view["part"]["design"] == "flat-wing-rib" and view["part"]["sizes"][0] == {"name": "chord_mm", "is": RIB_DESIGN["sizes"][0]["role"], "value": 450, "unit": "mm"}
+    assert part_start.resize_schema()["properties"]["steps"]["items"]["properties"]["tool"]["enum"] == ["change_size"]
+    assert "change_size" not in part_start.start_view(RIB, None, SHOWN)["tools"] and "change_size" not in part_start.start_view(RIB)["tools"]
+
+
+def test_sizes_are_set_grown_and_shrunk_as_the_sentence_writes_them_and_the_sum_is_done_by_code():
+    sentence = "Move the rear spar back 20 mm, make it four lightening holes instead of three and the holes 0.25 in smaller."
+    drawn = []
+    raw = resize(("rear_spar_at_mm", "20", "mm", "more", "Move the rear spar back 20 mm"), ("hole_count", "four", None, "to", "four lightening holes instead of three"),
+                 ("hole_d_mm", "0.25", "in", "less", "the holes 0.25 in smaller"))
+    checked = part_start.check_resize(raw, sentence, RIB_PART, RIB_DESIGN["recipe"], lambda d: drawn.append(d))
+    assert checked.ok, checked.reasons
+    sizes = {"rear_spar_at_mm": 312.5, "hole_count": 4, "hole_d_mm": 23.65}
+    assert [s["tool"] for s in checked.steps] == ["change_size"] * 3 and [s["role"] for s in checked.steps] == ["Geometry"] * 3
+    first = checked.steps[0]["change"]
+    assert (first["size"], first["was"], first["becomes"]) == ("rear_spar_at_mm", 292.5, 312.5)
+    assert all(s["change"]["sizes"] == sizes for s in checked.steps)
+    assert first["from"] == RIB_DESIGN["recipe"] and first["description"]["sizes"] == {**RIB_DESIGN["recipe"]["sizes"], **sizes} and drawn == [first["description"]]
+    assert first["design"] == {"id": "flat-wing-rib", "sizes": first["description"]["sizes"]} and first["sha256"] == part_start.description_digest(first["description"])
+    assert RIB_DESIGN["recipe"]["sizes"]["hole_count"] == 3, "the description the part was drawn from is not changed by a plan"
+    assert checked.steps[0]["line"].startswith("Change the rear spar hole's centre from the leading edge, on the chord line from 292.5 mm to 312.5 mm")
+    assert "from 3 to 4" in checked.steps[1]["line"] and checked.steps[1]["quote"] == "four lightening holes instead of three"
+
+
+@pytest.mark.parametrize("raw, says", [
+    (resize(("span_mm", "500", "mm", "to", "chord 500 mm")), "'span_mm' is not a named size of the Flat wing rib"),
+    (resize(("chord_mm", "500", "mm", "to", "chord 500 mm"), ("chord_mm", "500", "mm", "to", "chord 500 mm")), "the size chord_mm is changed twice"),
+    (resize(("chord_mm", "510", "mm", "to", "chord 500 mm")), "510 is not a number the sentence writes"),
+    (resize(("chord_mm", "500", "in", "to", "chord 500 mm")), "the unit 'in' of its chord_mm is not written in its quote"),
+    (resize(("chord_mm", "500", "mm", "to", "a longer chord")), "is not words of the sentence"),
+    (resize(("chord_mm", "500", "mm", "by", "chord 500 mm")), "how is one of to, more, less"),
+    (resize(("chord_mm", "500", "mm", "less", "chord 500 mm")), "the size chord_mm would be -50 mm, not a size"),
+    (resize(("hole_count", "500", None, "to", "chord 500 mm")), "writes 500 only as a length"),
+    (resize(("hole_count", "three", None, "to", "three holes")), "the size hole_count is 3 already"),
+    (resize(("hole_count", "three", None, "less", "three holes")), "the size hole_count would be 0, not a whole number of 1 or more"),
+    ({"steps": [], "question": None, "unread": []}, "the plan has no step and asks no question"),
+    ({"steps": [{"tool": "panel", "args": {}, "quote": "chord 500 mm"}], "question": None, "unread": []}, "a step is not change_size with its arguments"),
+])
+def test_a_size_change_that_is_not_the_sentences_own_is_refused_with_the_reason(raw, says):
+    checked = part_start.check_resize(raw, "Make the chord 500 mm with three holes.", RIB_PART, RIB_DESIGN["recipe"])
+    assert not checked.ok and any(says in reason for reason in checked.reasons), checked.reasons
+
+
+def test_a_part_that_cannot_be_drawn_at_the_new_size_is_refused_in_the_drawers_words_and_a_change_no_size_makes_is_not_offered():
+    raw = resize(("hole_d_mm", "90", "mm", "to", "holes 90 mm"))
+    checked = part_start.check_resize(raw, "Make the holes 90 mm.", RIB_PART, RIB_DESIGN["recipe"], lambda d: "The cutouts cut the sheet into 3 pieces.")
+    assert checked.reasons == ["the part cannot be drawn at these sizes: The cutouts cut the sheet into 3 pieces"]
+    other = {"steps": [], "question": None, "unread": [{"quote": "a flange around the edge", "reason": "not_offered"}]}
+    refused = part_start.check_resize(other, "Add a flange around the edge.", RIB_PART, RIB_DESIGN["recipe"])
+    assert refused.reasons == ["no step on offer does what the sentence asks"] and refused.unread == [{"quote": "a flange around the edge", "reason": "not_offered"}]

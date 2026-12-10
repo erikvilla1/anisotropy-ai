@@ -1146,3 +1146,27 @@ def test_a_shape_stage_stated_as_a_library_design_is_planned_from_the_librarys_f
     answer = client.post(f"{at}/{rid}/stages/1/draw")
     assert answer.status_code == 200 and answer.json()["state"] == "drawn", answer.text
     assert drawn == [change["description"]]
+
+
+def test_a_held_part_that_is_a_library_design_is_offered_the_cad_agent_with_the_one_step_that_changes_a_size():
+    # ADR-0215: `sized` goes with a part held; without it every view, schema and check is as it was
+    from test_part_start import PANEL
+    sentence = "Make the chord 500 mm and solve it again."
+    held, sized = orchestrator.stages_view(PANEL, "part"), orchestrator.stages_view(PANEL, "part", sized=True)
+    assert [a["name"] for a in sized["agents"]] == ["cad", *[a["name"] for a in held["agents"]]]
+    assert [t["name"] for t in sized["agents"][0]["tools"]] == ["change_size"] and sized["part_is_a_design"] == orchestrator.PART_IS_A_DESIGN
+    assert {k: v for k, v in sized.items() if k not in ("agents", "part_is_a_design")} == {k: v for k, v in held.items() if k != "agents"}
+    assert "change_size" not in json.dumps(orchestrator.stages_view(PANEL, "part", part_held=False)), "a part not yet drawn has no size to change"
+    assert "cad" in orchestrator.stages_schema("part", sized=True)["properties"]["stages"]["items"]["properties"]["agents"]["items"]["enum"]
+    for call in (lambda: orchestrator.offer("part", part_held=False, sized=True), lambda: orchestrator.offer("wing", sized=True),
+                 lambda: orchestrator.check_stages({}, sentence, "part", False, True)):
+        with pytest.raises(ValueError, match="sized goes with part_held"):
+            call()
+    cad = stage(["cad"], "Change the chord", ["Make the chord 500 mm"])
+    solve = stage(["fea"], "Solve the part again", ["solve it again"])
+    good = orchestrator.check_stages(listed(cad, solve), sentence, "part", True, True)
+    assert good.ok and [s["agents"] for s in good.stages] == [["cad"], ["fea"]], good.reasons
+    assert good.stages[0]["approval"] == "engineer"
+    both = orchestrator.check_stages(listed(stage(["cad", "fea"], "Change the chord and solve", ["Make the chord 500 mm"])), sentence, "part", True, True)
+    assert both.reasons == ["stage 1 puts cad with other agents: a change of the part's sizes is a stage of its own, and the part is drawn again before the next"]
+    assert not orchestrator.check_stages(listed(cad, solve), sentence, "part").ok, "with no design named the cad agent is not on offer"
