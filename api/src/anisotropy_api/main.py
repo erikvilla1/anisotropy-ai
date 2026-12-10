@@ -6191,7 +6191,9 @@ def _plan_stage_of_a_part(request: Request, actor: str, engine, kept, problem: P
     like a start's, without the step that carried the statement on, which the later stages hold. Any other stage is planned on the map
     and the setup sent, as ever (422 when they are not sent)."""
     stage = orchestrator.current([dict(s) for s in kept.stages])
-    if stage is not None and orchestrator.is_shape_stage(stage) and problem.part_map is not None:
+    # (a shape stage whose plan is there and is not asked changed is the stage of a part just drawn, sent with its map so the stage
+    # can be closed: nothing is planned for it, and the part need name no design)
+    if stage is not None and orchestrator.is_shape_stage(stage) and problem.part_map is not None and (change is not None or not stage.get("plan")):
         # a part held that is a library design (ADR-0215): the stage changes named sizes of it, planned on the design as the part has it
         statement = " ".join([kept.ask, *stage.get("changes", []), *([change.strip()] if change and change.strip() else [])])
         part, description = _sized_part(request, actor, problem.design)
