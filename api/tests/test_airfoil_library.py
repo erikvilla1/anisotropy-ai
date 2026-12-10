@@ -1,4 +1,4 @@
-"""The airfoil shelf (ADR-0214 amendment 2): every entry read strictly and proved the airfoil its name says (x increasing from one nose
+"""The airfoil shelf (ADR-0218): every entry read strictly and proved the airfoil its name says (x increasing from one nose
 point, no crossing, thickness and camber within 0.1 % of the chord, the trailing edge as stated, smooth), a wrong entry refused with
 why; found by its name however it is written, and by the one search, which says plainly what the shelf does not hold."""
 
