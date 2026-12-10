@@ -1,0 +1,9 @@
+[
+ {"question": "what does naca 2412 mean", "subject": "airfoils", "section": "airfoils:naca-2412"},
+ {"question": "do you have a 15 % thick symmetric airfoil", "subject": "airfoils", "section": "airfoils:naca-0015"},
+ {"question": "NACA4415 airfoil for a rib", "subject": "airfoils", "section": "airfoils:naca-4415"},
+ {"question": "a cambered 18% thick airfoil with 4 % camber", "subject": "airfoils", "section": "airfoils:naca-4418"},
+ {"question": "can I use a NACA 23012 for my wing", "subject": "airfoils", "section": "airfoils:not-held"},
+ {"question": "rib with an S1223 airfoil", "subject": "airfoils", "section": "airfoils:not-held"},
+ {"question": "naca 0009 tail section", "subject": "airfoils", "section": "airfoils:naca-0009"}
+]
