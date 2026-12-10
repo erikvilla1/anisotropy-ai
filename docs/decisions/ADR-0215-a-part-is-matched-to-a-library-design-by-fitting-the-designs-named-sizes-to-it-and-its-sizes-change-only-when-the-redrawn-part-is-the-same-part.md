@@ -58,11 +58,32 @@ key on the model's record (chosen).
 
 ## As built (2026-12-10)
 
-Built so far: `fea/src/anisotropy_fea/part_fit.py` (`fit_sizes`, `fit_all`, `match_design`, `form_of`, `value_of`, `Fit`);
-`studio_tool.py part-match` (a read part held against up to three designs, the closest first); the `design` key in
-`schemas.model_problem` and in the page's `readKeptModel` and `saveModel` (`lib/studio-api.ts`). Not built yet: the route, the
-proposal shown on the part's page and stage card, the CAD stage's `use_design`, and `change_size`; each lands with what uses it and
-is added here.
+**Door 1, a file brought in.** `fea/src/anisotropy_fea/part_fit.py` (`fit_sizes`, `fit_all`, `match_design`, `form_of`, `value_of`,
+`Fit`); `studio_tool.py part-match` (every design fitted by algebra, the first three that fit drawn); `LiveSolver.match_part`;
+`POST /v1/part-matches` {part_map}, which holds the part against the designs the requester may see, the closest by the library's
+find first, and answers `matched` only with a design whose redrawn part is the same part; the `design` key in
+`schemas.model_problem` and in the page's `readKeptModel` and `saveModel`; on the part's page a Design group in the tree
+(`lib/one-tree.ts` `designRows`), the match offered dashed under it with "Use these named sizes" and "Not this design"
+(`part-context.tsx` `takeDesign`, `leaveDesign`). No model is asked.
+
+**Door 2, a part stated in words.** The planner of a part's shape (`part_start.py`, the CAD stage's) is shown at most three designs
+the library's find answers for the statement's words (`library_for`), with the step `use_design` {design, sizes: each a name, the
+value and unit as written, and its quote} and one rule for it; with no design found it is shown exactly what it was shown before.
+Code keeps the step only when the design was shown, each size is the design's own and given once, each value is a number the
+statement writes with a unit its quote writes, no number of a size's quote is left out, and a number written only as a length is not
+taken as a count. Code then copies the design's description, puts the sizes in, has it drawn once, and keeps on the step the
+description, the design {id, sizes}, where each size came from (`said` with its quote, or `agent`) and the sizes proposed. Where the
+design's own lengths do not fit a part of the size given and the statement gives the design's largest length, the lengths not given
+follow it in proportion and stay proposals (`_scaled`); the design's own values are always tried first. The stage's draw route draws
+that description; the page names the design on the model as the drawn file is read (`statedDesign`, `open(file, stated)`), and a
+size whose source is the agent stays drawn as a proposal in the tree. In the start box, on deployments that work in stages, a
+statement the library names a design in, before any word of another kind of work, goes to the part's page whatever other page a
+word of it would open (`namedDesignStarts`; "a wing rib with a 450 mm chord" is a rib, "a 2 m wing with ribs every 200 mm" a wing).
+The orchestrator's view of the CAD agent names `use_design` among its tools.
+
+Not built yet: the fit of designs with several walls (door 1 proposes flat designs only), the match on the stage card, and
+`change_size`; each lands with what uses it and is added here. The start box's own plan (deployments that do not work in stages)
+draws a design's description and does not name the design on the model.
 
 Three things the build found that the plan did not state:
 

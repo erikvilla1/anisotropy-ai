@@ -36,6 +36,22 @@ export function startsAPart(text: string, ask: WorkspaceAsk): boolean {
   return ask.route === "workspace-open" && ask.target === "fea" && !readRepair(text) && !readJoint(text);
 }
 
+/** Whether a statement that names a design of the library starts as a part (ADR-0215): `named` is the name the library's find says
+ * the words call a design by ("wing rib"), and the statement is that part when the name comes before any word of another kind of
+ * work: "a wing rib with a 450 mm chord" and "a flat rib for a NACA 2412 wing" are a rib; "a 2 m wing with ribs every 200 mm" is a
+ * wing, and "repair the C-channel" a repair. `route` reads the words before the name as the start box reads a whole statement. A name
+ * the statement does not spell as the library does changes nothing. */
+export function namedDesignStarts(text: string, named: string | null, route: (words: string) => WorkspaceAsk): boolean {
+  const name = named?.trim().toLowerCase();
+  if (!name) return false;
+  const at = text.toLowerCase().search(new RegExp(`(?<![a-z0-9])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "[\\s-]+")}`));
+  if (at < 0) return false;
+  const before = text.slice(0, at);
+  if (readRepair(before) || readJoint(before)) return false;
+  const ask = route(before);
+  return ask.route === "workspace-pick" || (ask.route === "workspace-open" && (ask.target === "fea" || ask.target === "cad"));
+}
+
 /** Whether a plate stated in the start box starts as a part on the one model, in place of a first draft on the plate's own page
  * (ADR-0206 amendment 16): the deployment says so (`plates_on_model`, which needs stages), the sentence would be drafted as a flat
  * plate, and it states the two sizes a panel is drawn from. A coupon of a test keeps its page. */

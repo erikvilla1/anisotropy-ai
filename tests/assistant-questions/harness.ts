@@ -162,7 +162,9 @@ export type Live = {
   /** The shape a whole problem with no file states (route "start", `scripts/part_start_bank.py`): proposed with the drawn part's
    * description, a question back, or refused with the words listed as not read. `steps` is the plainest answer that meets it and
    * `leaves` spans that are no size of the shape. */
-  shape?: { state: "proposed" | "question" | "refused"; steps?: { tool: string; quote: string; args: Record<string, string | boolean> }[];
+  shape?: { state: "proposed" | "question" | "refused"; steps?: { tool: string; quote: string; args: Record<string, unknown> }[];
+    /** a part the library holds a design of (ADR-0215): the design's id and each size the statement gives, in the design's unit */
+    design?: string; sizes?: Record<string, number>;
     description?: { schema: string; panel: { length_mm: number; width_mm: number }; holes: { diameter_mm: number; at_mm: number[] }[] };
     leaves?: string[]; unread?: string[] };
   /** The stages a sentence is listed as (route "stages", `scripts/orchestrator_bank.py`): staged with the list, or a question back. Each

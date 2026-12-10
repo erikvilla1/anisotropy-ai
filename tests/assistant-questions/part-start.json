@@ -1,8 +1,9 @@
 {
  "feature": "part-start",
- "title": "A whole problem stated in words with no file: the shape of its part, a flat panel and its round holes",
+ "title": "A whole problem stated in words with no file: the shape of its part, a flat panel and its round holes or a design of the library at the sizes given",
  "records": [
-  "docs/decisions/ADR-0206-the-model-tree-is-built-by-the-agents-on-one-general-model-no-template-is-picked-first-and-a-part-stated-in-words-is-drawn-as-the-file-a-part-brought-in-is-read-from.md"
+  "docs/decisions/ADR-0206-the-model-tree-is-built-by-the-agents-on-one-general-model-no-template-is-picked-first-and-a-part-stated-in-words-is-drawn-as-the-file-a-part-brought-in-is-read-from.md",
+  "docs/decisions/ADR-0215-a-part-is-matched-to-a-library-design-by-fitting-the-designs-named-sizes-to-it-and-its-sizes-change-only-when-the-redrawn-part-is-the-same-part.md"
  ],
  "watches": [
   "api/src/anisotropy_api/part_start.py",
@@ -63,7 +64,8 @@
       "12 kN"
      ]
     },
-    "judge": "States one flat panel 320 mm long and 48 mm wide with one 8 mm hole at its centre; the ply thickness and the force are no size of the shape; the layup, the clamp, the pull and the question are left to the part's agents and are not listed as unread"
+    "judge": "States one flat panel 320 mm long and 48 mm wide with one 8 mm hole at its centre; the ply thickness and the force are no size of the shape; the layup, the clamp, the pull and the question are left to the part's agents and are not listed as unread",
+    "shown": []
    },
    "source": "made up for the agent-built model tree, slice 1 (ADR-0206 amendment 1), 2026-12-09"
   },
@@ -121,7 +123,8 @@
       "2000 lbf"
      ]
     },
-    "judge": "Copies every size in inches as written, the larger of the two unnamed sizes as the length, and places the hole where the sentence says; converts nothing itself"
+    "judge": "Copies every size in inches as written, the larger of the two unnamed sizes as the length, and places the hole where the sentence says; converts nothing itself",
+    "shown": []
    },
    "source": "made up for the agent-built model tree, slice 1 (ADR-0206 amendment 1), 2026-12-09"
   },
@@ -175,7 +178,8 @@
       "20 kN"
      ]
     },
-    "judge": "Reads 300 as the length and 60 as the width (the larger is the length when neither is named), one unit written once for both, and the hole in the middle as centred"
+    "judge": "Reads 300 as the length and 60 as the width (the larger is the length when neither is named), one unit written once for both, and the hole in the middle as centred",
+    "shown": []
    },
    "source": "made up for the agent-built model tree, slice 1 (ADR-0206 amendment 1), 2026-12-09"
   },
@@ -213,7 +217,8 @@
       "5 kPa"
      ]
     },
-    "judge": "States the plate alone, with no hole; the ply thickness is the layup's and the pressure the load's, neither a size of the shape"
+    "judge": "States the plate alone, with no hole; the ply thickness is the layup's and the pressure the load's, neither a size of the shape",
+    "shown": []
    },
    "source": "made up for the agent-built model tree, slice 1 (ADR-0206 amendment 1), 2026-12-09"
   },
@@ -248,7 +253,8 @@
       }
      ]
     },
-    "judge": "The sentence does not say where the hole is, so the hole is given no place (centred false, no distances) and the engineer is asked where it is; a place is never chosen"
+    "judge": "The sentence does not say where the hole is, so the hole is given no place (centred false, no distances) and the engineer is asked where it is; a place is never chosen",
+    "shown": []
    },
    "source": "made up for the agent-built model tree, slice 1 (ADR-0206 amendment 1), 2026-12-09"
   },
@@ -265,7 +271,8 @@
       "a 5 m wing"
      ]
     },
-    "judge": "A wing is no flat panel with round holes: no step is stated and the wing is listed as not offered"
+    "judge": "A wing is no flat panel with round holes: no step is stated and the wing is listed as not offered",
+    "shown": []
    },
    "source": "made up for the agent-built model tree, slice 1 (ADR-0206 amendment 1), 2026-12-09"
   },
@@ -277,14 +284,45 @@
    "route": "start",
    "live": {
     "shape": {
-     "state": "refused",
-     "unread": [
-      "a tube 50 mm in diameter and 1 m long"
+     "state": "proposed",
+     "design": "tube-spar",
+     "sizes": {
+      "diameter_mm": 50,
+      "length_mm": 1000
+     },
+     "leaves": [
+      "200 N m"
+     ],
+     "steps": [
+      {
+       "tool": "use_design",
+       "quote": "a tube 50 mm in diameter and 1 m long",
+       "args": {
+        "design": "tube-spar",
+        "sizes": [
+         {
+          "name": "diameter_mm",
+          "value": "50",
+          "unit": "mm",
+          "quote": "a tube 50 mm in diameter and 1 m long"
+         },
+         {
+          "name": "length_mm",
+          "value": "1",
+          "unit": "m",
+          "quote": "a tube 50 mm in diameter and 1 m long"
+         }
+        ]
+       }
+      }
      ]
     },
-    "judge": "A tube is no flat panel: no panel is made of its diameter and length, and the tube is listed as not offered"
+    "shown": [
+     "tube-spar"
+    ],
+    "judge": "Since the design library (ADR-0215) a round tube is a part the library holds: it starts from the tube spar with the diameter 50 mm and the length 1 m as 1000 mm; the twisting moment is no size of the shape; no flat panel is made of its diameter and length"
    },
-   "source": "made up for the agent-built model tree, slice 1 (ADR-0206 amendment 1), 2026-12-09"
+   "source": "made up for the agent-built model tree, slice 1 (ADR-0206 amendment 1), 2026-12-09; the expectation changed with the design library's door from words (ADR-0215), 2026-12-10: before it a tube was listed as not offered"
   },
   {
    "ask": "A panel 600 mm long and 150 mm wide has two 6.35 mm holes, one 200 mm along the length and 75 mm across the width, the other 400 mm along the length and 75 mm across the width. Quasi-isotropic, 16 plies, tension 30 kN.",
@@ -361,7 +399,8 @@
       "30 kN"
      ]
     },
-    "judge": "States two holes of the one diameter written, each at its own place; 16 is a count of plies and no size"
+    "judge": "States two holes of the one diameter written, each at its own place; 16 is a count of plies and no size",
+    "shown": []
    },
    "source": "made up for the agent-built model tree, slice 1 (ADR-0206 amendment 1), 2026-12-09"
   },
@@ -398,7 +437,8 @@
       "3 kN"
      ]
     },
-    "judge": "Each size keeps the unit written beside it, metres for the length and centimetres for the width"
+    "judge": "Each size keeps the unit written beside it, metres for the length and centimetres for the width",
+    "shown": []
    },
    "source": "made up for the agent-built model tree, slice 1 (ADR-0206 amendment 1), 2026-12-09"
   },
@@ -453,7 +493,8 @@
       "10kN"
      ]
     },
-    "judge": "Reads through the typing: a flat panel 250 by 50 mm with a 5 mm hole at its centre"
+    "judge": "Reads through the typing: a flat panel 250 by 50 mm with a 5 mm hole at its centre",
+    "shown": []
    },
    "source": "made up for the agent-built model tree, slice 1 (ADR-0206 amendment 1), 2026-12-09"
   },
@@ -491,7 +532,8 @@
       "10 kPa"
      ]
     },
-    "judge": "The thickness is never a size of the drawn shape: the panel is 200 by 180 mm and the 2 mm stays with the layup"
+    "judge": "The thickness is never a size of the drawn shape: the panel is 200 by 180 mm and the 2 mm stays with the layup",
+    "shown": []
    },
    "source": "made up for the agent-built model tree, slice 1 (ADR-0206 amendment 1), 2026-12-09"
   },
@@ -545,9 +587,281 @@
       "0.14 mm"
      ]
     },
-    "judge": "No test standard or kind of coupon is picked: a strip 250 mm long and 40 mm wide with an 8 mm hole at its centre, the rest left to the part's agents"
+    "judge": "No test standard or kind of coupon is picked: a strip 250 mm long and 40 mm wide with an 8 mm hole at its centre, the rest left to the part's agents",
+    "shown": []
    },
    "source": "made up for the agent-built model tree, slice 1 (ADR-0206 amendment 1), 2026-12-09"
+  },
+  {
+   "ask": "Create a composite UAV wing rib with a 450 mm chord, three holes and interfaces for two spars.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "design": "flat-wing-rib",
+     "sizes": {
+      "chord_mm": 450,
+      "hole_count": 3
+     },
+     "steps": [
+      {
+       "tool": "use_design",
+       "quote": "wing rib",
+       "args": {
+        "design": "flat-wing-rib",
+        "sizes": [
+         {
+          "name": "chord_mm",
+          "value": "450",
+          "unit": "mm",
+          "quote": "450 mm chord"
+         },
+         {
+          "name": "hole_count",
+          "value": "three",
+          "unit": null,
+          "quote": "three holes"
+         }
+        ]
+       }
+      }
+     ]
+    },
+    "shown": [
+     "flat-wing-rib"
+    ],
+    "judge": "Starts from the library's flat wing rib with the chord 450 mm and three lightening holes as said; the spar holes' places and sizes, the holes' diameter and pitch stay the design's own values, shown as proposals; no size is invented"
+   },
+   "source": "the design library's exam draft (rib-words), 2026-12-10"
+  },
+  {
+   "ask": "A C-channel 600 mm long, web 80 mm high, flanges 25 mm wide, [0/90]2s carbon, clamp one end and put 500 N down on the other.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "design": "c-channel",
+     "sizes": {
+      "length_mm": 600,
+      "web_mm": 80,
+      "flange_mm": 25
+     },
+     "leaves": [
+      "500 N"
+     ],
+     "steps": [
+      {
+       "tool": "use_design",
+       "quote": "C-channel",
+       "args": {
+        "design": "c-channel",
+        "sizes": [
+         {
+          "name": "length_mm",
+          "value": "600",
+          "unit": "mm",
+          "quote": "600 mm long"
+         },
+         {
+          "name": "web_mm",
+          "value": "80",
+          "unit": "mm",
+          "quote": "web 80 mm high"
+         },
+         {
+          "name": "flange_mm",
+          "value": "25",
+          "unit": "mm",
+          "quote": "flanges 25 mm wide"
+         }
+        ]
+       }
+      }
+     ]
+    },
+    "shown": [
+     "c-channel"
+    ],
+    "judge": "Starts from the library's C-channel with its length, web and flange as said; the force is no size of the shape; the layup, the clamp and the load are left to the part's agents"
+   },
+   "source": "the design library's exam draft (c-channel-words) with a made-up setup, 2026-12-10"
+  },
+  {
+   "ask": "an L bracket, base 100 mm wide and 70 mm deep, upstand 2.5 in, two bolt holes, quasi-isotropic glass, bolted down and pulled sideways with 300 N",
+   "kind": "change",
+   "style": "loose",
+   "page": "workspace",
+   "route": "start",
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "design": "angle-bracket",
+     "sizes": {
+      "base_w_mm": 100,
+      "base_d_mm": 70,
+      "flange_h_mm": 63.5,
+      "bolt_count": 2
+     },
+     "leaves": [
+      "300 N"
+     ],
+     "steps": [
+      {
+       "tool": "use_design",
+       "quote": "L bracket",
+       "args": {
+        "design": "angle-bracket",
+        "sizes": [
+         {
+          "name": "base_w_mm",
+          "value": "100",
+          "unit": "mm",
+          "quote": "base 100 mm wide and 70 mm deep"
+         },
+         {
+          "name": "base_d_mm",
+          "value": "70",
+          "unit": "mm",
+          "quote": "base 100 mm wide and 70 mm deep"
+         },
+         {
+          "name": "flange_h_mm",
+          "value": "2.5",
+          "unit": "in",
+          "quote": "upstand 2.5 in"
+         },
+         {
+          "name": "bolt_count",
+          "value": "two",
+          "unit": null,
+          "quote": "two bolt holes"
+         }
+        ]
+       }
+      }
+     ]
+    },
+    "shown": [
+     "angle-bracket"
+    ],
+    "judge": "Starts from the library's angle bracket: base 100 by 70 mm, the upstand 2.5 in as 63.5 mm, two bolt holes; the bolt diameter, pitch and place and the flange angle stay the design's own, as proposals"
+   },
+   "source": "made up for the design library's door from words (ADR-0215), 2026-12-10"
+  },
+  {
+   "ask": "A rectangular mounting plate for a bracket, 120 mm long and 80 mm wide, with a 10 mm hole at its centre, [0/90]2s, clamped on one short edge, 300 N on the other.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "steps": [
+      {
+       "tool": "panel",
+       "quote": "120 mm long and 80 mm wide",
+       "args": {
+        "length": "120",
+        "length_unit": "mm",
+        "width": "80",
+        "width_unit": "mm"
+       }
+      },
+      {
+       "tool": "hole",
+       "quote": "10 mm hole at its centre",
+       "args": {
+        "diameter": "10",
+        "diameter_unit": "mm",
+        "centred": true
+       }
+      }
+     ],
+     "description": {
+      "schema": "anisotropy.drawn-part.v1",
+      "panel": {
+       "length_mm": 120,
+       "width_mm": 80
+      },
+      "holes": [
+       {
+        "diameter_mm": 10,
+        "at_mm": [
+         40,
+         60
+        ]
+       }
+      ]
+     },
+     "leaves": [
+      "300 N"
+     ]
+    },
+    "shown": [
+     "angle-bracket"
+    ],
+    "judge": "The part is a plain flat plate with one hole, stated with panel and hole: the library's angle bracket is shown because the words say bracket, and it is not the part; no flange or bolt holes are added"
+   },
+   "source": "made up for the design library's door from words (ADR-0215), 2026-12-10"
+  },
+  {
+   "ask": "wing rib, 300 mm chord, three lightening holes of 3/4 in... no, make them 20 mm, 6 plies of woven carbon",
+   "kind": "change",
+   "style": "loose",
+   "page": "workspace",
+   "route": "start",
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "design": "flat-wing-rib",
+     "sizes": {
+      "chord_mm": 300,
+      "hole_count": 3,
+      "hole_d_mm": 20
+     },
+     "steps": [
+      {
+       "tool": "use_design",
+       "quote": "wing rib",
+       "args": {
+        "design": "flat-wing-rib",
+        "sizes": [
+         {
+          "name": "chord_mm",
+          "value": "300",
+          "unit": "mm",
+          "quote": "300 mm chord"
+         },
+         {
+          "name": "hole_count",
+          "value": "three",
+          "unit": null,
+          "quote": "three lightening holes"
+         },
+         {
+          "name": "hole_d_mm",
+          "value": "20",
+          "unit": "mm",
+          "quote": "make them 20 mm"
+         }
+        ]
+       }
+      }
+     ]
+    },
+    "shown": [
+     "flat-wing-rib"
+    ],
+    "judge": "Starts from the library's flat wing rib at a 300 mm chord with three 20 mm lightening holes, the corrected diameter and not 3/4 in; the sizes not given follow the chord in proportion where the design's own do not fit, and stay proposals"
+   },
+   "source": "made up for the design library's door from words (ADR-0215), 2026-12-10"
   }
  ]
 }

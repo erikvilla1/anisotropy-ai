@@ -354,8 +354,44 @@ def test_the_route_shows_the_model_what_the_library_finds_for_the_statement_and_
 def test_a_library_that_cannot_be_read_leaves_the_statement_stated_by_its_own_sizes(planning, monkeypatch):
     def broken(**_):
         raise ValueError("no")
-    monkeypatch.setattr("anisotropy_api.main.design_find.find_designs", broken)
+    monkeypatch.setattr("anisotropy_api.design_find.find_designs", broken)
     model = scripted(monkeypatch, PANEL_GOOD)
     drawer(monkeypatch)
     assert planning.client.post(PART_STARTS, json={"ask": PANEL}).json()["state"] == "proposed"
     assert "designs" not in str(model.asked[0]["messages"])
+
+
+def test_where_the_designs_own_lengths_do_not_fit_they_follow_the_largest_length_the_statement_gives_and_stay_proposals():
+    statement = "A wing rib with a 300 mm chord and three lightening holes."
+    raw = using(size("chord_mm", "300", "mm", "300 mm chord"), size("hole_count", "three", None, "three lightening holes"))
+    drawn = []
+
+    def draw(description):
+        drawn.append(description["sizes"])
+        return "The rear spar hole does not lie inside the rib." if description["sizes"]["rear_spar_at_mm"] > 250 else None
+
+    checked = part_start.check_start(raw, statement, draw, SHOWN, RECIPES)
+    assert checked.ok, checked.reasons
+    sizes = checked.steps[0]["change"]["description"]["sizes"]
+    own = RIB_DESIGN["recipe"]["sizes"]
+    assert len(drawn) == 2 and drawn[0]["rear_spar_at_mm"] == own["rear_spar_at_mm"], "the design's own values are tried first"
+    assert sizes == {"chord_mm": 300, "hole_count": 3, **{name: round(own[name] * 300 / 450, 2) for name in own if name not in ("chord_mm", "hole_count")}}
+    assert sizes["rear_spar_at_mm"] == 195 and sizes["hole_d_mm"] == 20
+    change = checked.steps[0]["change"]
+    assert change["design"]["sizes"] == sizes and change["sources"]["rear_spar_at_mm"] == {"source": "agent", "quote": None}
+    assert "follow the chord, leading edge to trailing edge, along x in proportion" in checked.steps[0]["line"]
+    # a statement that does not give the largest length, or a part that does not draw either way, is refused in the drawer's words
+    small = using(size("hole_d_mm", "90", "mm", "90 mm holes"))
+    refused = part_start.check_start(small, "A wing rib with 90 mm holes.", lambda d: "The holes meet.", SHOWN, RECIPES)
+    assert refused.reasons == ["the part cannot be drawn at these sizes: The holes meet"]
+    assert part_start.check_start(raw, statement, lambda d: "No.", SHOWN, RECIPES).reasons == ["the part cannot be drawn at these sizes: No"]
+
+
+def test_the_schema_with_designs_stays_inside_what_structured_outputs_take():
+    from anisotropy_api.part_planner import MOST_UNIONS
+
+    def unions(node):
+        if isinstance(node, dict):
+            return (isinstance(node.get("type"), list) or "anyOf" in node) + sum(unions(v) for v in node.values())
+        return sum(unions(v) for v in node) if isinstance(node, list) else 0
+    assert unions(part_start.start_schema(True)) <= MOST_UNIONS

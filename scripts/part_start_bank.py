@@ -34,7 +34,9 @@ def plain(text: str) -> str:
 def reference_answer(want: dict[str, Any], args: tuple[str, ...]) -> dict[str, Any]:
     """The plainest answer of a model that meets the expectation: its steps with every argument (null where none is given), no question
     of its own, and the words it wants listed as not read."""
-    steps = [{"tool": s["tool"], "quote": s["quote"], "args": {name: s["args"].get(name) for name in args}} for s in want.get("steps", [])]
+    steps = [{"tool": s["tool"], "quote": s["quote"], "args": {**{name: s["args"].get(name) for name in args},
+                                                                **{key: s["args"][key] for key in ("design", "sizes") if key in s["args"]}}}
+             for s in want.get("steps", [])]
     return {"steps": steps, "question": None, "unread": [{"quote": quote, "reason": "not_offered"} for quote in want.get("unread", [])]}
 
 
@@ -44,6 +46,7 @@ def as_got(planned: Any) -> dict[str, Any]:
     first = steps[0]["change"] if steps else None
     carried = steps[-1]["change"] if steps and steps[-1]["tool"] == "carry" else {}
     return {"state": planned.state, "description": None if first is None else first["description"], "lines": [s["line"] for s in steps],
+            "design": None if first is None else first.get("design"), "proposed": [] if first is None else list(first.get("proposed", [])),
             "placed": list(carried.get("placed", [])), "question": planned.question, "unread": [u["quote"] for u in planned.unread],
             "reason": planned.reason, "writer": planned.writer}
 
@@ -63,8 +66,23 @@ def faults(want: dict[str, Any], got: dict[str, Any] | None) -> list[str]:
         return [f"{got['state']} where {want['state']} was wanted" + (f": {got['reason']}" if got.get("reason") else "")
                 + (f": {got['question']}" if got.get("question") else "")]
     found: list[str] = []
-    if want["state"] == "proposed":
-        if not _same(want["description"], got["description"]):
+    if want["state"] == "proposed" and "design" in want:
+        # a part stated as a library design (ADR-0215): that design, each size the statement gives at its value, and every other size
+        # left as the design has it, as a proposal
+        used = got.get("design")
+        if not used or used.get("id") != want["design"]:
+            return [f"the part is stated {'by its own sizes' if not used else 'as the design ' + str(used.get('id'))}, not as the library's {want['design']}"]
+        for name, value in want["sizes"].items():
+            had = used["sizes"].get(name)
+            if not isinstance(had, (int, float)) or abs(had - value) > WITHIN_MM * max(1.0, abs(value)) or name in got["proposed"]:
+                found.append(f"{name} is {had}{' (proposed)' if name in got['proposed'] else ''}, not the {value} the statement gives")
+        found += [f"{name} was given a value the statement does not write" for name in used["sizes"] if name not in want["sizes"] and name not in got["proposed"]]
+        placed = [plain(p) for p in got["placed"]]
+        found += [f"“{span}” was taken as a size of the shape" for span in want.get("leaves", []) if any(plain(span) in p for p in placed)]
+    elif want["state"] == "proposed":
+        if got.get("design"):
+            found.append(f"the part is stated as the library's {got['design'].get('id')}, a design with features the statement does not ask for")
+        elif not _same(want["description"], got["description"]):
             found.append(f"the part stated is {json.dumps(got['description'], sort_keys=True)}, not {json.dumps(want['description'], sort_keys=True)}")
         placed = [plain(p) for p in got["placed"]]
         found += [f"“{span}” was taken as a size of the shape" for span in want.get("leaves", []) if any(plain(span) in p for p in placed)]

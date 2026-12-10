@@ -5700,20 +5700,11 @@ def _designs_for(request: Request, actor: str, statement: str) -> tuple[list[dic
     """The library's designs a statement of a part is shown (ADR-0215): what `find_designs` answers for its words, among the designs
     the requester may see (ADR-0214), and each one's description by its id. None when the words name no design, and none when the
     library cannot be read: the shape is then stated by its own sizes, as before the library."""
-    engine = _designs_engine(request)
-    email = getattr(request.state, "user_email", None)
     try:
-        found = design_find.find_designs(words=statement[:design_find.MOST_WORDS], engine=engine, actor=actor, user_email=email,
-                                         limit=part_start.MOST_DESIGNS)
-        recipes = {}
-        for entry in found:
-            held = design_library.design(entry["design"], engine=engine, actor=actor, user_email=email)
-            if held is not None and isinstance(held.get("recipe"), dict):
-                recipes[entry["design"]] = held["recipe"]
+        return part_start.library_for(statement, engine=_designs_engine(request), actor=actor, user_email=getattr(request.state, "user_email", None))
     except (ValueError, SQLAlchemyError) as exc:
         print(f"the design library was not read for a statement: {type(exc).__name__}", flush=True)
         return [], {}
-    return [entry for entry in found if entry["design"] in recipes], recipes
 
 
 @app.post(PART_STARTS, response_model=PlanOutput)

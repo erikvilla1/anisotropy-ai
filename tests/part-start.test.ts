@@ -116,3 +116,21 @@ test("a shape stated as a library design is read with its sizes and where each c
   assert.equal(statedDesign(step({ ...change, design: { id: "flat-wing-rib", sizes: { chord_mm: 450 } } })), null);
   assert.equal(statedDesign({ steps: [] } as never), null);
 });
+
+test("a statement that names a library design before any word of another kind of work starts as a part (ADR-0215)", async () => {
+  const { namedDesignStarts } = await import("../lib/part-start");
+  const route = (words: string) => routeWorkspace(words, { modelReads: true, plates: true });
+  const rib = "Create a composite UAV wing rib with a 450 mm chord, three holes and interfaces for two spars.";
+  assert.equal(route(rib).route, "draft", "by its words alone the start box would draft a wing");
+  assert.equal(namedDesignStarts(rib, "wing rib", route), true);
+  assert.equal(namedDesignStarts("A flat rib for a NACA 2412 wing, chord 300 mm", "rib", route), true);
+  assert.equal(namedDesignStarts("Rib with a NACA 23012 section, 400 mm chord.", "rib", route), true);
+  assert.equal(namedDesignStarts("an L-bracket with 50 mm legs", "l bracket", route), true, "a name spelled with a hyphen is the same name");
+  // another kind of work named first keeps its page
+  assert.equal(namedDesignStarts("a 2 m wing with a rib every 200 mm", "rib", route), false);
+  assert.equal(namedDesignStarts("Repair the C-channel with a stepped patch", "c-channel", route), false);
+  // no name, or a name the statement does not spell: nothing changes
+  assert.equal(namedDesignStarts(rib, null, route), false);
+  assert.equal(namedDesignStarts(rib, "hat stringer", route), false);
+  assert.equal(namedDesignStarts("a calibre 50 mm tube", "rib", route), false, "a name inside another word is not the name");
+});

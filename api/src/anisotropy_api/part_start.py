@@ -71,6 +71,19 @@ UNITS_WORDS = "mm, cm, m or in"
 Drawer = Callable[[dict[str, Any]], str | None]
 
 
+def library_for(statement: str, *, engine: Any = None, actor: str = "", user_email: str | None = None) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    """What the library holds for a statement (ADR-0215): what `design_find.find_designs` answers for its words among the designs the
+    requester may see (ADR-0214), at most `MOST_DESIGNS`, and each one's description by its id. The route's and the bank's one reader."""
+    from . import design_find, design_library
+    found = design_find.find_designs(words=statement[:design_find.MOST_WORDS], engine=engine, actor=actor, user_email=user_email, limit=MOST_DESIGNS)
+    recipes: dict[str, dict[str, Any]] = {}
+    for entry in found:
+        held = design_library.design(entry["design"], engine=engine, actor=actor, user_email=user_email)
+        if held is not None and isinstance(held.get("recipe"), dict):
+            recipes[entry["design"]] = held["recipe"]
+    return [entry for entry in found if entry["design"] in recipes], recipes
+
+
 def shown_designs(found: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
     """The designs a statement is shown, from what `design_find.find_designs` or `design_library.design` answers: each by its id, its
     name, what it is, and its named sizes with what each is, its value and its unit. At most `MOST_DESIGNS`."""
@@ -194,6 +207,29 @@ def _design_size(entry: Any, about: dict[str, Any], statement: str) -> tuple[int
     return (_mm(length), quote, None) if why is None else (None, None, f"the size {name}: {why}")
 
 
+SCALED_DIGITS = 2  # a proposed length that follows the main one, in millimetres, to a hundredth
+
+
+def _scaled(description: dict[str, Any], about: dict[str, dict[str, Any]], said: dict[str, tuple[int | float, str]],
+            proposed: list[str]) -> tuple[dict[str, Any], str] | None:
+    """The description with every length the statement did not give multiplied by the ratio the statement's value of the design's
+    largest length has to the design's own, and that length's name; None when the statement does not give that length, gives it as the
+    design has it, or no length is left to follow. Counts and angles never follow."""
+    lengths = [name for name in about if about[name]["unit"] == "mm"]
+    main = max(lengths, key=lambda name: about[name]["value"], default=None)
+    free = [name for name in proposed if name in lengths]
+    if main is None or main not in said or not free or not about[main]["value"]:
+        return None
+    ratio = said[main][0] / about[main]["value"]
+    if ratio == 1:
+        return None
+    follows = json.loads(json.dumps(description))
+    for name in free:
+        value = round(about[name]["value"] * ratio, SCALED_DIGITS)
+        follows["sizes"][name] = int(value) if value == int(value) else value
+    return follows, main
+
+
 def _check_design(out: Checked, step: dict[str, Any], statement: str, designs: list[dict[str, Any]], recipes: dict[str, dict[str, Any]],
                   draw: Drawer | None) -> Checked:
     """The `use_design` step held to the header's rule: a design that was shown, each size one of its own, given once, as the
@@ -236,16 +272,25 @@ def _check_design(out: Checked, step: dict[str, Any], statement: str, designs: l
     description = json.loads(json.dumps(recipes[shown["design"]]))
     for name, (value, _) in said.items():
         description["sizes"][name] = value
+    proposed = [name for name in about if name not in said]
+    scaled_with = None
     if draw is not None:
         refusal = draw(description)
         if refusal:
-            out.reasons.append(f"the part cannot be drawn at these sizes: {refusal.rstrip('.')}")
-            return out
+            # the design's own values may not fit a part of another size: where the statement gives the design's largest length, the
+            # lengths it does not give follow it in proportion, and that part is drawn; they stay proposals
+            follows = _scaled(description, about, said, proposed)
+            if follows is None or draw(follows[0]):
+                out.reasons.append(f"the part cannot be drawn at these sizes: {refusal.rstrip('.')}")
+                return out
+            description, scaled_with = follows
     words = {"mm": " mm", "degrees": " degrees", "count": ""}
     given = [f"{about[name]['is']} {value:g}{words.get(about[name]['unit'], '')}" for name, (value, _) in said.items()]
-    proposed = [name for name in about if name not in said]
     line = f"Start from the library's {shown['name']}" + (f", with {'; '.join(given)}" if given else "")
-    if proposed:
+    if proposed and scaled_with:
+        line += (f". {len(proposed)} of its sizes you did not give are proposals: its lengths follow {about[scaled_with]['is']} in "
+                 "proportion, since the design's own do not fit a part of this size")
+    elif proposed:
         line += f". {len(proposed)} of its sizes you did not give stay as the design has them, as proposals"
     sources = {name: ({"source": "said", "quote": said[name][1]} if name in said else {"source": "agent", "quote": None}) for name in about}
     out.steps = [_step(1, "Geometry", DESIGN_TOOL, line, quote=str(step["quote"]).strip(),

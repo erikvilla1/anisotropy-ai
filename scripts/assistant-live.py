@@ -297,7 +297,7 @@ def ask_starts(questions: list[dict[str, Any]], store: Store, spend: Spend, clie
         wanted: dict[str, dict[str, Any]] = {}
         for q in questions:
             try:
-                answers[q["id"]] = part_start_bank.as_got(part_start.make_start(assistant, q["ask"], []))
+                answers[q["id"]] = part_start_bank.as_got(part_start.make_start(assistant, q["ask"], [], None, *part_start.library_for(q["ask"])))
             except Capture as capture:
                 wanted[capture.key] = capture.params
         if dry:

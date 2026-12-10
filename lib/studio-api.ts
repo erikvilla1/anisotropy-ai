@@ -2240,6 +2240,18 @@ export async function matchPart(apiBase: string, partMap: PartMap, signal?: Abor
   return readPartMatch(await call(`${base(apiBase)}/v1/part-matches`, { method: "POST", headers, body, signal }, "holding the part against the library"));
 }
 
+/** The name the engineer's words call a design of the library by ("wing rib"), as the library's find answers it for its closest
+ * design; null when the words name none, or the find cannot be asked. No model is asked. */
+export async function designNamed(apiBase: string, words: string, signal?: AbortSignal): Promise<string | null> {
+  try {
+    const payload = await call(`${base(apiBase)}/v1/designs/find`, { method: "POST", headers, body: JSON.stringify({ words: words.slice(0, 4000), limit: 1 }), signal }, "reading the library design");
+    const first = isObject(payload) && Array.isArray(payload.designs) ? payload.designs[0] : null;
+    return isObject(first) && typeof first.named === "string" && first.named.trim() ? first.named : null;
+  } catch {
+    return null;
+  }
+}
+
 /** A library design's name and what each of its named sizes is, for a kept model that names it; null when it is no longer there. */
 export async function readDesignNames(apiBase: string, id: string, signal?: AbortSignal): Promise<{ name: string; sizes: { name: string; role: string; unit: string }[] } | null> {
   const payload = await call(`${base(apiBase)}/v1/designs/${encodeURIComponent(id)}`, { method: "GET", headers, signal }, "reading the library design");
