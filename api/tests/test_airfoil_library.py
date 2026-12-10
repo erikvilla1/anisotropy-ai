@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 import pytest
+from anisotropy_engine.wing import naca4
 
 from anisotropy_api import airfoil_library, theory
 from anisotropy_api.airfoil_library import AirfoilRefused, by_name, points, proof, read_airfoil, shelf
@@ -53,6 +54,12 @@ def test_an_entry_given_by_its_points_is_proved_alike_and_a_mistyped_ordinate_is
     assert proof(found)["thickness"] == pytest.approx(0.12, abs=0.001)
     mistyped = copy.deepcopy(found)
     mistyped["points"]["upper"][40][1] += 0.01  # one digit wrong in the second decimal
+    coarse = copy.deepcopy(found)  # a smooth table at the stations old reports print (10 % apart past 10 %) is smooth all the same
+    stations = [0, 0.0125, 0.025, 0.05, 0.075, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 1.0]
+    heights = [naca4("2412").surface_heights(x) for x in stations]
+    coarse["points"] = {"upper": [[x, round(u, 5)] for x, (u, _) in zip(stations, heights)],
+                        "lower": [[x, round(lo, 5)] for x, (_, lo) in zip(stations, heights)]}
+    proof(coarse)
     with pytest.raises(AirfoilRefused, match="kinks"):
         proof(mistyped)
     backwards = copy.deepcopy(found)
@@ -68,7 +75,7 @@ def test_an_entry_given_by_its_points_is_proved_alike_and_a_mistyped_ordinate_is
 @pytest.mark.parametrize("change, says", [
     (lambda e: e["thickness"].update(ratio=0.15), "largest thickness"),
     (lambda e: e["camber"].update(ratio=0.04), "largest camber"),
-    (lambda e: e["camber"].update(at=0.3), "camber at"),
+    (lambda e: e["camber"].update(at=0.1), "camber at 0.1"),
     (lambda e: e.update(trailing_edge=0.0), "trailing edge"),
 ])
 def test_an_entry_that_does_not_state_its_own_airfoil_is_refused(change, says):

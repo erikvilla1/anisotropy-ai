@@ -29,11 +29,12 @@
   `thickness` {ratio, at}, `camber` {ratio, at}, `trailing_edge` (open thickness), `means` (one sentence: what the name says), `source`,
   `rights` (public domain or open publisher data only), `check` (what the proof checks).
 - The proof (`airfoil_library.proof`, run on every entry by the tests and when the shelf is loaded): x increasing on both surfaces from
-  one nose point to x 1; no crossing; largest thickness and camber within 0.1 % of the chord of the stated ratios, the camber at its
-  stated place within 0.1 %, and the places of the largest thickness and camber within 1 % of the chord (half the sum of the surfaces'
-  heights is the camber measured, which sits a little aft of the formula's camber line for a thick cambered section); the trailing edge
-  as stated; no point past 5 % of the chord further than 0.2 % of the chord from the line through its neighbours (a mistyped ordinate).
-  A four-digit entry's stated thickness and camber are its digits'.
+  one nose point to x 1; no crossing; largest thickness and camber within 0.1 % of the chord of the stated ratios, the mean line (half
+  the sum of the surfaces' heights) at the stated camber place within 0.1 % of the chord of the stated camber, and the largest
+  thickness's place within 1 % of the chord; the trailing edge as stated; past 5 % of the chord, no point further than 0.2 % of the chord
+  from the cubic through its two neighbours on each side (a mistyped ordinate fails; a smooth table at 10 % stations passes). Where the
+  mean line peaks is not checked: on a flat-topped mean line it is not defined to 1 % of the chord. A four-digit entry's stated
+  thickness and camber are its digits'.
 - v1 holds twelve four-digit airfoils as digits: 0006, 0009, 0012, 0015, 0018, 0021, 2412, 2415, 2418, 4412, 4415, 4418 (the common
   members, chosen from no benchmark, practice problem or customer's wing).
 - Found by name: `airfoil_library.by_name` reads "NACA 2412", "naca-2412", "naca2412", "2412"; None for an airfoil not held.

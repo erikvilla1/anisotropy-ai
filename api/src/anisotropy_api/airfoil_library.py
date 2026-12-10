@@ -8,7 +8,7 @@ way it resolves to points before a sheet's outline is written, so the part descr
 
 Every entry is proved before it is served (`proof`): x increases on both surfaces from one nose point, the surfaces never cross, the
 largest thickness and camber are the ones the name gives within 0.1 % of the chord, the open trailing edge is the one stated, and the
-surfaces are smooth past 5 % of the chord, so a mistyped ordinate fails a test rather than draws a wrong part. Public reference data,
+surfaces are smooth past 5 % of the chord (each point on the cubic through its four neighbours), so a mistyped ordinate fails a test rather than draws a wrong part. Public reference data,
 so there is no table for it: the files are the shelf. A customer's own airfoil stays with their model and never comes here.
 """
 
@@ -37,7 +37,7 @@ NACA4 = re.compile(r"\d{4}")
 STATIONS = 81  # points on each surface when an entry is drawn from its formula: cosine spaced, close at the nose and the tail
 NAME_TOLERANCE = 0.001  # the largest thickness and camber, as fractions of the chord, against what the name says
 PLACE_TOLERANCE = 0.01  # where the largest thickness or camber sits, as a fraction of the chord
-KINK = 0.002  # past 5 % of the chord, no point lies further than this from the straight line through its two neighbours
+KINK = 0.002  # past 5 % of the chord, no point lies further than this from the cubic through its two neighbours on each side
 SMOOTH_FROM = 0.05
 MOST_POINTS = 400
 
@@ -134,6 +134,19 @@ def points(entry: dict[str, Any]) -> dict[str, list[list[float]]]:
             "lower": [[x, lower] for x, (_, lower) in zip(places, heights)]}
 
 
+def _cubic(through: list[list[float]], x: float) -> float:
+    """The height at x of the cubic through four points (Lagrange): where a smooth surface's point should lie, from two neighbours on
+    each side, so a coarse but smooth table passes and a mistyped ordinate does not."""
+    total = 0.0
+    for j, (xj, zj) in enumerate(through):
+        term = zj
+        for k, (xk, _) in enumerate(through):
+            if k != j:
+                term *= (x - xk) / (xj - xk)
+        total += term
+    return total
+
+
 def _at(surface: list[list[float]], x: float) -> float:
     for (x0, z0), (x1, z1) in zip(surface, surface[1:]):
         if x0 <= x <= x1:
@@ -166,9 +179,10 @@ def proof(entry: dict[str, Any]) -> dict[str, Any]:
             raise AirfoilRefused(f"{entry['id']}: the {label} surface's x does not increase from the nose to the tail")
         if xs[0] != 0 or xs[-1] != 1:
             raise AirfoilRefused(f"{entry['id']}: the {label} surface does not run from x 0 to x 1")
-        for (x0, z0), (x1, z1), (x2, z2) in zip(surface, surface[1:], surface[2:]):
-            if x1 >= SMOOTH_FROM and abs(z1 - (z0 + (z2 - z0) * (x1 - x0) / (x2 - x0))) > KINK:
-                raise AirfoilRefused(f"{entry['id']}: the {label} surface kinks at x {x1:g}: a point out of line with its neighbours")
+        for i in range(2, len(surface) - 2):
+            x, z = surface[i]
+            if x >= SMOOTH_FROM and abs(z - _cubic(surface[i - 2:i] + surface[i + 1:i + 3], x)) > KINK:
+                raise AirfoilRefused(f"{entry['id']}: the {label} surface kinks at x {x:g}: a point off the curve through its neighbours")
     if upper[0] != lower[0]:
         raise AirfoilRefused(f"{entry['id']}: the two surfaces do not start from one nose point")
     seen = measured(outline)
@@ -181,9 +195,10 @@ def proof(entry: dict[str, Any]) -> dict[str, Any]:
                              f"not {stated_t['ratio']:g} at {stated_t['at']:g}")
     if abs(seen["camber"] - stated_c["ratio"]) > NAME_TOLERANCE:
         raise AirfoilRefused(f"{entry['id']}: largest camber {seen['camber']:.4f}, not {stated_c['ratio']:g}")
-    if stated_c["at"] is not None and (abs(seen["mid"](stated_c["at"]) - stated_c["ratio"]) > NAME_TOLERANCE
-                                      or abs(seen["camber_at"] - stated_c["at"]) > PLACE_TOLERANCE):
-        raise AirfoilRefused(f"{entry['id']}: largest camber at {seen['camber_at']:.3f}, not at {stated_c['at']:g}")
+    # the camber at its stated place, not where the mean line peaks: on a flat-topped mean line that place is not defined to 1 %
+    if stated_c["at"] is not None and abs(seen["mid"](stated_c["at"]) - stated_c["ratio"]) > NAME_TOLERANCE:
+        raise AirfoilRefused(f"{entry['id']}: the camber at {stated_c['at']:g} of the chord is {seen['mid'](stated_c['at']):.4f}, "
+                             f"not {stated_c['ratio']:g}")
     if abs(seen["trailing_edge"] - entry["trailing_edge"]) > NAME_TOLERANCE / 10:
         raise AirfoilRefused(f"{entry['id']}: trailing edge {seen['trailing_edge']:.5f} thick, not {entry['trailing_edge']:g}")
     if entry["naca"] is not None:
