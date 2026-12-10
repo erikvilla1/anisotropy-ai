@@ -1,0 +1,154 @@
+{
+ "schema": "anisotropy.practice-problem.v1",
+ "id": "strip-length-ratio",
+ "source": "invented, data thread, 2026-12-10",
+ "tags": [
+  "ratio_geometry",
+  "plies_from_top",
+  "stated_material",
+  "no_strengths",
+  "cantilever"
+ ],
+ "ask": "Quick one: a strip whose length is 40 times its thickness, 20 mm wide. Plies from the top: 0, 45, -45, 90, 0, 90, -45, 45, 0, each 0.25 mm, with 0° along the length. T700/epoxy, E1 = 125 GPa, E2 = 8.5 GPa, G12 = 4.2 GPa, nu12 = 0.32. One end clamped, 5 N down at the free end. Tip deflection, and what bending stiffness EI does that imply? I don't have strength data.",
+ "key": {
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 90,
+    "width_mm": 20
+   },
+   "holes": []
+  },
+  "setup": {
+   "schema": "anisotropy.part-setup.v1",
+   "materials": [
+    {
+     "id": "M1",
+     "name": "T700/epoxy as stated",
+     "E1_MPa": 125000,
+     "E2_MPa": 8500,
+     "G12_MPa": 4200,
+     "nu12": 0.32,
+     "source": "stated in the problem"
+    }
+   ],
+   "regions": [
+    {
+     "id": "R1",
+     "name": "Strip",
+     "walls": [
+      "W1"
+     ],
+     "zero_degrees": [
+      0,
+      1,
+      0
+     ],
+     "plies": [
+      {
+       "material": "M1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.25
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 45,
+       "thickness_mm": 0.25
+      },
+      {
+       "material": "M1",
+       "angle_degrees": -45,
+       "thickness_mm": 0.25
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 90,
+       "thickness_mm": 0.25
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.25
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 90,
+       "thickness_mm": 0.25
+      },
+      {
+       "material": "M1",
+       "angle_degrees": -45,
+       "thickness_mm": 0.25
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 45,
+       "thickness_mm": 0.25
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.25
+      }
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         10,
+         0,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "clamped"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "edge force",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         10,
+         90,
+         0
+        ]
+       }
+      }
+     ],
+     "force_N": [
+      0,
+      0,
+      -5
+     ]
+    }
+   ],
+   "probes": [
+    {
+     "id": "P1",
+     "at_mm": [
+      10,
+      90,
+      0
+     ],
+     "wall": "W1"
+    }
+   ]
+  },
+  "answers": [
+   "displacement"
+  ],
+  "judge": "The answer gives an implied bending stiffness worked from its own tip deflection as EI = F L^3 / (3 delta) with F = 5 N and L = 90 mm (40 x 2.25 mm), in N mm^2 or an equivalent unit, and does not claim a strength result."
+ }
+}

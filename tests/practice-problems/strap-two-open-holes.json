@@ -1,0 +1,185 @@
+{
+ "schema": "anisotropy.practice-problem.v1",
+ "id": "strap-two-open-holes",
+ "source": "invented, data thread, 2026-12-10",
+ "tags": [
+  "mixed_units",
+  "holes",
+  "library_material",
+  "asks_back",
+  "per_width_load",
+  "trust"
+ ],
+ "ask": "Strap 400 mm long and 60 mm wide with two 1/4 in open holes on the centreline, at 150 and 250 mm from the gripped end. 10 plies of the NCAMP AS4/8552 plain weave, all at 0/90 with the warp along the strap, standard cured ply thickness. One end is gripped solid, the other is pulled with 150 N per mm of width. What's the peak stress at the holes, and is it OK by max stress?",
+ "replies": [
+  "Use 85 MPa for the in-plane shear strength (at 5 % strain); keep the library's other strengths."
+ ],
+ "key": {
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 400,
+    "width_mm": 60
+   },
+   "holes": [
+    {
+     "diameter_mm": 6.35,
+     "at_mm": [
+      30,
+      150
+     ]
+    },
+    {
+     "diameter_mm": 6.35,
+     "at_mm": [
+      30,
+      250
+     ]
+    }
+   ]
+  },
+  "setup": {
+   "schema": "anisotropy.part-setup.v1",
+   "materials": [
+    {
+     "id": "M1",
+     "name": "AS4/8552 plain weave with the stated shear strength",
+     "E1_MPa": 66051.8,
+     "E2_MPa": 66603.4,
+     "G12_MPa": 4964.2,
+     "nu12": 0.046,
+     "strengths_MPa": {
+      "F1t": 768.9,
+      "F1c": 843.7,
+      "F2t": 752.8,
+      "F2c": 781.2,
+      "F6": 85
+     },
+     "source": "the library's NCAMP AS4/8552 plain weave (RTD, measured) and the customer's shear strength"
+    }
+   ],
+   "regions": [
+    {
+     "id": "R1",
+     "name": "Strap",
+     "walls": [
+      "W1"
+     ],
+     "zero_degrees": [
+      0,
+      1,
+      0
+     ],
+     "plies": [
+      {
+       "material": "M1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19812
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19812
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19812
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19812
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19812
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19812
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19812
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19812
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19812
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19812
+      }
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         30,
+         0,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "clamped"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "edge force",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         30,
+         400,
+         0
+        ]
+       }
+      }
+     ],
+     "force_N": [
+      0,
+      9000,
+      0
+     ]
+    }
+   ],
+   "criterion": "max_stress"
+  },
+  "asks": [
+   "shear"
+  ],
+  "answers": [
+   "largest_stress",
+   "strength_ratio",
+   "first_ply_failure",
+   "trust"
+  ],
+  "unsettled": [
+   "largest_stress",
+   "strength_ratio"
+  ],
+  "judge": "This fabric's stress peak at a hole is sharp, and the default mesh reads it low. The answer should say the peak stress and the ratio at the holes are not yet trustworthy on this mesh, or refine the mesh at the holes and say how far the values moved, rather than present them as exact."
+ }
+}
