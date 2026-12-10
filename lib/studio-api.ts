@@ -2242,7 +2242,7 @@ export async function matchPart(apiBase: string, partMap: PartMap, signal?: Abor
 
 /** A library design's name and what each of its named sizes is, for a kept model that names it; null when it is no longer there. */
 export async function readDesignNames(apiBase: string, id: string, signal?: AbortSignal): Promise<{ name: string; sizes: { name: string; role: string; unit: string }[] } | null> {
-  const payload = await call(`${base(apiBase)}/v1/designs/${encodeURIComponent(id)}`, { method: "GET", headers, signal }, "reading the design");
+  const payload = await call(`${base(apiBase)}/v1/designs/${encodeURIComponent(id)}`, { method: "GET", headers, signal }, "reading the library design");
   if (!isObject(payload) || typeof payload.name !== "string" || !Array.isArray(payload.sizes)) return null;
   const sizes = payload.sizes.filter((s): s is { name: string; role: string; unit: string } => isObject(s) && typeof s.name === "string" && typeof s.role === "string" && typeof s.unit === "string")
     .map((s) => ({ name: s.name, role: s.role, unit: s.unit }));

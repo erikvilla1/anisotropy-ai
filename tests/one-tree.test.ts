@@ -95,7 +95,9 @@ test("a library design on a model is a group of its own: the design by name, the
   const sources = { ...sizeSources(design), lean_degrees: { source: "said" as const, quote: "lean the slot 12.5 degrees" } };
   assert.deepEqual(sizeSources(design).length_mm, { source: "file", quote: null });
   const taken = group(partTree({ ...bare, sources, design: { ...design, proposed: false } }), "design")!.rows;
-  assert.deepEqual(taken.map(sourceWords), ["agent, approved", "from the file", "agent, approved", "you said"]);
+  // a size nobody gave and no file shows is the design's own value: it stays a proposal on the model
+  assert.deepEqual(taken.map(sourceWords), ["agent, approved", "from the file", "agent proposes", "you said"]);
+  assert.deepEqual(taken.map((r) => r.proposed), [false, false, true, false]);
   assert.equal(taken[3].quote, "lean the slot 12.5 degrees");
   assert.equal(group(partTree({ ...bare, design: null }), "design"), undefined);
   assert.equal(group(partTree(bare), "design"), undefined);

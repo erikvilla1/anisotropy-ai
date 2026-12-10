@@ -1112,3 +1112,37 @@ def test_a_joints_routes_do_not_exist_with_the_switch_off(joints_api):  # noqa: 
                      client.post(f"{at}/{uuid.uuid4()}/advance", json={"joint": held()})):
         assert answered.status_code == 404 and answered.json() == {"detail": "Not Found"}
 
+
+
+@needs_test_database
+def test_a_shape_stage_stated_as_a_library_design_is_planned_from_the_librarys_find_and_drawn_from_its_description(parts_api, monkeypatch, tmp_path):  # noqa: F811
+    # ADR-0215: the CAD stage's plan is the design at the statement's sizes; its one step is the CAD agent's and holds what is drawn
+    from anisotropy_api.schemas import PartDrawingResponse
+    from part_check import part_map
+    from test_part_start import RIB, RIB_GOOD
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, orchestrator=True))
+    monkeypatch.setattr("anisotropy_api.main._part_drawer", lambda request: (lambda description: None))
+    drawn: list[dict] = []
+
+    def draw(actor, request, response, problem):
+        drawn.append(problem.description)
+        return PartDrawingResponse(run_id=None, state="drawn", description=problem.description, file_base64="SVNP", bytes=3, sha256="0" * 64,
+                                   map=part_map("product-wing"), drawing=None, seconds=0.1)
+
+    monkeypatch.setattr("anisotropy_api.main.draw_a_part", draw)
+    shape = stage(["cad"], "Start from the library's wing rib", ["wing rib with a 450 mm chord"])
+    rest = stage(["layup", "fea"], "Lay it up, hold the front spar, load the rear spar", ["8 plies of IM7/8552"])
+    model = scripted(monkeypatch, listed(shape, rest), RIB_GOOD)
+    client, at = parts_api.client, "/v1/part-requests"
+    rid = client.post(at, json={"ask": RIB}).json()["id"]
+    moved = client.post(f"{at}/{rid}/advance", json={})
+    assert moved.status_code == 200, moved.text
+    one = moved.json()["stages"][0]
+    assert [s["tool"] for s in one["plan"]["steps"]] == ["use_design"] and set(one["step_agents"].values()) == {"CAD"}
+    shown = json.loads(model.asked[1]["messages"][0]["content"])
+    assert shown["designs"][0]["design"] == "flat-wing-rib" and "use_design" in shown["tools"]
+    change = one["plan"]["steps"][0]["change"]
+    assert change["design"]["id"] == "flat-wing-rib" and change["description"]["schema"] == "anisotropy.drawn-part.v2"
+    answer = client.post(f"{at}/{rid}/stages/1/draw")
+    assert answer.status_code == 200 and answer.json()["state"] == "drawn", answer.text
+    assert drawn == [change["description"]]

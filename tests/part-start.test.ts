@@ -100,3 +100,19 @@ test("a plate with its sizes starts on the one model only where the deployment s
   const wing = "Design a wing with a 2 m span and a 300 mm chord, check it at 500 N";
   assert.equal(plateStartsOnModel(wing, routeWorkspace(wing, READS), on), false);
 });
+
+test("a shape stated as a library design is read with its sizes and where each came from (ADR-0215)", async () => {
+  const { statedDesign, DESIGN_STEP } = await import("../lib/part-start");
+  const step = (change: Record<string, unknown>) => ({ steps: [{ n: 1, role: "Geometry", tool: DESIGN_STEP, line: "", quote: "wing rib", regions: [], change, question: null, state: "proposed", note: null }] }) as never;
+  const change = { description: { schema: "anisotropy.drawn-part.v2" }, design: { id: "flat-wing-rib", sizes: { chord_mm: 450, hole_count: 3 } },
+    sources: { chord_mm: { source: "said", quote: "450 mm chord" }, hole_count: { source: "agent", quote: null } }, proposed: ["hole_count"],
+    shown: { name: "Flat wing rib", sizes: [{ name: "chord_mm", role: "the chord", unit: "mm" }, { name: "hole_count", role: "how many lightening holes", unit: "count" }] } };
+  const stated = statedDesign(step(change));
+  assert.deepEqual(stated?.design, { design: "flat-wing-rib", name: "Flat wing rib", kind: "", drawn: change.description, sizes: [
+    { name: "chord_mm", role: "the chord", unit: "mm", value: 450, measured: false }, { name: "hole_count", role: "how many lightening holes", unit: "count", value: 3, measured: false }] });
+  assert.deepEqual(stated?.sources, { chord_mm: { source: "said", quote: "450 mm chord" }, hole_count: { source: "agent", quote: null } });
+  // a step that does not read names no design: the part is still a drawn part
+  assert.equal(statedDesign(step({ ...change, shown: null })), null);
+  assert.equal(statedDesign(step({ ...change, design: { id: "flat-wing-rib", sizes: { chord_mm: 450 } } })), null);
+  assert.equal(statedDesign({ steps: [] } as never), null);
+});

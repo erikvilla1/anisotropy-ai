@@ -325,3 +325,37 @@ def test_a_design_that_cannot_be_drawn_at_the_sizes_given_is_refused_in_the_draw
     assert plain.ok and plain.steps[0]["change"]["description"]["schema"] == "anisotropy.drawn-part.v1"
     # a use_design step with no designs shown is no tool on offer
     assert "a step is not a tool on offer" in part_start.check_start(RIB_GOOD, RIB).reasons[0]
+
+
+@needs_test_database
+def test_the_route_shows_the_model_what_the_library_finds_for_the_statement_and_keeps_a_design_step_with_what_the_page_names(planning, monkeypatch):
+    model = scripted(monkeypatch, RIB_GOOD)
+    seen = []
+    drawer(monkeypatch, seen=seen)
+    asked = planning.client.post(PART_STARTS, json={"ask": RIB})
+    assert asked.status_code == 200, asked.text
+    body = asked.json()
+    assert body["state"] == "proposed" and [s["tool"] for s in body["steps"]] == ["use_design", "carry"]
+    change = body["steps"][0]["change"]
+    assert seen == [change["description"]] and change["design"]["id"] == "flat-wing-rib" and change["design"]["sizes"]["hole_d_mm"] == 25.4
+    assert change["shown"] == {"name": RIB_DESIGN["name"], "sizes": [{"name": s["name"], "role": s["role"], "unit": s["unit"]} for s in RIB_DESIGN["sizes"]]}
+    (sent,) = model.asked
+    shown = json.loads(sent["messages"][0]["content"] if isinstance(sent["messages"][0]["content"], str) else sent["messages"][0]["content"][0]["text"])
+    assert [d["design"] for d in shown["designs"]][0] == "flat-wing-rib" and "use_design" in shown["tools"], "the library's own find, on the statement's words"
+    # a plain panel names no design of the library: the model is shown exactly what it was shown before designs
+    model = scripted(monkeypatch, PANEL_GOOD)
+    assert planning.client.post(PART_STARTS, json={"ask": PANEL}).json()["state"] == "proposed"
+    (sent,) = model.asked
+    shown = json.loads(sent["messages"][0]["content"] if isinstance(sent["messages"][0]["content"], str) else sent["messages"][0]["content"][0]["text"])
+    assert "designs" not in shown and list(shown["tools"]) == ["panel", "hole"]
+
+
+@needs_test_database
+def test_a_library_that_cannot_be_read_leaves_the_statement_stated_by_its_own_sizes(planning, monkeypatch):
+    def broken(**_):
+        raise ValueError("no")
+    monkeypatch.setattr("anisotropy_api.main.design_find.find_designs", broken)
+    model = scripted(monkeypatch, PANEL_GOOD)
+    drawer(monkeypatch)
+    assert planning.client.post(PART_STARTS, json={"ask": PANEL}).json()["state"] == "proposed"
+    assert "designs" not in str(model.asked[0]["messages"])
