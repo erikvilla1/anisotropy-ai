@@ -3491,7 +3491,7 @@
    "doors": [
     "mcp"
    ],
-   "words": "The sections of Anisotropy's pages a question about a bonded repair finds: the theory of the stepped lap and of the solved slice, and the page Bonded repairs, written in our own words, each section ending with its sources. For why, how or what a thing is: why the shear stress peaks at the ends of a step, why a longer step stops helping, peel stress, why the elastic limit is not the strength, what a sweep's pick means. A section explains; its numbers are not the repair's.",
+   "words": "The sections of Anisotropy's pages a question about a bonded repair finds: the theory of the stepped lap and of the solved slice, and the page Bonded repairs, written in our own words, each section ending with its sources. For why, how or what a thing is: why the shear stress peaks at the ends of a step, why a longer step stops helping, peel stress, why the elastic limit is not the strength, what a sweep's pick means; and Anisotropy's repair and joint knowledge: each kind of repair and bonded joint, how the load crosses it, how the repair states it, its usual mistake. A section explains; its numbers are not the repair's.",
    "takes": {},
    "input": {
     "properties": {
@@ -3845,7 +3845,7 @@
    "doors": [
     "mcp"
    ],
-   "words": "One search of everything Anisotropy has written, for any project: the theory and reference pages of every subject, the library's materials described in words, our own worked examples, and what each support and load means and how a part's setup states it, each result ending with its source. For why, how, what a thing is, a rule, a method, a test or a basis, which library material suits a use, how a like problem was worked, or which support or load fits a part and its usual mistake. A material is described, never valued: its values come from material_values by its id. A result explains; its numbers are never the project's.",
+   "words": "One search of everything Anisotropy has written, for any project: the theory and reference pages of every subject, the library's materials described in words, our own worked examples, what each support and load means and how a part's setup states it, and each kind of bonded repair and joint, each result ending with its source. For why, how, what a thing is, a rule, a method, a test or a basis, which library material suits a use, how a like problem was worked, which support or load fits a part, or which repair or joint fits and its usual mistake. A material is described, never valued: its values come from material_values by its id. A result explains; its numbers are never the project's.",
    "takes": {},
    "input": {
     "type": "object",

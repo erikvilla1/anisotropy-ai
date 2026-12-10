@@ -1,0 +1,104 @@
+{
+ "schema": "anisotropy.repair-joint.v1",
+ "id": "overlap",
+ "is": "term",
+ "name": "Overlap",
+ "means": "How far one adherend or patch reaches over the other. In a lap joint it is the bonded length; in an external patch it is how far the patch's shortest plies reach past the hole's edge; for cover plies it is how far they reach past the widest cut.",
+ "carries": "It is the length over which the load crosses: too short and the shear peaks meet; long enough and the middle of the overlap is lightly loaded and keeps the joint from creeping.",
+ "states": {
+  "patch": {
+   "layup": [
+    0,
+    45,
+    -45,
+    0
+   ],
+   "overlap": 15,
+   "shape": "round"
+  }
+ },
+ "words": [
+  "overlap length",
+  "bond length",
+  "lap length",
+  "patch overlap",
+  "cover overlap"
+ ],
+ "example": {
+  "says": "An external patch whose shortest plies reach 15 mm past a 15 mm hole.",
+  "setup": {
+   "units": "mm-MPa",
+   "parent": {
+    "library": "as4-8552",
+    "ply_thickness": 0.19,
+    "layup": [
+     45,
+     0,
+     -45,
+     90,
+     0,
+     45,
+     0,
+     -45,
+     -45,
+     0,
+     45,
+     0,
+     90,
+     -45,
+     0,
+     45
+    ]
+   },
+   "adhesive": {
+    "shear_modulus": 900,
+    "thickness": 0.15,
+    "shear_strength": 35
+   },
+   "panel": {
+    "length": 260,
+    "width": 220
+   },
+   "applied": {
+    "load": 150
+   },
+   "kind": "external",
+   "damage": {
+    "diameter": 15
+   },
+   "steps": {
+    "count": 2,
+    "length": 10,
+    "plies": 2
+   },
+   "patch": {
+    "layup": [
+     0,
+     45,
+     -45,
+     0
+    ],
+    "overlap": 15,
+    "shape": "round"
+   }
+  }
+ },
+ "mistake": "Mixing the overlaps: the patch overlap of an external patch is measured from the hole's edge to its shortest plies, not from its centre, and a flush repair has no patch overlap (its deepest cut is the damage).",
+ "related": [
+  "single-lap-joint",
+  "external-doubler-patch",
+  "cover-ply"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ },
+ "when": "Every lap, patch and cover ply.",
+ "instead": [
+  {
+   "entry": "step-length",
+   "when": "the length asked is each ledge of a stepped repair"
+  }
+ ],
+ "check": "Which overlap is stated, and that it is long enough for the shear to fall between its two ends."
+}

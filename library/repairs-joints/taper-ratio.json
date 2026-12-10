@@ -1,0 +1,86 @@
+{
+ "schema": "anisotropy.repair-joint.v1",
+ "id": "taper-ratio",
+ "is": "term",
+ "name": "Taper ratio",
+ "means": "How shallow a scarf or stepped taper is: its length along the load for each unit of depth. Our repair states the step length and the plies per step instead, so the taper ratio is step length over the depth each step removes.",
+ "carries": "A shallower taper spreads the same load over more bond, lowering the shear, at the cost of a bigger cut and more removed sound laminate.",
+ "states": {
+  "steps": {
+   "count": 6,
+   "length": 6
+  }
+ },
+ "words": [
+  "scarf ratio",
+  "scarf angle",
+  "taper",
+  "slope of the scarf",
+  "length to depth"
+ ],
+ "example": {
+  "says": "A taper of 6 mm per ply over a 20 mm cut, six one-ply steps.",
+  "setup": {
+   "units": "mm-MPa",
+   "parent": {
+    "library": "as4-8552",
+    "ply_thickness": 0.19,
+    "layup": [
+     45,
+     0,
+     -45,
+     90,
+     0,
+     45,
+     0,
+     -45,
+     -45,
+     0,
+     45,
+     0,
+     90,
+     -45,
+     0,
+     45
+    ]
+   },
+   "adhesive": {
+    "shear_modulus": 900,
+    "thickness": 0.15,
+    "shear_strength": 35
+   },
+   "panel": {
+    "length": 260,
+    "width": 220
+   },
+   "applied": {
+    "load": 150
+   },
+   "damage": {
+    "diameter": 20
+   },
+   "steps": {
+    "count": 6,
+    "length": 6
+   }
+  }
+ },
+ "mistake": "Copying a ratio from another repair. The right taper depends on the laminate's thickness and stiffness, the adhesive and the load; it is chosen per job, and a shallower taper is not always better if it removes more sound plies than the bond needs.",
+ "related": [
+  "scarf-repair",
+  "scarf-joint",
+  "step-length"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ },
+ "when": "Scarf and stepped repairs, to compare designs; the ratio is chosen per job from the laminate, the adhesive and the load.",
+ "instead": [
+  {
+   "entry": "step-length",
+   "when": "the steps are stated directly"
+  }
+ ],
+ "check": "The step length against the ply thickness times plies per step, and the shear that results."
+}

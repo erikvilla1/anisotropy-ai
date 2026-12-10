@@ -1,0 +1,123 @@
+{
+ "schema": "anisotropy.repair-joint.v1",
+ "id": "external-doubler-patch",
+ "is": "repair",
+ "name": "External doubler patch",
+ "means": "The damage is cut out as a clean round hole and a flat patch, cured beforehand or in place, is bonded on top of the laminate over it. Nothing is cut in steps; the patch stands proud of the surface.",
+ "carries": "Load in the laminate goes up through the one bondline into the patch before the hole, the patch carries it over the hole, and it comes back down after. Because the patch sits off the laminate's mid-plane, the load path is offset: the joint bends, and the adhesive is pulled open (peel) as well as sheared at the patch's edges.",
+ "states": {
+  "kind": "external",
+  "damage": {
+   "diameter": 15
+  },
+  "steps": {
+   "count": 3,
+   "length": 8,
+   "plies": 2
+  },
+  "patch": {
+   "layup": [
+    0,
+    45,
+    -45,
+    0,
+    0,
+    90
+   ],
+   "overlap": 12,
+   "shape": "round"
+  }
+ },
+ "words": [
+  "doubler",
+  "bonded doubler",
+  "external patch",
+  "bonded-on patch",
+  "overlay patch",
+  "bolted-free doubler",
+  "applique patch"
+ ],
+ "example": {
+  "says": "Bond a six-ply round patch over a 15 mm hole, in three 8 mm steps of two plies, its shortest plies 12 mm past the hole.",
+  "setup": {
+   "units": "mm-MPa",
+   "parent": {
+    "library": "as4-8552",
+    "ply_thickness": 0.19,
+    "layup": [
+     45,
+     0,
+     -45,
+     90,
+     0,
+     45,
+     0,
+     -45,
+     -45,
+     0,
+     45,
+     0,
+     90,
+     -45,
+     0,
+     45
+    ]
+   },
+   "adhesive": {
+    "shear_modulus": 900,
+    "thickness": 0.15,
+    "shear_strength": 35
+   },
+   "panel": {
+    "length": 260,
+    "width": 220
+   },
+   "applied": {
+    "load": 150
+   },
+   "kind": "external",
+   "damage": {
+    "diameter": 15
+   },
+   "steps": {
+    "count": 3,
+    "length": 8,
+    "plies": 2
+   },
+   "patch": {
+    "layup": [
+     0,
+     45,
+     -45,
+     0,
+     0,
+     90
+    ],
+    "overlap": 12,
+    "shape": "round"
+   }
+  }
+ },
+ "mistake": "Ending the patch with all its plies at once. A thick square edge concentrates peel and shear at the patch's edge; the plies should step down toward the edge (our patch's steps) so the stiffness fades out.",
+ "related": [
+  "overlap",
+  "peel-stress",
+  "single-lap-joint"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ },
+ "when": "Field and temporary repairs, secondary structure, and surfaces where a raised patch is acceptable; quick to make with simple tools.",
+ "instead": [
+  {
+   "entry": "stepped-flush-repair",
+   "when": "the surface must stay flush"
+  },
+  {
+   "entry": "scarf-repair",
+   "when": "the laminate's full strength must come back"
+  }
+ ],
+ "check": "Peel and shear at the patch's outer edge, the shear at the hole's edge, and the elastic limit load; a hand calculation of shear alone does not show the peel the offset causes."
+}

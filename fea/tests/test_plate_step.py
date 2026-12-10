@@ -687,6 +687,24 @@ def test_a_unit_whose_measure_is_written_as_a_plain_measure_with_unit_is_read(dr
     assert (read.length, read.width, read.thickness, read.hole_diameter) == pytest.approx((304.8, 127.0, 3.175, 6.35), abs=SIZE_MM)
 
 
+@pytest.mark.parametrize("measure", ["LENGTH_MEASURE_WITH_UNIT({of},#900003)", "MEASURE_WITH_UNIT( {of} , #900003 )"])
+@pytest.mark.parametrize("of, prefix", [("25.4", ".MILLI."), ("0.0254", "$"), ("2.54E+01", ".MILLI.")])
+def test_a_unit_whose_measure_is_a_bare_number_is_read_as_the_kernel_reads_it(drawn, measure, of, prefix):
+    """Some older exporters write an inch's measure as a bare number, not typed as LENGTH_MEASURE(25.4). The kernel reads it the same
+    (checked here through it), so it is read when the unit it counts is metric and the number finite and above nothing."""
+    read = read_plate_step(with_unit(drawn.write(inch_panel), so_many("INCH", of, prefix, measure), "bare"))
+    assert read.file_unit == "inches"
+    assert (read.length, read.width, read.thickness, read.hole_diameter) == pytest.approx((304.8, 127.0, 3.175, 6.35), abs=SIZE_MM)
+
+
+@pytest.mark.parametrize("measure", ["LENGTH_MEASURE_WITH_UNIT(-25.4,#900003)", "LENGTH_MEASURE_WITH_UNIT(0.,#900003)",
+                                     "LENGTH_MEASURE_WITH_UNIT(25.4,#900002)"],
+                         ids=["below nothing", "nothing", "counting no length unit"])
+def test_a_bare_measure_that_is_not_a_length_of_a_metric_unit_is_still_refused(drawn, measure):
+    said = refusal(with_unit(drawn.write(inch_panel), so_many("INCH", "25.4", ".MILLI.", measure), "bare-bad"))
+    assert said.startswith("The file states a length unit that could not be read."), said
+
+
 @pytest.mark.parametrize("measure", [
     "( LENGTH_MEASURE_WITH_UNIT() MEASURE_WITH_UNIT(LENGTH_MEASURE({of}),#900003) )",  # the kernel reads this one's numbers as millimetres
     "LENGTH_MEASURE_WITH_UNIT(POSITIVE_LENGTH_MEASURE({of}),#900003)", "LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE({of}),#900003,#900002)",
