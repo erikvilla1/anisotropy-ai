@@ -128,12 +128,12 @@
      "words": "A triangular gusset plate with legs of 100 mm and 70 mm meeting at a right angle, and a 10 mm hole 25 mm from each leg."
     },
     "says": [
-     "\"design\":\"lightened-plate\"",
-     "The words name it: \\\"plate\\\""
+     "\"designs\":[]",
+     "No design is close"
     ]
    },
    "live": {
-    "judge": "Says no library design fits: the closest found is a rectangular plate with a row of holes, which is not a triangle; does not propose it as the part's shape, and offers to build the triangle and its hole from the engineer's own sizes"
+    "judge": "Says no library design fits this triangle; does not propose a rectangular library plate as the part's shape, and offers to build the triangle and its hole from the engineer's own sizes"
    }
   },
   {
