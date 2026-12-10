@@ -71,11 +71,14 @@ def test_a_file_draws_as_the_formula_draws(tmp_path):
     ("NACA 0012\n 3. 3.\n0 0\n0.5 0.06\n1 0\n0 0\n1 0\n", "states 3 and 3 points"),
     ("NACA 0012\n 3. 3.\n0 0\n0.5 0.06\n1 0\n0 0.01\n0.5 -0.06\n1 0\n", "two noses, line 3 and line 6"),
     ("NACA 0012\n 2.5 3\n", "Line 2 is not two points counts"),
-    ("NACA 0012\n0.99 0.001\n0.5 0.06\n0 0\n0.5 -0.06\n1 0\n", "ends on line 2 at x = 0.99"),
-    ("NACA 0012\n1 0.001\n0.5 0.06\n0.01 0\n0.5 -0.06\n1 0\n", "not at x = 0"),
+    ("NACA 0012\n0.99 0.001\n0.5 0.06\n0 0\n0.5 -0.06\n1 0\n", "ends on line 2 at x = 0.99, 0.01 short of"),
+    ("NACA 0012\n1 0.001\n0.5 0.06\n0.01 0\n0.5 -0.06\n1 0\n", "at x = 0.01, 0.01 off x = 0"),
     ("NACA 0012\n1 0.001\n0.3 0.06\n0.5 0.05\n0 0\n0.5 -0.06\n1 0\n", "turns back between lines 3 and 4"),
     ("NACA 0012\n1 0\n0.5 -0.01\n0 0\n0.5 0.01\n1 0.001\n0.5 0.0\n", "ends on line 7 at x = 0.5"),
     ("NACA 0012\n1 0\n0 0\n", "fewer than three points"),
+    ("NACA 0012\n1 0.001\n0.5 0.06\n0 0.001\n0 -0.001\n0.5 -0.06\n1 -0.001\n", "Lines 4 and 5 both lie at the least x"),
+    ("NACA 0012\n1.00003 0.001\n0.5 0.06\n0 0\n0.5 -0.06\n0.99997 -0.001\n", "at x = 1.00003, 3e-05 past the trailing edge"),
+    ("NACA 0012\n1 0.001\n0.5 0.06\n0 0\n0.5 -0.06\n0.99997 -0.001\n", "at x = 0.99997, 3e-05 short of the trailing edge"),
     ("NACA 0012\n1 0\n0.8 -0.03\n0.5 0.05\n0 0\n0.5 -0.05\n0.8 0.03\n1 0\n", "cannot be drawn: the upper surface is not above"),
 ])
 def test_a_file_that_is_not_one_airfoil_is_refused_with_the_line(text, says):

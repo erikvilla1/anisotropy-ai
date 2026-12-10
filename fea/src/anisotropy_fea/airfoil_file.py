@@ -93,6 +93,10 @@ def _selig(points: list[tuple[int, float, float]]) -> tuple[list, list, int]:
     if len(points) < 3:
         raise AirfoilFileRefused("The file holds fewer than three points, not an airfoil")
     nose = min(range(len(points)), key=lambda k: points[k][1])
+    least = [p[0] for p in points if p[1] == points[nose][1]]
+    if len(least) > 1:
+        raise AirfoilFileRefused(f"Lines {' and '.join(map(str, least[:2]))} both lie at the least x, {points[nose][1]:g}, so the file has no "
+                                 "one nose point the two surfaces start from: with one of them left out it reads")
     first, second = points[: nose + 1][::-1], points[nose:]
     if len(first) < 2 or len(second) < 2:
         raise AirfoilFileRefused(f"The points run from the nose on line {points[nose][0]} one way only: a Selig file runs from the trailing "
@@ -107,11 +111,13 @@ def _checked(name: str, upper: list, lower: list, nose_line: int) -> dict:
         if len(side) > MOST_POINTS:
             raise AirfoilFileRefused(f"The {label} surface holds {len(side)} points; a surface is drawn through at most {MOST_POINTS}")
         if side[0][1] != 0:
-            raise AirfoilFileRefused(f"The nose on line {side[0][0]} is at x = {side[0][1]:g}, not at x = 0: the file is not stated as "
-                                     "fractions of the chord from the nose")
+            raise AirfoilFileRefused(f"The nose on line {side[0][0]} is at x = {side[0][1]:g}, {abs(side[0][1]):.2g} off x = 0: the points "
+                                     "are read as fractions of the chord from the nose, so with the nose at x = 0 the file reads")
         end = side[-1]
         if end[1] != 1:
-            raise AirfoilFileRefused(f"The {label} surface ends on line {end[0]} at x = {end[1]:g}, not at the trailing edge x = 1")
+            raise AirfoilFileRefused(f"The {label} surface ends on line {end[0]} at x = {end[1]:.6g}, {abs(end[1] - 1):.2g} "
+                                     f"{'past' if end[1] > 1 else 'short of'} the trailing edge x = 1: with its last point at x = 1 the "
+                                     "surface reads")
         for (n0, x0, _), (n1, x1, _) in zip(side, side[1:]):
             if x1 <= x0:
                 lines = sorted((n0, n1))
