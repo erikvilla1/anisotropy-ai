@@ -13,6 +13,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from anisotropy_engine.repair.description import RepairError
 from anisotropy_engine.repair.repair_file import repair_from_dict
 from anisotropy_engine.repair.solid import ply_compliance
 from anisotropy_fea.bond_solver import BondModel
@@ -30,6 +31,7 @@ from anisotropy_fea.repair_plies import (
     build_plies_model,
     estimate_words,
     study_estimate,
+    with_earlier,
     failed_table,
     failure_order,
     headline,
@@ -863,3 +865,21 @@ def test_a_study_says_how_far_its_load_may_still_move() -> None:
     assert estimate_words(None) == ""
     assert estimate_words(found) == "; about 11.6% of the load may still move with the mesh"
     assert "not known" in estimate_words({"left": None})
+
+
+def test_a_run_joins_its_coarser_runs_as_the_last_of_a_study() -> None:
+    """ADR-0141 amendment 7: a run made as the last of a study (`--earlier`) joins the same repair's runs on coarser meshes, coarsest
+    first, as they reported themselves, and says how far its load may still move from the three; runs in other units, or not coarser,
+    are refused."""
+    def run(size: float, held: float, gap: float = 5.0) -> dict:
+        return {"units": {"system": "SI-mm"}, "model": {"element_size": size, "elements": int(1000 / size)}, "load": {"held": held, "not_held": held + gap},
+                "ended": "closed"}
+    mine = {**run(0.32, 1053.0), "headline": "x"}
+    joined = with_earlier(mine, [run(0.5, 1247.0), run(0.4, 1110.0)])
+    assert [mesh["held"] for mesh in joined["study"]["meshes"]] == [1247.0, 1110.0, 1053.0] and joined["load"] == mine["load"]
+    assert joined["study"]["estimate"]["monotone"] and joined["study"]["estimate"]["left"] > (1053 - 985) / 1053
+    assert with_earlier(mine, [run(0.4, 1110.0)])["study"]["estimate"] is None  # two meshes say how far it moved, not how far it may
+    with pytest.raises(RepairError, match="other units"):
+        with_earlier(mine, [{**run(0.5, 1247.0), "units": {"system": "US"}}, run(0.4, 1110.0)])
+    with pytest.raises(RepairError, match="coarser"):
+        with_earlier(mine, [run(0.5, 1247.0), run(0.32, 1110.0)])

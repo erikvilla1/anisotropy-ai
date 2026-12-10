@@ -687,14 +687,34 @@ def plies_report(answer: PliesAnswer, units: str, study: list[PliesAnswer] | Non
     if unrepaired is not None:
         report["unrepaired"] = unrepaired_report(unrepaired, answer, units)
     if study:
-        loads = np.array([one.load for one in study])
-        report["study"] = {"meshes": [{"element_size": one.built.element_size_m * length, "elements": len(one.built.model.elements),
-                                       "held": one.load * force, "not_held": None if one.not_held is None else one.not_held * force,
-                                       "ended": one.ended} for one in study],
-                           "spread": float((loads.max() - loads.min()) / loads.mean()),
-                           "estimate": study_estimate([float(x) for x in loads], [one.built.element_size_m for one in study],
-                                                      max((one.spread or 0.0) for one in study))}
+        report["study"] = study_of([{"element_size": one.built.element_size_m * length, "elements": len(one.built.model.elements),
+                                     "held": one.load * force, "not_held": None if one.not_held is None else one.not_held * force,
+                                     "ended": one.ended} for one in study])
     return report
+
+
+def study_of(meshes: list[dict]) -> dict:
+    """A study of the same repair on several meshes, coarsest first, each its element size, elements and loads in the report's units:
+    the meshes, the spread of the load held across them and how far it may still move (`study_estimate`, from three or more)."""
+    loads = np.array([mesh["held"] for mesh in meshes], dtype=float)
+    bracket = max(((mesh["not_held"] - mesh["held"]) / mesh["held"] for mesh in meshes if mesh.get("not_held") is not None), default=0.0)
+    return {"meshes": meshes, "spread": float((loads.max() - loads.min()) / loads.mean()),
+            "estimate": study_estimate([float(x) for x in loads], [float(mesh["element_size"]) for mesh in meshes], float(bracket))}
+
+
+def with_earlier(report: dict, earlier: list[dict]) -> dict:
+    """The report of a run made as the last of a study (ADR-0141 amendment 7): `earlier` are the same repair's runs on the coarser
+    meshes, coarsest first, each its report's `units`, `model`, `load` and `ended` as that run wrote them, in the same units. The study joins them to this
+    run; the report is otherwise this run's own."""
+    if any((one.get("units") or {}).get("system") != report["units"]["system"] for one in earlier):
+        raise RepairError("The runs on the coarser meshes were reported in other units than this one")
+    mine = {"element_size": report["model"]["element_size"], "elements": report["model"]["elements"], "held": report["load"]["held"],
+            "not_held": report["load"]["not_held"], "ended": report.get("ended", "closed")}
+    theirs = [{"element_size": one["model"]["element_size"], "elements": one["model"]["elements"], "held": one["load"]["held"],
+               "not_held": one["load"].get("not_held"), "ended": one.get("ended", "closed")} for one in earlier]
+    if any(mesh["element_size"] <= mine["element_size"] for mesh in theirs):
+        raise RepairError("The runs a study joins must be on coarser meshes than this one")
+    return {**report, "study": study_of([*theirs, mine])}
 
 
 ENDED_WORDS = {"levels": "the run's limit of loads tried came before the two were brought nearer",
@@ -775,7 +795,7 @@ def _write(path: FilePath, data: dict) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """`python -m anisotropy_fea.repair_plies <repair.toml> [--out DIR] [--size mm] [--fine mm] [--meshes N] [--finer N]
+    """`python -m anisotropy_fea.repair_plies <repair.toml> [--out DIR] [--size mm] [--fine mm] [--meshes N] [--finer N] [--earlier FILE]
     [--seconds S] [--most N] [--result FILE --progress FILE]`: carry the repair until its plies and its bond cannot hold the
     load and print the answer in the file's units; with --out, keep repair-plies.json there, the report with the run in one
     line as its `headline`. Ends with status 2 and "refused: ..." when the repair cannot be read, modelled or carried.
@@ -797,6 +817,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--most", type=int, nargs="?", const=MOST_ELEMENTS, help=f"refuse a slice of more elements than this ({MOST_ELEMENTS:,} when no number is given)")
     parser.add_argument("--unrepaired", action="store_true",
                         help="carry the same panel without its repair too, first, and give the repair's load as a share of it; the two share --seconds")
+    parser.add_argument("--earlier", type=FilePath, help="the same repair's runs on coarser meshes, coarsest first (a JSON list of their "
+                        "reports' units system, model and load): this run is the last of their study, and says how far its load may still move")
     parser.add_argument("--result", type=FilePath, help="a job's outcome, written at the end")
     parser.add_argument("--progress", type=FilePath, help="a job's stage, rewritten at every step")
     args = parser.parse_args(argv)
@@ -843,6 +865,8 @@ def main(argv: list[str] | None = None) -> int:
         report = plies_report(answer, units, study, panel)
         if not_carried is not None:
             report["unrepaired_not_carried"] = not_carried
+        if args.earlier is not None:
+            report = with_earlier(report, json.loads(args.earlier.read_text(encoding="utf-8")))
     except (BondRunError, BondError, RepairError, ShapeError, OSError) as error:
         words = (str(error).splitlines() or [type(error).__name__])[0]
         print(f"refused: {words}")
