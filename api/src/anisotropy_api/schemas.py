@@ -3187,3 +3187,48 @@ class AgentRequestOutput(Contract):
     withheld: bool = False
     run_id: str | None = None
     not_placed: list[str] | None = None
+
+
+class LibraryDesignSize(Contract):
+    """One named size of a library design (ADR-0214): what it sizes, its value in its unit, where the value came from."""
+
+    name: str
+    role: str
+    value: float | int
+    unit: Literal["mm", "count", "degrees"]
+    came_from: Literal["file", "said", "agent", "rule"]
+
+
+class LibraryDesign(Contract):
+    """A design of the library (ADR-0214) as `GET /v1/designs/{design_id}` answers it: what it is, the kind our part reader names it, its
+    named sizes, the recipe that draws it (`anisotropy.drawn-part.v2`, or none), its usual setup (or none), where it comes from and under
+    what licence, what its drawing reads as, whether a STEP file is kept with it, and whether it is the requester's own."""
+
+    id: str
+    name: str
+    called: list[str]
+    kind: str
+    words: str
+    recipe: dict[str, Any] | None
+    sizes: list[LibraryDesignSize]
+    model: dict[str, Any] | None
+    source: Literal["ours", "nist-edm", "calculix-examples", "customer-job"]
+    licence: str
+    reads_as: dict[str, Any] | None
+    has_step: bool
+    yours: bool
+
+
+class LibraryDesignListed(Contract):
+    """A design as `GET /v1/designs` lists it: without its recipe and usual setup, which its own route answers."""
+
+    id: str
+    name: str
+    called: list[str]
+    kind: str
+    words: str
+    sizes: list[LibraryDesignSize]
+    source: Literal["ours", "nist-edm", "calculix-examples", "customer-job"]
+    licence: str
+    has_step: bool
+    yours: bool

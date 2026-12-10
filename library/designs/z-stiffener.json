@@ -1,0 +1,111 @@
+{
+ "schema": "anisotropy.design.v1",
+ "id": "z-stiffener",
+ "name": "Z-section stiffener",
+ "called": [
+  "z-section",
+  "z section",
+  "z stiffener",
+  "z-stiffener",
+  "z-stringer",
+  "z stringer",
+  "zed section",
+  "z-frame",
+  "stringer",
+  "stiffener"
+ ],
+ "kind": "bent strip",
+ "words": "A Z-section stiffener: a web with one flange at each edge, turned opposite ways. Also called a Z-stringer, a zed section or a Z-frame; used to stiffen a skin or as a frame.",
+ "source": "ours",
+ "licence": "ours",
+ "sizes": [
+  {
+   "name": "length_mm",
+   "role": "the stiffener's length, along x",
+   "value": 500,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "web_mm",
+   "role": "the web's height, between the flanges' mid-surfaces",
+   "value": 30,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "flange_mm",
+   "role": "each flange's width, from the web's mid-surface",
+   "value": 15,
+   "unit": "mm",
+   "came_from": "rule"
+  }
+ ],
+ "recipe": {
+  "schema": "anisotropy.drawn-part.v2",
+  "sizes": {
+   "length_mm": 500,
+   "web_mm": 30,
+   "flange_mm": 15
+  },
+  "moves": [
+   {
+    "id": "zed",
+    "move": "profile",
+    "section_mm": [
+     [
+      0,
+      0
+     ],
+     [
+      {
+       "size": "flange_mm"
+      },
+      0
+     ],
+     [
+      {
+       "size": "flange_mm"
+      },
+      {
+       "size": "web_mm"
+      }
+     ],
+     [
+      {
+       "size": "flange_mm",
+       "times": 2
+      },
+      {
+       "size": "web_mm"
+      }
+     ]
+    ],
+    "length_mm": {
+     "size": "length_mm"
+    },
+    "along": "x"
+   }
+  ]
+ },
+ "model": null,
+ "step": null,
+ "reads_as": {
+  "kind": "bent strip",
+  "walls": [
+   [
+    500,
+    30
+   ],
+   [
+    500,
+    15
+   ],
+   [
+    500,
+    15
+   ]
+  ],
+  "holes": 0
+ }
+}

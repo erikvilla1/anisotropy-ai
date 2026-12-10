@@ -1,0 +1,146 @@
+{
+ "schema": "anisotropy.design.v1",
+ "id": "hat-stringer",
+ "name": "Hat-section stringer",
+ "called": [
+  "hat",
+  "hat stringer",
+  "hat section",
+  "hat stiffener",
+  "top hat",
+  "omega stringer",
+  "omega section",
+  "stringer"
+ ],
+ "kind": "bent strip",
+ "words": "A hat-section stringer: a crown on two webs, each web on a foot that lies flat on the skin. Also called a hat stiffener, an omega stringer or a top-hat section; used to stiffen a skin panel along its length.",
+ "source": "ours",
+ "licence": "ours",
+ "sizes": [
+  {
+   "name": "length_mm",
+   "role": "the stringer's length, along x",
+   "value": 500,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "crown_mm",
+   "role": "the crown's width, between the webs' mid-surfaces",
+   "value": 20,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "height_mm",
+   "role": "the height from the feet's mid-surface to the crown's",
+   "value": 25,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "foot_mm",
+   "role": "each foot's width, from its web's mid-surface",
+   "value": 15,
+   "unit": "mm",
+   "came_from": "rule"
+  }
+ ],
+ "recipe": {
+  "schema": "anisotropy.drawn-part.v2",
+  "sizes": {
+   "length_mm": 500,
+   "crown_mm": 20,
+   "height_mm": 25,
+   "foot_mm": 15
+  },
+  "moves": [
+   {
+    "id": "hat",
+    "move": "profile",
+    "section_mm": [
+     [
+      0,
+      0
+     ],
+     [
+      {
+       "size": "foot_mm"
+      },
+      0
+     ],
+     [
+      {
+       "size": "foot_mm"
+      },
+      {
+       "size": "height_mm"
+      }
+     ],
+     [
+      {
+       "size": "foot_mm",
+       "plus": {
+        "size": "crown_mm"
+       }
+      },
+      {
+       "size": "height_mm"
+      }
+     ],
+     [
+      {
+       "size": "foot_mm",
+       "plus": {
+        "size": "crown_mm"
+       }
+      },
+      0
+     ],
+     [
+      {
+       "size": "foot_mm",
+       "times": 2,
+       "plus": {
+        "size": "crown_mm"
+       }
+      },
+      0
+     ]
+    ],
+    "length_mm": {
+     "size": "length_mm"
+    },
+    "along": "x"
+   }
+  ]
+ },
+ "model": null,
+ "step": null,
+ "reads_as": {
+  "kind": "bent strip",
+  "walls": [
+   [
+    500,
+    25
+   ],
+   [
+    500,
+    25
+   ],
+   [
+    500,
+    20
+   ],
+   [
+    500,
+    15
+   ],
+   [
+    500,
+    15
+   ]
+  ],
+  "holes": 0
+ }
+}
