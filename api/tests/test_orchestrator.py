@@ -87,7 +87,7 @@ def test_the_model_sees_the_sentence_the_kind_and_the_agents_with_their_tools_an
     assert (view["sentence"], view["project"], view["most_stages"]) == (ASK, "wing", 6)
     assert [(a["name"], a["only_reads"], [t["name"] for t in a["tools"]]) for a in view["agents"]] == [
         ("fea", False, ["analyze", "check", "answer"]), ("layup", False, ["add_plies", "remove_plies"]),
-        ("optimization", True, ["suggest_wing_change"]), ("report", True, ["write_report"])]
+        ("optimization", True, ["search_wing_designs"]), ("report", True, ["write_report"])]
     words = tool_list.step_words("wing_planner", kinds.WING_TOOLS, "wing")
     assert view["agents"][1]["tools"][0]["does"] == words["add_plies"][0], "a tool's sentence is the one its planner shows"
     coupon = orchestrator.stages_view("clamp it", "plate")
@@ -378,16 +378,33 @@ def test_the_founders_wing_request_end_to_end(staged, monkeypatch):
         kept = connection.execute(text("SELECT orchestrator_version, cost_cap_usd FROM agent_requests WHERE id = :id"), {"id": rid}).one()
     assert tuple(kept) == (spec.version, Decimal("0.300000"))
 
-    # stage 1 only reads: the engine's suggestion, at once, with no call to the model and no tap
+    # stage 1 only reads: the Optimization agent's search, at once, with no call to the model; it waits for the engineer's pick
     read = client.post(f"/v1/projects/{pid}/requests/{rid}/advance")
     assert read.status_code == 200, read.text
     one = read.json()["stages"][0]
-    assert read.json()["state"] == "working" and one["state"] == "done" and one["plan"] is None
-    assert (one["facts"]["tool"], one["facts"]["state"], one["facts"]["change"]) == ("suggest_wing_change", "found", CHANGE)
-    assert one["facts"]["mass_unit"] == "kg" and 0.05 < one["facts"]["mass_added"] < 0.052 and "wing" not in one["facts"]
+    assert read.json()["state"] == "waiting" and one["state"] == "waiting" and one["plan"] is None
+    assert (one["facts"]["tool"], one["facts"]["state"], one["facts"]["picked"]) == ("search_wing_designs", "found", None)
+    designs = one["facts"]["designs"]
+    assert [d["rank"] for d in designs] == [1, 2, 3] and designs[0]["titles"] == [CHANGE] and all(d["passes"] for d in designs)
+    assert one["facts"]["mass_unit"] == "kg" and 0.05 < designs[0]["mass_added"] < 0.052 and "wing" not in one["facts"]
     assert len(model.asked) == 1 and client.get(f"/v1/projects/{pid}").json()["content"]["wing"] == capped(), "nothing changed"
-    suggestion = next(r for r in rows(staged.engine, "runs", rid) if r["endpoint"] == "/v1/wings/suggestion")
-    assert str(suggestion["id"]) == one["run"] and str(suggestion["parent_id"]) == one["id"], "the read is a run of the stage"
+    search = next(r for r in rows(staged.engine, "runs", rid) if r["endpoint"] == "/v1/wings/search")
+    assert str(search["id"]) == one["run"] and str(search["parent_id"]) == one["id"], "the read is a run of the stage"
+    still = client.post(f"/v1/projects/{pid}/requests/{rid}/advance").json()
+    assert still["state"] == "waiting" and still["stages"][0]["state"] == "waiting" and len(model.asked) == 1, "nothing moves until a pick"
+    no_plan = client.post(f"/v1/projects/{pid}/requests/{rid}/stages/1/change", json={"change": "only the skin"})
+    assert no_plan.status_code == 409, "a stage waiting for a pick has no plan to change"
+    assert client.post(f"/v1/projects/{pid}/requests/{rid}/stages/1/pick", json={"rank": 7}).status_code == 422
+    assert client.post(f"/v1/projects/{pid}/requests/{rid}/stages/2/pick", json={"rank": 1}).status_code == 409
+
+    # the engineer picks the first: the stage ends with that design only, and nothing is applied
+    picked = client.post(f"/v1/projects/{pid}/requests/{rid}/stages/1/pick", json={"rank": 1})
+    assert picked.status_code == 200, picked.text
+    one = picked.json()["stages"][0]
+    assert picked.json()["state"] == "working" and one["state"] == "done"
+    assert (one["facts"]["picked"], one["facts"]["offered"], [d["rank"] for d in one["facts"]["designs"]]) == (1, 3, [1])
+    assert client.get(f"/v1/projects/{pid}").json()["content"]["wing"] == capped(), "a pick applies nothing"
+    assert client.post(f"/v1/projects/{pid}/requests/{rid}/stages/1/pick", json={"rank": 2}).status_code == 409, "picked once"
 
     # stage 2 waits on that result: the model quotes the suggestion, and the wing's planner plans the quotes
     planned = client.post(f"/v1/projects/{pid}/requests/{rid}/advance")
@@ -407,7 +424,8 @@ def test_the_founders_wing_request_end_to_end(staged, monkeypatch):
     assert (str(plan_row["id"]), str(plan_row["parent_id"]), plan_row["planner"]) == (the_plan["id"], two["id"], "wing")
     features = sorted((c.feature, str(c.trace_id)) for c in calls(staged.engine))
     assert features == [("plan_stages", rid), ("plan_stages", rid), ("plan_steps", rid)]
-    advance_run = next(r for r in rows(staged.engine, "runs", rid) if r["endpoint"].endswith("/advance") and r["response"]["state"] == "waiting")
+    advance_run = next(r for r in rows(staged.engine, "runs", rid) if r["endpoint"].endswith("/advance") and r["response"]["state"] == "waiting"
+                       and r["inputs"]["stage"] == 2)
     assert str(advance_run["parent_id"]) == two["id"] and advance_run["inputs"] == {"request": rid, "stage": 2}
     assert {str(c.parent_id) for c in calls(staged.engine) if c.feature == "plan_steps"} == {str(advance_run["id"])}
 
@@ -434,7 +452,8 @@ def test_the_founders_wing_request_end_to_end(staged, monkeypatch):
     root, stage_one, stage_two = spans[0], uuid.UUID(ended_["stages"][0]["id"]), uuid.UUID(ended_["stages"][1]["id"])
     assert (root.id, root.parent, root.name, root.attributes["request.state"]) == (uuid.UUID(rid), None, "request wing", "done")
     assert [s.name for s in spans if s.parent == root.id and s.name.startswith("stage")] == ["stage 1 optimization", "stage 2 layup+fea"]
-    assert names(stage_one) == ["run /v1/projects/{project_id}/requests/{request_id}/advance", "run /v1/wings/suggestion"], "the step, and its read"
+    assert names(stage_one) == ["run /v1/projects/{project_id}/requests/{request_id}/advance", "run /v1/projects/{project_id}/requests/{request_id}/advance",
+                                "run /v1/projects/{project_id}/requests/{request_id}/stages/{n}/pick", "run /v1/wings/search"], "the steps, its read and the pick"
     assert "plan wing" in names(stage_two) and any(n.endswith("/advance") for n in names(stage_two))
     assert not [s.name for s in spans if s.failed], "a request that ended done has no failed span: a solved run is not a failure"
     the_plan_span = next(s for s in spans if s.name == "plan wing")
@@ -457,13 +476,13 @@ def test_the_founders_wing_request_end_to_end(staged, monkeypatch):
         "what the reader is handed holds no sentence, email, stage's words, step or note")
 
     # the contract the page's tests play (tests/browser/stage-card.spec.ts): each answer of this request, in its keys
-    ours = {"staged": body, "read": read.json(), "planned": planned.json(), "approved": approved.json(), "running": shown_now, "done": ended_}
+    ours = {"staged": body, "read": read.json(), "picked": picked.json(), "planned": planned.json(), "approved": approved.json(), "running": shown_now, "done": ended_}
     if os.environ.get(WRITE_CONTRACT) == "1":
         CONTRACT.parent.mkdir(parents=True, exist_ok=True)
         CONTRACT.write_text(json.dumps(ours, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     kept = json.loads(CONTRACT.read_text(encoding="utf-8"))
     assert list(kept) == list(ours), f"run with {WRITE_CONTRACT}=1"
-    for name in ("staged", "read", "planned", "running", "done"):
+    for name in ("staged", "read", "picked", "planned", "running", "done"):
         assert set(kept[name]) == set(ours[name]) and kept[name]["state"] == ours[name]["state"], f"{name}: run with {WRITE_CONTRACT}=1"
         assert [set(stage) for stage in kept[name]["stages"]] == [set(stage) for stage in ours[name]["stages"]], f"{name}: run with {WRITE_CONTRACT}=1"
         assert [(s["agents"], s["state"], s["words"], s["step_agents"]) for s in kept[name]["stages"]] == \
@@ -554,7 +573,8 @@ def test_a_request_past_its_cost_cap_or_its_calls_asks_the_model_no_more(staged,
     client = staged.client
     pid = project(client, {"wing": capped()}, kind="wing")
     rid = client.post(f"/v1/projects/{pid}/requests", json={"ask": ASK}).json()["id"]
-    assert client.post(f"/v1/projects/{pid}/requests/{rid}/advance").json()["state"] == "working"
+    assert client.post(f"/v1/projects/{pid}/requests/{rid}/advance").json()["state"] == "waiting"
+    assert client.post(f"/v1/projects/{pid}/requests/{rid}/stages/1/pick", json={"rank": 1}).json()["state"] == "working"
     with staged.engine.begin() as connection:  # the request was made under a cap its first call already reached
         connection.execute(text("UPDATE agent_requests SET cost_cap_usd = 0.000001 WHERE id = :id"), {"id": rid})
     capped_ = client.post(f"/v1/projects/{pid}/requests/{rid}/advance").json()
@@ -570,6 +590,7 @@ def test_a_stage_whose_plan_is_refused_stops_the_request_and_a_stop_quotes_the_f
     pid = project(client, {"wing": capped()}, kind="wing")
     rid = client.post(f"/v1/projects/{pid}/requests", json={"ask": ASK}).json()["id"]
     client.post(f"/v1/projects/{pid}/requests/{rid}/advance")
+    client.post(f"/v1/projects/{pid}/requests/{rid}/stages/1/pick", json={"rank": 1})
     stopped = client.post(f"/v1/projects/{pid}/requests/{rid}/advance").json()
     assert stopped["state"] == "stopped" and stopped["stages"][1]["state"] == "failed" and stopped["stages"][1]["plan"]["state"] == "refused"
     assert stopped["reason"] == stopped["stages"][1]["note"] == stopped["stages"][1]["plan"]["reason"] and len(model.asked) == 4
@@ -577,6 +598,7 @@ def test_a_stage_whose_plan_is_refused_stops_the_request_and_a_stop_quotes_the_f
 
     second = client.post(f"/v1/projects/{pid}/requests", json={"ask": ASK}).json()["id"]
     client.post(f"/v1/projects/{pid}/requests/{second}/advance")
+    client.post(f"/v1/projects/{pid}/requests/{second}/stages/1/pick", json={"rank": 1})
     ended_ = client.post(f"/v1/projects/{pid}/requests/{second}/advance").json()
     assert (ended_["state"], ended_["reason"]) == ("stopped", CHANGE) and ended_["stages"][1]["state"] == "skipped" and ended_["stages"][1]["plan"] is None
 
@@ -626,6 +648,7 @@ def test_a_waiting_stage_is_planned_again_with_the_engineers_change_and_the_plan
     at = f"/v1/projects/{pid}/requests/{rid}"
     assert client.post(f"{at}/stages/1/change", json={"change": more}).status_code == 409, "a stage not waiting is not changed"
     client.post(f"{at}/advance")
+    client.post(f"{at}/stages/1/pick", json={"rank": 1})
     waiting = client.post(f"{at}/advance").json()
     first = waiting["stages"][1]["plan"]
     assert waiting["state"] == "waiting" and first["state"] == "proposed"

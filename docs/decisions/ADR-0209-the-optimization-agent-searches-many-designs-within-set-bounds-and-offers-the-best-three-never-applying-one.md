@@ -135,3 +135,35 @@ second or third design more often than the first (the order is wrong); or a clie
 - `api/tests/test_setup_search.py` (stand-in previews, the job and its routes, and the exam's cases held to the kernel's answers where the fea package is installed) and `engine/tests/test_design_search.py` (the same answer at any `parallel`, the time bound).
 - `mcp-server/tests/test_design_search.py` and `test_questions.py`.
 - On the kernel: the coupon under 20 kN (R 0.8216) is searched in 9 tries in about 7 s on two warm workers. Its best is two 0° plies (R 1.377, 25 % more mass). The turns are refused by the 10 % rule, and the 25 % wider coupon (R 1.027) is covered by the plies. The held plate's search takes 9 tries in about 4 s.
+
+## Amendment 3, 2026-12-09 (the coupon's and the plate's pages search: the best 3 in the chat, Apply sets the rows of the one picked)
+
+**Context.** Amendment 2 gave the coupon and the plate a search the API runs as a job, but their chat still offered one change. The Optimization exam's six coupon and plate questions were page gaps.
+
+**Decision.**
+- `lib/chat-route.ts`: a new route `setup-search`, tried before `suggest`. A message that asks for many designs (`asksSearch`, the wing's and the repair's reader, now also naming coupons, plates, setups, layups and laminates) on a setup the page can change, naming no row, starts a search. "find me a lighter coupon that holds" searches; "what should I change" is still one suggestion.
+- `components/studio/coupon-chat.tsx`: the chat says it is searching ("Each setup tried is solved as a quick preview, so this takes from half a minute to a few minutes. Nothing changes until you apply one."), starts the job (`POST /v1/workspace/searches`) and reads it every 1.5 s while it runs, saying how many setups it has solved and in which round.
+- `components/studio/proposal-card.tsx`, `SetupSearchCard`: the best 3 in rank, each with its changes in one title ("Add two 0° plies, three times"), R (or the failure index) before and after, and the mass it adds; a setup that still fails at its load says so. The basis it was ranked by is said, and the note says the values are quick previews at the setup's own mesh, to be confirmed by a run, with how many setups were solved and whether a bound or the ten minutes stopped it.
+- Apply on one of them sets the rows its changes set (`setupRows`: the rows each step compiles into, in order; the found setup's stated rows only for a change not written as rows, and never a blank the search was not sent). The rows are kept as a version by the assistant with the changes as why, the last results are cleared and the setup is checked again, as one suggestion's Apply does (ADR-0152). A setup changed since the search was asked is left as it is and the card says so.
+- The exam's four questions that ask for a search now take the route and are answered on the page. The two that ask about the last search ("can any of the changes make it hold at 120 kN?", "Is the first one strong enough?") stay gaps: a question about the last search is not answered from it yet.
+
+**Evidence.**
+- `tests/setup-search.test.ts`: the job read running and done, the lines on the exam's own answers (the 20 kN coupon, the 120 kN coupon that no setup holds), the rows of a found setup and the chain's title.
+- `tests/browser/studio.spec.ts`, "a search for better setups runs as a job…": the progress, the card in rank on the API's own answer, the search sent the page's setup, Apply sets plies 5 and 6 to 0° and the setup is checked again.
+- `tests/assistant-questions.test.ts`: every route is taken by a question.
+
+## Amendment 4, 2026-12-10 (a request's wing optimization stage searches, and waits for the engineer's pick)
+
+**Context.** A sentence worked as stages (ADR-0191) on a wing gave the Optimization agent's stage one suggested change (`materials.suggest_wing_change`), and the next working stage carried it. With the search built, that stage could offer the best 3. The founder's rule for the search is that nothing is applied until the engineer picks, and one approval of a request (ADR-0191 amendment 8) would otherwise carry on with a design nobody picked.
+
+**Decision.**
+- `orchestrator.READS`: the wing's Optimization agent reads with `materials.search_wing_designs`. `main._wing_search_facts` runs the search's own route and keeps, as the stage's facts, the best designs' changes (titles and the engine's sentences), their governing check and lowest margin, whether they pass and the mass they add, with the basis they were ranked by. Nothing of the wing is kept.
+- `orchestrator.PICKS`: a stage whose read is a search and found designs waits, with no plan, for the engineer's pick. The request is `waiting`, and asking for its next step changes nothing.
+- `POST /v1/projects/{id}/requests/{rid}/stages/{n}/pick {rank}`: the stage ends with that design only among its facts (`picked`, `offered`), so the stages after it are shown that one and can quote nothing of the others. The pick applies nothing: a later stage that changes the wing is planned and approved like any other. 409 when the stage does not wait for a pick, or already has one; 422 for a rank the search did not offer. No call to the model.
+- A search that found nothing ends the stage with its reason, as the suggestion's `none` did, and the next stage may stop on it.
+- The stage card shows the designs in rank, each with its changes, the lowest margin before and after and the mass added, and "Pick this one". The aside says "Nothing changes until you pick". After the pick the card shows the one picked.
+- The orchestrator's instructions name the picked design as a result a later stage waits on. The orchestrator bank's two "next" questions now give the search's facts.
+
+**Evidence.**
+- `api/tests/test_orchestrator.py`: the founder's wing request end to end now searches (the example wing with caps: three designs, the first the caps' two 0° plies), waits, refuses a change, a wrong rank and a second pick, applies nothing on the pick, and goes on as before. The contract fixtures `tests/fixtures/orchestrator/wing-request.json` (now with `picked`) and `wing-change.json` were rewritten.
+- `tests/agent-requests.test.ts` and `tests/browser/stage-card.spec.ts`: the designs offered, the pick sent, and the stage after it planned on the one picked.

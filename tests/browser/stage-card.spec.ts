@@ -14,7 +14,7 @@ const json = (route: Route, body: unknown, status = 200) => route.fulfill({ stat
 
 /** The wing's page with a model reading, a kept wing project and, when `stages`, an API that works a sentence as stages. */
 async function play(page: Page, stages: boolean) {
-  const sent = { requested: [] as unknown[], advanced: 0, planned: [] as unknown[], approved: [] as unknown[], reported: [] as string[] };
+  const sent = { requested: [] as unknown[], advanced: 0, planned: [] as unknown[], approved: [] as unknown[], reported: [] as string[], picked: [] as unknown[] };
   const check = { done: false };
   const approval = CONTRACT.approved;
   const plan = CONTRACT.planned.stages[1].plan;
@@ -31,11 +31,12 @@ async function play(page: Page, stages: boolean) {
       return json(route, { ...body, id: project[1], form_version: null, units: null, designation: null, last_check_run_id: null, created_at: "2026-11-26T09:00:00+00:00",
         updated_at: "2026-11-26T09:00:00+00:00", jobs: [] });
     }
-    const requests = /^\/v1\/projects\/([^/]+)\/requests(?:\/([^/]+))?(\/advance)?$/.exec(path);
+    const requests = /^\/v1\/projects\/([^/]+)\/requests(?:\/([^/]+))?(\/advance|\/stages\/1\/pick)?$/.exec(path);
     if (requests) {
       if (!stages) return json(route, { detail: "Not Found" }, 404);
       const [, , id, advance] = requests;
       if (!id) { sent.requested.push(request.postDataJSON()); return json(route, CONTRACT.staged); }
+      if (advance?.endsWith("/pick")) { sent.picked.push(request.postDataJSON()); return json(route, CONTRACT.picked); }
       if (!advance) return json(route, approved ? CONTRACT.running : CONTRACT.planned);
       sent.advanced += 1;
       if (sent.advanced === 1) return json(route, CONTRACT.read);
@@ -80,17 +81,38 @@ test.describe("pictured", () => {
     await box.fill(ASK);
     await box.press("Enter");
 
-    // listed, the first stage read at once, the second planned and waiting for the engineer: nothing has changed
+    // listed, the first stage's search read at once, waiting for the engineer to pick one of the designs it found (ADR-0209 amendment 4)
     const card = chat.getByTestId("stage-card").last();
     await expect(card).toHaveAttribute("data-state", "waiting", { timeout: 15_000 });
     expect(sent.requested).toEqual([{ ask: ASK }]);
+    const [one, two] = [card.locator("[data-stage='1']"), card.locator("[data-stage='2']")];
+    await expect(card.getByTestId("stage-heading")).toHaveText("Stage 1 of 2");
+    await expect(card.getByTestId("stage-aside")).toHaveText("Nothing changes until you pick");
+    await expect(one).toHaveAttribute("data-state", "waiting");
+    await expect(one.getByTestId("stage-found")).toHaveText("3 designs do better than the wing as it is. Pick one to go on with.");
+    const designs = one.getByTestId("stage-designs").locator("li");
+    await expect(designs).toHaveCount(3);
+    await expect(designs.first()).toContainText("Add 2 0° plies to the spar caps from the root to 25 % span");
+    await expect(designs.first()).toContainText("Lowest margin +0.666 to +0.894, for +0.051 kg.");
+    await expect(designs.nth(2)).toContainText("Add 2 0° plies to the spar caps from the root to 25 % span; then add 2 0° plies to the skin");
+    await expect(one.getByTestId("stage-pick")).toHaveCount(3);
+    await expect(two.getByTestId("plan-approve")).toHaveCount(0);
+    expect(sent.advanced).toBe(1);
+    await card.scrollIntoViewIfNeeded();
+    await card.screenshot({ path: `${SHOTS}/stage-card-pick.png`, style: ".chat-studio-composer { visibility: hidden !important; }" });
+
+    // the engineer picks the first: the stage ends with it, and the second stage is planned on it, waiting for the engineer
+    await designs.first().getByTestId("stage-pick").click();
+    await expect(card.getByTestId("stage-heading")).toHaveText("Stage 2 of 2", { timeout: 15_000 });
+    expect(sent.picked).toEqual([{ rank: 1 }]);
     expect(sent.planned).toEqual([]); // the stage's plan is the request's, never asked of the planner by the page
     await expect(card.getByTestId("stage-heading")).toHaveText("Stage 2 of 2");
     await expect(card.getByTestId("stage-aside")).toHaveText("Nothing changes until you approve");
-    const [one, two] = [card.locator("[data-stage='1']"), card.locator("[data-stage='2']")];
     await expect(one).toHaveAttribute("data-state", "done");
     await expect(one.getByTestId("stage-agent")).toHaveText(["Optimization"]);
-    await expect(one.getByTestId("stage-found")).toHaveText("Add 2 0° plies to the spar caps from the root to 25 % span");
+    await expect(one.getByTestId("stage-found")).toHaveText("You picked design 1 of 3.");
+    await expect(one.getByTestId("stage-designs").locator("li")).toHaveCount(1);
+    await expect(one.getByTestId("stage-pick")).toHaveCount(0);
     await expect(one.getByTestId("stage-read-only")).toBeVisible();
     await expect(two.getByTestId("stage-agent")).toHaveText(["Layup", "FEA"]);
     await expect(two.getByTestId("plan-step-under")).toHaveText(["Layup", "FEA", "FEA"]);

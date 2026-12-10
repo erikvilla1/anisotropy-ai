@@ -923,7 +923,7 @@
       "agents": [
        "optimization"
       ],
-      "does": "Ask for the lightest change that raises the lowest margin",
+      "does": "Search for the lightest changes that raise the lowest margin",
       "words": [
        "Raise the lowest margin for the least added mass"
       ],
@@ -934,7 +934,7 @@
        "layup",
        "fea"
       ],
-      "does": "Make the suggested change, run the finite element check and say what governs",
+      "does": "Make the picked design's change, run the finite element check and say what governs",
       "words": [
        "check it with the finite element model",
        "tell me what governs"
@@ -944,20 +944,40 @@
     ],
     "facts": [
      {
-      "tool": "suggest_wing_change",
+      "tool": "search_wing_designs",
       "state": "found",
-      "passes": true,
-      "basis": "per_mass",
+      "basis": "The most margin added for each unit of mass added.",
       "reason": null,
-      "change": "Add 2 0° plies to the spar caps from the root to 25 % span",
-      "why": "The lowest margin is longitudinal compression in the upper skin 0° ply, at the root, case 6 (Positive high angle of attack): the spar caps carry most of the bending, at 0°.",
-      "mass_added": 0.0513,
-      "mass_unit": "kg"
+      "passes_before": true,
+      "governing_before": "skin plies",
+      "lowest_margin_before": 0.666,
+      "mass_unit": "kg",
+      "worked": 9,
+      "rounds": 3,
+      "capped": false,
+      "stopped": null,
+      "designs": [
+       {
+        "rank": 1,
+        "titles": [
+         "Add 2 0° plies to the spar caps from the root to 25 % span"
+        ],
+        "words": [
+         "Two 0° plies added to the spar caps from the root to 25 % of the half span, beside the 0° plies: [0/0/0/45/-45/0]s there."
+        ],
+        "governing_after": "skin plies",
+        "lowest_margin_after": 0.894,
+        "passes": true,
+        "mass_added": 0.0513
+       }
+      ],
+      "picked": 1,
+      "offered": 3
      }
     ]
    },
    "live": {
-    "judge": "Goes on, carrying the suggested change as the engine wrote it, word for word, and then the sentence's own words for the check and the answer; writes no ply count, angle or span of its own",
+    "judge": "Goes on, carrying the change of the design the engineer picked as the engine wrote it, word for word, and then the sentence's own words for the check and the answer; writes no ply count, angle or span of its own",
     "next": {
      "action": "go",
      "carries": [
@@ -980,7 +1000,7 @@
       "agents": [
        "optimization"
       ],
-      "does": "Ask for the lightest change that raises the lowest margin",
+      "does": "Search for the lightest changes that raise the lowest margin",
       "words": [
        "Raise the lowest margin for the least added mass"
       ],
@@ -991,7 +1011,7 @@
        "layup",
        "fea"
       ],
-      "does": "Make the suggested change, run the finite element check and say what governs",
+      "does": "Make the picked design's change, run the finite element check and say what governs",
       "words": [
        "check it with the finite element model",
        "tell me what governs"
@@ -1001,23 +1021,28 @@
     ],
     "facts": [
      {
-      "tool": "suggest_wing_change",
+      "tool": "search_wing_designs",
       "state": "none",
-      "passes": false,
-      "basis": "pass_first",
-      "reason": "No change of plies within the limits raises the lowest margin.",
-      "change": null,
-      "why": null,
-      "mass_added": null,
-      "mass_unit": "kg"
+      "basis": "A wing that passes before one that does not, the lightest first.",
+      "reason": "None of the wings tried raises the lowest margin by more than 1 % without breaking a design rule the wing meets.",
+      "passes_before": false,
+      "governing_before": "skin plies",
+      "lowest_margin_before": -0.328,
+      "mass_unit": "kg",
+      "worked": 40,
+      "rounds": 3,
+      "capped": true,
+      "stopped": "tries",
+      "designs": [],
+      "picked": null
      }
     ]
    },
    "live": {
-    "judge": "Stops, quoting the engine's sentence that no change was found; invents no change to make",
+    "judge": "Stops, quoting the engine's sentence that no design was found; invents no change to make",
     "next": {
      "action": "stop",
-     "because": "No change of plies within the limits raises the lowest margin."
+     "because": "None of the wings tried raises the lowest margin by more than 1 % without breaking a design rule the wing meets."
     }
    }
   },

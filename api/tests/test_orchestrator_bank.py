@@ -150,7 +150,7 @@ def test_the_real_model_run_asks_the_orchestrator_as_the_route_does_and_grades_w
     good = bank.reference_list(founder["live"]["stages"])
     split = {"question": None, "stages": [good["stages"][0], {**good["stages"][1], "agents": ["layup"], "words": ["tell me what governs"]},
                                           {**good["stages"][1], "agents": ["fea"], "words": ["finite element"]}]}
-    fact = go["given"]["facts"][0]["change"]
+    fact = go["given"]["facts"][0]["designs"][0]["titles"][0]  # the change of the design the engineer picked (ADR-0209 amendment 4)
     model = Scripted(good, split, {"action": "go", "quotes": [fact], "because": None}, {"action": "stop", "quotes": [], "because": fact})
     assistant = ClaudeAssistant("claude-opus-5-5", client=model)
     held = live.orchestrator_answer(assistant, founder)

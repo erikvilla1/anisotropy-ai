@@ -1,14 +1,14 @@
 {
  "waiting": {
-  "id": "2106f36b-882f-4b66-95ad-fd2b46bb6297",
+  "id": "c0e292f4-2084-4787-9b4d-b10377472058",
   "kind": "wing",
-  "project": "57b4c860-e7ac-4f9c-b494-6030349280c8",
+  "project": "9713ed3a-469e-4ecb-a160-c2efe24cd4ab",
   "ask": "Raise the lowest margin for the least added mass, check it with the finite element model and tell me what governs.",
   "state": "waiting",
   "stages": [
    {
     "n": 1,
-    "id": "c6bf836f-3837-43a1-9fcc-86afdc79e47c",
+    "id": "19a0f9a4-6b47-4921-bd26-8b8b3e504a30",
     "agents": [
      "optimization"
     ],
@@ -25,31 +25,36 @@
     "state": "done",
     "plan": null,
     "step_agents": {},
-    "run": "a17a945e-1bb4-4761-9fcd-5dadc5f23312",
+    "run": "8525efce-bced-489f-aae0-28ed9f674b0a",
     "facts": {
-     "why": "The lowest margin is longitudinal compression in the upper skin 0° ply, at the root, case 6 (Positive high angle of attack): the spar caps carry most of the bending, at 0°.",
-     "tool": "suggest_wing_change",
-     "basis": "per_mass",
+     "tool": "search_wing_designs",
+     "basis": "The most margin added for each unit of mass added.",
      "state": "found",
-     "words": "Two 0° plies added to the spar caps from the root to 25 % of the half span, beside the 0° plies: [0/0/0/45/-45/0]s there.",
-     "change": "Add 2 0° plies to the spar caps from the root to 25 % span",
-     "lowest": {
-      "case": 6,
-      "mode": "longitudinal compression",
-      "check": "skin plies",
-      "label": "Positive high angle of attack",
-      "member": "upper skin",
-      "station": 0.0,
-      "altitude": 0.0,
-      "ply_angle": 0.0,
-      "strength_ratio": 2.4992172620598403,
-      "margin_ultimate": 0.6661448413732269
-     },
-     "passes": true,
+     "capped": true,
+     "picked": 1,
      "reason": null,
+     "rounds": 3,
+     "worked": 40,
+     "designs": [
+      {
+       "rank": 1,
+       "words": [
+        "Two 0° plies added to the spar caps from the root to 25 % of the half span, beside the 0° plies: [0/0/0/45/-45/0]s there."
+       ],
+       "passes": true,
+       "titles": [
+        "Add 2 0° plies to the spar caps from the root to 25 % span"
+       ],
+       "mass_added": 0.051308034641303735,
+       "governing_after": "skin plies",
+       "lowest_margin_after": 0.8943933433049416
+      }
+     ],
+     "offered": 3,
+     "stopped": "tries",
      "mass_unit": "kg",
-     "mass_added": 0.051308034641303735,
-     "lowest_margin_after": 0.8943933433049416,
+     "passes_before": true,
+     "governing_before": "skin plies",
      "lowest_margin_before": 0.6661448413732269
     },
     "note": null,
@@ -58,7 +63,7 @@
    },
    {
     "n": 2,
-    "id": "63333fb2-81cf-4c89-a40b-46079471e602",
+    "id": "1cfb196c-bd33-43e7-a3a9-4fbb6c48f20b",
     "agents": [
      "layup",
      "fea"
@@ -78,9 +83,9 @@
     "approval": "engineer",
     "state": "waiting",
     "plan": {
-     "id": "24ec7562-4a9c-49bf-8fd9-afd1f2126180",
+     "id": "b7095461-2b79-4f26-b4e9-e75f45b4254e",
      "kind": "wing",
-     "project": "57b4c860-e7ac-4f9c-b494-6030349280c8",
+     "project": "9713ed3a-469e-4ecb-a160-c2efe24cd4ab",
      "ask": "Add 2 0° plies to the spar caps from the root to 25 % span. check it with the finite element model. tell me what governs.",
      "state": "proposed",
      "steps": [
@@ -143,7 +148,7 @@
      "job": null,
      "version": null,
      "requests_left": 29,
-     "created_at": "2026-12-08T08:17:14.611223+00:00",
+     "created_at": "2026-12-09T23:57:50.843116+00:00",
      "approved_at": null,
      "withheld": false,
      "run_id": null,
@@ -170,21 +175,21 @@
   "most_calls": 12,
   "most_stages": 6,
   "requests_left": 29,
-  "created_at": "2026-12-08T08:17:12.372677+00:00",
+  "created_at": "2026-12-09T23:57:39.888481+00:00",
   "withheld": false,
-  "run_id": "ed5ed5e2-17a6-4371-ba79-115ed275beb0",
+  "run_id": "5446d095-36d1-4e6b-9dec-9bcf88aa37f0",
   "not_placed": []
  },
  "changed": {
-  "id": "2106f36b-882f-4b66-95ad-fd2b46bb6297",
+  "id": "c0e292f4-2084-4787-9b4d-b10377472058",
   "kind": "wing",
-  "project": "57b4c860-e7ac-4f9c-b494-6030349280c8",
+  "project": "9713ed3a-469e-4ecb-a160-c2efe24cd4ab",
   "ask": "Raise the lowest margin for the least added mass, check it with the finite element model and tell me what governs.",
   "state": "waiting",
   "stages": [
    {
     "n": 1,
-    "id": "c6bf836f-3837-43a1-9fcc-86afdc79e47c",
+    "id": "19a0f9a4-6b47-4921-bd26-8b8b3e504a30",
     "agents": [
      "optimization"
     ],
@@ -201,31 +206,36 @@
     "state": "done",
     "plan": null,
     "step_agents": {},
-    "run": "a17a945e-1bb4-4761-9fcd-5dadc5f23312",
+    "run": "8525efce-bced-489f-aae0-28ed9f674b0a",
     "facts": {
-     "why": "The lowest margin is longitudinal compression in the upper skin 0° ply, at the root, case 6 (Positive high angle of attack): the spar caps carry most of the bending, at 0°.",
-     "tool": "suggest_wing_change",
-     "basis": "per_mass",
+     "tool": "search_wing_designs",
+     "basis": "The most margin added for each unit of mass added.",
      "state": "found",
-     "words": "Two 0° plies added to the spar caps from the root to 25 % of the half span, beside the 0° plies: [0/0/0/45/-45/0]s there.",
-     "change": "Add 2 0° plies to the spar caps from the root to 25 % span",
-     "lowest": {
-      "case": 6,
-      "mode": "longitudinal compression",
-      "check": "skin plies",
-      "label": "Positive high angle of attack",
-      "member": "upper skin",
-      "station": 0.0,
-      "altitude": 0.0,
-      "ply_angle": 0.0,
-      "strength_ratio": 2.4992172620598403,
-      "margin_ultimate": 0.6661448413732269
-     },
-     "passes": true,
+     "capped": true,
+     "picked": 1,
      "reason": null,
+     "rounds": 3,
+     "worked": 40,
+     "designs": [
+      {
+       "rank": 1,
+       "words": [
+        "Two 0° plies added to the spar caps from the root to 25 % of the half span, beside the 0° plies: [0/0/0/45/-45/0]s there."
+       ],
+       "passes": true,
+       "titles": [
+        "Add 2 0° plies to the spar caps from the root to 25 % span"
+       ],
+       "mass_added": 0.051308034641303735,
+       "governing_after": "skin plies",
+       "lowest_margin_after": 0.8943933433049416
+      }
+     ],
+     "offered": 3,
+     "stopped": "tries",
      "mass_unit": "kg",
-     "mass_added": 0.051308034641303735,
-     "lowest_margin_after": 0.8943933433049416,
+     "passes_before": true,
+     "governing_before": "skin plies",
      "lowest_margin_before": 0.6661448413732269
     },
     "note": null,
@@ -234,7 +244,7 @@
    },
    {
     "n": 2,
-    "id": "63333fb2-81cf-4c89-a40b-46079471e602",
+    "id": "1cfb196c-bd33-43e7-a3a9-4fbb6c48f20b",
     "agents": [
      "layup",
      "fea"
@@ -255,9 +265,9 @@
     "approval": "engineer",
     "state": "waiting",
     "plan": {
-     "id": "8cd4c4c3-8d68-4e99-9fa7-df17e3638265",
+     "id": "0c5bb63c-b1c5-45aa-b2e8-6d682fd7d3c6",
      "kind": "wing",
-     "project": "57b4c860-e7ac-4f9c-b494-6030349280c8",
+     "project": "9713ed3a-469e-4ecb-a160-c2efe24cd4ab",
      "ask": "Add 2 0° plies to the spar caps from the root to 25 % span. check it with the finite element model. tell me what governs. make it 4 plies instead of 2.",
      "state": "proposed",
      "steps": [
@@ -320,7 +330,7 @@
      "job": null,
      "version": null,
      "requests_left": 27,
-     "created_at": "2026-12-08T08:17:15.044520+00:00",
+     "created_at": "2026-12-09T23:57:51.281147+00:00",
      "approved_at": null,
      "withheld": false,
      "run_id": null,
@@ -339,7 +349,7 @@
      "make it 4 plies instead of 2"
     ],
     "replaced": [
-     "24ec7562-4a9c-49bf-8fd9-afd1f2126180"
+     "b7095461-2b79-4f26-b4e9-e75f45b4254e"
     ]
    }
   ],
@@ -351,9 +361,9 @@
   "most_calls": 12,
   "most_stages": 6,
   "requests_left": 27,
-  "created_at": "2026-12-08T08:17:12.372677+00:00",
+  "created_at": "2026-12-09T23:57:39.888481+00:00",
   "withheld": false,
-  "run_id": "f785f144-2f6b-48ad-9022-13947a3c5c7b",
+  "run_id": "c607fe15-5367-4c64-a57d-ed3305324628",
   "not_placed": []
  }
 }

@@ -5,6 +5,7 @@ import { asksElement, readFollowUp, readResultQuestion, type ResultQuestion } fr
 import { asksWhy } from "./result-why";
 import { asksPlace } from "./place-answer";
 import { asksSuggestion } from "./result-suggestion";
+import { asksSearch } from "./design-search";
 import { asksWorking } from "./result-working";
 import { isConditionOrLoad, setupAsked, termAsked, type FeaTerm, type TermQuestion } from "./fea-terms";
 import { readIntent } from "./work-intent";
@@ -51,7 +52,7 @@ const CHECK = /^\s*(?:check|chek|chekc|cehck|chcek|chck|chk|check\s+setup|check\
 
 /** Every route a message can take, in the order `routeMessage` tries them. A new route is a new way of answering, and the question banks
  * must ask at least one question that takes it (`tests/assistant-questions.test.ts`). */
-export const ROUTES = ["start-over", "model-file", "term", "about", "followed", "plan", "working", "why", "why-none", "suggest", "place", "summary", "value", "failure", "element", "follow-up", "read-only",
+export const ROUTES = ["start-over", "model-file", "term", "about", "followed", "plan", "working", "why", "why-none", "setup-search", "suggest", "place", "summary", "value", "failure", "element", "follow-up", "read-only",
   "ready", "plate-edit", "setup-fixed", "run", "check", "full-form", "section", "name", "general", "model", "unread", "patterns"] as const;
 export type RouteName = (typeof ROUTES)[number];
 /** What the coupon chat opens when asked for by name (ADR-0124): another section, or the wing's page under FEA (ADR-0118 amendment 1). */
@@ -70,6 +71,7 @@ export type ChatRoute =
   | { route: "working" } // the formula or the proof behind the answer (ADR-0103)
   | { route: "why" } // a question of why, answered in words from the results and the theory pages (ADR-0102)
   | { route: "why-none" } // a question of why with no result (or no API) to answer from
+  | { route: "setup-search" } // many setups asked for: a search of the suggestion's changes combined, the best 3 (ADR-0209 amendment 3)
   | { route: "suggest" } // a change to try asked for: one change the API previewed from the setup and its result (ADR-0152)
   // a value at a place named in words (a hole's edge, out from it, its concentration factor, a point, a line): a model reads the place and
   // the API's reader answers it from the run's stored result (ADR-0181 amendment 1)
@@ -311,6 +313,9 @@ export function routeMessage(typed: string, s: ChatState): ChatRoute {
   // for the setup's lowest margin, as the card after a run shows it (ADR-0152); with no result yet the chat says to run it first. A change
   // the message names ("make it 30 mm wider") is the setup's readers' (a row it names as it already is, "the plate", changes nothing), and an
   // imported model or a past run has no setup to change
+  // many setups asked for ("find me a lighter coupon that holds", "optimise the plate", "what are my options"): a search of the suggestion's
+  // changes combined, each setup a quick preview, and the best 3 offered (ADR-0209 amendment 3); before one change, which it widens
+  if (!s.readOnly && s.api && asksSearch(text) && !changesRows(s.form, text)) return { route: "setup-search" };
   if (!s.readOnly && s.api && asksSuggestion(text) && !changesRows(s.form, text)) {
     return { route: "suggest" };
   }

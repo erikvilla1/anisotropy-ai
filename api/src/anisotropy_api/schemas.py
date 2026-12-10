@@ -3078,6 +3078,12 @@ class StageChangeIn(Contract):
     change: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
 
 
+class StagePickIn(Contract):
+    """The design the engineer picks of those a stage's search found (ADR-0209 amendment 4), by its rank."""
+
+    rank: Annotated[int, Field(ge=1, le=10)]
+
+
 class RepairAdvanceIn(Contract):
     """A repair's request asked for its next step (ADR-0191 amendment 10), with the repair's description as the page holds it now: the
     stage is planned on it, as a repair's plan is."""

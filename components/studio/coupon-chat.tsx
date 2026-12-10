@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowUp, Calculator, Check, CircleAlert, FlaskConical, Layers3, MessagesSquare, Play, RotateCcw, Sparkles, SlidersHorizontal, TableProperties } from "lucide-react";
 import { MAX_MESSAGE, allCouponTests, answerGeneral, answerResult, DAILY_LIMIT_REASON, offeredHere, assistantInfo, couponValues, isActive, listCoupons, proposeRows, readPlace, readResultRequest, sameResults, StudioError, type ResultRequest, type AssistantInfo, type CheckAnswer, type ImportedModel, type CouponSummary, type Fields,
-  type GeneralAnswer, type JobStatus, type ProposalAnswer, type ResultAnswer, type UnreadPart, approvePlan, askPlan, noPlanner, putProject, readPlan, suggestChange, type Plan } from "@/lib/studio-api";
+  type GeneralAnswer, type JobStatus, type ProposalAnswer, type ResultAnswer, type UnreadPart, approvePlan, askPlan, noPlanner, putProject, readPlan, readSetupSearch, startSetupSearch, suggestChange, type Plan } from "@/lib/studio-api";
 import { planCase, planDrawing } from "@/lib/plan-steps";
 import { newFlow, PlanCard, type PlanFlow } from "./plan-card";
 import { StageCard } from "@/components/workspace/stage-card";
@@ -21,7 +21,8 @@ import { ownWords, plateFromCoupon, readPlateEdit } from "@/lib/plate-edits";
 import { followedAnswer, type FollowedAsk } from "@/lib/followed-ask";
 import { answerResultQuestion, comparisonNote, describeElement, elementWhere, extremeLines, extremesNote, extremeWords, questionFrom, RESULT_COLUMNS,
   readResultQuestion, resultOffer, resultUnit, thresholdVerdict, valueLines, type ElementFacts, type ResultExtremes, type ResultQuestion, type ResultValues } from "@/lib/result-question";
-import { ProposalCard, SuggestionCard, UnreadList, type ProposalLine, type SuggestionStatus } from "./proposal-card";
+import { ProposalCard, SetupSearchCard, SuggestionCard, UnreadList, type ProposalLine, type SuggestionStatus } from "./proposal-card";
+import { setupChainTitle, setupRows, type SetupSearchJob } from "@/lib/design-search";
 import { asksSuggestion, NO_RESULT_YET, suggestionLines, suggestionOnApply, type Suggestion } from "@/lib/result-suggestion";
 import { CheckIssues } from "./check-fix";
 import {
@@ -93,11 +94,16 @@ type Entry = { stage?: boolean } & (
   // the page carries it, by the stage's number
   | { id: number; role: "assistant"; kind: "request"; said: string; request: AgentRequest; flows: Record<number, PlanFlow>; problem: string | null; approved: boolean }
   // one change to try after a result (ADR-0152): the API's answer, the setup it was worked out for, and whether it was applied
-  | { id: number; role: "assistant"; kind: "suggestion"; answer: Suggestion; setup: string; status: SuggestionStatus });
+  | { id: number; role: "assistant"; kind: "suggestion"; answer: Suggestion; setup: string; status: SuggestionStatus }
+  // a search of many setups (ADR-0209 amendment 3): the job as last read, the setup it was asked for, why it stopped short, and the
+  // rank of the setup applied, if one was
+  | { id: number; role: "assistant"; kind: "search"; job: SetupSearchJob | null; setup: string; problem: string | null; applied: number | null; stale: boolean });
 /** The sections a coupon's chat opens on request (ADR-0124), and the wing's page under FEA (ADR-0118 amendment 1). */
 type Switchable = "laminate" | "cad" | "wing";
+/** How often a search's job is read while it runs (ADR-0209 amendment 3). */
+const SEARCH_POLL_MS = 1500;
 /** The project's own cards: a question, a check, a run and its results, a proposal, a plan. Their buttons act on the project. */
-const PROJECT_KINDS = new Set(["ask", "check", "job", "result", "proposal", "plan", "request", "suggestion"]);
+const PROJECT_KINDS = new Set(["ask", "check", "job", "result", "proposal", "plan", "request", "suggestion", "search"]);
 type Without<T> = T extends unknown ? Omit<T, "id"> : never;
 type NewEntry = Without<Entry>;
 
@@ -557,6 +563,52 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   const setSuggestion = (id: number, status: SuggestionStatus) =>
     setEntries((list) => list.map((e) => (e.id === id && e.role === "assistant" && e.kind === "suggestion" ? { ...e, status } : e)));
 
+  const setSearch = (id: number, change: Partial<Extract<Entry, { kind: "search" }>>) =>
+    setEntries((list) => list.map((e) => (e.id === id && e.role === "assistant" && e.kind === "search" ? { ...e, ...change } : e)));
+
+  /** A search of many setups (ADR-0209 amendment 3): the API combines the suggestion's changes round after round, each setup solved as a
+   * quick preview, and offers the best 3; the job is read every second and a half until it ends. Nothing changes until the engineer
+   * applies one, and the setup it was asked for is kept, so a found setup is never applied to a setup changed since. */
+  async function searchFor(text: string) {
+    add({ role: "user", text });
+    if (!apiBaseUrl) return;
+    const content = { form: formRef.current, plate: plateRef.current };
+    const [entry] = add({ role: "assistant", kind: "search", job: null, setup: JSON.stringify(content), problem: null, applied: null, stale: false });
+    const id = entry.id;
+    try {
+      let job = await startSetupSearch(apiBaseUrl, content);
+      setSearch(id, { job });
+      while (job.state === "running") {
+        await new Promise((done) => window.setTimeout(done, SEARCH_POLL_MS));
+        job = await readSetupSearch(apiBaseUrl, job.search);
+        setSearch(id, { job });
+      }
+      if (job.state !== "done") setSearch(id, { problem: customerText(job.reason) ?? "The search could not finish. Try again in a minute." });
+    } catch (error) {
+      setSearch(id, { problem: error instanceof StudioError ? error.message : "Try again in a minute." });
+    }
+  }
+
+  /** A setup found applied: the rows that make it from the setup as it stands set on the model tree, kept as a version by the assistant
+   * with its changes as why, and the setup checked again, so the engineer runs it to confirm. A setup changed since is left as it is. */
+  function applyFound(id: number, rank: number) {
+    const entry = live.current.entries.find((e) => e.id === id);
+    if (!entry || entry.role !== "assistant" || entry.kind !== "search" || entry.applied !== null || !entry.job?.answer) return;
+    if (JSON.stringify({ form: formRef.current, plate: plateRef.current }) !== entry.setup) { setSearch(id, { stale: true }); return; }
+    const found = entry.job.answer.best.find((row) => row.rank === rank);
+    if (!found) return;
+    const rows = setupRows(formRef.current, found);
+    const next = mergeRows(formRef.current, rows);
+    versions.attribute("assistant", setupChainTitle(found.changes.map((c) => c.title)));
+    setForm(next);
+    if (JSON.stringify(found.design.plate) !== JSON.stringify(plateRef.current)) setPlate(found.design.plate as PlateLists);
+    clearRun();
+    setSearch(id, { applied: rank });
+    reveal(Object.keys(rows));
+    if (next.test === PLATE_TEST) void check(next);
+    else proceed(next);
+  }
+
   /** The suggested change applied (ADR-0152): its rows set on the model tree, kept as a version by the assistant with the change as why,
    * and the setup checked again, so the engineer runs it to confirm. A setup changed since it was worked out is left as it is. */
   function applySuggestion(id: number) {
@@ -947,6 +999,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         return;
       case "working": showWorking(text); return;
       case "why": void answerWhy(text, factsOf(shown.explanation)!, shown.live && previewSentence(shown.fields)); return;
+      case "setup-search": void searchFor(text); return;
       case "suggest": void suggestFor(text); return;
       case "place": void askPlace(text); return;
       case "why-none":
@@ -1927,6 +1980,11 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       const id = entry.id;
       content = <SuggestionCard lines={suggestionLines(entry.answer, printed)} status={entry.status}
         onApply={() => applySuggestion(id)} onIgnore={() => setSuggestion(id, "ignored")} />;
+    }
+    else if (entry.kind === "search") {
+      const id = entry.id;
+      content = <SetupSearchCard job={entry.job} problem={entry.problem} applied={entry.applied} stale={entry.stale} print={printed}
+        onApply={(rank) => applyFound(id, rank)} />;
     }
     else if (entry.kind === "proposal") {
       content = <ProposalCard lines={proposalLines(entry.answer)} conditions={entry.answer.conditions} question={entry.answer.question}

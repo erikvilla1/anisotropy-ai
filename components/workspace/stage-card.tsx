@@ -2,7 +2,7 @@
 
 import { useEffect, type ReactNode } from "react";
 import { Check, Circle, LoaderCircle, Minus, X } from "lucide-react";
-import { endedWords, factLines, laterWork, notPlacedWords, reportOf, stageHeading, stageMark, stageNote, type AgentRequest, type Stage } from "@/lib/agent-requests";
+import { awaitsPick, designsOf, endedWords, factLines, laterWork, notPlacedWords, reportOf, stageHeading, stageMark, stageNote, type AgentRequest, type Stage } from "@/lib/agent-requests";
 import { announceReport } from "@/lib/agent-reports";
 
 function Mark({ state }: { state: ReturnType<typeof stageMark> }) {
@@ -17,7 +17,7 @@ function Mark({ state }: { state: ReturnType<typeof stageMark> }) {
 /** A request worked as stages (ADR-0191), on one card in the assistant's chat: each stage under its agents' names with one line of
  * what it does, ticking off as the request goes. A stage that only reads shows what it found, in the engine's words, and needs no
  * tap. A stage that changes or runs the model shows its plan (`planOf`), approved once for the stage; nothing changes before that. */
-export function StageCard({ request, planOf, problem, changing = null, onKeep, approved = false }: {
+export function StageCard({ request, planOf, problem, changing = null, onKeep, approved = false, onPick }: {
   request: AgentRequest;
   /** the plan of a working stage as the page carries it, drawn inside the stage's row; null while the stage has none */
   planOf: (stage: Stage) => ReactNode;
@@ -29,6 +29,8 @@ export function StageCard({ request, planOf, problem, changing = null, onKeep, a
   onKeep?: () => void;
   /** the engineer approved the request (ADR-0191 amendment 8): the working stages after that one go on without a tap */
   approved?: boolean;
+  /** one of the designs a stage's search found picked by the engineer (ADR-0209 amendment 4), by the stage and the design's rank */
+  onPick?: (n: number, rank: number) => void;
 }) {
   const { heading, aside } = stageHeading(request);
   const ended = endedWords(request);
@@ -62,6 +64,18 @@ export function StageCard({ request, planOf, problem, changing = null, onKeep, a
                 </p>
                 {facts?.found ? <p className="stage-found" data-testid="stage-found">{facts.found}</p> : null}
                 {facts?.more.map((line) => <p key={line} className="chat-note">{line}</p>)}
+                {designsOf(stage).length ? (
+                  <ol className="chat-options" data-testid="stage-designs">
+                    {designsOf(stage).map((d) => (
+                      <li key={d.rank} data-rank={d.rank}>
+                        <p className="stage-found">{d.title}</p>
+                        <p className="chat-note">{d.line}</p>
+                        {awaitsPick(stage) && onPick ? <button type="button" className="chat-link" data-testid="stage-pick" onClick={() => onPick(stage.n, d.rank)}>Pick this one</button> : null}
+                      </li>
+                    ))}
+                  </ol>
+                ) : null}
+                {awaitsPick(stage) ? <p className="chat-note" data-testid="stage-pick-note">From the hand calculation. Nothing is applied by a pick: the stages after it work on the design you pick.</p> : null}
                 {reportOf(stage) ? <p className="chat-note"><button type="button" className="chat-link" data-testid="stage-open-report"
                   onClick={() => announceReport(reportOf(stage)!, true)}>Open the report</button></p> : null}
                 {stage.onlyReads && stage.state === "done" ? <p className="chat-note" data-testid="stage-read-only">Read only: nothing was changed.</p> : null}

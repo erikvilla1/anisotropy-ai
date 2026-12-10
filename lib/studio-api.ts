@@ -14,7 +14,7 @@ import { readShapeParts, type ModelDownload, type ShapeParts } from "./model-sha
 import { readSuggestion, type Suggestion } from "./result-suggestion";
 import { readRepairSuggestion, type RepairSuggestion } from "./repair-suggestion";
 import { readWingSuggestion, type WingSuggestion } from "./wing-suggestion";
-import { readDesignSearch, type RepairFound, type RepairSearch, type WingFound, type WingSearch } from "./design-search";
+import { readDesignSearch, readSetupSearchJob, type RepairFound, type RepairSearch, type SetupSearchJob, type WingFound, type WingSearch } from "./design-search";
 import { ANALYSIS_UNAVAILABLE, ANSWER_UNREADABLE, customerText, DOWNLOAD_LABELS, failedText, FILE_URL_KEY, JOB_GONE, RESULTS_UNREADABLE, sentence } from "./studio-copy";
 
 export const ACTOR = "studio";
@@ -620,6 +620,20 @@ export async function readStepFile(apiBase: string, content: { form: Record<stri
 export async function suggestChange(apiBase: string, content: { form: Record<string, string>; plate: unknown }, signal?: AbortSignal): Promise<Suggestion> {
   return readSuggestion(await call(`${base(apiBase)}/v1/workspace/suggestion`, { method: "POST", headers, body: JSON.stringify({ content }), signal },
     "finding a change to try"));
+}
+
+/** A search for better setups of a coupon or a plate (ADR-0209 amendment 2): the suggestion's rules combined round after round, each
+ * setup solved as a quick preview, at most 40, and the 3 best. It runs as a job: this starts it and answers it as it stands, with its id
+ * to ask for it again (`readSetupSearch`). A person runs one at a time; nothing is kept or applied. */
+export async function startSetupSearch(apiBase: string, content: { form: Record<string, string>; plate: unknown }, signal?: AbortSignal): Promise<SetupSearchJob> {
+  const payload = await call(`${base(apiBase)}/v1/workspace/searches`, { method: "POST", headers, body: JSON.stringify({ content }), signal }, "searching for better setups");
+  try { return readSetupSearchJob(payload); } catch { throw unreadable("searching for better setups: not a search"); }
+}
+
+/** A search for better setups as it stands: running with what it has worked, or done with its answer. */
+export async function readSetupSearch(apiBase: string, id: string, signal?: AbortSignal): Promise<SetupSearchJob> {
+  const payload = await call(`${base(apiBase)}/v1/workspace/searches/${encodeURIComponent(id)}`, { headers, signal }, "the search");
+  try { return readSetupSearchJob(payload); } catch { throw unreadable("the search: not a search"); }
 }
 
 /** A fibre tow record's answer (ADR-0074): the checklist and, when nothing blocks, the result in the standard's report units (N, MPa, GPa, g/m,

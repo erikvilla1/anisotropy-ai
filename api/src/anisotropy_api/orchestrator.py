@@ -40,10 +40,13 @@ KINDS = ("coupon", "plate", "wing", "repair", "part", "joint")  # what a request
 PLANNER_OF = {"coupon": "coupon-plate", "plate": "coupon-plate", "wing": "wing", "repair": "repair", "part": "part", "joint": "joint"}
 # The read tools a stage of a read-only agent may run, by kind of project and then by agent: ids of the one tool list (ADR-0183),
 # each of the kind `reads`. A tool is here once the API can run it on the kept project with no input from a model (`main.STAGE_READERS`).
-READS: dict[str, dict[str, str]] = {"wing": {"optimization": "materials.suggest_wing_change", "report": "report.write_report"},
+READS: dict[str, dict[str, str]] = {"wing": {"optimization": "materials.search_wing_designs", "report": "report.write_report"},
                                      "coupon": {"report": "report.write_report"}, "plate": {"report": "report.write_report"}}
 # The read-only agents whose stage is the request's last (ADR-0192): a report tells what the stages before it did, so none comes after.
 LAST: frozenset[str] = frozenset({"report"})
+# The read tools whose stage ends in the engineer's pick (ADR-0209 amendment 4): a search offers its best designs, and the stage waits,
+# with no plan, until the engineer picks one; the stages after it are shown that one only. Nothing is applied that nobody picked.
+PICKS: frozenset[str] = frozenset({"materials.search_wing_designs"})
 # The read tools that call the model, so a stage that runs one counts in the request's calls and cost, and is capped before it runs.
 CALLS_MODEL: frozenset[str] = frozenset({"report.write_report"})
 ACTIONS = ("go", "skip", "stop")
@@ -347,6 +350,21 @@ def plan_facts(plan_state: str, steps: list[dict[str, Any]]) -> dict[str, Any]:
     """What a stage's plan came to, as the next stage may be shown it: how the plan ended, and each step's line, state and note, which
     the server and the page wrote from results. Never a change's own values, which the line already says."""
     return {"plan": plan_state, "steps": [{"tool": s.get("tool"), "line": s.get("line"), "state": s.get("state"), "note": s.get("note")} for s in steps]}
+
+
+def awaits_pick(stage: dict[str, Any]) -> bool:
+    """A stage that waits for the engineer to pick one of the designs its search found (ADR-0209 amendment 4)."""
+    facts = stage.get("facts") or {}
+    return stage["state"] == "waiting" and not stage.get("plan") and bool(facts.get("designs")) and facts.get("picked") is None
+
+
+def picked(facts: dict[str, Any], rank: int) -> dict[str, Any] | None:
+    """A search's facts once the engineer picked the design of that rank: that design only, so a later stage can quote nothing of the
+    others, and how many were offered; None when no design has that rank."""
+    chosen = next((d for d in facts.get("designs") or [] if d.get("rank") == rank), None)
+    if chosen is None:
+        return None
+    return {**facts, "designs": [chosen], "picked": rank, "offered": len(facts["designs"])}
 
 
 def ended_stages(stages: list[dict[str, Any]], n: int) -> list[dict[str, Any]]:
