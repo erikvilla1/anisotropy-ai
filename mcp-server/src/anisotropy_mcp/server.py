@@ -13,6 +13,7 @@ import json
 import logging
 import math
 import re
+import time
 from collections import OrderedDict
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -94,7 +95,8 @@ A part read from a STEP file: the part tools read it by its full path on this ma
 35. For why, how, a rule or a method about a part, use search_part_references and answer from its sections, naming the section. A value is never taken from a section.
 36. A part map's unit_checked false means the sizes were read in the unit the file states (file_unit) and not checked against the shape, as they are for a file of one body: whenever you answer from such a part's map or its check, say so, and that the engineer should confirm the unit. Then the first sentence never says nothing is open or missing: a ready setup of such a part leads "Ready, with one thing to confirm:" and the unit.
 37. A wall's area_mm2 and mass_g in check_part_setup's answer are of the wall as drawn, net of its holes (the holes are already left out): say so if you name them, and never say the holes are not taken off.
-38. While a part's run is queued or running and the engineer asks how it stands (not for its answer, which rule 33 follows to the end), say which run it is (its kind, the part, and the wall or target asked, from part_job's run or the conversation), the stage reached and the stages left, and that asking again in about half a minute follows it. A tool is called only when the engineer asks: never promise to check later or to report back."""
+38. While a part's run is queued or running and the engineer asks how it stands (not for its answer, which rule 33 follows to the end), say which run it is (its kind, the part, and the wall or target asked, from part_job's run or the conversation), the stage reached and the stages left, and that asking again in about half a minute follows it. A tool is called only when the engineer asks: never promise to check later or to report back.
+39. A tool's answer may carry `checks` (each with its verdict), `situations` and `skills`: an agent's own checks of that answer and its rules for what they found (solve_laminate's, read_part_model's). Open with each check that warns or fails, in its words and with its numbers; then answer the question; then say each skill's Say line, filled from that answer's numbers. Never leave out a warning to make an answer cleaner, and never add a check or a skill the answer does not carry."""
 
 
 def _change_field(tool_id: str, model: str, name: str) -> str:
@@ -128,6 +130,9 @@ class PlateChange(BaseModel):
 
 
 SHAPE_SETUP = tool_list.argument("coupon_plate.read_shape", "setup")
+# A coupon's or a plate's search runs as a job (ADR-0209 amendment 2): the tool waits this long for it, asking this often, then answers its id.
+SEARCH_WAIT_S = 50.0
+SEARCH_POLL_S = 2.0
 
 
 
@@ -310,6 +315,11 @@ def as_read(found: dict) -> dict:
 def sentences_of(explanation: dict) -> list[str]:
     """The package's sentences as the workspace page shows them: an aside about another program's viewer is cut (ADR-0091)."""
     return [VIEWER_ASIDE.sub(".", sentence) for sentence in explanation.get("sentences", [])]
+
+
+# A design rule not met, by the situation the Layup agent's skills load on (the API's `laminate_checks.RULE_SITUATIONS`, ADR-0210 amendment 1)
+RULE_SITUATIONS = {"balance": "unbalanced", "symmetry": "unsymmetric", "ten_percent": "few-directions", "in_a_row": "plies-in-a-row",
+                   "drop_count": "ply-drop", "drop_ratio": "ply-drop", "drop_cover": "ply-drop"}
 
 
 def said(result: dict) -> str:
@@ -726,6 +736,27 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
             raise ToolError("A material's id and a dataset's id are letters, digits and hyphens, as list_materials gives them.")
         return said(ask(api.get, f"/v1/materials/{material_id}" + (f"?dataset={dataset}" if dataset else "")))
 
+    @server.tool(description=tool_list.words("materials.solve_laminate"), annotations=READS, structured_output=False)
+    def solve_laminate(material: Annotated[dict[str, Any], Field(description=tool_list.argument("materials.solve_laminate", "material"))],
+                       layup: Annotated[list[float], Field(min_length=1, max_length=400, description=tool_list.argument("materials.solve_laminate", "layup"))],
+                       loads: Annotated[dict[str, Any], Field(description=tool_list.argument("materials.solve_laminate", "loads"))],
+                       report_units: Annotated[Literal["SI", "mm-MPa", "US", "psi"], Field(description=tool_list.argument("materials.solve_laminate", "report_units"))],
+                       ply_thickness: Annotated[dict[str, Any] | None, Field(description=tool_list.argument("materials.solve_laminate", "ply_thickness"))] = None,
+                       layup_notation: Annotated[str | None, Field(max_length=120, description=tool_list.argument("materials.solve_laminate", "layup_notation"))] = None,
+                       f12_star: Annotated[float | None, Field(description=tool_list.argument("materials.solve_laminate", "f12_star"))] = None,
+                       delta_T: Annotated[dict[str, Any] | None, Field(description=tool_list.argument("materials.solve_laminate", "delta_T"))] = None) -> str:
+        sent = {"material": material, "layup": layup, "loads": loads, "report_units": report_units,
+                **{key: value for key, value in (("ply_thickness", ply_thickness), ("layup_notation", layup_notation), ("f12_star", f12_star),
+                                                 ("delta_T", delta_T)) if value is not None}}
+        found = ask(api.post, "/v1/laminates/solve", sent)
+        # what the agent reads (ADR-0210): the answer in words, its facts, the answer's own checks and the skills they load; the engine's
+        # full results and the solved case stay with the API
+        return said({"answer": found.get("prose"), "units": found.get("units"), "facts": found.get("facts"), "checks": found.get("checks", []),
+                     "situations": found.get("situations", []), "skills": found.get("skills", []),
+                     "material": (found.get("material") or {}).get("name") if isinstance(found.get("material"), dict) else None,
+                     "note": "Open with any check that warns or fails, in its words, then answer; say each skill's Say line filled from these "
+                             "numbers. Plies count from the bottom face; angles from x to the fibres."})
+
     @server.tool(annotations=READS, structured_output=False)
     def describe_coupon_form() -> str:
         """The rows a coupon setup is made of: each row's key, what it means, whether it is required, its choices and its default; which
@@ -895,9 +926,13 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
         """The design rules judged on each layup of the wing and at each ply drop along the span: the 10 % rule, plies of one angle in a
         row, balance, symmetry, plies ending at one place, the ply drop ratio and the outside ply over the drop, each met or not with the
         wing's own sentence, and the limits the wing sets."""
-        report = wing_answer(wing)["report"]
+        answer = wing_answer(wing)
+        report = answer["report"]
         rules = [rule for rule in report.get("rules", []) if part is None or rule.get("part") == part]
-        return said({"limits": report.get("rule_limits"), "rules": rules,
+        # the Layup agent's skills for the rules shown that are not met (ADR-0210 amendment 1)
+        names = {RULE_SITUATIONS.get(rule.get("rule")) for rule in rules if not rule.get("met", True)}
+        skills = [{k: v for k, v in skill.items() if k != "on"} for skill in answer.get("skills", []) if names & set(skill.get("on", []))]
+        return said({"limits": report.get("rule_limits"), "rules": rules, "skills": skills,
                      "note": "A rule not met is a warning: no margin changes with it. The limits are the wing file's [design_rules], or the defaults "
                              "(10 %, 4 in a row, 20 to 1, 2 per place); `span` is the stretch a layup holds over and `at` a ply drop's place, as "
                              "fractions of the half span." + ("" if rules else " No rule of this part: the wing has no such part, or no ply drop.")})
@@ -951,6 +986,19 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
     def repair_sent(repair: str) -> dict:
         return {"toml": repair_text(repair)}
 
+    def repair_standing(found: dict) -> dict:
+        """The hand calculation judged by its own checks (ADR-0208), with a note only when the Repair agent's skills load on it."""
+        standing = found.get("standing")
+        if not isinstance(standing, dict):
+            return {}
+        shown = {"standing": {key: standing.get(key) for key in ("checks", "situations", "trusted", "skills") if key in standing}}
+        if standing.get("skills"):
+            shown["standing_note"] = ("Open with the standing: say each check that warns in its own words before any number. Its skills are "
+                                      "the Repair agent's rules for situations this repair is in (ADR-0208): follow each, and say what its Say "
+                                      "line says, filled from this answer's own numbers and names, never one of your own; offer a run or a sweep, "
+                                      "never start one or change the repair unasked.")
+        return shown
+
     @server.tool(annotations=ASKS, structured_output=False)
     def read_repair(repair: Annotated[str, Field(description=REPAIR)]) -> str:
         """The repair as the engine reads its file: its kind (flush in a stepped cut, or a patch bonded on top), units, the laminate and
@@ -960,6 +1008,7 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
         report = found.get("report") or {}
         return said(four({"repair": found.get("repair"), "kind": report.get("kind"), "units": report.get("units"), "sizes": report.get("sizes"),
                           "patch_layup": report.get("patch_layup"), "solve_still_needs": [need.get("words") for need in found.get("needs") or []],
+                          **repair_standing(found),
                           "note": "Layups are listed from the bottom face up; the patch's from the deepest ply up (from the laminate upward for a patch "
                                   "bonded on top). Lengths, stresses and the load per unit width are in the file's own units."}))
 
@@ -976,7 +1025,7 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
         found = ask(api.post, "/v1/repairs/analyze", sent)
         report = found.get("report") or {}
         adhesive = (found.get("repair") or {}).get("adhesive") or {}
-        answer = four({"by_hand": hand_results(report), "units": report.get("units"),
+        answer = four({**repair_standing(found), "by_hand": hand_results(report), "units": report.get("units"),
                        "adhesive_strengths": {"shear": adhesive.get("shear_strength"), "peel": adhesive.get("peel_strength")},
                        "not_a_strength": NOT_A_STRENGTH})
         solved = None
@@ -1085,6 +1134,12 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
                 load["apart"] = f"{100 * apart:.2g} % of the load held"
             if isinstance(study, dict) and isinstance(study.get("spread"), (int, float)):
                 study = {**study, "spread": f"{100 * study['spread']:.2g} % of the load across the meshes"}
+            estimate = study.get("estimate") if isinstance(study, dict) else None
+            if isinstance(estimate, dict):  # how far the load may still move (ADR-0141 amendment 7), said as the page says it
+                left = estimate.get("left")
+                study = {**study, "estimate": (f"about {100 * left:.2g} % of the load on the finest mesh may still move with the mesh"
+                                               if isinstance(left, (int, float)) else
+                                               "the meshes do not close one way, so how far the load may still move is not known from them")}
             shown |= four({"headline": found.get("headline"), "units": report.get("units"), "load": load, "onset": report.get("onset"),
                            "failed": report.get("failed"), "bond_at_held": (report.get("at_held") or {}).get("bond"), "ended": report.get("ended"),
                            "study": study, "checks": report.get("checks"),
@@ -1237,6 +1292,84 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
                      "note": "R is the load factor at first-ply failure, read from preview solves of the setup and of the setup as changed, at the "
                              "same mesh. Give the title, R before and after, and the reason; with state none, the reason. Nothing is applied: the "
                              "engineer applies the change on the workspace page."})
+
+    def searched(found: dict, row_of, extra: dict | None = None) -> str:
+        """A bounded search's answer for the client (ADR-0209): the best designs in rank in sentences and numbers, never the design files;
+        what was worked; the situations and, only when they load, the Optimization agent's skills with a note."""
+        answer = {"state": found.get("state"), "reason": found.get("reason"), "ranked_by": found.get("ranked_by"),
+                  "before": row_of(found.get("before") or {}),
+                  "best": [{"rank": row.get("rank"), "changes": row.get("words"), **row_of(row.get("judged") or {}),
+                            **{key: row[key] for key in ("carries", "passes", "mass_added", "margin_added") if key in row}}
+                           for row in found.get("best") or []],
+                  "worked": found.get("worked"), "rounds": found.get("rounds"), "capped": found.get("capped"), "bounds": found.get("bounds"),
+                  "situations": found.get("situations"), "applied": False, **(extra or {})}
+        if found.get("skills"):
+            answer["skills"] = found["skills"]
+            answer["note"] = ("Each skill is the Optimization agent's rule for a situation this search is in (ADR-0209): follow it, and say what "
+                              "its Say line says, filled from this answer's own numbers and sentences, never one of your own. Nothing is "
+                              "applied: the engineer picks a design, or none, on the page or in the file.")
+        return said(four(answer))
+
+    @server.tool(annotations=ASKS, structured_output=False)
+    def search_repair_designs(repair: Annotated[str, Field(description=REPAIR)]) -> str:
+        """Search for better repairs within set bounds: the written rules of one suggestion (longer steps, one more step, a longer overlap, a
+        thicker bondline up to 0.25 mm) applied round after round to the best repairs found, at most 40 worked by hand in at most 3 rounds,
+        and the 3 best offered in rank (with a load, those still elastic at it first, the smallest across first), each with its changes in
+        sentences, its first limit and its width; or none with the reason. Nothing is applied."""
+        found = ask(api.post, "/v1/repairs/search", repair_sent(repair))
+        return searched(found, lambda judged: {key: judged.get(key) for key in ("steps", "repair_diameter", "load", "elastic_limit_load")})
+
+    @server.tool(annotations=ASKS, structured_output=False)
+    def search_wing_designs(wing: Annotated[str, Field(description=WING)]) -> str:
+        """Search for better wings within set bounds: pairs of plies at the angle the governing check needs, on the part it names, over a
+        stretch from the root, applied round after round to the best wings found (each round reads its own governing check), at most 40
+        worked by the hand calculation in at most 3 rounds, and the 3 best offered in rank (a failing wing: those that pass first, the
+        lightest first; a passing wing: the most margin per unit of mass), each with its ply changes in sentences, the mass and margin it
+        adds; or none with the reason. Several seconds. Nothing is applied."""
+        found = ask(api.post, "/v1/wings/search", {"toml": wing_text(wing)})
+        return searched(found, lambda judged: {"passes": judged.get("passes"), "mass": judged.get("mass"),
+                                               "lowest_margin": (judged.get("governing") or {}).get("margin_ultimate"),
+                                               "governs": {key: (judged.get("governing") or {}).get(key) for key in ("check", "case", "label")}})
+
+    def setup_searched(job: dict) -> str:
+        """A coupon's or a plate's search as it stands: running with its id, or its answer as `searched` gives the others."""
+        if job.get("state") == "running":
+            return said({"state": "running", "search": job.get("search"), "worked": job.get("worked"), "rounds": job.get("rounds"),
+                         "bounds": job.get("bounds"), "seconds": job.get("seconds"), "applied": False,
+                         "note": "The search is still running: each try is a preview solve. Tell the engineer how many setups it has worked so "
+                                 "far, and ask for it again with search set to this id."})
+        if job.get("state") != "done" or not job.get("answer"):
+            return said({"state": job.get("state"), "reason": job.get("reason"), "applied": False,
+                         "note": "No search was made: give the reason in one line."})
+        answer = job["answer"]
+        return searched(answer, lambda judged: {key: judged.get(key) for key in ("name", "factor", "fails", "ply", "angle", "mode_words", "layup", "plies", "width")},
+                        {"search": job.get("search"), "stopped": answer.get("stopped"),
+                         "measures": "factor is R, the load factor at first-ply failure, from a preview solve; fails: a ply fails at the load stated. "
+                                     "mass_added is a share of the stated part's mass, the length and ply thickness kept (0.25 is 25 % more)."})
+
+    @server.tool(annotations=ASKS, structured_output=False)
+    def search_setup_designs(setup: Annotated[dict[str, Any] | None, Field(description=tool_list.argument("materials.search_setup_designs", "setup"))] = None,
+                             search: Annotated[str | None, Field(description=tool_list.argument("materials.search_setup_designs", "search"))] = None) -> str:
+        """Search for better coupons or plates within set bounds: the written rules of one suggestion (plies added at the angle that
+        carries the load, a weak ply turned, the part made 25 % wider) applied round after round to the best setups found, each judged by a
+        preview solve, at most 40 in at most 3 rounds, and the 3 best offered in rank (a setup that fails at its load: those that hold
+        first, the lightest first; one that holds: the most R per unit of mass added), each with its changes in lines, its R and the mass
+        it adds; or none with the reason. A try is a preview solve, so a search takes from half a minute to minutes: it starts a search and
+        answers it when done, or its id to ask again with. Nothing is applied."""
+        if (setup is None) == (search is None):
+            raise ToolError("Give setup to start a search, or search (the id a search answered) to ask for it again: one of the two.")
+        if search is not None:
+            if not all(c.isalnum() or c == "-" for c in search):
+                raise ToolError("A search's id is letters, digits and hyphens, as search_setup_designs gave it.")
+            job = ask(api.get, f"/v1/workspace/searches/{search}")
+        else:
+            job = ask(api.post, "/v1/workspace/searches", {"content": setup_sent(setup)})
+        waited = 0.0
+        while job.get("state") == "running" and waited < SEARCH_WAIT_S:
+            time.sleep(SEARCH_POLL_S)
+            waited += SEARCH_POLL_S
+            job = ask(api.get, f"/v1/workspace/searches/{job['search']}")
+        return setup_searched(job)
 
     return server
 

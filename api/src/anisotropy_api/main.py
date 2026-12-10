@@ -33,13 +33,17 @@ from anisotropy_engine.cases import compare, engine_results, first_ply_failures,
 from anisotropy_engine.joint import joint_from_dict, joint_report
 from anisotropy_engine.laminate import Ply, abd_matrices
 from anisotropy_engine.library import library_material, list_datasets
-from anisotropy_engine.repair import RepairChange, RepairSweep, bond_needs, pick_check, ply_needs, preview_change as preview_repair_change, repair_from_dict, repair_report, repair_views, solve_needs, sweep_repair
+from anisotropy_engine.repair import RepairChange, RepairSweep, bond_needs, pick_check, ply_needs, preview_change as preview_repair_change, repair_from_dict, repair_report, repair_standing, repair_views, solve_needs, sweep_repair
 from anisotropy_engine.response import midplane_response, prescribed_curvature_response
 from anisotropy_engine.summary import first_ply_failure_summary, laminate_summary
 from anisotropy_engine.wing.analysis import analyze_wing
 from anisotropy_engine.wing.changes import preview_change
 from anisotropy_engine.repair.suggestion import suggest as suggest_repair
+from anisotropy_engine.search import BEAM, KEEP, ROUNDS, TRIES
+from anisotropy_engine.wing.design_search import search_wing
 from anisotropy_engine.wing.suggestion import suggest as suggest_wing
+from anisotropy_engine.repair.design_search import search_repair
+from anisotropy_engine.shape_standing import drawn_standing, map_standing
 from anisotropy_engine.wing.shape_changes import change_wing_shape, wing_digest, wing_shape_map
 from anisotropy_engine.wing.wing_file import wing_from_dict, wing_report, wing_views
 
@@ -47,6 +51,7 @@ from .abaqus_coupon import NotABuildScript, coupon_data
 from .access import CONNECTOR_PAIR, CONNECTOR_RUNS, CONNECTOR_UPLOADS, AccessMiddleware
 from .access import verifier as access_verifier
 from .assistant import CHECKED_MODELS, PROPOSAL_SCHEMA, Assistant, LimitedAssistant, TemplateAssistant, assistant_for, model_view_of_facts
+from .laminate_checks import laminate_checks, layup_checks, rule_situations
 from .laminate_problems import case_of, facts_of, sentences_of, unit_labels
 from .plate_proposals import PLATE_SYSTEM, KeptPlate, plate_guard, plate_schema, plate_size, plate_view
 from .proposals import model_view_of_form, source_guard
@@ -74,6 +79,9 @@ from .uploads import (CONNECTOR_NOTE, LOCAL_UPLOADS, MAX_BUNDLE_BYTES, MAX_TOKEN
                       token_digest)
 from .uploads import tool_command as upload_command
 from .schemas import (
+    DesignSearch,
+    SetupSearchJob,
+    SetupSearchReceipt,
     AbaqusExchange, AnalysisRequest, AnalysisResponse, AssistantInfo, CaseRequest, CouponTests, CaseResponse, ComparisonOutput, CouponCheckRequest, CouponCheckResponse, CouponJobOutput,
     CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartDrawingReceipt, PartDrawingRequest, PartDrawingResponse, PartMapReceipt, PartMapRequest, PartMapResponse, PartPlateResponse, PartReadingRequest, PartReadingResponse, PartSetupReceipt, PartSetupRequest, PartSetupResponse, PartDesignOutput, PartDesignReceipt, PartDesignRequest, PartRepairOutput, PartRepairReceipt, PartRepairRequest, PartSolveOutput, PartSolveReceipt, PartSolveRequest, PartJobRequest, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
     WingRequest, WingShapeAnswer, JointAnswer, JointRequest, RepairAnswer, RepairBondAnswer, RepairChangePreview, RepairChangeRequest, RepairPliesOutput, RepairPliesRequest, RepairRequest, RepairShapeAnswer, RepairSolveAnswer, RepairSolveRequest,
@@ -93,8 +101,8 @@ from .schemas import (
     MAX_REPORT_ASK, ReportOutput, ReportReceipt, ReportRequest, ReportRow, ReportSection, ReportSummary, ReportTheory,
 )
 from .records import delete_project, fetch_projectless_request, stage_question
-from .schemas import ModelFileInput, PartRequestIn, ModelFileOutput, JointAdvanceIn, JointStageChangeIn, PartAdvanceIn, PartStageChangeIn, RepairAdvanceIn, RepairStageChangeIn
-from . import planner, planner_kinds, setup_tools, shape_tools, suggestions, wing_shape_tools
+from . import planner, planner_kinds, setup_search, setup_tools, shape_tools, suggestions, wing_shape_tools
+from .schemas import LibraryChoice, ModelFileInput, PartRequestIn, ModelFileOutput, JointAdvanceIn, JointStageChangeIn, PartAdvanceIn, PartStageChangeIn, RepairAdvanceIn, RepairStageChangeIn
 from . import account, draft, joint_planner, orchestrator, part_planner, part_start, part_tools, repair_shape_tools, specialists, tool_list
 from . import report as report_agent
 from . import report_document
@@ -1045,6 +1053,16 @@ def import_shape(actor: Actor, request: Request, response: Response,
                     done=[] if out is None else out.done, digest=setup_tools.content_digest(content), content=content if out is None else out.content)
 
 
+def _shape_standing(judge: Callable[[dict[str, Any]], dict[str, Any]], part: Any) -> dict[str, Any] | None:
+    """A part's shape judged by the CAD agent's rules of thumb (ADR-0208 amendment 1), with its skills for the situations found; None when
+    the part cannot be judged (a map or a description this reader does not follow), so a reading is never stopped by its judgement."""
+    try:
+        standing = judge(part)
+    except (KeyError, TypeError, ValueError, IndexError):
+        return None
+    return {**standing, "skills": specialists.skills_for("cad", standing["situations"])}
+
+
 @app.post(PART_MAPS, response_model=PartMapResponse)
 def read_part_map(actor: Actor, request: Request, response: Response,
                   problem: Annotated[PartMapRequest, Depends(_read_part)]) -> PartMapResponse:
@@ -1091,7 +1109,8 @@ def read_part_map(actor: Actor, request: Request, response: Response,
         "seconds": seconds})
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
-    return PartMapResponse(run_id=None if run_id is None else str(run_id), state="read", map=mapped, drawing=drawing, seconds=seconds)
+    return PartMapResponse(run_id=None if run_id is None else str(run_id), state="read", map=mapped, drawing=drawing, seconds=seconds,
+                           shape=_shape_standing(map_standing, mapped))
 
 
 async def _read_part_drawing(request: Request) -> PartDrawingRequest:
@@ -1171,7 +1190,7 @@ def draw_a_part(actor: Actor, request: Request, response: Response,
         response.headers[RUN_ID_HEADER] = str(run_id)
     return PartDrawingResponse(run_id=None if run_id is None else str(run_id), state="drawn", description=head.get("description"),
                                file_base64=file, bytes=head.get("bytes"), sha256=head.get("sha256"), map=mapped, drawing=drawing,
-                               seconds=seconds)
+                               seconds=seconds, shape=_shape_standing(drawn_standing, head.get("description") or problem.description))
 
 
 async def _read_part_setup(request: Request) -> PartSetupRequest:
@@ -1345,7 +1364,9 @@ def read_part_model(actor: Actor, request: Request, response: Response,
             response.headers[RUN_ID_HEADER] = str(run_id)
         return PartReadingResponse(run_id=None if run_id is None else str(run_id), state="refused", problem=words, seconds=seconds)
     missing = reading.get("missing") or {}
-    reading = {**reading, "skills": _skills_on(reading.get("situations"))}  # the FEA agent's rules for the part's situations
+    # the FEA agent's rules for the part's situations, and the Layup agent's for a layup that is not balanced or not symmetric
+    situations = [*(reading.get("situations") or []), *_layup_situations(reading)]
+    reading = {**reading, "situations": situations, "skills": _skills_on(situations)}
     run_id = _record(request, actor, receipt, response={
         "state": "read", "setup": reading.get("state"), "walls": len((reading.get("shape") or {}).get("walls") or []),
         "stops": len(missing.get("stops_the_solve") or []), "to_say": len(missing.get("to_say") or []), "seconds": seconds})
@@ -1445,12 +1466,25 @@ def _part_repair_job(request: Request, jobs: CouponJobs, job_id: uuid.UUID) -> J
     return _part_job_of(request, jobs, job_id, is_part_repair)
 
 
+def _layup_situations(reading: dict[str, Any]) -> list[str]:
+    """The Layup agent's situations of a part's reading (ADR-0210 amendment 1): a region's layup not balanced, or not symmetric, as the
+    reading's `regions` say it."""
+    regions = (reading.get("regions") or {}).get("regions") or []
+    found = {name for region in regions if isinstance(region, dict)
+             for name, fact in (("unbalanced", "balanced"), ("unsymmetric", "symmetric")) if region.get(fact) is False}
+    return [name for name in ("unbalanced", "unsymmetric") if name in found]
+
+
+SKILLED_ON_A_PART = ("fea", "layup")  # the agents whose skills load on a part's reading or standing, in this order (ADR-0210 amendment 1)
+
+
 def _skills_on(situations: Any) -> list[dict[str, str]]:
-    """The FEA agent's skills that load on the situations a reading or a standing names (ADR-0186 amendment 2): each its name, when it
-    loads and what it says. Situations that are not a list of words bring none."""
+    """The skills that load on the situations a reading or a standing names (ADR-0186 amendment 2): the FEA agent's, then the Layup
+    agent's (a wall thick for a shell, ADR-0210 amendment 1), each its name, when it loads and what it says. Situations that are not a
+    list of words bring none."""
     if not isinstance(situations, list) or not all(isinstance(s, str) for s in situations):
         return []
-    return specialists.skills_for("fea", situations)
+    return [skill for agent in SKILLED_ON_A_PART for skill in specialists.skills_for(agent, situations)]
 
 
 def _part_job_output(jobs: CouponJobs, job: Job, *, key: str, stopped: str, unread: str, output: type[PartSolveOutput]) -> PartSolveOutput:
@@ -1568,7 +1602,9 @@ def start_part_solve(actor: Actor, request: Request, response: Response,
                      problem: Annotated[PartSolveRequest, Depends(_read_part_solve)]) -> PartSolveOutput:
     """A part's solve (ADR-0169) started as a job (ADR-0170). The body is JSON: `file_base64`, the STEP file; `part_map` and `setup`, as
     `/v1/part-setups` takes them; and optionally `element_size_mm`, and `mesh_study`: true for the part solved on three meshes, each
-    finer everywhere, the study in its part-result (ADR-0189). The setup is first checked against the map in a process of its own,
+    finer everywhere, the study in its part-result (ADR-0189), or `sweep` for the part solved once for each value it lists of a total
+    thickness or a load's size, the cases' numbers in its part-result (ADR-0171 amendment 7; a case the solve refuses fails the job in
+    its words). The setup is first checked against the map in a process of its own,
     exactly as `/v1/part-setups` checks it (`LiveSolver.check_part_setup`): one that is not `ready` is answered 422 with the check's
     state, a sentence and the check with every problem, and no job starts. A ready one is solved in the background, through the job
     queue on the hosted tier, the file filed beside the job's row (never in it) and removed from the store and the disk as the run ends.
@@ -1586,7 +1622,9 @@ def start_part_solve(actor: Actor, request: Request, response: Response,
     inputs = {"kind": PART_SOLVE, **receipt.model_dump(), "walls": len(check.get("walls") or []), "regions": len(check.get("regions") or [])}
     return _start_part_job(request, response, lambda jobs: jobs.start_part_solve(actor, inputs, step, problem.part_map, problem.setup,
                                                                                  problem.element_size_mm, user_email=_email(request),
-                                                                                 mesh_study=problem.mesh_study),
+                                                                                 mesh_study=problem.mesh_study,
+                                                                                 sweep=None if problem.sweep is None else
+                                                                                 problem.sweep.model_dump(exclude_none=True)),
                            address=PART_SOLVES, not_started=PART_SOLVE_NOT_STARTED, output=_part_solve_output)
 
 
@@ -2193,6 +2231,112 @@ def suggest_change(problem: SuggestionRequest, actor: Actor, request: Request, r
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
     return SuggestionOutput(**found)
+
+
+# ----------------------------------------------------------------------------- a coupon's or a plate's search (ADR-0209 amendment 2)
+
+SETUP_SEARCHES = "/v1/workspace/searches"
+BUSY_TRIES = 3  # a preview that finds every worker busy is asked again this many times before the setup is said not worked
+
+
+def _search_previewer(request: Request) -> Callable[[dict[str, Any]], suggestions.Previewed]:
+    """A preview solve for a search, run in its own thread after the request has answered: as `_previewer`, but a setup that cannot be
+    previewed is that setup's reason (ValueError), not the request's status; a solver that cannot run here ends the search."""
+    live: LiveSolver = request.app.state.live
+    every_test, plates = _every_test(request), _plates(request)
+    email = _email(request)
+    root = None if email is None else _coupon_jobs(request).root_of(email)
+
+    def every_for(values: bytes) -> bool:
+        if every_test:
+            return True
+        try:
+            test = json.loads(values).get("test")
+        except (ValueError, AttributeError):
+            return False
+        return plates and isinstance(test, str) and test.strip().lower() == PLATE_WORD
+
+    def preview(content: dict[str, Any]) -> suggestions.Previewed:
+        try:
+            values = CouponCheckRequest(values=planner.run_values(content, every_test)).values_bytes()
+        except (ValidationError, ValueError) as exc:
+            raise ValueError(f"the setup cannot be sent to the solver: {str(exc).splitlines()[0]}") from exc
+        for attempt in range(BUSY_TRIES):
+            try:
+                found = live.solve(values, every=every_for(values), root=root)
+                return suggestions.Previewed(summary=found.summary, checklist=found.checklist)
+            except LiveBusy:
+                if attempt == BUSY_TRIES - 1:
+                    raise ValueError("the solver stayed busy, so this setup was not previewed") from None
+            except LiveTimedOut as exc:
+                raise ValueError(f"its preview did not answer in time ({exc})") from exc
+            except LiveRefused as exc:
+                print(f"a search's preview was not solved: {exc}", flush=True)  # the cause may name a folder of this machine
+                raise RuntimeError("the preview could not run here") from exc
+        raise ValueError("the solver stayed busy")
+
+    return preview
+
+
+def _searches(request: Request) -> setup_search.SearchJobs:
+    jobs = getattr(request.app.state, "searches", None)
+    if jobs is None:
+        jobs = request.app.state.searches = setup_search.SearchJobs()
+    return jobs
+
+
+def _search_owner(request: Request, actor: str) -> str:
+    return f"{actor}|{_email(request) or ''}"
+
+
+def _search_job(request: Request, actor: str, job: setup_search.SearchJob, response: Response | None = None) -> SetupSearchJob:
+    """A search as it stands; once done, its answer with the Optimization agent's skills, recorded the first time it is read."""
+    answer, run_id = None, None
+    if job.state == "done" and job.answer is not None:
+        if not job.recorded:
+            job.recorded = True
+            run_id = _record(request, actor, SetupSearchReceipt(search=job.id, setup_sha256=job.answer["digest"]),
+                             response={**_search_record(job.answer, "factor"), "stopped": job.answer.get("stopped")})
+            if run_id is not None and response is not None:
+                response.headers[RUN_ID_HEADER] = str(run_id)
+        answer = _searched(job.kind, job.answer, run_id)
+    seconds = (job.ended or time.time()) - job.started
+    return SetupSearchJob(search=job.id, kind=job.kind, state=job.state, worked=job.worked, rounds=job.rounds,
+                          bounds={"tries": TRIES, "rounds": ROUNDS, "beam": BEAM, "keep": KEEP}, seconds=round(seconds, 3), reason=job.reason,
+                          answer=answer)
+
+
+@app.post(SETUP_SEARCHES, response_model=SetupSearchJob, status_code=202)
+def start_setup_search(problem: SuggestionRequest, actor: Actor, request: Request, response: Response) -> SetupSearchJob:
+    """A bounded search for a better coupon or plate (ADR-0209 amendment 2): the written rules of one suggestion (ADR-0152) applied round
+    after round to the best setups found, each judged by a preview solve, at most 40 in 3 rounds, and the 3 best offered (a setup that
+    fails at its load: those that hold first, the lightest first; one that holds: the most R per unit of mass added). A try is a preview,
+    so a search takes from half a minute to several minutes: it runs as a job, and this answers its id (202); `GET .../{search}` answers
+    it as it stands. One search runs per person at a time (429). Nothing is kept or applied. Recorded with its actor as it starts, and
+    with its answer the first time it is read done."""
+    content = problem.content.model_dump()
+    live: LiveSolver = request.app.state.live
+    preview, every = _search_previewer(request), _every_test(request)
+    template = shape_tools.template_of(content)
+    job = _searches(request).start(_search_owner(request, actor), template,
+                                   lambda told: setup_search.search_setup(content, preview, every=every, parallel=max(1, live.workers), progress=told))
+    if job is None:
+        raise HTTPException(status_code=429, detail="Your last search is still running. Ask for it, or wait until it ends to start another.")
+    run_id = _record(request, actor, SetupSearchReceipt(search=job.id, setup_sha256=setup_tools.content_digest(content)),
+                     response={"state": "started", "kind": template})
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return _search_job(request, actor, job)
+
+
+@app.get(SETUP_SEARCHES + "/{search_id}", response_model=SetupSearchJob)
+def read_setup_search(search_id: str, actor: Actor, request: Request, response: Response) -> SetupSearchJob:
+    """A coupon's or a plate's search as it stands (ADR-0209 amendment 2): running with the setups worked so far, or its answer. 404 for
+    another's, and for one this server no longer holds (an hour after it ended, or since a restart), in the same words."""
+    job = _searches(request).get(_search_owner(request, actor), search_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="No search of yours by that id is held here any more. Start it again.")
+    return _search_job(request, actor, job, response)
 
 
 @app.get(PROJECTS + "/{project_id}/versions", response_model=list[ModelVersionOutput])
@@ -3493,12 +3637,17 @@ def solve_laminate_problem(problem: LaminateProblem, actor: Actor, request: Requ
             raise HTTPException(status_code=422, detail=str(exc) or exc.__class__.__name__) from exc
         facts = facts_of(case, results, solution, failures, summary)
         template = sentences_of(facts)
+        # the Composite agent's self-checks and the skills they load (ADR-0210); the template and the model's words are unchanged
+        judged = laminate_checks(facts, solution.plies, solution.materials["material"], typed=not isinstance(problem.material, LibraryChoice))
+        stacked = layup_checks(facts, solution.plies, summary)  # and the Layup agent's (ADR-0210 amendment 1)
         draft = _billed(calls, assistant.explain_laminate(facts, template))
         return LaminateAnswer(
             run_id=None, engine_version=version("anisotropy-engine"), report_units=problem.report_units, units=unit_labels(problem.report_units),
             case=case, results={key: _json_value(value) for key, (value, _scale) in results.items()}, criteria=list(failures),
             summary=LaminateSummaryOutput.of(summary), material=None if cited is None else MaterialProvenance.of(cited),
             writer=draft.writer, model=draft.model, prose=list(draft.prose), withheld=draft.withheld, reason=draft.reason, facts=facts,
+            checks=[*judged["checks"], *stacked["checks"]], situations=[*judged["situations"], *stacked["situations"]],
+            skills=[*specialists.skills_for("composite", judged["situations"]), *specialists.skills_for("layup", stacked["situations"])],
         )
 
     return _deliver(request, response, actor, problem, compute, llm_of=lambda body: (body.writer, body.model) if body.model else (None, None),
@@ -3545,8 +3694,11 @@ def analyze_wing_endpoint(problem: WingRequest, actor: Actor, request: Request, 
     run_id = _record(request, actor, problem, response=summary | {"cases_run": len(report["cases"]), "cases_not_run": len(report["not_run"])})
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
+    # the Layup agent's rules for each design rule the wing's layups do not meet (ADR-0210 amendment 1)
+    situations = rule_situations(report.get("rules") or [])
+    skills = [{**skill, "on": list(specialists.skill("layup", skill["name"]).on)} for skill in specialists.skills_for("layup", situations)]
     return WingAnswer(run_id=None if run_id is None else str(run_id), engine_version=version("anisotropy-engine"), wing=data,
-                      report=report, views=views)
+                      report=report, views=views, situations=situations, skills=skills)
 
 
 @app.post(WING_CHANGES, response_model=WingChangePreview)
@@ -3852,6 +4004,7 @@ def analyze_repair_endpoint(problem: RepairRequest, actor: Actor, request: Reque
     try:
         report = repair_report(repair, data["units"], load)
         views = repair_views(repair, data["units"], load)
+        standing = _repair_standing(repair, data["units"], load)
         if not (_finite(report) and _finite(views)):
             raise FloatingPointError("Non-finite result")
     except (ValueError, TypeError, KeyError, np.linalg.LinAlgError, FloatingPointError, OverflowError, ZeroDivisionError) as exc:
@@ -3867,7 +4020,13 @@ def analyze_repair_endpoint(problem: RepairRequest, actor: Actor, request: Reque
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
     return RepairAnswer(run_id=None if run_id is None else str(run_id), engine_version=version("anisotropy-engine"), repair=data, report=report,
-                        views=views, needs=needs, bond_needs=bond_needs(repair), ply_needs=ply_needs(repair))
+                        views=views, needs=needs, bond_needs=bond_needs(repair), ply_needs=ply_needs(repair), standing=standing)
+
+
+def _repair_standing(repair, units: str, load: float | None) -> dict[str, Any]:
+    """The hand calculation judged by its own checks (ADR-0208), with the Repair agent's skills for the situations they found."""
+    standing = repair_standing(repair, units, load)
+    return {**standing, "skills": specialists.skills_for("repair", standing["situations"])}
 
 
 JOINTS = "/v1/joints/analyze"
@@ -4964,6 +5123,38 @@ def _repair_plies_job(request: Request, jobs: CouponJobs, job_id: uuid.UUID) -> 
     return job
 
 
+def _plies_report(jobs: CouponJobs, job: Job) -> dict | None:
+    """A done ply run's report as its tool wrote it (the disk or the store); None, logged, when it cannot be read."""
+    try:
+        return json.loads(jobs.output_file(job, REPAIR_PLIES_REPORT).read_text(encoding="utf-8"))
+    except (KeyError, OSError, ValueError, PermissionError, AttributeError) as exc:
+        print(f"repair ply run {job.id}: its report could not be read: {exc}", flush=True)
+        return None
+
+
+# Why a run cannot be the last of a study of the runs it names (ADR-0141 amendment 7), in the page's words.
+SETTLES_NOT_RUNS = "Settling the load takes the run on this mesh and the run one step finer, both done, of the same repair as it stands."
+
+
+def _settles(request: Request, jobs: CouponJobs, problem: RepairPliesRequest, data: dict) -> list[dict] | None:
+    """The runs a study's last run joins (ADR-0141 amendment 7): the requester's own done runs of the same repair on its own mesh and
+    one step finer, in that order, as their reports give them (units, model, load, ended); None when none are named. 422 otherwise."""
+    if problem.settles is None:
+        return None
+    if problem.finer != 2:
+        raise HTTPException(status_code=422, detail=SETTLES_NOT_RUNS)
+    earlier = []
+    for finer, job_id in enumerate(problem.settles):
+        job = _repair_plies_job(request, jobs, uuid.UUID(job_id))
+        with jobs.lock:
+            state, inputs = job.state, dict(job.inputs or {})
+        report = _plies_report(jobs, job) if state == "done" else None
+        if report is None or int(inputs.get("finer") or 0) != finer or inputs.get("description") != data:
+            raise HTTPException(status_code=422, detail=SETTLES_NOT_RUNS)
+        earlier.append({key: report.get(key) for key in ("units", "model", "load", "ended")})
+    return earlier
+
+
 def _repair_plies_output(jobs: CouponJobs, job: Job) -> RepairPliesOutput:
     """The run as it stands, and once done its report, read here from the job's file (the disk or the store)."""
     with jobs.lock:
@@ -4977,14 +5168,14 @@ def _repair_plies_output(jobs: CouponJobs, job: Job) -> RepairPliesOutput:
         print(f"repair ply run {job.id} stopped: {outcome.get('message')}", flush=True)
         message = PLIES_STOPPED
     elif state == "done":
-        try:
-            report = json.loads(jobs.output_file(job, REPAIR_PLIES_REPORT).read_text(encoding="utf-8"))
+        report = _plies_report(jobs, job)
+        if report is None:
+            message = PLIES_UNREAD
+        else:
             headline = report.pop("headline", None)
-        except (KeyError, OSError, ValueError, PermissionError, AttributeError) as exc:
-            print(f"repair ply run {job.id}: its report could not be read: {exc}", flush=True)
-            message, report = PLIES_UNREAD, None
     inputs = job.inputs or {}
     return RepairPliesOutput(job_id=str(job.id), state=state, repair=inputs.get("repair"), finer=int(inputs.get("finer") or 0),
+                             settles=inputs.get("settles"),
                              started_at=job.started_at.isoformat(), finished_at=None if job.finished_at is None else job.finished_at.isoformat(),
                              stage=progress.get("stage"), stages_done=list(progress.get("done") or []), stages=list(progress.get("stages") or []),
                              message=message, run_id=None if job.run_id is None else str(job.run_id), headline=headline, report=report)
@@ -5007,9 +5198,12 @@ def start_repair_plies(problem: RepairPliesRequest, actor: Actor, request: Reque
         run_id = _record(request, actor, problem, error=detail)
         raise HTTPException(status_code=422, detail=detail, headers=_run_header(run_id))
     jobs = _coupon_jobs(request)
+    earlier = _settles(request, jobs, problem, data)
+    inputs = {"kind": REPAIR_PLIES, "repair": data.get("title"), "description": data, "finer": problem.finer}
+    if earlier is not None:
+        inputs |= {"settles": [str(uuid.UUID(job_id)) for job_id in problem.settles or []], "earlier": earlier}
     try:
-        job = jobs.start_repair_plies(actor, {"kind": REPAIR_PLIES, "repair": data.get("title"), "description": data, "finer": problem.finer},
-                                      user_email=getattr(request.state, "user_email", None))
+        job = jobs.start_repair_plies(actor, inputs, user_email=getattr(request.state, "user_email", None))
     except JobBusy as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except JobLimited as exc:
@@ -5079,6 +5273,59 @@ def suggest_repair_change(problem: RepairRequest, actor: Actor, request: Request
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
     return RepairSuggestion(run_id=None if run_id is None else str(run_id), engine_version=version("anisotropy-engine"), **answer)
+
+
+REPAIR_SEARCH = "/v1/repairs/search"
+WING_SEARCH = "/v1/wings/search"
+
+
+def _searched(kind: str, found: dict[str, Any], run_id: uuid.UUID | None) -> DesignSearch:
+    """A search's answer with the Optimization agent's skills for its situations (ADR-0209)."""
+    return DesignSearch(run_id=None if run_id is None else str(run_id), engine_version=version("anisotropy-engine"), kind=kind, **found,
+                        skills=specialists.skills_for("optimization", found.get("situations") or []))
+
+
+def _search_record(found: dict[str, Any], measure: str) -> dict[str, Any]:
+    """What a search's run keeps: its state, counts and the best designs' titles and judged measure, not the designs."""
+    return {"state": found["state"], "reason": found.get("reason"), "worked": found["worked"], "rounds": found["rounds"], "capped": found["capped"],
+            "situations": found.get("situations"), "seconds": found.get("seconds"),
+            "best": [{"titles": [c["title"] for c in row["changes"]], measure: row["judged"].get(measure)} for row in found["best"]]}
+
+
+@app.post(REPAIR_SEARCH, response_model=DesignSearch)
+def search_repair_endpoint(problem: RepairRequest, actor: Actor, request: Request, response: Response) -> DesignSearch:
+    """A bounded search for a better repair (ADR-0209): the written rules of one suggestion applied round after round to the best repairs
+    found, at most 40 worked by hand in at most 3 rounds, and the 3 best offered (with a load, those still elastic at it first, the
+    smallest across first). Well under a second. Nothing is kept or applied. Recorded with its actor: the state, the counts and the best
+    designs' changes and first limits, not the repairs."""
+    found = _repair_worked(request, actor, problem, search_repair)
+    run_id = _record(request, actor, problem, response=_search_record(found, "elastic_limit_load"))
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return _searched("repair", found, run_id)
+
+
+@app.post(WING_SEARCH, response_model=DesignSearch)
+def search_wing_endpoint(problem: WingRequest, actor: Actor, request: Request, response: Response) -> DesignSearch:
+    """A bounded search for a better wing (ADR-0209): the written rules of one suggestion (pairs of plies on the governing part, over a
+    stretch from the root) applied round after round to the best wings found, each round reading its own governing check, at most 40
+    worked by the hand calculation in at most 3 rounds, and the 3 best offered (a failing wing: those that pass first, the lightest first;
+    a passing wing: the most margin per unit of mass). Several seconds. Nothing is kept or applied. Recorded with its actor: the state,
+    the counts and the best designs' changes and margins, not the wings."""
+    try:
+        data = tomllib.loads(problem.toml) if problem.toml is not None else problem.wing
+        found = search_wing(data)
+        if not _finite({key: found.get(key) for key in ("before", "best", "tried")}):
+            raise FloatingPointError("Non-finite result")
+    except (ValueError, TypeError, KeyError, np.linalg.LinAlgError, FloatingPointError, OverflowError, ZeroDivisionError) as exc:
+        detail = (str(exc) or exc.__class__.__name__) if not isinstance(exc, (FloatingPointError, OverflowError, ZeroDivisionError, np.linalg.LinAlgError)) \
+            else "These values do not give a finite, solvable wing. Check the values and their units."
+        run_id = _record(request, actor, problem, error=detail)
+        raise HTTPException(status_code=422, detail=detail, headers=_run_header(run_id)) from exc
+    run_id = _record(request, actor, problem, response=_search_record(found, "mass"))
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return _searched("wing", found, run_id)
 
 
 @app.post(REPAIR_SWEEPS, response_model=RepairSweepAnswer)

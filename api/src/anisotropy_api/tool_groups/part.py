@@ -95,13 +95,38 @@ STEPS: tuple[Tool, ...] = (
                 'edges, every load on those walls and their edges).'),
          takes={'edges': 'the edge groups, by id, or null', 'walls': 'the walls, by id, or null'}),
     Tool(group=GROUP, name='probe', kind='changes', fits=PART, doors=PART_PLANNER, carries='probe',
-         words=('Read how far one point of a wall moves when the part is solved: its displacement along x, y and z, given beside the '
-                'largest displacement. One step for each point the sentence asks about.'),
-         takes={'walls': 'the one wall the point is on, by id', 'at': AT_WORDS}),
+         words=('Read one point of a wall when the part is solved: how far it moves along x, y and z, and every ply\'s stress through '
+                'the thickness there (along and across its fibres and in shear, in the wall\'s 0 and 90 degree directions, and the '
+                'transverse shear), and the stresses at each height through the thickness the sentence asks about (a face, the mid-plane, '
+                'a share of the thickness h, or a length). One step for each point the sentence asks about; each value asked of it is '
+                'an answer after the solve.'),
+         takes={'walls': 'the one wall the point is on, by id', 'at': AT_WORDS,
+                'quantities': 'each height through the thickness the sentence asks the stresses at, as {"what": "height", "text": copied '
+                              'exactly as written, such as "z = +h/4", "the top surface (z = +h/2)", "the mid-plane (z = 0)" or '
+                              '"z = 0.5 mm"}; [] when it asks none'}),
     Tool(group=GROUP, name='solve', kind='starts_run', fits=PART, doors=PART_PLANNER, carries='solve', service='static_check',
          words=('Solve the part as the changes before it leave it, the static check: the largest displacement, how far each point read '
-                "moves, each wall's lowest strength ratio and the supports' reactions. The software checks the setup first."),
+                "moves and its plies' stresses, each wall's lowest strength ratio and the supports' reactions. The software checks the "
+                "setup first."),
          takes={}),
+    Tool(group=GROUP, name='study', kind='starts_run', fits=PART, doors=PART_PLANNER, carries='study', service='static_check',
+         words=('Solve the part as the changes before it leave it on three meshes, each finer everywhere by 1.5, when the sentence asks how '
+                'far its values can be trusted, whether the mesh is fine enough, or for a mesh or convergence study: the finest mesh\'s '
+                'answer, and for each value (the lowest strength ratio, the largest displacement and every value read at a point) '
+                'whether it settled and the error estimated left in it, with what the model itself leaves out beside the mesh. It stands '
+                'in place of the solve. The software checks the setup first.'),
+         takes={}),
+    Tool(group=GROUP, name='cases', kind='starts_run', fits=PART, doors=PART_PLANNER, carries='cases', service='static_check',
+         words=('Solve the part as the changes before it leave it once for each of the values the sentence lists of one quantity, as '
+                'cases: a layup\'s total thickness on the walls named, or the size of the one force or pressure it names; each case\'s '
+                'lowest strength ratio, largest displacement and every value read at a point, side by side. It stands in place of the '
+                'solve. The software checks the setup of every case first.'),
+         takes={'walls': 'for total thicknesses, the walls whose layup is made thicker or thinner, by id, or ["all"]; null for a load',
+                'quantities': 'the values listed, as [{"what": "total_thickness" or "load_size", "text": ...}], copied as written with '
+                              'their unit (such as "2, 4, 8 and 16 mm thick" or "1, 2 and 5 kN"), or total thicknesses listed as ratios of one '
+                              'stated size as the ratios\' words with {"what": "ratio_size", "text": ...} for that size (such as '
+                              '"a/h = 4, 10 and 20" with "a = 100 mm"), each worked out by the software and shown; the force or pressure step whose '
+                              'sizes are listed gives one listed size written with its unit beside it, and each case sets its own'}),
     Tool(group=GROUP, name='design', kind='starts_run', fits=PART, doors=PART_PLANNER, carries='design', service='layup_design',
          words=("Design the layup of the walls' regions for the loads on the part (the layup design service): the lightest symmetric, "
                 'balanced stack of the angles allowed that reaches the lowest strength ratio the sentence states, solved again until it '

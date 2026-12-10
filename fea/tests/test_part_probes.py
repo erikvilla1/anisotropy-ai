@@ -126,7 +126,7 @@ def test_the_reading_is_the_bilinear_field_through_the_four_points_met_exactly_a
     region = part_solve.Region("R1", ("W1",), tuple(part_solve.Ply(MATERIAL, lamina, a, PLY_MM * 1e-3) for a in (0.0, 90.0)),
                                np.array([1.0, 0.0, 0.0]))
     model = SimpleNamespace(region_of=np.array([0]))
-    stated = SimpleNamespace(regions=(region,), criterion="max_stress")
+    stated = SimpleNamespace(regions=(region,), criterion="max_stress", f12_star=None)
     g = 1 / np.sqrt(3.0)
     corners = [(-g, -g), (g, -g), (-g, g), (g, g)]
 
@@ -170,3 +170,42 @@ def test_probes_across_the_skin_panels_middle_read_its_pull_round_the_holes_and_
     Nx = np.array([probe["resultants"]["N_N_per_mm"][0] for probe in solved.answer["probes"]])
     assert np.trapezoid(Nx, across) == pytest.approx(2000.0, rel=0.01)
     assert Nx[20] < 0.8 * 25.0 < 25.0 < Nx[0]  # behind the holes on their line, and at the free edges
+
+
+def test_a_probe_reads_the_plies_stresses_at_the_heights_asked_and_the_shear_through_the_thickness_carries_the_tip_force(strip):
+    """ADR-0198 amendment 4: at each height asked a probe gives the stress of the ply that holds it (both plies on an interface) in its
+    fibre axes and in the wall's, and on our shell the transverse shear there, which the plies share by their equilibrium in
+    cylindrical bending. On a cantilever the shear through the thickness adds up to the tip force over the width, its value at the
+    middle is the integral of Qbar times z over the lower half worked here by hand, and the free faces carry none."""
+    from anisotropy_engine.response import abd_compliance
+    from anisotropy_engine.rotation import transformed_reduced_stiffness
+
+    path, mapped = strip
+    force = 1.0
+    heights = [{"of_thickness": round(-0.5 + k / 16, 6)} for k in range(17)]  # two in every ply, its faces on them: Simpson is exact
+    made = probed(setup(mapped, [0.0, 0.0, -force]))
+    made["probes"][0]["heights"] = heights + [{"mm": PLY_MM * 1.5}]
+    reading = part_solve.solve(path, mapped, made, element_size_mm=5.0, shell="ours").answer["probes"][0]
+    read = reading["at_heights"]
+    assert len(read) == 18 and "cylindrical bending" in reading["transverse_shear_from"]
+    total = PLY_MM * len(CROSS_PLY)
+    assert read[16]["height_mm"] == pytest.approx(total / 2) and read[16]["plies"][0]["ply"] == 1
+    assert read[16]["plies"][0]["stress_wall_MPa"] == reading["plies"][0]["faces"][0]["stress_wall_MPa"]
+    assert read[12]["on_interface"] and [p["ply"] for p in read[12]["plies"]] == [2, 3]  # a quarter up: plies 2 and 3 meet
+    assert not read[17]["on_interface"] and read[17]["plies"][0]["ply"] == 3  # 1.5 plies above the middle: inside ply 3
+    tau = np.array([h["transverse_shear_MPa"][0] for h in read[:17]])
+    assert tau[0] == 0.0 and tau[-1] == 0.0
+    step = total / 16
+    carried = step / 3 * (tau[0] + 4 * tau[1:-1:2].sum() + 2 * tau[2:-1:2].sum() + tau[-1])  # N/mm: MPa times mm
+    assert abs(carried) == pytest.approx(force / WIDTH, rel=0.02)
+    _, _, d = abd_compliance(engine_laminate())
+    z = np.linspace(-total / 2, total / 2, len(CROSS_PLY) + 1) * 1e-3
+    lower = sum(transformed_reduced_stiffness(library_material_lamina(), angle)[0] @ d[:, 0] * (z[k + 1] ** 2 - z[k] ** 2) / 2
+                for k, angle in enumerate(CROSS_PLY[::-1][:4]))  # side B's half, its plies listed from side B
+    assert abs(tau[8]) == pytest.approx(abs(force / WIDTH * 1e3 * lower) / 1e6, rel=0.02)
+
+
+def library_material_lamina():
+    from anisotropy_engine.library import library_material
+
+    return library_material(MATERIAL).lamina

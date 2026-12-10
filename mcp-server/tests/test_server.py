@@ -22,13 +22,13 @@ FIELDS = fixture("fields.json")
 EXPLANATION = fixture("explanation.json")
 # the part agent's tools, registered from the shared list first (ADR-0177, `tests/test_part_tools.py`), then the server's own
 PART_TOOLS = ["read_part", "check_part_setup", "read_part_model", "solve_part", "study_part_mesh", "design_part_layup", "repair_part_wall", "part_job", "search_part_references"]
-TOOLS = [*PART_TOOLS, "list_materials", "material_values", "describe_coupon_form", "check_setup", "read_plate", "preview_plate_change", "read_shape", "preview_shape_change",
+TOOLS = [*PART_TOOLS, "list_materials", "material_values", "solve_laminate", "describe_coupon_form", "check_setup", "read_plate", "preview_plate_change", "read_shape", "preview_shape_change",
          "solve_coupon", "result_values", "result_extreme", "explain_result",
          "read_wing", "wing_results", "wing_rules", "wing_strengths", "search_wing_references", "preview_wing_change",
          "read_repair", "repair_results", "preview_repair_change", "sweep_repair", "follow_repair_bond", "carry_repair_plies",
          "repair_plies_job", "search_repair_references", "show_working",
          "read_wing_shape", "preview_wing_shape_change", "read_repair_shape", "preview_repair_shape_change",
-         "suggest_change"]
+         "suggest_change", "search_repair_designs", "search_wing_designs", "search_setup_designs"]
 EXAMPLE_WING = (Path(__file__).resolve().parents[2] / "engine" / "examples" / "example-wing.toml").read_text(encoding="utf-8")
 
 
@@ -426,9 +426,9 @@ def test_the_bond_and_the_plies_are_run_past_the_elastic_limit_and_their_loads_a
     assert started["state"] == "queued" and started["job_id"] == "00000000-0000-4000-8000-000000000007" and "report" not in started
     assert started["follow"].startswith("Call repair_plies_job again")
     assert fake.calls[2][:2] == ("GET", "/v1/repairs/plies/00000000-0000-4000-8000-000000000007")
-    assert done["state"] == "done" and done["headline"].startswith("The slice carries 1185 N/mm in this model and not 1190")
-    assert done["load"]["held"] == 1185 and done["load"]["not_held"] == 1190 and done["failed"] and "follow" not in done
-    assert done["load"]["apart"] == "0.44 % of the load held" and "spread" not in done["load"], "the bracket in words a reader reads, not a bare fraction"
+    assert done["state"] == "done" and done["headline"].startswith("This mesh gives 1169 N/mm in this model and not 1174")
+    assert done["load"]["held"] == 1169 and done["load"]["not_held"] == 1174 and done["failed"] and "follow" not in done
+    assert done["load"]["apart"] == "0.45 % of the load held" and "spread" not in done["load"], "the bracket in words a reader reads, not a bare fraction"
     assert done["basis"].startswith("Our own solver of the slice through the repair's middle, on one mesh of")
     assert bond["basis"].startswith("Our own solver of the slice through the repair's middle:") and "the plies elastic" in bond["basis"]
     assert done["not_a_strength"].startswith("The largest load held is what the slice carries in this model, not the repair's strength")

@@ -27,7 +27,9 @@ The checks, in the order they are said:
   when none that does lies beside a wall's lowest strength ratio (said all the same); otherwise a warning on the walls whose lowest
   strength ratio lies beside one. `not run` on a result that holds none.
 - `second solver`: the result's twin check (`part_shell.twin_check`): pass, warn where the two differ, `not run` with why, or `not run`
-  where CalculiX answered (a support on an edge along none of the part's axes: no second solver there).
+  where CalculiX answered (a support on an edge along none of the part's axes, or a part solved as solid layers: no second solver
+  there). A part's natural frequencies are compared mode by mode, and a buckling answer adds its factors' comparison to the line
+  (`part_modes.modes_twin_check`): the line warns where the factors differ, and says so where they were not compared.
 - `singular point`: a wall's lowest strength ratio lies within `NEAR_ELEMENTS` elements of a point force, an end of a held edge, or an
   edge where walls meet at an angle. A stress there rises each time the mesh is refined (a point load, the corner of a support, a sharp
   joint): the value is the mesh's, not the part's. It warns, and names the place; reading a short distance away is the agent's skill (S3).
@@ -37,6 +39,14 @@ The checks, in the order they are said:
   as it stretches and a linear answer can read high. Either warns, naming the large deflection solve as the check.
 - `shell`: a wall less than `part_reading.THICK_SPAN` times as wide as its laminate is thick warns: a shell holds its shear through the
   thickness to one fixed share.
+  A part solved as solid layers (ADR-0201) has no shell: `bricks through the plies` instead, the result's own check, a warning where
+  its bricks are too long for the stresses between plies, which never counts against the answer (its displacements and its plies'
+  own stresses stand).
+- A part's natural frequencies (ADR-0202) have no loads and no stress: `mass` (the result's own check that the modes move the walls'
+  whole mass) stands in place of `balance`, and `singular point` and `linear` are not said; the opening gives the lowest frequency.
+- A part's buckling (ADR-0202 amendment 1) is its static answer with one check more, `buckling`, the result's own: it fails where the
+  loads times the lowest buckling factor are at or below the loads, since the part buckles before they are reached and the static answer
+  does not stand; the opening gives the lowest factor after the governing value.
 - `hand value` and `solver warnings`: `not run`, with why (no hand value for a general part yet; the solvers' warnings are not read yet).
 
 Nothing here computes a stress or a strength ratio (ADR-0001): every number is the result's, the map's or the setup's, and the distances
@@ -60,12 +70,17 @@ BALANCE = ("equilibrium", "moment equilibrium")
 MESH_CHECK = "mesh at small features"
 HOLE_CHECK = "stress at holes"  # `part_solve.HOLE_CHECK`
 TWIN = "twin"
+BUCKLING_TWIN = "buckling twin"  # a buckling answer's factors by a second solver (part_modes.BUCKLING_TWIN, ADR-0202 amendment 2)
+SOLID_ELEMENT = "C3D20R"  # the element of a part solved as solid layers (part_solid.ELEMENT, ADR-0201)
+BRICK_CHECK = "bricks through the plies"  # its check (part_solid.brick_check)
 CORNER_JOINS = ("corner", "tee", "crossing")  # joins at an angle; `smooth` runs on
 SHORT = {"balance": "the reactions balance the loads", "held": "the supports hold the part against every rigid motion",
          "mesh at small features": "the mesh is fine enough at its small features", "stress at holes": "the stress at its holes is known",
          "mesh study": "a mesh study shows its numbers settled", "mesh quality": "its elements are well shaped", "second solver": "a second solver agrees",
          "singular point": "no lowest strength ratio sits on a singular point", "linear": "the deflection is small enough for a linear answer",
-         "shell": "every wall is thin enough for a shell"}
+         "shell": "every wall is thin enough for a shell", "mass": "the modes move the walls' whole mass",
+         "buckling": "it carries its loads without buckling", "ultimate load": "it carries its loads as its plies fail one after another",
+         BRICK_CHECK: "its bricks are short enough for the stresses between plies"}
 
 
 class PartStandingRefused(ValueError):
@@ -156,9 +171,17 @@ def part_standing(result: dict, part_map: dict, setup: dict) -> dict[str, Any]:
     lowest = min(rated, key=lambda w: w["lowest_strength_ratio"]) if rated else None
     checks: list[dict[str, Any]] = []
 
-    # balance
+    modes = result.get("analysis") == "frequencies"  # a part's natural frequencies (ADR-0202): no loads, so no balance and no stress
+
+    # balance, or the mass a part's modes move
     balance = [checks_by_name[name] for name in BALANCE if name in checks_by_name]
-    if not balance:
+    if modes:
+        mass = checks_by_name.get("mass")
+        if mass is None:
+            checks.append(_check("mass", "not run", "the result holds no check of the mass its modes move"))
+        else:
+            checks.append(_check("mass", "pass" if mass.get("passed") else "fail", str(mass.get("says"))))
+    elif not balance:
         checks.append(_check("balance", "not run", "the result holds no balance check"))
     elif all(c.get("passed") for c in balance):
         checks.append(_check("balance", "pass", "the supports' reactions balance the loads in force and in moment"))
@@ -207,21 +230,39 @@ def part_standing(result: dict, part_map: dict, setup: dict) -> dict[str, Any]:
     # second solver
     twin = checks_by_name.get(TWIN)
     solver = (result.get("solver") or {}).get("name")
+    solid = (result.get("mesh") or {}).get("element") == SOLID_ELEMENT
     if twin is None:
-        why = "this answer comes from the solver that would check it" if solver == "CalculiX" else \
-            "no second solver was run for this answer"
+        why = ("the part is solved as solid layers, which no second solver solves here yet" if solid else
+               "this answer comes from the solver that would check it" if solver == "CalculiX" else
+               "no second solver was run for this answer")
         checks.append(_check("second solver", "not run", why))
     elif twin.get("run") is False:
         checks.append(_check("second solver", "not run", str(twin.get("why") or "it could not run")))
+    elif modes:  # its natural frequencies, mode by mode (ADR-0202 amendment 2)
+        checks.append(_check("second solver", "pass" if twin.get("passed") else "warn", str(twin.get("says")),
+                             [] if twin.get("passed") else [w["id"] for w in result["walls"]]))
     elif twin.get("passed"):
         checks.append(_check("second solver", "pass", "a second solver gives the same displacements and stresses away from supports, loads, "
                                                       "joints and free edges"))
     else:
         checks.append(_check("second solver", "warn", "a second solver differs on some values: treat this answer with care",
                              [w["id"] for w in result["walls"]]))
+    factors = checks_by_name.get(BUCKLING_TWIN) if result.get("analysis") == "buckling" else None
+    if factors is not None:  # and a buckling answer's factors, by CalculiX's buckle step (ADR-0202 amendment 2)
+        line = checks[-1]
+        if factors.get("run") is False:
+            line["says"] += f"; its buckling factors were not compared: {factors.get('why')}"
+        else:
+            found = str(factors.get("says")).replace("a second solver, on the same mesh, finds", "it also finds", 1)
+            if factors.get("passed"):
+                line["says"] += f"; {found}"
+            else:
+                line.update(verdict="warn", says=f"{line['says']}; but {found}", walls=[w["id"] for w in result["walls"]])
 
     # singular point
-    if size <= 0:
+    if modes:
+        pass  # a mode's shape has no size of its own, so no stress of the part's: no peak to place, and no deflection to judge
+    elif size <= 0:
         checks.append(_check("singular point", "not run", "the result states no element size"))
     else:
         reach = NEAR_ELEMENTS * size
@@ -246,14 +287,16 @@ def part_standing(result: dict, part_map: dict, setup: dict) -> dict[str, Any]:
                                                            "or a joint at an angle"))
 
     # linear
-    thickness = _laminate_thickness(setup)
+    thickness = _laminate_thickness(setup) if not modes else {}
     d = result.get("displacement") or {}
     largest, on = d.get("largest_mm"), d.get("wall")
     t = thickness.get(on)
     longest = max((float(v) for v in ((reading["shape"].get("box") or {}).get("size_mm") or [])), default=0.0)
     edges_held = len({p.get("piece") or (p.get("wall"), p.get("edge")) for s in setup.get("supports") or [] for p in s.get("on") or []
                       if isinstance(p, dict)})
-    if largest is None or not t or longest <= 0:
+    if modes:
+        pass
+    elif largest is None or not t or longest <= 0:
         checks.append(_check("linear", "not run", "the result or the setup states no largest displacement or no laminate thickness"))
     elif float(largest) > LARGE_TURN * longest:
         checks.append(_check("linear", "warn", f"the largest displacement, {_num(float(largest))} mm on {on}, is {_num(100 * float(largest) / longest, 2)} % "
@@ -268,14 +311,40 @@ def part_standing(result: dict, part_map: dict, setup: dict) -> dict[str, Any]:
         checks.append(_check("linear", "pass", f"the largest displacement, {_num(float(largest))} mm on {on}, is small enough for a linear "
                                                "answer"))
 
-    # shell
+    # shell, or the solid's bricks through its plies (ADR-0201)
     thick = [w["id"] for w in reading["shape"]["walls"] if w["thick_for_a_shell"]]
-    if thick:
+    bricks = checks_by_name.get(BRICK_CHECK)
+    if solid:
+        if bricks is None:
+            checks.append(_check(BRICK_CHECK, "not run", "the result holds no check of its bricks through the plies"))
+        else:
+            checks.append(_check(BRICK_CHECK, "pass" if bricks.get("passed") else "warn", str(bricks.get("says")),
+                                 [] if bricks.get("passed") else [w["id"] for w in result["walls"]]))  # never against the answer
+    elif thick:
         checks.append(_check("shell", "warn", f"{_and(thick)} {'is' if len(thick) == 1 else 'are'} less than {THICK_SPAN:g} times as wide as "
                                               "thick: a shell holds the shear through the thickness to one fixed share, so the stresses there "
                                               "can be off", thick))
     else:
         checks.append(_check("shell", "pass", f"every wall is at least {THICK_SPAN:g} times as wide as its laminate is thick"))
+
+    # buckling, where the solve found it (ADR-0202 amendment 1)
+    if result.get("analysis") == "buckling":
+        buckles = checks_by_name.get("buckling")
+        if buckles is None:
+            checks.append(_check("buckling", "not run", "the result holds no check of its buckling"))
+        else:
+            checks.append(_check("buckling", "pass" if buckles.get("passed") else "fail", str(buckles.get("says")),
+                                 [] if buckles.get("passed") else [w["id"] for w in result["walls"]]))
+
+    # the ultimate load, where the solve followed the plies to failure (ADR-0205)
+    if result.get("analysis") == "progressive":
+        ultimate = checks_by_name.get("ultimate load")
+        if ultimate is None:
+            checks.append(_check("ultimate load", "not run", "the result holds no check of its ultimate load"))
+        else:
+            verdict = ("pass" if ultimate.get("settled") else "warn") if ultimate.get("passed") else "fail"
+            checks.append(_check("ultimate load", verdict, str(ultimate.get("says")),
+                                 [] if verdict == "pass" else [w["id"] for w in result["walls"]]))
 
     checks.append(_check("hand value", "not run", "no hand value is worked for a part of any shape yet"))
     checks.append(_check("solver warnings", "not run", "the solvers' own warnings are not read yet"))
@@ -284,13 +353,14 @@ def part_standing(result: dict, part_map: dict, setup: dict) -> dict[str, Any]:
                                              "at_mm": lowest.get("at_mm"), "criterion": lowest.get("criterion"), "mode": lowest.get("mode")}
     gov_wall = lowest["id"] if lowest else None
     against = [c for c in checks if c["verdict"] == "fail"
-               or (c["verdict"] == "warn" and (not c["walls"] or gov_wall in c["walls"] or c["name"] in ("held", "linear")))]
+               or (c["verdict"] == "warn" and c["name"] != BRICK_CHECK  # long bricks blur the stresses between plies alone
+                   and (not c["walls"] or gov_wall in c["walls"] or c["name"] in ("held", "linear")))]
     trusted = not against
     verdict = {c["name"]: c["verdict"] for c in checks}
-    found = {"thick-wall": verdict["shell"] == "warn", "coarse-at-feature": verdict[MESH_CHECK] == "warn",
+    found = {"thick-wall": verdict.get("shell") == "warn", "coarse-at-feature": verdict[MESH_CHECK] == "warn",
              "free-to-move": verdict["held"] in ("fail", "warn"), "point-force": "point-force" in reading["situations"],
-             "peak-at-singular-point": verdict["singular point"] == "warn",
-             "unsettled": "warn" in (verdict[MESH_CHECK], verdict.get(HOLE_CHECK), verdict.get("mesh study"), verdict["singular point"],
+             "peak-at-singular-point": verdict.get("singular point") == "warn",
+             "unsettled": "warn" in (verdict[MESH_CHECK], verdict.get(HOLE_CHECK), verdict.get("mesh study"), verdict.get("singular point"),
                                      verdict["second solver"])}
     return {"schema": SCHEMA, "trusted": trusted, "governing": governing, "checks": checks,
             "opening": opening(result, checks, governing, trusted), "situations": [name for name in SITUATIONS if found[name]]}
@@ -328,11 +398,34 @@ def quality_check(quality: Any) -> dict[str, Any]:
 
 def opening(result: dict, checks: list[dict], governing: dict | None, trusted: bool) -> str:
     """The answer's first sentences: the governing value, what held, what did not."""
-    if governing:
+    if result.get("analysis") == "frequencies" and result.get("modes"):  # ADR-0202
+        mode = result["modes"][0]
+        moves = mode.get("moves_most") or {}
+        first = f"Lowest natural frequency {_num(float(mode['hz']), 4)} Hz (mode 1; it moves most on {moves.get('wall')}, {moves.get('how')})."
+    elif governing:
         first = f"Lowest strength ratio {_num(float(governing['ratio']), 3)} on {governing['wall']}, ply {governing['ply']}."
     else:
         d = result.get("displacement") or {}
         first = f"Largest displacement {_num(float(d.get('largest_mm') or 0.0))} mm on {d.get('wall')}; no wall has a strength ratio."
+    buckling = result.get("buckling") if result.get("analysis") == "buckling" else None
+    if isinstance(buckling, dict):  # ADR-0202 amendment 1
+        lowest, modes = buckling.get("lowest_factor"), buckling.get("modes") or []
+        if lowest is None:
+            first += " No buckling factor of the loads as stated: they pull more than they press."
+        else:
+            moves = modes[0].get("moves_most") or {} if modes else {}
+            first += (f" Lowest buckling factor {_num(float(lowest), 4)} (mode 1; it moves most on {moves.get('wall')}, "
+                      f"{moves.get('how')}).")
+    found = result.get("progressive") if result.get("analysis") == "progressive" else None
+    if isinstance(found, dict) and found.get("first_failure_factor") is not None:  # ADR-0205
+        first += f" First ply failure by Hashin at {_num(float(found['first_failure_factor']), 4)} times the loads"
+        ultimate = found.get("ultimate_factor")
+        if ultimate is None:
+            first += "."
+        elif found.get("ultimate_settled"):
+            first += f"; ultimate load at {_num(float(ultimate), 4)} times them."
+        else:
+            first += f"; ultimate load {_num(float(ultimate), 4)} times them on this mesh, not settled."
     held = [SHORT[c["name"]] for c in checks if c["verdict"] == "pass" and c["name"] in SHORT]
     out = [first]
     if not trusted:

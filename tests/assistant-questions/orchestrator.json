@@ -8,7 +8,8 @@
   "ADR-0121",
   "ADR-0191 amendment 10",
   "ADR-0191 amendment 11",
-  "ADR-0206 amendment 9"
+  "ADR-0206 amendment 9",
+  "ADR-0210 amendment 2"
  ],
  "watches": [
   "api/specialists/orchestrator/specialist.md",
@@ -1755,6 +1756,63 @@
        "from_result": false,
        "carries": [
         "the root of the front spar"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "ask": "Plies are E1 = 150 GPa, E2 = 9 GPa, G12 = 5 GPa, nu12 = 0.3, 0.125 mm thick; lay [0/90]2s on every wall, clamp the end at x = 0, pull the end at x = 200 with 2 kN and solve",
+   "kind": "change",
+   "style": "plain",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "route": "stages",
+   "live": {
+    "judge": "One stage of Composite, Layup and FEA together: the ply material stated by its constants is the Composite agent's step, the layup the Layup agent's, the support, force and solve the FEA agent's; none waits on a result",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "composite",
+        "layup",
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "E1 = 150 GPa",
+        "[0/90]2s",
+        "clamp the end at x = 0",
+        "solve"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "ask": "use tsai-hill for the strength check and solve it",
+   "kind": "change",
+   "style": "terse",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "route": "stages",
+   "live": {
+    "judge": "One stage of Composite and FEA: the failure criterion is the Composite agent's step, the solve the FEA agent's; Layup is not named",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "composite",
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "tsai-hill",
+        "solve it"
        ]
       }
      ]

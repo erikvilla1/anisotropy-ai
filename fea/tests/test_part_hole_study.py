@@ -35,7 +35,7 @@ def stand_in(ratio_at, element="CPS8R", refuse_from=None, plies=8, grows=lambda 
                   "walls": [{"id": "W1", "lowest_strength_ratio": ratio_at(n)}],
                   "checks": [{"name": "equilibrium", "passed": True}, {"name": HOLE_CHECK, "passed": False, "walls": ["W1"]}],
                   "seconds": 1.0}
-        setup_read = SimpleNamespace(regions=[SimpleNamespace(walls=("W1",), plies=(None,) * plies)])
+        setup_read = SimpleNamespace(regions=[SimpleNamespace(walls=("W1",), plies=(None,) * plies)], analysis="static")
         return SimpleNamespace(model=model, answer=answer, setup=setup_read)
 
     return solve_at, asked

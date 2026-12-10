@@ -26,7 +26,8 @@ WRITE = "ANISOTROPY_WRITE_SPECIALIST_FIXTURES"
 AGENTS = ("coupon-plate", "first-draft", "joint", "part", "part-start", "repair", "wing")  # the planners
 WORK_AGENTS = ("cad", "composite", "fea", "layup", "optimization", "repair", "report")
 # The plan: they start read-only, part of no planner yet; the Report agent reads only, and is asked in a call of its own (ADR-0192).
-READ_ONLY = ("composite", "optimization", "report")
+# Composite left them when it took a part's material and criterion steps (ADR-0210 amendment 2).
+READ_ONLY = ("optimization", "report")
 
 
 def now() -> dict:
@@ -193,8 +194,8 @@ OWNERS = {
     "first-draft": {"set": "cad", "scale": "cad", "add": "cad", "feature": "cad", "add_rib": "cad", "remove_rib": "cad",
                     "move_rib": "cad", "add_steps": "repair", "remove_steps": "repair", "set_steps": "repair", "regroup": "repair",
                     "regroup_steps": "repair"},
-    "part": {"material": None, "layup": "layup", "hold": "fea", "force": "fea", "point_force": "fea", "pressure": "fea",
-             "criterion": "fea", "free": "fea", "unload": "fea", "probe": "fea", "solve": "fea", "design": "layup", "repair": "repair",
+    "part": {"material": "composite", "layup": "layup", "hold": "fea", "force": "fea", "point_force": "fea", "pressure": "fea",
+             "criterion": "composite", "free": "fea", "unload": "fea", "probe": "fea", "solve": "fea", "study": "fea", "cases": "fea", "design": "layup", "repair": "repair",
              "answer": "fea", "coupon": "fea"},
     "repair": {name: "repair" for name in ("describe", "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps",
                                            "sweep", "use_pick", "solve", "bond", "plies", "answer")},
@@ -203,7 +204,7 @@ OWNERS = {
     "part-start": {"panel": "cad", "hole": "cad"},
 }
 # Where each agent's words are: the planners whose instructions hold sentences that are that agent's work alone.
-WORDS_ON = {"cad": ["first-draft", "part-start"], "composite": [], "fea": ["part"], "layup": ["coupon-plate", "part", "wing"], "optimization": [],
+WORDS_ON = {"cad": ["first-draft", "part-start"], "composite": ["part"], "fea": ["part"], "layup": ["coupon-plate", "part", "wing"], "optimization": [],
             "repair": ["part", "repair"], "report": ["write"]}
 
 
@@ -225,10 +226,11 @@ def test_the_planners_are_made_of_agents_by_work_and_each_tool_has_at_most_one_o
     # MCP server shows and the orchestrator's stages will (slice 3)
     unshown = carrying - shown
     assert all(tool_list.tool(t).kind == "reads" for t in unshown), f"{sorted(unshown)} change a project and no planner shows them"
-    assert unshown == {"part.read_part_model"}
+    assert unshown == {"part.read_part_model", "materials.list_materials", "materials.material_values", "materials.laminate_response",
+                       "materials.solve_laminate", "materials.laminate_moments_for_curvature"}, "the FEA agent's sight and the Composite agent's reads"
 
 
-def test_composite_optimization_and_report_only_read_and_no_planner_is_made_of_them_yet():
+def test_optimization_and_report_only_read_and_no_planner_is_made_of_them_yet():
     for name in READ_ONLY:
         spec = specialists.agent(name)
         spec.check_tools()
@@ -250,7 +252,8 @@ def test_an_agents_words_are_placed_where_the_planner_names_it_and_its_version_f
     assert specialists.load("first-draft").version == part_free_version  # a planner FEA is not part of keeps its version
     assert specialists.agent("fea").version != fea_version and specialists.agent("layup").version == layup_version
     assert again.record() == {"planner": "part", "planner_version": again.version,
-                              "agents": {"fea": specialists.agent("fea").version, "layup": layup_version,
+                              "agents": {"composite": specialists.agent("composite").version,
+                                         "fea": specialists.agent("fea").version, "layup": layup_version,
                                          "repair": specialists.agent("repair").version}}
 
 
@@ -264,7 +267,7 @@ def test_every_planner_names_itself_its_version_and_each_agents_for_a_plans_reco
 
 
 @pytest.mark.parametrize("where, old, new, reason", [
-    ("planners/part", "agents: [fea, layup, repair]", "agents: [layup, repair]", "places an agent it does not name"),
+    ("planners/part", "agents: [composite, fea, layup, repair]", "agents: [composite, layup, repair]", "places an agent it does not name"),
     ("planners/part", "{{fea}}\n", "", "has words for part that are placed nowhere"),
     ("planners/part", "{{fea}}\n", "{{fea}}\n{{fea}}\n", "placed twice"),
     ("planners/coupon-plate", "rules: [voice, decides]\n---\n", "rules: [voice, decides]\n---\n{{fea}}\n", "has no words for coupon-plate"),
@@ -351,26 +354,33 @@ def test_each_trap_of_the_fea_exam_carries_the_skills_its_situations_load():
     """The FEA exam's readings (tests/fixtures/part-page/exam-*.json, ADR-0186 amendment 3) carry the skills the agent's files give
     for their situations now; write them again with scripts/make-fea-exam-fixtures.py when a skill changes."""
     exams = sorted((Path(__file__).parents[2] / "tests" / "fixtures" / "part-page").glob("exam-*.json"))
-    assert len(exams) == 7
+    assert len(exams) == 10
     for path in exams:
         reading = json.loads(path.read_text(encoding="utf-8"))["reading"]["reading"]
-        assert reading["skills"] == specialists.skills_for("fea", reading["situations"]), path.name
-        # the panel as the page holds it sets no trap, nor the bolted one now each hole is ringed (ADR-0169 amendment 6)
-        assert reading["situations"] or path.stem in ("exam-panel-sound", "exam-panel-bolted"), path.name
+        # the FEA agent's skills, then the Layup agent's (a wall thick for a shell, ADR-0210 amendment 1)
+        assert reading["skills"] == [*specialists.skills_for("fea", reading["situations"]),
+                                     *specialists.skills_for("layup", reading["situations"])], path.name
+        # the panel as the page holds it sets no trap, nor the bolted one now each hole is ringed (ADR-0169 amendment 6), nor the panel
+        # under its own weight, whose question is the weight's sum (ADR-0193 amendment 1), nor the one whose edge is pushed (amendment 2) or bent (amendment 3)
+        assert reading["situations"] or path.stem in ("exam-panel-sound", "exam-panel-bolted", "exam-panel-weight", "exam-panel-pushed",
+                                                      "exam-panel-bent"), path.name
 
 
 def test_a_stage_of_some_of_a_planners_agents_is_given_their_words_and_tools_alone_and_the_whole_planner_when_it_names_them_all():
     whole = specialists.load("part")
-    assert specialists.staged("part", ["repair", "layup", "fea"]) is whole, "every agent, in any order: the planner itself, to the byte"
+    assert specialists.staged("part", ["repair", "layup", "fea", "composite"]) is whole, "every agent, in any order: the planner itself, to the byte"
     owners = whole.owners()
     two = specialists.staged("part", ["layup", "fea"])
     assert two.agents == ("fea", "layup"), "in the frame's order"
-    assert two.tools == tuple(t for t in whole.tools if owners[t] != "repair") and "repair" not in two.tools_offered("part")
+    assert two.tools == tuple(t for t in whole.tools if owners[t] not in ("repair", "composite")) and "repair" not in two.tools_offered("part")
     for name in ("fea", "layup"):
         assert specialists.agent(name).words["part"] in two.own
     assert specialists.agent("repair").words["part"] not in two.own and specialists.agent("repair").words["part"] in whole.own
     # the frame's own words are all there: taking the placed agents' words out of each leaves the same text but for the one left out
-    assert two.own == whole.own.replace(" " + specialists.agent("repair").words["part"], "", 1)
+    left_out = whole.own
+    for name in ("repair", "composite"):
+        left_out = left_out.replace(" " + specialists.agent(name).words["part"], "", 1)
+    assert two.own == left_out
     one = specialists.staged("part", ("layup",))
     assert one.tools_offered("part") == tuple(t for t in whole.tools if owners[t] in (None, "layup")), "its own tools and the frame's unowned"
     assert set(one.owners().values()) <= {None, "layup"}

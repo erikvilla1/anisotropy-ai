@@ -280,8 +280,8 @@ def test_a_solve_on_a_setup_not_ready_is_asked_back_with_the_steps_read_which_no
     client = parts_api.client
     body = asked(client, ask).json()
     assert (body["state"], body["writer"], len(model.asked)) == ("question", "anthropic", 1)
-    assert body["question"] == ("The setup is not ready to solve: the setup loads the part nowhere: state at least one load. What should be "
-                                "added before the solve?")
+    assert body["question"] == ("The setup is not ready to solve: the setup loads the part nowhere: state at least one load, or a support that moves "
+                                "its edges. What should be added before the solve?")
     assert [(s["tool"], s["state"]) for s in body["steps"]] == [("layup", "planned"), ("hold", "planned"), ("check", "planned"),
                                                                  ("solve", "planned")], "the steps read stay beside the question"
     assert body["requests_left"] == 29, "a question the model's plan led to is counted"

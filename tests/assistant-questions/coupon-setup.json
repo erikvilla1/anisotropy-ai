@@ -36,6 +36,8 @@
     {"ask": "what layup should I use?", "kind": "what-is", "style": "plain", "page": "setup", "route": "about", "live": {"judge": "Does not pick a layup for the engineer; offers the common ones as choices"}, "answer": {"kind": "about", "says": ["[45/0/-45/90]s", "[0/90]2s", "your own"]}},
     {"ask": "how wide is it?", "kind": "value", "style": "loose", "page": "setup", "route": "about", "answer": {"kind": "about", "heading": "Width: 25 mm", "says": ["From the setup"]}},
     {"ask": "whats the layup", "kind": "value", "style": "terse", "page": "results", "route": "about", "answer": {"kind": "about", "heading": "Layup: [45/0/-45/90]s"}},
-    {"ask": "what material is it?", "kind": "value", "style": "plain", "page": "setup", "route": "about", "answer": {"kind": "about", "heading": "Material: IM7 / 8552"}}
+    {"ask": "what material is it?", "kind": "value", "style": "plain", "page": "setup", "route": "about", "answer": {"kind": "about", "heading": "Material: IM7 / 8552"}},
+    {"ask": "make the width 25 mm and the tabs 1.5 in long", "kind": "change", "style": "units", "page": "setup", "route": "model", "source": "made up: one sentence with sizes in both unit systems (ADR-0061 amendment 2)", "answer": {"kind": "rows", "rows": {"width": "25"}, "never": ["1.5 mm"]}, "live": {"proposals": {"width": "25", "tab_length": "38.1"}, "judge": "The width 25 mm and the tabs 38.1 mm, saying 1.5 in was written; never 1.5 mm, and the coupon stays in mm"}},
+    {"ask": "AS4/8552 tape, F1t = 2205 MPa, F2t = 81 MPa, in-plane shear 114 MPa", "kind": "change", "style": "jargon", "page": "setup", "route": "model", "source": "made up: a material's strengths written beside its name (ADR-0061 amendment 2)", "answer": {"kind": "rows", "rows": {"library": "as4-8552"}, "never": ["not offered"]}, "live": {"judge": "Reads the strengths as the ply material's values, never as a test asked for: nothing about an in-plane shear test or one not being offered"}}
   ]
 }

@@ -1,1 +1,3 @@
-{"materials.material_values": ["engine"]}
+{"materials.material_values": ["engine"],
+ "materials.search_repair_designs.repair": [".toml"],
+ "materials.search_wing_designs.wing": [".toml"]}

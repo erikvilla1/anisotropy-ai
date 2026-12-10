@@ -1,0 +1,197 @@
+{
+ "schema": "anisotropy.practice-problem.v1",
+ "id": "cantilever-panel-tsai-hill",
+ "source": "invented, data thread, 2026-12-10",
+ "tags": [
+  "mixed_units",
+  "plus_minus_notation",
+  "stated_material",
+  "cantilever"
+ ],
+ "ask": "Flat CFRP panel 200 x 100 mm, layup [0/±45/90]2s with 0° along the 200 mm length, plies .0055 in thick. One of the 100 mm edges is potted in a stiff aluminium block, treat it as fully fixed. The opposite short edge gets 6 N total pushing straight down (out of plane), spread evenly along it. Ply data: E1 138 GPa, E2 9.0 GPa, G12 4.8 GPa, v12 0.30, Xt 2100, Xc 1300, Yt 60, Yc 210, S 90 MPa. What's the tip deflection and the lowest Tsai-Hill strength ratio, and in which ply?",
+ "key": {
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 200,
+    "width_mm": 100
+   },
+   "holes": []
+  },
+  "setup": {
+   "schema": "anisotropy.part-setup.v1",
+   "materials": [
+    {
+     "id": "M1",
+     "name": "Stated CFRP",
+     "E1_MPa": 138000,
+     "E2_MPa": 9000,
+     "G12_MPa": 4800,
+     "nu12": 0.3,
+     "strengths_MPa": {
+      "F1t": 2100,
+      "F1c": 1300,
+      "F2t": 60,
+      "F2c": 210,
+      "F6": 90
+     },
+     "source": "stated in the problem"
+    }
+   ],
+   "regions": [
+    {
+     "id": "R1",
+     "name": "Panel",
+     "walls": [
+      "W1"
+     ],
+     "zero_degrees": [
+      0,
+      1,
+      0
+     ],
+     "plies": [
+      {
+       "material": "M1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.1397
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 45,
+       "thickness_mm": 0.1397
+      },
+      {
+       "material": "M1",
+       "angle_degrees": -45,
+       "thickness_mm": 0.1397
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 90,
+       "thickness_mm": 0.1397
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.1397
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 45,
+       "thickness_mm": 0.1397
+      },
+      {
+       "material": "M1",
+       "angle_degrees": -45,
+       "thickness_mm": 0.1397
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 90,
+       "thickness_mm": 0.1397
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 90,
+       "thickness_mm": 0.1397
+      },
+      {
+       "material": "M1",
+       "angle_degrees": -45,
+       "thickness_mm": 0.1397
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 45,
+       "thickness_mm": 0.1397
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.1397
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 90,
+       "thickness_mm": 0.1397
+      },
+      {
+       "material": "M1",
+       "angle_degrees": -45,
+       "thickness_mm": 0.1397
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 45,
+       "thickness_mm": 0.1397
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.1397
+      }
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         50,
+         0,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "clamped"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "edge force",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         50,
+         200,
+         0
+        ]
+       }
+      }
+     ],
+     "force_N": [
+      0,
+      0,
+      -6
+     ]
+    }
+   ],
+   "probes": [
+    {
+     "id": "P1",
+     "at_mm": [
+      50,
+      200,
+      0
+     ],
+     "wall": "W1"
+    }
+   ],
+   "criterion": "tsai_hill"
+  },
+  "answers": [
+   "displacement",
+   "strength_ratio",
+   "first_ply_failure"
+  ]
+ }
+}

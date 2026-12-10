@@ -26,7 +26,7 @@ There are two kinds of folder, each with a `specialist.md` that opens with a fro
       {{fea}}                          a line that is only an agent's name in braces: that agent's words for this planner
       ...
 
-- An agent by work, `api/specialists/<name>/` (`fea`, `layup`, `cad`, `repair`; `composite`, `optimization` read-only; `report`, which
+- An agent by work, `api/specialists/<name>/` (`fea`, `layup`, `cad`, `repair`, `composite`; `optimization` read-only; `report`, which
   reads only and is asked in a call of its own), owns tools of the one tool list by id, across doors, and holds its words for each
   planner it is part of, under a line `## <planner>`, and for a call of its own (`AGENT_CALLS`) under a line `## <call>`:
 

@@ -100,7 +100,7 @@ def test_the_job_writes_the_part_result_the_solve_answers_and_its_stages_as_they
     assert outcome["summary"] == {"elements": 2208, "nodes": written["mesh"]["nodes"], "walls": 1, "element_size_mm": 4.44444,
                                   "seconds": written["seconds"], "round_a_hole": 64}
     progress = read(tmp_path / "progress.json")
-    assert list(STAGES) == ["check", "mesh", "solve", "read", "settle", "refine", "study", "twin"]
+    assert list(STAGES) == ["check", "mesh", "solve", "read", "settle", "refine", "study", "cases", "twin"]
     assert progress["stage"] is None and progress["done"] == ["check", "mesh", "solve", "read", "refine", "twin"], "a part with no hole has no holes' study"
     assert set(progress["timings"]) == {"check_s", "mesh_s", "solve_s", "read_s", "refine_s", "twin_s"}
 

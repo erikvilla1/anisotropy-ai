@@ -943,6 +943,12 @@ class LaminateAnswer(Contract):
     withheld: bool
     reason: str | None
     facts: dict[str, Any]
+    checks: list[dict[str, str]] = Field(default_factory=list, description=(
+        "The answer's own checks (ADR-0210), each {name, verdict: pass|warn|fail|not run, says}: the values' span, the fibre axes, the "
+        "strengths, the first ply, the failure mode, whether the criteria agree, and whether the load runs along any fibre"))
+    situations: list[str] = Field(default_factory=list, description="The situations the checks find, which the agents' skills load on")
+    skills: list[dict[str, str]] = Field(default_factory=list, description=(
+        "The agents' skills that load on those situations, each {name, when, says}: the rule to read the answer by and what to say"))
 
 
 Key = Annotated[str, Field(min_length=1, max_length=48, pattern=r"^[A-Za-z][A-Za-z0-9_]*$")]
@@ -1726,6 +1732,7 @@ class PartMapResponse(Contract):
     map: dict[str, Any] | None = None
     drawing: dict[str, Any] | None = None
     seconds: float
+    shape: dict[str, Any] | None = None  # the shape judged by the CAD agent's rules of thumb, with its skills (ADR-0208 amendment 1)
 
 
 DRAWN_PART_LIMIT_BYTES = 65_536  # a part stated in sizes, as sent (ADR-0206): a panel and at most 64 holes are a few kilobytes
@@ -1762,6 +1769,7 @@ class PartDrawingResponse(Contract):
     map: dict[str, Any] | None = None
     drawing: dict[str, Any] | None = None
     seconds: float
+    shape: dict[str, Any] | None = None  # the shape judged by the CAD agent's rules of thumb, with its skills (ADR-0208 amendment 1)
 
 
 PART_SETUP_LIMIT_BYTES = FORM_LIMIT_BYTES  # a part's setup with its part map, as sent (ADR-0168): a map of 4000 walls is a few megabytes
@@ -1864,11 +1872,40 @@ class PartJobRequest(Contract):
         return self._file
 
 
+class PartSweep(Contract):
+    """A part solved once for each of listed values of one quantity, as cases (ADR-0171 amendment 7), as
+    `anisotropy_fea.part_cases.read_sweep` reads it: a total thickness in mm on the walls named, or a load's size (N for a force, kPa
+    for a pressure) by the load's id; two to eight values, each above 0, none twice."""
+
+    what: Literal["total_thickness", "load"]
+    walls: list[Annotated[str, Field(min_length=1, max_length=64)]] | None = Field(default=None, max_length=200)
+    load: Annotated[str, Field(min_length=1, max_length=64)] | None = None
+    values: list[Annotated[FiniteFloat, Field(gt=0)]] = Field(min_length=2, max_length=8)
+
+    @model_validator(mode="after")
+    def names_what_it_changes(self) -> Self:
+        if self.what == "total_thickness" and not self.walls:
+            raise ValueError("a sweep of a total thickness names its walls")
+        if self.what == "load" and not self.load:
+            raise ValueError("a sweep of a load names the load, by its id")
+        if len(set(self.values)) != len(self.values):
+            raise ValueError("a sweep lists each value once")
+        return self
+
+
 class PartSolveRequest(PartJobRequest):
     """A part's solve started as a job (ADR-0170): what every job on a part is sent, and `mesh_study`: true solves the part on three
-    meshes, each finer everywhere by 1.5, and answers with the study (ADR-0189). A design or a repair is not sent it."""
+    meshes, each finer everywhere by 1.5, and answers with the study (ADR-0189), or `sweep`: the part solved once for each value listed,
+    the cases' numbers in its answer (ADR-0171 amendment 7); not both. A design or a repair is not sent either."""
 
     mesh_study: bool = False
+    sweep: PartSweep | None = None
+
+    @model_validator(mode="after")
+    def a_study_or_cases(self) -> Self:
+        if self.mesh_study and self.sweep is not None:
+            raise ValueError("a solve asks for a mesh study or a sweep of cases, not both: run the study on one case")
+        return self
 
 
 class PartJobReceipt(Contract):
@@ -2083,13 +2120,15 @@ class PlanStep(Contract):
     note: str | None
     design: dict[str, Any] | None = None
     repair: dict[str, Any] | None = None
+    mesh_study: bool | None = None  # a part's solve the page asks on three meshes (ADR-0189 amendment 2): true on that step alone
+    sweep: dict[str, Any] | None = None  # a part's solve the page asks once per value listed (ADR-0171 amendment 7): on that step alone
 
     @model_serializer(mode="wrap")
     def _design_only_where_it_is(self, handler: SerializerFunctionWrapHandler):
-        """Every step but a part's design or repair is written as before, with no `design` or `repair` key, so no other kind's contract
-        changes."""
+        """Every step but a part's design or repair, or its solve as a mesh study, is written as before, with no `design`, `repair` or
+        `mesh_study` key (or `sweep`, ADR-0171 amendment 7), so no other kind's contract changes."""
         out = handler(self)
-        for key in ("design", "repair"):
+        for key in ("design", "repair", "mesh_study", "sweep"):
             if out.get(key) is None:
                 out.pop(key, None)
         return out
@@ -2601,6 +2640,10 @@ class WingAnswer(Contract):
     wing: dict[str, Any]
     report: dict[str, Any]
     views: dict[str, Any]
+    situations: list[str] = Field(default_factory=list, description=(
+        "The Layup agent's situations of the design rules the wing's layups do not meet (ADR-0210 amendment 1)"))
+    skills: list[dict[str, Any]] = Field(default_factory=list, description=(
+        "The Layup agent's skills that load on them, each {name, when, says, on: the situations it loads on}"))
 
 
 class WingCheckOutput(Contract):
@@ -2687,7 +2730,9 @@ class RepairAnswer(Contract):
     `repair_report` gives it (sizes, the slice's rectangles, areas, volumes, the lap and its answer), what a page draws beside the
     rectangles (`repair_views`), what a solve of the slice still needs (`solve_needs`, empty when it can be solved), what following
     the bond until it lets go still needs (`bond_needs`, ADR-0140) and what carrying the repair until its plies and its bond cannot
-    hold the load still needs (`ply_needs`, ADR-0141 amendment 1)."""
+    hold the load still needs (`ply_needs`, ADR-0141 amendment 1). `standing` is the hand calculation judged by its own checks (ADR-0208):
+    each check, the situations they found, whether the hand calculation's answer stands, and the Repair agent's skills for those
+    situations."""
 
     run_id: str | None = None
     engine_version: str
@@ -2697,6 +2742,7 @@ class RepairAnswer(Contract):
     needs: list[dict[str, str]]
     bond_needs: list[dict[str, str]] = []
     ply_needs: list[dict[str, str]] = []
+    standing: dict[str, Any] | None = None
 
 
 class JointRequest(Contract):
@@ -2747,9 +2793,13 @@ class RepairBondAnswer(Contract):
 class RepairPliesRequest(RepairRequest):
     """A repair to carry until its plies and its bond cannot hold the load (ADR-0141 amendment 1): the repair as for its hand
     calculation, and `finer`, how many steps finer than the run's own mesh it is made on (each step's elements four fifths of the
-    one before), so the page can set a second run beside the first and show how far the load moves with the mesh."""
+    one before), so the page can set a second run beside the first and show how far the load moves with the mesh. `settles` names
+    the same repair's runs on the coarser meshes, the run's own and one step finer, when this one, two steps finer, is the last of a
+    study of three: its report then says how far the load may still move (ADR-0141 amendment 7)."""
 
     finer: Literal[0, 1, 2] = 0
+    settles: Annotated[list[Annotated[str, Field(pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")]],
+                       Field(min_length=2, max_length=2)] | None = None
 
 
 class RepairPliesOutput(Contract):
@@ -2762,6 +2812,7 @@ class RepairPliesOutput(Contract):
     state: Literal["queued", "running", "done", "stopped", "refused"]
     repair: str | None = None
     finer: int = 0
+    settles: list[str] | None = None
     started_at: str
     finished_at: str | None = None
     stage: str | None = None
@@ -2778,6 +2829,65 @@ class RepairChangeRequest(RepairRequest):
     in the unit as written, or steps added, removed or regrouped. The repair sent is never kept or changed."""
 
     change: RepairChange
+
+
+class DesignSearch(Contract):
+    """A bounded search for a better design (ADR-0209), a repair's or a wing's: `found` with up to three designs, `none` with the reason.
+    The design as stated, judged (`before`); the best designs in rank, each with its chain of changes (rule, title, why, the change as the
+    kind's tools state it), the sentences of those changes, the design file they make and its judgement (with, for a repair, whether it
+    carries the load stated; for a wing, the mass and margin it adds and whether it passes); every design tried, in order, refused or
+    worked; how many were worked and in how many rounds, whether the bound on tries stopped it, the bounds, the situations the answer is
+    in and the Optimization agent's skills for them. Every number is the engine's hand calculation, in the file's units. Nothing is
+    applied: picking one is the engineer's. A coupon's or a plate's (amendment 2) is judged by preview solves of our kernel, not by hand,
+    and carries the stated setup's digest and which bound stopped it, if one did (`stopped`: tries or time)."""
+
+    run_id: str | None = None
+    engine_version: str
+    kind: Literal["repair", "wing", "coupon", "plate"]
+    state: Literal["found", "none"]
+    before: dict[str, Any]
+    best: list[dict[str, Any]]
+    tried: list[dict[str, Any]]
+    worked: int
+    rounds: int
+    capped: bool
+    bounds: dict[str, int] | None = None
+    seconds: float | None = None
+    reason: str | None = None
+    ranked_by: str | None = None
+    units: dict[str, str] | None = None
+    past: bool | None = None
+    any_carries: bool | None = None
+    fails: bool | None = None
+    any_passes: bool | None = None
+    digest: str | None = None
+    stopped: Literal["tries", "time"] | None = None
+    situations: list[str] = []
+    skills: list[dict[str, str]] = []
+
+
+class SetupSearchReceipt(Contract):
+    """What the run record keeps of a coupon's or a plate's search (ADR-0209 amendment 2): its id and the stated setup's digest; its
+    answer holds the state, the counts and the best setups' changes and R."""
+
+    search: str
+    setup_sha256: str
+
+
+class SetupSearchJob(Contract):
+    """A coupon's or a plate's search as it stands (ADR-0209 amendment 2): `running` with the setups worked so far and the round, `done`
+    with the answer, `unsolved` when the setup as stated gives no first-ply failure to raise (the reason), `failed` when the search could
+    not finish here. Nothing is applied."""
+
+    search: str
+    kind: Literal["coupon", "plate"]
+    state: Literal["running", "done", "unsolved", "failed"]
+    worked: int
+    rounds: int
+    bounds: dict[str, int]
+    seconds: float
+    reason: str | None = None
+    answer: DesignSearch | None = None
 
 
 class RepairSuggestion(Contract):

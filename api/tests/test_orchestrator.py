@@ -763,7 +763,7 @@ def test_a_parts_sentence_is_worked_as_stages_on_the_map_and_setup_the_page_send
     rid = body["id"]
     assert (body["state"], body["kind"], body["project"], len(body["stages"])) == ("staged", "part", None, 1)
     shown = json.loads(model.asked[0]["messages"][0]["content"])
-    assert [a["name"] for a in shown["agents"]] == ["fea", "layup", "repair"] and shown["project"] == "part"
+    assert [a["name"] for a in shown["agents"]] == ["composite", "fea", "layup", "repair"] and shown["project"] == "part"
     assert "Lower skin" not in json.dumps(shown) and "walls" not in shown, "nothing of the part is shown to list the stages"
     [run] = [r for r in rows(parts_api.engine, "runs", rid) if r["endpoint"] == at]
     assert set(run["inputs"]) == {"ask", "bytes", "sha256"}, "the run keeps the size and the digest of the map and the setup, never them"
@@ -881,7 +881,7 @@ def test_with_the_setting_on_a_parts_stage_is_planned_by_its_agents_alone_and_wi
         assert ("repair" in enum) is (not on)
         [row] = rows(parts_api.engine, "agent_plans", rid)
         assert (row["planner"], row["planner_version"]) == ("part", part_planner.SPECIALIST.version)
-        assert sorted(row["agents"]) == (["fea", "layup"] if on else ["fea", "layup", "repair"]), "the agents whose words were placed"
+        assert sorted(row["agents"]) == (["fea", "layup"] if on else ["composite", "fea", "layup", "repair"]), "the agents whose words were placed"
 
 
 @needs_test_database

@@ -13,14 +13,15 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from anisotropy_engine.repair.description import RepairError
 from anisotropy_engine.repair.repair_file import repair_from_dict
 from anisotropy_engine.repair.solid import ply_compliance
 from anisotropy_fea.bond_solver import BondModel
 from anisotropy_fea.ply_damage import Damage, Held, Holder, PlyDamage, largest_load
 from anisotropy_fea.repair_bond import build_bond_model, run_bond
 from anisotropy_fea.repair_plies import (
-    BEING_CORRECTED,
     CRACKS,
+    BREAK_EVENTS,
     EVENTS,
     MESH_STEP,
     OUTPUT_KEY,
@@ -28,12 +29,17 @@ from anisotropy_fea.repair_plies import (
     STAGES,
     BondRunError,
     build_plies_model,
+    estimate_words,
+    study_estimate,
+    with_earlier,
     failed_table,
     failure_order,
     headline,
     longest_element,
     main,
     patch_off_words,
+    unsettled,
+    unsettled_words,
     plies_report,
     run_plies,
     what_failed,
@@ -216,7 +222,6 @@ def test_what_failed_is_given_as_numbers_too_and_its_words_in_the_files_units(an
     line = headline(report)
     assert f"carries {report['load']['held']:.4g} N/mm in this model and not {report['load']['not_held']:.4g}" in line
     assert "per mm" not in line and "strength" not in line
-    assert line.endswith(BEING_CORRECTED)  # until the reading beside a cut's tip is corrected
 
 
 def test_a_hold_whose_time_has_come_says_time_and_finds_nothing() -> None:
@@ -410,14 +415,41 @@ def test_the_failure_order_begins_with_a_plys_crack_at_its_own_load_and_follows_
 
 def test_a_bond_that_softens_first_is_placed_at_the_pair_nearest_its_strength() -> None:
     """A weak bond softens first: at the run's onset, at the pair whose law's index is highest there, which has softened by
-    the next load held; the plies' cracks follow, and the fibres' break is seen in tension."""
+    the next load held; the plies' matrix cracks follow, and no fibre break is held before the slice gives way (a hold after a
+    load not held begins from the last load held, so the break that load began is not carried into it)."""
     answer = run_plies(repair_from_dict(small(adhesive={"shear_strength": 10.0, "peel_strength": 12.0}))[0])
     order = _check_order(answer)
     built = answer.built.built
     assert answer.onset_crack == "bond" and order[0]["what"] == "bond_softens"
     assert not answer.levels[0].bond.any() and answer.levels[1].bond[answer.onset_pair] > 0
     assert order[0]["place"]["r"] == pytest.approx(float(built.pair_r_m[answer.onset_pair]), rel=1e-12)
-    assert [event["what"] for event in order] == ["bond_softens", "matrix", "fibre_tension"]
+    assert [event["what"] for event in order] == ["bond_softens", "matrix"]
+
+
+def test_a_load_not_held_leaves_the_ways_of_the_last_load_held(monkeypatch) -> None:
+    """A hold that ends not held leaves the cracks' ways (open or closed, pulled or pushed) as they were when it began, so the
+    next hold, from the last load held, solves from that load's ways and not from those of a slice that has given way. In the
+    weak-bond repair the loads not held change the ways (some cracks open, many plies pulled) before they are put back."""
+    from anisotropy_fea import ply_damage
+
+    hold, seen = ply_damage.Holder.hold, []
+    def watched(self, load, damage, solves=200, until=None):
+        before = (self._open.copy(), tuple(p.copy() for p in self._pulled))
+        held = hold(self, load, damage, solves, until)
+        if not held.held:
+            seen.append(np.array_equal(self._open, before[0]) and all(np.array_equal(a, b) for a, b in zip(self._pulled, before[1])))
+        return held
+    inner, moved = ply_damage.Holder._hold, []
+    def solved(self, load, damage, solves, until):
+        before = self._open.copy()
+        held = inner(self, load, damage, solves, until)
+        if not held.held:
+            moved.append(not np.array_equal(self._open, before))
+        return held
+    monkeypatch.setattr(ply_damage.Holder, "hold", watched)
+    monkeypatch.setattr(ply_damage.Holder, "_hold", solved)
+    run_plies(repair_from_dict(small(adhesive={"shear_strength": 10.0, "peel_strength": 12.0}))[0])
+    assert seen and all(seen) and any(moved)
 
 
 def test_a_bond_parted_at_a_load_held_is_in_the_order_at_its_first_parted_pair(answer) -> None:
@@ -656,7 +688,7 @@ def test_the_report_gives_the_repairs_load_and_modulus_as_shares_of_the_panels_w
     assert panel["held"] < panel["not_held"] and panel["onset"]["what"].startswith("a crack along the fibres of the laminate")
     assert panel["modulus_share"] == pytest.approx(load["chord"]["modulus"] / panel["modulus"]) and load["chord"]["modulus_unit"] == "MPa"
     assert 50e3 < panel["modulus"] < 150e3  # MPa
-    assert report["headline"].endswith(f"in this model; the repair carries {panel['share']:.1%} of it. {BEING_CORRECTED}")
+    assert report["headline"].endswith(f"in this model; the repair carries {panel['share']:.1%} of it.")
     assert f"The same panel without its repair carries {panel['held']:.4g} N/mm and not {panel['not_held']:.4g}" in report["headline"]
 
 
@@ -750,6 +782,57 @@ def test_a_strip_of_plies_at_0_90_and_45_degrees_follows_laminate_theory_with_th
     assert np.abs(damage.plies[5]).max() > 0  # the 45s have yielded
 
 
+def test_what_keeps_the_loads_from_being_settled_is_counted_and_said(answer) -> None:
+    """ADR-0141 amendment 6: matrix cracks softening side by side in neighbouring elements along the load each spend the crack's
+    energy, so the loads move with the mesh; and a break run into elements much larger than those it began in can be held back.
+    Counted from the state at the largest load held, and said after the headline."""
+    found = unsettled(answer)
+    plies, matrix = answer.built.plies, answer.held.matrix
+    # the pairs counted by hand from the nodes: an element and the one whose left edge is its right edge
+    corners = answer.built.model.elements[:, :4]
+    lefts = {tuple(sorted(edge)): k for k, edge in enumerate(corners[:, [3, 0]].tolist())}
+    pairs = sum(1 for k, edge in enumerate(corners[:, [1, 2]].tolist())
+                if (other := lefts.get(tuple(sorted(edge)))) is not None and matrix[k] > 0 and matrix[other] > 0
+                and plies.angle_deg[k] == plies.angle_deg[other])
+    assert found["matrix_side_by_side"] == pairs > 0
+    assert found["break_path_ratio"] >= 1.0 and found["break_path_coarser"] == (found["break_path_ratio"] > 2.0)
+    report = plies_report(answer, "mm-MPa")
+    assert report["unsettled"] == found
+    assert f"Matrix cracks soften side by side in {pairs:,} pairs" in headline(report) and "not settled values" in headline(report)
+    coarse = {"unsettled": {"matrix_side_by_side": 0, "break_path_ratio": 3.2, "break_path_coarser": True}}
+    assert unsettled_words(coarse) == ("A break reached elements 3.2 times larger than the smallest it softened in, which can hold a crack "
+                                       "back and so read the load high.")
+    assert unsettled_words({"unsettled": {"matrix_side_by_side": 0, "break_path_ratio": 1.0, "break_path_coarser": False}}) == ""
+    assert unsettled_words({}) == ""
+
+
+def test_a_load_a_break_had_begun_by_is_what_this_mesh_gives(answer) -> None:
+    """ADR-0141 amendment 6: a break's load comes down to its settled value only as the mesh is refined (the centre-cut check: a
+    quarter high with elements half the length E G / X^2, a twentieth at an eighth), so where a break had begun by the largest
+    load held the run gives that load as what this mesh gives, may read high, with the largest element-over-length ratio where
+    the break ran; a break's first load is never given. Loads where no break had begun keep their words."""
+    found = unsettled(answer)
+    plies, state = answer.built.plies, answer.held
+    broken = (state.fibre_tension > 0) | (state.crack("weft_tension", plies.woven) > 0)
+    assert found["break_set"] == bool(broken.any())
+    if found["break_set"]:
+        spends = plies.fibre_tension_energy * plies._e1 / plies.fibre_tension**2
+        assert found["break_band_ratio"] == pytest.approx(float((plies.fibre_band / spends)[broken & ~plies.woven].max()), rel=1e-12) \
+            or plies.woven.any()
+        report = plies_report(answer, "mm-MPa")
+        assert headline(report).startswith("This mesh gives ")
+        assert "it may read high by an amount one mesh cannot say" in headline(report)
+    words = unsettled_words({"unsettled": {"matrix_side_by_side": 0, "break_path_ratio": 1.0, "break_path_coarser": False,
+                                           "break_set": True, "break_band_ratio": 0.178}})
+    assert words == ("A break had begun by the largest load held, so that load is what this mesh gives, not a settled value: a break's "
+                     "load comes down as the mesh is refined, and it may read high by an amount one mesh cannot say. The break ran through "
+                     "elements up to 0.18 of the length over which it spends its energy.")
+    order = failure_order(answer)
+    for event in order:
+        assert event["known"] == (event["what"] not in BREAK_EVENTS)
+    assert plies_report(answer, "mm-MPa")["onset"]["known"] == (answer.onset_event not in BREAK_EVENTS)
+
+
 def test_the_patch_starting_to_come_off_is_said_with_its_load_and_the_bond_parted_at_the_end() -> None:
     """ADR-0141 amendment 5: where the bond first parts before the largest load held, the run says the patch starts to come off
     there, between the two loads held it was found between, and how much of the bond has parted at the largest load held; where
@@ -764,3 +847,39 @@ def test_the_patch_starting_to_come_off_is_said_with_its_load_and_the_bond_parte
                                             "off, not the repair's.")
     assert patch_off_words({**report, "order": report["order"][:1]}) == ""
 
+
+
+def test_a_study_says_how_far_its_load_may_still_move() -> None:
+    """ADR-0141 amendment 7: three meshes give an estimate of how far the load held may still move, by the grid convergence index with
+    the order the meshes show and a factor of safety of three, never below the gap the load was found within. On a constructed sharp
+    centre cut whose load over fracture mechanics reads 1.247, 1.110 and 1.053 with elements halved each time (closing at about 0.985,
+    where the same cut made as a broken column of elements settles), the estimate is 11.6 %, more than the 6.9 % left; a series whose
+    steps grow is not known; three equal loads have settled; a tight series is bounded by its bracket."""
+    found = study_estimate([1.247, 1.110, 1.053], [0.5, 0.25, 0.125], 0.004)
+    assert found is not None and found["monotone"] and not found["settled"]
+    assert found["left"] == pytest.approx(0.1157, abs=5e-4) and 1.053 * (1 - found["left"]) < 0.985
+    assert study_estimate([1.058, 1.041, 1.013], [0.5, 0.25, 0.125], 0.004)["left"] is None
+    assert study_estimate([1.0, 1.0, 1.0], [0.5, 0.4, 0.32], 0.004) == {"left": 0.004, "order": None, "order_used": None, "safety": None,
+                                                                        "monotone": True, "oscillating": False, "settled": True}
+    assert study_estimate([1.0, 1.0], [0.5, 0.4], 0.004) is None
+    assert estimate_words(None) == ""
+    assert estimate_words(found) == "; about 11.6% of the load may still move with the mesh"
+    assert "not known" in estimate_words({"left": None})
+
+
+def test_a_run_joins_its_coarser_runs_as_the_last_of_a_study() -> None:
+    """ADR-0141 amendment 7: a run made as the last of a study (`--earlier`) joins the same repair's runs on coarser meshes, coarsest
+    first, as they reported themselves, and says how far its load may still move from the three; runs in other units, or not coarser,
+    are refused."""
+    def run(size: float, held: float, gap: float = 5.0) -> dict:
+        return {"units": {"system": "SI-mm"}, "model": {"element_size": size, "elements": int(1000 / size)}, "load": {"held": held, "not_held": held + gap},
+                "ended": "closed"}
+    mine = {**run(0.32, 1053.0), "headline": "x"}
+    joined = with_earlier(mine, [run(0.5, 1247.0), run(0.4, 1110.0)])
+    assert [mesh["held"] for mesh in joined["study"]["meshes"]] == [1247.0, 1110.0, 1053.0] and joined["load"] == mine["load"]
+    assert joined["study"]["estimate"]["monotone"] and joined["study"]["estimate"]["left"] > (1053 - 985) / 1053
+    assert with_earlier(mine, [run(0.4, 1110.0)])["study"]["estimate"] is None  # two meshes say how far it moved, not how far it may
+    with pytest.raises(RepairError, match="other units"):
+        with_earlier(mine, [{**run(0.5, 1247.0), "units": {"system": "US"}}, run(0.4, 1110.0)])
+    with pytest.raises(RepairError, match="coarser"):
+        with_earlier(mine, [run(0.5, 1247.0), run(0.32, 1110.0)])

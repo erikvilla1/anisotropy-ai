@@ -70,6 +70,9 @@ REACHED_BY = {
     "/v1/workspace/part-starts": lambda q: STARTED,  # a whole problem with no file, read for the shape of its part
     # one change to try after a result (ADR-0152): the card after each run, asked for in the chat, or the MCP server's tool
     "/v1/workspace/suggestion": lambda q: q["route"] == "suggest" or q.get("mcp", {}).get("tool") == "suggest_change",
+    # a coupon's or a plate's search (ADR-0209 amendment 2): started, then asked for until done, by the MCP server's tool
+    "/v1/workspace/searches": lambda q: q.get("mcp", {}).get("tool") == "search_setup_designs",
+    "/v1/workspace/searches/{search_id}": lambda q: q.get("mcp", {}).get("tool") == "search_setup_designs",
 }
 
 

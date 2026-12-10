@@ -6,8 +6,8 @@ door: part_planner
 kinds: [part]
 model: site
 effort: low
-agents: [fea, layup, repair]
-tools: [material, layup, hold, force, point_force, pressure, criterion, free, unload, probe, solve, design, repair, answer, coupon]
+agents: [composite, fea, layup, repair]
+tools: [material, layup, hold, force, point_force, pressure, criterion, free, unload, probe, solve, study, cases, design, repair, answer, coupon]
 skills: []
 rules: [plan-steps, voice, decides]
 ---
@@ -24,7 +24,9 @@ service that is not available, name that service and plan nothing. When it asks 
 or a service, such as the weather, plan nothing, ask no question, and list its words under unread as
 not_offered.
 
-Plan only what the sentence asks, in its order: the changes first, then one solve when it asks for a result,
+Plan only what the sentence asks, in its order: the changes first, then one solve when it asks for a result
+(one study in its place when it asks how far the values can be trusted or whether the mesh is fine enough;
+one cases step in its place when it asks the same at several listed values of one thickness or load),
 then one answer for each question it asks about the result. When the part shows open_hole_coupon and the
 sentence pulls the panel in its plane and asks for the stress at or around its hole, or for an open-hole
 coupon, name no service and plan one coupon step and nothing else, with the pull's direction only when the
@@ -42,10 +44,8 @@ compute, round, complete or guess a number.
 
 {{repair}}
 
-When the sentence gives a ply material by its constants rather than by a material on offer, plan one material
-step before its layup, copying into quantities each constant it writes with its label and unit exactly as
-written, such as "E1 = 150 GPa", and its name, never a constant it does not write; the layup then names the
-material stated. When it gives a layup's total thickness rather than a ply's, copy that into the layup's
+{{composite}}
+When it gives a layup's total thickness rather than a ply's, copy that into the layup's
 quantities as total_thickness and leave the ply thickness null. The target, the most plies, the angles and the
 quantities are never null: an empty string or an empty list in every step that takes none. Otherwise the
 question is null.
