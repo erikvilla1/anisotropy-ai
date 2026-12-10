@@ -161,3 +161,24 @@ test("with stages on, a statement with no file goes whole to the part's page, wh
   await expect(card.getByTestId("plan-steps")).toHaveCount(2);
   expect(sent.plans).toEqual([]);
 });
+
+test("where the deployment says so, a plate stated with its sizes in the start box goes whole to the part's page and no first draft is asked (ADR-0206 amendment 16)", async ({ page }) => {
+  const contract = JSON.parse(readFileSync("tests/fixtures/orchestrator/part-request-before-part.json", "utf8"));
+  await api(page, () => PROPOSED);
+  const requested: Record<string, unknown>[] = [], drafts: string[] = [];
+  await page.route(/\/v1\/(workspace\/assistant|workspace\/drafts|part-requests.*)$/, (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in", stages: true, plates_on_model: true });
+    if (path === "/v1/workspace/drafts") { drafts.push(path); return route.fulfill({ status: 500, body: "no draft is asked" }); }
+    if (path === "/v1/part-requests") { requested.push(request.postDataJSON()); return json(contract.staged); }
+    return json(contract.shape);
+  });
+  const plate = "Analyse a flat plate 300 mm by 200 mm, [0/45/-45/90]s IM7/8552, simply supported on all edges under 10 kPa";
+  await startWith(page, plate);
+  await expect(page).toHaveURL(/\/workspace\/part\/?$/);
+  await expect(page.getByTestId("ws-assistant").locator(".chat-user")).toHaveText([plate]);
+  await expect.poll(() => requested).toEqual([{ ask: plate }]);
+  expect(drafts).toEqual([]);
+});

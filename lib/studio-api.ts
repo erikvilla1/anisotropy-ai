@@ -1231,7 +1231,10 @@ export type ProposalAnswer = {
 };
 export type AssistantInfo = { proposes: boolean; provider: string | null; model: string | null;
   /** the API works a sentence as stages of agents (ADR-0191); absent or false, a sentence is planned as before */
-  stages?: boolean };
+  stages?: boolean;
+  /** a plate stated with its sizes in the start box starts as a part on the one model (ADR-0206 amendment 16); absent or false, it is
+   * drafted on the plate's own page as before */
+  plates_on_model?: boolean };
 
 const isText = (v: unknown): v is string => typeof v === "string";
 const isTextOrNull = (v: unknown): v is string | null => v === null || typeof v === "string";
@@ -2168,6 +2171,26 @@ export async function partModelFile(apiBase: string, job: string, program: Model
   if (!text) throw unreadable("the model file: empty");
   const stem = (partName ?? "").replace(/\.(step|stp)$/i, "").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[-.]+|[-.]+$/g, "");
   return { name: `${stem || "part"}${MODEL_FILE_ENDINGS[program]}`, text };
+}
+
+/** A part's model as the plate the plate engine takes (`POST /v1/part-plates`, ADR-0206 amendment 13): the plate's values for the same
+ * problem, or the reasons it is no plate, the setup's problems when it is not ready, or why it could not be read. */
+export type PartPlate = { state: "plate" | "no plate" | "incomplete" | "refused"; values: StudioValues | null; reasons: string[]; left_out: string[]; problems: string[] };
+
+export function readPartPlate(payload: unknown): PartPlate {
+  const what = "reading the part as a plate";
+  if (!isObject(payload) || !isText(payload.state) || !["plate", "no plate", "incomplete", "refused"].includes(payload.state)) throw unreadable(what);
+  const texts = (value: unknown): string[] => (Array.isArray(value) ? value.filter(isText) : []);
+  const state = payload.state as PartPlate["state"];
+  if (state === "plate" && !isObject(payload.values)) throw unreadable(what);
+  const check = isObject(payload.check) && Array.isArray(payload.check.problems) ? payload.check.problems : [];
+  const problems = state === "refused" ? texts([payload.problem]) : check.map((p) => (isObject(p) ? p.says : null)).filter(isText);
+  return { state, values: state === "plate" ? (payload.values as StudioValues) : null, reasons: texts(payload.reasons), left_out: texts(payload.left_out), problems };
+}
+
+export async function partAsPlate(apiBase: string, partMap: PartMap, setup: PartSetup, signal?: AbortSignal): Promise<PartPlate> {
+  const body = JSON.stringify({ part_map: partMap, setup });
+  return readPartPlate(await call(`${base(apiBase)}/v1/part-plates`, { method: "POST", headers, body, signal }, "reading the part as a plate"));
 }
 
 /** A part's solve as it stands now. */

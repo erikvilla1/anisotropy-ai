@@ -27,7 +27,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, ValidationError
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from anisotropy_engine.cases import compare, engine_results, first_ply_failures, solve_case, validate_case_inputs
 from anisotropy_engine.joint import joint_from_dict, joint_report
@@ -83,7 +83,7 @@ from .schemas import (
     SetupSearchJob,
     SetupSearchReceipt,
     AbaqusExchange, AnalysisRequest, AnalysisResponse, AssistantInfo, CaseRequest, CouponTests, CaseResponse, ComparisonOutput, CouponCheckRequest, CouponCheckResponse, CouponJobOutput,
-    CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartDrawingReceipt, PartDrawingRequest, PartDrawingResponse, PartMapReceipt, PartMapRequest, PartMapResponse, PartReadingRequest, PartReadingResponse, PartSetupReceipt, PartSetupRequest, PartSetupResponse, PartDesignOutput, PartDesignReceipt, PartDesignRequest, PartRepairOutput, PartRepairReceipt, PartRepairRequest, PartSolveOutput, PartSolveReceipt, PartSolveRequest, PartJobRequest, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
+    CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartDrawingReceipt, PartDrawingRequest, PartDrawingResponse, PartMapReceipt, PartMapRequest, PartMapResponse, PartPlateResponse, PartReadingRequest, PartReadingResponse, PartSetupReceipt, PartSetupRequest, PartSetupResponse, PartDesignOutput, PartDesignReceipt, PartDesignRequest, PartRepairOutput, PartRepairReceipt, PartRepairRequest, PartSolveOutput, PartSolveReceipt, PartSolveRequest, PartJobRequest, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
     WingRequest, WingShapeAnswer, JointAnswer, JointRequest, RepairAnswer, RepairBondAnswer, RepairChangePreview, RepairChangeRequest, RepairPliesOutput, RepairPliesRequest, RepairRequest, RepairShapeAnswer, RepairSolveAnswer, RepairSolveRequest,
     RepairSweepAnswer, RepairSweepRequest,
     CouponJobRequest, CouponSummary, CouponValuesOutput, ExplainReceipt, ExplainRequest, ExplainResponse, FirstPlyFailureOutput, LaminateAnswer,
@@ -107,6 +107,8 @@ from . import account, draft, joint_planner, orchestrator, part_planner, part_st
 from . import report as report_agent
 from . import report_document
 from .schemas import RepairShapeChangesOutput, RepairShapeChangesRequest
+from . import design_find, design_library
+from .schemas import DesignFindRecorded, DesignFindRequest, DesignFindResponse, LibraryDesign, LibraryDesignListed, LibraryFound
 
 RUN_ID_HEADER = "X-Anisotropy-Run-Id"
 # What a request's calls to the model cost, on the answer to a request with no signed-in email only: the site check's service token (ADR-0138)
@@ -135,7 +137,9 @@ MAX_MODEL_BYTES = 20_000_000  # the deck as sent; the fea package's own limit (`
 IMPORTED_SHAPES = "/v1/imported-shapes"  # a flat panel brought in as a STEP file for a plate's sizes, answered and not kept (ADR-0147)
 PART_MAPS = "/v1/part-maps"  # any part brought in as a STEP file, read into a part map, answered and not kept (ADR-0167); no chat reaches it yet
 PART_SETUPS = "/v1/part-setups"  # a part's setup checked against its part map, answered and not kept (ADR-0168); no chat reaches it yet
+DESIGNS = "/v1/designs"  # the design library (ADR-0214): ours to every signed-in person, a customer's to its owner alone
 PART_DRAWINGS = "/v1/part-drawings"  # a part stated in sizes drawn as a STEP file and read into its part map, answered and not kept (ADR-0206); no chat reaches it yet
+PART_PLATES = "/v1/part-plates"  # a part's model as the plate the plate engine takes, or why it is none, answered and not kept (ADR-0206 amendment 13)
 PART_READINGS = "/v1/part-readings"  # a part's whole model read at once, the FEA agent's first look, answered and not kept (ADR-0186)
 PART_SOLVES = "/v1/part-solves"  # a part's solve, a job like a wing's check; its file kept only while it runs (ADR-0170)
 PART_DESIGNS = "/v1/part-designs"  # a part's layup design, a job like its solve (ADR-0174)
@@ -241,6 +245,15 @@ async def lifespan(app: FastAPI):
         if role is None:
             files, people = restore_owners(store, OWNERS_FEA)
             print(f"restored {files} file(s) of the coupons of {people} signed-in owner(s)", flush=True)
+    if app.state.records is not None and role != "solver":
+        # our designs as the repository's files state them, into the library's tables (ADR-0214): a file that does not read stops here
+        try:
+            written, removed = design_library.write_ours(app.state.records, dt.datetime.now(dt.timezone.utc))
+            print(f"wrote {written} of our designs into the library, removed {removed}", flush=True)
+        except IntegrityError as exc:  # another process of the API wrote them at the same moment: the files are the same
+            print(f"our designs were being written by another process: {str(exc).splitlines()[0]}", flush=True)
+    else:
+        design_library.ours()  # read once, so a file that does not read stops the start, not a request
     orphans = []
     if app.state.records is not None and role is None:
         orphans = stop_orphans(app.state.records, "the API stopped while this job ran, so it did not finish; start it again")
@@ -1267,6 +1280,57 @@ def check_part_setup(actor: Actor, request: Request, response: Response,
     return PartSetupResponse(run_id=None if run_id is None else str(run_id), state=found.state, check=check, seconds=seconds)
 
 
+@app.post(PART_PLATES, response_model=PartPlateResponse)
+def part_as_plate(actor: Actor, request: Request, response: Response,
+                  problem: Annotated[PartSetupRequest, Depends(_read_part_setup)]) -> PartPlateResponse:
+    """A part's model as the plate the plate engine takes (ADR-0206 amendment 13), from `part_map` and `setup` as `/v1/part-setups`
+    takes them. The fea package checks the setup in a process of its own, exactly as that route does (`LiveSolver.check_part_setup`),
+    and reads a ready one as a plate (`part_as_plate.plate_of`): one flat rectangular wall along x and y with its layup, supports and
+    loads in the plate's own words. Answered `plate` with the values a plate's run takes (`POST /v1/coupon-jobs`), `no plate` with the
+    reasons, `incomplete` with the check, or `refused` with the sentence. Nothing is solved, kept or changed; the run record holds the
+    request's size and SHA-256 and the state. 413, 422, 429 and 503 as for `/v1/part-setups`."""
+    try:
+        data = json.dumps({"part_map": problem.part_map, "setup": problem.setup}, ensure_ascii=False, allow_nan=False,
+                          separators=(",", ":")).encode("utf-8")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="The part map or the setup holds a number that is not finite") from exc
+    receipt = PartSetupReceipt(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+    live: LiveSolver = request.app.state.live
+    try:
+        with live.one_read_of(_email(request)):
+            found = live.check_part_setup(data)
+    except LiveBusy as exc:
+        raise HTTPException(status_code=429, detail=SETUP_BUSY) from exc
+    except LiveRefused as exc:  # the cause may name a folder of this machine: it stays in the log, and the answer names none
+        print(f"a part was not read as a plate: {exc}", flush=True)
+        raise HTTPException(status_code=503, detail=SETUP_NOT_CHECKED) from exc
+    seconds = round(found.seconds, 3)
+    check, plate = found.head.get("check"), found.head.get("plate")
+    answer: dict[str, Any]
+    if found.state == "incomplete" and isinstance(check, dict):
+        answer = {"state": "incomplete", "check": check}
+    elif found.state == "ready" and isinstance(plate, dict) and plate.get("is") is True and isinstance(plate.get("values"), dict):
+        answer = {"state": "plate", "values": plate["values"]}
+    elif found.state == "ready" and isinstance(plate, dict) and plate.get("is") is False:
+        answer = {"state": "no plate", "reasons": [str(reason) for reason in plate.get("reasons") or []]}
+    else:
+        if found.head.get("stopped") == "time":
+            words = f"Checking this setup took longer than {live.timeout_s:g} seconds, so it was stopped."
+        elif found.head.get("stopped") == "ended" or found.state == "ready":
+            words = "This setup could not be read as a plate: the check stopped before it finished."
+        else:
+            words = str(found.head.get("problem") or "The setup was not checked").strip()[:STEP_WORDS_LIMIT].rstrip(".") + "."
+        run_id = _record(request, actor, receipt, error=words)
+        if run_id is not None:
+            response.headers[RUN_ID_HEADER] = str(run_id)
+        return PartPlateResponse(run_id=None if run_id is None else str(run_id), state="refused", problem=words, seconds=seconds)
+    left_out = [str(words) for words in (plate or {}).get("left_out") or []] if isinstance(plate, dict) else []
+    run_id = _record(request, actor, receipt, response={"state": answer["state"], "reasons": len(answer.get("reasons") or []), "seconds": seconds})
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return PartPlateResponse(run_id=None if run_id is None else str(run_id), left_out=left_out, seconds=seconds, **answer)
+
+
 async def _read_part_reading(request: Request) -> PartReadingRequest:
     """The request of a part's whole model to read (ADR-0186), held to the size a setup's check is held to."""
     return await _read_with_a_map(request, PartReadingRequest, "A part's setup with its part map")
@@ -1843,8 +1907,20 @@ def put_project(project_id: uuid.UUID, project: ProjectInput, actor: Actor, requ
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
+    if row.kind == "model":
+        _keep_finished_model(engine, row)
     response.status_code = 201 if created else 200
     return ProjectOutput.of(row)
+
+
+def _keep_finished_model(engine, row) -> None:
+    """A finished model (one with a done solve) kept on its owner's own shelf of designs (ADR-0214 amendment 1), so a part they describe
+    or bring next is found beside ours; private to them and deleted with the project. The project is saved whatever comes of this."""
+    try:
+        design_library.keep(engine, project_id=row.id, name=row.name, model=row.content.get("model"), actor=row.actor,
+                            user_email=row.user_email, now=dt.datetime.now(dt.timezone.utc))
+    except SQLAlchemyError as exc:
+        print(f"project {row.id}'s finished model was not kept on its owner's shelf: {str(exc).splitlines()[0]}", flush=True)
 
 
 @app.get(PROJECTS + "/{project_id}", response_model=ProjectOutput)
@@ -6027,9 +6103,11 @@ def workspace_assistant(request: Request) -> AssistantInfo:
     assistant = getattr(request.app.state, "assistant", None) or TemplateAssistant()
     proposes = assistant.name != "template"
     model = getattr(assistant, "model", None) if proposes else None
+    settings = getattr(request.app.state, "settings", None)
+    stages = proposes and bool(getattr(settings, "orchestrator", False))
     return AssistantInfo(proposes=proposes, provider=assistant.name if proposes else None, model=model,
-                         checked=None if model is None else model in CHECKED_MODELS,
-                         stages=proposes and bool(getattr(getattr(request.app.state, "settings", None), "orchestrator", False)))
+                         checked=None if model is None else model in CHECKED_MODELS, stages=stages,
+                         plates_on_model=stages and bool(getattr(settings, "plates_on_model", False)))
 
 
 @app.get("/v1/coupon-tests", response_model=CouponTests)
@@ -6273,3 +6351,61 @@ def analyze_prescribed_curvature(problem: PrescribedCurvatureRequest, actor: Act
         )
 
     return _deliver(request, response, actor, problem, compute)
+
+
+# ------------------------------------------------------------------------------------------------------------ the design library
+
+
+def _designs_engine(request: Request):
+    """The run records' database for a customer's own designs, or None where records are off: then ours alone are read."""
+    return getattr(request.app.state, "records", None)
+
+
+@app.get(DESIGNS, response_model=list[LibraryDesignListed])
+def list_designs(actor: Actor, request: Request) -> list[LibraryDesignListed]:
+    """The design library (ADR-0214): our designs, then the requester's own (by signed-in email behind Access, by actor locally), each
+    with its named sizes, without its recipe and usual setup (its own route answers those). Nothing is computed or drawn; no model is
+    called. A customer's design is never listed to anyone but its owner."""
+    try:
+        found = design_library.designs(engine=_designs_engine(request), actor=actor, user_email=getattr(request.state, "user_email", None))
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    return [LibraryDesignListed(**{key: design[key] for key in LibraryDesignListed.model_fields}) for design in found]
+
+
+@app.post(DESIGNS + "/find", response_model=DesignFindResponse)
+def find_library_designs(asked: DesignFindRequest, actor: Actor, request: Request, response: Response) -> DesignFindResponse:
+    """The designs closest to the engineer's words, a part map our reader made, or both (ADR-0214), best first, each with why and how
+    close: ours, and the requester's own. None found is an answer: the part is then built from moves alone. No model is called and
+    nothing is drawn or computed (`design_find`). Recorded with its actor (ADR-0026) as the words and the map's kind and wall count, never
+    its sizes, and the ids found."""
+    if asked.words is None and asked.part_map is None:
+        raise HTTPException(status_code=422, detail="Give the engineer's words, a part map our reader made, or both")
+    try:
+        found = design_find.find_designs(asked.words, asked.part_map, engine=_designs_engine(request), actor=actor,
+                                         user_email=getattr(request.state, "user_email", None), limit=asked.limit)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    kind = asked.part_map.get("kind") if asked.part_map is not None else None
+    recorded = DesignFindRecorded(words=asked.words, part_kind=kind.get("is") if isinstance(kind, dict) else None,
+                                  part_walls=None if asked.part_map is None else len(asked.part_map["walls"]), limit=asked.limit)
+    run_id = _record(request, actor, recorded, response={"designs": [item["design"] for item in found]})
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return DesignFindResponse(run_id=None if run_id is None else str(run_id), designs=[LibraryFound(**item) for item in found])
+
+
+@app.get(DESIGNS + "/{design_id}", response_model=LibraryDesign)
+def read_library_design(design_id: str, actor: Actor, request: Request) -> LibraryDesign:
+    """One design of the library (ADR-0214) with its recipe, its named sizes and its usual setup: ours to everyone, a customer's to its
+    owner; 404 for an id unknown or not theirs, alike."""
+    try:
+        found = design_library.design(design_id, engine=_designs_engine(request), actor=actor,
+                                      user_email=getattr(request.state, "user_email", None))
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    if found is None:
+        raise HTTPException(status_code=404, detail=f"No design {design_id} in the library")
+    return LibraryDesign(**found)

@@ -61,7 +61,7 @@ docs/         Decision records, theory, evaluations, manuals and the documentati
 engine/       The laminate analysis engine (Python)
 fea/          The finite element package: decks, kernel, checks and the coupon tool (Python)
 lib/          Client logic, material records and physics references
-library/      Reviewed entries the agents search: each support and load a part may be given (library/supports-loads/), each kind of bonded repair and joint (library/repairs-joints/)
+library/      Reviewed entries the agents search: our designs (library/designs/, ADR-0214), named airfoils (library/airfoils/, ADR-0218), each support and load a part may be given (library/supports-loads/) and each kind of bonded repair and joint (library/repairs-joints/)
 mcp-server/   Anisotropy as tools for an MCP client such as Claude Desktop or Claude Code, on your own machine (Python)
 public/       Brand marks, images and other files the site serves
 scripts/      Build, export and asset scripts
