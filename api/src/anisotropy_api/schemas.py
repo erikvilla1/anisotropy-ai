@@ -3191,3 +3191,87 @@ class AgentRequestOutput(Contract):
     withheld: bool = False
     run_id: str | None = None
     not_placed: list[str] | None = None
+
+
+class LibraryDesignSize(Contract):
+    """One named size of a library design (ADR-0214): what it sizes, its value in its unit, where the value came from."""
+
+    name: str
+    role: str
+    value: float | int
+    unit: Literal["mm", "count", "degrees"]
+    came_from: Literal["file", "said", "agent", "rule"]
+
+
+class LibraryDesign(Contract):
+    """A design of the library (ADR-0214) as `GET /v1/designs/{design_id}` answers it: what it is, the kind our part reader names it, its
+    named sizes, the recipe that draws it (`anisotropy.drawn-part.v2`, or none), its usual setup (or none), where it comes from and under
+    what licence, what its drawing reads as, whether a STEP file is kept with it, and whether it is the requester's own."""
+
+    id: str
+    name: str
+    called: list[str]
+    kind: str
+    words: str
+    recipe: dict[str, Any] | None
+    sizes: list[LibraryDesignSize]
+    model: dict[str, Any] | None
+    source: Literal["ours", "nist-edm", "calculix-examples", "customer-job"]
+    licence: str
+    reads_as: dict[str, Any] | None
+    has_step: bool
+    yours: bool
+
+
+class LibraryDesignListed(Contract):
+    """A design as `GET /v1/designs` lists it: without its recipe and usual setup, which its own route answers."""
+
+    id: str
+    name: str
+    called: list[str]
+    kind: str
+    words: str
+    sizes: list[LibraryDesignSize]
+    source: Literal["ours", "nist-edm", "calculix-examples", "customer-job"]
+    licence: str
+    has_step: bool
+    yours: bool
+
+
+class DesignFindRequest(Contract):
+    """What `POST /v1/designs/find` is asked (ADR-0214): the engineer's words, a part map our reader made, or both."""
+
+    words: str | None = Field(default=None, min_length=1, max_length=4000)
+    part_map: dict[str, Any] | None = None
+    limit: int = Field(default=3, ge=1, le=8)
+
+
+class DesignFindRecorded(Contract):
+    """What a find's run record keeps of the request (ADR-0026): the words, and of a part map only its kind and counts, never its sizes."""
+
+    words: str | None
+    part_kind: str | None
+    part_walls: int | None
+    limit: int
+
+
+class LibraryFound(Contract):
+    """One design a find answered (ADR-0214): its id, name and kind, what it is, why it was found, how close (0 to 1), whether it is the
+    requester's own, and its named sizes."""
+
+    design: str
+    name: str
+    kind: str
+    words: str
+    why: list[str]
+    score: float
+    yours: bool
+    named: str | None = None  # the name the words call it by ("wing rib"), or None when found by meaning or by the map alone
+    sizes: list[dict[str, Any]]
+
+
+class DesignFindResponse(Contract):
+    """The designs found, best first; none when none is close, and the part is then built from moves alone."""
+
+    run_id: str | None
+    designs: list[LibraryFound]

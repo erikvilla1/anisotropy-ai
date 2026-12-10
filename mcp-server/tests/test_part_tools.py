@@ -430,3 +430,23 @@ def test_a_reading_or_a_standing_that_carries_skills_tells_the_model_to_follow_t
     assert part_tools.job_answer(found, "part_job")["note"].endswith(part_tools.SKILLS_NOTE)
     found["result"]["standing"]["skills"] = []
     assert part_tools.SKILLS_NOTE not in part_tools.job_answer(found, "part_job")["note"]
+
+
+def test_find_designs_sends_the_words_and_a_held_parts_map_and_never_the_file(call, fake, tmp_path):
+    """The design library's find (ADR-0214): the words alone, or with a part read in this session, whose map is sent and never its file;
+    none found tells the client's model to say so and build the part from its own description."""
+    path = step(tmp_path)
+    read, = call(("read_part", {"step_path": path}))
+    rib, held, none, missing = call(("find_designs", {"words": "Make me a rib for my wing."}),
+                                    ("find_designs", {"words": "what is this part, is it like anything in the library?", "part_id": read["part_id"]}),
+                                    ("find_designs", {"words": "do you have a design for a drone motor arm?"}),
+                                    ("find_designs", {"words": "x", "part_id": "p99"}))
+    assert rib["designs"][0]["design"] == "flat-wing-rib" and "marked as proposed" in rib["how_to_answer"]
+    assert "No design is close" not in rib["how_to_answer"]
+    assert held["designs"][0]["design"] == "lightened-plate" and held["designs"][0]["kind"] == "plate"
+    sent = [body for _, route, body, _ in fake.calls if route == "/v1/designs/find"]
+    assert sent[0] == {"words": "Make me a rib for my wing."}
+    assert sent[1] == {"words": "what is this part, is it like anything in the library?", "part_map": read["map"]}
+    assert len(sent) == 3  # a part not held is refused here, before the API
+    assert none["designs"] == [] and "No design is close" in none["how_to_answer"]
+    assert "No part 'p99' is held" in missing
