@@ -1,0 +1,96 @@
+{
+ "schema": "anisotropy.support-load.v1",
+ "id": "point-force",
+ "is": "load",
+ "name": "Point force",
+ "means": "A force at one point of one wall.",
+ "states": {
+  "id": "L1",
+  "is": "point force",
+  "wall": "W1",
+  "at_mm": [
+   25,
+   200,
+   0
+  ],
+  "force_N": [
+   0,
+   0,
+   -50
+  ]
+ },
+ "words": [
+  "point load",
+  "concentrated load",
+  "concentrated force",
+  "force at a point",
+  "single load"
+ ],
+ "when": "The load is applied over an area much smaller than the wall: a small pad, a tip load, a probe.",
+ "instead": [
+  {
+   "entry": "edge-force",
+   "when": "the load is spread along an edge"
+  },
+  {
+   "entry": "pressure",
+   "when": "it is spread over a face"
+  },
+  {
+   "entry": "bolt-or-pin-in-a-hole",
+   "when": "it is a fastener in a hole"
+  }
+ ],
+ "example": {
+  "says": "Clamp E1 of a made-up strip 200 mm long (y) and 50 mm wide (x), its ends E1 (y = 0) and E3 (y = 200), its sides E4 (x = 0) and E2 (x = 50) and push the middle of its free end down with 50 N.",
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 200,
+    "width_mm": 50
+   },
+   "holes": []
+  },
+  "setup": {
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E1"
+      }
+     ],
+     "holds": "clamped"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "point force",
+     "wall": "W1",
+     "at_mm": [
+      25,
+      200,
+      0
+     ],
+     "force_N": [
+      0,
+      0,
+      -50
+     ]
+    }
+   ]
+  }
+ },
+ "check": "The stress right under a point force grows with every finer mesh: a point load has no finite stress under it in a shell model. Read the stress away from the point, and the answer's settle study leaves the point out.",
+ "mistake": "Reading the peak stress at the point force as the part's strength: spread a real pad's load over its area (a pressure on a piece, or an edge force) to read the stress there.",
+ "related": [
+  "edge-force",
+  "pressure"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ }
+}
