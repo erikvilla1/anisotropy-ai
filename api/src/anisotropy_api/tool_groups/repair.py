@@ -227,7 +227,8 @@ MCP_TOOLS: tuple[Tool, ...] = (
          "The sections of Anisotropy's pages a question about a bonded repair finds: the theory of the stepped lap and of the solved slice, "
          "and the page Bonded repairs, written in our own words, each section ending with its sources. For why, how or what a thing is: why "
          "the shear stress peaks at the ends of a step, why a longer step stops helping, peel stress, why the elastic limit is not the "
-         "strength, what a sweep's pick means. A section explains; its numbers are not the repair's.",
+         "strength, what a sweep's pick means; and Anisotropy's repair and joint knowledge: each kind of repair and bonded joint, how the "
+         "load crosses it, how the repair states it, its usual mistake. A section explains; its numbers are not the repair's.",
          _input(["question"], question={"description": "The engineer's question, in their words", "maxLength": 2000, "minLength": 1,
                                         "type": "string"})),
     _mcp("read_repair_shape", "reads", "/v1/repairs/shape-map",

@@ -1,0 +1,88 @@
+{
+ "schema": "anisotropy.repair-joint.v1",
+ "id": "bondline-thickness",
+ "is": "term",
+ "name": "Bondline thickness",
+ "means": "The thickness of the cured adhesive between the adherends. With the adhesive's shear modulus it sets how stiff the bond is in shear.",
+ "carries": "A thicker or softer bondline lets the adherends slip more against each other before the adhesive takes up the load, so the shear spreads further and its peak falls; very thick bondlines bring voids and lower strength.",
+ "states": {
+  "adhesive": {
+   "shear_modulus": 900,
+   "thickness": 0.25,
+   "shear_strength": 35
+  }
+ },
+ "words": [
+  "glue line",
+  "adhesive thickness",
+  "bond gap",
+  "bondline",
+  "glue line thickness"
+ ],
+ "example": {
+  "says": "A three-step repair, two plies a step, with a 0.25 mm bondline.",
+  "setup": {
+   "units": "mm-MPa",
+   "parent": {
+    "library": "as4-8552",
+    "ply_thickness": 0.19,
+    "layup": [
+     45,
+     0,
+     -45,
+     90,
+     0,
+     45,
+     0,
+     -45,
+     -45,
+     0,
+     45,
+     0,
+     90,
+     -45,
+     0,
+     45
+    ]
+   },
+   "adhesive": {
+    "shear_modulus": 900,
+    "thickness": 0.25,
+    "shear_strength": 35
+   },
+   "panel": {
+    "length": 260,
+    "width": 220
+   },
+   "applied": {
+    "load": 150
+   },
+   "damage": {
+    "diameter": 20
+   },
+   "steps": {
+    "count": 3,
+    "length": 10,
+    "plies": 2
+   }
+  }
+ },
+ "mistake": "Thickening the bondline to lower the peak without limit. The hand calculation always rewards it, but a real bondline thicker than the adhesive's usual range has voids and weaker strength; our suggestions keep it within a bound.",
+ "related": [
+  "film-adhesive",
+  "paste-adhesive",
+  "adhesive-shear-peak"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ },
+ "when": "Every bonded repair and joint.",
+ "instead": [
+  {
+   "entry": "step-length",
+   "when": "the peak must come down further than a thicker bondline allows: more or longer steps"
+  }
+ ],
+ "check": "That the thickness is the cured one, controlled in the shop (film or spacers), and within the adhesive's usual range. Our repair refuses a bondline thicker than the plies one step removes."
+}

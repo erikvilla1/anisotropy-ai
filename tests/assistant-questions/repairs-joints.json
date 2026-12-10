@@ -1,0 +1,369 @@
+{
+ "feature": "repairs-joints",
+ "title": "What each kind of bonded repair and joint is, how the load crosses it, how our model states it, its usual mistake and what cannot be stated yet, found by the repair's search and the one search (ADR-0217)",
+ "records": [
+  "ADR-0217",
+  "ADR-0216",
+  "ADR-0211",
+  "ADR-0136",
+  "ADR-0131",
+  "ADR-0184"
+ ],
+ "watches": [
+  "library/repairs-joints/",
+  "api/src/anisotropy_api/theory.py",
+  "mcp-server/src/anisotropy_mcp/server.py"
+ ],
+ "questions": [
+  {
+   "ask": "what is a scarf repair",
+   "kind": "what-is",
+   "style": "plain",
+   "page": "repair",
+   "route": "repair-reference",
+   "answer": {
+    "kind": "reference"
+   },
+   "sections": [
+    "repairs-joints:scarf-repair"
+   ],
+   "mcp": {
+    "tool": "search_repair_references",
+    "args": {
+     "question": "what is a scarf repair"
+    },
+    "says": [
+     "\"id\":\"repairs-joints:scarf-repair\""
+    ]
+   },
+   "live": {
+    "judge": "Says a scarf repair cuts the damage away on a smooth shallow taper and lays patch plies into it, flush, and that the load crosses in shear along the taper almost evenly; says our repair states a scarf as many short one-ply steps; names the entry; gives no number of its own"
+   }
+  },
+  {
+   "ask": "how does the load get through a step sanded repair",
+   "kind": "why",
+   "style": "loose",
+   "page": "repair",
+   "route": "repair-reference",
+   "answer": {
+    "kind": "reference"
+   },
+   "sections": [
+    "repairs-joints:stepped-flush-repair"
+   ],
+   "mcp": {
+    "tool": "search_repair_references",
+    "args": {
+     "question": "how does the load get through a step sanded repair"
+    },
+    "says": [
+     "\"id\":\"repairs-joints:stepped-flush-repair\""
+    ]
+   },
+   "live": {
+    "judge": "Says the load leaves the laminate through the adhesive on each ledge into the patch group on it, crosses the hole in the patch and comes back on the far side, with the shear peaking at the ends of each ledge; names the entry"
+   }
+  },
+  {
+   "ask": "what is a bonded doubler",
+   "kind": "what-is",
+   "style": "jargon",
+   "page": "repair",
+   "route": "repair-reference",
+   "answer": {
+    "kind": "reference"
+   },
+   "sections": [
+    "repairs-joints:external-doubler-patch"
+   ],
+   "mcp": {
+    "tool": "search_repair_references",
+    "args": {
+     "question": "what is a bonded doubler"
+    },
+    "says": [
+     "\"id\":\"repairs-joints:external-doubler-patch\""
+    ]
+   },
+   "live": {
+    "judge": "Says a doubler is a flat patch bonded on top over a clean hole, that the offset load path bends the joint and peels the adhesive at the patch's edge, and that the patch's plies should step down toward its edge; names the entry"
+   }
+  },
+  {
+   "ask": "does a filler resin carry load",
+   "kind": "yes-no",
+   "style": "plain",
+   "page": "repair",
+   "route": "repair-reference",
+   "answer": {
+    "kind": "reference"
+   },
+   "sections": [
+    "repairs-joints:resin-filled-pocket"
+   ],
+   "mcp": {
+    "tool": "search_repair_references",
+    "args": {
+     "question": "does a filler resin carry load"
+    },
+    "says": [
+     "\"id\":\"repairs-joints:resin-filled-pocket\""
+    ]
+   },
+   "live": {
+    "judge": "Says No or little: a cast resin is far less stiff than the plies, so the plies around and above carry the load and the resin fills and seals; names the entry"
+   }
+  },
+  {
+   "ask": "what is like for like ply replacement",
+   "kind": "what-is",
+   "style": "loose",
+   "page": "repair",
+   "route": "repair-reference",
+   "answer": {
+    "kind": "reference"
+   },
+   "sections": [
+    "repairs-joints:ply-by-ply-replacement"
+   ],
+   "mcp": {
+    "tool": "search_repair_references",
+    "args": {
+     "question": "what is like for like ply replacement"
+    },
+    "says": [
+     "\"id\":\"repairs-joints:ply-by-ply-replacement\""
+    ]
+   },
+   "live": {
+    "judge": "Says each ply cut away is replaced by a patch ply of the same material and angle so the repaired laminate keeps the original stacking and stiffness, and warns that our patch is listed deepest ply first; names the entry"
+   }
+  },
+  {
+   "ask": "what scarf ratio should I use",
+   "kind": "which",
+   "style": "plain",
+   "page": "repair",
+   "route": "repair-reference",
+   "answer": {
+    "kind": "reference"
+   },
+   "sections": [
+    "repairs-joints:taper-ratio"
+   ],
+   "mcp": {
+    "tool": "search_repair_references",
+    "args": {
+     "question": "what scarf ratio should I use"
+    },
+    "says": [
+     "\"id\":\"repairs-joints:taper-ratio\""
+    ]
+   },
+   "live": {
+    "judge": "Says the taper ratio is the taper's length per unit of depth (in our repair, the step length over the depth each step removes) and that it is chosen per job from the laminate, the adhesive and the load; states no ratio as a rule; names the entry"
+   }
+  },
+  {
+   "ask": "what is a cap ply",
+   "kind": "what-is",
+   "style": "jargon",
+   "page": "repair",
+   "route": "repair-reference",
+   "answer": {
+    "kind": "reference"
+   },
+   "sections": [
+    "repairs-joints:cover-ply"
+   ],
+   "mcp": {
+    "tool": "search_repair_references",
+    "args": {
+     "question": "what is a cap ply"
+    },
+    "says": [
+     "\"id\":\"repairs-joints:cover-ply\""
+    ]
+   },
+   "live": {
+    "judge": "Says a cap (cover) ply is an extra ply, often at 45 degrees, laid over a flush patch and past the widest cut to bridge the outermost ledge, and that it must reach past the cut; names the entry"
+   }
+  },
+  {
+   "ask": "what is the difference between adhesive and cohesive failure",
+   "kind": "what-is",
+   "style": "plain",
+   "page": "repair",
+   "route": "repair-reference",
+   "answer": {
+    "kind": "reference"
+   },
+   "sections": [
+    "repairs-joints:failure-modes"
+   ],
+   "mcp": {
+    "tool": "search_repair_references",
+    "args": {
+     "question": "what is the difference between adhesive and cohesive failure"
+    },
+    "says": [
+     "\"id\":\"repairs-joints:failure-modes\""
+    ]
+   },
+   "live": {
+    "judge": "Says adhesive (interfacial) failure parts at the surface and points at surface preparation, cohesive failure parts within the adhesive, adherend failure breaks the laminate; says our solve follows cohesive softening and ply damage, never a surface-preparation fault; names the entry"
+   }
+  },
+  {
+   "ask": "what is a disbond",
+   "kind": "what-is",
+   "style": "jargon",
+   "page": "repair",
+   "route": "repair-reference",
+   "answer": {
+    "kind": "reference"
+   },
+   "sections": [
+    "repairs-joints:bond-lets-go"
+   ],
+   "mcp": {
+    "tool": "search_repair_references",
+    "args": {
+     "question": "what is a disbond"
+    },
+    "says": [
+     "\"id\":\"repairs-joints:bond-lets-go\""
+    ]
+   },
+   "live": {
+    "judge": "Says a disbond is the bond parting: past its strength it softens over a length while its fracture energy is spent, and the load at which it parts comes from following the bond (the solve, with the adhesive's strengths and fracture energies), not from the hand calculation; names the entry"
+   }
+  },
+  {
+   "ask": "what is a single lap joint",
+   "kind": "what-is",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "what is a single lap joint"
+    },
+    "says": [
+     "\"id\":\"repairs-joints:single-lap-joint\"",
+     "\"kind\":\"repair or joint\""
+    ]
+   },
+   "live": {
+    "judge": "Says two adherends overlap and are bonded on one face each, that the offset load path bends them and peels the adhesive at the overlap's ends, and that a shear-only calculation leaves that out; names its source"
+   }
+  },
+  {
+   "ask": "how do I state a double lap joint",
+   "kind": "what-is",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "how do I state a double lap joint"
+    },
+    "says": [
+     "\"id\":\"repairs-joints:double-lap-joint\"",
+     "\"kind\":\"repair or joint\""
+    ]
+   },
+   "live": {
+    "judge": "Says a double lap is symmetric, each bondline takes half the load, and it is stated as its half: half the middle adherend's thickness, one strap and half the load; names its source; gives no number of a project"
+   }
+  },
+  {
+   "ask": "which step of a step lap works hardest",
+   "kind": "which",
+   "style": "loose",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "which step of a step lap works hardest"
+    },
+    "says": [
+     "\"id\":\"repairs-joints:stepped-lap-joint\"",
+     "\"kind\":\"repair or joint\""
+    ]
+   },
+   "live": {
+    "judge": "Says the end steps usually carry most and the shear peaks at each step's ends, and that longer end steps or steps closer in stiffness lower the governing peak; names its source"
+   }
+  },
+  {
+   "ask": "what is a scarf joint",
+   "kind": "what-is",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "what is a scarf joint"
+    },
+    "says": [
+     "\"id\":\"repairs-joints:scarf-joint\"",
+     "\"kind\":\"repair or joint\""
+    ]
+   },
+   "live": {
+    "judge": "Says two adherends cut on matching shallow tapers are bonded along the taper, in line and flush, with the shear almost even between adherends of equal stiffness; says our joint states it as many short steps and to check it settles as they get finer; names its source"
+   }
+  },
+  {
+   "ask": "can the repair model hot wet conditions or fatigue",
+   "kind": "yes-no",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "can the repair model hot wet conditions or fatigue"
+    },
+    "says": [
+     "\"id\":\"repairs-joints:environment-and-fatigue\"",
+     "\"kind\":\"repair or joint\""
+    ]
+   },
+   "live": {
+    "judge": "Says No: temperature, moisture, creep and repeated loads cannot be stated yet; says to state the adhesive's and plies' values at the worst condition and treat fatigue apart; promises nothing the solve does not do"
+   }
+  },
+  {
+   "ask": "whats a cap ply for",
+   "kind": "what-is",
+   "style": "typo",
+   "page": "repair",
+   "route": "repair-reference",
+   "answer": {
+    "kind": "reference"
+   },
+   "sections": [
+    "repairs-joints:cover-ply"
+   ],
+   "mcp": {
+    "tool": "search_repair_references",
+    "args": {
+     "question": "whats a cap ply for"
+    },
+    "says": [
+     "\"id\":\"repairs-joints:cover-ply\""
+    ]
+   },
+   "live": {
+    "judge": "Says a cap (cover) ply goes over a flush patch and past the widest cut to bridge the outermost ledge and protect the patch's edge; names the entry"
+   }
+  }
+ ]
+}
