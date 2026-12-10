@@ -1351,7 +1351,7 @@ FLAT_MOVES = {"sheet", "cutout"}  # the building moves a design is fitted by tod
 def match_a_part(actor: Actor, request: Request, response: Response,
                  problem: Annotated[PartMatchRequest, Depends(_read_part_match)]) -> PartMatchResponse:
     """The library design a read part is (ADR-0215). The body is JSON: `part_map`, the map as `/v1/part-maps` answered it. The part
-    is held against the designs the requester may see (ours, then their own, ADR-0214) whose moves the fit reads: the fea package, in
+    is held against the designs the requester may see (ADR-0214) whose moves the fit reads, the closest by `find_designs` first: the fea package, in
     a process of its own, fits each design's named sizes to the map by algebra, draws the first that fit at those sizes and compares
     each drawing's map with the part's (`studio_tool.py part-match`). Answered `matched` with the first design whose drawing is this
     part, its named sizes as the part has them and the description that draws it; or `none`. No model is called and nothing is kept:
@@ -1362,6 +1362,16 @@ def match_a_part(actor: Actor, request: Request, response: Response,
         found = design_library.designs(engine=_designs_engine(request), actor=actor, user_email=getattr(request.state, "user_email", None))
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
+    try:  # the closest first (ADR-0214: the map's kind and wall count, then its sizes); the rest after, since fitting one is cheap
+        closest = [entry["design"] for entry in design_find.find_designs(
+            part_map=problem.part_map, engine=_designs_engine(request), actor=actor, user_email=getattr(request.state, "user_email", None),
+            limit=design_find.MOST_FOUND)]
+    except ValueError:
+        closest = []  # a map the finder does not read is still held: the fit says what it cannot read
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    rank = {design_id: n for n, design_id in enumerate(closest)}
+    found = sorted(found, key=lambda design: rank.get(design["id"], len(rank)))  # a stable sort: the library's order among the rest
     held = [design for design in found if {move.get("move") for move in design["recipe"]["moves"]} <= FLAT_MOVES][:MOST_MATCHED]
     try:
         data = json.dumps({"part_map": problem.part_map, "designs": [{"id": design["id"], "description": design["recipe"]} for design in held]},
