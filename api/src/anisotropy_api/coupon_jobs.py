@@ -108,6 +108,7 @@ REPAIR_DESCRIPTION = "repair.json"  # the repair as that run's tool reads it, in
 # What the ply run is given as a job: less time than the queue's per-job limit (12 minutes, worker/solver-queue.ts), so a run that
 # needs more answers with what it found by then and is not stopped from outside; and the most elements a slice may have.
 # the panel without its repair is carried too, first, so the repair's load is given as a share of it (ADR-0141 amendment 3); the two share the time
+REPAIR_EARLIER = "earlier.json"  # the coarser runs a study's last ply run joins, written beside its description (ADR-0141 amendment 7)
 REPAIR_PLIES_OPTIONS = ["--seconds", "540", "--most", "40000", "--unrepaired"]
 PART_SOLVE = "part_solve"  # the kind of a part's solve (ADR-0170)
 PART_INPUT = "input"  # the folder of a part's solve that holds what it solves, removed as the run ends
@@ -710,6 +711,8 @@ class CouponJobs:
         is one: refused while another runs here, within the per-user limits, and filed for a solver with the queue."""
         if inputs.get("kind") != REPAIR_PLIES or not isinstance(inputs.get("description"), dict) or inputs.get("finer") not in (0, 1, 2):
             raise ValueError("a repair's ply run starts from its kind, its description and how much finer its mesh is")
+        if "earlier" in inputs and (inputs.get("finer") != 2 or not isinstance(inputs["earlier"], list) or len(inputs["earlier"]) != 2):
+            raise ValueError("a ply run that settles a load joins the two runs on the coarser meshes, and is itself two steps finer")
         return self._start_tool(actor, inputs, user_email, None)
 
     def start_part_solve(self, actor: str, inputs: dict, step: bytes, part_map: dict, setup: dict, element_size_mm: float | None = None,
@@ -887,7 +890,14 @@ class CouponJobs:
         description.write_text(json.dumps(job.inputs["description"]), encoding="utf-8")
         args = [*command, str(description), "--out", str(job.folder / "model"), "--result", str(job.folder / "outcome.json"),
                 "--progress", str(job.folder / PROGRESS)]
-        return [*args, *REPAIR_PLIES_OPTIONS, "--finer", str(int(job.inputs.get("finer") or 0))] if plies else args
+        if not plies:
+            return args
+        args = [*args, *REPAIR_PLIES_OPTIONS, "--finer", str(int(job.inputs.get("finer") or 0))]
+        if job.inputs.get("earlier") is not None:  # the last run of a study joins the coarser runs' loads (ADR-0141 amendment 7)
+            earlier = job.folder / REPAIR_EARLIER
+            earlier.write_text(json.dumps(job.inputs["earlier"]), encoding="utf-8")
+            args += ["--earlier", str(earlier)]
+        return args
 
     def _within_limits(self, actor: str, user_email: str | None) -> None:
         """The hosted tier's per-user limits (ADR-0056), from the jobs table: one running job per person, and at most `per_day` jobs

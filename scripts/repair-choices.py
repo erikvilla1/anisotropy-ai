@@ -4,6 +4,7 @@
     uv run --project engine python scripts/repair-choices.py          # the choices and the hand calculation's answers
     uv run --project fea python scripts/repair-choices.py --solve     # also the solved slices (needs CalculiX, `ccx`)
     uv run --project fea python scripts/repair-choices.py --plies     # also the flush example carried until it cannot hold the load, on two meshes (minutes)
+    uv run --project fea python scripts/repair-choices.py --settle    # also the third run, two steps finer, joining the stored two as a study (minutes)
 
 lib/repair-choices.json holds the two example repair files as the engine reads them (a flush repair in a stepped cut,
 engine/examples/example-patch-repair.toml, and a patch bonded on top, engine/examples/example-external-patch-repair.toml) and
@@ -107,21 +108,26 @@ def bond(name: str) -> dict:
     return {"run_id": None, "headline": headline(report), "report": report}
 
 
-def plies(name: str, finer: int = 0) -> dict:
+def plies(name: str, finer: int = 0, earlier: list[dict] | None = None) -> dict:
     """The API's answer for an example carried until its plies and its bond cannot hold the load, once its job is done
     (GET /v1/repairs/plies/{job}, ADR-0141 amendment 1): a job with fixed ids and times, on the run's own mesh or one `finer`
-    steps finer, as the job's tool picks it. Each run takes minutes, so they are written only with `--plies`."""
-    from anisotropy_fea.repair_plies import MESH_STEP, SHORTEN, STAGES, headline, longest_element, plies_report, run_plies
+    steps finer, as the job's tool picks it. With `earlier` (the jobs on the coarser meshes, finer 2 only), the run joins them as
+    the last of a study and says how far the load may still move (ADR-0141 amendment 7). Each run takes minutes, so they are
+    written only with `--plies` or `--settle`."""
+    from anisotropy_fea.repair_plies import MESH_STEP, SHORTEN, STAGES, headline, longest_element, plies_report, run_plies, with_earlier
 
     data = example(name)
     repair = repair_from_dict(data)[0]
     size = MESH_STEP ** finer * SHORTEN * longest_element(repair) if finer else None
     report = plies_report(run_plies(repair, element_size_m=size, units=data["units"]), data["units"])
     sys.stdout.write(f"{name}, {finer} finer: {report['model']['elements']} elements, {report['model']['seconds']:.0f} s\n")
-    report["model"]["seconds"] = 260.0 if finer == 0 else 420.0
-    return {"job_id": f"00000000-0000-4000-8000-00000000000{7 + finer}", "state": "done", "repair": data.get("title"), "finer": finer,
-            "started_at": "2026-11-25T08:00:00+00:00", "finished_at": "2026-11-25T08:05:00+00:00", "stage": None, "stages_done": list(STAGES),
-            "stages": list(STAGES), "message": None, "run_id": None, "headline": headline(report), "report": report}
+    report["model"]["seconds"] = (260.0, 420.0, 540.0)[finer]
+    if earlier:
+        report = with_earlier(report, [{key: job["report"][key] for key in ("units", "model", "load", "ended")} for job in earlier])
+    return ({"job_id": f"00000000-0000-4000-8000-00000000000{7 + finer}", "state": "done", "repair": data.get("title"), "finer": finer,
+             "started_at": "2026-11-25T08:00:00+00:00", "finished_at": "2026-11-25T08:05:00+00:00", "stage": None, "stages_done": list(STAGES),
+             "stages": list(STAGES), "message": None, "run_id": None, "headline": headline(report), "report": report}
+            | ({"settles": [job["job_id"] for job in earlier]} if earlier else {}))
 
 
 def change(name: str) -> dict:
@@ -181,4 +187,9 @@ if __name__ == "__main__":
             path = FIXTURES / f"{name}.json"
             path.write_text(compact(plies("example", finer)), encoding="utf-8", newline="\n")
             written.append(path)
+    if "--settle" in sys.argv[1:]:  # the third run, joining the two stored runs as the last of a study (ADR-0141 amendment 7)
+        earlier = [json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8")) for name in ("example-plies", "example-plies-finer")]
+        path = FIXTURES / "example-plies-settle.json"
+        path.write_text(compact(plies("example", 2, earlier)), encoding="utf-8", newline="\n")
+        written.append(path)
     sys.stdout.write(f"wrote {', '.join(str(path.relative_to(ROOT)) for path in written)}\n")

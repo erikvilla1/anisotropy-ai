@@ -40,6 +40,7 @@ from anisotropy_engine.repair.solid import ply_compliance, resin_stiffness
 from anisotropy_engine.units import UNIT_SYSTEMS
 
 from .bond_solver import BondError, BondModel, point_gradients
+from .hole_study import SETTLED, estimate as grid_estimate, settled as grid_settled
 from .ply_damage import Held, Holder, PlyDamage
 from .repair_bond import BondRunError, RepairBondModel, build_bond_model, check_far_field, gauge_words, unit_system
 from .repair_grips import GAUGE_CHORD, LIMIT_SOLVES
@@ -622,6 +623,27 @@ def unrepaired_report(panel: PliesAnswer, answer: PliesAnswer, units: str) -> di
     return out
 
 
+STUDY_QUANTITY = "load held by the plies run"  # no formal order: the order the meshes show, held to 0.5-2, with a factor of safety of 3
+
+
+def study_estimate(loads: list[float], sizes: list[float], bracket: float) -> dict | None:
+    """How far the largest load held may still move with the mesh, from a study's last three meshes (coarsest first, `sizes` their
+    element sizes): the grid convergence index of `hole_study.estimate` for a quantity with no formal order (ADR-0141 amendment 7). A
+    break sets the load at a sharp corner, where the load closes slowly and by no order known in advance, so the order the meshes show
+    is used with a factor of safety of three. The load is found only to within the gap between the load held and the load not held
+    (`bracket`, a fraction of the load), so the estimate is never smaller than that gap. None for fewer than three meshes; `left` None
+    where the meshes do not close one way (their steps grow, or they turn back on three meshes): the load is not known from them."""
+    found = grid_estimate(loads, sizes, quantity=STUDY_QUANTITY)
+    if found is None:
+        return None
+    left = found["left"]
+    if left is not None:
+        left = max(left, bracket)
+    return {"left": left, "order": found.get("order"), "order_used": found.get("order_used"), "safety": found.get("safety"),
+            "monotone": bool(found["monotone"]), "oscillating": bool(found.get("oscillating", False)),
+            "settled": grid_settled(found) and left is not None and left < SETTLED}
+
+
 def plies_report(answer: PliesAnswer, units: str, study: list[PliesAnswer] | None = None, unrepaired: PliesAnswer | None = None) -> dict:
     """The run as a table of plain values in the given unit system, for the page and the report. With `unrepaired`, the same
     panel with no repair carried alike (`unrepaired_report`)."""
@@ -665,12 +687,34 @@ def plies_report(answer: PliesAnswer, units: str, study: list[PliesAnswer] | Non
     if unrepaired is not None:
         report["unrepaired"] = unrepaired_report(unrepaired, answer, units)
     if study:
-        loads = np.array([one.load for one in study])
-        report["study"] = {"meshes": [{"element_size": one.built.element_size_m * length, "elements": len(one.built.model.elements),
-                                       "held": one.load * force, "not_held": None if one.not_held is None else one.not_held * force,
-                                       "ended": one.ended} for one in study],
-                           "spread": float((loads.max() - loads.min()) / loads.mean())}
+        report["study"] = study_of([{"element_size": one.built.element_size_m * length, "elements": len(one.built.model.elements),
+                                     "held": one.load * force, "not_held": None if one.not_held is None else one.not_held * force,
+                                     "ended": one.ended} for one in study])
     return report
+
+
+def study_of(meshes: list[dict]) -> dict:
+    """A study of the same repair on several meshes, coarsest first, each its element size, elements and loads in the report's units:
+    the meshes, the spread of the load held across them and how far it may still move (`study_estimate`, from three or more)."""
+    loads = np.array([mesh["held"] for mesh in meshes], dtype=float)
+    bracket = max(((mesh["not_held"] - mesh["held"]) / mesh["held"] for mesh in meshes if mesh.get("not_held") is not None), default=0.0)
+    return {"meshes": meshes, "spread": float((loads.max() - loads.min()) / loads.mean()),
+            "estimate": study_estimate([float(x) for x in loads], [float(mesh["element_size"]) for mesh in meshes], float(bracket))}
+
+
+def with_earlier(report: dict, earlier: list[dict]) -> dict:
+    """The report of a run made as the last of a study (ADR-0141 amendment 7): `earlier` are the same repair's runs on the coarser
+    meshes, coarsest first, each its report's `units`, `model`, `load` and `ended` as that run wrote them, in the same units. The study joins them to this
+    run; the report is otherwise this run's own."""
+    if any((one.get("units") or {}).get("system") != report["units"]["system"] for one in earlier):
+        raise RepairError("The runs on the coarser meshes were reported in other units than this one")
+    mine = {"element_size": report["model"]["element_size"], "elements": report["model"]["elements"], "held": report["load"]["held"],
+            "not_held": report["load"]["not_held"], "ended": report.get("ended", "closed")}
+    theirs = [{"element_size": one["model"]["element_size"], "elements": one["model"]["elements"], "held": one["load"]["held"],
+               "not_held": one["load"].get("not_held"), "ended": one.get("ended", "closed")} for one in earlier]
+    if any(mesh["element_size"] <= mine["element_size"] for mesh in theirs):
+        raise RepairError("The runs a study joins must be on coarser meshes than this one")
+    return {**report, "study": study_of([*theirs, mine])}
 
 
 ENDED_WORDS = {"levels": "the run's limit of loads tried came before the two were brought nearer",
@@ -715,10 +759,20 @@ def patch_off_words(report: dict) -> str:
             f"{length:.3g} {u['length']} of bond has parted.")
 
 
+def estimate_words(found: dict | None) -> str:
+    """The study's estimate in words, after its spread (ADR-0141 amendment 7): how much of the load may still move with the mesh, or
+    that the meshes do not say."""
+    if found is None:
+        return ""
+    if found["left"] is None:
+        return "; the meshes do not close one way, so how far the load may still move is not known from them"
+    return f"; about {found['left']:.1%} of the load may still move with the mesh"
+
+
 def _headline(report: dict) -> str:
     u, load = report["units"], report["load"]
     study = report.get("study")
-    spread = f" ({study['spread']:.1%} across {len(study['meshes'])} meshes)" if study else ""
+    spread = f" ({study['spread']:.1%} across {len(study['meshes'])} meshes{estimate_words(study.get('estimate'))})" if study else ""
     first = (f"the first softening is at {report['onset']['load']:.4g} {u['force']} ({report['onset']['what']})" if report["onset"].get("known", True)
              else f"the first softening is {report['onset']['what']}, and {BREAK_BEGINS_WORDS}")
     if load["not_held"] is None:
@@ -741,7 +795,7 @@ def _write(path: FilePath, data: dict) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """`python -m anisotropy_fea.repair_plies <repair.toml> [--out DIR] [--size mm] [--fine mm] [--meshes N] [--finer N]
+    """`python -m anisotropy_fea.repair_plies <repair.toml> [--out DIR] [--size mm] [--fine mm] [--meshes N] [--finer N] [--earlier FILE]
     [--seconds S] [--most N] [--result FILE --progress FILE]`: carry the repair until its plies and its bond cannot hold the
     load and print the answer in the file's units; with --out, keep repair-plies.json there, the report with the run in one
     line as its `headline`. Ends with status 2 and "refused: ..." when the repair cannot be read, modelled or carried.
@@ -763,6 +817,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--most", type=int, nargs="?", const=MOST_ELEMENTS, help=f"refuse a slice of more elements than this ({MOST_ELEMENTS:,} when no number is given)")
     parser.add_argument("--unrepaired", action="store_true",
                         help="carry the same panel without its repair too, first, and give the repair's load as a share of it; the two share --seconds")
+    parser.add_argument("--earlier", type=FilePath, help="the same repair's runs on coarser meshes, coarsest first (a JSON list of their "
+                        "reports' units system, model and load): this run is the last of their study, and says how far its load may still move")
     parser.add_argument("--result", type=FilePath, help="a job's outcome, written at the end")
     parser.add_argument("--progress", type=FilePath, help="a job's stage, rewritten at every step")
     args = parser.parse_args(argv)
@@ -809,6 +865,8 @@ def main(argv: list[str] | None = None) -> int:
         report = plies_report(answer, units, study, panel)
         if not_carried is not None:
             report["unrepaired_not_carried"] = not_carried
+        if args.earlier is not None:
+            report = with_earlier(report, json.loads(args.earlier.read_text(encoding="utf-8")))
     except (BondRunError, BondError, RepairError, ShapeError, OSError) as error:
         words = (str(error).splitlines() or [type(error).__name__])[0]
         print(f"refused: {words}")

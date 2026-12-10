@@ -841,6 +841,16 @@ for each of the four cracks of each material, with $`E`$ the modulus and $`X`$ t
 
 <!-- code: longest_element, PlyDamage.setup, PlyDamage.own_points, PlyDamage.one_band, PlyDamage.damage_and_onsets -->
 
+**How far a load set by a break may still move (ADR-0141 amendment 7).** At a sharp corner the load a break sets closes as the elements shrink, slowly and by no order known in advance. Three meshes, each with elements a step shorter, give the grid convergence index of the coupon's hole study (Celik et al. 2008): with the loads $`a_1, a_2, a_3`$ coarsest first, the steps $`d_1 = a_2 - a_1`$ and $`d_2 = a_3 - a_2`$ and the refinement ratio $`r`$, the order $`p`$ the meshes show, held between 0.5 and 2, and a factor of safety of 3, the share of the last load that may still move is
+
+```math
+\frac{3\,|d_2|}{(r^{p} - 1)\,|a_3|}
+```
+
+and never less than the gap between the load held and the load not held, which is as finely as the run finds a load. Where the steps grow, or turn back on three meshes, the meshes do not say how far it may move. On a constructed sharp centre cut in one 0° ply (loads over fracture mechanics 1.247, 1.110 and 1.053 with the elements halved each time, closing at about 0.985) the index is 11.6 % where 6.9 % is left; on the same cut made as a broken column it is 0.6 % where 0.3 % is left. The estimate is computed by `study_estimate` and `estimate_words`, on the hole study's own index.
+
+<!-- code: study_estimate, estimate_words -->
+
 ### 13.3 How the load is carried
 
 The slice, the bond, the holds and the strain across the width are Section 12.2's, with the load on the panel's end alone: the stress the width strain makes is the plies' own now and moves with their damage. The panel's end moves as one. Section 12.2 puts on each ply's face the stress that ply carries far from a repair in the whole laminate, which is right while every ply is elastic; but the share left on the face of a ply that has since cracked through would be held by nothing. So the movements along the load of the nodes on the end are tied to one unknown, $`u_x = u_{end}`$ on $`x = L/2`$, which takes the sum of their loads, and each ply there carries what its stiffness, with its damage, gives it at that movement. The path of Section 12.3 cannot be used, because dozens of plies reach their strength in one step and its Newton iterations pass between two states without settling. Instead a load is held and the damage let grow until it stops. Under a load $`\lambda_N`$, from a damage $`d`$, each turn solves the slice as an elastic body with the stiffness that damage leaves,

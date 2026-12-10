@@ -55,9 +55,10 @@ export function RepairReport({ apiBaseUrl }: { apiBaseUrl: string }) {
   // and so does the followed bond
   const bond = answer && keptBond && sameRepair(keptBond.repair, repair) ? keptBond.bond.report : null;
   const bondSaid = bond ? bondWords(bond) : null;
-  // and the run with the plies damaging, once it is done, with its second run on a finer mesh when that is done too
+  // and the run with the plies damaging, once it is done, with its second run on a finer mesh when that is done too, and its third
   const carried = answer && keptPlies && sameRepair(keptPlies.repair, repair) && keptPlies.run.state === "done" ? keptPlies.run.report : null;
   const carriedFiner = carried && keptPlies?.finer?.state === "done" ? keptPlies.finer.report : null;
+  const carriedSettle = carriedFiner && keptPlies?.settle?.state === "done" ? keptPlies.settle.report : null; // the third, on three meshes (ADR-0141 amendment 7)
   const how = ["hand calculation", solve ? "the solved slice" : "", bond ? "following the bond" : "", carried ? "carrying the repair with its plies damaging" : ""].filter(Boolean);
   const words = answer ? answerWords(answer.report) : null;
   let section = 0;
@@ -160,7 +161,7 @@ export function RepairReport({ apiBaseUrl }: { apiBaseUrl: string }) {
               <section data-testid="repair-report-plies">
                 <h2>{next()}. The repair carried until it cannot hold the load</h2>
                 <p>The same slice is loaded once more with the plies able to fail as well as the bond. A ply can break across its fibres and crack along them; each begins at the ply&apos;s strength and then softens until the ply&apos;s fracture energy for that crack is spent. The slice is held under a load until its damage stops growing, the load is raised, and the largest load it holds is closed in on from both sides.</p>
-                <PliesResults plies={carried} finer={carriedFiner} stale={false} />
+                <PliesResults plies={carried} finer={carriedFiner} third={carriedSettle} stale={false} />
                 <figure className="repair-report-figure">
                   <HeldCurve plies={carried} />
                   <figcaption>Every load per unit width the slice held, against {carried.model.gauge ? "the strain its gauge read, as a test draws it" : <>how far the panel&apos;s end had moved</>}. The dashed line is the smallest load found that it does not hold.</figcaption>

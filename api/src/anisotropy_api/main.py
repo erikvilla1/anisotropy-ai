@@ -5051,6 +5051,38 @@ def _repair_plies_job(request: Request, jobs: CouponJobs, job_id: uuid.UUID) -> 
     return job
 
 
+def _plies_report(jobs: CouponJobs, job: Job) -> dict | None:
+    """A done ply run's report as its tool wrote it (the disk or the store); None, logged, when it cannot be read."""
+    try:
+        return json.loads(jobs.output_file(job, REPAIR_PLIES_REPORT).read_text(encoding="utf-8"))
+    except (KeyError, OSError, ValueError, PermissionError, AttributeError) as exc:
+        print(f"repair ply run {job.id}: its report could not be read: {exc}", flush=True)
+        return None
+
+
+# Why a run cannot be the last of a study of the runs it names (ADR-0141 amendment 7), in the page's words.
+SETTLES_NOT_RUNS = "Settling the load takes the run on this mesh and the run one step finer, both done, of the same repair as it stands."
+
+
+def _settles(request: Request, jobs: CouponJobs, problem: RepairPliesRequest, data: dict) -> list[dict] | None:
+    """The runs a study's last run joins (ADR-0141 amendment 7): the requester's own done runs of the same repair on its own mesh and
+    one step finer, in that order, as their reports give them (units, model, load, ended); None when none are named. 422 otherwise."""
+    if problem.settles is None:
+        return None
+    if problem.finer != 2:
+        raise HTTPException(status_code=422, detail=SETTLES_NOT_RUNS)
+    earlier = []
+    for finer, job_id in enumerate(problem.settles):
+        job = _repair_plies_job(request, jobs, uuid.UUID(job_id))
+        with jobs.lock:
+            state, inputs = job.state, dict(job.inputs or {})
+        report = _plies_report(jobs, job) if state == "done" else None
+        if report is None or int(inputs.get("finer") or 0) != finer or inputs.get("description") != data:
+            raise HTTPException(status_code=422, detail=SETTLES_NOT_RUNS)
+        earlier.append({key: report.get(key) for key in ("units", "model", "load", "ended")})
+    return earlier
+
+
 def _repair_plies_output(jobs: CouponJobs, job: Job) -> RepairPliesOutput:
     """The run as it stands, and once done its report, read here from the job's file (the disk or the store)."""
     with jobs.lock:
@@ -5064,14 +5096,14 @@ def _repair_plies_output(jobs: CouponJobs, job: Job) -> RepairPliesOutput:
         print(f"repair ply run {job.id} stopped: {outcome.get('message')}", flush=True)
         message = PLIES_STOPPED
     elif state == "done":
-        try:
-            report = json.loads(jobs.output_file(job, REPAIR_PLIES_REPORT).read_text(encoding="utf-8"))
+        report = _plies_report(jobs, job)
+        if report is None:
+            message = PLIES_UNREAD
+        else:
             headline = report.pop("headline", None)
-        except (KeyError, OSError, ValueError, PermissionError, AttributeError) as exc:
-            print(f"repair ply run {job.id}: its report could not be read: {exc}", flush=True)
-            message, report = PLIES_UNREAD, None
     inputs = job.inputs or {}
     return RepairPliesOutput(job_id=str(job.id), state=state, repair=inputs.get("repair"), finer=int(inputs.get("finer") or 0),
+                             settles=inputs.get("settles"),
                              started_at=job.started_at.isoformat(), finished_at=None if job.finished_at is None else job.finished_at.isoformat(),
                              stage=progress.get("stage"), stages_done=list(progress.get("done") or []), stages=list(progress.get("stages") or []),
                              message=message, run_id=None if job.run_id is None else str(job.run_id), headline=headline, report=report)
@@ -5094,9 +5126,12 @@ def start_repair_plies(problem: RepairPliesRequest, actor: Actor, request: Reque
         run_id = _record(request, actor, problem, error=detail)
         raise HTTPException(status_code=422, detail=detail, headers=_run_header(run_id))
     jobs = _coupon_jobs(request)
+    earlier = _settles(request, jobs, problem, data)
+    inputs = {"kind": REPAIR_PLIES, "repair": data.get("title"), "description": data, "finer": problem.finer}
+    if earlier is not None:
+        inputs |= {"settles": [str(uuid.UUID(job_id)) for job_id in problem.settles or []], "earlier": earlier}
     try:
-        job = jobs.start_repair_plies(actor, {"kind": REPAIR_PLIES, "repair": data.get("title"), "description": data, "finer": problem.finer},
-                                      user_email=getattr(request.state, "user_email", None))
+        job = jobs.start_repair_plies(actor, inputs, user_email=getattr(request.state, "user_email", None))
     except JobBusy as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except JobLimited as exc:

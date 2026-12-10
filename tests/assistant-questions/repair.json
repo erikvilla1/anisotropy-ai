@@ -1076,6 +1076,29 @@
    }
   },
   {
+   "ask": "has the load settled with the mesh?",
+   "kind": "value",
+   "style": "plain",
+   "page": "repair-settled",
+   "route": "repair-result",
+   "answer": {
+    "kind": "result",
+    "heading": "This mesh gives 1,169 N/mm in this model",
+    "says": [
+     "that mesh gives 1,173 N/mm: the load moves 0.3 % between the two meshes",
+     "On three meshes (6,322, 7,458 and 9,008 elements) the load held is 1,169, 1,173 and 1,179 N/mm",
+     "the meshes do not close one way, so how far the load may still move is not known from them",
+     "Not the repair's strength"
+    ],
+    "never": [
+     "the repair's strength is",
+     "has settled",
+     "fails at"
+    ]
+   },
+   "source": "the founder's choice 2026-12-10, \"A button: settle on three meshes\" (ADR-0141 amendment 7): a break-set load settled on three meshes says how far it may still move, or that the meshes do not say"
+  },
+  {
    "ask": "whats teh max load",
    "kind": "value",
    "style": "typo",

@@ -41,6 +41,7 @@ export const NOT_OFFERED: Partial<Record<Page, string>> = {
   "hole-results": "an open-hole coupon is picked under Test in FEA and run first, which counts against a sign-in's jobs for the day: the check sets up the results of the plain coupon only",
   workspace: "the start box answers by opening a page, not in a chat the check reads; the real-model run asks its drafts of the API (ADR-0163)",
   "repair-plies": "carrying a repair until it cannot hold the load is a job of minutes that counts against a sign-in's jobs for the day: the check starts none",
+  "repair-settled": "settling a repair's load on three meshes is three jobs of minutes that count against a sign-in's jobs for the day: the check starts none",
   part: "a part's page starts from a STEP file dropped on it, and the check has none to drop (ADR-0172)",
   joint: "the check does not set up the bonded joint's page yet (ADR-0184); the real-model run asks its plans of the API",
 };

@@ -26,7 +26,8 @@ const BOND = read<RepairBond>("example-bond");
 const CAN_FOLLOW: RepairHeld = { ...HAND, bondNeeds: [] };
 const FOLLOWED: RepairHeld = { ...SOLVED, bond: BOND.report, bondNeeds: [] };
 // the repair carried until it cannot hold the load (ADR-0141): the page that can carry it, and the page that has
-const PLIES = read<RepairPliesJob>("example-plies").report!, PLIES_FINER = read<RepairPliesJob>("example-plies-finer").report!;
+const PLIES = read<RepairPliesJob>("example-plies").report!, PLIES_FINER = read<RepairPliesJob>("example-plies-finer").report!,
+  PLIES_SETTLE = read<RepairPliesJob>("example-plies-settle").report!;
 const CAN_CARRY: RepairHeld = { ...CAN_FOLLOW, pliesNeeds: [] };
 const CARRIED: RepairHeld = { ...FOLLOWED, plies: PLIES, pliesNeeds: [] };
 // the example's run says why its loads are not settled values (ADR-0141 amendments 5 and 6), and the chat says it beside them
@@ -375,6 +376,8 @@ test("the load the repair carries is answered from the run with the plies damagi
   assert.deepEqual(carries.data, { held: PLIES.load.held, not_held: PLIES.load.not_held, onset: PLIES.onset.load });
   // with a second run on a finer mesh, how far the load moved is said
   assert.ok(say("max load", { ...CARRIED, pliesFiner: PLIES_FINER }).lines.includes("On a mesh a fifth finer (7,458 elements against 6,322) that mesh gives 1,173 N/mm: the load moves 0.3 % between the two meshes."));
+  // settled on three meshes (ADR-0141 amendment 7): the loads on the three and how far the load may still move, after the finer mesh's
+  assert.ok(say("max load", { ...CARRIED, pliesFiner: PLIES_FINER, pliesSettle: PLIES_SETTLE }).lines.includes("On a mesh a fifth finer (7,458 elements against 6,322) that mesh gives 1,173 N/mm: the load moves 0.3 % between the two meshes. On three meshes (6,322, 7,458 and 9,008 elements) the load held is 1,169, 1,173 and 1,179 N/mm: the meshes do not close one way, so how far the load may still move is not known from them."));
   // a run whose time came first gives a floor, said as one
   const floor = say("what is the largest load", { ...CARRIED, plies: { ...PLIES, load: { ...PLIES.load, not_held: null, spread: null }, ended: "time" } });
   assert.equal(floor.heading, "This mesh gives at least 1,169 N/mm in this model");
