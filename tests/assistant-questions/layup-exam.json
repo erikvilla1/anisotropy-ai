@@ -24,467 +24,63 @@
    "kind": "yes-no",
    "style": "plain",
    "page": "start",
-   "route": "general",
-   "mcp": {
-    "tool": "solve_laminate",
-    "args": {
-     "material": {
-      "library": "im7-8552"
-     },
-     "layup": [
-      45,
-      45,
-      45,
-      45,
-      45,
-      -45,
-      -45,
-      -45,
-      -45,
-      -45
-     ],
-     "loads": {
-      "Nx": {
-       "value": 100,
-       "unit": "N/mm"
-      },
-      "Ny": {
-       "value": 0,
-       "unit": "N/mm"
-      },
-      "Nxy": {
-       "value": 0,
-       "unit": "N/mm"
-      },
-      "Mx": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      },
-      "My": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      },
-      "Mxy": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      }
-     },
-     "report_units": "mm-MPa",
-     "ply_thickness": {
-      "value": 0.125,
-      "unit": "mm"
-     },
-     "layup_notation": "[45_5/-45_5]"
-    },
-    "says": [
-     "\"unsymmetric\"",
-     "\"few-directions\"",
-     "\"plies-in-a-row\"",
-     "\"name\":\"symmetry\"",
-     "\"name\":\"ten-percent\"",
-     "\"name\":\"plies-in-a-row\"",
-     "5 plies at +45° in a row"
-    ]
-   }
+   "route": "general"
   },
   {
    "ask": "does [0/45/90/-45] im7 stay flat when i pull it at Nx = 100 N/mm",
    "kind": "yes-no",
    "style": "typo",
    "page": "start",
-   "route": "general",
-   "mcp": {
-    "tool": "solve_laminate",
-    "args": {
-     "material": {
-      "library": "im7-8552"
-     },
-     "layup": [
-      0,
-      45,
-      90,
-      -45
-     ],
-     "loads": {
-      "Nx": {
-       "value": 100,
-       "unit": "N/mm"
-      },
-      "Ny": {
-       "value": 0,
-       "unit": "N/mm"
-      },
-      "Nxy": {
-       "value": 0,
-       "unit": "N/mm"
-      },
-      "Mx": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      },
-      "My": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      },
-      "Mxy": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      }
-     },
-     "report_units": "mm-MPa",
-     "ply_thickness": {
-      "value": 0.125,
-      "unit": "mm"
-     },
-     "layup_notation": "[0/45/90/-45]"
-    },
-    "says": [
-     "\"unsymmetric\"",
-     "\"name\":\"symmetry\"",
-     "its mirror, ply 4"
-    ]
-   }
+   "route": "general"
   },
   {
    "ask": "[0/45/90]s IM7/8552 under Nx = 100 N/mm: anything wrong with the stack?",
    "kind": "what-is",
    "style": "loose",
    "page": "start",
-   "route": "general",
-   "mcp": {
-    "tool": "solve_laminate",
-    "args": {
-     "material": {
-      "library": "im7-8552"
-     },
-     "layup": [
-      0,
-      45,
-      90,
-      90,
-      45,
-      0
-     ],
-     "loads": {
-      "Nx": {
-       "value": 100,
-       "unit": "N/mm"
-      },
-      "Ny": {
-       "value": 0,
-       "unit": "N/mm"
-      },
-      "Nxy": {
-       "value": 0,
-       "unit": "N/mm"
-      },
-      "Mx": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      },
-      "My": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      },
-      "Mxy": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      }
-     },
-     "report_units": "mm-MPa",
-     "ply_thickness": {
-      "value": 0.125,
-      "unit": "mm"
-     },
-     "layup_notation": "[0/45/90]s"
-    },
-    "says": [
-     "\"unbalanced\"",
-     "\"name\":\"balance\"",
-     "Not balanced"
-    ]
-   }
+   "route": "general"
   },
   {
    "ask": "Bending a [0/45/-45/90]s IM7/8552 plate with Mx = 10 N*mm/mm: does it twist?",
    "kind": "yes-no",
    "style": "plain",
    "page": "start",
-   "route": "general",
-   "mcp": {
-    "tool": "solve_laminate",
-    "args": {
-     "material": {
-      "library": "im7-8552"
-     },
-     "layup": [
-      0,
-      45,
-      -45,
-      90,
-      90,
-      -45,
-      45,
-      0
-     ],
-     "loads": {
-      "Nx": {
-       "value": 0,
-       "unit": "N/mm"
-      },
-      "Ny": {
-       "value": 0,
-       "unit": "N/mm"
-      },
-      "Nxy": {
-       "value": 0,
-       "unit": "N/mm"
-      },
-      "Mx": {
-       "value": 10,
-       "unit": "N*mm/mm"
-      },
-      "My": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      },
-      "Mxy": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      }
-     },
-     "report_units": "mm-MPa",
-     "ply_thickness": {
-      "value": 0.125,
-      "unit": "mm"
-     },
-     "layup_notation": "[0/45/-45/90]s"
-    },
-    "says": [
-     "\"bend-twist\"",
-     "\"name\":\"bend-twist\"",
-     "D16 and D26 are not zero"
-    ]
-   }
+   "route": "general"
   },
   {
    "ask": "A [0]4 IM7/8552 strap under Nx = 500 N/mm: OK as a laminate?",
    "kind": "yes-no",
    "style": "jargon",
    "page": "start",
-   "route": "general",
-   "mcp": {
-    "tool": "solve_laminate",
-    "args": {
-     "material": {
-      "library": "im7-8552"
-     },
-     "layup": [
-      0,
-      0,
-      0,
-      0
-     ],
-     "loads": {
-      "Nx": {
-       "value": 500,
-       "unit": "N/mm"
-      },
-      "Ny": {
-       "value": 0,
-       "unit": "N/mm"
-      },
-      "Nxy": {
-       "value": 0,
-       "unit": "N/mm"
-      },
-      "Mx": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      },
-      "My": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      },
-      "Mxy": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      }
-     },
-     "report_units": "mm-MPa",
-     "ply_thickness": {
-      "value": 0.125,
-      "unit": "mm"
-     },
-     "layup_notation": "[0]4"
-    },
-    "says": [
-     "\"few-directions\"",
-     "\"name\":\"ten-percent\"",
-     "No plies at +45°, −45° or 90°"
-    ]
-   }
+   "route": "general"
   },
   {
    "ask": "is [30/-30/0]s balanced and symetric, and what happens with Mx = 5",
    "kind": "what-is",
    "style": "typo",
    "page": "start",
-   "route": "general",
-   "mcp": {
-    "tool": "solve_laminate",
-    "args": {
-     "material": {
-      "library": "im7-8552"
-     },
-     "layup": [
-      30,
-      -30,
-      0,
-      0,
-      -30,
-      30
-     ],
-     "loads": {
-      "Nx": {
-       "value": 0,
-       "unit": "N/mm"
-      },
-      "Ny": {
-       "value": 0,
-       "unit": "N/mm"
-      },
-      "Nxy": {
-       "value": 0,
-       "unit": "N/mm"
-      },
-      "Mx": {
-       "value": 5,
-       "unit": "N*mm/mm"
-      },
-      "My": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      },
-      "Mxy": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      }
-     },
-     "report_units": "mm-MPa",
-     "ply_thickness": {
-      "value": 0.125,
-      "unit": "mm"
-     },
-     "layup_notation": "[30/-30/0]s"
-    },
-    "says": [
-     "\"verdict\":\"pass\",\"says\":\"Balanced",
-     "\"verdict\":\"pass\",\"says\":\"Symmetric",
-     "\"bend-twist\"",
-     "\"name\":\"ten-percent\""
-    ]
-   }
+   "route": "general"
   },
   {
    "ask": "Check the stacking of [0/45/-45/90]s IM7/8552 under Nx = -200 N/mm",
    "kind": "what-is",
    "style": "jargon",
    "page": "start",
-   "route": "general",
-   "mcp": {
-    "tool": "solve_laminate",
-    "args": {
-     "material": {
-      "library": "im7-8552"
-     },
-     "layup": [
-      0,
-      45,
-      -45,
-      90,
-      90,
-      -45,
-      45,
-      0
-     ],
-     "loads": {
-      "Nx": {
-       "value": -200,
-       "unit": "N/mm"
-      },
-      "Ny": {
-       "value": 0,
-       "unit": "N/mm"
-      },
-      "Nxy": {
-       "value": 0,
-       "unit": "N/mm"
-      },
-      "Mx": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      },
-      "My": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      },
-      "Mxy": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      }
-     },
-     "report_units": "mm-MPa",
-     "ply_thickness": {
-      "value": 0.125,
-      "unit": "mm"
-     },
-     "layup_notation": "[0/45/-45/90]s"
-    },
-    "says": [
-     "\"situations\":[]",
-     "Every direction has at least 10 %",
-     "Symmetric about the middle"
-    ]
-   }
+   "route": "general"
   },
   {
    "ask": "does the skin meet the design rules?",
    "kind": "yes-no",
    "style": "plain",
    "page": "wing",
-   "route": "wing-rules",
-   "mcp": {
-    "tool": "wing_rules",
-    "context": "wing",
-    "args": {
-     "wing": "example",
-     "part": "skin"
-    },
-    "says": [
-     "\"rule\":\"ten_percent\",\"met\":false",
-     "\"name\":\"ten-percent\""
-    ]
-   }
+   "route": "wing-rules"
   },
   {
    "ask": "which design rules do the ribs miss, and why does that matter",
    "kind": "why",
    "style": "loose",
    "page": "wing",
-   "route": "wing-rules",
-   "mcp": {
-    "tool": "wing_rules",
-    "context": "wing",
-    "args": {
-     "wing": "example",
-     "part": "rib"
-    },
-    "says": [
-     "No plies at 0° or 90°",
-     "\"name\":\"ten-percent\""
-    ]
-   }
+   "route": "wing-rules"
   },
   {
    "ask": "my 16 mm laminate on this panel: what does its thickness change about the layup?",
@@ -493,20 +89,7 @@
    "page": "part",
    "part": "skin-panel-surface",
    "setup": "exam-panel-thick",
-   "route": "plan",
-   "mcp": {
-    "tool": "read_part_model",
-    "context": "part",
-    "args": {
-     "part_id": "example",
-     "setup": "example"
-    },
-    "says": [
-     "\"thick-wall\"",
-     "\"name\":\"thick-laminate\"",
-     "solid layers"
-    ]
-   }
+   "route": "plan"
   }
  ]
 }

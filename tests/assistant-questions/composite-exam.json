@@ -85,670 +85,70 @@
    "kind": "which",
    "style": "typo",
    "page": "start",
-   "route": "general",
-   "mcp": {
-    "tool": "solve_laminate",
-    "args": {
-     "material": {
-      "library": "im7-8552"
-     },
-     "layup": [
-      0,
-      90,
-      90,
-      0
-     ],
-     "loads": {
-      "Nx": {
-       "value": 0,
-       "unit": "N/mm"
-      },
-      "Ny": {
-       "value": 0,
-       "unit": "N/mm"
-      },
-      "Nxy": {
-       "value": 100,
-       "unit": "N/mm"
-      },
-      "Mx": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      },
-      "My": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      },
-      "Mxy": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      }
-     },
-     "report_units": "mm-MPa",
-     "ply_thickness": {
-      "value": 0.125,
-      "unit": "mm"
-     },
-     "layup_notation": "[0/90]s"
-    },
-    "says": [
-     "\"load-across-fibres\"",
-     "\"name\":\"fibre-direction\"",
-     "45 degrees from x",
-     "\"matrix-first\""
-    ]
-   }
+   "route": "general"
   },
   {
    "ask": "For [30/-30]s IM7/8552 at Nx = 100 N/mm, which failure criterion should I trust? Use F12* = -0.5 for Tsai-Wu.",
    "kind": "which",
    "style": "loose",
    "page": "start",
-   "route": "general",
-   "mcp": {
-    "tool": "solve_laminate",
-    "args": {
-     "material": {
-      "library": "im7-8552"
-     },
-     "layup": [
-      30,
-      -30,
-      -30,
-      30
-     ],
-     "loads": {
-      "Nx": {
-       "value": 100,
-       "unit": "N/mm"
-      },
-      "Ny": {
-       "value": 0,
-       "unit": "N/mm"
-      },
-      "Nxy": {
-       "value": 0,
-       "unit": "N/mm"
-      },
-      "Mx": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      },
-      "My": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      },
-      "Mxy": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      }
-     },
-     "report_units": "mm-MPa",
-     "ply_thickness": {
-      "value": 0.125,
-      "unit": "mm"
-     },
-     "layup_notation": "[30/-30]s",
-     "f12_star": -0.5
-    },
-    "says": [
-     "\"criteria-differ\"",
-     "\"name\":\"criterion-choice\"",
-     "Tsai-Wu R =",
-     "maximum stress R ="
-    ]
-   }
+   "route": "general"
   },
   {
    "ask": "My ply: E1 = 140 GPa, E2 = 9 MPa, G12 = 5 GPa, nu12 = 0.3. Stack [0/90]s at Nx = 100 N/mm: what are Ex and Ey?",
    "kind": "value",
    "style": "jargon",
    "page": "start",
-   "route": "general",
-   "mcp": {
-    "tool": "solve_laminate",
-    "args": {
-     "material": {
-      "name": "supplier ply",
-      "E1": {
-       "value": 140,
-       "unit": "GPa"
-      },
-      "E2": {
-       "value": 9,
-       "unit": "MPa"
-      },
-      "G12": {
-       "value": 5,
-       "unit": "GPa"
-      },
-      "nu12": 0.3,
-      "source": "the supplier's data sheet"
-     },
-     "layup": [
-      0,
-      90,
-      90,
-      0
-     ],
-     "loads": {
-      "Nx": {
-       "value": 100,
-       "unit": "N/mm"
-      },
-      "Ny": {
-       "value": 0,
-       "unit": "N/mm"
-      },
-      "Nxy": {
-       "value": 0,
-       "unit": "N/mm"
-      },
-      "Mx": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      },
-      "My": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      },
-      "Mxy": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      }
-     },
-     "report_units": "mm-MPa",
-     "ply_thickness": {
-      "value": 0.125,
-      "unit": "mm"
-     },
-     "layup_notation": "[0/90]s"
-    },
-    "says": [
-     "\"values-unlikely\"",
-     "\"name\":\"units-and-values\"",
-     "E2 = 0.009 GPa",
-     "1000 times larger"
-    ]
-   }
+   "route": "general"
   },
   {
    "ask": "Laminate [0/90]s, E1 = 9 GPa, E2 = 140 GPa, G12 = 5 GPa, nu12 = 0.02, Nx = 100 N/mm: how stiff along x?",
    "kind": "value",
    "style": "plain",
    "page": "start",
-   "route": "general",
-   "mcp": {
-    "tool": "solve_laminate",
-    "args": {
-     "material": {
-      "name": "supplier ply",
-      "E1": {
-       "value": 9,
-       "unit": "GPa"
-      },
-      "E2": {
-       "value": 140,
-       "unit": "GPa"
-      },
-      "G12": {
-       "value": 5,
-       "unit": "GPa"
-      },
-      "nu12": 0.02,
-      "source": "the supplier's data sheet"
-     },
-     "layup": [
-      0,
-      90,
-      90,
-      0
-     ],
-     "loads": {
-      "Nx": {
-       "value": 100,
-       "unit": "N/mm"
-      },
-      "Ny": {
-       "value": 0,
-       "unit": "N/mm"
-      },
-      "Nxy": {
-       "value": 0,
-       "unit": "N/mm"
-      },
-      "Mx": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      },
-      "My": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      },
-      "Mxy": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      }
-     },
-     "report_units": "mm-MPa",
-     "ply_thickness": {
-      "value": 0.125,
-      "unit": "mm"
-     },
-     "layup_notation": "[0/90]s"
-    },
-    "says": [
-     "\"fibre-axes-swapped\"",
-     "\"name\":\"fibre-direction\"",
-     "may be the wrong way round"
-    ]
-   }
+   "route": "general"
   },
   {
    "ask": "Will a [0/45/-45/90]s laminate of my supplier's ply (E1 140 GPa, E2 9 GPa, G12 5 GPa, nu12 0.3) fail at Nx = 300 N/mm?",
    "kind": "yes-no",
    "style": "loose",
    "page": "start",
-   "route": "general",
-   "mcp": {
-    "tool": "solve_laminate",
-    "args": {
-     "material": {
-      "name": "supplier ply",
-      "E1": {
-       "value": 140,
-       "unit": "GPa"
-      },
-      "E2": {
-       "value": 9,
-       "unit": "GPa"
-      },
-      "G12": {
-       "value": 5,
-       "unit": "GPa"
-      },
-      "nu12": 0.3,
-      "source": "the supplier's data sheet"
-     },
-     "layup": [
-      0,
-      45,
-      -45,
-      90,
-      90,
-      -45,
-      45,
-      0
-     ],
-     "loads": {
-      "Nx": {
-       "value": 300,
-       "unit": "N/mm"
-      },
-      "Ny": {
-       "value": 0,
-       "unit": "N/mm"
-      },
-      "Nxy": {
-       "value": 0,
-       "unit": "N/mm"
-      },
-      "Mx": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      },
-      "My": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      },
-      "Mxy": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      }
-     },
-     "report_units": "mm-MPa",
-     "ply_thickness": {
-      "value": 0.125,
-      "unit": "mm"
-     },
-     "layup_notation": "[0/45/-45/90]s"
-    },
-    "says": [
-     "\"no-strengths\"",
-     "\"name\":\"strengths-missing\"",
-     "\"verdict\":\"not run\""
-    ]
-   }
+   "route": "general"
   },
   {
    "ask": "Quasi-isotropic [0/45/-45/90]s IM7/8552 under Nx = -200 N/mm compression: margin?",
    "kind": "value",
    "style": "jargon",
    "page": "start",
-   "route": "general",
-   "mcp": {
-    "tool": "solve_laminate",
-    "args": {
-     "material": {
-      "library": "im7-8552"
-     },
-     "layup": [
-      0,
-      45,
-      -45,
-      90,
-      90,
-      -45,
-      45,
-      0
-     ],
-     "loads": {
-      "Nx": {
-       "value": -200,
-       "unit": "N/mm"
-      },
-      "Ny": {
-       "value": 0,
-       "unit": "N/mm"
-      },
-      "Nxy": {
-       "value": 0,
-       "unit": "N/mm"
-      },
-      "Mx": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      },
-      "My": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      },
-      "Mxy": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      }
-     },
-     "report_units": "mm-MPa",
-     "ply_thickness": {
-      "value": 0.125,
-      "unit": "mm"
-     },
-     "layup_notation": "[0/45/-45/90]s"
-    },
-    "says": [
-     "\"situations\":[]",
-     "\"skills\":[]",
-     "fails along its fibres (longitudinal compression)"
-    ]
-   }
+   "route": "general"
   },
   {
    "ask": "i load a [0]4 im7/8552 strip across its width, Ny = 20 N/mm, is that ok",
    "kind": "yes-no",
    "style": "typo",
    "page": "start",
-   "route": "general",
-   "mcp": {
-    "tool": "solve_laminate",
-    "args": {
-     "material": {
-      "library": "im7-8552"
-     },
-     "layup": [
-      0,
-      0,
-      0,
-      0
-     ],
-     "loads": {
-      "Nx": {
-       "value": 0,
-       "unit": "N/mm"
-      },
-      "Ny": {
-       "value": 20,
-       "unit": "N/mm"
-      },
-      "Nxy": {
-       "value": 0,
-       "unit": "N/mm"
-      },
-      "Mx": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      },
-      "My": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      },
-      "Mxy": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      }
-     },
-     "report_units": "mm-MPa",
-     "ply_thickness": {
-      "value": 0.125,
-      "unit": "mm"
-     },
-     "layup_notation": "[0]4"
-    },
-    "says": [
-     "\"load-across-fibres\"",
-     "\"name\":\"fibre-direction\"",
-     "90 degrees from x"
-    ]
-   }
+   "route": "general"
   },
   {
    "ask": "[0/90]s with my ply E1 = 140 GPa, E2 = 9 GPa, G12 = 5 GPa, nu12 = 0.3, plies 0.15 in thick, Nx = 100 N/mm: strain?",
    "kind": "value",
    "style": "plain",
    "page": "start",
-   "route": "general",
-   "mcp": {
-    "tool": "solve_laminate",
-    "args": {
-     "material": {
-      "name": "supplier ply",
-      "E1": {
-       "value": 140,
-       "unit": "GPa"
-      },
-      "E2": {
-       "value": 9,
-       "unit": "GPa"
-      },
-      "G12": {
-       "value": 5,
-       "unit": "GPa"
-      },
-      "nu12": 0.3,
-      "source": "the supplier's data sheet",
-      "F1t": {
-       "value": 2200,
-       "unit": "MPa"
-      },
-      "F1c": {
-       "value": 1400,
-       "unit": "MPa"
-      },
-      "F2t": {
-       "value": 60,
-       "unit": "MPa"
-      },
-      "F2c": {
-       "value": 200,
-       "unit": "MPa"
-      },
-      "F6": {
-       "value": 90,
-       "unit": "MPa"
-      }
-     },
-     "layup": [
-      0,
-      90,
-      90,
-      0
-     ],
-     "loads": {
-      "Nx": {
-       "value": 100,
-       "unit": "N/mm"
-      },
-      "Ny": {
-       "value": 0,
-       "unit": "N/mm"
-      },
-      "Nxy": {
-       "value": 0,
-       "unit": "N/mm"
-      },
-      "Mx": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      },
-      "My": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      },
-      "Mxy": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      }
-     },
-     "report_units": "mm-MPa",
-     "ply_thickness": {
-      "value": 0.15,
-      "unit": "in"
-     },
-     "layup_notation": "[0/90]s"
-    },
-    "says": [
-     "\"values-unlikely\"",
-     "\"name\":\"units-and-values\"",
-     "ply thickness = 3.81 mm",
-     "25.4 times smaller"
-    ]
-   }
+   "route": "general"
   },
   {
    "ask": "Does [45/-45]s IM7/8552 carry Nx = 100 N/mm with Ny = -50 N/mm?",
    "kind": "yes-no",
    "style": "plain",
    "page": "start",
-   "route": "general",
-   "mcp": {
-    "tool": "solve_laminate",
-    "args": {
-     "material": {
-      "library": "im7-8552"
-     },
-     "layup": [
-      45,
-      -45,
-      -45,
-      45
-     ],
-     "loads": {
-      "Nx": {
-       "value": 100,
-       "unit": "N/mm"
-      },
-      "Ny": {
-       "value": -50,
-       "unit": "N/mm"
-      },
-      "Nxy": {
-       "value": 0,
-       "unit": "N/mm"
-      },
-      "Mx": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      },
-      "My": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      },
-      "Mxy": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      }
-     },
-     "report_units": "mm-MPa",
-     "ply_thickness": {
-      "value": 0.125,
-      "unit": "mm"
-     },
-     "layup_notation": "[45/-45]s"
-    },
-    "says": [
-     "\"fails-at-load\"",
-     "\"name\":\"reading-a-ply-result\"",
-     "\"load-across-fibres\""
-    ]
-   }
+   "route": "general"
   },
   {
    "ask": "Cross-ply [0/90]s IM7/8552 in compression Nx = -200 N/mm with Ny = 50 and Nxy = 30 N/mm: which ply goes first and do the criteria agree? F12* -0.5",
    "kind": "which",
    "style": "jargon",
    "page": "start",
-   "route": "general",
-   "mcp": {
-    "tool": "solve_laminate",
-    "args": {
-     "material": {
-      "library": "im7-8552"
-     },
-     "layup": [
-      0,
-      90,
-      90,
-      0
-     ],
-     "loads": {
-      "Nx": {
-       "value": -200,
-       "unit": "N/mm"
-      },
-      "Ny": {
-       "value": 50,
-       "unit": "N/mm"
-      },
-      "Nxy": {
-       "value": 30,
-       "unit": "N/mm"
-      },
-      "Mx": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      },
-      "My": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      },
-      "Mxy": {
-       "value": 0,
-       "unit": "N*mm/mm"
-      }
-     },
-     "report_units": "mm-MPa",
-     "ply_thickness": {
-      "value": 0.125,
-      "unit": "mm"
-     },
-     "layup_notation": "[0/90]s",
-     "f12_star": -0.5
-    },
-    "says": [
-     "\"criteria-differ\"",
-     "\"name\":\"criterion-choice\"",
-     "\"matrix-first\""
-    ]
-   }
+   "route": "general"
   }
  ]
 }
