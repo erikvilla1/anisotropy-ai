@@ -1,0 +1,100 @@
+{
+ "schema": "anisotropy.repair-joint.v1",
+ "id": "failure-modes",
+ "is": "check",
+ "name": "Adhesive, cohesive and adherend failure",
+ "means": "How a bond is seen to fail: adhesive (interfacial) failure parts at the surface, leaving one side bare; cohesive failure parts within the adhesive, leaving it on both sides; adherend failure breaks the laminate itself (fibre tear or plies peeling away).",
+ "carries": "Cohesive and adherend failures mean the bond did its job up to its material's limit. Adhesive failure means the surface was not ready (contamination, poor preparation) and the bond held less than it should.",
+ "states": {
+  "adhesive": {
+   "shear_modulus": 900,
+   "thickness": 0.15,
+   "shear_strength": 35,
+   "poisson": 0.35,
+   "peel_strength": 40,
+   "peel_energy": 0.6,
+   "shear_energy": 2.5
+  }
+ },
+ "words": [
+  "adhesion failure",
+  "interfacial failure",
+  "cohesive failure",
+  "fibre tear",
+  "substrate failure",
+  "light fibre tear"
+ ],
+ "example": {
+  "says": "Does the bond or the laminate fail first in this three-step repair?",
+  "setup": {
+   "units": "mm-MPa",
+   "parent": {
+    "library": "as4-8552",
+    "ply_thickness": 0.19,
+    "layup": [
+     45,
+     0,
+     -45,
+     90,
+     0,
+     45,
+     0,
+     -45,
+     -45,
+     0,
+     45,
+     0,
+     90,
+     -45,
+     0,
+     45
+    ],
+    "nu23": 0.4,
+    "fibre_tension_energy": 90,
+    "fibre_compression_energy": 70,
+    "matrix_tension_energy": 0.3,
+    "matrix_shear_energy": 0.9
+   },
+   "adhesive": {
+    "shear_modulus": 900,
+    "thickness": 0.15,
+    "shear_strength": 35,
+    "poisson": 0.35,
+    "peel_strength": 40,
+    "peel_energy": 0.6,
+    "shear_energy": 2.5
+   },
+   "panel": {
+    "length": 260,
+    "width": 220
+   },
+   "applied": {
+    "load": 150
+   },
+   "damage": {
+    "diameter": 20
+   },
+   "steps": {
+    "count": 3,
+    "length": 10
+   }
+  }
+ },
+ "mistake": "Modelling an adhesive failure. It is a process fault, not a material limit; no model of a well-made bond predicts it. Our solve follows cohesive softening of the bond and the plies' own damage.",
+ "related": [
+  "bond-lets-go",
+  "adhesive-fracture-energy"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ },
+ "when": "Reading a test or a failed part, and stating what a model can say.",
+ "instead": [
+  {
+   "entry": "bond-lets-go",
+   "when": "the load at which the bond parts is asked, not how it is seen to fail"
+  }
+ ],
+ "check": "Which failure the model reads (bond softening or ply damage), that surface preparation is assumed sound, and that a load set by a ply's break is read with how it moves on a finer mesh."
+}
