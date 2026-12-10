@@ -60,8 +60,8 @@ def problem(**over) -> dict:
 
 
 def test_every_problem_of_the_public_set_reads_as_one():
-    for p in bank.problems():
-        assert not bank.problem_faults(p, Path(p["folder"]) / f"{p['id']}.json"), p["id"]
+    found = bank.problems()  # refuses the whole set, with every reason, if one file is no problem
+    assert len({p["id"] for p in found}) == len(found) == len(list(bank.BANK.glob("*.json")))
 
 
 def test_a_problem_that_is_not_one_is_refused_with_every_reason():
