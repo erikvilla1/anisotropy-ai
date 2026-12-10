@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import PANEL_DESIGN, STEP_FILES, Refused, optimization_case, parts, repair_case, setup_of
+from conftest import OPTIMIZATION, PANEL_DESIGN, STEP_FILES, Refused, optimization_case, parts, repair_case, setup_of
 from test_server import TOOLS, VALUES
 
 BANKS = Path(__file__).resolve().parents[2] / "tests" / "assistant-questions"
@@ -68,6 +68,8 @@ def test_a_question_answered_by_a_tool_gets_what_its_bank_says(call, feature, qu
         args = {**args, "repair": str(repair_case(question["repair_case"]))}
     if question.get("wing_case") and args.get("wing") == "example":  # a wing of the Optimization agent's exam, a file on this machine (ADR-0209)
         args = {**args, "wing": str(optimization_case(question["wing_case"]))}
+    if question.get("setup_case") and args.get("setup") == "example":  # a coupon or a plate of the Optimization agent's exam (ADR-0209 am. 2)
+        args = {**args, "setup": json.loads((OPTIMIZATION / f"{question['setup_case']}-setup-search.json").read_text(encoding="utf-8"))["content"]}
     answer = call(*steps, (asked["tool"], args))[-1]
     text = compact(answer)
     found = [f"refused: {text[:200]}" if isinstance(answer, Refused) != bool(asked.get("refused")) else None]

@@ -171,6 +171,18 @@ SUGGESTIONS: tuple[Tool, ...] = (
                "sentences, the mass and margin it adds; or none with the reason. Several seconds. Nothing is applied.",
          input={"type": "object", "properties": {"wing": WING_FILE}, "required": ["wing"]},
          route=Route(method="POST", path="/v1/wings/search")),
+    Tool(group="materials", name="search_setup_designs", kind="reads", fits=("coupon", "plate"), doors=("mcp",),
+         words="Search for better coupons or plates within set bounds: the written rules of one suggestion (plies added at the angle "
+               "that carries the load, a weak ply turned, the part made 25 % wider) applied round after round to the best setups found, "
+               "each judged by a preview solve, at most 40 in at most 3 rounds, and the 3 best offered in rank (a setup that fails at its "
+               "load: those that hold first, the lightest first; one that holds: the most R per unit of mass added), each with its "
+               "changes in lines, its R and the mass it adds; or none with the reason. A try is a preview solve, so a search takes from "
+               "half a minute to minutes: it starts a search and answers it when done, or its id to ask again with. Nothing is applied.",
+         input={"type": "object", "properties": {"setup": {"type": "object", "description": SHAPE_SETUP},
+                                                 "search": {"type": "string", "description": "The id of a search started before, to ask "
+                                                                                             "for it again; leave setup out then"}},
+                "required": []},
+         route=Route(method="POST", path="/v1/workspace/searches")),
 )
 
 # ------------------------------------------------------------------------------------------------- the first draft's steps

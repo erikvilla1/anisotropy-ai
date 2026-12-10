@@ -2809,11 +2809,12 @@ class DesignSearch(Contract):
     carries the load stated; for a wing, the mass and margin it adds and whether it passes); every design tried, in order, refused or
     worked; how many were worked and in how many rounds, whether the bound on tries stopped it, the bounds, the situations the answer is
     in and the Optimization agent's skills for them. Every number is the engine's hand calculation, in the file's units. Nothing is
-    applied: picking one is the engineer's."""
+    applied: picking one is the engineer's. A coupon's or a plate's (amendment 2) is judged by preview solves of our kernel, not by hand,
+    and carries the stated setup's digest and which bound stopped it, if one did (`stopped`: tries or time)."""
 
     run_id: str | None = None
     engine_version: str
-    kind: Literal["repair", "wing"]
+    kind: Literal["repair", "wing", "coupon", "plate"]
     state: Literal["found", "none"]
     before: dict[str, Any]
     best: list[dict[str, Any]]
@@ -2825,12 +2826,39 @@ class DesignSearch(Contract):
     seconds: float | None = None
     reason: str | None = None
     ranked_by: str | None = None
+    units: dict[str, str] | None = None
     past: bool | None = None
     any_carries: bool | None = None
     fails: bool | None = None
     any_passes: bool | None = None
+    digest: str | None = None
+    stopped: Literal["tries", "time"] | None = None
     situations: list[str] = []
     skills: list[dict[str, str]] = []
+
+
+class SetupSearchReceipt(Contract):
+    """What the run record keeps of a coupon's or a plate's search (ADR-0209 amendment 2): its id and the stated setup's digest; its
+    answer holds the state, the counts and the best setups' changes and R."""
+
+    search: str
+    setup_sha256: str
+
+
+class SetupSearchJob(Contract):
+    """A coupon's or a plate's search as it stands (ADR-0209 amendment 2): `running` with the setups worked so far and the round, `done`
+    with the answer, `unsolved` when the setup as stated gives no first-ply failure to raise (the reason), `failed` when the search could
+    not finish here. Nothing is applied."""
+
+    search: str
+    kind: Literal["coupon", "plate"]
+    state: Literal["running", "done", "unsolved", "failed"]
+    worked: int
+    rounds: int
+    bounds: dict[str, int]
+    seconds: float
+    reason: str | None = None
+    answer: DesignSearch | None = None
 
 
 class RepairSuggestion(Contract):

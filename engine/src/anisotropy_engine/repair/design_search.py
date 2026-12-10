@@ -91,7 +91,10 @@ def search_repair(data: dict, **bounds) -> dict:
     said = situations(found, goal=(any_carries if past else None), hand=True, bound=at_bound)
     ranked_by = ("The highest first limit first, the smaller repair breaking a tie." if before["load"] is None else
                  "Those still elastic at the load first, the smallest across first; then the highest first limit.")
-    return {**found, "state": state, "past": past, "any_carries": any_carries, "reason": reason, "ranked_by": ranked_by, "situations": said}
+    repair, load = repair_from_dict(data)
+    units = repair_report(repair, data["units"], load)["units"]  # the file's units by quantity, as a change's preview states them
+    return {**found, "state": state, "past": past, "any_carries": any_carries, "reason": reason, "ranked_by": ranked_by, "units": units,
+            "situations": said}
 
 
 def _bondline(data: dict) -> float | None:

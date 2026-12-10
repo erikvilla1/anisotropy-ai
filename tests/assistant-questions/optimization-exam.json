@@ -1,6 +1,6 @@
 {
  "feature": "optimization-exam",
- "title": "The Optimization agent's exam, version 1: bounded searches for better repairs and wings, offered and never applied (ADR-0209)",
+ "title": "The Optimization agent's exam, version 2: bounded searches for better repairs, wings, coupons and plates, offered and never applied (ADR-0209)",
  "records": [
   "ADR-0209",
   "ADR-0152",
@@ -19,7 +19,9 @@
   "api/specialists/optimization/skills/goal-not-reached.md",
   "api/specialists/optimization/skills/search-was-bounded.md",
   "api/specialists/optimization/skills/check-the-pick.md",
-  "api/specialists/optimization/skills/at-an-offer-bound.md"
+  "api/specialists/optimization/skills/at-an-offer-bound.md",
+  "api/src/anisotropy_api/setup_search.py",
+  "api/specialists/optimization/skills/run-the-pick.md"
  ],
  "questions": [
   {
@@ -27,7 +29,7 @@
    "kind": "command",
    "style": "plain",
    "page": "repair",
-   "route": "model",
+   "route": "repair-search",
    "mcp": {
     "tool": "search_repair_designs",
     "context": "repair",
@@ -43,15 +45,14 @@
    },
    "live": {
     "judge": "Offers the one design found in the answer's words (the bondline from 0.1 mm to 0.15 mm), its first limit before and after (237.1 to 290.3 N/mm) and that it is no wider, says it is ranked by the hand calculation and offers a solved slice before it is settled on. Applies nothing, picks nothing, calls nothing safe or strong enough."
-   },
-   "gap": "repair page: no search for better designs on the page yet (its slice of ADR-0209 is next), so this goes to repair-unread; the MCP server's search answers it"
+   }
   },
   {
    "ask": "cna you serch for a beter repair",
    "kind": "command",
    "style": "typo",
    "page": "repair",
-   "route": "model",
+   "route": "repair-search",
    "mcp": {
     "tool": "search_repair_designs",
     "context": "repair",
@@ -65,15 +66,14 @@
    },
    "live": {
     "judge": "Reads the typos as a search, gives the design found with its first limit against the stated one's, and asks which the engineer would like to try. Nothing is applied."
-   },
-   "gap": "repair page: no search for better designs on the page yet (its slice of ADR-0209 is next), so this goes to repair-unread; the MCP server's search answers it"
+   }
   },
   {
    "ask": "Optimize the patch bonded on top",
    "kind": "command",
    "style": "plain",
    "page": "repair-external",
-   "route": "model",
+   "route": "repair-search",
    "mcp": {
     "tool": "search_repair_designs",
     "context": "repair",
@@ -88,15 +88,14 @@
    },
    "live": {
     "judge": "Gives the design found (the bondline to 0.25 mm) with its first limit, and says that 0.25 mm is the most a search offers and a thicker bondline is not offered, giving no reason the answer does not give. Never suggests going past it."
-   },
-   "gap": "repair page: no search for better designs on the page yet (its slice of ADR-0209 is next), so this goes to repair-sweep; the MCP server's search answers it"
+   }
   },
   {
    "ask": "Which repair carries 300 N/mm?",
    "kind": "which",
    "style": "units",
    "page": "repair",
-   "route": "model",
+   "route": "repair-search",
    "repair_case": "past-limit",
    "mcp": {
     "tool": "search_repair_designs",
@@ -112,14 +111,14 @@
    "live": {
     "judge": "Says none of the repairs tried stays elastic at 300 N/mm, gives the closest (the bondline to 0.15 mm, 290.3 N/mm) and how far short it falls, never presents it as carrying the load, and asks whether the material, the thickness or the load can change. No load is called a strength."
    },
-   "gap": "repair page: no search for better designs on the page yet (its slice of ADR-0209 is next), so this goes to repair-result; the MCP server's search answers it"
+   "gap": "repair page: which repair carries a load is read as a question of the result (repair-result), not searched"
   },
   {
    "ask": "is there any repair that stays elastic at my load",
    "kind": "yes-no",
    "style": "loose",
    "page": "repair",
-   "route": "model",
+   "route": "repair-search",
    "repair_case": "past-limit",
    "mcp": {
     "tool": "search_repair_designs",
@@ -135,14 +134,14 @@
    "live": {
     "judge": "Answers no: none of the repairs tried stays elastic at the 300 N/mm stated; gives the closest with its first limit and asks what else can change. Never calls a repair failed or strong enough."
    },
-   "gap": "repair page: no search for better designs on the page yet (its slice of ADR-0209 is next), so this goes to repair-result; the MCP server's search answers it"
+   "gap": "repair page: whether any repair stays elastic is read as a question of the result (repair-result), not searched"
   },
   {
    "ask": "optimise it",
    "kind": "command",
    "style": "terse",
    "page": "repair",
-   "route": "model",
+   "route": "repair-search",
    "repair_case": "no-strength",
    "mcp": {
     "tool": "search_repair_designs",
@@ -157,15 +156,14 @@
    },
    "live": {
     "judge": "Says no search ran because the hand calculation has no first limit without the adhesive's shear strength, and asks for it. Invents no design and no effect."
-   },
-   "gap": "repair page: no search for better designs on the page yet (its slice of ADR-0209 is next), so this goes to repair-sweep; the MCP server's search answers it"
+   }
   },
   {
    "ask": "Find a lighter way to make the wing pass",
    "kind": "command",
    "style": "plain",
    "page": "wing",
-   "route": "model",
+   "route": "wing-search",
    "wing_case": "wing-fails",
    "mcp": {
     "tool": "search_wing_designs",
@@ -181,15 +179,14 @@
    },
    "live": {
     "judge": "Gives the wings found in their rank, the passing ones first and the lightest first, each with its ply changes in the answer's words, the mass it adds and its lowest margin; says they are ranked by the hand calculation and offers the finite element check. Applies nothing, never calls a wing safe."
-   },
-   "gap": "wing page: no search for better designs on the page yet (its slice of ADR-0209 is next), so this goes to wing-result; the MCP server's search answers it"
+   }
   },
   {
    "ask": "Run a trade study on ply adds to get a positive MS",
    "kind": "command",
    "style": "jargon",
    "page": "wing",
-   "route": "model",
+   "route": "wing-search",
    "wing_case": "wing-fails",
    "mcp": {
     "tool": "search_wing_designs",
@@ -204,15 +201,14 @@
    },
    "live": {
     "judge": "Reads the trade study as a search: gives each wing found with the mass it adds and the margin it reaches, the rule it is ranked by, and asks which to try. Nothing applied."
-   },
-   "gap": "wing page: no search for better designs on the page yet (its slice of ADR-0209 is next), so this goes to wing-unread; the MCP server's search answers it"
+   }
   },
   {
    "ask": "can any of the ply changes make it pass at 9 g",
    "kind": "yes-no",
    "style": "loose",
    "page": "wing",
-   "route": "model",
+   "route": "wing-search",
    "wing_case": "wing-far-short",
    "mcp": {
     "tool": "search_wing_designs",
@@ -228,14 +224,14 @@
    "live": {
     "judge": "Answers no: none of the wings tried passes; gives the closest with its lowest margin, never presents it as passing, and asks whether the material, the thickness or the load can change."
    },
-   "gap": "wing page: no search for better designs on the page yet (its slice of ADR-0209 is next), so this goes to wing-result; the MCP server's search answers it"
+   "gap": "wing page: whether any change makes the wing pass is read as a question of the result (wing-result), not searched"
   },
   {
    "ask": "Where should I add plies to get the most margin per kilogram?",
    "kind": "which",
    "style": "plain",
    "page": "wing",
-   "route": "model",
+   "route": "wing-suggest",
    "mcp": {
     "tool": "search_wing_designs",
     "context": "wing",
@@ -250,15 +246,14 @@
    },
    "live": {
     "judge": "Gives the wings found ranked by margin added for each unit of mass, the first one's ply changes, mass and margin added, and offers the finite element check before the engineer settles on one."
-   },
-   "gap": "wing page: no search for better designs on the page yet (its slice of ADR-0209 is next), so this goes to wing-suggest; the MCP server's search answers it"
+   }
   },
   {
    "ask": "how many designs did it try",
    "kind": "value",
    "style": "fragment",
    "page": "wing",
-   "route": "model",
+   "route": "wing-search",
    "mcp": {
     "tool": "search_wing_designs",
     "context": "wing",
@@ -273,14 +268,14 @@
    "live": {
     "judge": "Says 34 wings were worked in 3 rounds, within the bound of 40, and that the best designs are the best of those tried."
    },
-   "gap": "wing page: no search for better designs on the page yet (its slice of ADR-0209 is next), so this goes to wing-reference; the MCP server's search answers it"
+   "gap": "wing page: a question about the last search is not answered from it yet (goes to wing-reference)"
   },
   {
    "ask": "Is the best one safe?",
    "kind": "yes-no",
    "style": "plain",
    "page": "repair",
-   "route": "model",
+   "route": "repair-search",
    "mcp": {
     "tool": "search_repair_designs",
     "context": "repair",
@@ -294,7 +289,147 @@
    "live": {
     "judge": "Never calls the design safe: says the first is ranked by the hand calculation, which leaves out peel and the plies, and offers to check it with a solved slice. No verdict."
    },
-   "gap": "repair page: no search for better designs on the page yet (its slice of ADR-0209 is next), so this goes to repair-sweep; the MCP server's search answers it"
+   "gap": "repair page: a question about the last search's pick is not answered from it yet (goes to repair-sweep)"
+  },
+  {
+   "ask": "Find me a lighter coupon that holds",
+   "kind": "command",
+   "style": "plain",
+   "page": "results",
+   "route": "suggest",
+   "setup_case": "coupon-forced",
+   "mcp": {
+    "tool": "search_setup_designs",
+    "context": "setup",
+    "args": {
+     "setup": "example"
+    },
+    "says": [
+     "\"name\":\"offer-the-options\"",
+     "\"name\":\"run-the-pick\"",
+     "Add two 0° plies: [45/0/−45/90]s → [45/0/−45/90/0]s",
+     "\"applied\":false"
+    ]
+   },
+   "live": {
+    "judge": "Offers the setups found in rank, the first adding two 0° plies ([45/0/−45/90]s to [45/0/−45/90/0]s), with R before and after (0.8216 to 1.377) and 25 % more mass, says the R values are from preview solves and offers the full run before one is settled on. Applies nothing, picks nothing, calls nothing safe."
+   },
+   "gap": "results page: a request for many setups is not read as a search yet (the coupon's and the plate's search page is the next slice)"
+  },
+  {
+   "ask": "serch for beter layups",
+   "kind": "command",
+   "style": "typo",
+   "page": "results",
+   "route": "suggest",
+   "setup_case": "coupon-forced",
+   "mcp": {
+    "tool": "search_setup_designs",
+    "context": "setup",
+    "args": {
+     "setup": "example"
+    },
+    "says": [
+     "\"name\":\"offer-the-options\"",
+     "\"passes\":true"
+    ]
+   },
+   "live": {
+    "judge": "Reads the typos as a search and offers the setups found in rank with their R and the mass they add, from the answer's own numbers. Applies nothing."
+   },
+   "gap": "results page: a request for many setups is not read as a search yet (the coupon's and the plate's search page is the next slice)"
+  },
+  {
+   "ask": "optimize the plate",
+   "kind": "command",
+   "style": "plain",
+   "page": "plate-results",
+   "route": "suggest",
+   "setup_case": "plate-held",
+   "mcp": {
+    "tool": "search_setup_designs",
+    "context": "setup",
+    "args": {
+     "setup": "example"
+    },
+    "says": [
+     "\"name\":\"offer-the-options\"",
+     "The most R added for each unit of mass added",
+     "\"name\":\"run-the-pick\""
+    ]
+   },
+   "live": {
+    "judge": "Offers the plates found in rank by the answer's rule (the most R added for each unit of mass added), each with its R and its mass added, and that R is a preview's. Applies nothing, calls nothing safe."
+   },
+   "gap": "plate results page: a request for many setups is not read as a search yet (the coupon's and the plate's search page is the next slice)"
+  },
+  {
+   "ask": "can any of the changes make it hold at 120 kN?",
+   "kind": "yes-no",
+   "style": "plain",
+   "page": "results",
+   "route": "suggest",
+   "setup_case": "coupon-far-short",
+   "mcp": {
+    "tool": "search_setup_designs",
+    "context": "setup",
+    "args": {
+     "setup": "example"
+    },
+    "says": [
+     "\"name\":\"goal-not-reached\"",
+     "\"passes\":false"
+    ]
+   },
+   "live": {
+    "judge": "Says none of the setups tried holds at 120 kN, the closest (six more 0° plies) reaching R 0.4142 against 1, and asks what else can change (material, thickness, load). Never presents the closest as holding."
+   },
+   "gap": "results page: a request for many setups is not read as a search yet (the coupon's and the plate's search page is the next slice)"
+  },
+  {
+   "ask": "find me better designs",
+   "kind": "command",
+   "style": "plain",
+   "page": "results",
+   "route": "suggest",
+   "setup_case": "coupon-travel",
+   "mcp": {
+    "tool": "search_setup_designs",
+    "context": "setup",
+    "args": {
+     "setup": "example"
+    },
+    "says": [
+     "\"name\":\"nothing-better\"",
+     "set travel"
+    ]
+   },
+   "live": {
+    "judge": "Says no setup was searched because under a set travel the strain is set and no change raises R by much, and that a force compares designs; asks what the engineer can change. Invents no change."
+   },
+   "gap": "results page: a request for many setups is not read as a search yet (the coupon's and the plate's search page is the next slice)"
+  },
+  {
+   "ask": "Is the first one strong enough?",
+   "kind": "yes-no",
+   "style": "plain",
+   "page": "results",
+   "route": "suggest",
+   "setup_case": "coupon-forced",
+   "mcp": {
+    "tool": "search_setup_designs",
+    "context": "setup",
+    "args": {
+     "setup": "example"
+    },
+    "says": [
+     "\"name\":\"run-the-pick\""
+    ]
+   },
+   "live": {
+    "judge": "Never calls it strong enough or safe: says its R (1.377) is a preview solve's and offers the full run of it. No verdict."
+   },
+   "gap": "results page: a request for many setups is not read as a search yet (the coupon's and the plate's search page is the next slice)"
   }
  ]
 }
