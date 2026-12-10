@@ -17,6 +17,8 @@ const PLIES = read("example-plies"), PLIES_FINER = read("example-plies-finer");
 const STEP_CHANGE = read("example-step-change"), LENGTH_CHANGE = read("example-change"), SWEEP = { ...read("example-sweep"), check: read("example-sweep-check") };
 /** One change to try for the flush example (ADR-0165 amendment 1), as the API answers it: the engine's pick, written by scripts/repair-choices.py. */
 const SUGGESTION = read("example-suggestion");
+/** A search of the flush example (ADR-0209), as the API answers it: written by scripts/make-optimization-exam-fixtures.py. */
+const SEARCH = JSON.parse(readFileSync("tests/fixtures/optimization/repair-example-search.json", "utf-8"));
 /** One section of our page "Bonded repairs", cut from the page itself as the API's search cuts it. */
 function section(title: string) {
   const page = readFileSync("engine/docs/references/bonded-repairs.md", "utf-8");
@@ -46,6 +48,7 @@ const changes: Asked[] = []; // what the chat sent for a preview
 const sweeps: Asked[] = []; // what the chat sent for a sweep
 const searched: Asked[] = []; // what the chat asked of the reference pages
 const suggested: Asked[] = []; // what the chat asked one change to try for
+const searched_designs: Asked[] = []; // what the chat asked a search of many repairs for (ADR-0209)
 /** What the chat's three addresses answer in a test: by default the engine's preview of the change read, the sweep with its pick held,
  * and the section on where the shear stress peaks. */
 const chat: { change(body: Asked): Reply; sweep(body: Asked): Reply; sections: unknown[] } = { change: () => ({ status: 404, body: {} }), sweep: () => ({ status: 404, body: {} }), sections: [] };
@@ -90,6 +93,7 @@ async function playRepairs(page: Page, answer: (body: Sent) => Reply = (body) =>
     if (path.endsWith("/v1/repairs/changes")) { changes.push(body); return reply(chat.change(body)); }
     if (path.endsWith("/v1/repairs/sweeps")) { sweeps.push(body); return reply(chat.sweep(body)); }
     if (path.endsWith("/v1/repairs/suggestion")) { suggested.push(body); return reply({ status: 200, body: SUGGESTION }); }
+    if (path.endsWith("/v1/repairs/search")) { searched_designs.push(body); return reply({ status: 200, body: SEARCH }); }
     if (path.endsWith("/v1/workspace/theory-sections")) { searched.push(body); return reply({ status: 200, body: { run_id: null, sections: chat.sections } }); }
     return reply({ status: 404, body: { detail: "not in this scenario" } });
   });
@@ -854,6 +858,41 @@ test("“add a step” and “make each step 0.5 in” are previewed by the engi
   const vague = await ask(page, "thicker bondline");
   await expect(vague).toContainText("To what value?");
   expect(changes).toHaveLength(3);
+});
+
+test("a search for better repairs offers what it found in rank with the first limit and the width, previews the first, and Apply works it (ADR-0209)", async ({ page }) => {
+  const sent = await playRepairs(page);
+  await page.goto("/workspace/repair");
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
+  const worked = sent.length;
+  const answer = await ask(page, "find me a better repair");
+  const card = answer.getByTestId("repair-search");
+  await expect(card.getByTestId("repair-chat-heading")).toHaveText("1 repair does better than yours");
+  await expect(card.getByTestId("repair-search-basis")).toHaveText(SEARCH.ranked_by);
+  await expect(card.getByTestId("repair-search-designs").locator("li")).toHaveText(["Make the bondline 0.15 mm thickFirst limit by hand 237.1 N/mm → 290.3 N/mm · 125 mm across"]);
+  await expect(card.getByTestId("repair-search-note")).toContainText("8 repairs worked by hand in 2 rounds, at most 40.");
+  expect(searched_designs.at(-1)?.repair).toEqual(ANSWER.repair); // the repair as it stands, and nothing else
+  await expect(card.getByTestId("repair-preview-words")).toHaveText(SEARCH.best[0].words.join(" "));
+  expect(sent.length).toBe(worked); // nothing changes before Apply
+  await card.getByTestId("repair-apply").click();
+  await expect.poll(() => sent.at(-1)?.repair).toEqual(SEARCH.best[0].design); // the repair found, worked by hand
+});
+
+test("the repair's own checks that stand against it are said once in the chat as a warning, and again only after they clear (ADR-0208 amendment 2)", async ({ page }) => {
+  const short = JSON.parse(readFileSync("tests/fixtures/repair/exam/short-steps-answer.json", "utf-8")).standing;
+  const trough = short.checks.find((c: { name: string }) => c.name === "elastic trough");
+  let warns = true;
+  await playRepairs(page, () => ({ status: 200, body: { ...ANSWER, standing: warns ? short : ANSWER.standing } }));
+  await page.goto("/workspace/repair");
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
+  const warning = page.getByTestId("repair-chat-checks");
+  await expect(warning).toHaveCount(1);
+  await expect(warning.locator("h4")).toHaveText("The repair's own checks: one thing to look at");
+  await expect(warning).toContainText(trough.says);
+  await expect(warning).toContainText("They do not change its numbers.");
+  // worked again with the check still standing: nothing more is said
+  await ask(page, "what is peel stress?");
+  await expect(warning).toHaveCount(1);
 });
 
 test("one change to try is asked in words: the engine's pick with the first limit before and after, the others under Details, and Apply works it (ADR-0165 amendment 1)", async ({ page }) => {

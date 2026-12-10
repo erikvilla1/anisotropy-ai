@@ -30,6 +30,8 @@ from collections.abc import Callable
 from decimal import Decimal
 from typing import Any
 
+from anisotropy_engine.shape_standing import drawn_standing
+
 from . import specialists, tool_list
 from .planner import Checked, Planned, _nullable, _quote_reason, _unread, asked_back_reason, no_step_reason, plan_with, said_back
 from .planner_kinds import _number, _step
@@ -201,7 +203,7 @@ def check_start(raw: dict[str, Any], statement: str, draw: Drawer | None = None)
             return out
     placed = [panel_quote, *(quote for *_, quote in holes)]
     out.steps = [_step(1, "Geometry", "panel", f"Draw a flat panel {_said(length)} long and {_said(width)} wide", quote=panel_quote,
-                       change={"description": description, "sha256": description_digest(description)})]
+                       change={"description": description, "sha256": description_digest(description), "shape": shape_of(description)})]
     for n, (diameter, across, along, centred, quote) in enumerate(holes, start=1):
         where = ("at its centre" if centred else f"{_said(across)} across the width and {_said(along)} along the length")
         out.steps.append(_step(len(out.steps) + 1, "Geometry", "hole", f"With a round hole {_said(diameter)} across, {where}", quote=quote,
@@ -210,6 +212,14 @@ def check_start(raw: dict[str, Any], statement: str, draw: Drawer | None = None)
                            "its material, plies, supports, loads and what to run",
                            change={"words": statement, "placed": placed}))
     return out
+
+
+def shape_of(description: dict[str, Any]) -> dict[str, Any]:
+    """The drawn part's shape judged before it is drawn by the CAD agent's rules of thumb (ADR-0208 amendment 1): a hole near an edge,
+    holes close, a hole large for the width, a size that reads as another unit; with the CAD agent's skills for what it finds. Said with
+    the plan, never a reason to refuse it: the engineer decides."""
+    standing = drawn_standing(description)
+    return {**standing, "skills": specialists.skills_for("cad", standing["situations"])}
 
 
 def description_digest(description: dict[str, Any]) -> str:
