@@ -11,18 +11,28 @@ side by side; nothing here computes a result: each case is the setup with that o
 - `case_numbers`: what one case's answer gives to set beside the others: the lowest strength ratio and its wall and ply, the largest
   displacement, and every value read at a point (`part_mesh_study.point_values`).
 - `solve_cases`: each case solved in turn (the `cases` stage), the first case's solve returned whole, with the cases' numbers beside.
+
+A setup's own load cases (ADR-0169 amendment 13) are solved the same way: `load_case_setups` makes each case's setup, its patterns'
+loads times their factors summed (a load in two patterns of a case takes both factors), a load whose factor comes to 0 left out; a
+force, a moment or an acceleration times its factor, a pressure's size times the factor's size, pushing from the other side (or along
+the other way) where the factor is below 0. `solve_load_cases` solves them all on each mesh its study takes (`part_solve.solve` with
+`load_cases`): on our shell a static solve is linear, so each load is solved once and each case summed from those solutions, its
+ratios read from its own stresses; elsewhere each case's setup is solved in turn. It answers the governing case whole, the one whose
+lowest strength ratio is lowest, or whose largest displacement is largest where no ply has a ratio, with every case's numbers, loads,
+point readings and paths, and the solver that answered it, beside.
 """
 
 from __future__ import annotations
 
 import copy
 import math
+from functools import partial
 from collections.abc import Callable
 from pathlib import Path
 
 from .part_mesh_study import point_values
 from .part_settle import settle
-from .part_solve import PartSolveRefused, Solved
+from .part_solve import PartSolveRefused, Solved, setup_ready
 
 CASES_STAGE = "cases"
 MOST_CASES = 8  # the cases one sweep solves, one after another, within one job's ceiling (as a coupon's sentence of several cases)
@@ -142,3 +152,86 @@ def solve_cases(step_path: Path | str, part_map: dict, setup: dict, sweep: dict,
                                                     {"load": sweep["load"]}),
              "values": sweep["values"], "cases": cases}
     return first, found
+
+
+FLIPPED = {"side_a": "side_b", "side_b": "side_a"}
+LOAD_CASES_STAGE = CASES_STAGE  # the page names it as a sweep's
+
+
+def has_load_cases(setup: object) -> bool:
+    """Whether the setup states load cases (ADR-0169 amendment 13)."""
+    return isinstance(setup, dict) and bool(setup.get("cases"))
+
+
+def _scaled(load: dict, factor: float) -> dict:
+    """The load times the factor: its force, moment or acceleration, or its pressure's size, the side it pushes from (or the way it
+    acts) turned where the factor is below 0."""
+    new = copy.deepcopy(load)
+    for key in ("force_N", "moment_N_mm", "acceleration_m_s2"):
+        if key in new:
+            new[key] = [float(v) * factor for v in new[key]]
+    if new.get("is") == "pressure":
+        new["pressure_kPa"] = float(new["pressure_kPa"]) * abs(factor)
+        if factor < 0:
+            if isinstance(new.get("acts"), dict):
+                new["acts"]["along"] = [-float(v) for v in new["acts"]["along"]]
+            elif new.get("pushes_on") in FLIPPED:
+                new["pushes_on"] = FLIPPED[new["pushes_on"]]
+    return new
+
+
+def load_case_setups(setup: dict) -> list[tuple[dict, dict, dict[str, float]]]:
+    """Each load case, its own setup and each load's factor in it (see the module): the setup without its patterns and cases, its loads
+    those the case puts on, each times its summed factor, in the setup's order. A pure function: the setup given is never changed."""
+    patterns = {pattern["id"]: pattern for pattern in setup.get("patterns") or []}
+    base = all_loads(setup)
+    out = []
+    for case in setup.get("cases") or []:
+        factor_of: dict[str, float] = {}
+        for item in case["sum"]:
+            for load in patterns[item["pattern"]]["loads"]:
+                factor_of[load] = factor_of.get(load, 0.0) + float(item["factor"])
+        each = copy.deepcopy(base)
+        each["loads"] = [_scaled(load, factor_of[load["id"]]) for load in setup.get("loads") or [] if factor_of.get(load["id"], 0.0) != 0.0]
+        out.append((case, each, factor_of))
+    return out
+
+
+def all_loads(setup: dict) -> dict:
+    """The setup without its patterns and cases: every load at its stated size, as no case need put them on."""
+    return copy.deepcopy({key: value for key, value in setup.items() if key not in ("patterns", "cases")})
+
+
+def load_case_row(case: dict, answer: dict) -> dict:
+    """What one load case's answer gives to set beside the others: its id and name, the solver that answered it, the numbers a sweep's
+    case gives (`case_numbers`), each load's total, and the paths' readings where the setup states paths."""
+    return {"id": case["id"], "name": case.get("name"), "solver": (answer.get("solver") or {}).get("name"), **case_numbers(answer),
+            "loads": answer.get("loads") or [], **({"paths": answer["paths"]} if answer.get("paths") else {})}
+
+
+def governing(rows: list[dict]) -> int:
+    """The governing case's place in `rows`: the lowest strength ratio where a case has one, else the largest displacement."""
+    rated = [k for k, row in enumerate(rows) if row["lowest_strength_ratio"] is not None]
+    if rated:
+        return min(rated, key=lambda k: rows[k]["lowest_strength_ratio"])
+    return max(range(len(rows)), key=lambda k: rows[k]["largest_displacement_mm"] or 0.0)
+
+
+def solve_load_cases(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: float | None = None,
+                     most_elements: int | None = None, on_stage: Callable[[str], None] | None = None,
+                     solve_at: Callable[..., Solved] | None = None, study: Callable[..., Solved] = settle) -> tuple[Solved, dict, dict]:
+    """The setup's load cases solved (see the module), after its check passes whole, patterns and cases with it: the governing case's
+    solve and setup, and the cases, {"governing": its id, "cases": a row per case (`load_case_row`)}. The mesh is studied as any
+    setup's is (`study`, `part_settle.settle`), each mesh solving every case (`part_solve.solve` with `load_cases`: on our shell each
+    load once, the cases summed from them), the governing case's answer the one the study reads; every case is on the one mesh and from
+    one solver. `solve_at` stands in for `part_solve.solve` (a test's, or one shell's)."""
+    from .part_solve import solve
+
+    setup_ready(part_map, setup)
+    cases = load_case_setups(setup)
+    one = partial(solve_at or solve, load_cases=cases)
+    solved = study(step_path, part_map, all_loads(setup), element_size_mm, most_elements=most_elements, on_stage=on_stage, solve_at=one)
+    if on_stage is not None:
+        on_stage(LOAD_CASES_STAGE)
+    ident = solved.answer["governing_case"]
+    return solved, next(own for case, own, _ in cases if case["id"] == ident), {"governing": ident, "cases": solved.answer["load_cases"]}
