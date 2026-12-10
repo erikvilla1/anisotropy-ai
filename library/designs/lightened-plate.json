@@ -3,12 +3,12 @@
  "id": "lightened-plate",
  "name": "Lightened flat plate",
  "called": [
-  "plate",
-  "flat plate",
-  "flat panel",
   "lightened plate",
+  "lightened panel",
   "perforated plate",
-  "web plate"
+  "perforated panel",
+  "lightening hole plate",
+  "plate with lightening holes"
  ],
  "kind": "plate",
  "words": "A flat rectangular plate with a row of round lightening holes along its middle. Also called a lightened panel, a perforated plate or a web plate with lightening holes; used where a flat wall must be light.",
