@@ -282,6 +282,8 @@ class FakeApi:
                 return httpx.Response(200, json={"run_id": None, "sections": wing_sections(body["question"], body.get("limit", 2))})
             if body.get("about") == "repair":  # the repair's questions: the API's own search of the repair's pages
                 return httpx.Response(200, json={"run_id": None, "sections": repair_sections(body["question"], body.get("limit", 2))})
+            if body.get("about") == "all":  # the one shelf (ADR-0211): every page, the library's materials in words and our worked examples
+                return httpx.Response(200, json={"run_id": None, "sections": sections_of(body["question"], body.get("limit", 3), theory().shelf_sections())})
             return httpx.Response(200, json={"run_id": None, "sections": self.sections})
         if path == "/v1/repairs/analyze":  # a case of the Repair agent's exam by its file (ADR-0208), else the example's answer by its kind
             case = exam_case(body["toml"])

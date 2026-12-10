@@ -230,3 +230,32 @@ def _send(client: Any, missing: dict[str, dict[str, Any]], store: Store, spend: 
     with ThreadPoolExecutor(max_workers=AT_ONCE) as pool:
         for done in [pool.submit(one, key, params) for key, params in missing.items()]:
             done.result()
+
+
+class Capture(Exception):
+    """Raised inside the API's code by `StoredModel` for a request with no stored answer: a run collects it, asks, and works again
+    (`scripts/practice-run.py`; `scripts/assistant-live.py` keeps its own copy)."""
+
+    def __init__(self, key: str, params: dict[str, Any]):
+        super().__init__(key)
+        self.key, self.params = key, params
+
+
+class StoredModel:
+    """Stands in for the Anthropic client inside the API's readers: answers each request from the store, or captures it."""
+
+    def __init__(self, store: Store):
+        self.store = store
+        self.messages = self
+
+    @property
+    def beta(self) -> "StoredModel":
+        return self
+
+    def create(self, **params: Any) -> Any:
+        key = key_of(params)
+        self.store.used.add(key)
+        answer = self.store.get(key)
+        if answer is None:
+            raise Capture(key, params)
+        return reply(answer)
