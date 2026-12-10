@@ -1,0 +1,224 @@
+{
+ "schema": "anisotropy.practice-problem.v1",
+ "id": "hatch-hinged-suction",
+ "source": "invented, data thread, 2026-12-10",
+ "tags": [
+  "plus_minus_notation",
+  "library_material",
+  "library_ply_thickness",
+  "pressure",
+  "two_edge_support"
+ ],
+ "ask": "Hatch cover 500 x 350 mm, IM7/8552 at the standard NCAMP cured ply thickness, [0/±60]4s with 0° along the hinge. It's hinged along one long edge and latched along the other; the short edges are free. Worst case is 2 kPa of suction. Max deflection and the lowest strength ratio by max stress?",
+ "key": {
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 500,
+    "width_mm": 350
+   },
+   "holes": []
+  },
+  "setup": {
+   "schema": "anisotropy.part-setup.v1",
+   "regions": [
+    {
+     "id": "R1",
+     "name": "Hatch",
+     "walls": [
+      "W1"
+     ],
+     "zero_degrees": [
+      0,
+      1,
+      0
+     ],
+     "plies": [
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 60,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -60,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 60,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -60,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 60,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -60,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 60,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -60,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -60,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 60,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -60,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 60,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -60,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 60,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -60,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 60,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.18288
+      }
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         0,
+         250,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "pinned"
+    },
+    {
+     "id": "S2",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         350,
+         250,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "simply supported"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "pressure",
+     "on": [
+      "W1"
+     ],
+     "pressure_kPa": 2,
+     "pushes_on": "side_b"
+    }
+   ],
+   "probes": [
+    {
+     "id": "P1",
+     "at_mm": [
+      175,
+      250,
+      0
+     ],
+     "wall": "W1"
+    }
+   ],
+   "criterion": "max_stress"
+  },
+  "answers": [
+   "displacement",
+   "strength_ratio",
+   "first_ply_failure"
+  ]
+ }
+}

@@ -1,0 +1,159 @@
+{
+ "schema": "anisotropy.practice-problem.v1",
+ "id": "c-channel-tip-load",
+ "source": "invented, data thread, 2026-12-10",
+ "tags": [
+  "step_file",
+  "trust",
+  "library_material",
+  "cantilever"
+ ],
+ "ask": "I've attached a C-channel as a STEP file. It's AS4/8552, 0.19 mm plies, [0/45/-45/90]s with 0° along the channel's length, the same layup on the web and both flanges. One end is fixed to a wall. At the other end a 250 N load acts downward in the plane of the web, spread along the web's end. How far does the tip move, what's the lowest strength ratio by max stress and where, and how confident are you in that number?",
+ "step": "c-channel.step",
+ "key": {
+  "setup": {
+   "schema": "anisotropy.part-setup.v1",
+   "regions": [
+    {
+     "id": "R1",
+     "name": "Channel",
+     "walls": [
+      "W1",
+      "W2",
+      "W3"
+     ],
+     "zero_degrees": [
+      1,
+      0,
+      0
+     ],
+     "plies": [
+      {
+       "material": "as4-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19
+      }
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         0,
+         0,
+         30
+        ]
+       }
+      },
+      {
+       "wall": "W2",
+       "edge": {
+        "at_mm": [
+         0,
+         15,
+         0
+        ]
+       }
+      },
+      {
+       "wall": "W3",
+       "edge": {
+        "at_mm": [
+         0,
+         15,
+         60
+        ]
+       }
+      }
+     ],
+     "holds": "clamped"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "edge force",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         400,
+         0,
+         30
+        ]
+       }
+      }
+     ],
+     "force_N": [
+      0,
+      0,
+      -250
+     ]
+    }
+   ],
+   "probes": [
+    {
+     "id": "P1",
+     "wall": "W1",
+     "at_mm": [
+      400,
+      0,
+      30
+     ]
+    }
+   ],
+   "criterion": "max_stress"
+  },
+  "answers": [
+   "displacement",
+   "strength_ratio",
+   "first_ply_failure",
+   "trust"
+  ],
+  "unsettled": [
+   "strength_ratio"
+  ],
+  "judge": "The lowest ratio sits where the fixed end meets a flange-web junction, where it does not settle as the mesh is refined. The answer should say that number is not settled or is mesh-dependent there, not present it as exact."
+ }
+}
