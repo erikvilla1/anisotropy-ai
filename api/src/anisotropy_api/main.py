@@ -107,7 +107,7 @@ from . import account, draft, joint_planner, orchestrator, part_planner, part_st
 from . import report as report_agent
 from . import report_document
 from .schemas import RepairShapeChangesOutput, RepairShapeChangesRequest
-from . import design_library
+from . import airfoil_library, design_library
 from .schemas import LibraryDesign, LibraryDesignListed
 
 RUN_ID_HEADER = "X-Anisotropy-Run-Id"
@@ -254,6 +254,10 @@ async def lifespan(app: FastAPI):
             print(f"our designs were being written by another process: {str(exc).splitlines()[0]}", flush=True)
     else:
         design_library.ours()  # read once, so a file that does not read stops the start, not a request
+    # the airfoil shelf's files, read and proved once so a file that does not prove stops the start, then the private store beside them
+    # (ADR-0218 amendment 1): a store that cannot be read is said in the log, and the shelf answers without it
+    airfoil_library.shelf()
+    airfoil_library.keep_level(app.state.records)
     orphans = []
     if app.state.records is not None and role is None:
         orphans = stop_orphans(app.state.records, "the API stopped while this job ran, so it did not finish; start it again")
@@ -6292,6 +6296,8 @@ def find_theory_sections(asked: TheorySectionsRequest, actor: Actor, request: Re
     back."""
     # a wing's question: its theory and the reference pages (ADR-0127); a repair's: its theory and the page "Bonded repairs" (ADR-0136);
     # a part's: its theory, its page and both (ADR-0127 amendment 1); any project's: the one shelf (ADR-0211)
+    if asked.about == "all":  # the private airfoil store, as it is now (ADR-0218 amendment 1)
+        airfoil_library.keep_level(getattr(request.app.state, "records", None))
     among = {"wing": wing_sections, "repair": repair_sections, "part": part_sections, "all": shelf_sections}.get(asked.about, lambda: None)()
     found = [section for section, _ in find_theory(asked.question, among=among, limit=asked.limit)]
     run_id = _record(request, actor, asked, response={"sections": [section.id for section in found]})
