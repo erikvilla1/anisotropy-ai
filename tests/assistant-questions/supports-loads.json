@@ -54,7 +54,7 @@
    }
   },
   {
-   "ask": "the panel sits on two beams along its long edges, how do I hold it?",
+   "ask": "the plate spans between two stringers along its long edges, how do I hold it?",
    "kind": "change",
    "style": "plain",
    "page": "start",
@@ -62,7 +62,7 @@
    "mcp": {
     "tool": "search_references",
     "args": {
-     "question": "the panel sits on two beams along its long edges, how do I hold it?"
+     "question": "the plate spans between two stringers along its long edges, how do I hold it?"
     },
     "says": [
      "\"id\":\"supports-loads:panel-on-two-beams\""

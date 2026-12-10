@@ -27,7 +27,7 @@
  {"question": "apply a torque to the end", "subject": "supports-loads", "section": "supports-loads:edge-moment"},
  {"question": "include self weight", "subject": "supports-loads", "section": "supports-loads:acceleration"},
  {"question": "pin bearing on a lug hole", "subject": "supports-loads", "section": "supports-loads:bolt-or-pin-in-a-hole"},
- {"question": "floor panel supported on two stringers", "subject": "supports-loads", "section": "supports-loads:panel-on-two-beams"},
+ {"question": "deck plate carried by two stringers", "subject": "supports-loads", "section": "supports-loads:panel-on-two-beams"},
  {"question": "rib attached to round tube spars", "subject": "supports-loads", "section": "supports-loads:rib-on-tube-spars"},
  {"question": "a 2 kg box mounted on the bracket", "subject": "supports-loads", "section": "supports-loads:mass-on-a-bracket"},
  {"question": "can I apply a temperature change to the part", "subject": "supports-loads", "section": "supports-loads:thermal-load"},

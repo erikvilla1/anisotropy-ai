@@ -24,12 +24,13 @@
  },
  "words": [
   "panel on beams",
-  "floor panel",
   "resting on two beams",
   "supported on two edges",
   "two long edges supported",
   "one-way slab",
-  "deck panel"
+  "deck panel",
+  "deck plate",
+  "between two stringers"
  ],
  "when": "The panel rests on the beams and can turn on them. Two parallel simply supported edges stop it moving up and down but not sliding along them: with no load in its plane, the solve holds it as a whole at the fewest points, with no force, and says where.",
  "instead": [
@@ -47,7 +48,7 @@
   }
  ],
  "example": {
-  "says": "A made-up floor panel 400 by 250 mm rests on two beams along its long edges and carries 5 kPa.",
+  "says": "A made-up deck plate 400 by 250 mm spans between two stringers along its long edges and carries 3 kPa.",
   "part": {
    "schema": "anisotropy.drawn-part.v1",
    "panel": {
@@ -80,7 +81,7 @@
      "on": [
       "W1"
      ],
-     "pressure_kPa": 5.0,
+     "pressure_kPa": 3.0,
      "pushes_on": "side_a"
     }
    ]

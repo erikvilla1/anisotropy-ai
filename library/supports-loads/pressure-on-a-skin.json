@@ -12,7 +12,7 @@
     "on": [
      "W1"
     ],
-    "pressure_kPa": 5.0,
+    "pressure_kPa": 6.0,
     "pushes_on": "side_a"
    }
   ]
@@ -36,7 +36,7 @@
   }
  ],
  "example": {
-  "says": "A made-up 400 by 250 mm skin, simply supported on all four edges, is pressed by 5 kPa of air on its outside, side A.",
+  "says": "A made-up 400 by 250 mm skin, simply supported on all four edges, is pressed by 6 kPa of air on its outside, side A.",
   "part": {
    "schema": "anisotropy.drawn-part.v1",
    "panel": {
@@ -77,7 +77,7 @@
      "on": [
       "W1"
      ],
-     "pressure_kPa": 5.0,
+     "pressure_kPa": 6.0,
      "pushes_on": "side_a"
     }
    ]

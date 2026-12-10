@@ -38,7 +38,7 @@
   "cannot move or rotate",
   "no rotation"
  ],
- "when": "The part is bonded, cocured or bolted closely along that edge to something far stiffer than itself, so the edge neither moves nor turns.",
+ "when": "The part is bonded, cocured or fastened densely along that edge to something far stiffer than itself, so the edge neither moves nor turns.",
  "instead": [
   {
    "entry": "pinned",

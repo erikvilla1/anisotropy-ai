@@ -44,7 +44,7 @@
   }
  ],
  "example": {
-  "says": "Simply support all four edges of a made-up 400 by 250 mm panel and press it with 5 kPa from above.",
+  "says": "Simply support all four edges of a made-up 400 by 250 mm panel and press it with 4 kPa from above.",
   "part": {
    "schema": "anisotropy.drawn-part.v1",
    "panel": {
@@ -85,7 +85,7 @@
      "on": [
       "W1"
      ],
-     "pressure_kPa": 5.0,
+     "pressure_kPa": 4.0,
      "pushes_on": "side_a"
     }
    ]
