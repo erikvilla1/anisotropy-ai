@@ -1,7 +1,7 @@
 """The tool list's `repair` group (ADR-0183 amendment 3): a stepped patch repair's tools, each defined once.
 
 - The repair planner's steps (ADR-0144 build step 5, ADR-0136): the engine's changes (`describe`, `set`, the five step changes, and
-  `hold`, `gauge` and `weave`, three typed descriptions, ADR-0218), the
+  `hold`, `gauge` and `weave`, three typed descriptions, ADR-0219), the
   `sweep`, its `use_pick`, the slice's `solve`, the `bond` followed until it lets go, the `plies` carried until plies and bond cannot hold
   the load (a job the page starts and follows, ADR-0141), and the `answer`. Each is carried by its plan's
   approval (`carries`: the engine's `RepairChange` action, or the run the approval starts), so it names no route of its own.
@@ -69,7 +69,7 @@ STEPS: tuple[Tool, ...] = (
     _step("regroup_steps", "changes", "regroup_steps", "Cut the same plies in a given number of equal steps.",
           {"count": "the number of steps, as written"},
           draft="The repair's plies regrouped into count steps."),
-    # How a strip is held, what its gauge reads and how a ply's fibres run, each a typed step (ADR-0218): the engine's own description
+    # How a strip is held, what its gauge reads and how a ply's fibres run, each a typed step (ADR-0219): the engine's own description
     # of those paths, so the one model can call the same three steps later
     _step("hold", "changes", "describe",
           "Say how the panel is held under its load: gripped at its two ends, as in a test machine, free to bend between them (a strip "

@@ -567,7 +567,7 @@ test("where a repair fails first and in which ply is read from the run that carr
   assert.deepEqual(say("what is the peel stress?", SOLVED).mark, { peak: "peel" });
 });
 
-test("grips, a gauge or a weave stated in a sentence go to the plan, and with no model nothing starts without them (ADR-0218)", () => {
+test("grips, a gauge or a weave stated in a sentence go to the plan, and with no model nothing starts without them (ADR-0219)", () => {
   const gripped = "Grip the strip at its ends 200 mm apart, read the strain over a 40 mm gauge on the back face, and carry it until it cannot hold the load";
   assert.deepEqual(readRepairAsk(gripped), { route: "repair-unread", states: ["held", "gauge"] }, "the run never starts with the grips and the gauge dropped");
   assert.equal(asksRepairPlan(gripped), true);

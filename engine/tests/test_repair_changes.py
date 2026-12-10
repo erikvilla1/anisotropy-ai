@@ -575,7 +575,7 @@ def test_a_gauge_described_on_a_gripped_coupon_is_kept_in_the_panels_table_and_s
 
 
 def test_a_held_flat_panel_loses_its_gauge_as_on_the_page_unless_the_same_description_states_one():
-    """ADR-0218: a gauge reads a gripped strip only, so a description that holds the panel flat again takes the gauge with it."""
+    """ADR-0219: a gauge reads a gripped strip only, so a description that holds the panel flat again takes the gauge with it."""
     gripped = described(said("patch.shape", text="strip"), said("panel.width", 26.0, "mm"), said("panel.held", text="ends"),
                         said("panel.gauge", 30.0, "mm"), said("panel.gauge_face", text="front"))
     flat = described(said("panel.held", text="flat"), data=gripped)
@@ -586,7 +586,7 @@ def test_a_held_flat_panel_loses_its_gauge_as_on_the_page_unless_the_same_descri
 
 
 def test_a_typed_plys_weave_is_stated_apart_from_its_material_and_takes_the_other_weaves_energies_away():
-    """ADR-0218 (ADR-0197): "woven" is written and a tape leaves the key out, as the page's `withWeave`; the energies only the other
+    """ADR-0219 (ADR-0197): "woven" is written and a tape leaves the key out, as the page's `withWeave`; the energies only the other
     weave has leave the table, those both share stay."""
     typed = {"name": "glass-epoxy", "E1": 25000.0, "E2": 24000.0, "G12": 4000.0, "nu12": 0.12, "ply_thickness": 0.2,
              "E3": 9000.0, "G13": 3500.0, "G23": 3500.0, "nu13": 0.3, "nu23": 0.3, "layup": [0.0, 90.0, 0.0, 90.0, 90.0, 0.0, 90.0, 0.0], "fibre_tension_energy": 60.0, "fibre_compression_energy": 60.0,
@@ -606,7 +606,7 @@ def test_a_typed_plys_weave_is_stated_apart_from_its_material_and_takes_the_othe
 
 
 def test_a_library_materials_weave_stated_is_held_to_its_record():
-    """ADR-0218: a library material's record says how its fibres run; a weave stated against it is written, and the reader refuses it
+    """ADR-0219: a library material's record says how its fibres run; a weave stated against it is written, and the reader refuses it
     in its own words, never kept silently as the record's."""
     out = described(said("parent.weave", text="woven"))
     assert out["parent"]["weave"] == "woven" and out["parent"]["library"] == EXAMPLE["parent"]["library"]

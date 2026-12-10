@@ -928,7 +928,7 @@ GRIPPED_ASK = "Grip the strip at its ends 200 mm apart, read the strain over a 4
 
 
 def test_a_strips_grips_and_gauge_are_typed_steps_kept_before_the_plies_run_and_never_dropped():
-    # ADR-0218: how the panel is held and the gauge a test reads are the hold and gauge steps, each the engine's own description of its
+    # ADR-0219: how the panel is held and the gauge a test reads are the hold and gauge steps, each the engine's own description of its
     # paths, their numbers the sentence's; a sentence that states them and asks for a run keeps them before it
     strip = repair()
     strip.setdefault("patch", {})["shape"] = "strip"
@@ -959,7 +959,7 @@ def test_a_strips_grips_and_gauge_are_typed_steps_kept_before_the_plies_run_and_
 
 
 def test_a_plys_weave_is_a_typed_step_and_a_library_record_says_its_own():
-    # ADR-0218: the weave step states how a table's fibres run; the library's record holds its own, so a woven im7-8552 is refused in words
+    # ADR-0219: the weave step states how a table's fibres run; the library's record holds its own, so a woven im7-8552 is refused in words
     ask = "make the laminate a woven fabric"
     woven = repair_step("weave", "make the laminate a woven fabric", table="parent", choice="woven")
     refused = kinds.check_repair_plan(plan(woven), ask, repair())

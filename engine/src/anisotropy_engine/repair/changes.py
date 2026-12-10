@@ -56,7 +56,7 @@ MATERIAL_STATED: dict[str, str] = {
 }
 PLACED_STATED: dict[str, str] = {"layup": "angle", "plies": "count"}
 # How a table's fibres run (ADR-0197), stated apart from its material: a typed ply's weave changes which fracture energies it states, and
-# a library material's record says its own, which the reader holds a stated one to (ADR-0218).
+# a library material's record says its own, which the reader holds a stated one to (ADR-0219).
 WEAVE_STATED: dict[str, str] = {"weave": "choice"}
 STATED_PATHS: dict[str, str] = {
     "units": "choice", "kind": "choice",

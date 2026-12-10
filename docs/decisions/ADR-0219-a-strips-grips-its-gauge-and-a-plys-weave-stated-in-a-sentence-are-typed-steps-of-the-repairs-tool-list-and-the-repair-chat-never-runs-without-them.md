@@ -1,4 +1,4 @@
-# ADR-0218: A strip's grips, its gauge and a ply's weave stated in a sentence are typed steps of the repair's tool list, and the repair chat never runs without them
+# ADR-0219: A strip's grips, its gauge and a ply's weave stated in a sentence are typed steps of the repair's tool list, and the repair chat never runs without them
 
 - Status: Proposed
 - Date: 2026-12-10

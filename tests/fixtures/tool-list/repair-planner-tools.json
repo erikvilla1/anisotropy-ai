@@ -1,5 +1,5 @@
 {
- "about": "The repair planner's tools as its model was shown them on main before they moved into the tool list (ADR-0183 amendment 3), from planner_kinds.repair_view at 189683c: the list must keep showing exactly these. Amended on purpose (ADR-0183 amendment 7, ADR-0144 amendment 8): the plies' run joins the steps after the bond, and the answer step names it. Amended on purpose again (ADR-0218): hold, gauge and weave, three typed descriptions, join the changes before the sweep.",
+ "about": "The repair planner's tools as its model was shown them on main before they moved into the tool list (ADR-0183 amendment 3), from planner_kinds.repair_view at 189683c: the list must keep showing exactly these. Amended on purpose (ADR-0183 amendment 7, ADR-0144 amendment 8): the plies' run joins the steps after the bond, and the answer step names it. Amended on purpose again (ADR-0219): hold, gauge and weave, three typed descriptions, join the changes before the sweep.",
  "tools": [
   {
    "name": "describe",

@@ -344,7 +344,7 @@ REPAIR_RUNS = tuple(tool.name for tool in tool_list.offered("repair_planner", "r
 REPAIR_REPORTED = ("answer", "plies")  # the page starts the plies' run (a job of minutes) and follows it; the server carries the rest
 REPAIR_ARGS = ("quantity", "value", "unit", "count", "angles", "start", "end", "load", "load_unit", "cut_faces", "question", "stated",
                "choice", "table")
-# The three typed descriptions (ADR-0218): each is the engine's description of its own paths, read as a describe step's are.
+# The three typed descriptions (ADR-0219): each is the engine's description of its own paths, read as a describe step's are.
 TYPED_DESCRIPTIONS = ("hold", "gauge", "weave")
 # Their one choice, one argument for the three as the API's structured outputs take at most 16 parameters of a union type: how the panel
 # is held, the face a gauge reads, or how a ply's fibres run.
@@ -707,7 +707,7 @@ def _described(entries: Any, sentence: str, held: dict[str, tuple[Decimal, str]]
 
 
 def _typed_description(tool: str, args: dict[str, Any]) -> tuple[list[dict[str, Any]], str | None]:
-    """A typed description's arguments as a describe step's entries (ADR-0218): the grips and the length free between them, a gauge's
+    """A typed description's arguments as a describe step's entries (ADR-0219): the grips and the length free between them, a gauge's
     length and face, or a table's weave; or why not. Its numbers are then read from the sentence as a description's are."""
     if tool == "hold":
         if args.get("choice") not in CHOICES["panel.held"]:
