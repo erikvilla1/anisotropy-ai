@@ -24,7 +24,7 @@ import { OPENING, useWing } from "./wing-context";
 import { WingPlanCard } from "./wing-plan";
 import { StageCard } from "./stage-card";
 import { wingProposals, type WingProposal } from "@/lib/wing-proposal";
-import { advanceRequest, approvedOnward, askRequest, changeStage, currentStage, movesOn, noStages, readRequest, type AgentRequest } from "@/lib/agent-requests";
+import { advanceRequest, approvedOnward, askRequest, changeStage, currentStage, movesOn, noStages, pickDesign, readRequest, type AgentRequest } from "@/lib/agent-requests";
 import { showPanel } from "./panels/step-panel";
 
 const PANEL_TITLES: Record<string, string> = {
@@ -393,6 +393,21 @@ export function WingChat() {
     }
   }
 
+  /** One of the designs a stage's search found, picked (ADR-0209 amendment 4): the stage ends with it and the request goes on, the
+   * stages after it working on that design. Nothing is applied by the pick. */
+  async function pickFor(id: number, n: number, rank: number) {
+    const entry = live.current.entries.find((e) => e.id === id);
+    if (!entry || entry.role !== "request") return;
+    try {
+      const request = await pickDesign(apiBaseUrl, live.current.project.id, entry.request.id, n, rank);
+      setEntries((list) => list.map((e) => (e.id === id && e.role === "request" ? { ...e, request, problem: null } : e)));
+      void drive(id, request);
+    } catch (error) {
+      const problem = error instanceof StudioError ? error.message : "The pick could not be sent. Try again.";
+      setEntries((list) => list.map((e) => (e.id === id && e.role === "request" ? { ...e, problem } : e)));
+    }
+  }
+
   // a request the engineer approved goes on: each later working stage's plan is sent for approval once, as it arrives
   const onward = useRef(new Set<string>());
   useEffect(() => {
@@ -441,7 +456,7 @@ export function WingChat() {
                     <WingPlanCard flow={e.flow} onFlow={(change) => updatePlanFlow(e.id, change)} onApprove={() => void approve(e.id)} onEdit={() => edit(e.id, e.flow.plan.ask)}
                       onPlanAgain={() => void planFor(null, e.flow.plan.ask)} onUsual={() => answerUsual(e.said)} />
                   ) : e.role === "request" ? (
-                    <StageCard request={e.request} problem={e.problem} approved={e.approved} changing={changing?.id === e.id ? changing.n : null} onKeep={() => setChanging(null)} planOf={(stage) => (e.flows[stage.n] ? (
+                    <StageCard request={e.request} problem={e.problem} approved={e.approved} changing={changing?.id === e.id ? changing.n : null} onKeep={() => setChanging(null)} onPick={(n, rank) => void pickFor(e.id, n, rank)} planOf={(stage) => (e.flows[stage.n] ? (
                       <WingPlanCard flow={e.flows[stage.n]} onFlow={(change) => updateStageFlow(e.id, stage.n, change)} onApprove={() => void approve(e.id, stage.n)}
                         onEdit={() => beginChange(e.id, stage.n)} onPlanAgain={() => void planFor(null, e.request.ask)} onUsual={() => answerUsual(e.said)}
                         stage={{ agents: stage.stepAgents, onEnded: () => void closeStage(e.id, stage.n) }} />

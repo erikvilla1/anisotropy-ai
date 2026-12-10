@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { approvedOnward, currentStage, endedWords, laterWork, factLines, modelToName, movesOn, notPlacedWords, readAgentRequest, requestEnded, stageHeading, stageMark, stageNote, statesShape } from "../lib/agent-requests";
+import { approvedOnward, awaitsPick, currentStage, designsOf, endedWords, laterWork, factLines, modelToName, movesOn, notPlacedWords, readAgentRequest, requestEnded, stageHeading, stageMark, stageNote, statesShape } from "../lib/agent-requests";
 import { asksWingPlan, asksWingStages, routeWingAsk } from "../lib/wing-chat";
 import { proposalLabel, proposalOutline, stretchWords, wingProposals } from "../lib/wing-proposal";
 
@@ -35,14 +35,26 @@ test("each answer of a request is read: its stages, the agents as shown, the pla
 });
 
 test("a stage that only read shows the engine's own words and numbers, and none of the page's", () => {
+  // the Optimization agent's search (ADR-0209 amendment 4): the designs found in rank, waiting for the engineer's pick, then the one picked
   const read = at("read").stages[0];
-  const { found, more } = factLines(read);
-  assert.equal(found, "Add 2 0° plies to the spar caps from the root to 25 % span");
-  assert.equal(more[0], read.facts!.why);
-  assert.match(more[1], /^Lowest margin \+0\.666 to \+0\.\d{3}, for \+0\.051 kg\.$/);
+  assert.ok(awaitsPick(read) && read.state === "waiting" && read.plan === null);
+  assert.deepEqual(stageHeading(at("read")), { heading: "Stage 1 of 2", aside: "Nothing changes until you pick" });
+  assert.deepEqual(factLines(read), { found: "3 designs do better than the wing as it is. Pick one to go on with.", more: [read.facts!.basis as string] });
+  const designs = designsOf(read);
+  assert.deepEqual(designs.map((d) => [d.rank, d.passes]), [[1, true], [2, true], [3, true]]);
+  assert.equal(designs[0].title, "Add 2 0° plies to the spar caps from the root to 25 % span");
+  assert.match(designs[0].line, /^Lowest margin \+0\.666 to \+0\.\d{3}, for \+0\.051 kg\.$/);
+  assert.match(designs[2].title, /25 % span; then add 2 0° plies to the skin/);
+  const picked = at("picked").stages[0];
+  assert.ok(!awaitsPick(picked) && picked.state === "done" && movesOn(at("picked")));
+  assert.deepEqual(factLines(picked), { found: "You picked design 1 of 3.", more: [] });
+  assert.deepEqual(designsOf(picked).map((d) => d.rank), [1]);
+  assert.deepEqual(designsOf({ ...read, facts: { ...read.facts, designs: [], state: "none" } }), []);
   assert.deepEqual(factLines(at("staged").stages[0]), { found: null, more: [] });
-  const none = { ...read, facts: { state: "none", reason: "No change of plies within the limits raises the lowest margin.", change: null, why: "x" } };
-  assert.deepEqual(factLines(none), { found: "No change of plies within the limits raises the lowest margin.", more: [] });
+  const none = { ...read, facts: { tool: "search_wing_designs", state: "none", designs: [], picked: null,
+    reason: "None of the wings tried raises the lowest margin by more than 1 % without breaking a design rule the wing meets." } };
+  assert.deepEqual(factLines(none), { found: none.facts.reason, more: [] });
+  assert.ok(!awaitsPick({ ...none, state: "waiting" }));
   // the Report agent's stage (ADR-0192): the report is written, and the verdict it carries as the analysis gives it, never its words
   const written = { ...read, facts: { tool: "write_report", report: "r", title: "Example straight wing", writer: "anthropic", withheld: false,
     verdict: ["Passes the 34 cases run.", "Lowest margin +0.061 on B-basis strengths: skin strength."] } };

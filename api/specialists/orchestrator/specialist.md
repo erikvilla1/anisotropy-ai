@@ -33,7 +33,7 @@ and plain, at most 160 characters, with no number the sentence does not write; i
 do ("Work the wing and say whether it passes"), never a result or a verdict, since nothing has run. A long
 sentence does not need a long line: the words carry the detail. The words are the quotes of the sentence
 this stage is to carry, each copied exactly, character for character. Never write words of your own for a stage to carry. When a stage's work is not in the
-sentence but will be in what an earlier stage finds (the change an earlier stage suggests), set from_result
+sentence but will be in what an earlier stage finds (the change an earlier stage suggests, or the design the engineer picks of those its search found), set from_result
 to true and quote only what the sentence itself says for that stage, or nothing; what it carries is chosen
 from that result once it is there. Otherwise from_result is false.
 

@@ -96,7 +96,7 @@ from .schemas import (
     ApproveOutput, ApproveRequest, PlanOutput, PlanRequest, PlanRun, RepairApproveOutput, RepairApproveRequest, RepairPlanRequest, StepReport,
     JointApproveOutput, JointApproveRequest, JointPlanRequest,
     PartApproveOutput, PartApproveReceipt, PartApproveRequest, PartCheckOutput, PartPlanReceipt, PartPlanRequest, PartStepReport,
-    AdvanceReceipt, AgentRequestIn, AgentRequestOutput, StageChangeIn, StageOutput,
+    AdvanceReceipt, AgentRequestIn, AgentRequestOutput, StageChangeIn, StageOutput, StagePickIn,
     MAX_REPORT_ASK, ReportOutput, ReportReceipt, ReportRequest, ReportRow, ReportSection, ReportSummary, ReportTheory,
 )
 from .records import delete_project, fetch_projectless_request, stage_question
@@ -3988,6 +3988,8 @@ STAGE_NOT_WAITING = "This stage is not waiting for your approval, so it cannot b
 CHANGE_NOT_PLANNED = "That change could not be planned, so the stage is as it was."
 REQUEST_MOVED = "This request moved on meanwhile. Read it again."
 STAGE_PLAN_GONE = "The plan of this stage is gone, so the request stopped."
+STAGE_NOT_PICKING = "This stage is not waiting for you to pick a design, so nothing was picked."
+NO_SUCH_DESIGN = "The search offered no design of that rank."
 STAGE_STOPPED = "This stage's plan stopped before it finished."
 
 
@@ -4134,21 +4136,28 @@ def read_request(project_id: uuid.UUID, request_id: uuid.UUID, actor: Actor, req
     return _request_output(request, engine, kept)
 
 
-def _wing_suggestion_facts(request: Request, actor: str, content: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
-    """The wing's suggestion read for a stage (the read tool `materials.suggest_wing_change`), as its own route answers it and records
-    it: what the stage keeps as its facts, the engine's sentences and numbers and nothing of the wing, and the run that read it."""
-    request.state.route_as = WING_SUGGESTION  # the read's run is recorded under its own route, not the request's (`_record`)
+def _wing_search_facts(request: Request, actor: str, content: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
+    """The Optimization agent's search for a better wing, read for a stage (the read tool `materials.search_wing_designs`, ADR-0209
+    amendment 4), as its own route answers and records it: what the stage keeps as its facts, the best designs' changes in their titles
+    and sentences, their governing margin, whether they pass and the mass they add, and nothing of the wing; and the run that read it.
+    The stage then waits for the engineer's pick (`orchestrator.PICKS`)."""
+    request.state.route_as = WING_SEARCH  # the search's run is recorded under its own route, not the request's (`_record`)
     try:
-        answer = suggest_wing_change(WingRequest(wing=content.get("wing")), actor, request, Response())
+        answer = search_wing_endpoint(WingRequest(wing=content.get("wing")), actor, request, Response())
     finally:
         request.state.route_as = None
-    picked = answer.suggestion or {}
-    before = ((answer.before or {}).get("governing") or {}).get("margin_ultimate")
-    after = ((picked.get("after") or {}).get("governing") or {}).get("margin_ultimate")
-    return ({"tool": "suggest_wing_change", "state": answer.state, "passes": answer.passes, "basis": answer.basis, "reason": answer.reason,
-             "lowest": answer.lowest, "change": picked.get("title"), "why": picked.get("why"), "words": picked.get("words"),
-             "lowest_margin_before": before, "lowest_margin_after": after, "mass_added": picked.get("mass_added"),
-             "mass_unit": (answer.units or {}).get("mass")}, answer.run_id)
+
+    def governing(judged: dict[str, Any] | None) -> dict[str, Any]:
+        return (judged or {}).get("governing") or {}
+    designs = [{"rank": row["rank"], "titles": [c["title"] for c in row["changes"]], "words": list(row.get("words") or []),
+                "governing_after": governing(row.get("judged")).get("check"), "lowest_margin_after": governing(row.get("judged")).get("margin_ultimate"),
+                "passes": row.get("passes"), "mass_added": row.get("mass_added")} for row in answer.best]
+    units = next(((row.get("judged") or {}).get("units") or {} for row in answer.best), {})
+    return ({"tool": "search_wing_designs", "state": answer.state, "basis": answer.ranked_by, "reason": answer.reason,
+             "passes_before": (answer.before or {}).get("passes"), "governing_before": governing(answer.before).get("check"),
+             "lowest_margin_before": governing(answer.before).get("margin_ultimate"), "mass_unit": units.get("mass", "kg"),
+             "worked": answer.worked, "rounds": answer.rounds, "capped": answer.capped, "stopped": answer.stopped,
+             "designs": designs, "picked": None}, answer.run_id)
 
 
 def _report_facts(request: Request, actor: str, kept, content: dict[str, Any], stage: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
@@ -4170,7 +4179,7 @@ def _report_facts(request: Request, actor: str, kept, content: dict[str, Any], s
 # is given the request, who asked, the kept request, what the stage is read from and the stage, and gives what the stage keeps as its
 # facts and the run that read it.
 STAGE_READERS: dict[str, Callable[[Request, str, Any, dict[str, Any], dict[str, Any]], tuple[dict[str, Any], str | None]]] = {
-    "materials.suggest_wing_change": lambda request, actor, kept, content, stage: _wing_suggestion_facts(request, actor, content),
+    "materials.search_wing_designs": lambda request, actor, kept, content, stage: _wing_search_facts(request, actor, content),
     "report.write_report": _report_facts,
 }
 
@@ -4184,6 +4193,8 @@ def _advance(request: Request, actor: str, engine, kept, stages: list[dict[str, 
              content: dict[str, Any], plan_stage: Callable[[str], PlanOutput]) -> dict[str, Any]:
     """One step of a request, on a copy of its stages: the fields of the request that change beside them (`_advance_request`).
     `content` is what a stage that only reads is read from, and `plan_stage` plans a working stage's sentence as a plan of its kind."""
+    if orchestrator.awaits_pick(stage):  # the engineer picks one of the designs found (`pick_a_design`); nothing to do until then
+        return {"state": "waiting"}
     if stage["state"] == "waiting":  # its plan is the engineer's to approve and the page's to carry: read how it stands
         plan = fetch_any_plan(engine, uuid.UUID(stage["plan"]))
         if plan is None:
@@ -4211,6 +4222,9 @@ def _advance(request: Request, actor: str, engine, kept, stages: list[dict[str, 
                 raise
             return _fail(stage, str(exc.detail))
         stage["state"] = "done"
+        if tool_id in orchestrator.PICKS and stage["facts"].get("designs"):
+            stage["state"] = "waiting"  # with no plan: it waits for the engineer's pick (ADR-0209 amendment 4)
+            return {"state": "waiting"}
         return {"state": orchestrator.state_of(stages)}
     made, cost = trace_calls(engine, kept.id)
     capped = orchestrator.capped_reason(made, cost, kept.cost_cap_usd)
@@ -4375,6 +4389,49 @@ def change_a_stage(project_id: uuid.UUID, request_id: uuid.UUID, n: int, problem
     engine, row, kept = _requesters_request(request, actor, project_id, request_id)
     return _change_stage(request, response, actor, engine, kept, n, problem.change, REQUESTS + "/{request_id}/stages/{n}/change",
                          lambda sentence, calls: _plan_on_project(request, actor, engine, row, dict(row.content), sentence, calls))
+
+
+@app.post(REQUESTS + "/{request_id}/stages/{n}/pick", response_model=AgentRequestOutput)
+def pick_a_design(project_id: uuid.UUID, request_id: uuid.UUID, n: int, problem: StagePickIn, actor: Actor, request: Request,
+                  response: Response) -> AgentRequestOutput:
+    """The engineer's pick of the designs a stage's search found (ADR-0209 amendment 4): the stage ends with that design only among its
+    facts, so the stages after it are shown that one and can quote nothing of the others, and the request asks for its next step.
+    Nothing is applied here: a later stage that changes the project is planned and approved as any other. 409 when the request moved
+    on or the stage is not the one waiting for a pick; 422 for a rank the search did not offer. No call to the model. Recorded as a run
+    under the stage."""
+    _orchestrator_on(request)
+    engine, _, kept = _requesters_request(request, actor, project_id, request_id)
+    before = [dict(stage) for stage in kept.stages]
+    stages = [dict(stage) for stage in kept.stages]
+    stage = orchestrator.current(stages)
+    if kept.state != "waiting" or stage is None or stage["n"] != n or not orchestrator.awaits_pick(stage):
+        raise HTTPException(status_code=409, detail=STAGE_NOT_PICKING)
+    facts = orchestrator.picked(stage["facts"], problem.rank)
+    if facts is None:
+        raise HTTPException(status_code=422, detail=NO_SUCH_DESIGN)
+    request.state.trace = Trace(kept.id, uuid.UUID(stage["id"]))
+
+    def compute() -> AgentRequestOutput:
+        stage.update(facts=facts, state="done")
+
+        def edit(live: list[dict[str, Any]]) -> dict[str, Any]:
+            if live != before:
+                raise _Moved
+            live[:] = stages
+            return {"state": orchestrator.state_of(stages)}
+
+        try:
+            edited = edit_request(engine, kept.id, edit, dt.datetime.now(dt.timezone.utc))
+        except _Moved as exc:
+            raise HTTPException(status_code=409, detail=REQUEST_MOVED) from exc
+        except SQLAlchemyError as exc:
+            raise _database_error(exc) from exc
+        if edited is None:
+            raise HTTPException(status_code=404, detail=f"No request {kept.id} of yours")
+        return _request_output(request, engine, edited)
+
+    receipt = AdvanceReceipt(request=str(kept.id), stage=n)
+    return _deliver(request, response, actor, receipt, compute, endpoint=REQUESTS + "/{request_id}/stages/{n}/pick", recorded=_request_summary)
 
 
 # ----------------------------------------------------------------------------- a repair's requests (ADR-0191 amendment 10)

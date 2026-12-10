@@ -105,6 +105,13 @@ export async function changeStage(apiBase: string, project: string, request: str
     { method: "POST", body: JSON.stringify({ change }), signal }, "the change"));
 }
 
+/** The engineer's pick of the designs a stage's search found (ADR-0209 amendment 4), by rank: the stage ends with that design, and the
+ * request goes on. Nothing is applied by the pick. A 409 means the stage no longer waits for one. */
+export async function pickDesign(apiBase: string, project: string, request: string, n: number, rank: number, signal?: AbortSignal): Promise<AgentRequest> {
+  return readAgentRequest(await studioCall(`${requestsOf(apiBase, project)}/${encodeURIComponent(request)}/stages/${n}/pick`,
+    { method: "POST", body: JSON.stringify({ rank }), signal }, "the pick"));
+}
+
 /** The requests of a page that keeps no project (ADR-0191 amendments 10 and 11): what the page holds goes with the sentence and with
  * every later call (`held`: a repair's description; a part's map and setup), as it goes with that page's plans. The answers are a
  * project's request's. */
@@ -173,6 +180,31 @@ export function approvedOnward(request: AgentRequest, approved: boolean, flows: 
     .map((s) => s.n);
 }
 
+/** A design a stage's search found (ADR-0209 amendment 4): its rank, its changes in one line, the lowest margin it reaches, whether it
+ * passes and the mass it adds. */
+export type FoundDesign = { rank: number; title: string; line: string; passes: boolean | null };
+
+/** The designs a stage's search found, in rank, as the stage card offers them: all of them while the stage waits for the pick, then
+ * the one picked. Empty for any other stage. */
+export function designsOf(stage: Stage): FoundDesign[] {
+  const facts = stage.facts;
+  if (!facts || facts.tool !== "search_wing_designs" || !Array.isArray(facts.designs)) return [];
+  const unit = isText(facts.mass_unit) ? facts.mass_unit : "kg";
+  const before = number(facts.lowest_margin_before);
+  return facts.designs.filter(isObject).map((d) => {
+    const after = number(d.lowest_margin_after), mass = number(d.mass_added);
+    const parts: string[] = [];
+    if (after !== null) parts.push(before !== null ? `Lowest margin ${signed(before)} to ${signed(after)}` : `Lowest margin ${signed(after)}`);
+    if (mass !== null) parts.push(`${signed(mass)} ${unit}`);
+    return { rank: number(d.rank) ?? 0, title: texts(d.titles).map((t, i) => (i ? `${t.charAt(0).toLowerCase()}${t.slice(1)}` : t)).join("; then "), passes: typeof d.passes === "boolean" ? d.passes : null,
+             line: `${parts.join(", for ")}${parts.length ? "." : ""}${d.passes === false ? " Still fails." : ""}` };
+  }).filter((d) => d.rank > 0 && d.title);
+}
+
+/** Whether a stage waits for the engineer to pick one of the designs its search found (ADR-0209 amendment 4). */
+export const awaitsPick = (stage: Stage): boolean =>
+  stage.state === "waiting" && !stage.plan && stage.facts?.tool === "search_wing_designs" && (stage.facts.picked ?? null) === null && designsOf(stage).length > 0;
+
 /** Whether a working stage comes after this one: its approval then covers more than itself. */
 export const laterWork = (request: AgentRequest, n: number): boolean => request.stages.some((s) => s.n > n && !s.onlyReads);
 
@@ -184,7 +216,7 @@ export function stageHeading(request: AgentRequest): { heading: string; aside: s
   if (request.state === "stopped") return { heading: "Stopped", aside: at ? `at stage ${at.n} of ${of}` : "" };
   if (request.state === "capped") return { heading: "Stopped at its limit", aside: "" };
   if (!at) return { heading: `${of} ${of === 1 ? "stage" : "stages"}`, aside: "" };
-  const aside = at.onlyReads ? "Reading only" : at.state === "waiting" && at.plan?.state === "proposed" ? "Nothing changes until you approve" : "";
+  const aside = awaitsPick(at) ? "Nothing changes until you pick" : at.onlyReads ? "Reading only" : at.state === "waiting" && at.plan?.state === "proposed" ? "Nothing changes until you approve" : "";
   return { heading: of === 1 ? "One stage" : `Stage ${at.n} of ${of}`, aside };
 }
 
@@ -203,6 +235,13 @@ const signed = (v: number): string => `${v < 0 ? "−" : "+"}${Math.abs(v).toFix
 export function factLines(stage: Stage): { found: string | null; more: string[] } {
   const facts = stage.facts;
   if (!facts) return { found: null, more: [] };
+  if (facts.tool === "search_wing_designs") { // the Optimization agent's search (ADR-0209 amendment 4): the designs go in their own list
+    const offered = designsOf(stage).length;
+    const basis = customerText(isText(facts.basis) ? facts.basis : null);
+    if (!offered) return { found: customerText(isText(facts.reason) ? facts.reason : null), more: [] };
+    if (typeof facts.picked === "number") return { found: `You picked design ${facts.picked} of ${number(facts.offered) ?? offered}.`, more: [] };
+    return { found: `${offered} ${offered === 1 ? "design does" : "designs do"} better than the wing as it is. Pick one to go on with.`, more: basis ? [basis] : [] };
+  }
   if (facts.tool === "write_report") {
     const verdict = Array.isArray(facts.verdict) ? facts.verdict.filter(isText).map((line) => customerText(line)).filter(isText) : [];
     return { found: "The report is written.", more: verdict.slice(0, 1) };

@@ -151,3 +151,19 @@ second or third design more often than the first (the order is wrong); or a clie
 - `tests/setup-search.test.ts`: the job read running and done, the lines on the exam's own answers (the 20 kN coupon, the 120 kN coupon that no setup holds), the rows of a found setup and the chain's title.
 - `tests/browser/studio.spec.ts`, "a search for better setups runs as a job…": the progress, the card in rank on the API's own answer, the search sent the page's setup, Apply sets plies 5 and 6 to 0° and the setup is checked again.
 - `tests/assistant-questions.test.ts`: every route is taken by a question.
+
+## Amendment 4, 2026-12-10 (a request's wing optimization stage searches, and waits for the engineer's pick)
+
+**Context.** A sentence worked as stages (ADR-0191) on a wing gave the Optimization agent's stage one suggested change (`materials.suggest_wing_change`), and the next working stage carried it. With the search built, that stage could offer the best 3. The founder's rule for the search is that nothing is applied until the engineer picks, and one approval of a request (ADR-0191 amendment 8) would otherwise carry on with a design nobody picked.
+
+**Decision.**
+- `orchestrator.READS`: the wing's Optimization agent reads with `materials.search_wing_designs`. `main._wing_search_facts` runs the search's own route and keeps, as the stage's facts, the best designs' changes (titles and the engine's sentences), their governing check and lowest margin, whether they pass and the mass they add, with the basis they were ranked by. Nothing of the wing is kept.
+- `orchestrator.PICKS`: a stage whose read is a search and found designs waits, with no plan, for the engineer's pick. The request is `waiting`, and asking for its next step changes nothing.
+- `POST /v1/projects/{id}/requests/{rid}/stages/{n}/pick {rank}`: the stage ends with that design only among its facts (`picked`, `offered`), so the stages after it are shown that one and can quote nothing of the others. The pick applies nothing: a later stage that changes the wing is planned and approved like any other. 409 when the stage does not wait for a pick, or already has one; 422 for a rank the search did not offer. No call to the model.
+- A search that found nothing ends the stage with its reason, as the suggestion's `none` did, and the next stage may stop on it.
+- The stage card shows the designs in rank, each with its changes, the lowest margin before and after and the mass added, and "Pick this one". The aside says "Nothing changes until you pick". After the pick the card shows the one picked.
+- The orchestrator's instructions name the picked design as a result a later stage waits on. The orchestrator bank's two "next" questions now give the search's facts.
+
+**Evidence.**
+- `api/tests/test_orchestrator.py`: the founder's wing request end to end now searches (the example wing with caps: three designs, the first the caps' two 0° plies), waits, refuses a change, a wrong rank and a second pick, applies nothing on the pick, and goes on as before. The contract fixtures `tests/fixtures/orchestrator/wing-request.json` (now with `picked`) and `wing-change.json` were rewritten.
+- `tests/agent-requests.test.ts` and `tests/browser/stage-card.spec.ts`: the designs offered, the pick sent, and the stage after it planned on the one picked.
