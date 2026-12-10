@@ -335,7 +335,7 @@ def example_sections() -> tuple[Section, ...]:
     return tuple(found)
 
 
-# The airfoil shelf (ADR-0214 amendment 2): named outlines, one reviewed file an entry, proved by `airfoil_library.proof` in our tests
+# The airfoil shelf (ADR-0218): named outlines, one reviewed file an entry, proved by `airfoil_library.proof` in our tests
 AIRFOILS = REPO / "library" / "airfoils"
 AIRFOIL_FAMILIES = {"naca4": "NACA four-digit", "naca5": "NACA five-digit", "naca6": "NACA 6-series", "other": "other"}
 AIRFOIL_WORDS = "airfoil, aerofoil, wing section, section shape, profile, naca, outline"
@@ -385,14 +385,14 @@ def airfoil_gap_section(entries: list[dict]) -> Section:
 
 @lru_cache(maxsize=1)
 def airfoil_sections() -> tuple[Section, ...]:
-    """Every airfoil of the shelf, by its file's name, then what the shelf does not hold (ADR-0214 amendment 2)."""
+    """Every airfoil of the shelf, by its file's name, then what the shelf does not hold (ADR-0218)."""
     entries = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(AIRFOILS.glob("*.json"))]
     return tuple(airfoil_section(entry) for entry in entries) + ((airfoil_gap_section(entries),) if entries else ())
 
 
 def shelf_sections() -> tuple[Section, ...]:
     """What the one search every agent calls holds (ADR-0211): every page's sections of every subject, the library's materials, our
-    worked examples and the airfoil shelf (ADR-0214 amendment 2)."""
+    worked examples and the airfoil shelf (ADR-0218)."""
     return sections() + material_sections() + example_sections() + airfoil_sections()
 
 

@@ -1,4 +1,4 @@
-"""The airfoil shelf (ADR-0214 amendment 2): named airfoil outlines the agents find by name ("NACA 2412", "naca-2412", "2412") or by
+"""The airfoil shelf (ADR-0218): named airfoil outlines the agents find by name ("NACA 2412", "naca-2412", "2412") or by
 the one search, each a reviewed file in `library/airfoils/` (`anisotropy.airfoil.v1`).
 
 An airfoil is an outline, not a design: a design (a flat wing rib, a wing) names one. An entry is either NACA four-digit `naca`
