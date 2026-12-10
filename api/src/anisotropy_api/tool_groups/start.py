@@ -2,7 +2,9 @@
 
 Shown by `part_start.py` alone (door `start`), which makes its `TOOL_WORDS` from them. Each is a size statement, never a drawing: the
 numbers are copied from the sentence, code turns them into a drawn part's description (`anisotropy.drawn-part.v1`), and the fea
-package draws it (`POST /v1/part-drawings`). A kind of feature joins here when `anisotropy_fea.drawn_part` draws it, for every part.
+package draws it (`POST /v1/part-drawings`). `use_design` (ADR-0215) states the part as a design of the library at the sizes the
+sentence gives: code fills the design's description (`anisotropy.drawn-part.v2`) and the same route draws it; it is shown only when the
+library holds a design close to the sentence. A kind of feature joins here when `anisotropy_fea.drawn_part` draws it, for every part.
 """
 
 from __future__ import annotations
@@ -22,6 +24,12 @@ STEPS: tuple[Tool, ...] = (
                "sentence says the centre or the middle of the panel, or across (how far its centre is across the width from one long edge) "
                "and along (how far along the length from one end), each as written, with across_unit and along_unit. Where the sentence "
                "does not say where the hole is, centred is false and across and along are null."),
+    Tool(group=GROUP, name="use_design", kind="changes", fits=PART, doors=START, carries="design",
+         words="A design of the library drawn at the engineer's sizes, when one of the designs shown is the part the sentence describes: "
+               "design, its id as shown; sizes, one entry for each of the design's named sizes that the sentence gives: name (the "
+               "design's own name of the size), value as written, unit (the unit of length the sentence writes beside it; null for a "
+               "count or an angle) and quote, the sentence's own words for that size. A size the sentence does not give is left out: "
+               "it stays as the design has it and is shown to the engineer as a proposal. Used alone, in place of panel and hole."),
 )
 
 TOOLS: tuple[Tool, ...] = STEPS

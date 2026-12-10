@@ -201,7 +201,7 @@ OWNERS = {
                                            "sweep", "use_pick", "solve", "bond", "plies", "answer")},
     "wing": {"add_plies": "layup", "remove_plies": "layup", "analyze": "fea", "check": "fea", "answer": "fea"},
     "joint": {"describe": "fea", "answer": "fea"},
-    "part-start": {"panel": "cad", "hole": "cad"},
+    "part-start": {"panel": "cad", "hole": "cad", "use_design": "cad"},
 }
 # Where each agent's words are: the planners whose instructions hold sentences that are that agent's work alone.
 WORDS_ON = {"cad": ["first-draft", "part-start"], "composite": ["part"], "fea": ["part"], "layup": ["coupon-plate", "part", "wing"], "optimization": [],
