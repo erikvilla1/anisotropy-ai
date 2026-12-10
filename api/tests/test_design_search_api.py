@@ -58,10 +58,11 @@ def test_a_file_that_is_not_a_wing_is_refused_with_the_reason():
 
 
 def differs(a, b, at: str = "") -> str | None:
-    """Where a search's answer first differs from the kept one, each float within 1e-9 of it: the hand calculation's last digits
-    differ between machines (seen on CI, 2026-12-09), and the exam reads none of them. None when they are the same."""
+    """Where a search's answer first differs from the kept one, each float within 1e-5 of it, relative: the hand calculation's last
+    digits differ between machines, and the first bending frequency (an iterative eigen solve) by about 5e-7 (seen on CI, 2026-12-10);
+    the exam reads none of them. None when they are the same."""
     if isinstance(a, float) or isinstance(b, float):
-        same = isinstance(a, (int, float)) and isinstance(b, (int, float)) and math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-9)
+        same = isinstance(a, (int, float)) and isinstance(b, (int, float)) and math.isclose(a, b, rel_tol=1e-5, abs_tol=1e-9)
         return None if same else f"{at}: {a!r} != {b!r}"
     if isinstance(a, dict) and isinstance(b, dict):
         if a.keys() != b.keys():
