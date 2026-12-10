@@ -1,0 +1,110 @@
+{
+ "schema": "anisotropy.repair-joint.v1",
+ "id": "cut-side",
+ "is": "term",
+ "name": "Cut side and patch side",
+ "means": "The face of the laminate the repair is cut from and the patch is laid on. Our flush repair cuts from the top face down, and the external patch is bonded on the top face; the laminate's layup is listed from the bottom face, so the plies removed are the top ones.",
+ "carries": "The plies on the cut side are the ones replaced and the ones the load must detour around; the plies on the far side carry on unbroken when the cut stops short of them.",
+ "states": {
+  "parent": {
+   "library": "as4-8552",
+   "ply_thickness": 0.19,
+   "layup": [
+    45,
+    0,
+    -45,
+    90,
+    0,
+    45,
+    0,
+    -45,
+    -45,
+    0,
+    45,
+    0,
+    90,
+    -45,
+    0,
+    45
+   ]
+  },
+  "steps": {
+   "count": 2,
+   "length": 10,
+   "plies": 2
+  }
+ },
+ "words": [
+  "repair side",
+  "tool side",
+  "bag side",
+  "outer mould line",
+  "front face",
+  "which face"
+ ],
+ "example": {
+  "says": "Damage on the outer face of a 16-ply panel listed from its inner face: two 10 mm steps of two plies remove the last four plies listed.",
+  "setup": {
+   "units": "mm-MPa",
+   "parent": {
+    "library": "as4-8552",
+    "ply_thickness": 0.19,
+    "layup": [
+     45,
+     0,
+     -45,
+     90,
+     0,
+     45,
+     0,
+     -45,
+     -45,
+     0,
+     45,
+     0,
+     90,
+     -45,
+     0,
+     45
+    ]
+   },
+   "adhesive": {
+    "shear_modulus": 900,
+    "thickness": 0.15,
+    "shear_strength": 35
+   },
+   "panel": {
+    "length": 260,
+    "width": 220
+   },
+   "applied": {
+    "load": 150
+   },
+   "damage": {
+    "diameter": 16
+   },
+   "steps": {
+    "count": 2,
+    "length": 10,
+    "plies": 2
+   }
+  }
+ },
+ "mistake": "Stating the layup from the cut face first. Our laminate is listed bottom face first, so the last plies listed are the first cut.",
+ "related": [
+  "partial-depth-damage",
+  "ply-by-ply-replacement"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ },
+ "when": "Every repair: the plies removed depend on which face the cut comes from.",
+ "instead": [
+  {
+   "entry": "partial-depth-damage",
+   "when": "the damage reaches the face listed first: list the layup from the other face, so the plies cut come last"
+  }
+ ],
+ "check": "That the plies removed (the last ones listed) are the plies the damage reached."
+}

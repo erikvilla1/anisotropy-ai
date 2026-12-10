@@ -1,0 +1,126 @@
+{
+ "schema": "anisotropy.repair-joint.v1",
+ "id": "scarf-joint",
+ "is": "joint",
+ "name": "Scarf joint",
+ "means": "Two adherends are cut on matching shallow tapers and bonded face to face along the taper, so the joint is as thick as the adherends and in line.",
+ "carries": "The load crosses along the whole taper in shear. Between adherends of equal stiffness the shear is almost even along it, so a scarf passes the most load for its length, until the feather edges at the tips.",
+ "states": {
+  "steps": [
+   {
+    "length": 10,
+    "load_in_thickness": 2.75,
+    "load_out_thickness": 0.25
+   },
+   {
+    "length": 10,
+    "load_in_thickness": 2.25,
+    "load_out_thickness": 0.75
+   },
+   {
+    "length": 10,
+    "load_in_thickness": 1.75,
+    "load_out_thickness": 1.25
+   },
+   {
+    "length": 10,
+    "load_in_thickness": 1.25,
+    "load_out_thickness": 1.75
+   },
+   {
+    "length": 10,
+    "load_in_thickness": 0.75,
+    "load_out_thickness": 2.25
+   },
+   {
+    "length": 10,
+    "load_in_thickness": 0.25,
+    "load_out_thickness": 2.75
+   }
+  ]
+ },
+ "words": [
+  "scarfed joint",
+  "tapered joint",
+  "scarf splice",
+  "bevel joint"
+ ],
+ "example": {
+  "says": "Two 3 mm laminates scarfed over 60 mm, stated as six 10 mm steps thinning 0.5 mm a step.",
+  "setup": {
+   "units": "mm-MPa",
+   "adherends": {
+    "load_in": {
+     "modulus": 60000
+    },
+    "load_out": {
+     "modulus": 60000
+    }
+   },
+   "steps": [
+    {
+     "length": 10,
+     "load_in_thickness": 2.75,
+     "load_out_thickness": 0.25
+    },
+    {
+     "length": 10,
+     "load_in_thickness": 2.25,
+     "load_out_thickness": 0.75
+    },
+    {
+     "length": 10,
+     "load_in_thickness": 1.75,
+     "load_out_thickness": 1.25
+    },
+    {
+     "length": 10,
+     "load_in_thickness": 1.25,
+     "load_out_thickness": 1.75
+    },
+    {
+     "length": 10,
+     "load_in_thickness": 0.75,
+     "load_out_thickness": 2.25
+    },
+    {
+     "length": 10,
+     "load_in_thickness": 0.25,
+     "load_out_thickness": 2.75
+    }
+   ],
+   "adhesives": [
+    {
+     "shear_modulus": 900,
+     "thickness": 0.15,
+     "shear_strength": 35
+    }
+   ],
+   "applied": {
+    "load": 300
+   }
+  }
+ },
+ "mistake": "Pairing adherends of very different stiffness on a scarf. The shear then gathers at the stiff adherend's thin end and the scarf loses its evenness; such a pair suits a stepped lap with end steps tuned to it.",
+ "related": [
+  "scarf-repair",
+  "stepped-lap-joint",
+  "taper-ratio"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ },
+ "when": "Joints that must be flush and as strong as possible, and can be machined to a smooth taper.",
+ "instead": [
+  {
+   "entry": "stepped-lap-joint",
+   "when": "steps are easier to make, or the adherends differ much in stiffness"
+  },
+  {
+   "entry": "double-lap-joint",
+   "when": "a quick strong joint is wanted and flush is not needed"
+  }
+ ],
+ "check": "How even the shear is along the taper and where it gathers; our table states a scarf as many short steps, so check the result settles as the steps are made finer."
+}

@@ -1,0 +1,85 @@
+{
+ "schema": "anisotropy.repair-joint.v1",
+ "id": "elastic-limit-load",
+ "is": "check",
+ "name": "The load at the adhesive's elastic limit",
+ "means": "The load at which the adhesive's shear peak first reaches its shear strength. Below it, the bond is elastic everywhere.",
+ "carries": "It is the load scaled until the peak touches the strength; past it the adhesive at the peak yields and passes load on to the bond beside it.",
+ "states": {
+  "adhesive": {
+   "shear_modulus": 900,
+   "thickness": 0.15,
+   "shear_strength": 35
+  }
+ },
+ "words": [
+  "elastic limit",
+  "first yield load",
+  "onset load",
+  "limit load of the bond"
+ ],
+ "example": {
+  "says": "What load can the four-step repair take before the adhesive stops being elastic?",
+  "setup": {
+   "units": "mm-MPa",
+   "parent": {
+    "library": "as4-8552",
+    "ply_thickness": 0.19,
+    "layup": [
+     45,
+     0,
+     -45,
+     90,
+     0,
+     45,
+     0,
+     -45,
+     -45,
+     0,
+     45,
+     0,
+     90,
+     -45,
+     0,
+     45
+    ]
+   },
+   "adhesive": {
+    "shear_modulus": 900,
+    "thickness": 0.15,
+    "shear_strength": 35
+   },
+   "panel": {
+    "length": 260,
+    "width": 220
+   },
+   "applied": {
+    "load": 150
+   },
+   "damage": {
+    "diameter": 20
+   },
+   "steps": {
+    "count": 4,
+    "length": 10
+   }
+  }
+ },
+ "mistake": "Calling it the strength. A ductile adhesive carries well past it; a brittle one does not. Say which it is.",
+ "related": [
+  "adhesive-shear-peak",
+  "bond-lets-go"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ },
+ "when": "To compare repairs and joints, and as a conservative design load for the bond.",
+ "instead": [
+  {
+   "entry": "bond-lets-go",
+   "when": "the load at which the bond actually parts is asked"
+  }
+ ],
+ "check": "The load, against the load the laminate must carry; and whether the adhesive's yielding should be followed."
+}

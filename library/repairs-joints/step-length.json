@@ -1,0 +1,85 @@
+{
+ "schema": "anisotropy.repair-joint.v1",
+ "id": "step-length",
+ "is": "term",
+ "name": "Step length",
+ "means": "The length of each ledge of a stepped repair or step of a stepped lap, measured along the load. Our repair states it once for every step, or one value per ledge from the widest inward.",
+ "carries": "Each ledge passes its share of the load over its length; the shear peaks at its two ends and falls between them, so a ledge must be long enough for the shear to fall.",
+ "states": {
+  "steps": {
+   "count": 4,
+   "length": 15
+  }
+ },
+ "words": [
+  "ledge length",
+  "step width",
+  "step size",
+  "overlap per step"
+ ],
+ "example": {
+  "says": "Four steps of 15 mm each over a 20 mm cut.",
+  "setup": {
+   "units": "mm-MPa",
+   "parent": {
+    "library": "as4-8552",
+    "ply_thickness": 0.19,
+    "layup": [
+     45,
+     0,
+     -45,
+     90,
+     0,
+     45,
+     0,
+     -45,
+     -45,
+     0,
+     45,
+     0,
+     90,
+     -45,
+     0,
+     45
+    ]
+   },
+   "adhesive": {
+    "shear_modulus": 900,
+    "thickness": 0.15,
+    "shear_strength": 35
+   },
+   "panel": {
+    "length": 260,
+    "width": 220
+   },
+   "applied": {
+    "load": 150
+   },
+   "damage": {
+    "diameter": 20
+   },
+   "steps": {
+    "count": 4,
+    "length": 15
+   }
+  }
+ },
+ "mistake": "Lengthening every step to lower the peak. Past a certain length the shear in the middle of a ledge is near zero and more length adds nothing; more steps, or a softer or thicker bondline, lower the peak further.",
+ "related": [
+  "stepped-flush-repair",
+  "stepped-lap-joint",
+  "adhesive-shear-peak"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ },
+ "when": "Every stepped repair and stepped lap.",
+ "instead": [
+  {
+   "entry": "taper-ratio",
+   "when": "the repair is a scarf, which has no ledges"
+  }
+ ],
+ "check": "The governing step's shear against its length; whether the end steps need to be longer than the middle ones."
+}
