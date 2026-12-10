@@ -1,9 +1,9 @@
 # ADR-0213: A part is described by named sizes and building moves, and every drawing is read back by the part reader before it is answered
 
-- Status: Accepted (the founder approved the plan this record builds, 2026-12-10)
+- Status: Accepted (the founder approved the plan this record builds, 2026-12-10); flanges, profiles and tubes since amendment 1; a size change carries the setup since amendment 2; an airfoil coordinate file is read as it is since amendment 3
 - Date: 2026-12-10
 - Decided by: Founder, 2026-12-10 ("ok let's create the plan and i want it done fast so parallel agents deployed etc, make no mistakes", 12:04 PM PT, on the design library and parts-from-words build; "everything should be on and i approve the plan", 12:14 PM PT) | Drafted by: Claude Code
-- Related: [ADR-0206](ADR-0206-the-model-tree-is-built-by-the-agents-on-one-general-model-no-template-is-picked-first-and-a-part-stated-in-words-is-drawn-as-the-file-a-part-brought-in-is-read-from.md) (the v1 drawn part), [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md) (the part map), [ADR-0208](ADR-0208-the-repair-agent-reads-its-repairs-own-checks-before-it-answers-and-a-skill-loads-for-each-situation-they-find.md) amendment 1 (the shape's rules of thumb), `fea/src/anisotropy_fea/part_recipe.py`, `fea/tests/test_part_recipe.py`, `api/tests/test_part_drawing_api.py`
+- Related: [ADR-0206](ADR-0206-the-model-tree-is-built-by-the-agents-on-one-general-model-no-template-is-picked-first-and-a-part-stated-in-words-is-drawn-as-the-file-a-part-brought-in-is-read-from.md) (the v1 drawn part), [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md) (the part map), [ADR-0208](ADR-0208-the-repair-agent-reads-its-repairs-own-checks-before-it-answers-and-a-skill-loads-for-each-situation-they-find.md) amendment 1 (the shape's rules of thumb), `fea/src/anisotropy_fea/part_recipe.py`, `fea/src/anisotropy_fea/part_replace.py`, `fea/src/anisotropy_fea/airfoil_file.py`, `fea/tests/test_part_recipe.py`, `fea/tests/test_part_replace.py`, `api/tests/test_part_drawing_api.py`
 - Area: fea, api
 
 ## Context
@@ -77,3 +77,89 @@ reader agrees with it.
 A drawing answered whose map, read from the same file again, differs from what the description states; a customer's part that cannot
 be stated in these moves and has to wait for a new key that does not compose with the others; drawing times past a few seconds for
 parts of a few dozen cutouts.
+
+## Amendment 1, 2026-12-10 (flanges, profiles and tubes; within the plan the founder approved)
+
+**Context.** Slice A2 of the plan: brackets, channels, stringers and spars are walls joined to walls, and the reader must name each the
+kind its shape is.
+
+**Options.** (1) Build joined walls as one solid and let the reader find the walls: lost, a drawn part is a surface model at
+mid-thickness (ADR-0206), as a shell model is. (2) Join walls only where a move says they join, refusing any other touch or crossing:
+chosen, so every join the reader finds was asked for. (3) Stitch the surfaces into one body before writing: lost for now, the product's
+own example C-channel is written unstitched (each surface a body) and its seams are read as joins; the drawing matches it.
+
+**Decision.** `flange` {on: {wall, edge_at_mm}, height_mm, angle_degrees, side}: a flat wall on the whole straight edge nearest the
+point, turned from that wall's plane toward its side A ("a") or away ("b"), the angle the reader gives the join. `profile`
+{section_mm, length_mm, along}: one wall per segment of an open polyline, joined at each turn; `tube` {section: round | rectangle,
+length_mm, along}: one curved wall or four flat walls in a ring. Along x a section's [u, v] lies in (y, z), along y in (x, z), along z
+in (x, y). The check build places every wall, refuses two walls that meet where no move joins them, cuts the walls where they meet
+(each must stay one surface) and measures each one; the read-back adds each join (pair, kind, angle within 0.01 degree) and the kind
+where the description fixes it: one round tube a tube, one rectangle tube a box beam, flat walls joined one after another at corners
+an angle (two) or a bent strip (more). Cutouts are drawn in sheets only. `same_part` compares solid bodies by count and surface models
+by their walls and joins, since stitched and unstitched files of one shape differ only in their bodies.
+
+**Evidence.** `cd fea && uv run pytest tests/test_part_recipe.py`: 88 passed (2026-12-10). The C-channel recipe (profile
+[[30, 0], [0, 0], [0, 60], [30, 60]] along x, 400 mm) redraws `public/examples/c-channel.step` with `same_part` at 1e-3 mm and no
+difference, and with flanges 40 mm it differs; an angle bracket (base 80 x 60 with two bolt holes, a 50 mm flange on its back edge)
+reads as an angle with the flange standing on y = 60, and at side b and 60 degrees hangs below at a 60 degree corner; an L, a Z and a
+hat read as an angle and bent strips with every turn a corner; a 24 mm tube reads as a tube of area pi x d x length, a 30 x 40 box as
+a box beam of four walls; a channel of two flanges and a lip on a flange read as bent strips; a flange on an airfoil's curved edge,
+a point as near two edges, a profile through a sheet, two flanges on one edge and two flanges meeting at a corner are refused.
+
+## Amendment 2, 2026-12-10 (a named-size change carries the setup over; within the plan the founder approved)
+
+**Context.** Slice A3 of the approved plan: when an engineer or an agent changes a named size ("chord 500", "four lightening holes"),
+the part is drawn again, and the setup stated on the old map (regions, supports, loads, probes, paths, connections, pieces, refines)
+must be stated on the new one. The new map's ids are the reader's and are not promised to stay; an edge has no meaning in the map
+beyond its place. The model tree thread calls this as `replace_setup(setup, old_drawn, new_drawn) -> (setup, not_found)`.
+
+**Options.** (1) Match the new map's walls, edges and holes to the old by nearest place: lost, a size change moves them, and the
+nearest edge of a rib made 50 mm longer can be another edge. (2) Carry by what the description made: chosen, since both drawings are
+of one description and the check build knows which move made each wall, edge and hole. (3) Ask the agent to state the setup again:
+lost, it would lose what the engineer placed by hand and say nothing of what changed.
+
+**Decision.** A drawing answers, beside its features, each edge's name from its moves (`side.k` of an outline or a wall's
+quadrilateral, `upper`, `lower`, `trailing` of an airfoil, `rim` of a circle, `start` and `end` of a round tube, `<notch>:side.k` of a
+notch, `/1`, `/2` along a side cut in pieces) and each wall's box by its moves' arithmetic (`Drawn.edge_names`, `Drawn.boxes`; not
+part of the answer of `/v1/part-drawings`). `part_replace.replace_setup` carries a wall by its feature, a hole by its cutout, an edge
+by its name (a side now cut in pieces becomes all its pieces in a list of edges and is not found as one edge; a piece of a side
+only when the side has as many pieces in both); a point near a hole (within the hole's largest size of its centre) moves and scales
+with that hole, any other keeps its place in its wall's box scaled axis by axis; a probe, a point force or a path end must lie on its
+new wall, measured on the new file, as near as it lay on the old. What cannot be carried, and whatever refers to it, is listed in
+`not_found` with where it was, what it was and why, and left out of the setup answered; a point at a hole that is no longer drawn is
+not found. `studio_tool.py part-resize` {description, sizes, setup?} answers the new drawing and, with a setup, the setup carried
+and `not_found`; a setup that is not one is refused before anything is carried.
+
+**Evidence.** `cd fea && uv run pytest tests/test_part_replace.py`: 5 passed (2026-12-10). The rib at 500 mm chord, 16 mm spar
+holes and two lightening holes keeps its pinned spar holes (a box of a spar hole scaled 16/20 about the hole), its edge force on
+the upper surface, a point force and a path scaled with the chord, a probe on lightening.2's rim on the rim, and reads `ready` in
+`check_part_setup`; the probe and the refine at lightening.3 are not found, each naming lightening.3. A side cut by a notch carries
+a clamped edge to both pieces and refuses one refine of it; a flange 40 mm high on a 90 mm base keeps its free edge's load and its
+middle's probe; a profile losing a wall loses that wall from its region, named. Also `same_part` now compares each edge of a
+matched wall by its centre and length, as it compares each hole (asked by the model tree thread: an edge count alone let parts
+whose edges lie elsewhere pass).
+
+## Amendment 3, 2026-12-10 (an airfoil's coordinate file is read as it is; within the plan the founder approved)
+
+**Context.** The founder asked for airfoils the agents can use (2026-12-10, 12:48 PM PT). The data thread's airfoil shelf holds the
+NACA four-digit sections from the formula and the NACA Report 824 tables; any other airfoil is the customer's, brought as the
+coordinate file the airfoil collections publish (`.dat`), in the Selig layout (from the trailing edge over one surface to the nose
+and back) or the Lednicer layout (two point counts, then the upper and lower surfaces from the nose as two blocks).
+
+**Options.** (1) Read the file and normalize it (move the nose to 0, scale the chord to 1, thin it to the most points a surface takes):
+lost, a shape changed to fit is no longer the customer's airfoil, and it would be changed without a word. (2) Read it as it is and
+refuse what does not fit, naming the line: chosen. (3) Leave the reading to the agent: lost, a model reading hundreds of numbers is
+where a digit slips.
+
+**Decision.** `airfoil_file.read_airfoil_file` reads either layout (a name line or none; Lednicer's counts as `66.  66.` or `66 66`)
+into {"name", "upper", "lower", "measured"} from the nose, the higher surface upper, ready for a sheet's airfoil `points`, with
+the largest thickness and camber and where, and the trailing edge's gap, measured from the points as stated (`airfoil_measures`), so
+the shelf's airfoils and a customer's are measured one way (the founder asked for thickness and camber with each airfoil, 12:59 PM PT). It refuses, naming the
+line: a line that is not two numbers, counts that do not match the points, two noses, a nose not at x = 0, a surface not ending at
+x = 1, a surface turning back, more than 200 points a surface, a file over 256 kB; and it reads the points as the outline does, so
+an airfoil whose surfaces cross is refused too. The customer's file is their input, kept with their model, never put on the shelf.
+
+**Evidence.** `cd fea && uv run pytest tests/test_airfoil_file.py`: 17 passed (2026-12-10); a NACA 2412 file measures 2.0 % camber near
+40 % and 12.0 % thickness near 30 %, a NACA 0012 file no camber. Files made from the NACA formula in both
+layouts read as the same surfaces, a file over the lower surface first reads the same, a NACA 0012 file of 41 points a surface drawn
+at a 450 mm chord reads as a plate within 0.02 % of the formula's area, and thirteen malformed files are refused with their line.

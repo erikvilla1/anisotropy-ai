@@ -47,6 +47,19 @@ def cutout(ident, at, inside="plate", repeat=None, **shape):
     return move
 
 
+def flange(wall="plate", at=(60, 200, 0), height=50, angle=90, side="a", ident="lip"):
+    return {"id": ident, "move": "flange", "on": {"wall": wall, "edge_at_mm": list(at)}, "height_mm": height, "angle_degrees": angle,
+            "side": side}
+
+
+def profile(section, length=400, along="x", ident="section"):
+    return {"id": ident, "move": "profile", "section_mm": section, "length_mm": length, "along": along}
+
+
+def tube(section, length=800, along="z", ident="tube"):
+    return {"id": ident, "move": "tube", "section": section, "length_mm": length, "along": along}
+
+
 def rib(**changed):
     sizes = {"chord_mm": 450, "front_spar_at_mm": 112.5, "rear_spar_at_mm": 292.5, "spar_d_mm": 20, "hole_d_mm": 30, "hole_count": 3,
              "hole_pitch_mm": 42.5} | changed
@@ -155,7 +168,21 @@ ROUND = {"is": "round", "diameter_mm": 10}
      "upper surface is not above"),
     (part(sheet(**{"is": "airfoil", "chord_mm": 300, "points": {"upper": [[0, 0], [0.9, 0.01]], "lower": [[0, 0], [1, 0]]}})),
      "runs to the trailing edge"),
-    (part(rectangle(), {"id": "lip", "move": "flange"}), "cannot be drawn by this version yet"),
+    (part(rectangle(), {"id": "lip", "move": "flange"}), "does not state on, height_mm, angle_degrees, side"),
+    (part(rectangle(), flange(wall="web")), "stands on web, which is no sheet or flange before it"),
+    (part(rectangle(), flange(at=[0, 0])), "a point near it, [x, y, z]"),
+    (part(rectangle(), flange(angle=180)), "more than 0 and less than 180 degrees"),
+    (part(rectangle(), flange(angle=0)), "more than 0 and less than 180 degrees"),
+    (part(rectangle(), flange(side="up")), "side a or side b"),
+    (part(rectangle(), flange(), cutout("h", [10, 10], "lip", **ROUND)), "is in lip, which is no sheet before it"),
+    (part(profile([[0, 0]])), "2 to 200 points [u, v]"),
+    (part(profile([[0, 0], [10, 0], [20, 0]])), "lie on one straight line"),
+    (part(profile([[0, 0], [10, 0], [5, 0]])), "turns back on itself at point 2"),
+    (part(profile([[0, 0], [10, 0], [10, 10], [0, 0]])), "a closed section is a tube"),
+    (part(profile([[0, 0], [10, 0], [10, 10], [5, -5]])), "segments 1 and 3 cross"),
+    (part(profile([[0, 0], [10, 0]], along="w")), "runs along x, y or z"),
+    (part(tube({"is": "hexagon"})), "not round or a rectangle"),
+    (part(tube({"is": "round", "diameter_mm": 0})), "the smallest size drawn"),
     (part(rectangle(), {"id": "lip", "move": "extrude"}), "not a sheet, a cutout, a flange, a profile or a tube"),
 ])
 def test_what_cannot_be_drawn_is_refused_in_a_sentence(description, says):
@@ -254,7 +281,7 @@ def test_a_v1_description_draws_the_same_map_as_the_v1_drawer(tmp_path):
     (part(rectangle(), cutout("a", [30, 50], repeat={"count": 2, "step_mm": [10, 0]}, **ROUND)), "cutouts a.1 and a.2 meet"),
     (part(rectangle(), cutout("cut", [60, 100], **{"is": "rectangle", "width_mm": 130, "height_mm": 10})), r"\(cut\) cut it into 2 pieces"),
     (part(rectangle(), cutout("cut", [60, 100], **{"is": "rectangle", "width_mm": 130, "height_mm": 210})), "takes the whole sheet"),
-    (part(rectangle(), rectangle(ident="other")), "sheets plate and other meet"),
+    (part(rectangle(), rectangle(ident="other")), "walls plate and other meet where no move joins them"),
 ])
 def test_a_drawing_that_is_not_one_part_is_refused_and_leaves_no_file(tmp_path, described, says):
     with pytest.raises(RecipeRefused, match=says):
@@ -298,6 +325,20 @@ def test_same_part_finds_a_part_drawn_elsewhere_the_same_once_moved_and_names_wh
         same_part(at_origin, moved, 1e-3, motion={"rotation": [[2, 0, 0], [0, 1, 0], [0, 0, 1]], "shift_mm": [0, 0, 0]})
 
 
+@needs_gmsh
+def test_same_part_compares_each_edge_so_notches_moved_to_other_sides_are_a_difference(tmp_path):
+    notch = {"is": "rectangle", "width_mm": 30, "height_mm": 20}
+    ends = part(rectangle(200, 120), cutout("one", [60, 200], **notch), cutout("two", [60, 0], **notch))
+    sides = part(rectangle(200, 120), cutout("one", [0, 100], **notch), cutout("two", [120, 100], **notch))
+    a, b = (draw_recipe(read_recipe(p), tmp_path / f"{n}.step").part_map for n, p in (("a", ends), ("b", sides)))
+    (wall_a,), (wall_b,) = a["walls"], b["walls"]
+    assert wall_a["area_mm2"] == pytest.approx(wall_b["area_mm2"]) and wall_a["centre_mm"] == pytest.approx(wall_b["centre_mm"])
+    assert len(wall_a["edges"]) == len(wall_b["edges"]) == 12  # walls, area, centre and edge count alike: only the edges tell
+    ok, differences = same_part(a, b, 1e-3)
+    assert not ok and differences and all("edge" in d for d in differences)
+    assert same_part(a, a, 1e-6) == (True, [])
+
+
 def test_with_sizes_leaves_the_recipe_it_was_given_as_it_was():
     recipe = read_recipe(rib())
     before = copy.deepcopy(recipe.description)
@@ -332,3 +373,107 @@ def test_the_tool_draws_a_v2_description_and_answers_its_features_beside_the_map
                    text=True, timeout=120, check=True)
     refused = json.loads((tmp_path / "refused" / "part-drawn.json").read_text(encoding="utf-8"))
     assert refused["state"] == "refused" and "meet" in refused["problem"] and "features" not in refused
+
+
+# --- walls on walls and swept sections (amendment 1) -----------------------------------------------------------------------------
+
+
+def _joins(drawn):
+    return sorted((j["wall"], j["with"], j["is"], round(j["angle_degrees"], 3)) for j in drawn.part_map["wall_joins"])
+
+
+@needs_gmsh
+def test_an_angle_bracket_is_a_base_with_bolt_holes_and_a_flange_on_its_back_edge(tmp_path):
+    sizes = {"base_w_mm": 80, "base_d_mm": 60, "flange_h_mm": 50, "bolt_d_mm": 6.5, "bolt_pitch_mm": 40, "bolt_back_mm": 20}
+    bolt = {"is": "round", "diameter_mm": {"size": "bolt_d_mm"}}
+    first = {"size": "base_w_mm", "times": 0.5, "plus": {"size": "bolt_pitch_mm", "times": -0.5}}
+    row = {"size": "base_d_mm", "plus": {"size": "bolt_back_mm", "times": -1}}
+    described = part(rectangle({"size": "base_d_mm"}, {"size": "base_w_mm"}, ident="base"),
+                     cutout("bolts", [first, row], "base", {"count": 2, "step_mm": [{"size": "bolt_pitch_mm"}, 0]}, **bolt),
+                     flange("base", [{"size": "base_w_mm", "times": 0.5}, {"size": "base_d_mm"}, 0], {"size": "flange_h_mm"}, ident="back"),
+                     sizes=sizes)
+    drawn = draw_recipe(read_recipe(described), tmp_path / "bracket.step")
+    mapped = drawn.part_map
+    assert mapped["kind"]["is"] == "angle" and len(mapped["walls"]) == 2
+    base, back = (next(w for w in mapped["walls"] if w["id"] == drawn.features[f]["wall"]) for f in ("base", "back"))
+    assert base["area_mm2"] == pytest.approx(80 * 60 - 2 * math.pi * 6.5**2 / 4, abs=1e-5) and back["area_mm2"] == pytest.approx(80 * 50)
+    assert back["centre_mm"] == pytest.approx([40, 60, 25], abs=1e-6)  # standing up (+z) on the back edge, y = 60
+    assert sorted(drawn.features[f]["centre_mm"][0] for f in ("bolts.1", "bolts.2")) == pytest.approx([20, 60])
+    assert drawn.features["bolts.1"]["centre_mm"][1] == pytest.approx(40)
+    assert _joins(drawn) == [(*sorted((base["id"], back["id"]), key=lambda w: int(w[1:])), "corner", 90.0)]
+    lower = draw_recipe(read_recipe(described | {"moves": described["moves"][:2] + [described["moves"][2] | {"side": "b", "angle_degrees": 60}]}),
+                        tmp_path / "lower.step")
+    hanging = next(w for w in lower.part_map["walls"] if w["id"] == lower.features["back"]["wall"])
+    assert hanging["centre_mm"] == pytest.approx([40, 60 + 25 * math.cos(math.radians(60)), -25 * math.sin(math.radians(60))], abs=1e-6)
+    assert _joins(lower)[0][2:] == ("corner", 60.0)
+
+
+@needs_gmsh
+def test_the_c_channel_recipe_redraws_the_products_example_file_within_a_micrometre(tmp_path):
+    from pathlib import Path
+
+    from anisotropy_fea.part_map import read_part_map
+
+    example = Path(__file__).resolve().parents[2] / "public" / "examples" / "c-channel.step"
+    described = part(profile([[{"size": "flange_mm"}, 0], [0, 0], [0, {"size": "web_mm"}], [{"size": "flange_mm"}, {"size": "web_mm"}]],
+                             {"size": "length_mm"}, ident="channel"), sizes={"length_mm": 400, "web_mm": 60, "flange_mm": 30})
+    drawn = draw_recipe(read_recipe(described), tmp_path / "channel.step")
+    assert drawn.part_map["kind"]["is"] == "bent strip" and len(drawn.part_map["walls"]) == 3
+    assert drawn.features["channel"]["is"] == "walls" and len(drawn.features["channel"]["walls"]) == 3
+    assert {drawn.features[f"channel.{k}"]["wall"] for k in (1, 2, 3)} == set(drawn.features["channel"]["walls"])
+    assert same_part(read_part_map(example), drawn.part_map, 1e-3) == (True, [])
+    wider = draw_recipe(with_sizes(read_recipe(described), {"flange_mm": 40}), tmp_path / "wider.step")
+    ok, differences = same_part(read_part_map(example), wider.part_map, 1e-3)
+    assert not ok and differences
+
+
+@needs_gmsh
+@pytest.mark.parametrize("section, walls, kind", [
+    ([[40, 0], [0, 0], [0, 30]], 2, "angle"),
+    ([[-15, 0], [0, 0], [0, 30], [15, 30]], 3, "bent strip"),  # a Z
+    ([[-25, 0], [-10, 0], [-10, 25], [10, 25], [10, 0], [25, 0]], 5, "bent strip"),  # a hat
+])
+def test_profiles_are_read_back_as_their_walls_joined_at_each_turn(tmp_path, section, walls, kind):
+    drawn = draw_recipe(read_recipe(part(profile(section, 500, along="y"))), tmp_path / "profile.step")
+    assert drawn.part_map["kind"]["is"] == kind and len(drawn.part_map["walls"]) == walls
+    assert len(drawn.part_map["wall_joins"]) == walls - 1 and all(j["is"] == "corner" for j in drawn.part_map["wall_joins"])
+    assert all(w["size_mm"][0] == pytest.approx(500) and w["along"] == pytest.approx([0, 1, 0]) for w in drawn.part_map["walls"])
+
+
+@needs_gmsh
+def test_tubes_are_one_curved_wall_or_a_box_of_four(tmp_path):
+    drawn = draw_recipe(read_recipe(part(tube({"is": "round", "diameter_mm": 24}, 1000, along="x"))), tmp_path / "tube.step")
+    (wall,) = drawn.part_map["walls"]
+    assert drawn.part_map["kind"]["is"] == "tube" and wall["shape"]["is"] == "curved one way"
+    assert wall["area_mm2"] == pytest.approx(math.pi * 24 * 1000, rel=1e-9) and drawn.features["tube"]["is"] == "wall"
+    box = draw_recipe(read_recipe(part(tube({"is": "rectangle", "width_mm": 30, "height_mm": 40}, 800))), tmp_path / "box.step")
+    assert box.part_map["kind"]["is"] == "box beam" and len(box.part_map["walls"]) == 4 and len(box.part_map["wall_joins"]) == 4
+    assert sorted(w["area_mm2"] for w in box.part_map["walls"]) == pytest.approx([24000, 24000, 32000, 32000])
+    assert box.features["tube"]["is"] == "walls" and box.features["tube.1"]["centre_mm"] == pytest.approx([0, -20, 400], abs=1e-6)
+
+
+@needs_gmsh
+def test_a_channel_of_flanges_and_a_flange_on_a_flange(tmp_path):
+    u = part(rectangle(300, 60), flange(at=(0, 150, 0), height=30, ident="left"), flange(at=(60, 150, 0), height=30, ident="right"))
+    drawn = draw_recipe(read_recipe(u), tmp_path / "u.step")
+    assert drawn.part_map["kind"]["is"] == "bent strip" and len(drawn.part_map["wall_joins"]) == 2
+    lip = part(rectangle(300, 60), flange(at=(60, 150, 0), height=30, ident="side"),
+               flange("side", (60, 150, 30), 10, side="b", ident="lip"))  # side A of a wall at x = 60 faces +x
+    drawn = draw_recipe(read_recipe(lip), tmp_path / "lip.step")
+    walls = {w["id"]: w for w in drawn.part_map["walls"]}
+    assert walls[drawn.features["lip"]["wall"]]["centre_mm"] == pytest.approx([55, 150, 30], abs=1e-6)  # turned in, over the plate
+    assert drawn.part_map["kind"]["is"] == "bent strip"
+
+
+@needs_gmsh
+@pytest.mark.parametrize("described, says", [
+    (part(rectangle(), flange(at=(120, 200, 0))), "as near two edges of plate"),
+    (part(sheet("web", **{"is": "airfoil", "naca": "0012", "chord_mm": 300}), flange("web", (150, 30, 0), 10)), "not straight"),
+    (part(rectangle(), profile([[50, -10], [50, 10]], 300, along="y")), "walls plate and section.1 meet where no move joins them"),
+    (part(rectangle(), flange(at=(120, 100, 0), ident="one"), flange(at=(120, 100, 0), ident="two")), "walls one and two meet"),
+    (part(rectangle(), flange(at=(120, 100, 0), ident="one"), flange(at=(60, 200, 0), ident="two")), "walls one and two meet"),  # a corner
+])
+def test_walls_that_meet_where_no_move_joins_them_are_refused(tmp_path, described, says):
+    with pytest.raises(RecipeRefused, match=says):
+        draw_recipe(read_recipe(described), tmp_path / "part.step")
+    assert not list(tmp_path.iterdir())

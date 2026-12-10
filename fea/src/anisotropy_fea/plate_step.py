@@ -144,8 +144,9 @@ _STATEMENT = re.compile(rb"#(\d+)\s*=([^;]*);")  # read from text without names 
 _CONTEXT = re.compile(rb"GLOBAL_UNIT_ASSIGNED_CONTEXT\s*\(\s*\(([^()]*)\)\s*\)")
 _SI_LENGTH = re.compile(rb"SI_UNIT\s*\(\s*(\$|\.[A-Z]+\.)\s*,\s*\.METRE\.\s*\)")
 _CONVERSION = re.compile(rb"CONVERSION_BASED_UNIT\s*\(\s*(?:'')+\s*,\s*#(\d+)\s*\)")
-# the whole statement of a unit's measure, by either of its names; any other way of writing one is not read on trust
-_MEASURE = re.compile(rb"(?:LENGTH_)?MEASURE_WITH_UNIT\s*\(\s*LENGTH_MEASURE\s*\(\s*([-+0-9.Ee]+)\s*\)\s*,\s*#(\d+)\s*\)")
+# the whole statement of a unit's measure, by either of its names, its value typed as a length measure or a bare number (as some older
+# exporters write it, and the kernel reads it the same; the unit it counts must still be metric); any other way is not read on trust
+_MEASURE = re.compile(rb"(?:LENGTH_)?MEASURE_WITH_UNIT\s*\(\s*(?:LENGTH_MEASURE\s*\(\s*([-+0-9.Ee]+)\s*\)|([-+0-9.Ee]+))\s*,\s*#(\d+)\s*\)")
 _NUMBER = re.compile(rb"(?<![#\w.])[-+]?(?:\d+\.?\d*|\.\d+)(?:[Ee][-+]?\d+)?")
 _NOT_A_NUMBER = re.compile(rb"(?<![\w.#])[-+]?(?:NAN|INF|INFINITY)(?![\w.])|#(?:INF|IND|QNAN|SNAN)\b", re.IGNORECASE)
 _VERTEX = re.compile(rb"=\s*VERTEX_POINT\s*\(\s*(?:'')*\s*,\s*#(\d+)\s*\)")
@@ -223,11 +224,11 @@ def _stated_unit(plain: bytes) -> tuple[float, str]:
         12 mm), so a unit defined through a defined unit is refused by name."""
         if number not in conversions:
             measure = _MEASURE.fullmatch(statements.get(number, b""))
-            of_number = b"" if measure is None else measure.group(2).lstrip(b"0")
+            of_number = b"" if measure is None else measure.group(3).lstrip(b"0")
             if measure is not None and is_defined(of_number):
                 raise PlateStepRefused(CHAINED_UNIT)
             try:
-                of = math.nan if measure is None else float(measure.group(1))
+                of = math.nan if measure is None else float(measure.group(1) or measure.group(2))
             except ValueError:
                 of = math.nan
             base = None if measure is None else metric(of_number)
