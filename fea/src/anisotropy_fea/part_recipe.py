@@ -634,6 +634,12 @@ class Drawn:
     part_map: dict[str, Any]
     drawing: dict[str, Any]
     features: dict[str, dict[str, Any]]
+    # Each wall's edges by a name its moves give them, which the same description drawn at other sizes gives the same edges (`side.2`
+    # of an outline or a wall's quadrilateral, `upper`, `lower` and `trailing` of an airfoil, `rim` of a circle, `start` and `end` of a
+    # round tube, `notch:side.1` of a notch; `/1`, `/2` ... along a side cut in pieces), by the map's wall id then edge id; and each
+    # wall's box in the part's axes by its moves' own arithmetic, [[x0, y0, z0], [x1, y1, z1]] (`part_replace` carries a setup by both).
+    edge_names: dict[str, dict[str, str]] = field(default_factory=dict)
+    boxes: dict[str, list[list[float]]] = field(default_factory=dict)
 
 
 def _outline_surface(occ, outline: Outline) -> tuple[int, list[tuple[float, float]]]:
@@ -760,6 +766,8 @@ class _Wall:
     holes: list[dict] = field(default_factory=list)
     notch_of_edge: dict[str, str] = field(default_factory=dict)
     cut_of_hole: dict[str, Cut] = field(default_factory=dict)
+    outline: Outline | None = None  # a sheet's
+    edge_names: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -880,7 +888,8 @@ def _sheets(gmsh, recipe: Recipe) -> list[_Wall]:
         area = occ.getMass(2, surfaces[0])
         if abs(area - (outline_area - removed)) > AREA_SHARE * outline_area:
             raise ShapeError(f"The sheet {sheet.id} was not built with the area of its outline less its cutouts")
-        made.append(_Wall(sheet.id, "sheet", True, area, surfaces[0], holes_cut=holes, notches=notches, normal=np.array([0.0, 0.0, 1.0])))
+        made.append(_Wall(sheet.id, "sheet", True, area, surfaces[0], holes_cut=holes, notches=notches, normal=np.array([0.0, 0.0, 1.0]),
+                          outline=sheet.outline))
     return made
 
 
@@ -1047,7 +1056,103 @@ def _measure(gmsh, recipe: Recipe) -> _Built:
             raise ShapeError(f"The sheet {wall.feature} was not built with a hole for each cutout inside it")
         if any(notch.feature not in wall.notch_of_edge.values() for notch in wall.notches):
             raise ShapeError(f"A notch of the sheet {wall.feature} changed no edge of it")
+        wall.edge_names = _edge_names(wall, {e["id"]: [_middle(gmsh, c) for c in e["curves"]] for e, _ in edges})
     return _Built(walls, joins, moves, _expected_kind(walls, joins, recipe))
+
+
+def _nearest_side(corners: list[np.ndarray], p: np.ndarray, closed: bool = True) -> tuple[int, float]:
+    """The side of a polyline nearest a point (counted from 0) and how far along it the point lies."""
+    count = len(corners) if closed else len(corners) - 1
+    k = min(range(count), key=lambda i: _segment_distance(p, corners[i], corners[(i + 1) % len(corners)]))
+    a, b = corners[k], corners[(k + 1) % len(corners)]
+    return k, float((p - a) @ (b - a))
+
+
+def _cut_part(shape: Shape, q: np.ndarray) -> tuple[str, float]:
+    """Which part of a cutout's boundary a point of it lies on, by the cutout's own arithmetic (q from its centre)."""
+    if shape.is_ == "round":
+        return "arc", math.atan2(q[1], q[0])
+    if shape.is_ == "slot":
+        angle = math.radians(shape.angle_degrees)
+        d = np.array([math.cos(angle), math.sin(angle)])
+        n = np.array([-d[1], d[0]])
+        along, straight = float(q @ d), (shape.length_mm - shape.width_mm) / 2
+        if abs(along) < straight - READ_MM:
+            return ("side.1" if q @ n > 0 else "side.2"), along
+        return ("end.1" if along > 0 else "end.2"), float(q @ n)
+    if shape.is_ == "rectangle":
+        w, h = shape.width_mm / 2, shape.height_mm / 2
+        corners = [np.array(c) for c in ((-w, -h), (w, -h), (w, h), (-w, h))]
+    else:
+        corners = [np.asarray(c, dtype=float) for c in shape.points]
+    k, along = _nearest_side(corners, q)
+    return f"side.{k + 1}", along
+
+
+def _outline_part(outline: Outline, p: np.ndarray) -> tuple[str, float]:
+    """Which part of a sheet's outline a point of it lies on: a side of a rectangle or a polygon, a circle's rim, an airfoil's upper or
+    lower surface or its open trailing edge."""
+    if outline.is_ in ("rectangle", "polygon"):
+        k, along = _nearest_side([np.asarray(c, dtype=float) for c in outline.points], p)
+        return f"side.{k + 1}", along
+    if outline.is_ == "circle":
+        return "rim", math.atan2(p[1], p[0])
+    chord = outline.chord_mm
+    if outline.upper[-1] != outline.lower[-1] and abs(p[0] - chord) <= READ_MM * max(1.0, chord):
+        return "trailing", float(p[1])
+    x = float(np.clip(p[0] / chord, 0.0, 1.0))
+    mean = (np.interp(x, *np.array(outline.upper).T) + np.interp(x, *np.array(outline.lower).T)) / 2 * chord
+    return ("upper" if p[1] > mean else "lower"), float(p[0])
+
+
+def _edge_names(wall: _Wall, middles: dict[str, list[np.ndarray]]) -> dict[str, str]:
+    """Each edge of a wall named by what its moves make of it (see `Drawn`). An edge of several curves is named by each of its curves'
+    parts, joined by "+"; a part cut in several edges is named with /1, /2, ... in order along it."""
+    found: dict[str, tuple[str, float]] = {}
+    for edge, points in middles.items():
+        parts: list[tuple[str, float]] = []
+        for middle in points:
+            if wall.move == "sheet":
+                notch = next((n for n in wall.notches if _on_boundary(n, middle) <= READ_MM), None)
+                if notch is not None:
+                    part, along = _cut_part(notch.shape, middle[:2] - np.asarray(notch.at, dtype=float))
+                    parts.append((f"{notch.feature}:{part}", along))
+                else:
+                    parts.append(_outline_part(wall.outline, middle[:2]))
+            elif wall.geometry[0] == "quad":
+                k, along = _nearest_side([np.asarray(c, dtype=float) for c in wall.geometry[1]], middle)
+                parts.append((f"side.{k + 1}", along))
+            else:
+                _, axis, _, _, length = wall.geometry
+                along = float(middle @ axis)
+                parts.append(("start" if abs(along) <= READ_MM else "end" if abs(along - length) <= READ_MM else "seam", 0.0))
+        found[edge] = ("+".join(sorted({name for name, _ in parts})), min(along for _, along in parts))
+    named: dict[str, str] = {}
+    for base in {name for name, _ in found.values()}:
+        same = sorted((along, edge) for edge, (name, along) in found.items() if name == base)
+        for k, (_, edge) in enumerate(same, start=1):
+            named[edge] = base if len(same) == 1 else f"{base}/{k}"
+    return named
+
+
+def _wall_box(wall: _Wall) -> tuple[np.ndarray, np.ndarray]:
+    """A wall's box in the part's axes by its moves' own arithmetic: a sheet's outline (a notch does not change it), a quadrilateral's
+    corners, a round tube's circle swept along its axis."""
+    if wall.move == "sheet":
+        outline = wall.outline
+        if outline.is_ == "airfoil":
+            heights = [z for _, z in outline.upper + outline.lower]
+            corners = np.array([[0.0, min(heights) * outline.chord_mm], [outline.chord_mm, max(heights) * outline.chord_mm]])
+        else:
+            corners = np.asarray(outline.points, dtype=float)
+        low, high = corners.min(axis=0), corners.max(axis=0)
+        return np.array([low[0], low[1], 0.0]), np.array([high[0], high[1], 0.0])
+    if wall.geometry[0] == "quad":
+        corners = np.asarray(wall.geometry[1], dtype=float)
+        return corners.min(axis=0), corners.max(axis=0)
+    _, axis, _, radius, length = wall.geometry
+    across = radius * (1.0 - np.abs(axis))
+    return -across, across + length * axis
 
 
 @dataclass
@@ -1082,8 +1187,9 @@ def _close(a: Any, b: Any, tolerance: float) -> bool:
     return float(np.max(np.abs(np.asarray(a, dtype=float) - np.asarray(b, dtype=float)))) <= tolerance
 
 
-def _read_back(mapped: dict, built: _Built) -> dict[str, dict[str, Any]]:
-    """The map read from the file checked against what was built; the features. `ShapeError` says the first thing that differs."""
+def _read_back(mapped: dict, built: _Built) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, str]], dict[str, list[list[float]]]]:
+    """The map read from the file checked against what was built; the features, and each wall's edge names and box by the map's ids.
+    `ShapeError` says the first thing that differs."""
     walls = mapped["walls"]
     # The kernel writes each surface of a surface model on its own, so each wall is a body of the file; how they join is read from
     # where they meet (`part_map._seams`), as in any surface model a customer brings.
@@ -1094,6 +1200,8 @@ def _read_back(mapped: dict, built: _Built) -> dict[str, dict[str, Any]]:
         raise ShapeError("The file was read with bodies touching, and none was drawn touching another")
     features: dict[str, dict[str, Any]] = {}
     wall_of: dict[str, str] = {}
+    names: dict[str, dict[str, str]] = {}
+    boxes: dict[str, list[list[float]]] = {}
     for one in built.walls:
         found = [w for w in walls if w["id"] not in wall_of.values() and _close(w["centre_mm"], one.centre, READ_MM)]
         if len(found) != 1:
@@ -1115,6 +1223,8 @@ def _read_back(mapped: dict, built: _Built) -> dict[str, dict[str, Any]]:
             if len(same) != 1:
                 raise ShapeError(f"{what}: an edge {edge['length_mm']:.6g} mm long was not read where it was drawn")
             edge_of[edge["id"]] = same[0]["id"]
+        names[wall["id"]] = {edge_of[e]: name for e, name in one.edge_names.items()}
+        boxes[wall["id"]] = [[float(v) for v in corner] for corner in _wall_box(one)]
         hole_of: dict[str, dict] = {}
         for hole in one.holes:
             same = [h for h in wall["holes"] if h["is"] == hole["is"] and _close(h["centre_mm"], hole["centre_mm"], READ_MM)
@@ -1145,7 +1255,7 @@ def _read_back(mapped: dict, built: _Built) -> dict[str, dict[str, Any]]:
                              f"{found['angle_degrees']:g} degrees, and were drawn as a {join.is_} at {join.angle_degrees:.6g}")
     if built.kind is not None and mapped["kind"]["is"] != built.kind:
         raise ShapeError(f"The part was read back as a {mapped['kind']['is']}, and was drawn as a {built.kind}")
-    return features
+    return features, names, boxes
 
 
 def draw_recipe(recipe: Recipe, step_path: Path | str) -> Drawn:
@@ -1194,11 +1304,11 @@ def draw_recipe(recipe: Recipe, step_path: Path | str) -> Drawn:
             gmsh.finalize()
     try:
         mapped, drawing = read_part(step_path)
-        features = _read_back(mapped, built)
+        features, names, boxes = _read_back(mapped, built)
     except BaseException:
         step_path.unlink(missing_ok=True)
         raise
-    return Drawn(step_path, mapped, drawing, features)
+    return Drawn(step_path, mapped, drawing, features, names, boxes)
 
 
 # --- two maps compared ----------------------------------------------------------------------------------------------------------
