@@ -55,3 +55,9 @@
 
 - The one model can call `repair.hold`, `repair.gauge` and `repair.weave` once repair moves onto it; that move stays with the model tree thread.
 - Not yet: the page's own patterns with no model read none of the three; a weave stated for a library material is refused rather than offered a woven record; the planner does not make a round repair a strip on its own when a sentence grips "the strip".
+
+## How we will know it was wrong
+
+- The real-model check of the five new repair questions shows the model leaving out the grips or the gauge before a run, or calling a weave set when the engine refused it: then the typed steps' words or the Repair agent's paragraph are not enough, and the planner itself should refuse a run planned after such a sentence without them.
+- Engineers state grips, a gauge or a weave in words `setupOf` does not catch, and the run starts without them again: the patterns are too narrow, and the bank gets those sentences.
+- A statement caught as setup that names none of the three (a "gauge" or a "tape" in another sense) is sent to a plan the engineer did not mean: the patterns are too wide.
