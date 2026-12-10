@@ -81,9 +81,29 @@ statement the library names a design in, before any word of another kind of work
 word of it would open (`namedDesignStarts`; "a wing rib with a 450 mm chord" is a rib, "a 2 m wing with ribs every 200 mm" a wing).
 The orchestrator's view of the CAD agent names `use_design` among its tools.
 
-Not built yet: the fit of designs with several walls (door 1 proposes flat designs only), the match on the stage card, and
-`change_size`; each lands with what uses it and is added here. The start box's own plan (deployments that do not work in stages)
-draws a design's description and does not name the design on the model.
+**A named size changed by a sentence.** On a part whose model names a library design and holds the description that draws it, the
+page sends the design {id, sizes, description} with each request. The orchestrator then offers the CAD agent with the one step
+`change_size` (`orchestrator.offer(kind, part_held, sized)`; `sized` without a held part is refused in code; with `sized` false the
+request sent to the model is what it was). A CAD stage stands alone, its words are quotes of the sentence, and it waits for the
+engineer; the stage after it is planned only once the part is drawn again, on the map and the setup the page then sends. The stage's
+planner (`part_start.make_resize`) is shown the design with each size at the part's value and states one step a size changed:
+{name, value, unit, how: to, more or less}. Code keeps a step only when the size is the design's and changed once, the value is a
+number the sentence writes with the unit its quote writes, and a number written only as a length is no count; the sum for "more"
+and "less" is done by code; a count stays a whole number of 1 or more and a length above zero; and the part must draw at the new
+sizes. Approved, the draw route (`POST /v1/part-requests/{id}/stages/{n}/draw` with {part_map, setup}) has the fea tool
+`part-resize` draw the new description and carry the setup over (`part_replace.replace_setup`,
+[ADR-0213](ADR-0213-a-part-is-described-by-named-sizes-and-building-moves-and-every-drawing-is-read-back-by-the-part-reader-before-it-is-answered.md)).
+A setup that holds anything is carried only after the old description is drawn and the page's map is shown to be that drawing's, by
+ids and centres within 0.01 mm; otherwise nothing is changed and the reason is said. The page reads the new file in place of the old
+on the same model (`part-context.tsx` `redraw`): the model keeps its id and its sources, the changed sizes take the source `said`
+with the sentence's words, the kept file and the saved record are replaced, the old result is put away, and what could not be
+carried is listed in the conversation under "Not carried over to the part drawn again". Each model call is counted under the
+request's trace as every stage's is.
+
+Not built yet: the fit of designs with several walls (door 1 proposes flat designs only) and the match on the stage card; each lands
+with what uses it and is added here. The start box's own plan (deployments that do not work in stages) draws a design's description
+and does not name the design on the model. A size is changed only on a part whose model names a design: a part read from a file
+with no design taken answers as before, and a change that no named size makes is listed as not read.
 
 Three things the build found that the plan did not state:
 
