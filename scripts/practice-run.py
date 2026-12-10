@@ -1,0 +1,683 @@
+"""Practice run (ADR-0212): every problem of a bank folder worked whole by the product's own agents, from the customer's first message to
+the answers the page shows, and graded step by step (`practice_bank.py`): read, build, solve, report.
+
+No browser and no database. The part's request is followed in this process as the part's page and the API follow it (ADR-0191
+amendment 11, ADR-0206 amendments 9 and 10): the orchestrator lists the stages (`orchestrator.make_stages`); the cad agent's stage is
+planned by the start's planner and drawn by the fea package as `/v1/part-requests/{id}/stages/{n}/draw` draws it; each later stage is
+planned by the part's planner on the map and the setup the page holds, approved as the page approves a request's stages (once, then
+each as it comes), its changes made and checked as `/v1/part-plans/{id}/approve` makes and checks them; its solve run by the very job
+the site runs (`anisotropy_fea.part_job`); its answers given and its steps reported by the page's own code (`practice-shown.ts`); a
+stage that waits on a result chosen by `orchestrator.make_next`; a question back answered by the problem's next reply, sent as the
+page sends it. The page's composer, its router and the request's limits (its calls and their cost) are the site's.
+
+Every request to the model is answered from the answer store or captured, asked, and the attempt worked again from its start (the
+replay rounds of `assistant-live.py`), so a rerun pays only for the requests that changed; the drawings, solves and the page's answers
+are kept beside the answers by their digest, so a round worked again repeats none. The key's own model is solved by the same job once:
+that solve is the reference, and nothing of the answer is typed in a problem.
+
+    uv run --project api python scripts/practice-run.py --bank tests/practice-problems --store .local/practice --budget 1
+    --dry-run        work each attempt as far as the stored answers go and say what the rest would cost; nothing is sent
+    --references     solve the keys' models alone (free) and print the numbers each answer is held to
+
+The bank may be any folder of problems, so the held-back fifth runs from the private repository with its own key and artifacts. The
+log names each problem by its id alone; the report in the store holds the attempts.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import copy
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import practice_bank as bank  # noqa: E402
+from assistant_live_common import JUDGE_MODEL, Capture, OverBudget, Spend, Store, StoredModel, judge_request, key_of, resolve  # noqa: E402
+
+SITE_MODEL = "claude-opus-5-5"  # the hosted site's (ANISOTROPY_ASSISTANT_MODEL there)
+EMPTY_SETUP = {"schema": "anisotropy.part-setup.v1", "regions": [], "supports": [], "loads": []}  # lib/studio-api.ts `EMPTY_PART_SETUP`
+SOLVE_TIMEOUT_S = 1800.0
+MOST_ROUNDS = 40  # replay rounds: each asks at most one request of each attempt, and a request may make twelve calls
+RUN: dict[str, Any] = {}
+
+
+class Ended(Exception):
+    """The attempt went as far as it can: why, in words for the report."""
+
+
+def digest(value: Any) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()
+
+
+# ----------------------------------------------------------------------------------------------------------------- the tools
+
+class Tools:
+    """What draws, reads and solves a part, and what the page decides itself, each answer kept in the store's folder by the digest of
+    what was asked, so a replay round, or a rerun, repeats none of it."""
+
+    def __init__(self, folder: Path):
+        from anisotropy_api.coupon_jobs import studio_command
+        from anisotropy_api.live import LiveSolver
+
+        self.folder = folder / "tools"
+        self.live = LiveSolver(studio_command(), Path(tempfile.mkdtemp(prefix="practice-live-")), 0)
+        self.locks: dict[str, threading.Lock] = {}
+        self.lock = threading.Lock()
+
+    def _kept(self, kind: str, asked: Any, make) -> Any:
+        path = self.folder / kind / f"{digest(asked)}.json"
+        with self.lock:
+            lock = self.locks.setdefault(str(path), threading.Lock())
+        with lock:  # two attempts asking the same at once make it once
+            if path.exists():
+                return json.loads(path.read_text(encoding="utf-8"))
+            made = make()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(made, ensure_ascii=False), encoding="utf-8")
+            return made
+
+    def draw(self, description: dict[str, Any]) -> dict[str, Any]:
+        """A description drawn as `/v1/part-drawings` draws it: `drawn` with the file and its map, or why not."""
+        from anisotropy_api.main import _drawing_words
+
+        def make() -> dict[str, Any]:
+            found = self.live.draw_part(json.dumps(description, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8"))
+            if found.state == "drawn":
+                return {"state": "drawn", "map": found.head["map"], "file_base64": found.head["file_base64"]}
+            return {"state": found.state, "problem": _drawing_words(found, self.live.timeout_s)}
+
+        return self._kept("draw", description, make)
+
+    def drawer(self):
+        """What the start's planner holds a description to (`part_start.Drawer`): None when it can be drawn, else why not."""
+        def draw(description: dict[str, Any]) -> str | None:
+            drawn = self.draw(description)
+            if drawn["state"] == "unavailable":
+                raise RuntimeError("Gmsh is not installed here: no part can be drawn")
+            return None if drawn["state"] == "drawn" else drawn["problem"]
+
+        return draw
+
+    def read_step(self, data: bytes) -> dict[str, Any]:
+        """A STEP file read into its map as the page's file is read (`/v1/part-maps`)."""
+        def make() -> dict[str, Any]:
+            found = self.live.read_part(data)
+            return {"state": found.state, "map": found.head.get("map"), "problem": found.head.get("problem")}
+
+        return self._kept("map", hashlib.sha256(data).hexdigest(), make)
+
+    def solve(self, data: bytes, part_map: dict[str, Any], setup: dict[str, Any], mesh_study: bool, sweep: dict[str, Any] | None) -> dict[str, Any]:
+        """A part solved by the job the site runs (`coupon_jobs.part_job_command`, as `POST /v1/part-solves` starts it), answered as
+        the page reads the job (`GET /v1/part-solves/{id}`): its state, its message, the refusal's words and the part-result, its
+        standing with the FEA agent's skills."""
+        request = {"step": "part.step", "part_map": part_map, "setup": setup, **({"mesh_study": True} if mesh_study else {}),
+                   **({"sweep": sweep} if sweep is not None else {})}
+
+        def make() -> dict[str, Any]:
+            from anisotropy_api import specialists
+            from anisotropy_api.coupon_jobs import part_job_command, part_solve_environment
+            from anisotropy_api.main import PART_SOLVE_STATES, PART_SOLVE_STOPPED
+
+            with tempfile.TemporaryDirectory(prefix="practice-solve-") as held:
+                folder = Path(held)
+                (folder / "part.step").write_bytes(data)
+                (folder / "request.json").write_text(json.dumps(request, ensure_ascii=False), encoding="utf-8")
+                command = part_job_command()
+                if command is None:
+                    raise RuntimeError("uv is not on PATH: no part can be solved")
+                try:
+                    subprocess.run([*command, str(folder / "request.json"), "--out", str(folder / "out"), "--result", str(folder / "outcome.json"),
+                                    "--progress", str(folder / "progress.json")], cwd=ROOT / "fea", env={**part_solve_environment(), "PATH": os.environ.get("PATH", "")},
+                                   capture_output=True, text=True, timeout=SOLVE_TIMEOUT_S)
+                except subprocess.TimeoutExpired:
+                    return {"job_id": "", "state": "stopped", "message": PART_SOLVE_STOPPED, "problem": None, "result": None}
+                outcome = json.loads((folder / "outcome.json").read_text(encoding="utf-8")) if (folder / "outcome.json").exists() else {}
+                status = str(outcome.get("status") or "stopped")
+                state = PART_SOLVE_STATES.get(status, "stopped")
+                result = None
+                if state == "done":
+                    result = json.loads((folder / "out" / "part-result.json").read_text(encoding="utf-8"))
+                    standing = result.get("standing")
+                    if isinstance(standing, dict) and isinstance(standing.get("situations"), list):
+                        result["standing"] = {**standing, "skills": specialists.skills_for("fea", standing["situations"])}
+                    elif isinstance(standing, dict):
+                        result["standing"] = {**standing, "skills": []}
+                return {"job_id": "", "state": state, "stage": None, "stages_done": [], "stages": [], "result": result,
+                        "message": PART_SOLVE_STOPPED if state == "stopped" else outcome.get("message"),
+                        "problem": outcome.get("message") if state == "failed" else None}
+
+        job = self._kept("solve", {"request": request, "step": hashlib.sha256(data).hexdigest()}, make)
+        return {**job, "job_id": f"practice-{digest(request)[:12]}"}
+
+    def shown(self, ask: dict[str, Any]) -> dict[str, Any]:
+        """What the page decides itself (`scripts/practice-shown.ts`), by the page's own code."""
+        def make() -> dict[str, Any]:
+            with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as out:
+                json.dump([ask], out, ensure_ascii=False)
+            try:
+                done = subprocess.run(["npx", "tsx", "scripts/practice-shown.ts", out.name], cwd=ROOT, check=True, capture_output=True, text=True)
+            finally:
+                Path(out.name).unlink(missing_ok=True)
+            return json.loads(done.stdout)[0]
+
+        return self._kept("shown", ask, make)
+
+
+# ----------------------------------------------------------------------------------------------------------------- one attempt
+
+class Attempt:
+    """One problem worked as the customer would work it on the part's page, recorded for its grade (`practice_bank.graded`)."""
+
+    def __init__(self, problem: dict[str, Any], assistant: Any, tools: Tools, agents_plan: bool, cost_cap: Decimal):
+        from part_setup_check import checker
+
+        self.problem, self.assistant, self.tools, self.agents_plan, self.cost_cap = problem, assistant, tools, agents_plan, cost_cap
+        self.checker = checker
+        self.part: dict[str, Any] | None = None  # the map, the file and, for a drawn part, its description
+        self.setup: dict[str, Any] | None = None  # the setup the page holds
+        self.solve_asked: dict[str, Any] | None = None
+        self.at = "read"
+        self.record: dict[str, Any] = {"id": problem["id"], "routed": None, "requests": [], "questions": [], "plans": [], "checks": [],
+                                       "job": None, "answers": [], "not_placed": None, "ended": None, "error": None, "calls": 0, "cost_usd": 0.0}
+
+    # the whole conversation -------------------------------------------------------------------------------------------------------
+    def run(self) -> dict[str, Any]:
+        try:
+            self._converse()
+        except Ended as ended:
+            self.record["ended"] = str(ended)
+        except Capture:
+            raise
+        except OverBudget:
+            raise
+        except Exception as exc:  # the product's code broke on this problem: a fault of the step it broke in, as the site would answer 500
+            self.record["error"] = {"step": self.at, "text": f"{exc.__class__.__name__}: {str(exc)[:300]}"}
+            self.record["ended"] = f"the {self.at} broke"
+        self.record["built"] = {"map": None if self.part is None else self.part["map"], "setup": self.setup,
+                                "part": None if self.part is None else self.part.get("description"), "solve": self.solve_asked}
+        return self.record
+
+    def _converse(self) -> None:
+        problem = self.problem
+        if problem.get("step"):
+            data = (Path(problem["folder"]) / problem["step"]).read_bytes()
+            read = self.tools.read_step(data)
+            if read["state"] != "read":
+                raise Ended(f"the STEP file was not read: {read.get('problem')}")
+            self.part, self.setup = {"map": read["map"], "file": data, "description": None}, copy.deepcopy(EMPTY_SETUP)
+        replies = list(problem.get("replies") or [])
+        message, asking, stage_asked = problem["ask"], None, None
+        while True:
+            routed = self.tools.shown({"kind": "route", "message": message, "asking": asking is not None})["route"]
+            if routed != "plan":
+                self.record["routed"] = {"part-reference": "a question of the reference pages", "too long": "too long for the message box"}.get(routed, routed)
+                raise Ended(f"the page sent the message to {routed}")
+            # a question back is answered by the next message: the page sends the sentence asked, a full stop and the answer
+            ask = f"{asking.rstrip(' .' + chr(10) + chr(9))}. {message}" if asking else message
+            question, by_stage = self._request(ask, answer=None if stage_asked is None else _answer_of(stage_asked, ask))
+            if question is None:
+                return
+            if not replies:
+                raise Ended("it asked back, and the problem has no reply left")
+            message, asking, stage_asked = replies.pop(0), ask, (ask if by_stage else None)
+
+    # one request ------------------------------------------------------------------------------------------------------------------
+    def _request(self, ask: str, answer: str | None) -> tuple[str | None, bool]:
+        """A sentence sent as a part's request, worked until it ends or asks back: the question and whether a stage's plan asked it."""
+        calls: list[Any] = []
+        try:
+            return self._worked(ask, answer, calls)
+        finally:  # every call the request made, whatever became of it
+            spent = self._spent(calls)
+            self.record["calls"] += spent[0]
+            self.record["cost_usd"] = round(self.record["cost_usd"] + float(spent[1]), 4)
+
+    def _worked(self, ask: str, answer: str | None, calls: list[Any]) -> tuple[str | None, bool]:
+        from anisotropy_api import orchestrator
+
+        self.at = "read"
+        made = orchestrator.make_stages(self.assistant, ask, "part", calls, self.part is not None, answer=answer)
+        request = {"ask": ask, "state": made.state, "question": made.question, "reason": made.reason,
+                   "stages": [{"n": s["n"], "agents": s["agents"], "words": list(s["words"]), "from_result": s["from_result"]} for s in made.stages]}
+        self.record["requests"].append(request)
+        if made.state == "question":
+            self.record["questions"].append(made.question)
+            return made.question, False
+        if made.state != "staged" or not made.stages:
+            if self.part is None:
+                raise Ended(f"the request was {made.state}: {made.reason or 'no reason given'}; with no part the page has nothing more to ask")
+            # the page plans the sentence as before, on the part it holds (`askPartPlan`)
+            return self._plain_plan(ask, calls)
+        stages = made.stages
+        try:
+            while True:
+                stage = orchestrator.current(stages)
+                if stage is None:
+                    request["state"] = "done"
+                    return None, False
+                state = self._advance(request, stages, stage, calls)
+                request["state"] = state
+                if state == "question":
+                    self.record["questions"].append(stage["note"])
+                    return stage["note"], True
+                if state in ("stopped", "refused", "unavailable", "capped"):
+                    raise Ended(f"the request {state}: {request.get('reason') or 'no reason given'}")
+        finally:
+            request["stages"] = [{"n": s["n"], "agents": s["agents"], "words": list(s["words"]), "from_result": s["from_result"],
+                                  "state": s["state"], "note": s.get("note")} for s in stages]
+            self.record["not_placed"] = self._not_placed(ask, stages)
+
+    def _spent(self, calls: list[Any]) -> tuple[int, Decimal]:
+        return len(calls), sum((c.cost_usd for c in calls if getattr(c, "cost_usd", None) is not None), Decimal(0))
+
+    def _advance(self, request: dict[str, Any], stages: list[dict[str, Any]], stage: dict[str, Any], calls: list[Any]) -> str:
+        """One step of the request at the stage it stands at (`main._advance`), the page approving what waits (one approval a request)
+        and carrying it through; the request's state after it, its reason in `request`."""
+        from anisotropy_api import orchestrator, planner
+
+        capped = orchestrator.capped_reason(*self._spent(calls), self.cost_cap)
+        if capped:
+            request["reason"] = capped
+            return "capped"
+        self.at = "read"
+        if stage["from_result"]:
+            chosen, reason = orchestrator.make_next(self.assistant, request["ask"], stages, stage["n"], calls)
+            if chosen is None:
+                request["reason"] = reason
+                return "unavailable"
+            if not chosen.ok:
+                return self._fail(request, stage, planner.reason_of(chosen.reasons))
+            if chosen.action == "skip":
+                stage.update(state="skipped", note=chosen.because)
+                return orchestrator.state_of(stages)
+            if chosen.action == "stop":
+                for later in stages[stage["n"] - 1:]:
+                    later.update(state="skipped", note=chosen.because)
+                request["reason"] = chosen.because
+                return "stopped"
+            stage["words"] = chosen.words
+            capped = orchestrator.capped_reason(*self._spent(calls), self.cost_cap)
+            if capped:
+                request["reason"] = capped
+                return "capped"
+        plan = self._plan_stage(request["ask"], stage, calls)
+        self.record["plans"].append(plan)
+        stage["plan"] = plan
+        if plan["state"] == "question":
+            stage["note"] = plan["question"]
+            return "question"
+        if plan["state"] == "refused":
+            return self._fail(request, stage, plan["reason"])
+        if plan["state"] != "proposed":
+            request["reason"] = plan["reason"]
+            return plan["state"]
+        stage["state"] = "waiting"
+        self._carry(stage, plan)  # the page approves it and carries it; then it asks the request to close the stage
+        if plan["state"] == "done":
+            stage.update(state="done", facts=orchestrator.plan_facts(plan["state"], plan["steps"]))
+            return orchestrator.state_of(stages)
+        if plan["state"] == "stopped":
+            stage["facts"] = orchestrator.plan_facts(plan["state"], plan["steps"])
+            note = next((s.get("note") for s in plan["steps"] if s.get("state") == "failed" and s.get("note")), "the stage's plan stopped")
+            return self._fail(request, stage, note)
+        raise Ended(f"stage {stage['n']}'s plan waits with nothing the page carries ({plan['state']})")
+
+    def _fail(self, request: dict[str, Any], stage: dict[str, Any], note: str | None) -> str:
+        stage.update(state="failed", note=note)
+        request["reason"] = note
+        return "stopped"
+
+    def _plan_stage(self, ask: str, stage: dict[str, Any], calls: list[Any]) -> dict[str, Any]:
+        """The stage planned as `main._plan_stage_of_a_part` plans it: the shape's by the start's planner from the whole statement, any
+        other by the part's planner on the map and the setup the page holds."""
+        from anisotropy_api import orchestrator, part_planner, part_start
+
+        if orchestrator.is_shape_stage(stage):
+            statement = " ".join([ask, *stage.get("changes", [])])
+            made = part_start.make_start(self.assistant, statement, calls, self.tools.drawer())
+            steps = [s for s in made.steps if s.get("tool") != "carry"]
+            return {"kind": "draft", "ask": statement, "state": made.state, "steps": steps, "question": made.question,
+                    "unread": list(made.unread), "reason": made.reason}
+        if self.part is None:
+            raise Ended("a stage works on the part, and no part is drawn or brought in")
+        try:
+            self.checker(part_planner.nameless(self.part["map"]), self.setup)
+            offer = part_planner.read_offer(self.part["map"], self.setup)
+        except (part_planner.CheckRefused, part_planner.PartPlanRefused) as exc:
+            raise Ended(f"the part's setup could not be read for planning: {exc}") from exc
+        sentence = orchestrator.sentence_of(stage["words"])
+        made = part_planner.make_part_plan(self.assistant, sentence, offer, self.checker, calls, list(stage["agents"]) if self.agents_plan else None)
+        return {"kind": "part", "ask": sentence, "state": made.state, "steps": [dict(s) for s in made.steps], "question": made.question,
+                "unread": list(made.unread), "reason": made.reason}
+
+    def _plain_plan(self, ask: str, calls: list[Any]) -> tuple[str | None, bool]:
+        """A sentence the orchestrator listed no stage for, planned on the part as the page plans it then (`/v1/part-plans`)."""
+        from anisotropy_api import part_planner
+
+        self.at = "read"
+        try:
+            self.checker(part_planner.nameless(self.part["map"]), self.setup)
+            offer = part_planner.read_offer(self.part["map"], self.setup)
+        except (part_planner.CheckRefused, part_planner.PartPlanRefused) as exc:
+            raise Ended(f"the part's setup could not be read for planning: {exc}") from exc
+        made = part_planner.make_part_plan(self.assistant, ask, offer, self.checker, calls)
+        plan = {"kind": "part", "ask": ask, "state": made.state, "steps": [dict(s) for s in made.steps], "question": made.question,
+                "unread": list(made.unread), "reason": made.reason}
+        self.record["plans"].append(plan)
+        if plan["state"] == "question":
+            self.record["questions"].append(plan["question"])
+            return plan["question"], False
+        if plan["state"] != "proposed":
+            raise Ended(f"the plan was {plan['state']}: {plan['reason'] or 'no reason given'}")
+        self._carry({"n": 0}, plan)
+        if plan["state"] != "done":
+            raise Ended(f"the plan ended {plan['state']}")
+        return None, False
+
+    # what the page carries --------------------------------------------------------------------------------------------------------
+    def _carry(self, stage: dict[str, Any], plan: dict[str, Any]) -> None:
+        """A plan approved and carried as the page carries it, in place: a shape drawn and opened; a part's changes made and checked
+        (`approve_a_part_plan`), the setup the page holds after it, the solve started and each answer given and reported."""
+        from anisotropy_api import part_planner, planner
+
+        self.at = "build"
+        if plan["kind"] == "draft":
+            panel = next((s for s in plan["steps"] if s.get("tool") == "panel"), None)
+            if panel is None:
+                raise Ended("the shape's plan states no panel to draw")
+            drawn = self.tools.draw(panel["change"]["description"])
+            if drawn["state"] != "drawn":
+                raise Ended(f"the shape was not drawn: {drawn.get('problem')}")
+            plan["steps"] = [{**s, "state": "done"} for s in plan["steps"]]
+            plan["state"] = "done"
+            self.part = {"map": drawn["map"], "file": base64.b64decode(drawn["file_base64"]), "description": panel["change"]["description"]}
+            self.setup = copy.deepcopy(EMPTY_SETUP)
+            return
+        steps = [dict(s) for s in plan["steps"]]
+        try:
+            setup, _ = part_planner.change_part_setup(self.setup, part_planner.changes_of(steps))
+        except part_planner.ChangeRefused as exc:
+            raise Ended(f"the approval was refused: the setup changed under the plan ({exc})") from exc
+        try:
+            check = self.checker(part_planner.nameless(self.part["map"]), setup)
+        except part_planner.CheckRefused as exc:
+            raise Ended(f"the approval was refused: the setup it makes was not checked ({exc})") from exc
+        planner.settle(steps, part_planner.CHANGES, "done")
+        check_step = planner.step_of(steps, "check")
+        if check_step is not None:
+            if check.get("state") == "ready":
+                planner.settle(steps, ("check",), "done")
+            else:
+                planner.stop_at(steps, check_step["n"], part_planner.check_note(check))
+        plan["steps"], plan["state"] = steps, planner.plan_state(steps)
+        self.setup = setup  # the page takes the setup the approval answers, stopped or not
+        self.record["checks"].append({"state": check.get("state"), "problems": [p.get("says") for p in check.get("problems") or []]})
+        if plan["state"] == "stopped":
+            return
+        for handed, words in (("coupon", "the coupon's page"), ("design", "a layup design"), ("repair", "a repair")):
+            if planner.step_of(steps, handed) is not None:
+                raise Ended(f"the plan hands the part to {words}, which practice does not follow yet")
+        solve_step = planner.step_of(steps, "solve")
+        job = None
+        if solve_step is not None and solve_step["state"] == "planned":
+            self.at = "solve"
+            self.solve_asked = {"mesh_study": solve_step.get("mesh_study") is True, "sweep": solve_step.get("sweep")}
+            job = self.tools.solve(self.part["file"], self.part["map"], setup, solve_step.get("mesh_study") is True, solve_step.get("sweep"))
+            self.record["job"] = job
+        self.at = "report"
+        shown = self.tools.shown({"kind": "plan", "plan": {"id": "practice", "kind": "part", "ask": plan["ask"], "steps": steps,
+                                                          "state": plan["state"]}, "map": self.part["map"], "solve": job, "solveProblem": None})
+        for report in shown["reports"]:
+            try:
+                planner.report_step(steps, report["n"], report["state"], report["note"], part_planner.REPORTED)
+            except (LookupError, planner.StepRefused) as exc:
+                raise Ended(f"the page's report of step {report['n']} was refused: {exc}") from exc
+        plan["steps"], plan["state"] = steps, planner.plan_state(steps)
+        self.record["answers"].extend({"stage": stage["n"], **a} for a in shown["answers"])
+
+    def _not_placed(self, ask: str, stages: list[dict[str, Any]]) -> list[str] | None:
+        """The numbers the statement writes that nothing of the request holds (`main._not_placed`): None with no map, as the page then
+        keeps the count it had."""
+        from anisotropy_api import account
+
+        if not stages or self.part is None:
+            return self.record.get("not_placed")
+        held = [{"words": s["words"], "plan": None if not isinstance(s.get("plan"), dict) else {
+            "state": s["plan"]["state"],
+            "steps": [{"quote": t.get("quote"), "line": t.get("line"), "question": t.get("question"), "change": t.get("change")} for t in s["plan"]["steps"]],
+            "unread": [{"quote": u.get("quote")} for u in s["plan"].get("unread") or []]}} for s in stages]
+        return account.not_placed(ask, account.request_spans(held), account.part_lengths(self.part["map"]), account.request_values(held))
+
+
+def _answer_of(earlier: str, ask: str) -> str | None:
+    from anisotropy_api import orchestrator
+
+    return orchestrator.answer_of(earlier, ask)
+
+
+# ----------------------------------------------------------------------------------------------------------------- the reference
+
+def key_model(problem: dict[str, Any], tools: Tools) -> dict[str, Any]:
+    """The key's part drawn (or the problem's file read) and its setup with each place named by the map's ids, checked ready."""
+    from part_setup_check import checker
+
+    from anisotropy_api import part_planner
+
+    key = problem["key"]
+    if problem.get("step"):
+        data = (Path(problem["folder"]) / problem["step"]).read_bytes()
+        read = tools.read_step(data)
+        if read["state"] != "read":
+            raise bank.ProblemError(f"{problem['id']}: its STEP file is not read: {read.get('problem')}")
+        part_map, description = read["map"], None
+    else:
+        drawn = tools.draw(key["part"])
+        if drawn["state"] != "drawn":
+            raise bank.ProblemError(f"{problem['id']}: its key's part is not drawn: {drawn.get('problem')}")
+        part_map, description, data = drawn["map"], key["part"], base64.b64decode(drawn["file_base64"])
+    setup = bank.resolve_places(key["setup"], part_map)
+    try:
+        check = checker(part_planner.nameless(part_map), setup)
+    except part_planner.CheckRefused as exc:
+        raise bank.ProblemError(f"{problem['id']}: its key's setup is refused: {exc}") from exc
+    if check.get("state") != "ready":
+        raise bank.ProblemError(f"{problem['id']}: its key's setup is not ready: " + "; ".join(p.get("says", "") for p in check.get("problems") or []))
+    return {"map": part_map, "setup": setup, "part": description, "solve": key.get("solve") or {}, "file": data}
+
+
+def reference_of(problem: dict[str, Any], model: dict[str, Any], tools: Tools) -> dict[str, Any]:
+    solve = model["solve"]
+    job = tools.solve(model["file"], model["map"], model["setup"], bool(solve.get("mesh_study")), solve.get("sweep"))
+    if job["state"] != "done":
+        raise bank.ProblemError(f"{problem['id']}: its key's model was not solved: {job.get('problem') or job.get('message')}")
+    return bank.reference(job["result"], problem["key"], model["setup"])
+
+
+# ----------------------------------------------------------------------------------------------------------------- the run
+
+def attempts(problems: list[dict[str, Any]], store: Store, spend: Spend, client: Any, tools: Tools, args: argparse.Namespace) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Every attempt worked to its end, round after round: each round works each attempt from its start, collects the request it stops
+    at, and asks them together. The attempts, by id; on a dry run, the requests still to pay for."""
+    from anisotropy_api.assistant import ClaudeAssistant
+
+    assistant = ClaudeAssistant(args.model, client=StoredModel(store))
+    cap = Decimal(str(args.cost_cap))
+    done: dict[str, Any] = {}
+    for n in range(MOST_ROUNDS):
+        wanted: dict[str, dict[str, Any]] = {}
+
+        def work(problem: dict[str, Any], wanted: dict[str, dict[str, Any]] = wanted) -> None:
+            try:
+                done[problem["id"]] = Attempt(problem, assistant, tools, args.agents_plan, cap).run()
+            except Capture as capture:
+                wanted[capture.key] = capture.params
+
+        with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+            list(pool.map(work, [p for p in problems if p["id"] not in done]))
+        print(f"round {n + 1}: {len(done)} of {len(problems)} attempts ended, {len(wanted)} requests to ask", flush=True)
+        if not wanted:
+            return done, {}
+        if args.dry_run:
+            return done, {k: p for k, p in wanted.items() if store.get(k) is None}
+        resolve(client, wanted, store, spend, batch=args.batch)
+    for problem in problems:
+        done.setdefault(problem["id"], {"id": problem["id"], "ended": f"not ended after {MOST_ROUNDS} rounds", "requests": [], "questions": []})
+    return done, {}
+
+
+def judged(problems: list[dict[str, Any]], tried: dict[str, Any], store: Store, spend: Spend, client: Any, batch: bool) -> dict[str, Any]:
+    """The small judge's grade of the answers, for each problem whose key says what a good answer does."""
+    items = {}
+    for p in problems:
+        shown = [a for a in tried[p["id"]].get("answers") or [] if a.get("state") == "done"]
+        if p["key"].get("judge") and shown:
+            items[p["id"]] = judge_request(JUDGE_MODEL, {"question": " ".join([p["ask"], *(p.get("replies") or [])]),
+                                                         "the chat showed": [{"heading": a["heading"], "lines": a.get("more") or [], "note": a.get("note")} for a in shown],
+                                                         "a good answer": p["key"]["judge"]})
+    if not items:
+        return {}
+    resolve(client, {key_of(r): r for r in items.values()}, store, spend, batch=batch)
+    out = {}
+    for ident, request in items.items():
+        answer = store.get(key_of(request))
+        text = "".join(b.get("text", "") for b in (answer or {}).get("content", []) if b.get("type") == "text")
+        try:
+            out[ident] = json.loads(text)
+        except json.JSONDecodeError:
+            out[ident] = {"verdict": "weak", "criteria": [], "why": "the judge gave no grade in this run"}
+    return out
+
+
+def report(problems: list[dict[str, Any]], grades: dict[str, Any], tried: dict[str, Any], score: dict[str, Any], header: list[str]) -> str:
+    marks = {True: "✓", False: "✗"}
+    lines = [*header, "", *bank.score_table(score), "", "| Problem | Read | Build | Solve | Report | First fault |", "| --- | --- | --- | --- | --- | --- |"]
+    for p in problems:
+        g = grades.get(p["id"])
+        if g is None:
+            lines.append(f"| {p['id']} | | | | | not graded: {tried.get(p['id'], {}).get('ungraded', 'no attempt')} |")
+            continue
+        cells = [marks[g["steps"][s]["passed"]] if g["steps"][s]["reached"] else "–" for s in bank.STEPS]
+        first = next((f"{s}: {kind}, {text}" for s in bank.STEPS for kind, text in g["steps"][s]["faults"]), "")
+        lines.append(f"| {p['id']} | {' | '.join(cells)} | {first.replace('|', '/')[:160]} |")
+    lines += ["", "## Each attempt", ""]
+    for p in problems:
+        t, g = tried.get(p["id"]) or {}, grades.get(p["id"])
+        lines += [f"### {p['id']}", "", f"Ended: {t.get('ended') or 'every stage ended'}. Calls to the model: {t.get('calls', 0)}."]
+        for r in t.get("requests") or []:
+            lines.append(f"- Request ({r['state']}): " + "; ".join(f"stage {s['n']} {'+'.join(s['agents'])} {s.get('state', 'listed')}" for s in r["stages"])
+                         + (f"; reason: {r['reason']}" if r.get("reason") else ""))
+        lines += [f"- Asked back: “{q}”" for q in t.get("questions") or []]
+        lines += [f"- Answer: {a['heading']}" for a in t.get("answers") or []]
+        if g is not None:
+            lines += [f"- {s.capitalize()}: {kind}, {text}" for s in bank.STEPS for kind, text in g["steps"][s]["faults"]]
+        lines.append("")
+    return "\n".join(lines)
+
+
+def main() -> int:
+    try:
+        return run()
+    finally:
+        spend, folder = RUN.get("spend"), RUN.get("store")
+        if spend is not None and folder is not None and spend.calls:
+            (folder / "spend.json").write_text(json.dumps(spend.calls, ensure_ascii=False), encoding="utf-8")
+
+
+def run() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--bank", type=Path, default=bank.BANK, help="the folder of problems (default: the public set)")
+    parser.add_argument("--only", default="", help="problems to run, by id, comma separated; every problem when empty")
+    parser.add_argument("--store", type=Path, default=ROOT / ".local" / "practice", help="where answers, drawings and solves are kept between runs")
+    parser.add_argument("--budget", type=float, default=1.0, help="the most this run may spend, in dollars")
+    parser.add_argument("--batch", action="store_true", help="ask each round in a half-price batch: rounds wait on the batch, so a run takes hours")
+    parser.add_argument("--model", default=os.environ.get("ANISOTROPY_ASSISTANT_MODEL") or SITE_MODEL, help="the model the agents are given (default: the site's)")
+    parser.add_argument("--agents-plan", action="store_true", help="plan each working stage by its agents alone, as ANISOTROPY_AGENTS_PLAN=on does")
+    parser.add_argument("--cost-cap", type=float, default=0.30, help="the most one request's calls may cost, as ANISOTROPY_ORCHESTRATOR_COST_CAP_USD")
+    parser.add_argument("--jobs", type=int, default=3, help="attempts worked at the same time")
+    parser.add_argument("--dry-run", action="store_true", help="work the attempts as far as the stored answers go, and say what the rest would cost")
+    parser.add_argument("--references", action="store_true", help="solve the keys' models alone and print the numbers each answer is held to")
+    parser.add_argument("--label", default="", help="a name for this run in the scores table, such as the commit")
+    args = parser.parse_args()
+
+    only = {i.strip() for i in args.only.split(",") if i.strip()} or None
+    problems = bank.problems(args.bank, only)
+    args.store.mkdir(parents=True, exist_ok=True)
+    store, spend = Store(args.store), Spend(args.budget)
+    RUN.update(spend=spend, store=args.store)
+    (args.store / "spend.json").unlink(missing_ok=True)
+    tools = Tools(args.store)
+
+    models, references, broken = {}, {}, {}
+    for p in problems:  # the references first: a key that cannot be solved is the bank's fault, said before anything is spent
+        try:
+            models[p["id"]] = key_model(p, tools)
+            references[p["id"]] = reference_of(p, models[p["id"]], tools)
+        except bank.ProblemError as exc:
+            broken[p["id"]] = str(exc)
+        print(f"reference {p['id']}: {'ready' if p['id'] in references else 'BROKEN'}", flush=True)
+    if args.references:
+        print(json.dumps({"references": references, "broken": broken}, indent=1, ensure_ascii=False))
+        return 1 if broken else 0
+    if not os.environ.get("ANTHROPIC_API_KEY") and not args.dry_run:
+        print("ANTHROPIC_API_KEY is not set: the run asks the model with the key the workflow's secret holds.", file=sys.stderr)
+        return 2
+    import anthropic
+
+    client = anthropic.Anthropic(max_retries=4) if not args.dry_run else None
+    working = [p for p in problems if p["id"] not in broken]
+    try:
+        tried, still = attempts(working, store, spend, client, tools, args)
+        if args.dry_run:
+            dollars = sum(Spend.estimate(p, batch=args.batch) for p in still.values())
+            print(f"{len(working)} problems ({len(broken)} broken). {len(still)} requests of this round are not stored yet, about ${dollars:.2f} "
+                  "on the high side; each attempt asks one at a time, about four to eight in all. Nothing was sent.")
+            return 0
+        grades_judged = judged(working, tried, store, spend, client, args.batch)
+    except OverBudget as exc:
+        print(f"Stopped before sending: {exc}.", file=sys.stderr)
+        return 3
+    grades = {}
+    for p in working:
+        attempt = {**tried[p["id"]], "key_model": models[p["id"]], "reference": references[p["id"]], "judged": grades_judged.get(p["id"])}
+        grade = bank.graded(attempt, p["key"])
+        if attempt.get("error"):
+            step = grade["steps"][attempt["error"]["step"]]
+            step.update(reached=True, passed=False)
+            step["faults"].append(("error", attempt["error"]["text"]))
+            grade["whole"] = False
+        grades[p["id"]] = grade
+    score = bank.score(grades, {p["id"]: p.get("tags") or [] for p in working})
+    at = datetime.now(timezone.utc)
+    header = [f"# Practice run, {at:%Y-%m-%d %H:%M} UTC", "",
+              f"Bank: {args.bank.name}, {len(problems)} problems{f' ({len(broken)} broken: ' + '; '.join(broken.values()) + ')' if broken else ''}. "
+              f"Agents' model: {args.model}{' (each stage by its agents alone)' if args.agents_plan else ''}; judge: {JUDGE_MODEL}. "
+              f"Spent ${spend.dollars:.2f} of ${args.budget:.2f}: {len(store.sent)} requests sent, {len(store.used - store.sent)} answered from the store."]
+    text = report(working, grades, tried, score, header)
+    (args.store / "report.md").write_text(text + "\n", encoding="utf-8")
+    (args.store / "attempts.json").write_text(json.dumps({"tried": tried, "grades": grades}, ensure_ascii=False, default=str), encoding="utf-8")
+    scores = args.store / "scores.json"
+    kept = json.loads(scores.read_text(encoding="utf-8")) if scores.exists() else []
+    kept.append({"at": at.isoformat(), "label": args.label, "bank": args.bank.name, "model": args.model, "agents_plan": args.agents_plan,
+                 "spent_usd": round(spend.dollars, 4), "score": score, "by_problem": {i: g["whole"] for i, g in grades.items()}})
+    scores.write_text(json.dumps(kept, ensure_ascii=False, indent=1), encoding="utf-8")
+    # the log names problems by id alone, and shows the score: the held-back problems' words stay in the private store
+    print("\n".join(bank.score_table(score)))
+    print("\n".join(f"{i}: {'right' if g['whole'] else 'wrong at ' + next(s for s in bank.STEPS if not g['steps'][s]['passed'])}" for i, g in grades.items()))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
