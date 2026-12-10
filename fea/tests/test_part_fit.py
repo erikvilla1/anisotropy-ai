@@ -170,3 +170,36 @@ def test_a_part_that_fits_the_sizes_but_is_not_the_design_is_matched_and_not_cha
     # a description that cannot be read answers its refusal, and nothing fits
     refused = match_design({**DESIGN, "sizes": {}}, drawn_at(DESIGN, {}, tmp_path / "own.step"), tmp_path / "none.step")
     assert not refused["fits"] and refused["why_not"]
+
+
+def test_the_tool_holds_a_read_part_against_designs_in_the_order_asked(tmp_path):
+    import json
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    tool = Path(__file__).resolve().parents[1] / "tools" / "studio_tool.py"
+    asked = {"length_mm": 412.5, "width_mm": 90, "hole_d_mm": 6.35, "edge_mm": 31.75, "pitch_mm": 25.4, "hole_count": 5}
+    theirs = moved(drawn_at(DESIGN, asked, tmp_path / "theirs.step"), about([0, 0, 1], 30), [1, 2, 3])
+
+    def held(request, name):
+        (tmp_path / f"{name}.json").write_text(json.dumps(request), encoding="utf-8")
+        done = subprocess.run([sys.executable, str(tool), "part-match", str(tmp_path / f"{name}.json"), "--out", str(tmp_path / name), "--limit-s", "120"],
+                              capture_output=True, text=True, check=False)
+        assert done.returncode == 0, done.stderr
+        return json.loads((tmp_path / name / "part-match.json").read_text(encoding="utf-8"))
+
+    answer = held({"part_map": theirs, "designs": [{"id": "rib", "description": RIB}, {"id": "hole-row", "description": DESIGN}]}, "two")
+    assert answer["state"] == "matched" and [m["id"] for m in answer["matches"]] == ["rib", "hole-row"]
+    rib, row = answer["matches"]
+    # five holes in a line are where a rib's holes could be, so its sizes fit; redrawn it is another part, so it is not changeable
+    assert rib["fits"] and not rib["changeable"] and rib["description"] is None and rib["why_not"]
+    assert row["fits"] and row["changeable"] and row["sizes"] == {name: float(value) for name, value in asked.items()} and row["description"]["sizes"] == asked
+    assert set(row) == {"id", "fits", "sizes", "measured", "kept", "changeable", "description", "why_not"}
+    for bad in ({"part_map": theirs}, {"part_map": theirs, "designs": []}, {"part_map": theirs, "designs": [{"id": "x"}] }, {"part_map": theirs, "designs": [{"id": "x", "description": DESIGN}] * 4}, []):
+        assert held(bad, "bad")["state"] == "refused"
+    # a map that holds too little to fit is said so, never a traceback
+    odd = held({"part_map": {"walls": [{"shape": {"is": "flat"}}]}, "designs": [{"id": "x", "description": DESIGN}]}, "odd")
+    assert odd["state"] == "matched" and not odd["matches"][0]["fits"]
+    holes = [{"id": f"H{n}", "is": "round", "diameter_mm": 8} for n in range(3)]
+    assert held({"part_map": {"walls": [{"shape": {"is": "flat"}, "holes": holes}]}, "designs": [{"id": "x", "description": DESIGN}]}, "odder")["state"] == "refused"

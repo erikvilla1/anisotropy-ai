@@ -432,6 +432,7 @@ def shape_file(spec, out: Path, stem: str) -> str:
     return "written"
 
 
+MOST_DESIGNS = 3  # the designs one read part is held against in one call: each is a drawing (ADR-0215)
 STEP_LIMIT_OVER_S = 5  # the reader's processor time past its own limit before the system kills it outright
 
 
@@ -660,6 +661,43 @@ def part_draw(request_path: Path, out: Path) -> str:
                   sha256=hashlib.sha256(data).hexdigest(), map=mapped, drawing=drawing)
 
 
+def part_match(request_path: Path, out: Path) -> str:
+    """A read part held against library designs (ADR-0215): part-match.json, always. The request is JSON, {"part_map": the map as
+    `part-map` answered it, "designs": [{"id", "description": `anisotropy.drawn-part.v2`}, ...]}, at most `MOST_DESIGNS` of them, the
+    closest first. Each design's named sizes are fitted to the map, the description is drawn at them and that drawing's map compared
+    with the part's (`part_fit.match_design`). Returns `matched` with `matches`, one per design in the order asked: its `id`, `fits`,
+    the `sizes` with which were `measured` and which `kept`, `changeable` (the redrawn part is the same part) with the `description`
+    at those sizes, and `why_not`; `refused` (the request is not one) or `unavailable` (no Gmsh here). Nothing is kept."""
+    from anisotropy_fea.mesher import gmsh_available
+    from anisotropy_fea.part_fit import match_design
+
+    def answer(state: str, **data) -> str:
+        write_json(out / "part-match.json", {"state": state, **data})
+        print(f"{state}: {data.get('problem') or 'a part held against designs'}")
+        return state
+
+    if gmsh_available() is None:
+        return answer("unavailable", problem="Gmsh is not available; from fea/ run `uv sync --extra mesh` (on Linux the wheel also needs libGLU: apt install libglu1-mesa)")
+    try:
+        request = json.loads(request_path.read_bytes())
+    except (ValueError, RecursionError):
+        return answer("refused", problem="The request is not JSON")
+    designs = request.get("designs") if isinstance(request, dict) else None
+    if not isinstance(request, dict) or set(request) != {"part_map", "designs"} or not isinstance(request["part_map"], dict) or not isinstance(designs, list):
+        return answer("refused", problem="The request holds `part_map`, a part map, and `designs`, a list")
+    if not 1 <= len(designs) <= MOST_DESIGNS or any(not isinstance(d, dict) or set(d) != {"id", "description"} or not isinstance(d["id"], str) for d in designs):
+        return answer("refused", problem=f"`designs` lists 1 to {MOST_DESIGNS} designs, each with its `id` and its `description`")
+    out.mkdir(parents=True, exist_ok=True)
+    matches = []
+    for n, design in enumerate(designs):
+        try:
+            found = match_design(design["description"], request["part_map"], out / f"design-{n}.step")
+        except (KeyError, TypeError, ValueError, IndexError) as exc:  # a map that is not one: said, never a traceback
+            return answer("refused", problem=f"The part map could not be read as one: {type(exc).__name__}")
+        matches.append({"id": design["id"], **{key: found[key] for key in ("fits", "sizes", "measured", "kept", "changeable", "description", "why_not")}})
+    return answer("matched", matches=matches)
+
+
 def part_setup_check(request_path: Path, out: Path) -> str:
     """A part's setup checked against its part map (ADR-0168): part-setup.json, always. The request is JSON, {"part_map": the map as
     `part-map` answered it, "setup": the setup, `anisotropy.part-setup.v1`, and optionally "design", a layup design asked for on it, or
@@ -855,6 +893,10 @@ def main() -> None:
     p.add_argument("request", type=Path)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--limit-s", type=float, help="end this process after this many seconds, or this much processor time (as for step)")
+    p = commands.add_parser("part-match", help="a read part held against library designs (JSON: part_map and designs): each design's sizes fitted, redrawn and compared")
+    p.add_argument("request", type=Path)
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--limit-s", type=float, help="end this process after this many seconds, as for part-map")
     p = commands.add_parser("part-setup", help="a part's setup checked against its part map (JSON: part_map and setup); nothing is changed")
     p.add_argument("request", type=Path)
     p.add_argument("--out", type=Path, required=True)
@@ -917,6 +959,9 @@ def answer_command(args: argparse.Namespace) -> None:
         elif args.command == "part-draw":
             hold_to(args.limit_s)
             part_draw(args.request, args.out)
+        elif args.command == "part-match":
+            hold_to(args.limit_s)
+            part_match(args.request, args.out)
         elif args.command == "part-setup":
             hold_to(args.limit_s)
             part_setup_check(args.request, args.out)
