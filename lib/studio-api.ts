@@ -1585,13 +1585,24 @@ export async function askPartStart(apiBase: string, ask: string, signal?: AbortS
 
 /** A part drawn from its description (ADR-0206): the STEP file the part's page then opens as one brought in, or the sentence of why
  * it cannot be drawn. */
-export type PartDrawn = { state: "drawn"; file_base64: string } | { state: "refused"; problem: string };
+export type PartDrawn = { state: "drawn"; file_base64: string; again?: PartDrawnAgain } | { state: "refused"; problem: string };
+/** What a part drawn again at other named sizes comes with (ADR-0215): the description that draws it now, the design with every size
+ * as drawn, the setup carried over to the new drawing, and everything of the setup that could not be carried, each with where it
+ * was and why. */
+export type PartDrawnAgain = { description: Record<string, unknown>; design: ModelDesign; setup: PartSetup; notFound: { id: string; was: string; says: string }[] };
 
 export function readPartDrawn(payload: unknown): PartDrawn {
   if (!isObject(payload)) throw unreadable("the drawn part");
   if (payload.state === "refused") return { state: "refused", problem: isText(payload.problem) ? payload.problem : "This part could not be drawn." };
   if (payload.state !== "drawn" || !isText(payload.file_base64)) throw unreadable("the drawn part");
-  return { state: "drawn", file_base64: payload.file_base64 };
+  if (!isObject(payload.setup)) return { state: "drawn", file_base64: payload.file_base64 };
+  // drawn again: the setup carried is the part's from here on, so an answer that does not read whole is not taken in part
+  const design = readModelDesign(payload.design);
+  const setup = payload.setup as Partial<PartSetup>;
+  if (!design || !isObject(payload.description) || !Array.isArray(setup.regions) || !Array.isArray(setup.supports) || !Array.isArray(setup.loads)) throw unreadable("the part drawn again");
+  const notFound = (Array.isArray(payload.not_found) ? payload.not_found : []).filter(isObject)
+    .map((entry) => ({ id: isText(entry.id) ? entry.id : "", was: isText(entry.was) ? entry.was : "", says: isText(entry.says) ? entry.says : "It could not be carried over." }));
+  return { state: "drawn", file_base64: payload.file_base64, again: { description: payload.description, design, setup: payload.setup as unknown as PartSetup, notFound } };
 }
 
 export async function drawPart(apiBase: string, description: Record<string, unknown>, signal?: AbortSignal): Promise<PartDrawn> {

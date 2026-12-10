@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { isStepName, NOT_A_STEP_NAME } from "@/lib/step-file";
 import {
   deleteModel, EMPTY_PART_SETUP, getProject, keepModelFile, matchPart, readDesignNames, readKeptModel, readModelFile, readPartDesignState, readPartFile, saveModel, readPartRepairState, readPartSolveJob, startPartDesign, startPartRepair, startPartSolve, StudioError,
-  type KeptSolve, type ModelDesign, type PartCheck, type PartDesignAsk, type PartDesignJob, type PartDrawing, type PartMap, type PartMatch, type PartResult, type PartSetup, type PartSolve, type PartSweep, type Plan,
+  type KeptSolve, type ModelDesign, type PartCheck, type PartDesignAsk, type PartDesignJob, type PartDrawing, type PartDrawnAgain, type PartMap, type PartMatch, type PartResult, type PartSetup, type PartSolve, type PartSweep, type Plan,
 } from "@/lib/studio-api";
 import { planTouches } from "@/lib/part-page";
 import { designedCheck } from "@/lib/part-design";
@@ -68,6 +68,12 @@ export type PartState = {
   shownResult: PartResult | null;
   /** `stated`: the library design the file was drawn as from the engineer's words (ADR-0215), named on the model as it is read */
   open(file: File, stated?: StatedDesign | null): Promise<void>;
+  /** the library design the model names with its sizes and the description that draws the part, as a request is sent it (ADR-0215);
+   * null when the model names none */
+  modelDesign: { id: string; sizes: Record<string, number>; description: Record<string, unknown> } | null;
+  /** the part drawn again at other named sizes (ADR-0215): the new file takes the old one's place on the same model, with the setup
+   * carried over and the design's sizes as drawn; `said` is where each changed size came from */
+  redraw(file: File, again: PartDrawnAgain, said?: Sources): Promise<void>;
   /** a plan approved: the setup its changes leave becomes the part's, with its check, and what it touched is lit */
   adopt(plan: Plan, setup: PartSetup, check: PartCheck | null): void;
   /** the solve started on the file, the map and the setup given (the one a plan just left), then read again until it ends; the job
@@ -198,6 +204,35 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     }
   }, [apiBaseUrl]);
   const open = useCallback((next: File, stated: StatedDesign | null = null) => openWith(next, null, stated), [openWith]);
+
+  const keptNow = useRef<string | null>(null);
+  keptNow.current = keptAs;
+  const redraw = useCallback(async (next: File, again: PartDrawnAgain, said: Sources = {}) => {
+    const n = ++opened.current;
+    if (!apiBaseUrl) return;
+    if (polling.current !== null) window.clearTimeout(polling.current);
+    // the model stays: its id, its sources and the design it names. What was worked out on the old shape is put away
+    setProblem(null); setFile(next); setRead(null); setCheck(null); setTouched(null); setProposals([]); setSolve(null); setSolvedSetup(null);
+    setDesign(null); setDesignedOn(null); setApplied(null); setKept(null); setRepair(null); setMatch(null);
+    setReading(true);
+    try {
+      const found = await readPartFile(apiBaseUrl, next);
+      if (n !== opened.current) return;
+      if (found.state === "refused") { setProblem(found.problem); return; }
+      setRead({ map: found.map, drawing: found.drawing, shape: found.shape });
+      setSetup(again.setup);
+      setNamed((before) => (before && before.design === again.design.id
+        ? { ...before, drawn: again.description, sizes: before.sizes.map((s) => ({ ...s, value: again.design.sizes[s.name] ?? s.value })) } : before));
+      setSources((before) => ({ ...before, ...said }));
+      const id = keptNow.current;
+      if (id) void keepModelFile(apiBaseUrl, id, next).catch(() => undefined); // the kept model's file is the part as drawn now
+    } catch (error) {
+      if (n === opened.current) setProblem(error instanceof StudioError ? error.message : "The part drawn again could not be read. Try again.");
+    } finally {
+      if (n === opened.current) setReading(false);
+    }
+  }, [apiBaseUrl]);
+  const modelDesign = useMemo(() => (named ? { id: named.design, sizes: Object.fromEntries(named.sizes.map((s) => [s.name, s.value])), description: named.drawn } : null), [named]);
 
   // a page opened on a kept model (`?project=<id>`): its file is read back and read as a dropped one is, then its setup and sources
   // are taken as kept
@@ -348,9 +383,9 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     : design?.state === "done" && design.result && applied === design.job_id ? design.result.part_result : null;
 
   const value = useMemo<PartState>(() => ({
-    apiBaseUrl, file, reading, map: read?.map ?? null, drawing: read?.drawing ?? null, shape: read?.shape ?? null, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, leaveDesign, kept_as: keptAs, forget, touched, solve, solvedSetup,
+    apiBaseUrl, file, reading, map: read?.map ?? null, drawing: read?.drawing ?? null, shape: read?.shape ?? null, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, leaveDesign, modelDesign, redraw, kept_as: keptAs, forget, touched, solve, solvedSetup,
     design, designedOn, applied, kept, repair, shownResult, open, adopt, startSolve, startDesign, startRepair, applyDesign, keepDesign,
-  }), [apiBaseUrl, file, reading, read, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, leaveDesign, keptAs, forget, touched, solve, solvedSetup, design, designedOn, applied, kept, repair, shownResult, open, adopt,
+  }), [apiBaseUrl, file, reading, read, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, leaveDesign, modelDesign, redraw, keptAs, forget, touched, solve, solvedSetup, design, designedOn, applied, kept, repair, shownResult, open, adopt,
     startSolve, startDesign, startRepair, applyDesign, keepDesign]);
   return <PartContext.Provider value={value}>{children}</PartContext.Provider>;
 }

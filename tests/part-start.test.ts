@@ -61,6 +61,18 @@ test("the drawn part is read as its file or the sentence of why not", () => {
   assert.throws(() => readPartDrawn({ state: "drawn" }));
 });
 
+test("a part drawn again is read whole: its description, its named sizes, the set-up carried and what could not be", () => {
+  const again = { state: "drawn", file_base64: "SVNP", description: { schema: "anisotropy.drawn-part.v2" }, design: { id: "flat-wing-rib", sizes: { chord_mm: 400 } },
+    setup: { regions: [], supports: [{ id: "s1" }], loads: [] }, not_found: [{ in: "loads", id: "l1", was: "edge 4", says: "No edge is where this one was." }] };
+  assert.deepEqual(readPartDrawn(again), { state: "drawn", file_base64: "SVNP", again: { description: again.description, design: again.design, setup: again.setup,
+    notFound: [{ id: "l1", was: "edge 4", says: "No edge is where this one was." }] } });
+  const bare = readPartDrawn({ ...again, not_found: undefined });
+  assert.deepEqual(bare.state === "drawn" ? bare.again?.notFound : null, []);
+  // a set-up without its named sizes, or with a list missing, is not taken in part
+  assert.throws(() => readPartDrawn({ ...again, design: null }));
+  assert.throws(() => readPartDrawn({ ...again, setup: { regions: [], supports: [] } }));
+});
+
 function storage() {
   const kept = new Map<string, string>();
   return { kept, getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); }, removeItem: (k: string) => { kept.delete(k); } };
