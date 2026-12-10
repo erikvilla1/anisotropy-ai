@@ -16,6 +16,10 @@ test("a statement says enough of a part when it writes two lengths with their un
   assert.equal(statesSizes("a plate 12 in by 3 in with a 0.25 in hole"), true);
   assert.equal(statesSizes("a bracket 1.2 m long and 30cm wide"), true);
   assert.equal(statesSizes("a 300 mm strip, pull it 10 kN"), false, "one length is no part");
+  assert.equal(lengthsIn("Hatch cover 500 x 350 mm, hinged on a long edge"), 2, "sizes written together before one unit are each a length");
+  assert.equal(lengthsIn("a skin bay 18 by 12 in, and a 300 × 220 × 3 mm cover"), 5);
+  assert.equal(statesSizes("a cover 300x220mm"), true);
+  assert.equal(statesSizes("a [0/90]2s layup, 2 x 3 plies"), false, "numbers multiplied with no unit are no lengths");
   assert.equal(statesSizes("pull it with 300 N/mm over 20 N/m"), false, "a load by the length is no length");
   assert.equal(statesSizes("What is a mesh convergence study?"), false);
   assert.equal(statesSizes("ABD matrix of a [0/90]s laminate"), false);

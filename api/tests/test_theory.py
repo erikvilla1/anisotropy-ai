@@ -7,7 +7,10 @@ import json
 import re
 from pathlib import Path
 
-from anisotropy_api.theory import MAX_SECTION_CHARS, SOURCES, find, of_subject, part_sections, repair_sections, sections, split, wing_sections, words_of
+import tomllib
+
+from anisotropy_api.theory import (MAX_SECTION_CHARS, SOURCES, example_sections, find, material_section, material_sections, of_subject, part_sections,
+                                   repair_sections, sections, shelf_sections, split, wing_sections, words_of)
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -354,3 +357,73 @@ def test_the_parts_page_cites_its_sources_names_no_program_gives_no_verdict_and_
         assert not re.findall(r"\d+\.\d+", cited), section.title  # no decimal number: nothing to copy as a result
         assert not (set(re.findall(r"\d{2,}", cited)) - {"45", "90"}) & values, section.title  # a value is read from the part's result, never from a page
 
+
+
+# ------------------------------------------------------------------------------------------------- the one shelf (ADR-0211)
+
+LIBRARY = REPO / "engine" / "src" / "anisotropy_engine" / "data" / "material-library.json"
+CASES = REPO / "engine" / "validation"
+# shown to every agent and every client as it is (lib/studio-copy.ts, BANNED_TERMS): no program, no file, no record's number
+NEVER_SHOWN = re.compile(r"Abaqus|CalculiX|PrePoMax|Ansys|Claude|Anthropic|`|\.py\b|\.toml\b|\bengines?\b|\bdecks\b|\bADR-\d{4}\b|\bconstructed-", re.I)
+
+
+def _datasets() -> dict[str, list[dict]]:
+    by_material: dict[str, list[dict]] = {}
+    for dataset in json.loads(LIBRARY.read_text(encoding="utf-8"))["datasets"]:
+        by_material.setdefault(dataset["materialId"], []).append(dataset)
+    return by_material
+
+
+def test_the_shelf_holds_every_page_every_material_we_may_show_and_our_own_worked_examples_and_nothing_twice():
+    shelf = shelf_sections()
+    ids = [section.id for section in shelf]
+    assert len(ids) == len(set(ids))
+    assert {section.id for section in sections()} <= set(ids)  # every page of every subject, the coupon's, wing's, repair's and part's
+    shown = {d["materialId"] for datasets in _datasets().values() for d in datasets if d["source"]["rights"] != "user-supplied"}
+    assert {section.id for section in material_sections()} == {f"materials:{material}" for material in shown} and len(shown) >= 20
+    ours = {path.stem for path in CASES.glob("*/*.toml") if not path.stem.startswith("_")
+            and re.match(r"(?:Constructed|Synthetic)\b", tomllib.loads(path.read_text(encoding="utf-8")).get("source", ""))}
+    assert {section.id for section in example_sections()} == {f"examples:{stem}" for stem in ours} and len(ours) >= 15
+    printed = [path.stem for path in CASES.glob("*/*.toml") if tomllib.loads(path.read_text(encoding="utf-8")).get("source", "").startswith("Daniel & Ishai")]
+    assert printed and not {f"examples:{stem}" for stem in printed} & set(ids)  # a book's printed problem is not ours to show
+
+
+def test_a_material_is_described_from_its_record_never_valued_and_each_dataset_cites_its_source():
+    for material, datasets in _datasets().items():
+        if all(d["source"]["rights"] == "user-supplied" for d in datasets):
+            continue
+        section = material_section(material, [d for d in datasets if d["source"]["rights"] != "user-supplied"])
+        # the text is the same whatever the values: it never reads a property (values stay with material_values, ADR-0211)
+        blank = [{**d, "properties": []} for d in datasets if d["source"]["rights"] != "user-supplied"]
+        assert material_section(material, blank).text == section.text, material
+        assert f"In the library as {material}" in section.text and "never from this text" in section.text
+        assert section.text.count("\n\nSource: ") == len(blank), material  # each dataset ends with its source
+        described = "\n".join(line for line in section.text.split("\n") if not line.startswith("Source: "))
+        for dataset in blank:
+            described = described.replace(dataset["datasetId"], "")
+        described = described.replace(material, "")
+        assert not re.search(r"\d+\.\d+|\d\s*(?:MPa|GPa|psi|ksi|Msi|°|%)", described), (material, described)
+        assert not NEVER_SHOWN.search(f"{section.title}\n{section.text}"), material
+
+
+def test_a_worked_example_is_ours_names_no_code_and_says_its_numbers_are_its_own():
+    for section in example_sections():
+        assert section.document == "Worked examples" and section.subject == "examples" and "worked example" in section.also
+        assert section.text.endswith("Its numbers are the example's, never a project's."), section.id
+        assert not NEVER_SHOWN.search(f"{section.title}\n{section.text}"), section.id
+        assert not re.search(r"\b(?:engine|fea|api|docs)/|\b[a-z]+(?:_[a-z0-9]+){2,}\b", section.text), section.id
+
+
+SHELF_ASKS = {
+    "which library material is a glass fabric with a paste adhesive": "materials:7781-ea9396",
+    "do we have a carbon thermoplastic in the library": "materials:as4-apc2",
+    "is there a worked example of a sandwich wing": "examples:constructed-straight-sandwich-wing",
+}
+
+
+def test_the_one_shelf_finds_a_material_and_a_worked_example_and_a_kinds_own_search_never_does():
+    shelf = shelf_sections()
+    for question, section in SHELF_ASKS.items():
+        assert [s.id for s, _ in find(question, among=shelf, limit=3)][:1] == [section], question
+        for among in (None, wing_sections(), repair_sections(), part_sections()):
+            assert not any(s.subject in {"materials", "examples"} for s, _ in find(question, among=among, limit=5)), question
