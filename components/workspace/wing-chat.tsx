@@ -4,9 +4,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { takeHandoff } from "@/lib/handoff";
 import { tabStorage } from "@/components/studio/project-context";
 import { ArrowUp, CircleAlert, MessagesSquare } from "lucide-react";
-import { MAX_MESSAGE, approvePlan, askPlan, assistantInfo, noPlanner, previewWingChange, putProject, readPlan, StudioError, suggestWingChange, wingReferences, type AssistantInfo,
+import { MAX_MESSAGE, approvePlan, askPlan, assistantInfo, noPlanner, previewWingChange, putProject, readPlan, StudioError, suggestWingChange, searchWingDesigns, wingReferences, type AssistantInfo,
   type Plan, type ReferenceSection } from "@/lib/studio-api";
 import { NO_WING_RESULT, suggestionPreview, wingSuggestionLines, type WingSuggestion } from "@/lib/wing-suggestion";
+import { wingFoundPreview, wingSearchLines, type WingFound, type WingSearch } from "@/lib/design-search";
 import { previewBasis, previewRows, previewWarnings, readWingAsk, routeWingAsk, subjectAnswer, wingAnswer, withSubject, workingAgain, type WingAsk, type WingChangePreview,
   asksWingPlan, type WingMark, type WingSaid, type WingSubject, type WingSuggest } from "@/lib/wing-chat";
 import { pointsAtPick } from "@/lib/ask-words";
@@ -38,6 +39,8 @@ type Entry =
     from?: WingDescription; preview?: WingChangePreview; outcome?: "applied" | "dismissed";
     /** one change to try (ADR-0165): the API's answer; its pick is `preview` */
     suggestion?: WingSuggestion;
+    /** a search of many designs (ADR-0209): the API's answer and the rank of the design shown as `preview` */
+    search?: WingSearch; picked?: number;
     /** the sections of our pages the question's words find, once the API answers */
     references?: ReferenceSection[];
     problem?: string; waiting?: boolean;
@@ -178,6 +181,7 @@ export function WingChat() {
 
   /** A message read by the page's own patterns, as before the planner. */
   function answerUsual(message: string, ask: WingAsk = withSubject(readWingAsk(message), subject)) {
+    if (ask.route === "wing-search") { searchFor(message, wing); return; } // the best 3 of a bounded search (ADR-0209), nothing applied
     if (ask.route === "wing-suggest") { suggestFor(message, wing, true); return; } // one change to try (ADR-0165), worked by the engine
     // "show me the working" after an answer that has one is that answer's working (ADR-0160)
     const last = [...live.current.entries].reverse().find((e): e is Extract<Entry, { role: "assistant" }> => e.role === "assistant" && !!e.said.working);
@@ -215,6 +219,22 @@ export function WingChat() {
     suggestWingChange(apiBaseUrl, on)
       .then((suggestion) => update(id, { suggestion, preview: suggestionPreview(suggestion) ?? undefined, waiting: false }))
       .catch((error) => update(id, { waiting: false, problem: error instanceof StudioError ? error.message : "No change could be worked out right now. Try again." }));
+  }
+
+  /** A search of many designs (ADR-0209): the engine combines its rules' changes round after round on copies of the wing, and the best 3
+   * come back; the first is shown as a preview, the engineer may show another, and Apply applies the one shown. */
+  function searchFor(message: string, on: WingDescription) {
+    next.current += 2;
+    const id = next.current;
+    const worked = !!answer?.report;
+    const said = worked ? { kind: "search", heading: "Searching for better designs…", lines: [], data: {} }
+      : { kind: "search", heading: NO_WING_RESULT.heading, lines: [NO_WING_RESULT.line], data: {} };
+    setEntries((list) => [...list, { id: id - 1, role: "user" as const, text: message }, { id, role: "assistant", message, said, from: on, waiting: worked }]);
+    if (!worked) return;
+    if (!apiBaseUrl) { update(id, { waiting: false, problem: "The analysis service is not set up on this page." }); return; }
+    searchWingDesigns(apiBaseUrl, on)
+      .then((search) => update(id, { search, picked: search.best[0]?.rank, preview: search.best[0] ? wingFoundPreview(search, search.best[0]) : undefined, waiting: false }))
+      .catch((error) => update(id, { waiting: false, problem: error instanceof StudioError ? error.message : "No search could be run right now. Try again." }));
   }
 
   /** A sentence planned by the API on the wing project as it stands (ADR-0144, step 5): the project goes to the server first, so the plan is
@@ -430,6 +450,7 @@ export function WingChat() {
                     <><h4>{e.title}</h4><p className="chat-problem" role="alert" data-testid="plan-failed">{e.text}</p></>
                   ) : (
                     <Answer entry={e} stale={!!e.from && wingKey(e.from) !== wingKey(wing)} onApply={() => apply(e)} onDismiss={() => update(e.id, { outcome: "dismissed" })}
+                      onPick={(row) => e.search && update(e.id, { picked: row.rank, preview: wingFoundPreview(e.search, row) })}
                       onShow={(mark) => marks.show(mark)} onSuggest={(suggest) => (suggest.message ? send(suggest.message) : suggest.panel ? showPanel(suggest.panel) : undefined)} />
                   )}
                 </div>
@@ -457,11 +478,13 @@ export function WingChat() {
   );
 }
 
-function Answer({ entry, stale, onApply, onDismiss, onShow, onSuggest }: {
-  entry: Extract<Entry, { role: "assistant" }>; stale: boolean; onApply(): void; onDismiss(): void; onShow(mark: WingMark): void; onSuggest(suggest: WingSuggest): void;
+function Answer({ entry, stale, onApply, onDismiss, onPick, onShow, onSuggest }: {
+  entry: Extract<Entry, { role: "assistant" }>; stale: boolean; onApply(): void; onDismiss(): void; onPick(row: WingFound): void; onShow(mark: WingMark): void;
+  onSuggest(suggest: WingSuggest): void;
 }) {
   const { said, preview } = entry;
   if (said.kind === "suggestion") return <Suggested entry={entry} stale={stale} onApply={onApply} onDismiss={onDismiss} />;
+  if (said.kind === "search") return <Searched entry={entry} stale={stale} onApply={onApply} onDismiss={onDismiss} onPick={onPick} />;
   if (said.kind === "preview") {
     if (entry.problem) return <><h4>Not previewed</h4><p className="chat-problem" role="alert">{entry.problem}</p></>;
     if (!preview) return <><h4>{said.heading}</h4><p>{keepUnits(said.lines[0])}</p><p className="chat-typing">Working the wing as it is and as changed…</p></>;
@@ -510,6 +533,38 @@ function Suggested({ entry, stale, onApply, onDismiss }: { entry: Extract<Entry,
       {lines.details.length ? (
         <details className="chat-details"><summary>Details</summary>{lines.details.map((d) => <p key={d}>{keepUnits(d)}</p>)}</details>
       ) : null}
+    </div>
+  );
+}
+
+/** A search of many designs (ADR-0209): how many do better, the rule they are ranked by, each design in one line with its changes, the
+ * one shown as a preview with Apply, a button to show each other, and that a hand calculation ranked them. */
+function Searched({ entry, stale, onApply, onDismiss, onPick }: {
+  entry: Extract<Entry, { role: "assistant" }>; stale: boolean; onApply(): void; onDismiss(): void; onPick(row: WingFound): void;
+}) {
+  if (entry.problem) return <><h4>No search right now</h4><p className="chat-problem" role="alert">{entry.problem}</p></>;
+  if (entry.waiting || !entry.search) return <><h4>{entry.said.heading}</h4>{entry.said.lines.map((l) => <p key={l}>{keepUnits(l)}</p>)}
+    {entry.waiting ? <p className="chat-typing">Working designs by hand on copies of the wing…</p> : null}</>;
+  const lines = wingSearchLines(entry.search);
+  const search = entry.search;
+  return (
+    <div className="chat-suggestion" data-testid="wing-search" data-state={search.state}>
+      <h4 data-testid="wing-chat-heading">{keepUnits(lines.heading)}</h4>
+      {lines.basis ? <p className="chat-note" data-testid="wing-search-basis">{keepUnits(lines.basis)}</p> : null}
+      {lines.rows.length ? (
+        <ol className="chat-options" data-testid="wing-search-designs">{lines.rows.map((r) => (
+          <li key={r.rank} data-picked={r.rank === entry.picked ? "true" : undefined}>
+            <p>{keepUnits(r.title)}</p>
+            <p className="chat-note"><strong>{keepUnits(r.line)}</strong></p>
+            {r.rank !== entry.picked && !entry.outcome ? (
+              <button type="button" className="studio-text-button" data-testid="wing-search-show"
+                onClick={() => { const row = search.best.find((b) => b.rank === r.rank); if (row) onPick(row); }}>Preview this one</button>
+            ) : null}
+          </li>
+        ))}</ol>
+      ) : null}
+      {entry.preview ? <Preview preview={entry.preview} outcome={entry.outcome} stale={stale} onApply={onApply} onDismiss={onDismiss} /> : null}
+      <p className="chat-note" data-testid="wing-search-note">{keepUnits(lines.note)}</p>
     </div>
   );
 }

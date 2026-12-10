@@ -43,6 +43,9 @@ def search_case(toml: str) -> str | None:
     return next((name for name, path in files.items() if path.read_text(encoding="utf-8") == toml), None)
 
 
+SETUP_SEARCH_CASES = ("coupon-forced", "coupon-travel", "plate-held", "coupon-far-short")  # tests/fixtures/optimization/<case>-setup-search.json
+
+
 def optimization_case(name: str) -> Path:
     """A wing of the Optimization agent's exam (ADR-0209), as a file on this machine."""
     return OPTIMIZATION / f"{name}.toml"
@@ -60,8 +63,9 @@ PLANNER = REPO / "tests" / "fixtures" / "planner"  # the plans' approvals, with 
 # The parts the stand-in reads (ADR-0177): the fea test library's public skin panel and the product's own example wing
 # (fea/tests/part_library.py), never a customer's part. A test writes one as a file with its name in it, and the stand-in answers that
 # file with the part's map as the API read the real one; the real file is read by `test_part_tools.py`'s test with the real API.
+CAD_EXAM = ("hole-near-edge", "holes-close", "hole-wide", "unit-slip")  # the CAD agent's exam (ADR-0208 amendment 1), maps of their own
 STEP_FILES = {name: f"ISO-10303-21;\n/* the stand-in's {name} */\nEND-ISO-10303-21;\n".encode("ascii")
-              for name in ("skin-panel-surface", "product-wing")}
+              for name in ("skin-panel-surface", "product-wing", *(f"cad-{case}" for case in CAD_EXAM))}
 PANEL_DESIGN = {"target_strength_ratio": 12, "most_plies": 16, "material": "im7-8552", "ply_thickness_mm": 0.18288, "angles_degrees": None,
                 "regions": None, "dataset": None}  # the panel's design the part page's fixtures hold (api/tests/test_part_designs_api.py)
 
@@ -130,6 +134,9 @@ def parts() -> dict[str, dict]:
                                    "seconds": None},
                          "repair": fixture("part-repair-wing-running.json", PART_PAGE)["polls"],
                          "repair_asked": next(step["repair"] for step in repaired["plan"]["steps"] if step.get("repair"))},
+        # the CAD agent's exam: the panel's map with one trap of its shape, as POST /v1/part-maps answers it (scripts/make-cad-exam-fixtures.py)
+        **{f"cad-{case}": {"read": fixture(f"{case}-read.json", REPO / "tests" / "fixtures" / "cad" / "exam"), "setup": None}
+           for case in CAD_EXAM},
     }
 
 
@@ -188,6 +195,7 @@ class FakeApi:
         self.refuse: tuple[int, object] | None = None
         self.no_solver = False  # the repair's slice cannot be solved
         self.jobs: dict[str, list[dict]] = {}  # a part's run by its id: the polls left, the last one kept
+        self.search_polls = 0  # how many times a coupon's or a plate's search answers running before it is done
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content) if request.content else None
@@ -341,7 +349,28 @@ class FakeApi:
             form = body["content"].get("form") or {}
             kind = "plate" if form.get("test") == "plate" else "forced" if form.get("control") == "force" else "example"
             return httpx.Response(200, json=held[kind]["answer"])
+        if path == "/v1/workspace/searches" or path.startswith("/v1/workspace/searches/"):
+            return self.setup_search(path, body)
         return httpx.Response(404, json={"detail": "Not Found"})
+
+    def setup_search(self, path: str, body: dict | None) -> httpx.Response:
+        """A coupon's or a plate's search (ADR-0209 amendment 2): a case of the Optimization agent's exam by its setup, else the case of its
+        kind (a plate, a coupon under a force, one under a set travel), as the suggestion's stand-in answers; running `search_polls` times."""
+        if body is not None:
+            content = body["content"]
+            case = next((name for name in SETUP_SEARCH_CASES if fixture(f"{name}-setup-search.json", OPTIMIZATION)["content"] == content), None)
+            if case is None:
+                form = content.get("form") or {}
+                case = "plate-held" if form.get("test") == "plate" else "coupon-forced" if form.get("control") == "force" else "coupon-travel"
+        else:
+            case = path.rsplit("/", 1)[1].removeprefix("exam-")
+            if case not in SETUP_SEARCH_CASES:
+                return httpx.Response(404, json={"detail": "No search of yours by that id is held here any more. Start it again."})
+        job = {**fixture(f"{case}-setup-search.json", OPTIMIZATION)["job"], "search": f"exam-{case}"}
+        if self.search_polls > 0:
+            self.search_polls -= 1
+            job = {**job, "state": "running", "answer": None, "worked": 4, "rounds": 1}
+        return httpx.Response(202 if body is not None else 200, json=job)
 
     def part(self, method: str, path: str, body: dict | None) -> httpx.Response:
         """The part routes (ADR-0167 to ADR-0176), answered as the API answered them for the public panel and wing."""

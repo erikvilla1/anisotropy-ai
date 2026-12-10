@@ -39,9 +39,11 @@ from anisotropy_engine.summary import first_ply_failure_summary, laminate_summar
 from anisotropy_engine.wing.analysis import analyze_wing
 from anisotropy_engine.wing.changes import preview_change
 from anisotropy_engine.repair.suggestion import suggest as suggest_repair
+from anisotropy_engine.search import BEAM, KEEP, ROUNDS, TRIES
 from anisotropy_engine.wing.design_search import search_wing
 from anisotropy_engine.wing.suggestion import suggest as suggest_wing
 from anisotropy_engine.repair.design_search import search_repair
+from anisotropy_engine.shape_standing import drawn_standing, map_standing
 from anisotropy_engine.wing.shape_changes import change_wing_shape, wing_digest, wing_shape_map
 from anisotropy_engine.wing.wing_file import wing_from_dict, wing_report, wing_views
 
@@ -78,6 +80,8 @@ from .uploads import (CONNECTOR_NOTE, LOCAL_UPLOADS, MAX_BUNDLE_BYTES, MAX_TOKEN
 from .uploads import tool_command as upload_command
 from .schemas import (
     DesignSearch,
+    SetupSearchJob,
+    SetupSearchReceipt,
     AbaqusExchange, AnalysisRequest, AnalysisResponse, AssistantInfo, CaseRequest, CouponTests, CaseResponse, ComparisonOutput, CouponCheckRequest, CouponCheckResponse, CouponJobOutput,
     CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartDrawingReceipt, PartDrawingRequest, PartDrawingResponse, PartMapReceipt, PartMapRequest, PartMapResponse, PartReadingRequest, PartReadingResponse, PartSetupReceipt, PartSetupRequest, PartSetupResponse, PartDesignOutput, PartDesignReceipt, PartDesignRequest, PartRepairOutput, PartRepairReceipt, PartRepairRequest, PartSolveOutput, PartSolveReceipt, PartSolveRequest, PartJobRequest, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
     WingRequest, WingShapeAnswer, JointAnswer, JointRequest, RepairAnswer, RepairBondAnswer, RepairChangePreview, RepairChangeRequest, RepairPliesOutput, RepairPliesRequest, RepairRequest, RepairShapeAnswer, RepairSolveAnswer, RepairSolveRequest,
@@ -97,8 +101,8 @@ from .schemas import (
     MAX_REPORT_ASK, ReportOutput, ReportReceipt, ReportRequest, ReportRow, ReportSection, ReportSummary, ReportTheory,
 )
 from .records import delete_project, fetch_projectless_request, stage_question
+from . import planner, planner_kinds, setup_search, setup_tools, shape_tools, suggestions, wing_shape_tools
 from .schemas import LibraryChoice, ModelFileInput, PartRequestIn, ModelFileOutput, JointAdvanceIn, JointStageChangeIn, PartAdvanceIn, PartStageChangeIn, RepairAdvanceIn, RepairStageChangeIn
-from . import planner, planner_kinds, setup_tools, shape_tools, suggestions, wing_shape_tools
 from . import account, draft, joint_planner, orchestrator, part_planner, part_start, part_tools, repair_shape_tools, specialists, tool_list
 from . import report as report_agent
 from . import report_document
@@ -1048,6 +1052,16 @@ def import_shape(actor: Actor, request: Request, response: Response,
                     done=[] if out is None else out.done, digest=setup_tools.content_digest(content), content=content if out is None else out.content)
 
 
+def _shape_standing(judge: Callable[[dict[str, Any]], dict[str, Any]], part: Any) -> dict[str, Any] | None:
+    """A part's shape judged by the CAD agent's rules of thumb (ADR-0208 amendment 1), with its skills for the situations found; None when
+    the part cannot be judged (a map or a description this reader does not follow), so a reading is never stopped by its judgement."""
+    try:
+        standing = judge(part)
+    except (KeyError, TypeError, ValueError, IndexError):
+        return None
+    return {**standing, "skills": specialists.skills_for("cad", standing["situations"])}
+
+
 @app.post(PART_MAPS, response_model=PartMapResponse)
 def read_part_map(actor: Actor, request: Request, response: Response,
                   problem: Annotated[PartMapRequest, Depends(_read_part)]) -> PartMapResponse:
@@ -1094,7 +1108,8 @@ def read_part_map(actor: Actor, request: Request, response: Response,
         "seconds": seconds})
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
-    return PartMapResponse(run_id=None if run_id is None else str(run_id), state="read", map=mapped, drawing=drawing, seconds=seconds)
+    return PartMapResponse(run_id=None if run_id is None else str(run_id), state="read", map=mapped, drawing=drawing, seconds=seconds,
+                           shape=_shape_standing(map_standing, mapped))
 
 
 async def _read_part_drawing(request: Request) -> PartDrawingRequest:
@@ -1174,7 +1189,7 @@ def draw_a_part(actor: Actor, request: Request, response: Response,
         response.headers[RUN_ID_HEADER] = str(run_id)
     return PartDrawingResponse(run_id=None if run_id is None else str(run_id), state="drawn", description=head.get("description"),
                                file_base64=file, bytes=head.get("bytes"), sha256=head.get("sha256"), map=mapped, drawing=drawing,
-                               seconds=seconds)
+                               seconds=seconds, shape=_shape_standing(drawn_standing, head.get("description") or problem.description))
 
 
 async def _read_part_setup(request: Request) -> PartSetupRequest:
@@ -2149,6 +2164,112 @@ def suggest_change(problem: SuggestionRequest, actor: Actor, request: Request, r
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
     return SuggestionOutput(**found)
+
+
+# ----------------------------------------------------------------------------- a coupon's or a plate's search (ADR-0209 amendment 2)
+
+SETUP_SEARCHES = "/v1/workspace/searches"
+BUSY_TRIES = 3  # a preview that finds every worker busy is asked again this many times before the setup is said not worked
+
+
+def _search_previewer(request: Request) -> Callable[[dict[str, Any]], suggestions.Previewed]:
+    """A preview solve for a search, run in its own thread after the request has answered: as `_previewer`, but a setup that cannot be
+    previewed is that setup's reason (ValueError), not the request's status; a solver that cannot run here ends the search."""
+    live: LiveSolver = request.app.state.live
+    every_test, plates = _every_test(request), _plates(request)
+    email = _email(request)
+    root = None if email is None else _coupon_jobs(request).root_of(email)
+
+    def every_for(values: bytes) -> bool:
+        if every_test:
+            return True
+        try:
+            test = json.loads(values).get("test")
+        except (ValueError, AttributeError):
+            return False
+        return plates and isinstance(test, str) and test.strip().lower() == PLATE_WORD
+
+    def preview(content: dict[str, Any]) -> suggestions.Previewed:
+        try:
+            values = CouponCheckRequest(values=planner.run_values(content, every_test)).values_bytes()
+        except (ValidationError, ValueError) as exc:
+            raise ValueError(f"the setup cannot be sent to the solver: {str(exc).splitlines()[0]}") from exc
+        for attempt in range(BUSY_TRIES):
+            try:
+                found = live.solve(values, every=every_for(values), root=root)
+                return suggestions.Previewed(summary=found.summary, checklist=found.checklist)
+            except LiveBusy:
+                if attempt == BUSY_TRIES - 1:
+                    raise ValueError("the solver stayed busy, so this setup was not previewed") from None
+            except LiveTimedOut as exc:
+                raise ValueError(f"its preview did not answer in time ({exc})") from exc
+            except LiveRefused as exc:
+                print(f"a search's preview was not solved: {exc}", flush=True)  # the cause may name a folder of this machine
+                raise RuntimeError("the preview could not run here") from exc
+        raise ValueError("the solver stayed busy")
+
+    return preview
+
+
+def _searches(request: Request) -> setup_search.SearchJobs:
+    jobs = getattr(request.app.state, "searches", None)
+    if jobs is None:
+        jobs = request.app.state.searches = setup_search.SearchJobs()
+    return jobs
+
+
+def _search_owner(request: Request, actor: str) -> str:
+    return f"{actor}|{_email(request) or ''}"
+
+
+def _search_job(request: Request, actor: str, job: setup_search.SearchJob, response: Response | None = None) -> SetupSearchJob:
+    """A search as it stands; once done, its answer with the Optimization agent's skills, recorded the first time it is read."""
+    answer, run_id = None, None
+    if job.state == "done" and job.answer is not None:
+        if not job.recorded:
+            job.recorded = True
+            run_id = _record(request, actor, SetupSearchReceipt(search=job.id, setup_sha256=job.answer["digest"]),
+                             response={**_search_record(job.answer, "factor"), "stopped": job.answer.get("stopped")})
+            if run_id is not None and response is not None:
+                response.headers[RUN_ID_HEADER] = str(run_id)
+        answer = _searched(job.kind, job.answer, run_id)
+    seconds = (job.ended or time.time()) - job.started
+    return SetupSearchJob(search=job.id, kind=job.kind, state=job.state, worked=job.worked, rounds=job.rounds,
+                          bounds={"tries": TRIES, "rounds": ROUNDS, "beam": BEAM, "keep": KEEP}, seconds=round(seconds, 3), reason=job.reason,
+                          answer=answer)
+
+
+@app.post(SETUP_SEARCHES, response_model=SetupSearchJob, status_code=202)
+def start_setup_search(problem: SuggestionRequest, actor: Actor, request: Request, response: Response) -> SetupSearchJob:
+    """A bounded search for a better coupon or plate (ADR-0209 amendment 2): the written rules of one suggestion (ADR-0152) applied round
+    after round to the best setups found, each judged by a preview solve, at most 40 in 3 rounds, and the 3 best offered (a setup that
+    fails at its load: those that hold first, the lightest first; one that holds: the most R per unit of mass added). A try is a preview,
+    so a search takes from half a minute to several minutes: it runs as a job, and this answers its id (202); `GET .../{search}` answers
+    it as it stands. One search runs per person at a time (429). Nothing is kept or applied. Recorded with its actor as it starts, and
+    with its answer the first time it is read done."""
+    content = problem.content.model_dump()
+    live: LiveSolver = request.app.state.live
+    preview, every = _search_previewer(request), _every_test(request)
+    template = shape_tools.template_of(content)
+    job = _searches(request).start(_search_owner(request, actor), template,
+                                   lambda told: setup_search.search_setup(content, preview, every=every, parallel=max(1, live.workers), progress=told))
+    if job is None:
+        raise HTTPException(status_code=429, detail="Your last search is still running. Ask for it, or wait until it ends to start another.")
+    run_id = _record(request, actor, SetupSearchReceipt(search=job.id, setup_sha256=setup_tools.content_digest(content)),
+                     response={"state": "started", "kind": template})
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return _search_job(request, actor, job)
+
+
+@app.get(SETUP_SEARCHES + "/{search_id}", response_model=SetupSearchJob)
+def read_setup_search(search_id: str, actor: Actor, request: Request, response: Response) -> SetupSearchJob:
+    """A coupon's or a plate's search as it stands (ADR-0209 amendment 2): running with the setups worked so far, or its answer. 404 for
+    another's, and for one this server no longer holds (an hour after it ended, or since a restart), in the same words."""
+    job = _searches(request).get(_search_owner(request, actor), search_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="No search of yours by that id is held here any more. Start it again.")
+    return _search_job(request, actor, job, response)
 
 
 @app.get(PROJECTS + "/{project_id}/versions", response_model=list[ModelVersionOutput])

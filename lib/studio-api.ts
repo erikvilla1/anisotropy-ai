@@ -14,6 +14,7 @@ import { readShapeParts, type ModelDownload, type ShapeParts } from "./model-sha
 import { readSuggestion, type Suggestion } from "./result-suggestion";
 import { readRepairSuggestion, type RepairSuggestion } from "./repair-suggestion";
 import { readWingSuggestion, type WingSuggestion } from "./wing-suggestion";
+import { readDesignSearch, type RepairFound, type RepairSearch, type WingFound, type WingSearch } from "./design-search";
 import { ANALYSIS_UNAVAILABLE, ANSWER_UNREADABLE, customerText, DOWNLOAD_LABELS, failedText, FILE_URL_KEY, JOB_GONE, RESULTS_UNREADABLE, sentence } from "./studio-copy";
 
 export const ACTOR = "studio";
@@ -1073,6 +1074,20 @@ export async function suggestWingChange(apiBaseUrl: string, wing: WingDescriptio
   try { return readWingSuggestion(payload); } catch { throw unreadable("finding a change to try: not a suggestion"); }
 }
 
+/** A bounded search for a better wing (ADR-0209): pairs of plies on the governing part combined round after round, at most 40 wings worked
+ * by hand, and the 3 best. Several seconds. Nothing is kept or applied. */
+export async function searchWingDesigns(apiBaseUrl: string, wing: WingDescription, signal?: AbortSignal): Promise<WingSearch> {
+  const payload = await call(`${base(apiBaseUrl)}/v1/wings/search`, { method: "POST", headers, body: JSON.stringify({ wing }), signal }, "searching for better designs");
+  try { return readDesignSearch<WingFound>(payload, "wing") as WingSearch; } catch { throw unreadable("searching for better designs: not a search"); }
+}
+
+/** A bounded search for a better repair (ADR-0209): longer steps, one more step, a longer overlap and a thicker bondline combined round
+ * after round, at most 40 repairs worked by hand, and the 3 best. Well under a second. Nothing is kept or applied. */
+export async function searchRepairDesigns(apiBaseUrl: string, repair: RepairDescription, signal?: AbortSignal): Promise<RepairSearch> {
+  const payload = await call(`${base(apiBaseUrl)}/v1/repairs/search`, { method: "POST", headers, body: JSON.stringify({ repair }), signal }, "searching for better designs");
+  try { return readDesignSearch<RepairFound>(payload, "repair") as RepairSearch; } catch { throw unreadable("searching for better designs: not a search"); }
+}
+
 /** One change to try after a repair's result (ADR-0165 amendment 1): longer steps, one more step, a longer overlap or a thicker
  * bondline (never past 0.25 mm), each worked by hand on a copy, and one picked. Nothing is kept. */
 export async function suggestRepairChange(apiBaseUrl: string, repair: RepairDescription, signal?: AbortSignal): Promise<RepairSuggestion> {
@@ -1665,7 +1680,9 @@ export type PartDrawing = {
   edges: { wall: string; edge: string; points: number[] }[];
   triangles: number; size_mm: number; complete: boolean;
 };
-export type PartRead = { state: "read"; map: PartMap; drawing: PartDrawing | null } | { state: "refused"; problem: string };
+/** `shape`: the CAD agent's own checks of the part's shape (ADR-0208 amendment 1), which the part's chat says as warnings (amendment 2);
+ * read by `readOwnChecks`, null when the API sent none. */
+export type PartRead = { state: "read"; map: PartMap; drawing: PartDrawing | null; shape: unknown } | { state: "refused"; problem: string };
 export type PartPly = { material: string; angle_degrees: number; thickness_mm: number };
 export type PartRegion = { id: string; name?: string | null; walls: string[]; plies: PartPly[]; zero_degrees?: number[] };
 export type PartEdgeRef = { wall: string; edge: string };
@@ -1860,7 +1877,7 @@ export function readPartRead(payload: unknown): PartRead {
   const drawing = isObject(d) && Array.isArray(d.walls) && Array.isArray(d.edges)
     && d.walls.every((w) => isObject(w) && isText(w.id) && numbers(w.positions) && numbers(w.triangles))
     && d.edges.every((e) => isObject(e) && isText(e.wall) && isText(e.edge) && numbers(e.points)) ? d as unknown as PartDrawing : null;
-  return { state: "read", map: map as unknown as PartMap, drawing };
+  return { state: "read", map: map as unknown as PartMap, drawing, shape: payload.shape ?? null };
 }
 
 const partResult = (r: unknown): PartResult | null =>
