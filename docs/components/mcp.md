@@ -18,7 +18,7 @@ Out, per tool, as compact JSON text:
 | --- | --- |
 | `list_materials` | The library's datasets, each marked with whether a coupon setup can name it |
 | `material_values` | The SI values the engine would use for a material, each with its page |
-| `search_references` | The one search on any project (ADR-0211): up to four results among every page of every subject, the library's materials in words (never a value) and our own worked examples, each with its kind, where it is from and its text ending with its source (`about` `all`) |
+| `search_references` | The one search on any project (ADR-0211): up to four results among every page of every subject, the library's materials in words (never a value), our own worked examples, the supports and loads library (ADR-0216) and the repair and joint knowledge (ADR-0217), each with its kind, where it is from and its text ending with its source (`about` `all`) |
 | `find_designs` | The design library's closest designs (ADR-0214) to the engineer's words, and to a part read in the session by its map (kind, walls, holes, sizes): up to three, each with why, how close, what it is and its named sizes; none when none is close |
 | `describe_coupon_form` | The form's rows (key, meaning, required, choices, default), what this API offers, and an example marked as an example |
 | `check_setup` | The check: what each passed item read, the items that did not pass with the rows to change, and which of them stop a solve |
@@ -33,7 +33,7 @@ Out, per tool, as compact JSON text:
 | `follow_repair_bond` | The bond followed past the adhesive's elastic limit until it lets go (ADR-0140, ADR-0107 amendment 7): the run's line, where the bond first softens and lets go, the checks, and that the load is what the slice carries in this model |
 | `carry_repair_plies` | Starts the run that carries the repair until its plies and its bond cannot hold the load (ADR-0141) as a job, answering its `job_id`; only when asked, not read-only |
 | `repair_plies_job` | A ply run as it stands: queued, running with its stage, then done with the load held and not held, what first softened, what had failed and the mesh study, or refused or stopped |
-| `search_repair_references` | The sections of the repair's theory and of the page "Bonded repairs" a question's words find, with their text |
+| `search_repair_references` | The sections of the repair's theory, of the page "Bonded repairs" and the repair and joint knowledge entries (ADR-0217) a question's words find, with their text |
 | `show_working` | The working of ADR-0103: each formula, the formula with the numbers put in, and its result; one step alone with `step` (ADR-0107 amendment 4) |
 | `read_plate` | A plate as the workspace reads it (ADR-0143): its units and size, every region it can be held and loaded on with where it lies and whether it is an end or a side, and what is held and loaded, one line each |
 | `preview_plate_change` | Typed changes to a plate's supports, loads or rows made on a copy, every one or none (ADR-0143): what changed, one line each, or why each refused change cannot be made, the setup after and its values for `check_setup` and `solve_coupon`. Nothing is applied |
