@@ -238,7 +238,8 @@ def orchestrator_answer(assistant: Any, question: dict[str, Any]) -> dict[str, A
     from anisotropy_api import orchestrator
 
     if question["route"] == "stages":
-        return orchestrator_bank.staged_as_got(orchestrator.make_stages(assistant, question["ask"], question["project"], [], question.get("part_held", True)))
+        return orchestrator_bank.staged_as_got(orchestrator.make_stages(assistant, question["ask"], question["project"], [], question.get("part_held", True),
+                                                                         sized=question.get("sized", False)))
     stages = orchestrator_bank.given_stages(question, orchestrator.check_stages)
     chosen, reason = orchestrator.make_next(assistant, question["ask"], stages, len(stages), [])
     return orchestrator_bank.next_as_got(chosen, reason)
@@ -297,7 +298,10 @@ def ask_starts(questions: list[dict[str, Any]], store: Store, spend: Spend, clie
         wanted: dict[str, dict[str, Any]] = {}
         for q in questions:
             try:
-                answers[q["id"]] = part_start_bank.as_got(part_start.make_start(assistant, q["ask"], [], None, *part_start.library_for(q["ask"])))
+                # a sentence asked on a part that is a library design changes its named sizes (ADR-0215); any other states a part
+                made = (part_start.make_resize(assistant, q["ask"], [], *part_start_bank.part_of(q)) if "held" in q
+                        else part_start.make_start(assistant, q["ask"], [], None, *part_start.library_for(q["ask"])))
+                answers[q["id"]] = part_start_bank.as_got(made)
             except Capture as capture:
                 wanted[capture.key] = capture.params
         if dry:

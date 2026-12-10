@@ -165,6 +165,8 @@ export type Live = {
   shape?: { state: "proposed" | "question" | "refused"; steps?: { tool: string; quote: string; args: Record<string, unknown> }[];
     /** a part the library holds a design of (ADR-0215): the design's id and each size the statement gives, in the design's unit */
     design?: string; sizes?: Record<string, number>;
+    /** a sentence asked on a held design (`held`): each named size it changes, at what the size becomes */
+    changes?: Record<string, number>;
     description?: { schema: string; panel: { length_mm: number; width_mm: number }; holes: { diameter_mm: number; at_mm: number[] }[] };
     leaves?: string[]; unread?: string[] };
   /** The stages a sentence is listed as (route "stages", `scripts/orchestrator_bank.py`): staged with the list, or a question back. Each
@@ -187,6 +189,11 @@ export type Question = {
   after?: string[];
   /** On page "part" (a part read from a STEP file, ADR-0171): the part on the page, a map of tests/fixtures/part-agent/ by its name. */
   part?: string;
+  /** Route "start": the part the sentence is asked on, a library design by its id at the sizes the part has, when it changes a named
+   * size of it (ADR-0215, `scripts/part_start_bank.py` `part_of`). */
+  held?: { design: string; sizes: Record<string, number> };
+  /** Route "stages", page "part": the part held is a library design, so the CAD agent is on offer to change a named size (ADR-0215). */
+  sized?: boolean;
   /** On page "part": the setup the page holds when the question is asked, by the name of the part page's fixture that keeps it
    * (tests/fixtures/part-page/<name>.json, the setup a plan's approval left on that part, whose map must be the question's part); with
    * none, the empty setup of a part just read (`EMPTY_PART_SETUP`). */
