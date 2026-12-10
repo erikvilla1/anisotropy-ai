@@ -1,0 +1,230 @@
+{
+ "schema": "anisotropy.practice-problem.v1",
+ "id": "skin-bay-buckling-imperial",
+ "source": "invented, data thread, 2026-12-10",
+ "tags": [
+  "imperial",
+  "stated_material",
+  "buckling"
+ ],
+ "ask": "Skin bay between stringers and ribs, 18 in long by 12 in wide, flat. Tape with E1 22 Msi, E2 1.3 Msi, G12 0.7 Msi, nu12 0.32, 0.0045 in plies, [45/-45/0/90]2s with 0° along the 18 in direction. All four edges simply supported, out-of-plane only. Compression runs along the 18 in direction, applied on the 12 in edges. What running load Nx in lb/in buckles it?",
+ "key": {
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 457.2,
+    "width_mm": 304.8
+   },
+   "holes": []
+  },
+  "setup": {
+   "schema": "anisotropy.part-setup.v1",
+   "materials": [
+    {
+     "id": "M1",
+     "name": "Stated tape",
+     "E1_MPa": 151684.654,
+     "E2_MPa": 8963.1841,
+     "G12_MPa": 4826.3299,
+     "nu12": 0.32,
+     "source": "stated in the problem"
+    }
+   ],
+   "regions": [
+    {
+     "id": "R1",
+     "name": "Skin bay",
+     "walls": [
+      "W1"
+     ],
+     "zero_degrees": [
+      0,
+      1,
+      0
+     ],
+     "plies": [
+      {
+       "material": "M1",
+       "angle_degrees": 45,
+       "thickness_mm": 0.1143
+      },
+      {
+       "material": "M1",
+       "angle_degrees": -45,
+       "thickness_mm": 0.1143
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.1143
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 90,
+       "thickness_mm": 0.1143
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 45,
+       "thickness_mm": 0.1143
+      },
+      {
+       "material": "M1",
+       "angle_degrees": -45,
+       "thickness_mm": 0.1143
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.1143
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 90,
+       "thickness_mm": 0.1143
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 90,
+       "thickness_mm": 0.1143
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.1143
+      },
+      {
+       "material": "M1",
+       "angle_degrees": -45,
+       "thickness_mm": 0.1143
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 45,
+       "thickness_mm": 0.1143
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 90,
+       "thickness_mm": 0.1143
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.1143
+      },
+      {
+       "material": "M1",
+       "angle_degrees": -45,
+       "thickness_mm": 0.1143
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 45,
+       "thickness_mm": 0.1143
+      }
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         152.4,
+         0,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "held",
+     "freedoms": [
+      "y",
+      "z"
+     ]
+    },
+    {
+     "id": "S2",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         304.8,
+         228.6,
+         0
+        ]
+       }
+      },
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         152.4,
+         457.2,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "held",
+     "freedoms": [
+      "z"
+     ]
+    },
+    {
+     "id": "S3",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         0,
+         228.6,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "held",
+     "freedoms": [
+      "x",
+      "z"
+     ]
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "edge force",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         152.4,
+         457.2,
+         0
+        ]
+       }
+      }
+     ],
+     "force_N": [
+      0,
+      -53.378659,
+      0
+     ]
+    }
+   ],
+   "analysis": "buckling",
+   "modes": 4
+  },
+  "answers": [
+   "buckling_load"
+  ]
+ }
+}

@@ -1,0 +1,110 @@
+name: Practice run
+
+# The practice problems worked whole by the product's own agents (ADR-0212): each problem of a bank folder goes from the customer's
+# first message through the orchestrator's stages, the part drawn, the plans approved, the solve run by the same job the site runs, to
+# the answers the page shows, with no browser; each is graded step by step (read, build, solve, report) against the key's own model
+# solved the same way, and the score is added to the table of scores the run's "practice-answers" artifact keeps. Started by hand from
+# the Actions tab. Answers, drawings and solves are kept from one run to the next (the artifact), so a rerun pays only for what changed.
+# It needs the repository secret ANTHROPIC_API_KEY_QUESTION_CHECKER (or ANTHROPIC_API_KEY), which only the founder sets. A run spends
+# at most $1, within the founder's $2 a day for answer checks (2026-12-07); a whole problem costs about $0.10 to $0.20 the first time.
+# The held-back problems run from the private repository with its own key and artifacts, never here: this run reads the public set.
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Problems to run, by id, separated by commas (empty: every problem of the public set)"
+        default: ""
+        required: false
+      budget:
+        description: "The most this run may spend, in dollars (at most 1)"
+        default: "1"
+        required: true
+      batch:
+        description: "Ask each round in a half-price batch (a run then takes hours: every attempt asks one request at a time)"
+        type: boolean
+        default: false
+      model:
+        description: "The model the agents are given (empty: the site's, claude-opus-5-5)"
+        default: ""
+        required: false
+      agents_plan:
+        description: "Plan each stage by its agents alone, as ANISOTROPY_AGENTS_PLAN=on does on the site"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read # to fetch the answers the last run kept
+
+concurrency:
+  group: practice-run # two runs at once would pay twice for the same answers
+
+jobs:
+  practice:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180 # the first run solves each key and each attempt; later runs take the solves from the artifact
+    env:
+      ANISOTROPY_EMBEDDING_REQUIRED: "1" # the reference search ranks by meaning too (ADR-0178), as on the site
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - id: image
+        run: echo "name=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/apt-debs
+          key: apt-${{ steps.image.outputs.name }}-calculix-ccx-libglu1-mesa-2  # the fea job's set
+      - name: CalculiX and libGLU, as the fea job installs them (the solve's twin check runs CalculiX; Gmsh needs libGLU)
+        run: scripts/ci-apt-install.sh ~/apt-debs calculix-ccx libglu1-mesa && (ccx -v || true)
+      - run: npm ci
+      - run: uv sync --project api --locked && uv sync --project fea --locked --extra mesh
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/anisotropy/embedding
+          key: embedding-${{ hashFiles('api/embedding-model.json') }}
+      - name: The embedding model by its pinned revision and checksums, from the cache when it holds them (ADR-0178)
+        run: python3 scripts/fetch-embedding-model.py
+      - name: The answers, drawings, solves and scores the last runs kept
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for run in $(gh run list --repo "$GITHUB_REPOSITORY" --workflow practice-run.yml --status completed --limit 5 --json databaseId --jq '.[].databaseId'); do
+            gh run download "$run" --repo "$GITHUB_REPOSITORY" --name practice-answers --dir practice && echo "Kept from run $run." && break
+          done
+          true
+      - name: Work the problems
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY_QUESTION_CHECKER || secrets.ANTHROPIC_API_KEY }}
+          ONLY: ${{ inputs.only }}
+          BUDGET: ${{ inputs.budget }}
+          BATCH: ${{ inputs.batch }}
+          MODEL: ${{ inputs.model }}
+          AGENTS_PLAN: ${{ inputs.agents_plan }}
+        run: |
+          [[ "$BUDGET" =~ ^[0-9]*\.?[0-9]+$ ]] && awk -v b="$BUDGET" 'BEGIN { exit !(b > 0 && b <= 1) }' \
+            || { echo "::error::The budget is a number of dollars above 0 and at most 1"; exit 2; }
+          [[ "$ONLY" =~ ^[a-z0-9,-]*$ ]] || { echo "::error::Only lists problem ids, separated by commas"; exit 2; }
+          if [ -n "$MODEL" ]; then
+            [[ "$MODEL" =~ ^claude-[a-z0-9-]{1,60}$ ]] || { echo "::error::The model input is not a model id such as claude-sonnet-5-5"; exit 2; }
+            export ANISOTROPY_ASSISTANT_MODEL="$MODEL"
+          fi
+          uv run --project api python scripts/practice-run.py --bank tests/practice-problems --store practice --only "$ONLY" --budget "$BUDGET" \
+            --label "${GITHUB_SHA::12}" $([ "$BATCH" = "true" ] && echo --batch) $([ "$AGENTS_PLAN" = "true" ] && echo --agents-plan)
+      - name: What the run cost, kept in the cost table (ADR-0120 amendment 3)
+        if: always()
+        env:
+          CHECK_COST_DATABASE_URL: ${{ secrets.CHECK_COST_DATABASE_URL }}
+        run: if [ -f practice/spend.json ]; then uv run --project api python scripts/record-check-spend.py practice/spend.json; fi
+      - name: The report, on the run's page
+        if: always()
+        run: if [ -f practice/report.md ]; then cat practice/report.md >> "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: practice-answers
+          path: practice/
+          retention-days: 90
