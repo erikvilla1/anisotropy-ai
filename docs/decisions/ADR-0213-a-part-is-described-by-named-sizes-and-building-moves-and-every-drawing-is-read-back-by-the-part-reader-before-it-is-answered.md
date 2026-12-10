@@ -1,6 +1,6 @@
 # ADR-0213: A part is described by named sizes and building moves, and every drawing is read back by the part reader before it is answered
 
-- Status: Accepted (the founder approved the plan this record builds, 2026-12-10)
+- Status: Accepted (the founder approved the plan this record builds, 2026-12-10); flanges, profiles and tubes since amendment 1
 - Date: 2026-12-10
 - Decided by: Founder, 2026-12-10 ("ok let's create the plan and i want it done fast so parallel agents deployed etc, make no mistakes", 12:04 PM PT, on the design library and parts-from-words build; "everything should be on and i approve the plan", 12:14 PM PT) | Drafted by: Claude Code
 - Related: [ADR-0206](ADR-0206-the-model-tree-is-built-by-the-agents-on-one-general-model-no-template-is-picked-first-and-a-part-stated-in-words-is-drawn-as-the-file-a-part-brought-in-is-read-from.md) (the v1 drawn part), [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md) (the part map), [ADR-0208](ADR-0208-the-repair-agent-reads-its-repairs-own-checks-before-it-answers-and-a-skill-loads-for-each-situation-they-find.md) amendment 1 (the shape's rules of thumb), `fea/src/anisotropy_fea/part_recipe.py`, `fea/tests/test_part_recipe.py`, `api/tests/test_part_drawing_api.py`
@@ -77,3 +77,31 @@ reader agrees with it.
 A drawing answered whose map, read from the same file again, differs from what the description states; a customer's part that cannot
 be stated in these moves and has to wait for a new key that does not compose with the others; drawing times past a few seconds for
 parts of a few dozen cutouts.
+
+## Amendment 1, 2026-12-10 (flanges, profiles and tubes; within the plan the founder approved)
+
+**Context.** Slice A2 of the plan: brackets, channels, stringers and spars are walls joined to walls, and the reader must name each the
+kind its shape is.
+
+**Options.** (1) Build joined walls as one solid and let the reader find the walls: lost, a drawn part is a surface model at
+mid-thickness (ADR-0206), as a shell model is. (2) Join walls only where a move says they join, refusing any other touch or crossing:
+chosen, so every join the reader finds was asked for. (3) Stitch the surfaces into one body before writing: lost for now, the product's
+own example C-channel is written unstitched (each surface a body) and its seams are read as joins; the drawing matches it.
+
+**Decision.** `flange` {on: {wall, edge_at_mm}, height_mm, angle_degrees, side}: a flat wall on the whole straight edge nearest the
+point, turned from that wall's plane toward its side A ("a") or away ("b"), the angle the reader gives the join. `profile`
+{section_mm, length_mm, along}: one wall per segment of an open polyline, joined at each turn; `tube` {section: round | rectangle,
+length_mm, along}: one curved wall or four flat walls in a ring. Along x a section's [u, v] lies in (y, z), along y in (x, z), along z
+in (x, y). The check build places every wall, refuses two walls that meet where no move joins them, cuts the walls where they meet
+(each must stay one surface) and measures each one; the read-back adds each join (pair, kind, angle within 0.01 degree) and the kind
+where the description fixes it: one round tube a tube, one rectangle tube a box beam, flat walls joined one after another at corners
+an angle (two) or a bent strip (more). Cutouts are drawn in sheets only. `same_part` compares solid bodies by count and surface models
+by their walls and joins, since stitched and unstitched files of one shape differ only in their bodies.
+
+**Evidence.** `cd fea && uv run pytest tests/test_part_recipe.py`: 88 passed (2026-12-10). The C-channel recipe (profile
+[[30, 0], [0, 0], [0, 60], [30, 60]] along x, 400 mm) redraws `public/examples/c-channel.step` with `same_part` at 1e-3 mm and no
+difference, and with flanges 40 mm it differs; an angle bracket (base 80 x 60 with two bolt holes, a 50 mm flange on its back edge)
+reads as an angle with the flange standing on y = 60, and at side b and 60 degrees hangs below at a 60 degree corner; an L, a Z and a
+hat read as an angle and bent strips with every turn a corner; a 24 mm tube reads as a tube of area pi x d x length, a 30 x 40 box as
+a box beam of four walls; a channel of two flanges and a lip on a flange read as bent strips; a flange on an airfoil's curved edge,
+a point as near two edges, a profile through a sheet, two flanges on one edge and two flanges meeting at a corner are refused.
