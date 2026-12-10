@@ -1,9 +1,9 @@
 # ADR-0213: A part is described by named sizes and building moves, and every drawing is read back by the part reader before it is answered
 
-- Status: Accepted (the founder approved the plan this record builds, 2026-12-10); flanges, profiles and tubes since amendment 1; a size change carries the setup since amendment 2
+- Status: Accepted (the founder approved the plan this record builds, 2026-12-10); flanges, profiles and tubes since amendment 1; a size change carries the setup since amendment 2; an airfoil coordinate file is read as it is since amendment 3
 - Date: 2026-12-10
 - Decided by: Founder, 2026-12-10 ("ok let's create the plan and i want it done fast so parallel agents deployed etc, make no mistakes", 12:04 PM PT, on the design library and parts-from-words build; "everything should be on and i approve the plan", 12:14 PM PT) | Drafted by: Claude Code
-- Related: [ADR-0206](ADR-0206-the-model-tree-is-built-by-the-agents-on-one-general-model-no-template-is-picked-first-and-a-part-stated-in-words-is-drawn-as-the-file-a-part-brought-in-is-read-from.md) (the v1 drawn part), [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md) (the part map), [ADR-0208](ADR-0208-the-repair-agent-reads-its-repairs-own-checks-before-it-answers-and-a-skill-loads-for-each-situation-they-find.md) amendment 1 (the shape's rules of thumb), `fea/src/anisotropy_fea/part_recipe.py`, `fea/src/anisotropy_fea/part_replace.py`, `fea/tests/test_part_recipe.py`, `fea/tests/test_part_replace.py`, `api/tests/test_part_drawing_api.py`
+- Related: [ADR-0206](ADR-0206-the-model-tree-is-built-by-the-agents-on-one-general-model-no-template-is-picked-first-and-a-part-stated-in-words-is-drawn-as-the-file-a-part-brought-in-is-read-from.md) (the v1 drawn part), [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md) (the part map), [ADR-0208](ADR-0208-the-repair-agent-reads-its-repairs-own-checks-before-it-answers-and-a-skill-loads-for-each-situation-they-find.md) amendment 1 (the shape's rules of thumb), `fea/src/anisotropy_fea/part_recipe.py`, `fea/src/anisotropy_fea/part_replace.py`, `fea/src/anisotropy_fea/airfoil_file.py`, `fea/tests/test_part_recipe.py`, `fea/tests/test_part_replace.py`, `api/tests/test_part_drawing_api.py`
 - Area: fea, api
 
 ## Context
@@ -138,3 +138,25 @@ a clamped edge to both pieces and refuses one refine of it; a flange 40 mm high 
 middle's probe; a profile losing a wall loses that wall from its region, named. Also `same_part` now compares each edge of a
 matched wall by its centre and length, as it compares each hole (asked by the model tree thread: an edge count alone let parts
 whose edges lie elsewhere pass).
+
+## Amendment 3, 2026-12-10 (an airfoil's coordinate file is read as it is; within the plan the founder approved)
+
+**Context.** The founder asked for airfoils the agents can use (2026-12-10, 12:48 PM PT). The data thread's airfoil shelf holds the
+NACA four-digit sections from the formula and the NACA Report 824 tables; any other airfoil is the customer's, brought as the
+coordinate file the airfoil collections publish (`.dat`), in the Selig layout (from the trailing edge over one surface to the nose
+and back) or the Lednicer layout (two point counts, then the upper and lower surfaces from the nose as two blocks).
+
+**Options.** (1) Read the file and normalize it (move the nose to 0, scale the chord to 1, thin it to the most points a surface takes):
+lost, a shape changed to fit is no longer the customer's airfoil, and it would be changed without a word. (2) Read it as it is and
+refuse what does not fit, naming the line: chosen. (3) Leave the reading to the agent: lost, a model reading hundreds of numbers is
+where a digit slips.
+
+**Decision.** `airfoil_file.read_airfoil_file` reads either layout (a name line or none; Lednicer's counts as `66.  66.` or `66 66`)
+into {"name", "upper", "lower"} from the nose, the higher surface upper, ready for a sheet's airfoil `points`. It refuses, naming the
+line: a line that is not two numbers, counts that do not match the points, two noses, a nose not at x = 0, a surface not ending at
+x = 1, a surface turning back, more than 200 points a surface, a file over 256 kB; and it reads the points as the outline does, so
+an airfoil whose surfaces cross is refused too. The customer's file is their input, kept with their model, never put on the shelf.
+
+**Evidence.** `cd fea && uv run pytest tests/test_airfoil_file.py`: 16 passed (2026-12-10). Files made from the NACA formula in both
+layouts read as the same surfaces, a file over the lower surface first reads the same, a NACA 0012 file of 41 points a surface drawn
+at a 450 mm chord reads as a plate within 0.02 % of the formula's area, and thirteen malformed files are refused with their line.
