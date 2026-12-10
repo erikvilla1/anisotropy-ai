@@ -1,0 +1,18 @@
+[
+ {"question": "which glass fabric do you have for a wet lay-up repair", "subject": "materials", "section": "materials:7781-ea9396"},
+ {"question": "is there an aluminum honeycomb core in the library", "subject": "materials", "section": "materials:aluminum-core"},
+ {"question": "do you have a nomex honeycomb", "subject": "materials", "section": "materials:nomex-aramid"},
+ {"question": "do you have a thermoplastic, like carbon PEEK", "subject": "materials", "section": "materials:as4-apc2"},
+ {"question": "which material is a cyanate ester prepreg", "subject": "materials", "section": "materials:m55j"},
+ {"question": "is T1100GC/TC380 in the library", "subject": "materials", "section": "materials:t1100gc-tc380"},
+ {"question": "whats the historical handbook data for T650-35/976", "subject": "materials", "section": "materials:t650-35-976"},
+ {"question": "which IM7/8552 dataset has B-basis strengths", "subject": "materials", "section": "materials:im7-8552"},
+ {"question": "a plain weave carbon fabric cured out of autoclave with 12k tows", "subject": "materials", "section": "materials:hts40-tc250"},
+ {"question": "is there a worked example of a plate buckling", "subject": "examples", "section": "examples:constructed-cross-ply-plate-buckling"},
+ {"question": "show me an example of Halpin-Tsai micromechanics", "subject": "examples", "section": "examples:constructed-micromechanics-eglass-epoxy-halpin-tsai"},
+ {"question": "an example of a flush stepped repair worked by hand", "subject": "examples", "section": "examples:constructed-flush-three-step-repair"},
+ {"question": "worked example of a sandwich wing by hand", "subject": "examples", "section": "examples:constructed-straight-sandwich-wing"},
+ {"question": "example where cooling alone makes the first ply fail", "subject": "examples", "section": "examples:constructed-cross-ply-cooling-alone-first-ply-failure"},
+ {"question": "an example of a laminate with two different materials", "subject": "examples", "section": "examples:constructed-two-material-laminate-cooling"},
+ {"question": "example of a patch bonded on top over a hole", "subject": "examples", "section": "examples:constructed-external-round-patch-of-the-laminates-ply"}
+]

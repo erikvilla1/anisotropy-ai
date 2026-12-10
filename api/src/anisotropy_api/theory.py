@@ -24,12 +24,23 @@ the default search the same way, as the subject "part" (ADR-0102 amendment 7). T
 shell since the switch (ADR-0182 amendment 4), so the part's chat searches them, and a coupon's does not. The part's chat searches
 both with the page "Thin-walled parts", which is of the subject "part-references", and with the wing's and the repair's reference
 pages, since a part's walls are laminates and a repair may be cut into one (ADR-0127 amendment 1): `part_sections()`.
+
+The one shelf every agent searches (ADR-0211), `shelf_sections()`: every section above, of every subject, with two more kinds of section
+that are not pages. The material library's materials, one section each, subject "materials" (`material_sections`): what a material is,
+its form, the conditions and the use of each dataset and its source, in words only; every clause of the library's own sentences that
+holds a quantity is left out, so a material's section never gives a number of it, and its values stay with the library's own route. And
+our own worked examples, one section each, subject "examples" (`example_sections`): the solved checks of `engine/validation/` that are
+ours (their source opens "Constructed" or "Synthetic"; a printed problem is its publisher's, held only to check our code against), each
+its title and the source that states it, numbers and all, which are the example's and never a project's. Both are read from the files
+in the checkout, with the standard library, as the pages are.
 """
 
 from __future__ import annotations
 
+import json
 import math
 import re
+import tomllib
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -179,6 +190,143 @@ def part_sections() -> tuple[Section, ...]:
     """What the part's chat searches: the part's theory, the page "Thin-walled parts", the wing's three reference pages and the page
     "Bonded repairs" (ADR-0127 amendment 1)."""
     return tuple(section for section in sections() if section.subject in PART_SUBJECTS)
+
+
+# The one shelf (ADR-0211): the material library and our worked examples, as sections beside the pages'.
+LIBRARY = REPO / "engine" / "src" / "anisotropy_engine" / "data" / "material-library.json"  # the engine's library (`library.load_library`)
+EXAMPLES = REPO / "engine" / "validation"  # each folder of solved checks, by the words a section of it is also asked by
+EXAMPLE_FOLDERS = {"cases": "laminate, laminate theory", "patch_repair_cases": "patch repair, stepped patch, bonded patch",
+                   "repair_cases": "bonded repair, stepped lap, bondline, adhesive", "repair_solid_cases": "ply as a solid, three dimensional",
+                   "wing_cases": "wing, spar, sandwich"}
+OURS = re.compile(r"^(?:Constructed|Synthetic)\b")  # a solved check of ours; any other (a textbook's printed problem) is its publisher's
+# The rights classes a dataset may be described under (ADR-0018, `lib/source-rights.ts`), by their labels; a user's own data never.
+RIGHTS = {"public-domain": "Public domain", "open-publisher": "Open publisher data", "licensed-reference": "Licensed reference"}
+# A number with a unit, a share, a decimal, a range or a section's number: a quantity, which a material's section never gives (ADR-0211).
+UNIT = r"(?:°\s*[FC]?|%|‰|g/m²|gsm|in\s*Hg|inHg|in|inch|inches|mm|cm|m|ft|psi|ksi|Msi|MPa|GPa|Pa|min|minutes?|h|hours?|K|pcf|kg/m³|lb/ft³|lb|N)(?![\w-])"
+QUANTITY = re.compile(rf"\d[\d.,]*\s*{UNIT}|\d+\.\d+|\d\s*(?:to|–|-)\s*\d|§\s*\d")
+# A quantity at the very end of a clause, a range too, with the bracket of its other units: taken off when the words left stand alone
+# ("Ambient 24 °C (75 °F)" is "Ambient"); a quantity anywhere else takes its clause with it.
+END = re.compile(rf"\s*[+-]?\d[\d.,]*(?:\s*(?:to|–|-)\s*\d[\d.,]*)?\s*{UNIT}\s*(?:\([^()]*\))?\s*$")
+DANGLING = re.compile(r"\b(?:at|to|of|on|in|with|by|from|for|and|or|the|a|an|is|are|was|were|be)$", re.IGNORECASE)
+LEANS = re.compile(r"(?:as|which|and|or|but|so|with|while|where|that)\b")  # a clause that opens so goes on from the one before
+SHELF_SUBJECTS = ("materials", "examples")
+
+
+def cut(text: str, marks: str) -> list[tuple[str, str]]:
+    """A text cut at each of the marks that is outside brackets and followed by a space: each piece with the mark and space before it."""
+    found: list[tuple[str, str]] = []
+    depth, start, before = 0, 0, ""
+    for at, char in enumerate(text):
+        depth += {"(": 1, ")": -1}.get(char, 0)
+        if depth == 0 and char in marks and text[at + 1:at + 2] == " ":
+            found.append((before, text[start:at]))
+            before, start = char + " ", at + 2
+    found.append((before, text[start:]))
+    return found
+
+
+def words_only(text: str) -> str:
+    """The library's sentences in words only: a quantity at a clause's end is taken off when the words left stand alone, a clause that
+    still holds one is left out whole, and a sentence left with none is dropped. Sentences and clauses are cut outside brackets; a
+    clause that leans on one left out ("as the report states") goes with it."""
+    kept: list[str] = []
+    for _, sentence in cut(text.strip().rstrip("."), "."):
+        said: list[str] = []
+        for before, clause in cut(sentence, ",;:"):
+            clause = END.sub("", clause.strip()).strip()
+            if (clause and not QUANTITY.search(clause) and not re.search(r"\([^()]*\d[^()]*\)", clause) and not DANGLING.search(clause)
+                    and not (before and not said and LEANS.match(clause))):
+                said.append((before if said else "") + clause)
+        if said:
+            first = said[0]
+            kept.append(first[0].upper() + first[1:] + "".join(said[1:]) + ".")
+    return " ".join(kept)
+
+
+def cited(source: dict) -> str:
+    """A dataset's source as a customer's download names it (`lib/curated-materials.ts` `citedSource`): title, authors, publisher,
+    revision, date, page, link and its rights class."""
+    parts = [source.get("title"), source.get("authors"), source.get("publisher"), source.get("revision"), source.get("date"),
+             f"page {source['page']}" if source.get("page") is not None else None, source.get("url"), RIGHTS[source["rights"]]]
+    return "Source: " + ", ".join(str(part) for part in parts if part)
+
+
+def material_section(material_id: str, datasets: list[dict]) -> Section:
+    """One material of the library as the shelf holds it: its family and form, each dataset's label, basis, conditions and use in words
+    only, and each dataset's source. Nothing is read from a dataset's properties, so no value of it can be here."""
+    first = datasets[0]
+    lines = [f"{first['family']}, {first['architecture'].replace(' · ', ', ')}. In the library as {material_id}; its values, each with "
+             "its source's page, come from the library by that id, never from this text."]
+    for dataset in datasets:
+        said = [f"{dataset['dataset']}, dataset {dataset['datasetId']}" + (", the one used when none is named" if dataset["primary"] else "")]
+        if dataset.get("strengthBasis"):
+            said.append(f"strengths at {dataset['strengthBasis']}")
+        words = " ".join(part for part in (words_only(dataset["conditions"]), words_only(dataset["application"])) if part)
+        lines.append("; ".join(said) + (f": {words}" if words else "."))
+        lines.append(cited(dataset["source"]))
+    return Section(f"materials:{material_id}", "materials", "Material library", first["name"], "\n\n".join(lines), "materials",
+                   f"{first['family']}, {first['architecture'].replace(' · ', ', ')}, material")
+
+
+@lru_cache(maxsize=1)
+def material_sections() -> tuple[Section, ...]:
+    """Every material of the library, in the library's order, one section each: datasets of a user's own (no rights class here) are
+    never described."""
+    by_material: dict[str, list[dict]] = {}
+    for dataset in json.loads(LIBRARY.read_text(encoding="utf-8"))["datasets"]:
+        if dataset["source"].get("rights") in RIGHTS:
+            by_material.setdefault(dataset["materialId"], []).append(dataset)
+    return tuple(material_section(material_id, datasets) for material_id, datasets in by_material.items())
+
+
+# A clause that names our code (a file, a folder of the repository, a function or another check by its file's name): the code's, not a
+# reader's, as a heading's file is (`split`)
+CODE = re.compile(r"\.(?:py|toml|md)\b|\b(?:engine|fea|api|docs)/|\bconstructed-[a-z0-9-]+|\b[a-z]+(?:_[a-z0-9]+){2,}\b")
+
+
+RECORD = re.compile(r"\s*\(ADR-\d+[^()]*\)")  # a bracket naming one of our decision records: ours, not a reader's
+
+
+def without_code(text: str) -> str:
+    """An example's source with every clause that names our code left out, cut as `words_only` cuts, and a sentence whose code a colon
+    introduces ("Closed form: ...") or whose first clause is code left out whole; the rest word for word, but for a bracket naming one
+    of our decision records."""
+    kept: list[str] = []
+    for _, sentence in cut(RECORD.sub("", text).strip().rstrip("."), "."):
+        clauses = cut(sentence, ",;:")
+        if CODE.search(clauses[0][1]) or any(before.startswith(":") and CODE.search(clause) for before, clause in clauses):
+            continue
+        said = [(before if said_any else "") + clause for said_any, (before, clause) in
+                ((index > 0, pair) for index, pair in enumerate(clauses)) if not CODE.search(clause)]
+        kept.append("".join(said) + ".")
+    return " ".join(kept)
+
+
+@lru_cache(maxsize=1)
+def example_sections() -> tuple[Section, ...]:
+    """Every worked example of ours, folder by folder and by name: its title, then the source that states it and how it is solved. A
+    template (a name that starts with `_`) and a problem printed by another (a source that does not open "Constructed" or "Synthetic")
+    are never here."""
+    found: list[Section] = []
+    for folder, also in EXAMPLE_FOLDERS.items():
+        for path in sorted((EXAMPLES / folder).glob("*.toml")):
+            if path.name.startswith("_"):
+                continue
+            case = tomllib.loads(path.read_text(encoding="utf-8"))
+            source = str(case.get("source", "")).strip()
+            if not OURS.match(source) or not case.get("title"):
+                continue
+            text = (f"{without_code(source)}\n\nSource: Anisotropy's own worked check, not a printed problem; our tests solve it on every change and hold "
+                    "each answer it states to its tolerance. Its numbers are the example's, never a project's.")
+            found.append(Section(f"examples:{path.stem}", "examples", "Worked examples", str(case["title"]), text, "examples",
+                                 f"worked example, {also}"))
+    return tuple(found)
+
+
+def shelf_sections() -> tuple[Section, ...]:
+    """What the one search every agent calls holds (ADR-0211): every page's sections of every subject, the library's materials and our
+    worked examples."""
+    return sections() + material_sections() + example_sections()
 
 
 def find(question: str, among: tuple[Section, ...] | None = None, limit: int = 2) -> list[tuple[Section, float]]:

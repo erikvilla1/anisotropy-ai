@@ -10,11 +10,17 @@ import type { Plan } from "./studio-api";
 import { draftsPlate, type WorkspaceAsk } from "./draft";
 import { readJoint, readRepair } from "./work-intent";
 
+const NUMBER = String.raw`\d+(?:[.,]\d+)?`;
+const UNIT = String.raw`\s*(?:mm|cm|m|in|inch|inches|millimet(?:er|re)s?|centimet(?:er|re)s?|met(?:er|re)s?)\b(?!\s*\/)`;
 /** A length written with its unit: "300 mm", "1.2 m", "4 in", "12 inches", "30cm". */
-const LENGTH = /(?<![\w.])\d+(?:[.,]\d+)?\s*(?:mm|cm|m|in|inch|inches|millimet(?:er|re)s?|centimet(?:er|re)s?|met(?:er|re)s?)\b(?!\s*\/)/gi;
+const LENGTH = new RegExp(String.raw`(?<![\w.])${NUMBER}${UNIT}`, "gi");
+/** Sizes written together before one unit: "500 x 350 mm", "18 by 12 in", "300x220mm", "300 × 220 × 3 mm". Each number is a length. */
+const SIZES = new RegExp(String.raw`(?<![\w.])${NUMBER}(?:\s*(?:x|×|by)\s*${NUMBER})+${UNIT}`, "gi");
 
-/** How many lengths a statement writes with a unit. */
-export const lengthsIn = (text: string): number => text.match(LENGTH)?.length ?? 0;
+/** How many lengths a statement writes with a unit: each number of sizes written together, and each other length. */
+export const lengthsIn = (text: string): number =>
+  (text.match(SIZES) ?? []).reduce((n, sizes) => n + (sizes.match(/\d+(?:[.,]\d+)?/g)?.length ?? 0), 0)
+  + (text.replace(SIZES, " ").match(LENGTH)?.length ?? 0);
 
 /** Whether a statement says enough of a part to be read for its shape: two lengths written with a unit, the least a flat part has.
  * It is no reading of the part, only whether the model is asked at all. */
