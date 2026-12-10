@@ -84,3 +84,13 @@ def test_the_library_tools_and_the_coupons_suggestion_are_the_mcp_servers_hand_w
     suggestion = tool_list.tool("materials.suggest_change")
     assert suggestion.fits == ("coupon", "plate") and list(suggestion.input["properties"]) == ["setup"]
     assert suggestion.route.body is None  # the server sends the setup as the workspace keeps it, under content
+
+
+def test_the_laminate_loads_name_each_resultants_units_from_the_engines_table():
+    """A model sent zero moments in "N" and was refused twice (merge desk, 2026-12-10): the argument names the units each kind takes."""
+    from anisotropy_engine.units import units_of
+
+    words = tool_list.tool("materials.solve_laminate").input["properties"]["loads"]["description"]
+    forces, moments = words.split("Mx, My and Mxy are")
+    assert all(unit in forces for unit in units_of("N")) and all(unit in moments for unit in units_of("M"))
+    assert "N*mm/mm" in moments and "a zero moment too" in moments
