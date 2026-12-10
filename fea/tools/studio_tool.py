@@ -56,7 +56,7 @@ reader (ADR-0174), or a repair on one wall, "repair", read by the repair's own r
 part-setup.json says `ready` or `incomplete` with the check (`part_setup`) and the design or the repair read or refused, or
 `refused` with the sentence that says why; like `part-map` it is asked for as a process of its own, with `--limit-s`, and never of
 `serve`. `part-draw` draws a part stated in sizes (ADR-0206): the request is JSON, a description `anisotropy.drawn-part.v1`
-(`drawn_part`), and part-drawn.json says `drawn`, with the description as read, the STEP file it was drawn as (base64, with its size
+(`drawn_part`) or `anisotropy.drawn-part.v2` (`part_recipe`, ADR-0213, answered with its `features` too), and part-drawn.json says `drawn`, with the description as read, the STEP file it was drawn as (base64, with its size
 and SHA-256), and the part map and drawing `part-map` reads from that very file, so a drawn part is from then on a part read from a
 file; `refused` with the sentence that says why; or `unavailable` without Gmsh. As `part-map`, a process of its own. `part-solve` solves a part's surfaces as the part flow does (ADR-0169) from a request {"step": <the STEP file's name, in the
 request's own folder>, "part_map": <the map>, "setup": <the setup>}, and writes part-result.json: `solved` with the part-result,
@@ -612,8 +612,10 @@ def part_map_read(step_path: Path, out: Path) -> str:
 
 def part_draw(request_path: Path, out: Path) -> str:
     """A part stated in sizes drawn as a STEP file and read back into its part map (ADR-0206): part-drawn.json, always. The request is
-    JSON, a description `anisotropy.drawn-part.v1`. Returns `drawn` (the description as read, the file as base64 with its size and
-    SHA-256, and the map and the drawing `part-map` answers for that file), `refused` (what the description states cannot be drawn, in a
+    JSON, a description `anisotropy.drawn-part.v1`, or `anisotropy.drawn-part.v2` (`part_recipe`, ADR-0213: sheets, cutouts and the
+    other building moves, read back by the reader before it is answered). Returns `drawn` (the description as read, the file as base64
+    with its size and SHA-256, the map and the drawing `part-map` answers for that file, and for a v2 description `features`, what each
+    move became in the map), `refused` (what the description states cannot be drawn, in a
     sentence) or `unavailable` (no Gmsh here). The map is read from the file written, never made from the description: what the part
     flow knows of a drawn part is what it would know of the same file brought in."""
     import base64
@@ -621,6 +623,8 @@ def part_draw(request_path: Path, out: Path) -> str:
     from anisotropy_fea.drawn_part import draw_part, read_drawn_part
     from anisotropy_fea.mesher import gmsh_available
     from anisotropy_fea.part_map import PartMapRefused, read_part
+    from anisotropy_fea.part_recipe import SCHEMA as RECIPE_SCHEMA
+    from anisotropy_fea.part_recipe import draw_recipe, read_recipe
     from anisotropy_fea.wing_shape import ShapeError
 
     def answer(state: str, **data) -> str:
@@ -636,6 +640,15 @@ def part_draw(request_path: Path, out: Path) -> str:
         return answer("refused", problem="The part's description is not JSON")
     out.mkdir(parents=True, exist_ok=True)
     path = out / "drawn.step"
+    if isinstance(description, dict) and description.get("schema") == RECIPE_SCHEMA:  # building moves (ADR-0213): its features too
+        try:
+            recipe = read_recipe(description)
+            drawn = draw_recipe(recipe, path)
+        except (ShapeError, PartMapRefused) as exc:
+            return answer("refused", problem=str(exc))
+        data = path.read_bytes()
+        return answer("drawn", description=recipe.stated(), file_base64=base64.b64encode(data).decode("ascii"), bytes=len(data),
+                      sha256=hashlib.sha256(data).hexdigest(), map=drawn.part_map, drawing=drawn.drawing, features=drawn.features)
     try:
         part = read_drawn_part(description)
         draw_part(part, path)
@@ -830,7 +843,7 @@ def main() -> None:
     p.add_argument("file", type=Path)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--limit-s", type=float, help="end this process after this many seconds, or this much processor time (as for step)")
-    p = commands.add_parser("part-draw", help="a part stated in sizes (JSON: anisotropy.drawn-part.v1) drawn as a STEP file and read into its part map")
+    p = commands.add_parser("part-draw", help="a part stated in sizes (JSON: anisotropy.drawn-part.v1 or v2) drawn as a STEP file and read into its part map")
     p.add_argument("request", type=Path)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--limit-s", type=float, help="end this process after this many seconds, or this much processor time (as for step)")

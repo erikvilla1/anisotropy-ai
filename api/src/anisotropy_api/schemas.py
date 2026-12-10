@@ -1732,12 +1732,14 @@ class PartMapResponse(Contract):
     shape: dict[str, Any] | None = None  # the shape judged by the CAD agent's rules of thumb, with its skills (ADR-0208 amendment 1)
 
 
-DRAWN_PART_LIMIT_BYTES = 65_536  # a part stated in sizes, as sent (ADR-0206): a panel and at most 64 holes are a few kilobytes
+DRAWN_PART_LIMIT_BYTES = 65_536  # a part stated in sizes, as sent (ADR-0206): a panel and at most 64 holes are a few kilobytes; a v2
+# description of 64 moves with polygons of 200 corners (ADR-0213) is well under it
 
 
 class PartDrawingRequest(Contract):
     """A part stated in sizes, to be drawn as the file the part flow reads (ADR-0206): `description`, an `anisotropy.drawn-part.v1`
-    (a flat panel's length and width and its round holes, in millimetres), read and judged by the fea package and by nothing here."""
+    (a flat panel's length and width and its round holes, in millimetres) or an `anisotropy.drawn-part.v2` (named sizes and building
+    moves: sheets and their cutouts, ADR-0213), read and judged by the fea package and by nothing here."""
 
     description: dict[str, Any]
 
@@ -1753,8 +1755,9 @@ class PartDrawingReceipt(Contract):
 class PartDrawingResponse(Contract):
     """A part drawn from its sizes (ADR-0206). `state` is `drawn`, with `description` as it was read, `file_base64` the STEP file it
     was drawn as (with `bytes` and `sha256`), and `map` and `drawing` exactly as `/v1/part-maps` answers them for that file: the page
-    holds the file, the map and the drawing as it holds a part brought in. Or `refused`, with `problem` saying what cannot be drawn.
-    Nothing is kept or changed."""
+    holds the file, the map and the drawing as it holds a part brought in; for a v2 description `features` too, what each move became
+    in the map (a wall, a hole, a notch's edges, ADR-0213). Or `refused`, with `problem` saying what cannot be drawn. Nothing is kept or
+    changed."""
 
     run_id: str | None
     state: Literal["drawn", "refused"]
@@ -1767,6 +1770,7 @@ class PartDrawingResponse(Contract):
     drawing: dict[str, Any] | None = None
     seconds: float
     shape: dict[str, Any] | None = None  # the shape judged by the CAD agent's rules of thumb, with its skills (ADR-0208 amendment 1)
+    features: dict[str, Any] | None = None  # a v2 description's moves, each as what it became in the map (ADR-0213)
 
 
 PART_SETUP_LIMIT_BYTES = FORM_LIMIT_BYTES  # a part's setup with its part map, as sent (ADR-0168): a map of 4000 walls is a few megabytes

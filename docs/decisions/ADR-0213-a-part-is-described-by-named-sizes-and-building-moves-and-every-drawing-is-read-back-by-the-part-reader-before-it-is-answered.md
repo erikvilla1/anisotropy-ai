@@ -1,0 +1,79 @@
+# ADR-0213: A part is described by named sizes and building moves, and every drawing is read back by the part reader before it is answered
+
+- Status: Accepted (the founder approved the plan this record builds, 2026-12-10)
+- Date: 2026-12-10
+- Decided by: Founder, 2026-12-10 ("ok let's create the plan and i want it done fast so parallel agents deployed etc, make no mistakes", 12:04 PM PT, on the design library and parts-from-words build; "everything should be on and i approve the plan", 12:14 PM PT) | Drafted by: Claude Code
+- Related: [ADR-0206](ADR-0206-the-model-tree-is-built-by-the-agents-on-one-general-model-no-template-is-picked-first-and-a-part-stated-in-words-is-drawn-as-the-file-a-part-brought-in-is-read-from.md) (the v1 drawn part), [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md) (the part map), [ADR-0208](ADR-0208-the-repair-agent-reads-its-repairs-own-checks-before-it-answers-and-a-skill-loads-for-each-situation-they-find.md) amendment 1 (the shape's rules of thumb), `fea/src/anisotropy_fea/part_recipe.py`, `fea/tests/test_part_recipe.py`, `api/tests/test_part_drawing_api.py`
+- Area: fea, api
+
+## Context
+
+A part stated in words is drawn as a STEP file and then read like any customer's file (ADR-0206). The only drawing on main was
+`anisotropy.drawn-part.v1`: a flat rectangle with round holes. The founder's example, "a composite UAV wing rib with a 450 mm chord, three
+holes and interfaces for two spars", needs an airfoil outline; brackets, channels, stringers and tubes need walls joined to walls; and
+"move the rear spar back 20 mm" needs the sizes to have names, so one change moves every place that depends on it. The design library
+keeps one recipe per design in the same form, and the model record keeps it as `drawn`. Three threads build against the description at
+once (CAD moves, the library store, the model tree), so it is one contract, kept in the build brief.
+
+## Options considered
+
+1. **Grow v1 key by key** (panel, holes, then slots, then flanges...). Lost: every new shape is a new key with its own rules, and nothing
+   says how the shapes combine or which numbers move together when one changes.
+2. **Templates per kind** (a rib template, a channel template). Lost: the founder dropped templates on 2026-12-08; a part kind is what the
+   reader finds, not what the drawer is told.
+3. **Named sizes and general building moves** (a sheet of any outline, cutouts, flanges, profiles, tubes), any number of a move a
+   number or a reference to the sizes. Chosen.
+4. **Trust the kernel's own build** and answer the file once Gmsh writes it. Lost: a description the kernel builds as another shape
+   (a cutout that splits the wall, a hole on an edge) would reach the solver unannounced; the reader every customer file goes through
+   must agree with what was drawn.
+
+## Decision
+
+`anisotropy.drawn-part.v2` (`part_recipe.py`): `sizes` by name (ending `_mm`, `_count` or `_degrees`; each used by a move) and `moves`
+built in order. A number of a move is a number or `{"size", "times", "plus"}`, `plus` a number or another reference. Moves: `sheet` (a
+rectangle, circle, polygon or airfoil outline in the x-y plane, side A up), `cutout` (round, slot, rectangle or polygon, at a place,
+optionally repeated as `id.1`, `id.2`, ...; wholly inside and clear of the edges is a hole, across the outline a notch). Flanges,
+profiles and tubes are amendment 1. A v1 description reads as a rectangle sheet `panel` and cutouts `hole-1`, ... and draws the same map.
+
+Every drawing is built twice. The check build measures each outline and cutout against the description's own arithmetic, places each
+cutout (hole, notch, or refused: outside, touching an edge, meeting another cutout, splitting the wall) and measures the cut wall. The
+second build, the shape alone in v1's order, is written. The written file is read by `part_map.read_part` and must match what was
+built (walls, each one's area, centre, edges and holes; no joins; a single sheet reads as a plate) before the file is answered with
+`features`, what each move became in the map. `same_part(map_a, map_b, tolerance_mm, motion)` compares two maps by the same rule, so
+"the recipe redraws the file within tolerance" is decided in one place. `with_sizes` changes named sizes and reads the whole
+description again; `uses` lists each use of a size as sum of times x size plus a number.
+
+`/v1/part-drawings` and `studio_tool.py part-draw` take v2 beside v1 (additive): a v2 answer adds `features`, and its shape is judged by
+the map read from its file (`map_standing`), as a part brought in is.
+
+## As built (2026-12-10)
+
+`fea/src/anisotropy_fea/part_recipe.py` (`read_recipe`, `draw_recipe` -> `Drawn(path, part_map, drawing, features)`, `with_sizes`,
+`uses`, `same_part`, `RecipeRefused`, a subclass of `DrawnPartRefused` so every caller of the v1 reader still catches it);
+`fea/tools/studio_tool.py part-draw`; `api` `PartDrawingResponse.features`. `drawn_part.py` is not changed. The contract's details
+(axes, cutout and airfoil conventions, features' shapes) are in the build brief's "Contract details settled by thread A, 2026-12-10".
+
+## Why (evidence)
+
+- `cd fea && uv run pytest tests/test_part_recipe.py tests/test_drawn_part.py`: 93 passed (2026-12-10). Among them: the rib (NACA 0012,
+  450 mm chord, two 20 mm spar holes, three 30 mm lightening holes) reads back as a plate with five round holes where drawn, its area
+  within 0.2 % of the usual estimate of a NACA four-digit section's area (about 0.685 x thickness x chord squared) less the holes; a slot reads as a hole and a rectangle across an edge as a notch of
+  three edges (15, 15 and 20 mm); a polygon gusset, a disk and an airfoil from points; a v1 description gives a map and drawing equal
+  to the v1 drawer's; seven drawings that are not one part are refused and leave no file; four lightening holes on the rib are refused
+  because the fourth meets the rear spar's.
+- `cd api && uv run pytest tests/test_part_drawing_api.py`: 9 passed, the new one through the real tool (features answered, the file
+  maps to the same map when brought in, a slot too long refused).
+- The rib draws and reads back in about 0.3 s on a cloud container.
+
+## Consequences
+
+The CAD stage, the library and the model record share one description; a named size changed redraws the part with its holes and notches
+moved together. Map ids (W1, E3) are not stable across drawings: the setup is carried over by features and by geometry (amendment 2,
+A3). Every drawing costs a second build and a read, well under a second for the parts tested. The kernel is trusted only where the
+reader agrees with it.
+
+## How we will know it was wrong
+
+A drawing answered whose map, read from the same file again, differs from what the description states; a customer's part that cannot
+be stated in these moves and has to wait for a new key that does not compose with the others; drawing times past a few seconds for
+parts of a few dozen cutouts.
