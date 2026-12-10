@@ -150,8 +150,9 @@ def _by_map(part_map: dict[str, Any], designs: list[dict[str, Any]]) -> dict[str
 
 def find_designs(words: str | None = None, part_map: dict[str, Any] | None = None, *, engine: Engine | None = None, actor: str = "",
                  user_email: str | None = None, limit: int = 3) -> list[dict[str, Any]]:
-    """The designs closest to the words, the part map, or both, best first: each {design, name, kind, words (what it is), why, score, yours, sizes}. Ours to everyone;
-    with `engine`, the requester's own designs too (never another owner's). An empty list when none is close: the part is then built from
+    """The designs closest to the words, the part map, or both, best first: each {design, name, kind, words (what it is), why, score, yours,
+    named (the name the words call it by, as `named_at` found it, or None when found by meaning or by the map alone), sizes}. Ours
+    to everyone; with `engine`, the requester's own designs too (never another owner's). An empty list when none is close: the part is then built from
     moves alone. Refused (ValueError) with neither words nor a map, or a limit outside 1 to `MOST_FOUND`."""
     if not words and part_map is None:
         raise ValueError("find needs the engineer's words, a part map, or both")
@@ -164,6 +165,7 @@ def find_designs(words: str | None = None, part_map: dict[str, Any] | None = Non
     designs = design_library.designs(engine=engine, actor=actor, user_email=user_email)
     by_words = _by_words(words, designs) if words else None
     by_map = _by_map(part_map, designs) if part_map is not None else None
+    named = {d["id"]: named_at(words, d["called"]) for d in designs} if words else {}
     found = []
     for design in designs:
         parts = [scored[design["id"]] for scored in (by_words, by_map) if scored is not None and design["id"] in scored]
@@ -174,6 +176,7 @@ def find_designs(words: str | None = None, part_map: dict[str, Any] | None = Non
         score = round(sum(score for score, _ in parts) / len([s for s in (by_words, by_map) if s is not None]), DECIMALS)
         found.append({"design": design["id"], "name": design["name"], "kind": design["kind"], "words": design["words"],
                       "why": [line for _, why in parts for line in why], "score": score, "yours": design["yours"],
+                      "named": named[design["id"]][1] if named.get(design["id"]) else None,
                       "sizes": [{key: size[key] for key in ("name", "role", "value", "unit")} for size in design["sizes"]]})
     found.sort(key=lambda item: (-item["score"], item["design"]))
     assert all(math.isfinite(item["score"]) and 0 <= item["score"] <= 1 for item in found)
