@@ -5696,6 +5696,26 @@ def _part_drawer(request: Request) -> part_start.Drawer:
     return draw
 
 
+def _designs_for(request: Request, actor: str, statement: str) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    """The library's designs a statement of a part is shown (ADR-0215): what `find_designs` answers for its words, among the designs
+    the requester may see (ADR-0214), and each one's description by its id. None when the words name no design, and none when the
+    library cannot be read: the shape is then stated by its own sizes, as before the library."""
+    engine = _designs_engine(request)
+    email = getattr(request.state, "user_email", None)
+    try:
+        found = design_find.find_designs(words=statement[:design_find.MOST_WORDS], engine=engine, actor=actor, user_email=email,
+                                         limit=part_start.MOST_DESIGNS)
+        recipes = {}
+        for entry in found:
+            held = design_library.design(entry["design"], engine=engine, actor=actor, user_email=email)
+            if held is not None and isinstance(held.get("recipe"), dict):
+                recipes[entry["design"]] = held["recipe"]
+    except (ValueError, SQLAlchemyError) as exc:
+        print(f"the design library was not read for a statement: {type(exc).__name__}", flush=True)
+        return [], {}
+    return [entry for entry in found if entry["design"] in recipes], recipes
+
+
 @app.post(PART_STARTS, response_model=PlanOutput)
 def start_a_part(problem: PlanRequest, actor: Actor, request: Request, response: Response) -> PlanOutput:
     """A problem stated whole in words, with no file, read for the shape of its part (ADR-0206 amendment 1): one call to the model
@@ -5710,10 +5730,11 @@ def start_a_part(problem: PlanRequest, actor: Actor, request: Request, response:
     engine = _records_engine(request)
     calls: list[ModelCall] = []
     draw = _part_drawer(request)
+    found, recipes = _designs_for(request, actor, problem.ask)
 
     def compute() -> PlanOutput:
         return _plan_and_keep(request, actor, engine, problem.ask, kind="draft", project_id=None, base=part_start.base_digest(),
-                              make=lambda assistant: part_start.make_start(assistant, problem.ask, calls, draw), calls=calls,
+                              make=lambda assistant: part_start.make_start(assistant, problem.ask, calls, draw, found, recipes), calls=calls,
                               specialist=part_start.SPECIALIST)
 
     return _deliver(request, response, actor, problem, compute, llm_of=_plan_llm, calls=calls, endpoint=PART_STARTS)
@@ -6068,10 +6089,11 @@ def _plan_stage_of_a_part(request: Request, actor: str, engine, kept, problem: P
     if stage is not None and orchestrator.is_shape_stage(stage):
         statement = " ".join([kept.ask, *stage.get("changes", []), *([change.strip()] if change and change.strip() else [])])
         draw = _part_drawer(request)
+        found, recipes = _designs_for(request, actor, statement)
 
         def shape(_sentence: str, calls: list[ModelCall]) -> PlanOutput:
             def make(assistant: Any) -> planner.Planned:
-                made = part_start.make_start(assistant, statement, calls, draw)
+                made = part_start.make_start(assistant, statement, calls, draw, found, recipes)
                 return dataclasses.replace(made, steps=[s for s in made.steps if s.get("tool") != "carry"])
 
             return _plan_and_keep(request, actor, engine, statement, kind="draft", project_id=None, base=part_start.base_digest(), make=make,
@@ -6168,7 +6190,8 @@ def draw_a_part_stage(request_id: uuid.UUID, n: int, actor: Actor, request: Requ
         plan = fetch_any_plan(engine, uuid.UUID(stage["plan"]))
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
-    panel = next((s for s in (plan.steps if plan is not None else []) if s.get("tool") == "panel"), None)
+    # the step that holds the drawn part's description: the panel's, or a library design's at the statement's sizes (ADR-0215)
+    panel = next((s for s in (plan.steps if plan is not None else []) if s.get("tool") in ("panel", part_start.DESIGN_TOOL)), None)
     if plan is None or plan.kind != "draft" or plan.state != "proposed" or panel is None:
         raise HTTPException(status_code=409, detail=SHAPE_NOT_WAITING)
     request.state.trace = Trace(kept.id, uuid.UUID(stage["id"]))

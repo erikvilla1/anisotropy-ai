@@ -56,7 +56,9 @@ MOST_DESIGNS = 3  # the designs shown with one statement
 DESIGNS_RULE = ("These are designs of our library that may be the part the statement describes. When one is, state the part with "
                 "use_design alone, giving only the sizes the statement writes; this comes before the rule on shapes that are not "
                 "offered: a wing rib, a bracket or a section that one of these designs is, is offered through use_design. When none "
-                "of them is the part, state the shape with the other tools as if no design were shown. Never give a size the "
+                "of them is the part, state the shape with the other tools as if no design were shown. A design brings every feature it "
+                "has, asked for or not (its holes, its outline, its flanges): a plain panel, plate or strip with only the holes the "
+                "statement gives is stated with panel and hole, never as a design that has more. Never give a size the "
                 "statement does not write: the design's own value stays and is shown to the engineer as a proposal. A size the "
                 "statement gives that the design has no name for is listed under unread, never fitted to another size.")
 ARGS = ("length", "length_unit", "width", "width_unit", "diameter", "diameter_unit", "centred", "across", "across_unit", "along", "along_unit")
@@ -249,7 +251,9 @@ def _check_design(out: Checked, step: dict[str, Any], statement: str, designs: l
     out.steps = [_step(1, "Geometry", DESIGN_TOOL, line, quote=str(step["quote"]).strip(),
                        change={"description": description, "sha256": description_digest(description),
                                "design": {"id": shown["design"], "sizes": {name: description["sizes"][name] for name in about}},
-                               "sources": sources, "proposed": proposed}),
+                               "sources": sources, "proposed": proposed,
+                               "shown": {"name": shown["name"], "sizes": [{"name": name, "role": about[name]["is"], "unit": about[name]["unit"]}
+                                                                          for name in about]}}),
                  _step(2, "Setup", "carry", "Then the part's agents read the whole statement, in your words, for its material, plies, "
                        "supports, loads and what to run", change={"words": statement, "placed": [quote for _, quote in said.values()]})]
     return out

@@ -10,7 +10,7 @@ import { couponHandoff, partReferenceAnswer, readPartAsk } from "@/lib/part-chat
 import { customerText } from "@/lib/studio-copy";
 import { checksToWarn, readOwnChecks } from "@/lib/agent-checks";
 import { EXAMPLE_PART } from "@/lib/part-page";
-import { bytesOf, DRAWN_FILE_NAME, takePartStart } from "@/lib/part-start";
+import { bytesOf, DRAWN_FILE_NAME, statedDesign, takePartStart } from "@/lib/part-start";
 import { tabStorage } from "@/components/studio/project-context";
 import { goTo } from "./go-to";
 import { usePart } from "./part-context";
@@ -300,7 +300,8 @@ export function PartChat() {
       setEntries((list) => list.map((e) => (e.id === id && e.role === "request"
         ? { ...e, request: { ...now, notPlaced: e.request.notPlaced }, flows: { ...e.flows, [n]: { ...e.flows[n], stage: "approved", plan: plan ?? e.flows[n].plan } } } : e)));
       drawnFor.current = { id, request: now };
-      await openFile(new File([bytes as BlobPart], DRAWN_FILE_NAME, { type: "model/step" }));
+      // a shape stated as a design of the library is named on the model with its sizes (ADR-0215)
+      await openFile(new File([bytes as BlobPart], DRAWN_FILE_NAME, { type: "model/step" }), statedDesign(plan ?? request.stages.find((s) => s.n === n)?.plan));
       // a drawn file the page could not read leaves no map: the request stays where it is, and the next part starts a new conversation
       window.setTimeout(() => { if (drawnFor.current?.id === id && !live.current.map) drawnFor.current = null; }, 3000);
     } catch (error) {

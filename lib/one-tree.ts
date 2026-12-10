@@ -130,7 +130,8 @@ export function sizeSources(design: Pick<TreeDesign, "sizes">): Sources {
 }
 
 /** The rows of a model's library design: the design by its name, then each named size, by what it is. Proposed, a size says what
- * the file's shape gave; the model's own, where the model's sources say it came from (the engineer's words, the file, the agent). */
+ * the file's shape gave; the model's own, where the model's sources say it came from (the engineer's words, the file, the agent),
+ * and a size that is the agent's stays drawn as a proposal. */
 export function designRows(design: TreeDesign | null | undefined, sources: Sources = {}): TreeRow[] {
   if (!design) return [];
   const proposed = design.proposed;
@@ -138,7 +139,9 @@ export function designRows(design: TreeDesign | null | undefined, sources: Sourc
   return [
     { id: "design", numbered: false, label: "This part is", value: design.name, detail: null, source: "agent", quote: null, proposed },
     ...design.sizes.map((size): TreeRow => ({ id: size.name, numbered: false, label: capital(size.role), value: sizeWords(size.value, size.unit), detail: null,
-      ...(proposed ? offered[size.name] : sources[size.name] ?? { source: "agent" as const, quote: null }), proposed })),
+      ...(proposed ? offered[size.name] : sources[size.name] ?? { source: "agent" as const, quote: null }),
+      // a size nobody gave and no file shows is the design's own value: it stays a proposal on the model (ADR-0215)
+      proposed: proposed || (sources[size.name]?.source ?? "agent") === "agent" })),
   ];
 }
 

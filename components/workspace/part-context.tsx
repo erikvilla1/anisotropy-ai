@@ -9,7 +9,7 @@ import {
 import { planTouches } from "@/lib/part-page";
 import { designedCheck } from "@/lib/part-design";
 import { sizeSources, sourcesAfter, sourcesDesigned, type Sources, type TreeDesign } from "@/lib/one-tree";
-import { DRAWN_FILE_NAME } from "@/lib/part-start";
+import { DRAWN_FILE_NAME, type StatedDesign } from "@/lib/part-start";
 import type { PartRepairAsk, PartRepairJob } from "@/lib/part-repair";
 
 /** How often a solve under way is read again. */
@@ -66,7 +66,8 @@ export type PartState = {
   repair: PartRepairJob | null;
   /** the result the walls are coloured by: the solve's once done, or the verifying solve of a design applied */
   shownResult: PartResult | null;
-  open(file: File): Promise<void>;
+  /** `stated`: the library design the file was drawn as from the engineer's words (ADR-0215), named on the model as it is read */
+  open(file: File, stated?: StatedDesign | null): Promise<void>;
   /** a plan approved: the setup its changes leave becomes the part's, with its check, and what it touched is lit */
   adopt(plan: Plan, setup: PartSetup, check: PartCheck | null): void;
   /** the solve started on the file, the map and the setup given (the one a plan just left), then read again until it ends; the job
@@ -137,7 +138,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
   /** A file read into the page. `kept` is the model it is opened from again: its setup and sources are taken as they were kept, and
    * nothing new is made on the server. A file brought fresh is kept as a new model once it is read, when the API keeps projects. */
   const openWith = useCallback(async (next: File, kept: { id: string; setup: PartSetup; sources: Sources; solve: KeptSolve | null;
-    design: ModelDesign | null; drawn: Record<string, unknown> | null } | null) => {
+    design: ModelDesign | null; drawn: Record<string, unknown> | null } | null, stated: StatedDesign | null = null) => {
     const n = ++opened.current;
     setProblem(null);
     if (!isStepName(next.name)) { setProblem(NOT_A_STEP_NAME); return; }
@@ -177,12 +178,15 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
       }
       // held against the design library (ADR-0215): a design that is this part is proposed, never taken for the engineer. A part
       // drawn from the engineer's own words is not held: its description is already the model's
+      // a part drawn as a design of the library is the design at the sizes drawn: the model names it, with where each size came from
+      if (stated) { setNamed(stated.design); setSources(stated.sources); }
       if (next.name !== DRAWN_FILE_NAME) {
         void matchPart(apiBaseUrl, found.map).then((proposal) => { if (n === opened.current && proposal) setMatch(proposal); }).catch(() => undefined);
       }
       // kept as a model of its own, with its file: a save that does not go through leaves the page as it was before models were kept
       const id = crypto.randomUUID();
-      void saveModel(apiBaseUrl, id, next.name, { partMap: found.map, setup: EMPTY_PART_SETUP, sources: {} })
+      const library: ModelDesign | null = stated ? { id: stated.design.design, sizes: Object.fromEntries(stated.design.sizes.map((s) => [s.name, s.value])) } : null;
+      void saveModel(apiBaseUrl, id, next.name, { partMap: found.map, setup: EMPTY_PART_SETUP, sources: stated?.sources ?? {}, design: library, drawn: stated?.design.drawn ?? null })
         .then(() => keepModelFile(apiBaseUrl, id, next).then(
           () => { if (n === opened.current) { setKeptAs(id); showProject(id); } },
           () => deleteModel(apiBaseUrl, id))) // a model whose file was not kept could not be opened again: it is not left behind
@@ -193,7 +197,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
       if (n === opened.current) setReading(false);
     }
   }, [apiBaseUrl]);
-  const open = useCallback((next: File) => openWith(next, null), [openWith]);
+  const open = useCallback((next: File, stated: StatedDesign | null = null) => openWith(next, null, stated), [openWith]);
 
   // a page opened on a kept model (`?project=<id>`): its file is read back and read as a dropped one is, then its setup and sources
   // are taken as kept

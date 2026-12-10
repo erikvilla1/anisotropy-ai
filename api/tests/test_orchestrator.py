@@ -925,7 +925,7 @@ def test_before_a_part_is_held_the_cad_agent_is_offered_first_and_its_stage_is_f
     held, before = orchestrator.stages_view(PANEL, "part"), orchestrator.stages_view(PANEL, "part", part_held=False)
     assert [a["name"] for a in before["agents"]] == ["cad", *[a["name"] for a in held["agents"]]]
     cad = before["agents"][0]
-    assert [t["name"] for t in cad["tools"]] == ["panel", "hole"] and cad["only_reads"] is False and "template" not in cad["does"]
+    assert [t["name"] for t in cad["tools"]] == ["panel", "hole", "use_design"] and cad["only_reads"] is False and "template" not in cad["does"]
     assert before["no_part_yet"] == orchestrator.NO_PART_YET and "no_part_yet" not in held
     assert {k: v for k, v in before.items() if k not in ("agents", "no_part_yet")} == {k: v for k, v in held.items() if k != "agents"}
     assert "cad" in orchestrator.stages_schema("part", False)["properties"]["stages"]["items"]["properties"]["agents"]["items"]["enum"]
