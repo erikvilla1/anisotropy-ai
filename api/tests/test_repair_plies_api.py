@@ -37,6 +37,7 @@ parser.add_argument("repair")
 for option in ("--out", "--result", "--progress", "--seconds", "--most", "--finer"):
     parser.add_argument(option, required=True)
 parser.add_argument("--unrepaired", action="store_true")
+parser.add_argument("--earlier")
 args = parser.parse_args()
 repair = json.loads(pathlib.Path(args.repair).read_text(encoding="utf-8"))
 title, out, result, progress = repair["title"], pathlib.Path(args.out), pathlib.Path(args.result), pathlib.Path(args.progress)
@@ -58,7 +59,8 @@ headline = "The slice carries 1208 N/mm in this model and not 1213; the first so
 report = out / "repair-plies.json"
 report.write_text(json.dumps({"units": {"system": "mm-MPa", "length": "mm", "force": "N/mm", "stress": "MPa"}, "ended": "closed",
                               "model": {"elements": 6322, "given": [args.seconds, args.most, args.finer, args.unrepaired]},
-                              "onset": {"load": 184.4, "what": "the bond"}, "load": {"held": 1207.5, "not_held": 1212.8}, "headline": headline}))
+                              "onset": {"load": 184.4, "what": "the bond"}, "load": {"held": 1207.5, "not_held": 1212.8}, "headline": headline}
+                             | ({} if args.earlier is None else {"earlier": json.loads(pathlib.Path(args.earlier).read_text(encoding="utf-8"))})))
 progress.write_text(json.dumps({"stage": None, "done": stages, "stages": stages, "outputs": {}}))
 result.write_text(json.dumps({"status": "done", "message": headline, "coupon": None, "attempt": None, "outputs": {"repair_plies": str(report)}}))
 '''
@@ -137,6 +139,27 @@ def test_a_second_run_on_a_finer_mesh_and_a_repair_file_as_text(here):
     assert finer.status_code == 202 and finer.json()["finer"] == 1
     assert ended(finer.json()["job_id"])["report"]["model"]["given"][2] == "1"
     assert client.post(RUNS, json={"repair": example(), "finer": 5}).status_code == 422
+
+
+def test_a_third_run_settles_the_load_with_the_two_coarser_runs_of_the_same_repair(here):
+    """ADR-0141 amendment 7: a run two steps finer names the requester's done runs on the repair's own mesh and one step finer; the
+    tool is given their units, model, load and how they ended, and the answer names them. Runs out of order, not done, of another
+    repair, or a settling run that is not two steps finer, are refused."""
+    first = ended(client.post(RUNS, json={"repair": example()}).json()["job_id"])
+    second = ended(client.post(RUNS, json={"repair": example(), "finer": 1}).json()["job_id"])
+    settles = [first["job_id"], second["job_id"]]
+    third = client.post(RUNS, json={"repair": example(), "finer": 2, "settles": settles})
+    assert third.status_code == 202, third.text
+    assert third.json()["settles"] == settles
+    report = ended(third.json()["job_id"])["report"]
+    assert report["model"]["given"][2] == "2"
+    assert report["earlier"] == [{key: run["report"].get(key) for key in ("units", "model", "load", "ended")} for run in (first, second)]
+    refused = [client.post(RUNS, json={"repair": example(), "finer": 2, "settles": settles[::-1]}),
+               client.post(RUNS, json={"repair": example(), "finer": 1, "settles": settles}),
+               client.post(RUNS, json={"repair": example(title="Another repair"), "finer": 2, "settles": settles})]
+    assert [answer.status_code for answer in refused] == [422, 422, 422]
+    assert refused[0].json()["detail"].startswith("Settling the load takes the run on this mesh and the run one step finer")
+    assert client.post(RUNS, json={"repair": example(), "finer": 2, "settles": settles[:1]}).status_code == 422
 
 
 def test_the_engine_refuses_a_bad_description_and_one_that_lacks_what_the_run_needs_before_any_run_starts(here):

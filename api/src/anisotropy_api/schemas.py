@@ -2769,9 +2769,13 @@ class RepairBondAnswer(Contract):
 class RepairPliesRequest(RepairRequest):
     """A repair to carry until its plies and its bond cannot hold the load (ADR-0141 amendment 1): the repair as for its hand
     calculation, and `finer`, how many steps finer than the run's own mesh it is made on (each step's elements four fifths of the
-    one before), so the page can set a second run beside the first and show how far the load moves with the mesh."""
+    one before), so the page can set a second run beside the first and show how far the load moves with the mesh. `settles` names
+    the same repair's runs on the coarser meshes, the run's own and one step finer, when this one, two steps finer, is the last of a
+    study of three: its report then says how far the load may still move (ADR-0141 amendment 7)."""
 
     finer: Literal[0, 1, 2] = 0
+    settles: Annotated[list[Annotated[str, Field(pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")]],
+                       Field(min_length=2, max_length=2)] | None = None
 
 
 class RepairPliesOutput(Contract):
@@ -2784,6 +2788,7 @@ class RepairPliesOutput(Contract):
     state: Literal["queued", "running", "done", "stopped", "refused"]
     repair: str | None = None
     finer: int = 0
+    settles: list[str] | None = None
     started_at: str
     finished_at: str | None = None
     stage: str | None = None
