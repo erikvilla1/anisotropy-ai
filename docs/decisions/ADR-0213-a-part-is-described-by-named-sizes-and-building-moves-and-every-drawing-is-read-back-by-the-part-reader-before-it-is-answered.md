@@ -1,9 +1,9 @@
 # ADR-0213: A part is described by named sizes and building moves, and every drawing is read back by the part reader before it is answered
 
-- Status: Accepted (the founder approved the plan this record builds, 2026-12-10); flanges, profiles and tubes since amendment 1
+- Status: Accepted (the founder approved the plan this record builds, 2026-12-10); flanges, profiles and tubes since amendment 1; a size change carries the setup since amendment 2
 - Date: 2026-12-10
 - Decided by: Founder, 2026-12-10 ("ok let's create the plan and i want it done fast so parallel agents deployed etc, make no mistakes", 12:04 PM PT, on the design library and parts-from-words build; "everything should be on and i approve the plan", 12:14 PM PT) | Drafted by: Claude Code
-- Related: [ADR-0206](ADR-0206-the-model-tree-is-built-by-the-agents-on-one-general-model-no-template-is-picked-first-and-a-part-stated-in-words-is-drawn-as-the-file-a-part-brought-in-is-read-from.md) (the v1 drawn part), [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md) (the part map), [ADR-0208](ADR-0208-the-repair-agent-reads-its-repairs-own-checks-before-it-answers-and-a-skill-loads-for-each-situation-they-find.md) amendment 1 (the shape's rules of thumb), `fea/src/anisotropy_fea/part_recipe.py`, `fea/tests/test_part_recipe.py`, `api/tests/test_part_drawing_api.py`
+- Related: [ADR-0206](ADR-0206-the-model-tree-is-built-by-the-agents-on-one-general-model-no-template-is-picked-first-and-a-part-stated-in-words-is-drawn-as-the-file-a-part-brought-in-is-read-from.md) (the v1 drawn part), [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md) (the part map), [ADR-0208](ADR-0208-the-repair-agent-reads-its-repairs-own-checks-before-it-answers-and-a-skill-loads-for-each-situation-they-find.md) amendment 1 (the shape's rules of thumb), `fea/src/anisotropy_fea/part_recipe.py`, `fea/src/anisotropy_fea/part_replace.py`, `fea/tests/test_part_recipe.py`, `fea/tests/test_part_replace.py`, `api/tests/test_part_drawing_api.py`
 - Area: fea, api
 
 ## Context
@@ -105,3 +105,36 @@ reads as an angle with the flange standing on y = 60, and at side b and 60 degre
 hat read as an angle and bent strips with every turn a corner; a 24 mm tube reads as a tube of area pi x d x length, a 30 x 40 box as
 a box beam of four walls; a channel of two flanges and a lip on a flange read as bent strips; a flange on an airfoil's curved edge,
 a point as near two edges, a profile through a sheet, two flanges on one edge and two flanges meeting at a corner are refused.
+
+## Amendment 2, 2026-12-10 (a named-size change carries the setup over; within the plan the founder approved)
+
+**Context.** Slice A3 of the approved plan: when an engineer or an agent changes a named size ("chord 500", "four lightening holes"),
+the part is drawn again, and the setup stated on the old map (regions, supports, loads, probes, paths, connections, pieces, refines)
+must be stated on the new one. The new map's ids are the reader's and are not promised to stay; an edge has no meaning in the map
+beyond its place. The model tree thread calls this as `replace_setup(setup, old_drawn, new_drawn) -> (setup, not_found)`.
+
+**Options.** (1) Match the new map's walls, edges and holes to the old by nearest place: lost, a size change moves them, and the
+nearest edge of a rib made 50 mm longer can be another edge. (2) Carry by what the description made: chosen, since both drawings are
+of one description and the check build knows which move made each wall, edge and hole. (3) Ask the agent to state the setup again:
+lost, it would lose what the engineer placed by hand and say nothing of what changed.
+
+**Decision.** A drawing answers, beside its features, each edge's name from its moves (`side.k` of an outline or a wall's
+quadrilateral, `upper`, `lower`, `trailing` of an airfoil, `rim` of a circle, `start` and `end` of a round tube, `<notch>:side.k` of a
+notch, `/1`, `/2` along a side cut in pieces) and each wall's box by its moves' arithmetic (`Drawn.edge_names`, `Drawn.boxes`; not
+part of the answer of `/v1/part-drawings`). `part_replace.replace_setup` carries a wall by its feature, a hole by its cutout, an edge
+by its name (a side now cut in pieces becomes all its pieces in a list of edges and is not found as one edge; a piece of a side
+only when the side has as many pieces in both); a point near a hole (within the hole's largest size of its centre) moves and scales
+with that hole, any other keeps its place in its wall's box scaled axis by axis; a probe, a point force or a path end must lie on its
+new wall, measured on the new file, as near as it lay on the old. What cannot be carried, and whatever refers to it, is listed in
+`not_found` with where it was, what it was and why, and left out of the setup answered; a point at a hole that is no longer drawn is
+not found. `studio_tool.py part-resize` {description, sizes, setup?} answers the new drawing and, with a setup, the setup carried
+and `not_found`; a setup that is not one is refused before anything is carried.
+
+**Evidence.** `cd fea && uv run pytest tests/test_part_replace.py`: 5 passed (2026-12-10). The rib at 500 mm chord, 16 mm spar
+holes and two lightening holes keeps its pinned spar holes (a box of a spar hole scaled 16/20 about the hole), its edge force on
+the upper surface, a point force and a path scaled with the chord, a probe on lightening.2's rim on the rim, and reads `ready` in
+`check_part_setup`; the probe and the refine at lightening.3 are not found, each naming lightening.3. A side cut by a notch carries
+a clamped edge to both pieces and refuses one refine of it; a flange 40 mm high on a 90 mm base keeps its free edge's load and its
+middle's probe; a profile losing a wall loses that wall from its region, named. Also `same_part` now compares each edge of a
+matched wall by its centre and length, as it compares each hole (asked by the model tree thread: an edge count alone let parts
+whose edges lie elsewhere pass).

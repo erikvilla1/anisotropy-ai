@@ -325,6 +325,20 @@ def test_same_part_finds_a_part_drawn_elsewhere_the_same_once_moved_and_names_wh
         same_part(at_origin, moved, 1e-3, motion={"rotation": [[2, 0, 0], [0, 1, 0], [0, 0, 1]], "shift_mm": [0, 0, 0]})
 
 
+@needs_gmsh
+def test_same_part_compares_each_edge_so_notches_moved_to_other_sides_are_a_difference(tmp_path):
+    notch = {"is": "rectangle", "width_mm": 30, "height_mm": 20}
+    ends = part(rectangle(200, 120), cutout("one", [60, 200], **notch), cutout("two", [60, 0], **notch))
+    sides = part(rectangle(200, 120), cutout("one", [0, 100], **notch), cutout("two", [120, 100], **notch))
+    a, b = (draw_recipe(read_recipe(p), tmp_path / f"{n}.step").part_map for n, p in (("a", ends), ("b", sides)))
+    (wall_a,), (wall_b,) = a["walls"], b["walls"]
+    assert wall_a["area_mm2"] == pytest.approx(wall_b["area_mm2"]) and wall_a["centre_mm"] == pytest.approx(wall_b["centre_mm"])
+    assert len(wall_a["edges"]) == len(wall_b["edges"]) == 12  # walls, area, centre and edge count alike: only the edges tell
+    ok, differences = same_part(a, b, 1e-3)
+    assert not ok and differences and all("edge" in d for d in differences)
+    assert same_part(a, a, 1e-6) == (True, [])
+
+
 def test_with_sizes_leaves_the_recipe_it_was_given_as_it_was():
     recipe = read_recipe(rib())
     before = copy.deepcopy(recipe.description)
