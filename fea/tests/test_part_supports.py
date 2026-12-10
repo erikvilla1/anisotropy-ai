@@ -136,6 +136,29 @@ def test_the_reading_says_what_a_roller_leaves_free_and_a_held_freedom_in_words(
     assert read_part_model(mapped, setup(pinned_and_roller, loads))["supports_and_loads"]["rigid_body"]["held"] is True
 
 
+@pytest.mark.parametrize("shell", SHELLS)
+def test_a_roller_beside_a_pinned_end_lets_the_strip_slide_so_a_pull_along_it_goes_to_the_pinned_end_alone(drawn, shell):
+    """A node held in z alone and a pinned node are two sets in every file we write (ADR-0193 amendment 5): once both were named
+    HELD3, and CalculiX read the roller as pinned, so it carried the pull and a buckling twin of such a panel read thousands of times
+    ours."""
+    path, mapped = drawn["strip"]
+    supports = [{"id": "S1", "on": on(edge_at(mapped, x=0.0)), "holds": "pinned"},
+                {"id": "S2", "on": on(edge_at(mapped, x=LENGTH)), "holds": "held", "freedoms": ["z"]}]
+    pull = 100.0
+    loads = [{"id": "L1", "is": "pressure", "on": ["W1"], "pressure_kPa": 0.5, "pushes_on": "side_b"},
+             {"id": "L2", "is": "edge force", "on": on(edge_at(mapped, x=LENGTH)), "force_N": [pull, 0.0, 0.0]}]
+    solved = part_solve.solve(path, mapped, setup(supports, loads), element_size_mm=5.0, shell=shell)
+    pinned, roller = (next(s for s in solved.answer["supports"] if s["id"] == k) for k in ("S1", "S2"))
+    assert roller["force_N"][0] == pytest.approx(0.0, abs=1e-6 * pull)
+    assert abs(pinned["force_N"][0]) == pytest.approx(pull, rel=1e-6)
+
+
+def test_every_held_set_has_a_name_of_its_own():
+    holds = {0: part_solve.Hold((1, 2, 3)), 1: part_solve.Hold((3,)), 2: part_solve.Hold((1, 2, 3, 4, 5, 6)), 3: part_solve.Hold((6,)),
+             4: part_solve.Hold((1, 3))}
+    names = {group.name: group.freedoms for group in held_groups(holds)}
+    assert names == {"HELD6": (1, 2, 3, 4, 5, 6), "HELD3": (1, 2, 3), "HELDM13": (1, 3), "HELDM3": (3,), "HELDM6": (6,)}
+
 def test_the_deck_and_both_input_files_hold_each_node_in_the_freedoms_its_supports_name(drawn, tmp_path):
     path, mapped = drawn["strip"]
     supports = [{"id": "S1", "on": on(edge_at(mapped, x=0.0)), "holds": "pinned"},
@@ -146,12 +169,12 @@ def test_the_deck_and_both_input_files_hold_each_node_in_the_freedoms_its_suppor
     owned, hold = held_nodes(model, stated)
     # the sets are named by the freedoms they hold, as every hold in the part's axes is since the join with ADR-0169 amendment 8
     sets = {group.name: (group.nodes, runs(group.freedoms)) for group in held_groups(hold)}
-    assert set(sets) == {"HELD3", "HELD34"} and sets["HELD3"][1] == [(1, 3)] and sets["HELD34"][1] == [(3, 4)]  # z and rx: 3 and 4
-    assert sorted(sets["HELD34"][0].tolist()) == sorted(owned["S2"].tolist())
+    assert set(sets) == {"HELD3", "HELDM34"} and sets["HELD3"][1] == [(1, 3)] and sets["HELDM34"][1] == [(3, 4)]  # z and rx: 3 and 4
+    assert sorted(sets["HELDM34"][0].tolist()) == sorted(owned["S2"].tolist())
     applied = part_solve.applied_forces(model, stated)
     deck = part_solve.write_deck(model, stated, applied)
-    assert "HELD34, 3, 4" in deck.splitlines() and "HELD3, 1, 3" in deck.splitlines()
+    assert "HELDM34, 3, 4" in deck.splitlines() and "HELD3, 1, 3" in deck.splitlines()
     abaqus = abaqus_file(model, stated, applied)
-    assert "HELD34, 3, 4" in abaqus.splitlines()
+    assert "HELDM34, 3, 4" in abaqus.splitlines()
     ansys = ansys_file(model, stated, applied)
-    assert {"D,N_HELD34,UZ,0.", "D,N_HELD34,ROTX,0."} <= set(ansys.splitlines()) and "D,N_HELD34,UX,0." not in ansys.splitlines()
+    assert {"D,N_HELDM34,UZ,0.", "D,N_HELDM34,ROTX,0."} <= set(ansys.splitlines()) and "D,N_HELDM34,UX,0." not in ansys.splitlines()
