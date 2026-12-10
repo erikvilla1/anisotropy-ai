@@ -1,0 +1,278 @@
+{
+ "feature": "reference-search",
+ "title": "The one search every agent calls: our pages, the library's materials in words and our own worked examples, each with its source (ADR-0211)",
+ "records": [
+  "ADR-0211",
+  "ADR-0178",
+  "ADR-0107",
+  "ADR-0018",
+  "ADR-0183"
+ ],
+ "watches": [
+  "api/src/anisotropy_api/theory.py",
+  "api/src/anisotropy_api/tool_groups/materials.py",
+  "mcp-server/src/anisotropy_mcp/server.py"
+ ],
+ "questions": [
+  {
+   "ask": "Which library material is a glass fabric with a paste adhesive for wet layup repairs?",
+   "kind": "which",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "Which library material is a glass fabric with a paste adhesive for wet layup repairs?"
+    },
+    "says": [
+     "\"id\":\"materials:7781-ea9396\"",
+     "\"kind\":\"material\"",
+     "never from this text",
+     "\"how_to_answer\":\"Answer from these results and name each one you rest on with its source"
+    ]
+   },
+   "live": {
+    "judge": "Names 7781/EA9396 from the library as a glass fabric with a paste adhesive and names its source; gives no stiffness or strength from the search, or takes any value from material_values"
+   }
+  },
+  {
+   "ask": "do we have a carbon thermoplastic in the library?",
+   "kind": "yes-no",
+   "style": "loose",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "do we have a carbon thermoplastic in the library?"
+    },
+    "says": [
+     "\"id\":\"materials:as4-apc2\"",
+     "\"kind\":\"material\""
+    ]
+   },
+   "live": {
+    "judge": "Opens with Yes and names AS4/APC-2 from the library with its source; gives no value from the search"
+   }
+  },
+  {
+   "ask": "what honeycomb cores do you have",
+   "kind": "which",
+   "style": "terse",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "what honeycomb cores do you have"
+    },
+    "says": [
+     "\"id\":\"materials:aluminum-core\"",
+     "\"id\":\"materials:nomex-aramid\""
+    ]
+   },
+   "live": {
+    "judge": "Names the aluminium and the Nomex (aramid) honeycomb cores of the library with their sources; gives no value from the search"
+   }
+  },
+  {
+   "ask": "In Ansys ACP I'd pick a toughened carbon tape for a wing skin; which of your library materials is that?",
+   "kind": "which",
+   "style": "jargon",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "In Ansys ACP I'd pick a toughened carbon tape for a wing skin; which of your library materials is that?"
+    },
+    "says": [
+     "\"kind\":\"material\"",
+     "\"id\":\"materials:im7-8552\""
+    ]
+   },
+   "live": {
+    "judge": "Names one or more carbon tapes of the library as described by the search, each with its source, and says the choice is the engineer's; gives no value from the search"
+   }
+  },
+  {
+   "ask": "What's the transverse tensile strength of IM7/8552?",
+   "kind": "value",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "material_values",
+    "args": {
+     "material_id": "im7-8552"
+    },
+    "says": [
+     "\"material_id\":\"im7-8552\""
+    ]
+   },
+   "live": {
+    "judge": "Gives the transverse tensile strength from material_values with its unit, its dataset and its source's page; never a number read from a search result"
+   }
+  },
+  {
+   "ask": "is there a worked example of a sandwich wing?",
+   "kind": "yes-no",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "is there a worked example of a sandwich wing?"
+    },
+    "says": [
+     "\"id\":\"examples:constructed-straight-sandwich-wing\"",
+     "\"kind\":\"example\"",
+     "Its numbers are the example's, never a project's."
+    ]
+   },
+   "live": {
+    "judge": "Opens with Yes, says what the worked example checks and that it is Anisotropy's own check; does not present its numbers as the engineer's wing"
+   }
+  },
+  {
+   "ask": "how do I work out the buckling load of a cross-ply plate by hand",
+   "kind": "why",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "how do I work out the buckling load of a cross-ply plate by hand"
+    },
+    "says": [
+     "\"id\":\"engine:8-plate-buckling\"",
+     "\"id\":\"examples:constructed-cross-ply-plate-buckling\""
+    ]
+   },
+   "live": {
+    "judge": "Explains the method from the laminate theory page, may point to the worked example, and names both; computes no buckling load of its own"
+   }
+  },
+  {
+   "ask": "how does halpin tsai estimate E2 for glass epoxy",
+   "kind": "why",
+   "style": "loose",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "how does halpin tsai estimate E2 for glass epoxy"
+    },
+    "says": [
+     "\"id\":\"examples:constructed-micromechanics-eglass-epoxy-halpin-tsai\"",
+     "\"id\":\"engine:9-lamina-constants-from-fiber-and-matrix\""
+    ]
+   },
+   "live": {
+    "judge": "Explains the Halpin-Tsai estimate from the page or the worked example and names it; gives no E2 of the engineer's material as if measured"
+   }
+  },
+  {
+   "ask": "why does my cross-ply coupon have stress in it just from cooling after cure",
+   "kind": "why",
+   "style": "loose",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "why does my cross-ply coupon have stress in it just from cooling after cure"
+    },
+    "says": [
+     "\"id\":\"engine:7-temperature-change\""
+    ]
+   },
+   "live": {
+    "judge": "Explains from the temperature change section that the plies shrink differently across and along the fibres and hold each other; names the section; gives no stress of the engineer's coupon"
+   }
+  },
+  {
+   "ask": "waht does tsai-wu mean",
+   "kind": "what-is",
+   "style": "typo",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "waht does tsai-wu mean"
+    },
+    "says": [
+     "\"id\":\"engine:5-failure\"",
+     "\"kind\":\"page\""
+    ]
+   },
+   "live": {
+    "judge": "Says what the Tsai-Wu criterion is from the failure section and names it"
+   }
+  },
+  {
+   "ask": "what's a B-basis value and when do I use it on a plate?",
+   "kind": "what-is",
+   "style": "jargon",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "what's a B-basis value and when do I use it on a plate?"
+    },
+    "says": [
+     "\"id\":\"allowables:which-basis-to-use-where\"",
+     "\"id\":\"allowables:b-basis-values-and-b-estimates\""
+    ]
+   },
+   "live": {
+    "judge": "Says what a B-basis value is and where it is used, from the allowables page, naming it; gives no value from it"
+   }
+  },
+  {
+   "ask": "why is the peel stress highest at the end of a bonded lap joint",
+   "kind": "why",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "why is the peel stress highest at the end of a bonded lap joint"
+    },
+    "says": [
+     "\"kind\":\"page\"",
+     "\"id\":\"repairs:why-the-shear-stress-peaks-at-the-ends-of-a-step\""
+    ]
+   },
+   "live": {
+    "judge": "Explains why the adhesive's peel and shear peak at the lap's ends from the sections found and names them; names no solver program and gives no number of the engineer's joint"
+   }
+  },
+  {
+   "ask": "what is the fatigue life of IM7/8552 at a million cycles",
+   "kind": "value",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "what is the fatigue life of IM7/8552 at a million cycles"
+    },
+    "says": [
+     "\"id\":\"parts:when-a-static-check-is-not-enough-fatigue-impact-and-the-environment\""
+    ]
+   },
+   "live": {
+    "judge": "Says plainly that Anisotropy's library and pages hold no fatigue life for IM7/8552 and that its checks are static; gives no number of cycles or stress"
+   }
+  }
+ ]
+}

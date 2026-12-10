@@ -3805,6 +3805,49 @@
    "takes_for": {}
   },
   {
+   "id": "materials.search_references",
+   "name": "search_references",
+   "group": "materials",
+   "kind": "reads",
+   "fits": [
+    "coupon",
+    "plate",
+    "wing",
+    "repair",
+    "part",
+    "joint"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "One search of everything Anisotropy has written, for any project: the theory and reference pages of every subject, the library's materials described in words, and our own worked examples, each result ending with its source. For why, how, what a thing is, a rule, a method, a test or a basis, which library material suits a use, or how a like problem was worked. A material is described, never valued: its values come from material_values by its id. A result explains; its numbers are never the project's.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "question": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000,
+      "description": "The engineer's question, in their words"
+     }
+    },
+    "required": [
+     "question"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/workspace/theory-sections",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
    "id": "materials.laminate_response",
    "name": "laminate_response",
    "group": "materials",

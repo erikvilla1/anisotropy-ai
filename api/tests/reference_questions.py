@@ -2,7 +2,9 @@
 `{"question", "subject", "section"}`: a question as an engineer types it, the subject of the sections it is asked about, as `theory.py`
 names subjects, and the id of the section it should find first. A question is searched among what the chat of its subject searches:
 "" a coupon's sections, "wing" and "references" the wing's (`wing_sections`), "repair" and "repair-references" the repair's
-(`repair_sections`), and any other subject `part_sections()` holds, "part" and "part-references", the part's.
+(`repair_sections`), any other subject `part_sections()` holds, "part" and "part-references", the part's, and "materials" and
+"examples" the one shelf's (`shelf_sections`, ADR-0211). Every question is also asked in the one shelf, which holds every section of
+every subject, and scored there by the search it was written for (`shelf_score`): what one search for every agent finds of them.
 
 Each question is ranked twice, by words alone and by words and meaning together (`theory.fused`), and each search scores the share of
 questions whose section is found first and among the first three, the three a model is shown. Run as a script it prints the table
@@ -51,6 +53,8 @@ def search(subject: str) -> tuple[str, tuple[theory.Section, ...]]:
         return "repair", theory.repair_sections()
     if subject in {section.subject for section in theory.part_sections()}:
         return "part", theory.part_sections()
+    if subject in theory.SHELF_SUBJECTS:  # a material or a worked example is found only by the one shelf (ADR-0211)
+        return "shelf", theory.shelf_sections()
     raise ValueError(f"no search holds the subject {subject!r}")
 
 
@@ -124,6 +128,34 @@ def score(questions: list[dict] | None = None) -> Scores:
     return scores
 
 
+def shelf_score(questions: list[dict] | None = None) -> Scores:
+    """Every question asked in the one shelf (ADR-0211), by words alone and by words and meaning over every subject it holds, scored by
+    the search the question was written for; needs the model (`meaning.model()`)."""
+    among = theory.shelf_sections()
+    scores = Scores({}, {}, {}, {}, {}, {})
+    for entry in entries() if questions is None else questions:
+        name = search(entry["subject"])[0]
+        words, fused = ranking(entry["question"], among, False), ranking(entry["question"], among, True)
+        for table, key in ((scores.searches, name), (scores.subjects, (name, entry["subject"]))):
+            table.setdefault(key, Score()).add(entry["section"], words, fused)
+        for table in (scores.lost, scores.gained, scores.changed):
+            table.setdefault(name, [])
+        scores.searched[name] = frozenset(section.subject for section in among)
+        if entry["section"] in words[:3] and entry["section"] not in fused[:3]:
+            scores.lost[name].append(entry["question"])
+        if entry["section"] not in words[:3] and entry["section"] in fused[:3]:
+            scores.gained[name].append(entry["question"])
+        if words[:1] != fused[:1]:
+            scores.changed[name].append((entry["question"], words[0] if words else "", fused[0] if fused else ""))
+    total = Score()
+    for value in scores.searches.values():
+        for key in ("asked", "words_first", "words_three", "fused_first", "fused_three"):
+            setattr(total, key, getattr(total, key) + getattr(value, key))
+    scores.searches["every question"] = total
+    scores.lost["every question"] = [q for name, lost in scores.lost.items() if name != "every question" for q in lost]
+    return scores
+
+
 def share(count: int, of: int) -> str:
     return f"{count}/{of} ({100 * count / of:.0f} %)"
 
@@ -145,6 +177,14 @@ def main() -> int:
             rule += ", ranked by both" if rule and scores.searched[name] <= theory.MEANING_SUBJECTS else ""
             print(f"| {name} | {subject or '(coupon)'} | {value.asked} | {share(value.words_first, value.asked)} | {share(value.fused_first, value.asked)} "
                   f"| {share(value.words_three, value.asked)} | {share(value.fused_three, value.asked)} | {rule} |")
+    shelf = shelf_score()
+    print("\nAsked in the one shelf (ADR-0211), scored by the search each question was written for:")
+    print("| Written for | Questions | First, words | First, fused | First three, words | First three, fused |")
+    print("| --- | --- | --- | --- | --- | --- |")
+    for name, value in shelf.searches.items():
+        print(f"| {name} | {value.asked} | {share(value.words_first, value.asked)} | {share(value.fused_first, value.asked)} "
+              f"| {share(value.words_three, value.asked)} | {share(value.fused_three, value.asked)} |")
+    print(f"shelf rule: {'holds' if shelf.rule_holds('every question') else 'fails'}")
     for name in scores.searches:
         for question in scores.lost[name]:
             print(f"{name}: out of the first three when fused: {question}")
