@@ -15,6 +15,7 @@
      ],
      "score": 0.83,
      "yours": false,
+     "named": "wing rib",
      "sizes": [
       {
        "name": "chord_mm",
@@ -76,6 +77,7 @@
      ],
      "score": 0.485,
      "yours": false,
+     "named": "spar",
      "sizes": [
       {
        "name": "length_mm",
@@ -107,6 +109,7 @@
      ],
      "score": 0.465,
      "yours": false,
+     "named": "spar",
      "sizes": [
       {
        "name": "length_mm",
@@ -138,6 +141,7 @@
      ],
      "score": 0.73,
      "yours": false,
+     "named": "c-channel",
      "sizes": [
       {
        "name": "length_mm",
@@ -175,6 +179,7 @@
      ],
      "score": 0.841,
      "yours": false,
+     "named": "hat stringer",
      "sizes": [
       {
        "name": "length_mm",
@@ -212,6 +217,7 @@
      ],
      "score": 0.431,
      "yours": false,
+     "named": "stringer",
      "sizes": [
       {
        "name": "length_mm",
@@ -249,6 +255,7 @@
      ],
      "score": 0.718,
      "yours": false,
+     "named": "spar",
      "sizes": [
       {
        "name": "length_mm",
@@ -280,6 +287,7 @@
      ],
      "score": 0.678,
      "yours": false,
+     "named": "spar",
      "sizes": [
       {
        "name": "length_mm",
@@ -311,6 +319,7 @@
      ],
      "score": 0.766,
      "yours": false,
+     "named": "l bracket",
      "sizes": [
       {
        "name": "base_w_mm",
@@ -383,6 +392,7 @@
      ],
      "score": 0.694,
      "yours": false,
+     "named": "box beam",
      "sizes": [
       {
        "name": "length_mm",
@@ -420,6 +430,7 @@
      ],
      "score": 0.854,
      "yours": false,
+     "named": "z stiffener",
      "sizes": [
       {
        "name": "length_mm",
@@ -462,6 +473,7 @@
      ],
      "score": 0.851,
      "yours": false,
+     "named": "rib",
      "sizes": [
       {
        "name": "chord_mm",
@@ -529,6 +541,7 @@
      ],
      "score": 0.753,
      "yours": false,
+     "named": "wing rib",
      "sizes": [
       {
        "name": "chord_mm",
@@ -590,6 +603,7 @@
      ],
      "score": 0.483,
      "yours": false,
+     "named": "spar",
      "sizes": [
       {
        "name": "length_mm",
@@ -615,6 +629,7 @@
      ],
      "score": 0.444,
      "yours": false,
+     "named": "spar",
      "sizes": [
       {
        "name": "length_mm",
@@ -654,6 +669,7 @@
      ],
      "score": 0.317,
      "yours": false,
+     "named": null,
      "sizes": [
       {
        "name": "length_mm",
@@ -705,6 +721,7 @@
      ],
      "score": 0.289,
      "yours": false,
+     "named": null,
      "sizes": [
       {
        "name": "chord_mm",

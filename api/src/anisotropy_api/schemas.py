@@ -3242,6 +3242,7 @@ class LibraryFound(Contract):
     why: list[str]
     score: float
     yours: bool
+    named: str | None = None  # the name the words call it by ("wing rib"), or None when found by meaning or by the map alone
     sizes: list[dict[str, Any]]
 
 
