@@ -152,11 +152,14 @@ refuse what does not fit, naming the line: chosen. (3) Leave the reading to the 
 where a digit slips.
 
 **Decision.** `airfoil_file.read_airfoil_file` reads either layout (a name line or none; Lednicer's counts as `66.  66.` or `66 66`)
-into {"name", "upper", "lower"} from the nose, the higher surface upper, ready for a sheet's airfoil `points`. It refuses, naming the
+into {"name", "upper", "lower", "measured"} from the nose, the higher surface upper, ready for a sheet's airfoil `points`, with
+the largest thickness and camber and where, and the trailing edge's gap, measured from the points as stated (`airfoil_measures`), so
+the shelf's airfoils and a customer's are measured one way (the founder asked for thickness and camber with each airfoil, 12:59 PM PT). It refuses, naming the
 line: a line that is not two numbers, counts that do not match the points, two noses, a nose not at x = 0, a surface not ending at
 x = 1, a surface turning back, more than 200 points a surface, a file over 256 kB; and it reads the points as the outline does, so
 an airfoil whose surfaces cross is refused too. The customer's file is their input, kept with their model, never put on the shelf.
 
-**Evidence.** `cd fea && uv run pytest tests/test_airfoil_file.py`: 16 passed (2026-12-10). Files made from the NACA formula in both
+**Evidence.** `cd fea && uv run pytest tests/test_airfoil_file.py`: 17 passed (2026-12-10); a NACA 2412 file measures 2.0 % camber near
+40 % and 12.0 % thickness near 30 %, a NACA 0012 file no camber. Files made from the NACA formula in both
 layouts read as the same surfaces, a file over the lower surface first reads the same, a NACA 0012 file of 41 points a surface drawn
 at a 450 mm chord reads as a plate within 0.02 % of the formula's area, and thirteen malformed files are refused with their line.

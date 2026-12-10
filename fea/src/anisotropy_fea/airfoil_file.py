@@ -8,8 +8,10 @@ fractions of the chord, in one of its two layouts:
 - the Lednicer layout: a name line, a line of the two surfaces' point counts (often written `66.  66.`), then the upper surface and
   the lower surface, each from the nose to the trailing edge, as two blocks.
 
-`read_airfoil_file` answers {"name", "upper", "lower"}: the surfaces from the nose to the trailing edge as [x, y], the upper one the
-higher, ready for `{"is": "airfoil", "chord_mm": ..., "points": {"upper": ..., "lower": ...}}`. Nothing is moved, scaled, smoothed or
+`read_airfoil_file` answers {"name", "upper", "lower", "measured"}: the surfaces from the nose to the trailing edge as [x, y], the
+upper one the higher, ready for `{"is": "airfoil", "chord_mm": ..., "points": {"upper": ..., "lower": ...}}`, and what they measure
+(`airfoil_measures`): the largest thickness and camber and where along the chord, and the trailing edge's gap, all fractions of the
+chord, so an airfoil of the shelf and a customer's file are measured the same way. Nothing is moved, scaled, smoothed or
 thinned: a file whose surfaces do not share one nose at x = 0 or do not end at x = 1, or that holds more points than a surface may,
 is refused (`AirfoilFileRefused`) with the line it is about, since a shape changed to fit is no longer the customer's airfoil. The
 points answered are checked as the outline reads them (`part_recipe.read_recipe`), so what is answered draws.
@@ -18,6 +20,8 @@ points answered are checked as the outline reads them (`part_recipe.read_recipe`
 from __future__ import annotations
 
 import math
+
+import numpy as np
 
 from .part_recipe import MOST_POINTS, SCHEMA, RecipeRefused, read_recipe
 
@@ -121,4 +125,21 @@ def _checked(name: str, upper: list, lower: list, nose_line: int) -> dict:
     except RecipeRefused as exc:
         said = str(exc).removeprefix("The outline of airfoil: ").removeprefix("The outline of airfoil")
         raise AirfoilFileRefused(f"The airfoil read from the file cannot be drawn: {said.strip()}") from exc
+    found["measured"] = airfoil_measures(found["upper"], found["lower"])
     return found
+
+
+def airfoil_measures(upper: list[list[float]], lower: list[list[float]]) -> dict:
+    """What an airfoil's points measure, as fractions of the chord, read between the points as straight lines and at one x for both
+    surfaces, as the points are stated (a curve drawn through them can lie a little outside, and a camber line drawn square to the
+    surfaces lies a little apart from this mean line where they slope): `thickness` and `thickness_at`, the largest distance from the lower
+    surface up to the upper at one x and where; `camber` and `camber_at`, the mean line's largest height from the chord line and where
+    (0 at 0 for a symmetric airfoil); `trailing_gap`, the upper's height above the lower's at x = 1. Rounded to six digits."""
+    up, down = np.asarray(upper, dtype=float), np.asarray(lower, dtype=float)
+    x = np.union1d(up[:, 0], down[:, 0])
+    top, bottom = np.interp(x, up[:, 0], up[:, 1]), np.interp(x, down[:, 0], down[:, 1])
+    thick, mean = top - bottom, (top + bottom) / 2
+    t, c = int(np.argmax(thick)), int(np.argmax(np.abs(mean)))
+    camber = float(mean[c]) if abs(float(mean[c])) > 1e-9 else 0.0
+    return {"thickness": round(float(thick[t]), 6), "thickness_at": round(float(x[t]), 6), "camber": round(camber, 6),
+            "camber_at": round(float(x[c]), 6) if camber else 0.0, "trailing_gap": round(float(top[-1] - bottom[-1]), 6)}

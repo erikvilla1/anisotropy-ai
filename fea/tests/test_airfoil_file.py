@@ -35,11 +35,20 @@ def lednicer(upper, lower, name="NACA 2412 MADE FROM THE FORMULA"):
 def test_both_layouts_read_as_the_same_surfaces_from_the_nose_upper_above():
     upper, lower = surfaces()
     one, two = read_airfoil_file(selig(upper, lower)), read_airfoil_file(lednicer(upper, lower).encode())
-    assert one["upper"] == two["upper"] == upper and one["lower"] == two["lower"] == lower
+    assert one["upper"] == two["upper"] == upper and one["lower"] == two["lower"] == lower and one["measured"] == two["measured"]
     assert one["name"] == "NACA 2412 made from the formula"
     flipped = read_airfoil_file(selig(lower, upper))  # a file that runs over the lower surface first
     assert flipped["upper"] == upper and flipped["lower"] == lower
     assert read_airfoil_file(selig(upper, lower, name="").lstrip("\n"))["name"] == ""  # no name line
+
+
+def test_an_airfoil_is_measured_from_its_points_as_the_naca_digits_state_it():
+    measured = read_airfoil_file(selig(*surfaces("2412")))["measured"]  # 2 % camber at 40 %, 12 % thick
+    assert measured["camber"] == pytest.approx(0.02, abs=2e-4) and measured["camber_at"] == pytest.approx(0.4, abs=0.03)
+    assert measured["thickness"] == pytest.approx(0.12, abs=1e-3) and measured["thickness_at"] == pytest.approx(0.3, abs=0.03)
+    assert measured["trailing_gap"] == pytest.approx(0.00253, abs=2e-5)  # the formula's open trailing edge
+    symmetric = read_airfoil_file(lednicer(*surfaces("0012")))["measured"]
+    assert symmetric["camber"] == 0.0 and symmetric["camber_at"] == 0.0
 
 
 @needs_gmsh
