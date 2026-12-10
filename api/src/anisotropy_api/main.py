@@ -1907,8 +1907,20 @@ def put_project(project_id: uuid.UUID, project: ProjectInput, actor: Actor, requ
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
+    if row.kind == "model":
+        _keep_finished_model(engine, row)
     response.status_code = 201 if created else 200
     return ProjectOutput.of(row)
+
+
+def _keep_finished_model(engine, row) -> None:
+    """A finished model (one with a done solve) kept on its owner's own shelf of designs (ADR-0214 amendment 1), so a part they describe
+    or bring next is found beside ours; private to them and deleted with the project. The project is saved whatever comes of this."""
+    try:
+        design_library.keep(engine, project_id=row.id, name=row.name, model=row.content.get("model"), actor=row.actor,
+                            user_email=row.user_email, now=dt.datetime.now(dt.timezone.utc))
+    except SQLAlchemyError as exc:
+        print(f"project {row.id}'s finished model was not kept on its owner's shelf: {str(exc).splitlines()[0]}", flush=True)
 
 
 @app.get(PROJECTS + "/{project_id}", response_model=ProjectOutput)
