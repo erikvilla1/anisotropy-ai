@@ -98,8 +98,8 @@ STEPS: tuple[Tool, ...] = (
          words=('Read one point of a wall when the part is solved: how far it moves along x, y and z, and every ply\'s stress through '
                 'the thickness there (along and across its fibres and in shear, in the wall\'s 0 and 90 degree directions, and the '
                 'transverse shear), and the stresses at each height through the thickness the sentence asks about (a face, the mid-plane, '
-                'a share of the thickness h, or a length). One step for each point the sentence asks about; each value asked of it is '
-                'an answer after the solve.'),
+                'a share of the thickness h, or a length). One step for each point the sentence asks about; what the sentence asks of it, '
+                'every height together, is one answer after the solve.'),
          takes={'walls': 'the one wall the point is on, by id', 'at': AT_WORDS,
                 'quantities': 'each height through the thickness the sentence asks the stresses at, as {"what": "height", "text": copied '
                               'exactly as written, such as "z = +h/4", "the top surface (z = +h/2)", "the mid-plane (z = 0)" or '
@@ -114,7 +114,8 @@ STEPS: tuple[Tool, ...] = (
                 'far its values can be trusted, whether the mesh is fine enough, or for a mesh or convergence study: the finest mesh\'s '
                 'answer, and for each value (the lowest strength ratio, the largest displacement and every value read at a point) '
                 'whether it settled and the error estimated left in it, with what the model itself leaves out beside the mesh. It stands '
-                'in place of the solve. The software checks the setup first.'),
+                'in place of the solve, and what the sentence asks to be told of it, such as how far the values can be trusted, is an '
+                'answer after it. The software checks the setup first.'),
          takes={}),
     Tool(group=GROUP, name='cases', kind='starts_run', fits=PART, doors=PART_PLANNER, carries='cases', service='static_check',
          words=('Solve the part as the changes before it leave it once for each of the values the sentence lists of one quantity, as '
@@ -155,7 +156,9 @@ STEPS: tuple[Tool, ...] = (
                               "patch_layup and patch_overlap (an external patch's), cover_layup and cover_overlap (a flush repair's cover "
                               'plies); leave out what it does not write, and [] for any other tool'}),
     Tool(group=GROUP, name='answer', kind='reads', fits=PART, doors=PART_PLANNER, carries='answer',
-         words="Answer a question about the result of the solve, from the result's own values, after it.",
+         words=("Answer a question about the result of the solve, the study or the cases, from the result's own values, after it: one "
+                "for each thing the sentence asks to be told of the result, such as how far its values can be trusted or the stresses "
+                "at a point read."),
          takes={'question': "the engineer's question about the result, in one short sentence"}),
     Tool(group=GROUP, name='coupon', kind='changes', fits=PART, doors=PART_PLANNER, carries='coupon',
          words=('Open the part as an open-hole tension coupon of its own sizes on the FEA page, where a coupon is worked: the stress round '
