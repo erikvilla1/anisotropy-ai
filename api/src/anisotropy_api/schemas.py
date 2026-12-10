@@ -3289,3 +3289,41 @@ class LibraryDesignListed(Contract):
     licence: str
     has_step: bool
     yours: bool
+
+
+class DesignFindRequest(Contract):
+    """What `POST /v1/designs/find` is asked (ADR-0214): the engineer's words, a part map our reader made, or both."""
+
+    words: str | None = Field(default=None, min_length=1, max_length=4000)
+    part_map: dict[str, Any] | None = None
+    limit: int = Field(default=3, ge=1, le=8)
+
+
+class DesignFindRecorded(Contract):
+    """What a find's run record keeps of the request (ADR-0026): the words, and of a part map only its kind and counts, never its sizes."""
+
+    words: str | None
+    part_kind: str | None
+    part_walls: int | None
+    limit: int
+
+
+class LibraryFound(Contract):
+    """One design a find answered (ADR-0214): its id, name and kind, what it is, why it was found, how close (0 to 1), whether it is the
+    requester's own, and its named sizes."""
+
+    design: str
+    name: str
+    kind: str
+    words: str
+    why: list[str]
+    score: float
+    yours: bool
+    sizes: list[dict[str, Any]]
+
+
+class DesignFindResponse(Contract):
+    """The designs found, best first; none when none is close, and the part is then built from moves alone."""
+
+    run_id: str | None
+    designs: list[LibraryFound]
