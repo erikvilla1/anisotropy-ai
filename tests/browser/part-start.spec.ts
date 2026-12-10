@@ -182,3 +182,55 @@ test("where the deployment says so, a plate stated with its sizes in the start b
   await expect.poll(() => requested).toEqual([{ ask: plate }]);
   expect(drafts).toEqual([]);
 });
+
+test("a shape stage stated as a library design names the design on the drawn model: sizes said are the engineer's, the rest stay dashed proposals (ADR-0215)", async ({ page }) => {
+  const contract = JSON.parse(readFileSync("tests/fixtures/orchestrator/part-request-before-part.json", "utf8"));
+  await api(page, () => PROPOSED);
+  const description = { schema: "anisotropy.drawn-part.v2", sizes: { chord_mm: 450, hole_count: 3, hole_d_mm: 30 }, moves: [] };
+  const use = { n: 1, role: "Geometry", tool: "use_design", line: "Start from the library's Flat wing rib, with the chord 450 mm; how many lightening holes 3. 1 of its sizes you did not give stay as the design has them, as proposals",
+    quote: "wing rib", regions: [], question: null, state: "proposed", note: null,
+    change: { description, sha256: "0".repeat(64), design: { id: "flat-wing-rib", sizes: description.sizes }, proposed: ["hole_d_mm"],
+      sources: { chord_mm: { source: "said", quote: "450 mm chord" }, hole_count: { source: "said", quote: "three holes" }, hole_d_mm: { source: "agent", quote: null } },
+      shown: { name: "Flat wing rib", sizes: [{ name: "chord_mm", role: "the chord", unit: "mm" }, { name: "hole_count", role: "how many lightening holes", unit: "count" },
+        { name: "hole_d_mm", role: "the diameter of each lightening hole", unit: "mm" }] } } };
+  type StageIn = { n: number; plan: { steps: object[] } | null };
+  const withDesign = (request: { stages: StageIn[] }, state: string) => ({ ...request, stages: request.stages.map((s) => (s.n === 1 && s.plan
+    ? { ...s, plan: { ...s.plan, state, steps: [{ ...use, state }] }, step_agents: { 1: "CAD" } } : s)) });
+  const saved: { model: { design: unknown; drawn: unknown; sources: unknown } }[] = [];
+  let drawn = 0;
+  await page.route(/\/v1\/(workspace\/assistant|part-requests.*|designs\/find|projects\/.*)$/, (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in", stages: true });
+    if (path === "/v1/designs/find") return json({ run_id: null, designs: [{ design: "flat-wing-rib", name: "Flat wing rib", named: "wing rib" }] });
+    if (path.startsWith("/v1/projects/")) {
+      if (request.method() === "PUT") { saved.push((request.postDataJSON() as { content: (typeof saved)[number] }).content); return json({ detail: "not kept in this scenario" }, 503); }
+      return json({ detail: "not in this scenario" }, 404);
+    }
+    if (path === "/v1/part-requests") return json(contract.staged);
+    if (path.endsWith("/stages/1/draw")) { drawn += 1; return json({ ...PANEL.read, run_id: null, state: "drawn", file_base64: FILE.toString("base64") }); }
+    if (request.method() === "GET") return json(withDesign(contract.shape, "done"));
+    return json(drawn ? contract.drawn : withDesign(contract.shape, "proposed"));
+  });
+  // the words alone would open the wing's page: the library names a design in them first, so the statement is the part page's
+  await startWith(page, "Create a composite UAV wing rib with a 450 mm chord, three holes and interfaces for two spars.");
+  await expect(page).toHaveURL(/\/workspace\/part\/?$/);
+  const card = page.getByTestId("stage-card");
+  await expect(card.getByTestId("plan-steps").first()).toContainText("Start from the library's Flat wing rib", { timeout: 15_000 });
+  await card.getByTestId("plan-approve").click();
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-drawn", "true");
+  // the model names the design; nothing is offered, for the engineer approved the plan that stated it
+  const rows = page.getByTestId("part-tree-design").locator("[data-row]");
+  await expect(rows).toHaveCount(4);
+  await expect(page.getByTestId("part-design-offer")).toHaveCount(0);
+  await expect(rows.nth(0)).toContainText("Flat wing rib");
+  await expect(page.locator('[data-size="chord_mm"]')).toHaveAttribute("data-source", "said");
+  await expect(page.locator('[data-size="chord_mm"]')).not.toHaveAttribute("data-proposed", "true");
+  await expect(page.locator('[data-size="hole_d_mm"]')).toHaveAttribute("data-proposed", "true");
+  // kept with the model from its first save: the design by its id with every size, the description that draws it, and each size's source
+  await expect.poll(() => saved.length).toBeGreaterThan(0);
+  expect(saved[0].model.design).toEqual({ id: "flat-wing-rib", sizes: description.sizes });
+  expect(saved[0].model.drawn).toEqual(description);
+  expect(saved[0].model.sources).toEqual(use.change.sources);
+});
