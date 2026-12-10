@@ -1,0 +1,98 @@
+{
+ "schema": "anisotropy.repair-joint.v1",
+ "id": "paste-adhesive",
+ "is": "adhesive",
+ "name": "Paste adhesive",
+ "means": "A two-part or one-part adhesive spread as a paste, usually curing at room temperature or with mild heat. It fills uneven gaps, but its bondline is thicker and less even than a film's.",
+ "carries": "As any adhesive, it passes load in shear; a thicker, softer bondline spreads the shear over a longer length and lowers its peak, at the cost of a lower shear strength in many pastes.",
+ "states": {
+  "adhesive": {
+   "shear_modulus": 700,
+   "thickness": 0.3,
+   "shear_strength": 25
+  }
+ },
+ "words": [
+  "paste",
+  "two-part epoxy",
+  "wet adhesive",
+  "room temperature cure adhesive",
+  "glue"
+ ],
+ "example": {
+  "says": "An external patch bonded with a paste adhesive 0.3 mm thick, shear modulus 700 MPa, strength 25 MPa.",
+  "setup": {
+   "units": "mm-MPa",
+   "parent": {
+    "library": "as4-8552",
+    "ply_thickness": 0.19,
+    "layup": [
+     45,
+     0,
+     -45,
+     90,
+     0,
+     45,
+     0,
+     -45,
+     -45,
+     0,
+     45,
+     0,
+     90,
+     -45,
+     0,
+     45
+    ]
+   },
+   "adhesive": {
+    "shear_modulus": 700,
+    "thickness": 0.3,
+    "shear_strength": 25
+   },
+   "panel": {
+    "length": 260,
+    "width": 220
+   },
+   "applied": {
+    "load": 150
+   },
+   "kind": "external",
+   "damage": {
+    "diameter": 15
+   },
+   "steps": {
+    "count": 2,
+    "length": 10,
+    "plies": 2
+   },
+   "patch": {
+    "layup": [
+     0,
+     45,
+     -45,
+     0
+    ],
+    "overlap": 12,
+    "shape": "round"
+   }
+  }
+ },
+ "mistake": "Stating the bondline the paste was meant to have, not the one it has. A paste's thickness varies with the gap and the pressure; state the thickness measured or controlled (with spacers or a scrim).",
+ "related": [
+  "film-adhesive",
+  "bondline-thickness"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ },
+ "when": "Field repairs, wet lay-up patches and parts that cannot go in an oven.",
+ "instead": [
+  {
+   "entry": "film-adhesive",
+   "when": "the bond is made in a shop, where heat and pressure give a thinner, even, stronger bondline"
+  }
+ ],
+ "check": "The thickness stated against how it is controlled, and the paste's shear modulus and strength at the part's condition."
+}
