@@ -1225,7 +1225,8 @@ def _perimeter(wall: dict) -> float:
 def same_part(map_a: dict[str, Any], map_b: dict[str, Any], tolerance_mm: float, motion: dict[str, Any] | None = None,
               angle_degrees: float = 0.5) -> tuple[bool, list[str]]:
     """Whether two part maps read the same part, to `tolerance_mm` in every place and size and `angle_degrees` in every angle: the same
-    bodies, walls (each matched by its centre: its shape, area, size, plane, edges and holes, each hole matched by its centre), joins
+    bodies, walls (each matched by its centre: its shape, area, size, plane, edges and holes, each edge and hole matched by its centre and
+    compared by its length or size), joins
     and kind. `motion` {"rotation": 3 x 3, "shift_mm": [x, y, z]} is applied to map_b's places and directions first (a file drawn
     elsewhere, turned or mirrored); without it they are compared where they lie. The answer's differences say each one in a sentence,
     with sizes in millimetres; none when the parts are the same."""
@@ -1277,6 +1278,20 @@ def same_part(map_a: dict[str, Any], map_b: dict[str, Any], tolerance_mm: float,
                 differences.append(f"{what} does not lie in the same plane")
         if len(wall.get("edges") or []) != len(other.get("edges") or []):
             differences.append(f"{what} has {len(wall['edges'])} edges against {len(other['edges'])}")
+        # Each edge is matched as each hole is, by its centre, and compared by its length: a count alone passes a rib turned end
+        # for end in its own plane, whose walls and holes can all lie where the other's do.
+        edges_b = list(other.get("edges") or [])
+        for edge in wall.get("edges") or []:
+            near_edge = min(edges_b, key=lambda e: float(np.linalg.norm(place(e["centre_mm"]) - np.asarray(edge["centre_mm"]))),
+                            default=None)
+            if near_edge is None or float(np.linalg.norm(place(near_edge["centre_mm"]) - np.asarray(edge["centre_mm"]))) > tolerance:
+                differences.append(f"{what}'s edge {edge['id']} at {_where(edge['centre_mm'])} has no edge of the other part there")
+                continue
+            edges_b.remove(near_edge)
+            if abs(edge["length_mm"] - near_edge["length_mm"]) > tolerance:
+                differences.append(f"{what}'s edge {edge['id']} is {_mm(edge['length_mm'])} long against {_mm(near_edge['length_mm'])}")
+        for edge in edges_b:
+            differences.append(f"{what} has no edge at {_where(place(edge['centre_mm']))}, where the other has {edge['id']}")
         holes_b = list(other.get("holes") or [])
         for hole in wall.get("holes") or []:
             near_hole = sorted(holes_b, key=lambda h: float(np.linalg.norm(place(h["centre_mm"]) - np.asarray(hole["centre_mm"]))))
