@@ -411,13 +411,34 @@ def airfoil_gap_section(entries: list[dict], stored: tuple[dict, ...] = ()) -> S
 # the private store's entries (ADR-0218 amendment 1), already proved, handed here by `airfoil_library.keep_level`: this module reads no
 # database, so the MCP server's tests can load it alone
 _stored_airfoils: tuple[dict, ...] = ()
+# their sections' ids, which `find` leaves out of its word counts, each with the words of its names that hold a digit (e387, 23012,
+# naca23012), one of which a question must hold for `find` to score that section
+_stored_ids: dict[str, frozenset[str]] = {}
+
+
+_stored_keys: frozenset[str] = frozenset()
+
+
+def joined_words(question: str) -> set[str]:
+    """Up to five neighbouring pieces of letters and digits of a question, joined: "NACA 64-008A" gives "naca64008a"."""
+    pieces = re.findall(r"[a-z0-9]+", question.lower())
+    return {"".join(pieces[i:j]) for i in range(len(pieces)) for j in range(i + 1, min(i + 5, len(pieces)) + 1)}
+
+
+def _name_keys(entry: dict) -> frozenset[str]:
+    names = [entry["id"], entry["name"], *entry["words"]]
+    found = {word for name in names for word in words_of(name)} | {word for name in names for word in named_words(name)}
+    found |= {re.sub(r"[^a-z0-9]", "", name.lower()) for name in names}
+    return frozenset(word for word in found if len(word) >= 3 and any(c.isdigit() for c in word) and not word.startswith("pct"))
 
 
 def hold_stored_airfoils(entries: tuple[dict, ...]) -> None:
     """The one search holds the private store's entries from now on; the shelf's sections are made again only when they changed."""
-    global _stored_airfoils
+    global _stored_airfoils, _stored_ids, _stored_keys
     if entries is not _stored_airfoils and entries != _stored_airfoils:
         _stored_airfoils = entries
+        _stored_ids = {f"airfoils:{entry['id']}": _name_keys(entry) for entry in entries}
+        _stored_keys = frozenset(key for keys in _stored_ids.values() for key in keys)
         airfoil_sections.cache_clear()
 
 
@@ -442,19 +463,26 @@ def find(question: str, among: tuple[Section, ...] | None = None, limit: int = 2
     the order and the score are the words' and the meaning's together (`fused`)."""
     among = of_subject() if among is None else among
     asked = set(words_of(question)) | set(named_words(question))
+    if _stored_keys:  # a stored airfoil's name written in pieces ("NACA 64-008A", "64(2)-215"), joined as its section holds it
+        asked |= joined_words(question) & _stored_keys
     if not asked or not among:
         return []
     bags = [section.words for section in among]
-    average = sum(len(bag) for bag in bags) / len(bags)
-    holding = {word: sum(word in bag for bag in map(set, bags)) for word in asked}
+    # how rare a word is and how long a section is on average are counted without the private airfoil store's sections (ADR-0218
+    # amendment 1), so holding them moves no other section's rank: they are scored by the same counts as every other
+    counted = [bag for section, bag in zip(among, bags) if section.id not in _stored_ids] or bags
+    average = sum(len(bag) for bag in counted) / len(counted)
+    holding = {word: sum(word in bag for bag in map(set, counted)) for word in asked}
     scored: list[tuple[Section, float]] = []
     for section, bag in zip(among, bags):
+        if section.id in _stored_ids and not asked & _stored_ids[section.id]:
+            continue  # a stored airfoil is found by its name alone, never by the words every airfoil shares
         score = 0.0
         for word in asked:
             count = bag.count(word)
             if not count:
                 continue
-            rarity = math.log(1 + (len(among) - holding[word] + 0.5) / (holding[word] + 0.5))
+            rarity = math.log(1 + (len(counted) - holding[word] + 0.5) / (holding[word] + 0.5))
             score += rarity * count * (K1 + 1) / (count + K1 * (1 - B + B * len(bag) / average))
         if score > 0:
             scored.append((section, round(score, 6)))

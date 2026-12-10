@@ -101,6 +101,18 @@ def test_the_one_search_finds_a_stored_airfoil_by_its_name_and_never_shows_its_p
     assert "holds these airfoils alone" in gap.text and "e387" in gap.also
 
 
+def test_a_stored_airfoil_is_found_by_its_name_alone_and_holding_the_store_moves_no_other_ranking():
+    from reference_questions import entries
+    asked = [entry["question"] for entry in entries()][::4]
+    before = [[s.id for s, _ in theory.find(q, theory.shelf_sections(), limit=3)] for q in asked]
+    theory.hold_stored_airfoils(tuple(sample(n, word=f"sf {n}0{n}") for n in range(1, 9)))
+    assert [[s.id for s, _ in theory.find(q, theory.shelf_sections(), limit=3)] for q in asked] == before
+    for question in ("a 12 % thick airfoil", "an airfoil outline for my rib", "a sample foil"):  # words every airfoil shares
+        assert not [s for s, _ in theory.find(question, theory.shelf_sections(), limit=20) if s.id.startswith("airfoils:sample")]
+    assert theory.find("can I use the SF 303 for my rib", theory.shelf_sections(), limit=1)[0][0].id == "airfoils:sample-foil-3"
+    assert theory.find("sample foil 7 please", theory.shelf_sections(), limit=1)[0][0].id == "airfoils:sample-foil-7"
+
+
 def test_without_a_database_the_store_is_empty_and_a_name_finds_the_public_shelf_alone():
     assert stored(None) == ()
     assert by_name("NACA 2412")["id"] == "naca-2412"
