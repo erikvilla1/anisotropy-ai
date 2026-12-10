@@ -787,6 +787,8 @@ def part_setup_check(request_path: Path, out: Path) -> str:
     (`part_repair.read_repair`, ADR-0175, ADR-0176) alike, or `unavailable` where the fea package has no repair. A ready setup asked
     with neither also holds `plate` (ADR-0206 amendment 13): `is` true with the `values` the plate engine takes for the same problem
     (`part_as_plate.plate_of`), or false with the `reasons` the model is no plate, and `left_out`, what a plate's values do not hold.
+    One that states walls bonded to each other holds `joint` the same way (amendment 17): the table the joint's hand calculation
+    takes (`part_as_joint.joint_of`), or the reasons the model is no joint worked by hand.
     Nothing is kept or changed."""
     from anisotropy_fea.part_setup import PartSetupRefused, check_part_setup, read_request_with_run
 
@@ -812,7 +814,14 @@ def part_setup_check(request_path: Path, out: Path) -> str:
 
         found = plate_of(part_map, setup)
         plate = ({"is": True, "values": found.values} if found.values is not None else {"is": False, "reasons": list(found.reasons)})
-        return answer(checked["state"], check=checked, plate={**plate, "left_out": list(found.left_out)})
+        more = {}
+        if setup.get("connections"):  # walls bonded to each other: the model as the joint worked by hand, or why it is none (amendment 17)
+            from anisotropy_fea.part_as_joint import joint_of
+
+            lap = joint_of(part_map, setup)
+            joint = ({"is": True, "values": lap.values} if lap.values is not None else {"is": False, "reasons": list(lap.reasons)})
+            more["joint"] = {**joint, "left_out": list(lap.left_out)}
+        return answer(checked["state"], check=checked, plate={**plate, "left_out": list(found.left_out)}, **more)
     return answer(checked["state"], check=checked)
 
 

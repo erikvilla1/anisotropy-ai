@@ -157,3 +157,26 @@ def test_the_parts_own_solve_finds_the_layers_largest_shear_where_the_hand_calcu
     assert by_hand["peak_shear"]["end"] == "start" and by_hand["peak_shear"]["x"] == 0.0  # x = 0 is the held strip's tip
     assert layer["largest_shear"]["at_mm"][0] == pytest.approx(100.0) and layer["largest_shear"]["peak_known"]
     assert layer["largest_shear"]["mpa"] == pytest.approx(by_hand["peak_shear"]["value"], rel=0.1)
+
+
+def test_the_setups_check_answers_a_ready_setup_that_bonds_walls_with_the_joint_beside_the_plate(lap, tmp_path):
+    """`studio_tool.py part-setup`: a ready setup with a bond holds `joint`, the table or the reasons; one with none holds no such key."""
+    import json
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+    import studio_tool
+
+    _, mapped = lap
+    request = tmp_path / "request.json"
+    request.write_text(json.dumps({"part_map": mapped, "setup": lap_setup(mapped)}), encoding="utf-8")
+    assert studio_tool.part_setup_check(request, tmp_path / "out") == "ready"
+    answer = json.loads((tmp_path / "out" / "part-setup.json").read_text(encoding="utf-8"))
+    assert answer["plate"]["is"] is False
+    assert answer["joint"]["is"] is True and answer["joint"]["values"] == joint_of(mapped, lap_setup(mapped)).values
+    pushed = lap_setup(mapped, force=(PULL, 10.0, 0.0))
+    request.write_text(json.dumps({"part_map": mapped, "setup": pushed}), encoding="utf-8")
+    studio_tool.part_setup_check(request, tmp_path / "out2")
+    answer = json.loads((tmp_path / "out2" / "part-setup.json").read_text(encoding="utf-8"))
+    assert answer["joint"]["is"] is False and "across the joint" in answer["joint"]["reasons"][0]

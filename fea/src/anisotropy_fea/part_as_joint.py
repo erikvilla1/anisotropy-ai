@@ -7,7 +7,8 @@ model (`part_map`, `part_setup`) states any part: walls, the layup of each, wall
 (`connections`, ADR-0204 amendment 1), supports and loads in the part's own axes.
 
 `joint_of` reads a part map and its setup and answers the joint's table for the same problem, or the reasons this model is no joint
-worked by hand. It changes nothing and solves nothing, and nothing the product's AI is shown reads it.
+worked by hand. It changes nothing and solves nothing. The setup's check answers a ready setup that bonds walls with it
+(`studio_tool.py part-setup`) and `POST /v1/part-joints` answers it (amendment 18); nothing the product's AI is shown reads it.
 
 What is carried, and how:
 

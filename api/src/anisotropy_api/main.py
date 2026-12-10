@@ -83,7 +83,7 @@ from .schemas import (
     SetupSearchJob,
     SetupSearchReceipt,
     AbaqusExchange, AnalysisRequest, AnalysisResponse, AssistantInfo, CaseRequest, CouponTests, CaseResponse, ComparisonOutput, CouponCheckRequest, CouponCheckResponse, CouponJobOutput,
-    CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartDrawingReceipt, PartDrawingRequest, PartDrawingResponse, PartMapReceipt, PartMapRequest, PartMapResponse, PartMatchRequest, PartMatchResponse, PartPlateResponse, PartReadingRequest, PartReadingResponse, PartSetupReceipt, PartSetupRequest, PartSetupResponse, PartDesignOutput, PartDesignReceipt, PartDesignRequest, PartRepairOutput, PartRepairReceipt, PartRepairRequest, PartSolveOutput, PartSolveReceipt, PartSolveRequest, PartJobRequest, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
+    CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartDrawingReceipt, PartDrawingRequest, PartDrawingResponse, PartMapReceipt, PartMapRequest, PartMapResponse, PartMatchRequest, PartMatchResponse, PartJointResponse, PartPlateResponse, PartReadingRequest, PartReadingResponse, PartSetupReceipt, PartSetupRequest, PartSetupResponse, PartDesignOutput, PartDesignReceipt, PartDesignRequest, PartRepairOutput, PartRepairReceipt, PartRepairRequest, PartSolveOutput, PartSolveReceipt, PartSolveRequest, PartJobRequest, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
     WingRequest, WingShapeAnswer, JointAnswer, JointRequest, RepairAnswer, RepairBondAnswer, RepairChangePreview, RepairChangeRequest, RepairPliesOutput, RepairPliesRequest, RepairRequest, RepairShapeAnswer, RepairSolveAnswer, RepairSolveRequest,
     RepairSweepAnswer, RepairSweepRequest,
     CouponJobRequest, CouponSummary, CouponValuesOutput, ExplainReceipt, ExplainRequest, ExplainResponse, FirstPlyFailureOutput, LaminateAnswer,
@@ -1372,15 +1372,11 @@ def check_part_setup(actor: Actor, request: Request, response: Response,
     return PartSetupResponse(run_id=None if run_id is None else str(run_id), state=found.state, check=check, seconds=seconds)
 
 
-@app.post(PART_PLATES, response_model=PartPlateResponse)
-def part_as_plate(actor: Actor, request: Request, response: Response,
-                  problem: Annotated[PartSetupRequest, Depends(_read_part_setup)]) -> PartPlateResponse:
-    """A part's model as the plate the plate engine takes (ADR-0206 amendment 13), from `part_map` and `setup` as `/v1/part-setups`
-    takes them. The fea package checks the setup in a process of its own, exactly as that route does (`LiveSolver.check_part_setup`),
-    and reads a ready one as a plate (`part_as_plate.plate_of`): one flat rectangular wall along x and y with its layup, supports and
-    loads in the plate's own words. Answered `plate` with the values a plate's run takes (`POST /v1/coupon-jobs`), `no plate` with the
-    reasons, `incomplete` with the check, or `refused` with the sentence. Nothing is solved, kept or changed; the run record holds the
-    request's size and SHA-256 and the state. 413, 422, 429 and 503 as for `/v1/part-setups`."""
+def _part_read_as(word: str, actor: Actor, request: Request, response: Response, problem: PartSetupRequest,
+                  without: str | None = None) -> dict[str, Any]:
+    """A part's model read as what another engine takes, `plate` or `joint` (ADR-0206 amendments 13 and 18): the setup checked in a
+    process of the fea package's own, and what the check answers under that word, as the answer's fields. `without`: the reason said
+    when a ready setup's check holds nothing under the word."""
     try:
         data = json.dumps({"part_map": problem.part_map, "setup": problem.setup}, ensure_ascii=False, allow_nan=False,
                           separators=(",", ":")).encode("utf-8")
@@ -1394,33 +1390,65 @@ def part_as_plate(actor: Actor, request: Request, response: Response,
     except LiveBusy as exc:
         raise HTTPException(status_code=429, detail=SETUP_BUSY) from exc
     except LiveRefused as exc:  # the cause may name a folder of this machine: it stays in the log, and the answer names none
-        print(f"a part was not read as a plate: {exc}", flush=True)
+        print(f"a part was not read as a {word}: {exc}", flush=True)
         raise HTTPException(status_code=503, detail=SETUP_NOT_CHECKED) from exc
     seconds = round(found.seconds, 3)
-    check, plate = found.head.get("check"), found.head.get("plate")
+    check, read = found.head.get("check"), found.head.get(word)
     answer: dict[str, Any]
     if found.state == "incomplete" and isinstance(check, dict):
         answer = {"state": "incomplete", "check": check}
-    elif found.state == "ready" and isinstance(plate, dict) and plate.get("is") is True and isinstance(plate.get("values"), dict):
-        answer = {"state": "plate", "values": plate["values"]}
-    elif found.state == "ready" and isinstance(plate, dict) and plate.get("is") is False:
-        answer = {"state": "no plate", "reasons": [str(reason) for reason in plate.get("reasons") or []]}
+    elif found.state == "ready" and isinstance(read, dict) and read.get("is") is True and isinstance(read.get("values"), dict):
+        answer = {"state": word, "values": read["values"]}
+    elif found.state == "ready" and isinstance(read, dict) and read.get("is") is False:
+        answer = {"state": f"no {word}", "reasons": [str(reason) for reason in read.get("reasons") or []]}
+    elif found.state == "ready" and read is None and without is not None:
+        answer = {"state": f"no {word}", "reasons": [without]}
     else:
         if found.head.get("stopped") == "time":
             words = f"Checking this setup took longer than {live.timeout_s:g} seconds, so it was stopped."
         elif found.head.get("stopped") == "ended" or found.state == "ready":
-            words = "This setup could not be read as a plate: the check stopped before it finished."
+            words = f"This setup could not be read as a {word}: the check stopped before it finished."
         else:
             words = str(found.head.get("problem") or "The setup was not checked").strip()[:STEP_WORDS_LIMIT].rstrip(".") + "."
         run_id = _record(request, actor, receipt, error=words)
         if run_id is not None:
             response.headers[RUN_ID_HEADER] = str(run_id)
-        return PartPlateResponse(run_id=None if run_id is None else str(run_id), state="refused", problem=words, seconds=seconds)
-    left_out = [str(words) for words in (plate or {}).get("left_out") or []] if isinstance(plate, dict) else []
+        return {"run_id": None if run_id is None else str(run_id), "state": "refused", "problem": words, "seconds": seconds}
+    left_out = [str(words) for words in (read or {}).get("left_out") or []] if isinstance(read, dict) else []
     run_id = _record(request, actor, receipt, response={"state": answer["state"], "reasons": len(answer.get("reasons") or []), "seconds": seconds})
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
-    return PartPlateResponse(run_id=None if run_id is None else str(run_id), left_out=left_out, seconds=seconds, **answer)
+    return {"run_id": None if run_id is None else str(run_id), "left_out": left_out, "seconds": seconds, **answer}
+
+
+@app.post(PART_PLATES, response_model=PartPlateResponse)
+def part_as_plate(actor: Actor, request: Request, response: Response,
+                  problem: Annotated[PartSetupRequest, Depends(_read_part_setup)]) -> PartPlateResponse:
+    """A part's model as the plate the plate engine takes (ADR-0206 amendment 13), from `part_map` and `setup` as `/v1/part-setups`
+    takes them. The fea package checks the setup in a process of its own, exactly as that route does (`LiveSolver.check_part_setup`),
+    and reads a ready one as a plate (`part_as_plate.plate_of`): one flat rectangular wall along x and y with its layup, supports and
+    loads in the plate's own words. Answered `plate` with the values a plate's run takes (`POST /v1/coupon-jobs`), `no plate` with the
+    reasons, `incomplete` with the check, or `refused` with the sentence. Nothing is solved, kept or changed; the run record holds the
+    request's size and SHA-256 and the state. 413, 422, 429 and 503 as for `/v1/part-setups`."""
+    return PartPlateResponse(**_part_read_as("plate", actor, request, response, problem))
+
+
+PART_JOINTS = "/v1/part-joints"  # a part's model as the joint the hand calculation takes, or why it is none, answered and not kept (ADR-0206 amendment 18)
+NO_BOND = "The setup bonds no walls to each other, and a joint worked by hand is two walls bonded through an adhesive."
+
+
+@app.post(PART_JOINTS, response_model=PartJointResponse)
+def part_as_joint(actor: Actor, request: Request, response: Response,
+                  problem: Annotated[PartSetupRequest, Depends(_read_part_setup)]) -> PartJointResponse:
+    """A part's model as the bonded joint the hand calculation takes (ADR-0206 amendment 18), from `part_map` and `setup` as
+    `/v1/part-setups` takes them. The fea package checks the setup in a process of its own, exactly as that route does, and reads a
+    ready one that bonds walls as a joint (`part_as_joint.joint_of`): two walls bonded through an adhesive along a lap and pulled
+    along it. Answered `joint` with the table `/v1/joints/analyze` takes, `no joint` with the reasons, `incomplete` with the check, or
+    `refused` with the sentence. Nothing is solved, kept or changed; the run record holds the request's size and SHA-256 and the
+    state. 413, 422, 429 and 503 as for `/v1/part-setups`."""
+    bonds = isinstance(problem.setup.get("connections"), list) and bool(problem.setup["connections"])
+    # a setup that bonds nothing is told so; one that does and comes back with no joint beside its check was not read to the end
+    return PartJointResponse(**_part_read_as("joint", actor, request, response, problem, without=None if bonds else NO_BOND))
 
 
 async def _read_part_match(request: Request) -> PartMatchRequest:

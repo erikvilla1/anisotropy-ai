@@ -1885,6 +1885,23 @@ class PartPlateResponse(Contract):
     seconds: float
 
 
+class PartJointResponse(Contract):
+    """A part's model as the joint the hand calculation takes (ADR-0206 amendment 18). `state` is `joint`, with `values` the
+    joint's table for the same problem, as `/v1/joints/analyze` takes it; `no joint`, with `reasons`, a sentence each, why this model
+    is none; `incomplete`, with the setup's `check` (its problems), since only a ready setup is read as a joint; or `refused`, with
+    `problem` saying why the map or the setup is not one. `left_out` names what the setup holds that the table does not. Nothing is
+    kept."""
+
+    run_id: str | None
+    state: Literal["joint", "no joint", "incomplete", "refused"]
+    values: dict[str, Any] | None = None
+    reasons: list[str] = []
+    left_out: list[str] = []
+    problem: str | None = None
+    check: dict[str, Any] | None = None
+    seconds: float
+
+
 class PartReadingRequest(Contract):
     """A part's whole model to read at once (ADR-0186): `part_map` and `setup` as `/v1/part-setups` takes them, and optionally the
     element size in millimetres a solve will be asked for (without it, the solve's own)."""
