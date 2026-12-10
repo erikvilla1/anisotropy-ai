@@ -1,6 +1,6 @@
 # ADR-0167: Any part is read from a STEP file into a part map of bodies and thin walls, found by faces that face each other across the material, thinnest first; what is not understood is listed, not guessed
 
-- Status: Proposed; surface models, the file's names and the seams where surfaces meet are read since amendment 1; each wall's role and the part's kind are read from the map since amendment 2; a light drawing of the walls is answered beside the map since amendment 3; a wall under a face other walls share is measured and drawn on its own side, and a step joins its neighbours only, since amendment 4
+- Status: Proposed; a file whose stated faces are read as none is refused saying so since amendment 5; surface models, the file's names and the seams where surfaces meet are read since amendment 1; each wall's role and the part's kind are read from the map since amendment 2; a light drawing of the walls is answered beside the map since amendment 3; a wall under a face other walls share is measured and drawn on its own side, and a step joins its neighbours only, since amendment 4
 - Date: 2026-12-03
 - Decided by: Founder, 2026-12-03 ("we need to develop code for what we have been talking about", after asking on 2026-12-02 for "an agentic system where it understands what it is reading" for any customer part, "not hard coded to a wing, or a coupon"); 2026-12-03 (amendment 1: "Surfaces, names, joins next", on trying the reader on his wing: "our AI needs to understand what it is reading, needs to undesrtand eveything of the part"); 2026-12-03 (amendment 2: "continue with the slices, deploy parallel agents, make no mistakes", the build order naming roles and the part's kind as step 1c); 2026-12-03 (amendment 3: the same words, on slice 4c, the part's page; the workspace layout "Chat right", 2026-11-21) | Drafted by: Claude Code
 - Related: `api/src/anisotropy_api/main.py` (`read_part_map`), `api/tests/test_part_map_api.py`, [ADR-0147](ADR-0147-a-flat-panel-is-read-from-a-step-file-into-a-plates-size-rows-on-the-server-previewed-and-applied-as-typed-changes-and-the-file-is-not-kept.md) (the flat panel reader, whose file checks this reuses), [ADR-0146](ADR-0146-a-coupon-or-a-plate-leaves-the-workspace-as-a-step-file-of-one-solid-per-part-at-its-real-thickness-and-the-layup-goes-with-it-as-a-part-table.md), [ADR-0067](ADR-0067-we-build-on-open-source-solvers-our-kernel-stays-the-fast-path-for-flat-linear-laminates-and-new-physics-comes-from-calculix-under-our-composite-layer.md), [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md), `fea/src/anisotropy_fea/part_map.py`, `fea/tests/part_library.py`, `fea/tests/test_part_map.py`, `fea/tools/studio_tool.py` (`part-map`)
@@ -100,3 +100,20 @@ The test library (`fea/tests/part_library.py`) holds 16 parts drawn with OpenCAS
 **Decision.** Option 3, in `fea/src/anisotropy_fea/part_map.py` (`_own_side`, `_mid_shift`, `_wall_centre`, `_drawn_sides`, `_holes`, `_joins`). Side A keeps its meaning (the side facing up, or the outer side of a bend): a setup's plies are still listed from side A. The map's schema is unchanged. It corrects what the map says of a part it already reads, so no founder decision was asked; it goes through the merge desk as a fix.
 
 **Evidence.** `fea/tests/part_library.py` gains a stepped strip (flat on top, steps 2, 4 and 6 mm thick and 30 mm long, 40 mm wide) and sizes and areas for the stepped plate's two walls. `test_a_wall_under_a_face_other_walls_share_is_measured_on_its_own_side_and_joins_only_its_neighbours` holds each step's size 40 by 30 mm, its centre at its own mid-thickness, its long edges 30 mm with their centres there, the two end steps joined to the middle one only, and the drawing on each step's own side covering its area within 2 %. `cd fea && uv run pytest -q tests/test_part_*.py`: 317 passed, 1 skipped (2026-12-04); `cd api && uv run pytest -q tests/test_part_map_api.py tests/test_part_setup_api.py tests/test_part_repairs_api.py`: 33 passed.
+
+## Amendment 5, 2026-12-10 (a file whose faces the kernel reads as none is refused saying so; a reader finding)
+
+**Context.** The NIST check (FINDINGS part 2) found a 1995 file stating a solid refused as "The file holds no solid and no surface,
+only 0 curves". The kernel reads a shape through the product that names it (a SHAPE_DEFINITION_REPRESENTATION); a box written without
+one is read as empty, without a word from the kernel. Whether that is the NIST file's cause is not yet known: it needs the file.
+
+**Options.** (1) Keep the old words: lost, they say the file holds nothing when it states faces. (2) Add the missing product to a copy
+before reading: not now, a file changed before it is read is not the customer's file, and the NIST file's cause is unconfirmed.
+(3) Say what the text states and why none was read: chosen.
+
+**Decision.** When the kernel reads no surface from a file whose text states faces (`ADVANCED_FACE`, `FACE_SURFACE`), the refusal
+says how many it states and that none could be read, and, when the file has no SHAPE_DEFINITION_REPRESENTATION, that no product
+names their shape (`part_map._unread_faces`). A file of curves alone is refused as before.
+
+**Evidence.** `test_a_file_whose_faces_no_product_names_is_refused_saying_so_not_as_empty`: a 100 x 50 x 2 box written with its
+SHAPE_DEFINITION_REPRESENTATION left out is refused as stating 6 faces with that reason; the same box with it reads.
