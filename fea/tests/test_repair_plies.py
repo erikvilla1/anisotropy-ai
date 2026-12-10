@@ -28,6 +28,8 @@ from anisotropy_fea.repair_plies import (
     STAGES,
     BondRunError,
     build_plies_model,
+    estimate_words,
+    study_estimate,
     failed_table,
     failure_order,
     headline,
@@ -843,3 +845,21 @@ def test_the_patch_starting_to_come_off_is_said_with_its_load_and_the_bond_parte
                                             "off, not the repair's.")
     assert patch_off_words({**report, "order": report["order"][:1]}) == ""
 
+
+
+def test_a_study_says_how_far_its_load_may_still_move() -> None:
+    """ADR-0141 amendment 7: three meshes give an estimate of how far the load held may still move, by the grid convergence index with
+    the order the meshes show and a factor of safety of three, never below the gap the load was found within. On a constructed sharp
+    centre cut whose load over fracture mechanics reads 1.247, 1.110 and 1.053 with elements halved each time (closing at about 0.985,
+    where the same cut made as a broken column of elements settles), the estimate is 11.6 %, more than the 6.9 % left; a series whose
+    steps grow is not known; three equal loads have settled; a tight series is bounded by its bracket."""
+    found = study_estimate([1.247, 1.110, 1.053], [0.5, 0.25, 0.125], 0.004)
+    assert found is not None and found["monotone"] and not found["settled"]
+    assert found["left"] == pytest.approx(0.1157, abs=5e-4) and 1.053 * (1 - found["left"]) < 0.985
+    assert study_estimate([1.058, 1.041, 1.013], [0.5, 0.25, 0.125], 0.004)["left"] is None
+    assert study_estimate([1.0, 1.0, 1.0], [0.5, 0.4, 0.32], 0.004) == {"left": 0.004, "order": None, "order_used": None, "safety": None,
+                                                                        "monotone": True, "oscillating": False, "settled": True}
+    assert study_estimate([1.0, 1.0], [0.5, 0.4], 0.004) is None
+    assert estimate_words(None) == ""
+    assert estimate_words(found) == "; about 11.6% of the load may still move with the mesh"
+    assert "not known" in estimate_words({"left": None})

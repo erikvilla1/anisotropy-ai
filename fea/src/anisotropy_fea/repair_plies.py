@@ -40,6 +40,7 @@ from anisotropy_engine.repair.solid import ply_compliance, resin_stiffness
 from anisotropy_engine.units import UNIT_SYSTEMS
 
 from .bond_solver import BondError, BondModel, point_gradients
+from .hole_study import SETTLED, estimate as grid_estimate, settled as grid_settled
 from .ply_damage import Held, Holder, PlyDamage
 from .repair_bond import BondRunError, RepairBondModel, build_bond_model, check_far_field, gauge_words, unit_system
 from .repair_grips import GAUGE_CHORD, LIMIT_SOLVES
@@ -622,6 +623,27 @@ def unrepaired_report(panel: PliesAnswer, answer: PliesAnswer, units: str) -> di
     return out
 
 
+STUDY_QUANTITY = "load held by the plies run"  # no formal order: the order the meshes show, held to 0.5-2, with a factor of safety of 3
+
+
+def study_estimate(loads: list[float], sizes: list[float], bracket: float) -> dict | None:
+    """How far the largest load held may still move with the mesh, from a study's last three meshes (coarsest first, `sizes` their
+    element sizes): the grid convergence index of `hole_study.estimate` for a quantity with no formal order (ADR-0141 amendment 7). A
+    break sets the load at a sharp corner, where the load closes slowly and by no order known in advance, so the order the meshes show
+    is used with a factor of safety of three. The load is found only to within the gap between the load held and the load not held
+    (`bracket`, a fraction of the load), so the estimate is never smaller than that gap. None for fewer than three meshes; `left` None
+    where the meshes do not close one way (their steps grow, or they turn back on three meshes): the load is not known from them."""
+    found = grid_estimate(loads, sizes, quantity=STUDY_QUANTITY)
+    if found is None:
+        return None
+    left = found["left"]
+    if left is not None:
+        left = max(left, bracket)
+    return {"left": left, "order": found.get("order"), "order_used": found.get("order_used"), "safety": found.get("safety"),
+            "monotone": bool(found["monotone"]), "oscillating": bool(found.get("oscillating", False)),
+            "settled": grid_settled(found) and left is not None and left < SETTLED}
+
+
 def plies_report(answer: PliesAnswer, units: str, study: list[PliesAnswer] | None = None, unrepaired: PliesAnswer | None = None) -> dict:
     """The run as a table of plain values in the given unit system, for the page and the report. With `unrepaired`, the same
     panel with no repair carried alike (`unrepaired_report`)."""
@@ -669,7 +691,9 @@ def plies_report(answer: PliesAnswer, units: str, study: list[PliesAnswer] | Non
         report["study"] = {"meshes": [{"element_size": one.built.element_size_m * length, "elements": len(one.built.model.elements),
                                        "held": one.load * force, "not_held": None if one.not_held is None else one.not_held * force,
                                        "ended": one.ended} for one in study],
-                           "spread": float((loads.max() - loads.min()) / loads.mean())}
+                           "spread": float((loads.max() - loads.min()) / loads.mean()),
+                           "estimate": study_estimate([float(x) for x in loads], [one.built.element_size_m for one in study],
+                                                      max((one.spread or 0.0) for one in study))}
     return report
 
 
@@ -715,10 +739,20 @@ def patch_off_words(report: dict) -> str:
             f"{length:.3g} {u['length']} of bond has parted.")
 
 
+def estimate_words(found: dict | None) -> str:
+    """The study's estimate in words, after its spread (ADR-0141 amendment 7): how much of the load may still move with the mesh, or
+    that the meshes do not say."""
+    if found is None:
+        return ""
+    if found["left"] is None:
+        return "; the meshes do not close one way, so how far the load may still move is not known from them"
+    return f"; about {found['left']:.1%} of the load may still move with the mesh"
+
+
 def _headline(report: dict) -> str:
     u, load = report["units"], report["load"]
     study = report.get("study")
-    spread = f" ({study['spread']:.1%} across {len(study['meshes'])} meshes)" if study else ""
+    spread = f" ({study['spread']:.1%} across {len(study['meshes'])} meshes{estimate_words(study.get('estimate'))})" if study else ""
     first = (f"the first softening is at {report['onset']['load']:.4g} {u['force']} ({report['onset']['what']})" if report["onset"].get("known", True)
              else f"the first softening is {report['onset']['what']}, and {BREAK_BEGINS_WORDS}")
     if load["not_held"] is None:
