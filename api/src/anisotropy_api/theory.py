@@ -32,7 +32,9 @@ holds a quantity is left out, so a material's section never gives a number of it
 our own worked examples, one section each, subject "examples" (`example_sections`): the solved checks of `engine/validation/` that are
 ours (their source opens "Constructed" or "Synthetic"; a printed problem is its publisher's, held only to check our code against), each
 its title and the source that states it, numbers and all, which are the example's and never a project's. Both are read from the files
-in the checkout, with the standard library, as the pages are.
+in the checkout, with the standard library, as the pages are. And the supports and loads library (ADR-0216), subject "supports-loads"
+(`support_load_sections`): one section per entry of `library/supports-loads/`, what a support or a load means, how a part's setup
+states it, a worked example on a made-up part, what to check and the usual mistake, and one per thing a setup cannot state yet.
 """
 
 from __future__ import annotations
@@ -209,7 +211,7 @@ QUANTITY = re.compile(rf"\d[\d.,]*\s*{UNIT}|\d+\.\d+|\d\s*(?:to|–|-)\s*\d|§\s
 END = re.compile(rf"\s*[+-]?\d[\d.,]*(?:\s*(?:to|–|-)\s*\d[\d.,]*)?\s*{UNIT}\s*(?:\([^()]*\))?\s*$")
 DANGLING = re.compile(r"\b(?:at|to|of|on|in|with|by|from|for|and|or|the|a|an|is|are|was|were|be)$", re.IGNORECASE)
 LEANS = re.compile(r"(?:as|which|and|or|but|so|with|while|where|that)\b")  # a clause that opens so goes on from the one before
-SHELF_SUBJECTS = ("materials", "examples")
+SHELF_SUBJECTS = ("materials", "examples", "supports-loads")
 
 
 def cut(text: str, marks: str) -> list[tuple[str, str]]:
@@ -323,10 +325,56 @@ def example_sections() -> tuple[Section, ...]:
     return tuple(found)
 
 
+# The supports and loads library (ADR-0216): one reviewed file an entry, what a support or a load means and how a part's setup states it
+SUPPORTS_LOADS = REPO / "library" / "supports-loads"
+GAPS_FILE = "not-yet.json"  # what a part's setup cannot state yet, beside the entries
+SUPPORT_LOAD_SOURCE = ("Source: Anisotropy's own library of supports and loads, in our words; its instance is a made-up part, and our tests "
+                       "check its setup with the part's own setup check on every change. Its numbers are that made-up part's, never a project's.")
+
+
+def compact(value) -> str:
+    """A setup's fragment as one line of JSON, as the engineer or the agent writes it."""
+    return json.dumps(value, ensure_ascii=False, separators=(", ", ": "))
+
+
+def support_load_section(entry: dict, names: dict[str, str]) -> Section:
+    """One entry of the supports and loads library as the shelf holds it: what it means, what it holds, how a part's setup states it,
+    when it is right and what to use instead, a worked example with its setup, what to check in the answer, the usual mistake, the
+    words it is called by, the findings it rests on and its source."""
+    lines = [entry["means"]]
+    if entry.get("holds"):
+        lines.append("Holds: " + ", ".join(entry["holds"]) + ".")
+    lines += [f"Stated in a part's setup as: {compact(entry['states'])}", f"When it is right: {entry['when']}",
+              "Instead: " + "; ".join(f"{names[other['entry']]} when {other['when']}" for other in entry["instead"]) + ".",
+              f"For instance: {entry['example']['says']} Its setup: {compact(entry['example']['setup'])}",
+              f"Check the answer: {entry['check']}", f"The usual mistake: {entry['mistake']}",
+              "Also called: " + ", ".join(entry["words"]) + "."]
+    lines += [f"Rests on: {finding}" for finding in entry.get("findings", [])]
+    lines.append(SUPPORT_LOAD_SOURCE)
+    return Section(f"supports-loads:{entry['id']}", "supports-loads", "Supports and loads", entry["name"], "\n\n".join(lines),
+                   "supports-loads", ", ".join([entry["is"], *entry["words"]]))
+
+
+def gap_section(gap: dict) -> Section:
+    """What a part's setup cannot state yet, found by its words so an agent says so rather than promising it."""
+    text = f"{gap['says']}\n\nWhat can be done instead: {gap['instead']}\n\nAlso called: {', '.join(gap['words'])}.\n\n{SUPPORT_LOAD_SOURCE}"
+    return Section(f"supports-loads:{gap['id']}", "supports-loads", "Supports and loads", f"Not yet: {gap['name']}", text,
+                   "supports-loads", ", ".join(["cannot be stated yet", *gap["words"]]))
+
+
+@lru_cache(maxsize=1)
+def support_load_sections() -> tuple[Section, ...]:
+    """Every entry of the supports and loads library, by its file's name, then what cannot be stated yet (ADR-0216)."""
+    entries = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(SUPPORTS_LOADS.glob("*.json")) if path.name != GAPS_FILE]
+    names = {entry["id"]: entry["name"].lower() for entry in entries}
+    gaps = json.loads((SUPPORTS_LOADS / GAPS_FILE).read_text(encoding="utf-8"))["gaps"]
+    return tuple(support_load_section(entry, names) for entry in entries) + tuple(gap_section(gap) for gap in gaps)
+
+
 def shelf_sections() -> tuple[Section, ...]:
-    """What the one search every agent calls holds (ADR-0211): every page's sections of every subject, the library's materials and our
-    worked examples."""
-    return sections() + material_sections() + example_sections()
+    """What the one search every agent calls holds (ADR-0211): every page's sections of every subject, the library's materials, our
+    worked examples and the supports and loads library (ADR-0216)."""
+    return sections() + material_sections() + example_sections() + support_load_sections()
 
 
 def find(question: str, among: tuple[Section, ...] | None = None, limit: int = 2) -> list[tuple[Section, float]]:

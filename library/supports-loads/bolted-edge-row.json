@@ -1,0 +1,153 @@
+{
+ "schema": "anisotropy.support-load.v1",
+ "id": "bolted-edge-row",
+ "is": "situation",
+ "name": "A row of bolts along an edge",
+ "means": "A part fastened by a few bolts in a row: it is held at each bolt's hole, not along its whole edge.",
+ "states": {
+  "pieces": [
+   {
+    "id": "C1",
+    "wall": "W1",
+    "hole": "H1"
+   },
+   {
+    "id": "C2",
+    "wall": "W1",
+    "hole": "H2"
+   },
+   {
+    "id": "C3",
+    "wall": "W1",
+    "hole": "H3"
+   }
+  ],
+  "supports": [
+   {
+    "id": "S1",
+    "on": [
+     {
+      "piece": "C1"
+     },
+     {
+      "piece": "C2"
+     },
+     {
+      "piece": "C3"
+     }
+    ],
+    "holds": "pinned"
+   }
+  ]
+ },
+ "words": [
+  "bolted",
+  "bolt row",
+  "fastener row",
+  "bolted to the wall",
+  "screwed down",
+  "riveted along the edge"
+ ],
+ "when": "The bolts are a few, far apart beside the edge's length: the part between them is free to lift and bend. Each hole is held (pinned) at its bore.",
+ "instead": [
+  {
+   "entry": "clamped",
+   "when": "the fasteners are close (a few diameters apart) or the edge is bonded, so the edge acts as one"
+  },
+  {
+   "entry": "bolt-or-pin-in-a-hole",
+   "when": "one bolt carries a load into the part"
+  }
+ ],
+ "example": {
+  "says": "A made-up flat bracket 300 by 60 mm is bolted to a wall by three 6 mm bolts along one side and pressed with 3 kPa.",
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 300,
+    "width_mm": 60
+   },
+   "holes": [
+    {
+     "diameter_mm": 6,
+     "at_mm": [
+      15,
+      30
+     ]
+    },
+    {
+     "diameter_mm": 6,
+     "at_mm": [
+      15,
+      150
+     ]
+    },
+    {
+     "diameter_mm": 6,
+     "at_mm": [
+      15,
+      270
+     ]
+    }
+   ]
+  },
+  "setup": {
+   "pieces": [
+    {
+     "id": "C1",
+     "wall": "W1",
+     "hole": "H1"
+    },
+    {
+     "id": "C2",
+     "wall": "W1",
+     "hole": "H2"
+    },
+    {
+     "id": "C3",
+     "wall": "W1",
+     "hole": "H3"
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "piece": "C1"
+      },
+      {
+       "piece": "C2"
+      },
+      {
+       "piece": "C3"
+      }
+     ],
+     "holds": "pinned"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "pressure",
+     "on": [
+      "W1"
+     ],
+     "pressure_kPa": 3.0,
+     "pushes_on": "side_a"
+    }
+   ]
+  }
+ },
+ "check": "Each hole's reaction is that bolt's share of the load: compare them, the bolt nearest the load takes most. The stress at each bore needs a fine mesh there.",
+ "mistake": "Clamping the whole edge for a few bolts far apart: the part reads stiffer, its peak moves to the clamp's corners, and the bolts' shares are lost.",
+ "related": [
+  "bolt-or-pin-in-a-hole",
+  "clamped",
+  "pinned"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ }
+}

@@ -1,0 +1,109 @@
+{
+ "schema": "anisotropy.support-load.v1",
+ "id": "simply-supported",
+ "is": "support",
+ "name": "Simply supported edge",
+ "means": "The edge is held up and along itself, and free to turn about its own line and to slide across itself in the wall's plane: the classic plate edge resting on a support (Navier's edge).",
+ "holds": [
+  "out of the wall's plane",
+  "along the edge",
+  "the turn about the wall's in-plane normal to the edge"
+ ],
+ "states": {
+  "id": "S1",
+  "on": [
+   {
+    "wall": "W1",
+    "edge": "E1"
+   }
+  ],
+  "holds": "simply supported"
+ },
+ "words": [
+  "simply supported",
+  "simple support",
+  "SS",
+  "resting on",
+  "knife edge",
+  "ss edges",
+  "hinged plate edge"
+ ],
+ "when": "The part rests on a support along that edge, or the edge is held up but free to rotate and to draw in as the plate bends, as a plate theory's simply supported edge.",
+ "instead": [
+  {
+   "entry": "pinned",
+   "when": "the edge is also stopped from sliding across itself"
+  },
+  {
+   "entry": "panel-on-two-beams",
+   "when": "only two parallel edges rest on supports"
+  },
+  {
+   "entry": "roller",
+   "when": "the edge is held in one direction only"
+  }
+ ],
+ "example": {
+  "says": "Simply support all four edges of a made-up 400 by 250 mm panel and press it with 5 kPa from above.",
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 400,
+    "width_mm": 250
+   },
+   "holes": []
+  },
+  "setup": {
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E1"
+      },
+      {
+       "wall": "W1",
+       "edge": "E2"
+      },
+      {
+       "wall": "W1",
+       "edge": "E3"
+      },
+      {
+       "wall": "W1",
+       "edge": "E4"
+      }
+     ],
+     "holds": "simply supported"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "pressure",
+     "on": [
+      "W1"
+     ],
+     "pressure_kPa": 5.0,
+     "pushes_on": "side_a"
+    }
+   ]
+  }
+ },
+ "check": "The reactions add up to the pressure times the area. On a laminate with plies at an angle (bending and twisting coupled), the corners of a simply supported plate have no finite stress in this model: the corner's value rises with every finer mesh, and the answer says the stress there is not known.",
+ "mistake": "Using it where the support also stops the edge sliding (that is pinned), or on only two parallel edges without a load in the plane: the part is then free to slide as a whole, and the solve holds it at the fewest points with no force and says where.",
+ "related": [
+  "pinned",
+  "panel-on-two-beams",
+  "roller"
+ ],
+ "findings": [
+  "Corners of a simply supported laminate with bending and twisting coupled have no finite stress (FEA solver finding, the answer says not known there).",
+  "A panel simply supported on two parallel edges alone is held as a whole at the fewest points, with no force, and the answer says where (part solver fix of 2026-12-10)."
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ }
+}

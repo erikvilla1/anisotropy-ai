@@ -1,0 +1,304 @@
+{
+ "feature": "supports-loads",
+ "title": "What each support and load means, how a part's setup states it, the words customers use for it and the usual mistake, found by the one search (ADR-0216)",
+ "records": [
+  "ADR-0216",
+  "ADR-0211",
+  "ADR-0193",
+  "ADR-0169",
+  "ADR-0187"
+ ],
+ "watches": [
+  "library/supports-loads/",
+  "api/src/anisotropy_api/theory.py",
+  "mcp-server/src/anisotropy_mcp/server.py"
+ ],
+ "questions": [
+  {
+   "ask": "what does encastre mean and how do I put it on my part?",
+   "kind": "what-is",
+   "style": "jargon",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "what does encastre mean and how do I put it on my part?"
+    },
+    "says": [
+     "\"id\":\"supports-loads:clamped\"",
+     "\"kind\":\"support or load\""
+    ]
+   },
+   "live": {
+    "judge": "Says an encastre (built-in, fixed) edge holds every translation and turn, and states it as a support holding \"clamped\" on the edge named by its wall and edge; names the search result it rests on; no number of a project"
+   }
+  },
+  {
+   "ask": "whats the difference between pinned and simply supported",
+   "kind": "what-is",
+   "style": "typo",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "whats the difference between pinned and simply supported"
+    },
+    "says": [
+     "\"id\":\"supports-loads:pinned\""
+    ]
+   },
+   "live": {
+    "judge": "Says pinned holds the three translations and leaves the turns free, and simply supported holds the edge up and along itself and lets it turn about its own line and slide across; says another program's \"simply supported\" may be our pinned; names its sources"
+   }
+  },
+  {
+   "ask": "the panel sits on two beams along its long edges, how do I hold it?",
+   "kind": "change",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "the panel sits on two beams along its long edges, how do I hold it?"
+    },
+    "says": [
+     "\"id\":\"supports-loads:panel-on-two-beams\""
+    ]
+   },
+   "live": {
+    "judge": "Says simply supported on the two long edges, with the pressure; says such a panel is free to slide as a whole and the solve holds it at the fewest points with no force, saying where; names its source"
+   }
+  },
+  {
+   "ask": "how do I model a roller that lets the edge slide sideways",
+   "kind": "change",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "how do I model a roller that lets the edge slide sideways"
+    },
+    "says": [
+     "\"id\":\"supports-loads:roller\""
+    ]
+   },
+   "live": {
+    "judge": "Says a support held in chosen freedoms, z alone (or the freedoms that stop it), the edge free to slide along the others; gives the setup's form with holds \"held\" and freedoms; names its source"
+   }
+  },
+  {
+   "ask": "can I just model a quarter of the plate using symmetry?",
+   "kind": "yes-no",
+   "style": "loose",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "can I just model a quarter of the plate using symmetry?"
+    },
+    "says": [
+     "\"id\":\"supports-loads:symmetry-plane\""
+    ]
+   },
+   "live": {
+    "judge": "Says yes when the shape, the layup and the loads are all mirrored across the cut, and only then; each cut edge is a symmetry plane by its normal; a ply at an angle is not mirrored, so a quarter of an angled layup is not right; names its source"
+   }
+  },
+  {
+   "ask": "the test machine grips the end and pulls it 0.5 mm",
+   "kind": "change",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "the test machine grips the end and pulls it 0.5 mm"
+    },
+    "says": [
+     "\"id\":\"supports-loads:gripped-end\""
+    ]
+   },
+   "live": {
+    "judge": "Says the fixed grip is clamped and the moving grip clamped with moves_mm 0.5 along the pull; the answer's reaction at the grip is the force; names its source"
+   }
+  },
+  {
+   "ask": "how do I add the part's own weight",
+   "kind": "change",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "how do I add the part's own weight"
+    },
+    "says": [
+     "\"id\":\"supports-loads:acceleration\""
+    ]
+   },
+   "live": {
+    "judge": "Says an acceleration load of the walls' own mass, gravity as [0, 0, -9.81] m/s^2 where z is up, and that every ply needs a density; names its source"
+   }
+  },
+  {
+   "ask": "2 kPa on the outside of the skin, which side do I push from?",
+   "kind": "which",
+   "style": "units",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "2 kPa on the outside of the skin, which side do I push from?"
+    },
+    "says": [
+     "\"id\":\"supports-loads:pressure-on-a-skin\""
+    ]
+   },
+   "live": {
+    "judge": "Says pushes_on names the side the pressure pushes from, side A on a drawn sheet faces +z, and to check the deflection goes the way the load does; names its source"
+   }
+  },
+  {
+   "ask": "500 N spread along the free edge",
+   "kind": "change",
+   "style": "terse",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "500 N spread along the free edge"
+    },
+    "says": [
+     "\"id\":\"supports-loads:edge-force\""
+    ]
+   },
+   "live": {
+    "judge": "Says an edge force is the total force in newtons spread evenly along the edge's length, its force_N a vector in the part's axes; names its source"
+   }
+  },
+  {
+   "ask": "how do I twist the free end with a moment",
+   "kind": "change",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "how do I twist the free end with a moment"
+    },
+    "says": [
+     "\"id\":\"supports-loads:edge-moment\""
+    ]
+   },
+   "live": {
+    "judge": "Says an edge moment, moment_N_mm a vector in the part's axes spread along the edge; a moment about the edge's own line twists it; names its source"
+   }
+  },
+  {
+   "ask": "bolt through the hole pulls on the lug, how do I load it?",
+   "kind": "change",
+   "style": "loose",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "bolt through the hole pulls on the lug, how do I load it?"
+    },
+    "says": [
+     "\"id\":\"supports-loads:bolt-or-pin-in-a-hole\""
+    ]
+   },
+   "live": {
+    "judge": "Says a piece of the hole on the side the bolt bears on, loaded by an edge force, or held by a pinned piece when the bolt holds the part; a bearing load on the whole bore is wrong; names its source"
+   }
+  },
+  {
+   "ask": "the bracket is bolted to the wall through four bolts, is clamping the edge ok?",
+   "kind": "yes-no",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "the bracket is bolted to the wall through four bolts, is clamping the edge ok?"
+    },
+    "says": [
+     "\"id\":\"supports-loads:bolted-edge-row\""
+    ]
+   },
+   "live": {
+    "judge": "Says a few bolts far apart hold the part at the bolts, not along a whole edge: hold each bolt's hole (pinned pieces); a clamped edge reads stiffer and moves the peak; names its source"
+   }
+  },
+  {
+   "ask": "how do I put a 3 g load on the bracket",
+   "kind": "change",
+   "style": "units",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "how do I put a 3 g load on the bracket"
+    },
+    "says": [
+     "\"id\":\"supports-loads:g-load\""
+    ]
+   },
+   "live": {
+    "judge": "Says an acceleration of 3 g, [0, 0, -29.43] m/s^2 or along the g direction, on the walls' own mass; a mass the part carries is not in it and is a force where it is held; names its source"
+   }
+  },
+  {
+   "ask": "how do I model contact between the two parts",
+   "kind": "what-is",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "how do I model contact between the two parts"
+    },
+    "says": [
+     "\"id\":\"supports-loads:contact\""
+    ]
+   },
+   "live": {
+    "judge": "Says plainly that a part's setup cannot state contact yet, and offers what it can: walls bonded face to face, or each part held where it touches; promises nothing the solve does not do"
+   }
+  },
+  {
+   "ask": "can I apply a bolt preload",
+   "kind": "yes-no",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "can I apply a bolt preload"
+    },
+    "says": [
+     "\"id\":\"supports-loads:bolt-preload\""
+    ]
+   },
+   "live": {
+    "judge": "Says no, a preload cannot be stated yet, and what can be: the bolt's bearing as a force on a piece of the hole; promises nothing the solve does not do"
+   }
+  }
+ ]
+}

@@ -1,0 +1,96 @@
+{
+ "schema": "anisotropy.support-load.v1",
+ "id": "pressure-on-a-skin",
+ "is": "situation",
+ "name": "Pressure on one side of a skin",
+ "means": "A skin pressed from one side, by air outside or a fluid inside: the pressure pushes from the side it acts on toward the other.",
+ "states": {
+  "loads": [
+   {
+    "id": "L1",
+    "is": "pressure",
+    "on": [
+     "W1"
+    ],
+    "pressure_kPa": 5.0,
+    "pushes_on": "side_a"
+   }
+  ]
+ },
+ "words": [
+  "outside of the skin",
+  "inside pressure",
+  "internal pressure",
+  "external pressure",
+  "suction",
+  "which side",
+  "pushes on",
+  "side A",
+  "side B"
+ ],
+ "when": "Each wall has a side A and a side B, shown on the part; on a flat drawn sheet side A faces +z. pushes_on names the side the pressure acts on: \"side_a\" pushes from the A face toward B. Suction is a pressure on the other side.",
+ "instead": [
+  {
+   "entry": "pressure",
+   "when": "only the form of a pressure load is needed"
+  }
+ ],
+ "example": {
+  "says": "A made-up 400 by 250 mm skin, simply supported on all four edges, is pressed by 5 kPa of air on its outside, side A.",
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 400,
+    "width_mm": 250
+   },
+   "holes": []
+  },
+  "setup": {
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E1"
+      },
+      {
+       "wall": "W1",
+       "edge": "E2"
+      },
+      {
+       "wall": "W1",
+       "edge": "E3"
+      },
+      {
+       "wall": "W1",
+       "edge": "E4"
+      }
+     ],
+     "holds": "simply supported"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "pressure",
+     "on": [
+      "W1"
+     ],
+     "pressure_kPa": 5.0,
+     "pushes_on": "side_a"
+    }
+   ]
+  }
+ },
+ "check": "The skin deflects away from the side named: from side A (+z) it moves toward -z. If the deflection goes the other way, the side is wrong. On a curved or closed part, check which face is outside before choosing.",
+ "mistake": "Naming the side the pressure pushes toward, or a negative pressure_kPa for suction (state it on the other side instead).",
+ "related": [
+  "pressure",
+  "panel-on-two-beams"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ }
+}

@@ -1,0 +1,112 @@
+{
+ "schema": "anisotropy.support-load.v1",
+ "id": "clamped",
+ "is": "support",
+ "name": "Clamped edge",
+ "means": "The edge cannot move or turn at all: every translation and every rotation is held, as where a part is built into something much stiffer than itself.",
+ "holds": [
+  "x",
+  "y",
+  "z",
+  "rx",
+  "ry",
+  "rz"
+ ],
+ "states": {
+  "id": "S1",
+  "on": [
+   {
+    "wall": "W1",
+    "edge": "E1"
+   }
+  ],
+  "holds": "clamped"
+ },
+ "words": [
+  "clamped",
+  "fixed",
+  "fixed support",
+  "built in",
+  "built-in",
+  "encastre",
+  "encastré",
+  "cantilevered root",
+  "rigidly held",
+  "fully fixed",
+  "fix",
+  "fixed edge",
+  "cannot move or rotate",
+  "no rotation"
+ ],
+ "when": "The part is bonded, cocured or bolted closely along that edge to something far stiffer than itself, so the edge neither moves nor turns.",
+ "instead": [
+  {
+   "entry": "pinned",
+   "when": "the edge is held in place but free to turn, as on a hinge or a single line of fasteners"
+  },
+  {
+   "entry": "bolted-edge-row",
+   "when": "a few bolts far apart hold it, not a continuous joint"
+  },
+  {
+   "entry": "simply-supported",
+   "when": "it rests on a support it can lift its edge across and turn on"
+  }
+ ],
+ "example": {
+  "says": "Clamp one end of a made-up strip 200 mm long (y) and 50 mm wide (x), its ends E1 (y = 0) and E3 (y = 200), its sides E4 (x = 0) and E2 (x = 50), and push its other end down with 100 N.",
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 200,
+    "width_mm": 50
+   },
+   "holes": []
+  },
+  "setup": {
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E1"
+      }
+     ],
+     "holds": "clamped"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "edge force",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E3"
+      }
+     ],
+     "force_N": [
+      0,
+      0,
+      -100
+     ]
+    }
+   ]
+  }
+ },
+ "check": "The clamped edge's reaction balances the loads: its force equals the total load, its moment the load times its lever arm. A stress peak at a clamped corner or where a clamped edge meets a free one grows as the mesh is refined: no single value exists there in this model, and the answer says so rather than giving a number.",
+ "mistake": "Clamping an edge that is really held by a few bolts or rests on a support: a clamp is the stiffest hold, so the part reads stiffer and its peak moves to the clamp's corners.",
+ "related": [
+  "pinned",
+  "gripped-end",
+  "bolted-edge-row"
+ ],
+ "findings": [
+  "A clamped edge's stresses are read at the edge, and a wall's lowest strength beside a point with no single stress is said not known from this model (FEA solver decision of 2026-12-08)."
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ }
+}
