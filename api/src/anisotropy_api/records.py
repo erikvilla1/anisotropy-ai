@@ -1612,6 +1612,27 @@ def fetch_owners_design(engine: Engine, design_id: str, *, actor: str, user_emai
         return row, _sizes_of(session, [row.id]).get(row.id, [])
 
 
+def keep_customer_design(engine: Engine, design: dict, *, project_id: uuid.UUID, actor: str, user_email: str | None, now: dt.datetime) -> bool:
+    """A customer's finished model kept on their own shelf (ADR-0214 amendment 1): one design per model project, its id the project's,
+    written over the one kept before with its sizes; owned as the project is, and never shared: `consent_shared` is left as it was,
+    false unless the owner said yes. False, writing nothing, when the id is held by one of ours or by another owner's design."""
+    with Session(engine) as session:
+        row = session.get(DesignRow, design["id"])
+        if row is not None and (row.source != CUSTOMER_SOURCE or row.project_id != project_id or not owns_design(row, actor, user_email)):
+            return False
+        if row is None:
+            row = DesignRow(id=design["id"], source=CUSTOMER_SOURCE, actor=actor, user_email=user_email, project_id=project_id,
+                            consent_shared=False, consent_at=None, created_at=now)
+            session.add(row)
+        row.name, row.kind, row.called, row.words, row.licence = design["name"], design["kind"], design["called"], design["words"], design["licence"]
+        row.recipe, row.model, row.reads_as, row.step, row.updated_at = design["recipe"], design["model"], design["reads_as"], design["step"], now
+        session.execute(delete(DesignSizeRow).where(DesignSizeRow.design_id == design["id"]))
+        session.flush()
+        session.add_all(_design_sizes(design["id"], design["sizes"]))
+        session.commit()
+    return True
+
+
 def airfoil_digest(entry: dict) -> str:
     """An airfoil entry's sha256 over its JSON with sorted keys: the same entry, the same digest."""
     return hashlib.sha256(json.dumps(entry, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
