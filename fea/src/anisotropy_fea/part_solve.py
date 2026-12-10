@@ -303,6 +303,33 @@ class Ply:
     thickness_m: float
     density_kg_m3: float | None = None  # where the library or the setup states it: an acceleration's load needs it (ADR-0193 am. 1)
     shear_moduli: tuple[float | None, float | None] = (None, None)  # G13 and G23, Pa, as the setup's own material states them
+    core: bool = False  # a sandwich core layer (ADR-0169 amendment 14): rated by its transverse shear, not by a ply criterion
+    core_strength_Pa: float | None = None  # the core's transverse shear strength, where stated
+
+
+def _core_ply(ply: dict, where: str, own: dict[str, Lamina], own_density: dict[str, float | None],
+              own_core: dict[str, float | None]) -> Ply:
+    """A sandwich core layer (ADR-0169 amendment 14), {"core": id, "thickness_mm"}: the setup's own core or the library's, taken as the
+    wing's model takes one, its modulus in every direction, its shear modulus in every plane and every Poisson ratio zero, at angle 0
+    in the region's axes."""
+    from anisotropy_fea.part_setup import MATERIAL_ID, core_material
+
+    material = _text(ply.get("core"), f"{where}'s core")
+    thickness = _number(ply.get("thickness_mm"), f"{where}'s thickness")
+    if thickness <= 0:
+        raise PartSolveRefused(f"{where}'s thickness must be more than zero")
+    if MATERIAL_ID.fullmatch(material):
+        if material not in own_core:
+            raise PartSolveRefused(f"{where}: {material} is not a core the setup states (\"is\": \"core\")")
+        lamina = own[material]
+        return Ply(material, lamina, 0.0, thickness * MM, density_kg_m3=own_density[material], shear_moduli=(lamina.G12, lamina.G12),
+                   core=True, core_strength_Pa=own_core[material])
+    made = core_material(material)
+    if isinstance(made, str):
+        raise PartSolveRefused(f"{where}: {made}")
+    strength = next((v.value for v in made.values if v.role == "shear_strength"), None)
+    return Ply(material, made.lamina, 0.0, thickness * MM, density_kg_m3=made.density_kg_per_m3,
+               shear_moduli=(made.lamina.G12, made.lamina.G12), core=True, core_strength_Pa=strength)
 
 
 def out_of_plane(ply: Ply) -> tuple[float, float]:
@@ -610,6 +637,8 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
         return solve_solid(model, stated, part_map, stage, began, workdir, ccx)
     if shell == "ours" and chosen and any(hold.axes is not None for hold in held_nodes(model, stated)[1].values()):
         shell = "calculix"  # our shell holds a node only along the part's axes; CalculiX holds an edge in its own (ADR-0169 amendment 8)
+    if shell == "calculix" and has_core(stated):
+        raise PartSolveRefused(CORE_SHELL_REFUSED)
     if shell == "ours":
         from .part_shell import solve_model  # it reads this module's model and answer: imported here, so neither imports the other first
         return solve_model(model, stated, part_map, stage, began, drilling)
@@ -878,6 +907,7 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
     own: dict[str, Lamina] = {}
     own_density: dict[str, float | None] = {}
     shear: dict[str, tuple[float | None, float | None]] = {}
+    own_core: dict[str, float | None] = {}  # the setup's own cores and their shear strengths (ADR-0169 amendment 14)
     for k, stated in enumerate(setup.get("materials") or [], start=1):
         try:
             material = read_material(stated, k)
@@ -888,6 +918,8 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
             raise PartSolveRefused(f"Material {material.id} ({material.name}) cannot be a ply: {made}")
         own[material.id] = made.lamina
         own_density[material.id] = made.density_kg_per_m3
+        if material.is_core:
+            own_core[material.id] = None if material.core_strength_MPa is None else material.core_strength_MPa * MPA
         shear[material.id] = tuple(None if value is None else value * MPA for value in (material.G13_MPa, material.G23_MPa))
 
     regions, owner = [], {}
@@ -910,9 +942,14 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
             where = f"Region {ident}'s ply {n}"
             if not isinstance(ply, dict):
                 raise PartSolveRefused(f"{where} is not a ply")
+            if "core" in ply:
+                plies.append(_core_ply(ply, where, own, own_density, own_core))
+                continue
             material = _text(ply.get("material"), f"{where}'s material")
             dataset = ply.get("dataset")
             if MATERIAL_ID.fullmatch(material):
+                if material in own_core:
+                    raise PartSolveRefused(f"{where}: {material} is a core, stated as a core layer ({{\"core\": \"{material}\", ...}})")
                 if material not in own or dataset is not None:
                     raise PartSolveRefused(f"{where}: {material} is not a material the setup states" if material not in own else
                                            f"{where}: {material} is the setup's own material, which has no dataset")
@@ -928,7 +965,7 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
             except ValueError:
                 raise PartSolveRefused(f"{where}: the material library has no {material}" + (f" with the dataset {dataset}" if dataset else "")) from None
             if record.get("family") == "Sandwich cores":
-                raise PartSolveRefused(f"{where} is a core ({material}): this solve takes plies only, and a sandwich is solved in a later slice")
+                raise PartSolveRefused(f"{where} is a core ({material}), stated as a core layer ({{\"core\": \"{material}\", ...}})")
             try:
                 found = library_material(material, dataset)
                 lamina = found.lamina
@@ -3115,7 +3152,8 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
     e_ratio, e_material = _ratios(model, setup, e_element, e_ply, e_local)
     laminae = {p.material: p.lamina for region in setup.regions for p in region.plies}
     engine_criterion = setup.criterion
-    unrated = sorted({key for key, lamina in laminae.items() if lamina.strengths is None and (material_of == key).any()})
+    cored = {p.material for region in setup.regions for p in region.plies if p.core}  # rated by their shear (ADR-0169 am. 14)
+    unrated = sorted({key for key, lamina in laminae.items() if lamina.strengths is None and key not in cored and (material_of == key).any()})
     walls_out = []
     for wall in part_map["walls"]:
         region = setup.regions[model.region_of[np.nonzero(model.wall_of == wall["id"])[0][0]]]
@@ -3402,6 +3440,45 @@ def wall_stresses(model: PartModel, setup: Setup, part_map: dict, read: list[tup
                                 "height_mm": round(float(points.height[k]) / MM, 6) + 0.0,
                                 "stress_MPa": [_round(v / MPA) for v in points.stress_12[k]], "strength_ratio": _round(value),
                                 "mode": modes[0], **known(points.place[k])}
+
+
+# CalculiX's composite shell is expanded into one brick through the thickness, whose transverse shear adds the layers' stiffness side by
+# side: a stiff face beside a soft core then carries the shear the core should, and a soft-cored sandwich reads hundreds of times too
+# stiff (ADR-0169 amendment 14). Our shell takes the plies' shear in series through the thickness, and solid plies model each layer.
+CORE_SHELL_REFUSED = ("A layup with a sandwich core is solved on our shell or as solid plies, not on a shell made of one brick through "
+                      "its thickness, which adds the layers' shear side by side: the core's shear would read far too stiff")
+CORE_HEIGHTS = (0.0, 0.25, 0.5, 0.75, 1.0)  # where in a core layer its transverse shear is read, from its face toward side B (0) up
+
+
+def has_core(setup: Setup) -> bool:
+    """Whether a region's stack holds a sandwich core layer (ADR-0169 amendment 14)."""
+    return any(ply.core for region in setup.regions for ply in region.plies)
+
+
+def core_shear_answer(model: PartModel, setup: Setup, part_map: dict, read: dict[str, tuple[float, int, np.ndarray]]) -> list[dict]:
+    """Each wall with a core layer, its core's largest transverse shear (ADR-0169 amendment 14): the resultant sqrt(tau_xz^2 +
+    tau_yz^2) through the core, where it is (`read`: each wall's resultant in Pa, its core ply counted from side A from 0, and its place
+    in metres), and its strength ratio, the core's shear strength over it, where the core states one."""
+    out = []
+    for wall in part_map["walls"]:
+        region = setup.regions[int(model.region_of[np.flatnonzero(model.wall_of == wall["id"])[0]])]
+        if not any(ply.core for ply in region.plies) or wall["id"] not in read:
+            continue
+        resultant, k, at = read[wall["id"]]
+        ply = region.plies[k]
+        ratio = None if ply.core_strength_Pa is None or not resultant > 0 else ply.core_strength_Pa / resultant
+        out.append({"wall": wall["id"], "region": region.id, "ply": k + 1, "core": ply.material,
+                    "largest_shear_MPa": _round(resultant / MPA), "at_mm": _mm_point(at),
+                    "shear_strength_MPa": None if ply.core_strength_Pa is None else _round(ply.core_strength_Pa / MPA),
+                    "strength_ratio": None if ratio is None else _round(ratio),
+                    **({} if ply.core_strength_Pa is not None else {"why": f"{ply.material} states no shear strength, so its shear has no ratio"})})
+    return out
+
+
+def lowest_core_ratio(answer: dict) -> float | None:
+    """The lowest strength ratio of the cores' shear in a part-result (`core_shear_answer`), None where none has one."""
+    ratios = [row["strength_ratio"] for row in answer.get("core_shear") or [] if row.get("strength_ratio") is not None]
+    return min(ratios) if ratios else None
 
 
 def first_ply_failure(setup: Setup, walls_out: list[dict]) -> dict | None:

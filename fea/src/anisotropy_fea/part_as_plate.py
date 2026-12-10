@@ -181,6 +181,8 @@ def plate_of(part_map: dict, setup: dict, element_size_mm: float | None = None) 
         reasons.append("The setup has more than one region, and a plate has one layup")
     zero = region["zero_degrees"]
     from_y = math.degrees(math.atan2(-zero[0], zero[1]))  # counter-clockwise from +y to the 0 degree direction, seen from +z
+    if any(isinstance(ply, dict) and "core" in ply for ply in region["plies"]):  # ADR-0169 amendment 14
+        return AsPlate(None, tuple(reasons) + ("Its layup has a sandwich core layer, and a plate's plies are of one ply material",))
     stated = list(region["plies"])
     plies = stated[::-1] if side_a_up else stated
     angles = [_folded(from_y + (ply["angle_degrees"] if side_a_up else -ply["angle_degrees"])) for ply in plies]
