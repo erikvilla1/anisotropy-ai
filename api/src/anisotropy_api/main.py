@@ -107,8 +107,8 @@ from . import account, draft, joint_planner, orchestrator, part_planner, part_st
 from . import report as report_agent
 from . import report_document
 from .schemas import RepairShapeChangesOutput, RepairShapeChangesRequest
-from . import design_library
-from .schemas import LibraryDesign, LibraryDesignListed
+from . import design_find, design_library
+from .schemas import DesignFindRecorded, DesignFindRequest, DesignFindResponse, LibraryDesign, LibraryDesignListed, LibraryFound
 
 RUN_ID_HEADER = "X-Anisotropy-Run-Id"
 # What a request's calls to the model cost, on the answer to a request with no signed-in email only: the site check's service token (ADR-0138)
@@ -6359,6 +6359,30 @@ def list_designs(actor: Actor, request: Request) -> list[LibraryDesignListed]:
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
     return [LibraryDesignListed(**{key: design[key] for key in LibraryDesignListed.model_fields}) for design in found]
+
+
+@app.post(DESIGNS + "/find", response_model=DesignFindResponse)
+def find_library_designs(asked: DesignFindRequest, actor: Actor, request: Request, response: Response) -> DesignFindResponse:
+    """The designs closest to the engineer's words, a part map our reader made, or both (ADR-0214), best first, each with why and how
+    close: ours, and the requester's own. None found is an answer: the part is then built from moves alone. No model is called and
+    nothing is drawn or computed (`design_find`). Recorded with its actor (ADR-0026) as the words and the map's kind and wall count, never
+    its sizes, and the ids found."""
+    if asked.words is None and asked.part_map is None:
+        raise HTTPException(status_code=422, detail="Give the engineer's words, a part map our reader made, or both")
+    try:
+        found = design_find.find_designs(asked.words, asked.part_map, engine=_designs_engine(request), actor=actor,
+                                         user_email=getattr(request.state, "user_email", None), limit=asked.limit)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    kind = asked.part_map.get("kind") if asked.part_map is not None else None
+    recorded = DesignFindRecorded(words=asked.words, part_kind=kind.get("is") if isinstance(kind, dict) else None,
+                                  part_walls=None if asked.part_map is None else len(asked.part_map["walls"]), limit=asked.limit)
+    run_id = _record(request, actor, recorded, response={"designs": [item["design"] for item in found]})
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return DesignFindResponse(run_id=None if run_id is None else str(run_id), designs=[LibraryFound(**item) for item in found])
 
 
 @app.get(DESIGNS + "/{design_id}", response_model=LibraryDesign)

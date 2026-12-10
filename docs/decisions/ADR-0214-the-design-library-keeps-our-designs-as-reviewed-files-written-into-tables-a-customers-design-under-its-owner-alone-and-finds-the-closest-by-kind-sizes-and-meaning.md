@@ -39,9 +39,15 @@ tubes from named sizes; a design's recipe is one of those.
   one else whatever the column says.
 - Routes: `GET /v1/designs` (ours, then the requester's own; no recipe), `GET /v1/designs/{id}` (whole; 404 alike for unknown and another's).
   Always on (the founder: "everything should be on").
-- Find: the closest designs to words and/or a part map, by the names the words give it (`called`), the part's kind, its walls and holes compared as numbers with each design's
-  `reads_as`, and its words by meaning (ADR-0178), each with why; in-process for the CAD stage and a tool `find_designs` in the one tool
-  list for MCP clients, owned by the CAD agent. (Built in the next change; see As built.)
+- Find (`design_find.py`, `POST /v1/designs/find`, tool `design.find_designs`): the closest designs to an engineer's words, a part map
+  our reader made, or both, best first, each with why, how close (0 to 1), what it is and its named sizes; none when none is close (the
+  part is then built from moves alone). The words: a design lists what an engineer calls such a part (`called`); a name found as whole
+  words leads, the one named earliest first (0.5, a later one 0.3), plus half its closeness in meaning (ADR-0178); a design the words do
+  not name is found by meaning alone only at a cosine of 0.6 or more. A map: only designs of the kind our reader names and of the same
+  count of walls (another's recipe could not draw it): 0.3, plus 0.2 for the same count of holes, plus 0.5 times how close the walls'
+  sizes are (one less the mean share each differs, largest wall to largest). Both: the mean. Code alone: no model is called. The CAD
+  stage calls it in its own process (ADR-0215); the tool is shown by the MCP server alone, owned by the CAD agent, so no planner's words
+  change. A run record keeps the words and a map's kind and wall count, never its sizes.
 
 ## Why (evidence)
 
@@ -65,5 +71,11 @@ tubes from named sizes; a design's recipe is one of those.
 
 ## As built
 
-- 2026-12-10, part 1 (B1, B2 files): the tables, the reader, our eight designs, the two routes, writing ours at start. Find and the tool
-  follow in part 2; the private shelf (keeping a finished model as the customer's design) in amendment 1.
+- 2026-12-10, part 1 (B1, B2 files, PR #611): the tables, the reader, our eight designs, the two routes, writing ours at start.
+- 2026-12-10, part 2 (B3): the find, its route and the MCP tool, with the bank `tests/assistant-questions/design-library.json` (11
+  questions) and the stand-in's answers written from the real find (`tests/fixtures/design-library/find.json`). Calibrated on the data
+  thread's exam draft and made-up sentences: every sentence that names a library part finds it first; "a drone motor arm", "an I-beam" and
+  "a cylindrical pressure vessel" find none. A design is called only by names that say what it is: the lightened plate
+  answers to "lightened plate" or "plate with lightening holes", never to a bare "plate" or "panel" (the model-tree thread found a
+  bare name put it before nearly every plain panel), and the Z stiffener not to a bare "stiffener"; a triangular gusset now finds none.
+- The private shelf (keeping a finished model as the customer's design) follows in amendment 1.

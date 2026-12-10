@@ -19,6 +19,7 @@ Out, per tool, as compact JSON text:
 | `list_materials` | The library's datasets, each marked with whether a coupon setup can name it |
 | `material_values` | The SI values the engine would use for a material, each with its page |
 | `search_references` | The one search on any project (ADR-0211): up to four results among every page of every subject, the library's materials in words (never a value) and our own worked examples, each with its kind, where it is from and its text ending with its source (`about` `all`) |
+| `find_designs` | The design library's closest designs (ADR-0214) to the engineer's words, and to a part read in the session by its map (kind, walls, holes, sizes): up to three, each with why, how close, what it is and its named sizes; none when none is close |
 | `describe_coupon_form` | The form's rows (key, meaning, required, choices, default), what this API offers, and an example marked as an example |
 | `check_setup` | The check: what each passed item read, the items that did not pass with the rows to change, and which of them stop a solve |
 | `solve_coupon` | The check and, when nothing blocks, the answer (verdict, first ply to fail per criterion, loading, reaction), the package's sentences, what can be asked, and a `result_id`. Never the fields |
