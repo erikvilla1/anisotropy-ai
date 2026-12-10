@@ -101,3 +101,20 @@ The CAD agent's exam, version 1 (`tests/assistant-questions/cad-exam.json`, 11 q
 - `mcp-server/tests/test_shape_standing.py`: what the client reads.
 
 Building it found one thing: a wall's middle in the map is its area's, which holes move. An edge's inward direction is therefore snapped to the wall's own axes within 10 degrees, as a rectangle's sides run.
+
+## Amendment 2, 2026-12-09 (the agents' own checks said to the engineer as warnings in the chat)
+
+**Context.** The repair's standing and the part's shape were read by the agents and the MCP client, never by the engineer on a page. Asked "Show the agents' own checks to engineers on the repair and part pages?", the founder chose "Yes, as warnings in the chat" (card, 2026-12-09 23:17 UTC). He did not choose the results panel.
+
+**Decision.**
+- `lib/agent-checks.ts`: `readOwnChecks` reads a repair's `standing` or a part's `shape` as the API answers it. `checksToWarn` gives the warning for the checks that warn or fail and were not said yet. A warning is a heading ("The repair's own checks: one thing to look at"), a line for each check in the engine's own sentence, and a note that the checks do not change the numbers.
+- The repair's chat says a warning when an answer first carries a check that stands against the repair. One still standing after a change is not said again; one that clears and comes back is said again.
+- The part's chat says the shape's warning once, right after what the file was read as, when the file is read. `readPartRead` now keeps `shape`. A model reopened from the server has no `shape` and says none.
+- A pass, or a check not run, is never said. Nothing here judges anything: every verdict and sentence is the engine's.
+- The warnings are styled as a check's warning in the model tree.
+- The part planner is not handed the shape's checks: that would change what the AI reads, and it is a later slice.
+
+**Evidence.**
+- `tests/agent-checks.test.ts`, on the exam's own answers.
+- `tests/browser/repair.spec.ts`: a warning said once and not again after more questions.
+- `tests/browser/part.spec.ts`: a hole near an edge said as the file is read.

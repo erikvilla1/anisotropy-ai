@@ -339,6 +339,11 @@
 /* One change to try (ADR-0165): the preview it carries stands apart from the reasons above it */
 .chat-suggestion > div { margin-top: 14px; }
 /* the designs a search found (ADR-0209): one quiet row each, the one previewed marked by a rule at its left */
+/* the agents' own checks said as a warning in the chat (ADR-0208 amendment 2), in the colours of a check's warning in the tree */
+.chat-checks { padding: 8px 10px; border: 1px solid #5b4a24; border-radius: 6px; background: #221d12; color: #eadcb8; }
+.chat-checks h4 { margin-top: 0; }
+.chat-checks p { margin: 0 0 6px; }
+.chat-checks .chat-note { margin-bottom: 0; }
 .chat-options { margin: 8px 0 0; padding-left: 20px; }
 .chat-options li { margin: 0 0 8px; padding-left: 6px; }
 .chat-options li p { margin: 0 0 2px; }

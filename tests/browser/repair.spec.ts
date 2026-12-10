@@ -878,6 +878,23 @@ test("a search for better repairs offers what it found in rank with the first li
   await expect.poll(() => sent.at(-1)?.repair).toEqual(SEARCH.best[0].design); // the repair found, worked by hand
 });
 
+test("the repair's own checks that stand against it are said once in the chat as a warning, and again only after they clear (ADR-0208 amendment 2)", async ({ page }) => {
+  const short = JSON.parse(readFileSync("tests/fixtures/repair/exam/short-steps-answer.json", "utf-8")).standing;
+  const trough = short.checks.find((c: { name: string }) => c.name === "elastic trough");
+  let warns = true;
+  await playRepairs(page, () => ({ status: 200, body: { ...ANSWER, standing: warns ? short : ANSWER.standing } }));
+  await page.goto("/workspace/repair");
+  await expect(page.getByTestId("card-verdict")).toBeVisible();
+  const warning = page.getByTestId("repair-chat-checks");
+  await expect(warning).toHaveCount(1);
+  await expect(warning.locator("h4")).toHaveText("The repair's own checks: one thing to look at");
+  await expect(warning).toContainText(trough.says);
+  await expect(warning).toContainText("They do not change its numbers.");
+  // worked again with the check still standing: nothing more is said
+  await ask(page, "what is peel stress?");
+  await expect(warning).toHaveCount(1);
+});
+
 test("one change to try is asked in words: the engine's pick with the first limit before and after, the others under Details, and Apply works it (ADR-0165 amendment 1)", async ({ page }) => {
   const sent = await playRepairs(page);
   await page.goto("/workspace/repair");
