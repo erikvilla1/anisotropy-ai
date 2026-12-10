@@ -141,6 +141,13 @@ def parts() -> dict[str, dict]:
 
 
 @cache
+def laminate_answers() -> list[dict]:
+    """The API's answers to every laminate the banks put to solve_laminate, each beside its body (ADR-0210;
+    tests/fixtures/laminate-exam/answers.json, written by scripts/make-laminate-exam-fixtures.py)."""
+    return json.loads((REPO / "tests" / "fixtures" / "laminate-exam" / "answers.json").read_text(encoding="utf-8"))
+
+
+@cache
 def exams() -> dict[str, dict]:
     """The FEA exam's setups on the skin panel, each with what POST /v1/part-readings answered for it, skills and all (ADR-0186
     amendment 3; tests/fixtures/part-page/exam-*.json, written by scripts/make-fea-exam-fixtures.py); `exam-panel-sound` is the panel
@@ -205,6 +212,10 @@ class FakeApi:
         if path == "/v1/materials/im7-8552":
             dataset = request.url.params.get("dataset")  # the API's own answer for the primary dataset (api/tests/test_library_api.py keeps it so)
             return httpx.Response(200, json={**fixture("material-im7-8552.json", FIXTURES), **({"dataset_asked": dataset} if dataset else {})})
+        if path == "/v1/laminates/solve":  # the API's own answer for the same laminate (scripts/make-laminate-exam-fixtures.py, ADR-0210)
+            found = next((kept["answer"] for kept in laminate_answers() if kept["request"] == body), None)
+            return httpx.Response(200, json=found) if found is not None else httpx.Response(
+                422, json={"detail": "no laminate of the stand-in's: write it with scripts/make-laminate-exam-fixtures.py"})
         if path.startswith("/v1/materials/"):
             return httpx.Response(404, json={"detail": f"unknown library material {path.rsplit('/', 1)[1]!r}"})
         if path == "/v1/coupon-tests":
