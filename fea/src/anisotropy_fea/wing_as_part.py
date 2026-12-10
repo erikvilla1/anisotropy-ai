@@ -24,20 +24,38 @@ What is carried, and how:
   part's mesh against the wing's own model's, wall by wall;
 - the root: every edge of a skin, a web and the root rib that lies at the root clamped, as the wing's model clamps every node there.
 
+- the flight loads, when the wing's flight envelope is given (ADR-0206 amendment 22): the wing's model puts its airload on as
+  load patterns, each a vertical load per plan area, half on each skin, a shape along the span times a line along the chord
+  (`wing_model.load_patterns`). Each is one pressure on the two skins that acts along +z per projected area and varies along the
+  span and the chord (ADR-0169 amendment 12): the lift of 1 N on one side (Schrenk's shape by `SPAN_POINTS` points, closer toward
+  the tip where it falls fastest, times the chord line whose resultant lies at the aerodynamic centre), the pitching moment of
+  1 N m per metre of span (a chord line with no resultant), and the aileron's lift and moment of 1 N and 1 N m per metre over its
+  span (a step at each end of it). A flight case is the patterns times its factors (`wing_model.case_factors`), so
+  `setup_on(part_map, case)` states one case: each pattern's pressure times the case's factor. fea/tests/test_wing_as_part.py
+  holds each pattern's force and its moments about the root and the aerodynamic centre on the part's mesh against the wing's own
+  model's.
+
 What the one model cannot state of a wing yet is said in a sentence each. `reasons` are what stops the layups being stated at all
 (no setup is answered): a sandwich core, spar caps, zones along the span, a rib with no layup. `not_stated` is what a setup is
-answered without: the flight loads (a lift that follows Schrenk's shape along the span and a line along the chord, where a part's
-pressure is uniform or a sine), the flight cases as sums of load patterns (a setup has one set of loads), the wing's own checks
-(its section by hand, buckling of each bay, divergence, reversal and flutter) and the root zone its results are read outside of.
+answered without: the flight cases together (a setup has one set of loads, so each case is a setup of its own), the wing's own
+checks (its section by hand, buckling of each bay, divergence, reversal and flutter) and the root zone its results are read
+outside of; and, with no flight envelope given, the flight loads.
 """
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from anisotropy_engine.wing.description import Layup, Wing
+import numpy as np
+
+from anisotropy_engine.wing.description import FlightEnvelope, Layup, Wing
+from anisotropy_engine.wing.loads import LoadCase, flight_cases
+
+from .wing_model import PATTERNS, case_factors, load_extent, schrenk_lift
+from .wing_shape import mid_surface_section
 
 SETUP_SCHEMA = "anisotropy.part-setup.v1"
 MM, MPA = 1e-3, 1e6  # m and Pa
@@ -47,10 +65,13 @@ RIB = re.compile(r"Rib \d+")
 KINDS = {"Upper skin": "skin", "Lower skin": "skin", "Front spar": "spar", "Rear spar": "spar"}
 ZERO = {"skin": [0.0, 1.0, 0.0], "spar": [0.0, 1.0, 0.0], "rib": [1.0, 0.0, 0.0]}
 REGION = {"skin": ("R1", "Skins"), "spar": ("R2", "Spar webs"), "rib": ("R3", "Ribs")}
+SPAN_POINTS = 51  # points of the lift's line along the span, the most a pressure's line takes
+STEP_MM = 1e-3  # the two points of a step in a line lie this far apart
+UP = [0.0, 0.0, 1.0]
+NO_LOADS = "The flight loads: they come from the wing's flight envelope, and none was given with the wing"
 NOT_STATED = (
-    "The flight loads: the lift follows Schrenk's shape along the span and a line along the chord about the aerodynamic centre, and a "
-    "part's pressure is uniform or a sine over its walls",
-    "The flight cases: each is a sum of four load patterns with the envelope's factors, and a part's setup has one set of loads",
+    "The flight cases together: each is a sum of the load patterns with the envelope's factors, and a part's setup has one set of "
+    "loads, so each case is stated as a setup of its own",
     "The wing's own checks: its section worked by hand, the buckling of each bay, divergence, aileron reversal and flutter",
     "The root zone: the wing's results are read outside one web height of the clamped root, and a part's results are read everywhere",
 )
@@ -63,15 +84,21 @@ class WingAsPart:
     plies from side A. `setup_on` states the setup on the map of the wing's own shape."""
 
     reasons: tuple[str, ...] = ()
-    not_stated: tuple[str, ...] = NOT_STATED
+    not_stated: tuple[str, ...] = (NO_LOADS, *NOT_STATED)
     material: dict[str, Any] | None = None
     layups: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    patterns: dict[str, dict[str, Any]] = field(default_factory=dict)  # each load pattern at its unit size, as a pressure with no `on`
+    cases: dict[str, dict[str, float]] = field(default_factory=dict)  # each flight case's name: how much of each pattern it is
 
-    def setup_on(self, part_map: dict) -> dict[str, Any]:
-        """The setup on the map of the wing's shape: the material, a region for the skins, the webs and the ribs, and the root
-        clamped. It states no load (`not_stated`), so the setup's check answers it incomplete for that alone."""
+    def setup_on(self, part_map: dict, case: str | None = None) -> dict[str, Any]:
+        """The setup on the map of the wing's shape: the material, a region for the skins, the webs and the ribs, the root clamped
+        and, with a flight case named (`cases`), that case's loads at limit load: each pattern's pressure on the two skins times the
+        case's factor (downward, along -z, where the factor is below zero), a pattern the case has none of left out. With no case it states no load, so the setup's check answers it
+        incomplete for that alone."""
         if self.reasons or self.material is None:
             raise ValueError("This wing is not stated on the one model: read its reasons")
+        if case is not None and case not in self.cases:
+            raise ValueError(f"The wing has no flight case named {case}: its cases are {', '.join(self.cases) or 'none, for no flight envelope was given'}")
         walls: dict[str, list[str]] = {kind: [] for kind in REGION}
         root: list[dict[str, str]] = []
         for wall in part_map["walls"]:
@@ -85,8 +112,17 @@ class WingAsPart:
             raise ValueError("The map is not the wing's shape: it has no skin, no spar web or no edge at the root")
         regions = [{"id": REGION[kind][0], "name": REGION[kind][1], "walls": walls[kind], "zero_degrees": ZERO[kind], "plies": self.layups[kind]}
                    for kind in REGION if walls[kind]]
+        loads = []
+        if case is not None:
+            for name, pattern in self.patterns.items():
+                factor = self.cases[case][name]
+                if factor:
+                    # a pressure is above zero, so a pattern a case takes downward acts along -z
+                    acts = {**pattern["acts"], "along": [0.0, 0.0, 1.0 if factor > 0 else -1.0]}
+                    loads.append({"id": f"L{len(loads) + 1}", "is": "pressure", "on": walls["skin"], **pattern, "acts": acts,
+                                  "pressure_kPa": _plain(pattern["pressure_kPa"] * abs(factor))})
         return {"schema": SETUP_SCHEMA, "materials": [self.material], "regions": regions,
-                "supports": [{"id": "S1", "holds": "clamped", "on": root}], "loads": []}
+                "supports": [{"id": "S1", "holds": "clamped", "on": root}], "loads": loads}
 
 
 def _plain(value: float) -> float:
@@ -101,8 +137,45 @@ def _plies(layup: Layup, turns: float = 1.0) -> list[dict[str, Any]]:
     return [{"material": "M1", "angle_degrees": angle, "thickness_mm": thickness} for angle in half + half[::-1]]
 
 
-def part_of_wing(wing: Wing) -> WingAsPart:
-    """What the one model states of a wing (see the module): its material and layups, or the reasons they cannot be stated yet."""
+def _line(along: list[float], points: list[tuple[float, float]]) -> dict[str, Any]:
+    return {"along": along, "points": [[_plain(place), _plain(factor)] for place, factor in points]}
+
+
+def flight_patterns(wing: Wing, envelope: FlightEnvelope) -> dict[str, dict[str, Any]]:
+    """The wing's load patterns (`wing_model.PATTERNS`) as pressures on the skins, each at the pattern's unit size and with no `on`:
+    along +z per projected area, half on each skin, the airload spread round the whole airfoil as the wing's model spreads it. The
+    lift is 1 / (L w) Pa times Schrenk's shape along the span (its mean 1) times the chord line 1 + 12 (x_ac - x_mid)(x - x_mid) / w^2;
+    a moment of 1 N m per metre is 6 / w^2 Pa times the chord line from 1 at the nose to -1 at the tail; the aileron's are the same
+    two chord lines per metre of span, stepped to nothing outside its span."""
+    L, c = wing.geometry.half_span_m, wing.geometry.chord_m
+    x_from, x_to = load_extent(wing, mid_surface_section(wing))
+    width, middle = x_to - x_from, (x_from + x_to) / 2
+    arm = wing.aerodynamics.aerodynamic_center * c - middle
+    chord_lift = _line([1.0, 0.0, 0.0], [(x / MM, 1 + 12 * arm * (x - middle) / width**2) for x in (x_from, x_to)])
+    chord_moment = _line([1.0, 0.0, 0.0], [(x_from / MM, 1.0), (x_to / MM, -1.0)])
+    stations = L * np.sin(np.linspace(0.0, math.pi / 2, SPAN_POINTS))
+    schrenk = _line([0.0, 1.0, 0.0], [(y / MM, f * L) for y, f in zip(stations, schrenk_lift(stations, L))])
+    acts = {"along": UP, "per": "projected area"}
+    out = {"lift": {"pressure_kPa": 0.5 / (L * width) / 1e3, "acts": acts, "varies": [schrenk, chord_lift]},
+           "moment": {"pressure_kPa": 0.5 * 6 / width**2 / 1e3, "acts": acts, "varies": [chord_moment]}}
+    aileron = envelope.aileron
+    if aileron is not None:
+        start, end = aileron.span_start_m / MM, aileron.span_end_m / MM
+        step = ([(start - STEP_MM, 0.0)] if start > 0 else []) + [(start, 1.0), (end, 1.0)] + ([(end + STEP_MM, 0.0)] if end < L / MM else [])
+        on = _line([0.0, 1.0, 0.0], step)
+        out["aileron lift"] = {"pressure_kPa": 0.5 / width / 1e3, "acts": acts, "varies": [on, chord_lift]}
+        out["aileron moment"] = {"pressure_kPa": 0.5 * 6 / width**2 / 1e3, "acts": acts, "varies": [on, chord_moment]}
+    return {name: out[name] for name in PATTERNS if name in out}
+
+
+def case_name(case: LoadCase) -> str:
+    """A flight case's name among the wing's: its number, its label and its altitude."""
+    return f"{case.number} {case.label} at {case.altitude_m:g} m"
+
+
+def part_of_wing(wing: Wing, envelope: FlightEnvelope | None = None) -> WingAsPart:
+    """What the one model states of a wing (see the module): its material and layups, with its flight envelope its load patterns and
+    flight cases too, or the reasons its layups cannot be stated yet."""
     reasons: list[str] = []
     for name, layup in (("skins", wing.skin), ("spar webs", wing.spar), ("ribs", wing.rib)):
         if layup is None:
@@ -131,4 +204,7 @@ def part_of_wing(wing: Wing) -> WingAsPart:
     layups = {"skin": _plies(wing.skin), "spar": _plies(wing.spar)}
     if wing.rib is not None:
         layups["rib"] = _plies(wing.rib, RIB_TURNS)
-    return WingAsPart((), NOT_STATED, own, layups)
+    if envelope is None:
+        return WingAsPart((), (NO_LOADS, *NOT_STATED), own, layups)
+    cases = {case_name(case): case_factors(case, wing, envelope) for case in flight_cases(envelope, wing.geometry.chord_m)[0]}
+    return WingAsPart((), NOT_STATED, own, layups, flight_patterns(wing, envelope), cases)

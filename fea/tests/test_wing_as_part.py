@@ -12,11 +12,12 @@ import pytest
 from test_part_solve import needs_gmsh
 
 from anisotropy_engine.wing import wing_from_dict
+from anisotropy_engine.wing.loads import flight_cases
 from anisotropy_fea import part_solve
 from anisotropy_fea.part_map import read_part_map
 from anisotropy_fea.part_setup import check_part_setup
-from anisotropy_fea.wing_as_part import NOT_STATED, part_of_wing
-from anisotropy_fea.wing_model import build_wing_model, fibre_axes
+from anisotropy_fea.wing_as_part import NO_LOADS, NOT_STATED, case_name, part_of_wing
+from anisotropy_fea.wing_model import build_wing_model, case_load, fibre_axes
 from anisotropy_fea.wing_shape import build_wing_shape
 
 EXAMPLE = Path(__file__).parents[2] / "engine" / "examples" / "example-wing.toml"
@@ -45,7 +46,7 @@ def test_the_example_wing_with_its_foam_core_is_not_stated_and_why_is_said():
 
 def test_the_layups_are_the_wings_mirrored_stacks_and_a_ribs_angles_change_sign():
     found = part_of_wing(wing()[0])
-    assert found.reasons == () and found.not_stated == NOT_STATED and len(NOT_STATED) == 4
+    assert found.reasons == () and found.not_stated == (NO_LOADS, *NOT_STATED) and len(NOT_STATED) == 3
     assert [ply["angle_degrees"] for ply in found.layups["skin"]] == [0, 45, -45, 0, 0, -45, 45, 0]
     assert [ply["angle_degrees"] for ply in found.layups["spar"]] == [45, -45, 0, 0, 0, 0, -45, 45]
     assert [ply["angle_degrees"] for ply in found.layups["rib"]] == [-45, 45, 45, -45]
@@ -108,3 +109,54 @@ def test_caps_zones_and_ribs_without_a_layup_are_each_said():
     assert any("spar caps" in reason for reason in capped.reasons)
     zoned = part_of_wing(wing(**{"skin.zones": [{"start": 0.0, "end": 0.5, "half_stack": [0, 45, -45, 0, 0]}]})[0])
     assert any("zones" in reason for reason in zoned.reasons)
+
+
+def resultants(nodes: np.ndarray, vertical: np.ndarray, x_ac: float) -> np.ndarray:
+    """A vertical load's force, its bending moment about the root and its moment about the aerodynamic centre's line."""
+    return np.array([vertical.sum(), vertical @ nodes[:, 1], vertical @ (nodes[:, 0] - x_ac)])
+
+
+@needs_gmsh
+def test_each_load_pattern_and_a_flight_case_put_the_wings_own_forces_on_the_parts_mesh(tmp_path):
+    """The proof of the loads, held against the wing's own model: the two are meshed apart, so node by node they cannot be compared,
+    and what a load does to a wing from outside is its force, its bending moment about the root and its twisting moment about the
+    aerodynamic centre. Each pattern's three, and a whole flight case's, are the wing's own model's on the part's mesh."""
+    described, envelope = wing()
+    found = part_of_wing(described, envelope)
+    assert found.not_stated == NOT_STATED and list(found.patterns) == ["lift", "moment", "aileron lift", "aileron moment"]
+    path = tmp_path / "wing.step"
+    build_wing_shape(described, path)
+    mapped = read_part_map(path)
+    theirs = build_wing_model(described, envelope, 0.04)
+    x_ac = described.aerodynamics.aerodynamic_center * described.geometry.chord_m
+    cases = {case_name(case): case for case in flight_cases(envelope, described.geometry.chord_m)[0]}
+    assert set(cases) == set(found.cases) and len(cases) > 4
+
+    def on_the_part(setup: dict) -> np.ndarray:
+        checked = check_part_setup(mapped, setup)
+        assert checked["state"] == "ready", checked["problems"]
+        stated = part_solve.read_setup(mapped, setup)
+        part = part_solve.build_model(path, mapped, stated, 40.0)
+        nodal = part_solve.applied_forces(part, stated).nodal
+        assert np.abs(nodal[:, :2]).max() == 0  # vertical, as the wing's
+        return resultants(part.mesh.nodes, nodal[:, 2], x_ac)
+
+    skins = [wall["id"] for wall in mapped["walls"] if wall["name"] in ("Upper skin", "Lower skin")]
+    base = found.setup_on(mapped)
+    scale = np.array([1.0, described.geometry.half_span_m, described.geometry.chord_m])  # a force's size as each moment's
+    for name, pattern in found.patterns.items():
+        ours = on_the_part({**base, "loads": [{"id": "L1", "is": "pressure", "on": skins, **pattern}]})
+        wings = resultants(theirs.mesh.nodes, theirs.patterns[name], x_ac)
+        size = max(abs(wings[0]), abs(wings[2]) / scale[2], 1e-12)
+        assert np.abs((ours - wings) / scale).max() < 0.005 * max(size, np.abs(wings / scale).max()), (name, ours, wings)
+
+    worst = max(found.cases, key=lambda name: abs(found.cases[name]["lift"]))
+    with_aileron = next(name for name in found.cases if found.cases[name].get("aileron lift"))
+    for name in (worst, with_aileron):
+        setup = found.setup_on(mapped, name)
+        assert len(setup["loads"]) == sum(1 for factor in found.cases[name].values() if factor)
+        ours = on_the_part(setup)
+        wings = resultants(theirs.mesh.nodes, case_load(theirs, cases[name]), x_ac)
+        assert np.abs((ours - wings) / scale).max() < 0.005 * np.abs(wings / scale).max(), (name, ours, wings)
+    with pytest.raises(ValueError, match="no flight case named"):
+        found.setup_on(mapped, "a gust on Mars")
