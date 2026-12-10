@@ -43,6 +43,9 @@ def search_case(toml: str) -> str | None:
     return next((name for name, path in files.items() if path.read_text(encoding="utf-8") == toml), None)
 
 
+SETUP_SEARCH_CASES = ("coupon-forced", "coupon-travel", "plate-held", "coupon-far-short")  # tests/fixtures/optimization/<case>-setup-search.json
+
+
 def optimization_case(name: str) -> Path:
     """A wing of the Optimization agent's exam (ADR-0209), as a file on this machine."""
     return OPTIMIZATION / f"{name}.toml"
@@ -192,6 +195,7 @@ class FakeApi:
         self.refuse: tuple[int, object] | None = None
         self.no_solver = False  # the repair's slice cannot be solved
         self.jobs: dict[str, list[dict]] = {}  # a part's run by its id: the polls left, the last one kept
+        self.search_polls = 0  # how many times a coupon's or a plate's search answers running before it is done
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content) if request.content else None
@@ -345,7 +349,28 @@ class FakeApi:
             form = body["content"].get("form") or {}
             kind = "plate" if form.get("test") == "plate" else "forced" if form.get("control") == "force" else "example"
             return httpx.Response(200, json=held[kind]["answer"])
+        if path == "/v1/workspace/searches" or path.startswith("/v1/workspace/searches/"):
+            return self.setup_search(path, body)
         return httpx.Response(404, json={"detail": "Not Found"})
+
+    def setup_search(self, path: str, body: dict | None) -> httpx.Response:
+        """A coupon's or a plate's search (ADR-0209 amendment 2): a case of the Optimization agent's exam by its setup, else the case of its
+        kind (a plate, a coupon under a force, one under a set travel), as the suggestion's stand-in answers; running `search_polls` times."""
+        if body is not None:
+            content = body["content"]
+            case = next((name for name in SETUP_SEARCH_CASES if fixture(f"{name}-setup-search.json", OPTIMIZATION)["content"] == content), None)
+            if case is None:
+                form = content.get("form") or {}
+                case = "plate-held" if form.get("test") == "plate" else "coupon-forced" if form.get("control") == "force" else "coupon-travel"
+        else:
+            case = path.rsplit("/", 1)[1].removeprefix("exam-")
+            if case not in SETUP_SEARCH_CASES:
+                return httpx.Response(404, json={"detail": "No search of yours by that id is held here any more. Start it again."})
+        job = {**fixture(f"{case}-setup-search.json", OPTIMIZATION)["job"], "search": f"exam-{case}"}
+        if self.search_polls > 0:
+            self.search_polls -= 1
+            job = {**job, "state": "running", "answer": None, "worked": 4, "rounds": 1}
+        return httpx.Response(202 if body is not None else 200, json=job)
 
     def part(self, method: str, path: str, body: dict | None) -> httpx.Response:
         """The part routes (ADR-0167 to ADR-0176), answered as the API answered them for the public panel and wing."""

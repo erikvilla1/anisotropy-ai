@@ -8,6 +8,7 @@ import { approvedOnward, currentStage, drawPartStage, modelToName, movesOn, noSt
 import { newKindFlow, type KindFlow } from "@/lib/plan-kinds";
 import { couponHandoff, partReferenceAnswer, readPartAsk } from "@/lib/part-chat";
 import { customerText } from "@/lib/studio-copy";
+import { checksToWarn, readOwnChecks } from "@/lib/agent-checks";
 import { EXAMPLE_PART } from "@/lib/part-page";
 import { bytesOf, DRAWN_FILE_NAME, takePartStart } from "@/lib/part-start";
 import { tabStorage } from "@/components/studio/project-context";
@@ -27,7 +28,9 @@ type Entry =
   /** a question of rules or theory, answered from the sections of our pages its words find, once the API answers (ADR-0127 amendment 1) */
   | { id: number; role: "reference"; sections: ReferenceSection[] | null }
   /** a plan that could not be made, in the page's words */
-  | { id: number; role: "problem"; title: string; text: string };
+  | { id: number; role: "problem"; title: string; text: string }
+  /** the CAD agent's own checks of the part's shape that stand against it, said as a warning when the file is read (ADR-0208 amendment 2) */
+  | { id: number; role: "checks"; heading: string; lines: string[]; note: string };
 
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 const NO_PLANS = "Plans are not available on this page right now, so nothing was changed.";
@@ -38,7 +41,7 @@ const NO_PLANS = "Plans are not available on this page right now, so nothing was
  * from our reference pages instead, as the wing's chat answers its own (`readPartAsk`, ADR-0127 amendment 1). It computes nothing:
  * every number it shows is the result's. */
 export function PartChat() {
-  const { apiBaseUrl, map, file, setup, kept_as, adopt, propose, startSolve, startDesign, startRepair, open: openFile } = usePart();
+  const { apiBaseUrl, map, shape, file, setup, kept_as, adopt, propose, startSolve, startDesign, startRepair, open: openFile } = usePart();
   const router = useRouter();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
@@ -100,14 +103,18 @@ export function PartChat() {
   // a new part starts a new conversation: the plans before were of another part. The part a request's own first stage drew is that
   // request's part: its conversation stays, and its later stages are asked for on the map just read
   useEffect(() => {
+    // the shape's own checks that stand against it, said once as the part's file is read (ADR-0208 amendment 2)
+    const { warning } = checksToWarn(map ? readOwnChecks(shape) : null, new Set(), "part");
+    const warned: Entry[] = warning ? [{ id: nextId(), role: "checks", heading: warning.heading, lines: warning.lines, note: warning.note }] : [];
     const drawn = drawnFor.current;
     if (drawn) {
       if (!map) return;
       drawnFor.current = null;
+      setEntries((list) => [...list, ...warned]);
       void drive(drawn.id, drawn.request, true);
       return;
     }
-    setEntries([]); planAsking.current = null; setChanging(null);
+    setEntries(warned); planAsking.current = null; setChanging(null);
   }, [map]); // eslint-disable-line react-hooks/exhaustive-deps -- when the part changes
   useEffect(() => {
     if (!bare || !infoRead) return;
@@ -447,6 +454,13 @@ export function PartChat() {
                     <PartPlanCard flow={e.flow} onFlow={(change) => updateFlow(e.id, change)} onApprove={() => void approve(e.id)}
                       onEdit={() => edit(e.id, e.flow.plan.ask)} onPlanAgain={() => void planFor(null, e.flow.plan.ask)} />
                   ) : e.role === "reference" ? <FromPages sections={e.sections} />
+                  : e.role === "checks" ? (
+                    <div className="chat-checks" role="status" data-testid="part-chat-checks">
+                      <h4>{e.heading}</h4>
+                      {e.lines.map((line) => <p key={line}>{line}</p>)}
+                      <p className="chat-note">{e.note}</p>
+                    </div>
+                  )
                     : <><h4>{e.title}</h4><p className="chat-problem" role="alert" data-testid="plan-failed">{e.text}</p></>}
                 </div>
               </div>

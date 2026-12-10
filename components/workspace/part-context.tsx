@@ -23,6 +23,8 @@ export type PartState = {
   /** what the file was read into: the part map and the drawing beside it */
   map: PartMap | null;
   drawing: PartDrawing | null;
+  /** the CAD agent's own checks of the shape read (ADR-0208 amendment 1), which the chat says as warnings; null for none */
+  shape: unknown;
   /** the file refused, or a read that did not go through, in words the page may show */
   problem: string | null;
   /** the setup as the plans approved left it (ADR-0171), and its check */
@@ -101,7 +103,7 @@ export function usePart(): PartState {
 export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; children: ReactNode }) {
   const [file, setFile] = useState<File | null>(null);
   const [reading, setReading] = useState(false);
-  const [read, setRead] = useState<{ map: PartMap; drawing: PartDrawing | null } | null>(null);
+  const [read, setRead] = useState<{ map: PartMap; drawing: PartDrawing | null; shape?: unknown } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [setup, setSetup] = useState<PartSetup>(EMPTY_PART_SETUP);
   const [check, setCheck] = useState<PartCheck | null>(null);
@@ -137,7 +139,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
       const found = await readPartFile(apiBaseUrl, next);
       if (n !== opened.current) return;
       if (found.state === "refused") { setProblem(found.problem); return; }
-      setRead({ map: found.map, drawing: found.drawing });
+      setRead({ map: found.map, drawing: found.drawing, shape: found.shape });
       if (kept) {
         setSetup(kept.setup); setSources(kept.sources); setKeptAs(kept.id);
         // the last solve that ended done is read again and shown on the setup it was solved on; one no longer kept is left out
@@ -299,7 +301,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     : design?.state === "done" && design.result && applied === design.job_id ? design.result.part_result : null;
 
   const value = useMemo<PartState>(() => ({
-    apiBaseUrl, file, reading, map: read?.map ?? null, drawing: read?.drawing ?? null, problem, setup, check, sources, proposals, propose, kept_as: keptAs, forget, touched, solve, solvedSetup,
+    apiBaseUrl, file, reading, map: read?.map ?? null, drawing: read?.drawing ?? null, shape: read?.shape ?? null, problem, setup, check, sources, proposals, propose, kept_as: keptAs, forget, touched, solve, solvedSetup,
     design, designedOn, applied, kept, repair, shownResult, open, adopt, startSolve, startDesign, startRepair, applyDesign, keepDesign,
   }), [apiBaseUrl, file, reading, read, problem, setup, check, sources, proposals, propose, keptAs, forget, touched, solve, solvedSetup, design, designedOn, applied, kept, repair, shownResult, open, adopt,
     startSolve, startDesign, startRepair, applyDesign, keepDesign]);

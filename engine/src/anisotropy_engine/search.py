@@ -21,14 +21,16 @@ from __future__ import annotations
 
 import json
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
 # The situations a search's answer can be in, each the trigger of one of the Optimization agent's skills (api/specialists/optimization/
 # skills/, whose `on` names them; a test holds every situation to a skill): designs found to offer; none better; found, but none reaches
-# the goal (carries the load, passes); the bound on tries stopped it; ranked by a hand calculation a solve should check; and a design at
-# the bound of what is offered (the bondline's 0.25 mm).
-SITUATIONS = ("designs-found", "nothing-better", "goal-not-reached", "search-capped", "hand-ranked", "at-an-offer-bound")
+# the goal (carries the load, passes, holds at its load); a bound on tries or time stopped it; ranked by a hand calculation a solve
+# should check; a design at the bound of what is offered (the bondline's 0.25 mm); and ranked by preview solves the full analysis should
+# check (a coupon's or a plate's, ADR-0209 amendment 2).
+SITUATIONS = ("designs-found", "nothing-better", "goal-not-reached", "search-capped", "hand-ranked", "at-an-offer-bound", "preview-ranked")
 TRIES = 40  # the most designs one search works (the founder's bound, 2026-12-09)
 ROUNDS = 3
 BEAM = 3  # the designs each round goes on from
@@ -75,10 +77,10 @@ def _chain(found: Found) -> list[dict]:
     return [{"rule": m.rule, "title": m.title, "why": m.why, "change": m.change} for m in found.chain]
 
 
-def situations(found: dict, *, goal: bool | None, hand: bool, bound: bool = False) -> list[str]:
+def situations(found: dict, *, goal: bool | None, hand: bool, bound: bool = False, preview: bool = False) -> list[str]:
     """The situations of a kind's search answer: `goal` whether a found design reaches the goal the stated one misses (None when the
     stated one reaches it, or there is no goal), `hand` whether the designs are ranked by a hand calculation, `bound` whether a found
-    design sits at a bound of what is offered."""
+    design sits at a bound of what is offered, `preview` whether they are ranked by preview solves."""
     said = ["designs-found"] if found["best"] else ["nothing-better"]
     if found["best"] and goal is False:
         said.append("goal-not-reached")
@@ -88,23 +90,32 @@ def situations(found: dict, *, goal: bool | None, hand: bool, bound: bool = Fals
         said.append("hand-ranked")
     if bound:
         said.append("at-an-offer-bound")
+    if found["best"] and preview:
+        said.append("preview-ranked")
     return said
 
 
-def search(base: dict, kind: Kind, *, tries: int = TRIES, rounds: int = ROUNDS, beam: int = BEAM, keep: int = KEEP) -> dict:
+def search(base: dict, kind: Kind, *, tries: int = TRIES, rounds: int = ROUNDS, beam: int = BEAM, keep: int = KEEP, parallel: int = 1,
+           seconds: float | None = None, progress: Callable[[int, int], None] | None = None, judged: dict | None = None) -> dict:
     """The design as stated, judged, and a bounded search from it: `best` (at most `keep`, ranked), `tried` (every design worked or
-    refused, in the order tried), the number of designs worked, the rounds run and whether the bound on tries stopped it. A design the
-    stated one cannot be judged as raises the kind's ValueError."""
+    refused, in the order tried), the number of designs worked, the rounds run, whether a bound stopped it and which (`stopped`: `tries`,
+    or `time` when `seconds` had passed before a round began). A round's designs are judged `parallel` at a time (a kind judged by a
+    preview solve uses the solver's warm workers), and in the order the moves were offered, so the answer is the same at any `parallel`.
+    `progress(worked, round)` is told after each round; `judged`, the stated design's judgement when the caller has it already (a
+    preview solve is not asked twice). A design the stated one cannot be judged as raises the kind's ValueError."""
     began = time.perf_counter()
-    start = Found(base, kind.judge(base))
+    start = Found(base, kind.judge(base) if judged is None else judged)
     seen, worked, tried, frontier = {_key(base)}, [], [], [start]
-    rounds_run, capped = 0, False
+    rounds_run, capped, stopped = 0, False, None
     for round_ in range(1, rounds + 1):
-        found_now: list[Found] = []
+        if seconds is not None and round_ > 1 and time.perf_counter() - began >= seconds:
+            capped, stopped = True, "time"
+            break
+        made: list[tuple[dict, Found, list[Move], dict]] = []  # each design this round, in the order its move was offered
         for parent in frontier:
             for move in kind.moves(parent.design, parent.judged):
-                if len(worked) >= tries:
-                    capped = True
+                if len(worked) + len(made) >= tries:
+                    capped, stopped = True, "tries"
                     break
                 chain = [*parent.chain, move]
                 entry = {"round": round_, "titles": [m.title for m in chain]}
@@ -116,21 +127,25 @@ def search(base: dict, kind: Kind, *, tries: int = TRIES, rounds: int = ROUNDS, 
                 if _key(design) in seen:
                     continue
                 seen.add(_key(design))
-                try:
-                    judged = kind.judge(design)
-                except ValueError as exc:
-                    worked.append(None)
-                    tried.append({**entry, "state": "refused", "reason": str(exc)})
-                    continue
-                found = Found(design, judged, chain)
-                gains = kind.counts(parent.judged, judged)  # a change that does not better the design it was made on adds only cost
-                worked.append(found if gains else None)
-                if gains:
-                    found_now.append(found)
-                tried.append({**entry, "state": "worked", "judged": judged, "counts": gains and kind.counts(start.judged, judged)})
+                tried.append(entry)  # filled in once judged, so the order stays the order tried
+                made.append((entry, parent, chain, design))
             if capped:
                 break
+        found_now: list[Found] = []
+        for (entry, parent, chain, design), judged in zip(made, _judged([m[3] for m in made], kind.judge, parallel)):
+            if isinstance(judged, ValueError):
+                worked.append(None)
+                entry.update(state="refused", reason=str(judged))
+                continue
+            found = Found(design, judged, chain)
+            gains = kind.counts(parent.judged, judged)  # a change that does not better the design it was made on adds only cost
+            worked.append(found if gains else None)
+            if gains:
+                found_now.append(found)
+            entry.update(state="worked", judged=judged, counts=gains and kind.counts(start.judged, judged))
         rounds_run = round_
+        if progress is not None:
+            progress(len(worked), round_)
         frontier = sorted(found_now, key=lambda f: kind.order(start.judged, f.judged))[:beam]
         if capped or not frontier:
             break
@@ -141,4 +156,18 @@ def search(base: dict, kind: Kind, *, tries: int = TRIES, rounds: int = ROUNDS, 
             offered.append(f)
     best = [{"rank": n, "changes": _chain(f), "design": f.design, "judged": f.judged} for n, f in enumerate(offered, 1)]
     return {"before": start.judged, "best": best, "tried": tried, "worked": len(worked), "rounds": rounds_run, "capped": capped,
-            "bounds": {"tries": tries, "rounds": rounds, "beam": beam, "keep": keep}, "seconds": round(time.perf_counter() - began, 3)}
+            "stopped": stopped, "bounds": {"tries": tries, "rounds": rounds, "beam": beam, "keep": keep},
+            "seconds": round(time.perf_counter() - began, 3)}
+
+
+def _judged(designs: list[dict], judge: Callable[[dict], dict], parallel: int) -> list[dict | ValueError]:
+    """Each design judged, in order, `parallel` at a time; a design the kind cannot judge gives its ValueError in its place."""
+    def one(design: dict) -> dict | ValueError:
+        try:
+            return judge(design)
+        except ValueError as exc:
+            return exc
+    if parallel <= 1 or len(designs) <= 1:
+        return [one(d) for d in designs]
+    with ThreadPoolExecutor(max_workers=min(parallel, len(designs))) as pool:
+        return list(pool.map(one, designs))

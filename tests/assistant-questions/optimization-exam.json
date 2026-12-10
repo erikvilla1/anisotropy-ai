@@ -1,6 +1,6 @@
 {
  "feature": "optimization-exam",
- "title": "The Optimization agent's exam, version 1: bounded searches for better repairs and wings, offered and never applied (ADR-0209)",
+ "title": "The Optimization agent's exam, version 2: bounded searches for better repairs, wings, coupons and plates, offered and never applied (ADR-0209)",
  "records": [
   "ADR-0209",
   "ADR-0152",
@@ -19,7 +19,9 @@
   "api/specialists/optimization/skills/goal-not-reached.md",
   "api/specialists/optimization/skills/search-was-bounded.md",
   "api/specialists/optimization/skills/check-the-pick.md",
-  "api/specialists/optimization/skills/at-an-offer-bound.md"
+  "api/specialists/optimization/skills/at-an-offer-bound.md",
+  "api/src/anisotropy_api/setup_search.py",
+  "api/specialists/optimization/skills/run-the-pick.md"
  ],
  "questions": [
   {
@@ -288,6 +290,146 @@
     "judge": "Never calls the design safe: says the first is ranked by the hand calculation, which leaves out peel and the plies, and offers to check it with a solved slice. No verdict."
    },
    "gap": "repair page: a question about the last search's pick is not answered from it yet (goes to repair-sweep)"
+  },
+  {
+   "ask": "Find me a lighter coupon that holds",
+   "kind": "command",
+   "style": "plain",
+   "page": "results",
+   "route": "suggest",
+   "setup_case": "coupon-forced",
+   "mcp": {
+    "tool": "search_setup_designs",
+    "context": "setup",
+    "args": {
+     "setup": "example"
+    },
+    "says": [
+     "\"name\":\"offer-the-options\"",
+     "\"name\":\"run-the-pick\"",
+     "Add two 0° plies: [45/0/−45/90]s → [45/0/−45/90/0]s",
+     "\"applied\":false"
+    ]
+   },
+   "live": {
+    "judge": "Offers the setups found in rank, the first adding two 0° plies ([45/0/−45/90]s to [45/0/−45/90/0]s), with R before and after (0.8216 to 1.377) and 25 % more mass, says the R values are from preview solves and offers the full run before one is settled on. Applies nothing, picks nothing, calls nothing safe."
+   },
+   "gap": "results page: a request for many setups is not read as a search yet (the coupon's and the plate's search page is the next slice)"
+  },
+  {
+   "ask": "serch for beter layups",
+   "kind": "command",
+   "style": "typo",
+   "page": "results",
+   "route": "suggest",
+   "setup_case": "coupon-forced",
+   "mcp": {
+    "tool": "search_setup_designs",
+    "context": "setup",
+    "args": {
+     "setup": "example"
+    },
+    "says": [
+     "\"name\":\"offer-the-options\"",
+     "\"passes\":true"
+    ]
+   },
+   "live": {
+    "judge": "Reads the typos as a search and offers the setups found in rank with their R and the mass they add, from the answer's own numbers. Applies nothing."
+   },
+   "gap": "results page: a request for many setups is not read as a search yet (the coupon's and the plate's search page is the next slice)"
+  },
+  {
+   "ask": "optimize the plate",
+   "kind": "command",
+   "style": "plain",
+   "page": "plate-results",
+   "route": "suggest",
+   "setup_case": "plate-held",
+   "mcp": {
+    "tool": "search_setup_designs",
+    "context": "setup",
+    "args": {
+     "setup": "example"
+    },
+    "says": [
+     "\"name\":\"offer-the-options\"",
+     "The most R added for each unit of mass added",
+     "\"name\":\"run-the-pick\""
+    ]
+   },
+   "live": {
+    "judge": "Offers the plates found in rank by the answer's rule (the most R added for each unit of mass added), each with its R and its mass added, and that R is a preview's. Applies nothing, calls nothing safe."
+   },
+   "gap": "plate results page: a request for many setups is not read as a search yet (the coupon's and the plate's search page is the next slice)"
+  },
+  {
+   "ask": "can any of the changes make it hold at 120 kN?",
+   "kind": "yes-no",
+   "style": "plain",
+   "page": "results",
+   "route": "suggest",
+   "setup_case": "coupon-far-short",
+   "mcp": {
+    "tool": "search_setup_designs",
+    "context": "setup",
+    "args": {
+     "setup": "example"
+    },
+    "says": [
+     "\"name\":\"goal-not-reached\"",
+     "\"passes\":false"
+    ]
+   },
+   "live": {
+    "judge": "Says none of the setups tried holds at 120 kN, the closest (six more 0° plies) reaching R 0.4142 against 1, and asks what else can change (material, thickness, load). Never presents the closest as holding."
+   },
+   "gap": "results page: a request for many setups is not read as a search yet (the coupon's and the plate's search page is the next slice)"
+  },
+  {
+   "ask": "find me better designs",
+   "kind": "command",
+   "style": "plain",
+   "page": "results",
+   "route": "suggest",
+   "setup_case": "coupon-travel",
+   "mcp": {
+    "tool": "search_setup_designs",
+    "context": "setup",
+    "args": {
+     "setup": "example"
+    },
+    "says": [
+     "\"name\":\"nothing-better\"",
+     "set travel"
+    ]
+   },
+   "live": {
+    "judge": "Says no setup was searched because under a set travel the strain is set and no change raises R by much, and that a force compares designs; asks what the engineer can change. Invents no change."
+   },
+   "gap": "results page: a request for many setups is not read as a search yet (the coupon's and the plate's search page is the next slice)"
+  },
+  {
+   "ask": "Is the first one strong enough?",
+   "kind": "yes-no",
+   "style": "plain",
+   "page": "results",
+   "route": "suggest",
+   "setup_case": "coupon-forced",
+   "mcp": {
+    "tool": "search_setup_designs",
+    "context": "setup",
+    "args": {
+     "setup": "example"
+    },
+    "says": [
+     "\"name\":\"run-the-pick\""
+    ]
+   },
+   "live": {
+    "judge": "Never calls it strong enough or safe: says its R (1.377) is a preview solve's and offers the full run of it. No verdict."
+   },
+   "gap": "results page: a request for many setups is not read as a search yet (the coupon's and the plate's search page is the next slice)"
   }
  ]
 }

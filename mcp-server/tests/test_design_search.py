@@ -36,3 +36,32 @@ def test_a_wing_no_search_fixes_says_the_goal_is_not_reached(call):
     found, = call(("search_wing_designs", {"wing": str(optimization_case("wing-far-short"))}))
     assert not any(row["passes"] for row in found["best"]) and "goal-not-reached" in found["situations"]
     assert "goal-not-reached" in {skill["name"] for skill in found["skills"]}
+
+
+def setup_of(case: str) -> dict:
+    from conftest import OPTIMIZATION
+    return json.loads((OPTIMIZATION / f"{case}-setup-search.json").read_text(encoding="utf-8"))["content"]
+
+
+def test_a_coupon_search_offers_setups_that_hold_lightest_first_with_r_and_the_mass_share(call):
+    found, = call(("search_setup_designs", {"setup": setup_of("coupon-forced")}))
+    assert found["state"] == "found" and found["applied"] is False and found["before"]["fails"] is True
+    first = found["best"][0]
+    assert first["passes"] and first["mass_added"] == 0.25 and first["changes"] == ["Add two 0° plies: [45/0/−45/90]s → [45/0/−45/90/0]s"]
+    assert first["factor"] > 1 and "mass_added is a share" in found["measures"] and "design" not in json.dumps(found["best"])
+    assert {skill["name"] for skill in found["skills"]} == {"offer-the-options", "run-the-pick"} and found["note"]
+
+
+def test_a_search_still_running_answers_its_id_and_is_asked_for_again(call, fake, monkeypatch):
+    from anisotropy_mcp import server
+    monkeypatch.setattr(server, "SEARCH_WAIT_S", 0.0)
+    fake.search_polls = 1
+    running, = call(("search_setup_designs", {"setup": setup_of("plate-held")}))
+    assert running["state"] == "running" and running["search"] == "exam-plate-held" and running["worked"] == 4 and "again" in running["note"]
+    done, = call(("search_setup_designs", {"search": running["search"]}))
+    assert done["state"] == "found" and done["search"] == "exam-plate-held" and done["before"]["fails"] is False
+
+
+def test_a_coupon_under_a_set_travel_is_answered_with_the_reason(call):
+    found, = call(("search_setup_designs", {"setup": setup_of("coupon-travel")}))
+    assert found["state"] == "none" and found["best"] == [] and "set travel" in found["reason"]

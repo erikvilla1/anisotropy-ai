@@ -10,6 +10,7 @@ import { MAX_MESSAGE, approveRepairPlan, askRepairPlan, assistantInfo, noPlanner
 import { advanceRepairRequest, approvedOnward, askRepairRequest, changeRepairStage, currentStage, movesOn, noStages, readRepairRequest, type AgentRequest } from "@/lib/agent-requests";
 import { repairSuggestionLines, repairSuggestionPreview, type RepairSuggestion } from "@/lib/repair-suggestion";
 import { repairFoundPreview, repairSearchLines, type RepairFound, type RepairSearch } from "@/lib/design-search";
+import { checksToWarn, readOwnChecks } from "@/lib/agent-checks";
 import {
   previewPlace, previewRows, readRepairAsk, repairAnswer, routeRepairAsk, subjectAnswer,
   type RepairAsk, type RepairChangePreview, type RepairMark, type RepairSaid, type RepairSubject, type RepairSuggest, type RepairSweepAnswer,
@@ -151,6 +152,19 @@ export function RepairChat() {
     update(last.id, { outcome: "undone" });
     return last;
   }
+
+  // the Repair agent's own checks of the repair as worked (ADR-0208 amendment 2): each that stands against it is said once, as a warning,
+  // when the answer first carries it; one that clears and comes back is said again
+  const warned = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!answer) return;
+    const { warning, warned: now } = checksToWarn(readOwnChecks(answer.standing), warned.current, "repair");
+    warned.current = now;
+    if (!warning) return;
+    const id = nextId();
+    setEntries((list) => [...list, { id, role: "assistant", message: warning.heading,
+      said: { kind: "checks", heading: warning.heading, lines: warning.lines, data: { note: warning.note, names: warning.names } } }]);
+  }, [answer]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // a message carried from another page (a first draft applied on the CAD page, ADR-0163, "send it to FEA" with more said, or the start
   // box's words, ADR-0124 amendment 1) is sent once, as typed here, when the page knows whether a model reads here; words that only
@@ -511,6 +525,15 @@ function Answer({ entry, stale, current, onApply, onDismiss, onUndo, onPick, onS
     return (
       <><h4>{said.heading}</h4><p>{keepUnits(said.lines[0])}</p>
         <p className="chat-typing">{said.kind === "preview" ? "Working the repair as it is and as changed…" : loaded ? "Working the repair at every value, then solving the pick as a slice: a few seconds…" : "Working the repair at every value…"}</p></>
+    );
+  }
+  if (said.kind === "checks") {
+    return (
+      <div className="chat-checks" role="status" data-testid="repair-chat-checks">
+        <h4>{said.heading}</h4>
+        {said.lines.map((line) => <p key={line}>{keepUnits(line)}</p>)}
+        <p className="chat-note">{String(said.data.note ?? "")}</p>
+      </div>
     );
   }
   if (said.kind === "solve") return <Solved entry={entry} />;
