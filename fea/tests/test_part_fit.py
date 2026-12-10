@@ -203,3 +203,25 @@ def test_the_tool_holds_a_read_part_against_designs_in_the_order_asked(tmp_path)
     assert odd["state"] == "matched" and not odd["matches"][0]["fits"]
     holes = [{"id": f"H{n}", "is": "round", "diameter_mm": 8} for n in range(3)]
     assert held({"part_map": {"walls": [{"shape": {"is": "flat"}, "holes": holes}]}, "designs": [{"id": "x", "description": DESIGN}]}, "odder")["state"] == "refused"
+
+
+def _flat_library_designs():
+    import json
+    from pathlib import Path
+
+    found = []
+    for path in sorted((Path(__file__).resolve().parents[2] / "library" / "designs").glob("*.json")):
+        design = json.loads(path.read_text(encoding="utf-8"))
+        if {move["move"] for move in design["recipe"]["moves"]} <= {"sheet", "cutout"}:
+            found.append(pytest.param(design["recipe"], id=design["id"]))
+    return found
+
+
+@pytest.mark.parametrize("recipe", _flat_library_designs())
+@pytest.mark.parametrize("scale", [1.0, 1.3])
+def test_each_flat_design_of_the_library_is_matched_at_its_own_sizes_and_a_third_larger_wherever_it_lies(tmp_path, recipe, scale):
+    asked = {name: (value if not name.endswith("_mm") else round(value * scale, 3)) for name, value in recipe["sizes"].items()}
+    theirs = moved(drawn_at(recipe, asked, tmp_path / "theirs.step"), about([1, 2, 3], 37) @ about([1, 0, 0], 180), [250, -80, 33.3])
+    found = match_design(recipe, theirs, tmp_path / "ours.step")
+    assert found["fits"] and found["changeable"], found["why_not"]
+    assert found["sizes"] == pytest.approx({name: float(value) for name, value in asked.items()}, abs=2e-3)

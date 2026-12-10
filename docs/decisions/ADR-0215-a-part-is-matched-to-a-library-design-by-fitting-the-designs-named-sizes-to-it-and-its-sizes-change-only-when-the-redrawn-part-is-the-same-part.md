@@ -58,19 +58,38 @@ key on the model's record (chosen).
 
 ## As built (2026-12-10)
 
-Built so far: `fea/src/anisotropy_fea/part_fit.py` (`fit_sizes`, `form_of`, `value_of`, `Fit`); the `design` key in
-`schemas.model_problem` and in the page's `readKeptModel` and `saveModel` (`lib/studio-api.ts`). Not built yet: the proposal shown on
-the part's page and stage card, the CAD stage's `use_design`, and `change_size`; each lands with what uses it and is added here.
+Built so far: `fea/src/anisotropy_fea/part_fit.py` (`fit_sizes`, `fit_all`, `match_design`, `form_of`, `value_of`, `Fit`);
+`studio_tool.py part-match` (a read part held against up to three designs, the closest first); the `design` key in
+`schemas.model_problem` and in the page's `readKeptModel` and `saveModel` (`lib/studio-api.ts`). Not built yet: the route, the
+proposal shown on the part's page and stage card, the CAD stage's `use_design`, and `change_size`; each lands with what uses it and
+is added here.
+
+Three things the build found that the plan did not state:
+
+- **A part's holes and edges can leave its place open.** In a design whose every hole place is a named size (the library's wing rib),
+  sliding the whole part along its chord fits as well. `match_design` therefore takes the part's place from its first drawing: the
+  centre of the outline with its holes filled (from the wall's centre and area and each round hole's) depends on the outline alone,
+  so the file's is laid on the drawing's and the sizes are solved again. With a hole of no stated area the walls' own centres stand
+  in and the place is taken again from the next drawing, at most three times.
+- **A part can fit more than one way round.** Every turn that fits is tried, the one nearest the design's own sizes first, until a
+  drawing is the same part; at most ten drawings for one design.
+- **Two outlines of one area and size can be two shapes.** `same_part` compares a wall's edges by their count. An airfoil turned end
+  for end has the same centre, area, size and count. `match_design` also compares each edge's centre and length
+  (`_edges_agree`) until `same_part` does.
 
 ## Why (evidence)
 
-- `cd fea && uv run pytest -q tests/test_part_fit.py`: 8 passed. Panels are drawn by `drawn_part` and read by `part_map`, so the fit
-  is given what a file gives. The design's own part gives the design's own sizes exactly. A panel of other sizes with five holes at
-  another pitch gives its seven sizes exactly, the count included. The same map turned in its plane, laid side A down, or turned 37
-  degrees about a skew axis and shifted gives the same sizes, and the answered motion lays each hole within 0.0001 mm of where the
-  fitted description draws it. Scattered holes, no holes, two repeats and a design with a flange each answer their reason.
+- `cd fea && uv run pytest -q tests/test_part_fit.py`: 16 passed. Parts are drawn by `drawn_part` or `part_recipe` and read by
+  `part_map`, so the fit is given what a file gives. The design's own part gives the design's own sizes exactly. A panel of other
+  sizes with five holes at another pitch gives its six sizes exactly, the count included. The same map turned in its plane, laid side
+  A down, or turned 37 degrees about a skew axis and shifted gives the same sizes, and the answered motion lays each hole within
+  0.0001 mm of where the fitted description draws it. Scattered holes, no holes, two repeats and a design with a flange each answer
+  their reason.
+- The same file: the library's two flat designs (`library/designs/flat-wing-rib.json`, `lightened-plate.json`), each drawn at its
+  own sizes and with every length 1.3 times larger, turned and laid side A down, are matched, their sizes read to 0.002 mm, and
+  found changeable. A slot where the design has a round hole fits and is not changeable, with the difference said. Five holes in a
+  line fit a rib's hole places and are not changeable: the fit proposes, the drawing decides.
 - `cd api && uv run pytest -q tests/test_projects.py`: 21 passed; a model keeps its design and refuses seven malformed ones.
-- The redraw-and-compare step: no evidence yet (it uses `part_recipe`, which is not on main).
 
 ## Consequences
 

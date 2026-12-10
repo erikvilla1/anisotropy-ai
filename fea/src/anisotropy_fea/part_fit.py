@@ -29,9 +29,11 @@ PRIOR = 1e-4  # the weight of "as the design has it": it decides only what the f
 ROUNDS = 8  # pairings tried from one starting turn: a pairing that no longer changes ends them sooner
 DIGITS = 4  # a fitted size is stated to a tenth of a micrometre
 
+ANCHORS = 3  # times a part's place is taken again from a drawing's wall centre, which moves a little with the sizes
+MOST_DRAWINGS = 10  # drawings made for one design before the best said so far is the answer
 SAME_PART_MM = 0.01  # how near the description redrawn at the fitted sizes must lie to the file for its sizes to be changeable
 
-__all__ = ["SAME_PART_MM", "TOLERANCE_MM", "Fit", "fit_sizes", "form_of", "match_design", "value_of"]
+__all__ = ["SAME_PART_MM", "TOLERANCE_MM", "Fit", "fit_all", "fit_sizes", "form_of", "match_design", "value_of"]
 
 Form = tuple[dict[str, float], float]
 
@@ -201,17 +203,26 @@ def _matched(wanted: np.ndarray, found: np.ndarray, penalty: np.ndarray | None =
     return [int(columns[list(rows).index(n)]) for n in range(len(wanted))]
 
 
-def fit_sizes(description: Any, part_map: Any, *, features: dict[str, Any] | None = None, tolerance_mm: float = TOLERANCE_MM) -> Fit:
+def fit_sizes(description: Any, part_map: Any, *, features: dict[str, Any] | None = None, anchor: Any = None,
+              tolerance_mm: float = TOLERANCE_MM) -> Fit:
     """The design's named sizes at which its description is the read part, with the motion that lays the file in the description's
     axes; or no sizes and the reason. `features` is what drawing the description at its own sizes answered for each move: with it a
-    cutout that became a notch is not looked for among the part's holes."""
+    cutout that became a notch is not looked for among the part's holes. `anchor` is a place of the file, [x, y, z], and where it
+    lies in the description's axes, [x, y], when a drawing has said so: it places a part whose holes and edges leave its place open."""
+    return fit_all(description, part_map, features=features, anchor=anchor, tolerance_mm=tolerance_mm)[0]
+
+
+def fit_all(description: Any, part_map: Any, *, features: dict[str, Any] | None = None, anchor: Any = None,
+            tolerance_mm: float = TOLERANCE_MM) -> list[Fit]:
+    """`fit_sizes`, with every way round the part fits, the one nearest the design's own sizes first: a part's holes and edges can
+    fit a description turned or mirrored as well, and only a drawing says which of them is the part. One answer when none fits."""
     try:
-        return _fit(description, part_map, features, tolerance_mm)
+        return _fit(description, part_map, features, anchor, tolerance_mm)
     except _NoFit as stopped:
-        return Fit(None, reasons=(str(stopped),))
+        return [Fit(None, reasons=(str(stopped),))]
 
 
-def _fit(description: Any, part_map: Any, features: dict[str, Any] | None, tolerance_mm: float) -> Fit:
+def _fit(description: Any, part_map: Any, features: dict[str, Any] | None, anchor: Any, tolerance_mm: float) -> list[Fit]:
     if not isinstance(description, dict) or description.get("schema") != SCHEMA or not isinstance(description.get("sizes"), dict):
         raise _NoFit(f"the design is not stated as {SCHEMA} with named sizes")
     design = {}
@@ -259,7 +270,7 @@ def _fit(description: Any, part_map: Any, features: dict[str, Any] | None, toler
             line[len(names) + shift] = 1.0  # place in the description = turned place in the file + shift
         return line, fixed
 
-    best: tuple[float, float, dict[str, float], np.ndarray, np.ndarray, set[str]] | None = None
+    ways: list[tuple[float, float, dict[str, float], np.ndarray, np.ndarray, set[str]]] = []
     for quarter in range(4):
         for mirror in (1.0, -1.0):
             angle = quarter * math.pi / 2
@@ -311,6 +322,10 @@ def _fit(description: Any, part_map: Any, features: dict[str, Any] | None, toler
                     for axis, form in enumerate(described.spans):
                         if form is not None:
                             add(form, spans[(axis + quarter) % 2])
+                if anchor is not None:  # a place of the file lies where a drawing put it
+                    held = turn @ flat(anchor[0])
+                    for axis in (0, 1):
+                        add(({}, float(anchor[1][axis])), float(held[axis]), axis)
                 for name in names:  # what the shape leaves open stays as the design has it
                     add(({name: 1.0}, 0.0), sizes[name], weight=PRIOR)
                 for axis in (0, 1):
@@ -327,21 +342,56 @@ def _fit(description: Any, part_map: Any, features: dict[str, Any] | None, toler
                 misfit = float(np.max(np.abs(matrix[real] @ solved - right[real]))) if real.any() else 0.0
                 measured = seen
             far = sum(((now[name] - sizes[name]) / (abs(sizes[name]) or 1.0)) ** 2 for name in names)
-            key = (0.0 if misfit <= tolerance_mm else misfit, far)
-            if best is None or key < (0.0 if best[0] <= tolerance_mm else best[0], best[1]):
-                best = (misfit, far, now, turn, np.asarray(shift, dtype=float), set(measured))
+            ways.append((misfit, far, now, turn, np.asarray(shift, dtype=float), set(measured)))
 
-    assert best is not None
-    misfit, _, fitted, turn, shift, measured = best
-    if misfit > tolerance_mm:
-        raise _NoFit(f"no sizes of the design lay its holes and edges on the part's: the nearest is {misfit:.3g} mm away")
-    stated = {name: (float(int(value)) if name in counts else round(value, DIGITS) + 0.0) for name, value in fitted.items()}
-    moved = set(measured) | {name for name in counts if stated[name] != design[name]}
-    rotation = np.vstack([turn[0, 0] * along + turn[0, 1] * across, turn[1, 0] * along + turn[1, 1] * across, float(np.linalg.det(turn)) * normal])
-    place = np.asarray([shift[0], shift[1], 0.0]) - rotation @ centre
-    return Fit(stated, measured=tuple(sorted(moved)), kept=tuple(sorted(set(stated) - moved)),
-               motion={"rotation": [[round(float(v), 9) + 0.0 for v in line] for line in rotation], "shift_mm": [round(float(v), 6) + 0.0 for v in place]},
-               misfit_mm=round(misfit, 6))
+    fits = sorted((entry for entry in ways if entry[0] <= tolerance_mm), key=lambda entry: (entry[1], entry[0]))
+    if not fits:
+        raise _NoFit(f"no sizes of the design lay its holes and edges on the part's: the nearest is {min(e[0] for e in ways):.3g} mm away")
+    answers: list[Fit] = []
+    for misfit, _, fitted, turn, shift, measured in fits:
+        stated = {name: (float(int(value)) if name in counts else round(value, DIGITS) + 0.0) for name, value in fitted.items()}
+        moved = set(measured) | {name for name in counts if stated[name] != design[name]}
+        rotation = np.vstack([turn[0, 0] * along + turn[0, 1] * across, turn[1, 0] * along + turn[1, 1] * across, float(np.linalg.det(turn)) * normal])
+        place = np.asarray([shift[0], shift[1], 0.0]) - rotation @ centre
+        fit = Fit(stated, measured=tuple(sorted(moved)), kept=tuple(sorted(set(stated) - moved)),
+                  motion={"rotation": [[round(float(v), 9) + 0.0 for v in line] for line in rotation], "shift_mm": [round(float(v), 6) + 0.0 for v in place]},
+                  misfit_mm=round(misfit, 6))
+        if not any(other.sizes == fit.sizes and np.allclose(other.motion["rotation"], fit.motion["rotation"], atol=1e-6)
+                   and np.allclose(other.motion["shift_mm"], fit.motion["shift_mm"], atol=1e-3) for other in answers):
+            answers.append(fit)
+    return answers
+
+
+def _outline_centre(wall: dict[str, Any]) -> tuple[np.ndarray, bool]:
+    """The centre of a flat wall's outline with its holes filled, from the wall's own centre and area and each hole's: a place that
+    moves with the outline alone, wherever the holes are. Exact while every hole is round (a hole of another shape states no area):
+    the second answer says so, and without it the wall's own centre is answered."""
+    centre, area = np.asarray(wall["centre_mm"], dtype=float), float(wall["area_mm2"])
+    holes = wall.get("holes") or []
+    if any(hole.get("is") != "round" for hole in holes):
+        return centre, False
+    areas = [math.pi * float(hole["diameter_mm"]) ** 2 / 4 for hole in holes]
+    moment = area * centre + sum((a * np.asarray(hole["centre_mm"], dtype=float) for a, hole in zip(areas, holes, strict=True)), np.zeros(3))
+    return moment / (area + sum(areas)), True
+
+
+def _edges_agree(drawn: dict[str, Any], read: dict[str, Any], motion: dict[str, Any], tolerance_mm: float) -> list[str]:
+    """What differs between the edges of the drawn wall and the read wall laid in the drawing's axes: each edge's centre and length.
+    Two outlines of one area and one size can still be two shapes (an airfoil turned end for end); their edges' centres say so."""
+    rotation, shift = np.asarray(motion["rotation"], dtype=float), np.asarray(motion["shift_mm"], dtype=float)
+    ours, theirs = drawn["walls"][0].get("edges") or [], read["walls"][0].get("edges") or []
+    if len(ours) != len(theirs) or not ours:
+        return []  # a count that differs is `same_part`'s to say
+    here = np.asarray([edge["centre_mm"] for edge in ours], dtype=float)
+    there = np.asarray([rotation @ np.asarray(edge["centre_mm"], dtype=float) + shift for edge in theirs])
+    said = []
+    for n, m in enumerate(_matched(here, there)):
+        apart = float(np.linalg.norm(here[n] - there[m]))
+        if apart > tolerance_mm:
+            said.append(f"the edge {ours[n]['id']} has its centre {apart:.6g} mm from the part's nearest edge")
+        elif abs(float(ours[n]["length_mm"]) - float(theirs[m]["length_mm"])) > tolerance_mm:
+            said.append(f"the edge {ours[n]['id']} is {float(ours[n]['length_mm']):.6g} mm long against {float(theirs[m]['length_mm']):.6g} mm")
+    return said
 
 
 def match_design(description: Any, part_map: Any, step_path: Any, *, tolerance_mm: float = SAME_PART_MM) -> dict[str, Any]:
@@ -360,20 +410,49 @@ def match_design(description: Any, part_map: Any, step_path: Any, *, tolerance_m
     except RecipeRefused as refused:
         return {**none, "why_not": [str(refused)]}
     stated = recipe.stated()
-    fit = fit_sizes(stated, part_map)
-    if fit.sizes is None:  # a cutout that is a notch is no hole of the part: what each move became says which, at the cost of a drawing
+    features = None
+    if fit_sizes(stated, part_map).sizes is None:  # a cutout that is a notch is no hole of the part: a drawing says which are
         try:
             features = draw_recipe(recipe, step_path).features
         except (ShapeError, PartMapRefused) as refused:
-            return {**none, "why_not": [*fit.reasons, str(refused)]}
-        fit = fit_sizes(stated, part_map, features=features)
-    if fit.sizes is None:
-        return {**none, "why_not": list(fit.reasons)}
-    found = {"fits": True, "sizes": fit.sizes, "measured": list(fit.measured), "kept": list(fit.kept), "motion": fit.motion}
-    try:
-        fitted = with_sizes(recipe, {name: (int(value) if name.endswith("_count") else value) for name, value in fit.sizes.items()})
-        drawn = draw_recipe(fitted, step_path)
-    except (ShapeError, PartMapRefused) as refused:
-        return {**found, "changeable": False, "description": None, "why_not": [f"The design cannot be drawn at these sizes: {refused}"]}
-    same, differences = same_part(drawn.part_map, part_map, tolerance_mm, motion=fit.motion)
-    return {**found, "changeable": same, "description": fitted.stated() if same else None, "why_not": differences}
+            return {**none, "why_not": [*fit_sizes(stated, part_map).reasons, str(refused)]}
+    first = fit_sizes(stated, part_map, features=features)
+    if first.sizes is None:
+        return {**none, "why_not": list(first.reasons)}
+    wall = part_map["walls"][0]
+    said: dict[str, Any] | None = None
+    drawings = 0
+    for way in fit_all(stated, part_map, features=features):
+        fit = way
+        for _ in range(ANCHORS + 1):
+            if fit.sizes is None or drawings == MOST_DRAWINGS:
+                break
+            found = {"fits": True, "sizes": fit.sizes, "measured": list(fit.measured), "kept": list(fit.kept), "motion": fit.motion}
+            drawings += 1
+            try:
+                fitted = with_sizes(recipe, {name: (int(value) if name.endswith("_count") else value) for name, value in fit.sizes.items()})
+                drawn = draw_recipe(fitted, step_path)
+            except (ShapeError, PartMapRefused) as refused:
+                said = said or {**found, "changeable": False, "description": None, "why_not": [f"The design cannot be drawn at these sizes: {refused}"]}
+                break
+            same, differences = same_part(drawn.part_map, part_map, tolerance_mm, motion=fit.motion)
+            if same:
+                differences = _edges_agree(drawn.part_map, part_map, fit.motion, tolerance_mm)
+                same = not differences
+            if same:
+                return {**found, "changeable": True, "description": fitted.stated(), "why_not": []}
+            said = said or {**found, "changeable": False, "description": None, "why_not": differences}
+            # the holes and edges may leave the part's place open (every place a size): the drawing says where its outline's centre
+            # lies, and the file's own outline centre is laid there; with a hole of no stated area the walls' centres stand in, which
+            # move a little with the holes, so the place is taken again from the next drawing
+            if len(drawn.part_map.get("walls") or []) != 1:
+                break
+            ours, _ = _outline_centre(drawn.part_map["walls"][0])
+            theirs, _ = _outline_centre(wall)
+            turned = [f for f in fit_all(stated, part_map, features=features, anchor=(theirs, ours[:2]))
+                      if f.sizes is not None and np.allclose(f.motion["rotation"], way.motion["rotation"], atol=1e-6)]
+            if not turned or (turned[0].sizes == fit.sizes and np.allclose(turned[0].motion["shift_mm"], fit.motion["shift_mm"], atol=1e-4)):
+                break
+            fit = turned[0]
+    assert said is not None
+    return said
