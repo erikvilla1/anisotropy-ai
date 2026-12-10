@@ -1,0 +1,192 @@
+{
+ "schema": "anisotropy.practice-problem.v1",
+ "id": "shelf-corner-mass",
+ "source": "invented, data thread, 2026-12-10",
+ "tags": [
+  "mass_not_force",
+  "b_basis",
+  "library_material",
+  "point_load",
+  "cantilever"
+ ],
+ "ask": "Small CFRP shelf plate, 150 mm deep and 100 mm wide, bolted rigidly along its 100 mm back edge. Someone hangs 1 kg at a front corner. IM7/8552 with B-basis allowables please, [0/90]4s at the standard cured ply thickness, 0° running front to back. Margin of safety by max stress with a factor of safety of 1.5, and how much does that corner droop?",
+ "key": {
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 150,
+    "width_mm": 100
+   },
+   "holes": []
+  },
+  "setup": {
+   "schema": "anisotropy.part-setup.v1",
+   "regions": [
+    {
+     "id": "R1",
+     "name": "Shelf",
+     "walls": [
+      "W1"
+     ],
+     "zero_degrees": [
+      0,
+      1,
+      0
+     ],
+     "plies": [
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.18288,
+       "dataset": "ncamp-im7-8552-2019-rtd-bbasis-v2"
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.18288,
+       "dataset": "ncamp-im7-8552-2019-rtd-bbasis-v2"
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.18288,
+       "dataset": "ncamp-im7-8552-2019-rtd-bbasis-v2"
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.18288,
+       "dataset": "ncamp-im7-8552-2019-rtd-bbasis-v2"
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.18288,
+       "dataset": "ncamp-im7-8552-2019-rtd-bbasis-v2"
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.18288,
+       "dataset": "ncamp-im7-8552-2019-rtd-bbasis-v2"
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.18288,
+       "dataset": "ncamp-im7-8552-2019-rtd-bbasis-v2"
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.18288,
+       "dataset": "ncamp-im7-8552-2019-rtd-bbasis-v2"
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.18288,
+       "dataset": "ncamp-im7-8552-2019-rtd-bbasis-v2"
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.18288,
+       "dataset": "ncamp-im7-8552-2019-rtd-bbasis-v2"
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.18288,
+       "dataset": "ncamp-im7-8552-2019-rtd-bbasis-v2"
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.18288,
+       "dataset": "ncamp-im7-8552-2019-rtd-bbasis-v2"
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.18288,
+       "dataset": "ncamp-im7-8552-2019-rtd-bbasis-v2"
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.18288,
+       "dataset": "ncamp-im7-8552-2019-rtd-bbasis-v2"
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.18288,
+       "dataset": "ncamp-im7-8552-2019-rtd-bbasis-v2"
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.18288,
+       "dataset": "ncamp-im7-8552-2019-rtd-bbasis-v2"
+      }
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         50,
+         0,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "clamped"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "point force",
+     "wall": "W1",
+     "at_mm": [
+      100,
+      150,
+      0
+     ],
+     "force_N": [
+      0,
+      0,
+      -9.80665
+     ]
+    }
+   ],
+   "probes": [
+    {
+     "id": "P1",
+     "at_mm": [
+      100,
+      150,
+      0
+     ],
+     "wall": "W1"
+    }
+   ],
+   "criterion": "max_stress"
+  },
+  "answers": [
+   "displacement",
+   "strength_ratio",
+   "first_ply_failure",
+   "margin"
+  ],
+  "factor": 1.5
+ }
+}

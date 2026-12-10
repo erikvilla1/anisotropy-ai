@@ -1,0 +1,26 @@
+# Practice problems
+
+Whole problems for the product's AI to practise on: a customer's statement, the answers it asks for, and the model set
+up by hand that the answers are checked against. One JSON file per problem, schema `anisotropy.practice-problem.v1`
+(the practice runner's format: what each field means and how a problem is scored are in the runner's documentation).
+
+- `ask` is sent whole as the customer's first message; `replies` answer the AI's questions back, in order; `step` names
+  a STEP file in this folder that the customer brings.
+- `key.part` is the panel as `anisotropy.drawn-part.v1`; `key.setup` is the model set up by hand on it as
+  `anisotropy.part-setup.v1`, its places named by a point on the part (`{"wall": "W1", "edge": {"at_mm": [x, y, z]}}`)
+  so no id matters.
+- No number is typed in a key. The runner solves `key.setup` with the same part job the site runs, and that solve is the
+  reference.
+- `tags` name what the wording tests (imperial units, a vague ask, a question the AI must ask back), so scores can be
+  grouped by them.
+
+Rules for this folder:
+
+- Every problem is invented for practice. Nothing from a benchmark (its statement, shape, numbers or wording) goes here,
+  and each batch is checked for overlap with the benchmarks before it lands.
+- No customer's data. A problem drawn from a consulting job is rewritten in our own words with invented values, and only
+  with the customer's consent.
+- About a fifth of the set is held back in a private repository so that a score on it shows what the AI has not seen.
+- Materials are the library's (cited there) or values stated in the problem.
+
+Batch 1 (2026-12-10): nine flat panels and one C-channel, `c-channel.step` (a copy of `public/examples/c-channel.step`).
