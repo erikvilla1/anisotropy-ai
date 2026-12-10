@@ -2224,6 +2224,26 @@ export async function partAsPlate(apiBase: string, partMap: PartMap, setup: Part
   return readPartPlate(await call(`${base(apiBase)}/v1/part-plates`, { method: "POST", headers, body, signal }, "reading the part as a plate"));
 }
 
+/** A part's model as the bonded joint the hand calculation takes (`POST /v1/part-joints`, ADR-0206 amendment 18): the joint's table for
+ * the same problem, the reasons the model is no joint worked by hand, or the setup's problems. `left_out` names what the table does not hold. */
+export type PartJoint = { state: "joint" | "no joint" | "incomplete" | "refused"; values: JointTable | null; reasons: string[]; left_out: string[]; problems: string[] };
+
+export function readPartJoint(payload: unknown): PartJoint {
+  const what = "reading the part as a joint";
+  if (!isObject(payload) || !isText(payload.state) || !["joint", "no joint", "incomplete", "refused"].includes(payload.state)) throw unreadable(what);
+  const texts = (value: unknown): string[] => (Array.isArray(value) ? value.filter(isText) : []);
+  const state = payload.state as PartJoint["state"];
+  if (state === "joint" && !isObject(payload.values)) throw unreadable(what);
+  const check = isObject(payload.check) && Array.isArray(payload.check.problems) ? payload.check.problems : [];
+  const problems = state === "refused" ? texts([payload.problem]) : check.map((p) => (isObject(p) ? p.says : null)).filter(isText);
+  return { state, values: state === "joint" ? (payload.values as JointTable) : null, reasons: texts(payload.reasons), left_out: texts(payload.left_out), problems };
+}
+
+export async function partAsJoint(apiBase: string, partMap: PartMap, setup: PartSetup, signal?: AbortSignal): Promise<PartJoint> {
+  const body = JSON.stringify({ part_map: partMap, setup });
+  return readPartJoint(await call(`${base(apiBase)}/v1/part-joints`, { method: "POST", headers, body, signal }, "reading the part as a joint"));
+}
+
 // ------------------------------------------------------------------------------------------ a part held against the design library (ADR-0215)
 
 /** One named size of a matched design as the part has it; `measured` says the file's shape gave the value. */
