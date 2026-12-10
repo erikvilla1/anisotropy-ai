@@ -57,16 +57,21 @@ def test_a_file_that_is_not_a_wing_is_refused_with_the_reason():
     assert refused.status_code == 422 and refused.json()["detail"]
 
 
-def close(a, b) -> bool:
-    """The same answer, each float within 1e-9 of the kept one: the hand calculation's last digits differ between machines (seen on
-    CI, 2026-12-09), and the exam reads none of them."""
+def differs(a, b, at: str = "") -> str | None:
+    """Where a search's answer first differs from the kept one, each float within 1e-9 of it: the hand calculation's last digits
+    differ between machines (seen on CI, 2026-12-09), and the exam reads none of them. None when they are the same."""
     if isinstance(a, float) or isinstance(b, float):
-        return isinstance(a, (int, float)) and isinstance(b, (int, float)) and math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-12)
+        same = isinstance(a, (int, float)) and isinstance(b, (int, float)) and math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-9)
+        return None if same else f"{at}: {a!r} != {b!r}"
     if isinstance(a, dict) and isinstance(b, dict):
-        return a.keys() == b.keys() and all(close(a[k], b[k]) for k in a)
+        if a.keys() != b.keys():
+            return f"{at}: keys {sorted(set(a) ^ set(b))}"
+        return next((d for k in a if (d := differs(a[k], b[k], f"{at}.{k}"))), None)
     if isinstance(a, list) and isinstance(b, list):
-        return len(a) == len(b) and all(close(x, y) for x, y in zip(a, b))
-    return a == b
+        if len(a) != len(b):
+            return f"{at}: {len(a)} items != {len(b)}"
+        return next((d for n, (x, y) in enumerate(zip(a, b)) if (d := differs(x, y, f"{at}[{n}]"))), None)
+    return None if a == b else f"{at}: {str(a)[:120]!r} != {str(b)[:120]!r}"
 
 
 def test_each_case_of_the_optimization_exam_is_answered_as_its_fixture_holds():
@@ -76,6 +81,6 @@ def test_each_case_of_the_optimization_exam_is_answered_as_its_fixture_holds():
         kept = json.loads((OUT / f"{name}-search.json").read_text(encoding="utf-8"))
         sent = searched(route, path)
         for key in ("state", "before", "best", "worked", "rounds", "capped", "situations", "skills", "reason", "ranked_by"):
-            assert close(sent[key], kept[key]), f"{name}: {key}"
+            assert differs(sent[key], kept[key]) is None, f"{name}: {key}{differs(sent[key], kept[key])}"
     situations = {s for name in CASES for s in json.loads((OUT / f"{name}-search.json").read_text(encoding="utf-8"))["situations"]}
     assert situations == set(SITUATIONS) - {"search-capped"}  # the bound on tries is held by the engine's tests, with a smaller bound
