@@ -1,0 +1,103 @@
+{
+ "schema": "anisotropy.support-load.v1",
+ "id": "roller",
+ "is": "support",
+ "name": "Roller (held in chosen freedoms)",
+ "means": "The edge is held only in the freedoms named and free in the others: a roller that stops the edge moving one way and lets it slide another.",
+ "holds": [
+  "the freedoms listed, of x, y, z, rx, ry, rz in the part's axes"
+ ],
+ "states": {
+  "id": "S2",
+  "on": [
+   {
+    "wall": "W1",
+    "edge": "E3"
+   }
+  ],
+  "holds": "held",
+  "freedoms": [
+   "z"
+  ]
+ },
+ "words": [
+  "roller",
+  "sliding support",
+  "free to slide",
+  "held in z only",
+  "constrained in one direction",
+  "partial fixity",
+  "degrees of freedom held"
+ ],
+ "when": "The support stops motion one way only: a roller, a slot, a guide, an edge resting on a smooth face.",
+ "instead": [
+  {
+   "entry": "pinned",
+   "when": "every translation is stopped"
+  },
+  {
+   "entry": "symmetry-plane",
+   "when": "the edge is a cut through a mirrored part"
+  }
+ ],
+ "example": {
+  "says": "Pin one end of a made-up strip 200 mm long (y) and 50 mm wide (x), its ends E1 (y = 0) and E3 (y = 200), its sides E4 (x = 0) and E2 (x = 50), rest the other on a roller that stops it moving up or down only, and press it with 2 kPa.",
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 200,
+    "width_mm": 50
+   },
+   "holes": []
+  },
+  "setup": {
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E1"
+      }
+     ],
+     "holds": "pinned"
+    },
+    {
+     "id": "S2",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E3"
+      }
+     ],
+     "holds": "held",
+     "freedoms": [
+      "z"
+     ]
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "pressure",
+     "on": [
+      "W1"
+     ],
+     "pressure_kPa": 2.0,
+     "pushes_on": "side_a"
+    }
+   ]
+  }
+ },
+ "check": "The roller's reaction has no part along a freedom it leaves free: a pull along the strip goes to the pinned end alone. If the holds left together leave the part free to move as a whole in a way a load pushes it, the solve refuses and says which way.",
+ "mistake": "Naming freedoms in the wall's own axes: freedoms are the part's axes, x, y, z and the turns rx, ry, rz about them. A wall that does not lie along those axes needs a simply supported or clamped edge instead.",
+ "related": [
+  "pinned",
+  "symmetry-plane",
+  "moved-support"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ }
+}

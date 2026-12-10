@@ -1,0 +1,146 @@
+{
+ "schema": "anisotropy.support-load.v1",
+ "id": "bolt-or-pin-in-a-hole",
+ "is": "support or load",
+ "name": "Bolt or pin in a hole",
+ "means": "A fastener through a hole: as a support, the part held at the hole's bore; as a load, the bolt bearing on the half of the bore it pushes against. Both are stated on a piece of the hole.",
+ "states": {
+  "pieces": [
+   {
+    "id": "C1",
+    "wall": "W1",
+    "hole": "H1",
+    "within_mm": [
+     [
+      15,
+      160,
+      -1
+     ],
+     [
+      35,
+      166,
+      1
+     ]
+    ]
+   }
+  ],
+  "loads": [
+   {
+    "id": "L1",
+    "is": "edge force",
+    "on": [
+     {
+      "piece": "C1"
+     }
+    ],
+    "force_N": [
+     0,
+     500,
+     0
+    ]
+   }
+  ]
+ },
+ "words": [
+  "bolt",
+  "pin",
+  "rivet",
+  "fastener",
+  "lug",
+  "bearing load",
+  "bearing",
+  "pin load",
+  "bolted joint",
+  "clevis"
+ ],
+ "when": "A bolt, pin or rivet carries load through a hole. As a load, it pushes on the side of the bore facing the way it pulls, so the piece is the half of the bore on that side. As a support, the part is held at the bore by the fastener.",
+ "instead": [
+  {
+   "entry": "bolted-edge-row",
+   "when": "a row of bolts holds an edge"
+  },
+  {
+   "entry": "clamped",
+   "when": "a continuous joint holds a whole edge"
+  }
+ ],
+ "example": {
+  "says": "Clamp E1 of a strip like a made-up strip 200 mm long (y) and 50 mm wide (x), its ends E1 (y = 0) and E3 (y = 200), its sides E4 (x = 0) and E2 (x = 50), with a 10 mm hole at (25, 160) mm; a pin in the hole pulls 500 N along the strip.",
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 200,
+    "width_mm": 50
+   },
+   "holes": [
+    {
+     "diameter_mm": 10,
+     "at_mm": [
+      25,
+      160
+     ]
+    }
+   ]
+  },
+  "setup": {
+   "pieces": [
+    {
+     "id": "C1",
+     "wall": "W1",
+     "hole": "H1",
+     "within_mm": [
+      [
+       15,
+       160,
+       -1
+      ],
+      [
+       35,
+       166,
+       1
+      ]
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E1"
+      }
+     ],
+     "holds": "clamped"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "edge force",
+     "on": [
+      {
+       "piece": "C1"
+      }
+     ],
+     "force_N": [
+      0,
+      500,
+      0
+     ]
+    }
+   ]
+  }
+ },
+ "check": "The piece is the bore's half on the side the bolt pushes: for a pull along +y, the far side (y above the hole's centre). A whole bore loaded evenly pushes from both sides at once, and a bore held all round reads stiffer than a real bolt, which can lift off the side it does not push. The stress at the hole's edge needs a fine mesh there: refine the hole.",
+ "mistake": "Loading the whole bore, or the near half (the bolt then pushes the part from the wrong side); and holding a hole as clamped all round when the bolt only bears on one side.",
+ "related": [
+  "bolted-edge-row",
+  "rib-on-tube-spars",
+  "edge-force"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ }
+}

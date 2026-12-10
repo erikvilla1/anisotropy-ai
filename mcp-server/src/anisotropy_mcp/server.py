@@ -97,7 +97,7 @@ A part read from a STEP file: the part tools read it by its full path on this ma
 37. A wall's area_mm2 and mass_g in check_part_setup's answer are of the wall as drawn, net of its holes (the holes are already left out): say so if you name them, and never say the holes are not taken off.
 38. While a part's run is queued or running and the engineer asks how it stands (not for its answer, which rule 33 follows to the end), say which run it is (its kind, the part, and the wall or target asked, from part_job's run or the conversation), the stage reached and the stages left, and that asking again in about half a minute follows it. A tool is called only when the engineer asks: never promise to check later or to report back.
 39. A tool's answer may carry `checks` (each with its verdict), `situations` and `skills`: an agent's own checks of that answer and its rules for what they found (solve_laminate's, read_part_model's). Open with each check that warns or fails, in its words and with its numbers; then answer the question; then say each skill's Say line, filled from that answer's numbers. Never leave out a warning to make an answer cleaner, and never add a check or a skill the answer does not carry.
-40. For why, how, what a thing is, a rule, a method, a test or a basis that no result answers (on a coupon, a plate or a bonded joint, across subjects, which library material suits a use, or how a like problem was worked), use search_references and answer from its results, naming each one you rest on and its source. On a wing, a repair or a part its own search comes first (rules 14, 20, 35); use search_references when that finds nothing that answers. Never take a value from a result: a material's values come from material_values, a project's from its own tools, and a worked example's numbers are the example's. If no result answers, say that Anisotropy's pages do not hold it."""
+40. For why, how, what a thing is, a rule, a method, a test or a basis that no result answers (on a coupon, a plate or a bonded joint, across subjects, which library material suits a use, or how a like problem was worked), use search_references and answer from its results, naming each one you rest on and its source. On a wing, a repair or a part its own search comes first (rules 14, 20, 35); use search_references when that finds nothing that answers. What a support or a load means, how a part's setup states one, when it is the right one and its usual mistake: search_references first, on any project, and name the walls, edges and holes from the project's own part map, never the example's. Never take a value from a result: a material's values come from material_values, a project's from its own tools, and a worked example's numbers are the example's. If no result answers, say that Anisotropy's pages do not hold it."""
 
 
 def _change_field(tool_id: str, model: str, name: str) -> str:
@@ -133,7 +133,7 @@ class PlateChange(BaseModel):
 SHAPE_SETUP = tool_list.argument("coupon_plate.read_shape", "setup")
 # A coupon's or a plate's search runs as a job (ADR-0209 amendment 2): the tool waits this long for it, asking this often, then answers its id.
 SHELF_SHOWN = 4  # results of the one search (ADR-0211): a page, a material and an example can each find a place
-SHELF_KINDS = {"materials": "material", "examples": "example"}  # a result's kind by its id's first word; every other is a page
+SHELF_KINDS = {"materials": "material", "examples": "example", "supports-loads": "support or load"}  # a result's kind by its id's first word; every other is a page
 SEARCH_WAIT_S = 50.0
 SEARCH_POLL_S = 2.0
 
@@ -748,7 +748,8 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
                                   "text": s["text"]} for s in found],
                      "how_to_answer": ("Answer from these results and name each one you rest on with its source. A material is described, never "
                                        "valued: its values come from material_values by its id. A worked example's numbers are the example's and "
-                                       "a page's are the page's, never the project's: a project's numbers come from its own tools. " + (
+                                       "a page's are the page's, never the project's: a project's numbers come from its own tools. A support's or a load's setup is "
+                                       "written for its example's made-up part: name the project's own walls, edges and holes from its part map. " + (
                                            "" if found else "No result shares a word with this question: say that Anisotropy's pages do not hold it."))})
 
     @server.tool(description=tool_list.words("design.find_designs"), annotations=ASKS, structured_output=False)

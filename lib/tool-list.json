@@ -3821,7 +3821,7 @@
    "doors": [
     "mcp"
    ],
-   "words": "One search of everything Anisotropy has written, for any project: the theory and reference pages of every subject, the library's materials described in words, and our own worked examples, each result ending with its source. For why, how, what a thing is, a rule, a method, a test or a basis, which library material suits a use, or how a like problem was worked. A material is described, never valued: its values come from material_values by its id. A result explains; its numbers are never the project's.",
+   "words": "One search of everything Anisotropy has written, for any project: the theory and reference pages of every subject, the library's materials described in words, our own worked examples, and what each support and load means and how a part's setup states it, each result ending with its source. For why, how, what a thing is, a rule, a method, a test or a basis, which library material suits a use, how a like problem was worked, or which support or load fits a part and its usual mistake. A material is described, never valued: its values come from material_values by its id. A result explains; its numbers are never the project's.",
    "takes": {},
    "input": {
     "type": "object",
