@@ -1,0 +1,174 @@
+{
+ "schema": "anisotropy.fe-example.v1",
+ "id": "strip-under-its-own-weight",
+ "name": "Steel strip sagging under its own weight",
+ "is": "static",
+ "means": "A steel strip 400 mm long, 50 mm wide and 5 mm thick, held at both ends against moving down and sagging under its own weight. Half of it is modelled: the part is the half from mid-span to one end, cut at mid-span with a symmetry plane.",
+ "teaches": [
+  "Its own weight is an acceleration of 9.81 m/s² downward on every wall, with each material's density stated.",
+  "Half of a symmetric part is modelled with a symmetry support on the cut edge, the plane's normal along the length.",
+  "A wall thicker than one ply may be is stated as several plies of one material: 5 mm of steel as five plies of 1 mm.",
+  "A metal is a material with E1 equal to E2 and G12 equal to E / (2 (1 + ν))."
+ ],
+ "check": "Beam theory: the sag at mid-span is 5 q L⁴ / (384 E I) and the bending stress there q L² / (8 Z), with q the weight per unit length, L the whole span, I = b t³ / 12 and Z = b t² / 6. The answer's sag at mid-span and largest fibre stress agree with them within about 1 %.",
+ "words": [
+  "self weight",
+  "own weight",
+  "gravity",
+  "sagging beam",
+  "beam under gravity",
+  "symmetry plane",
+  "half model"
+ ],
+ "part": {
+  "recipe": {
+   "schema": "anisotropy.drawn-part.v2",
+   "sizes": {
+    "length_mm": 200,
+    "width_mm": 50
+   },
+   "moves": [
+    {
+     "id": "beam",
+     "move": "sheet",
+     "outline": {
+      "is": "rectangle",
+      "length_mm": {
+       "size": "length_mm"
+      },
+      "width_mm": {
+       "size": "width_mm"
+      }
+     }
+    }
+   ]
+  }
+ },
+ "setup": {
+  "schema": "anisotropy.part-setup.v1",
+  "materials": [
+   {
+    "id": "M1",
+    "name": "Steel",
+    "E1_MPa": 210000,
+    "E2_MPa": 210000,
+    "G12_MPa": 78750,
+    "nu12": 0.333333,
+    "density_kg_m3": 7850,
+    "source": "the example's own model"
+   }
+  ],
+  "regions": [
+   {
+    "id": "R1",
+    "name": "Beam",
+    "walls": [
+     "W1"
+    ],
+    "zero_degrees": [
+     0,
+     1,
+     0
+    ],
+    "plies": [
+     {
+      "material": "M1",
+      "angle_degrees": 0,
+      "thickness_mm": 1
+     },
+     {
+      "material": "M1",
+      "angle_degrees": 0,
+      "thickness_mm": 1
+     },
+     {
+      "material": "M1",
+      "angle_degrees": 0,
+      "thickness_mm": 1
+     },
+     {
+      "material": "M1",
+      "angle_degrees": 0,
+      "thickness_mm": 1
+     },
+     {
+      "material": "M1",
+      "angle_degrees": 0,
+      "thickness_mm": 1
+     }
+    ]
+   }
+  ],
+  "supports": [
+   {
+    "id": "S1",
+    "on": [
+     {
+      "wall": "W1",
+      "edge": "E1"
+     }
+    ],
+    "holds": "symmetry",
+    "normal": "y"
+   },
+   {
+    "id": "S2",
+    "on": [
+     {
+      "wall": "W1",
+      "edge": "E3"
+     }
+    ],
+    "holds": "held",
+    "freedoms": [
+     "x",
+     "z"
+    ]
+   }
+  ],
+  "loads": [
+   {
+    "id": "L1",
+    "is": "acceleration",
+    "on": [
+     "W1"
+    ],
+    "acceleration_m_s2": [
+     0,
+     0,
+     -9.81
+    ]
+   }
+  ],
+  "probes": [
+   {
+    "id": "P1",
+    "wall": "W1",
+    "at_mm": [
+     25,
+     0,
+     0
+    ]
+   }
+  ]
+ },
+ "cites": "Elements/Shell: shell.fbd and shell.inp model half of a steel strip 400 x 50 x 5 mm (E 210000 MPa, ν 1/3, density 7850 kg/m³) under gravity, cut at mid-span with symmetry and held at its end; shell-ref.png gives the reference solution, a mid-span sag of 0.0587 mm and a bending stress of 1.8482 MPa",
+ "theirs": {
+  "solver": "the example's reference solution (shell-ref.png), beam theory",
+  "values": {
+   "p1_deflection_down_mm": 0.0587,
+   "largest_fibre_stress_MPa": 1.8482
+  }
+ },
+ "ours": {
+  "values": {
+   "p1_deflection_down_mm": 0.058475,
+   "largest_fibre_stress_MPa": 1.85021
+  },
+  "solved_by": "the part job, our shell, at the rule's element size (2.2 mm)"
+ },
+ "within": 0.01,
+ "differs": null,
+ "source": "calculix-examples",
+ "licence": "MIT, Copyright (c) 2017 Martin Kraska: CalculiX examples, Elements/Shell, at commit 316273e"
+}

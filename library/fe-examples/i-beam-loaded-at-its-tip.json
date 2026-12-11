@@ -1,0 +1,159 @@
+{
+ "schema": "anisotropy.fe-example.v1",
+ "id": "i-beam-loaded-at-its-tip",
+ "name": "Steel I-beam loaded at its tip",
+ "is": "static",
+ "means": "A steel cantilever of I section, 200 mm long, its web 40 mm high and its flanges 20 mm wide, every wall 2 mm thick, clamped at one end and pushed down by 100 N at each of the two web-flange junctions of the free end.",
+ "teaches": [
+  "A STEP file of an open section is read as walls: each flange is split where the web meets it, so an I section is five walls.",
+  "A clamped end of several walls is one support that lists each wall's end edge.",
+  "A force at a point of a wall is a point force at that place; two at the web-flange junctions load the section through its shear centre, so it bends without twisting.",
+  "A deflection is read away from a point force: under the force itself a shell's displacement keeps growing as the elements get smaller, so the middle of the tip's web is read."
+ ],
+ "check": "Beam theory with shear: F L³ / (3 E I) + F L / (G A), with A the web's area and I the section's second moment of area, gives the deflection of the tip at the middle of its web within about half a per cent.",
+ "words": [
+  "I-beam",
+  "I beam",
+  "cantilever",
+  "tip load",
+  "shear centre",
+  "shear center",
+  "open section",
+  "thin-walled beam"
+ ],
+ "part": {
+  "step": "i-beam-loaded-at-its-tip.step"
+ },
+ "setup": {
+  "schema": "anisotropy.part-setup.v1",
+  "materials": [
+   {
+    "id": "M1",
+    "name": "Steel",
+    "E1_MPa": 210000,
+    "E2_MPa": 210000,
+    "G12_MPa": 80769,
+    "nu12": 0.3,
+    "source": "the example's own model"
+   }
+  ],
+  "regions": [
+   {
+    "id": "R1",
+    "name": "I-beam",
+    "walls": [
+     "W1",
+     "W2",
+     "W3",
+     "W4",
+     "W5"
+    ],
+    "zero_degrees": [
+     1,
+     0,
+     0
+    ],
+    "plies": [
+     {
+      "material": "M1",
+      "angle_degrees": 0,
+      "thickness_mm": 1
+     },
+     {
+      "material": "M1",
+      "angle_degrees": 0,
+      "thickness_mm": 1
+     }
+    ]
+   }
+  ],
+  "supports": [
+   {
+    "id": "S1",
+    "on": [
+     {
+      "wall": "W1",
+      "edge": "E4"
+     },
+     {
+      "wall": "W2",
+      "edge": "E1"
+     },
+     {
+      "wall": "W3",
+      "edge": "E1"
+     },
+     {
+      "wall": "W4",
+      "edge": "E1"
+     },
+     {
+      "wall": "W5",
+      "edge": "E1"
+     }
+    ],
+    "holds": "clamped"
+   }
+  ],
+  "loads": [
+   {
+    "id": "L1",
+    "is": "point force",
+    "wall": "W1",
+    "at_mm": [
+     200,
+     0,
+     0
+    ],
+    "force_N": [
+     0,
+     0,
+     -100
+    ]
+   },
+   {
+    "id": "L2",
+    "is": "point force",
+    "wall": "W1",
+    "at_mm": [
+     200,
+     0,
+     40
+    ],
+    "force_N": [
+     0,
+     0,
+     -100
+    ]
+   }
+  ],
+  "probes": [
+   {
+    "id": "P1",
+    "wall": "W1",
+    "at_mm": [
+     200,
+     0,
+     20
+    ]
+   }
+  ]
+ },
+ "cites": "Linear/ShearCenter: par.II-pre.fbl and II.inp, beam 2: a steel I beam (E 210000 MPa, ν 0.3), web 40 high, flanges 20 wide, 2 mm thick, 200 long, clamped, 100 N down at each web-flange junction of the free end; the example states no number, so its own model was solved as written: the middle of the tip's web moves down 0.065587 mm",
+ "theirs": {
+  "solver": "the example's own model (II.inp, beam 2, S8R shells) solved as written in CalculiX 2.21 by us; the example states no number",
+  "values": {
+   "p1_deflection_down_mm": 0.065587
+  }
+ },
+ "ours": {
+  "values": {
+   "p1_deflection_down_mm": 0.065563
+  },
+  "solved_by": "the part job, our shell, at the rule's element size (2.5 mm); 0.065569 at 1.5 mm and 0.065573 at 1.0 mm"
+ },
+ "within": 0.005,
+ "differs": null,
+ "source": "calculix-examples",
+ "licence": "MIT, Copyright (c) 2017 Martin Kraska: CalculiX examples, Linear/ShearCenter, beam 2, at commit 316273e"
+}

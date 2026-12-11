@@ -13,7 +13,7 @@ from anisotropy_api.main import app
 from anisotropy_api.result_questions import QUANTITIES, model_view, question_guard, question_schema
 from anisotropy_api.settings import DATABASE_VARIABLE, RECORDING_VARIABLE
 
-from conftest import TEST_URL, needs_test_database
+from conftest import TEST_URL, needs_test_database, instructions
 
 ANGLES = [45, 0, -45, 90, 90, -45, 0, 45]
 PLIES = [{"ply": i + 1, "angle": float(a)} for i, a in enumerate(ANGLES)]
@@ -207,7 +207,7 @@ def test_the_claude_writer_asks_in_the_schema_and_returns_its_answer_unjudged():
     assert reading.raw == raw and reading.writer == "anthropic" and reading.model == "claude-opus-5-5" and reading.reason is None
     [call] = stub.calls
     assert call["output_config"] == {"effort": "low", "format": {"type": "json_schema", "schema": schema}}
-    assert call["system"] == QUESTION_SYSTEM and "never write a value of a result" in call["system"] and call["max_tokens"] == 1000
+    assert instructions(call) == QUESTION_SYSTEM and "never write a value of a result" in instructions(call) and call["max_tokens"] == 1000
     assert json.loads(call["messages"][0]["content"]) == view
 
 

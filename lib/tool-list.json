@@ -35,7 +35,8 @@
   "joint",
   "report",
   "start",
-  "design"
+  "design",
+  "verification"
  ],
  "tools": [
   {
@@ -3940,7 +3941,7 @@
    "doors": [
     "mcp"
    ],
-   "words": "One search of everything Anisotropy has written, for any project: the theory and reference pages of every subject, the library's materials described in words, our own worked examples, what each support and load means and how a part's setup states it, each kind of bonded repair and joint, and the named airfoils we hold, each result ending with its source. For why, how, what a thing is, a rule, a method, a test or a basis, which library material suits a use, how a like problem was worked, which support or load fits a part, which repair or joint fits and its usual mistake, or whether an airfoil is held. A material is described, never valued: its values come from material_values by its id. A result explains; its numbers are never the project's.",
+   "words": "One search of everything Anisotropy has written, for any project: the theory and reference pages of every subject, the library's materials described in words, our own worked examples, published finite element examples set up in our form, what each support and load means and how a part's setup states it, each kind of bonded repair and joint, and the named airfoils we hold, each result ending with its source. For why, how, what a thing is, a rule, a method, a test or a basis, which library material suits a use, how a like problem was worked, which support or load fits a part, which repair or joint fits and its usual mistake, or whether an airfoil is held. A material is described, never valued: its values come from material_values by its id. A result explains; its numbers are never the project's.",
    "takes": {},
    "input": {
     "type": "object",
@@ -4875,6 +4876,137 @@
     "method": "POST",
     "path": "/v1/designs/find",
     "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "verification.propose_rule",
+   "name": "propose_rule",
+   "group": "verification",
+   "kind": "reads",
+   "fits": [
+    "part"
+   ],
+   "doors": [],
+   "words": "The pass rule for a target the engineer states for a part's result (a test's value, a hand calculation's, a reference's): which value of the result each target means and where, the target and its tolerance as stated, and the lines the engineer confirms before anything is compared; a tolerance not stated is proposed and said to be; nothing in the model changes.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "ask": {
+      "type": "string",
+      "description": "The engineer's sentence, with the target"
+     },
+     "job_id": {
+      "type": "string",
+      "description": "The id of a done solve of the part, yours"
+     },
+     "part_map": {
+      "type": "object",
+      "description": "The part map that solve was given, unchanged"
+     },
+     "setup": {
+      "type": "object",
+      "description": "The setup that solve was given, unchanged"
+     }
+    },
+    "required": [
+     "ask",
+     "job_id",
+     "part_map",
+     "setup"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/part-verifications",
+    "body": {
+     "ask": {
+      "from": "ask"
+     },
+     "job_id": {
+      "from": "job_id"
+     },
+     "part_map": {
+      "from": "part_map"
+     },
+     "setup": {
+      "from": "setup"
+     }
+    }
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "verification.check_round",
+   "name": "check_round",
+   "group": "verification",
+   "kind": "reads",
+   "fits": [
+    "part"
+   ],
+   "doors": [],
+   "words": "One round of a confirmed pass rule on a part's result: each line compared, the causes of a gap checked in a fixed order (units, direction, where the value is read, material, layup, supports, loads, mesh, the kind of model, a second solver), and the one question or step the round offers, or that the rule is matched or cannot be matched; nothing in the model changes.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "rule": {
+      "type": "object",
+      "description": "The pass rule as it was proposed, confirmed"
+     },
+     "job_id": {
+      "type": "string",
+      "description": "The id of a done solve of the part, yours"
+     },
+     "part_map": {
+      "type": "object",
+      "description": "The part map that solve was given, unchanged"
+     },
+     "setup": {
+      "type": "object",
+      "description": "The setup that solve was given, unchanged"
+     },
+     "earlier": {
+      "type": "array",
+      "description": "The rounds before this one, in order"
+     }
+    },
+    "required": [
+     "rule",
+     "job_id",
+     "part_map",
+     "setup"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/part-verifications/rounds",
+    "body": {
+     "rule": {
+      "from": "rule"
+     },
+     "job_id": {
+      "from": "job_id"
+     },
+     "part_map": {
+      "from": "part_map"
+     },
+     "setup": {
+      "from": "setup"
+     },
+     "earlier": {
+      "from": "earlier"
+     }
+    }
    },
    "carries": null,
    "service": null,
