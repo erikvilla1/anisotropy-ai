@@ -1785,7 +1785,9 @@ export type PartResult = {
   /** Each cored wall's largest transverse shear in its core, sqrt(τxz² + τyz²), with its ratio to the core's shear strength where stated
    * (ADR-0169 amendment 14). */
   core_shear?: { wall: string; region: string; ply: number; core: string; largest_shear_MPa: number; at_mm: number[];
-    shear_strength_MPa: number | null; strength_ratio: number | null; why?: string }[] | null;
+    shear_strength_MPa: number | null; strength_ratio: number | null; why?: string;
+    /** The same read on elements that touch no held node, so a held edge's boundary layer is told apart. */
+    largest_away?: { largest_shear_MPa: number; ply: number; at_mm: number[]; strength_ratio: number | null } | null }[] | null;
   /** Why some plies have no strength ratio: their material states no strengths (ADR-0169 amendment 4); null when every ply has one. */
   strength_ratios_missing?: string | null;
   /** The walls of a part solved as shells beside whose holes and free edges each ply's stress can differ from laminate theory: those

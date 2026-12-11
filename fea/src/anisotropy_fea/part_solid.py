@@ -90,6 +90,7 @@ from .part_solve import (
     solver_refusal,
     first_ply_failure,
     out_of_plane,
+    away_from_supports,
     core_shear_answer,
     has_core,
     support_named,
@@ -637,10 +638,12 @@ def wall_axes(model: PartModel, element: int) -> np.ndarray:
     return np.array([x_axis, np.cross(group.normal, x_axis), group.normal])
 
 
-def solid_core_shear(model: PartModel, setup: Setup, points: Points, tensor: np.ndarray) -> dict[str, tuple[float, int, np.ndarray]]:
+def solid_core_shear(model: PartModel, setup: Setup, points: Points, tensor: np.ndarray) -> dict[str, tuple]:
     """Each cored wall's largest transverse shear in a core layer (ADR-0169 amendment 14): the resultant sqrt(tau_xz^2 + tau_yz^2) in
-    the wall's axes (`wall_axes`) on every face of its core layers, with the core ply, counted from side A from 0, and the face's place."""
-    best: dict[str, tuple[float, int, np.ndarray]] = {}
+    the wall's axes (`wall_axes`) on every face of its core layers, with the core ply, counted from side A from 0, and the face's place;
+    then the same on elements that touch no held node (`away_from_supports`), None where there are none."""
+    best: dict[str, tuple] = {}
+    away = away_from_supports(model, setup)
     region = model.region_of[points.element]
     core = np.zeros(len(points.element), dtype=bool)
     for r, stated in enumerate(setup.regions):
@@ -654,7 +657,10 @@ def solid_core_shear(model: PartModel, setup: Setup, points: Points, tensor: np.
         axes = wall_axes(model, int(np.flatnonzero(model.wall_of == wall)[0]))
         size = np.linalg.norm(_between(tensor[mine], axes)[:, :2], axis=1)
         i = int(mine[np.argmax(size)])
-        best[wall] = (float(size.max()), int(points.ply[i]), points.place[i])
+        far = np.flatnonzero(away[points.element[mine]])
+        j = int(mine[far[np.argmax(size[far])]]) if far.size else None
+        best[wall] = (float(size.max()), int(points.ply[i]), points.place[i],
+                      None if j is None else (float(size[far].max()), int(points.ply[j]), points.place[j]))
     return best
 
 

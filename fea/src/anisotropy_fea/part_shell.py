@@ -113,6 +113,7 @@ from .part_solve import (
     probe_reading,
     first_ply_failure,
     CORE_HEIGHTS,
+    away_from_supports,
     core_shear_answer,
     has_core,
     wall_hot_spots,
@@ -1119,7 +1120,8 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
                          "vector_mm": _mm_point(u[worst])},
         "walls": walls_out,
         **layer_answers(bonds_answer(model), model, setup, ours, solution),
-        **({"core_shear": core_shear_answer(model, setup, part_map, our_core_shear(model, setup, ours, solution))} if has_core(setup) else {}),
+        **({"core_shear": core_shear_answer(model, setup, part_map, our_core_shear(model, setup, ours, solution, away_from_supports(model, setup) & (beside == len(SINGULAR))))}
+           if has_core(setup) else {}),
         "first_ply_failure": first_ply_failure(setup, walls_out),
         "strength_ratios_missing": None if not unrated else
             f"{_and(unrated)} {'states' if len(unrated) == 1 else 'state'} no strengths, so {'its plies have' if len(unrated) == 1 else 'their plies have'} "
@@ -1142,11 +1144,11 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
     return answer, u, points, edges
 
 
-def our_core_shear(model: PartModel, setup: Setup, ours: OurShell, solution: FacetSolution) -> dict[str, tuple[float, int, np.ndarray]]:
+def our_core_shear(model: PartModel, setup: Setup, ours: OurShell, solution: FacetSolution, away: np.ndarray | None = None) -> dict[str, tuple]:
     """Each cored wall's largest transverse shear in a core layer (ADR-0169 amendment 14): in every element, its shear forces through the
     plies' equilibrium (`mesh.shear_through_thickness`, as a probe reads it) at `CORE_HEIGHTS` of each core layer, the resultant
     sqrt(tau_xz^2 + tau_yz^2) the same in any axes of the wall's plane; with its core ply, counted from side A from 0, and the element's
-    middle. A free face carries none."""
+    middle; then the same over the elements `away` marks (None where it marks none on the wall). A free face carries none."""
     shell = ours.shell
     middles = shell.nodes[shell.elements].mean(axis=1)
     best: dict[str, tuple[float, int, np.ndarray]] = {}
@@ -1170,7 +1172,10 @@ def our_core_shear(model: PartModel, setup: Setup, ours: OurShell, solution: Fac
         for wall in np.unique(model.wall_of[mine]).tolist():
             on = np.flatnonzero(model.wall_of[mine] == wall)
             i = int(on[np.argmax(largest[on])])
-            best[wall] = (float(largest[i]), int(which[i]), middles[mine[i]])
+            far = on[away[mine[on]]] if away is not None else on[:0]
+            j = int(far[np.argmax(largest[far])]) if far.size else None
+            best[wall] = (float(largest[i]), int(which[i]), middles[mine[i]],
+                          None if j is None else (float(largest[j]), int(which[j]), middles[mine[j]]))
     return best
 
 

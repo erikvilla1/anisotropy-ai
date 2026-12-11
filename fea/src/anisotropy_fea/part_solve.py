@@ -3455,22 +3455,40 @@ def has_core(setup: Setup) -> bool:
     return any(ply.core for region in setup.regions for ply in region.plies)
 
 
-def core_shear_answer(model: PartModel, setup: Setup, part_map: dict, read: dict[str, tuple[float, int, np.ndarray]]) -> list[dict]:
+def away_from_supports(model: PartModel, setup: Setup) -> np.ndarray:
+    """Each element's whether it touches no node a support holds: where a shell's answer is read away from a held edge's boundary
+    layer (`core_shear_answer`'s `largest_away`)."""
+    held = np.zeros(model.mesh.nodes.shape[0], dtype=bool)
+    held[np.array(sorted(held_nodes(model, setup, whole=False)[1]), dtype=np.int64)] = True
+    return ~held[model.mesh.elements].any(axis=1)
+
+
+def core_shear_answer(model: PartModel, setup: Setup, part_map: dict, read: dict[str, tuple]) -> list[dict]:
     """Each wall with a core layer, its core's largest transverse shear (ADR-0169 amendment 14): the resultant sqrt(tau_xz^2 +
     tau_yz^2) through the core, where it is (`read`: each wall's resultant in Pa, its core ply counted from side A from 0, and its place
-    in metres), and its strength ratio, the core's shear strength over it, where the core states one."""
+    in metres, then the same away from the supports or None), and its strength ratio, the core's shear strength over it, where the core
+    states one; and `largest_away`, the same read only on elements that touch no held node (and lie beside no point where the model's
+    stress has no single value), so a peak in a held edge's boundary layer is told from the core's shear along the wall."""
     out = []
     for wall in part_map["walls"]:
         region = setup.regions[int(model.region_of[np.flatnonzero(model.wall_of == wall["id"])[0]])]
         if not any(ply.core for ply in region.plies) or wall["id"] not in read:
             continue
-        resultant, k, at = read[wall["id"]]
+        resultant, k, at, away = read[wall["id"]]
         ply = region.plies[k]
-        ratio = None if ply.core_strength_Pa is None or not resultant > 0 else ply.core_strength_Pa / resultant
+
+        def ratio_of(value: float, ply=ply) -> float | None:
+            return None if ply.core_strength_Pa is None or not value > 0 else _round(ply.core_strength_Pa / value)
+
+        far = None
+        if away is not None:
+            far_resultant, far_k, far_at = away
+            far = {"largest_shear_MPa": _round(far_resultant / MPA), "ply": far_k + 1, "at_mm": _mm_point(far_at),
+                   "strength_ratio": ratio_of(far_resultant)}
         out.append({"wall": wall["id"], "region": region.id, "ply": k + 1, "core": ply.material,
                     "largest_shear_MPa": _round(resultant / MPA), "at_mm": _mm_point(at),
                     "shear_strength_MPa": None if ply.core_strength_Pa is None else _round(ply.core_strength_Pa / MPA),
-                    "strength_ratio": None if ratio is None else _round(ratio),
+                    "strength_ratio": ratio_of(resultant), "largest_away": far,
                     **({} if ply.core_strength_Pa is not None else {"why": f"{ply.material} states no shear strength, so its shear has no ratio"})})
     return out
 
