@@ -6,9 +6,11 @@ from __future__ import annotations
 import copy
 import math
 import re
+from pathlib import Path
 
 import pytest
 
+from anisotropy_fea import part_map
 from anisotropy_fea.drawn_part import DrawnPartRefused, draw_part, read_drawn_part
 from anisotropy_fea.mesher import gmsh_available
 from anisotropy_fea.part_recipe import (
@@ -37,6 +39,11 @@ def sheet(ident="plate", **outline):
     return {"id": ident, "move": "sheet", "outline": outline}
 
 
+def shares(camber, position, thickness):
+    """A NACA four-digit airfoil stated by the numbers its digits stand for (ADR-0226 amendment 14)."""
+    return {"camber_percent": camber, "camber_position_percent": position, "thickness_percent": thickness}
+
+
 def rectangle(length=200, width=120, ident="plate"):
     return sheet(ident, **{"is": "rectangle", "length_mm": length, "width_mm": width})
 
@@ -55,6 +62,11 @@ def flange(wall="plate", at=(60, 200, 0), height=50, angle=90, side="a", ident="
 
 def profile(section, length=400, along="x", ident="section"):
     return {"id": ident, "move": "profile", "section_mm": section, "length_mm": length, "along": along}
+
+
+def branched(section, *branches, length=400, along="y", ident="section"):
+    """A profile whose section has branches, each a polyline standing on one before it (ADR-0226 amendment 15)."""
+    return {**profile(section, length, along, ident), "branches_mm": list(branches)}
 
 
 def tube(section, length=800, along="z", ident="tube"):
@@ -128,7 +140,7 @@ ROUND = {"is": "round", "diameter_mm": 10}
     ({"schema": "anisotropy.drawn-part.v3", "moves": []}, "not stated as anisotropy.drawn-part.v2"),
     (part(rectangle()) | {"units": "mm"}, "states units"),
     (part(), "moves are not stated as a list"),
-    (part(cutout("hole", [10, 10], **ROUND)), "no sheet or flange before it"),
+    (part(cutout("hole", [10, 10], **ROUND)), "no sheet, flange or wall of a profile before it"),
     (part(rectangle(), rectangle()), "Two moves are called plate"),
     (part(rectangle(ident="Plate")), "lower-case letters, digits and hyphens"),
     (part(rectangle(ident="plate.1")), "lower-case letters, digits and hyphens"),
@@ -141,7 +153,7 @@ ROUND = {"is": "round", "diameter_mm": 10}
     (part(rectangle(length={"size": "l_mm", "times": "2"}), sizes={"l_mm": 5}), "times is not a number"),
     (part(rectangle(length={"size": "l_mm", "scale": 2}), sizes={"l_mm": 5}), "states scale"),
     (part(rectangle(length={"size": "n_count"}), sizes={"n_count": 5}), "a length, and n_count is not"),
-    (part(rectangle(), sizes={"length": 5}), "does not end in _mm, _count or _degrees"),
+    (part(rectangle(), sizes={"length": 5}), "does not end in _mm, _count, _degrees or _percent"),
     (part(rectangle(), sizes={"Length_mm": 5}), "lower-case letters, digits and underscores"),
     (part(rectangle(), sizes={"spare_mm": 5}), "names spare_mm, which no move uses"),
     (part(rectangle(), cutout("h", [10, 10], repeat={"count": {"size": "n_count"}, "step_mm": [20, 0]}, **ROUND),
@@ -163,6 +175,24 @@ ROUND = {"is": "round", "diameter_mm": 10}
     (part(sheet(**{"is": "airfoil", "chord_mm": 300})), "its NACA digits or its points"),
     (part(sheet(**{"is": "airfoil", "chord_mm": 300, "naca": "12"})), "not four digits"),
     (part(sheet(**{"is": "airfoil", "chord_mm": 300, "naca": "0000"})), "not a four-digit airfoil with a thickness"),
+    # its digits as the three numbers they stand for (ADR-0226 amendment 14), each held to what four digits can name
+    (part(sheet(**{"is": "airfoil", "chord_mm": 300, "naca": {"camber_percent": 2, "thickness_percent": 12}})),
+     "does not state camber_position_percent"),
+    (part(sheet(**{"is": "airfoil", "chord_mm": 300, "naca": shares(2.5, 40, 12)})),
+     "has a camber of 2.5 % of its chord; a NACA four-digit airfoil's is a whole percent from 0 to 9"),
+    (part(sheet(**{"is": "airfoil", "chord_mm": 300, "naca": shares(12, 40, 12)})), "has a camber of 12 % of its chord"),
+    (part(sheet(**{"is": "airfoil", "chord_mm": 300, "naca": shares(2, 45, 12)})),
+     "has its camber largest 45 % of its chord from its nose; a NACA four-digit airfoil's is largest at a whole tenth"),
+    (part(sheet(**{"is": "airfoil", "chord_mm": 300, "naca": shares(2, 40, 0)})),
+     "is 0 % of its chord thick; a NACA four-digit airfoil is a whole percent from 1 to 99 thick"),
+    (part(sheet(**{"is": "airfoil", "chord_mm": 300, "naca": shares(0, 40, 12)})),
+     "has no camber, so its camber is largest nowhere: its place is 0 %, not 40 %"),
+    (part(sheet(**{"is": "airfoil", "chord_mm": 300, "naca": shares(2, 0, 12)})),
+     "has a camber of 2 % of its chord, so it is largest somewhere from 10 to 90 % of its chord from its nose, not 0 %"),
+    (part(sheet(**{"is": "airfoil", "chord_mm": 300, "naca": shares(2, 40, {"size": "t_mm"})}), sizes={"t_mm": 12}),
+     "a percent, and t_mm is not"),
+    (part(sheet(**{"is": "airfoil", "chord_mm": 300, "naca": shares(2, 40, {"size": "t_percent"})}), sizes={"t_percent": 120}),
+     "The size t_percent is 120 %; a share is stated from 0 to 100 %"),
     (part(sheet(**{"is": "airfoil", "chord_mm": 300, "points": {"upper": [[0, 0], [1, 0.01]], "lower": [[0, 0.01], [1, 0]]}})),
      "start from one nose point"),
     (part(sheet(**{"is": "airfoil", "chord_mm": 300, "points": {"upper": [[0, 0], [0.5, -0.05], [1, 0]], "lower": [[0, 0], [1, 0]]}})),
@@ -177,14 +207,37 @@ ROUND = {"is": "round", "diameter_mm": 10}
     (part(rectangle(), flange(side="up")), "side a or side b"),
     (part(rectangle(), {**flange(), "bend_radius_mm": 0}), "The flange lip's bend radius is 0 mm; the smallest size drawn"),
     (part(profile([[0, 0], [10, 0], [10, 10]]), cutout("h", [5, 5], "section", **ROUND)),
-     "is in section, which is no sheet or flange before it"),
-    (part(rectangle(), cutout("h", [10, 10], "lip", **ROUND), flange()), "is in lip, which is no sheet or flange before it"),
+     "is in section, which is no sheet, flange or wall of a profile before it"),
+    (part(rectangle(), cutout("h", [10, 10], "lip", **ROUND), flange()), "is in lip, which is no sheet, flange or wall of a profile"),
+    # a cutout in a profile's wall (ADR-0226 amendment 16) names the profile and the wall's number; a tube's walls take none
+    (part(profile([[0, 0], [10, 0], [10, 10]]), cutout("h", [5, 5], "section.3", **ROUND)), "is in section.3, which is no sheet"),
+    (part(cutout("h", [5, 5], "section.1", **ROUND), profile([[0, 0], [10, 0]])), "is in section.1, which is no sheet"),
+    (part(tube({"is": "rectangle", "width_mm": 30, "height_mm": 40}), cutout("h", [5, 5], "tube.1", **ROUND)), "is in tube.1, which"),
     (part(profile([[0, 0]])), "2 to 200 points [u, v]"),
     (part(profile([[0, 0], [10, 0], [20, 0]])), "lie on one straight line"),
     (part(profile([[0, 0], [10, 0], [5, 0]])), "turns back on itself at point 2"),
-    (part(profile([[0, 0], [10, 0], [10, 10], [0, 0]])), "a closed section is a tube"),
+    # a profile's section may close round a cell (ADR-0226 amendment 18): at least three segments, at a corner; a branch never closes
+    (part(profile([[0, 0], [10, 0], [0, 0]])), "The profile section's section closes on itself in 2 segments; a closed section has at least"),
+    (part(profile([[0, 5], [0, 0], [10, 0], [10, 10], [0, 10], [0, 5]])),
+     "The profile section's section runs straight on where it closes; start a closed section at a corner"),
+    (part(branched([[0, 0], [100, 0]], [[50, 0], [50, 30], [60, 30], [50, 0]])),
+     "The profile section's branch 1 closes on itself; only a profile's section closes round a cell, and its branches stand on it"),
     (part(profile([[0, 0], [10, 0], [10, 10], [5, -5]])), "segments 1 and 3 cross"),
     (part(profile([[0, 0], [10, 0]], along="w")), "runs along x, y or z"),
+    # a section's branches (ADR-0226 amendment 15) stand on a segment before them, an end of one inside the other
+    (part({**profile([[0, 0], [100, 0]]), "branches_mm": []}), "branches are not stated as a list of 1 to 16 polylines"),
+    (part(branched([[0, 0], [100, 0]], [[0, 0], [0, 30]])), "segment 1 of its section and segment 1 of its branch 1 meet at their ends"),
+    (part(branched([[0, 0], [100, 0]], [[50, -10], [50, 10]])), "come within 0.001 mm with no end of one inside the other"),
+    (part(branched([[0, 0], [100, 0]], [[0.0005, 0], [0.0005, 30]])), "at an end of the segment one stands on"),
+    (part(branched([[0, 0], [100, 0]], [[50, 0], [150, 0.5]])), "lie along each other"),
+    (part(branched([[0, 0], [100, 0]], [[0, 10], [100, 10]])), "its branch 1 does not meet the section before it"),
+    (part(branched([[0, 0], [100, 0]], [[50, 0], [50, 30], [50, 10]])), "The profile section's branch 1 turns back on itself at point 2"),
+    # a polyline runs straight on only where a branch stands between its two pieces (amendment 17), one branch, leaving the line
+    (part(branched([[0, 0], [50, 0], [100, 0]], [[25, 0], [25, 30]])),
+     "The profile section's section: points 1 to 3 lie on one straight line; make them one segment, or stand a branch where its two"),
+    (part(branched([[0, 0], [50, 0], [100, 0]], [[50, 0], [150, 0.5]])), "its branch 1 and its section lie along each other where one runs"),
+    (part(branched([[0, 0], [50, 0], [100, 0]], [[50, 0], [50, 30]], [[50, 0], [50, -30]])),
+     "its branch 2 and its section meet where another branch already stands"),
     (part(tube({"is": "hexagon"})), "not round or a rectangle"),
     (part(tube({"is": "round", "diameter_mm": 0})), "the smallest size drawn"),
     (part(rectangle(), {"id": "lip", "move": "extrude"}), "not a sheet, a cutout, a flange, a profile or a tube"),
@@ -263,6 +316,28 @@ def test_a_naca_airfoil_is_drawn_as_its_definition_lays_it_off_square_to_its_cam
     assert wall["area_mm2"] == pytest.approx(formula_area(digits, chord), abs=0.05)
     assert sorted(drawn.edge_names["W1"].values()) == ["lower", "trailing", "upper"]
     assert drawn.boxes["W1"][0][0] == pytest.approx(ahead, abs=1e-3) and drawn.boxes["W1"][1][0] == pytest.approx(past, abs=1e-3)
+
+
+@needs_gmsh
+def test_a_naca_airfoil_stated_by_its_camber_and_thickness_is_the_one_its_digits_name_and_changes_with_them(tmp_path):
+    # ADR-0226 amendment 14: the three numbers the digits stand for, named sizes in percent of the chord, draw the airfoil the digits
+    # draw; one changed draws the airfoil of the digits it makes
+    named = {"chord_mm": 300, "camber_percent": 2, "camber_position_percent": 40, "thickness_percent": 12}
+    described = part(sheet("web", **{"is": "airfoil", "chord_mm": {"size": "chord_mm"},
+                                     "naca": shares(*({"size": key} for key in ("camber_percent", "camber_position_percent",
+                                                                                "thickness_percent")))}), sizes=named)
+    recipe = read_recipe(described)
+    assert recipe.sheets[0].outline.naca == "2412"
+    assert [use["field"] for use in recipe.used] == ["outline.chord_mm", "outline.naca.camber_percent",
+                                                     "outline.naca.camber_position_percent", "outline.naca.thickness_percent"]
+    (wall,) = draw_recipe(recipe, tmp_path / "2412.step").part_map["walls"]
+    assert wall["area_mm2"] == pytest.approx(formula_area("2412", 300), abs=0.05)
+    thicker = with_sizes(recipe, {"thickness_percent": 15, "camber_percent": 4})
+    assert thicker.sheets[0].outline.naca == "4415"
+    (wall,) = draw_recipe(thicker, tmp_path / "4415.step").part_map["walls"]
+    assert wall["area_mm2"] == pytest.approx(formula_area("4415", 300), abs=0.05)
+    with pytest.raises(RecipeRefused, match=re.escape("has its camber largest 35 % of its chord from its nose")):
+        with_sizes(recipe, {"camber_position_percent": 35})
 
 
 @needs_gmsh
@@ -558,6 +633,119 @@ def test_tubes_are_one_curved_wall_or_a_box_of_four(tmp_path):
     assert box.part_map["kind"]["is"] == "box beam" and len(box.part_map["walls"]) == 4 and len(box.part_map["wall_joins"]) == 4
     assert sorted(w["area_mm2"] for w in box.part_map["walls"]) == pytest.approx([24000, 24000, 32000, 32000])
     assert box.features["tube"]["is"] == "walls" and box.features["tube.1"]["centre_mm"] == pytest.approx([0, -20, 400], abs=1e-6)
+
+
+@needs_gmsh
+def test_a_section_with_branches_is_read_back_with_each_branch_standing_on_its_wall_as_a_tee(tmp_path):
+    # ADR-0226 amendment 15: a wing box whose skins run past its spars, as a customer's surface model draws it: each skin one wall
+    # with the spar webs standing on it (tees, the web the stem), not cut where they meet; the solver cuts them as it meshes
+    sizes = {"width_mm": 300, "height_mm": 60, "inset_mm": 30, "length_mm": 800}
+    far = {"size": "width_mm", "plus": {"size": "inset_mm", "times": -1}}
+    box = part(branched([[0, 0], [{"size": "width_mm"}, 0]], [[{"size": "inset_mm"}, 0], [{"size": "inset_mm"}, {"size": "height_mm"}]],
+                        [[far, 0], [far, {"size": "height_mm"}]], [[0, {"size": "height_mm"}], [{"size": "width_mm"}, {"size": "height_mm"}]],
+                        length={"size": "length_mm"}), sizes=sizes)
+    drawn = draw_recipe(read_recipe(box), tmp_path / "box.step")
+    walls = {name: drawn.features[f"section.{k}"]["wall"] for k, name in enumerate(("lower", "front", "rear", "upper"), start=1)}
+    assert len(drawn.part_map["walls"]) == 4 and drawn.features["section"]["walls"] == list(walls.values())
+    tees = {(j["wall"], j["with"], j["stem"], j["angle_degrees"]) for j in drawn.part_map["wall_joins"]}
+    assert tees == {(*sorted((walls[skin], walls[web]), key=lambda w: int(w[1:])), walls[web], 90.0)
+                    for skin in ("lower", "upper") for web in ("front", "rear")}
+    assert all(j["is"] == "tee" for j in drawn.part_map["wall_joins"])
+    deeper = draw_recipe(with_sizes(read_recipe(box), {"height_mm": 80, "inset_mm": 40}), tmp_path / "deeper.step")
+    assert sorted(w["area_mm2"] for w in deeper.part_map["walls"]) == pytest.approx([64000, 64000, 240000, 240000])
+    # a lipped blade on a skin: the blade's corner is a turn of its own polyline, its foot a tee on the skin, at the angle it leaves it
+    lean = part(branched([[0, 0], [100, 0]], [[35, 0], [35 + 30 / math.tan(math.radians(60)), 30], [60, 30]]))
+    joins = draw_recipe(read_recipe(lean), tmp_path / "lean.step").part_map["wall_joins"]
+    assert sorted((j["is"], j["angle_degrees"]) for j in joins) == [("corner", 60.0), ("tee", 60.0)]
+
+
+@needs_gmsh
+def test_a_sections_wall_drawn_in_two_pieces_with_a_branch_standing_between_them_is_read_as_a_meshing_model_draws_it(tmp_path):
+    # ADR-0226 amendment 17: an I beam whose flanges each run straight on through the web's place, as a surface model drawn for
+    # meshing draws one: each flange two walls in one plane (a smooth join), the web at a corner with each piece, nothing a tee
+    half, height = {"size": "width_mm", "times": 0.5}, {"size": "height_mm"}
+    beam = part(branched([[0, 0], [half, 0], [{"size": "width_mm"}, 0]], [[half, 0], [half, height]],
+                         [[0, height], [half, height], [{"size": "width_mm"}, height]], length={"size": "length_mm"}),
+                sizes={"width_mm": 20, "height_mm": 40, "length_mm": 200})
+    drawn = draw_recipe(read_recipe(beam), tmp_path / "beam.step")
+    walls = [drawn.features[f"section.{k}"]["wall"] for k in range(1, 6)]  # lower pieces, web, upper pieces
+    assert sorted(w["area_mm2"] for w in drawn.part_map["walls"]) == pytest.approx([2000] * 4 + [8000])
+    joins = {(frozenset((j["wall"], j["with"])), j["is"], j["angle_degrees"]) for j in drawn.part_map["wall_joins"]}
+    assert joins == {(frozenset((walls[0], walls[1])), "smooth", 0.0), (frozenset((walls[3], walls[4])), "smooth", 0.0)} | {
+        (frozenset((walls[2], piece)), "corner", 90.0) for piece in (walls[0], walls[1], walls[3], walls[4])}
+    # the library's I beam, drawn for meshing by another program, is the same part
+    library = part_map.read_part_map(Path(__file__).resolve().parents[2] / "library" / "fe-examples" / "i-beam-loaded-at-its-tip.step")
+    assert same_part(drawn.part_map, library, 0.01, {"rotation": [[0, -1, 0], [1, 0, 0], [0, 0, 1]], "shift_mm": [10, 0, 0]})[0]
+    # a web leaning from where the pieces meet: each piece's corner at the angle it turns to it
+    lean = part(branched([[0, 0], [35, 0], [100, 0]], [[35, 0], [35 + 30 / math.tan(math.radians(60)), 30]]))
+    joins = draw_recipe(read_recipe(lean), tmp_path / "lean.step").part_map["wall_joins"]
+    assert sorted((j["is"], j["angle_degrees"]) for j in joins) == [("corner", 60.0), ("corner", 120.0), ("smooth", 0.0)]
+
+
+@needs_gmsh
+def test_a_section_that_closes_round_a_cell_is_a_ring_of_walls_its_branches_standing_inside_it(tmp_path):
+    # ADR-0226 amendment 18: a box beam stated as its section, the polyline ending where it starts, is the box a rectangle tube draws
+    box = part(profile([[-15, -20], [15, -20], [15, 20], [-15, 20], [-15, -20]], 800, along="z"))
+    drawn = draw_recipe(read_recipe(box), tmp_path / "box.step")
+    assert drawn.part_map["kind"]["is"] == "box beam" and len(drawn.features["section"]["walls"]) == 4
+    assert sorted((j["is"], j["angle_degrees"]) for j in drawn.part_map["wall_joins"]) == [("corner", 90.0)] * 4
+    tubed = draw_recipe(read_recipe(part(tube({"is": "rectangle", "width_mm": 30, "height_mm": 40}, 800))), tmp_path / "tube.step")
+    assert same_part(tubed.part_map, drawn.part_map, 1e-3) == (True, [])
+    # two cells: a web standing inside the box on both its skins, and a hole in the box's side placed in that wall's own axes
+    cells = part(branched([[0, 0], [300, 0], [300, 60], [0, 60], [0, 0]], [[120, 0], [120, 60]], length=800),
+                 cutout("h", [400, 30], "section.2", **ROUND))
+    drawn = draw_recipe(read_recipe(cells), tmp_path / "cells.step")
+    walls = [drawn.features[f"section.{k}"]["wall"] for k in range(1, 6)]  # lower, side, upper, side, web
+    assert sorted(w["area_mm2"] for w in drawn.part_map["walls"]) == pytest.approx([48000 - math.pi * 25, 48000, 48000, 240000, 240000])
+    joins = {(frozenset((j["wall"], j["with"])), j["is"]) for j in drawn.part_map["wall_joins"]}
+    assert joins == {(frozenset((walls[k], walls[(k + 1) % 4])), "corner") for k in range(4)} | {
+        (frozenset((walls[4], walls[k])), "tee") for k in (0, 2)}
+    assert drawn.features["h"]["centre_mm"] == pytest.approx([300, 400, 30], abs=1e-6)
+
+
+def holed_box(*cutouts, inset=30):
+    """The wing box of `test_a_section_with_branches_...` with cutouts in its walls: section.1 the lower skin, .2 and .3 the spars, .4
+    the upper skin."""
+    far = {"size": "width_mm", "plus": {"size": "inset_mm", "times": -1}}
+    height = {"size": "height_mm"}
+    box = branched([[0, 0], [{"size": "width_mm"}, 0]], [[{"size": "inset_mm"}, 0], [{"size": "inset_mm"}, height]], [[far, 0], [far, height]],
+                   [[0, height], [{"size": "width_mm"}, height]], length={"size": "length_mm"})
+    return part(box, *cutouts, sizes={"width_mm": 300, "height_mm": 60, "inset_mm": inset, "length_mm": 800})
+
+
+@needs_gmsh
+def test_holes_in_a_sections_walls_are_placed_along_the_part_and_across_each_wall(tmp_path):
+    # ADR-0226 amendment 16: lightening holes in both spar webs, half way up each, and an access slot in the upper skin; a cutout in a
+    # profile's wall lies in that wall's own axes, u along the part from where it starts, v across the wall from its lower edge
+    half = {"size": "height_mm", "times": 0.5}
+    row = {"count": 4, "step_mm": [200, 0]}
+    box = holed_box(cutout("front", [100, half], "section.2", row, **{"is": "round", "diameter_mm": 30}),
+                    cutout("rear", [100, half], "section.3", row, **{"is": "round", "diameter_mm": 30}),
+                    cutout("access", [400, 150], "section.4", **{"is": "slot", "length_mm": 120, "width_mm": 50, "angle_degrees": 0}))
+    drawn = draw_recipe(read_recipe(box), tmp_path / "box.step")
+    walls = {w["id"]: w for w in drawn.part_map["walls"]}
+    assert drawn.features["front.1"]["centre_mm"] == pytest.approx([30, 100, 30], abs=1e-6)
+    assert drawn.features["rear.4"]["centre_mm"] == pytest.approx([270, 700, 30], abs=1e-6)
+    assert drawn.features["access"]["centre_mm"] == pytest.approx([150, 400, 60], abs=1e-6)
+    assert [len(walls[drawn.features[f"section.{k}"]["wall"]]["holes"]) for k in range(1, 5)] == [0, 4, 4, 1]
+    assert walls[drawn.features["section.2"]["wall"]]["area_mm2"] == pytest.approx(60 * 800 - 4 * math.pi * 15**2, rel=1e-9)
+    assert sorted(j["is"] for j in drawn.part_map["wall_joins"]) == ["tee"] * 4  # each web still stands whole on both skins
+    deeper = draw_recipe(with_sizes(read_recipe(box), {"height_mm": 90}), tmp_path / "deeper.step")
+    assert deeper.features["front.1"]["centre_mm"] == pytest.approx([30, 100, 45], abs=1e-6)  # still half way up the web
+
+
+@needs_gmsh
+@pytest.mark.parametrize("described, says", [
+    (holed_box(cutout("h", [400, 30], "section.1", **ROUND)),
+     "The cutout h in the wall section.1 reaches the wall section.2, which stands on it; a cutout lies at least 0.001 mm clear"),
+    (holed_box(cutout("h", [400, 58], "section.2", **ROUND)), "in the wall section.2, reaches its edge; a cutout in a wall of a profile"),
+    (holed_box(cutout("h", [400, 30], "section.2", **ROUND), cutout("g", [405, 30], "section.2", **ROUND)), "The cutouts h and g meet"),
+    (holed_box(cutout("h", [900, 30], "section.2", **ROUND)), "lies outside it, so it cuts nothing"),
+])
+def test_a_hole_in_a_sections_wall_that_reaches_its_edge_or_a_wall_standing_on_it_is_refused(tmp_path, described, says):
+    with pytest.raises(RecipeRefused, match=re.escape(says)):
+        draw_recipe(read_recipe(described), tmp_path / "part.step")
+    assert not list(tmp_path.iterdir())
 
 
 @needs_gmsh

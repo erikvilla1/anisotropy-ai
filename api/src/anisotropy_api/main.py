@@ -1620,11 +1620,10 @@ def _rebuilt_match(rebuilt: Any, part_map: dict[str, Any]) -> tuple[dict[str, An
 def _shelf_words(drawn: dict[str, Any]) -> str | None:
     """What the airfoil shelf says of a rebuilt part's outline when it is a NACA airfoil the shelf holds (ADR-0218, ADR-0226 amendment
     3): the outline named by its digits is the shelf's entry of that name. The public shelf only: a rebuild asks no database."""
-    moves = drawn.get("moves")
-    outline = moves[0].get("outline") if isinstance(moves, list) and moves and isinstance(moves[0], dict) else None
-    if not isinstance(outline, dict) or outline.get("is") != "airfoil" or not isinstance(outline.get("naca"), str):
+    digits = rebuilt_part.naca_digits(drawn)  # its digits, or the three numbers they stand for (ADR-0226 amendment 14)
+    if digits is None:
         return None
-    entry = airfoil_library.by_name(f"NACA {outline['naca']}")
+    entry = airfoil_library.by_name(f"NACA {digits}")
     return entry["means"] if entry and isinstance(entry.get("means"), str) else None
 
 
