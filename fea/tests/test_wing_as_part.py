@@ -125,11 +125,41 @@ def test_the_setup_on_the_wings_own_shape_lacks_only_its_loads_and_gives_every_p
     assert all(count > 20 for count in compared.values()), compared
 
 
-def test_caps_zones_and_ribs_without_a_layup_are_each_said():
-    capped = part_of_wing(wing(**{"spar_caps.front_width": 0.04, "spar_caps.rear_width": 0.03, "spar_caps.half_stack": [0, 0, 0]})[0])
-    assert any("spar caps" in reason for reason in capped.reasons)
-    zoned = part_of_wing(wing(**{"skin.zones": [{"start": 0.0, "end": 0.5, "half_stack": [0, 45, -45, 0, 0]}]})[0])
-    assert any("zones" in reason for reason in zoned.reasons)
+CAPS = {"spar_caps.front_width": 0.04, "spar_caps.rear_width": 0.03, "spar_caps.half_stack": [0, 0, 0, 0, 0, 0]}
+ZONES = {"skin.zones": [{"start": 0.0, "end": 0.5, "half_stack": [0, 45, -45, 0, 0, 0]}]}
+
+
+def test_caps_and_zones_are_regions_drawn_where_the_wings_reference_surface_lies_in_them():
+    """The wing is drawn half its thickest root stack inside the airfoil, and every skin and cap keeps its outer face there: a stack
+    thinner than the thickest is drawn that far from side A, not at its own middle."""
+    capped = part_of_wing(wing(**CAPS)[0])
+    assert capped.reasons == ()
+    cap, skin = capped.faces["Upper front spar cap"], capped.faces["Upper skin, between the caps"]
+    assert cap["kind"] == "cap" and "drawn_at" not in cap and len(cap["plies"]) == 12  # the thickest: drawn at its middle
+    assert skin["kind"] == "skin" and skin["drawn_at"] == {"from_side_a_mm": pytest.approx(6 * 0.18288)}
+    zoned = part_of_wing(wing(**ZONES)[0])
+    inboard, outboard = zoned.faces["Upper skin, root to 50 %"], zoned.faces["Upper skin, 50 % to tip"]
+    assert "drawn_at" not in inboard and len(inboard["plies"]) == 12 and inboard["stretch"] == "root to 50 %"
+    assert outboard["drawn_at"] == {"from_side_a_mm": pytest.approx(6 * 0.18288)} and len(outboard["plies"]) == 8
+    thin = part_of_wing(wing(**{"skin.zones": [{"start": 0.0, "end": 0.5, "half_stack": [0] * 10}]})[0])
+    assert any("thinner than half" in reason for reason in thin.reasons)
+
+
+@needs_gmsh
+@pytest.mark.parametrize("changes", [CAPS, ZONES, {**CAPS, **ZONES}], ids=["caps", "zones", "caps and zones"])
+def test_a_wing_with_caps_or_zones_is_a_ready_setup_on_its_own_shape(tmp_path, changes):
+    described, envelope = wing(**changes)
+    path = tmp_path / "wing.step"
+    build_wing_shape(described, path)
+    mapped = read_part_map(path)
+    setup = part_of_wing(described, envelope).setup_on(mapped, ALL_CASES)
+    checked = check_part_setup(mapped, setup)
+    assert checked["state"] == "ready", checked["problems"]
+    assert sorted(wall for region in setup["regions"] for wall in region["walls"]) == sorted(wall["id"] for wall in mapped["walls"])
+    assert any("drawn_at" in region for region in setup["regions"])
+    names = {wall["id"]: wall["name"] for wall in mapped["walls"]}
+    assert {names[wall].split(",")[0].split(" ", 1)[1] if names[wall][0] in "UL" else names[wall] for wall in setup["loads"][0]["on"]} <= {
+        "skin", "front spar cap", "rear spar cap", "Trailing edge strip"}
 
 
 def resultants(nodes: np.ndarray, vertical: np.ndarray, x_ac: float) -> np.ndarray:

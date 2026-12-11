@@ -42,13 +42,16 @@ What is carried, and how:
   patterns by the case's factors (ADR-0169 amendment 13), a pattern a case has none of left out of its sum.
 
 What the one model cannot state of a wing yet is said in a sentence each. `reasons` are what stops the layups being stated at all
-(no setup is answered): a sandwich core with no stiffness given, spar caps, zones along the span, a rib with no layup. `not_stated` is what a setup is
+(no setup is answered): a sandwich core with no stiffness given, a part of another ply material, a stretch thinner than half
+the thickest root stack, a rib with no layup. Spar caps and zones along the span are regions of their own, each drawn where the
+wing's reference surface lies in its stack (ADR-0206 amendment 25). `not_stated` is what a setup is
 answered without: the wing's own checks (its section by hand, buckling of each bay, divergence, reversal and flutter) and the
 root zone its results are read outside of; and, with no flight envelope given, the flight loads.
 """
 
 from __future__ import annotations
 
+import json
 import math
 import re
 from dataclasses import dataclass, field
@@ -60,7 +63,7 @@ from anisotropy_engine.wing.description import FlightEnvelope, Layup, Wing
 from anisotropy_engine.wing.loads import LoadCase, flight_cases
 
 from .wing_model import PATTERNS, case_factors, load_extent, schrenk_lift
-from .wing_shape import mid_surface_section
+from .wing_shape import _span_label, layup_thickness, mid_surface_section, reference_depth
 
 SETUP_SCHEMA = "anisotropy.part-setup.v1"
 MM, MPA = 1e-3, 1e6  # m and Pa
@@ -68,8 +71,9 @@ ROOT_TOLERANCE_MM = 1e-3  # an edge lies at the root when its middle is this nea
 RIB_TURNS = -1.0  # side A of a rib faces the tip, and the wing's model turns a rib's plies about the normal toward the root
 RIB = re.compile(r"Rib \d+")
 KINDS = {"Upper skin": "skin", "Lower skin": "skin", "Front spar": "spar", "Rear spar": "spar"}
-ZERO = {"skin": [0.0, 1.0, 0.0], "spar": [0.0, 1.0, 0.0], "rib": [1.0, 0.0, 0.0]}
-REGION = {"skin": ("R1", "Skins"), "spar": ("R2", "Spar webs"), "rib": ("R3", "Ribs")}
+ZERO = {"skin": [0.0, 1.0, 0.0], "cap": [0.0, 1.0, 0.0], "spar": [0.0, 1.0, 0.0], "rib": [1.0, 0.0, 0.0]}
+REGION = {"skin": "Skins", "cap": "Spar caps", "spar": "Spar webs", "rib": "Ribs"}  # a region's name by its kind, in the regions' order
+AIRLOAD_ON = ("skin", "cap")  # the faces the airload goes on, as `wing_model.SKIN_KINDS`
 SPAN_POINTS = 51  # points of the lift's line along the span, the most a pressure's line takes
 STEP_MM = 1e-3  # the two points of a step in a line lie this far apart
 UP = [0.0, 0.0, 1.0]
@@ -92,6 +96,9 @@ class WingAsPart:
     material: dict[str, Any] | None = None
     cores: tuple[dict[str, Any], ...] = ()  # each sandwich core the wing names, a material of the setup's own
     layups: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    # every face of the wing's shape but its ribs, by the name the shape gives it: its kind, its plies from side A over its stretch of
+    # the span, the stretch's words where its part has several, and where its drawn surface lies when that is not its middle
+    faces: dict[str, dict[str, Any]] = field(default_factory=dict)
     patterns: dict[str, dict[str, Any]] = field(default_factory=dict)  # each load pattern at its unit size, as a pressure with no `on`
     cases: dict[str, dict[str, float]] = field(default_factory=dict)  # each flight case's name: how much of each pattern it is
 
@@ -109,19 +116,29 @@ class WingAsPart:
             every = False
         if case is not None and case not in self.cases:
             raise ValueError(f"The wing has no flight case named {case}: its cases are {', '.join(self.cases) or 'none, for no flight envelope was given'}")
-        walls: dict[str, list[str]] = {kind: [] for kind in REGION}
+        grouped: dict[tuple, dict[str, Any]] = {}  # a region for every layup of a kind, with where it is drawn, in the map's order
         root: list[dict[str, str]] = []
         for wall in part_map["walls"]:
             name = wall.get("name") or ""
-            kind = KINDS.get(name) or ("rib" if RIB.fullmatch(name) else None)
-            if kind is None:
+            face = self.faces.get(name) or ({"kind": "rib", "plies": self.layups["rib"]} if RIB.fullmatch(name) and "rib" in self.layups else None)
+            if face is None:
                 raise ValueError(f"The map is not the wing's shape: wall {wall['id']} is named {name or 'nothing'}")
-            walls[kind].append(wall["id"])
+            key = (face["kind"], face.get("stretch"), json.dumps([face["plies"], face.get("drawn_at")], sort_keys=True))
+            grouped.setdefault(key, {"face": face, "walls": []})["walls"].append(wall["id"])
             root.extend({"wall": wall["id"], "edge": edge["id"]} for edge in wall["edges"] if abs(edge["centre_mm"][1]) < ROOT_TOLERANCE_MM)
+        walls = {kind: [wall for group in grouped.values() if group["face"]["kind"] == kind for wall in group["walls"]] for kind in REGION}
         if not root or not walls["skin"] or not walls["spar"]:
             raise ValueError("The map is not the wing's shape: it has no skin, no spar web or no edge at the root")
-        regions = [{"id": REGION[kind][0], "name": REGION[kind][1], "walls": walls[kind], "zero_degrees": ZERO[kind], "plies": self.layups[kind]}
-                   for kind in REGION if walls[kind]]
+        regions = []
+        for kind in REGION:
+            for group in (group for group in grouped.values() if group["face"]["kind"] == kind):
+                face = group["face"]
+                region = {"id": f"R{len(regions) + 1}", "name": REGION[kind] + (f", {face['stretch']}" if face.get("stretch") else ""),
+                          "walls": group["walls"], "zero_degrees": ZERO[kind], "plies": face["plies"]}
+                if face.get("drawn_at") is not None:
+                    region["drawn_at"] = face["drawn_at"]
+                regions.append(region)
+        airload_on = walls["skin"] + walls["cap"]
         loads = []
         if case is not None:
             for name, pattern in self.patterns.items():
@@ -129,7 +146,7 @@ class WingAsPart:
                 if factor:
                     # a pressure is above zero, so a pattern a case takes downward acts along -z
                     acts = {**pattern["acts"], "along": [0.0, 0.0, 1.0 if factor > 0 else -1.0]}
-                    loads.append({"id": f"L{len(loads) + 1}", "is": "pressure", "on": walls["skin"], **pattern, "acts": acts,
+                    loads.append({"id": f"L{len(loads) + 1}", "is": "pressure", "on": airload_on, **pattern, "acts": acts,
                                   "pressure_kPa": _plain(pattern["pressure_kPa"] * abs(factor))})
         setup = {"schema": SETUP_SCHEMA, "materials": [self.material, *self.cores], "regions": regions,
                  "supports": [{"id": "S1", "holds": "clamped", "on": root}], "loads": loads}
@@ -137,7 +154,7 @@ class WingAsPart:
             # a pattern is stated at the largest size any case takes it at, so a case's factor is its share of that, from -1 to 1
             most = {name: max(abs(factors[name]) for factors in self.cases.values()) for name in self.patterns}
             names = [name for name in self.patterns if most[name]]
-            setup["loads"] = [{"id": f"L{n}", "is": "pressure", "on": walls["skin"], **self.patterns[name],
+            setup["loads"] = [{"id": f"L{n}", "is": "pressure", "on": airload_on, **self.patterns[name],
                                "pressure_kPa": _plain(self.patterns[name]["pressure_kPa"] * most[name])} for n, name in enumerate(names, start=1)]
             setup["patterns"] = [{"id": f"LP{n}", "name": name, "loads": [f"L{n}"]} for n, name in enumerate(names, start=1)]
             setup["cases"] = [{"id": f"LC{k}", "name": title,
@@ -207,14 +224,17 @@ def part_of_wing(wing: Wing, envelope: FlightEnvelope | None = None) -> WingAsPa
         if layup.core_thickness_m > 0 and layup.core is None:
             reasons.append(f"Its {name} are a sandwich whose core has a density and no stiffness, and a core in a region's layup is stated "
                            "by its modulus and its shear modulus: name a library core or give both")
-        if layup.zones:
-            reasons.append(f"Its {name} change layup along the span, in zones whose shells are offset to one surface, which a part's setup "
-                           "has no word for")
         if layup.material != wing.skin.material:
             reasons.append(f"Its {name} are of another ply material than its skins, which this reading does not carry yet")
-    if wing.spar_caps is not None:
-        reasons.append("It has spar caps, strips of a layup of their own whose shells are offset to the skins' surface, which a part's "
-                       "setup has no word for")
+    if wing.spar_caps is not None and wing.spar_caps.layup.material != wing.skin.material:
+        reasons.append("Its spar caps are of another ply material than its skins, which this reading does not carry yet")
+    depth = reference_depth(wing)
+    outer = [("skins", wing.skin)] + ([("spar caps", wing.spar_caps.layup)] if wing.spar_caps is not None else [])
+    for name, layup in outer:
+        for start, end, stack in layup.stretches():
+            if layup_thickness(stack) < depth * (1 - 1e-9):
+                reasons.append(f"Its {name} from {_span_label(start, end)} are thinner than half the thickest stack at the root, so the surface "
+                               "the wing is drawn on lies inside the wing past their inner face, and a region is drawn within its own stack")
     if wing.geometry.rib_stations_m and wing.rib is None:
         reasons.append("Its ribs have no layup, and every wall of a part takes one")
     if reasons:
@@ -229,6 +249,7 @@ def part_of_wing(wing: Wing, envelope: FlightEnvelope | None = None) -> WingAsPa
     # a sandwich's core is a material of the setup's own (ADR-0169 amendment 14), one for each core the wing names
     cores: list[dict[str, Any]] = []
     layups: dict[str, list[dict[str, Any]]] = {}
+    cores_of: dict[str, str | None] = {}
     for kind, layup, turns in (("skin", wing.skin, 1.0), ("spar", wing.spar, 1.0), ("rib", wing.rib, RIB_TURNS)):
         if layup is None:
             continue
@@ -242,8 +263,38 @@ def part_of_wing(wing: Wing, envelope: FlightEnvelope | None = None) -> WingAsPa
             if ident is None:
                 ident = f"M{len(cores) + 2}"
                 cores.append({"id": ident, **stated})
-        layups[kind] = _plies(layup, turns, ident)
+        cores_of[kind] = ident
+        layups[kind] = _plies(layup.stretches()[0][2], turns, ident)
+    faces = _faces(wing, cores_of, depth)
     if envelope is None:
-        return WingAsPart((), (NO_LOADS, *NOT_STATED), own, tuple(cores), layups)
+        return WingAsPart((), (NO_LOADS, *NOT_STATED), own, tuple(cores), layups, faces)
     cases = {case_name(case): case_factors(case, wing, envelope) for case in flight_cases(envelope, wing.geometry.chord_m)[0]}
-    return WingAsPart((), NOT_STATED, own, tuple(cores), layups, flight_patterns(wing, envelope), cases)
+    return WingAsPart((), NOT_STATED, own, tuple(cores), layups, faces, flight_patterns(wing, envelope), cases)
+
+
+def _faces(wing: Wing, cores_of: dict[str, str | None], depth: float) -> dict[str, dict[str, Any]]:
+    """Every face of the wing's shape but its ribs, named as `wing_shape` names it (a skin with caps is cut at the caps' edges; a
+    skin, a cap or a web is cut where its own stack changes along the span): its kind, its plies over its stretch, and for a skin or
+    a cap where its drawn surface lies. The shape is drawn `depth` inside the airfoil and every skin and cap keeps its outer face,
+    side A, on the airfoil, so its drawn surface lies `depth` from side A's face: stated where that is not its own middle."""
+    caps = wing.spar_caps
+    chord: list[tuple[str, str, Layup]] = []
+    for side in ("Upper", "Lower"):
+        if caps is None:
+            chord.append((f"{side} skin", "skin", wing.skin))
+        else:
+            chord += [(f"{side} skin, nose", "skin", wing.skin), (f"{side} front spar cap", "cap", caps.layup),
+                      (f"{side} skin, between the caps", "skin", wing.skin), (f"{side} rear spar cap", "cap", caps.layup),
+                      (f"{side} skin, aft", "skin", wing.skin)]
+    chord += [("Trailing edge strip", "skin", wing.skin), ("Front spar", "spar", wing.spar), ("Rear spar", "spar", wing.spar)]
+    out: dict[str, dict[str, Any]] = {}
+    for label, kind, layup in chord:
+        stretches = layup.stretches()
+        for start, end, stack in stretches:
+            face: dict[str, Any] = {"kind": kind, "plies": _plies(stack, 1.0, cores_of.get("skin" if kind == "skin" else kind))}
+            if len(stretches) > 1:
+                face["stretch"] = _span_label(start, end)
+            if kind in AIRLOAD_ON and abs(layup_thickness(stack) / 2 - depth) > 1e-12:
+                face["drawn_at"] = {"from_side_a_mm": _plain(min(depth, layup_thickness(stack)) / MM)}
+            out[label if len(stretches) == 1 else f"{label}, {_span_label(start, end)}"] = face
+    return out
