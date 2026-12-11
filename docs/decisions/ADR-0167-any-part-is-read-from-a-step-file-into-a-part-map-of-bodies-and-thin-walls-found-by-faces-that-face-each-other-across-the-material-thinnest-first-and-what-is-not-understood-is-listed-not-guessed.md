@@ -1,6 +1,6 @@
 # ADR-0167: Any part is read from a STEP file into a part map of bodies and thin walls, found by faces that face each other across the material, thinnest first; what is not understood is listed, not guessed
 
-- Status: Proposed; a solid wall's edge along a free curve is centred on its curves by length since amendment 8; a flat face bounded by a free curve is integrated along its curves and a curved outline's box turned to its longest reach since amendment 7; a flat wall's outline is traced as loops and its holes and sizes measured on the curves since amendment 6; a file whose stated faces are read as none is refused saying so since amendment 5; surface models, the file's names and the seams where surfaces meet are read since amendment 1; each wall's role and the part's kind are read from the map since amendment 2; a light drawing of the walls is answered beside the map since amendment 3; a wall under a face other walls share is measured and drawn on its own side, and a step joins its neighbours only, since amendment 4; a seam that ends inside a surface (a stiffener running out on a skin) is a tee since amendment 9; a web between two flanges is named an I beam, and tubes joined end to end with a bend a bent tube, since amendment 10
+- Status: Proposed; a solid wall's edge along a free curve is centred on its curves by length since amendment 8; a flat face bounded by a free curve is integrated along its curves and a curved outline's box turned to its longest reach since amendment 7; a flat wall's outline is traced as loops and its holes and sizes measured on the curves since amendment 6; a file whose stated faces are read as none is refused saying so since amendment 5; surface models, the file's names and the seams where surfaces meet are read since amendment 1; each wall's role and the part's kind are read from the map since amendment 2; a light drawing of the walls is answered beside the map since amendment 3; a wall under a face other walls share is measured and drawn on its own side, and a step joins its neighbours only, since amendment 4; a seam that ends inside a surface (a stiffener running out on a skin) is a tee since amendment 9; a web between two flanges is named an I beam, and tubes joined end to end with a bend a bent tube, since amendment 10; skins with webs standing between them round one cell or more (a wing box whose covers run past its spars, a box of two cells) are named a box beam of skins and webs, since amendment 11
 - Date: 2026-12-03
 - Decided by: Founder, 2026-12-03 ("we need to develop code for what we have been talking about", after asking on 2026-12-02 for "an agentic system where it understands what it is reading" for any customer part, "not hard coded to a wing, or a coupon"); 2026-12-03 (amendment 1: "Surfaces, names, joins next", on trying the reader on his wing: "our AI needs to understand what it is reading, needs to undesrtand eveything of the part"); 2026-12-03 (amendment 2: "continue with the slices, deploy parallel agents, make no mistakes", the build order naming roles and the part's kind as step 1c); 2026-12-03 (amendment 3: the same words, on slice 4c, the part's page; the workspace layout "Chat right", 2026-11-21) | Drafted by: Claude Code
 - Related: `api/src/anisotropy_api/main.py` (`read_part_map`), `api/tests/test_part_map_api.py`, [ADR-0147](ADR-0147-a-flat-panel-is-read-from-a-step-file-into-a-plates-size-rows-on-the-server-previewed-and-applied-as-typed-changes-and-the-file-is-not-kept.md) (the flat panel reader, whose file checks this reuses), [ADR-0146](ADR-0146-a-coupon-or-a-plate-leaves-the-workspace-as-a-step-file-of-one-solid-per-part-at-its-real-thickness-and-the-layup-goes-with-it-as-a-part-table.md), [ADR-0067](ADR-0067-we-build-on-open-source-solvers-our-kernel-stays-the-fast-path-for-flat-linear-laminates-and-new-physics-comes-from-calculix-under-our-composite-layer.md), [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md), `fea/src/anisotropy_fea/part_map.py`, `fea/tests/part_library.py`, `fea/tests/test_part_map.py`, `fea/tools/studio_tool.py` (`part-map`)
@@ -235,3 +235,38 @@ across with 2 straight lengths and 1 bend. A named I beam of five surfaces joins
 part_library.py` `i-beam-surfaces`) and the part agent's maps (`tests/fixtures/part-agent/i-beam-surfaces.json`); no other kept map
 changed. Two questions join `tests/assistant-questions/part-agent.json` (111 in the part planner's bank): a layup for "the web" and
 another for "the flanges", and a force on "the web's free end" alone; their real-model check is owed.
+
+## Amendment 11, 2026-12-11 (a box beam of skins and webs is named; within the plan the founder asked to deploy, ADR-0226)
+
+**Context.** The part reader named a box beam only where its walls along the length form one ring, each joined at a corner to two
+others (`_box`, amendment 2). A box whose skins run past its webs, as a wing box's covers run past its spars, read as "4 walls joined
+by 4 tees", "no rule of a known kind fits it", and asked the customer what the part is; so did a box with a web inside it (two
+cells), one whose skins are drawn in two pieces where a web stands, and one with a blade on a skin. A file checked for the any-STEP
+rebuild (a wing box of flat skins and two spars, 2026-12-11) read so. Every wall's role was "wall", so an agent asked to lay up "the
+spars" or press "the upper skin" had no wall the map called one.
+
+**Options.** (1) A ring rule widened to take tees: a ring has no skins and webs, so the walls a customer names would still name
+nothing. (2) A wing kind for flat skins: `_wing` reads curved skins round an aerofoil, and a box of flat skins is a beam whether or
+not it sits in a wing. (3) **Chosen:** a box of skins and webs: two families of parallel walls square to each other, one the skins,
+the other webs standing between two skins either side of them, closing round at least one cell; the four-wall ring keeps its kind
+and its roles as before.
+
+**Decision.** `part_roles._skins_and_webs`, tried by `_box` where its ring rule does not fit: every wall flat; the walls along the
+length, those joined smoothly in one plane taken as one (a skin drawn in pieces); the joins among them (corners and tees) closing round
+at least one cell (joins less walls plus one, kept as `cells`); two families of walls by their normals, within 20 degrees square to
+each other. One family is the skins and the other the webs where each web is joined to exactly two skins on either side of it, or
+stands on one skin and nothing else (a stiffener); each skin is joined to two webs or more and to no skin. Where both families read
+so, the webs are the family that stands on the other (tees), then the larger; then the family whose first wall comes first. Walls
+across the length at the ends are end walls, two of them a closed box, as before. It says the length, how many skins, webs and cells,
+that the skins run past the webs (every web standing on them), the stiffeners and that a wall in pieces counts as one. Roles `skin`,
+`web` and `stiffener`; a name with "spar" now agrees with `web` as well as `spar`. A part shorter than 1.5 times its width has no
+length (amendment 2) and is still read as walls.
+
+**Evidence.** `fea/tests/test_part_map.py`: a box 800 mm long of two skins and two webs 30 mm in from their edges reads as a box beam
+of 2 skins and 2 webs, 1 cell, the skins running past the webs; a box with a web inside reads 3 webs and 2 cells, and the same with
+each skin in two pieces at the web says the pieces count as one and names each skin by its pieces (W1+W3 and W2+W4); a box with a blade on a skin
+reads 1 stiffener; a ring of four walls stays four box walls; a web leaning 27 degrees off square leaves the part walls. A named
+wing box of four surfaces, its webs named front and rear spar, joins the reader's library of parts (`fea/tests/part_library.py`
+`wing-box-surfaces`) and the part agent's maps (`tests/fixtures/part-agent/wing-box-surfaces.json`); no other kept map changed. Two
+questions join `tests/assistant-questions/part-agent.json` (113 in the part planner's bank): a layup for "the spars" and another for
+"the skins", and a pressure on "the upper skin" alone; their real-model check is owed.
