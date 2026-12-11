@@ -268,7 +268,8 @@ def test_the_services_are_the_founders_build_order_and_each_is_available_now():
 def test_a_sentence_asking_for_a_service_not_available_is_answered_in_the_catalogs_words_and_settled(repair_not_yet):
     assert part_services.unavailable_words("repair") == (
         "Repair is not available for a part yet. Available now: the static check, which gives the largest displacement, each wall's "
-        "lowest strength ratio and the supports' reactions under the loads stated on the part; the layup design, which gives the "
+        "lowest strength ratio and the supports' reactions under the loads stated on the part, and the lowest factors on them that "
+        "buckle it when asked; the layup design, which gives the "
         "lightest layup of each region that reaches a stated lowest strength ratio, checked by a last solve.")
     out = checked(plan(step("layup", "repair the panel", walls=["all"]), service="repair"), "repair the panel")
     assert (out.ok, out.final, out.steps) == (False, True, [])
@@ -1282,7 +1283,7 @@ REFUSALS = [
     # (what, plan, sentence, part, the reasons)
     ("a tool not on offer", plan(step("check", "check it")), "check it", "skin-panel-surface",
      ["step 1: check is not a tool on offer here; the tools are material, layup, hold, force, point_force, pressure, criterion, free, unload, probe, bond_walls, solve, study, "
-      "cases, design, repair, answer"]),
+      "cases, buckling, design, repair, answer"]),
     ("a quote the sentence does not hold", plan(step("solve", "run it twice")), "solve it", "skin-panel-surface", None),
     ("two solves", plan(*PANEL_PLAN["steps"], step("solve", "solve")), PANEL_ASK, "skin-panel-surface", ["step 5: the plan solves the part once"]),
     ("an answer before the solve", plan(step("answer", "tell me if it holds", question="Does it hold?"), step("solve", "solve")),
@@ -1305,7 +1306,7 @@ REFUSALS = [
     ("a layup the reader does not read", with_args(plan(step("layup", "Lay up IM7/8552 quasi-isotropic on all walls")), 1, walls=["all"],
                                                    material="im7-8552", layup="quasi-isotropic"),
      "Lay up IM7/8552 quasi-isotropic on all walls", "skin-panel-surface",
-     ["step 1: quasi-isotropic is not a layup the reader reads: plies between brackets, such as [45/-45/0/90]s, at most 500"]),
+     ["step 1: quasi-isotropic is not a layup the reader reads: plies between brackets, such as [45/-45/0/90]s, or a count of plies at one angle, such as 10 plies at 0, at most 500"]),
     ("no ply the library states and none written", with_args(plan(step("layup", "Lay up AS4/8552 [0/90]2s on all walls")), 1, walls=["all"],
                                                              material="as4-8552", layup="[0/90]2s"),
      "Lay up AS4/8552 [0/90]2s on all walls", "skin-panel-surface",
@@ -1357,8 +1358,8 @@ REFUSALS = [
     ("a criterion the sentence does not name", plan(step("criterion", "use the strictest criterion", criterion="tsai_hill")),
      "use the strictest criterion", "skin-panel-surface",
      ["step 1: the sentence does not name Tsai-Hill; a criterion is set only when the sentence names it"]),
-    ("a criterion not on offer", plan(step("criterion", "use Tsai-Wu", criterion="tsai_wu")), "use Tsai-Wu", "skin-panel-surface",
-     ["step 1: tsai_wu is not a criterion on offer; they are max_stress and tsai_hill"]),
+    ("a criterion not on offer", plan(step("criterion", "use maximum strain", criterion="max_strain")), "use maximum strain",
+     "skin-panel-surface", ["step 1: max_strain is not a criterion on offer; they are max_stress, tsai_hill and tsai_wu"]),
     ("a 0 degree direction the sentence does not name", with_args(plan(PANEL_PLAN["steps"][0]), 1, zero_degrees="y"),
      "Lay up IM7/8552 [0/90]2s on all walls", "skin-panel-surface",
      ["step 1: the sentence does not say 0 degrees points along y; leave it null for the part's own rule"]),
@@ -1740,7 +1741,7 @@ def test_a_pull_along_the_panels_shorter_side_makes_that_side_the_coupons_length
           service=None), "Lay up IM7/8552 [0/90]2s and pull it", "open-hole-panel-surface", "the coupon step is the plan's only step"),
     (plan(step("coupon", "pull it"), service=None), "pull it and read the stress at the holes", "skin-panel-surface",
      "step 1: coupon is not a tool on offer here; the tools are material, layup, hold, force, point_force, pressure, criterion, free, unload, "
-     "probe, bond_walls, solve, study, cases, design, repair, answer"),
+     "probe, bond_walls, solve, study, cases, buckling, design, repair, answer"),
     (plan(step("coupon", "pull it hard"), service=None), "pull it and read the stress at the hole", "open-hole-panel-surface",
      "step 1: "),
 ])

@@ -553,6 +553,52 @@ AIRFOIL_FAMILIES = ("naca4", "naca5", "naca6", "other")
 AIRFOIL_RIGHTS = ("Public domain", "Open publisher data")
 
 
+CASE_STATUSES = ("closed", "withdrawn")  # a model project with no case record is open (ADR-0222, migration 0033)
+
+
+class CaseRow(Base):
+    """The case record of a model project (ADR-0222, migration 0033): the gate on what is remembered. A model project is a job; it is
+    open until an engineer named to do so closes it as verified, and only a closed job is found as memory (its design on its owner's
+    shelf, ADR-0214 amendment 2). The row says who closed it and when, the solve it was closed on (`job_id`), the digest of the model as
+    it stood (`model_sha256`), the versions that solved it (`solver`: the engine's and the API's versions, the commit, the run and when
+    it ended) and the versions of the agents that worked on the project (`agents`: the orchestrator's file, each planner's and each
+    agent's files by digest, the models asked). A closed job may be withdrawn, by whom, when and why: the row stays, and the job is no
+    longer found. `history` lists each closing and withdrawal in order. It goes with its project and is the project owner's alone.
+
+    What it keeps of the job (amendment 2, migration 0034): `model`, the model as it stood when it was closed, and `record`, the case
+    record read from it, from the closed solve's answer and from what the project's requests left (`case_records.case_record`). Both
+    are written at each closing and are null for a row closed before the migration."""
+
+    __tablename__ = "case_records"
+
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    actor: Mapped[str] = mapped_column(String(40), nullable=False)
+    user_email: Mapped[str | None] = mapped_column(String(320))
+    status: Mapped[str] = mapped_column(String(10), nullable=False)
+    closed_by: Mapped[str] = mapped_column(String(320), nullable=False)
+    closed_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    withdrawn_by: Mapped[str | None] = mapped_column(String(320))
+    withdrawn_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    withdrawn_why: Mapped[str | None] = mapped_column(Text)
+    job_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    model_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    solver: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    agents: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    history: Mapped[list] = mapped_column(JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb"))
+    model: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    record: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint(f"status IN ({_sql_list(CASE_STATUSES)})", name="case_records_status_known"),
+        CheckConstraint("(status = 'withdrawn') = (withdrawn_at IS NOT NULL)", name="case_records_withdrawn_dated"),
+        CheckConstraint("(withdrawn_at IS NULL) = (withdrawn_by IS NULL) AND (withdrawn_at IS NULL) = (withdrawn_why IS NULL)",
+                        name="case_records_withdrawal_whole"),
+        CheckConstraint("closed_by <> ''", name="case_records_closed_by_someone"),
+    )
+
+
 class AirfoilRow(Base):
     """An airfoil of the private store (ADR-0218 amendment 1): its whole `anisotropy.airfoil.v1` entry as the private repository's file
     states it, read and proved before it is written (`airfoil_library.load`) and again when it is read. The public shelf is the
@@ -1581,14 +1627,18 @@ def owns_design(row: DesignRow, actor: str, user_email: str | None) -> bool:
 
 
 def _owners_designs(statement, actor: str, user_email: str | None):
-    statement = statement.where(DesignRow.source == CUSTOMER_SOURCE)
+    """The statement narrowed to the requester's own designs that may be read: only those of a job an engineer closed and no one has
+    withdrawn (`CaseRow`, ADR-0222). A customer's design with no closed case is never read, whoever asks and however it got there."""
+    remembered = select(CaseRow.project_id).where(CaseRow.status == "closed")
+    statement = statement.where(DesignRow.source == CUSTOMER_SOURCE, DesignRow.project_id.in_(remembered))
     if user_email is not None:
         return statement.where(DesignRow.user_email == user_email)
     return statement.where(DesignRow.user_email.is_(None), DesignRow.actor == actor)
 
 
 def owners_designs(engine: Engine, *, actor: str, user_email: str | None) -> list[tuple[DesignRow, list[DesignSizeRow]]]:
-    """The requester's own designs (ADR-0214), the last changed first, each with its sizes in order: never another owner's, consent or not."""
+    """The requester's own designs (ADR-0214), the last changed first, each with its sizes in order: never another owner's, consent or
+    not, and only those of a job an engineer closed (`_owners_designs`)."""
     with Session(engine, expire_on_commit=False) as session:
         rows = list(session.scalars(_owners_designs(select(DesignRow), actor, user_email).order_by(DesignRow.updated_at.desc(), DesignRow.id)))
         sizes = _sizes_of(session, [row.id for row in rows])
@@ -1604,33 +1654,140 @@ def _sizes_of(session: Session, ids: list[str]) -> dict[str, list[DesignSizeRow]
 
 
 def fetch_owners_design(engine: Engine, design_id: str, *, actor: str, user_email: str | None) -> tuple[DesignRow, list[DesignSizeRow]] | None:
-    """One of the requester's own designs with its sizes, or None: unknown and another owner's are answered alike."""
+    """One of the requester's own designs with its sizes, or None: unknown, another owner's and one whose job is not closed are answered
+    alike."""
     with Session(engine, expire_on_commit=False) as session:
-        row = session.get(DesignRow, design_id)
-        if row is None or not owns_design(row, actor, user_email):
+        row = session.scalar(_owners_designs(select(DesignRow), actor, user_email).where(DesignRow.id == design_id))
+        if row is None:
             return None
         return row, _sizes_of(session, [row.id]).get(row.id, [])
 
 
-def keep_customer_design(engine: Engine, design: dict, *, project_id: uuid.UUID, actor: str, user_email: str | None, now: dt.datetime) -> bool:
-    """A customer's finished model kept on their own shelf (ADR-0214 amendment 1): one design per model project, its id the project's,
-    written over the one kept before with its sizes; owned as the project is, and never shared: `consent_shared` is left as it was,
-    false unless the owner said yes. False, writing nothing, when the id is held by one of ours or by another owner's design."""
-    with Session(engine) as session:
-        row = session.get(DesignRow, design["id"])
-        if row is not None and (row.source != CUSTOMER_SOURCE or row.project_id != project_id or not owns_design(row, actor, user_email)):
-            return False
-        if row is None:
-            row = DesignRow(id=design["id"], source=CUSTOMER_SOURCE, actor=actor, user_email=user_email, project_id=project_id,
-                            consent_shared=False, consent_at=None, created_at=now)
-            session.add(row)
-        row.name, row.kind, row.called, row.words, row.licence = design["name"], design["kind"], design["called"], design["words"], design["licence"]
-        row.recipe, row.model, row.reads_as, row.step, row.updated_at = design["recipe"], design["model"], design["reads_as"], design["step"], now
-        session.execute(delete(DesignSizeRow).where(DesignSizeRow.design_id == design["id"]))
-        session.flush()
-        session.add_all(_design_sizes(design["id"], design["sizes"]))
-        session.commit()
+def _keep_design_in(session: Session, design: dict, *, project_id: uuid.UUID, actor: str, user_email: str | None, now: dt.datetime) -> bool:
+    """A customer's closed job's design written onto their own shelf (ADR-0214 amendments 1 and 2), as a step of the closing's own
+    transaction (`close_case`): one design per model project, its id the project's, written over the one kept before with its sizes;
+    owned as the project is, and never shared: `consent_shared` is left as it was, false unless the owner said yes. False, writing
+    nothing, when the id is held by one of ours or by another owner's or another project's design."""
+    row = session.get(DesignRow, design["id"])
+    if row is not None and (row.source != CUSTOMER_SOURCE or row.project_id != project_id or not owns_design(row, actor, user_email)):
+        return False
+    if row is None:
+        row = DesignRow(id=design["id"], source=CUSTOMER_SOURCE, actor=actor, user_email=user_email, project_id=project_id,
+                        consent_shared=False, consent_at=None, created_at=now)
+        session.add(row)
+    row.name, row.kind, row.called, row.words, row.licence = design["name"], design["kind"], design["called"], design["words"], design["licence"]
+    row.recipe, row.model, row.reads_as, row.step, row.updated_at = design["recipe"], design["model"], design["reads_as"], design["step"], now
+    session.execute(delete(DesignSizeRow).where(DesignSizeRow.design_id == design["id"]))
+    session.flush()
+    session.add_all(_design_sizes(design["id"], design["sizes"]))
     return True
+
+
+# ------------------------------------------------------------------------------------------------------------ the case record (ADR-0222)
+
+
+class DesignTaken(Exception):
+    """A closed job's design cannot be written: its id is held by a design that is not this project's. Nothing was written."""
+
+
+def fetch_case(engine: Engine, project_id: uuid.UUID) -> CaseRow | None:
+    with Session(engine, expire_on_commit=False) as session:
+        return session.get(CaseRow, project_id)
+
+
+def agents_of_project(engine: Engine, project_id: uuid.UUID) -> dict:
+    """The versions of the agents that worked on a project, from the rows they left: the orchestrator's file for each request worked as
+    stages, each planner's files and each agent's files by digest for each plan of those requests or of the project, and the models
+    asked. Every list is sorted and holds a version once; all empty when no agent took part."""
+    with Session(engine) as session:
+        requests = list(session.scalars(select(AgentRequestRow).where(AgentRequestRow.project_id == project_id)))
+        traces = [request.id for request in requests]
+        theirs = AgentPlanRow.project_id == project_id  # a part's plan names no project: it is its request's, by trace
+        plans = list(session.scalars(select(AgentPlanRow).where(theirs | AgentPlanRow.trace_id.in_(traces) if traces else theirs)))
+    planners: dict[str, set[str]] = {}
+    agents: dict[str, set[str]] = {}
+    for plan in plans:
+        if plan.planner is not None and plan.planner_version is not None:
+            planners.setdefault(plan.planner, set()).add(plan.planner_version)
+        for name, digest in (plan.agents or {}).items():
+            if isinstance(digest, str):
+                agents.setdefault(str(name), set()).add(digest)
+    models = {row.model for row in (*requests, *plans) if row.model}
+    return {"orchestrator": sorted({r.orchestrator_version for r in requests if r.orchestrator_version}),
+            "planners": {name: sorted(found) for name, found in sorted(planners.items())},
+            "agents": {name: sorted(found) for name, found in sorted(agents.items())}, "models": sorted(models)}
+
+
+def requests_of_project(engine: Engine, project_id: uuid.UUID, limit: int = 60) -> list[dict]:
+    """What was asked on a project, the oldest first: each request worked as stages with when it was asked, the engineer's sentence, how
+    it ended, and each stage's agents, what it was to do and how it ended. The last `limit` requests."""
+    with Session(engine) as session:
+        rows = list(session.scalars(select(AgentRequestRow).where(AgentRequestRow.project_id == project_id)
+                                    .order_by(AgentRequestRow.created_at.desc(), AgentRequestRow.id).limit(limit)))
+    return [{"at": row.created_at.isoformat(), "ask": row.ask, "state": row.state,
+             "stages": [{"agents": list(stage.get("agents") or []), "does": stage.get("does"), "state": stage.get("state")}
+                        for stage in (row.stages or []) if isinstance(stage, dict)]} for row in reversed(rows)]
+
+
+def last_report_of_project(engine: Engine, project_id: uuid.UUID) -> dict | None:
+    """The last report written for a project that was not set aside, by its id, title and time; None when there is none."""
+    with Session(engine) as session:
+        row = session.scalars(select(AgentReportRow).where(AgentReportRow.project_id == project_id, AgentReportRow.withheld.is_(False))
+                              .order_by(AgentReportRow.created_at.desc(), AgentReportRow.id).limit(1)).first()
+    return None if row is None else {"id": str(row.id), "title": row.title, "at": row.created_at.isoformat(), "writer": row.writer}
+
+
+def close_case(engine: Engine, *, project_id: uuid.UUID, closed_by: str, job_id: str, model_sha256: str, solver: dict, agents: dict,
+               design: dict | None, now: dt.datetime, model: dict | None = None, record: dict | None = None,
+               design_result: dict | None = None) -> CaseRow:
+    """A model project closed as verified (ADR-0222), in one transaction: its case record written (again, when it was closed or withdrawn
+    before, its history kept), owned as the project is, and its design written onto its owner's shelf as it stands now (`design`, what
+    `design_library.kept_design` reads of the model), or removed when the model has none to keep. `model` is the model as it is
+    closed and `record` what is read of the job (amendment 2); `design_result`, the closed solve's answer as the design's one result
+    (its job, analysis, summary as printed, solver, whether it settled when the solve says, and when). LookupError when the project is
+    gone; `DesignTaken`, writing nothing, when the design's id is not the project's or is held by a design that is not this project's."""
+    with Session(engine, expire_on_commit=False) as session:
+        project = session.get(ProjectRow, project_id, with_for_update=True)
+        if project is None:
+            raise LookupError(f"no row for project {project_id}")
+        row = session.get(CaseRow, project_id)
+        if row is None:
+            row = CaseRow(project_id=project_id, history=[], created_at=now)
+            session.add(row)
+        row.actor, row.user_email, row.status, row.closed_by, row.closed_at = project.actor, project.user_email, "closed", closed_by, now
+        row.withdrawn_by = row.withdrawn_at = row.withdrawn_why = None
+        row.job_id, row.model_sha256, row.solver, row.agents, row.updated_at = job_id, model_sha256, solver, agents, now
+        row.model, row.record = model, record
+        row.history = [*row.history, {"did": "closed", "by": closed_by, "at": now.isoformat(), "job": job_id, "model_sha256": model_sha256}]
+        if design is None:
+            session.execute(delete(DesignRow).where(DesignRow.project_id == project_id, DesignRow.source == CUSTOMER_SOURCE))
+        elif design["id"] != str(project_id) or not _keep_design_in(session, design, project_id=project_id, actor=project.actor,
+                                                                    user_email=project.user_email, now=now):
+            session.rollback()
+            raise DesignTaken(design["id"])
+        else:  # the one result a customer's design has is the answer of the solve its job was closed on
+            session.flush()
+            session.execute(delete(DesignResultRow).where(DesignResultRow.design_id == design["id"]))
+            if design_result is not None:
+                session.add(DesignResultRow(design_id=design["id"], job_id=design_result["job_id"], analysis=design_result["analysis"],
+                                            summary=design_result["summary"], solver=design_result["solver"],
+                                            settled=design_result.get("settled"), made_at=design_result["made_at"]))
+        session.commit()
+        return row
+
+
+def withdraw_case(engine: Engine, project_id: uuid.UUID, *, by: str, why: str, now: dt.datetime) -> CaseRow | None:
+    """A closed job withdrawn from memory (ADR-0222): its case record says by whom, when and why, and its design leaves its owner's
+    shelf. None, changing nothing, when the project has no closed case."""
+    with Session(engine, expire_on_commit=False) as session:
+        row = session.get(CaseRow, project_id, with_for_update=True)
+        if row is None or row.status != "closed":
+            return None
+        row.status, row.withdrawn_by, row.withdrawn_at, row.withdrawn_why, row.updated_at = "withdrawn", by, now, why, now
+        row.history = [*row.history, {"did": "withdrawn", "by": by, "at": now.isoformat(), "why": why}]
+        session.execute(delete(DesignRow).where(DesignRow.project_id == project_id, DesignRow.source == CUSTOMER_SOURCE))
+        session.commit()
+        return row
 
 
 def airfoil_digest(entry: dict) -> str:

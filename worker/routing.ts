@@ -44,6 +44,7 @@ export const CONTAINER_VARIABLES = [
   "ANISOTROPY_ASSISTANT_PROVIDER", "ANISOTROPY_ASSISTANT_MODEL", "ANTHROPIC_API_KEY",
   "ANISOTROPY_JOBS_PER_USER_PER_DAY", "ANISOTROPY_MODEL_CALLS_PER_USER_PER_DAY", "ANISOTROPY_AGENT_REQUESTS_PER_DAY",
   "ANISOTROPY_FOUNDER_EMAILS", "ANISOTROPY_CONNECTOR_UPLOADS",
+  "ANISOTROPY_REVIEWER_EMAILS", // the team's engineers who close a job as verified, beside the founders (ADR-0222)
   "ANISOTROPY_ORCHESTRATOR", "ANISOTROPY_ORCHESTRATOR_COST_CAP_USD", // a sentence worked as stages of agents, and the most one request may cost (ADR-0191)
   "ANISOTROPY_GIT_COMMIT",
   "ANISOTROPY_SOLVER_MEMORY_GIB", // the memory of a solver container: the setup check and the run both bound the second solver by it (ADR-0064 amendment 5)
@@ -84,13 +85,13 @@ export function apiEnvironment(env: object): Record<string, string> {
 }
 
 /** What a solver container does not get: the sign-in (no browser reaches it; the consumer's requests carry no token), the browser's
- * origins, the assistant, the per-user caps, and who sees an upload and how the connector's route is opened (ADR-0094 step 5: both
- * are refused by the API without the sign-in), which are the API container's business. */
+ * origins, the assistant, the per-user caps, and who sees an upload, who closes a job and how the connector's route is opened (ADR-0094
+ * step 5, ADR-0222: all three are refused by the API without the sign-in), which are the API container's business. */
 const NOT_FOR_SOLVERS: readonly ContainerVariable[] = [
   "ANISOTROPY_ACCESS_TEAM_DOMAIN", "ANISOTROPY_ACCESS_AUD", "ANISOTROPY_ALLOWED_ORIGINS",
   "ANISOTROPY_ASSISTANT_PROVIDER", "ANISOTROPY_ASSISTANT_MODEL", "ANTHROPIC_API_KEY", "ANISOTROPY_JOBS_PER_USER_PER_DAY",
   "ANISOTROPY_MODEL_CALLS_PER_USER_PER_DAY", "ANISOTROPY_AGENT_REQUESTS_PER_DAY", "ANISOTROPY_FOUNDER_EMAILS", "ANISOTROPY_CONNECTOR_UPLOADS",
-  "ANISOTROPY_ORCHESTRATOR", "ANISOTROPY_ORCHESTRATOR_COST_CAP_USD",
+  "ANISOTROPY_ORCHESTRATOR", "ANISOTROPY_ORCHESTRATOR_COST_CAP_USD", "ANISOTROPY_REVIEWER_EMAILS",
 ];
 
 /** A solver container: the database, the store and the commit, and the role `solver`. */

@@ -1449,8 +1449,9 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
     if len(face_of) > 1 or cuts or setup.connections:
         _fragment(model, occ, walls, face_of, cuts, setup.connections)
     pieces = [tag for _, tag in model.getEntities(2)]
-    curve_points = {}
+    curve_points, curve_length = {}, {}
     for _, curve in model.getEntities(1):
+        curve_length[curve] = float(occ.getMass(1, curve))
         lo, hi = model.getParametrizationBounds(1, curve)
         curve_points[curve] = np.asarray(model.getValue(1, curve, [lo[0], (lo[0] + hi[0]) / 2, hi[0]]), dtype=float).reshape(3, 3)
     finer = hole_refined(setup)
@@ -1466,6 +1467,13 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
     laid, laid_extra = _lay_across(gmsh, _pieces_of(model, pieces, face_of, near), part_map, element_size_mm, across) if across else ({}, 0.0)
     try:
         layered = _generate(gmsh, element_size_mm, rings, ring_elements(part_map, element_size_mm, round_a_hole, finer) + laid_extra, places)
+    except SurfacesNotMeshed as exc:  # whose walls, in words (ADR-0169 amendment 16)
+        owners = sorted(_pieces_of(model, exc.surfaces, face_of, near))
+        said = ", ".join(owners[:-1]) + f" and {owners[-1]}" if len(owners) > 1 else (owners[0] if owners else "some of its pieces")
+        raise PartSolveRefused(f"The part's surfaces could not be meshed at {exc.size_mm:g} mm: the mesher could not keep to the edges "
+                               f"of {said}, at any way it meshes. Redraw "
+                               f"{'the surface of that wall' if len(owners) == 1 else 'the surfaces of those walls'}, or try another element "
+                               "size") from exc
     except PartSolveRefused:
         if not laid:
             raise
@@ -1527,7 +1535,7 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
         piece = by_id.get(ident)
         edge = _piece_base(walls, piece) if piece is not None else next(e for e in walls[wall]["edges"] if e["id"] == ident)
         found = _along(model, curve_points, edge["curves"], piece, near)
-        total = sum(float(np.linalg.norm(np.diff(nodes_mm[lines[c]], axis=1), axis=2).sum()) for c in found)
+        total = sum(curve_length[c] for c in found)  # the curves' own lengths: the straight elements along a curved edge fall short of it
         length = piece_length[ident] if piece is not None else float(edge["length_mm"])
         if not found or abs(total - length) > 0.01 * length:
             raise PartSolveRefused(f"{'Piece ' + ident if piece is not None else f'Edge {ident} of wall {wall}'} could not be followed "
@@ -1932,6 +1940,14 @@ def _distance(model, dim: int, tag: int, point: np.ndarray) -> float:
     return float(np.linalg.norm(np.asarray(reached, dtype=float) - point))
 
 
+class SurfacesNotMeshed(PartSolveRefused):
+    """Surfaces of the cut model the kernel left with no element (`_generate`): `_mesh_part` says whose walls they are."""
+
+    def __init__(self, surfaces: list[int], size_mm: float):
+        self.surfaces, self.size_mm = surfaces, size_mm
+        super().__init__(f"The part's surfaces could not be meshed at {size_mm:g} mm: the mesher could not keep to the edges of some")
+
+
 def _generate(gmsh, size_mm: float, rings: dict[int, float] | None = None, ring_extra: float = 0.0,
               places: list[tuple[list[int], float, float]] | None = None) -> bool:
     """Quadrilaterals of about `size_mm`, the first of `MESHINGS` that makes them well: frontal-Delaunay for quadrilaterals with
@@ -1976,6 +1992,10 @@ def _generate(gmsh, size_mm: float, rings: dict[int, float] | None = None, ring_
                 for tag in fields:
                     mesh.field.remove(tag)
             types, tags, _ = mesh.getElements(2)
+            empty = [surface for _, surface in gmsh.model.getEntities(2) if not len(mesh.getElements(2, surface)[1])]
+            if empty:  # the kernel leaves a surface it cannot triangulate empty, without an error (ADR-0169 amendment 16): every way
+                # fails on it alike, and the slower ways can run without end on it, so none is tried after it
+                raise SurfacesNotMeshed(empty, size_mm)
             if [int(t) for t in types] != [3]:
                 continue
             quality = np.asarray(mesh.getElementQualities(list(tags[0]), "minSICN"), dtype=float)

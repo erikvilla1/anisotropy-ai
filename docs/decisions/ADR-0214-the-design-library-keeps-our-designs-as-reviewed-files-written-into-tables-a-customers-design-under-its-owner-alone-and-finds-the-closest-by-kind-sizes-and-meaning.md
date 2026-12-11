@@ -1,6 +1,6 @@
 # ADR-0214: The design library keeps our designs as reviewed files written into tables, a customer's design under its owner alone, and finds the closest by kind, sizes and meaning
 
-- Status: Accepted
+- Status: Accepted; a customer's design is written and read only once its job is closed as verified, by amendment 2 and [ADR-0222](ADR-0222-a-job-is-remembered-only-once-an-engineer-closes-it-as-verified-and-its-case-record-says-who-closed-it-on-which-solve-and-by-which-versions.md) (proposed)
 - Date: 2026-12-10
 - Decided by: the founder ("everything should be on and i approve the plan", 2026-12-10, on the design-library build plan) | Drafted by: Claude (agent developer)
 - Related: migration `0031_design_library`; `api/src/anisotropy_api/design_library.py`; `library/designs/`; `api/tests/test_design_library.py`; ADR-0206 (the agent-built model, the drawn part), ADR-0211 (one search), ADR-0178 (meaning), ADR-0104 (owner-only records), ADR-0213 (the part description v2), ADR-0215 (the library in the part flow)
@@ -109,3 +109,61 @@ value came from, the description it was drawn from (`drawn`) and its last done s
 
 **Consequences.** A customer's past parts are found for them alone (`yours: true`) by `find_designs` and listed by `GET /v1/designs`. A
 customer may not yet remove one design and keep the project; deleting the project removes it.
+
+## Amendment 2, 2026-12-11 (a customer's design is kept when its job is closed, not when its model is saved; proposed, within the founder's approval of the Memory and reflection plan of 2026-12-10)
+
+**Context.** Amendment 1 kept every model saved with a done solve on its owner's shelf, where `find_designs` found it again. No engineer
+had looked at the answer, so a wrong or unchecked result was remembered. The founder's plan names this the first risk to close.
+
+**Options.**
+1. Keep amendment 1 and mark each kept design unchecked: rejected, an agent would still find it.
+2. **Keep a design only when an engineer closes the model's job as verified (chosen)**, the gate of [ADR-0222](ADR-0222-a-job-is-remembered-only-once-an-engineer-closes-it-as-verified-and-its-case-record-says-who-closed-it-on-which-solve-and-by-which-versions.md).
+
+**Decision.**
+- Saving a model project keeps nothing. Amendment 1's rule "kept when the model is saved with a done solve" no longer holds.
+- A closing writes the design, in its own transaction, as amendment 1 describes it (one per model project, its id the project's,
+  consent false, deleted with the project). A later save does not rewrite it; closing again does. A withdrawal removes it.
+- A customer's design is read only through a join to a closed case (`records._owners_designs`): by `designs`, `design`,
+  `find_designs` and `GET /v1/designs` alike. Ours are untouched.
+- Migration 0033 deletes the customer designs amendment 1 kept: none was closed by an engineer. Nothing of a customer's is lost: each
+  was written from its model project, which is kept, and is written again from it at closing. The 0031 downgrade guard stays.
+
+**Evidence.** `api/tests/test_case_records.py`, `api/tests/test_design_keep.py` (see ADR-0222).
+
+## Amendment 3, 2026-12-11 (a design taken from a published example carries its setup and the example's result beside ours; within the founder's approval of the plan)
+
+**Context.** The build brief's D4: shell examples of the CalculiX examples collection (Martin Kraska, MIT, commit 316273e) as library
+entries, "setup in our form, their stated result beside ours". The source `calculix-examples` was already allowed (migration 0031), but
+no design of it was held, and `model` was read as any object or none. Of the examples worked, one is a part's shape that our moves draw:
+Linear/L-Plate, a steel plate 400 x 200 mm with a 200 x 100 mm corner cut out, buckled by a push along its bottom edge. The others are
+solver checks, not part shapes (a strip under its own weight; an I-beam's section and a pipe elbow, which the moves cannot draw): they go
+on their own shelf in a later pull request.
+
+**Options.**
+1. Keep the example's result out of the library: rejected. The brief asks for it, and the result is the proof that the design's setup
+   is right as stated.
+2. Show the result with the design (to the page, the find, a planner): rejected. A planner shown a result for the shape could repeat it
+   as an answer for another part; and nothing of a verification goes to a customer (the founder, 2026-11-08).
+3. **The design file holds the setup, where it is cited from and both results; only the setup and the citation are ever answered
+   (chosen).**
+
+**Decision.**
+- A design of source `calculix-examples` has a `model` of exactly `setup` (an `anisotropy.part-setup.v1` stated on the design's own
+  drawing at its own sizes), `cites` (the example's files and what they state, at most 600 characters), `theirs` (the solver the example
+  names and its values) and `ours` (our values and how they were solved); each value a number named in lower case words, every one of
+  ours among theirs. `read_design` refuses any other shape with a sentence. Its licence names the author, the example and the commit.
+- `GET /v1/designs/{id}` answers such a model's `setup` and `cites` alone. `find_designs`, `shown_designs` and `part_shown` carry no
+  model, as before. The row keeps the file's model whole.
+- An example's setup is its proof, stated on the example's own drawing: it is never carried into a customer's model. A part started
+  from such a design takes its shape and named sizes alone (`use_design` reads the id and sizes), so the example's steel, supports and
+  load never become a customer's; carrying any design's setup into a model would need its own decision and the founder's yes.
+- A design's `called` says what the part is ("l-shaped plate", never a bare "plate"), as for ours.
+- `fea/tests/test_library_designs.py` draws every design's recipe and reads it back as its `reads_as` says; for an example's design it
+  checks the setup on its own drawing with the part solve's check and solves it with the part job at the rule's element size: within
+  0.5 % of our stated value and 1 % of the example's.
+- First entry: `l-shaped-plate`, lowest buckling factor 1.807 in the example's refined mesh (S8 shells; 1.855 on its own deck's coarser
+  mesh), ours 1.808 at 3.24 mm and 1.811 at the rule's 5.4 mm. Its free modes, not stored, agree within 0.1 %.
+
+**Evidence.** The L-plate solved by the part job against the example's deck refined twice; the strip under its own weight, the I-beam
+and the elbow (for the later shelf) within 0.3 % of the same solver on the same mesh. Drawing every design for this test found that a
+flat design without a hole could not be fitted to a part (`part_fit` reshaped an empty table of holes); fixed, with a made-up test.

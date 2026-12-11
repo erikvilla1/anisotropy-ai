@@ -21,6 +21,7 @@ from anisotropy_api.main import app
 from anisotropy_api.records import DesignRow, DesignSizeRow, ProjectRow, Run
 from anisotropy_api.settings import DATABASE_VARIABLE, RECORDING_VARIABLE
 
+from closed_cases import closed_case
 from conftest import TEST_URL, needs_test_database
 
 REPO = Path(__file__).resolve().parents[2]
@@ -165,6 +166,7 @@ def test_a_find_finds_the_owners_own_design_for_them_alone_and_records_no_map_si
         session.add(DesignRow(id=mine, name="My gusset", called=["gusset", "gusset plate"], kind="plate", words="a triangular gusset plate of mine",
                               source="customer-job", licence="the customer's own", actor="studio", project_id=pid, recipe=None, model=None,
                               reads_as={"kind": "plate", "walls": [[100, 70]], "holes": 1}, created_at=NOW, updated_at=NOW))
+        session.add(closed_case(pid))  # found only while its job is closed (ADR-0222)
         session.commit()
     assert ids(find_designs("a gusset", engine=empty_runs, actor="studio"))[0] == mine
     assert mine not in ids(find_designs("a gusset", engine=empty_runs, actor="test"))

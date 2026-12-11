@@ -1505,6 +1505,46 @@ class ProjectOutput(Contract):
                    created_at=row.created_at.isoformat(), updated_at=row.updated_at.isoformat(), jobs=[ProjectJobOutput.of(job) for job in jobs])
 
 
+class CaseOutput(Contract):
+    """A model project's case (ADR-0222), to its owner alone: `open` until an engineer named to do so closes the job as verified, then
+    `closed`, or `withdrawn` once it is taken back out of memory. Only a closed job is found as memory. Who closed it and when, the
+    solve it was closed on and the versions that made it; whether the model has changed since it was closed; whether it is remembered
+    (`remembered`: closed, with its case record) and whether its design is on the owner's shelf now (`design_kept`); the case record
+    while it is closed (`record`, `anisotropy.case-record.v1`: what was asked, the part, the layups, supports and loads, what governed
+    and the checks, as the model and the closed solve's answer state them); whether it can be closed as it stands (`ready`, else
+    `not_ready` says why in a sentence) and whether this sign-in may close it (`may_close`)."""
+
+    status: Literal["open", "closed", "withdrawn"]
+    may_close: bool
+    ready: bool
+    not_ready: str | None
+    closed_by: str | None
+    closed_at: str | None
+    withdrawn_by: str | None
+    withdrawn_at: str | None
+    withdrawn_why: str | None
+    job: str | None
+    solver: dict[str, Any] | None
+    agents: dict[str, Any] | None
+    changed_since: bool | None
+    remembered: bool
+    design_kept: bool = False
+    record: dict[str, Any] | None = None
+
+
+class CaseWithdrawal(Contract):
+    """Why a closed job is withdrawn from memory, in its owner's words."""
+
+    why: Annotated[str, Field(min_length=1, max_length=400)]
+
+    @field_validator("why")
+    @classmethod
+    def says_something(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("a withdrawal says why")
+        return value.strip()
+
+
 class SetupChange(Contract):
     """One typed change to a model's setup (ADR-0143), as `setup_tools.change_setup` takes it: `action` and the fields it uses. A value
     is a number or its text, in the model's own units unless `unit` names another unit of the same system."""
@@ -2215,13 +2255,14 @@ class PlanStep(Contract):
     repair: dict[str, Any] | None = None
     mesh_study: bool | None = None  # a part's solve the page asks on three meshes (ADR-0189 amendment 2): true on that step alone
     sweep: dict[str, Any] | None = None  # a part's solve the page asks once per value listed (ADR-0171 amendment 7): on that step alone
+    analysis: Literal["buckling"] | None = None  # a part's solve the page asks as buckling (ADR-0171 amendment 11): on that step alone
 
     @model_serializer(mode="wrap")
     def _design_only_where_it_is(self, handler: SerializerFunctionWrapHandler):
         """Every step but a part's design or repair, or its solve as a mesh study, is written as before, with no `design`, `repair` or
         `mesh_study` key (or `sweep`, ADR-0171 amendment 7), so no other kind's contract changes."""
         out = handler(self)
-        for key in ("design", "repair", "mesh_study", "sweep"):
+        for key in ("design", "repair", "mesh_study", "sweep", "analysis"):
             if out.get(key) is None:
                 out.pop(key, None)
         return out

@@ -1438,7 +1438,9 @@ export type PlanStep = { n: number; role: PlanRole; tool: string; line: string; 
   /** a part's solve the page asks on three meshes, each finer by 1.5 (ADR-0189 amendment 2) */
   mesh_study?: boolean;
   /** a part's solve the page asks once for each value listed (ADR-0171 amendment 7), held as the server wrote it */
-  sweep?: PartSweep };
+  sweep?: PartSweep;
+  /** a part's solve the page asks as buckling (ADR-0171 amendment 11): the setup sent with its analysis set to buckling */
+  analysis?: "buckling" };
 /** What a plan plans on: a coupon's or a plate's setup, a wing project, the repair the page holds (ADR-0144, step 5), a first draft of a
  * part from one sentence, made on the CAD page only once applied there (ADR-0163), or any part read from a STEP file, with its map and
  * setup as the part's page holds them (ADR-0171, ADR-0172). */
@@ -1484,7 +1486,8 @@ function readPlanStep(value: unknown): PlanStep | null {
     state: (STEP_STATES as readonly unknown[]).includes(value.state) ? value.state as StepState : "planned", note: isText(value.note) ? value.note : null,
     ...(isObject(value.design) ? { design: value.design } : {}), ...(value.tool === "repair" && isObject(value.repair) ? { repair: value.repair } : {}),
     ...(value.tool === "solve" && value.mesh_study === true ? { mesh_study: true } : {}),
-    ...(value.tool === "solve" && isObject(value.sweep) ? { sweep: value.sweep as PartSweep } : {}) };
+    ...(value.tool === "solve" && isObject(value.sweep) ? { sweep: value.sweep as PartSweep } : {}),
+    ...(value.tool === "solve" && value.analysis === "buckling" ? { analysis: "buckling" as const } : {}) };
 }
 
 /** A plan as the API answers it, checked: its id, sentence and state are needed, and its project unless it plans on a repair, a part or
@@ -1820,11 +1823,20 @@ export type PartResult = {
   mesh_study?: PartMeshStudy;
   /** every case's numbers, where the part was solved once for each value listed (ADR-0171 amendment 7); the rest is the first case's */
   cases?: PartCases;
+  /** what the solve found (ADR-0202): absent or "static" for the answer to the loads alone */
+  analysis?: string;
+  /** a buckling solve's factors on the loads (ADR-0202 amendment 1), the lowest first; the rest of the result is its static answer */
+  buckling?: PartBuckling;
   checks: PartResultCheck[];
   /** The answer's own checks read into one standing (`anisotropy.part-standing.v1`, ADR-0186 amendment 1): absent in a result made
    * before it. Read through `standingOf`, which leaves out one it cannot read. */
   standing?: PartStanding;
 };
+/** A buckling solve's answer (ADR-0202 amendment 1): the lowest factor on the loads stated that buckles the part (null when the loads
+ * press nothing: they pull more than they press), each mode's factor and the point its shape moves most at, and the lowest factor with
+ * every load reversed where the solve found one. */
+export type PartBuckling = { lowest_factor: number | null; modes: { mode: number; factor: number; moves_most: { wall: string; at_mm: number[]; how?: string } | null }[];
+  reversed_lowest_factor?: number | null };
 /** One check of a part's standing: its name, its verdict, what it says and the walls it touches (ADR-0186 amendment 1). */
 export type PartStandingCheck = { name: string; verdict: "pass" | "warn" | "fail" | "not run"; says: string; walls: string[] };
 /** A part's answer judged by its own checks: whether it is to be trusted, and each check (ADR-0186 amendment 1). */
@@ -2114,6 +2126,40 @@ export async function readModelFile(apiBase: string, id: string, signal?: AbortS
 export async function deleteModel(apiBase: string, id: string, signal?: AbortSignal): Promise<void> {
   const response = await send(`${base(apiBase)}${PROJECTS}/${encodeURIComponent(id)}`, { method: "DELETE", headers, signal });
   if (!response.ok) throw new StudioError("The project could not be deleted. Try again.", response.status);
+}
+
+// ------------------------------------------------------------------------------------------ a job closed as verified (ADR-0222)
+
+/** A model project's case as its owner reads it: open until an engineer named to do so closes the job as verified, then closed, or
+ * withdrawn once it is taken back. Only a closed job is remembered as a past job. `may_close` says whether this sign-in may close
+ * it; `changed_since` whether the model has changed since it was closed. */
+export type CaseRecord = { status: "open" | "closed" | "withdrawn"; may_close: boolean; ready: boolean; not_ready: string | null;
+  closed_by: string | null; closed_at: string | null; withdrawn_by: string | null; withdrawn_at: string | null; withdrawn_why: string | null;
+  changed_since: boolean | null; remembered: boolean };
+
+export function readCase(payload: unknown): CaseRecord {
+  if (!isObject(payload) || (payload.status !== "open" && payload.status !== "closed" && payload.status !== "withdrawn") || typeof payload.may_close !== "boolean") {
+    throw unreadable("a job's sign-off");
+  }
+  return { status: payload.status, may_close: payload.may_close, ready: payload.ready === true, not_ready: text(payload.not_ready),
+    closed_by: text(payload.closed_by), closed_at: text(payload.closed_at), withdrawn_by: text(payload.withdrawn_by), withdrawn_at: text(payload.withdrawn_at),
+    withdrawn_why: text(payload.withdrawn_why), changed_since: typeof payload.changed_since === "boolean" ? payload.changed_since : null, remembered: payload.remembered === true };
+}
+
+const caseOf = (apiBase: string, id: string) => `${base(apiBase)}${PROJECTS}/${encodeURIComponent(id)}/case`;
+
+export async function getCase(apiBase: string, id: string, signal?: AbortSignal): Promise<CaseRecord> {
+  return readCase(await call(caseOf(apiBase, id), { method: "GET", headers, signal }, "the job's sign-off"));
+}
+
+/** The job closed as verified on its last solve; a job that cannot be closed as it stands is refused with the reason in a sentence. */
+export async function closeCase(apiBase: string, id: string, signal?: AbortSignal): Promise<CaseRecord> {
+  return readCase(await call(`${caseOf(apiBase, id)}/close`, { method: "POST", headers, signal }, "closing the job"));
+}
+
+/** A closed job taken back, for the reason given: it is no longer remembered, and the reason stays on its record. */
+export async function withdrawCase(apiBase: string, id: string, why: string, signal?: AbortSignal): Promise<CaseRecord> {
+  return readCase(await call(`${caseOf(apiBase, id)}/withdraw`, { method: "POST", headers, body: JSON.stringify({ why }), signal }, "withdrawing the job"));
 }
 
 const PART_PLANS = "/v1/part-plans";

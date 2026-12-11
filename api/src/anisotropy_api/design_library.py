@@ -2,8 +2,9 @@
 
 A design says what a part is called (`called`, the names an engineer gives such a part) and what it is (`words`), for the find, the kind our part reader names it (`kind`, a `part_roles` kind), its named sizes
 (each with what it sizes, its value, its unit and where the value came from), the recipe that draws it (`anisotropy.drawn-part.v2`, the
-one part description every stream builds against, or none), the usual setup (`model`, none until an agent's own words can be cited for
-it), the STEP file it was read from when it has one, and what our reader reads from its drawing (`reads_as`: the kind, each wall's two
+one part description every stream builds against, or none), the usual setup (`model`: none for a design of our own until an agent's own
+words can be cited for it; for a design drawn from a published example, `EXAMPLE_SOURCE`, the example's own setup in our form on the
+recipe's drawing, the file it is cited from, the example's result and ours beside it, read strictly by `_example_model`), the STEP file it was read from when it has one, and what our reader reads from its drawing (`reads_as`: the kind, each wall's two
 sizes and the count of holes), which the find compares a customer's part map with.
 
 Two shelves, one shape:
@@ -11,8 +12,9 @@ Two shelves, one shape:
 - Ours (and later the public sources'): reviewed files in the repository, `library/designs/<id>.json` (`SCHEMA`), read strictly here once
   per process and written into the `designs` and `design_sizes` tables when the API starts (`write_ours`), so the library can be read
   there as rows. Every signed-in person sees them. Every one is drawn by the recipe's own drawer and read back by our reader in a test.
-- A customer's: kept in the table alone, under its owner and the project it came from (ADR-0214 amendment, the private shelf), seen by
-  its owner and no one else, consent or not.
+- A customer's: kept in the table alone, under its owner and the project it came from (ADR-0214 amendment 1, the private shelf), seen
+  by its owner and no one else, consent or not. It is written when an engineer closes the model's job as verified and read only while
+  that job stays closed (amendment 2, ADR-0222): a model merely solved is on no shelf.
 
 Nothing here computes a result, draws a part or reads a file of a customer's. A design is a starting recipe: once used, the model made from
 it is an ordinary model (ADR-0206). A description is read strictly (ADR-0003): an unknown key, a size the recipe does not use or names
@@ -31,8 +33,7 @@ from typing import Any
 
 from sqlalchemy import Engine
 
-from .records import (CUSTOMER_SOURCE, DESIGN_SOURCES, SIZE_CAME_FROM, DesignRow, DesignSizeRow, fetch_owners_design, keep_customer_design,
-                      owners_designs, write_our_designs)
+from .records import CUSTOMER_SOURCE, DESIGN_SOURCES, SIZE_CAME_FROM, DesignRow, DesignSizeRow, fetch_owners_design, owners_designs, write_our_designs
 
 SCHEMA = "anisotropy.design.v1"
 RECIPE_SCHEMA = "anisotropy.drawn-part.v2"
@@ -43,6 +44,13 @@ OURS = REPO / "library" / "designs"
 KINDS = ("angle", "bent strip", "block", "box beam", "closed box", "curved panel", "parts that touch", "pinned joint", "plate", "shell",
          "stepped plate", "stiffened panel", "tube", "walls", "wing")
 OUR_SOURCES = tuple(source for source in DESIGN_SOURCES if source != CUSTOMER_SOURCE)
+# A design drawn from a published example (the CalculiX examples, MIT): its `model` is that example's setup, cited, with the result its
+# deck gives and ours, kept in the file as the setup's proof and never answered (`view` answers the setup and where it is cited from).
+EXAMPLE_SOURCE = "calculix-examples"
+EXAMPLE_MODEL_KEYS = ("setup", "cites", "theirs", "ours")
+SETUP_SCHEMA = "anisotropy.part-setup.v1"  # the part's setup (`fea/src/anisotropy_fea/part_setup.py`), checked on the drawing in a test
+VALUE_NAME = re.compile(r"[a-z][a-z0-9_]*")
+ANSWERED_MODEL_KEYS = ("setup", "cites")  # what `view` answers of an example's model: its proof stays in the file
 # A size's unit is its name's ending, as the part description reads it (BUILD-BRIEF, contract details of 2026-12-10)
 UNIT_OF = {"_mm": "mm", "_count": "count", "_degrees": "degrees"}
 OUR_ID = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*")
@@ -159,6 +167,35 @@ def _reads_as(found: Any, kind: str) -> dict[str, Any]:
     return {"kind": kind, "walls": sizes, "holes": holes}
 
 
+def _values(found: Any, what: str) -> dict[str, float]:
+    if not isinstance(found, dict) or not found:
+        raise DesignRefused(f"{what} are not named numbers")
+    for name, value in found.items():
+        if not isinstance(name, str) or not VALUE_NAME.fullmatch(name):
+            raise DesignRefused(f"{what} name a value {name!r} that is not lower-case words joined by underscores")
+        _finite(value, f"{what}' {name}")
+    return found
+
+
+def _example_model(found: Any) -> dict[str, Any]:
+    """A published example's model (`EXAMPLE_SOURCE`), read strictly: its setup (a part setup, `SETUP_SCHEMA`, whose places are the
+    recipe's drawing's: a test checks it with the part's own setup check), the file and step of the example it is cited from, the
+    solver and values the example's deck gives (`theirs`), and ours with what solved them."""
+    model = _keys(found, "the example's model", EXAMPLE_MODEL_KEYS)
+    if not isinstance(model["setup"], dict) or model["setup"].get("schema") != SETUP_SCHEMA:
+        raise DesignRefused(f"the example's setup is not a part setup ({SETUP_SCHEMA})")
+    _text(model["cites"], "what the example's model cites", 600)
+    theirs = _keys(model["theirs"], "the example's own result", ("solver", "values"))
+    _text(theirs["solver"], "the solver of the example's own result", 200)
+    _values(theirs["values"], "the example's own values")
+    mine = _keys(model["ours"], "our result", ("values", "solved_by"))
+    _values(mine["values"], "our values")
+    _text(mine["solved_by"], "what solved our result", 300)
+    if missing := sorted(set(mine["values"]) - set(theirs["values"])):
+        raise DesignRefused(f"our values name {', '.join(missing)}, which the example's own values do not")
+    return model
+
+
 def read_design(found: Any, *, ours: bool = True) -> dict[str, Any]:
     """A design as a file (`SCHEMA`) states it, read strictly; refused with a `DesignRefused` that says why. Our own ids are lower-case
     words and hyphens; a customer's is the id it was kept under."""
@@ -183,6 +220,8 @@ def read_design(found: Any, *, ours: bool = True) -> dict[str, Any]:
         raise DesignRefused("a design with no recipe names no sizes: nothing would draw them")
     if design["model"] is not None and not isinstance(design["model"], dict):
         raise DesignRefused("the design's usual setup is not an object")
+    if design["source"] == EXAMPLE_SOURCE:
+        _example_model(design["model"])
     if design["step"] is not None and (not isinstance(design["step"], str) or not design["step"].endswith(".step")):
         raise DesignRefused("the design's STEP file is not named as a .step file")
     called = design["called"]
@@ -235,8 +274,11 @@ def _from_rows(row: DesignRow, sizes: list[DesignSizeRow]) -> dict[str, Any]:
 
 def view(design: dict[str, Any], *, yours: bool = False) -> dict[str, Any]:
     """A design as it is answered: every key of its file but the STEP file's path, which is ours to keep (`has_step` says whether there
-    is one), and whose it is."""
+    is one), and whose it is. A published example's model is answered as its setup and what it cites: the example's result and ours are
+    its proof in the file, never a number for a page or an agent to give."""
     shown = {key: design[key] for key in ("id", "name", "called", "kind", "words", "recipe", "sizes", "model", "source", "licence", "reads_as")}
+    if design["source"] == EXAMPLE_SOURCE and isinstance(design["model"], dict):
+        shown["model"] = {key: design["model"][key] for key in ANSWERED_MODEL_KEYS}  # the example's result and ours stay in the file
     return {**shown, "has_step": design["step"] is not None, "yours": yours}
 
 
@@ -265,7 +307,7 @@ def write_ours(engine: Engine, now) -> tuple[int, int]:
     return write_our_designs(engine, list(ours()), now)
 
 
-# ----------------------------------------------------------------------------- a customer's finished model kept on their shelf (amendment 1)
+# ----------------------------------------------------------------------------- a customer's closed job kept on their shelf (amendments 1 and 2)
 
 CUSTOMER_LICENCE = "yours: kept for you alone, shared with no one unless you say yes"
 MODEL_SOURCES = ("said", "file", "agent", "rule")  # where a model's value came from (schemas.MODEL_SOURCES), as a size's came_from
@@ -304,7 +346,8 @@ def _started_from(model: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[st
 
 def kept_design(project_id: uuid.UUID, name: str, model: Any) -> dict[str, Any] | None:
     """A model project's finished model as a design of its owner's (`SCHEMA`, source `customer-job`), read as strictly as ours: None
-    when the model is not finished (no done solve) or its part is not one our reader names. Its id is the project's; its sizes and
+    when the model is not finished (no done solve) or its part is not one our reader names. Written onto the shelf only when the
+    model's job is closed as verified (`case_records.close`, `records.close_case`), never when it is merely saved. Its id is the project's; its sizes and
     recipe are the description the part was drawn from (`anisotropy.drawn-part.v2`), each size's role from the design of ours it was
     started from and where it came from as the model says (`agent` when it does not say); a part read from a file keeps its map's
     reading alone. The setup and where each value came from go in `model`, with the job it was solved by; the part's map does not."""
@@ -338,11 +381,3 @@ def kept_design(project_id: uuid.UUID, name: str, model: Any) -> dict[str, Any] 
     except DesignRefused:
         return None
 
-
-def keep(engine: Engine, *, project_id: uuid.UUID, name: str, model: Any, actor: str, user_email: str | None, now) -> str | None:
-    """A finished model kept on its owner's shelf (`kept_design`, `records.keep_customer_design`): the design's id, or None when there
-    is nothing finished to keep or the id is not theirs to write."""
-    design = kept_design(project_id, name, model)
-    if design is None:
-        return None
-    return design["id"] if keep_customer_design(engine, design, project_id=project_id, actor=actor, user_email=user_email, now=now) else None
