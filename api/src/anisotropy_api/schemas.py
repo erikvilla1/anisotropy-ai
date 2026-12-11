@@ -2520,6 +2520,9 @@ class PartAdvanceIn(Contract):
     # the kept model the drawn part became (ADR-0206 amendment 10): a request asked before its part is named on it once, from here on
     project: uuid.UUID | None = None
     design: PartDesignHeld | None = None
+    # the part's latest done solve, as the page holds it (ADR-0221 amendment 1): what a Verification stage reads when no earlier
+    # stage of the request solved the part
+    job_id: Annotated[str | None, Field(pattern=r"^[0-9a-fA-F-]{32,36}$")] = None
 
     @model_validator(mode="after")
     def held(self) -> Self:
@@ -2537,6 +2540,12 @@ class PartStageDrawIn(Contract):
 
     setup: dict[str, Any] | None = None
     part_map: dict[str, Any] | None = None
+
+
+class PartStageRoundIn(PartAdvanceIn):
+    """The engineer's word to go on at a Verification stage that waits (ADR-0221 amendment 1): the yes to the pass rule it proposed,
+    which works the first round; after a round's question, to check further; after a step a round offered and the engineer does not
+    want, to go on without it. With the map and the setup the solve read was given."""
 
 
 class PartStageChangeIn(PartAdvanceIn):
@@ -3317,6 +3326,10 @@ class StageOutput(Contract):
     replaced: list[str] = []
     # why the stage was planned again, when its plan was refused or stopped at a step (amendment 16): its plans before are in `replaced`
     again: list[str] = []
+    # a Verification stage's own (ADR-0221 amendment 1): the solve it reads (`job`), the pass rule as proposed (`rule`), the question
+    # asked back in its place, the rounds worked in order (`rounds`), the skills for what the last round found, and the plans of the
+    # steps its rounds offered that were carried (`plans`)
+    verification: dict[str, Any] | None = None
 
 
 class AgentRequestOutput(Contract):
