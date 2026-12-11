@@ -18,7 +18,8 @@ ON_A_RESULT = {"result_values", "result_extreme", "explain_result", "show_workin
 # tools that work on a part the server holds (ADR-0177): read first with read_part, as rule 31 of the instructions says; part_job follows
 # a run its kind starts
 ON_A_PART = {"check_part_setup", "read_part_model", "solve_part", "study_part_mesh", "design_part_layup", "repair_part_wall", "part_job",
-             "find_designs"}  # the library's find compares a part read first, when its question is asked on a part (ADR-0214)
+             "find_designs",  # the library's find compares a part read first, when its question is asked on a part (ADR-0214)
+             "find_past_jobs"}  # so does the find of the engineer's own closed jobs (ADR-0222 amendment 3)
 STARTS = {"solve": "solve_part", "design": "design_part_layup", "repair": "repair_part_wall"}
 
 

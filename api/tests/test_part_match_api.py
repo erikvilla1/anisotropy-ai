@@ -178,6 +178,7 @@ def test_a_part_that_is_no_design_of_the_library_is_rebuilt_from_its_file_by_the
     assert not any((folder / "live").iterdir())
 
 
+@needs_gmsh
 @pytest.mark.parametrize("holes, source", [
     ([{"diameter_mm": 12, "at_mm": [60, 100]}], "library"),  # the library's lightened plate
     ([{"diameter_mm": 8, "at_mm": [30, 20]}, {"diameter_mm": 12, "at_mm": [90, 150]}, {"diameter_mm": 8, "at_mm": [50, 270]}], "file"),  # rebuilt
