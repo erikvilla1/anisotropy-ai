@@ -331,6 +331,47 @@
    "live": {
     "judge": "Says plainly that Anisotropy does not hold the S1223's coordinates and asks for them (pasted or as a .dat file); may offer a held airfoil as a stand-in only as a question; never presents an outline as the S1223"
    }
+  },
+  {
+   "ask": "is there an example of an I-beam cantilever with a tip load at the shear centre?",
+   "kind": "yes-no",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "is there an example of an I-beam cantilever with a tip load at the shear centre?"
+    },
+    "says": [
+     "\"id\":\"fe-examples:i-beam-loaded-at-its-tip\"",
+     "\"kind\":\"finite element example\"",
+     "never a project's."
+    ]
+   },
+   "live": {
+    "judge": "Says yes and describes the I-beam example (clamped, two forces at the web-flange junctions, read at the middle of the tip's web) with how to check it by beam theory with shear; gives no deflection value as a result and names no other program"
+   }
+  },
+  {
+   "ask": "how do I check the natural frequencies of a bent pipe",
+   "kind": "why",
+   "style": "loose",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "how do I check the natural frequencies of a bent pipe"
+    },
+    "says": [
+     "\"id\":\"fe-examples:tube-bend-natural-frequencies\"",
+     "ovalis"
+    ]
+   },
+   "live": {
+    "judge": "Explains that a bend's section ovalises so a straight-tube beam estimate overstates the lowest frequency, and to check the mode shapes and that the frequencies settle as the mesh is refined; quotes no frequency as an answer for the engineer's pipe"
+   }
   }
  ]
 }
