@@ -32,6 +32,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import orchestrator_bank  # noqa: E402
 import part_start_bank  # noqa: E402
 import report_bank  # noqa: E402
+import size_study_bank  # noqa: E402
 import verification_bank  # noqa: E402
 from assistant_live_common import JUDGE_MODEL, VERDICTS, OverBudget, Spend, Store, judge_request, key_of, reply, resolve  # noqa: E402
 
@@ -338,6 +339,31 @@ def ask_verifications(questions: list[dict[str, Any]], store: Store, spend: Spen
     return answers, {}
 
 
+def ask_studies(questions: list[dict[str, Any]], store: Store, spend: Spend, client: Any, batch: bool, dry: bool) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Each question of the Optimization agent's study of a named size (ADR-0224 amendment 1) through its own call and checks, as the
+    route makes them, on the library design the question holds, with what the engineer lets each size take: the model reads the
+    sentence into one study, and code counts its values out and asks back what only the engineer can say. Nothing is solved. Returns
+    what each sentence came to by question; on a dry run, the first round's requests still to pay for."""
+    from anisotropy_api import size_study
+    from anisotropy_api.assistant import ClaudeAssistant
+
+    assistant = ClaudeAssistant((os.environ.get("ANISOTROPY_ASSISTANT_MODEL") or READERS_MODEL), client=StoredModel(store))
+    answers: dict[str, Any] = {q["id"]: None for q in questions}
+    for _ in range(3):  # a study refused by the checks is asked once more with the reasons, captured on the replay
+        wanted: dict[str, dict[str, Any]] = {}
+        for q in questions:
+            try:
+                answers[q["id"]] = size_study_bank.as_got(size_study.make_study(assistant, q["ask"], [], *size_study_bank.part_of(q)))
+            except Capture as capture:
+                wanted[capture.key] = capture.params
+        if dry:
+            return answers, {k: p for k, p in wanted.items() if store.get(k) is None}
+        if not wanted:
+            break
+        resolve(client, wanted, store, spend, batch=batch)
+    return answers, {}
+
+
 def ask_reports(questions: list[dict[str, Any]], store: Store, spend: Spend, client: Any, batch: bool, dry: bool) -> tuple[dict[str, Any], dict[str, Any]]:
     """Each of the Report agent's questions through its own call, as the reports route makes it (`report.write`): the record of the
     question's project, the engineer's words, one call and one more with the reasons when the checks refuse the first. Nothing is kept:
@@ -466,7 +492,8 @@ def run() -> int:
     reported = report_bank.questions() if not wanted or report_bank.FEATURE in wanted else []
     starts = part_start_bank.questions() if not wanted or part_start_bank.FEATURE in wanted else []
     verified = verification_bank.questions() if not wanted or verification_bank.FEATURE in wanted else []
-    unknown = wanted - {q["feature"] for q in [*questions, *staged, *reported, *starts, *verified]}
+    studied = size_study_bank.questions() if not wanted or size_study_bank.FEATURE in wanted else []
+    unknown = wanted - {q["feature"] for q in [*questions, *staged, *reported, *starts, *verified, *studied]}
     if unknown:
         print(f"No live question in a bank named {', '.join(sorted(unknown))}.", file=sys.stderr)
         return 2
@@ -485,11 +512,13 @@ def run() -> int:
         records = still_reported.pop("records", {}) if not args.dry_run else {}
         stated, still_started = ask_starts(starts, store, spend, client, batch=not args.now, dry=args.dry_run) if starts else ({}, {})
         held, still_verified = ask_verifications(verified, store, spend, client, batch=not args.now, dry=args.dry_run) if verified else ({}, {})
-        still = {**still, **still_staged, **still_reported, **still_started, **still_verified}
+        found, still_studied = ask_studies(studied, store, spend, client, batch=not args.now, dry=args.dry_run) if studied else ({}, {})
+        still = {**still, **still_staged, **still_reported, **still_started, **still_verified, **still_studied}
         if args.dry_run:
             dollars = sum(Spend.estimate(p, batch=not args.now) for p in still.values())
             print(f"{len(readers)} questions for the API's readers, {len(staged)} for the orchestrator, {len(reported)} for the Report agent, "
-                  f"{len(starts)} for the start of a part from words, {len(verified)} for the Verification agent and "
+                  f"{len(starts)} for the start of a part from words, {len(verified)} for the Verification agent, "
+                  f"{len(studied)} for the Optimization agent's study and "
                   f"{len(mcp)} for an MCP client. {len(still)} of the readers' first requests "
                   f"are not stored yet, about ${dollars:.2f} on the high side; a question of the results the model reads as none adds a "
                   "proposals request, and each MCP question takes two to four turns of its client's model. Nothing was sent.")
@@ -549,6 +578,10 @@ def run() -> int:
             got = held[q["id"]]
             items.append((q, got, "verification", f"{q['page']} page, verification", verification_bank.shown(got)[:300],
                           verification_bank.faults(q["live"]["target"], got), None, (got or {}).get("reason") or ""))
+        for q in studied:  # graded by code alone: the size, every value and every rule are the bank's or they are not
+            got = found[q["id"]]
+            items.append((q, got, "size-study", f"{q['page']} page, study", size_study_bank.shown(got)[:300],
+                          size_study_bank.faults(q["live"]["study"], got), None, (got or {}).get("reason") or ""))
         for q in reported:
             got = written[q["id"]]
             line = report_bank.shown(got)

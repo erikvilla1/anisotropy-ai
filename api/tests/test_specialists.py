@@ -205,7 +205,7 @@ OWNERS = {
     "part-start": {"panel": "cad", "hole": "cad", "use_design": "cad", "change_size": "cad"},
 }
 # Where each agent's words are: the planners whose instructions hold sentences that are that agent's work alone.
-WORDS_ON = {"cad": ["first-draft", "part-start"], "composite": ["part"], "fea": ["part"], "layup": ["coupon-plate", "part", "wing"], "optimization": [],
+WORDS_ON = {"cad": ["first-draft", "part-start"], "composite": ["part"], "fea": ["part"], "layup": ["coupon-plate", "part", "wing"], "optimization": ["study"],
             "repair": ["part", "repair"], "report": ["write"], "verification": ["target"]}
 
 

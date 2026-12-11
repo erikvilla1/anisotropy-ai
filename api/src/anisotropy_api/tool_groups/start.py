@@ -6,11 +6,16 @@ package draws it (`POST /v1/part-drawings`). `use_design` (ADR-0215) states the 
 sentence gives: code fills the design's description (`anisotropy.drawn-part.v2`) and the same route draws it; it is shown only when the
 library holds a design close to the sentence. `change_size` (ADR-0215) changes one named size of a part that is already a library
 design: shown only for such a part, in place of the other three. A kind of feature joins here when `anisotropy_fea.drawn_part` draws it, for every part.
+
+`size_study` (ADR-0224 amendment 1) is the Optimization agent's, offered by no door: no planner shows it, and it calls `POST /v1/part-solves`
+with a study of a size as the solve's sweep (ADR-0224). The orchestrator gives the agent a stage of its own on a held part that is a
+library design, planned in a call of the agent's own (`size_study.py`). It only reads: each value is drawn and solved on a copy, and
+nothing in the model changes until the engineer takes a value.
 """
 
 from __future__ import annotations
 
-from ..tool_list import Tool
+from ..tool_list import Route, Tool
 
 GROUP = "start"
 PART = ("part",)
@@ -39,4 +44,14 @@ STEPS: tuple[Tool, ...] = (
                "\"move it 20 mm further back\"). The part is drawn again at the new size and its setup is carried over to it."),
 )
 
-TOOLS: tuple[Tool, ...] = STEPS
+STUDY = Tool(group=GROUP, name="size_study", kind="reads", fits=PART, doors=(), route=Route(method="POST", path="/v1/part-solves"),
+             words="One named size of the part's design studied over values the sentence gives, when the part shown is a design of the "
+                   "library and the sentence asks which value of that size is lightest, or best, within rules it states: name (the "
+                   "design's own name of the size); values, each as written when the sentence lists them, or from, to and step as "
+                   "written when it gives a range; unit (the unit of length the sentence writes beside them; null for an angle); and the "
+                   "rules each value must pass, each as written or null: strength_ratio (the least strength ratio), buckling_factor "
+                   "(the least buckling factor), web and web_unit (the least web of material left between holes and edges). The part is "
+                   "drawn again and solved at each value, and the lightest that passes every rule is offered; nothing changes until the "
+                   "engineer takes a value.")
+
+TOOLS: tuple[Tool, ...] = (*STEPS, STUDY)

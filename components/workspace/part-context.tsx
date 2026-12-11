@@ -13,6 +13,7 @@ import { sizeSources, sourcesAfter, sourcesDesigned, type Sources, type TreeDesi
 import { bytesOf, DRAWN_FILE_NAME, type StatedDesign } from "@/lib/part-start";
 import { gapChange, type GapChange } from "@/lib/part-bond-gap";
 import type { PartRepairAsk, PartRepairJob } from "@/lib/part-repair";
+import { heldBack, type SizeLimits } from "@/lib/size-limits";
 
 /** How often a solve under way is read again. */
 const POLL_MS = 2000;
@@ -70,9 +71,14 @@ export type PartState = {
   shownResult: PartResult | null;
   /** `stated`: the library design the file was drawn as from the engineer's words (ADR-0215), named on the model as it is read */
   open(file: File, stated?: StatedDesign | null): Promise<void>;
-  /** the library design the model names with its sizes and the description that draws the part, as a request is sent it (ADR-0215);
-   * null when the model names none */
-  modelDesign: { id: string; sizes: Record<string, number>; description: Record<string, unknown> } | null;
+  /** the library design the model names with its sizes and the description that draws the part, as a request is sent it (ADR-0215),
+   * with what the engineer lets change of the sizes once they said (ADR-0224 amendment 1); null when the model names none */
+  modelDesign: { id: string; sizes: Record<string, number>; description: Record<string, unknown>; may_change?: SizeLimits } | null;
+  /** what the engineer lets change of the model's named sizes (ADR-0224 amendment 1): each size fixed or free within a range; null
+   * until they say, when every size may change */
+  limits: SizeLimits | null;
+  /** what may change, as the engineer marked it: kept with the model and sent with every request from here on */
+  setLimits(next: SizeLimits): void;
   /** the part drawn again at other named sizes (ADR-0215): the new file takes the old one's place on the same model, with the setup
    * carried over and the design's sizes as drawn; `said` is where each changed size came from */
   redraw(file: File, again: PartDrawnAgain, said?: Sources): Promise<void>;
@@ -139,6 +145,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
   const [keptAs, setKeptAs] = useState<string | null>(null);
   const [match, setMatch] = useState<PartMatch | null>(null); // the library's proposal, not the model's yet
   const [named, setNamed] = useState<PartMatch | null>(null); // the design the model names
+  const [limits, setLimitsNow] = useState<SizeLimits | null>(null); // what the engineer lets change of its sizes (ADR-0224 amendment 1)
   const [solve, setSolve] = useState<PartSolve | null>(null);
   const [solvedSetup, setSolvedSetup] = useState<string | null>(null);
   const [design, setDesign] = useState<PartDesignJob | null>(null);
@@ -162,7 +169,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     if (!apiBaseUrl) { setProblem("The analysis service is not set up on this page."); return; }
     if (polling.current !== null) window.clearTimeout(polling.current);
     setFile(next); setRead(null); setSetup(EMPTY_PART_SETUP); setCheck(null); setTouched(null); setSources({}); setProposals([]); setKeptAs(null); setSolve(null); setSolvedSetup(null);
-    setDesign(null); setDesignedOn(null); setApplied(null); setKept(null); setRepair(null); setMatch(null); setNamed(null);
+    setDesign(null); setDesignedOn(null); setApplied(null); setKept(null); setRepair(null); setMatch(null); setNamed(null); setLimitsNow(null);
     setReading(true);
     try {
       const found = await readPartFile(apiBaseUrl, next);
@@ -170,6 +177,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
       if (found.state === "refused") { setProblem(found.problem); return; }
       setRead({ map: found.map, drawing: found.drawing, shape: found.shape });
       if (kept) {
+        setLimitsNow(kept.design?.may_change ?? null);
         setSetup(kept.setup); setSources(kept.sources); setKeptAs(kept.id);
         // the design the model names, with what each of its sizes is read again from the library; one no longer there is shown by its
         // sizes' own names
@@ -264,10 +272,15 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
   }, [apiBaseUrl, redraw]);
   const setupNow = useRef(setup);
   setupNow.current = setup;
+  const limitsNow = useRef(limits);
+  limitsNow.current = limits;
   const takeSize = useCallback(async (size: string, value: number): Promise<string | null> => {
     const { named: design } = fitting.current;
     const part = live.current.read;
     if (!apiBaseUrl || !design || !part) return "The model names no design to draw again at another size.";
+    const about = design.sizes.find((s) => s.name === size);
+    const held = about ? heldBack(limitsNow.current, about, [value]) : null;
+    if (held) return held; // what the engineer lets change holds here as in the server's checks (ADR-0224 amendment 1)
     try {
       const drawn = await redrawPart(apiBaseUrl, { description: design.drawn, sizes: { [size]: value }, design: design.design, part_map: part.map, setup: setupNow.current });
       if (drawn.state === "refused") return drawn.problem;
@@ -281,7 +294,9 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
       return error instanceof StudioError ? error.message : "The part could not be drawn again. Try again.";
     }
   }, [apiBaseUrl, redraw]);
-  const modelDesign = useMemo(() => (named ? { id: named.design, sizes: Object.fromEntries(named.sizes.map((s) => [s.name, s.value])), description: named.drawn } : null), [named]);
+  const modelDesign = useMemo(() => (named ? { id: named.design, sizes: Object.fromEntries(named.sizes.map((s) => [s.name, s.value])), description: named.drawn,
+    ...(limits ? { may_change: limits } : {}) } : null), [named, limits]);
+  const setLimits = useCallback((next: SizeLimits) => setLimitsNow(next), []);
 
   // a page opened on a kept model (`?project=<id>`): its file is read back and read as a dropped one is, then its setup and sources
   // are taken as kept
@@ -311,25 +326,27 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
   useEffect(() => {
     if (!keptAs || !read || !file) return;
     const solved: KeptSolve | null = solve?.state === "done" && solvedSetup ? { job: solve.job_id, setup: JSON.parse(solvedSetup) as PartSetup } : null;
-    const library: ModelDesign | null = named ? { id: named.design, sizes: Object.fromEntries(named.sizes.map((s) => [s.name, s.value])) } : null;
+    const library: ModelDesign | null = named ? { id: named.design, sizes: Object.fromEntries(named.sizes.map((s) => [s.name, s.value])),
+      ...(limits ? { may_change: limits } : {}) } : null;
     const now = JSON.stringify([setup, sources, solved, library]);
     if (savedOnce.current === null || savedOnce.current.startsWith(`${keptAs}:`) === false) { savedOnce.current = `${keptAs}:${now}`; return; } // as it was kept or opened
     if (savedOnce.current === `${keptAs}:${now}`) return;
     savedOnce.current = `${keptAs}:${now}`;
     void saveModel(apiBaseUrl, keptAs, file.name, { partMap: read.map, setup, sources, solve: solved, design: library, drawn: named?.drawn ?? null }).catch(() => undefined);
-  }, [apiBaseUrl, keptAs, read, file, setup, sources, solve, solvedSetup, named]);
+  }, [apiBaseUrl, keptAs, read, file, setup, sources, solve, solvedSetup, named, limits]);
 
   const takeDesign = useCallback(() => {
     if (!match) return;
     setNamed(match);
+    setLimitsNow(null); // a design just taken: what may change of it is asked next (ADR-0224 amendment 1)
     setSources((before) => ({ ...before, ...sizeSources(match) })); // where each size came from is kept with the model's other sources
     setMatch(null);
   }, [match]);
   const leaveDesign = useCallback(() => setMatch(null), []);
   const libraryDesign = useMemo<TreeDesign | null>(() => {
     const shown = match ?? named;
-    return shown ? { name: shown.name, proposed: match !== null, sizes: shown.sizes } : null;
-  }, [match, named]);
+    return shown ? { name: shown.name, proposed: match !== null, sizes: shown.sizes, ...(match === null ? { limits } : {}) } : null;
+  }, [match, named, limits]);
 
   const forget = useCallback(async (): Promise<string | null> => {
     if (!keptAs) return null;
@@ -342,7 +359,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     if (polling.current !== null) window.clearTimeout(polling.current);
     setFile(null); setRead(null); setSetup(EMPTY_PART_SETUP); setCheck(null); setTouched(null); setSources({}); setProposals([]); setKeptAs(null);
     setSolve(null); setSolvedSetup(null); setDesign(null); setDesignedOn(null); setApplied(null); setKept(null); setRepair(null); setProblem(null);
-    setMatch(null); setNamed(null);
+    setMatch(null); setNamed(null); setLimitsNow(null);
     showProject(null);
     return null;
   }, [apiBaseUrl, keptAs]);
@@ -432,9 +449,9 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     : design?.state === "done" && design.result && applied === design.job_id ? design.result.part_result : null;
 
   const value = useMemo<PartState>(() => ({
-    apiBaseUrl, file, reading, map: read?.map ?? null, drawing: read?.drawing ?? null, shape: read?.shape ?? null, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, leaveDesign, modelDesign, redraw, fitBondGap, takeSize, kept_as: keptAs, forget, touched, solve, solvedSetup,
+    apiBaseUrl, file, reading, map: read?.map ?? null, drawing: read?.drawing ?? null, shape: read?.shape ?? null, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, leaveDesign, modelDesign, limits, setLimits, redraw, fitBondGap, takeSize, kept_as: keptAs, forget, touched, solve, solvedSetup,
     design, designedOn, applied, kept, repair, shownResult, open, adopt, startSolve, startDesign, startRepair, applyDesign, keepDesign,
-  }), [apiBaseUrl, file, reading, read, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, leaveDesign, modelDesign, redraw, fitBondGap, takeSize, keptAs, forget, touched, solve, solvedSetup, design, designedOn, applied, kept, repair, shownResult, open, adopt,
+  }), [apiBaseUrl, file, reading, read, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, leaveDesign, modelDesign, limits, setLimits, redraw, fitBondGap, takeSize, keptAs, forget, touched, solve, solvedSetup, design, designedOn, applied, kept, repair, shownResult, open, adopt,
     startSolve, startDesign, startRepair, applyDesign, keepDesign]);
   return <PartContext.Provider value={value}>{children}</PartContext.Provider>;
 }

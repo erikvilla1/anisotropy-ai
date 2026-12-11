@@ -4841,6 +4841,29 @@
    "takes_for": {}
   },
   {
+   "id": "start.size_study",
+   "name": "size_study",
+   "group": "start",
+   "kind": "reads",
+   "fits": [
+    "part"
+   ],
+   "doors": [],
+   "words": "One named size of the part's design studied over values the sentence gives, when the part shown is a design of the library and the sentence asks which value of that size is lightest, or best, within rules it states: name (the design's own name of the size); values, each as written when the sentence lists them, or from, to and step as written when it gives a range; unit (the unit of length the sentence writes beside them; null for an angle); and the rules each value must pass, each as written or null: strength_ratio (the least strength ratio), buckling_factor (the least buckling factor), web and web_unit (the least web of material left between holes and edges). The part is drawn again and solved at each value, and the lightest that passes every rule is offered; nothing changes until the engineer takes a value.",
+   "takes": {},
+   "input": null,
+   "route": {
+    "method": "POST",
+    "path": "/v1/part-solves",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
    "id": "design.find_designs",
    "name": "find_designs",
    "group": "design",

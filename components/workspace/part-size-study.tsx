@@ -6,6 +6,7 @@ import { MOST_SAMPLES, readSizeStudy, rulesWords, studyAsk, studyChart, studyRow
 import { StudioError } from "@/lib/studio-api";
 import { shown } from "@/lib/wing";
 import { usePart } from "./part-context";
+import { heldBack, studiable } from "@/lib/size-limits";
 
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 const RESULT_WORDS: Record<StudyRow["result"], string> = { pass: "Passes", fail: "Fails a rule", "not drawn": "Not drawn", "not solved": "Not solved" };
@@ -32,11 +33,15 @@ export function useSizeRole(study: SizeStudy | null): string | null {
 }
 
 /** A study of one of the model's named sizes started by hand (ADR-0224): offered once the model names a design and its setup is ready to
- * solve. The size, the values from first to last a step apart, and the rules each size must reach; the part's solve does the rest. */
+ * solve. The size, the values from first to last a step apart, and the rules each size must reach; the part's solve does the rest. Only
+ * sizes the engineer lets change are offered, from the range they gave (ADR-0224 amendment 1). */
 export function SizeStudyOffer() {
-  const { modelDesign, check, setup, solve, startSolve } = usePart();
+  const { modelDesign, check, setup, solve, startSolve, limits } = usePart();
   const names = useSizeNames();
-  const sizes = useMemo(() => [...names.entries()].filter(([, s]) => s.unit !== "count"), [names]);
+  const sizes = useMemo(() => {
+    const free = new Set(studiable([...names.entries()].map(([name, s]) => ({ name, ...s })), limits).map((s) => s.name));
+    return [...names.entries()].filter(([name]) => free.has(name));
+  }, [names, limits]);
   const [open, setOpen] = useState(false);
   const [size, setSize] = useState<string | null>(null);
   const [range, setRange] = useState<{ from: string; to: string; step: string } | null>(null);
@@ -50,8 +55,12 @@ export function SizeStudyOffer() {
   const chosen = size && names.has(size) ? size : sizes[0][0];
   const about = names.get(chosen)!;
   const now = modelDesign.sizes[chosen] ?? about.value;
-  const span = range ?? { from: String(Number((now * 0.7).toPrecision(3))), to: String(Number((now * 1.3).toPrecision(3))), step: String(Number((now * 0.1).toPrecision(2))) };
-  const asked = studyValues(Number(span.from), Number(span.to), Number(span.step));
+  const limit = limits?.[chosen];
+  const span = range ?? (limit ? { from: String(limit.from), to: String(limit.to), step: String(Number(((limit.to - limit.from) / 5).toPrecision(1))) }
+    : { from: String(Number((now * 0.7).toPrecision(3))), to: String(Number((now * 1.3).toPrecision(3))), step: String(Number((now * 0.1).toPrecision(2))) });
+  const counted = studyValues(Number(span.from), Number(span.to), Number(span.step));
+  const held = "values" in counted ? heldBack(limits, { name: chosen, ...about }, counted.values) : null;
+  const asked = held ? { problem: held } : counted;
   const stated: StudyRules = {
     ...(Number(rules.ratio) > 0 ? { least_strength_ratio: Number(rules.ratio) } : {}),
     ...(Number(rules.buckling) > 0 ? { least_buckling_factor: Number(rules.buckling) } : {}),

@@ -6,6 +6,7 @@ import { DRAWN_FILE_NAME } from "@/lib/part-start";
 import { ModelTree, type TreeNames } from "./one-tree";
 import { usePart } from "./part-context";
 import { PartFilePicker, PartForget } from "./part-stage";
+import { SizeLimitsCard } from "./part-size-limits";
 
 /** The names the part's tests knew the tree's lists and rows by before it was the one tree. */
 const NAMES: TreeNames = { geometry: { list: "part-tree-walls", row: "data-wall" }, materials: { list: "part-tree-materials", row: "data-material" },
@@ -37,5 +38,5 @@ export function PartRail() {
           <button type="button" className="studio-text-button" onClick={leaveDesign} data-testid="part-design-leave">Not this design</button>
         </div>
       </div>
-    ) : null }} />;
+    ) : <SizeLimitsCard /> }} />;
 }

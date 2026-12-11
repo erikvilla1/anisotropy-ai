@@ -104,7 +104,7 @@ from .schemas import (
 from .records import delete_project, fetch_projectless_request, stage_question
 from . import planner, planner_kinds, setup_search, setup_tools, shape_tools, suggestions, wing_shape_tools
 from .schemas import LibraryChoice, ModelFileInput, PartRequestIn, ModelFileOutput, JointAdvanceIn, JointStageChangeIn, PartAdvanceIn, PartStageChangeIn, PartStageDrawIn, PartStageRoundIn, RepairAdvanceIn, RepairStageChangeIn
-from . import account, draft, joint_planner, orchestrator, part_planner, part_start, part_tools, repair_shape_tools, specialists, tool_list
+from . import account, draft, joint_planner, orchestrator, part_planner, part_start, part_tools, repair_shape_tools, size_study, specialists, tool_list
 from . import report as report_agent
 from . import verification as verification_agent
 from .schemas import PartVerificationOutput, PartVerificationReceipt, PartVerificationRequest, PartVerificationRoundOutput, PartVerificationRoundRequest
@@ -6663,10 +6663,12 @@ def _plan_stage_of_a_part(request: Request, actor: str, engine, kept, problem: P
         statement = " ".join([kept.ask, *stage.get("changes", []), *([change.strip()] if change and change.strip() else [])])
         part, description = _sized_part(request, actor, problem.design)
         draw = _part_drawer(request)
+        limits = problem.design.may_change if problem.design else None
 
         def sizes(_sentence: str, calls: list[ModelCall]) -> PlanOutput:
             return _plan_and_keep(request, actor, engine, statement, kind="draft", project_id=None, base=part_start.resize_digest(description),
-                                  make=lambda assistant: part_start.make_resize(assistant, statement, calls, part, description, draw),
+                                  make=lambda assistant: part_start.make_resize(assistant, statement, calls, part, description, draw,
+                                                                                limits),
                                   calls=calls, specialist=part_start.SPECIALIST)
 
         return sizes
@@ -6686,6 +6688,23 @@ def _plan_stage_of_a_part(request: Request, actor: str, engine, kept, problem: P
         return shape
     if problem.part_map is None or problem.setup is None:
         raise HTTPException(status_code=422, detail=PART_NOT_SENT)
+    if stage is not None and orchestrator.is_study_stage(stage):
+        # a study of a named size (ADR-0224 amendment 1): planned in the Optimization agent's own call on the design as the part has it,
+        # the setup the page holds and what the engineer lets change; kept as a part's plan whose solve carries the study
+        part, description = _sized_part(request, actor, problem.design)
+        part_map, setup, limits = problem.part_map, problem.setup, problem.design.may_change if problem.design else None
+
+        def study(sentence: str, calls: list[ModelCall]) -> PlanOutput:
+            checker, _ = _read_part(request, part_map, setup)
+            try:
+                check = checker(part_planner.nameless(part_map), setup)
+            except part_planner.CheckRefused as exc:
+                raise HTTPException(status_code=422, detail=f"The setup cannot be checked: {exc}") from exc
+            return _plan_and_keep(request, actor, engine, sentence, kind="part", project_id=None, base=part_planner.part_digest(part_map, setup),
+                                  make=lambda assistant: size_study.make_study(assistant, sentence, calls, part, description, setup, check, limits),
+                                  calls=calls, specialist=size_study.WORDS)  # type: ignore[arg-type]
+
+        return study
     alone = stage is not None and bool(getattr(getattr(request.app.state, "settings", None), "agents_plan", False))
     return _plan_part_stage(request, actor, engine, problem.part_map, problem.setup, list(stage["agents"]) if alone else None)
 

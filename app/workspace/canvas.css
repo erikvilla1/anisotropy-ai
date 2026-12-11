@@ -664,3 +664,21 @@
 .part-study-actions { display: flex; gap: 12px; align-items: center; }
 .part-study-actions .chat-primary { padding: 6px 13px; border: 0; border-radius: 8px; background: var(--cv-on); color: var(--cv-on-ink); font-size: 12.5px; font-weight: 500; }
 .part-study-actions .chat-primary:disabled { opacity: 0.5; }
+/* which named sizes may change (ADR-0224 amendment 1): asked under the design in the tree */
+.part-limits { display: grid; gap: 6px; margin-top: 6px; }
+.part-limits-open { padding-top: 8px; border-top: 1px solid var(--cv-hair); }
+.part-limits-question { margin: 0; font-size: 12.5px; font-weight: 500; color: var(--text); }
+.part-limits-meaning { display: grid; gap: 2px; margin: 0; font-size: 11.5px; color: var(--cv-faint); }
+.part-limits-meaning div { display: flex; gap: 6px; }
+.part-limits-meaning dt { min-width: 74px; color: var(--text); }
+.part-limits-meaning dd { margin: 0; }
+.part-limits-list { display: grid; gap: 7px; margin: 2px 0 0; padding: 0; list-style: none; }
+.part-limits-row { display: grid; gap: 4px; font-size: 12px; }
+.part-limits-name { color: var(--text); }
+.part-limits-choice { display: inline-flex; width: fit-content; border: 1px solid var(--cv-hair); border-radius: 7px; overflow: hidden; }
+.part-limits-choice button { padding: 3px 9px; border: 0; background: transparent; color: var(--cv-faint); font: inherit; font-size: 11.5px; cursor: pointer; }
+.part-limits-choice button + button { border-left: 1px solid var(--cv-hair); }
+.part-limits-choice .part-limits-on { background: var(--cv-soft); color: var(--text); }
+.part-limits-range { display: flex; gap: 6px; align-items: center; color: var(--cv-faint); font-size: 11.5px; }
+.part-limits-range input { width: 64px; height: 24px; padding: 0 6px; border: 1px solid var(--cv-hair); border-radius: 6px; background: var(--cv-soft);
+  color: var(--text); font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; }

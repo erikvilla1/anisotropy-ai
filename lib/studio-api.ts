@@ -2,6 +2,7 @@
  * The studio's calls to the API (ADR-0051, ADR-0050 amendment 1). Every answer's shape is checked at runtime before it is shown:
  * the browser draws what the fea package wrote and computes nothing (ADR-0001).
  */
+import { readSizeLimits, type SizeLimits } from "./size-limits";
 import type { RepairAnswer, RepairBond, RepairDescription, RepairPliesJob, RepairShape, RepairSolve } from "./repair";
 import type { JointAnswer, JointReport, JointTable } from "./joint";
 import type { RepairChange, RepairChangePreview, RepairSweep, RepairSweepAnswer } from "./repair-chat";
@@ -2075,8 +2076,9 @@ export type KeptModel = { id: string; name: string; partMap: PartMap; setup: Par
   /** the library design the part is, with its named sizes as this part has them (ADR-0215), or null */
   design: ModelDesign | null };
 /** A library design named on a model: its id and its named sizes. The sizes can be changed only while the model holds the
- * description that draws the part (`drawn`); a part matched by its file alone shows them as read. */
-export type ModelDesign = { id: string; sizes: Record<string, number> };
+ * description that draws the part (`drawn`); a part matched by its file alone shows them as read. `may_change`: what the engineer
+ * lets change of the sizes (ADR-0224 amendment 1), absent until they say. */
+export type ModelDesign = { id: string; sizes: Record<string, number>; may_change?: SizeLimits };
 export type KeptSolve = { job: string; setup: PartSetup };
 
 const SOURCES = ["said", "file", "agent", "rule"];
@@ -2106,7 +2108,8 @@ export function readModelDesign(value: unknown): ModelDesign | null {
     if (typeof size !== "number" || !Number.isFinite(size) || !SIZE_ENDINGS.some((ending) => name.endsWith(ending))) return null;
     sizes[name] = size;
   }
-  return { id: value.id, sizes };
+  const limits = value.may_change === undefined ? null : readSizeLimits(value.may_change, sizes); // marks that do not read are not taken in part
+  return limits ? { id: value.id, sizes, may_change: limits } : { id: value.id, sizes };
 }
 
 /** The model as the page holds it, kept under its id: created the first time, replaced after. The file's receipt stays the server's. */

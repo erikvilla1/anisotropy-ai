@@ -1798,3 +1798,58 @@ test("a study started by hand: offered once the model names a design and its set
   await expect(page.getByTestId("part-study-form")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test("what may change: asked under the design once it is the model's, each size fixed or free within a range, kept with the model and held by the study's form (ADR-0224 amendment 1)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  await api(page, RIB_STUDY, [], {});
+  const kept = await keeping(page);
+  const id = "7c3b5e4a-9d6f-4a0c-9e83-2f4a5b6c7d8e";
+  const file = { file_base64: Buffer.from("ISO-10303-21;\nEND-ISO-10303-21;\n").toString("base64"), name: "rib.step" };
+  kept.files.set(id, file);
+  const design = RIB_STUDY.design!;
+  kept.projects.set(id, { id, kind: "model", name: "rib.step", form_version: null, units: null, designation: null, last_check_run_id: null,
+    created_at: "2026-12-11T04:00:00Z", updated_at: "2026-12-11T04:00:00Z", jobs: [],
+    content: { model: { schema: "anisotropy.model.v1", part_map: RIB_STUDY.read.map, setup: RIB_STUDY.setup, sources: {}, solve: null,
+      design: { id: design.id, sizes: Object.fromEntries(design.sizes.map((s) => [s.name, s.value])) }, drawn: design.recipe,
+      file: { name: file.name, bytes: 32, sha256: "0".repeat(64) } } } });
+  await page.goto(`/workspace/part?project=${id}`);
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-drawn", "true");
+  // not asked yet: every size may change, and the card asks
+  await expect(page.getByTestId("part-limits-summary")).toHaveText("Which sizes may change? A study or a change in words then moves only those, within their range.");
+  await page.getByTestId("part-limits-open").click();
+  const form = page.getByTestId("part-limits-form");
+  await expect(form.locator("[data-limit]")).toHaveCount(design.sizes.length);
+  const row = (name: string) => form.locator(`[data-limit="${name}"]`);
+  for (const name of ["chord_mm", "spar_d_mm", "front_spar_at_mm", "rear_spar_at_mm"]) await row(name).getByTestId("part-limits-fixed").click();
+  await row("hole_d_mm").getByTestId("part-limits-from").fill("20");
+  await row("hole_d_mm").getByTestId("part-limits-to").fill("10");
+  await expect(form.getByTestId("part-limits-problem")).toContainText("the range's first value is below its last");
+  await expect(form.getByTestId("part-limits-keep")).toBeDisabled();
+  await row("hole_d_mm").getByTestId("part-limits-to").fill("36");
+  await form.getByTestId("part-limits-keep").click();
+  // the tree says each mark beside its size, and the model is kept with them
+  await expect(page.locator('[data-size="spar_d_mm"]')).toContainText("Fixed");
+  await expect(page.locator('[data-size="hole_d_mm"]')).toContainText("May change, 20 to 36 mm");
+  await expect(page.getByTestId("part-limits-summary")).toContainText("fixed.");
+  await expect.poll(() => ((kept.projects.get(id)?.content as { model: { design: { may_change?: Record<string, unknown> } } }).model.design.may_change ?? {}).hole_d_mm)
+    .toEqual({ from: 20, to: 36 });
+  const marks = (kept.projects.get(id)?.content as { model: { design: { may_change: Record<string, unknown> } } }).model.design.may_change;
+  expect(marks.spar_d_mm).toBe(false);
+  // the study's form offers only the sizes that may change, from the range given, and holds a value outside it back in words
+  await page.getByTestId("part-study-open").click();
+  const study = page.getByTestId("part-study-form");
+  const offered = await study.getByTestId("part-study-size").locator("option").evaluateAll((options) => options.map((o) => (o as HTMLOptionElement).value));
+  expect(offered).not.toContain("spar_d_mm");
+  expect(offered).not.toContain("chord_mm");
+  expect(offered).toContain("hole_d_mm");
+  await study.getByTestId("part-study-size").selectOption("hole_d_mm");
+  await expect(study.getByTestId("part-study-from")).toHaveValue("20");
+  await expect(study.getByTestId("part-study-to")).toHaveValue("36");
+  await expect(study.getByTestId("part-study-step")).toHaveValue("3");
+  await study.getByTestId("part-study-step").fill("4");
+  await study.getByTestId("part-study-to").fill("40");
+  await expect(study.getByTestId("part-study-values")).toHaveText("The diameter of each lightening hole may change from 20 to 36 mm on this part, and 40 mm is outside that.");
+  await expect(study.getByTestId("part-study-run")).toBeDisabled();
+  expect(errors).toEqual([]);
+});

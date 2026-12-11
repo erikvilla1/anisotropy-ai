@@ -1363,6 +1363,24 @@ MODEL_SOURCES = ("said", "file", "agent", "rule")
 MODEL_SIZE_ENDINGS = ("_mm", "_count", "_degrees")  # how a named size of a drawn part is named (anisotropy.drawn-part.v2)
 
 
+def size_limits_problem(may_change: Any, sizes: Any) -> str | None:
+    """Why what an engineer lets change of a design's named sizes (ADR-0224 amendment 1) is not one, or None: an object of the
+    design's own size names, each false (fixed) or the range it may take, `from` below `to`, each a finite number. A size left out is
+    not marked: it may take any value."""
+    if not isinstance(may_change, dict):
+        return "`may_change` is an object of named sizes"
+    for name, limit in may_change.items():
+        if not isinstance(sizes, dict) or name not in sizes:
+            return f"`may_change` names {str(name)[:64]!r}, which is no named size of the design"
+        if limit is False:
+            continue
+        if not (isinstance(limit, dict) and set(limit) == {"from", "to"} and all(
+                isinstance(limit[k], (int, float)) and not isinstance(limit[k], bool) and math.isfinite(limit[k]) for k in ("from", "to"))
+                and limit["from"] < limit["to"]):
+            return f"`may_change` gives {name} false (fixed) or the range it may take, `from` below `to`"
+    return None
+
+
 def model_problem(content: dict[str, Any]) -> None:
     """A model project's content (ADR-0206 amendment 6): under `model`, the one general model as the page holds it, a part map
     (ADR-0167), the setup on it (ADR-0168) and where each thing of the setup came from, by its id. The map and the setup are checked
@@ -1390,12 +1408,16 @@ def model_problem(content: dict[str, Any]) -> None:
         raise ValueError("a model's `drawn` is the description its part was drawn from, or null")
     design = model.get("design")
     if design is not None and not (
-            isinstance(design, dict) and set(design) == {"id", "sizes"} and isinstance(design["id"], str) and 0 < len(design["id"]) <= 200
+            isinstance(design, dict) and set(design) - {"may_change"} == {"id", "sizes"} and isinstance(design["id"], str) and 0 < len(design["id"]) <= 200
             and isinstance(design["sizes"], dict) and all(
                 isinstance(name, str) and name.endswith(MODEL_SIZE_ENDINGS) and isinstance(value, (int, float)) and not isinstance(value, bool)
                 and math.isfinite(value) for name, value in design["sizes"].items())):
         raise ValueError("a model's `design` is the library design its part is, its `id` and its named `sizes` (each a number, named "
                          f"with an ending of {', '.join(MODEL_SIZE_ENDINGS)}), or null (ADR-0215)")
+    if design is not None and "may_change" in design:
+        limits = size_limits_problem(design["may_change"], design["sizes"])
+        if limits:
+            raise ValueError(f"a model's design: {limits} (ADR-0224 amendment 1)")
     solve = model.get("solve")
     if solve is not None and not (isinstance(solve, dict) and set(solve) == {"job", "setup"} and isinstance(solve["job"], str) and isinstance(solve["setup"], dict)):
         raise ValueError("a model's `solve` is its last done solve, the `job` and the `setup` it was solved on, or null (ADR-0206 amendment 8)")
@@ -2516,6 +2538,17 @@ class PartDesignHeld(Contract):
     id: Annotated[str, Field(min_length=1, max_length=200)]
     sizes: dict[str, float]
     description: dict[str, Any]
+    # what the engineer lets change of the sizes (ADR-0224 amendment 1): each size false (fixed) or the range it may take; a size left
+    # out may take any value
+    may_change: dict[str, Any] | None = None
+
+    @model_validator(mode="after")
+    def limits(self) -> Self:
+        if self.may_change is not None:
+            problem = size_limits_problem(self.may_change, self.sizes)
+            if problem:
+                raise ValueError(problem)
+        return self
 
 
 class PartRequestIn(PlanRequest):
