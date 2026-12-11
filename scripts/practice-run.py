@@ -475,6 +475,9 @@ class Attempt:
         if plan["state"] == "stopped":
             stage["facts"] = orchestrator.plan_facts(plan["state"], plan["steps"])
             note = next((s.get("note") for s in plan["steps"] if s.get("state") == "failed" and s.get("note")), "the stage's plan stopped")
+            if orchestrator.answers_alone_failed(plan["steps"]):  # the run ended: an answer not read is never planned again (am. 18)
+                stage["state"] = "done"
+                return orchestrator.state_of(stages)
             if not orchestrator.plan_again(stage, plan["steps"], note):  # given back once, with the step and why (am. 16)
                 return self._fail(request, stage, note)
             return orchestrator.state_of(stages)  # planned again: the request's next step plans it, the model as it stands
