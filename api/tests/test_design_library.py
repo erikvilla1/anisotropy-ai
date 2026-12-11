@@ -23,6 +23,7 @@ from anisotropy_api.main import app
 from anisotropy_api.records import DesignResultRow, DesignRow, DesignSizeRow, ProjectRow, delete_project, write_our_designs
 from anisotropy_api.settings import DATABASE_VARIABLE, RECORDING_VARIABLE
 
+from closed_cases import closed_case
 from conftest import TEST_URL, alembic_config, needs_test_database
 
 REPO = Path(__file__).resolve().parents[2]
@@ -264,6 +265,7 @@ def test_a_customers_design_is_its_owners_alone_and_goes_with_its_project(librar
     mine = customer_design(pid)
     with Session(library, expire_on_commit=False) as session:
         session.add(mine)
+        session.add(closed_case(pid))  # read only while its job is closed (ADR-0222)
         session.add(DesignSizeRow(design_id=mine.id, name="flange_h_mm", position=0, role="the flange's height", value=40, unit="mm",
                                   came_from="said"))
         session.commit()

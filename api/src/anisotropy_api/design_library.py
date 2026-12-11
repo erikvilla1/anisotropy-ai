@@ -12,8 +12,9 @@ Two shelves, one shape:
 - Ours (and later the public sources'): reviewed files in the repository, `library/designs/<id>.json` (`SCHEMA`), read strictly here once
   per process and written into the `designs` and `design_sizes` tables when the API starts (`write_ours`), so the library can be read
   there as rows. Every signed-in person sees them. Every one is drawn by the recipe's own drawer and read back by our reader in a test.
-- A customer's: kept in the table alone, under its owner and the project it came from (ADR-0214 amendment, the private shelf), seen by
-  its owner and no one else, consent or not.
+- A customer's: kept in the table alone, under its owner and the project it came from (ADR-0214 amendment 1, the private shelf), seen
+  by its owner and no one else, consent or not. It is written when an engineer closes the model's job as verified and read only while
+  that job stays closed (amendment 2, ADR-0222): a model merely solved is on no shelf.
 
 Nothing here computes a result, draws a part or reads a file of a customer's. A design is a starting recipe: once used, the model made from
 it is an ordinary model (ADR-0206). A description is read strictly (ADR-0003): an unknown key, a size the recipe does not use or names
@@ -32,8 +33,7 @@ from typing import Any
 
 from sqlalchemy import Engine
 
-from .records import (CUSTOMER_SOURCE, DESIGN_SOURCES, SIZE_CAME_FROM, DesignRow, DesignSizeRow, fetch_owners_design, keep_customer_design,
-                      owners_designs, write_our_designs)
+from .records import CUSTOMER_SOURCE, DESIGN_SOURCES, SIZE_CAME_FROM, DesignRow, DesignSizeRow, fetch_owners_design, owners_designs, write_our_designs
 
 SCHEMA = "anisotropy.design.v1"
 RECIPE_SCHEMA = "anisotropy.drawn-part.v2"
@@ -307,7 +307,7 @@ def write_ours(engine: Engine, now) -> tuple[int, int]:
     return write_our_designs(engine, list(ours()), now)
 
 
-# ----------------------------------------------------------------------------- a customer's finished model kept on their shelf (amendment 1)
+# ----------------------------------------------------------------------------- a customer's closed job kept on their shelf (amendments 1 and 2)
 
 CUSTOMER_LICENCE = "yours: kept for you alone, shared with no one unless you say yes"
 MODEL_SOURCES = ("said", "file", "agent", "rule")  # where a model's value came from (schemas.MODEL_SOURCES), as a size's came_from
@@ -346,7 +346,8 @@ def _started_from(model: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[st
 
 def kept_design(project_id: uuid.UUID, name: str, model: Any) -> dict[str, Any] | None:
     """A model project's finished model as a design of its owner's (`SCHEMA`, source `customer-job`), read as strictly as ours: None
-    when the model is not finished (no done solve) or its part is not one our reader names. Its id is the project's; its sizes and
+    when the model is not finished (no done solve) or its part is not one our reader names. Written onto the shelf only when the
+    model's job is closed as verified (`case_records.close`, `records.close_case`), never when it is merely saved. Its id is the project's; its sizes and
     recipe are the description the part was drawn from (`anisotropy.drawn-part.v2`), each size's role from the design of ours it was
     started from and where it came from as the model says (`agent` when it does not say); a part read from a file keeps its map's
     reading alone. The setup and where each value came from go in `model`, with the job it was solved by; the part's map does not."""
@@ -380,11 +381,3 @@ def kept_design(project_id: uuid.UUID, name: str, model: Any) -> dict[str, Any] 
     except DesignRefused:
         return None
 
-
-def keep(engine: Engine, *, project_id: uuid.UUID, name: str, model: Any, actor: str, user_email: str | None, now) -> str | None:
-    """A finished model kept on its owner's shelf (`kept_design`, `records.keep_customer_design`): the design's id, or None when there
-    is nothing finished to keep or the id is not theirs to write."""
-    design = kept_design(project_id, name, model)
-    if design is None:
-        return None
-    return design["id"] if keep_customer_design(engine, design, project_id=project_id, actor=actor, user_email=user_email, now=now) else None

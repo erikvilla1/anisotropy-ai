@@ -1505,6 +1505,42 @@ class ProjectOutput(Contract):
                    created_at=row.created_at.isoformat(), updated_at=row.updated_at.isoformat(), jobs=[ProjectJobOutput.of(job) for job in jobs])
 
 
+class CaseOutput(Contract):
+    """A model project's case (ADR-0222), to its owner alone: `open` until an engineer named to do so closes the job as verified, then
+    `closed`, or `withdrawn` once it is taken back out of memory. Only a closed job is found as memory. Who closed it and when, the
+    solve it was closed on and the versions that made it; whether the model has changed since it was closed; whether its design is
+    on the owner's shelf now (`remembered`); whether it can be closed as it stands (`ready`, else `not_ready` says why in a sentence)
+    and whether this sign-in may close it (`may_close`)."""
+
+    status: Literal["open", "closed", "withdrawn"]
+    may_close: bool
+    ready: bool
+    not_ready: str | None
+    closed_by: str | None
+    closed_at: str | None
+    withdrawn_by: str | None
+    withdrawn_at: str | None
+    withdrawn_why: str | None
+    job: str | None
+    solver: dict[str, Any] | None
+    agents: dict[str, Any] | None
+    changed_since: bool | None
+    remembered: bool
+
+
+class CaseWithdrawal(Contract):
+    """Why a closed job is withdrawn from memory, in its owner's words."""
+
+    why: Annotated[str, Field(min_length=1, max_length=400)]
+
+    @field_validator("why")
+    @classmethod
+    def says_something(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("a withdrawal says why")
+        return value.strip()
+
+
 class SetupChange(Contract):
     """One typed change to a model's setup (ADR-0143), as `setup_tools.change_setup` takes it: `action` and the fields it uses. A value
     is a number or its text, in the model's own units unless `unit` names another unit of the same system."""
