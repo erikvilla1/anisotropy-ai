@@ -97,7 +97,7 @@
    }
   ],
   "probe": [
-   "Read one point of a wall when the part is solved: how far it moves along x, y and z, and every ply's stress through the thickness there (along and across its fibres and in shear, in the wall's 0 and 90 degree directions, and the transverse shear), and the stresses at each height through the thickness the sentence asks about (a face, the mid-plane, a share of the thickness h, or a length). One step for each point the sentence asks about; each value asked of it is an answer after the solve.",
+   "Read one point of a wall when the part is solved: how far it moves along x, y and z, and every ply's stress through the thickness there (along and across its fibres and in shear, in the wall's 0 and 90 degree directions, and the transverse shear), and the stresses at each height through the thickness the sentence asks about (a face, the mid-plane, a share of the thickness h, or a length). One step for each point the sentence asks about; what the sentence asks of it, every height together, is one answer after the solve.",
    {
     "walls": "the one wall the point is on, by id",
     "at": "the point's x, y and z in the part's axes, three values each copied exactly as the sentence writes it with its unit (such as [\"250 mm\", \"-40 mm\", \"12.5 mm\"]); a coordinate the sentence writes only in words (the root, a wall's plane) is taken from the part's walls and the sentence's own numbers, never made up; [] for any other tool",
@@ -116,7 +116,7 @@
    {}
   ],
   "study": [
-   "Solve the part as the changes before it leave it on three meshes, each finer everywhere by 1.5, when the sentence asks how far its values can be trusted, whether the mesh is fine enough, or for a mesh or convergence study: the finest mesh's answer, and for each value (the lowest strength ratio, the largest displacement and every value read at a point) whether it settled and the error estimated left in it, with what the model itself leaves out beside the mesh. It stands in place of the solve. The software checks the setup first.",
+   "Solve the part as the changes before it leave it on three meshes, each finer everywhere by 1.5, when the sentence asks how far its values can be trusted, whether the mesh is fine enough, or for a mesh or convergence study: the finest mesh's answer, and for each value (the lowest strength ratio, the largest displacement and every value read at a point) whether it settled and the error estimated left in it, with what the model itself leaves out beside the mesh. It stands in place of the solve, and what the sentence asks to be told of it, such as how far the values can be trusted, is an answer after it. The software checks the setup first.",
    {}
   ],
   "cases": [
@@ -147,7 +147,7 @@
    }
   ],
   "answer": [
-   "Answer a question about the result of the solve, from the result's own values, after it.",
+   "Answer a question about the result of the solve, the study or the cases, from the result's own values, after it: one for each thing the sentence asks to be told of the result, such as how far its values can be trusted or the stresses at a point read.",
    {
     "question": "the engineer's question about the result, in one short sentence"
    }

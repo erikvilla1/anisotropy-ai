@@ -120,7 +120,7 @@ LINES = {"check": "Check the setup before the solve",
          # a plan that changes nothing before its solve says so: the setup the page holds is solved as it stands (ADR-0171 amendment 1)
          "solve as it stands": "Solve the part as it is set up, changing nothing: the largest displacement, each wall's lowest strength "
                                "ratio and the supports' reactions",
-         "cases": "Solve the part once for each {what}: {listed} ({count} cases), and set each case's lowest strength ratio, "
+         "cases": "Solve the part at each {what}: {listed} ({count} cases), and show each case's lowest strength ratio, "
                   "largest displacement{read} side by side",
          "study": "Solve the part on three meshes, each finer everywhere by 1.5, and say how far each value has settled: the lowest "
                   "strength ratio, the largest displacement{read}, each with the error estimated left, and what the model leaves out "
@@ -1924,7 +1924,7 @@ def cases_line(cases: CasesRead, sentence: str, offer: Offer, check: dict[str, A
     listed = (", ".join(cases.words[:-1]) + " and " + cases.words[-1]) if len(cases.words) > 1 else "".join(cases.words)
     criterion = str(check.get("criterion") or "max_stress")
     words = CRITERION_WORDS.get(criterion, criterion.replace("_", " "))
-    line = LINES["cases"].format(what=what, listed=listed, count=len(cases.words), read=" and every value read at a point" if probed else "")
+    line = LINES["cases"].format(what=what, listed=listed, count=len(cases.words), read=" and the values read at its points" if probed else "")
     return f"{line}. {SOLVE_BASIS.format(criterion=words)}"
 
 
@@ -3189,8 +3189,8 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
             if reason:
                 refuse(reason)
             elif solved_at is None:
-                refuse("an answer reads the result of the solve, so it comes after the solve (or the design or the repair, which each "
-                       "solve the part)")
+                refuse("an answer reads the result of the solve, so it comes after the solve (or the study, the cases, the design or the "
+                       "repair, which each solve the part)")
             else:
                 planned.append((index, tool, None, quote, args["question"].strip()))
             continue
