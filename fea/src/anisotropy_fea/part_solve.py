@@ -532,6 +532,9 @@ class Solved:
     # our shell's: every ply face it reads at an edge, a free edge's corners, a hole's sides and a clamped edge's sides (ADR-0182
     # amendments 3, 8 and 14), `point` the index of the place read (each place's faces taken through the thickness together)
     edges: Points | None = None
+    # mode 1's shape at the corners, its translations (n, 3) in no unit: a buckling solve's (ADR-0202 amendment 1) or a natural mode's
+    # (ADR-0202), kept for the result field the job writes beside the answer (`part_field`, ADR-0223); None for any other analysis
+    mode_shape: np.ndarray | None = None
 
 
 def answering_shell(part_map: dict) -> str:

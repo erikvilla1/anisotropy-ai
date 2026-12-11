@@ -9,7 +9,9 @@ import type { PartMap, PartResult } from "../../lib/studio-api";
 // (tests/fixtures/part-page/, written by scripts/make-part-page-fixtures.py from a running API on the fea library's public parts), and
 // the plans and approvals of the API's contract (tests/fixtures/planner/part-*.json, written by api/tests/test_part_plans_api.py).
 
-type Recorded = { read: { map: unknown; drawing: { walls: { id: string }[] } }; setup: unknown; polls: Record<string, unknown>[] };
+type Recorded = { read: { map: unknown; drawing: { walls: { id: string }[] } }; setup: unknown; polls: Record<string, unknown>[];
+  /** the values by element the solve's job kept (ADR-0223), where it kept them */
+  field?: unknown };
 const recorded = (name: string): Recorded => JSON.parse(readFileSync(`tests/fixtures/part-page/${name}.json`, "utf8"));
 const planner = (name: string) => JSON.parse(readFileSync(`tests/fixtures/planner/${name}.json`, "utf8"));
 // the sections the API finds for a question of rules or theory (ADR-0127 amendment 1), by question: written by
@@ -59,6 +61,9 @@ async function api(page: Page, part: Recorded, plans: unknown[], approval: Recor
       return json(polls[0], 202, { Location: `/v1/part-solves/${job}` });
     }
     if (path === `/v1/part-solves/${job}`) { polled = Math.min(polled + 1, polls.length - 1); return json(polls[polled]); }
+    if (path === `/v1/part-solves/${job}/field`) {  // the values by element the job kept (ADR-0223), or none
+      return part.field ? json(part.field) : json({ detail: "This solve kept no values by element. Solve the part again to see them." }, 404);
+    }
     if (path === `/v1/part-solves/${job}/model`) {  // the model solved, as the job wrote it for Abaqus or Ansys (ADR-0180)
       const program = new URL(request.url()).searchParams.get("program");
       asked.models.push(program);
@@ -1062,6 +1067,87 @@ test("bonded walls that are no joint worked by hand are said in the server's sen
   await expect(page.getByTestId("part-joint-said")).toHaveText("W1 and W2 are not of one width across the load, and a joint worked by hand is per unit width");
   await expect(page.getByTestId("part-joint-worked")).toHaveCount(0);
   expect(joint.worked).toEqual([]);
+});
+
+// the library's angle solved once, and the values by element its job kept beside the answer (ADR-0223): written together by
+// scripts/make-part-page-fixtures.py --field from a running API, so the colours and the card come from the same solve
+const ANGLE = recorded("angle-field");
+
+/** A kept model whose last solve ended done (ADR-0206 amendment 6), opened from its address: its file read again, its solve read
+ * again, and the solve's values by element when `field` is kept. */
+async function keptSolve(page: Page, part: Recorded) {
+  const done = part.polls.at(-1)!;
+  const asked = await api(page, part, [], {}, [done, done]); // read once and done, as a kept solve is
+  const kept = await keeping(page);
+  const id = "0b6f6c0e-6a43-4d3e-9a52-8d2f5b1c7e10";
+  const file = { file_base64: FILE.toString("base64"), name: "angle.step" };
+  kept.files.set(id, file);
+  kept.projects.set(id, { id, kind: "model", name: "angle.step", form_version: null, units: null, designation: null, last_check_run_id: null,
+    created_at: "2026-12-11T04:00:00Z", updated_at: "2026-12-11T04:00:00Z", jobs: [],
+    content: { model: { schema: "anisotropy.model.v1", part_map: part.read.map, setup: part.setup, sources: {}, solve: { job: String(done.job_id), setup: part.setup },
+      file: { name: file.name, bytes: FILE.length, sha256: "0".repeat(64) } } } });
+  await page.goto(`/workspace/part?project=${id}`);
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-drawn", "true");
+  return asked;
+}
+
+test("a solve's values by element colour the part in twelve bands, its legend topped by the card's own number; Display shows each the field holds and a probe reads an element (ADR-0223)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  await keptSolve(page, ANGLE);
+  const model = page.getByTestId("part-model");
+  const result = ANGLE.polls.at(-1)!.result as PartResult;
+  await expect(model).toHaveAttribute("data-field", "used");
+  await expect(model).toHaveAttribute("data-elements", String(result.mesh.elements));
+  await expect(page.getByTestId("part-legend")).toHaveAttribute("data-shows", "field");
+  await expect(page.getByTestId("part-legend")).toContainText(`${result.mesh.elements.toLocaleString("en-US")} elements`);
+  await expect(page.getByTestId("part-field-left-out")).toHaveCount(0);
+
+  // strength used: the top of the bands is 100 over the lowest ratio the card prints, where the card says it fails first
+  const ratio = (await page.getByTestId("part-answer-lowest").locator("dd").textContent())!.split(" ")[0];
+  const lowest = Math.min(...result.walls.map((w) => w.lowest_strength_ratio ?? Infinity));
+  await expect(page.getByTestId("part-field-top")).toHaveText(Number((100 / lowest).toPrecision(4)).toString());
+  await expect(page.getByTestId("part-field-top-note")).toHaveText(`Top: 100 / ${ratio}, the lowest strength ratio`);
+  await expect(page.getByTestId("part-field-legend").locator(".part-field-legend-v span")).toHaveCount(13);
+  await expect(page.getByTestId("part-spot")).toContainText(`ratio ${ratio}`);
+
+  // a probe: the element under the pointer, its wall and its values, pointed at where the part fails first (its mark's place on the view)
+  const frame = (await model.boundingBox())!;
+  const mark = await page.locator(".part-spot").first().evaluate((el) => (el as HTMLElement).style.transform.match(/-?[\d.]+/g)!.map(Number));
+  await page.mouse.move(frame.x + mark[0] - 3, frame.y + mark[1] + 3);
+  await page.mouse.move(frame.x + mark[0] - 2, frame.y + mark[1] + 2);
+  await expect(page.getByTestId("part-field-probe")).toContainText(/^Element \d+ · W\d/);
+  await expect(page.getByTestId("part-field-probe")).toContainText("Strength used");
+
+  // displacement: the top is the card's largest, marked where the card says
+  await page.getByTestId("part-field-display").click();
+  await expect(page.getByRole("menuitemradio")).toHaveText(["Strength used", "Displacement", "Mesh"]);
+  await page.getByRole("menuitemradio", { name: "Displacement" }).click();
+  await expect(model).toHaveAttribute("data-field", "displacement");
+  const largest = (await page.getByTestId("part-answer-displacement").locator("dd").textContent())!.split(" mm")[0];
+  await expect(page.getByTestId("part-field-top")).toHaveText(largest);
+  await expect(page.getByTestId("part-field-mark")).toHaveText(`Largest displacement ${largest} mm`);
+  await expect(page.getByTestId("part-spot")).toHaveCount(0); // where it fails first belongs to the strength
+
+  // the plain mesh: no bands, no legend; and the edges can be put away
+  await page.getByTestId("part-field-display").click();
+  await page.getByRole("menuitemradio", { name: "Mesh" }).click();
+  await expect(model).toHaveAttribute("data-field", "plain");
+  await expect(page.getByTestId("part-field-legend")).toHaveCount(0);
+  await expect(page.getByTestId("part-field-edges")).toHaveAttribute("aria-pressed", "true");
+  await page.getByTestId("part-field-edges").click();
+  await expect(page.getByTestId("part-field-edges")).toHaveAttribute("aria-pressed", "false");
+  expect(errors).toEqual([]);
+});
+
+test("a solve that kept no values by element is drawn as before, each wall in its strength used, and nothing is said of it", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  await keptSolve(page, { ...ANGLE, field: undefined });
+  await expect(page.getByTestId("part-legend")).toHaveAttribute("data-shows", "used");
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-field", "");
+  await expect(page.getByTestId("part-field-tools")).toHaveCount(0);
+  expect(errors).toEqual([]);
 });
 
 const SHOTS = process.env.PART_SHOTS;
