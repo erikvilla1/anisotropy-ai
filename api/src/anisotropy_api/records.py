@@ -271,6 +271,9 @@ class AgentPlanRow(Base):
     # request's id (`agent_requests.id`), the parent a stage's id or the request's. Empty for every row outside such a request.
     trace_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
     parent_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
+    # the asker's own closed jobs its planner was shown beside the sentence (ADR-0222 amendment 7, migration 0035), each
+    # `{job, name, closed}`, for the plan's card to name; [] when it was shown none
+    past_jobs: Mapped[list] = mapped_column(JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb"))
 
     __table_args__ = (CheckConstraint(f"state IN ({_sql_list(PLAN_STATES)})", name="agent_plans_state_known"),
                       CheckConstraint("(planner IS NULL) = (planner_version IS NULL)", name="agent_plans_planner_versioned"),

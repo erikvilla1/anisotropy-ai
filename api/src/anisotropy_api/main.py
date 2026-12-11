@@ -2828,10 +2828,13 @@ def _settle_run(request: Request, engine, plan):
 
 
 def _plan_and_keep(request: Request, actor: str, engine, ask: str, *, kind: str, project_id: uuid.UUID | None, base: str,
-                   make: Callable[[Any], planner.Planned], calls: list[ModelCall], specialist: specialists.Specialist) -> PlanOutput:
+                   make: Callable[[Any], planner.Planned], calls: list[ModelCall], specialist: specialists.Specialist,
+                   past_jobs: list[dict[str, Any]] | None = None) -> PlanOutput:
     """One planned request of any kind, kept as a row: `capped` with no call past the day's planned requests (every kind counted together),
     else the plan `make` makes with the request's writer. When a model was asked (a call is in `calls`), the row names the planner
-    `specialist` whose words it was given, its version and its agents' (ADR-0185 amendment 4). The answer says how many are left today."""
+    `specialist` whose words it was given, its version and its agents' (ADR-0185 amendment 4), and the asker's closed jobs `make` showed
+    it beside the sentence (`past_jobs`, ADR-0222 amendment 7), by project, name and day closed, for the plan's card to name. The answer
+    says how many are left today."""
     email = _email(request)
     left = _plans_left(request, engine, email)
     if left is not None and left <= 0:
@@ -2841,13 +2844,14 @@ def _plan_and_keep(request: Request, actor: str, engine, ask: str, *, kind: str,
         made = make(_assistant(request, actor))
     now = dt.datetime.now(dt.timezone.utc)
     words = specialist.record() if calls else {}  # a model was asked: the words it was given, by planner, agents and versions
+    beside = [{"job": job["job"], "name": job.get("name"), "closed": job.get("closed")} for job in past_jobs or []] if calls else []
     trace = _trace(request)
     if trace is not None:  # a stage's plan names the request it is part of and its stage (ADR-0191)
         words = {**words, "trace_id": trace.trace_id, "parent_id": trace.parent_id}
     try:
         kept = add_plan(engine, kind=kind, project_id=project_id, user_email=email, actor=actor, ask=ask, state=made.state, steps=made.steps,
                         base=base, question=made.question, unread=made.unread, reason=made.reason, writer=made.writer, model=made.model,
-                        cases=list(made.cases), case_words=made.case, created_at=now, updated_at=now, **words)
+                        cases=list(made.cases), case_words=made.case, past_jobs=beside, created_at=now, updated_at=now, **words)
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
     counted = planner.counted(made.state, made.writer)
@@ -6180,11 +6184,11 @@ def plan_a_part(actor: Actor, request: Request, response: Response,
         return _plan_and_keep(request, actor, engine, problem.ask, kind="part", project_id=None,
                               base=part_planner.part_digest(problem.part_map, problem.setup),
                               make=lambda assistant: part_planner.make_part_plan(assistant, problem.ask, offer, checker, calls, None, shown),
-                              calls=calls, specialist=part_planner.SPECIALIST)
+                              calls=calls, specialist=part_planner.SPECIALIST, past_jobs=shown)
 
     def recorded(body: PlanOutput) -> dict[str, Any]:  # the plan as answered, and which past jobs its planner was shown, by id
         kept = body.model_dump(mode="json", exclude={"run_id"})
-        return {**kept, "past_jobs_shown": [job["job"] for job in shown]} if shown else kept
+        return {**kept, "past_jobs_shown": [job.job for job in body.past_jobs]} if body.past_jobs else kept
 
     return _deliver(request, response, actor, receipt, compute, llm_of=_plan_llm, calls=calls, endpoint=PART_PLANS, recorded=recorded)
 
@@ -6334,7 +6338,7 @@ def _plan_part_stage(request: Request, actor: str, engine, part_map: dict[str, A
         shown = _past_jobs_at_start(request, actor, sentence, part_map)  # the engineer's own closed jobs (ADR-0222 amendment 5)
         return _plan_and_keep(request, actor, engine, sentence, kind="part", project_id=None, base=part_planner.part_digest(part_map, setup),
                               make=lambda assistant: part_planner.make_part_plan(assistant, sentence, offer, checker, calls, agents, shown),
-                              calls=calls, specialist=part_planner.stage_specialist(agents))
+                              calls=calls, specialist=part_planner.stage_specialist(agents), past_jobs=shown)
 
     return plan
 

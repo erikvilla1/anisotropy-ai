@@ -297,6 +297,7 @@ def test_the_route_shows_past_jobs_only_where_the_switch_is_on_and_only_the_aske
     answer = parts_api.client.post(PART_PLANS, json=sending)
     assert answer.status_code == 200 and answer.json()["state"] == "proposed"
     assert "past_jobs" not in sent_to(off) and "Vent cover" not in sent_to(off)
+    assert "past_jobs" not in answer.json(), "shown none: its card names none, and the answer is what it always was"
     plain = sent_to(off)
 
     monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, past_jobs_at_start=True))
@@ -308,19 +309,98 @@ def test_the_route_shows_past_jobs_only_where_the_switch_is_on_and_only_the_aske
     assert {key: value for key, value in view.items() if not key.startswith("past_jobs")} == json.loads(plain), "the rest is what it was"
     assert on.asked[0]["system"] == off.asked[0]["system"], "the planner's own words are the same"
     assert [s["tool"] for s in answer.json()["steps"]] == ["layup", "hold", "force", "check", "solve"]
+    # the plan says which jobs it was read beside, for its card to name (amendment 7): the project, the name and the day closed alone
+    beside = answer.json()["past_jobs"]
+    assert [job["name"] for job in beside] == ["Vent cover", "Hatch panel"] and all(set(job) == {"job", "name", "closed"} for job in beside)
+    assert [job["closed"] for job in beside] == [job["closed"] for job in view["past_jobs"]], "the day the model was shown"
     with Session(parts_api.engine) as session:
         run = session.get(Run, uuid.UUID(answer.headers[RUN_ID_HEADER]))
         ids = {str(row.project_id) for row in session.scalars(select(CaseRow))}
-        assert run.response["past_jobs_shown"] and set(run.response["past_jobs_shown"]) <= ids, "the run keeps which jobs were shown"
+        assert run.response["past_jobs_shown"] == [job["job"] for job in beside] and set(run.response["past_jobs_shown"]) <= ids, \
+            "the run keeps which jobs were shown"
         assert session.scalar(select(func.count()).select_from(CaseRow)) == before, "gate 5: planning beside memory writes no memory"
         assert all("past_jobs" not in json.dumps(row.steps) for row in session.scalars(select(AgentPlanRow)))
+        assert session.get(AgentPlanRow, uuid.UUID(answer.json()["id"])).past_jobs == beside, "kept on the plan's row"
+    again = parts_api.client.get(f"{PART_PLANS}/{answer.json()['id']}")
+    assert again.status_code == 200 and again.json()["past_jobs"] == beside, "a plan read again still names them"
 
     stranger = scripted(monkeypatch, GOOD[question["ask"]])  # gate 6: another customer, the same panel and sentence
     from anisotropy_api import access
     answer = parts_api.client.post(PART_PLANS, json=sending, headers={access.HEADER: token(email=STRANGER)})
     assert answer.status_code == 200 and "past_jobs" not in sent_to(stranger) and "Vent cover" not in sent_to(stranger)
+    assert "past_jobs" not in answer.json(), "gate 6: nor does the other customer's plan name a job"
     with Session(parts_api.engine) as session:
         assert "past_jobs_shown" not in session.get(Run, uuid.UUID(answer.headers[RUN_ID_HEADER])).response
+
+
+@needs_test_database
+def test_a_plan_no_model_wrote_names_no_past_job(parts_api, monkeypatch):  # noqa: F811
+    """Past jobs are named on a plan only when a model was shown them: with no model to ask, the jobs were read and shown to nobody."""
+    with Session(parts_api.engine) as session:
+        close_jobs(session, user_email=OWNER, jobs=exam.JOBS, setup=exam.setup_of, answer=exam.answer_of, sources=exam.sources_of)
+    question = QUESTIONS[0]
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, past_jobs_at_start=True))
+    monkeypatch.setattr(app.state, "assistant", None)
+    answer = parts_api.client.post(PART_PLANS, json={"ask": question["ask"], "part_map": part_map(question["part"]), "setup": empty()})
+    assert answer.status_code == 200 and answer.json()["state"] == "unavailable" and "past_jobs" not in answer.json()
+    with Session(parts_api.engine) as session:
+        assert "past_jobs_shown" not in session.get(Run, uuid.UUID(answer.headers[RUN_ID_HEADER])).response
+
+
+@needs_test_database
+def test_a_stages_plan_names_the_past_jobs_it_was_read_beside_too(parts_api, monkeypatch):  # noqa: F811
+    """A part's sentence worked as stages (ADR-0191 amendment 11) plans each stage as the part's plan route does, past jobs and all."""
+    from test_orchestrator import listed, stage
+    with Session(parts_api.engine) as session:
+        close_jobs(session, user_email=OWNER, jobs=exam.JOBS, setup=exam.setup_of, answer=exam.answer_of, sources=exam.sources_of)
+    question = QUESTIONS[0]
+    good = GOOD[question["ask"]]
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, orchestrator=True, past_jobs_at_start=True))
+    model = scripted(monkeypatch, listed(stage(["layup", "fea"], "Lay up the panel, hold it, pull it and solve", [s["quote"] for s in good["steps"]])), good)
+    held = {"part_map": part_map(question["part"]), "setup": empty()}
+    asked = parts_api.client.post("/v1/part-requests", json={"ask": question["ask"], **held})
+    assert asked.status_code == 200, asked.text
+    assert "Vent cover" not in json.dumps(model.asked[0]["messages"]), "the stages are listed with no past job shown"
+    moved = parts_api.client.post(f"/v1/part-requests/{asked.json()['id']}/advance", json=held)
+    assert moved.status_code == 200, moved.text
+    made = moved.json()["stages"][0]["plan"]
+    assert made["state"] == "proposed" and [job["name"] for job in made["past_jobs"]] == ["Vent cover", "Hatch panel"]
+    assert [job["name"] for job in json.loads(model.asked[1]["messages"][0]["content"])["past_jobs"]] == ["Vent cover", "Hatch panel"]
+    read = parts_api.client.get(f"/v1/part-requests/{asked.json()['id']}").json()
+    assert read["stages"][0]["plan"]["past_jobs"] == made["past_jobs"], "the request read again still names them"
+
+
+@needs_test_database
+def test_a_plan_kept_before_the_migration_names_no_past_job_and_is_answered_as_it_was(parts_api):  # noqa: F811
+    from alembic import command
+    from sqlalchemy import inspect, text
+    from anisotropy_api.schemas import PlanOutput
+    from conftest import alembic_config
+    config, pid = alembic_config(TEST_URL), uuid.uuid4()
+    command.downgrade(config, "0034")
+    try:
+        with parts_api.engine.begin() as connection:
+            assert "past_jobs" not in {column["name"] for column in inspect(connection).get_columns("agent_plans")}
+            connection.execute(text("INSERT INTO agent_plans (id, kind, actor, ask, state, steps, base, unread, writer, created_at, updated_at) VALUES "
+                                    "(:id, 'part', 'local', 'solve it', 'refused', '[]', :base, '[]', 'template', now(), now())"),
+                               {"id": pid, "base": "0" * 64})
+        command.upgrade(config, "head")
+        with Session(parts_api.engine) as session:
+            row = session.get(AgentPlanRow, pid)
+            assert row.past_jobs == [] and "past_jobs" not in PlanOutput.of(row).model_dump(mode="json")
+    finally:
+        command.upgrade(config, "head")
+        with parts_api.engine.begin() as connection:
+            connection.execute(text("DELETE FROM agent_plans WHERE id = :id"), {"id": pid})
+
+
+def test_what_a_plans_row_keeps_of_past_jobs_is_read_leniently():
+    from anisotropy_api.schemas import PlanPastJob
+    kept = [{"job": "a", "name": "Vent cover", "closed": "2026-12-01", "set_up": ["never kept"]}, {"job": "b", "name": None, "closed": ""},
+            {"name": "no job"}, "not a job", {"job": ""}]
+    assert [job.model_dump() for job in PlanPastJob.read(kept)] == [{"job": "a", "name": "Vent cover", "closed": "2026-12-01"},
+                                                                    {"job": "b", "name": None, "closed": None}]
+    assert PlanPastJob.read(None) == [] and PlanPastJob.read([]) == []
 
 
 # ------------------------------------------------------------------------------- gate 7: measured before it stays on

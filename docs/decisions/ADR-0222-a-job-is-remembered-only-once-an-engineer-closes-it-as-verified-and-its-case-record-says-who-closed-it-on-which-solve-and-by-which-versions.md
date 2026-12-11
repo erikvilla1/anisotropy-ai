@@ -1,9 +1,9 @@
 # ADR-0222: A job is remembered only once an engineer closes it as verified, and its case record says who closed it, on which solve and by which versions
 
-- Status: Proposed; the part's page shows the job's state and the control to close it since amendment 1; a closing keeps the model as closed and the job's case record since amendment 2; the engineer's own closed jobs are found by likeness, as a starting point with no value of a past result, since amendment 3; a solver fault fixed since a job's solve pulls the job back since amendment 4; a part's planner may be shown the engineer's own closed jobs beside a sentence, behind a switch that is off and cannot be turned on before memory is measured to help, since amendment 5; how memory is measured (the practice problems worked with no past job shown and with the other problems' keys remembered, a problem never shown its own key or a near twin's) since amendment 6
+- Status: Proposed; the part's page shows the job's state and the control to close it since amendment 1; a closing keeps the model as closed and the job's case record since amendment 2; the engineer's own closed jobs are found by likeness, as a starting point with no value of a past result, since amendment 3; a solver fault fixed since a job's solve pulls the job back since amendment 4; a part's planner may be shown the engineer's own closed jobs beside a sentence, behind a switch that is off and cannot be turned on before memory is measured to help, since amendment 5; how memory is measured (the practice problems worked with no past job shown and with the other problems' keys remembered, a problem never shown its own key or a near twin's) since amendment 6; a plan's card names the past jobs the plan was read beside, kept on the plan's row, since amendment 7
 - Date: 2026-12-11
 - Decided by: the founder ("ok i approve the plan", 2026-12-10, on the Memory and reflection build plan; "ahh ok yes my team", 2026-12-10, on who closes a job) | Drafted by: Claude (agent developer)
-- Related: migration `0033_case_records`; `api/src/anisotropy_api/case_records.py`; `api/src/anisotropy_api/records.py` (`CaseRow`, `close_case`, `withdraw_case`, `_owners_designs`); `api/tests/test_case_records.py`; `api/src/anisotropy_api/past_jobs.py`, `api/src/anisotropy_api/tool_groups/memory.py`, `api/tests/test_past_jobs.py`, `tests/assistant-questions/past-jobs.json` (amendment 3); `api/src/anisotropy_api/solver_faults.py`, `library/solver-faults/`, `api/tests/test_solver_faults.py` (amendment 4); `api/src/anisotropy_api/memory_measure.py`, `api/src/anisotropy_api/part_planner.py` (`PAST_JOBS_RULE`), `api/tests/test_past_jobs_at_start.py`, `tests/assistant-questions/past-jobs-at-start.json` (amendment 5); `scripts/practice_memory.py`, `scripts/memory-measure.py`, `api/tests/test_practice_memory.py` (amendment 6); [ADR-0214](ADR-0214-the-design-library-keeps-our-designs-as-reviewed-files-written-into-tables-a-customers-design-under-its-owner-alone-and-finds-the-closest-by-kind-sizes-and-meaning.md) (the private shelf, amendments 1 and 2), ADR-0206 (the model project, its kept file and its last solve), ADR-0104 (owner-only records), ADR-0183 (the one tool list), ADR-0139 (what a model's words may not decide)
+- Related: migration `0033_case_records`; `api/src/anisotropy_api/case_records.py`; `api/src/anisotropy_api/records.py` (`CaseRow`, `close_case`, `withdraw_case`, `_owners_designs`); `api/tests/test_case_records.py`; `api/src/anisotropy_api/past_jobs.py`, `api/src/anisotropy_api/tool_groups/memory.py`, `api/tests/test_past_jobs.py`, `tests/assistant-questions/past-jobs.json` (amendment 3); `api/src/anisotropy_api/solver_faults.py`, `library/solver-faults/`, `api/tests/test_solver_faults.py` (amendment 4); `api/src/anisotropy_api/memory_measure.py`, `api/src/anisotropy_api/part_planner.py` (`PAST_JOBS_RULE`), `api/tests/test_past_jobs_at_start.py`, `tests/assistant-questions/past-jobs-at-start.json` (amendment 5); `scripts/practice_memory.py`, `scripts/memory-measure.py`, `api/tests/test_practice_memory.py` (amendment 6); migration `0035_plan_past_jobs`, `lib/plan-steps.ts` (`planPastJobs`), `components/studio/plan-card.tsx` (amendment 7); [ADR-0214](ADR-0214-the-design-library-keeps-our-designs-as-reviewed-files-written-into-tables-a-customers-design-under-its-owner-alone-and-finds-the-closest-by-kind-sizes-and-meaning.md) (the private shelf, amendments 1 and 2), ADR-0206 (the model project, its kept file and its last solve), ADR-0104 (owner-only records), ADR-0183 (the one tool list), ADR-0139 (what a model's words may not decide)
 - Area: api, data, assistant, website
 
 ## Context
@@ -388,3 +388,45 @@ runner's thread and the answer checker schedule within the founder's budget for 
 each thing set up, which a practice key does not, so the measure may understate what real memory shows. The family rule is coarse
 on purpose (most practice parts are flat panels, so a panel under pressure is shown panels under other loads): it trades a smaller
 gain for one that is not a twin's. Rounds count the customer's messages, not the model's calls.
+
+## Amendment 7, 2026-12-11 (a plan's card names the past jobs the plan was read beside; what amendment 5 left owed before the switch may go on; not yet confirmed by the founder)
+
+**Context.** Amendment 5 lets a part's planner be shown the engineer's own closed jobs beside a sentence, and said what it left
+owed: the page did not say which past jobs a plan was read beside. Only the request's run record kept their ids, which the
+engineer never sees. An engineer who is not told that the assistant read a past job cannot weigh the plan with that in mind, and
+cannot tell us when a past job misled it. The switch is still off and still refused until memory is measured to help.
+
+**Options.** Say them on the page from the answer alone, keeping nothing: rejected, because a plan is read again after its answer
+(its approval answers the plan, a look at it reads its row, a stage's plan is read after a reload) and the card would then name
+the jobs before the approval and forget them after it. Read them again from memory when the plan is read: rejected, because that
+answers which jobs are close now, not which the model was shown then (a job closed, withdrawn or pulled back since changes it).
+Keep the whole of what the model was shown on the plan: rejected, because the card needs only to name the jobs, and a copy of a
+job's setup on every plan is a second place a withdrawn job would stay.
+
+**Decision.** A plan's row keeps the past jobs its planner was shown (`agent_plans.past_jobs`, migration 0035), each as its
+project, its name and the day it was closed, and nothing else of the job. They are kept only when a model was asked, since only
+then was anything shown; a plan with no model, or past the day's plans, keeps none. The plan as answered carries them
+(`past_jobs`), on its first answer and on every later read, and the run record's `past_jobs_shown` is now read from the plan, so
+it also names none where no model was asked. A plan shown none is answered without the key, as a step is answered without a key it
+does not use: every plan made while the switch is off is answered byte for byte as before, and no other kind's contract changes. The plan's card says them in one line under the steps, on a plan, on a question back
+and on a plan refused: "Read beside your past jobs Vent cover (closed 1 December 2026) and Hatch panel (closed 30 November
+2026). No value is taken from them." A plan shown none says nothing, which is
+every plan while the switch is off. The jobs are the asker's own, so the row holds nothing its owner could not already read.
+
+**As built.**
+
+- Migration `0035_plan_past_jobs`: `agent_plans.past_jobs`, a list, empty by default; `AgentPlanRow.past_jobs`.
+- `main._plan_and_keep(..., past_jobs)` keeps them when a call was made; the part's plan route and a part's stage both pass what
+  `_past_jobs_at_start` read. `schemas.PlanOutput.past_jobs` (`PlanPastJob`: `job`, `name`, `closed`), read leniently from the row.
+- The site: `Plan.past_jobs` (`readPlanOutput`), `planPastJobs` in `lib/plan-steps.ts` (the day is written as the service's own
+  day, not moved by the reader's time zone), and the line on the card every page plans on (`plan-card.tsx`, `plan-past-jobs`).
+
+**Evidence.** `cd api && uv run pytest tests/test_past_jobs_at_start.py`: the route's plan names the two jobs the model was shown,
+by project, name and day; the row keeps them and a plan read again answers them, as does a stage's plan; with the switch off, for
+another customer, and with no model to ask, the plan names none. The 938 tests of the files that plan or read a plan's contract
+pass with no contract file rewritten. `npx tsx --test tests/plan-steps.test.ts` (run with `TZ=America/Los_Angeles`): the
+card's words for one job, for several, and for a job with no name. The browser test of the part's page reads the line on a
+question back and on the plan after it. No customer has seen the line: the switch is off everywhere.
+
+**What it does not do.** The names are not links to the jobs. The line says a past job was shown, not what the model made of it:
+the checks of amendment 5 are what keep a past job's values out of a plan.
