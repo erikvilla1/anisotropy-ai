@@ -57,9 +57,24 @@ class OverBudget(RuntimeError):
     """The requests still to send would pass the run's budget; nothing was sent."""
 
 
+def unmarked(value: Any) -> Any:
+    """A request, or a part of one, without its marks for the prompt cache."""
+    if isinstance(value, dict):
+        return {key: unmarked(item) for key, item in value.items() if key != "cache_control"}
+    if isinstance(value, list):
+        return [unmarked(item) for item in value]
+    return value
+
+
 def key_of(params: dict[str, Any]) -> str:
-    """The request's name in the store: any change to the model, the instructions, the schema or the words gives a new one."""
-    return hashlib.sha256(json.dumps(params, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()
+    """The request's name in the store: any change to the model, the instructions, the schema or the words gives a new one. A mark for
+    the prompt cache gives none, and instructions sent as one block of text are named as that text (ADR-0220): a mark changes what a
+    request costs, never what the model is shown, so an answer kept before the site marked its instructions is still that request's."""
+    plain = unmarked(params)
+    system = plain.get("system")
+    if isinstance(system, list) and len(system) == 1 and isinstance(system[0], dict) and set(system[0]) == {"type", "text"} and system[0]["type"] == "text":
+        plain["system"] = system[0]["text"]
+    return hashlib.sha256(json.dumps(plain, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()
 
 
 class Store:
@@ -68,6 +83,7 @@ class Store:
     def __init__(self, folder: Path):
         self.folder = folder / "answers"
         self.folder.mkdir(parents=True, exist_ok=True)
+        self.times = folder / "times"  # how long each answer sent one at a time took, beside it: a batch's answers have none
         self.used: set[str] = set()  # every request this run needed
         self.sent: set[str] = set()  # those it sent to the model
 
@@ -77,6 +93,24 @@ class Store:
 
     def put(self, key: str, answer: dict[str, Any]) -> None:
         (self.folder / f"{key}.json").write_text(json.dumps(answer, ensure_ascii=False), encoding="utf-8")
+
+    def timed(self, key: str, seconds: float) -> None:
+        """The seconds the API took to answer a request sent alone, retries included, as a page would wait for it."""
+        self.times.mkdir(parents=True, exist_ok=True)
+        (self.times / f"{key}.json").write_text(json.dumps({"seconds": round(seconds, 3)}), encoding="utf-8")
+
+    def time_of(self, key: str) -> float | None:
+        path = self.times / f"{key}.json"
+        return float(json.loads(path.read_text(encoding="utf-8"))["seconds"]) if path.exists() else None
+
+    def timed_calls(self) -> list[tuple[int, float]]:
+        """Every timed answer kept, as (its output tokens, its seconds): what a batch's answers are estimated from."""
+        points = []
+        for path in sorted(self.times.glob("*.json")) if self.times.exists() else []:
+            answer = self.get(path.stem)
+            if answer is not None:
+                points.append((int((answer.get("usage") or {}).get("output_tokens") or 0), float(json.loads(path.read_text(encoding="utf-8"))["seconds"])))
+        return points
 
 
 class Spend:
@@ -126,9 +160,11 @@ class Spend:
 
 
 def for_sending(params: dict[str, Any]) -> dict[str, Any]:
-    """The request as this run sends it: the model, instructions, schema and words the site sends, with the instructions marked for the
-    prompt cache (they are the same in every request of a reader, so after the first they are read at a twentieth of the price), and
-    without the site's fallback to another model on a decline, which a batch cannot carry. The store keys the site's own request."""
+    """The request as this run sends it: the model, instructions, schema and words the site sends, the instructions marked for the
+    prompt cache as the site marks them (ADR-0220; they are the same in every request of a reader, so after the first they are read at
+    a twentieth of the price), and without the site's fallback to another model on a decline, which a batch cannot carry. A request of
+    this run's own, the judge's or the MCP client's, states its instructions as text and is marked here. The store keys the request
+    without its marks (`key_of`)."""
     sent = {key: value for key, value in params.items() if key not in ("betas", "fallbacks")}
     if isinstance(sent.get("system"), str):
         sent["system"] = [{"type": "text", "text": sent["system"], "cache_control": {"type": "ephemeral"}}]
@@ -216,13 +252,16 @@ def _send(client: Any, missing: dict[str, dict[str, Any]], store: Store, spend: 
             return
 
     def one(key: str, params: dict[str, Any]) -> None:
+        started = time.monotonic()
         try:
             message = client.messages.create(**for_sending(params))
         except anthropic.APIStatusError as exc:
             log(f"A request was refused ({exc.status_code}: {exc.message}); it is asked again next run.")
             return
+        seconds = time.monotonic() - started
         spend.add(params["model"], message.usage.model_dump(mode="json"), batch=False)
         store.put(key, kept(message))
+        store.timed(key, seconds)
 
     if len(missing) == 1:
         one(*next(iter(missing.items())))

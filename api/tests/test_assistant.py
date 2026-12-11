@@ -18,7 +18,7 @@ from anisotropy_api.coupon_jobs import CouponJobs
 from anisotropy_api.main import app, job_recorder
 from anisotropy_api.settings import DATABASE_VARIABLE, RECORDING_VARIABLE
 
-from conftest import TEST_URL, needs_test_database
+from conftest import TEST_URL, needs_test_database, instructions
 
 FACTS = {"designation": "IM7-UNT-L1", "test": "unnotched tension", "control": "displacement", "applied": 1.0, "applied_unit": "mm",
          "reaction": 16211.2, "force_unit": "N", "max_displacement": 1.0, "max_displacement_node": "1262", "max_S11": 1322.4, "max_S11_ply": 4,
@@ -125,8 +125,28 @@ def test_the_claude_writer_keeps_a_draft_the_guard_passes():
     assert draft.prose == ("The coupon carries 16211 N in tension.", "Ply 2 (0 degrees) fails first at element 337, at 0.8961 of the pull, by the combined stresses.")
     [call] = client.calls
     assert call["model"] == "claude-opus-5-5" and call["fallbacks"] == "default" and call["betas"] == ["server-side-fallback-2026-07-01"]
-    assert call["output_config"] == {"effort": "low"} and "digit for digit" in call["system"] and "16211.2" in call["messages"][0]["content"]
+    assert call["output_config"] == {"effort": "low"} and "digit for digit" in instructions(call) and "16211.2" in call["messages"][0]["content"]
     assert "temperature" not in call and "thinking" not in call
+
+
+def test_the_instructions_go_as_one_block_marked_for_the_prompt_cache():
+    """ADR-0220: every call of the writer states its instructions the same way, whole and first, so the provider keeps them after
+    the first request and the next within five minutes reads them at a twentieth of the price. The words the model is shown do not
+    change, and what the engineer sent stays after the mark, where it differs from one request to the next."""
+    schema = {"type": "object", "additionalProperties": False, "required": ["a"], "properties": {"a": {"type": "string"}}}
+    client = StubClient('{"a": "b"}')
+    writer = ClaudeAssistant("claude-opus-5-5", client=client)
+    writer.explain_result(FACTS, TEMPLATE)
+    writer._ask("explain_result", "Read the view.", "the view", schema=schema)
+    prose, read = client.calls
+    assert prose["system"] == [{"type": "text", "text": instructions(prose), "cache_control": {"type": "ephemeral"}}]
+    assert read["system"] == ClaudeAssistant.marked("Read the view.") and instructions(read) == "Read the view."
+    assert read["output_config"] == {"effort": "low", "format": {"type": "json_schema", "schema": schema}}
+    for call in client.calls:  # one mark, on the instructions; the engineer's words are a plain message after it
+        assert call["messages"] == [{"role": "user", "content": call["messages"][0]["content"]}] and "cache_control" not in call
+    first, second = ClaudeAssistant.marked("x"), ClaudeAssistant.marked("x")
+    first[0]["cache_control"]["ttl"] = "1h"  # a request changed after it was built leaves the next one as it was
+    assert second == [{"type": "text", "text": "x", "cache_control": {"type": "ephemeral"}}]
 
 
 def test_the_claude_writer_is_withheld_when_it_invents_a_number():

@@ -259,10 +259,12 @@ def test_a_gated_run_waits_once_the_coupon_is_named_and_before_its_attempt(tool,
         except (OSError, json.JSONDecodeError):
             return {}
 
-    def held_progress(what: str) -> dict:
-        """The progress that says the run is held, as read: a second read could catch the next write halfway and come back {}."""
+    def held_progress(what: str, named: bool = False) -> dict:
+        """The progress that says the run is held, as read: a second read could catch the next write halfway and come back {}.
+        `named` waits for the hold that names the coupon, as the hosted solver does (`coupon_jobs._at_gate`): the tool removes the
+        gate's word before it writes that it is no longer held, so for a moment the file still shows the first hold."""
         deadline = time.monotonic() + 60
-        while not (now := read_progress()).get("held"):
+        while not ((now := read_progress()).get("held") and (now.get("coupon") or not named)):
             assert time.monotonic() < deadline and worker.is_alive(), f"the run never held {what}"
             time.sleep(0.05)
         return now
@@ -274,7 +276,7 @@ def test_a_gated_run_waits_once_the_coupon_is_named_and_before_its_attempt(tool,
     while gate.is_file():  # the word is read once and the file removed, so the second hold waits for a fresh word
         assert time.monotonic() < deadline and worker.is_alive(), "the first word at the gate was never read"
         time.sleep(0.05)
-    held = held_progress("at the gate")
+    held = held_progress("at the gate", named=True)
     assert held["coupon"] == DESIGNATION and held["stage"] == "the input" and held["attempt"] is None
     assert paths.ours(DESIGNATION).joinpath(f"{DESIGNATION}.toml").is_file() and not paths.runs(DESIGNATION).exists()
     gate.write_text("go", encoding="utf-8")

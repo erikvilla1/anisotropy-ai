@@ -72,10 +72,22 @@ def _closeness(words: str, designs: list[dict[str, Any]]) -> dict[str, float] | 
     return {d["id"]: round(float(model.vector(f"{d['name']}. {d['words']}") @ asked), meaning.DECIMALS) for d in designs}
 
 
-def _walls(part_map: dict[str, Any]) -> list[list[float]]:
-    """A map's walls' two sizes, each pair largest first, the walls largest first."""
-    sizes = [sorted((float(a), float(b)), reverse=True) for a, b in (wall["size_mm"] for wall in part_map.get("walls", []))]
-    return sorted(sizes, key=lambda pair: (-pair[0] * pair[1], -pair[0], -pair[1]))
+def _ordered(walls: list[tuple[list[float], float | None]]) -> list[tuple[list[float], float | None]]:
+    """Walls as (two sizes largest first, outline fill), the walls largest first."""
+    sized = [(sorted((float(a), float(b)), reverse=True), fill) for (a, b), fill in walls]
+    return sorted(sized, key=lambda wall: (-wall[0][0] * wall[0][1], -wall[0][0], -wall[0][1]))
+
+
+def _walls(part_map: dict[str, Any]) -> list[tuple[list[float], float | None]]:
+    """A map's walls, each its two sizes and how much of its bounding rectangle its outline fills (`design_library.wall_fill`)."""
+    return _ordered([(wall["size_mm"], design_library.wall_fill(wall)) for wall in part_map.get("walls", [])])
+
+
+def _other_outline(theirs: list[tuple[list[float], float | None]], ours: list[tuple[list[float], float | None]]) -> bool:
+    """Whether a wall's outline is another shape than the design's wall it is paired with (an L and a rectangle): no named size of the
+    design's recipe changes how much of its bounding rectangle an outline fills, so such a part is not this design at other sizes."""
+    return any(a is not None and b is not None and abs(a - b) > design_library.FILL_WITHIN
+               for (_, a), (_, b) in zip(theirs, ours))
 
 
 def _holes(part_map: dict[str, Any]) -> int:
@@ -125,15 +137,17 @@ def _by_words(words: str, designs: list[dict[str, Any]]) -> dict[str, tuple[floa
 
 
 def _by_map(part_map: dict[str, Any], designs: list[dict[str, Any]]) -> dict[str, tuple[float, list[str]]]:
-    kind, walls, holes = _kind(part_map), _walls(part_map), _holes(part_map)
+    kind, read, holes = _kind(part_map), _walls(part_map), _holes(part_map)
+    walls = [sizes for sizes, _ in read]
     scored: dict[str, tuple[float, list[str]]] = {}
     for design in designs:
         reads = design.get("reads_as")
         if kind is None or reads is None or design["kind"] != kind:
             continue
-        theirs = sorted((sorted(pair, reverse=True) for pair in reads["walls"]), key=lambda pair: (-pair[0] * pair[1], -pair[0], -pair[1]))
-        if len(theirs) != len(walls):
-            continue  # walls of another count are another part: its recipe could not draw this one
+        design_walls = _ordered(list(zip(reads["walls"], reads.get("fills") or [None] * len(reads["walls"]))))
+        theirs = [sizes for sizes, _ in design_walls]
+        if len(theirs) != len(walls) or _other_outline(read, design_walls):
+            continue  # walls of another count or outlines of another shape are another part: its recipe could not draw this one
         why = [f"Our reader reads the part as a {kind}, as this design."]
         close = _sizes_close(walls, theirs)
         score = SAME_WALLS + SIZES * close

@@ -306,3 +306,17 @@ def test_each_flat_design_of_the_library_is_matched_at_its_own_sizes_and_a_third
     found = match_design(recipe, theirs, tmp_path / "ours.step")
     assert found["fits"] and found["changeable"], found["why_not"]
     assert found["sizes"] == pytest.approx({name: float(value) for name, value in asked.items()}, abs=2e-3)
+
+
+TRAPEZOID = {"schema": "anisotropy.drawn-part.v2", "sizes": {"base_mm": 240, "top_mm": 150, "height_mm": 90},
+             "moves": [{"id": "web", "move": "sheet", "outline": {"is": "polygon", "points_mm": [
+                 [0, 0], [{"size": "base_mm"}, 0], [{"size": "top_mm"}, {"size": "height_mm"}], [0, {"size": "height_mm"}]]}}]}
+
+
+def test_a_sheet_with_no_hole_is_fitted_by_its_straight_edges_alone(tmp_path):
+    # a made-up web with no cutout: nothing but its edges places it and gives its sizes
+    asked = {"base_mm": 300.0, "top_mm": 170.0, "height_mm": 110.0}
+    theirs = moved(drawn_at(TRAPEZOID, asked, tmp_path / "theirs.step"), *ANYWHERE)
+    found = match_design(TRAPEZOID, theirs, tmp_path / "ours.step")
+    assert found["fits"] and found["changeable"], found["why_not"]
+    assert found["sizes"] == pytest.approx(asked, abs=2e-3)

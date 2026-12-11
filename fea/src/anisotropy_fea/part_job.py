@@ -7,7 +7,9 @@ is (ADR-0119), so the API can start it, follow its stage and read its answer whe
 (`anisotropy.part-setup.v1`), and optionally "element_size_mm" and "mesh_study": true}, as the studio tool's `part-solve` takes it: the file is named by its
 name alone, so a request reaches no other file. The job writes DIR/part-result.json, the part-result (`anisotropy.part-result.v1`),
 with the model it solved beside it as an Abaqus and an Ansys input file (`part_files`, ADR-0180: `abaqus_model` and `ansys_model` among
-the outputs; left out, with the cause on the console, if a file cannot be written), and like the wing's check its progress after every
+the outputs; left out, with the cause on the console, if a file cannot be written) and its result field, each element's and node's
+values on the mesh the answer came from (`part_field`, ADR-0223: `result_field` among the outputs, left out the same way), and like the
+wing's check its progress after every
 stage (`STAGES`: the map and the setup checked, the mesh, the solve, the answer read, and the second solver's check) and its outcome at
 the end: `done` with the files, `refused` with the solve's own sentence
 (`part_solve.PartSolveRefused`, which never states a path or the kernel's words, a CalculiX failure included), or `stopped` when this
@@ -50,6 +52,8 @@ from pathlib import Path
 from .calculix import CalculixError
 from .part_files import write_files
 from .part_cases import CASES_STAGE, has_load_cases, solve_cases, solve_load_cases
+from .part_field import OUTPUT_KEY as FIELD_KEY
+from .part_field import write_field
 from .part_hole_study import SETTLE_STAGE
 from .part_mesh_study import STUDY_STAGE, study
 from .part_modes import BUCKLING_TWIN, modes_twin_check
@@ -268,6 +272,10 @@ def main(argv: list[str] | None = None) -> int:
     outputs = {OUTPUT_KEY: str(report.resolve())}
     try:  # the model as an Abaqus and an Ansys file (ADR-0180): a solve whose files cannot be written is still a solve
         outputs.update({key: str(path.resolve()) for key, path in write_files(solved, args.out).items()})
+    except Exception:
+        traceback.print_exc()
+    try:  # each element's and node's values for the page's 3D view (ADR-0223): a solve whose field cannot be written is still a solve
+        outputs[FIELD_KEY] = str(write_field(solved, args.out).resolve())
     except Exception:
         traceback.print_exc()
     summary = {"elements": answer["mesh"]["elements"], "nodes": answer["mesh"]["nodes"], "walls": len(answer["walls"]),

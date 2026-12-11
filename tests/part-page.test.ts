@@ -5,7 +5,7 @@ import { readPartRead, readPartSolve, readPlanOutput, type PartMap, type PartReg
 import { kindReports, kindViews, readyToAnswer, waitingWords } from "../lib/plan-kinds";
 import {
   casesWords, coarseMesh, drawnWords, CURVED_CHECK, curvedWalls, DISPLACEMENT_CHECK, displacementSettle, edgeRead, holdWords, HOLE_CHECK, holeStress, layupWords,
-  MESH_CHECK, notKnown, partPeakSpot, partPlanAnswer, partSpot, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, secondSolver,
+  MESH_CHECK, notKnown, partPeakSpot, partPlanAnswer, partSpot, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, secondSolver, solvedAs,
   setupRows, SINGULAR_PLACES, solvedLine, solveWords, standingOf, standingWords, TWIN_CHECK, usedRgb, vectorShown, wallList, wallWords,
 } from "../lib/part-page";
 import { FAILS_RGB } from "../lib/wing-model";
@@ -296,7 +296,7 @@ test("a ratio read at a clamped edge says so; one beside a point where the stres
     [["W2", true, ""], ["W3", true, ""], ["W1", false, "at the held edge"], ["W4", true, ""]]);
   assert.match(solvedLine(wing), /; the lowest strength ratio of W2, W3 and W4 is not known from this model, beside a point where the stress has no finite value$/);
   const asked = partPlanAnswer("Does it hold?", wing, map);
-  assert.equal(asked.heading, "Not known from this model: the lowest strength ratio, 17.2, is on W2 (Lower skin), where walls meet at a held edge, where the stress has no finite value.");
+  assert.equal(asked.heading, "Not known from this model: the lowest strength ratio by maximum stress, 17.2, is on W2 (Lower skin), where walls meet at a held edge, where the stress has no finite value.");
   assert.equal(asked.more[0], said.line);
   for (const line of [said.line, verdict.after, asked.heading]) assert.deepEqual(bannedIn(line), [], line);
 
@@ -362,6 +362,10 @@ test("the setup is listed read-only: each region's walls and layup, each support
   assert.deepEqual(setupRows(lift, null).loads, [{ id: "L1", is: "Pressure 0.5 kPa, times its factor along (0, 1, 0), acting along (0, 0, 1) per projected area", on: "W2" }]);
   assert.deepEqual(setupRows({ ...approval.setup, supports: [{ id: "S1", on: [{ wall: "W1", edge: "E4" }], holds: "simply supported" }] } as PartSetup, null).supports,
     [{ id: "S1", holds: "Simply supported", on: "W1 E4" }], "a simple support is said as itself");
+  // a support on a named piece of a hole, on a hole and on a place the page cannot read: said, never "undefined"
+  const pinned = { ...approval.setup, pieces: [{ id: "C1", wall: "W1", hole: "H1" }],
+    supports: [{ id: "S1", on: [{ piece: "C1" }, { piece: "C9" }, { wall: "W2", hole: "H2" }, {}], holds: "pinned" }] } as unknown as PartSetup;
+  assert.equal(setupRows(pinned, null).supports[0].on, "C1 (W1 H1), C9, W2 H2, –");
   assert.equal(rows.criterion, "Maximum stress (none stated)");
   const panel = planner("part-approve-answered");
   assert.deepEqual(setupRows(panel.setup, panel.check.check).loads, [{ id: "L1", is: "Edge force (2,000, 0, 0) N", on: "W1 E2" }]);
@@ -708,4 +712,52 @@ test("where it fails first gives the three stresses of the face there, and the l
   assert.equal(partPeakSpot(resultOf(WING)), null, "a result made before the solve kept it");
   // Tsai-Wu now says where f12* goes
   assert.match(partPlanAnswer("what is the tsai-wu there?", resultOf(WING_STRESSES), mapOf(WING_STRESSES)).more[0], /ask to solve it by Tsai-Wu with the f12\* you take/);
+});
+
+// A buckling solve's answer (ADR-0171 amendment 11): made up here on the recorded panel's static answer, since every number is only
+// shown (a load at buckling is the load as applied times the solve's own factor). Not a recorded solve.
+const bucklingOn = (result: PartResult, lowest: number | null): PartResult => ({ ...result, analysis: "buckling",
+  buckling: { lowest_factor: lowest, reversed_lowest_factor: lowest === null ? 2.5 : null,
+    modes: lowest === null ? [] : [
+      { mode: 1, factor: lowest, moves_most: { wall: "W1", at_mm: [100, 40, 0], how: "across the wall" } },
+      { mode: 2, factor: lowest * 2.6, moves_most: { wall: "W1", at_mm: [50, 40, 0], how: "across the wall" } }] } });
+
+test("a buckling solve's answer gives its lowest factor, where it moves most and each load at it, and says what it leaves out", () => {
+  const map = mapOf(PANEL), base = resultOf(PANEL);
+  const words = resultWords(bucklingOn(base, 3.2), map);
+  assert.ok(words.buckling);
+  assert.match(words.buckling.lowest, /^3\.2, mode 1 moving most across the wall, on W1.* at \(100, 40, 0\) mm$/);
+  assert.equal(words.buckling.modes.length, 2);
+  assert.match(words.basis, /static, linear, then linear buckling$/);
+  const answer = partPlanAnswer("At what load does it buckle?", bucklingOn(base, 3.2), map);
+  assert.equal(answer.state, "done");
+  assert.equal(answer.heading, "The loads times 3.2 buckle the part");
+  const loaded = base.loads.filter((l) => l.force_N.some((v) => v !== 0));
+  assert.ok(loaded.length > 0);
+  assert.ok(answer.more.some((line) => line.startsWith(`${loaded[0].id} at buckling: (${vectorShown(loaded[0].force_N.map((v) => v * 3.2))}) N`)));
+  assert.deepEqual(answer.mark, { wall: "W1", at_mm: [100, 40, 0] });
+  assert.match(answer.note ?? "", /a real part can buckle at a lower load/);
+  const below = partPlanAnswer("does the panel buckle?", bucklingOn(base, 0.62), map);
+  assert.equal(below.heading, "Yes: the loads stated buckle the part, at 0.62 of their size");
+  const none = partPlanAnswer("what is the buckling factor?", bucklingOn(base, null), map);
+  assert.match(none.heading ?? "", /^None: the loads as stated pull more than they press/);
+  assert.ok(none.more.includes("With every load reversed, the lowest factor is 2.5."));
+  const statics = partPlanAnswer("what is the buckling load?", base, map);
+  assert.equal(statics.state, "failed");
+  assert.equal(statics.heading, "This result found no buckling: it is the static answer to the loads");
+  assert.equal(resultWords(base, map).buckling, null);
+});
+
+test("a buckling solve is compared with the page's setup without its analysis, so its result is not called stale", () => {
+  const setup: PartSetup = { schema: "anisotropy.part-setup.v1", regions: [], supports: [], loads: [] };
+  assert.equal(solvedAs({ ...setup, analysis: "buckling", modes: 4 }), solvedAs(setup));
+  assert.notEqual(solvedAs({ ...setup, analysis: "frequencies", modes: 6 }), solvedAs(setup));
+});
+
+test("a part plan's buckling step is read with its analysis, and no other step carries one", () => {
+  const raw = planner("part-approve").plan;
+  const steps = raw.steps.map((s: Record<string, unknown>) => (s.tool === "solve" ? { ...s, analysis: "buckling" } : { ...s, analysis: "buckling" }));
+  const plan = readPlanOutput({ ...raw, steps });
+  assert.equal(plan.steps.find((s) => s.tool === "solve")?.analysis, "buckling");
+  assert.ok(plan.steps.filter((s) => s.tool !== "solve").every((s) => s.analysis === undefined));
 });

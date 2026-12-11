@@ -28,7 +28,17 @@ export type Stage = {
   note: string | null;
   /** what the engineer asked to change before approving, in their words and in order (ADR-0191 amendment 7) */
   changes: string[];
+  /** a Verification agent's stage (ADR-0221 amendment 1): its pass rule and the rounds worked; null for any other stage */
+  verifying: Verification | null;
 };
+
+/** One round of a verification, as the server worked it: its number, how it ended and its answer in sentences, the first the verdict. */
+export type VerificationRound = { n: number; of: number; state: string; answer: string[];
+  /** the one question the round asks, or the one step it offers, in the server's words; null when it ended or offers neither */
+  question: string | null; step: string | null };
+/** What a Verification agent's stage keeps: the rule's lines for the engineer to confirm (none while it asks a question first), then
+ * each round. */
+export type Verification = { lines: string[]; question: string | null; rounds: VerificationRound[] };
 
 export type AgentRequest = {
   id: string;
@@ -52,6 +62,16 @@ const isText = (v: unknown): v is string => typeof v === "string" && v.length > 
 const texts = (v: unknown): string[] => (Array.isArray(v) ? v.filter(isText) : []);
 const unreadable = () => new StudioError("The answer could not be read. Reload the page and try again.");
 
+function readVerification(raw: unknown): Verification | null {
+  if (!isObject(raw)) return null;
+  const rule = isObject(raw.rule) ? raw.rule : null;
+  const rounds = (Array.isArray(raw.rounds) ? raw.rounds : []).filter(isObject).flatMap((round): VerificationRound[] =>
+    (typeof round.n === "number" && isText(round.state) ? [{ n: round.n, of: typeof round.of === "number" ? round.of : round.n, state: round.state, answer: texts(round.answer),
+      question: round.state === "ask" && isObject(round.fix) && isText(round.fix.says) ? round.fix.says : null,
+      step: round.state === "fix" && isObject(round.fix) && isText(round.fix.says) ? round.fix.says : null }] : []));
+  return { lines: rule ? [...texts(rule.lines), ...texts(rule.article_lines)] : [], question: isText(raw.question) ? raw.question : null, rounds };
+}
+
 function readStage(raw: unknown): Stage {
   if (!isObject(raw) || typeof raw.n !== "number" || !isText(raw.id) || !(STAGE_STATES as readonly unknown[]).includes(raw.state)) throw unreadable();
   const agents = texts(raw.agents);
@@ -65,6 +85,7 @@ function readStage(raw: unknown): Stage {
     n: raw.n, id: raw.id, agents, shown, does: isText(raw.does) ? raw.does : "", words: texts(raw.words), fromResult: raw.from_result === true,
     onlyReads: raw.only_reads === true, approval: raw.approval === "none" ? "none" : "engineer", state: raw.state as StageState, plan, stepAgents,
     facts: isObject(raw.facts) ? raw.facts : null, note: isText(raw.note) ? raw.note : null, changes: texts(raw.changes),
+    verifying: readVerification(raw.verification),
   };
 }
 
@@ -121,6 +142,9 @@ function heldRequests(path: string) {
       readAgentRequest(await studioCall(`${of(apiBase, request)}/advance`, post(held, signal), "the next stage")),
     change: async (apiBase: string, request: string, n: number, change: string, held: object, signal?: AbortSignal): Promise<AgentRequest> =>
       readAgentRequest(await studioCall(`${of(apiBase, request)}/stages/${n}/change`, post({ ...held, change }, signal), "the change")),
+    /** the engineer's word to go on at a Verification agent's stage (ADR-0221 amendment 1): the yes to its pass rule, or the next round */
+    round: async (apiBase: string, request: string, n: number, held: object, signal?: AbortSignal): Promise<AgentRequest> =>
+      readAgentRequest(await studioCall(`${of(apiBase, request)}/stages/${n}/round`, post(held, signal), "the comparison")),
   };
 }
 
@@ -178,6 +202,33 @@ export function approvedOnward(request: AgentRequest, approved: boolean, flows: 
 /** Whether a working stage comes after this one: its approval then covers more than itself. */
 export const laterWork = (request: AgentRequest, n: number): boolean => request.stages.some((s) => s.n > n && !s.onlyReads);
 
+/** What a Verification agent's stage waits on the engineer for (ADR-0221 amendment 1); null for any other stage, and once it has ended
+ * or its step is approved and running. `answer`: it asked a question before it could state a rule. `confirm`: its pass rule, before
+ * anything is compared. `step`: a round offered one step, a plan to approve or to go on without. `further`: a round asked a question,
+ * and going on checks further. */
+export function verificationAsks(stage: Stage | null | undefined): "answer" | "confirm" | "step" | "further" | null {
+  const held = stage?.verifying;
+  if (!stage || !held || stage.state !== "waiting") return null;
+  if (!held.lines.length) return held.question ? "answer" : null;
+  if (!held.rounds.length) return "confirm";
+  if (stage.plan) return stage.plan.state === "proposed" ? "step" : null;
+  return "further";
+}
+
+/** A verification's last round as the card says it: which round of how many, its verdict first, then what it found, each sentence the
+ * server's own. Null before any round. */
+export function verificationRound(stage: Stage): { round: string; verdict: string | null; compared: string[]; question: string | null; step: string | null; more: string[] } | null {
+  const last = stage.verifying?.rounds.at(-1);
+  if (!last) return null;
+  const question = customerText(last.question), step = customerText(last.step);
+  // the question or the step is said once, on its own line: the answer's sentence that carries it is left out
+  const said = last.answer.map((line) => customerText(line)).filter(isText).filter((line) => !(question && line.endsWith(question)) && !(step && line.endsWith(step)));
+  const rest = said.slice(1);
+  // the lines compared come first in an answer, each "…: ours …, the target …"
+  const compared = rest.filter((line) => /: ours .*, the target /.test(line));
+  return { round: `Round ${last.n} of ${last.of}`, verdict: said[0] ?? null, compared, question, step, more: rest.filter((line) => !compared.includes(line)) };
+}
+
 /** The card's heading and the words beside it. */
 export function stageHeading(request: AgentRequest): { heading: string; aside: string } {
   const of = request.stages.length;
@@ -186,7 +237,9 @@ export function stageHeading(request: AgentRequest): { heading: string; aside: s
   if (request.state === "stopped") return { heading: "Stopped", aside: at ? `at stage ${at.n} of ${of}` : "" };
   if (request.state === "capped") return { heading: "Stopped at its limit", aside: "" };
   if (!at) return { heading: `${of} ${of === 1 ? "stage" : "stages"}`, aside: "" };
-  const aside = at.onlyReads ? "Reading only" : at.state === "waiting" && at.plan?.state === "proposed" ? "Nothing changes until you approve" : "";
+  const asks = verificationAsks(at);
+  const aside = asks === "confirm" ? "Nothing is compared until you confirm" : asks === "step" ? "Nothing changes until you approve"
+    : asks ? "Waiting for you" : at.onlyReads ? "Reading only" : at.state === "waiting" && at.plan?.state === "proposed" ? "Nothing changes until you approve" : "";
   return { heading: of === 1 ? "One stage" : `Stage ${at.n} of ${of}`, aside };
 }
 

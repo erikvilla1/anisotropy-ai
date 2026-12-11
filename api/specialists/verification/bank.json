@@ -1,0 +1,13 @@
+{
+ "agent": "verification",
+ "about": "Questions the Verification agent answers: a sentence that states what a part's result should read, read into a pass rule, and a round of a confirmed rule (routes part-verifications).",
+ "questions": {
+  "routes": [
+   "target"
+  ]
+ },
+ "banks": [
+  "verification.json"
+ ],
+ "count": 20
+}

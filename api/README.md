@@ -143,6 +143,8 @@ uv run --project api python -m anisotropy_api.cost_report --month 2026-11 --week
 
 A week whose `flag` starts with "look" cost more than 30% more per call, or thought more than 30% more, than the four before it: see whether the model, the effort or a prompt changed that week (`git log`), else ask the provider. Once a month, set the month's total by model beside the provider's usage page for the key; they should agree within a few percent. When a price changes or another model is named, update `PRICES` and `PRICES_AS_OF`; until then the report counts the calls it could not price.
 
+The report's last table is the prompt cache, by source (ADR-0220): of the tokens the model was sent, how many were read from the provider's cache and how many were written to it. Every call marks its instructions for that cache, so the read share on the `live` row is the share of the prompt people's requests did not pay full price for. A `live` row at 0 % in a month with requests close together means the mark has stopped working: look at what changed in `ClaudeAssistant._ask`.
+
 ### The monthly report (ADR-0120 amendments 1 and 2)
 
 On the 1st of each month a scheduled session of Claude reads last month's views and writes a short report as a row of the Notion database "Model cost reports", under Expenses, with one line and the link in the project: the total and the month before, who used most and for what, flagged weeks with what changed in them, unpriced models, and suggestions. It reads through a login that can see the three views, and the guards' weekly counts (`assistant_guards_by_feature`, ADR-0139), and nothing else. Make it once, or again to replace its password, from the repository root with the Neon CLI signed in:

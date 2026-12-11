@@ -1,0 +1,228 @@
+{
+ "schema": "anisotropy.design.v1",
+ "id": "l-shaped-plate",
+ "name": "L-shaped plate",
+ "called": [
+  "l-shaped plate",
+  "l-shaped panel",
+  "l plate",
+  "l-plate"
+ ],
+ "kind": "plate",
+ "words": "An L-shaped flat plate: a plate four edge lengths wide and two tall with one corner cut out square, two edge lengths wide and one tall, so the plate is a band one edge length deep along its whole width with a square block standing on one half. Used as a web or cover plate that turns a corner round an opening, or as a stiffened panel's bay beside a cut-out. The re-entrant corner is where its stress peaks.",
+ "source": "calculix-examples",
+ "licence": "MIT, Copyright (c) 2017 Martin Kraska: CalculiX examples, Linear/L-Plate, at commit 316273e",
+ "sizes": [
+  {
+   "name": "edge_mm",
+   "role": "the edge length: the plate is four of it wide and two tall, its cut-out corner two wide and one tall",
+   "value": 100,
+   "unit": "mm",
+   "came_from": "file"
+  }
+ ],
+ "recipe": {
+  "schema": "anisotropy.drawn-part.v2",
+  "sizes": {
+   "edge_mm": 100
+  },
+  "moves": [
+   {
+    "id": "plate",
+    "move": "sheet",
+    "outline": {
+     "is": "polygon",
+     "points_mm": [
+      [
+       {
+        "size": "edge_mm",
+        "times": -2
+       },
+       0
+      ],
+      [
+       {
+        "size": "edge_mm",
+        "times": 2
+       },
+       0
+      ],
+      [
+       {
+        "size": "edge_mm",
+        "times": 2
+       },
+       {
+        "size": "edge_mm"
+       }
+      ],
+      [
+       0,
+       {
+        "size": "edge_mm"
+       }
+      ],
+      [
+       0,
+       {
+        "size": "edge_mm",
+        "times": 2
+       }
+      ],
+      [
+       {
+        "size": "edge_mm",
+        "times": -2
+       },
+       {
+        "size": "edge_mm",
+        "times": 2
+       }
+      ]
+     ]
+    }
+   }
+  ]
+ },
+ "model": {
+  "setup": {
+   "schema": "anisotropy.part-setup.v1",
+   "materials": [
+    {
+     "id": "M1",
+     "name": "Steel",
+     "E1_MPa": 200000,
+     "E2_MPa": 200000,
+     "G12_MPa": 76923,
+     "nu12": 0.3,
+     "density_kg_m3": 7850,
+     "source": "the example's own deck: steel, 200000 MPa, Poisson's ratio 0.3"
+    }
+   ],
+   "regions": [
+    {
+     "id": "R1",
+     "name": "L plate",
+     "walls": [
+      "W1"
+     ],
+     "zero_degrees": [
+      1,
+      0,
+      0
+     ],
+     "plies": [
+      {
+       "material": "M1",
+       "angle_degrees": 0,
+       "thickness_mm": 1
+      }
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E5"
+      }
+     ],
+     "holds": "held",
+     "freedoms": [
+      "y",
+      "z"
+     ]
+    },
+    {
+     "id": "S2",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E1"
+      }
+     ],
+     "holds": "held",
+     "freedoms": [
+      "z"
+     ]
+    },
+    {
+     "id": "S3",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E6"
+      }
+     ],
+     "holds": "held",
+     "freedoms": [
+      "x",
+      "z"
+     ]
+    },
+    {
+     "id": "S4",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E2"
+      }
+     ],
+     "holds": "held",
+     "freedoms": [
+      "z"
+     ]
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "edge force",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E1"
+      }
+     ],
+     "force_N": [
+      0,
+      400,
+      0
+     ]
+    }
+   ],
+   "analysis": "buckling",
+   "modes": 3
+  },
+  "cites": "Linear/L-Plate/solve.inp and par.run.fbl: a steel plate 1 mm thick, its top edge held in y and z, its bottom and right edges in z, its left edge in x and z, and 1 N/mm pushing in along its bottom edge; buckling, step 3",
+  "theirs": {
+   "solver": "CalculiX 2.21, S8 shells",
+   "values": {
+    "lowest_buckling_factor": 1.807,
+    "lowest_buckling_factor_at_the_examples_own_mesh": 1.855
+   }
+  },
+  "ours": {
+   "values": {
+    "lowest_buckling_factor": 1.808
+   },
+   "solved_by": "the part job, our shell, at 3.24 mm (1.811 at the rule's 5.4 mm)"
+  }
+ },
+ "step": null,
+ "reads_as": {
+  "kind": "plate",
+  "walls": [
+   [
+    400.0,
+    200.0
+   ]
+  ],
+  "holes": 0,
+  "fills": [
+   0.75
+  ]
+ }
+}
