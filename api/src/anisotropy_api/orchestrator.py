@@ -79,7 +79,8 @@ NO_PART_YET = ("No part is drawn or brought in yet. The cad agent's stage comes 
 # A held part that is a design of the library (`sized`, ADR-0215): the CAD agent is on offer with the one step that changes a named
 # size of the design. Its stage is its alone, and the part is drawn again between it and the next. Never with no part held.
 RESIZE_TOOL = "change_size"
-PART_IS_A_DESIGN = ("The part held is a design of our library with named sizes. A change of the part's shape or size is the cad agent's "
+PART_IS_A_DESIGN = ("The part held has named sizes: it is a design of our library, or the engineer's own part rebuilt from its file. A "
+                    "change of the part's shape or size is the cad agent's "
                     "stage, alone: it changes named sizes, and the part is drawn again with its setup carried over. A stage after it "
                     "works on the part as drawn again.")
 

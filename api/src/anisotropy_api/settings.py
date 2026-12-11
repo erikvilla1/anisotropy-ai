@@ -89,6 +89,10 @@ ORCHESTRATOR_COST_CAP_VARIABLE = "ANISOTROPY_ORCHESTRATOR_COST_CAP_USD"
 # words and the tools of that stage's agents only; unset, blank or `off`, every stage is planned with the part planner whole, as before.
 # It changes what the model is shown, so it is set only after the part's questions were asked of the real model with it on.
 AGENTS_PLAN_VARIABLE = "ANISOTROPY_AGENTS_PLAN"
+# Fast mode (ADR-0225): the features, by their names in `model_costs.FEATURES` separated by commas, whose calls ask the model for fast
+# mode, its output written up to 2.5 times faster at twice the price; unset or blank, none. A name not a feature, or a model with no fast
+# price, is refused at startup. It changes what a call costs and how fast it answers, never what the model is shown.
+FAST_FEATURES_VARIABLE = "ANISOTROPY_FAST_FEATURES"
 # The engineer's own closed jobs shown to a part's planner beside a sentence (ADR-0222 amendment 5): `on` shows the closest ones;
 # unset, blank or `off`, none is shown and every request is the one it was. It changes what the model is shown, and it is refused at
 # startup unless the repository's measure says memory helps (`memory_measure.measured`, "No gain, no memory") and run records are on.
@@ -107,6 +111,7 @@ class AssistantSettings:
 
     provider: str | None
     model: str | None
+    fast: tuple[str, ...] = ()  # the features whose calls ask for fast mode (ADR-0225)
 
     @property
     def on(self) -> bool:
@@ -505,7 +510,26 @@ def assistant_settings(environ: Mapping[str, str]) -> AssistantSettings:
     if not any(environ.get(name, "").strip() for name in CREDENTIAL_VARIABLES):
         raise RuntimeError(f"{ASSISTANT_PROVIDER_VARIABLE}={provider} needs a credential: set {' or '.join(CREDENTIAL_VARIABLES)}, or unset "
                            f"{ASSISTANT_PROVIDER_VARIABLE} to run with the template writer only")
-    return AssistantSettings(provider, model)
+    return AssistantSettings(provider, model, fast_features(environ, model))
+
+
+def fast_features(environ: Mapping[str, str], model: str) -> tuple[str, ...]:
+    """The features whose calls ask for fast mode (ADR-0225), as the deployment names them; none when unset or blank. A name that is
+    not a feature, or a model the fast price list does not hold, is refused at startup, never read as none."""
+    from .model_costs import FAST_PRICES, FEATURES
+
+    raw = environ.get(FAST_FEATURES_VARIABLE, "").strip()
+    if not raw:
+        return ()
+    names = tuple(dict.fromkeys(name.strip() for name in raw.split(",") if name.strip()))
+    unknown = [name for name in names if name not in FEATURES]
+    if unknown:
+        raise RuntimeError(f"{FAST_FEATURES_VARIABLE} names {', '.join(unknown)}, which is not a feature; name features of "
+                           f"{', '.join(FEATURES)}, separated by commas, or unset it")
+    if model not in FAST_PRICES:
+        raise RuntimeError(f"{FAST_FEATURES_VARIABLE} asks {model} for fast mode, which has no fast price here ({', '.join(FAST_PRICES)}); "
+                           "unset it")
+    return names
 
 
 def database_url_for_migrations(environ: Mapping[str, str] | None = None) -> str:

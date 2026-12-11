@@ -5,7 +5,8 @@ numbers are copied from the sentence, code turns them into a drawn part's descri
 package draws it (`POST /v1/part-drawings`). `use_design` (ADR-0215) states the part as a design of the library at the sizes the
 sentence gives: code fills the design's description (`anisotropy.drawn-part.v2`) and the same route draws it; it is shown only when the
 library holds a design close to the sentence. `change_size` (ADR-0215) changes one named size of a part that is already a library
-design: shown only for such a part, in place of the other three. A kind of feature joins here when `anisotropy_fea.drawn_part` draws it, for every part.
+design, or a part rebuilt from its own file as named sizes (ADR-0226): shown only for such a part, in place of the other three. A kind
+of feature joins here when `anisotropy_fea.drawn_part` draws it, for every part.
 """
 
 from __future__ import annotations
@@ -32,8 +33,9 @@ STEPS: tuple[Tool, ...] = (
                "count or an angle) and quote, the sentence's own words for that size. A size the sentence does not give is left out: "
                "it stays as the design has it and is shown to the engineer as a proposal. Used alone, in place of panel and hole."),
     Tool(group=GROUP, name="change_size", kind="changes", fits=PART, doors=START, carries="size",
-         words="One named size of the part's design changed, when the part shown is a design of the library and the sentence asks for "
-               "another size of it: name (the design's own name of the size), value as written, unit (the unit of length the sentence "
+         words="One named size of the part changed, when the part shown has named sizes (a design of the library, or the engineer's "
+               "own part rebuilt from its file) and the sentence asks for "
+               "another size of it: name (the part's own name of the size), value as written, unit (the unit of length the sentence "
                "writes beside it; null for a count or an angle) and how: to, when the value is the new size (\"make the chord 500 mm\", "
                "\"four holes instead of three\"); more or less, when the value is how much the size grows or shrinks (\"10 mm wider\", "
                "\"move it 20 mm further back\"). The part is drawn again at the new size and its setup is carried over to it."),

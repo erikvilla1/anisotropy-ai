@@ -213,7 +213,7 @@
    "Clamp the end at y = 0 mm, an end of the span: 4 edges of W1 to W4",
    "A pressure of 8 kPa on the lower skin (W2), pushing on its side A (the outer side) toward side B"
   ],
-  "base": "dab50b441225d358bda92ba75bf577bb8269269b9fc869f546ef48569cec82c9",
+  "base": "b89dceda51151bad83ce25d87ba673ec5c860722778f2dfafbaf37f8b1501bfe",
   "question": null,
   "unread": [],
   "reason": null,

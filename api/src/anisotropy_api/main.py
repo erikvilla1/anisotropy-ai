@@ -110,7 +110,7 @@ from . import verification as verification_agent
 from .schemas import PartVerificationOutput, PartVerificationReceipt, PartVerificationRequest, PartVerificationRoundOutput, PartVerificationRoundRequest
 from . import report_document
 from .schemas import RepairShapeChangesOutput, RepairShapeChangesRequest
-from . import airfoil_library, case_records, design_find, design_library, past_jobs, solver_faults
+from . import airfoil_library, case_records, design_find, design_library, past_jobs, rebuilt_part, solver_faults
 from .schemas import PastJobFound, PastJobsFindRequest, PastJobsFindResponse
 from .records import DesignTaken
 from .schemas import CaseOutput, CaseWithdrawal
@@ -159,6 +159,7 @@ SETUP_BUSY = "The setup check is busy, or a file or a setup of yours is being re
 STEP_NOT_READ = "The file could not be read here"  # a 503 of that address, whatever stopped the tool: the cause is in the log
 PART_NOT_DRAWN = "The part could not be drawn here"  # a 503 of /v1/part-drawings, whatever stopped the tool: the cause is in the log
 STEP_WORDS_LIMIT = 600  # the most characters of a refusal passed on: the reader's own are under 300
+MOST_REBUILT_REASONS = 8  # the most sentences passed on of why a part was not rebuilt from its file, or of what its rebuild leaves (ADR-0226)
 UPLOADS = "/v1/abaqus-uploads"  # the uploads from Abaqus, each its owner's alone (ADR-0094 part 6)
 UPLOAD_TOKENS = "/v1/upload-tokens"  # what the connector sends with
 PAIRING_CODES = "/v1/pairing-codes"  # a one-time code that a signed-in page hands to the user's machine (ADR-0094 amendment 1)
@@ -279,7 +280,7 @@ async def lifespan(app: FastAPI):
     # a plan's run is settled from its job's own outcome as the job ends, whoever is looking, and at each start (ADR-0144 amendment 2)
     app.state.coupon_jobs.on_end = lambda job_id=None, state=None: settle_runs(app, job_id, state)
     settle_runs(app)
-    app.state.assistant = assistant_for(settings.assistant.provider, settings.assistant.model)  # the template unless a provider is named (ADR-0052)
+    app.state.assistant = assistant_for(settings.assistant.provider, settings.assistant.model, settings.assistant.fast)  # the template unless a provider is named (ADR-0052)
     if settings.assistant.model is not None and settings.assistant.model not in CHECKED_MODELS:  # said, not refused (ADR-0121 amendment 8)
         print(f"the assistant's model {settings.assistant.model} is not one the Assistant check has been run with (CHECKED_MODELS)", flush=True)
     # our kernel's answer to every edit (ADR-0086): warm workers, started on the first live request
@@ -1505,7 +1506,9 @@ def match_a_part(actor: Actor, request: Request, response: Response,
     is held against the designs the requester may see (ADR-0214), the closest by `find_designs` first: the fea package, in
     a process of its own, fits each design's named sizes to the map (a flat sheet's by algebra, any other design's by drawing it),
     draws the first that fit at those sizes and compares each drawing's map with the part's (`studio_tool.py part-match`). Answered `matched` with the first design whose drawing is this
-    part, its named sizes as the part has them and the description that draws it; or `none`. No model is called and nothing is kept:
+    part, its named sizes as the part has them and the description that draws it. When none is, the part is rebuilt from its own file
+    as named sizes and drawn again (ADR-0226): `matched` with that rebuild (`source` file, its design `rebuilt_part.REBUILT_DESIGN`, every
+    size read off the file), or `none` with `why_not`, why it was not. No model is called and nothing is kept:
     the answer is a proposal the page shows for the engineer to accept. The run record holds the request's size and SHA-256, the
     state, the design matched and how many were held. 413 and 422 as for `/v1/part-setups`, 429 when the readers stay busy, 503 when
     none can run or Gmsh is not installed."""
@@ -1525,14 +1528,12 @@ def match_a_part(actor: Actor, request: Request, response: Response,
     found = sorted(found, key=lambda design: rank.get(design["id"], len(rank)))  # a stable sort: the library's order among the rest
     held = found[:MOST_MATCHED]  # designs of any moves: one of several walls is fitted by drawing it (`part_fit.fit_drawn`)
     try:
-        data = json.dumps({"part_map": problem.part_map, "designs": [{"id": design["id"], "description": design["recipe"]} for design in held]},
-                          ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+        # with no design of the library the part is, it is rebuilt as its own named sizes (ADR-0226): asked always, done only then
+        data = json.dumps({"part_map": problem.part_map, "designs": [{"id": design["id"], "description": design["recipe"]} for design in held],
+                           "rebuild": True}, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="The part map holds a number that is not finite") from exc
     receipt = PartSetupReceipt(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
-    if not held:
-        run_id = _record(request, actor, receipt, response={"state": "none", "held": 0, "seconds": 0.0})
-        return PartMatchResponse(run_id=None if run_id is None else str(run_id), state="none", seconds=0.0)
     live: LiveSolver = request.app.state.live
     try:
         with live.one_read_of(_email(request)):
@@ -1573,11 +1574,40 @@ def match_a_part(actor: Actor, request: Request, response: Response,
                  "sizes": [{"name": size["name"], "role": size["role"], "value": float(sizes[size["name"]]), "unit": size["unit"],
                             "measured": size["name"] in measured} for size in design["sizes"]]}
         break
+    why_not: list[str] = []
+    if match is None:
+        match, why_not = _rebuilt_match(answered.head.get("rebuilt"), problem.part_map)
     state = "none" if match is None else "matched"
-    run_id = _record(request, actor, receipt, response={"state": state, "design": None if match is None else match["design"], "held": len(held), "seconds": seconds})
+    run_id = _record(request, actor, receipt, response={"state": state, "design": None if match is None else match["design"], "held": len(held),
+                                                         "seconds": seconds})
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
-    return PartMatchResponse(run_id=None if run_id is None else str(run_id), state=state, match=match, held=len(held), seconds=seconds)
+    return PartMatchResponse(run_id=None if run_id is None else str(run_id), state=state, match=match, held=len(held), seconds=seconds, why_not=why_not)
+
+
+def _rebuilt_match(rebuilt: Any, part_map: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
+    """A part no library design is, rebuilt from its own file (ADR-0226) as the fea package answered it: a match whose design is the
+    part itself (`rebuilt_part.REBUILT_DESIGN`), every size read off the file and said in words from its name; or None, with the
+    sentences that say why the part was not rebuilt. A size whose name the grammar does not hold is no match: it could not be said."""
+    if not isinstance(rebuilt, dict):
+        return None, []
+    reasons = [str(r).strip()[:STEP_WORDS_LIMIT] for r in rebuilt.get("why_not") or [] if isinstance(r, str) and r.strip()][:MOST_REBUILT_REASONS]
+    sizes, drawn = rebuilt.get("sizes"), rebuilt.get("description")
+    if rebuilt.get("rebuilt") is not True or not isinstance(sizes, list) or not isinstance(drawn, dict):
+        return None, reasons
+    names = [size.get("name") for size in sizes if isinstance(size, dict)]
+    values = {size.get("name"): size.get("value") for size in sizes if isinstance(size, dict)}
+    design = rebuilt_part.rebuilt_design(names)
+    if (design is None or len(names) != len(sizes) or set(names) != set(drawn.get("sizes") or {})
+            or any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in values.values())):
+        return None, ["The part's rebuilt sizes could not be read"]
+    kind = part_map.get("kind")
+    kind = kind.get("is") if isinstance(kind, dict) else kind
+    notes = [str(n).strip()[:STEP_WORDS_LIMIT] for n in rebuilt.get("notes") or [] if isinstance(n, str) and n.strip()][:MOST_REBUILT_REASONS]
+    return {"design": rebuilt_part.REBUILT_DESIGN, "name": rebuilt_part.NAME, "kind": kind if isinstance(kind, str) and kind else "plate",
+            "drawn": drawn, "source": "file", "notes": notes,
+            "sizes": [{"name": size["name"], "role": size["role"], "value": float(values[size["name"]]), "unit": size["unit"], "measured": True}
+                      for size in design["sizes"]]}, []
 
 
 async def _read_part_reading(request: Request) -> PartReadingRequest:
@@ -6665,15 +6695,19 @@ DESIGN_NOT_SENT = "This part names no design of the library, so it has no named 
 
 
 def _sized_part(request: Request, actor: str, held: Any) -> tuple[dict[str, Any], dict[str, Any]]:
-    """A held part as the library design it is (ADR-0215): what the planner of sizes is shown (`part_start.part_shown`) and the
-    description that draws the part. 422 when no design was sent with the part, the requester's library holds no such design, or the
-    sizes sent are not that design's."""
+    """A held part as the library design it is (ADR-0215), or as the part rebuilt from its own file (ADR-0226): what the planner of
+    sizes is shown (`part_start.part_shown`) and the description that draws the part. 422 when no design was sent with the part, the
+    requester's library holds no such design, or the sizes sent are not that design's (a rebuilt part's: not the description's, or not
+    names a rebuilt part's sizes have)."""
     if held is None:
         raise HTTPException(status_code=422, detail=DESIGN_NOT_SENT)
-    try:
-        design = design_library.design(held.id, engine=_designs_engine(request), actor=actor, user_email=getattr(request.state, "user_email", None))
-    except SQLAlchemyError as exc:
-        raise _database_error(exc) from exc
+    if held.id == rebuilt_part.REBUILT_DESIGN:  # the part rebuilt from its own file (ADR-0226): its sizes are said from their names
+        design = rebuilt_part.rebuilt_design(list(held.description.get("sizes") or {}))
+    else:
+        try:
+            design = design_library.design(held.id, engine=_designs_engine(request), actor=actor, user_email=getattr(request.state, "user_email", None))
+        except SQLAlchemyError as exc:
+            raise _database_error(exc) from exc
     names = None if design is None else {size["name"] for size in design["sizes"]}
     if design is None or set(held.sizes) != names or set(held.description.get("sizes") or {}) != names:
         raise HTTPException(status_code=422, detail=DESIGN_NOT_SENT)
