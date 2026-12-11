@@ -6,7 +6,7 @@ from __future__ import annotations
 import math
 
 import pytest
-from test_part_recipe import cutout, flange, needs_gmsh, part, profile, rectangle, rib
+from test_part_recipe import cutout, flange, lap, needs_gmsh, part, profile, rectangle, rib
 
 from anisotropy_fea.part_recipe import draw_recipe, read_recipe, with_sizes
 from anisotropy_fea.part_replace import replace_setup
@@ -174,3 +174,33 @@ def test_the_tool_draws_the_new_sizes_and_answers_the_setup_carried_and_what_was
     assert run({"description": rib(), "sizes": {"hole_count": 4}}, "meet")["state"] == "refused"
     refused = run({"description": rib(), "sizes": {"hole_count": 2}, "setup": {"supports": "everywhere"}}, "bad")
     assert refused["state"] == "refused" and "setup" not in refused
+
+
+@needs_gmsh
+def test_a_lap_bonded_as_its_drawing_says_is_ready_and_a_thicker_adhesive_moves_the_laid_wall_with_its_setup(tmp_path):
+    """The setup's bond is written from the drawing's `laid_on` (ADR-0213 amendment 4), the gap set as the layup stage sets it (half of
+    each layup's thickness and the adhesive's); the gap changed with the adhesive, the setup carried is ready as it is."""
+    thick = len(QUASI) * 0.18288
+    glue = {"name": "a film adhesive", "thickness_mm": 0.2, "shear_modulus_mpa": 800.0, "poisson_ratio": 0.35}
+    old, new = drawn_pair(tmp_path, lap(bond_gap_mm=thick + 0.2), {"bond_gap_mm": thick + 0.4})
+    laid_on = old.features["upper"]["laid_on"]
+    lower, upper = laid_on["wall"], old.features["upper"]["wall"]
+    (x0, y0), (x1, y1) = laid_on["overlap_box_mm"]
+    setup = {
+        "schema": SCHEMA, "regions": [region("R1", [lower]), region("R2", [upper])],
+        "supports": [{"id": "S1", "holds": "clamped", "on": [{"wall": lower, "edge": edge_named(old, lower, "side.1")}]}],
+        "loads": [{"id": "L1", "is": "edge force", "on": [{"wall": upper, "edge": edge_named(old, upper, "side.3")}], "force_N": [0, 4000, 0]}],
+        "probes": [{"id": "P1", "wall": upper, "at_mm": [(x0 + x1) / 2, (y0 + y1) / 2, laid_on["gap_mm"]]}],
+        "connections": [{"id": "J1", "is": "bonded", "walls": [laid_on["wall"], upper], "adhesive": glue}],
+    }
+    checked = check_part_setup(old.part_map, setup)
+    assert checked["state"] == "ready" and not checked["problems"]
+    assert checked["connections"][0]["bonded_gap_mm"] == pytest.approx(thick + 0.2)
+    carried, not_found = replace_setup(setup, old, new)
+    assert not not_found and carried["connections"][0]["walls"] == [new.features["lower"]["wall"], new.features["upper"]["wall"]]
+    assert carried["probes"][0]["at_mm"] == pytest.approx([12.5, 93.75, thick + 0.4])
+    # the bond still states the old adhesive, so the check says the walls lie apart by other than it; with the new one it is ready
+    says = {p["where"]: p["says"] for p in check_part_setup(new.part_map, carried)["problems"]}
+    assert "lie half their layups' thicknesses apart and the adhesive layer between" in says["J1"]
+    carried["connections"][0]["adhesive"] = {**glue, "thickness_mm": 0.4}
+    assert check_part_setup(new.part_map, carried)["state"] == "ready"

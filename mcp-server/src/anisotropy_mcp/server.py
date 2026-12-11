@@ -133,7 +133,7 @@ class PlateChange(BaseModel):
 SHAPE_SETUP = tool_list.argument("coupon_plate.read_shape", "setup")
 # A coupon's or a plate's search runs as a job (ADR-0209 amendment 2): the tool waits this long for it, asking this often, then answers its id.
 SHELF_SHOWN = 4  # results of the one search (ADR-0211): a page, a material and an example can each find a place
-SHELF_KINDS = {"materials": "material", "examples": "example", "supports-loads": "support or load", "repairs-joints": "repair or joint"}  # a result's kind by its id's first word; every other is a page
+SHELF_KINDS = {"materials": "material", "examples": "example", "supports-loads": "support or load", "repairs-joints": "repair or joint", "airfoils": "airfoil"}  # a result's kind by its id's first word; every other is a page
 SEARCH_WAIT_S = 50.0
 SEARCH_POLL_S = 2.0
 

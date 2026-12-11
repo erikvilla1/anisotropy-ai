@@ -1,6 +1,6 @@
 # ADR-0213: A part is described by named sizes and building moves, and every drawing is read back by the part reader before it is answered
 
-- Status: Accepted (the founder approved the plan this record builds, 2026-12-10); flanges, profiles and tubes since amendment 1; a size change carries the setup since amendment 2; an airfoil coordinate file is read as it is since amendment 3
+- Status: Accepted (the founder approved the plan this record builds, 2026-12-10); flanges, profiles and tubes since amendment 1; a size change carries the setup since amendment 2; an airfoil coordinate file is read as it is since amendment 3; a sheet laid on another at a named gap since amendment 4
 - Date: 2026-12-10
 - Decided by: Founder, 2026-12-10 ("ok let's create the plan and i want it done fast so parallel agents deployed etc, make no mistakes", 12:04 PM PT, on the design library and parts-from-words build; "everything should be on and i approve the plan", 12:14 PM PT) | Drafted by: Claude Code
 - Related: [ADR-0206](ADR-0206-the-model-tree-is-built-by-the-agents-on-one-general-model-no-template-is-picked-first-and-a-part-stated-in-words-is-drawn-as-the-file-a-part-brought-in-is-read-from.md) (the v1 drawn part), [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md) (the part map), [ADR-0208](ADR-0208-the-repair-agent-reads-its-repairs-own-checks-before-it-answers-and-a-skill-loads-for-each-situation-they-find.md) amendment 1 (the shape's rules of thumb), `fea/src/anisotropy_fea/part_recipe.py`, `fea/src/anisotropy_fea/part_replace.py`, `fea/src/anisotropy_fea/airfoil_file.py`, `fea/tests/test_part_recipe.py`, `fea/tests/test_part_replace.py`, `api/tests/test_part_drawing_api.py`
@@ -163,3 +163,37 @@ an airfoil whose surfaces cross is refused too. The customer's file is their inp
 40 % and 12.0 % thickness near 30 %, a NACA 0012 file no camber. Files made from the NACA formula in both
 layouts read as the same surfaces, a file over the lower surface first reads the same, a NACA 0012 file of 41 points a surface drawn
 at a 450 mm chord reads as a plate within 0.02 % of the formula's area, and thirteen malformed files are refused with their line.
+
+## Amendment 4, 2026-12-10 (a sheet laid on another, its gap a named size; for a joint stated in words, within the plan the founder approved)
+
+**Context.** The model-tree thread reads a part of two bonded walls as a joint (ADR-0206 amendment 17), and the setup bonds two walls
+face to face only where their mid-surfaces lie half their layups' thicknesses and the adhesive's apart (ADR-0204 and its amendment 1).
+A joint stated in words ("a single lap joint, 25 mm wide, 12.5 mm overlap") could not be drawn: every sheet lay at z = 0. And the gap
+between the two mid-surfaces is not the engineer's to state: it follows the layups and the adhesive, which the layup stage chooses.
+
+**Options.** (1) A new move that lays a copy of a sheet: lost, a doubler or a strap is rarely its skin's shape. (2) A sheet with a
+place in 3D (z and a frame): lost for now, it says nothing of which wall it is bonded to and lets a gap be any number. (3) A sheet
+laid `on` another, parallel, at a named gap: chosen. (4) The gap as a plain number the drawing works out from the layups: lost, the
+drawing knows no layup, and a layup changed would leave the drawing behind.
+
+**Decision.** A sheet may state `on` {"sheet", "side", "gap_mm", "at_mm"}: parallel to a sheet before it that is laid on no other
+(as a wall bonded on bonds nothing on itself in the setup), its mid-surface `gap_mm` from that sheet's toward its side A ("a", +z) or
+away from it ("b"), its outline's origin at `at_mm` in the part's x-y. The gap is always a reference to the named sizes (a single
+`bond_gap_mm`, or half of each thickness and the adhesive's as three sizes); a number is refused, saying why, so the layup stage
+sets it with `with_sizes` and the part is drawn again. The laid sheet must lie over the sheet under it, or it is refused; cutouts
+go in it at the part's x-y and flanges stand on it, and the walls-meet check refuses one that crosses another wall. Its feature in
+the drawing says what the setup bonds: `laid_on` {"wall", "sheet", "side", "gap_mm", "gap_from" (the sizes the gap is made of),
+"overlap_mm2", "overlap_box_mm"}, the overlap measured where both walls are, after their cutouts. Three designs use it in the
+library (ADR-0214): a single lap joint, a double lap joint (an outer adherend on each side of a centre one) and a doubler on a skin,
+each with `bond_gap_mm`; a design of more than one sheet is fitted to a file by drawing it (ADR-0215, `part_fit.match_design`), so a
+lap joint read from a file gives its gap too. The shape was agreed with the model-tree thread before it was built (2026-12-10).
+
+**Evidence.** `cd fea && uv run --extra mesh pytest tests/test_part_recipe.py tests/test_part_replace.py tests/test_part_fit.py`
+(2026-12-10): a single lap reads back as two flat mid-surface walls 2.2 mm apart with no join, its gap changed to 2.5 mm moves the
+laid wall alone, its overlap 20 mm gives the box [[0, 80], [25, 100]]; a double lap of a gap stated as three thicknesses lies at
+±2.45 mm; a doubler's hole and notch lie in its plane and its bonded area is its own less both; six descriptions are refused in
+words; a lap bonded as its drawing says, with a quasi-isotropic layup on each adherend and a 0.2 mm adhesive, is ready in the setup's
+check, and carried to the gap of a 0.4 mm adhesive is ready again once its bond states that adhesive; the three joint designs are
+matched from a file at their own sizes and a third larger, the gap included. The part-start bank holds five joint statements
+(single lap, double lap in inches, doubler, an SLJ in jargon whose thicknesses are not the gap, an overlap changed), held to the
+planner's guards by `api/tests/test_part_start_bank.py`; the real model has not been asked them yet.

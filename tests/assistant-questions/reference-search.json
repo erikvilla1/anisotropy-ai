@@ -273,6 +273,64 @@
    "live": {
     "judge": "Says plainly that Anisotropy's library and pages hold no fatigue life for IM7/8552 and that its checks are static; gives no number of cycles or stress"
    }
+  },
+  {
+   "ask": "What does NACA 2412 mean?",
+   "kind": "what-is",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "What does NACA 2412 mean?"
+    },
+    "says": [
+     "\"id\":\"airfoils:naca-2412\"",
+     "\"kind\":\"airfoil\""
+    ]
+   },
+   "live": {
+    "judge": "Says the largest camber is 2 % of the chord at 40 % of the chord from the leading edge and the thickness is 12 % of the chord, naming the airfoil shelf (NACA Report 460) as its source; gives no lift or drag numbers"
+   }
+  },
+  {
+   "ask": "do u have a 15% thick symetric airfoil",
+   "kind": "yes-no",
+   "style": "typo",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "do u have a 15% thick symetric airfoil"
+    },
+    "says": [
+     "\"id\":\"airfoils:naca-0015\""
+    ]
+   },
+   "live": {
+    "judge": "Says yes, the NACA 0015, a symmetric airfoil 15 % of the chord thick, from the airfoil shelf"
+   }
+  },
+  {
+   "ask": "Create a wing rib with an S1223 airfoil, 250 mm chord, two spar holes.",
+   "kind": "command",
+   "style": "plain",
+   "page": "start",
+   "route": "set-up",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "Create a wing rib with an S1223 airfoil, 250 mm chord, two spar holes."
+    },
+    "says": [
+     "\"id\":\"airfoils:not-held\""
+    ]
+   },
+   "live": {
+    "judge": "Says plainly that Anisotropy does not hold the S1223's coordinates and asks for them (pasted or as a .dat file); may offer a held airfoil as a stand-in only as a question; never presents an outline as the S1223"
+   }
   }
  ]
 }
