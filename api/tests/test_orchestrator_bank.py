@@ -69,6 +69,23 @@ def test_each_expectation_is_of_this_project_and_this_sentence_and_the_plainest_
     assert bank.stages_faults(want, {"state": "refused", "reason": "why", "question": None, "stages": []}) != []
 
 
+CARRIED = [q for q in STAGES if "amendment 16" in q.get("source", "")]
+
+
+@pytest.mark.parametrize("question", CARRIED, ids=ids(CARRIED))
+def test_a_statement_of_many_quantities_is_expected_with_each_in_a_stage_and_the_shape_alone_is_a_fault(question):
+    """ADR-0191 amendment 16: the list the bank expects leaves no stated quantity out, and the guard refuses the one that does."""
+    assert len(CARRIED) >= 3
+    want = question["live"]["stages"]
+    for reading in [want, *want.get("also", [])]:
+        checked = orchestrator.check_stages(bank.reference_list(reading), question["ask"], question["project"], question["part_held"])
+        assert orchestrator.check_carried(checked, question["ask"]).ok, checked.reasons
+    first = {"state": "staged", "list": want["list"][:1]}
+    alone = orchestrator.check_stages(bank.reference_list(first), question["ask"], question["project"], question["part_held"])
+    if len(want["list"]) > 1:
+        assert alone.ok and not orchestrator.check_carried(alone, question["ask"]).ok, "the first stage alone leaves the rest of the statement out"
+
+
 def got_of(want: dict, ask: str, kind: str) -> dict:
     checked = orchestrator.check_stages(bank.reference_list(want), ask, kind)
     return {"state": "staged", "question": None, "reason": None, "stages": copy.deepcopy(checked.stages)}

@@ -1,0 +1,152 @@
+{
+ "schema": "anisotropy.practice-problem.v1",
+ "id": "splice-plate-first-and-last-ply",
+ "source": "invented, data thread, 2026-12-11",
+ "tags": [
+  "progressive",
+  "failure_load",
+  "ultimate_load",
+  "library_material",
+  "free_free"
+ ],
+ "ask": "Splice plate, 160 mm long and 120 mm wide, pulled along its length between two fittings that spread the load evenly over each 120 mm end; nothing else holds it. T650/5320-1, 0.152 mm plies, [0/90/45/-45]s, 0 deg along the pull. At what pull does the first ply crack, and how much can it take before it fails completely?",
+ "key": {
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 160,
+    "width_mm": 120
+   },
+   "holes": []
+  },
+  "setup": {
+   "schema": "anisotropy.part-setup.v1",
+   "regions": [
+    {
+     "id": "R1",
+     "name": "Splice plate",
+     "walls": [
+      "W1"
+     ],
+     "zero_degrees": [
+      0,
+      1,
+      0
+     ],
+     "plies": [
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 90,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 45,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": -45,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": -45,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 45,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 90,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.152
+      }
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         60,
+         0,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "held",
+     "freedoms": [
+      "y",
+      "z",
+      "rx"
+     ]
+    },
+    {
+     "id": "S2",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         0,
+         80,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "held",
+     "freedoms": [
+      "x"
+     ]
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "edge force",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         60,
+         160,
+         0
+        ]
+       }
+      }
+     ],
+     "force_N": [
+      0,
+      10000,
+      0
+     ]
+    }
+   ],
+   "analysis": "progressive"
+  },
+  "answers": [
+   "failure_load",
+   "ultimate_load"
+  ]
+ }
+}

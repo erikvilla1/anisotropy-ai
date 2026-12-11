@@ -303,6 +303,33 @@ class Ply:
     thickness_m: float
     density_kg_m3: float | None = None  # where the library or the setup states it: an acceleration's load needs it (ADR-0193 am. 1)
     shear_moduli: tuple[float | None, float | None] = (None, None)  # G13 and G23, Pa, as the setup's own material states them
+    core: bool = False  # a sandwich core layer (ADR-0169 amendment 14): rated by its transverse shear, not by a ply criterion
+    core_strength_Pa: float | None = None  # the core's transverse shear strength, where stated
+
+
+def _core_ply(ply: dict, where: str, own: dict[str, Lamina], own_density: dict[str, float | None],
+              own_core: dict[str, float | None]) -> Ply:
+    """A sandwich core layer (ADR-0169 amendment 14), {"core": id, "thickness_mm"}: the setup's own core or the library's, taken as the
+    wing's model takes one, its modulus in every direction, its shear modulus in every plane and every Poisson ratio zero, at angle 0
+    in the region's axes."""
+    from anisotropy_fea.part_setup import MATERIAL_ID, core_material
+
+    material = _text(ply.get("core"), f"{where}'s core")
+    thickness = _number(ply.get("thickness_mm"), f"{where}'s thickness")
+    if thickness <= 0:
+        raise PartSolveRefused(f"{where}'s thickness must be more than zero")
+    if MATERIAL_ID.fullmatch(material):
+        if material not in own_core:
+            raise PartSolveRefused(f"{where}: {material} is not a core the setup states (\"is\": \"core\")")
+        lamina = own[material]
+        return Ply(material, lamina, 0.0, thickness * MM, density_kg_m3=own_density[material], shear_moduli=(lamina.G12, lamina.G12),
+                   core=True, core_strength_Pa=own_core[material])
+    made = core_material(material)
+    if isinstance(made, str):
+        raise PartSolveRefused(f"{where}: {made}")
+    strength = next((v.value for v in made.values if v.role == "shear_strength"), None)
+    return Ply(material, made.lamina, 0.0, thickness * MM, density_kg_m3=made.density_kg_per_m3,
+               shear_moduli=(made.lamina.G12, made.lamina.G12), core=True, core_strength_Pa=strength)
 
 
 def out_of_plane(ply: Ply) -> tuple[float, float]:
@@ -318,6 +345,7 @@ class Region:
     walls: tuple[str, ...]
     plies: tuple[Ply, ...]  # from side A to side B, as the setup lists them
     zero: np.ndarray  # the 0 degree direction, a unit vector
+    offset_m: float = 0.0  # where the stack's middle lies from the drawn surface along the normal out of side A (ADR-0169 am. 15)
 
     @property
     def thickness_m(self) -> float:
@@ -610,6 +638,10 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
         return solve_solid(model, stated, part_map, stage, began, workdir, ccx)
     if shell == "ours" and chosen and any(hold.axes is not None for hold in held_nodes(model, stated)[1].values()):
         shell = "calculix"  # our shell holds a node only along the part's axes; CalculiX holds an edge in its own (ADR-0169 amendment 8)
+    if shell == "calculix" and has_core(stated):
+        raise PartSolveRefused(CORE_SHELL_REFUSED)
+    if shell == "calculix" and any(region.offset_m for region in stated.regions):
+        raise PartSolveRefused(OFFSET_SHELL_REFUSED)
     if shell == "ours":
         from .part_shell import solve_model  # it reads this module's model and answer: imported here, so neither imports the other first
         return solve_model(model, stated, part_map, stage, began, drilling)
@@ -866,8 +898,8 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
     (`setup_ready`) pass the setup first, so a fault here is one only the solve meets."""
     from anisotropy_engine.library import find_dataset, library_material
 
-    from anisotropy_fea.part_setup import (MATERIAL_ID, PartSetupRefused, own_material, read_connection, read_material, read_piece,
-                                            read_refine)
+    from anisotropy_fea.part_setup import (MATERIAL_ID, PartSetupRefused, drawn_offset_mm, own_material, read_connection, read_drawn_at,
+                                            read_material, read_piece, read_refine)
 
     walls = surface_walls(part_map)
     if not isinstance(setup, dict) or setup.get("schema") != SETUP_SCHEMA:
@@ -878,6 +910,7 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
     own: dict[str, Lamina] = {}
     own_density: dict[str, float | None] = {}
     shear: dict[str, tuple[float | None, float | None]] = {}
+    own_core: dict[str, float | None] = {}  # the setup's own cores and their shear strengths (ADR-0169 amendment 14)
     for k, stated in enumerate(setup.get("materials") or [], start=1):
         try:
             material = read_material(stated, k)
@@ -888,6 +921,8 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
             raise PartSolveRefused(f"Material {material.id} ({material.name}) cannot be a ply: {made}")
         own[material.id] = made.lamina
         own_density[material.id] = made.density_kg_per_m3
+        if material.is_core:
+            own_core[material.id] = None if material.core_strength_MPa is None else material.core_strength_MPa * MPA
         shear[material.id] = tuple(None if value is None else value * MPA for value in (material.G13_MPa, material.G23_MPa))
 
     regions, owner = [], {}
@@ -910,9 +945,14 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
             where = f"Region {ident}'s ply {n}"
             if not isinstance(ply, dict):
                 raise PartSolveRefused(f"{where} is not a ply")
+            if "core" in ply:
+                plies.append(_core_ply(ply, where, own, own_density, own_core))
+                continue
             material = _text(ply.get("material"), f"{where}'s material")
             dataset = ply.get("dataset")
             if MATERIAL_ID.fullmatch(material):
+                if material in own_core:
+                    raise PartSolveRefused(f"{where}: {material} is a core, stated as a core layer ({{\"core\": \"{material}\", ...}})")
                 if material not in own or dataset is not None:
                     raise PartSolveRefused(f"{where}: {material} is not a material the setup states" if material not in own else
                                            f"{where}: {material} is the setup's own material, which has no dataset")
@@ -928,7 +968,7 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
             except ValueError:
                 raise PartSolveRefused(f"{where}: the material library has no {material}" + (f" with the dataset {dataset}" if dataset else "")) from None
             if record.get("family") == "Sandwich cores":
-                raise PartSolveRefused(f"{where} is a core ({material}): this solve takes plies only, and a sandwich is solved in a later slice")
+                raise PartSolveRefused(f"{where} is a core ({material}), stated as a core layer ({{\"core\": \"{material}\", ...}})")
             try:
                 found = library_material(material, dataset)
                 lamina = found.lamina
@@ -945,7 +985,15 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
         zero = np.array([_number(v, f"Region {ident}'s zero_degrees") for v in zero])
         if not np.linalg.norm(zero) > 0:
             raise PartSolveRefused(f"Region {ident}'s zero_degrees has no length")
-        regions.append(Region(ident, tuple(listed), tuple(plies), zero / np.linalg.norm(zero)))
+        try:
+            drawn_at = read_drawn_at(region.get("drawn_at", "middle"), f"Region {ident}")
+        except PartSetupRefused as refused:
+            raise PartSolveRefused(str(refused)) from None
+        thickness_mm = sum(ply.thickness_m for ply in plies) / MM
+        if not isinstance(drawn_at, str) and not 0 <= drawn_at <= thickness_mm:
+            raise PartSolveRefused(f"Region {ident}'s drawn surface lies {drawn_at:g} mm from side A, outside its {thickness_mm:g} mm stack")
+        regions.append(Region(ident, tuple(listed), tuple(plies), zero / np.linalg.norm(zero),
+                              offset_m=drawn_offset_mm(drawn_at, thickness_mm) * MM))
     bare = [w for w in walls if w not in owner]
     if bare:
         raise PartSolveRefused(f"{_and(bare)} {'has' if len(bare) == 1 else 'have'} no layup: put {'it' if len(bare) == 1 else 'them'} in a region")
@@ -2597,6 +2645,8 @@ def membrane_axis(model: PartModel, setup: Setup) -> int | None:
     nodes, normals = model.mesh.nodes, model.normals
     if setup.connections:  # walls bonded on lie off the sheet's plane, their offset bending it (ADR-0204)
         return None
+    if any(region.offset_m for region in setup.regions):  # a stack off its drawn surface is bent by a load in it (ADR-0169 am. 15)
+        return None
     axis = int(np.argmax(np.abs(normals[0])))
     if float((1.0 - np.abs(normals[:, axis])).max()) > FLAT_SHARE:
         return None
@@ -2989,7 +3039,7 @@ def ply_faces(model: PartModel, setup: Setup, element: np.ndarray, point: np.nda
     in_plane = [(-g, -g), (g, -g), (-g, g), (g, g)]  # xi counted first (calculix-conventions.toml, point_order)
     shapes = np.array([serendipity(xi, eta)[0] for xi, eta in in_plane])
     place = np.einsum("ka,kai->ki", shapes[which_f], model.mesh.nodes[model.mesh.elements[element_f]])
-    place += height[:, None] * model.normals[element_f]
+    place += (height + offsets_of(model, setup, element_f))[:, None] * model.normals[element_f]
     tensor = np.zeros((rows.size, 3, 3))
     tensor[:, 0, 0], tensor[:, 1, 1], tensor[:, 2, 2] = faces[:, 0], faces[:, 1], faces[:, 2]
     tensor[:, 0, 1] = tensor[:, 1, 0] = faces[:, 3]
@@ -3016,7 +3066,8 @@ TO_CORNERS = np.array([[(1 + s * xi * math.sqrt(3)) * (1 + t * eta * math.sqrt(3
 
 
 def hole_edge_faces(model: PartModel, element: np.ndarray, ply: np.ndarray, height: np.ndarray, local: np.ndarray, which: np.ndarray,
-                    corners_of: np.ndarray | None = None, acted: np.ndarray | None = None) -> tuple[np.ndarray, ...]:
+                    corners_of: np.ndarray | None = None, acted: np.ndarray | None = None,
+                    offsets: np.ndarray | None = None) -> tuple[np.ndarray, ...]:
     """Every ply face's stress at the corners of an element that lie on a hole (ADR-0169 amendment 5), from the faces under its four
     in-plane points (`ply_faces`, `plane_faces`): the bilinear fit through the face's stress at the four points, taken to the corner,
     and the two elements' values at a corner they share averaged, as a solver's nodal stress is. The stress beside a hole peaks at its
@@ -3057,7 +3108,8 @@ def hole_edge_faces(model: PartModel, element: np.ndarray, ply: np.ndarray, heig
     np.add.at(stress, inverse, at[face, corner])
     stress /= np.bincount(inverse, minlength=len(first))[:, None]
     face, e, n = face[first], e[first], n[first]
-    place = model.mesh.nodes[n] + height[groups[face, 0]][:, None] * model.normals[e]
+    shift = 0.0 if offsets is None else offsets[e]  # each element's stack's middle off its drawn surface (ADR-0169 amendment 15)
+    place = model.mesh.nodes[n] + (height[groups[face, 0]] + shift)[:, None] * model.normals[e]
     names = np.array([hole["hole"] for hole in model.holes], dtype=object)
     return e, ply[groups[face, 0]], place, height[groups[face, 0]], stress, names[hole_at[n]]
 
@@ -3111,11 +3163,13 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
     is_held = np.zeros(mesh.nodes.shape[0], dtype=bool)
     is_held[list(held_nodes(model, setup)[1])] = True
     acted = np.nonzero(is_held | (np.abs(applied.nodal).sum(axis=1) > 0))[0]  # held or loaded nodes
-    e_element, e_ply, e_places, e_heights, e_local, e_hole = hole_edge_faces(model, element, ply, heights, local, under, corners_of, acted)
+    e_element, e_ply, e_places, e_heights, e_local, e_hole = hole_edge_faces(model, element, ply, heights, local, under, corners_of, acted,
+                                                                                offsets_of(model, setup, np.arange(model.mesh.elements.shape[0])))
     e_ratio, e_material = _ratios(model, setup, e_element, e_ply, e_local)
     laminae = {p.material: p.lamina for region in setup.regions for p in region.plies}
     engine_criterion = setup.criterion
-    unrated = sorted({key for key, lamina in laminae.items() if lamina.strengths is None and (material_of == key).any()})
+    cored = {p.material for region in setup.regions for p in region.plies if p.core}  # rated by their shear (ADR-0169 am. 14)
+    unrated = sorted({key for key, lamina in laminae.items() if lamina.strengths is None and key not in cored and (material_of == key).any()})
     walls_out = []
     for wall in part_map["walls"]:
         region = setup.regions[model.region_of[np.nonzero(model.wall_of == wall["id"])[0][0]]]
@@ -3402,6 +3456,75 @@ def wall_stresses(model: PartModel, setup: Setup, part_map: dict, read: list[tup
                                 "height_mm": round(float(points.height[k]) / MM, 6) + 0.0,
                                 "stress_MPa": [_round(v / MPA) for v in points.stress_12[k]], "strength_ratio": _round(value),
                                 "mode": modes[0], **known(points.place[k])}
+
+
+# CalculiX's composite shell is expanded into one brick through the thickness, whose transverse shear adds the layers' stiffness side by
+# side: a stiff face beside a soft core then carries the shear the core should, and a soft-cored sandwich reads hundreds of times too
+# stiff (ADR-0169 amendment 14). Our shell takes the plies' shear in series through the thickness, and solid plies model each layer.
+CORE_SHELL_REFUSED = ("A layup with a sandwich core is solved on our shell or as solid plies, not on a shell made of one brick through "
+                      "its thickness, which adds the layers' shear side by side: the core's shear would read far too stiff")
+# CalculiX's expanded shell takes an OFFSET for its bricks, but spreads a force on a shell node over the brick's nodes through the
+# thickness, so a pull on the edge of a wall drawn at its face acts at the plies' middle: measured, a strip drawn at side A and pulled
+# at its tip does not bend there, where it bends as the beam on our shell (ADR-0169 amendment 15).
+OFFSET_SHELL_REFUSED = ("A region drawn off its stack's middle is solved on our shell or as solid plies, not on a shell made of one brick "
+                        "through its thickness, which puts a force on the drawn surface at the plies' middle")
+CORE_HEIGHTS = (0.0, 0.25, 0.5, 0.75, 1.0)
+
+
+def offsets_of(model: PartModel, setup: Setup, element: np.ndarray) -> np.ndarray:
+    """Each element's offset (m): where its stack's middle lies from the drawn surface along the normal out of side A (ADR-0169
+    amendment 15), 0 for a region drawn at its middle. A ply face's place is the drawn surface's point plus its height from the
+    middle plus this, along the normal."""
+    return np.array([region.offset_m for region in setup.regions])[model.region_of[np.asarray(element, dtype=np.int64)]]  # where in a core layer its transverse shear is read, from its face toward side B (0) up
+
+
+def has_core(setup: Setup) -> bool:
+    """Whether a region's stack holds a sandwich core layer (ADR-0169 amendment 14)."""
+    return any(ply.core for region in setup.regions for ply in region.plies)
+
+
+def away_from_supports(model: PartModel, setup: Setup) -> np.ndarray:
+    """Each element's whether it touches no node a support holds: where a shell's answer is read away from a held edge's boundary
+    layer (`core_shear_answer`'s `largest_away`)."""
+    held = np.zeros(model.mesh.nodes.shape[0], dtype=bool)
+    held[np.array(sorted(held_nodes(model, setup, whole=False)[1]), dtype=np.int64)] = True
+    return ~held[model.mesh.elements].any(axis=1)
+
+
+def core_shear_answer(model: PartModel, setup: Setup, part_map: dict, read: dict[str, tuple]) -> list[dict]:
+    """Each wall with a core layer, its core's largest transverse shear (ADR-0169 amendment 14): the resultant sqrt(tau_xz^2 +
+    tau_yz^2) through the core, where it is (`read`: each wall's resultant in Pa, its core ply counted from side A from 0, and its place
+    in metres, then the same away from the supports or None), and its strength ratio, the core's shear strength over it, where the core
+    states one; and `largest_away`, the same read only on elements that touch no held node (and lie beside no point where the model's
+    stress has no single value), so a peak in a held edge's boundary layer is told from the core's shear along the wall."""
+    out = []
+    for wall in part_map["walls"]:
+        region = setup.regions[int(model.region_of[np.flatnonzero(model.wall_of == wall["id"])[0]])]
+        if not any(ply.core for ply in region.plies) or wall["id"] not in read:
+            continue
+        resultant, k, at, away = read[wall["id"]]
+        ply = region.plies[k]
+
+        def ratio_of(value: float, ply=ply) -> float | None:
+            return None if ply.core_strength_Pa is None or not value > 0 else _round(ply.core_strength_Pa / value)
+
+        far = None
+        if away is not None:
+            far_resultant, far_k, far_at = away
+            far = {"largest_shear_MPa": _round(far_resultant / MPA), "ply": far_k + 1, "at_mm": _mm_point(far_at),
+                   "strength_ratio": ratio_of(far_resultant)}
+        out.append({"wall": wall["id"], "region": region.id, "ply": k + 1, "core": ply.material,
+                    "largest_shear_MPa": _round(resultant / MPA), "at_mm": _mm_point(at),
+                    "shear_strength_MPa": None if ply.core_strength_Pa is None else _round(ply.core_strength_Pa / MPA),
+                    "strength_ratio": ratio_of(resultant), "largest_away": far,
+                    **({} if ply.core_strength_Pa is not None else {"why": f"{ply.material} states no shear strength, so its shear has no ratio"})})
+    return out
+
+
+def lowest_core_ratio(answer: dict) -> float | None:
+    """The lowest strength ratio of the cores' shear in a part-result (`core_shear_answer`), None where none has one."""
+    ratios = [row["strength_ratio"] for row in answer.get("core_shear") or [] if row.get("strength_ratio") is not None]
+    return min(ratios) if ratios else None
 
 
 def first_ply_failure(setup: Setup, walls_out: list[dict]) -> dict | None:
@@ -4040,7 +4163,7 @@ def expanded_node_forces(model: PartModel, setup: Setup, held: np.ndarray, eleme
         shell = mesh.elements[e]
         X = np.zeros((20, 3))
         for a, (k, side) in enumerate(BRICK_SHELL):
-            X[a] = mesh.nodes[shell[k]] + side * t / 2 * normals[(e, int(shell[k]))]
+            X[a] = mesh.nodes[shell[k]] + (side * t / 2 + region.offset_m) * normals[(e, int(shell[k]))]
         force = np.zeros((20, 3))
         for row in by_element[e]:
             p = int(point[row]) - 1

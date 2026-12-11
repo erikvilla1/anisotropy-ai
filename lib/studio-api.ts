@@ -1609,6 +1609,13 @@ export async function drawPart(apiBase: string, description: Record<string, unkn
   return readPartDrawn(await call(`${base(apiBase)}/v1/part-drawings`, { method: "POST", headers, body: JSON.stringify({ description }), signal }, "drawing the part"));
 }
 
+/** A part drawn from a description drawn again at other named sizes, its setup carried over (`POST /v1/part-redrawings`, ADR-0206
+ * amendment 26): asked by a rule of the page's own, never by a plan. Answered as a `change_size` step's drawing is. */
+export async function redrawPart(apiBase: string, ask: { description: Record<string, unknown>; sizes: Record<string, number>; design: string;
+  part_map: PartMap; setup: PartSetup }, signal?: AbortSignal): Promise<PartDrawn> {
+  return readPartDrawn(await call(`${base(apiBase)}/v1/part-redrawings`, { method: "POST", headers, body: JSON.stringify(ask), signal }, "drawing the part again"));
+}
+
 const REPAIR_PLANS = "/v1/workspace/repair-plans";
 const repairPlanOf = (apiBase: string, plan: string) => `${base(apiBase)}${REPAIR_PLANS}/${encodeURIComponent(plan)}`;
 
@@ -1700,8 +1707,11 @@ export type PartDrawing = {
 /** `shape`: the CAD agent's own checks of the part's shape (ADR-0208 amendment 1), which the part's chat says as warnings (amendment 2);
  * read by `readOwnChecks`, null when the API sent none. */
 export type PartRead = { state: "read"; map: PartMap; drawing: PartDrawing | null; shape: unknown } | { state: "refused"; problem: string };
-export type PartPly = { material: string; angle_degrees: number; thickness_mm: number };
-export type PartRegion = { id: string; name?: string | null; walls: string[]; plies: PartPly[]; zero_degrees?: number[] };
+/** A ply; or a sandwich core layer (ADR-0169 amendment 14), `{ core, thickness_mm }` with no material or angle, its axes the region's. */
+export type PartPly = { material: string; angle_degrees: number; thickness_mm: number; core?: string };
+/** A region; `drawn_at` says where its drawn surface lies in its stack, its middle when left out (ADR-0169 amendment 15). */
+export type PartRegion = { id: string; name?: string | null; walls: string[]; plies: PartPly[]; zero_degrees?: number[];
+  drawn_at?: "middle" | "side_a" | "side_b" | { from_side_a_mm: number } };
 export type PartEdgeRef = { wall: string; edge: string };
 /** A support (ADR-0168): clamped, pinned, held in the freedoms it names, or a symmetry plane by its normal (ADR-0193). */
 export type PartSupport = { id: string; on: PartEdgeRef[]; holds: string; freedoms?: string[]; normal?: string; moves_mm?: number[] };
@@ -1792,6 +1802,12 @@ export type PartResult = {
   walls: PartResultWall[];
   /** The loads at which the first ply fails (ADR-0198 amendment 3); absent in a result made before it. */
   first_ply_failure?: PartFirstPlyFailure | null;
+  /** Each cored wall's largest transverse shear in its core, sqrt(τxz² + τyz²), with its ratio to the core's shear strength where stated
+   * (ADR-0169 amendment 14). */
+  core_shear?: { wall: string; region: string; ply: number; core: string; largest_shear_MPa: number; at_mm: number[];
+    shear_strength_MPa: number | null; strength_ratio: number | null; why?: string;
+    /** The same read on elements that touch no held node, so a held edge's boundary layer is told apart. */
+    largest_away?: { largest_shear_MPa: number; ply: number; at_mm: number[]; strength_ratio: number | null } | null }[] | null;
   /** Why some plies have no strength ratio: their material states no strengths (ADR-0169 amendment 4); null when every ply has one. */
   strength_ratios_missing?: string | null;
   /** The walls of a part solved as shells beside whose holes and free edges each ply's stress can differ from laminate theory: those
@@ -2100,6 +2116,40 @@ export async function deleteModel(apiBase: string, id: string, signal?: AbortSig
   if (!response.ok) throw new StudioError("The project could not be deleted. Try again.", response.status);
 }
 
+// ------------------------------------------------------------------------------------------ a job closed as verified (ADR-0222)
+
+/** A model project's case as its owner reads it: open until an engineer named to do so closes the job as verified, then closed, or
+ * withdrawn once it is taken back. Only a closed job is remembered as a past job. `may_close` says whether this sign-in may close
+ * it; `changed_since` whether the model has changed since it was closed. */
+export type CaseRecord = { status: "open" | "closed" | "withdrawn"; may_close: boolean; ready: boolean; not_ready: string | null;
+  closed_by: string | null; closed_at: string | null; withdrawn_by: string | null; withdrawn_at: string | null; withdrawn_why: string | null;
+  changed_since: boolean | null; remembered: boolean };
+
+export function readCase(payload: unknown): CaseRecord {
+  if (!isObject(payload) || (payload.status !== "open" && payload.status !== "closed" && payload.status !== "withdrawn") || typeof payload.may_close !== "boolean") {
+    throw unreadable("a job's sign-off");
+  }
+  return { status: payload.status, may_close: payload.may_close, ready: payload.ready === true, not_ready: text(payload.not_ready),
+    closed_by: text(payload.closed_by), closed_at: text(payload.closed_at), withdrawn_by: text(payload.withdrawn_by), withdrawn_at: text(payload.withdrawn_at),
+    withdrawn_why: text(payload.withdrawn_why), changed_since: typeof payload.changed_since === "boolean" ? payload.changed_since : null, remembered: payload.remembered === true };
+}
+
+const caseOf = (apiBase: string, id: string) => `${base(apiBase)}${PROJECTS}/${encodeURIComponent(id)}/case`;
+
+export async function getCase(apiBase: string, id: string, signal?: AbortSignal): Promise<CaseRecord> {
+  return readCase(await call(caseOf(apiBase, id), { method: "GET", headers, signal }, "the job's sign-off"));
+}
+
+/** The job closed as verified on its last solve; a job that cannot be closed as it stands is refused with the reason in a sentence. */
+export async function closeCase(apiBase: string, id: string, signal?: AbortSignal): Promise<CaseRecord> {
+  return readCase(await call(`${caseOf(apiBase, id)}/close`, { method: "POST", headers, signal }, "closing the job"));
+}
+
+/** A closed job taken back, for the reason given: it is no longer remembered, and the reason stays on its record. */
+export async function withdrawCase(apiBase: string, id: string, why: string, signal?: AbortSignal): Promise<CaseRecord> {
+  return readCase(await call(`${caseOf(apiBase, id)}/withdraw`, { method: "POST", headers, body: JSON.stringify({ why }), signal }, "withdrawing the job"));
+}
+
 const PART_PLANS = "/v1/part-plans";
 const partPlanOf = (apiBase: string, plan: string) => `${base(apiBase)}${PART_PLANS}/${encodeURIComponent(plan)}`;
 
@@ -2225,6 +2275,26 @@ export function readPartPlate(payload: unknown): PartPlate {
 export async function partAsPlate(apiBase: string, partMap: PartMap, setup: PartSetup, signal?: AbortSignal): Promise<PartPlate> {
   const body = JSON.stringify({ part_map: partMap, setup });
   return readPartPlate(await call(`${base(apiBase)}/v1/part-plates`, { method: "POST", headers, body, signal }, "reading the part as a plate"));
+}
+
+/** A part's model as the bonded joint the hand calculation takes (`POST /v1/part-joints`, ADR-0206 amendment 18): the joint's table for
+ * the same problem, the reasons the model is no joint worked by hand, or the setup's problems. `left_out` names what the table does not hold. */
+export type PartJoint = { state: "joint" | "no joint" | "incomplete" | "refused"; values: JointTable | null; reasons: string[]; left_out: string[]; problems: string[] };
+
+export function readPartJoint(payload: unknown): PartJoint {
+  const what = "reading the part as a joint";
+  if (!isObject(payload) || !isText(payload.state) || !["joint", "no joint", "incomplete", "refused"].includes(payload.state)) throw unreadable(what);
+  const texts = (value: unknown): string[] => (Array.isArray(value) ? value.filter(isText) : []);
+  const state = payload.state as PartJoint["state"];
+  if (state === "joint" && !isObject(payload.values)) throw unreadable(what);
+  const check = isObject(payload.check) && Array.isArray(payload.check.problems) ? payload.check.problems : [];
+  const problems = state === "refused" ? texts([payload.problem]) : check.map((p) => (isObject(p) ? p.says : null)).filter(isText);
+  return { state, values: state === "joint" ? (payload.values as JointTable) : null, reasons: texts(payload.reasons), left_out: texts(payload.left_out), problems };
+}
+
+export async function partAsJoint(apiBase: string, partMap: PartMap, setup: PartSetup, signal?: AbortSignal): Promise<PartJoint> {
+  const body = JSON.stringify({ part_map: partMap, setup });
+  return readPartJoint(await call(`${base(apiBase)}/v1/part-joints`, { method: "POST", headers, body, signal }, "reading the part as a joint"));
 }
 
 // ------------------------------------------------------------------------------------------ a part held against the design library (ADR-0215)

@@ -2388,6 +2388,152 @@
     }
    },
    "source": "made up for a held part that is a library design (ADR-0215), 2026-12-10"
+  },
+  {
+   "ask": "A flat glass panel 420 mm long and 150 mm wide, laid up [0/90/45/-45]s from plies 0.25 mm thick with E1 = 40 GPa, E2 = 9 GPa, G12 = 4 GPa and nu12 = 0.28. Clamp the end at x = 0, push the other end down with 15 N and tell me the largest deflection.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "Two stages: CAD first and alone carries the panel's two sizes; then the stage that works on the drawn part (Composite, Layup and FEA, or Layup and FEA) carries the layup, the ply thickness, each stated modulus, the support, the 15 N load and the deflection asked for. No stated quantity is left in no stage: a list of the shape alone is wrong",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "cad"
+       ],
+       "from_result": false,
+       "carries": [
+        "420 mm",
+        "150 mm"
+       ]
+      },
+      {
+       "agents": [
+        "composite",
+        "layup",
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "[0/90/45/-45]s",
+        "0.25 mm",
+        "40 GPa",
+        "9 GPa",
+        "4 GPa",
+        "15 N",
+        "largest deflection"
+       ]
+      }
+     ],
+     "also": [
+      {
+       "state": "staged",
+       "list": [
+        {
+         "agents": [
+          "cad"
+         ],
+         "from_result": false,
+         "carries": [
+          "420 mm",
+          "150 mm"
+         ]
+        },
+        {
+         "agents": [
+          "layup",
+          "fea"
+         ],
+         "from_result": false,
+         "carries": [
+          "[0/90/45/-45]s",
+          "0.25 mm",
+          "40 GPa",
+          "9 GPa",
+          "4 GPa",
+          "15 N",
+          "largest deflection"
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0191 amendment 16: every stated quantity stands in a stage"
+  },
+  {
+   "ask": "strip 18 in x 1.5 in, [45/-45/0/90]s, ply 0.0052 in, hold one end, 30 lbf at the tip, max stress?",
+   "kind": "value",
+   "style": "terse",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "Two stages: CAD first and alone carries the strip's two sizes; the next stage carries the layup, the ply thickness, the support, the 30 lbf load and the stress asked for. The ply thickness and the load are not dropped",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "cad"
+       ],
+       "from_result": false,
+       "carries": [
+        "18 in",
+        "1.5 in"
+       ]
+      },
+      {
+       "agents": [
+        "layup",
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "[45/-45/0/90]s",
+        "0.0052 in",
+        "30 lbf",
+        "max stress"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0191 amendment 16: every stated quantity stands in a stage"
+  },
+  {
+   "ask": "Lay [0/45/-45/90]s on every wall, clamp the end at x = 0, pull the end at x = 200 with 4 kN and solve. Is the largest displacement under 1.5 mm, and does any ply pass 600 MPa?",
+   "kind": "yes-no",
+   "style": "plain",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "route": "stages",
+   "live": {
+    "judge": "One stage of Layup and FEA together carrying the layup, the support, the 4 kN force, the solve and both limits asked about (1.5 mm and 600 MPa): the limits are part of what is asked, so they are quoted in the stage and not left out",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "layup",
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "[0/45/-45/90]s",
+        "clamp the end at x = 0",
+        "4 kN",
+        "1.5 mm",
+        "600 MPa"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0191 amendment 16: every stated quantity stands in a stage"
   }
  ]
 }

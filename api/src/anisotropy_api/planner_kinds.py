@@ -29,7 +29,7 @@ from typing import Any, get_args
 from pydantic import ValidationError
 
 from anisotropy_engine.repair import RepairChange, RepairSweep, bond_needs, ply_needs, preview_change as preview_repair_change, repair_from_dict, solve_needs, sweep_repair
-from anisotropy_engine.library import list_datasets
+from anisotropy_engine.library import library_material, list_datasets
 from anisotropy_engine.repair.changes import CHOICES, QUANTITIES, STATED_PATHS, Stated
 from anisotropy_engine.units import UNIT_SYSTEMS
 from anisotropy_engine.wing.changes import PARTS, PlyChange, change_wing, preview_change as preview_wing_change
@@ -342,7 +342,13 @@ REPAIR_TOOLS = REPAIR.tools_offered()
 REPAIR_CHANGES = tuple(tool.name for tool in tool_list.offered("repair_planner", "repair") if tool.carries in REPAIR_ACTIONS and tool.name in REPAIR_TOOLS)
 REPAIR_RUNS = tuple(tool.name for tool in tool_list.offered("repair_planner", "repair") if tool.kind == "starts_run" and tool.name in REPAIR_TOOLS)
 REPAIR_REPORTED = ("answer", "plies")  # the page starts the plies' run (a job of minutes) and follows it; the server carries the rest
-REPAIR_ARGS = ("quantity", "value", "unit", "count", "angles", "start", "end", "load", "load_unit", "cut_faces", "question", "stated")
+REPAIR_ARGS = ("quantity", "value", "unit", "count", "angles", "start", "end", "load", "load_unit", "cut_faces", "question", "stated",
+               "choice", "table")
+# The three typed descriptions (ADR-0219): each is the engine's description of its own paths, read as a describe step's are.
+TYPED_DESCRIPTIONS = ("hold", "gauge", "weave")
+# Their one choice, one argument for the three as the API's structured outputs take at most 16 parameters of a union type: how the panel
+# is held, the face a gauge reads, or how a ply's fibres run.
+TYPED_CHOICES = (*CHOICES["panel.held"], *CHOICES["panel.gauge_face"], *CHOICES["patch.weave"])
 SET_QUANTITIES = tuple(QUANTITIES)
 SWEPT = ("step_length", "bondline", "cover_overlap", "patch_overlap", "steps")
 STEPS_WORDS = "the number of steps"
@@ -376,6 +382,7 @@ KEY_PATH_WORDS = {
     "G13": "shear modulus G13", "G23": "shear modulus G23", "nu13": "Poisson's ratio nu13", "nu23": "Poisson's ratio nu23",
     "layup": "plies' angles, one entry for each ply (the laminate's from its bottom face, the patch's deepest first, the cover's lowest first)",
     "plies": "number of plies, for plies isotropic in their plane, whose angle changes nothing",
+    "weave": "fibres' run: tape (a unidirectional tape) or woven (a woven fabric, its fibres running both ways)",
 }
 PATH_WORDS = {
     "units": "the unit system the repair is stated in from now on: " + ", ".join(CHOICES["units"]),
@@ -457,13 +464,31 @@ def repair_view(ask: str, repair: dict[str, Any], refused: dict[str, Any] | None
         "sentence": ask,
         "repair": {"units": repair.get("units"), "patch": "bonded on top" if repair.get("kind") == "external" else "flush",
                    "steps": steps.get("count"), "plies_per_step": steps.get("plies", 1), "patch_plies_listed": isinstance(patch.get("layup"), list),
-                   "quantities": quantities, "materials": _materials_held(repair)},
+                   "quantities": quantities, "materials": _materials_held(repair), "panel": _panel_held(repair)},
         "paths": [{"path": path, "is": PATH_WORDS[path]} for path in STATED_PATHS],
         "tools": [{"name": name, "does": REPAIR_TOOL_WORDS[name][0], "takes": dict(REPAIR_TOOL_WORDS[name][1])} for name in REPAIR_TOOLS],
         "cases_done": list(cases_done or [])}
     if refused is not None:
         view["refused"] = {"plan": refused["plan"], "reasons": list(refused["reasons"])}
     return view
+
+
+def _weave_held(stated: dict[str, Any]) -> str | None:
+    """How a table's own material's fibres run, as its library record or its table says (ADR-0219); None for plies of another's ply."""
+    if "library" in stated:
+        try:
+            return "woven" if library_material(stated["library"], stated.get("dataset")).woven else "tape"
+        except ValueError:
+            return None
+    return ("woven" if stated.get("weave") == "woven" else "tape") if "E1" in stated else None
+
+
+def _panel_held(repair: dict[str, Any]) -> dict[str, Any]:
+    """The repair's shape and how its panel is held, with its gauge (ADR-0219): only a strip is gripped, and a gauge reads a gripped one."""
+    patch = repair.get("patch") if isinstance(repair.get("patch"), dict) else {}
+    panel = repair.get("panel") if isinstance(repair.get("panel"), dict) else {}
+    return {"shape": patch.get("shape", "round"), "held": panel.get("held", "flat"), "gauge": panel.get("gauge"),
+            "gauge_face": panel.get("gauge_face", "back") if "gauge" in panel else None}
 
 
 def _materials_held(repair: dict[str, Any]) -> dict[str, Any]:
@@ -479,7 +504,7 @@ def _materials_held(repair: dict[str, Any]) -> dict[str, Any]:
             continue
         material = f"the library's {stated['library']}" if "library" in stated else "typed" if "E1" in stated else "the laminate's"
         layup = stated.get("layup")
-        held[table] = {"material": material, "plies": len(layup) if isinstance(layup, list) else None}
+        held[table] = {"material": material, "plies": len(layup) if isinstance(layup, list) else None, "weave": _weave_held(stated)}
         if table in thick:
             held[table]["ply_thickness"] = thick[table]
     return held
@@ -508,7 +533,8 @@ def repair_schema() -> dict[str, Any]:
         "quantity": _nullable({"type": "string", "enum": [*SET_QUANTITIES, "steps"]}), "value": _nullable(text), "unit": _nullable(text),
         "count": _nullable(text), "angles": _nullable({"type": "array", "items": text}), "start": _nullable(text), "end": _nullable(text),
         "load": _nullable(text), "load_unit": _nullable(text), "cut_faces": _nullable({"type": "string", "enum": list(CUT_FACES)}),
-        "question": _nullable(text), "stated": {"type": "array", "items": entry}})
+        "question": _nullable(text), "stated": {"type": "array", "items": entry},
+        "choice": _nullable({"type": "string", "enum": list(TYPED_CHOICES)}), "table": _nullable({"type": "string", "enum": list(TABLE_PATH_WORDS)})})
     # the cases first, as a coupon's (ADR-0144 amendments 5 and 7): the model says whether the sentence states several before a step
     schema["properties"] = {"cases": {"type": "array", "items": text}, "case": _nullable(text), **schema["properties"]}
     schema["required"] = ["cases", "case", *schema["required"]]
@@ -698,6 +724,34 @@ def _described(entries: Any, sentence: str, held: dict[str, tuple[Decimal, str]]
         return None, [_first_error(exc)]
 
 
+def _typed_description(tool: str, args: dict[str, Any]) -> tuple[list[dict[str, Any]], str | None]:
+    """A typed description's arguments as a describe step's entries (ADR-0219): the grips and the length free between them, a gauge's
+    length and face, or a table's weave; or why not. Its numbers are then read from the sentence as a description's are."""
+    if tool == "hold":
+        if args.get("choice") not in CHOICES["panel.held"]:
+            return [], f"how the panel is held is one of {', '.join(CHOICES['panel.held'])}, not {args.get('choice')!r}"
+        entries = [{"path": "panel.held", "value": args["choice"], "unit": ""}]
+        if args.get("value") not in (None, ""):
+            if args["choice"] != "ends":
+                return [], "a length between the grips is stated with the panel gripped at its ends, not held flat"
+            entries.append({"path": "panel.length", "value": args["value"], "unit": args.get("unit") or ""})
+        return entries, None
+    if tool == "gauge":
+        if args.get("value") in (None, ""):
+            return [], "a gauge is stated by its length, which the sentence writes; a gauge with no length is asked for in one question"
+        entries = [{"path": "panel.gauge", "value": args["value"], "unit": args.get("unit") or ""}]
+        if args.get("choice") is not None:
+            if args["choice"] not in CHOICES["panel.gauge_face"]:
+                return [], f"the gauge's face is one of {', '.join(CHOICES['panel.gauge_face'])}, not {args['choice']!r}"
+            entries.append({"path": "panel.gauge_face", "value": args["choice"], "unit": ""})
+        return entries, None
+    if args.get("table") not in TABLE_PATH_WORDS:
+        return [], f"a weave is the laminate's (parent), the patch's or the cover plies', not {args.get('table')!r}"
+    if args.get("choice") not in CHOICES[f"{args['table']}.weave"]:
+        return [], f"a weave is one of {', '.join(CHOICES[args['table'] + '.weave'])}, not {args.get('choice')!r}"
+    return [{"path": f"{args['table']}.weave", "value": args["choice"], "unit": ""}], None
+
+
 def _repair_change(tool: str, args: dict[str, Any], sentence: str, held: dict[str, tuple[Decimal, str]] | None = None,
                    plies: dict[str, tuple[Decimal, str]] | None = None) -> tuple[RepairChange | None, list[str]]:
     """A step's change in the engine's form (`RepairChange`), every number the sentence's (a description's, or one the repair holds and
@@ -705,6 +759,9 @@ def _repair_change(tool: str, args: dict[str, Any], sentence: str, held: dict[st
     reasons = []
     if tool == "describe":
         return _described(args.get("stated"), sentence, held, plies)
+    if tool in TYPED_DESCRIPTIONS:
+        entries, reason = _typed_description(tool, args)
+        return (None, [reason]) if reason else _described(entries, sentence, held, plies)
     if tool == "set":
         quantity = args.get("quantity")
         if quantity not in SET_QUANTITIES:

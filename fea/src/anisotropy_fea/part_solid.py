@@ -89,6 +89,11 @@ from .part_solve import (
     small_features,
     solver_refusal,
     first_ply_failure,
+    out_of_plane,
+    offsets_of,
+    away_from_supports,
+    core_shear_answer,
+    has_core,
     support_named,
     wall_hot_spots,
     wall_stresses,
@@ -194,7 +199,8 @@ def solid_model(model: PartModel, setup: Setup) -> SolidModel:
             if level % 2 == 1 and not corner[node]:
                 continue
             level_node[node, level] = len(places)
-            places.append(mesh.nodes[node] + z * normal_of_node[node])
+            # the plies' middle off the drawn surface where the region says so (ADR-0169 amendment 15)
+            places.append(mesh.nodes[node] + (z + setup.regions[r].offset_m) * normal_of_node[node])
     bricks, of_element, ply = [], [], []
     for e, nodes in enumerate(mesh.elements):
         r = int(model.region_of[e])
@@ -412,13 +418,14 @@ def write_solid_deck(model: PartModel, solid: SolidModel, setup: Setup, applied:
             for k, brick in enumerate(solid.bricks.tolist())]
     materials = material_names(setup)
     out.append("** The ply's out-of-plane constants by the rule the shells use (ADR-0090): E3 = E2, G13 = G12, G23 = E2 / 3, "
-               "nu13 = nu23 = 0.")
+               "nu13 = nu23 = 0; G13 and G23 as the setup's own material states them, and a core's its shear modulus.")
     for key, name in materials.items():
-        lamina = next(ply.lamina for region in setup.regions for ply in region.plies if ply.material == key)
+        ply = next(ply for region in setup.regions for ply in region.plies if ply.material == key)
+        lamina, (G13, G23) = ply.lamina, out_of_plane(ply)
         out += [f"*MATERIAL, NAME={name}", "*ELASTIC, TYPE=ENGINEERING CONSTANTS",
                 ", ".join(_num(v) for v in (lamina.E1 / MPA, lamina.E2 / MPA, lamina.E2 / MPA, lamina.nu12, 0.0, 0.0, lamina.G12 / MPA,
-                                            lamina.G12 / MPA)),
-                f"{_num(lamina.E2 / 3 / MPA)}, 293."]
+                                            G13 / MPA)),
+                f"{_num(G23 / MPA)}, 293."]
     group_of_brick = model.group_of[solid.of_element]
     for g, group in enumerate(model.groups):
         region = setup.regions[group.section]
@@ -496,7 +503,7 @@ def solid_faces(model: PartModel, solid: SolidModel, setup: Setup, brick: np.nda
         height[chosen] = levels[2 * (n_plies - 1 - ply[chosen]) + 2 * upper_face[chosen]]
     shapes = np.array([serendipity(xi, eta)[0] for xi, eta in IN_PLANE])
     place = np.einsum("ka,kai->ki", shapes[which_f], model.mesh.nodes[model.mesh.elements[element]])
-    place += height[:, None] * model.normals[element]
+    place += (height + offsets_of(model, setup, element))[:, None] * model.normals[element]
     tensor = np.zeros((rows.size, 3, 3))
     tensor[:, 0, 0], tensor[:, 1, 1], tensor[:, 2, 2] = faces[:, 0], faces[:, 1], faces[:, 2]
     tensor[:, 0, 1] = tensor[:, 1, 0] = faces[:, 3]
@@ -631,6 +638,32 @@ def wall_axes(model: PartModel, element: int) -> np.ndarray:
     group = model.groups[int(model.group_of[element])]
     x_axis, _ = fibre_axes(group, 0.0)
     return np.array([x_axis, np.cross(group.normal, x_axis), group.normal])
+
+
+def solid_core_shear(model: PartModel, setup: Setup, points: Points, tensor: np.ndarray) -> dict[str, tuple]:
+    """Each cored wall's largest transverse shear in a core layer (ADR-0169 amendment 14): the resultant sqrt(tau_xz^2 + tau_yz^2) in
+    the wall's axes (`wall_axes`) on every face of its core layers, with the core ply, counted from side A from 0, and the face's place;
+    then the same on elements that touch no held node (`away_from_supports`), None where there are none."""
+    best: dict[str, tuple] = {}
+    away = away_from_supports(model, setup)
+    region = model.region_of[points.element]
+    core = np.zeros(len(points.element), dtype=bool)
+    for r, stated in enumerate(setup.regions):
+        for k, ply in enumerate(stated.plies):
+            if ply.core:
+                core |= (region == r) & (points.ply == k)
+    for wall in np.unique(model.wall_of).tolist():
+        mine = np.flatnonzero(core & (model.wall_of[points.element] == wall))
+        if not mine.size:
+            continue
+        axes = wall_axes(model, int(np.flatnonzero(model.wall_of == wall)[0]))
+        size = np.linalg.norm(_between(tensor[mine], axes)[:, :2], axis=1)
+        i = int(mine[np.argmax(size)])
+        far = np.flatnonzero(away[points.element[mine]])
+        j = int(mine[far[np.argmax(size[far])]]) if far.size else None
+        best[wall] = (float(size.max()), int(points.ply[i]), points.place[i],
+                      None if j is None else (float(size[far].max()), int(points.ply[j]), points.place[j]))
+    return best
 
 
 def _between(tensor: np.ndarray, axes: np.ndarray) -> np.ndarray:
@@ -796,7 +829,8 @@ def solve_solid(model: PartModel, setup: Setup, part_map: dict, stage, began: fl
         entry["interlaminar"] = between.get(entry["id"])
     checks.append(small_features(model, part_map, walls_out))
     checks.append(brick_check(model, setup))
-    unrated = sorted({key for key, lamina in laminae.items() if lamina.strengths is None})
+    unrated = sorted({key for key, lamina in laminae.items() if lamina.strengths is None
+                      and not any(p.core for region in setup.regions for p in region.plies if p.material == key)})
     mesh = model.mesh
     size_u = np.linalg.norm(u, axis=1)
     worst = int(np.argmax(size_u))
@@ -812,6 +846,8 @@ def solve_solid(model: PartModel, setup: Setup, part_map: dict, stage, began: fl
         "displacement": {"largest_mm": _round(size_u[worst] / MM), "at_mm": _mm_point(mesh.nodes[worst]), "wall": str(model.wall_of[first]),
                          "vector_mm": _mm_point(u[worst])},
         "walls": walls_out,
+        **({"core_shear": core_shear_answer(model, setup, part_map, solid_core_shear(model, setup, points, tensor))}
+           if has_core(setup) else {}),
         "first_ply_failure": first_ply_failure(setup, walls_out),
         "strength_ratios_missing": None if not unrated else
             f"{_and(unrated)} {'states' if len(unrated) == 1 else 'state'} no strengths, so {'its plies have' if len(unrated) == 1 else 'their plies have'} "

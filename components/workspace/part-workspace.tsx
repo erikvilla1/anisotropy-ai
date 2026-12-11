@@ -7,6 +7,7 @@ import { workspace } from "@/lib/workspaces";
 import { CanvasShell, type Stage } from "./canvas-shell";
 import { PartChat } from "./part-chat";
 import { PartProvider, usePart } from "./part-context";
+import { CaseBadge } from "./part-case";
 import { PartRail } from "./part-rail";
 import { PartStage } from "./part-stage";
 
@@ -39,7 +40,7 @@ function PartColumns() {
       results={solved}
       keepTree
       kind={`${workspace("fea").title} · Part analysis`}
-      title={<span className="part-title" data-testid="project-name">{file && map ? file.name : "No part yet"}</span>}
+      title={<><span className="part-title" data-testid="project-name">{file && map ? file.name : "No part yet"}</span><CaseBadge /></>}
       status={<PartStatus />}
       stages={stages}
       tree={<PartRail />}

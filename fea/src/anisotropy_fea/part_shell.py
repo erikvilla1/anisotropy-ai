@@ -72,6 +72,8 @@ from .facet_shell import (
     FacetSolution,
     Laminate,
     PlyFaces,
+    about_surface,
+    at_middle,
     facet_ply_faces,
     facet_pressure_loads,
     facet_strength_ratios,
@@ -85,7 +87,7 @@ from .facet_shell import (
 from .fields import THICK_FROM
 from .free_edges import DEPTH, carried_weights, sides_of
 from .part_mesh_quality import mesh_quality
-from .mesh import KernelError, ply_shear_moduli, shear_stiffness_of_plies
+from .mesh import KernelError, _shear_of, _shear_profile, ply_shear_moduli, shear_stiffness_of_plies
 from .part_solve import (
     bonds_answer,
     MESH_CHECK,
@@ -112,6 +114,10 @@ from .part_solve import (
     path_reading,
     probe_reading,
     first_ply_failure,
+    CORE_HEIGHTS,
+    away_from_supports,
+    core_shear_answer,
+    has_core,
     wall_hot_spots,
     wall_stresses,
     hole_peaks,
@@ -202,21 +208,22 @@ def our_shell(model: PartModel, setup: Setup, drilling: float | None = None) -> 
     plies = tuple([EnginePly(material=p.lamina, angle_deg=p.angle_deg, thickness_m=p.thickness_m) for p in reversed(region.plies)]
                   for region in setup.regions)
     moduli = tuple([out_of_plane(p) for p in reversed(region.plies)] for region in setup.regions)
-    sections = tuple(section_of(stack, stated) for stack, stated in zip(plies, moduli, strict=True))
+    sections = tuple(section_of(stack, stated, region.offset_m) for stack, stated, region in zip(plies, moduli, setup.regions, strict=True))
     zero = np.array([region.zero for region in setup.regions])[model.region_of]
     shell = FacetShell(nodes=mesh.nodes[:corners], elements=np.ascontiguousarray(mesh.elements[:, :4]), section_of=model.region_of,
                        sections=sections, reference=zero, drilling=drilling)
     return OurShell(shell=shell, plies=plies, corners=corners)
 
 
-def section_of(plies: list[EnginePly], moduli: list[tuple[float, float]] | None = None) -> Laminate:
+def section_of(plies: list[EnginePly], moduli: list[tuple[float, float]] | None = None, offset: float = 0.0) -> Laminate:
     """A region's laminate: A, B and D from the engine, H from the plies' equilibrium with each ply's G13 and G23 (`moduli`, as
     `part_solve.out_of_plane` gives them: the setup's own material's when it states them, ADR-0168 amendment 3), and without them
-    G13 = G12 and G23 = E2 / 3, the rule the part flow writes for CalculiX (ADR-0090)."""
-    A, B, D = abd_matrices(plies)
+    G13 = G12 and G23 = E2 / 3, the rule the part flow writes for CalculiX (ADR-0090). About the drawn surface, which the plies'
+    middle lies `offset` from along the normal out of side A (`facet_shell.about_surface`, ADR-0169 amendment 15)."""
+    A, B, D = about_surface(*abd_matrices(plies), offset)
     moduli = moduli or [(ply.material.G12, ply.material.E2 / 3.0) for ply in plies]
     stiffness = [ply_shear_moduli(stated, ply.angle_deg) for ply, stated in zip(plies, moduli, strict=True)]
-    return Laminate(A=A, B=B, D=D, H=shear_stiffness_of_plies(plies, stiffness))
+    return Laminate(A=A, B=B, D=D, H=shear_stiffness_of_plies(plies, stiffness), offset=offset)
 
 
 def our_loads(model: PartModel, setup: Setup, ours: OurShell) -> OurLoads:
@@ -488,14 +495,16 @@ def held_edge_faces(solution: FacetSolution, plies, read: np.ndarray, singular: 
             continue
         stack = list(stack)
         count = len(stack)
-        _, _, _, stress_12 = ply_surface_arrays(stack, strain[members], curvature[members])
+        offset = solution.shell.sections[s].offset  # the plies' middle from the drawn surface (ADR-0169 amendment 15)
+        _, _, _, stress_12 = ply_surface_arrays(stack, at_middle(strain[members], curvature[members], offset), curvature[members])
         z = ply_interfaces(stack)
         ply = np.tile(np.repeat(np.arange(count), 2), members.size)
         face = np.tile([0, 1], members.size * count)
         height = z[ply + face]
         each = np.repeat(members, count * 2)
         rows.append((element[each], held.side[each], ply, face, height,
-                     held.middle[each] + height[:, None] * frames.rotation[element[each], 2], stress_12.reshape(-1, 3), held.node[each]))
+                     held.middle[each] + (height + offset)[:, None] * frames.rotation[element[each], 2], stress_12.reshape(-1, 3),
+                     held.node[each]))
     columns = [np.concatenate(column) for column in zip(*rows)]
     return PlyFaces(*columns[:7]), columns[7]
 
@@ -591,13 +600,13 @@ def hole_edge_faces(model: PartModel, solution: FacetSolution, plies, acted: np.
         state = resultants @ compliance.T
         stack = list(plies[s])
         count = len(stack)
-        _, _, _, stress_12 = ply_surface_arrays(stack, state[:, :3], state[:, 3:])
+        _, _, _, stress_12 = ply_surface_arrays(stack, at_middle(state[:, :3], state[:, 3:], laminate.offset), state[:, 3:])
         z = ply_interfaces(stack)
         ply = np.tile(np.repeat(np.arange(count), 2), members.size)
         face = np.tile([0, 1], members.size * count)
         height = z[ply + face]
         each = np.repeat(members, count * 2)
-        rows.append((element[each], (index % 4)[each], ply, face, height, middle[each] + height[:, None] * normal[each],
+        rows.append((element[each], (index % 4)[each], ply, face, height, middle[each] + (height + laminate.offset)[:, None] * normal[each],
                      stress_12.reshape(-1, 3), a[each]))
     columns = [np.concatenate(column) for column in zip(*rows)]
     return PlyFaces(*columns[:7]), columns[7]
@@ -902,6 +911,11 @@ def second_solver_check(ours: Solved, step_path: Path | str, part_map: dict, set
     """The twin of a part our shell answers (ADR-0182 amendment 4): CalculiX's composite shell solves the answer's own mesh and setup
     (`part_solve.solve`, the model given, so nothing is meshed again) and `twin_check` compares the two. When CalculiX cannot solve it
     here, `twin_not_run` says why in words that name no tool or folder; the answer stands either way."""
+    if has_core(ours.setup):
+        return twin_not_run("its shells take a sandwich core's shear side by side with the faces', so the core reads far too stiff there")
+    if any(region.offset_m for region in ours.setup.regions):  # ADR-0169 amendment 15
+        return twin_not_run("its shells put a force on a surface drawn off the plies' middle at their middle, so it would solve another "
+                            "part")
     try:
         theirs = solve(step_path, part_map, setup, model=ours.model, most_elements=most_elements, ccx=ccx, shell="calculix")
     except CalculixError:  # `part_solve.solver_refusal` keeps only a solver that is not there as this error
@@ -1087,7 +1101,7 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
                 meeting = sorted({str(model.wall_of[e]) for e in np.flatnonzero((shell.elements == node).any(axis=1))} - {wall["id"]})
                 entry["not_known"] = {"is": SINGULAR[kind], "walls": meeting if SINGULAR[kind] == "held joint" else []}
         walls_out.append(entry)
-    unrated = sorted({ply_.material for region in setup.regions for ply_ in region.plies if ply_.lamina.strengths is None})
+    unrated = sorted({ply_.material for region in setup.regions for ply_ in region.plies if ply_.lamina.strengths is None and not ply_.core})
 
     size_u = np.linalg.norm(u, axis=1)
     worst = int(np.argmax(size_u))
@@ -1114,6 +1128,8 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
                          "vector_mm": _mm_point(u[worst])},
         "walls": walls_out,
         **layer_answers(bonds_answer(model), model, setup, ours, solution),
+        **({"core_shear": core_shear_answer(model, setup, part_map, our_core_shear(model, setup, ours, solution, away_from_supports(model, setup) & (beside == len(SINGULAR))))}
+           if has_core(setup) else {}),
         "first_ply_failure": first_ply_failure(setup, walls_out),
         "strength_ratios_missing": None if not unrated else
             f"{_and(unrated)} {'states' if len(unrated) == 1 else 'state'} no strengths, so {'its plies have' if len(unrated) == 1 else 'their plies have'} "
@@ -1134,6 +1150,41 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
         "checks": checks,
     }
     return answer, u, points, edges
+
+
+def our_core_shear(model: PartModel, setup: Setup, ours: OurShell, solution: FacetSolution, away: np.ndarray | None = None) -> dict[str, tuple]:
+    """Each cored wall's largest transverse shear in a core layer (ADR-0169 amendment 14): in every element, its shear forces through the
+    plies' equilibrium (`mesh.shear_through_thickness`, as a probe reads it) at `CORE_HEIGHTS` of each core layer, the resultant
+    sqrt(tau_xz^2 + tau_yz^2) the same in any axes of the wall's plane; with its core ply, counted from side A from 0, and the element's
+    middle; then the same over the elements `away` marks (None where it marks none on the wall). A free face carries none."""
+    shell = ours.shell
+    middles = shell.nodes[shell.elements].mean(axis=1)
+    best: dict[str, tuple[float, int, np.ndarray]] = {}
+    for r, region in enumerate(setup.regions):
+        count = len(region.plies)
+        cores = [k for k, ply in enumerate(region.plies) if ply.core]
+        mine = np.flatnonzero(model.region_of == r)
+        if not cores or not mine.size:
+            continue
+        profile = _shear_profile(ours.plies[r])
+        forces = solution.shear_force[mine]  # (n, 2) N/m
+        largest, which = np.zeros(mine.size), np.zeros(mine.size, dtype=int)
+        for k in cores:
+            j = count - 1 - k  # the engine's ply, side B first
+            for t in CORE_HEIGHTS:
+                if (j == 0 and t == 0.0) or (j == count - 1 and t == 1.0):
+                    continue
+                size = np.linalg.norm(forces @ _shear_of(profile[j][2](t)).T, axis=1)
+                higher = size > largest
+                largest[higher], which[higher] = size[higher], k
+        for wall in np.unique(model.wall_of[mine]).tolist():
+            on = np.flatnonzero(model.wall_of[mine] == wall)
+            i = int(on[np.argmax(largest[on])])
+            far = on[away[mine[on]]] if away is not None else on[:0]
+            j = int(far[np.argmax(largest[far])]) if far.size else None
+            best[wall] = (float(largest[i]), int(which[i]), middles[mine[i]],
+                          None if j is None else (float(largest[j]), int(which[j]), middles[mine[j]]))
+    return best
 
 
 def our_reactions(model: PartModel, setup: Setup, ours: OurShell, loads: OurLoads, owned: dict[str, np.ndarray],

@@ -164,6 +164,17 @@ class Tools:
         job = self._kept("solve", {"request": request, "step": hashlib.sha256(data).hexdigest()}, make)
         return {**job, "job_id": f"practice-{digest(request)[:12]}"}
 
+    def named(self, words: str) -> str | None:
+        """The name the words call a design of the library by, as the start box asks the library's find (`designNamed`,
+        `POST /v1/designs/find` with one design): None when they name none. Our designs only, as a requester with none of their own."""
+        from anisotropy_api import design_find
+
+        def make() -> dict[str, Any]:
+            found = design_find.find_designs(words=words[:design_find.MOST_WORDS], limit=1)
+            return {"named": found[0]["named"] if found and isinstance(found[0].get("named"), str) and found[0]["named"].strip() else None}
+
+        return self._kept("named", words, make)["named"]
+
     def shown(self, ask: dict[str, Any]) -> dict[str, Any]:
         """What the page decides itself (`scripts/practice-shown.ts`), by the page's own code."""
         def make() -> dict[str, Any]:
@@ -245,12 +256,21 @@ class Attempt:
 
     # the start box --------------------------------------------------------------------------------------------------------------
     def _front_door(self, sentence: str, replies: list[str]) -> str:
-        """The statement as the workspace's start box takes it (`chooser.tsx`, `start` and `draft`): a template's first draft asked
-        for where the box reads one, opened on its CAD page when it is made; a part started where the sentence states sizes, the
-        statement carried whole to the part's page (the API works sentences as stages, ADR-0206 amendment 9); a section opened or the
-        three offered otherwise. The statement the part's page receives, or `Ended` where it goes elsewhere."""
+        """The statement as the workspace's start box takes it (`chooser.tsx`, `start` and `draft`): a part started where the words
+        name a design of the library before any other kind of work (ADR-0215), or where a plate is held or loaded at a point or a
+        corner (ADR-0206 amendment 27); a template's first draft asked for where the box reads one, opened on its CAD page when it is
+        made; a part started where the sentence states sizes, the statement carried whole to the part's page (the API works sentences
+        as stages, ADR-0206 amendment 9); a section opened or the three offered otherwise. The statement the part's page receives, or
+        `Ended` where it goes elsewhere."""
         self.at = "read"
-        read = self.tools.shown({"kind": "start", "message": sentence})
+        named = self.tools.named(sentence)
+        read = self.tools.shown({"kind": "start", "message": sentence, "named": named})
+        if read.get("namedDesign"):  # a statement that names a design of the library is that part, whatever else it would open (ADR-0215)
+            self.record["start"] = {"design named": named}
+            return sentence
+        if read.get("needsAPart"):  # a plate held or loaded at a point or a corner, which its page cannot state (ADR-0206 amendment 27)
+            self.record["start"] = {"held or loaded at a point": True}
+            return sentence
         drafting = read["route"] == "draft"
         while drafting:
             plan = self._draft(sentence)
@@ -288,7 +308,8 @@ class Attempt:
             self.record["cost_usd"] = round(self.record["cost_usd"] + float(spent[1]), 4)
         plan = {"id": "practice-draft", "kind": "draft", "ask": sentence, "state": made.state, "steps": [dict(s) for s in made.steps],
                 "question": made.question, "unread": list(made.unread), "reason": made.reason}
-        self.record["start"] = {"state": made.state, "question": made.question, "reason": made.reason}
+        self.record["start"] = {"state": made.state, "question": made.question, "reason": made.reason,
+                                "lines": [s.get("line") for s in made.steps]}  # the template and changes drafted, as the page lists them
         return plan
 
     # one request ------------------------------------------------------------------------------------------------------------------
@@ -306,7 +327,10 @@ class Attempt:
         from anisotropy_api import orchestrator
 
         self.at = "read"
-        made = orchestrator.make_stages(self.assistant, ask, "part", calls, self.part is not None, answer=answer)
+        from anisotropy_api import account
+
+        sizes = account.part_lengths(self.part["map"]) if self.part is not None else None  # a held part's lengths are its own (main)
+        made = orchestrator.make_stages(self.assistant, ask, "part", calls, self.part is not None, answer=answer, sizes_mm=sizes)
         request = {"ask": ask, "state": made.state, "question": made.question, "reason": made.reason,
                    "stages": [{"n": s["n"], "agents": s["agents"], "words": list(s["words"]), "from_result": s["from_result"]} for s in made.stages]}
         self.record["requests"].append(request)
@@ -334,7 +358,7 @@ class Attempt:
                     raise Ended(f"the request {state}: {request.get('reason') or 'no reason given'}")
         finally:
             request["stages"] = [{"n": s["n"], "agents": s["agents"], "words": list(s["words"]), "from_result": s["from_result"],
-                                  "state": s["state"], "note": s.get("note")} for s in stages]
+                                  "state": s["state"], "note": s.get("note"), "again": s.get("again")} for s in stages]
             self.record["not_placed"] = self._not_placed(ask, stages)
 
     def _spent(self, calls: list[Any]) -> tuple[int, Decimal]:
@@ -350,7 +374,7 @@ class Attempt:
             request["reason"] = capped
             return "capped"
         self.at = "read"
-        if stage["from_result"]:
+        if stage["from_result"] and not stage.get("given_back"):  # a stage planned again carries the words it was planned with
             chosen, reason = orchestrator.make_next(self.assistant, request["ask"], stages, stage["n"], calls)
             if chosen is None:
                 request["reason"] = reason
@@ -370,9 +394,18 @@ class Attempt:
             if capped:
                 request["reason"] = capped
                 return "capped"
-        plan = self._plan_stage(request["ask"], stage, calls)
-        self.record["plans"].append(plan)
-        stage["plan"] = plan
+        while True:  # a plan refused goes back to its planner once more, with why, before the request stops (ADR-0191 am. 16)
+            with planner.given_back(stage.pop("given_back", None)):
+                plan = self._plan_stage(request["ask"], stage, calls)
+            self.record["plans"].append(plan)
+            stage["plan"] = plan
+            if plan["state"] != "refused" or not orchestrator.plan_again(stage, [], plan["reason"]):
+                break
+            capped = orchestrator.capped_reason(*self._spent(calls), self.cost_cap)
+            if capped:
+                stage.pop("given_back", None)
+                request["reason"] = capped
+                return "capped"
         if plan["state"] == "question":
             stage["note"] = plan["question"]
             return "question"
@@ -389,7 +422,9 @@ class Attempt:
         if plan["state"] == "stopped":
             stage["facts"] = orchestrator.plan_facts(plan["state"], plan["steps"])
             note = next((s.get("note") for s in plan["steps"] if s.get("state") == "failed" and s.get("note")), "the stage's plan stopped")
-            return self._fail(request, stage, note)
+            if not orchestrator.plan_again(stage, plan["steps"], note):  # given back once, with the step and why (am. 16)
+                return self._fail(request, stage, note)
+            return orchestrator.state_of(stages)  # planned again: the request's next step plans it, the model as it stands
         raise Ended(f"stage {stage['n']}'s plan waits with nothing the page carries ({plan['state']})")
 
     def _fail(self, request: dict[str, Any], stage: dict[str, Any], note: str | None) -> str:
@@ -594,7 +629,12 @@ def attempts(problems: list[dict[str, Any]], store: Store, spend: Spend, client:
             return done, {}
         if args.dry_run:
             return done, {k: p for k, p in wanted.items() if store.get(k) is None}
-        resolve(client, wanted, store, spend, batch=args.batch)
+        try:
+            resolve(client, wanted, store, spend, batch=args.batch)
+        except OverBudget as exc:  # the attempts that ended are graded; the others are named, not scored
+            for problem in problems:
+                done.setdefault(problem["id"], {"id": problem["id"], "ungraded": f"stopped at the budget before it ended ({exc})"})
+            return done, {}
     for problem in problems:
         done.setdefault(problem["id"], {"id": problem["id"], "ended": f"not ended after {MOST_ROUNDS} rounds", "requests": [], "questions": []})
     return done, {}
@@ -672,6 +712,9 @@ def run() -> int:
     parser.add_argument("--dry-run", action="store_true", help="work the attempts as far as the stored answers go, and say what the rest would cost")
     parser.add_argument("--references", action="store_true", help="solve the keys' models alone and print the numbers each answer is held to")
     parser.add_argument("--label", default="", help="a name for this run in the scores table, such as the commit")
+    parser.add_argument("--log-report", action="store_true", help="print the whole report to the log too: for the public set only, never the held-back one")
+    parser.add_argument("--log-attempts", action="store_true", help="print each attempt's record (its stages, plans, questions and answers) "
+                        "to the log too, for whoever cannot download the artifact: for the public set only, never the held-back one")
     args = parser.parse_args()
 
     only = {i.strip() for i in args.only.split(",") if i.strip()} or None
@@ -707,12 +750,20 @@ def run() -> int:
             print(f"{len(working)} problems ({len(broken)} broken). {len(still)} requests of this round are not stored yet, about ${dollars:.2f} "
                   "on the high side; each attempt asks one at a time, about four to eight in all. Nothing was sent.")
             return 0
-        grades_judged = judged(working, tried, store, spend, client, args.batch)
+        ended = [p for p in working if not tried[p["id"]].get("ungraded")]
+        try:
+            grades_judged = judged(ended, tried, store, spend, client, args.batch)
+        except OverBudget as exc:
+            grades_judged = {}
+            print(f"The judge was not asked: {exc}.", file=sys.stderr)
     except OverBudget as exc:
         print(f"Stopped before sending: {exc}.", file=sys.stderr)
         return 3
+    stopped = [p["id"] for p in working if tried[p["id"]].get("ungraded")]
     grades = {}
     for p in working:
+        if p["id"] in stopped:
+            continue
         attempt = {**tried[p["id"]], "key_model": models[p["id"]], "reference": references[p["id"]], "judged": grades_judged.get(p["id"])}
         grade = bank.graded(attempt, p["key"])
         if attempt.get("error"):
@@ -726,19 +777,28 @@ def run() -> int:
     header = [f"# Practice run, {at:%Y-%m-%d %H:%M} UTC", "",
               f"Bank: {args.bank.name}, {len(problems)} problems{f' ({len(broken)} broken: ' + '; '.join(broken.values()) + ')' if broken else ''}. "
               f"Agents' model: {args.model}{' (each stage by its agents alone)' if args.agents_plan else ''}; judge: {JUDGE_MODEL}. "
-              f"Spent ${spend.dollars:.2f} of ${args.budget:.2f}: {len(store.sent)} requests sent, {len(store.used - store.sent)} answered from the store."]
+              f"Spent ${spend.dollars:.2f} of ${args.budget:.2f}: {len(store.sent)} requests sent, {len(store.used - store.sent)} answered from the store."
+              + (f" Stopped at the budget: {len(stopped)} attempts did not end and are not scored ({', '.join(stopped)}); a rerun takes"
+                 " the answers kept and asks only what is left." if stopped else "")]
     text = report(working, grades, tried, score, header)
     (args.store / "report.md").write_text(text + "\n", encoding="utf-8")
     (args.store / "attempts.json").write_text(json.dumps({"tried": tried, "grades": grades}, ensure_ascii=False, default=str), encoding="utf-8")
     scores = args.store / "scores.json"
     kept = json.loads(scores.read_text(encoding="utf-8")) if scores.exists() else []
     kept.append({"at": at.isoformat(), "label": args.label, "bank": args.bank.name, "model": args.model, "agents_plan": args.agents_plan,
-                 "spent_usd": round(spend.dollars, 4), "score": score, "by_problem": {i: g["whole"] for i, g in grades.items()}})
+                 "spent_usd": round(spend.dollars, 4), "score": score, "by_problem": {i: g["whole"] for i, g in grades.items()},
+                 "not_ended": stopped})
     scores.write_text(json.dumps(kept, ensure_ascii=False, indent=1), encoding="utf-8")
     # the log names problems by id alone, and shows the score: the held-back problems' words stay in the private store
     print("\n".join(bank.score_table(score)))
     print("\n".join(f"{i}: {'right' if g['whole'] else 'wrong at ' + next(s for s in bank.STEPS if not g['steps'][s]['passed'])}" for i, g in grades.items()))
-    return 0
+    print("\n".join(f"{i}: not ended, stopped at the budget" for i in stopped))
+    if args.log_report:  # the public set only: its words are public, and the report is otherwise in an artifact alone
+        print("\n" + text)
+    if args.log_attempts:  # the same, each attempt's record without the part's map and the solve's result, which the artifact keeps
+        for i, t in tried.items():
+            print(f"\n## attempt {i}\n" + json.dumps({k: v for k, v in t.items() if k not in ("built", "job")}, ensure_ascii=False, default=str, indent=1))
+    return 3 if stopped else 0
 
 
 if __name__ == "__main__":
