@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { REBUILT_DESIGN, REBUILT_NAME, sizeRole, sizeUnit } from "../lib/rebuilt-part";
+import { REBUILT_DESIGN, REBUILT_NAME, rebuiltAxes, sizeRole, sizeUnit } from "../lib/rebuilt-part";
 import { designRows, designWords, sizeSources } from "../lib/one-tree";
 import { readPartMatch } from "../lib/studio-api";
 
@@ -51,6 +51,39 @@ test("a rebuilt part's sizes are the agent's proposal until taken, then the file
   assert.equal(designWords(taken), "This part is your file, rebuilt as 2 named sizes. Name a size and its new value to change it: the part is drawn "
     + "again, and what you set up on it is carried over or said where it cannot be.");
   assert.deepEqual(designRows(taken, sizeSources(taken)).map((r) => [r.source, r.proposed]), [["agent", false], ["file", false], ["file", false]]);
+});
+
+test("a part rebuilt as a base wall and its flanges is said on its base wall (ADR-0226 amendment 4)", () => {
+  const names = ["width_mm", "length_mm", "flanges_a_height_mm", "flanges_a_angle_degrees", "flanges_b_height_mm", "flanges_b_angle_degrees"];
+  assert.equal(rebuiltAxes(names), "x across its base wall, y along it, z square to it");
+  assert.equal(sizeRole("width_mm", names), "the base wall's width, across it (x)");
+  assert.equal(sizeRole("flanges_b_height_mm", names), "the height of each of the flanges B, from the side each stands on");
+  assert.equal(sizeRole("width_mm", ["width_mm", "hole_count"]), "the part's width, across it (x)");
+});
+
+test("a bent part's bend radius is said at the middle of its wall's thickness (ADR-0226 amendment 5)", () => {
+  const names = ["width_mm", "length_mm", "flanges_height_mm", "flanges_angle_degrees", "bend_a_radius_mm", "bend_b_radius_mm"];
+  assert.equal(rebuiltAxes(names), "x across its base wall, y along it, z square to it");
+  assert.equal(sizeRole("bend_a_radius_mm", names), "the radius of bends A, at the middle of the wall's thickness (half the thickness more "
+    + "than inside each bend): the 1st radius met building the flanges out from the base wall");
+  assert.equal(sizeUnit("bend_a_radius_mm"), "mm");
+});
+
+test("a flange's holes are said along it and up it (ADR-0226 amendment 6)", () => {
+  const names = ["width_mm", "length_mm", "flange_height_mm", "flange_angle_degrees", "hole_diameter_mm", "hole_2_along_mm", "hole_2_count"];
+  assert.equal(sizeRole("hole_2_along_mm", names), "where the first hole 2's centre is along its flange, from the end of the edge the flange stands on");
+  assert.equal(sizeRole("cutout_height_mm", names), "the height of the cutout: along the base wall (y), or up from the edge in a flange");
+  assert.equal(sizeRole("cutout_height_mm", ["cutout_height_mm"]), "the height of the cutout, along the part (y)");
+  assert.equal(sizeUnit("hole_2_along_mm"), "mm");
+});
+
+test("a tab is said by its length and where its middle is along its side (ADR-0226 amendment 7)", () => {
+  const names = ["width_mm", "length_mm", "flanges_height_mm", "flanges_angle_degrees", "flanges_length_mm", "flanges_along_mm", "flanges_along_2_mm"];
+  assert.equal(sizeRole("flanges_length_mm", names), "the length of each of the flanges along the side each stands on (a tab, along part of it)");
+  assert.equal(sizeRole("flanges_along_2_mm", names), "where the middle of a flange is along the side it stands on, from the end of that side (the 2nd such place)");
+  assert.equal(sizeRole("flange_b_along_mm", ["flange_b_height_mm"]), "where the middle of flange B is along the side it stands on, from the end of that side");
+  assert.equal(sizeRole("length_mm", names), "the base wall's length, along it (y)");
+  assert.equal(sizeUnit("flanges_along_2_mm"), "mm");
 });
 
 test("a part rebuilt as its NACA airfoil is said in its chord's axes, from the nose (ADR-0226 amendment 3)", () => {
