@@ -169,15 +169,18 @@ def test_a_part_that_is_no_design_of_the_library_is_rebuilt_from_its_file_by_the
     # the description answered draws the part again
     again = client.post(PART_DRAWINGS, json={"description": body["match"]["drawn"]}).json()
     assert again["state"] == "drawn" and again["map"]["walls"][0]["area_mm2"] == pytest.approx(drawn["map"]["walls"][0]["area_mm2"], abs=0.5)
-    # a cambered airfoil sheet is no design of the library: it is rebuilt as its NACA airfoil and chord (ADR-0226 amendment 3)
+    # a cambered airfoil sheet is no design of the library: it is rebuilt as its NACA airfoil and chord (ADR-0226 amendment 3), its
+    # digits as the three numbers they stand for, in percent of the chord (amendment 14)
     rib = {"schema": "anisotropy.drawn-part.v2", "sizes": {"chord_mm": 300}, "moves": [
         {"id": "web", "move": "sheet", "outline": {"is": "airfoil", "naca": "2412", "chord_mm": {"size": "chord_mm"}}}]}
     cambered = client.post(PART_DRAWINGS, json={"description": rib}).json()
     body = client.post(PART_MATCHES, json={"part_map": cambered["map"]}).json()
     assert body["state"] == "matched" and body["match"]["source"] == "file", body
-    assert body["match"]["sizes"] == [{"name": "chord_mm", "role": "the chord of the part's airfoil outline, from its nose to its trailing edge (x)",
-                                       "value": 300.0, "unit": "mm", "measured": True}]
-    assert body["match"]["drawn"]["moves"][0]["outline"]["naca"] == "2412"
+    assert body["match"]["sizes"][0] == {"name": "chord_mm", "role": "the chord of the part's airfoil outline, from its nose to its trailing edge (x)",
+                                         "value": 300.0, "unit": "mm", "measured": True}
+    assert [(s["name"], s["value"], s["unit"]) for s in body["match"]["sizes"][1:]] == [
+        ("camber_percent", 2.0, "percent"), ("camber_position_percent", 40.0, "percent"), ("thickness_percent", 12.0, "percent")]
+    assert rebuilt_part.naca_digits(body["match"]["drawn"]) == "2412"
     # named from the airfoil shelf: the shelf's NACA 2412 says what its digits mean
     assert body["match"]["notes"] == ["Its outline is the NACA 2412 airfoil, 300 mm chord, as the four-digit formula draws it.",
                                       "NACA 2412: the largest camber is 2 % of the chord, at 40 % of the chord from the leading edge, and the "
