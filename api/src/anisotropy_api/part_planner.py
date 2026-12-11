@@ -86,7 +86,8 @@ TOOLS = SPECIALIST.tools_offered()
 # which begins with one (ADR-0176)
 # a study is the solve on three meshes (ADR-0189 amendment 2), and cases the solve once for each value listed of one quantity (ADR-0171
 # amendment 7): the page carries each as its solve
-RUNS = ("solve", "design", "repair", "study", "cases")
+# buckling is the solve with the factors on the loads that buckle the part found after it (ADR-0202 amendment 1, ADR-0171 amendment 11)
+RUNS = ("solve", "design", "repair", "study", "cases", "buckling")
 REPORTED = (*RUNS, "answer", "coupon")  # the page carries the run (`POST /v1/part-solves`, `/v1/part-designs` or `/v1/part-repairs`) and the answers
 ARGS = ("walls", "edges", "holds", "material", "layup", "value", "unit", "direction", "side", "zero_degrees", "criterion", "question",
         "target", "most_plies", "angles", "quantities", "at", "distribution")
@@ -127,12 +128,20 @@ LINES = {"check": "Check the setup before the solve",
                   "largest displacement{read} side by side",
          "study": "Solve the part on three meshes, each finer everywhere by 1.5, and say how far each value has settled: the lowest "
                   "strength ratio, the largest displacement{read}, each with the error estimated left, and what the model leaves out "
-                  "beside the mesh"}
+                  "beside the mesh",
+         "buckling": "Solve the part, then find the {modes} lowest factors on its loads that buckle it, each with where its shape moves "
+                     "most: the lowest buckling factor (the loads times it buckle the part) and the static answer beside it"}
 # What the solve rests on and what it does not establish, after its line, in the results card's own words (`resultWords` in
 # lib/part-page.ts) and what ADR-0169 leaves out: two short sentences of basis, the criterion the setup the plan leaves is checked by
 # (ADR-0171 amendment 1).
 SOLVE_BASIS = ("Checked by the {criterion} criterion at the first ply to fail, not the part's ultimate strength. Static and linear only: "
                "no buckling, large displacement or mesh study")
+# What a buckling solve rests on (ADR-0171 amendment 11): linear buckling of the part as drawn, which a real part's imperfections lower.
+BUCKLING_BASIS = ("Linear buckling of the part as drawn, with the loads' own stresses before it: no imperfection or large displacement, "
+                  "so a real part can buckle at a lower load; a factor below 1 means the loads stated already buckle it")
+BUCKLING_MODES = 4  # the factors a buckling solve finds, the lowest first (`part_setup.DEFAULT_MODES`)
+# a sentence that asks for buckling: the only words a buckling step stands on (ADR-0171 amendment 11)
+BUCKLING_ASKED = re.compile(r"\bbuckl\w*|\bcrippl\w*|\beigen\s*(?:value|buckl)\w*")
 NOT_READY_LISTED = 3  # problems a question asked back before a solve names; past them, how many more
 # The layup design (ADR-0174), held to what its reader takes (`anisotropy_fea.part_design.read_design`, ADR-0173): the route reads the
 # design again by that reader before any job starts, so a value past these is refused there too.
@@ -3239,8 +3248,19 @@ def not_ready_question(check: dict[str, Any], run: str = "solve") -> str:
     more = len(problems) - NOT_READY_LISTED
     if more > 0:
         listed += f"; and {more} more"
-    doing = {"design": "design its layup", "repair": "work the repair"}.get(run, "solve")
+    doing = {"design": "design its layup", "repair": "work the repair", "buckling": "find its buckling"}.get(run, "solve")
     return f"The setup is not ready to {doing}: {listed}. What should be added before the {run}?"
+
+
+def buckling_setup(setup: dict[str, Any]) -> dict[str, Any]:
+    """The setup a buckling step solves (ADR-0171 amendment 11): the setup as the plan leaves it, with its analysis set to buckling and
+    the lowest factors found; the page sends it so, and keeps its own setup static."""
+    return {**setup, "analysis": "buckling", "modes": BUCKLING_MODES}
+
+
+def buckling_line() -> str:
+    """A buckling step's line: what it finds, then what linear buckling of the part as drawn does not establish."""
+    return f"{LINES['buckling'].format(modes=BUCKLING_MODES)}. {BUCKLING_BASIS}"
 
 
 def study_line(check: dict[str, Any], probed: bool = False) -> str:
@@ -3270,7 +3290,10 @@ def _second_run(first: str | None, then: str) -> str:
     if first == then:
         return {"solve": "the plan solves the part once", "design": "the plan designs the layup once", "study": "the plan studies the mesh once",
                 "cases": "the plan solves one list of cases; another list is asked in a sentence of its own",
-                "repair": "the plan works one repair; another is asked in a sentence of its own"}[then]
+                "repair": "the plan works one repair; another is asked in a sentence of its own",
+                "buckling": "the plan finds the part's buckling once"}[then]
+    if "buckling" in (first, then):
+        return "a buckling step solves the part and then finds its buckling, so the plan holds no other run beside it"
     if {first, then} == {"solve", "study"}:
         return "a study solves the part on three meshes, so the plan holds no solve beside it"
     if "cases" in (first, then) and "repair" not in (first, then):
@@ -3345,6 +3368,10 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
                     refuse(reason)
                 if cases.reasons:
                     continue
+            if tool == "buckling" and not BUCKLING_ASKED.search(_plain(sentence)):
+                refuse("the sentence asks for no buckling: a buckling step stands on the sentence's own words for it, such as "
+                       "\"buckle\" or \"buckling load\"")
+                continue
             if tool == "repair":
                 repair = _repair_read(args, sentence, offer, quote, quotes[:index - 1] + quotes[index:])
                 for reason in repair.reasons:
@@ -3417,6 +3444,12 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
             out.reasons.append(f"step {owners[where]}: {problem.get('says')}")
     if out.reasons:
         return out
+    if run_tool == "buckling" and check.get("state") == "ready":
+        try:  # the setup with its buckling analysis, as the page sends it to the solve (ADR-0171 amendment 11)
+            check = checker(offer.nameless_map, buckling_setup(setup))
+        except CheckRefused as exc:
+            out.reasons.append(f"step {solved_at}: the setup with its buckling is not one the check reads: {exc}")
+            return out
     sweep: dict[str, Any] | None = None
     if cases is not None:  # every case's setup made and checked before the plan is kept (ADR-0171 amendment 7)
         sweep, why = case_sweep(cases, setup, effects)
@@ -3454,6 +3487,10 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
             kept.append(_step(0, "Solver", "check", LINES["check"]))
             kept.append(_step(0, "Solver", "solve", study_line(check, bool(setup.get("probes"))), quote=quote))
             kept[-1]["mesh_study"] = True
+        elif tool == "buckling":  # the page carries it as its solve, with the setup's analysis set to buckling (ADR-0171 amendment 11)
+            kept.append(_step(0, "Solver", "check", LINES["check"]))
+            kept.append(_step(0, "Solver", "solve", buckling_line(), quote=quote))
+            kept[-1]["analysis"] = "buckling"
         elif tool == "design":  # asked back, once, in the server's words for what the sentence leaves out; else checked, then designed
             asked_back = design_question(design) or (not_ready_question(check, "design") if check.get("state") != "ready" else None)
             choice = _design_choice(design, setup, offer) if asked_back is None else None
@@ -3487,10 +3524,10 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     out.steps = kept
     if asked_back is not None:
         out.question = asked_back
-    elif run_tool in ("solve", "study", "cases") and check.get("state") != "ready":
+    elif run_tool in ("solve", "study", "cases", "buckling") and check.get("state") != "ready":
         # asked back in the check's words, with the steps read kept beside the question so the card lists them above it (ADR-0171
         # amendment 1): a question is never approved, and the answer plans the whole sentence again with it
-        out.question = not_ready_question(check)
+        out.question = not_ready_question(check, "buckling" if run_tool == "buckling" else "solve")
     return out
 
 

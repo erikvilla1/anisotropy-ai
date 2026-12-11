@@ -9,7 +9,7 @@
  "base": "d794152fc4f7c0f8e549762b166b9c435109d72083f1f0aacbe4886e8719b857",
  "question": null,
  "unread": [],
- "reason": "Repair is not available for a part yet. Available now: the static check, which gives the largest displacement, each wall's lowest strength ratio and the supports' reactions under the loads stated on the part; the layup design, which gives the lightest layup of each region that reaches a stated lowest strength ratio, checked by a last solve.",
+ "reason": "Repair is not available for a part yet. Available now: the static check, which gives the largest displacement, each wall's lowest strength ratio and the supports' reactions under the loads stated on the part, and the lowest factors on them that buckle it when asked; the layup design, which gives the lightest layup of each region that reaches a stated lowest strength ratio, checked by a last solve.",
  "writer": "template",
  "model": null,
  "job": null,
