@@ -3244,6 +3244,8 @@ class StageOutput(Contract):
     # what the engineer asked to change before approving, in their words and in order, and the plans those changes replaced
     changes: list[str] = []
     replaced: list[str] = []
+    # why the stage was planned again, when its plan was refused or stopped at a step (amendment 16): its plans before are in `replaced`
+    again: list[str] = []
 
 
 class AgentRequestOutput(Contract):
