@@ -45,12 +45,18 @@ def reference_answer(want: dict[str, Any], args: tuple[str, ...]) -> dict[str, A
 
 
 def part_of(question: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
-    """The part a question's sentence is asked on (its `held`: a library design by its id, at the sizes the part has), as the route
-    holds one: what the planner of sizes is shown, and the description that draws the part."""
-    from anisotropy_api import design_library, part_start
-    design = design_library.design(question["held"]["design"])
-    sizes = {size["name"]: question["held"]["sizes"][size["name"]] for size in design["sizes"]}
-    return part_start.part_shown(design, sizes), {**design["recipe"], "sizes": sizes}
+    """The part a question's sentence is asked on (its `held`: a library design by its id, at the sizes the part has; or a part
+    rebuilt from its own file, ADR-0226, with the `description` that draws it), as the route holds one: what the planner of sizes is
+    shown, and the description that draws the part."""
+    from anisotropy_api import design_library, part_start, rebuilt_part
+    held = question["held"]
+    if held["design"] == rebuilt_part.REBUILT_DESIGN:
+        design, recipe = rebuilt_part.rebuilt_design(list(held["description"]["sizes"])), held["description"]
+    else:
+        design = design_library.design(held["design"])
+        recipe = design["recipe"]
+    sizes = {size["name"]: held["sizes"][size["name"]] for size in design["sizes"]}
+    return part_start.part_shown(design, sizes), {**recipe, "sizes": sizes}
 
 
 def as_got(planned: Any) -> dict[str, Any]:

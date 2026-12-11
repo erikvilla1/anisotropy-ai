@@ -1,0 +1,207 @@
+"""Any flat part read from a file, rebuilt as named sizes (ADR-0226). The parts are made as a customer's CAD program would make them,
+solids cut by Gmsh's OpenCASCADE kernel and turned anywhere in space, or drawn from the library's own designs; each is read by
+`part_map`, rebuilt by `part_rebuild` and drawn again, and that drawing must be the file within `SAME_PART_MM`."""
+
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+
+import pytest
+
+from anisotropy_fea import part_map, part_recipe
+from anisotropy_fea.part_fit import match_design
+from anisotropy_fea.part_rebuild import SAME_PART_MM, prove, rebuild, rebuild_part, size_unit
+
+gmsh = pytest.importorskip("gmsh")
+
+DESIGNS = Path(__file__).resolve().parents[2] / "library" / "designs"
+TURNED = ((1.0, 2.0, 3.0), 37.0, (250.0, -80.0, 33.3))  # an axis, an angle about it and a shift: the file lies anywhere
+
+
+def solid(tmp_path, name, build, turned=TURNED):
+    """The map of a solid part cut by `build(occ)` from boxes and cylinders, then turned and shifted as a file from anywhere would be."""
+    gmsh.initialize()
+    try:
+        gmsh.option.setNumber("General.Terminal", 0)
+        gmsh.model.add(name)
+        occ = gmsh.model.occ
+        build(occ)
+        if turned is not None:
+            axis, degrees, shift = turned
+            volumes = occ.getEntities(3)
+            occ.rotate(volumes, 0, 0, 0, *axis, math.radians(degrees))
+            occ.translate(volumes, *shift)
+        occ.synchronize()
+        path = tmp_path / f"{name}.step"
+        gmsh.write(str(path))
+    finally:
+        gmsh.finalize()
+    return part_map.read_part_map(path), path
+
+
+def plate_with_a_row(occ):
+    # 80 x 250 x 3 with three 40 mm holes, 55 mm from one end and 70 apart, on the middle line
+    plate = occ.addBox(0, 0, 0, 80, 250, 3)
+    occ.cut([(3, plate)], [(3, occ.addCylinder(40, 55 + 70 * k, -1, 0, 0, 5, 20)) for k in range(3)])
+
+
+def l_plate(occ):
+    # an L of 120 x 60 with a 50 x 40 corner cut away, 2 mm thick: a grid of 4 x 2 holes of 6 mm, a slot and a rectangular cutout
+    plate = occ.addBox(0, 0, 0, 120, 60, 2)
+    occ.cut([(3, plate)], [(3, occ.addBox(80, 30, -1, 50, 40, 4))])
+    tools = [(3, occ.addCylinder(15 + 12 * i, 10 + 15 * j, -1, 0, 0, 4, 3)) for i in range(4) for j in range(2)]
+    slot, _ = occ.fuse([(3, occ.addBox(95, 5, -1, 16, 6, 4))],
+                       [(3, occ.addCylinder(95, 8, -1, 0, 0, 4, 3)), (3, occ.addCylinder(111, 8, -1, 0, 0, 4, 3))])
+    tools += slot
+    tools.append((3, occ.addBox(20, 42, -1, 15, 8, 4)))
+    occ.cut([(3, 1)], tools)
+
+
+def disc(occ):
+    # a 200 mm disc, 4 mm thick, with a 50 mm hole at its centre and two 12 mm holes 60 mm either side of it
+    plate = occ.addCylinder(0, 0, 0, 0, 0, 4, 100)
+    tools = [(3, occ.addCylinder(0, 0, -1, 0, 0, 6, 25))] + [(3, occ.addCylinder(x, 0, -1, 0, 0, 6, 6)) for x in (-60, 60)]
+    occ.cut([(3, plate)], tools)
+
+
+def slanting_row(occ):
+    # holes in a row that runs neither along nor across the plate
+    plate = occ.addBox(0, 0, 0, 100, 160, 2.5)
+    occ.cut([(3, plate)], [(3, occ.addCylinder(20 + 25 * k, 30 + 40 * k, -1, 0, 0, 5, 4)) for k in range(3)])
+
+
+def test_a_solid_plate_with_a_row_of_holes_is_rebuilt_as_the_library_writes_that_part(tmp_path):
+    found, _ = solid(tmp_path, "row", plate_with_a_row)
+    rebuilt = rebuild(found)
+    assert rebuilt.reasons == ()
+    assert rebuilt.description["sizes"] == {"width_mm": 80.0, "length_mm": 250.0, "hole_diameter_mm": 40.0, "hole_y_mm": 55.0,
+                                            "hole_count": 3, "hole_pitch_mm": 70.0}
+    hole = rebuilt.description["moves"][1]
+    # the holes on the middle line follow the width: half of it, as the library's lightened plate states them
+    assert hole["at_mm"] == [{"size": "width_mm", "times": 0.5}, {"size": "hole_y_mm"}]
+    assert hole["repeat"] == {"count": {"size": "hole_count"}, "step_mm": [0, {"size": "hole_pitch_mm"}]}
+    # a solid file is drawn at its mid-surface; the note says where its thickness went
+    assert rebuilt.notes == ("The file's wall is 3 mm thick. The sizes are its mid-surface's: the layup gives the thickness.",)
+    assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
+
+
+def test_an_l_plate_with_a_grid_a_slot_and_a_cutout_is_rebuilt_wherever_the_file_lies(tmp_path):
+    found, _ = solid(tmp_path, "l", l_plate)
+    answer = rebuild_part(found, tmp_path / "again.step")
+    assert answer["rebuilt"], answer["why_not"]
+    sizes = {s["name"]: s["value"] for s in answer["sizes"]}
+    # the part's own axes run along its longest side: the L's corner steps are one size each, the 4 x 2 grid is two rows of four
+    assert sizes == {"width_mm": 60.0, "length_mm": 120.0, "step_x1_mm": 30.0, "step_y1_mm": 80.0,
+                     "hole_diameter_mm": 6.0, "hole_x_mm": 35.0, "hole_y_mm": 15.0, "hole_count": 4, "hole_pitch_mm": 12.0,
+                     "hole_row_pitch_mm": 15.0, "slot_length_mm": 22.0, "slot_width_mm": 6.0, "slot_x_mm": 52.0, "slot_y_mm": 103.0,
+                     "cutout_width_mm": 8.0, "cutout_height_mm": 15.0, "cutout_x_mm": 14.0, "cutout_y_mm": 27.5}
+    rows = [move for move in answer["description"]["moves"] if move["id"].startswith("hole-row-")]
+    assert [row["at_mm"] for row in rows] == [[{"size": "hole_x_mm"}, {"size": "hole_y_mm"}],
+                                              [{"size": "hole_row_pitch_mm", "times": 1, "plus": {"size": "hole_x_mm"}}, {"size": "hole_y_mm"}]]
+    assert all(s["unit"] == ("count" if s["name"].endswith("_count") else "mm") for s in answer["sizes"])
+
+
+def test_a_round_part_is_stated_from_its_centre_and_a_place_before_it_is_a_size_taken_back(tmp_path):
+    found, _ = solid(tmp_path, "disc", disc)
+    rebuilt = rebuild(found)
+    assert rebuilt.reasons == ()
+    assert rebuilt.description["moves"][0]["outline"] == {"is": "circle", "diameter_mm": {"size": "diameter_mm"}}
+    assert rebuilt.description["sizes"] == {"diameter_mm": 200.0, "hole_a_diameter_mm": 50.0, "hole_b_diameter_mm": 12.0,
+                                            "hole_b_x_mm": 60.0, "hole_b_count": 2, "hole_b_pitch_mm": 120.0}
+    centred, pair = rebuilt.description["moves"][1:]
+    assert centred["at_mm"] == [0, 0]
+    assert pair["at_mm"] == [{"size": "hole_b_x_mm", "times": -1}, 0]
+    assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
+
+
+def test_a_slanting_row_is_stated_by_a_step_each_way(tmp_path):
+    found, _ = solid(tmp_path, "slant", slanting_row, turned=None)
+    rebuilt = rebuild(found)
+    assert rebuilt.reasons == ()
+    (row,) = rebuilt.description["moves"][1:]
+    assert sorted(name for name in rebuilt.description["sizes"] if "pitch" in name) == ["hole_pitch_x_mm", "hole_pitch_y_mm"]
+    assert row["repeat"]["count"] == {"size": "hole_count"} and rebuilt.description["sizes"]["hole_count"] == 3
+    assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
+
+
+def _library():
+    return [pytest.param(json.loads(path.read_text(encoding="utf-8")), id=path.stem) for path in sorted(DESIGNS.glob("*.json"))]
+
+
+@pytest.mark.parametrize("design", _library())
+def test_each_design_of_the_library_drawn_as_a_customer_would_send_it_is_rebuilt_or_says_why(tmp_path, design):
+    # no rule for any one design: a flat sheet of straight edges and round holes is rebuilt and proved, any other part says why
+    recipe = design["recipe"]
+    found = part_recipe.draw_recipe(part_recipe.read_recipe(recipe), tmp_path / "theirs.step").part_map
+    answer = rebuild_part(found, tmp_path / "again.step")
+    walls = found["walls"]
+    flat = len(walls) == 1 and walls[0]["shape"]["is"] == "flat"
+    curved_outline = any(piece["is"] != "line" for loop in walls[0].get("loops") or [] if loop["is"] == "outline" for piece in loop["pieces"])
+    if flat and not curved_outline:
+        assert answer["rebuilt"], answer["why_not"]
+        assert len(answer["sizes"]) <= len(recipe["sizes"]) + 3
+    else:
+        assert not answer["rebuilt"] and answer["description"] is None
+        assert answer["why_not"] and "today" in answer["why_not"][0]
+
+
+def test_a_solid_file_of_a_library_design_is_matched_to_it_at_its_mid_surface(tmp_path):
+    # the lightened plate as a CAD program sends it: a 3 mm solid. Door 1 compares it at its mid-surface, where the design draws
+    design = json.loads((DESIGNS / "lightened-plate.json").read_text(encoding="utf-8"))["recipe"]
+    found, _ = solid(tmp_path, "lightened", lambda occ: occ.cut([(3, occ.addBox(0, 0, 0, 150, 250, 3))],
+                                                                [(3, occ.addCylinder(75, 55 + 70 * k, -1, 0, 0, 5, 20)) for k in range(3)]))
+    answer = match_design(design, found, tmp_path / "ours.step")
+    assert answer["fits"] and answer["changeable"], answer["why_not"]
+    assert answer["sizes"] == pytest.approx({name: float(value) for name, value in design["sizes"].items()}, abs=2e-3)
+
+
+def test_a_part_of_several_walls_or_a_curved_outline_says_why_and_is_never_guessed(tmp_path):
+    rib = json.loads((DESIGNS / "flat-wing-rib.json").read_text(encoding="utf-8"))["recipe"]
+    found = part_recipe.draw_recipe(part_recipe.read_recipe(rib), tmp_path / "rib.step").part_map
+    assert rebuild(found).reasons == ("Its outline has curved edges, and an outline is rebuilt from straight edges and whole circles today",)
+    bracket = json.loads((DESIGNS / "angle-bracket.json").read_text(encoding="utf-8"))["recipe"]
+    found = part_recipe.draw_recipe(part_recipe.read_recipe(bracket), tmp_path / "bracket.step").part_map
+    assert rebuild(found).reasons == ("A part is rebuilt into named sizes from one flat wall today, and this part has 2 walls",)
+    assert rebuild({"walls": "none"}).description is None
+
+
+def test_a_size_has_the_unit_its_name_ends_in():
+    assert (size_unit("hole_count"), size_unit("slot_x_mm"), size_unit("turn_degrees")) == ("count", "mm", "degrees")
+    assert SAME_PART_MM == 0.01
+
+
+def test_the_tool_rebuilds_a_part_when_asked_and_no_design_of_those_held_is_it(tmp_path):
+    import subprocess
+    import sys
+
+    tool = Path(__file__).resolve().parents[1] / "tools" / "studio_tool.py"
+
+    def held(request, name):
+        (tmp_path / f"{name}.json").write_text(json.dumps(request), encoding="utf-8")
+        done = subprocess.run([sys.executable, str(tool), "part-match", str(tmp_path / f"{name}.json"), "--out", str(tmp_path / name),
+                               "--limit-s", "120"], capture_output=True, text=True, check=False)
+        assert done.returncode == 0, done.stderr
+        return json.loads((tmp_path / name / "part-match.json").read_text(encoding="utf-8"))
+
+    plate = json.loads((DESIGNS / "lightened-plate.json").read_text(encoding="utf-8"))["recipe"]
+    found, _ = solid(tmp_path, "l", l_plate)
+    alone = held({"part_map": found, "designs": [], "rebuild": True}, "alone")
+    assert alone["state"] == "matched" and alone["matches"] == []
+    assert alone["rebuilt"]["rebuilt"] and alone["rebuilt"]["why_not"] == [] and len(alone["rebuilt"]["sizes"]) == 18
+    # held against a design it is not: the design says why, and the part is rebuilt as its own sizes
+    beside = held({"part_map": found, "designs": [{"id": "lightened-plate", "description": plate}], "rebuild": True}, "beside")
+    assert not beside["matches"][0]["changeable"] and beside["rebuilt"]["description"] == alone["rebuilt"]["description"]
+    # a solid file that is a design of the library is that design: nothing is rebuilt
+    lightened, _ = solid(tmp_path, "lightened", lambda occ: occ.cut([(3, occ.addBox(0, 0, 0, 150, 250, 3))],
+                                                                     [(3, occ.addCylinder(75, 55 + 70 * k, -1, 0, 0, 5, 20)) for k in range(3)]))
+    design = held({"part_map": lightened, "designs": [{"id": "lightened-plate", "description": plate}], "rebuild": True}, "design")
+    assert design["matches"][0]["changeable"] and design["rebuilt"] is None
+    # without `rebuild` the answer is as it was; asked with no design and no rebuild, or rebuild not true or false, it is refused
+    assert "rebuilt" not in held({"part_map": lightened, "designs": [{"id": "lightened-plate", "description": plate}]}, "plain")
+    for bad in ({"part_map": found, "designs": []}, {"part_map": found, "designs": [], "rebuild": "yes"}, {"part_map": found, "designs": [], "more": 1}):
+        assert held(bad, "bad")["state"] == "refused"
+    # a part that cannot be rebuilt says why
+    curved = held({"part_map": {"walls": [{"shape": {"is": "curved"}}]}, "designs": [], "rebuild": True}, "curved")
+    assert curved["state"] == "matched" and not curved["rebuilt"]["rebuilt"] and curved["rebuilt"]["why_not"]

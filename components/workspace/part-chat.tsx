@@ -490,7 +490,7 @@ export function PartChat() {
                     {libraryDesign.proposed ? (
                       <div className="studio-buttons">
                         <button type="button" className="studio-text-button" onClick={takeDesign} data-testid="part-read-design-take">Use these named sizes</button>
-                        <button type="button" className="studio-text-button" onClick={leaveDesign} data-testid="part-read-design-leave">Not this design</button>
+                        <button type="button" className="studio-text-button" onClick={leaveDesign} data-testid="part-read-design-leave">{libraryDesign.from === "file" ? "Not now" : "Not this design"}</button>
                       </div>
                     ) : null}
                   </div>

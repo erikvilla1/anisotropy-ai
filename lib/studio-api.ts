@@ -2323,10 +2323,15 @@ export async function partAsJoint(apiBase: string, partMap: PartMap, setup: Part
 
 /** One named size of a matched design as the part has it; `measured` says the file's shape gave the value. */
 export type PartMatchSize = { name: string; role: string; value: number; unit: string; measured: boolean };
-/** The library design a read part is: its id, name and kind, its named sizes as the part has them, and the description that draws it. */
-export type PartMatch = { design: string; name: string; kind: string; sizes: PartMatchSize[]; drawn: Record<string, unknown> };
+/** The library design a read part is: its id, name and kind, its named sizes as the part has them, and the description that draws it.
+ * `source` is `file` for a part no design is, rebuilt from its own file as named sizes (ADR-0226), with `notes` (what the rebuild
+ * leaves to the setup: a solid file's thickness). */
+export type PartMatch = {
+  design: string; name: string; kind: string; sizes: PartMatchSize[]; drawn: Record<string, unknown>; source?: "library" | "file"; notes?: string[];
+};
 
-/** `/v1/part-matches` read: the match, or null when the part is no design of the library or the answer does not read. */
+/** `/v1/part-matches` read: the match (a design of the library, or the part rebuilt from its own file), or null when the part is
+ * neither or the answer does not read. */
 export function readPartMatch(payload: unknown): PartMatch | null {
   if (!isObject(payload) || payload.state !== "matched" || !isObject(payload.match)) return null;
   const m = payload.match;
@@ -2337,7 +2342,8 @@ export function readPartMatch(payload: unknown): PartMatch | null {
       || typeof size.unit !== "string" || typeof size.measured !== "boolean") return null;
     sizes.push({ name: size.name, role: size.role, value: size.value, unit: size.unit, measured: size.measured });
   }
-  return { design: m.design, name: m.name, kind: m.kind, sizes, drawn: m.drawn };
+  const notes = Array.isArray(m.notes) ? m.notes.filter((n): n is string => typeof n === "string") : [];
+  return { design: m.design, name: m.name, kind: m.kind, sizes, drawn: m.drawn, source: m.source === "file" ? "file" : "library", notes };
 }
 
 /** The library design a read part is, with its named sizes, or null: no model is asked, the part's map is held against the library. */

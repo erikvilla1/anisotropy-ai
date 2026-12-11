@@ -1902,19 +1902,24 @@ class PartMatchSize(Contract):
 
 class PartMatch(Contract):
     """The library design a read part is (ADR-0215): the design's `design` id, `name` and `kind`, its named `sizes` as this part has
-    them, and `drawn`, the design's description at those sizes, which draws this part: its sizes can be changed."""
+    them, and `drawn`, the design's description at those sizes, which draws this part: its sizes can be changed. `source` is `library`;
+    `file` when no design of the library is the part and it was rebuilt from its own file as named sizes (ADR-0226), its `design` then
+    `rebuilt_part.REBUILT_DESIGN` and `notes` what the rebuild leaves to the setup (a solid file's thickness)."""
 
     design: str
     name: str
     kind: str
     sizes: list[PartMatchSize]
     drawn: dict[str, Any]
+    source: Literal["library", "file"] = "library"
+    notes: list[str] = []
 
 
 class PartMatchResponse(Contract):
     """A read part held against the design library (ADR-0215). `state` is `matched`, with `match`: the part is that design at the
-    sizes given, shown as a proposal for the engineer to accept; `none`: no design of the library, drawn at sizes fitted to the part,
-    is this part; or `refused`, with `problem`. `held` counts the designs it was held against. Nothing is kept."""
+    sizes given, shown as a proposal for the engineer to accept (the part rebuilt from its own file when no design is it, ADR-0226);
+    `none`: no design of the library, drawn at sizes fitted to the part, is this part, and it could not be rebuilt (`why_not`, a
+    sentence each); or `refused`, with `problem`. `held` counts the designs it was held against. Nothing is kept."""
 
     run_id: str | None
     state: Literal["matched", "none", "refused"]
@@ -1922,6 +1927,7 @@ class PartMatchResponse(Contract):
     held: int = 0
     problem: str | None = None
     seconds: float
+    why_not: list[str] = []
 
 
 class PartPlateResponse(Contract):
