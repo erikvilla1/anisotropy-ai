@@ -383,6 +383,135 @@
    ],
    "role": "the radius of bends B, at the middle of the wall's thickness (half the thickness more than inside each bend): the 2nd radius met building the flanges out from the base wall",
    "unit": "mm"
+  },
+  {
+   "name": "hole_2_along_mm",
+   "beside": [
+    "hole_2_count",
+    "flange_height_mm"
+   ],
+   "role": "where the first hole 2's centre is along its flange, from the end of the edge the flange stands on",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_a_up_mm",
+   "beside": [
+    "flange_height_mm"
+   ],
+   "role": "where hole A's centre is up its flange, from the edge the flange stands on",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_2_pitch_along_mm",
+   "beside": [
+    "hole_2_count"
+   ],
+   "role": "the spacing of the holes 2, centre to centre, along their flange's edge",
+   "unit": "mm"
+  },
+  {
+   "name": "slot_b_1_pitch_up_mm",
+   "beside": [
+    "slot_b_1_count"
+   ],
+   "role": "the spacing of the slots B1, centre to centre, up their flange",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_row_pitch_along_mm",
+   "beside": [
+    "cutout_count"
+   ],
+   "role": "the spacing between the rows of cutouts, along their flange's edge",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_row_pitch_up_mm",
+   "beside": [
+    "cutout_count"
+   ],
+   "role": "the spacing between the rows of cutouts, up their flange",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_width_mm",
+   "beside": [
+    "flange_height_mm"
+   ],
+   "role": "the width of the cutout: across the base wall (x), or along the edge in a flange",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_height_mm",
+   "beside": [
+    "flanges_a_height_mm"
+   ],
+   "role": "the height of the cutout: along the base wall (y), or up from the edge in a flange",
+   "unit": "mm"
+  },
+  {
+   "name": "flange_length_mm",
+   "beside": [
+    "flange_height_mm"
+   ],
+   "role": "the length of the flange along the side it stands on (a tab, along part of it)",
+   "unit": "mm"
+  },
+  {
+   "name": "flanges_length_mm",
+   "beside": [
+    "flanges_height_mm"
+   ],
+   "role": "the length of each of the flanges along the side each stands on (a tab, along part of it)",
+   "unit": "mm"
+  },
+  {
+   "name": "flanges_b_length_mm",
+   "beside": [
+    "flanges_b_height_mm"
+   ],
+   "role": "the length of each of the flanges B along the side each stands on (a tab, along part of it)",
+   "unit": "mm"
+  },
+  {
+   "name": "flange_along_mm",
+   "beside": [
+    "flange_height_mm"
+   ],
+   "role": "where the middle of the flange is along the side it stands on, from the end of that side",
+   "unit": "mm"
+  },
+  {
+   "name": "flange_a_along_mm",
+   "beside": [
+    "flange_a_height_mm"
+   ],
+   "role": "where the middle of flange A is along the side it stands on, from the end of that side",
+   "unit": "mm"
+  },
+  {
+   "name": "flanges_along_mm",
+   "beside": [
+    "flanges_height_mm"
+   ],
+   "role": "where the middle of a flange is along the side it stands on, from the end of that side",
+   "unit": "mm"
+  },
+  {
+   "name": "flanges_a_along_2_mm",
+   "beside": [
+    "flanges_a_height_mm"
+   ],
+   "role": "where the middle of a flange A is along the side it stands on, from the end of that side (the 2nd such place)",
+   "unit": "mm"
+  },
+  {
+   "name": "width_mm",
+   "beside": [
+    "flange_length_mm"
+   ],
+   "role": "the base wall's width, across it (x)",
+   "unit": "mm"
   }
  ]
 }

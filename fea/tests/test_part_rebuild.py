@@ -320,6 +320,74 @@ def test_an_airfoil_part_is_rebuilt_from_its_nose_wherever_and_whichever_face_up
     assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
 
 
+def textbook_file(tmp_path, digits, chord, points, round_nose, thickness=None, flip=False, hole=None):
+    """The map of a NACA rib as a customer's CAD program draws it through the definition's points (`points` a surface at cosine
+    stations, each laid off square to the camber line): one spline round the nose cut there (`round_nose`), or two splines from the
+    nose; the open trailing edge a line. Cut with a round hole (diameter, x, y), or a solid `thickness` thick drilled through, turned
+    half a turn about x (`flip`), then turned and shifted anywhere."""
+    from anisotropy_engine.wing.airfoil import naca4
+
+    stations = [(1 - math.cos(math.pi * k / (points - 1))) / 2 for k in range(points)]
+    upper, lower = ([(x * chord, z * chord) for x, z in surface] for surface in naca4(digits).outline_points(stations))
+    gmsh.initialize()
+    try:
+        gmsh.option.setNumber("General.Terminal", 0)
+        gmsh.model.add(f"naca{digits}")
+        occ = gmsh.model.occ
+        if round_nose:
+            tags = [occ.addPoint(x, y, 0) for x, y in upper[::-1] + lower[1:]]
+            nose, trailing = tags[points - 1], occ.addLine(tags[-1], tags[0])
+            spline = occ.addSpline(tags)
+            occ.remove([(0, t) for t in tags[1:-1] if t != nose])
+            _, (halves, aft, *_) = occ.fragment([(1, spline), (1, trailing)], [(0, nose)])
+            curves = [t for _, t in halves] + [aft[0][1]]
+        else:
+            nose = occ.addPoint(0, 0, 0)
+            top = [nose] + [occ.addPoint(x, y, 0) for x, y in upper[1:]]
+            bottom = [nose] + [occ.addPoint(x, y, 0) for x, y in lower[1:]]
+            curves = [occ.addSpline(top), occ.addLine(top[-1], bottom[-1]), occ.addSpline(bottom)]
+            occ.remove([(0, t) for t in top[1:-1] + bottom[1:-1]])
+        shapes = [(2, occ.addPlaneSurface([occ.addCurveLoop(curves)]))]
+        if thickness is None and hole is not None:
+            shapes, _ = occ.cut(shapes, [(2, occ.addDisk(hole[1], hole[2], 0, hole[0] / 2, hole[0] / 2))])
+        if thickness is not None:
+            shapes = [shape for shape in occ.extrude(shapes, 0, 0, thickness) if shape[0] == 3]
+            if hole is not None:
+                shapes, _ = occ.cut(shapes, [(3, occ.addCylinder(hole[1], hole[2], -thickness, 0, 0, 3 * thickness, hole[0] / 2))])
+        if flip:
+            occ.rotate(shapes, 0, 0, 0, 1, 0, 0, math.pi)
+        axis, degrees, shift = TURNED
+        occ.rotate(shapes, 0, 0, 0, *axis, math.radians(degrees))
+        occ.translate(shapes, *shift)
+        occ.synchronize()
+        path = tmp_path / f"textbook-{digits}.step"
+        gmsh.write(str(path))
+    finally:
+        gmsh.finalize()
+    return part_map.read_part_map(path)
+
+
+@pytest.mark.parametrize("digits, chord, points, round_nose, thickness, flip", [
+    ("4415", 1000.0, 81, False, None, False),  # two splines from the nose, through more points than the product draws
+    ("2412", 300.0, 35, True, None, True),  # one spline round the nose, through fewer, the other face up
+    ("6409", 500.0, 101, False, 2.0, True),  # cambered most where its camber is, thin: a solid, drilled, the other face up
+])
+def test_a_cambered_rib_drawn_the_textbook_way_is_rebuilt_as_its_digits_and_proved(tmp_path, digits, chord, points, round_nose, thickness,
+                                                                                   flip):
+    # ADR-0226 amendment 8: the formula's airfoil drawn as its definition draws it is laid on the file's (the middle of its trailing
+    # edge on the file's, the chord's length and way by least squares, the chord from the point where its curves meet at the nose)
+    from anisotropy_engine.wing.airfoil import naca4
+
+    camber = naca4(digits).camber_height(0.3) * chord
+    found = textbook_file(tmp_path, digits, chord, points, round_nose, thickness, flip, hole=(12.0, 0.3 * chord, camber))
+    rebuilt = rebuild(found)
+    assert rebuilt.reasons == ()
+    assert rebuilt.description["moves"][0]["outline"] == {"is": "airfoil", "naca": digits, "chord_mm": {"size": "chord_mm"}}
+    assert rebuilt.description["sizes"] == pytest.approx({"chord_mm": chord, "hole_diameter_mm": 12.0, "hole_x_mm": 0.3 * chord,
+                                                          "hole_y_mm": camber}, abs=1e-3)
+    assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
+
+
 ANGLED = {"schema": "anisotropy.drawn-part.v2", "sizes": {"lip_mm": 30, "tab_mm": 20, "tip_mm": 12, "lip_degrees": 75, "tab_degrees": 110,
                                                           "tip_degrees": 90}, "moves": [
     {"id": "base", "move": "sheet", "outline": {"is": "polygon", "points_mm": [[0, 0], [120, 0], [120, 50], [50, 50], [50, 90], [0, 90]]}},
@@ -464,15 +532,170 @@ def bent_profile(points, radii, thickness, length):
     return build
 
 
-def test_a_flange_with_holes_or_on_part_of_a_side_and_a_welded_solid_say_why(tmp_path):
-    assert rebuild(surfaces(tmp_path, "holed", two_holed_walls)).reasons == (
-        "The wall W2, standing on W1, has holes, and a flange's holes are not drawn yet",)
-    assert rebuild(surfaces(tmp_path, "short", short_wall)).reasons == (
-        "The wall W2, standing on W1, does not stand along the whole of one straight side of it, and a flange is drawn along a whole "
-        "side today",)
+def overhanging_wall(occ):
+    # a 40 mm wide wall standing on an 80 mm side and running 20 mm past its end: part of a side of each
+    occ.addRectangle(0, 0, 0, 80, 60)
+    wall = occ.addRectangle(0, 0, 0, 40, 30)
+    occ.rotate([(2, wall)], 0, 0, 0, 1, 0, 0, math.pi / 2)
+    occ.translate([(2, wall)], 60, 60, 0)
+    occ.fragment(occ.getEntities(2), [])
+
+
+def test_walls_meeting_along_part_of_a_side_of_each_and_a_welded_solid_say_why(tmp_path):
+    assert rebuild(surfaces(tmp_path, "over", overhanging_wall)).reasons == (
+        "Its walls meet along part of a side of each, and a flange stands along a whole side of its own today",)
     found, _ = solid(tmp_path, "welded", welded_l)
     assert rebuild(found).reasons == ("Its walls W1 and W2 meet at a sharp corner in a solid (a welded or machined part), and a solid of "
                                       "several walls is rebuilt when they are joined by bends today",)
+
+
+def test_a_wall_on_part_of_a_side_is_a_flange_by_its_length_and_its_middle_along_that_side(tmp_path):
+    # ADR-0226 amendment 7: a 40 mm wall standing on the middle of the base's 80 mm side is a flange 40 long, centred on that side
+    found = surfaces(tmp_path, "short", short_wall)
+    rebuilt = rebuild(found)
+    assert rebuilt.reasons == ()
+    assert rebuilt.description["sizes"] == {"width_mm": 60.0, "length_mm": 80.0, "flange_height_mm": 30.0, "flange_angle_degrees": 90.0,
+                                            "flange_length_mm": 40.0}
+    flange = next(m for m in rebuilt.description["moves"] if m["move"] == "flange")
+    assert (flange["length_mm"], flange["along_mm"]) == ({"size": "flange_length_mm"}, {"size": "length_mm", "times": 0.5})
+    assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
+
+
+def tab_part(*flanges, holes=()):
+    moves = [{"id": "plate", "move": "sheet", "outline": {"is": "rectangle", "width_mm": 120, "length_mm": 200}}]
+    for ident, length, along, bend, at in flanges:
+        moves.append({"id": ident, "move": "flange", "on": {"wall": "plate", "edge_at_mm": at}, "height_mm": 50, "angle_degrees": 90,
+                      "side": "a", "length_mm": length, "along_mm": along} | ({"bend_radius_mm": bend} if bend else {}))
+    moves += [{"id": f"h{k}", "move": "cutout", "in": inside, "shape": {"is": "round", "diameter_mm": 8}, "at_mm": at}
+              for k, (inside, at) in enumerate(holes)]
+    return {"schema": "anisotropy.drawn-part.v2", "moves": moves}
+
+
+FAR = [60, 200, 0]  # a point on the plate's far side, which runs along x from 0 to 120
+
+
+@pytest.mark.parametrize("flip", [False, True])
+@pytest.mark.parametrize("recipe, sizes, places", [
+    (tab_part(("tab", 40, 45, None, FAR)), {"flange_length_mm": 40.0, "flange_along_mm": 45.0}, [{"size": "flange_along_mm"}]),
+    (tab_part(("tab", 40, 100, 3, FAR)), {"flange_length_mm": 40.0, "bend_radius_mm": 3.0},
+     [{"size": "flange_length_mm", "times": -0.5, "plus": {"size": "width_mm"}}]),
+    (tab_part(("one", 30, 15, 3, FAR), ("two", 30, 60, 3, FAR), holes=[("two", [15, 25])]),
+     {"flanges_length_mm": 30.0, "bend_radius_mm": 3.0, "hole_diameter_mm": 8.0},
+     [{"size": "flanges_length_mm", "times": 0.5}, {"size": "width_mm", "times": 0.5}]),
+])
+def test_tabs_are_rebuilt_by_their_length_and_place_wherever_and_whichever_face_up_the_file_lies(tmp_path, flip, recipe, sizes, places):
+    # off the middle, a place of its own; at the end of the side, the side less half its length; at the start, half its length;
+    # centred, half the side. A hole centred along a tab is half the tab's length.
+    found = drawn_file(tmp_path, "tabs", recipe, flip=flip)
+    rebuilt = rebuild(found)
+    assert rebuilt.reasons == ()
+    got = rebuilt.description["sizes"]
+    assert {k: got[k] for k in sizes} == sizes and got["width_mm"] == 120.0 and got["length_mm"] == 200.0
+    assert [m["along_mm"] for m in rebuilt.description["moves"] if m["move"] == "flange"] == places
+    assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
+
+
+def test_a_rebuilt_tab_stays_centred_or_at_its_end_when_a_size_changes(tmp_path):
+    found = drawn_file(tmp_path, "tabs", tab_part(("one", 30, 15, 3, FAR), ("two", 30, 60, 3, FAR), ("three", 40, 100, None,
+                                                                                                       [120, 100, 0])))
+    rebuilt = rebuild(found)
+    assert rebuilt.reasons == ()
+    assert {k: v for k, v in rebuilt.description["sizes"].items() if "length" in k} == {"length_mm": 200.0, "flange_a_length_mm": 40.0,
+                                                                                    "flanges_b_length_mm": 30.0}
+    changed = {**rebuilt.description["sizes"], "width_mm": 180.0, "length_mm": 260.0, "flanges_b_length_mm": 50.0}
+    drawn = part_recipe.draw_recipe(part_recipe.read_recipe({**rebuilt.description, "sizes": changed}), tmp_path / "wider.step")
+    walls = {w["id"]: w for w in drawn.part_map["walls"]}
+    mids = sorted(round(float(np.dot(walls[drawn.features[f"flange-{n}"]["wall"]]["centre_mm"], (1, 0, 0))), 6) for n in (1, 2, 3))
+    assert len(walls) == 6 and mids == [25.0, 90.0, 180.0]  # at the start (half its new 50 mm), centred on 180, and on the side x = 180
+
+
+def test_a_solid_tab_bent_with_reliefs_is_rebuilt_its_sheets_outline_round_them(tmp_path):
+    # a sheet-metal tab as a CAD program draws it: 2 mm sheet, the tab bent up 4 mm (at the mid-surface) along 80 mm of a 160 mm side,
+    # a relief 1 mm wide cut 2 mm past the bend at each end of it, and the sheet beside it reaching the tab's outside face. At the
+    # mid-surface the sheet is the polygon round the reliefs, and the tab a flange on its side between them.
+    prof = bent_profile([(60, 0), (0, 0), (0, 40)], [4.0], 2.0, 80.0)
+
+    def build(occ):
+        prof(occ)
+        occ.synchronize()
+        tab = occ.getEntities(3)
+        plate = occ.addBox(-1, -40, -1, 61, 160, 2)
+        cuts = [(3, occ.addBox(-2, y, -2, 8, 1, 4)) for y in (-1, 80)] + [(3, occ.addBox(-2, 0, -2, 6, 80, 4))]
+        cut, _ = occ.cut([(3, plate)], cuts)
+        occ.fuse(tab, cut)
+
+    found, _ = solid(tmp_path, "tab", build)
+    rebuilt = rebuild(found)
+    assert rebuilt.reasons == ()
+    assert rebuilt.description["sizes"] == {"width_mm": 61.0, "length_mm": 160.0, "step_x1_mm": 1.0, "step_x2_mm": 7.0, "step_y1_mm": 39.0,
+                                            "step_y2_mm": 40.0, "step_y3_mm": 120.0, "step_y4_mm": 121.0, "flange_height_mm": 40.0,
+                                            "flange_angle_degrees": 90.0, "bend_radius_mm": 4.0}
+    assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
+
+
+def test_a_flanges_hole_is_placed_along_it_and_up_it(tmp_path):
+    # ADR-0226 amendment 6: the wall standing on the base keeps its hole, placed in its own axes: along the edge it stands on, from the
+    # end that edge runs from, and up from that edge; here centred both ways, so it follows the base's length and the flange's height
+    found = surfaces(tmp_path, "holed", two_holed_walls)
+    rebuilt = rebuild(found)
+    assert rebuilt.reasons == ()
+    assert rebuilt.description["sizes"] == pytest.approx({
+        "width_mm": 60.0, "length_mm": 80.0, "hole_b_diameter_mm": 8.0, "hole_b_x_mm": 40.0, "hole_b_y_mm": 20.0, "hole_b_count": 2,
+        "hole_b_pitch_mm": 40.0, "flange_height_mm": 40.0, "flange_angle_degrees": 90.0, "hole_a_diameter_mm": 10.0})
+    flange_hole = next(m for m in rebuilt.description["moves"] if m["move"] == "cutout" and m["in"] == "flange-1")
+    assert flange_hole["at_mm"] == [{"size": "length_mm", "times": 0.5}, {"size": "flange_height_mm", "times": 0.5}]  # centred both ways
+    assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
+
+
+L_HOLED = {"schema": "anisotropy.drawn-part.v2", "moves": [
+    {"id": "base", "move": "sheet", "outline": {"is": "rectangle", "width_mm": 60, "length_mm": 80}},
+    {"id": "base-holes", "move": "cutout", "in": "base", "shape": {"is": "round", "diameter_mm": 8}, "at_mm": [30, 20],
+     "repeat": {"count": 2, "step_mm": [0, 40]}},
+    {"id": "leg", "move": "flange", "on": {"wall": "base", "edge_at_mm": [60, 40, 0]}, "height_mm": 40, "angle_degrees": 90, "side": "a"},
+    {"id": "leg-holes", "move": "cutout", "in": "leg", "shape": {"is": "round", "diameter_mm": 8}, "at_mm": [20, 25],
+     "repeat": {"count": 2, "step_mm": [40, 0]}},
+    {"id": "leg-slot", "move": "cutout", "in": "leg", "shape": {"is": "slot", "length_mm": 16, "width_mm": 6, "angle_degrees": 90},
+     "at_mm": [40, 20]}]}
+
+
+@pytest.mark.parametrize("flip, bend", [(False, None), (True, None), (False, 3)])
+def test_an_l_bracket_with_holes_in_both_legs_is_rebuilt_whichever_face_is_up_and_bent_or_sharp(tmp_path, flip, bend):
+    # the leg has more holes (two and a slot, drawn a quarter circle at a time), so it is the base; the plate is a flange on it
+    moves = [({**m, "bend_radius_mm": bend} if m["id"] == "leg" and bend else m) for m in L_HOLED["moves"]]
+    found = drawn_file(tmp_path, "l", {**L_HOLED, "moves": moves}, flip=flip)
+    rebuilt = rebuild(found)
+    assert rebuilt.reasons == ()
+    sizes = rebuilt.description["sizes"]
+    assert {k: sizes[k] for k in ("width_mm", "length_mm", "flange_height_mm", "hole_diameter_mm", "slot_length_mm", "slot_width_mm",
+                                  "hole_2_along_mm", "hole_2_count")} == {
+        "width_mm": 40.0, "length_mm": 80.0, "flange_height_mm": 60.0, "hole_diameter_mm": 8.0, "slot_length_mm": 16.0,
+        "slot_width_mm": 6.0, "hole_2_along_mm": 20.0, "hole_2_count": 2}
+    assert sizes.get("bend_radius_mm") == bend
+    in_flange = next(m for m in rebuilt.description["moves"] if m["move"] == "cutout" and m["in"] == "flange-1")
+    assert in_flange["at_mm"][1] == {"size": "flange_height_mm", "times": 0.5}
+    assert in_flange["repeat"]["step_mm"] == [{"size": "hole_1_pitch_mm"}, 0]  # the plate's holes 40 apart, as the leg's are
+    assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
+
+
+def drilled(build, holes):
+    """A solid built by `build` drilled through by cylinders: (diameter, a point on its axis before the part, its axis's length)."""
+    def made(occ):
+        build(occ)
+        occ.synchronize()
+        occ.cut(occ.getEntities(3), [(3, occ.addCylinder(*start, *axis, d / 2)) for d, start, axis in holes])
+    return made
+
+
+def test_a_solid_bent_l_drilled_through_both_legs_is_rebuilt_with_its_holes_on_its_mid_surface(tmp_path):
+    holes = [(8, (30, y, -5), (0, 0, 10)) for y in (20, 60)] + [(6, (-5, y, 25), (10, 0, 0)) for y in (20, 40, 60)]
+    found, _ = solid(tmp_path, "drilled", drilled(bent_profile([(60, 0), (0, 0), (0, 40)], [4], 2.0, 80.0), holes))
+    rebuilt = rebuild(found)
+    assert rebuilt.reasons == ()
+    assert rebuilt.description["sizes"] == pytest.approx({
+        "width_mm": 40.0, "length_mm": 80.0, "hole_b_diameter_mm": 6.0, "hole_b_x_mm": 25.0, "hole_b_y_mm": 20.0, "hole_b_count": 3,
+        "hole_b_pitch_mm": 20.0, "flange_height_mm": 60.0, "flange_angle_degrees": 90.0, "bend_radius_mm": 4.0, "hole_a_diameter_mm": 8.0,
+        "hole_a_along_mm": 20.0, "hole_a_count": 2, "hole_a_pitch_mm": 40.0})
+    assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
 
 
 def test_a_solid_bent_l_is_its_mid_surface_drawn_sharp_and_its_bend_a_radius(tmp_path):
