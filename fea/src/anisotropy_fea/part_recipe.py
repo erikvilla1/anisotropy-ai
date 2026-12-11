@@ -68,7 +68,11 @@ recipe and the model record keeps as `drawn`:
     square).
   - `profile` (amendment 1): an open polyline `section_mm` [[u, v], ...] swept straight from 0 to `length_mm` `along` x, y or z, one
     flat wall per segment (`id.1`, `id.2`, ...) joined where the section turns: an L, a C, a Z, a hat. Along x the section's [u, v]
-    lies in (y, z), along y in (x, z), along z in (x, y) (`FRAMES`).
+    lies in (y, z), along y in (x, z), along z in (x, y) (`FRAMES`). With `branches_mm` (ADR-0226 amendment 15), [[[u, v], ...], ...],
+    its section has more polylines, each swept the same way, its walls numbered on after the section's: each stands on a segment of
+    one before it, or one before it stands on it, where an end of a segment lies inside another, at least `SMALLEST_MM` from its ends
+    and leaving it at more than `TEE_DEGREES` (a tee: an I or T beam, a panel with blades, a wing box whose skins run past its spars).
+    Polylines meet nowhere else. The walls a tee joins are not cut where they meet, as a customer's surface model draws them.
   - `tube` (amendment 1): a closed `section` swept the same way, centred on the axis: `round` {diameter_mm}, one curved wall, or
     `rectangle` {width_mm along u, height_mm along v}, four flat walls (`id.1` at -v/2 first, then round the section toward +u).
   Walls meet only where a move joins them (a flange's edge, a section's turn): walls that touch or cross anywhere else are refused.
@@ -111,6 +115,8 @@ MOST_MOVES = 64
 MOST_SIZES = 64
 MOST_POINTS = 200  # corners of a polygon, points of an airfoil's surface
 MOST_COPIES = 64  # copies of one repeated cutout
+MOST_BRANCHES = 16  # polylines of a profile's section besides its first (ADR-0226 amendment 15)
+TEE_DEGREES = 1.0  # a branch leaves the segment it stands on at more than this (the reader's smooth limit, part_map.SMOOTH_DEGREES)
 MOST_CUTOUTS = 256  # cutouts of a whole part, copies counted
 MOST_DEPTH = 8  # references inside references
 MOST_DEGREES = 360.0
@@ -251,6 +257,7 @@ class Swept:
     length_mm: float
     section: tuple[tuple[float, float], ...] = ()  # the profile's polyline, or the rectangle tube's corners
     diameter_mm: float = 0.0  # a round tube's
+    branches: tuple[tuple[tuple[float, float], ...], ...] = ()  # a profile's further polylines, each standing on one before it
 
 
 @dataclass(frozen=True)
@@ -776,29 +783,98 @@ def _flange(move: dict, ident: str, reader: _Reader, walls: set[str]) -> Flange:
                   found.get("relief_shape", "rectangle"))
 
 
-def _profile(move: dict, ident: str, reader: _Reader) -> Swept:
-    what = f"The profile {ident}"
-    found = _keys(move, what, ("id", "move", "section_mm", "length_mm", "along"))
-    section = reader.points(found["section_mm"], f"{what}'s section", ident, "section_mm", fewest=2, axes="uv")
-    xy = np.asarray(section, dtype=float)
+def _polyline(xy: np.ndarray, what: str) -> None:
+    """An open polyline of a profile's section: no segment of no length, none running straight on or back, none crossing another."""
     n = len(xy) - 1
     for k in range(n):
         if float(np.linalg.norm(xy[k + 1] - xy[k])) < SMALLEST_MM:
-            raise RecipeRefused(f"{what}'s section: points {k + 1} and {k + 2} are one point")
+            raise RecipeRefused(f"{what}: points {k + 1} and {k + 2} are one point")
     if n > 1 and float(np.linalg.norm(xy[0] - xy[-1])) < SMALLEST_MM:
-        raise RecipeRefused(f"{what}'s section closes on itself: a closed section is a tube")
+        raise RecipeRefused(f"{what} closes on itself: a closed section is a tube")
     for k in range(n - 1):
         turn = _turn_degrees(xy[k + 1] - xy[k], xy[k + 2] - xy[k + 1])
         if turn < 1e-6:
-            raise RecipeRefused(f"{what}'s section: points {k + 1} to {k + 3} lie on one straight line; make them one segment")
+            raise RecipeRefused(f"{what}: points {k + 1} to {k + 3} lie on one straight line; make them one segment")
         if turn > 180 - 1e-6:
-            raise RecipeRefused(f"{what}'s section turns back on itself at point {k + 2}")
+            raise RecipeRefused(f"{what} turns back on itself at point {k + 2}")
     for i in range(n):
         for j in range(i + 2, n):
             if _segments_cross(xy[i], xy[i + 1], xy[j], xy[j + 1]):
-                raise RecipeRefused(f"{what}'s section: its segments {i + 1} and {j + 1} cross")
+                raise RecipeRefused(f"{what}: its segments {i + 1} and {j + 1} cross")
+
+
+def _point_to_segment(p: np.ndarray, a: np.ndarray, b: np.ndarray) -> tuple[float, float]:
+    """How far a point lies from a segment, and how far along it (0 at a, its length at b) the nearest point of it lies."""
+    run = b - a
+    length = float(np.linalg.norm(run))
+    along = min(max(float((p - a) @ run) / length, 0.0), length)
+    return float(np.linalg.norm(a + along * run / length - p)), along
+
+
+def _segment_gap(p: np.ndarray, q: np.ndarray, r: np.ndarray, s: np.ndarray) -> float:
+    """How near two segments of a plane come."""
+    if _segments_cross(p, q, r, s):
+        return 0.0
+    return min(_point_to_segment(p, r, s)[0], _point_to_segment(q, r, s)[0], _point_to_segment(r, p, q)[0], _point_to_segment(s, p, q)[0])
+
+
+def _tees(polylines: list[np.ndarray], what: str) -> list[tuple[int, int, float]]:
+    """Where a profile's polylines meet (ADR-0226 amendment 15): each as (the stem segment, the segment it stands on, the angle between
+    their walls' planes, 0 to 90 degrees, as the reader gives a tee's), segments counted through the polylines in order. Two polylines
+    meet only where an end of a segment of one lies inside a segment of the other, at least `SMALLEST_MM` from its ends, and leaves it
+    at more than `TEE_DEGREES`; and each branch meets the polylines before it. Anything else is refused."""
+    segments = [(n, k, line[k], line[k + 1]) for n, line in enumerate(polylines) for k in range(len(line) - 1)]
+    names = ["its section"] + [f"its branch {n}" for n in range(1, len(polylines))]
+    found: list[tuple[int, int, float]] = []
+    linked: set[tuple[int, int]] = set()
+    for i, (n, k, p, q) in enumerate(segments):
+        for j in range(i + 1, len(segments)):
+            m, h, r, s = segments[j]
+            if m == n or _segment_gap(p, q, r, s) >= SMALLEST_MM:
+                continue
+            where = f"{what}: segment {k + 1} of {names[n]} and segment {h + 1} of {names[m]}"
+            ends = [(stem, base, end) for stem, base, (a, b), (c, d) in ((i, j, (p, q), (r, s)), (j, i, (r, s), (p, q)))
+                    for end in (a, b) if _point_to_segment(end, c, d)[0] <= READ_MM]
+            if len(ends) != 1:
+                how = "meet at their ends" if len(ends) > 1 else f"come within {_mm(SMALLEST_MM)} with no end of one inside the other"
+                raise RecipeRefused(f"{where} {how}; a branch meets the section where an end of one segment stands inside another")
+            stem, base, end = ends[0]
+            c, d = segments[base][2], segments[base][3]
+            along = _point_to_segment(end, c, d)[1]
+            if min(along, float(np.linalg.norm(d - c)) - along) < SMALLEST_MM:
+                raise RecipeRefused(f"{where} meet at an end of the segment one stands on; a branch stands inside a segment, at least "
+                                    f"{_mm(SMALLEST_MM)} from its ends")
+            run_stem, run_base = segments[stem][3] - segments[stem][2], d - c
+            planes = math.degrees(math.acos(min(1.0, abs(float(run_stem @ run_base)) / float(np.linalg.norm(run_stem) * np.linalg.norm(run_base)))))
+            if planes <= TEE_DEGREES:
+                raise RecipeRefused(f"{where} lie along each other; a branch leaves the segment it stands on at more than "
+                                    f"{TEE_DEGREES:g} degrees")
+            found.append((stem, base, planes))
+            linked |= {(n, m), (m, n)}
+    for n in range(1, len(polylines)):
+        if not any((n, m) in linked for m in range(n)):
+            raise RecipeRefused(f"{what}: its branch {n} does not meet the section before it; each branch stands on a segment before "
+                                "it, or one stands on it")
+    return found
+
+
+def _profile(move: dict, ident: str, reader: _Reader) -> Swept:
+    what = f"The profile {ident}"
+    found = _keys(move, what, ("id", "move", "section_mm", "length_mm", "along"), ("branches_mm",))
+    section = reader.points(found["section_mm"], f"{what}'s section", ident, "section_mm", fewest=2, axes="uv")
+    _polyline(np.asarray(section, dtype=float), f"{what}'s section")
+    branches: list[tuple[tuple[float, float], ...]] = []
+    if "branches_mm" in found:
+        raw = found["branches_mm"]
+        if not isinstance(raw, list) or not 1 <= len(raw) <= MOST_BRANCHES:
+            raise RecipeRefused(f"{what}'s branches are not stated as a list of 1 to {MOST_BRANCHES} polylines")
+        for n, line in enumerate(raw, start=1):
+            branch = reader.points(line, f"{what}'s branch {n}", ident, f"branches_mm.{n - 1}", fewest=2, axes="uv")
+            _polyline(np.asarray(branch, dtype=float), f"{what}'s branch {n}")
+            branches.append(branch)
+        _tees([np.asarray(line, dtype=float) for line in (section, *branches)], what)
     return Swept(ident, "profile", _along(found["along"], what),
-                 reader.size(found["length_mm"], f"{what}'s length", ident, "length_mm"), section)
+                 reader.size(found["length_mm"], f"{what}'s length", ident, "length_mm"), section, branches=tuple(branches))
 
 
 def _tube(move: dict, ident: str, reader: _Reader) -> Swept:
@@ -1158,13 +1234,15 @@ class _Wall:
     offset: np.ndarray | None = None  # a sheet's: where its outline's origin lies, [x, y, z]
     overlap: tuple[float, list[list[float]]] | None = None  # a laid sheet's: its area over the sheet under it, and that area's box in x-y
     axes: tuple[tuple[float, ...], ...] | None = None  # a flange's own axes, where its cutouts are placed: origin, u, v
+    run: str | None = None  # a branched profile's wall: its polyline, cut only with the walls of it where the walls are cut (amendment 15)
 
 
 @dataclass
 class _Join:
     walls: tuple[str, str]
-    is_: str  # corner or smooth, as the reader names an edge-to-edge join
+    is_: str  # corner or smooth, as the reader names an edge-to-edge join; a tee (amendment 15)
     angle_degrees: float
+    stem: str | None = None  # a tee's: the wall whose edge stands on the other
 
 
 @dataclass
@@ -1800,21 +1878,47 @@ def _swept_walls(gmsh, swept: Swept) -> tuple[list[_Wall], list[_Join]]:
     if swept.diameter_mm:
         geometry = ("tube", axis, u, swept.diameter_mm / 2, swept.length_mm)
         return [_Wall(swept.id, "tube", False, math.pi * swept.diameter_mm * swept.length_mm, _wall_surface(occ, geometry), geometry)], []
-    points = [a * u + b * v for a, b in swept.section]
     closed = swept.move == "tube"
-    count = len(points) if closed else len(points) - 1
+    lines = [swept.section, *swept.branches]
     walls, joins = [], []
-    for k in range(count):
-        start, end = points[k], points[(k + 1) % len(points)]
-        geometry = _quad(start, end, way)
-        normal = _side_a(np.cross(end - start, axis) / float(np.linalg.norm(end - start)))
-        walls.append(_Wall(f"{swept.id}.{k + 1}", swept.move, True, float(np.linalg.norm(end - start)) * swept.length_mm,
-                           _wall_surface(occ, geometry), geometry, normal=normal))
-    for k in range(count if closed else count - 1):
-        one, two = walls[k], walls[(k + 1) % count]
-        turn = _turn_degrees(points[(k + 1) % len(points)] - points[k], points[(k + 2) % len(points)] - points[(k + 1) % len(points)])
-        joins.append(_Join((one.feature, two.feature), _joined(turn), turn))
+    for n, line in enumerate(lines):
+        points = [a * u + b * v for a, b in line]
+        count = len(points) if closed else len(points) - 1
+        first = len(walls)
+        for k in range(count):
+            start, end = points[k], points[(k + 1) % len(points)]
+            geometry = _quad(start, end, way)
+            normal = _side_a(np.cross(end - start, axis) / float(np.linalg.norm(end - start)))
+            walls.append(_Wall(f"{swept.id}.{len(walls) + 1}", swept.move, True, float(np.linalg.norm(end - start)) * swept.length_mm,
+                               _wall_surface(occ, geometry), geometry, normal=normal, run=f"{swept.id}#{n}" if swept.branches else None))
+        for k in range(count if closed else count - 1):
+            one, two = walls[first + k], walls[first + (k + 1) % count]
+            turn = _turn_degrees(points[(k + 1) % len(points)] - points[k], points[(k + 2) % len(points)] - points[(k + 1) % len(points)])
+            joins.append(_Join((one.feature, two.feature), _joined(turn), turn))
+    if swept.branches:
+        for stem, base, planes in _tees([np.asarray(line, dtype=float) for line in lines], f"The profile {swept.id}"):
+            joins.append(_Join((walls[base].feature, walls[stem].feature), "tee", planes, walls[stem].feature))
     return walls, joins
+
+
+def _cut_where_they_meet(gmsh, tags: list[tuple[int, str | None]]) -> list[list[tuple[int, int]]]:
+    """The walls cut where they meet, as the file's surfaces share the edges they meet along: all of them at once, except that the
+    walls of each polyline of a branched profile are cut only with each other (amendment 15), so that a wall a branch stands on stays
+    one surface and the reader finds the tee, as it does in a customer's surface model; the solver cuts them where they meet as it
+    meshes. Answers what each wall became, in the order given."""
+    occ = gmsh.model.occ
+    groups: dict[str | None, list[int]] = {}
+    for k, (_, run) in enumerate(tags):
+        groups.setdefault(run, []).append(k)
+    made: list[list[tuple[int, int]]] = [[] for _ in tags]
+    for members in groups.values():
+        if len(members) == 1 and len(groups) > 1:
+            made[members[0]] = [(2, tags[members[0]][0])]
+            continue
+        _, pieces = occ.fragment([(2, tags[k][0]) for k in members], [])
+        for k, piece in zip(members, pieces, strict=True):
+            made[k] = list(piece)
+    return made
 
 
 def _expected_kind(walls: list[_Wall], joins: list[_Join], recipe: Recipe) -> str | None:
@@ -1894,7 +1998,7 @@ def _measure(gmsh, recipe: Recipe) -> _Built:
                 raise RecipeRefused(f"The walls {one.feature} and {two.feature} meet where no move joins them: walls meet only along the "
                                     "edge a flange stands on or where a section turns")
     if len(walls) > 1:
-        _, pieces = occ.fragment([(2, w.tag) for w in walls], [])
+        pieces = _cut_where_they_meet(gmsh, [(w.tag, w.run) for w in walls])
         occ.synchronize()
         for wall, made in zip(walls, pieces, strict=True):
             surfaces = [t for d, t in made if d == 2]
@@ -2073,13 +2177,19 @@ def _build(gmsh, recipe: Recipe, built: _Built) -> None:
         tools = [(2, _cut_surface(occ, cut)) for cut in recipe.cuts if cut.sheet == sheet.id]
         if tools:
             occ.cut([(2, outline)], tools)
+    runs: dict[int, str] = {}
     for wall in built.walls:
         if wall.move != "sheet":
             surface = _wall_surface(occ, wall.geometry)
             if wall.holes_cut:
                 occ.cut([(2, surface)], [(2, _cut_surface(occ, cut)) for cut in wall.holes_cut])
+            elif wall.run is not None:
+                runs[surface] = wall.run
     occ.synchronize()
-    if len(built.walls) > 1:
+    if len(built.walls) > 1 and runs:
+        _cut_where_they_meet(gmsh, [(tag, runs.get(tag)) for _, tag in gmsh.model.getEntities(2)])
+        occ.synchronize()
+    elif len(built.walls) > 1:
         occ.fragment(gmsh.model.getEntities(2), [])
         occ.synchronize()
 
@@ -2160,6 +2270,8 @@ def _read_back(mapped: dict, built: _Built) -> tuple[dict[str, dict[str, Any]], 
         if found["is"] != join.is_ or abs(found["angle_degrees"] - join.angle_degrees) > 0.01:
             raise ShapeError(f"The walls {join.walls[0]} and {join.walls[1]} were read joined as a {found['is']} at "
                              f"{found['angle_degrees']:g} degrees, and were drawn as a {join.is_} at {join.angle_degrees:.6g}")
+        if join.stem is not None and found.get("stem") != wall_of[join.stem]:
+            raise ShapeError(f"The walls {join.walls[0]} and {join.walls[1]} were read as a tee whose stem is not {join.stem}")
     if built.kind is not None and mapped["kind"]["is"] != built.kind:
         raise ShapeError(f"The part was read back as a {mapped['kind']['is']}, and was drawn as a {built.kind}")
     return features, names, boxes

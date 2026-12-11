@@ -23,7 +23,7 @@ const AXES: [string, string] = ["across the part (x)", "along the part (y)"];
 /** A part whose outline is a NACA airfoil (ADR-0226 amendment 3): x runs along its chord from the nose, y toward its upper surface. */
 const CHORDWISE: [string, string] = ["along the chord (x)", "across the chord (y)"];
 const CHORD_PLACES: [string, string] = ["along the chord from the nose (x)", "from the chord line toward the upper surface (y)"];
-const STEP = /^step_([xy])(\d+)_mm$/;
+const STEP = /^step_([xyz])(\d+)_mm$/;
 const CORNER = /^(inside_)?corner(?:_([a-z]))?_radius_mm$/;
 /** Flanges standing on the base wall's straight sides (ADR-0226 amendment 4): one, or several of one height and angle, by letter; a tab
  * along part of a side by its length and where its middle is (amendment 7). */
@@ -34,6 +34,17 @@ const BEND = /^bend(?:_([a-z]))?_radius_mm$/;
 const INSET = /^tab_inset(?:_([a-z]))?_mm$/;
 const RELIEF = /^relief(?:_([a-z]))?_(width|depth)_mm$/;
 const BASE: Record<string, string> = { width_mm: "the base wall's width, across it (x)", length_mm: "the base wall's length, along it (y)" };
+/** A part of one section swept along its length, its walls standing on each other (ADR-0226 amendment 15): its sizes name `height_mm`. */
+const SECTION: Record<string, string> = {
+  width_mm: "the width of the part's section, across it (x)",
+  height_mm: "the height of the part's section (z), from the wall most of its walls stand on toward them",
+  length_mm: "the part's length, along it (y), which every wall of its section runs",
+};
+const SECTION_STEPS: Record<string, [string, string, string]> = {
+  x: ["across it (x)", "its side where x is least", "in from its other side"],
+  z: ["up it (z)", "its bottom", "down from its top"],
+};
+const isSection = (held: Set<string>): boolean => held.has("height_mm") && ![...held].some((other) => FLANGE.test(other));
 /** A family of holes, slots or cutouts; those in a flange are placed along it and up it (ADR-0226 amendment 6). */
 const FEATURE = /^(hole|slot|cutout)(?:_([a-z]))?(?:_(\d+))?_(diameter_mm|length_mm|width_mm|height_mm|corner_radius_mm|x_mm|y_mm|along_mm|up_mm|count|pitch_mm|pitch_x_mm|pitch_y_mm|pitch_along_mm|pitch_up_mm|row_pitch_mm|row_pitch_x_mm|row_pitch_y_mm|row_pitch_along_mm|row_pitch_up_mm)$/;
 const PLURAL: Record<string, string> = { hole: "holes", slot: "slots", cutout: "cutouts" };
@@ -43,6 +54,7 @@ const PLURAL: Record<string, string> = { hole: "holes", slot: "slots", cutout: "
 export function rebuiltAxes(names: Iterable<string>): string {
   const held = [...names];
   if (held.includes("chord_mm")) return "x along its chord from the nose, y toward its upper surface";
+  if (isSection(new Set(held))) return "x across its section, y along it, z up its section";
   return held.some((name) => FLANGE.test(name)) ? "x across its base wall, y along it, z square to it" : "x across it, y along it";
 }
 
@@ -60,6 +72,14 @@ const ordinal = (n: number): string => `${n}${n % 100 >= 10 && n % 100 <= 20 ? "
  */
 export function sizeRole(name: string, names: Iterable<string> = []): string {
   const held = new Set(names);
+  if (isSection(held)) {
+    if (name in SECTION) return SECTION[name];
+    const step = STEP.exec(name);
+    if (step && step[1] in SECTION_STEPS) {
+      const [way, start, mirror] = SECTION_STEPS[step[1]];
+      return `where a wall of the section stands or turns, ${way}: the ${ordinal(Number(step[2]))} such place from ${start} (a place as far ${mirror} moves with it)`;
+    }
+  }
   const [x, y] = held.has("chord_mm") ? CHORDWISE : AXES;
   const [atX, atY] = held.has("chord_mm") ? CHORD_PLACES : AXES;
   if (name in BASE && [...held].some((other) => FLANGE.test(other))) return BASE[name];
@@ -104,7 +124,7 @@ export function sizeRole(name: string, names: Iterable<string> = []): string {
     return `${said(`bend reliefs ${relief[1].toUpperCase()}`)}: the ${nth} relief met building the flanges out from the base wall`;
   }
   const step = STEP.exec(name);
-  if (step) return `where the outline steps, ${step[1] === "x" ? x : y}: the ${ordinal(Number(step[2]))} step from the corner`;
+  if (step) return `where the outline steps, ${step[1] === "x" ? x : step[1] === "y" ? y : "up the part (z)"}: the ${ordinal(Number(step[2]))} step from the corner`;
   const corner = CORNER.exec(name);
   if (corner) {
     const corners = `the part's rounded ${corner[1] ? "inside " : ""}corners`;

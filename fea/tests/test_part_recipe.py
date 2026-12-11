@@ -62,6 +62,11 @@ def profile(section, length=400, along="x", ident="section"):
     return {"id": ident, "move": "profile", "section_mm": section, "length_mm": length, "along": along}
 
 
+def branched(section, *branches, length=400, along="y", ident="section"):
+    """A profile whose section has branches, each a polyline standing on one before it (ADR-0226 amendment 15)."""
+    return {**profile(section, length, along, ident), "branches_mm": list(branches)}
+
+
 def tube(section, length=800, along="z", ident="tube"):
     return {"id": ident, "move": "tube", "section": section, "length_mm": length, "along": along}
 
@@ -208,6 +213,14 @@ ROUND = {"is": "round", "diameter_mm": 10}
     (part(profile([[0, 0], [10, 0], [10, 10], [0, 0]])), "a closed section is a tube"),
     (part(profile([[0, 0], [10, 0], [10, 10], [5, -5]])), "segments 1 and 3 cross"),
     (part(profile([[0, 0], [10, 0]], along="w")), "runs along x, y or z"),
+    # a section's branches (ADR-0226 amendment 15) stand on a segment before them, an end of one inside the other
+    (part({**profile([[0, 0], [100, 0]]), "branches_mm": []}), "branches are not stated as a list of 1 to 16 polylines"),
+    (part(branched([[0, 0], [100, 0]], [[0, 0], [0, 30]])), "segment 1 of its section and segment 1 of its branch 1 meet at their ends"),
+    (part(branched([[0, 0], [100, 0]], [[50, -10], [50, 10]])), "come within 0.001 mm with no end of one inside the other"),
+    (part(branched([[0, 0], [100, 0]], [[0.0005, 0], [0.0005, 30]])), "at an end of the segment one stands on"),
+    (part(branched([[0, 0], [100, 0]], [[50, 0], [150, 0.5]])), "lie along each other"),
+    (part(branched([[0, 0], [100, 0]], [[0, 10], [100, 10]])), "its branch 1 does not meet the section before it"),
+    (part(branched([[0, 0], [100, 0]], [[50, 0], [50, 30], [50, 10]])), "The profile section's branch 1 turns back on itself at point 2"),
     (part(tube({"is": "hexagon"})), "not round or a rectangle"),
     (part(tube({"is": "round", "diameter_mm": 0})), "the smallest size drawn"),
     (part(rectangle(), {"id": "lip", "move": "extrude"}), "not a sheet, a cutout, a flange, a profile or a tube"),
@@ -603,6 +616,30 @@ def test_tubes_are_one_curved_wall_or_a_box_of_four(tmp_path):
     assert box.part_map["kind"]["is"] == "box beam" and len(box.part_map["walls"]) == 4 and len(box.part_map["wall_joins"]) == 4
     assert sorted(w["area_mm2"] for w in box.part_map["walls"]) == pytest.approx([24000, 24000, 32000, 32000])
     assert box.features["tube"]["is"] == "walls" and box.features["tube.1"]["centre_mm"] == pytest.approx([0, -20, 400], abs=1e-6)
+
+
+@needs_gmsh
+def test_a_section_with_branches_is_read_back_with_each_branch_standing_on_its_wall_as_a_tee(tmp_path):
+    # ADR-0226 amendment 15: a wing box whose skins run past its spars, as a customer's surface model draws it: each skin one wall
+    # with the spar webs standing on it (tees, the web the stem), not cut where they meet; the solver cuts them as it meshes
+    sizes = {"width_mm": 300, "height_mm": 60, "inset_mm": 30, "length_mm": 800}
+    far = {"size": "width_mm", "plus": {"size": "inset_mm", "times": -1}}
+    box = part(branched([[0, 0], [{"size": "width_mm"}, 0]], [[{"size": "inset_mm"}, 0], [{"size": "inset_mm"}, {"size": "height_mm"}]],
+                        [[far, 0], [far, {"size": "height_mm"}]], [[0, {"size": "height_mm"}], [{"size": "width_mm"}, {"size": "height_mm"}]],
+                        length={"size": "length_mm"}), sizes=sizes)
+    drawn = draw_recipe(read_recipe(box), tmp_path / "box.step")
+    walls = {name: drawn.features[f"section.{k}"]["wall"] for k, name in enumerate(("lower", "front", "rear", "upper"), start=1)}
+    assert len(drawn.part_map["walls"]) == 4 and drawn.features["section"]["walls"] == list(walls.values())
+    tees = {(j["wall"], j["with"], j["stem"], j["angle_degrees"]) for j in drawn.part_map["wall_joins"]}
+    assert tees == {(*sorted((walls[skin], walls[web]), key=lambda w: int(w[1:])), walls[web], 90.0)
+                    for skin in ("lower", "upper") for web in ("front", "rear")}
+    assert all(j["is"] == "tee" for j in drawn.part_map["wall_joins"])
+    deeper = draw_recipe(with_sizes(read_recipe(box), {"height_mm": 80, "inset_mm": 40}), tmp_path / "deeper.step")
+    assert sorted(w["area_mm2"] for w in deeper.part_map["walls"]) == pytest.approx([64000, 64000, 240000, 240000])
+    # a lipped blade on a skin: the blade's corner is a turn of its own polyline, its foot a tee on the skin, at the angle it leaves it
+    lean = part(branched([[0, 0], [100, 0]], [[35, 0], [35 + 30 / math.tan(math.radians(60)), 30], [60, 30]]))
+    joins = draw_recipe(read_recipe(lean), tmp_path / "lean.step").part_map["wall_joins"]
+    assert sorted((j["is"], j["angle_degrees"]) for j in joins) == [("corner", 60.0), ("tee", 60.0)]
 
 
 @needs_gmsh

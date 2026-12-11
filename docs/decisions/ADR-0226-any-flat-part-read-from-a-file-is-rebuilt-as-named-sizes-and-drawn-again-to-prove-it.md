@@ -1,6 +1,6 @@
 # ADR-0226: Any flat part read from a file is rebuilt as named sizes by code, and its sizes are offered only when the part drawn again from them is the file's part
 
-- Status: Proposed; taking the sizes moves the part onto the drawing that proved it, with its setup, since amendment 1; rounded corners are drawn as a size and rebuilt from a file, since amendment 2; an outline of curves is rebuilt as the NACA four-digit airfoil that draws it, its chord a size, since amendment 3; flat walls joined edge to edge are rebuilt as a sheet and the flanges on it, since amendment 4; a bent sheet, solid or surfaces, is rebuilt as the part drawn sharp with its bends' radius a size, since amendment 5; a flange's holes are placed along it and up it, since amendment 6; a flange along part of a side (a tab) is drawn and rebuilt by its length and the place of its middle, since amendment 7; a NACA airfoil is drawn as its definition draws it and a cambered rib drawn so is rebuilt, since amendment 8; an outline the file cuts into edges at other places (one curve round an airfoil's nose) is proved by runs of edges, since amendment 9; a chord fitted by least squares is stated round where the file cannot tell it from the round one, since amendment 10; a support or an edge load along a whole stretch of outline the drawing cuts at other places is carried onto the drawing's edges there, since amendment 11; a tab set in from its sheet's edge with bend reliefs beside its ends, as a CAD program draws one, is drawn and rebuilt by its inset and its reliefs' width and depth, since amendment 12; a tab's reliefs may be round-ended, drawn and rebuilt so, since amendment 13; a NACA airfoil's digits are rebuilt as three sizes in percent of its chord, so a sentence changes them, since amendment 14
+- Status: Proposed; taking the sizes moves the part onto the drawing that proved it, with its setup, since amendment 1; rounded corners are drawn as a size and rebuilt from a file, since amendment 2; an outline of curves is rebuilt as the NACA four-digit airfoil that draws it, its chord a size, since amendment 3; flat walls joined edge to edge are rebuilt as a sheet and the flanges on it, since amendment 4; a bent sheet, solid or surfaces, is rebuilt as the part drawn sharp with its bends' radius a size, since amendment 5; a flange's holes are placed along it and up it, since amendment 6; a flange along part of a side (a tab) is drawn and rebuilt by its length and the place of its middle, since amendment 7; a NACA airfoil is drawn as its definition draws it and a cambered rib drawn so is rebuilt, since amendment 8; an outline the file cuts into edges at other places (one curve round an airfoil's nose) is proved by runs of edges, since amendment 9; a chord fitted by least squares is stated round where the file cannot tell it from the round one, since amendment 10; a support or an edge load along a whole stretch of outline the drawing cuts at other places is carried onto the drawing's edges there, since amendment 11; a tab set in from its sheet's edge with bend reliefs beside its ends, as a CAD program draws one, is drawn and rebuilt by its inset and its reliefs' width and depth, since amendment 12; a tab's reliefs may be round-ended, drawn and rebuilt so, since amendment 13; a NACA airfoil's digits are rebuilt as three sizes in percent of its chord, so a sentence changes them, since amendment 14; walls standing on each other (tees) are drawn as a profile's section of several polylines and rebuilt as one section swept along the part, each place in it a size, since amendment 15
 - Date: 2026-12-11
 - Decided by: Founder, 2026-12-11 ("no no deploy all the plans and features we currenlty hav been having planned" and "yea my bad don't pause anythign anymore", on the plans in progress, among them "Plan: make the rib workspace mock real", piece D: any customer STEP made editable) | Drafted by: Claude Code
 - Related: [ADR-0215](ADR-0215-a-part-is-matched-to-a-library-design-by-fitting-the-designs-named-sizes-to-it-and-its-sizes-change-only-when-the-redrawn-part-is-the-same-part.md), [ADR-0213](ADR-0213-a-part-is-described-by-named-sizes-and-building-moves-and-every-drawing-is-read-back-by-the-part-reader-before-it-is-answered.md), [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md), `fea/src/anisotropy_fea/part_rebuild.py`, `fea/src/anisotropy_fea/part_map.py` (`_loops`, `_rim`, `_reach`), `fea/src/anisotropy_fea/part_recipe.py` (`as_mid_surface`), `fea/tools/studio_tool.py` (`part-match`), `api/src/anisotropy_api/rebuilt_part.py`, `api/src/anisotropy_api/main.py` (`_rebuilt_match`, `_sized_part`), `fea/tests/test_part_rebuild.py`, `api/tests/test_part_match_api.py`, `api/tests/test_rebuilt_part.py`
@@ -646,3 +646,49 @@ The fea part tests (map, recipe, rebuild, fit, onto, replace, joint, airfoil fil
 (the set of amendment 13 with the tool list, part tools and airfoil shelf): 539 passed.
 Two questions join `tests/assistant-questions/part-start.json` (59): "Make it a NACA 2412." and "Bump t/c to 18%" on a rebuilt NACA
 4415 rib; their real-model check is owed.
+
+## Amendment 15, 2026-12-11 (walls standing on each other: one section of several polylines swept along the part; within the plan the founder asked to deploy)
+
+**Context.** Every STEP file the repository holds was put through the rebuild (benchmark statements, practice problems, library
+examples). A plain box beam and a round tube were refused, but the library's box spar and tube spar already match them (ADR-0215). The
+parts nothing could make editable were those whose walls stand on each other inside a wall, a tee: the benchmark wing box (skins
+running 25.4 mm past their spars, read as 4 walls joined by 4 tees), an I or T beam, a panel with blades. These are the commonest
+shapes of composite structure. A tee could not even be drawn: a flange stands on an edge, and a profile was one open polyline.
+
+**Options.**
+1. A flange standing on a line across a sheet, with a second skin laid on the first and the web reaching it: three moves and a new
+   rule for a wall whose far edge meets a laid sheet, for a part that is one section swept straight.
+2. **Chosen:** a profile's section of several polylines (`branches_mm`), each standing on a segment before it, or one before it
+   standing on it, where an end of one segment lies inside another: a tee. The walls of each polyline are numbered on after the
+   section's (`section.5`, ...). Drawn, the walls of each polyline are cut only with each other, so a wall a branch stands on stays one
+   surface and is read as a customer's surface model of that part is read (a tee, the stem the branch); the solver cuts them where
+   they meet as it meshes.
+3. Name the section's places by role (spar, skin, web): roles do not hold for every section (a blade on both faces, a lipped blade, a
+   leaning one), and a name the API cannot say from the name alone breaks the grammar.
+
+**Decision.** `part_recipe` reads `branches_mm` (at most 16), checks each polyline as the section, and refuses in a sentence two
+polylines that meet at their ends, cross, come within 0.001 mm with no end of one inside the other, meet within 0.001 mm of the end of
+the segment stood on, lie along each other (within 1 degree), or a branch that meets nothing before it. The drawing's read-back checks
+each tee's stem. `part_rebuild` reads a part with a tee as one section (`_section`): every wall flat, a rectangle with no hole, square
+to the section, as long as the others with its ends in line; segments joined at corners are one polyline, the first the one with the
+wall most walls stand on (then the longest), the others as they meet those before them. Axes: y along the length, z the base wall's
+normal toward the walls standing on it, x across; where that leaves a choice, the way whose places come first from the least, so the
+description does not depend on how the file lies. Sizes: `width_mm` and `height_mm` across and up the section, `length_mm`, a place
+half way across the size's half, a place as far in from the far side as one before it is from the near side that size taken back
+from the width (a wing box's spars move together), every other place `step_x1_mm`, `step_z1_mm`, ... The API and the page say each
+(`rebuilt_part.size_role`, `lib/rebuilt-part.ts`, a section named by `height_mm`), the page's axes "x across its section, y along
+it, z up its section". Refused with words, never guessed: walls of other lengths or not square to one section, a wall with holes,
+three walls at one corner, a closed cell of corners (a box with a web inside), a wall drawn in pieces that run on in one plane (an I
+beam whose flanges are split at the web, as the library's example file draws it), and a solid. Building it found that the reader
+read a stiffener ending inside a skin as not joined (ADR-0167 amendment 9).
+
+**Evidence.** `fea/tests/test_part_recipe.py`: a wing box drawn as a section with three branches reads back as 4 walls and 4 tees, each
+stem a web, at 90 degrees; changed deeper with its spars further in it draws again; a leaning lipped blade is a corner and a tee at
+60 degrees; eight refusals. `fea/tests/test_part_rebuild.py`: a wing box with skins past its spars, an I beam, a panel with three
+blades, a lipped blade, a leaning blade and blades on both faces, each drawn as surfaces turned anywhere and either face up, rebuild to
+the same sizes and prove; a rebuilt wing box's one inset moves both spars; a blade on part of a skin, a holed blade, a box with a web
+inside, a solid tee and the library's split I beam say why. The benchmark wing box file (B06) rebuilds as width 355.6, height 57.658,
+length 812.8 and an inset of 25.4 mm, and proves. The fea part set: 494 passed. `api/tests/test_rebuilt_part.py` and
+`tests/rebuilt-part.test.ts`: the section's words. Three questions join `tests/assistant-questions/part-start.json` (62) on a rebuilt
+wing box: "Make the box 10 mm deeper.", "move both spars 15mm further in from the edges" and "skins 340mm wide"; their real-model check
+is owed.

@@ -1485,7 +1485,9 @@ def _circle(points: np.ndarray) -> tuple[np.ndarray, float | None]:
 
 def _seams(gmsh, wall_of: dict[int, dict], edge_points: dict[int, list[tuple[dict, np.ndarray]]]) -> list[dict]:
     """Where the surfaces meet, each seam a join (see the module): the surfaces are cut where they meet, and each curve two of them
-    share afterwards is part of a seam. A curve bounds one piece of a surface it lies on the edge of, and two of one it runs across.
+    share afterwards is part of a seam. A curve bounds one piece of a surface it lies on the edge of, and two of one it runs across; a
+    curve that ends inside a surface (a stiffener running out on a skin) stays in one piece of it, embedded, which lies on both sides of
+    it as across one it runs through (ADR-0167 amendment 9).
     The curves of one kind between two walls that join end to end are one seam, its length theirs together. Stitched: the file drew
     the two surfaces sharing an edge. Each edge of a wall that lies along a seam where it ends meets the other wall."""
     model = gmsh.model
@@ -1500,9 +1502,14 @@ def _seams(gmsh, wall_of: dict[int, dict], edge_points: dict[int, list[tuple[dic
         for _, piece in made:
             piece_of[piece].add(tag)
     bounded: dict[int, set[int]] = defaultdict(set)
+    inside: set[tuple[int, int]] = set()  # a curve that ends inside a piece, which keeps it embedded: the piece lies on both sides of it
     for piece in piece_of:
         for _, curve in model.getBoundary([(2, piece)], combined=False, oriented=False):
             bounded[abs(curve)].add(piece)
+        for dim, curve in model.mesh.getEmbedded(2, piece):
+            if dim == 1:
+                bounded[abs(curve)].add(piece)
+                inside.add((abs(curve), piece))
     between: dict[tuple[int, int], list[tuple[int, str, int | None, int, int]]] = defaultdict(list)
     for curve, around in bounded.items():
         by_original: dict[int, list[int]] = defaultdict(list)
@@ -1512,7 +1519,7 @@ def _seams(gmsh, wall_of: dict[int, dict], edge_points: dict[int, list[tuple[dic
         meeting = sorted(by_original)
         for i, one in enumerate(meeting):
             for two in meeting[i + 1:]:
-                ends_one, ends_two = len(by_original[one]) == 1, len(by_original[two]) == 1
+                ends_one, ends_two = ((len(by_original[tag]) == 1 and (curve, by_original[tag][0]) not in inside) for tag in (one, two))
                 kind = "edge" if ends_one and ends_two else "tee" if ends_one or ends_two else "crossing"
                 stem = None if kind != "tee" else (one if ends_one else two)
                 between[(one, two)].append((curve, kind, stem, by_original[one][0], by_original[two][0]))

@@ -1,6 +1,6 @@
 # ADR-0167: Any part is read from a STEP file into a part map of bodies and thin walls, found by faces that face each other across the material, thinnest first; what is not understood is listed, not guessed
 
-- Status: Proposed; a solid wall's edge along a free curve is centred on its curves by length since amendment 8; a flat face bounded by a free curve is integrated along its curves and a curved outline's box turned to its longest reach since amendment 7; a flat wall's outline is traced as loops and its holes and sizes measured on the curves since amendment 6; a file whose stated faces are read as none is refused saying so since amendment 5; surface models, the file's names and the seams where surfaces meet are read since amendment 1; each wall's role and the part's kind are read from the map since amendment 2; a light drawing of the walls is answered beside the map since amendment 3; a wall under a face other walls share is measured and drawn on its own side, and a step joins its neighbours only, since amendment 4
+- Status: Proposed; a solid wall's edge along a free curve is centred on its curves by length since amendment 8; a flat face bounded by a free curve is integrated along its curves and a curved outline's box turned to its longest reach since amendment 7; a flat wall's outline is traced as loops and its holes and sizes measured on the curves since amendment 6; a file whose stated faces are read as none is refused saying so since amendment 5; surface models, the file's names and the seams where surfaces meet are read since amendment 1; each wall's role and the part's kind are read from the map since amendment 2; a light drawing of the walls is answered beside the map since amendment 3; a wall under a face other walls share is measured and drawn on its own side, and a step joins its neighbours only, since amendment 4; a seam that ends inside a surface (a stiffener running out on a skin) is a tee since amendment 9
 - Date: 2026-12-03
 - Decided by: Founder, 2026-12-03 ("we need to develop code for what we have been talking about", after asking on 2026-12-02 for "an agentic system where it understands what it is reading" for any customer part, "not hard coded to a wing, or a coupon"); 2026-12-03 (amendment 1: "Surfaces, names, joins next", on trying the reader on his wing: "our AI needs to understand what it is reading, needs to undesrtand eveything of the part"); 2026-12-03 (amendment 2: "continue with the slices, deploy parallel agents, make no mistakes", the build order naming roles and the part's kind as step 1c); 2026-12-03 (amendment 3: the same words, on slice 4c, the part's page; the workspace layout "Chat right", 2026-11-21) | Drafted by: Claude Code
 - Related: `api/src/anisotropy_api/main.py` (`read_part_map`), `api/tests/test_part_map_api.py`, [ADR-0147](ADR-0147-a-flat-panel-is-read-from-a-step-file-into-a-plates-size-rows-on-the-server-previewed-and-applied-as-typed-changes-and-the-file-is-not-kept.md) (the flat panel reader, whose file checks this reuses), [ADR-0146](ADR-0146-a-coupon-or-a-plate-leaves-the-workspace-as-a-step-file-of-one-solid-per-part-at-its-real-thickness-and-the-layup-goes-with-it-as-a-part-table.md), [ADR-0067](ADR-0067-we-build-on-open-source-solvers-our-kernel-stays-the-fast-path-for-flat-linear-laminates-and-new-physics-comes-from-calculix-under-our-composite-layer.md), [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md), `fea/src/anisotropy_fea/part_map.py`, `fea/tests/part_library.py`, `fea/tests/test_part_map.py`, `fea/tools/studio_tool.py` (`part-map`)
@@ -181,3 +181,24 @@ shift). (3) Use the curves' middle for every edge: lines and circles are already
 **Decision.** `part_map._holes` centres such an edge by `_curve_centre`; edges of lines and circles are read as before.
 
 **Evidence.** Measured with the kernel on that file: the side face's centre (294.405, 16.229, 1.5) mm, each of its two curves' centre (293.917, 16.309) mm; our drawing's upper and lower edges together (293.917, 16.309) mm. The rib proves with this amendment (`fea/tests/test_part_rebuild.py`, the 600 mm solid case). The fea part set, whose maps of solid parts with lines and circles are checked against kept files: 527 passed, none of those maps changed.
+
+## Amendment 9, 2026-12-11 (a seam that ends inside a surface is a tee; within the plan the founder asked to deploy, ADR-0226)
+
+**Context.** Where surfaces meet, `_seams` cuts them (an OpenCASCADE fragment) and names each curve they share by how many pieces of
+each it bounds: one of a surface it ends on, two of one it runs across. A wall standing on part of another, its edge ending inside the
+other's face (a stiffener that runs out on a skin, a rib over part of a panel), cuts that face nowhere: the face stays one piece and
+keeps the edge inside it, embedded, so the curve bounded no piece of it and the two walls were read as not joined at all. Found
+building ADR-0226 amendment 15: a 200 mm blade standing on the middle of a 400 mm skin was read as two walls, "not all joined into
+one part", and the part as two bodies of surfaces.
+
+**Options.** (1) Leave it: a customer's stiffened panel whose stiffeners stop short of its edges would be read as loose walls, and an
+agent would say so. (2) Cut the skin along the curve ourselves: the kernel already keeps it, and a cut would change the surface the
+map measures. (3) **Chosen:** a curve the kernel keeps embedded in a piece is a seam of that piece, which lies on both sides of it as
+of a curve it runs across, so the wall whose edge it is meets the other as a tee, the stem the wall that ends there.
+
+**Decision.** `part_map._seams` takes each piece's embedded curves (`gmsh.model.mesh.getEmbedded`) with its boundary curves; a piece
+that holds a curve embedded does not end there. Nothing else in a map changes.
+
+**Evidence.** `fea/tests/test_part_map.py`: the blade 200 mm long on a 100 x 400 mm skin is a tee 200 mm long, its stem the blade,
+90 degrees, the skin's edges free, and the part a stiffened panel. The fea part set (map, recipe, rebuild, fit, onto, replace, joint,
+airfoil file, designs, standing): 494 passed; no kept map changed.

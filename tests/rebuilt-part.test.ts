@@ -53,6 +53,13 @@ test("a rebuilt part's sizes are the agent's proposal until taken, then the file
   assert.deepEqual(designRows(taken, sizeSources(taken)).map((r) => [r.source, r.proposed]), [["agent", false], ["file", false], ["file", false]]);
 });
 
+test("a part of one section swept along its length is said across, up and along its section (ADR-0226 amendment 15)", () => {
+  const names = ["width_mm", "height_mm", "length_mm", "step_x1_mm"];
+  assert.equal(rebuiltAxes(names), "x across its section, y along it, z up its section");
+  assert.equal(sizeRole("height_mm", names), "the height of the part's section (z), from the wall most of its walls stand on toward them");
+  assert.equal(rebuiltAxes(["width_mm", "length_mm"]), "x across it, y along it");
+});
+
 test("a part rebuilt as a base wall and its flanges is said on its base wall (ADR-0226 amendment 4)", () => {
   const names = ["width_mm", "length_mm", "flanges_a_height_mm", "flanges_a_angle_degrees", "flanges_b_height_mm", "flanges_b_angle_degrees"];
   assert.equal(rebuiltAxes(names), "x across its base wall, y along it, z square to it");

@@ -12,9 +12,11 @@ rectangles or polygons, their corners sharp or rounded alike (ADR-0226 amendment
 edge to edge as a tree (a bracket, a channel, a Z or a hat section): the wall at the middle is the sheet, every other wall a flange,
 a rectangle along a straight side of the wall it stands on (amendment 4), the whole of it or part of it (a tab, amendment 7); and the
 same walls joined by round bends, drawn as a solid of one thickness (read at its mid-surfaces) or as surfaces, rebuilt as the part
-drawn sharp with each bend's radius a size (amendment 5); a flange's holes placed in its own axes (amendment 6). A solid whose walls
-meet at sharp corners (welded or machined), walls that close round (a tube, a box), walls that meet along part of a side of each, an
-outline of curves that is no four-digit airfoil or an arc that is not a rounded corner is said not to be read yet, never guessed.
+drawn sharp with each bend's radius a size (amendment 5); a flange's holes placed in its own axes (amendment 6); and walls of a file of
+surfaces standing on each other (a tee), each a rectangle as long as the others, as one section swept along the part (`_section`,
+amendment 15). A solid whose walls meet at sharp corners (welded or machined), walls that close round (a tube, a box), walls that meet
+along part of a side of each, an outline of curves that is no four-digit airfoil or an arc that is not a rounded corner is said not
+to be read yet, never guessed.
 
 How a description is written (`rebuild`):
 
@@ -139,6 +141,7 @@ def _checked(wall: Any, what: str) -> dict[str, Any]:
 
 
 Bends = dict[frozenset[str], float]  # each bend's radius at the mid-surface, by the two flat walls it joins
+_JOIN_WORDS = {"smooth": "run on from each other in one plane (one wall drawn in pieces)", "crossing": "pass through each other"}
 
 
 def _walls(part_map: Any) -> tuple[dict[str, Any], list[tuple[dict[str, Any], dict[str, Any]]], Bends]:
@@ -167,8 +170,9 @@ def _walls(part_map: Any) -> tuple[dict[str, Any], list[tuple[dict[str, Any], di
         a, b = (str(join.get(k)) for k in ("wall", "with")) if isinstance(join, dict) else ("", "")
         if a not in by_id or b not in by_id:
             raise _NotRead("The part map's joins name walls it does not hold")
-        if join.get("is") != "corner":
-            raise _NotRead(f"Its walls {a} and {b} meet as a {join.get('is')}, and walls are rebuilt where they meet at an edge today")
+        kind = join.get("is")
+        if kind != "corner":
+            raise _NotRead(f"Its walls {a} and {b} {_JOIN_WORDS.get(kind, f'meet as a {kind}')}, which is not rebuilt yet")
         near[a].append(b)
         near[b].append(a)
 
@@ -1527,6 +1531,220 @@ def _flanges(found: list[_Flange], base: dict[str, Any], outline: dict[str, Any]
     return moves, centred
 
 
+# --- a section swept along a length (amendment 15) --------------------------------------------------------------------------------
+
+SECTION = "section"  # the id of the profile move a part of one section is rebuilt as
+
+
+def _tees_in(part_map: Any) -> bool:
+    """Whether a wall of the part stands on another inside it (a tee): a web on a skin, a blade on a panel."""
+    joins = part_map.get("wall_joins") if isinstance(part_map, dict) else None
+    return isinstance(joins, list) and any(isinstance(j, dict) and j.get("is") == "tee" for j in joins)
+
+
+def _rectangle(wall: dict[str, Any], what: str) -> np.ndarray:
+    """A flat wall's four corners, in order round it, where its outline is a rectangle of four straight sides with no hole."""
+    loops = [lp for lp in wall["loops"] if isinstance(lp, dict)]
+    if any(lp.get("is") == "hole" for lp in loops):
+        raise _NotRead(f"{what} has holes, and a part whose walls stand on each other is rebuilt without cutouts today")
+    pieces = _outline_pieces(wall)
+    if len(loops) != 1 or len(pieces) != 4 or any(not isinstance(pc, dict) or pc.get("is") != "line" for pc in pieces):
+        raise _NotRead(f"{what} is not a rectangle of four straight sides, and a part whose walls stand on each other is rebuilt from "
+                       "walls of one section swept along one length")
+    corners = np.asarray([_vector(pc.get("from_mm"), "A piece's start") for pc in pieces])
+    for k in range(4):
+        one, two = corners[(k + 1) % 4] - corners[k], corners[(k + 2) % 4] - corners[(k + 1) % 4]
+        if abs(float(_way(one) @ _way(two))) > math.sin(math.radians(TANGENT_DEGREES)):
+            raise _NotRead(f"{what} is not a rectangle of four straight sides, and a part whose walls stand on each other is rebuilt "
+                           "from walls of one section swept along one length")
+    return corners
+
+
+def _section(part_map: dict[str, Any]) -> tuple[dict[str, Any], _Frame]:
+    """A part whose walls stand on each other (a tee) rebuilt as one section swept straight along its length (amendment 15): every wall
+    flat, a rectangle with no hole, square to the section, as long as the others and its ends in line with theirs (an I or T beam, a
+    panel with blades, a wing box whose skins run past its spars). The section is the walls' segments in it: the segments joined at
+    corners are one polyline, and each polyline stands on another, or another on it, where a tee joins them. The first polyline is the
+    one with the wall most walls stand on (the base), then the longest; the others follow as they meet those before them. Axes: y
+    along the length, z the base wall's normal turned toward the walls standing on it, x across (y x z); the origin where x, y and z
+    are least. Every place in the section is a size it shares with the places in line with it: x from 0 to `width_mm`, z from 0 to
+    `height_mm`, a place half way across the size's half, a place as far from the far side as one before it is from the near side that
+    size taken back from the far side's, and each other place `step_x1_mm`, `step_z1_mm`, ... in turn; `length_mm` along y."""
+    for body in part_map.get("bodies") or []:
+        if isinstance(body, dict) and body.get("is") not in ("walls", "surfaces"):
+            raise _NotRead("Part of the file is not a wall (a block, or faces no wall explains), so the part cannot be rebuilt from its walls")
+    walls = part_map.get("walls")
+    if not isinstance(walls, list) or len(walls) < 2:
+        raise _NotRead("The part map holds no walls joined to each other")
+    if len(walls) > MOST_WALLS:
+        raise _NotRead(f"The part has {len(walls)} walls, and a part is rebuilt from at most {MOST_WALLS}")
+    by_id: dict[str, dict[str, Any]] = {}
+    for wall in walls:
+        ident = str(wall.get("id")) if isinstance(wall, dict) else ""
+        by_id[ident] = _checked(wall, f"Its wall {ident}")
+        if wall.get("drawn_as") == "solid":
+            raise _NotRead("Its walls stand on each other in a solid, and such a part is rebuilt from a model of surfaces today")
+    corners = {ident: _rectangle(wall, f"Its wall {ident}") for ident, wall in by_id.items()}
+    joins: list[tuple[str, str, str, str | None]] = []
+    for join in part_map.get("wall_joins") or []:
+        a, b = (str(join.get(k)) for k in ("wall", "with")) if isinstance(join, dict) else ("", "")
+        if a not in by_id or b not in by_id:
+            raise _NotRead("The part map's joins name walls it does not hold")
+        kind = join.get("is")
+        if kind not in ("corner", "tee"):
+            raise _NotRead(f"Its walls {a} and {b} {_JOIN_WORDS.get(kind, f'meet as a {kind}')}, which is not rebuilt yet")
+        joins.append((a, b, str(kind), str(join.get("stem")) if kind == "tee" else None))
+
+    # the length: a way every wall runs along, each as long as the others, their ends in line
+    first = corners[next(iter(by_id))]
+    found: list[tuple[float, np.ndarray, float]] = []
+    for side in (first[1] - first[0], first[2] - first[1]):
+        y = _way(side)
+        y = y if float(y[int(np.argmax(np.abs(y)))]) > 0 else -y
+        spans = []
+        for ident, c in corners.items():
+            normal = _vector(by_id[ident].get("normal"), "A wall's facing")
+            if abs(float(normal @ y)) > math.sin(math.radians(TANGENT_DEGREES)):
+                break
+            spans.append((float((c @ y).min()), float((c @ y).max())))
+        else:
+            low, high = np.asarray(spans).T
+            if float(np.ptp(low)) <= SAME_MM and float(np.ptp(high)) <= SAME_MM:
+                found.append((float(high.mean() - low.mean()), y, float(low.mean())))
+    if not found:
+        raise _NotRead("Its walls are not one section swept along one length (each as long as the others, square to the section, their "
+                       "ends in line), and a part whose walls stand on each other is rebuilt as such a section today")
+    length, y, y0 = max(found, key=lambda f: f[0])
+
+    stems = {ident: 0 for ident in by_id}
+    for a, b, kind, stem in joins:
+        if kind == "tee":
+            stems[b if stem == a else a] += 1
+    width_of = {ident: float(np.ptp(c - np.outer(c @ y, y), axis=0).max()) for ident, c in corners.items()}
+    base = min(by_id, key=lambda i: (-stems[i], -round(width_of[i] / SAME_MM), int(i[1:]) if i[1:].isdigit() else 0, i))
+    z = _vector(by_id[base].get("normal"), "A wall's facing")
+    z = z - float(z @ y) * y
+    z = _way(z)
+    centre = _vector(by_id[base].get("centre_mm"), "A wall's centre")
+    toward = sum(float((_vector(by_id[(b if a == base else a)].get("centre_mm"), "A wall's centre") - centre) @ z)
+                 for a, b, kind, stem in joins if kind == "tee" and base in (a, b) and stem != base)
+
+    def levels(way: np.ndarray) -> list[int]:  # the places across a way, from the least, as the sizes will name them
+        found = [float(p @ way) for c in corners.values() for p in c]
+        return [round((v - min(found)) / SAME_MM) for v in _levels(found)]
+
+    # z toward the walls standing on the base wall; where as many stand each way, and for x, the way whose places come first from
+    # the least (so the description does not depend on how the file was turned)
+    if toward < -SAME_MM or (abs(toward) <= SAME_MM and levels(-z) < levels(z)):
+        z = -z
+    x = _way(np.cross(y, z))
+    if levels(-x) < levels(x):
+        x, y, y0 = -x, -y, -(y0 + length)
+
+    # each wall a segment of the section, in (x, z) from the least place
+    ends: dict[str, list[np.ndarray]] = {}
+    for ident, c in corners.items():
+        flat = [np.asarray([float(p @ x), float(p @ z)]) for p in c]
+        pair = [flat[0]] + [q for q in flat[1:] if float(np.linalg.norm(q - flat[0])) > SAME_MM][:1]
+        if len(pair) != 2:
+            raise _NotRead(f"Its wall {ident} is not square to the section")
+        ends[ident] = pair
+    every = np.asarray([p for pair in ends.values() for p in pair])
+    low = every.min(axis=0)
+    ends = {ident: [p - low for p in pair] for ident, pair in ends.items()}
+
+    # the polylines: walls joined at corners, end to end
+    near: dict[str, list[str]] = {ident: [] for ident in by_id}
+    for a, b, kind, _ in joins:
+        if kind == "corner":
+            shared = [(i, j) for i in range(2) for j in range(2) if float(np.linalg.norm(ends[a][i] - ends[b][j])) <= SAME_MM]
+            if len(shared) != 1:
+                raise _NotRead(f"Its walls {a} and {b} meet at a corner that is not an end of each in the section")
+            near[a].append(b)
+            near[b].append(a)
+    for ident, others in near.items():
+        at_ends = [min(range(2), key=lambda i, o=o: min(float(np.linalg.norm(ends[ident][i] - q)) for q in ends[o])) for o in others]
+        if len(at_ends) != len(set(at_ends)):
+            raise _NotRead(f"Three or more of its walls meet at one corner (at {ident}), which is not rebuilt yet")
+    lines: list[list[np.ndarray]] = []
+    line_of: dict[str, int] = {}
+    key = lambda p: (round(float(p[0]) / SAME_MM), round(float(p[1]) / SAME_MM))  # noqa: E731
+    for start in sorted(by_id, key=lambda i: (len(near[i]), i)):
+        if start in line_of:
+            continue
+        if len(near[start]) == 2:
+            raise _NotRead("Its walls close round on themselves at corners (a closed cell of the section), which is not rebuilt yet")
+        chain, previous = [start], None
+        while True:
+            onward = [n for n in near[chain[-1]] if n != previous]
+            if not onward:
+                break
+            previous, chain = chain[-1], chain + onward[:1]
+        points = []
+        for k, ident in enumerate(chain):
+            a, b = ends[ident]
+            if k + 1 < len(chain):
+                after = ends[chain[k + 1]]
+                a, b = (b, a) if min(float(np.linalg.norm(a - q)) for q in after) < min(float(np.linalg.norm(b - q)) for q in after) else (a, b)
+            elif k:
+                a, b = (a, b) if float(np.linalg.norm(a - points[-1])) <= SAME_MM else (b, a)
+            points += [a, b] if not points else [b]
+        if key(points[-1]) < key(points[0]):
+            points.reverse()
+        for ident in chain:
+            line_of[ident] = len(lines)
+        lines.append(points)
+    if any(len(near[i]) == 2 for i in by_id if i not in line_of):
+        raise _NotRead("Its walls close round on themselves at corners (a closed cell of the section), which is not rebuilt yet")
+    linked: dict[int, set[int]] = {n: set() for n in range(len(lines))}
+    for a, b, kind, _ in joins:
+        if kind == "tee":
+            linked[line_of[a]].add(line_of[b])
+            linked[line_of[b]].add(line_of[a])
+    order, edge = [line_of[base]], [line_of[base]]
+    while edge:
+        nxt = sorted({m for n in edge for m in linked[n] if m not in order}, key=lambda m: key(lines[m][0]))
+        order += nxt
+        edge = nxt
+    if len(order) != len(lines):
+        raise _NotRead("Its walls are not all joined into one part, and a part is rebuilt from walls joined to each other")
+
+    # the sizes: each place across (x) and up (z) a size it shares with the places in line with it
+    sizes = _Sizes()
+    width, height = (float(v) for v in every.max(axis=0) - low)
+    axes = (("x", width, "width_mm"), ("z", height, "height_mm"))
+    named: dict[int, list[tuple[float, Any]]] = {k: [(0.0, 0)] + ([(top, sizes.size(size, top))] if top > SAME_MM else [])
+                                                 for k, (_, top, size) in enumerate(axes)}
+    sizes.size("length_mm", length)
+    for k, (letter, top, size) in enumerate(axes):
+        levels = named[k]
+        inner = [v for v in _levels([float(p[k]) for line in lines for p in line]) if SAME_MM < v < top - SAME_MM]
+        steps: list[tuple[float, str]] = []
+        for value in inner:
+            if abs(value - top / 2) <= SAME_MM:
+                levels.append((value, {"size": size, "times": 0.5}))
+                continue
+            mirror = next((name for v, name in steps if abs(top - v - value) <= SAME_MM), None)
+            if mirror is not None:
+                levels.append((value, {"size": size, "plus": {"size": mirror, "times": -1}}))
+                continue
+            name = f"step_{letter}{len(steps) + 1}_mm"
+            steps.append((value, name))
+            levels.append((value, sizes.size(name, value)))
+
+    def at(k: int, value: float) -> Any:
+        return copy.deepcopy(min(named[k], key=lambda level: abs(level[0] - value))[1])
+
+    section = [[[at(0, float(p[0])), at(1, float(p[1]))] for p in lines[n]] for n in order]
+    move: dict[str, Any] = {"id": SECTION, "move": "profile", "section_mm": section[0]}
+    if len(section) > 1:
+        move["branches_mm"] = section[1:]
+    move.update({"length_mm": {"size": "length_mm"}, "along": "y"})
+    description = {"schema": SCHEMA, "sizes": dict(sizes.values), "moves": [move]}
+    frame = _Frame(x=x, y=y, z=z, origin=np.asarray([float(low[0]), y0]), depth=float(low[1]))
+    return description, frame
+
+
 def rebuild(part_map: Any, tabs_set_in: bool = True) -> Rebuilt:
     """The part as building moves whose numbers are named sizes (see the module), or why it cannot be rebuilt yet. Nothing is drawn: a
     description is offered only once it is drawn again and found to be the same part (`prove`, `rebuild_part`). Where tabs read as
@@ -1536,6 +1754,14 @@ def rebuild(part_map: Any, tabs_set_in: bool = True) -> Rebuilt:
 
     set_in: dict[str, _Set] = {}
     try:
+        if _tees_in(part_map):
+            description, frame = _section(part_map)
+            try:
+                read_recipe(description)
+            except RecipeRefused as refused:
+                raise _NotRead(f"Its description cannot be drawn: {refused}") from refused
+            return Rebuilt(description, tuple({"name": name, "value": value, "unit": size_unit(name)}
+                                              for name, value in description["sizes"].items()), frame.motion())
         wall, standing, bends = _walls(part_map)
         set_in = _set_in(wall, standing) if tabs_set_in else {}
         frame = _frame(wall)

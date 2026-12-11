@@ -952,6 +952,125 @@ def test_a_bent_part_drawn_as_surfaces_is_rebuilt_as_the_description_it_was_draw
     assert answer["notes"] == ["Its bends' radius is the radius of the surface drawn, the middle of the wall's thickness."]
 
 
+# --- walls standing on each other: one section swept along a length (ADR-0226 amendment 15) -------------------------------------------
+
+
+def _s(name, times=None, plus=None):
+    ref = {"size": name}
+    if times is not None:
+        ref["times"] = times
+    if plus is not None:
+        ref["plus"] = plus
+    return ref
+
+
+def swept(sizes, main, *branches):
+    """A part of one section swept along x, as another CAD program would draw it: its walls the segments of polylines, each branch
+    standing on one before it."""
+    return {"schema": "anisotropy.drawn-part.v2", "sizes": {**sizes, "long_mm": sizes.get("long_mm", 400)},
+            "moves": [{"id": "beam", "move": "profile", "section_mm": main, "branches_mm": list(branches), "length_mm": _s("long_mm"),
+                       "along": "x"}]}
+
+
+WING_BOX = swept({"w_mm": 300, "h_mm": 60, "in_mm": 30, "long_mm": 800}, [[0, 0], [_s("w_mm"), 0]],
+                 [[_s("in_mm"), 0], [_s("in_mm"), _s("h_mm")]],
+                 [[_s("w_mm", plus=_s("in_mm", -1)), 0], [_s("w_mm", plus=_s("in_mm", -1)), _s("h_mm")]],
+                 [[0, _s("h_mm")], [_s("w_mm"), _s("h_mm")]])
+SECTIONS = [
+    pytest.param(WING_BOX, {"width_mm": 300, "height_mm": 60, "length_mm": 800, "step_x1_mm": 30}, id="wing box, skins past its spars"),
+    pytest.param(swept({"b_mm": 80, "h_mm": 120, "long_mm": 600}, [[0, 0], [_s("b_mm"), 0]],
+                       [[_s("b_mm", 0.5), 0], [_s("b_mm", 0.5), _s("h_mm")]], [[0, _s("h_mm")], [_s("b_mm"), _s("h_mm")]]),
+                 {"width_mm": 80, "height_mm": 120, "length_mm": 600}, id="I beam"),
+    pytest.param(swept({"w_mm": 300, "h_mm": 25, "long_mm": 500, "a_mm": 40, "b_mm": 130, "c_mm": 240}, [[0, 0], [_s("w_mm"), 0]],
+                       *[[[_s(k), 0], [_s(k), _s("h_mm")]] for k in ("a_mm", "b_mm", "c_mm")]),
+                 {"width_mm": 300, "height_mm": 25, "length_mm": 500, "step_x1_mm": 40, "step_x2_mm": 130, "step_x3_mm": 240},
+                 id="panel with three blades"),
+    pytest.param(swept({"w_mm": 100, "h_mm": 30, "lip_mm": 12, "a_mm": 35}, [[0, 0], [_s("w_mm"), 0]],
+                       [[_s("a_mm"), 0], [_s("a_mm"), _s("h_mm")], [_s("a_mm", plus=_s("lip_mm")), _s("h_mm")]]),
+                 {"width_mm": 100, "height_mm": 30, "length_mm": 400, "step_x1_mm": 35, "step_x2_mm": 47}, id="lipped blade"),
+    pytest.param(swept({"w_mm": 100, "h_mm": 30, "a_mm": 35, "lean_mm": 17.3205}, [[0, 0], [_s("w_mm"), 0]],
+                       [[_s("a_mm"), 0], [_s("a_mm", plus=_s("lean_mm")), _s("h_mm")]]),
+                 {"width_mm": 100, "height_mm": 30, "length_mm": 400, "step_x1_mm": 35, "step_x2_mm": 52.3205}, id="leaning blade"),
+    pytest.param(swept({"w_mm": 200, "h_mm": 30, "d_mm": 20, "a_mm": 50, "b_mm": 150}, [[0, 0], [_s("w_mm"), 0]],
+                       [[_s("a_mm"), 0], [_s("a_mm"), _s("h_mm")]], [[_s("b_mm"), 0], [_s("b_mm"), _s("d_mm", -1)]]),
+                 {"width_mm": 200, "height_mm": 50, "length_mm": 400, "step_x1_mm": 50, "step_z1_mm": 20}, id="blades on both faces"),
+]
+
+
+@pytest.mark.parametrize("flip", [False, True])
+@pytest.mark.parametrize("recipe, sizes", SECTIONS)
+def test_walls_standing_on_each_other_are_one_section_swept_along_its_length_wherever_the_file_lies(tmp_path, flip, recipe, sizes):
+    # the section's places are sizes from the corner where x and z are least: x across, z from the wall most walls stand on toward
+    # them, y along the length; a place half way across is half the width, a place as far in from the far side as one from the near
+    # side is the width less it; the description is the same whichever way the file was turned
+    found = drawn_file(tmp_path, "beam", recipe, flip=flip)
+    rebuilt = rebuild(found)
+    assert rebuilt.reasons == ()
+    assert rebuilt.description["sizes"] == pytest.approx(sizes)
+    (move,) = rebuilt.description["moves"]
+    assert (move["id"], move["move"], move["along"], len(move["branches_mm"])) == ("section", "profile", "y", len(recipe["moves"][0]["branches_mm"]))
+    assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
+
+
+def test_a_rebuilt_wing_box_moves_both_spars_by_their_one_inset_and_its_skins_by_its_height(tmp_path):
+    found = drawn_file(tmp_path, "box", WING_BOX)
+    rebuilt = rebuild(found)
+    (move,) = rebuilt.description["moves"]
+    assert move["branches_mm"][1][0][0] == {"size": "width_mm", "plus": {"size": "step_x1_mm", "times": -1}}  # the rear spar's place
+    changed = {**rebuilt.description["sizes"], "step_x1_mm": 50.0, "height_mm": 70.0}
+    drawn = part_recipe.draw_recipe(part_recipe.read_recipe({**rebuilt.description, "sizes": changed}), tmp_path / "moved.step")
+    centres = {f: drawn.features[f]["centre_mm"] for f in ("section.1", "section.2", "section.3", "section.4")}
+    assert centres == pytest.approx({"section.1": [150, 400, 0], "section.2": [50, 400, 35], "section.3": [250, 400, 35],
+                                     "section.4": [150, 400, 70]})
+
+
+def short_blade(occ):
+    # a 30 mm blade standing on a 100 x 400 skin along half its length
+    occ.addRectangle(0, 0, 0, 100, 400)
+    blade = occ.addRectangle(0, 0, 0, 200, 30)
+    occ.rotate([(2, blade)], 0, 0, 0, 1, 0, 0, math.pi / 2)
+    occ.rotate([(2, blade)], 0, 0, 0, 0, 0, 1, math.pi / 2)
+    occ.translate([(2, blade)], 50, 100, 0)
+
+
+def holed_blade(occ):
+    # a blade along the whole skin, with a lightening hole
+    occ.addRectangle(0, 0, 0, 100, 400)
+    blade = occ.addRectangle(0, 0, 0, 400, 30)
+    occ.cut([(2, blade)], [(2, occ.addDisk(200, 15, 0, 8, 8))])
+    occ.rotate(occ.getEntities(2)[-1:], 0, 0, 0, 1, 0, 0, math.pi / 2)
+    occ.rotate(occ.getEntities(2)[-1:], 0, 0, 0, 0, 0, 1, math.pi / 2)
+    occ.translate(occ.getEntities(2)[-1:], 50, 0, 0)
+
+
+def boxed_web(occ):
+    # a closed box of four walls meeting at corners, a web standing inside it from its floor to its lid
+    for x, y, z, dx, dz in ((0, 0, 0, 100, 0), (0, 0, 40, 100, 0), (0, 0, 0, 0, 40), (100, 0, 0, 0, 40), (50, 0, 0, 0, 40)):
+        tags = [occ.addPoint(*p) for p in ((x, y, z), (x + dx, y, z + dz), (x + dx, 300, z + dz), (x, 300, z))]
+        occ.addPlaneSurface([occ.addCurveLoop([occ.addLine(tags[k], tags[(k + 1) % 4]) for k in range(4)])])
+
+
+def solid_tee(occ):
+    occ.fuse([(3, occ.addBox(0, 0, 0, 100, 400, 2))], [(3, occ.addBox(49, 0, 2, 2, 400, 30))])
+
+
+def test_walls_standing_on_each_other_that_are_no_one_section_say_why(tmp_path):
+    assert rebuild(surfaces(tmp_path, "short", short_blade)).reasons == (
+        "Its walls are not one section swept along one length (each as long as the others, square to the section, their ends in line), "
+        "and a part whose walls stand on each other is rebuilt as such a section today",)
+    (reason,) = rebuild(surfaces(tmp_path, "holed", holed_blade)).reasons
+    assert reason.endswith("has holes, and a part whose walls stand on each other is rebuilt without cutouts today")
+    assert rebuild(surfaces(tmp_path, "cell", boxed_web)).reasons == (
+        "Its walls close round on themselves at corners (a closed cell of the section), which is not rebuilt yet",)
+    found, _ = solid(tmp_path, "solid-tee", solid_tee)  # a solid's walls meet at corners, a tee among them: welded or machined
+    assert rebuild(found).reasons == ("Its walls W1 and W2 meet at a sharp corner in a solid (a welded or machined part), and a solid of "
+                                      "several walls is rebuilt when they are joined by bends today",)
+    # an I beam whose flanges are each drawn as two walls meeting at the web: one wall in pieces is not read as one yet
+    found = part_map.read_part_map(Path(__file__).resolve().parents[2] / "library" / "fe-examples" / "i-beam-loaded-at-its-tip.step")
+    assert rebuild(found).reasons == ("Its walls W2 and W4 run on from each other in one plane (one wall drawn in pieces), which is not "
+                                      "rebuilt yet",)
+
+
 def _library():
     return [pytest.param(json.loads(path.read_text(encoding="utf-8")), id=path.stem) for path in sorted(DESIGNS.glob("*.json"))]
 

@@ -568,6 +568,56 @@
    ],
    "role": "the base wall's width, across it (x)",
    "unit": "mm"
+  },
+  {
+   "name": "width_mm",
+   "beside": [
+    "height_mm",
+    "length_mm"
+   ],
+   "role": "the width of the part's section, across it (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "height_mm",
+   "beside": [
+    "width_mm",
+    "length_mm"
+   ],
+   "role": "the height of the part's section (z), from the wall most of its walls stand on toward them",
+   "unit": "mm"
+  },
+  {
+   "name": "length_mm",
+   "beside": [
+    "height_mm"
+   ],
+   "role": "the part's length, along it (y), which every wall of its section runs",
+   "unit": "mm"
+  },
+  {
+   "name": "step_x1_mm",
+   "beside": [
+    "height_mm"
+   ],
+   "role": "where a wall of the section stands or turns, across it (x): the 1st such place from its side where x is least (a place as far in from its other side moves with it)",
+   "unit": "mm"
+  },
+  {
+   "name": "step_z2_mm",
+   "beside": [
+    "height_mm"
+   ],
+   "role": "where a wall of the section stands or turns, up it (z): the 2nd such place from its bottom (a place as far down from its top moves with it)",
+   "unit": "mm"
+  },
+  {
+   "name": "height_mm",
+   "beside": [
+    "flange_height_mm"
+   ],
+   "role": "height",
+   "unit": "mm"
   }
  ]
 }

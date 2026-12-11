@@ -330,6 +330,26 @@ def test_a_stiffener_drawn_on_a_skin_is_a_tee_whose_edge_meets_the_skin_and_the_
 
 
 @needs_gmsh
+def test_a_stiffener_running_out_on_a_skin_is_a_tee_along_its_own_length(drawn):
+    # ADR-0167 amendment 9: a blade 200 mm long standing on the middle of a 400 mm skin, its ends inside the skin: the cut leaves its
+    # foot inside the skin's one face, which lies on both sides of it, so it is a tee as one running the whole skin is
+    def run_out(occ):
+        occ.addRectangle(0, 0, 0, 100, 400)
+        blade = occ.addRectangle(0, 0, 0, 200, 30)
+        occ.rotate([(2, blade)], 0, 0, 0, 1, 0, 0, math.pi / 2)
+        occ.rotate([(2, blade)], 0, 0, 0, 0, 0, 1, math.pi / 2)
+        occ.translate([(2, blade)], 50, 100, 0)
+
+    mapped = read_part_map(drawn.write(run_out))
+    skin, blade = mapped["walls"]
+    (seam,) = mapped["wall_joins"]
+    assert (seam["is"], seam["stem"], seam["angle_degrees"], seam["length_mm"]) == ("tee", blade["id"], 90.0, pytest.approx(200.0))
+    assert [edge["meets"] for edge in skin["edges"]] == [[], [], [], []]
+    assert sorted(len(edge["meets"]) for edge in blade["edges"]) == [0, 0, 0, 1]
+    assert mapped["kind"]["is"] == "stiffened panel"
+
+
+@needs_gmsh
 def test_a_tube_drawn_as_a_surface_has_its_side_a_outside_and_its_two_ends_for_edges(drawn):
     step = drawn.write(tube_surface)
     mapped = read_part_map(step)

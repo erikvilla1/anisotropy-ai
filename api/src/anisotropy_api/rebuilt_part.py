@@ -27,6 +27,10 @@ The grammar (ADR-0226):
   reliefs beside its ends by `relief_width_mm` (along the side) and `relief_depth_mm` (into the sheet from that line), a letter each
   where tabs differ (`tab_inset_a_mm`, `relief_a_width_mm`, `relief_a_depth_mm`, in the order the flanges are built) (ADR-0226
   amendment 12), a round-ended relief's depth to the bottom of its round (amendment 13);
+- a part of one section swept along its length, its walls standing on each other (amendment 15; a section names `height_mm`): the
+  section's `width_mm` across it (x) and `height_mm` (z, from the wall most walls stand on toward them), the part's `length_mm` along
+  it (y), and each other place where a wall of the section stands or turns `step_x<k>_mm` (across) or `step_z<k>_mm` (up), the k-th
+  from the side where x or z is least; a place as far in from the far side is that size taken back from the width or height;
 - the holes: a kind (`hole`, `slot`, `cutout`), a letter when the part has more than one family of that kind (`hole_a`, `hole_b`), a
   number when a family is placed in more than one row or one by one (`hole_a_2`), then what the size is: `diameter_mm`; `length_mm`
   and `width_mm` (a slot, or a cutout's `width_mm` and `height_mm`); `corner_radius_mm` (a cutout's rounded corners); `x_mm` and
@@ -53,12 +57,14 @@ WORDS = ("A flat part read from the engineer's own STEP file and rebuilt as name
          "its height and its angle from the wall it stands on, flanges of one height, angle and length sharing those sizes: a bracket, a "
          "channel, a Z or a hat section), a tab set in from its sheet's edge and relieved beside its ends as a CAD program draws it "
          "(square or round-ended reliefs), "
+         "or walls standing on each other as one section swept along the part's length (an I or T beam, a panel with blades, a wing "
+         "box whose skins run past its spars: each place where a wall of the section stands or turns a size of it), "
          "each joined sharp or by a bend, a bend's radius taken at "
          "the middle of the wall's thickness and its walls' sizes reaching where they would meet drawn sharp, a flange's holes placed "
          "along it from the end of the edge it stands on and up it from that edge. Drawn again at these sizes it is the file's part "
          "to within 0.01 mm. Places are measured from the corner of the part's outline where x and y are least (where a rounded corner's "
          "sides would meet; a round part's centre; an airfoil's nose); y runs along the part, x across it (an airfoil: x along its chord, "
-         "y toward its upper surface).")
+         "y toward its upper surface; a section swept along the part: x across the section, z up it).")
 SAME_MM = 0.01  # how near the drawing at these sizes lay to the customer's file (`part_rebuild.SAME_PART_MM`)
 UNITS = {"_mm": "mm", "_degrees": "degrees", "_count": "count", "_percent": "percent"}
 _OUTLINE = {"width_mm": "the part's width, across it (x)", "length_mm": "the part's length, along it (y)", "diameter_mm": "the part's diameter",
@@ -71,13 +77,18 @@ _OUTLINE = {"width_mm": "the part's width, across it (x)", "length_mm": "the par
 _AXES = ("across the part (x)", "along the part (y)")
 _CHORDWISE = ("along the chord (x)", "across the chord (y)")  # a part whose outline is an airfoil
 _CHORD_PLACES = ("along the chord from the nose (x)", "from the chord line toward the upper surface (y)")  # where on it
-_STEP = re.compile(r"step_([xy])(\d+)_mm")
+_STEP = re.compile(r"step_([xyz])(\d+)_mm")
 _CORNER = re.compile(r"(inside_)?corner(?:_([a-z]))?_radius_mm")
 _FLANGE = re.compile(r"(flanges?)(?:_([a-z]))?_(height_mm|angle_degrees|length_mm|along(?:_(\d+))?_mm)")
 _BEND = re.compile(r"bend(?:_([a-z]))?_radius_mm")
 _INSET = re.compile(r"tab_inset(?:_([a-z]))?_mm")  # a tab set in from its sheet's edge (ADR-0226 amendment 12)
 _RELIEF = re.compile(r"relief(?:_([a-z]))?_(width|depth)_mm")  # a tab's bend reliefs (amendment 12)
 _BASE = {"width_mm": "the base wall's width, across it (x)", "length_mm": "the base wall's length, along it (y)"}  # a part with flanges
+_SECTION = {"width_mm": "the width of the part's section, across it (x)",  # a section swept along the part (amendment 15)
+            "height_mm": "the height of the part's section (z), from the wall most of its walls stand on toward them",
+            "length_mm": "the part's length, along it (y), which every wall of its section runs"}
+_SECTION_STEPS = {"x": ("across it (x)", "its side where x is least", "in from its other side"),
+                  "z": ("up it (z)", "its bottom", "down from its top")}
 _FEATURE = re.compile(r"(hole|slot|cutout)(?:_([a-z]))?(?:_(\d+))?_(diameter_mm|length_mm|width_mm|height_mm|corner_radius_mm|x_mm|y_mm|"
                       r"along_mm|up_mm|count|pitch_mm|pitch_x_mm|pitch_y_mm|pitch_along_mm|pitch_up_mm|row_pitch_mm|row_pitch_x_mm|"
                       r"row_pitch_y_mm|row_pitch_along_mm|row_pitch_up_mm)")
@@ -118,8 +129,8 @@ def size_unit(name: str) -> str:
 
 def is_rebuilt_name(name: Any) -> bool:
     """Whether a name is one a rebuilt part's size can have (the grammar above)."""
-    return isinstance(name, str) and (name in _OUTLINE or any(grammar.fullmatch(name) for grammar in (_STEP, _CORNER, _FLANGE, _BEND, _INSET, _RELIEF,
-                                                                                       _FEATURE)))
+    return isinstance(name, str) and (name in _OUTLINE or name in _SECTION or any(
+        grammar.fullmatch(name) for grammar in (_STEP, _CORNER, _FLANGE, _BEND, _INSET, _RELIEF, _FEATURE)))
 
 
 def size_role(name: str, names: Iterable[str] = ()) -> str:
@@ -128,6 +139,14 @@ def size_role(name: str, names: Iterable[str] = ()) -> str:
     its count, then as each and the first of them; x and y are said along and across the chord where the part is an airfoil. A name
     outside the grammar is said as its own words."""
     names = set(names)
+    if "height_mm" in names and not any(_FLANGE.fullmatch(other) for other in names):  # a section swept along the part (amendment 15)
+        if name in _SECTION:
+            return _SECTION[name]
+        step = _STEP.fullmatch(name)
+        if step and step.group(1) in _SECTION_STEPS:
+            way, start, mirror = _SECTION_STEPS[step.group(1)]
+            return (f"where a wall of the section stands or turns, {way}: the {_ordinal(int(step.group(2)))} such place from {start} "
+                    f"(a place as far {mirror} moves with it)")
     x, y = _CHORDWISE if "chord_mm" in names else _AXES
     at_x, at_y = _CHORD_PLACES if "chord_mm" in names else _AXES
     if name in _BASE and any(_FLANGE.fullmatch(other) for other in names):
@@ -179,7 +198,7 @@ def size_role(name: str, names: Iterable[str] = ()) -> str:
     step = _STEP.fullmatch(name)
     if step:
         axis, n = step.groups()
-        return f"where the outline steps, {x if axis == 'x' else y}: the {_ordinal(int(n))} step from the corner"
+        return f"where the outline steps, {x if axis == 'x' else y if axis == 'y' else 'up the part (z)'}: the {_ordinal(int(n))} step from the corner"
     corner = _CORNER.fullmatch(name)
     if corner:
         inside, letter = corner.groups()
