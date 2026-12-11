@@ -232,6 +232,22 @@ def test_a_natural_frequency_and_an_ultimate_load_are_held_to_the_keys_own_analy
     assert any("frequencies analysis" in f for f in bank.problem_faults(problem))
 
 
+def test_a_sweeps_answers_are_held_case_by_case():
+    cases = {"what": "total_thickness", "unit": "mm", "values": [2, 4], "cases": [
+        {"value": 2, "numbers": {"lowest_strength_ratio": 1.8, "largest_displacement_mm": 2.5,
+                                 "points": [{"name": "how far P1 moves", "unit": "mm", "value": 2.0}]}},
+        {"value": 4, "numbers": {"lowest_strength_ratio": 6.4, "largest_displacement_mm": 0.31,
+                                 "points": [{"name": "how far P1 moves", "unit": "mm", "value": 0.25}]}}]}
+    key = {"answers": ["displacement", "margin"], "factor": 1.5}
+    ref = bank.reference({**RESULT, "cases": cases}, key, KEY_SETUP)
+    assert [c["numbers"]["displacement"][0] for c in ref["cases"]] == [2.0, 0.25], "how far the first point moves, in each case"
+    both = [shown("At 2 mm: P1 moves 2.000 mm, margin 0.20."), shown("At 4 mm: P1 moves 0.2500 mm, margin 3.27.")]
+    assert bank.report_faults(both, ref, key, 8) == []
+    one = [shown("At 2 mm: P1 moves 2.000 mm, margin 0.20.")]
+    assert [text for _, text in bank.report_faults(one, ref, key, 8)] == [
+        "no answer gives the displacement of the case 4, 0.25 (within 1%)", "no answer gives the margin of the case 4, 3.267 (within 1%)"]
+
+
 def test_a_value_only_the_solves_own_check_doubts_is_right_given_or_doubted_and_one_the_key_doubts_only_doubted():
     flagged = {**RESULT, "checks": [*RESULT["checks"][:1], {"name": "displacement", "passed": False}, *RESULT["checks"][2:]]}
     key = {"answers": ["displacement"]}

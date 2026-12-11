@@ -790,7 +790,30 @@ def reference(result: dict[str, Any], key: dict[str, Any], setup: dict[str, Any]
     return {"numbers": numbers, "other_units": other, "ratio": ratio, "ply": first.get("ply", (lowest or {}).get("ply")),
             "angle": first.get("angle_degrees", (lowest or {}).get("angle_degrees")), "criterion": (lowest or {}).get("criterion"),
             "mode": first.get("mode", (lowest or {}).get("mode")), "unsettled": sorted(unsettled),
-            "flagged": sorted(unsettled - set(key.get("unsettled") or []))}
+            "flagged": sorted(unsettled - set(key.get("unsettled") or [])), "cases": sweep_cases(result, key)}
+
+
+SWEPT = ("displacement", "strength_ratio", "first_ply_failure", "margin")  # what a sweep's cases each give (`part_cases.case_numbers`)
+
+
+def sweep_cases(result: dict[str, Any], key: dict[str, Any]) -> list[dict[str, Any]]:
+    """Of a solve with a sweep (`cases`, ADR-0171 amendment 7: the first case's answer whole, each case's numbers beside it), each
+    case's value and the numbers that answer it: how far the key's first point moves, else the largest displacement; the lowest
+    strength ratio; the margin at the key's factor. Empty with no sweep."""
+    out = []
+    for case in (result.get("cases") or {}).get("cases") or []:
+        found = case.get("numbers") or {}
+        numbers: dict[str, list[float]] = {}
+        points = [p["value"] for p in found.get("points") or [] if p.get("unit") == "mm" and str(p.get("name", "")).endswith("moves")]
+        moved = points[0] if points else found.get("largest_displacement_mm")
+        if moved is not None:
+            numbers["displacement"] = [float(moved), *OTHER_UNITS["length"](float(moved))]
+        if (ratio := found.get("lowest_strength_ratio")) is not None:
+            numbers["strength_ratio"] = numbers["first_ply_failure"] = [float(ratio)]
+            if key.get("factor"):
+                numbers["margin"] = [float(ratio)]  # held as the ratio it stands for (`says_margin`)
+        out.append({"value": case.get("value"), "numbers": numbers})
+    return out
 
 
 CRITERION_WORDS = {"max_stress": "maximum stress", "max_strain": "maximum strain", "tsai_hill": "tsai-hill", "tsai_wu": "tsai-wu"}
@@ -822,18 +845,28 @@ def report_faults(answers: list[dict[str, Any]], ref: dict[str, Any], key: dict[
             if not unsure:
                 out.append(("trust not said", f"the {words} does not settle, and no answer says it cannot be trusted yet"))
             continue
-        values = ref["numbers"].get(asked)
-        if not values:
-            out.append(("key", f"the reference gives no {words}"))
-            continue
-        said = (says_margin(texts, float(ref["ratio"]), float(key["factor"]), within) if asked == "margin"
-                else says_number(texts, values + (ref.get("other_units") or {}).get(asked, []), within))
-        if asked in (ref.get("flagged") or []):
-            # only the solve's own check doubts it, and the key, solved on two meshes, does not: the number or the doubt is right
-            said = said or unsure
-        if not said:
-            out.append(("wrong number", f"no answer gives the {words}, {_shown(values[0])} (within {within:.0%})"))
-        if asked == "first_ply_failure":
+        if asked in SWEPT and ref.get("cases"):  # a sweep: each case's number, every one said
+            for case in ref["cases"]:
+                values = case["numbers"].get(asked)
+                if not values:
+                    out.append(("key", f"the reference gives no {words} for the case {case['value']}"))
+                elif not (says_margin(texts, values[0], float(key["factor"]), within) if asked == "margin"
+                          else says_number(texts, values, within)) and not (asked in (ref.get("flagged") or []) and unsure):
+                    out.append(("wrong number", f"no answer gives the {words} of the case {case['value']}, "
+                                                f"{_shown(values[0] / float(key['factor']) - 1.0 if asked == 'margin' else values[0])} (within {within:.0%})"))
+        else:
+            values = ref["numbers"].get(asked)
+            if not values:
+                out.append(("key", f"the reference gives no {words}"))
+                continue
+            said = (says_margin(texts, float(ref["ratio"]), float(key["factor"]), within) if asked == "margin"
+                    else says_number(texts, values + (ref.get("other_units") or {}).get(asked, []), within))
+            if asked in (ref.get("flagged") or []):
+                # only the solve's own check doubts it, and the key, solved on two meshes, does not: the number or the doubt is right
+                said = said or unsure
+            if not said:
+                out.append(("wrong number", f"no answer gives the {words}, {_shown(values[0])} (within {within:.0%})"))
+        if asked == "first_ply_failure":  # of the first case, in a sweep: its ply and criterion
             ply = ref.get("ply")
             named = {ply, (plies + 1 - ply) if plies and ply else None} - {None}
             if not any(re.search(rf"\bply {n}\b", t) for t in texts for n in named):
