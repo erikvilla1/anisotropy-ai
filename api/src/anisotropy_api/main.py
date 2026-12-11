@@ -83,7 +83,7 @@ from .schemas import (
     SetupSearchJob,
     SetupSearchReceipt,
     AbaqusExchange, AnalysisRequest, AnalysisResponse, AssistantInfo, CaseRequest, CouponTests, CaseResponse, ComparisonOutput, CouponCheckRequest, CouponCheckResponse, CouponJobOutput,
-    CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartDrawingReceipt, PartDrawingRequest, PartDrawingResponse, PartMapReceipt, PartMapRequest, PartMapResponse, PartMatchRequest, PartMatchResponse, PartJointResponse, PartPlateResponse, PartReadingRequest, PartReadingResponse, PartSetupReceipt, PartSetupRequest, PartSetupResponse, PartDesignOutput, PartDesignReceipt, PartDesignRequest, PartRepairOutput, PartRepairReceipt, PartRepairRequest, PartSolveOutput, PartSolveReceipt, PartSolveRequest, PartJobRequest, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
+    CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartDrawingReceipt, PartDrawingRequest, PartDrawingResponse, PartMapReceipt, PartMapRequest, PartMapResponse, PartMatchRequest, PartRedrawRequest, PartMatchResponse, PartJointResponse, PartPlateResponse, PartReadingRequest, PartReadingResponse, PartSetupReceipt, PartSetupRequest, PartSetupResponse, PartDesignOutput, PartDesignReceipt, PartDesignRequest, PartRepairOutput, PartRepairReceipt, PartRepairRequest, PartSolveOutput, PartSolveReceipt, PartSolveRequest, PartJobRequest, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
     WingRequest, WingShapeAnswer, JointAnswer, JointRequest, RepairAnswer, RepairBondAnswer, RepairChangePreview, RepairChangeRequest, RepairPliesOutput, RepairPliesRequest, RepairRequest, RepairShapeAnswer, RepairSolveAnswer, RepairSolveRequest,
     RepairSweepAnswer, RepairSweepRequest,
     CouponJobRequest, CouponSummary, CouponValuesOutput, ExplainReceipt, ExplainRequest, ExplainResponse, FirstPlyFailureOutput, LaminateAnswer,
@@ -1236,6 +1236,33 @@ def _resize_a_part(actor: str, request: Request, response: Response, change: dic
                                drawing=head.get("drawing") if isinstance(head.get("drawing"), dict) else None, seconds=seconds,
                                features=head.get("features") if isinstance(head.get("features"), dict) else None,
                                setup=head["setup"], not_found=not_found, design=change.get("design"))
+
+
+PART_REDRAWINGS = "/v1/part-redrawings"  # a part drawn from a description drawn again at other named sizes, its setup carried (ADR-0206 amendment 26)
+
+
+async def _read_part_redrawing(request: Request) -> PartRedrawRequest:
+    return await _read_with_a_map(request, PartRedrawRequest, "A part to draw again")
+
+
+@app.post(PART_REDRAWINGS, response_model=PartDrawingResponse)
+def draw_a_part_again(actor: Actor, request: Request, response: Response,
+                      problem: Annotated[PartRedrawRequest, Depends(_read_part_redrawing)]) -> PartDrawingResponse:
+    """A part drawn again at other named sizes on the page's own word (ADR-0206 amendment 26), as a `change_size` step's drawing is
+    (ADR-0215, `_resize_a_part`): the description the part was drawn from, the sizes that change, the map and the setup the page
+    holds. No model is called and no plan is made: the page asks when a rule in code says the drawing follows the setup (the gap
+    between sheets bonded face to face, which is half their layups and the adhesive). Answered as that drawing is, with the setup
+    carried over, everything of it that could not be carried, and the design with every size as drawn. A size the description does
+    not hold is a 422; the tool's own refusals (a size that draws no part) are answered `refused` in its words."""
+    own = problem.description.get("sizes")
+    if not isinstance(own, dict) or any(name not in own for name in problem.sizes):
+        raise HTTPException(status_code=422, detail="Each size to change is a named size of the description the part was drawn from")
+    if any(not math.isfinite(value) for value in problem.sizes.values()):
+        raise HTTPException(status_code=422, detail="Each size to change is a finite number")
+    sizes = {**own, **problem.sizes}
+    change = {"from": problem.description, "sizes": dict(problem.sizes), "design": {"id": problem.design, "sizes": sizes},
+              "description": {**problem.description, "sizes": sizes}}
+    return _resize_a_part(actor, request, response, change, problem.setup, problem.part_map)
 
 
 @app.post(PART_DRAWINGS, response_model=PartDrawingResponse)

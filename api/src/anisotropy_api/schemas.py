@@ -1827,6 +1827,19 @@ class PartSetupResponse(Contract):
     seconds: float
 
 
+class PartRedrawRequest(Contract):
+    """A part drawn from a description, to be drawn again at other named sizes with its setup carried over (ADR-0206 amendment 26):
+    `description`, the `anisotropy.drawn-part.v2` it was drawn from; `sizes`, the named sizes that change, each of the description's
+    own; `design`, the id of the library design the model names; `part_map` and `setup`, the part and its setup as the page holds
+    them."""
+
+    description: dict[str, Any]
+    sizes: dict[str, float] = Field(min_length=1, max_length=8)
+    design: str = Field(min_length=1, max_length=120)
+    part_map: dict[str, Any]
+    setup: dict[str, Any]
+
+
 class PartMatchRequest(Contract):
     """A read part to hold against the design library (ADR-0215): `part_map`, the map as `/v1/part-maps` answered it."""
 

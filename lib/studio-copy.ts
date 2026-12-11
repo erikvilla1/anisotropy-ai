@@ -33,6 +33,7 @@ export const FAILED_WORDS: Record<string, string> = {
   "the draft": "The first draft could not be made",
   "the part's start": "The part could not be read from your words",
   "drawing the part": "The part could not be drawn",
+  "drawing the part again": "The part could not be drawn again",
   "holding the part against the library": "The part could not be compared with the design library",
   "reading the library design": "The design could not be read from the library",
   "the drawn part": "The drawn part could not be read",

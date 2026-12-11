@@ -1609,6 +1609,13 @@ export async function drawPart(apiBase: string, description: Record<string, unkn
   return readPartDrawn(await call(`${base(apiBase)}/v1/part-drawings`, { method: "POST", headers, body: JSON.stringify({ description }), signal }, "drawing the part"));
 }
 
+/** A part drawn from a description drawn again at other named sizes, its setup carried over (`POST /v1/part-redrawings`, ADR-0206
+ * amendment 26): asked by a rule of the page's own, never by a plan. Answered as a `change_size` step's drawing is. */
+export async function redrawPart(apiBase: string, ask: { description: Record<string, unknown>; sizes: Record<string, number>; design: string;
+  part_map: PartMap; setup: PartSetup }, signal?: AbortSignal): Promise<PartDrawn> {
+  return readPartDrawn(await call(`${base(apiBase)}/v1/part-redrawings`, { method: "POST", headers, body: JSON.stringify(ask), signal }, "drawing the part again"));
+}
+
 const REPAIR_PLANS = "/v1/workspace/repair-plans";
 const repairPlanOf = (apiBase: string, plan: string) => `${base(apiBase)}${REPAIR_PLANS}/${encodeURIComponent(plan)}`;
 

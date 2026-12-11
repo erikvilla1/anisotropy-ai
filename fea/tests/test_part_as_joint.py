@@ -180,3 +180,44 @@ def test_the_setups_check_answers_a_ready_setup_that_bonds_walls_with_the_joint_
     studio_tool.part_setup_check(request, tmp_path / "out2")
     answer = json.loads((tmp_path / "out2" / "part-setup.json").read_text(encoding="utf-8"))
     assert answer["joint"]["is"] is False and "across the joint" in answer["joint"]["reasons"][0]
+
+
+def test_the_librarys_single_lap_joint_drawn_at_its_own_gap_then_at_the_gap_its_bond_asks_for_is_a_ready_joint(tmp_path):
+    """The joint stated in words (ADR-0206 amendment 26): the design is drawn before any layup is known, at its own gap; the setup's
+    check then says how far apart the sheets lie bonded; drawn again at that gap with the setup carried over, the setup is ready and
+    reads as the joint worked by hand."""
+    import base64
+    import json
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+    from studio_tool import part_resize
+
+    from anisotropy_fea.part_recipe import draw_recipe, read_recipe
+
+    recipe = json.loads((Path(__file__).parents[2] / "library" / "designs" / "single-lap-joint.json").read_text(encoding="utf-8"))["recipe"]
+    first = draw_recipe(read_recipe(recipe), tmp_path / "lap.step")
+    mapped = first.part_map
+    lower, upper = (wall["id"] for wall in sorted(mapped["walls"], key=lambda wall: wall["centre_mm"][2]))
+    far = {wall["id"]: max(wall["edges"], key=lambda e: e["centre_mm"][1]) for wall in mapped["walls"]}
+    near = {wall["id"]: min(wall["edges"], key=lambda e: e["centre_mm"][1]) for wall in mapped["walls"]}
+    setup = {"schema": "anisotropy.part-setup.v1", "regions": [region("R1", lower, LOWER, zero=(0, 1, 0)), region("R2", upper, UPPER, zero=(0, 1, 0))],
+             "supports": [{"id": "S1", "holds": "clamped", "on": [{"wall": lower, "edge": near[lower]["id"]}]}],
+             "loads": [{"id": "L1", "is": "edge force", "on": [{"wall": upper, "edge": far[upper]["id"]}], "force_N": [0.0, PULL, 0.0]}],
+             "connections": [{"id": "J1", "is": "bonded", "walls": [lower, upper], "adhesive": GLUE}]}
+    checked = check_part_setup(mapped, setup)
+    bond = checked["connections"][0]
+    assert checked["state"] != "ready" and bond["gap_mm"] == pytest.approx(2.2) and bond["bonded_gap_mm"] == pytest.approx(GAP)
+
+    request = tmp_path / "request.json"
+    request.write_text(json.dumps({"description": recipe, "sizes": {"bond_gap_mm": round(2.2 + bond["bonded_gap_mm"] - bond["gap_mm"], 6)},
+                                   "setup": setup}), encoding="utf-8")
+    assert part_resize(request, tmp_path / "out") == "drawn"
+    again = json.loads((tmp_path / "out" / "part-resized.json").read_text(encoding="utf-8"))
+    assert again["not_found"] == [] and len(base64.b64decode(again["file_base64"])) > 1000
+    ready = check_part_setup(again["map"], again["setup"])
+    assert ready["state"] == "ready", ready["problems"]
+    found = joint_of(again["map"], again["setup"])
+    assert found.reasons == () and found.values["steps"][0]["length"] == pytest.approx(12.5)
+    assert found.values["applied"]["load"] == pytest.approx(PULL / 25.0) and found.values["adhesives"][0]["thickness"] == LAYER
