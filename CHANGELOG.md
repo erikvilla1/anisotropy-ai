@@ -1040,6 +1040,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 
 ### Added
 
+- The part's page shows a job's sign-off (ADR-0222 amendment 1, proposed): once a job is closed as verified or withdrawn, its state is under the model's name; a sign-in that may close jobs is also offered, under the answer, "Close as verified" on a solved model and "Withdraw" with a reason on a closed one. A sign-in that may not is offered nothing.
 - Python laminate analysis engine: ply stiffness, rotation, A-B-D matrices, load response, first-ply failure by maximum stress and Tsai-Wu, and laminate engineering constants (pull requests #1 and #2).
 - Validation cases from textbooks and answer keys, SI/US/psi unit systems, a laminate calculator and a coupon example (pull request #2).
 

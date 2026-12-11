@@ -2116,6 +2116,40 @@ export async function deleteModel(apiBase: string, id: string, signal?: AbortSig
   if (!response.ok) throw new StudioError("The project could not be deleted. Try again.", response.status);
 }
 
+// ------------------------------------------------------------------------------------------ a job closed as verified (ADR-0222)
+
+/** A model project's case as its owner reads it: open until an engineer named to do so closes the job as verified, then closed, or
+ * withdrawn once it is taken back. Only a closed job is remembered as a past job. `may_close` says whether this sign-in may close
+ * it; `changed_since` whether the model has changed since it was closed. */
+export type CaseRecord = { status: "open" | "closed" | "withdrawn"; may_close: boolean; ready: boolean; not_ready: string | null;
+  closed_by: string | null; closed_at: string | null; withdrawn_by: string | null; withdrawn_at: string | null; withdrawn_why: string | null;
+  changed_since: boolean | null; remembered: boolean };
+
+export function readCase(payload: unknown): CaseRecord {
+  if (!isObject(payload) || (payload.status !== "open" && payload.status !== "closed" && payload.status !== "withdrawn") || typeof payload.may_close !== "boolean") {
+    throw unreadable("a job's sign-off");
+  }
+  return { status: payload.status, may_close: payload.may_close, ready: payload.ready === true, not_ready: text(payload.not_ready),
+    closed_by: text(payload.closed_by), closed_at: text(payload.closed_at), withdrawn_by: text(payload.withdrawn_by), withdrawn_at: text(payload.withdrawn_at),
+    withdrawn_why: text(payload.withdrawn_why), changed_since: typeof payload.changed_since === "boolean" ? payload.changed_since : null, remembered: payload.remembered === true };
+}
+
+const caseOf = (apiBase: string, id: string) => `${base(apiBase)}${PROJECTS}/${encodeURIComponent(id)}/case`;
+
+export async function getCase(apiBase: string, id: string, signal?: AbortSignal): Promise<CaseRecord> {
+  return readCase(await call(caseOf(apiBase, id), { method: "GET", headers, signal }, "the job's sign-off"));
+}
+
+/** The job closed as verified on its last solve; a job that cannot be closed as it stands is refused with the reason in a sentence. */
+export async function closeCase(apiBase: string, id: string, signal?: AbortSignal): Promise<CaseRecord> {
+  return readCase(await call(`${caseOf(apiBase, id)}/close`, { method: "POST", headers, signal }, "closing the job"));
+}
+
+/** A closed job taken back, for the reason given: it is no longer remembered, and the reason stays on its record. */
+export async function withdrawCase(apiBase: string, id: string, why: string, signal?: AbortSignal): Promise<CaseRecord> {
+  return readCase(await call(`${caseOf(apiBase, id)}/withdraw`, { method: "POST", headers, body: JSON.stringify({ why }), signal }, "withdrawing the job"));
+}
+
 const PART_PLANS = "/v1/part-plans";
 const partPlanOf = (apiBase: string, plan: string) => `${base(apiBase)}${PART_PLANS}/${encodeURIComponent(plan)}`;
 

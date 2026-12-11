@@ -1,10 +1,10 @@
 # ADR-0222: A job is remembered only once an engineer closes it as verified, and its case record says who closed it, on which solve and by which versions
 
-- Status: Proposed
+- Status: Proposed; the part's page shows the job's state and the control to close it since amendment 1
 - Date: 2026-12-11
 - Decided by: the founder ("ok i approve the plan", 2026-12-10, on the Memory and reflection build plan; "ahh ok yes my team", 2026-12-10, on who closes a job) | Drafted by: Claude (agent developer)
 - Related: migration `0033_case_records`; `api/src/anisotropy_api/case_records.py`; `api/src/anisotropy_api/records.py` (`CaseRow`, `close_case`, `withdraw_case`, `_owners_designs`); `api/tests/test_case_records.py`; [ADR-0214](ADR-0214-the-design-library-keeps-our-designs-as-reviewed-files-written-into-tables-a-customers-design-under-its-owner-alone-and-finds-the-closest-by-kind-sizes-and-meaning.md) (the private shelf, amendments 1 and 2), ADR-0206 (the model project, its kept file and its last solve), ADR-0104 (owner-only records), ADR-0183 (the one tool list), ADR-0139 (what a model's words may not decide)
-- Area: api, data, assistant
+- Area: api, data, assistant, website
 
 ## Context
 
@@ -87,3 +87,30 @@
 - A job is found by an agent with no closed case, or by a sign-in that is not its owner's: the gate failed.
 - Engineers close jobs without reading them (many closed, withdrawals after test data disagree): closing needs a check list, not a button.
 - The team wants jobs of customers' own accounts remembered: the owner-and-reviewer rule is too narrow, and the privacy decision is due.
+
+## Amendment 1, 2026-12-11 (the part's page shows a job's state, and the control to close it to a sign-in that may; not yet confirmed by the founder)
+
+**Context.** The record's first pull request left a job closed only by a request to the route. An engineer signs a job off where the
+answer is read, on the part's page. The founder's rule of 2026-11-17 is that a founder's page shows what a customer's shows; a control
+only the team's engineers can use is the first place the two differ.
+
+**Options.** (a) No control: a job is closed by a request to the route. Rejected: nobody closes a job that way, so nothing is ever
+remembered. (b) The control shown to every owner, and refused with a sentence for a sign-in not named to close. Rejected: a customer
+is offered a button that never works for them. (c) The control shown only to a sign-in that may close; the job's state, once it is
+closed or withdrawn, shown to its owner whoever they are, without the closer's name. Chosen.
+
+**Decision.** `GET /v1/projects/{id}/case` already says whether this sign-in may close (`may_close`). The part's page reads it once
+when a kept model opens. An open job shows nothing. A closed or withdrawn job shows its state in a word or two under the model's name
+("Closed as verified", "Closed as verified · changed since", "Withdrawn"), with the day when pointed at and no name. A sign-in that
+may close is also shown, under the answer card: the offer to close a solved job, who closed it and when, the note that the model has
+changed since, and the withdrawal, whose reason is asked for in place and is required. What stops a closing is the route's own
+sentence. A repair or a layup design shown in the card hides the control: the sign-off is of the part's solve. The control is in no
+tool, as the routes are in none.
+
+**Evidence.** `npx playwright test --config playwright.studio.config.ts part.spec.ts -g ADR-0222`: a solved job is closed, withdrawn
+for a reason and closed again by a sign-in that may, and read back on a reload; a sign-in that may not is offered nothing and never
+reads the closer's name. `npx tsx --test tests/part-case.test.ts`: the words. Whether the founder accepts a control his own page
+shows and a customer's does not: his yes on this amendment's pull request.
+
+**As built.** `components/workspace/part-case.tsx` (`CaseBadge` under the model's name in `part-workspace.tsx`, `CaseControl` under
+the answer in `part-stage.tsx`), `lib/part-case.ts` (the words), `lib/studio-api.ts` (`getCase`, `closeCase`, `withdrawCase`).
