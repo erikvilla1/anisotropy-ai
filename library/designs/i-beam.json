@@ -1,0 +1,134 @@
+{
+ "schema": "anisotropy.design.v1",
+ "id": "i-beam",
+ "name": "I beam",
+ "called": [
+  "i-beam",
+  "i beam",
+  "i-section",
+  "i section",
+  "h-beam",
+  "h beam",
+  "wide-flange beam",
+  "wide flange beam",
+  "universal beam"
+ ],
+ "kind": "I beam",
+ "words": "An I beam: a flat web standing between two equal flanges, square to them, at their middles. Also called an I-section, an H beam where its flanges are about as wide as it is deep, or a wide-flange or universal beam; used as a beam, a spar or a floor beam.",
+ "source": "ours",
+ "licence": "ours",
+ "sizes": [
+  {
+   "name": "length_mm",
+   "role": "the beam's length, along x",
+   "value": 800,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "web_mm",
+   "role": "the web's depth, between the two flanges' mid-surfaces (z)",
+   "value": 100,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "flange_mm",
+   "role": "each flange's width, across the beam (y), the web at its middle",
+   "value": 60,
+   "unit": "mm",
+   "came_from": "rule"
+  }
+ ],
+ "recipe": {
+  "schema": "anisotropy.drawn-part.v2",
+  "sizes": {
+   "length_mm": 800,
+   "web_mm": 100,
+   "flange_mm": 60
+  },
+  "moves": [
+   {
+    "id": "beam",
+    "move": "profile",
+    "section_mm": [
+     [
+      0,
+      0
+     ],
+     [
+      {
+       "size": "flange_mm"
+      },
+      0
+     ]
+    ],
+    "branches_mm": [
+     [
+      [
+       {
+        "size": "flange_mm",
+        "times": 0.5
+       },
+       0
+      ],
+      [
+       {
+        "size": "flange_mm",
+        "times": 0.5
+       },
+       {
+        "size": "web_mm"
+       }
+      ]
+     ],
+     [
+      [
+       0,
+       {
+        "size": "web_mm"
+       }
+      ],
+      [
+       {
+        "size": "flange_mm"
+       },
+       {
+        "size": "web_mm"
+       }
+      ]
+     ]
+    ],
+    "length_mm": {
+     "size": "length_mm"
+    },
+    "along": "x"
+   }
+  ]
+ },
+ "model": null,
+ "step": null,
+ "reads_as": {
+  "kind": "I beam",
+  "walls": [
+   [
+    800,
+    60
+   ],
+   [
+    800,
+    60
+   ],
+   [
+    800,
+    100
+   ]
+  ],
+  "holes": 0,
+  "fills": [
+   1.0,
+   1.0,
+   1.0
+  ]
+ }
+}
