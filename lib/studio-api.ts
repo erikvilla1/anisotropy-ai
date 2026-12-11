@@ -1219,8 +1219,9 @@ export type Proposal = { key: string; label: string; value: string; unit: string
   over_plies?: number | null;
   /** Ply angles written counted from x, turned into the page's count from y, along the length (ADR-0088 amendment 9). */
   from_axis?: "x" | null };
-/** Words of the message the model proposed nothing for, and why, by name (ADR-0088 amendment 1); the page writes the sentence. */
-export const UNREAD_REASONS = ["not_offered", "no_value", "refers_back"] as const;
+/** Words of the message the model proposed nothing for, and why, by name (ADR-0088 amendment 1); the page writes the sentence. The
+ * last, `not_read`, is the server's own (ADR-0144 amendment 12): a step's value or unit it could not read as written, left out. */
+export const UNREAD_REASONS = ["not_offered", "no_value", "refers_back", "not_read"] as const;
 /** The reason a reader gives when the person's calls to the model today reached the day's cap (ADR-0139), as the API writes it
  * (`DAILY_LIMIT_REASON` in api/src/anisotropy_api/assistant.py): the page then reads with its own patterns until midnight UTC. */
 export const DAILY_LIMIT_REASON = "the day's limit of free-text readings for this sign-in is reached";
@@ -1622,7 +1623,7 @@ export async function drawPart(apiBase: string, description: Record<string, unkn
 /** A part drawn from a description drawn again at other named sizes, its setup carried over (`POST /v1/part-redrawings`, ADR-0206
  * amendment 26): asked by a rule of the page's own, never by a plan. Answered as a `change_size` step's drawing is. */
 export async function redrawPart(apiBase: string, ask: { description: Record<string, unknown>; sizes: Record<string, number>; design: string;
-  part_map: PartMap; setup: PartSetup }, signal?: AbortSignal): Promise<PartDrawn> {
+  part_map: PartMap; setup: PartSetup; motion?: PartMotion }, signal?: AbortSignal): Promise<PartDrawn> {
   return readPartDrawn(await call(`${base(apiBase)}/v1/part-redrawings`, { method: "POST", headers, body: JSON.stringify(ask), signal }, "drawing the part again"));
 }
 
@@ -2344,9 +2345,21 @@ export type PartMatchSize = { name: string; role: string; value: number; unit: s
 /** The library design a read part is: its id, name and kind, its named sizes as the part has them, and the description that draws it.
  * `source` is `file` for a part no design is, rebuilt from its own file as named sizes (ADR-0226), with `notes` (what the rebuild
  * leaves to the setup: a solid file's thickness). */
+/** How a part's own file lies in its description's axes (ADR-0226 amendment 1): a place there is `rotation` times the file's plus `shift_mm`. */
+export type PartMotion = { rotation: number[][]; shift_mm: number[] };
+
 export type PartMatch = {
   design: string; name: string; kind: string; sizes: PartMatchSize[]; drawn: Record<string, unknown>; source?: "library" | "file"; notes?: string[];
+  motion?: PartMotion | null;
 };
+
+const three = (row: unknown): row is number[] => Array.isArray(row) && row.length === 3 && row.every((v) => typeof v === "number" && Number.isFinite(v));
+
+/** A motion as the API answers it, or null when it is not a 3 x 3 rotation and a shift. */
+export function readPartMotion(found: unknown): PartMotion | null {
+  if (!isObject(found) || !Array.isArray(found.rotation) || found.rotation.length !== 3 || !found.rotation.every(three) || !three(found.shift_mm)) return null;
+  return { rotation: found.rotation.map((row) => [...row]), shift_mm: [...found.shift_mm] };
+}
 
 /** `/v1/part-matches` read: the match (a design of the library, or the part rebuilt from its own file), or null when the part is
  * neither or the answer does not read. */
@@ -2361,7 +2374,8 @@ export function readPartMatch(payload: unknown): PartMatch | null {
     sizes.push({ name: size.name, role: size.role, value: size.value, unit: size.unit, measured: size.measured });
   }
   const notes = Array.isArray(m.notes) ? m.notes.filter((n): n is string => typeof n === "string") : [];
-  return { design: m.design, name: m.name, kind: m.kind, sizes, drawn: m.drawn, source: m.source === "file" ? "file" : "library", notes };
+  return { design: m.design, name: m.name, kind: m.kind, sizes, drawn: m.drawn, source: m.source === "file" ? "file" : "library", notes,
+    motion: readPartMotion(m.motion) };
 }
 
 /** The library design a read part is, with its named sizes, or null: no model is asked, the part's map is held against the library. */

@@ -1197,20 +1197,24 @@ def _nothing_set_up(setup: dict[str, Any]) -> bool:
 
 
 def _resize_a_part(actor: str, request: Request, response: Response, change: dict[str, Any], setup: dict[str, Any],
-                   part_map: dict[str, Any]) -> PartDrawingResponse:
+                   part_map: dict[str, Any], held: dict[str, Any] | None = None) -> PartDrawingResponse:
     """A part drawn again at other named sizes with its setup carried over (ADR-0215; `studio_tool.py part-resize`, ADR-0213
     amendment 2). `change` is a `change_size` step's: `from`, the description the part was drawn from, `sizes`, the sizes changed, and
     `design`, the design with every size as it becomes. Answered as a drawing is, with the setup carried, everything that could not
     be carried and the design; `refused` in the tool's words. Recorded as a drawing's run. The setup is carried from the drawing the
     description makes: a part whose own file is another reading of it (a customer's file, matched) with something set up on it is
-    refused with why, since the ids its setup names are not the drawing's (`_same_names`)."""
-    if not _nothing_set_up(setup):
+    refused with why, since the ids its setup names are not the drawing's (`_same_names`), unless `held` gives the motion that lays
+    that file in the description's axes: the setup is then carried from the file onto the drawing by the proof's own pairing (ADR-0226
+    amendment 1), and `change`'s sizes may be none, the part moved onto its own drawing alone."""
+    if held is None and not _nothing_set_up(setup):
         before = draw_a_part(actor, request, Response(), PartDrawingRequest(description=change["from"]))
         if before.state != "drawn" or before.map is None or not _same_names(part_map, before.map):
             return PartDrawingResponse(run_id=None, state="refused", problem=SETUP_NOT_CARRIED, seconds=0.0)
     try:
-        data = json.dumps({"description": change["from"], "sizes": change["sizes"], "setup": setup}, ensure_ascii=False, allow_nan=False,
-                          separators=(",", ":")).encode("utf-8")
+        asked = {"description": change["from"], "sizes": change["sizes"], "setup": setup}
+        if held is not None:
+            asked["held"] = {"part_map": part_map, "motion": held}
+        data = json.dumps(asked, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="The setup holds a number that is not finite") from exc
     if len(data) > PART_SETUP_LIMIT_BYTES:
@@ -1276,7 +1280,8 @@ def draw_a_part_again(actor: Actor, request: Request, response: Response,
     sizes = {**own, **problem.sizes}
     change = {"from": problem.description, "sizes": dict(problem.sizes), "design": {"id": problem.design, "sizes": sizes},
               "description": {**problem.description, "sizes": sizes}}
-    return _resize_a_part(actor, request, response, change, problem.setup, problem.part_map)
+    held = None if problem.motion is None else problem.motion.model_dump()
+    return _resize_a_part(actor, request, response, change, problem.setup, problem.part_map, held=held)
 
 
 @app.post(PART_DRAWINGS, response_model=PartDrawingResponse)
@@ -1571,7 +1576,7 @@ def match_a_part(actor: Actor, request: Request, response: Response,
         if any(not isinstance(sizes.get(size["name"]), (int, float)) for size in design["sizes"]):
             continue
         measured = set(entry.get("measured") or [])
-        match = {"design": design["id"], "name": design["name"], "kind": design["kind"], "drawn": drawn,
+        match = {"design": design["id"], "name": design["name"], "kind": design["kind"], "drawn": drawn, "motion": _motion(entry.get("motion")),
                  "sizes": [{"name": size["name"], "role": size["role"], "value": float(sizes[size["name"]]), "unit": size["unit"],
                             "measured": size["name"] in measured} for size in design["sizes"]]}
         break
@@ -1605,10 +1610,37 @@ def _rebuilt_match(rebuilt: Any, part_map: dict[str, Any]) -> tuple[dict[str, An
     kind = part_map.get("kind")
     kind = kind.get("is") if isinstance(kind, dict) else kind
     notes = [str(n).strip()[:STEP_WORDS_LIMIT] for n in rebuilt.get("notes") or [] if isinstance(n, str) and n.strip()][:MOST_REBUILT_REASONS]
+    shelf = _shelf_words(drawn)
+    if shelf and len(notes) < MOST_REBUILT_REASONS:
+        notes.append(shelf)
     return {"design": rebuilt_part.REBUILT_DESIGN, "name": rebuilt_part.NAME, "kind": kind if isinstance(kind, str) and kind else "plate",
-            "drawn": drawn, "source": "file", "notes": notes,
+            "drawn": drawn, "source": "file", "notes": notes, "motion": _motion(rebuilt.get("motion")),
             "sizes": [{"name": size["name"], "role": size["role"], "value": float(values[size["name"]]), "unit": size["unit"], "measured": True}
                       for size in design["sizes"]]}, []
+
+
+def _shelf_words(drawn: dict[str, Any]) -> str | None:
+    """What the airfoil shelf says of a rebuilt part's outline when it is a NACA airfoil the shelf holds (ADR-0218, ADR-0226 amendment
+    3): the outline named by its digits is the shelf's entry of that name. The public shelf only: a rebuild asks no database."""
+    moves = drawn.get("moves")
+    outline = moves[0].get("outline") if isinstance(moves, list) and moves and isinstance(moves[0], dict) else None
+    if not isinstance(outline, dict) or outline.get("is") != "airfoil" or not isinstance(outline.get("naca"), str):
+        return None
+    entry = airfoil_library.by_name(f"NACA {outline['naca']}")
+    return entry["means"] if entry and isinstance(entry.get("means"), str) else None
+
+
+def _motion(found: Any) -> dict[str, Any] | None:
+    """The motion that lays a part's file in its description's axes (ADR-0226 amendment 1) as the fea package answered it, or None
+    when it is not a 3 x 3 rotation and a shift of finite numbers: the part then stays its own file when its sizes are taken."""
+    if not isinstance(found, dict):
+        return None
+    rotation, shift = found.get("rotation"), found.get("shift_mm")
+    numbers = lambda row: isinstance(row, list) and len(row) == 3 and all(  # noqa: E731
+        isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in row)
+    if not isinstance(rotation, list) or len(rotation) != 3 or not all(numbers(row) for row in rotation) or not numbers(shift):
+        return None
+    return {"rotation": [[float(v) for v in row] for row in rotation], "shift_mm": [float(v) for v in shift]}
 
 
 async def _read_part_reading(request: Request) -> PartReadingRequest:

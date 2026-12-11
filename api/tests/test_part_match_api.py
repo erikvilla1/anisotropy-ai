@@ -42,7 +42,7 @@ if play == "SECOND":  # the first fits and is another part, the second is the pa
          "seen": ids})
 elif play == "NONE":
     say({"state": "matched", "matches": [{"id": i, **none} for i in ids], "rebuilt": {"rebuilt": False, "sizes": [], "description": None,
-         "motion": None, "notes": [], "why_not": ["Its outline has curved edges, and an outline is rebuilt from straight edges and whole circles today"]}})
+         "motion": None, "notes": [], "why_not": ["Its outline has curved edges that are no NACA four-digit airfoil (the nearest, NACA 2412, lies 3.1 mm from it), and an outline is rebuilt from straight edges, rounded corners, whole circles and NACA four-digit airfoils today"]}})
 elif play in ("REBUILT", "ODD"):  # no design is the part: it is rebuilt from its own file, when the request asks
     names = ["width_mm", "length_mm", "hole_diameter_mm", "hole_y_mm", "hole_count", "hole_pitch_mm"] + (["web_mm"] if play == "ODD" else [])
     values = [80.0, 250.0, 40.0, 55.0, 3, 70.0, 5.0]
@@ -110,7 +110,7 @@ def test_a_part_no_design_is_is_rebuilt_from_its_own_file_with_every_size_read_o
 def test_no_design_that_is_the_part_is_none_and_what_stops_the_tool_is_said(tool):
     none = client.post(PART_MATCHES, json={"part_map": {"play": "NONE"}}).json()
     assert none["state"] == "none" and none["match"] is None and none["held"] >= 2
-    assert none["why_not"] == ["Its outline has curved edges, and an outline is rebuilt from straight edges and whole circles today"]
+    assert none["why_not"] == ["Its outline has curved edges that are no NACA four-digit airfoil (the nearest, NACA 2412, lies 3.1 mm from it), and an outline is rebuilt from straight edges, rounded corners, whole circles and NACA four-digit airfoils today"]
     refused = client.post(PART_MATCHES, json={"part_map": {"play": "REFUSED"}}).json()
     assert refused["state"] == "refused" and refused["problem"] == "The part map could not be read as one: KeyError."
     slow = client.post(PART_MATCHES, json={"part_map": {"play": "SLEEPS"}}).json()
@@ -169,12 +169,68 @@ def test_a_part_that_is_no_design_of_the_library_is_rebuilt_from_its_file_by_the
     # the description answered draws the part again
     again = client.post(PART_DRAWINGS, json={"description": body["match"]["drawn"]}).json()
     assert again["state"] == "drawn" and again["map"]["walls"][0]["area_mm2"] == pytest.approx(drawn["map"]["walls"][0]["area_mm2"], abs=0.5)
-    # a cambered airfoil sheet is no design of the library and its curved outline is not rebuilt yet: none, and why
+    # a cambered airfoil sheet is no design of the library: it is rebuilt as its NACA airfoil and chord (ADR-0226 amendment 3)
     rib = {"schema": "anisotropy.drawn-part.v2", "sizes": {"chord_mm": 300}, "moves": [
         {"id": "web", "move": "sheet", "outline": {"is": "airfoil", "naca": "2412", "chord_mm": {"size": "chord_mm"}}}]}
-    curved = client.post(PART_DRAWINGS, json={"description": rib}).json()
+    cambered = client.post(PART_DRAWINGS, json={"description": rib}).json()
+    body = client.post(PART_MATCHES, json={"part_map": cambered["map"]}).json()
+    assert body["state"] == "matched" and body["match"]["source"] == "file", body
+    assert body["match"]["sizes"] == [{"name": "chord_mm", "role": "the chord of the part's airfoil outline, from its nose to its trailing edge (x)",
+                                       "value": 300.0, "unit": "mm", "measured": True}]
+    assert body["match"]["drawn"]["moves"][0]["outline"]["naca"] == "2412"
+    # named from the airfoil shelf: the shelf's NACA 2412 says what its digits mean
+    assert body["match"]["notes"] == ["Its outline is the NACA 2412 airfoil, 300 mm chord, as the four-digit formula draws it.",
+                                      "NACA 2412: the largest camber is 2 % of the chord, at 40 % of the chord from the leading edge, and the "
+                                      "largest thickness is 12 % of the chord."]
+    # an outline of curves that is no four-digit airfoil is not rebuilt: none, and why
+    plank = {"schema": "anisotropy.drawn-part.v2", "sizes": {"chord_mm": 400}, "moves": [{"id": "web", "move": "sheet", "outline": {
+        "is": "airfoil", "chord_mm": {"size": "chord_mm"},
+        "points": {"upper": [[0, 0], [0.05, 0.05], [0.3, 0.09], [0.7, 0.07], [1, 0.004]],
+                   "lower": [[0, 0], [0.05, -0.02], [0.3, -0.02], [0.7, -0.005], [1, -0.004]]}}}]}
+    curved = client.post(PART_DRAWINGS, json={"description": plank}).json()
     none = client.post(PART_MATCHES, json={"part_map": curved["map"]}).json()
-    assert none["state"] == "none" and none["match"] is None and "curved edges" in none["why_not"][0], none
+    assert none["state"] == "none" and none["match"] is None and "no NACA four-digit airfoil" in none["why_not"][0], none
+    assert not any((folder / "live").iterdir())
+
+
+@needs_gmsh
+@pytest.mark.parametrize("holes, source", [
+    ([{"diameter_mm": 12, "at_mm": [60, 100]}], "library"),  # the library's lightened plate
+    ([{"diameter_mm": 8, "at_mm": [30, 20]}, {"diameter_mm": 12, "at_mm": [90, 150]}, {"diameter_mm": 8, "at_mm": [50, 270]}], "file"),  # rebuilt
+])
+def test_taking_a_matched_parts_sizes_moves_it_onto_its_drawing_with_what_was_set_up_on_its_file(real_tool, monkeypatch, holes, source):  # noqa: F811
+    # ADR-0226 amendment 1: the match says how the file lies in the description's axes; a redraw with that motion and no size moves the
+    # part onto its own drawing, the setup stated on the file carried by the proof's pairing, and then any size changes with it
+    from anisotropy_api.main import PART_REDRAWINGS, PART_SETUPS
+
+    live, folder = real_tool
+    monkeypatch.setattr(app.state, "live", live, raising=False)
+    monkeypatch.setattr(app.state, "settings", None, raising=False)
+    monkeypatch.setattr(app.state, "records", None, raising=False)
+    panel = {"schema": "anisotropy.drawn-part.v1", "panel": {"length_mm": 300, "width_mm": 120}, "holes": holes}
+    drawn = client.post(PART_DRAWINGS, json={"description": panel}).json()
+    match = client.post(PART_MATCHES, json={"part_map": drawn["map"]}).json()["match"]
+    assert match["source"] == source and len(match["motion"]["rotation"]) == 3 and len(match["motion"]["shift_mm"]) == 3
+    wall = drawn["map"]["walls"][0]
+    end = min(wall["edges"], key=lambda e: e["centre_mm"][1])  # the near short edge
+    plies = [{"material": "im7-8552", "angle_degrees": a, "thickness_mm": 0.125} for a in (0, 90, 90, 0)]
+    setup = {"schema": "anisotropy.part-setup.v1", "regions": [{"id": "R1", "walls": [wall["id"]], "zero_degrees": [0, 1, 0], "plies": plies}],
+             "supports": [{"id": "S1", "holds": "clamped", "on": [{"wall": wall["id"], "edge": end["id"]}]}],
+             "loads": [{"id": "L1", "is": "pressure", "on": [wall["id"]], "pressure_kPa": 5, "pushes_on": "side_a"}],
+             "refine": [{"id": "F1", "size_mm": 1, "wall": wall["id"], "hole": wall["holes"][0]["id"]}]}
+    ask = {"description": match["drawn"], "sizes": {}, "design": match["design"], "part_map": drawn["map"], "setup": setup, "motion": match["motion"]}
+    onto = client.post(PART_REDRAWINGS, json=ask)
+    assert onto.status_code == 200, onto.text
+    body = onto.json()
+    assert body["state"] == "drawn" and body["not_found"] == [], body.get("problem")
+    assert body["design"] == {"id": match["design"], "sizes": match["drawn"]["sizes"]}
+    assert client.post(PART_SETUPS, json={"part_map": body["map"], "setup": body["setup"]}).json()["state"] == "ready"
+    # on its drawing, a size changes with its setup carried as any drawn part's is
+    wider = client.post(PART_REDRAWINGS, json={**ask, "sizes": {"width_mm": 150}, "part_map": body["map"], "setup": body["setup"],
+                                               "motion": None}).json()
+    assert wider["state"] == "drawn" and wider["not_found"] == [] and wider["description"]["sizes"]["width_mm"] == 150
+    # no size and no motion is no redraw at all
+    assert client.post(PART_REDRAWINGS, json={**ask, "motion": None}).status_code == 422
     assert not any((folder / "live").iterdir())
 
 

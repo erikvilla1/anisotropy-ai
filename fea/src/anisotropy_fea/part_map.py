@@ -105,6 +105,13 @@ RIM_MOST = 4000
 # sample, `REACH_ROUNDS` times in all (each round closes in sixteen times).
 REACH_SAMPLES = 33
 REACH_ROUNDS = 5
+# The box round an outline of free curves (an airfoil) is turned to its straight edges or its longest reach, the two points of it
+# farthest apart, sought among the corners of the hull of its curves sampled at `HULL_SAMPLES` points each (`_longest_reach`).
+HULL_SAMPLES = 1025
+# A flat face bounded by a free curve is integrated along its curves (`_area_and_centre`): each in `FREE_SPANS` stretches of its
+# parameter with `GAUSS_POINTS` Gauss points in each.
+FREE_SPANS = 512
+GAUSS_POINTS = 4
 # The drawing answered beside the map (ADR-0167 amendment 3). At most this many triangles: about 2 MB of JSON at the most (a vertex
 # for every two triangles, three coordinates of up to nine characters each, three indices a triangle), which a browser reads and
 # three.js draws at once on a laptop, while the parts read today take a few thousand. A part that would take more is drawn coarser.
@@ -341,8 +348,8 @@ def _map(gmsh, names: bool, most_triangles: int | None = None) -> tuple[dict, di
             if tag in faces:  # a face two solids share: the file's solids are glued into one; read with the first
                 continue
             low, high = np.split(np.asarray(model.getBoundingBox(2, tag), dtype=float), 2)
-            faces[tag] = _Face(tag=tag, body=body, kind=model.getType(2, tag), area=float(model.occ.getMass(2, tag)),
-                               centre=np.asarray(model.occ.getCenterOfMass(2, tag), dtype=float), low=low, high=high,
+            area, centre = _area_and_centre(gmsh, tag)
+            faces[tag] = _Face(tag=tag, body=body, kind=model.getType(2, tag), area=area, centre=centre, low=low, high=high,
                                curves={abs(c) for _, c in model.getBoundary([(2, tag)], combined=False, oriented=False)})
             _sample(gmsh, faces[tag])
     loose = [tag for tag in surfaces if tag not in faces]
@@ -556,10 +563,19 @@ def _rectangle_along(gmsh, points: np.ndarray, tags: list[int], faces: dict[int,
     u /= np.linalg.norm(u)
     v = np.cross(normal, u)
     flat = np.column_stack([points @ u, points @ v])
-    directions = [np.asarray([1.0, 0.0])]
-    centred = flat - flat.mean(axis=0)
-    _, _, principal = np.linalg.svd(centred, full_matrices=False)
-    directions.append(principal[0])
+    curves = sorted({curve for tag in tags for curve in faces[tag].curves})
+    free = any(gmsh.model.getType(1, curve) not in ("Line", "Circle") for curve in curves)
+    if free:
+        # An outline of free curves (an airfoil): the file's axes and its sampled points' principal direction turn with the file or
+        # with where its samples fell, so its box is turned only to its straight edges or to its longest reach, the line between its
+        # two points farthest apart (an airfoil's chord, near enough), found on the curves themselves, and each box is measured on
+        # them too: the box is the shape's own wherever the file lies, and the wall runs along its chord.
+        directions = [_longest_reach(gmsh, curves, u, v)]
+    else:
+        directions = [np.asarray([1.0, 0.0])]
+        centred = flat - flat.mean(axis=0)
+        _, _, principal = np.linalg.svd(centred, full_matrices=False)
+        directions.append(principal[0])
     for tag in tags:
         for curve in faces[tag].curves:
             if gmsh.model.getType(1, curve) == "Line":
@@ -569,18 +585,95 @@ def _rectangle_along(gmsh, points: np.ndarray, tags: list[int], faces: dict[int,
                 d = np.asarray([along @ u, along @ v])
                 if np.linalg.norm(d) > SIZE_TOLERANCE_MM:
                     directions.append(d / np.linalg.norm(d))
+    def reach(way: np.ndarray) -> float:
+        return _reach(gmsh, curves, way[0] * u + way[1] * v) if free else float(np.ptp(flat @ way))
+
     best = None
     for d in directions:
         across = np.asarray([-d[1], d[0]])
-        sides = sorted(((float(np.ptp(flat @ d)), d), (float(np.ptp(flat @ across)), across)), key=lambda side: -side[0])
+        sides = sorted(((reach(d), d), (reach(across), across)), key=lambda side: -side[0])
         if best is None or sides[0][0] * sides[1][0] < best[0][0] * best[1][0] - 1e-12:
             best = sides
     (_, along), (_, across) = best
     # the box is chosen on the sampled points; its sides are then measured on the curves themselves, so that a round or curved
     # outline's size does not depend on where its samples fell (ADR-0226)
-    curves = sorted({curve for tag in tags for curve in faces[tag].curves})
     length, width = (_reach(gmsh, curves, way[0] * u + way[1] * v) for way in (along, across))
     return np.asarray([length, width, 0.0]), _pointed(along[0] * u + along[1] * v)
+
+
+def _area_and_centre(gmsh, tag: int) -> tuple[float, np.ndarray]:
+    """A face's area and the centre of it. The kernel integrates over a face with a fixed rule along each of its curves, which is exact
+    for lines and circles but not for a long free curve (a spline through many points, an airfoil's): a flat face bounded by one is
+    integrated here along its curves instead (Green's theorem, `FREE_SPANS` stretches of each curve, `GAUSS_POINTS` Gauss points in
+    each), so that its area and centre do not depend on how the file splits its outline into curves."""
+    model = gmsh.model
+    boundary = model.getBoundary([(2, tag)], combined=False, oriented=True)
+    if model.getType(2, tag) != "Plane" or all(model.getType(1, abs(c)) in ("Line", "Circle") for _, c in boundary):
+        return float(model.occ.getMass(2, tag)), np.asarray(model.occ.getCenterOfMass(2, tag), dtype=float)
+    low, high = model.getParametrizationBounds(2, tag)
+    normal = np.asarray(model.getNormal(tag, [(low[0] + high[0]) / 2, (low[1] + high[1]) / 2]), dtype=float)
+    normal /= np.linalg.norm(normal)
+    u = np.cross(normal, np.eye(3)[int(np.argmin(np.abs(normal)))])
+    u /= np.linalg.norm(u)
+    v = np.cross(normal, u)
+    origin = None
+    nodes, weights = np.polynomial.legendre.leggauss(GAUSS_POINTS)
+    area = moment_u = moment_v = 0.0
+    for _, signed in boundary:
+        curve = abs(signed)
+        first, last = (float(b[0]) for b in model.getParametrizationBounds(1, curve))
+        edges = np.linspace(first, last, FREE_SPANS + 1)
+        half = np.diff(edges)[:, None] / 2
+        ts = ((edges[:-1, None] + edges[1:, None]) / 2 + half * nodes[None, :]).ravel()
+        w = (half * weights[None, :]).ravel() * (1.0 if signed > 0 else -1.0)
+        points = np.asarray(model.getValue(1, curve, list(ts)), dtype=float).reshape(-1, 3)
+        ways = np.asarray(model.getDerivative(1, curve, list(ts)), dtype=float).reshape(-1, 3)
+        if origin is None:
+            origin = points[0]
+        x, y = (points - origin) @ u, (points - origin) @ v
+        dx, dy = ways @ u, ways @ v
+        area += float(np.sum(w * (x * dy - y * dx))) / 2
+        moment_u += float(np.sum(w * x * x * dy)) / 2
+        moment_v -= float(np.sum(w * y * y * dx)) / 2
+    return abs(area), origin + moment_u / area * u + moment_v / area * v
+
+
+def _longest_reach(gmsh, curves: list[int], u: np.ndarray, v: np.ndarray) -> np.ndarray:
+    """The way, in a plane's axes u and v, from one to the other of the two points of curves farthest apart: found among the corners of
+    the hull of the curves sampled at `HULL_SAMPLES` points each, then each point sought again closer along its curve, farthest from
+    the other (as `_reach` seeks a curve's farthest point), `REACH_ROUNDS` times."""
+    from scipy.spatial import ConvexHull
+
+    model = gmsh.model
+    where, points = [], []
+    for curve in curves:
+        low, high = (float(b[0]) for b in model.getParametrizationBounds(1, curve))
+        ts = np.linspace(low, high, HULL_SAMPLES)
+        points.append(np.asarray(model.getValue(1, curve, list(ts)), dtype=float).reshape(-1, 3))
+        where += [(curve, float(t), low, high) for t in ts]
+    points = np.vstack(points)
+    flat = np.column_stack([points @ u, points @ v])
+    corners = ConvexHull(flat).vertices
+    apart = np.linalg.norm(flat[corners][:, None, :] - flat[corners][None, :, :], axis=2)
+    i, j = np.unravel_index(int(np.argmax(apart)), apart.shape)
+    ends = [[where[corners[i]], flat[corners[i]]], [where[corners[j]], flat[corners[j]]]]
+
+    def sought(end: list, other: np.ndarray) -> None:
+        (curve, t, low, high), _ = end
+        step = (high - low) / (HULL_SAMPLES - 1)
+        for _ in range(REACH_ROUNDS):
+            ts = np.clip(np.linspace(t - step, t + step, REACH_SAMPLES), low, high)
+            found = np.asarray(model.getValue(1, curve, list(ts)), dtype=float).reshape(-1, 3)
+            at = np.column_stack([found @ u, found @ v])
+            k = int(np.argmax(np.linalg.norm(at - other, axis=1)))
+            t, step = float(ts[k]), 2 * step / (REACH_SAMPLES - 1)
+            end[:] = [(curve, t, low, high), at[k]]
+
+    for _ in range(2):
+        sought(ends[0], ends[1][1])
+        sought(ends[1], ends[0][1])
+    way = ends[1][1] - ends[0][1]
+    return way / np.linalg.norm(way)
 
 
 def _reach(gmsh, curves: list[int], way: np.ndarray) -> float:
@@ -1209,8 +1302,8 @@ def _write_sheets(gmsh, mapped: dict, sheets: list[list[int]], named: _Names | N
     for n, tags in enumerate(sheets):
         for tag in tags:
             low, high = np.split(np.asarray(model.getBoundingBox(2, tag), dtype=float), 2)
-            faces[tag] = _Face(tag=tag, body=-1 - n, kind=model.getType(2, tag), area=float(model.occ.getMass(2, tag)),
-                               centre=np.asarray(model.occ.getCenterOfMass(2, tag), dtype=float), low=low, high=high,
+            area, centre = _area_and_centre(gmsh, tag)
+            faces[tag] = _Face(tag=tag, body=-1 - n, kind=model.getType(2, tag), area=area, centre=centre, low=low, high=high,
                                curves={abs(c) for _, c in model.getBoundary([(2, tag)], combined=False, oriented=False)})
             _sample_sheet(gmsh, faces[tag])
     every = list(faces.values())
