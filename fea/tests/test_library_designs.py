@@ -11,6 +11,7 @@ Every test that draws skips with a reason when Gmsh is not installed (`uv sync -
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 import pytest
@@ -47,11 +48,20 @@ def drawn(design: dict, tmp_path: Path) -> tuple[Path, dict]:
     return step, read_part_map(step)
 
 
+def fill(wall: dict) -> float | None:
+    """How much of its bounding rectangle a flat wall's outline fills, its round holes filled in, as the API's
+    `design_library.wall_fill` reads it (that function is not imported here: the fea package does not depend on the API)."""
+    if wall["shape"]["is"] != "flat" or any("diameter_mm" not in hole for hole in wall.get("holes") or []):
+        return None
+    a, b = wall["size_mm"]
+    return round((wall["area_mm2"] + sum(math.pi * hole["diameter_mm"] ** 2 / 4 for hole in wall.get("holes") or [])) / (a * b), 2)
+
+
 def reads(part_map: dict) -> dict:
     kind = part_map["kind"]
-    return {"kind": kind.get("is") if isinstance(kind, dict) else kind,
-            "walls": sorted(sorted(wall["size_mm"], reverse=True) for wall in part_map["walls"]),
-            "holes": sum(len(wall.get("holes") or []) for wall in part_map["walls"])}
+    walls = sorted((sorted(wall["size_mm"], reverse=True), fill(wall)) for wall in part_map["walls"])
+    return {"kind": kind.get("is") if isinstance(kind, dict) else kind, "walls": [sizes for sizes, _ in walls],
+            "fills": [filled for _, filled in walls], "holes": sum(len(wall.get("holes") or []) for wall in part_map["walls"])}
 
 
 def test_the_library_holds_designs_and_at_least_one_from_a_published_example():
@@ -67,9 +77,11 @@ def test_each_designs_recipe_is_drawn_and_read_back_as_its_file_says(design, tmp
     got, said = reads(part_map), design["reads_as"]
     assert got["kind"] == said["kind"] == design["kind"]
     assert got["holes"] == said["holes"]
-    assert len(got["walls"]) == len(said["walls"])
-    for ours, stated in zip(got["walls"], sorted(sorted(pair, reverse=True) for pair in said["walls"]), strict=True):
+    assert len(got["walls"]) == len(said["walls"]) == len(said["fills"])
+    stated_walls = sorted((sorted(pair, reverse=True), filled) for pair, filled in zip(said["walls"], said["fills"], strict=True))
+    for ours, our_fill, (stated, stated_fill) in zip(got["walls"], got["fills"], stated_walls, strict=True):
         assert ours == pytest.approx(stated, abs=MM_WITHIN)
+        assert our_fill == stated_fill  # the outline's shape, which the find compares (ADR-0214 amendment 4)
 
 
 @needs_gmsh

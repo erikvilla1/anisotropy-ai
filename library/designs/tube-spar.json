@@ -64,6 +64,9 @@
     24
    ]
   ],
-  "holes": 0
+  "holes": 0,
+  "fills": [
+   null
+  ]
  }
 }
