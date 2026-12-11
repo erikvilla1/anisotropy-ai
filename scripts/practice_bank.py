@@ -732,6 +732,9 @@ def reference(result: dict[str, Any], key: dict[str, Any], setup: dict[str, Any]
     (`other_units`), the ply, its angle, the mode and the criterion where it fails first, and the answers whose value does not settle:
     the key's `unsettled`, and those the solve's own checks find unsettled or not known (`flagged`, the ones the key does not name)."""
     first = result.get("first_ply_failure") or {}
+    # a progressive solve's first failure is its own, by Hashin's modes: the factor on the loads and the first event (ADR-0205)
+    progressive = result.get("progressive") or {}
+    hashin = (progressive.get("events") or [{}])[0] if progressive.get("first_failure_factor") is not None else None
     walls = [w for w in result.get("walls") or [] if w.get("lowest_strength_ratio") is not None]
     lowest = min(walls, key=lambda w: w["lowest_strength_ratio"], default=None)
     ratio = first.get("ratio") if first.get("ratio") is not None else (lowest or {}).get("lowest_strength_ratio")
@@ -754,15 +757,17 @@ def reference(result: dict[str, Any], key: dict[str, Any], setup: dict[str, Any]
         numbers.setdefault(answer, []).append(value)
         other.setdefault(answer, []).extend(OTHER_UNITS[kind](value) if kind in OTHER_UNITS else [])
 
-    for load in first.get("loads") or []:
+    for load in first.get("loads") or [] if hashin is None else []:
         if (size := _size(load)) is not None:
             add("failure_load", size, _kind(load))
     if fibre is not None:
         add("largest_stress", abs(float(fibre["MPa"])), "stress")
     # a factor on the loads as stated, said as the loads it makes: each load's size times it, an edge load's also along its edges
-    progressive = result.get("progressive") or {}
+    if hashin is not None:
+        numbers["first_ply_failure"] = [float(progressive["first_failure_factor"])]
     for answer, factor in (("buckling_load", (result.get("buckling") or {}).get("lowest_factor")),
-                           ("ultimate_load", progressive.get("ultimate_factor"))):
+                           ("ultimate_load", progressive.get("ultimate_factor")),
+                           ("failure_load", None if hashin is None else progressive["first_failure_factor"])):
         if factor is None:
             continue
         for load in setup.get("loads") or []:
@@ -787,9 +792,10 @@ def reference(result: dict[str, Any], key: dict[str, Any], setup: dict[str, Any]
         unsettled.add("largest_stress")
     if progressive and progressive.get("ultimate_settled") is False:  # a ply discount's ultimate load depends on the mesh it starts in
         unsettled.add("ultimate_load")
-    return {"numbers": numbers, "other_units": other, "ratio": ratio, "ply": first.get("ply", (lowest or {}).get("ply")),
-            "angle": first.get("angle_degrees", (lowest or {}).get("angle_degrees")), "criterion": (lowest or {}).get("criterion"),
-            "mode": first.get("mode", (lowest or {}).get("mode")), "unsettled": sorted(unsettled),
+    failing = hashin if hashin is not None else {**(lowest or {}), **first}  # the first failure's ply, angle and mode
+    return {"numbers": numbers, "other_units": other, "ratio": ratio, "ply": failing.get("ply"), "angle": failing.get("angle_degrees"),
+            "criterion": "hashin" if hashin is not None else (lowest or {}).get("criterion"), "mode": failing.get("mode"),
+            "unsettled": sorted(unsettled),
             "flagged": sorted(unsettled - set(key.get("unsettled") or [])), "cases": sweep_cases(result, key)}
 
 
@@ -816,7 +822,8 @@ def sweep_cases(result: dict[str, Any], key: dict[str, Any]) -> list[dict[str, A
     return out
 
 
-CRITERION_WORDS = {"max_stress": "maximum stress", "max_strain": "maximum strain", "tsai_hill": "tsai-hill", "tsai_wu": "tsai-wu"}
+CRITERION_WORDS = {"max_stress": "maximum stress", "max_strain": "maximum strain", "tsai_hill": "tsai-hill", "tsai_wu": "tsai-wu",
+                   "hashin": "hashin"}
 TRUST_HEADING = re.compile(r"^(?:yes: every check|not yet:|every value followed|\d+ of the \d+ values)", re.IGNORECASE)
 UNSURE = re.compile(r"not known|not yet|not settled|has not settled|does not settle|no finite value|grows as the mesh|can read high|"
                     r"cannot be trusted|do not stand behind", re.IGNORECASE)
@@ -869,7 +876,7 @@ def report_faults(answers: list[dict[str, Any]], ref: dict[str, Any], key: dict[
         if asked == "first_ply_failure":  # of the first case, in a sweep: its ply and criterion
             ply = ref.get("ply")
             named = {ply, (plies + 1 - ply) if plies and ply else None} - {None}
-            if not any(re.search(rf"\bply {n}\b", t) for t in texts for n in named):
+            if not any(re.search(rf"\bply {n}\b", t, re.IGNORECASE) for t in texts for n in named):  # "Ply 7" opens a sentence too
                 out.append(("ply not named", f"no answer names ply {ply} ({_shown(ref.get('angle') or 0)} degrees)"))
             criterion = CRITERION_WORDS.get(ref.get("criterion") or "", ref.get("criterion") or "")
             if criterion and not any(criterion in t.lower() for t in texts):

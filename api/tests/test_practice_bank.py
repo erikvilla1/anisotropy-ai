@@ -225,6 +225,14 @@ def test_a_natural_frequency_and_an_ultimate_load_are_held_to_the_keys_own_analy
     pulled = {**RESULT, "analysis": "progressive", "progressive": {"first_failure_factor": 1.2, "ultimate_factor": 2.5, "ultimate_settled": True}}
     ref = bank.reference(pulled, {"answers": ["ultimate_load"]}, {**KEY_SETUP, "loads": loads}, KEY_MAP)
     assert ref["numbers"]["ultimate_load"] == [1500.0, pytest.approx(5.0)] and "ultimate_load" not in ref["unsettled"]
+    # its first failure is its own, by Hashin's modes: the factor times each load, the first event's ply, named with Hashin
+    hashin = {**pulled, "first_ply_failure": None,
+              "progressive": {**pulled["progressive"], "events": [{"factor": 1.2, "ply": 7, "angle_degrees": 90.0, "mode": "matrix tension"}]}}
+    ref = bank.reference(hashin, {"answers": ["failure_load", "first_ply_failure"]}, {**KEY_SETUP, "loads": loads}, KEY_MAP)
+    assert ref["numbers"]["failure_load"] == [720.0, pytest.approx(2.4)] and ref["numbers"]["first_ply_failure"] == [1.2]
+    assert (ref["ply"], ref["angle"], ref["criterion"]) == (7, 90.0, "hashin") and ref["numbers"]["strength_ratio"] == [1.8]
+    told = [shown("Ply 7 (90°) cracks first by Hashin's matrix tension at 1.2 times the load, a pull of 720 N.")]
+    assert bank.report_faults(told, ref, {"answers": ["failure_load", "first_ply_failure"]}, 8) == []
     unsettled = {**pulled, "progressive": {**pulled["progressive"], "ultimate_settled": False}}
     assert "ultimate_load" in bank.reference(unsettled, {"answers": ["ultimate_load"]}, {**KEY_SETUP, "loads": loads}, KEY_MAP)["unsettled"]
     # a key asks the analysis that finds its answer
