@@ -33,7 +33,7 @@ from anisotropy_api.records import STALE_REPAIR
 from anisotropy_api.settings import ACCESS_AUDIENCE_VARIABLE, ACCESS_TEAM_DOMAIN_VARIABLE, DATABASE_VARIABLE, RECORDING_VARIABLE, AccessSettings
 
 from access_tokens import AUDIENCE, EMAIL, TEAM, key_for, service_token, token
-from conftest import TEST_URL, needs_test_database
+from conftest import TEST_URL, needs_test_database, instructions
 from memory_store import MemoryStore
 from test_planner import GOOD, PLATE, calls, has_keys, project, scripted, whole
 from test_repairs_api import close
@@ -553,7 +553,7 @@ def test_the_founders_wing_example_end_to_end(kinds_api, monkeypatch):
     assert body["base"] == tools.content_digest({"wing": capped()}) and body["requests_left"] == 29 and body["run_id"] == asked.headers[RUN_ID_HEADER]
     assert body["steps"] == kinds.check_wing_plan(WING_GOOD, WING_ASK, capped()).steps and body["done"] == [body["steps"][0]["line"]]
     [request] = model.asked
-    assert request["system"] == kinds.WING.instructions and request["output_config"]["format"]["schema"] == kinds.wing_schema(capped())
+    assert instructions(request) == kinds.WING.instructions and request["output_config"]["format"]["schema"] == kinds.wing_schema(capped())
     shown = request["messages"][0]["content"]
     assert "spar_caps" in shown and capped()["title"] not in shown and EMAIL not in shown and pid not in shown  # R-11
     [call] = calls(kinds_api.engine)
@@ -707,7 +707,7 @@ def test_the_founders_repair_example_end_to_end(kinds_api, monkeypatch):
     assert body["steps"] == kinds.check_repair_plan(REPAIR_GOOD, REPAIR_ASK, repair()).steps
     assert body["done"] == [body["steps"][1]["line"]], "the pick is the plan's one change"
     [request] = model.asked
-    assert request["system"] == kinds.REPAIR.instructions and request["output_config"]["format"]["schema"] == kinds.repair_schema()
+    assert instructions(request) == kinds.REPAIR.instructions and request["output_config"]["format"]["schema"] == kinds.repair_schema()
     assert repair()["title"] not in request["messages"][0]["content"] and EMAIL not in request["messages"][0]["content"]
     record = run_of(kinds_api.engine, body["run_id"])
     assert (record.endpoint, record.llm_provider) == (PLANS, "anthropic") and record.inputs["ask"] == REPAIR_ASK

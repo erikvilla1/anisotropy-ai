@@ -24,7 +24,7 @@ from anisotropy_api.settings import (DATABASE_VARIABLE, ORCHESTRATOR_COST_CAP_DE
                                      RECORDING_VARIABLE, load_settings)
 
 from access_tokens import EMAIL
-from conftest import needs_test_database
+from conftest import needs_test_database, instructions
 from schema_limits import assert_within_limits
 from test_planner import PLATE, calls, project, scripted
 from test_planner_kinds import args, kinds_api, plan, wing_step  # noqa: F401  (kinds_api is a fixture)
@@ -366,7 +366,7 @@ def test_the_founders_wing_request_end_to_end(staged, monkeypatch):
     assert [(s["n"], s["agents"], s["approval"], s["state"]) for s in body["stages"]] == [(1, ["optimization"], "none", "planned"), (2, ["layup", "fea"], "engineer", "planned")]
     [first] = model.asked
     spec = specialists.orchestrator()
-    assert first["system"] == spec.instructions("stages") and first["output_config"]["format"]["schema"] == orchestrator.stages_schema("wing")
+    assert instructions(first) == spec.instructions("stages") and first["output_config"]["format"]["schema"] == orchestrator.stages_schema("wing")
     shown = first["messages"][0]["content"]
     assert capped()["title"] not in shown and EMAIL not in shown and pid not in shown and "spar_caps" not in shown  # R-11: nothing of the project
     [call] = calls(staged.engine)
@@ -401,8 +401,8 @@ def test_the_founders_wing_request_end_to_end(staged, monkeypatch):
     assert the_plan["steps"] == kinds.check_wing_plan(WING_PLAN, sentence, capped()).steps
     assert two["step_agents"] == {"1": "Layup", "2": "FEA", "3": "FEA"}, "each step is shown under the agent that owns its tool"
     _, chose, wrote = model.asked
-    assert chose["system"] == spec.instructions("next") and CHANGE in chose["messages"][0]["content"]
-    assert wrote["system"] == kinds.WING.instructions and json.loads(wrote["messages"][0]["content"])["sentence"] == sentence
+    assert instructions(chose) == spec.instructions("next") and CHANGE in chose["messages"][0]["content"]
+    assert instructions(wrote) == kinds.WING.instructions and json.loads(wrote["messages"][0]["content"])["sentence"] == sentence
     [plan_row] = rows(staged.engine, "agent_plans", rid)
     assert (str(plan_row["id"]), str(plan_row["parent_id"]), plan_row["planner"]) == (the_plan["id"], two["id"], "wing")
     features = sorted((c.feature, str(c.trace_id)) for c in calls(staged.engine))
