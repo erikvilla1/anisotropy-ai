@@ -78,6 +78,11 @@ HEADING = re.compile(r"^(#{2,3})\s+(.*?)\s*$")
 MARKER = re.compile(r"^<!-- code: .*? -->\n?", re.MULTILINE)  # the line that pairs an equation with its function: the code's, not a reader's
 ALSO = re.compile(r"^<!-- also: (.*?) -->\n?", re.MULTILINE)  # the other words a section is asked by: counted as its title's, never shown
 WORD = re.compile(r"[a-z][a-z0-9]+|σ|τ|ε")
+# What a question names besides its words (`named_words`): a designation written apart, letters then a number ("NACA 2412", "naca-4415"),
+# as one word, the way it is written joined; and a share, "12 %" as "pct12". Only a section that carries such a word among the words it
+# is also asked by (an airfoil of the shelf) is found by it, so no page's ranking changes.
+DESIGNATION = re.compile(r"\b([a-z]{2,6})[ -]?(\d{3,6})\b")
+PERCENT = re.compile(r"(?<![\d.])(\d{1,3}(?:\.\d+)?)\s*(?:%|percent\b)")
 # words that say nothing about the subject: the question's own grammar and the documents' most common words
 STOP = frozenset("""a an and are as at be by can could do does for from had has have how if in into is it its may more most of on or our so than
 that the their then there these this to under was we what when where which while why will with would you your not no each every all any
@@ -131,6 +136,13 @@ def words_of(text: str) -> list[str]:
             word = word[:-1]
         found.append(SAME.get(word, word))
     return found
+
+
+def named_words(question: str) -> list[str]:
+    """The designations and shares a question names, as words (`DESIGNATION`, `PERCENT`): "NACA 2412" is "naca2412", "15 %" is "pct15"."""
+    lowered = question.lower()
+    return ([letters + digits for letters, digits in DESIGNATION.findall(lowered)]
+            + ["pct" + number.rstrip("0").rstrip(".") if "." in number else "pct" + number for number in PERCENT.findall(lowered)])
 
 
 def split(source: str, document: str, text: str, of: str = "") -> list[Section]:
@@ -215,7 +227,7 @@ QUANTITY = re.compile(rf"\d[\d.,]*\s*{UNIT}|\d+\.\d+|\d\s*(?:to|–|-)\s*\d|§\s
 END = re.compile(rf"\s*[+-]?\d[\d.,]*(?:\s*(?:to|–|-)\s*\d[\d.,]*)?\s*{UNIT}\s*(?:\([^()]*\))?\s*$")
 DANGLING = re.compile(r"\b(?:at|to|of|on|in|with|by|from|for|and|or|the|a|an|is|are|was|were|be)$", re.IGNORECASE)
 LEANS = re.compile(r"(?:as|which|and|or|but|so|with|while|where|that)\b")  # a clause that opens so goes on from the one before
-SHELF_SUBJECTS = ("materials", "examples", "supports-loads", "repairs-joints")
+SHELF_SUBJECTS = ("materials", "examples", "supports-loads", "repairs-joints", "airfoils")
 
 
 def cut(text: str, marks: str) -> list[tuple[str, str]]:
@@ -427,10 +439,66 @@ def repair_joint_sections() -> tuple[Section, ...]:
     return repair_entry_sections() + tuple(repair_joint_gap_section(gap) for gap in gaps)
 
 
+# The airfoil shelf (ADR-0218): named outlines, one reviewed file an entry, proved by `airfoil_library.proof` in our tests
+AIRFOILS = REPO / "library" / "airfoils"
+AIRFOIL_FAMILIES = {"naca4": "NACA four-digit", "naca5": "NACA five-digit", "naca6": "NACA 6-series", "other": "other"}
+AIRFOIL_WORDS = "airfoil, aerofoil, wing section, section shape, profile, naca, outline"
+# names an engineer often asks for that the shelf does not hold yet, written joined as the search reads a designation: the 230-series and
+# the 6-series' common members, and well-known sections of other designers
+NOT_HELD = ("naca23012", "naca23015", "naca23018", "naca23021", "naca23024", "naca63215", "naca63412", "naca64215", "naca64415",
+            "naca65215", "naca65415", "naca66215", "s1223", "s1210", "e387", "e423", "sd7062", "sd7037", "fx63", "clarky", "ag35",
+            "mh32", "rg15")
+
+
+def percent(ratio: float) -> str:
+    """A fraction of the chord as a percentage, as an airfoil's name says it: 0.12 is "12", 0.00253 is "0.253"."""
+    return f"{ratio * 100:.3f}".rstrip("0").rstrip(".")
+
+
+def airfoil_section(entry: dict) -> Section:
+    """One airfoil of the shelf as the one search holds it: what its name says, how it is drawn, its open trailing edge, how to use it,
+    the names it is called by and its source."""
+    family, source = AIRFOIL_FAMILIES[entry["family"]], entry["source"]
+    drawn = (f"Drawn from its digits by Anisotropy's own code from the {family} series' formulas, so a part drawn with it is exact to the "
+             "formula." if entry["naca"] is not None else f"Its points are those of {source['table']}, page {source['page']}, as printed.")
+    shape = "symmetric" if not entry["camber"]["ratio"] else "cambered"
+    text = "\n\n".join([
+        entry["means"],
+        f"A {shape} {family} airfoil. {drawn} Its trailing edge is open, {percent(entry['trailing_edge'])} % of the chord thick.",
+        f"To use it: name it as the airfoil of a rib's outline or a wing by its name, {entry['name']}, at the chord the part has; its "
+        "outline is in fractions of the chord, so the chord scales it.",
+        "Also called: " + ", ".join(entry["words"]) + ".",
+        f"Source: {source['report']} ({entry['rights'].lower()}). Our tests check this entry against its name on every change: x "
+        "increasing on both surfaces, no crossing, its thickness and camber within 0.1 % of the chord."])
+    shares = [f"pct{percent(entry['thickness']['ratio'])} thick"] + ([f"pct{percent(entry['camber']['ratio'])} camber"] if entry["camber"]["ratio"] else [])
+    return Section(f"airfoils:{entry['id']}", "airfoils", "Airfoils", entry["name"], text, "airfoils",
+                   ", ".join([AIRFOIL_WORDS, shape, family.lower(), *entry["words"], *shares]))
+
+
+def airfoil_gap_section(entries: list[dict]) -> Section:
+    """What the shelf does not hold, found by the names an engineer may use, so an agent asks for the coordinates rather than guess them."""
+    held = ", ".join(entry["name"] for entry in entries)
+    text = (f"The airfoil shelf holds these airfoils alone: {held}. An airfoil it does not hold (a NACA five-digit such as 23012, a "
+            "6-series, an Eppler, Selig, Wortmann or Clark section, or any other) is never drawn from a guess or from a near name: say "
+            "that the shelf does not hold its coordinates and ask for them, pasted or as a .dat file, which stay with that model alone; "
+            "offer a held airfoil as a stand-in only as a question.\n\nSource: Anisotropy's own airfoil shelf.")
+    return Section("airfoils:not-held", "airfoils", "Airfoils", "An airfoil the shelf does not hold", text, "airfoils",
+                   f"{AIRFOIL_WORDS}, not held, coordinates, dat file, five-digit, 6-series, eppler, selig, wortmann, clark y, custom airfoil, "
+                   + ", ".join(NOT_HELD))
+
+
+@lru_cache(maxsize=1)
+def airfoil_sections() -> tuple[Section, ...]:
+    """Every airfoil of the shelf, by its file's name, then what the shelf does not hold (ADR-0218)."""
+    entries = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(AIRFOILS.glob("*.json"))]
+    return tuple(airfoil_section(entry) for entry in entries) + ((airfoil_gap_section(entries),) if entries else ())
+
+
 def shelf_sections() -> tuple[Section, ...]:
     """What the one search every agent calls holds (ADR-0211): every page's sections of every subject, the library's materials, our
-    worked examples, the supports and loads library (ADR-0216) and the repair and joint knowledge entries (ADR-0217)."""
-    return sections() + material_sections() + example_sections() + support_load_sections() + repair_joint_sections()
+    worked examples, the supports and loads library (ADR-0216), the repair and joint knowledge entries (ADR-0217) and the airfoil
+    shelf (ADR-0218)."""
+    return sections() + material_sections() + example_sections() + support_load_sections() + repair_joint_sections() + airfoil_sections()
 
 
 def find(question: str, among: tuple[Section, ...] | None = None, limit: int = 2) -> list[tuple[Section, float]]:
@@ -438,7 +506,7 @@ def find(question: str, among: tuple[Section, ...] | None = None, limit: int = 2
     sections searched are `among`, by default every section but the wing's and the references'. Where the subjects searched take it,
     the order and the score are the words' and the meaning's together (`fused`)."""
     among = of_subject() if among is None else among
-    asked = set(words_of(question))
+    asked = set(words_of(question)) | set(named_words(question))
     if not asked or not among:
         return []
     bags = [section.words for section in among]
