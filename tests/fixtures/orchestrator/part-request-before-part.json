@@ -1,6 +1,6 @@
 {
  "staged": {
-  "id": "507acc94-080a-4f94-9ae1-6d96e382025e",
+  "id": "298ded91-def5-4b24-871f-5091dbd8514e",
   "kind": "part",
   "project": null,
   "ask": "A flat laminate panel 320 mm long and 48 mm wide with a 8 mm diameter hole at its centre, layup [45/0/-45/90]s of IM7/8552 plies 0.125 mm thick, clamped at one end and pulled with 12 kN at the other. Report the peak stress at the hole. Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side and run the static check",
@@ -8,7 +8,7 @@
   "stages": [
    {
     "n": 1,
-    "id": "cb70acb1-9344-415c-9c5f-dc3a644f3498",
+    "id": "3bdfe56d-3c40-448d-9983-5e071b359935",
     "agents": [
      "cad"
     ],
@@ -30,11 +30,12 @@
     "facts": null,
     "note": null,
     "changes": [],
-    "replaced": []
+    "replaced": [],
+    "again": []
    },
    {
     "n": 2,
-    "id": "854e5f7a-b800-457d-ba09-9860ac451432",
+    "id": "2c3c0bd9-a285-4009-a189-ca50e9257679",
     "agents": [
      "layup",
      "fea"
@@ -48,7 +49,9 @@
      "Put IM7/8552 [45/-45/0/90]s on every wall",
      "clamp the root at y = 0",
      "put 0.5 kPa on the lower skin pushing on its outer side",
-     "run the static check"
+     "run the static check",
+     "layup [45/0/-45/90]s of IM7/8552 plies 0.125 mm thick",
+     "pulled with 12 kN at the other"
     ],
     "from_result": false,
     "only_reads": false,
@@ -60,7 +63,8 @@
     "facts": null,
     "note": null,
     "changes": [],
-    "replaced": []
+    "replaced": [],
+    "again": []
    }
   ],
   "question": null,
@@ -71,13 +75,13 @@
   "most_calls": 12,
   "most_stages": 6,
   "requests_left": 30,
-  "created_at": "2026-12-09T08:25:03.646479+00:00",
+  "created_at": "2026-12-11T01:04:04.735907+00:00",
   "withheld": false,
-  "run_id": "ee43fb4d-4dee-4d0a-ad5d-8057c72ed862",
+  "run_id": "acc2876d-a708-4870-879c-28643b962318",
   "not_placed": null
  },
  "shape": {
-  "id": "507acc94-080a-4f94-9ae1-6d96e382025e",
+  "id": "298ded91-def5-4b24-871f-5091dbd8514e",
   "kind": "part",
   "project": null,
   "ask": "A flat laminate panel 320 mm long and 48 mm wide with a 8 mm diameter hole at its centre, layup [45/0/-45/90]s of IM7/8552 plies 0.125 mm thick, clamped at one end and pulled with 12 kN at the other. Report the peak stress at the hole. Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side and run the static check",
@@ -85,7 +89,7 @@
   "stages": [
    {
     "n": 1,
-    "id": "cb70acb1-9344-415c-9c5f-dc3a644f3498",
+    "id": "3bdfe56d-3c40-448d-9983-5e071b359935",
     "agents": [
      "cad"
     ],
@@ -102,7 +106,7 @@
     "approval": "engineer",
     "state": "waiting",
     "plan": {
-     "id": "338df32e-4878-4614-83e3-aecd43f97e52",
+     "id": "77f3834d-4dc5-400b-8b32-a7ecbe4adcfb",
      "kind": "draft",
      "project": null,
      "ask": "A flat laminate panel 320 mm long and 48 mm wide with a 8 mm diameter hole at its centre, layup [45/0/-45/90]s of IM7/8552 plies 0.125 mm thick, clamped at one end and pulled with 12 kN at the other. Report the peak stress at the hole. Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side and run the static check",
@@ -116,6 +120,37 @@
        "quote": "panel 320 mm long and 48 mm wide",
        "regions": [],
        "change": {
+        "shape": {
+         "checks": [
+          {
+           "name": "edge distance",
+           "says": "every round hole's centre is at least 2 diameters from the edges beside it",
+           "where": [],
+           "verdict": "pass"
+          },
+          {
+           "name": "hole spacing",
+           "says": "no wall has two round holes",
+           "where": [],
+           "verdict": "not run"
+          },
+          {
+           "name": "hole width",
+           "says": "every flat wall is at least 4 times as wide as each of its round holes",
+           "where": [],
+           "verdict": "pass"
+          },
+          {
+           "name": "units",
+           "says": "the part's longest side, 320 mm, and its holes are sizes a part has",
+           "where": [],
+           "verdict": "pass"
+          }
+         ],
+         "schema": "anisotropy.shape-standing.v1",
+         "skills": [],
+         "situations": []
+        },
         "sha256": "fea567a20b567e07104e175db578c4efb4339064828c74f9754b4431f82f6055",
         "description": {
          "holes": [
@@ -170,7 +205,7 @@
      "job": null,
      "version": null,
      "requests_left": 29,
-     "created_at": "2026-12-09T08:25:03.671915+00:00",
+     "created_at": "2026-12-11T01:04:04.763749+00:00",
      "approved_at": null,
      "withheld": false,
      "run_id": null,
@@ -185,11 +220,12 @@
     "facts": null,
     "note": null,
     "changes": [],
-    "replaced": []
+    "replaced": [],
+    "again": []
    },
    {
     "n": 2,
-    "id": "854e5f7a-b800-457d-ba09-9860ac451432",
+    "id": "2c3c0bd9-a285-4009-a189-ca50e9257679",
     "agents": [
      "layup",
      "fea"
@@ -203,7 +239,9 @@
      "Put IM7/8552 [45/-45/0/90]s on every wall",
      "clamp the root at y = 0",
      "put 0.5 kPa on the lower skin pushing on its outer side",
-     "run the static check"
+     "run the static check",
+     "layup [45/0/-45/90]s of IM7/8552 plies 0.125 mm thick",
+     "pulled with 12 kN at the other"
     ],
     "from_result": false,
     "only_reads": false,
@@ -215,7 +253,8 @@
     "facts": null,
     "note": null,
     "changes": [],
-    "replaced": []
+    "replaced": [],
+    "again": []
    }
   ],
   "question": null,
@@ -226,21 +265,21 @@
   "most_calls": 12,
   "most_stages": 6,
   "requests_left": 29,
-  "created_at": "2026-12-09T08:25:03.646479+00:00",
+  "created_at": "2026-12-11T01:04:04.735907+00:00",
   "withheld": false,
-  "run_id": "06944277-8ea4-40b8-80f8-a3caeef7dd77",
+  "run_id": "de280151-e942-406b-bf03-8e0714574d2f",
   "not_placed": null
  },
  "drawn": {
-  "id": "507acc94-080a-4f94-9ae1-6d96e382025e",
+  "id": "298ded91-def5-4b24-871f-5091dbd8514e",
   "kind": "part",
-  "project": "ac98ecde-8234-4e2a-b341-655a15e8d012",
+  "project": "1b18b1f5-0ce0-4e85-9a47-0861f59ed012",
   "ask": "A flat laminate panel 320 mm long and 48 mm wide with a 8 mm diameter hole at its centre, layup [45/0/-45/90]s of IM7/8552 plies 0.125 mm thick, clamped at one end and pulled with 12 kN at the other. Report the peak stress at the hole. Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side and run the static check",
   "state": "working",
   "stages": [
    {
     "n": 1,
-    "id": "cb70acb1-9344-415c-9c5f-dc3a644f3498",
+    "id": "3bdfe56d-3c40-448d-9983-5e071b359935",
     "agents": [
      "cad"
     ],
@@ -257,7 +296,7 @@
     "approval": "engineer",
     "state": "done",
     "plan": {
-     "id": "338df32e-4878-4614-83e3-aecd43f97e52",
+     "id": "77f3834d-4dc5-400b-8b32-a7ecbe4adcfb",
      "kind": "draft",
      "project": null,
      "ask": "A flat laminate panel 320 mm long and 48 mm wide with a 8 mm diameter hole at its centre, layup [45/0/-45/90]s of IM7/8552 plies 0.125 mm thick, clamped at one end and pulled with 12 kN at the other. Report the peak stress at the hole. Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side and run the static check",
@@ -271,6 +310,37 @@
        "quote": "panel 320 mm long and 48 mm wide",
        "regions": [],
        "change": {
+        "shape": {
+         "checks": [
+          {
+           "name": "edge distance",
+           "says": "every round hole's centre is at least 2 diameters from the edges beside it",
+           "where": [],
+           "verdict": "pass"
+          },
+          {
+           "name": "hole spacing",
+           "says": "no wall has two round holes",
+           "where": [],
+           "verdict": "not run"
+          },
+          {
+           "name": "hole width",
+           "says": "every flat wall is at least 4 times as wide as each of its round holes",
+           "where": [],
+           "verdict": "pass"
+          },
+          {
+           "name": "units",
+           "says": "the part's longest side, 320 mm, and its holes are sizes a part has",
+           "where": [],
+           "verdict": "pass"
+          }
+         ],
+         "schema": "anisotropy.shape-standing.v1",
+         "skills": [],
+         "situations": []
+        },
         "sha256": "fea567a20b567e07104e175db578c4efb4339064828c74f9754b4431f82f6055",
         "description": {
          "holes": [
@@ -325,7 +395,7 @@
      "job": null,
      "version": null,
      "requests_left": 29,
-     "created_at": "2026-12-09T08:25:03.671915+00:00",
+     "created_at": "2026-12-11T01:04:04.763749+00:00",
      "approved_at": null,
      "withheld": false,
      "run_id": null,
@@ -356,11 +426,12 @@
     },
     "note": null,
     "changes": [],
-    "replaced": []
+    "replaced": [],
+    "again": []
    },
    {
     "n": 2,
-    "id": "854e5f7a-b800-457d-ba09-9860ac451432",
+    "id": "2c3c0bd9-a285-4009-a189-ca50e9257679",
     "agents": [
      "layup",
      "fea"
@@ -374,7 +445,9 @@
      "Put IM7/8552 [45/-45/0/90]s on every wall",
      "clamp the root at y = 0",
      "put 0.5 kPa on the lower skin pushing on its outer side",
-     "run the static check"
+     "run the static check",
+     "layup [45/0/-45/90]s of IM7/8552 plies 0.125 mm thick",
+     "pulled with 12 kN at the other"
     ],
     "from_result": false,
     "only_reads": false,
@@ -386,7 +459,8 @@
     "facts": null,
     "note": null,
     "changes": [],
-    "replaced": []
+    "replaced": [],
+    "again": []
    }
   ],
   "question": null,
@@ -397,25 +471,21 @@
   "most_calls": 12,
   "most_stages": 6,
   "requests_left": 29,
-  "created_at": "2026-12-09T08:25:03.646479+00:00",
+  "created_at": "2026-12-11T01:04:04.735907+00:00",
   "withheld": false,
-  "run_id": "eac8373a-cdda-4ced-9157-d7e64caa1440",
-  "not_placed": [
-   "[45/0/-45/90]s",
-   "0.125 mm",
-   "12 kN"
-  ]
+  "run_id": "b949944e-30f1-42a8-b688-02ec8361118c",
+  "not_placed": []
  },
  "planned": {
-  "id": "507acc94-080a-4f94-9ae1-6d96e382025e",
+  "id": "298ded91-def5-4b24-871f-5091dbd8514e",
   "kind": "part",
-  "project": "ac98ecde-8234-4e2a-b341-655a15e8d012",
+  "project": "1b18b1f5-0ce0-4e85-9a47-0861f59ed012",
   "ask": "A flat laminate panel 320 mm long and 48 mm wide with a 8 mm diameter hole at its centre, layup [45/0/-45/90]s of IM7/8552 plies 0.125 mm thick, clamped at one end and pulled with 12 kN at the other. Report the peak stress at the hole. Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side and run the static check",
   "state": "waiting",
   "stages": [
    {
     "n": 1,
-    "id": "cb70acb1-9344-415c-9c5f-dc3a644f3498",
+    "id": "3bdfe56d-3c40-448d-9983-5e071b359935",
     "agents": [
      "cad"
     ],
@@ -432,7 +502,7 @@
     "approval": "engineer",
     "state": "done",
     "plan": {
-     "id": "338df32e-4878-4614-83e3-aecd43f97e52",
+     "id": "77f3834d-4dc5-400b-8b32-a7ecbe4adcfb",
      "kind": "draft",
      "project": null,
      "ask": "A flat laminate panel 320 mm long and 48 mm wide with a 8 mm diameter hole at its centre, layup [45/0/-45/90]s of IM7/8552 plies 0.125 mm thick, clamped at one end and pulled with 12 kN at the other. Report the peak stress at the hole. Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side and run the static check",
@@ -446,6 +516,37 @@
        "quote": "panel 320 mm long and 48 mm wide",
        "regions": [],
        "change": {
+        "shape": {
+         "checks": [
+          {
+           "name": "edge distance",
+           "says": "every round hole's centre is at least 2 diameters from the edges beside it",
+           "where": [],
+           "verdict": "pass"
+          },
+          {
+           "name": "hole spacing",
+           "says": "no wall has two round holes",
+           "where": [],
+           "verdict": "not run"
+          },
+          {
+           "name": "hole width",
+           "says": "every flat wall is at least 4 times as wide as each of its round holes",
+           "where": [],
+           "verdict": "pass"
+          },
+          {
+           "name": "units",
+           "says": "the part's longest side, 320 mm, and its holes are sizes a part has",
+           "where": [],
+           "verdict": "pass"
+          }
+         ],
+         "schema": "anisotropy.shape-standing.v1",
+         "skills": [],
+         "situations": []
+        },
         "sha256": "fea567a20b567e07104e175db578c4efb4339064828c74f9754b4431f82f6055",
         "description": {
          "holes": [
@@ -500,7 +601,7 @@
      "job": null,
      "version": null,
      "requests_left": 28,
-     "created_at": "2026-12-09T08:25:03.671915+00:00",
+     "created_at": "2026-12-11T01:04:04.763749+00:00",
      "approved_at": null,
      "withheld": false,
      "run_id": null,
@@ -531,11 +632,12 @@
     },
     "note": null,
     "changes": [],
-    "replaced": []
+    "replaced": [],
+    "again": []
    },
    {
     "n": 2,
-    "id": "854e5f7a-b800-457d-ba09-9860ac451432",
+    "id": "2c3c0bd9-a285-4009-a189-ca50e9257679",
     "agents": [
      "layup",
      "fea"
@@ -549,17 +651,19 @@
      "Put IM7/8552 [45/-45/0/90]s on every wall",
      "clamp the root at y = 0",
      "put 0.5 kPa on the lower skin pushing on its outer side",
-     "run the static check"
+     "run the static check",
+     "layup [45/0/-45/90]s of IM7/8552 plies 0.125 mm thick",
+     "pulled with 12 kN at the other"
     ],
     "from_result": false,
     "only_reads": false,
     "approval": "engineer",
     "state": "waiting",
     "plan": {
-     "id": "ab72f465-602c-4962-8535-d7137e229522",
+     "id": "ec4ab115-acd2-4e1d-993e-6fa09bde401e",
      "kind": "part",
      "project": null,
-     "ask": "Put IM7/8552 [45/-45/0/90]s on every wall. clamp the root at y = 0. put 0.5 kPa on the lower skin pushing on its outer side. run the static check.",
+     "ask": "Put IM7/8552 [45/-45/0/90]s on every wall. clamp the root at y = 0. put 0.5 kPa on the lower skin pushing on its outer side. run the static check. layup [45/0/-45/90]s of IM7/8552 plies 0.125 mm thick. pulled with 12 kN at the other.",
      "state": "proposed",
      "steps": [
       {
@@ -747,7 +851,7 @@
      "job": null,
      "version": null,
      "requests_left": 28,
-     "created_at": "2026-12-09T08:25:04.093060+00:00",
+     "created_at": "2026-12-11T01:04:05.296805+00:00",
      "approved_at": null,
      "withheld": false,
      "run_id": null,
@@ -765,7 +869,8 @@
     "facts": null,
     "note": null,
     "changes": [],
-    "replaced": []
+    "replaced": [],
+    "again": []
    }
   ],
   "question": null,
@@ -776,9 +881,9 @@
   "most_calls": 12,
   "most_stages": 6,
   "requests_left": 28,
-  "created_at": "2026-12-09T08:25:03.646479+00:00",
+  "created_at": "2026-12-11T01:04:04.735907+00:00",
   "withheld": false,
-  "run_id": "9bb133a3-2725-4fc8-a113-78feee656c51",
+  "run_id": "74f4473e-d8af-42c3-91b8-57edffe79bc0",
   "not_placed": [
    "[45/0/-45/90]s",
    "0.125 mm",
