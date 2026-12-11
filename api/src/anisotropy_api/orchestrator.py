@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
-from . import specialists, tool_list
+from . import account, specialists, tool_list
 from .planner import MAX_QUESTION, _billed, _quote_reason, asked_back_reason, quotes, reason_of, stray_numbers, verdict_stated
 from .proposals import _plain
 
@@ -33,6 +33,7 @@ MAX_CALLS = 12  # the calls to the model one request may make, its stages' plann
 COST_CAP_DEFAULT = Decimal("0.30")  # US dollars at the price list; the plan's estimate for three stages is 10 to 16 cents
 MAX_DOES = 160
 MAX_QUOTES = 8  # the quotes one stage carries
+MAX_TRIES = 2  # the plans one stage may be given: its first, and one more when that one is refused or stops at a step (amendment 16)
 STATES = ("staged", "working", "waiting", "question", "refused", "unavailable", "capped", "done", "stopped")
 ENDED = ("question", "refused", "unavailable", "capped", "done", "stopped")  # a request's states once nothing more will happen to it
 STAGE_STATES = ("planned", "waiting", "done", "skipped", "failed")
@@ -287,6 +288,51 @@ def check_stages(raw: dict[str, Any], sentence: str, kind: str, part_held: bool 
     return found
 
 
+def left_out(sentence: str, stages: list[dict[str, Any]], answer: str | None = None, sizes_mm: list[Decimal] | None = None) -> list[str]:
+    """The quantities the sentence writes that no stage carries (amendment 16): each number written with a unit or a per cent sign,
+    and each layup in brackets, that stands in no stage's words, as written, in order, once each (`account.not_placed` on the words
+    alone). A number with no unit is not looked for: a count or a step's number is often the model's to leave. Nothing is read of
+    what a quantity means; a stage carries one by quoting it. `answer`: the engineer's answer to a stage's question, which the first
+    working stage is given whatever the list quotes (`carry_answer`). `sizes_mm`: the lengths of the part held, as its map states
+    them: a length of the sentence that is one of them is the part's own, as `account` counts it."""
+    words = [*(word for stage in stages for word in stage["words"]), *([answer] if answer else [])]
+    return [shown for shown in account.not_placed(sentence, words, sizes_mm or []) if shown.startswith("[") or shown.endswith("%") or " " in shown]
+
+
+def check_carried(found: Checked, sentence: str, answer: str | None = None, sizes_mm: list[Decimal] | None = None) -> Checked:
+    """A list the other checks keep, refused when its stages leave a quantity of the sentence in no stage's words (`left_out`): the
+    request would end with that part of the statement worked by no agent, and nothing said."""
+    if found.ok and found.stages:
+        left = left_out(sentence, found.stages, answer, sizes_mm)
+        if left:
+            found.reasons.append(f"the stages leave out {', '.join(left)}: every quantity the sentence writes is quoted in the words of "
+                                 "a stage, the stage whose agents work with it")
+            found.stages = []
+    return found
+
+
+def plan_again(stage: dict[str, Any], steps: list[dict[str, Any]], reason: str | None) -> bool:
+    """A stage whose plan was refused, or stopped at a step when it was applied, set to be planned once more (amendment 16): True, and
+    the stage holds what its planner is given back (`given_back`: that plan's steps as they ended and why it failed), counts the try
+    and names the plan it replaces; False when the stage has had its `MAX_TRIES`, and it fails as before. The planner reads the model
+    as it stands, so the steps that were applied before the one that failed are told as applied."""
+    tried = list(stage.get("again", []))
+    if len(tried) + 1 >= MAX_TRIES:
+        return False
+    why = (reason or "the plan stopped").strip()
+    shown = [{"tool": s.get("tool"), "line": s.get("line"), "quote": s.get("quote"), "state": s.get("state"), "note": s.get("note")}
+             for s in steps if isinstance(s, dict)]
+    failed = next((n for n, s in enumerate(shown, 1) if s["state"] == "failed"), None)
+    done = [n for n, s in enumerate(shown, 1) if s["state"] == "done"]
+    reasons = [f"step {failed} failed when it was applied: {why}" if failed else why]
+    if done:
+        reasons.append(f"step{'s' if len(done) > 1 else ''} {', '.join(map(str, done))} {'were' if len(done) > 1 else 'was'} applied "
+                       "before it and the model stands as changed: plan what is still to do")
+    stage.update(state="planned", again=[*tried, why], given_back={"plan": shown or None, "reasons": reasons},
+                 replaced=[*stage.get("replaced", []), *([stage["plan"]] if stage.get("plan") else [])])
+    return True
+
+
 @dataclass
 class Staged:
     """What a request comes to at its start: a list of stages, a question asked back, a list refused with the reasons, or no reading."""
@@ -345,14 +391,17 @@ def carry_answer(stages: list[dict[str, Any]], answer: str | None) -> list[dict[
 
 
 def make_stages(assistant: Any, sentence: str, kind: str, calls: list, part_held: bool = True, answer: str | None = None,
-                sized: bool = False) -> Staged:
+                sized: bool = False, sizes_mm: list[Decimal] | None = None) -> Staged:
     """The stages for a sentence on a project of that kind: `staged`, a `question` asked back, `refused` with why, or `unavailable`
     with no model (the page then asks the open page's planner as before). `answer` is the part of the sentence that answers a stage's
-    question back, when it does (`answer_of`): the first working stage carries it (`carry_answer`)."""
+    question back, when it does (`answer_of`): the first working stage carries it (`carry_answer`). A list that leaves a quantity of
+    the sentence in no stage is refused like any other fault of a list, so the model is asked once more with what it left out
+    (`check_carried`, amendment 16); `sizes_mm` are the held part's own lengths."""
     system = specialists.orchestrator().instructions("stages")
     reading, checked, reason = _twice(assistant, calls, lambda refused: stages_view(sentence, kind, refused, part_held, sized),
                                       stages_schema(kind, part_held, sized), system,
-                                      lambda raw: check_stages(raw, sentence, kind, part_held, sized), "list")
+                                      lambda raw: check_carried(check_stages(raw, sentence, kind, part_held, sized), sentence, answer,
+                                                                sizes_mm), "list")
     if reading is None:
         return Staged("unavailable", reason=reason)
     if not checked.ok:
