@@ -24,6 +24,12 @@ recipe and the model record keeps as `drawn`:
     thickness along +y, its points fractions of the chord from the leading edge, drawn as a spline through them for each surface
     (a NACA four-digit airfoil through `AIRFOIL_POINTS` points from its formula, closer at the nose), an open trailing edge closed
     by a straight line.
+    A sheet may be laid `on` another (ADR-0213 amendment 4): {"sheet": a sheet before it, laid on no other, "side": "a" | "b",
+    "gap_mm": a reference to the named sizes, "at_mm": [x, y]}: parallel to that sheet, its mid-surface `gap_mm` from that sheet's
+    toward its side A (+z, "a") or away from it ("b"), its outline's origin at `at_mm`, over part of it at least (a doubler on a
+    skin, an adherend on another). The gap between two mid-surfaces is half of each layup's thickness and the adhesive's, which the
+    layup stage sets, so it is always a reference, never a number: the layup stage changes its sizes (`with_sizes`) and the part is
+    drawn again. A laid sheet is a sheet like any other: cutouts go `in` it at the part's x-y, and flanges stand on it.
   - `cutout`: through the wall `in` (a sheet before it): a `round` {diameter_mm}, a `slot` {length_mm tip to tip, width_mm,
     angle_degrees from x toward y}, a `rectangle` {width_mm along x, height_mm along y} or a `polygon` {points_mm, offsets from the
     centre}, centred `at_mm` [x, y]. One wholly inside its wall and clear of the wall's edges is a hole; one that crosses the outline
@@ -134,6 +140,16 @@ class Shape:
 class Sheet:
     id: str
     outline: Outline
+    on: str | None = None  # the sheet it is laid on (amendment 4), with its side, the gap's value and the reference it was read from
+    side: str | None = None
+    gap_mm: float = 0.0
+    gap_from: dict[str, Any] | None = None
+    at: tuple[float, float] = (0.0, 0.0)  # where its outline's origin lies in the part's x-y
+
+    @property
+    def z(self) -> float:
+        """The plane of its mid-surface: z = 0, or the gap toward the side it is laid on."""
+        return 0.0 if self.on is None else (self.gap_mm if self.side == "a" else -self.gap_mm)
 
 
 @dataclass(frozen=True)
@@ -145,6 +161,7 @@ class Cut:
     sheet: str
     shape: Shape
     at: tuple[float, float]
+    z: float = 0.0  # its sheet's plane
 
 
 @dataclass(frozen=True)
@@ -516,6 +533,27 @@ def _tube(move: dict, ident: str, reader: _Reader) -> Swept:
     return Swept(ident, "tube", along, length, ((-w, -h), (w, -h), (w, h), (-w, h)))
 
 
+def _laid(raw: Any, ident: str, outline: Outline, reader: _Reader, sheets: list[Sheet]) -> Sheet:
+    """A sheet laid on another (amendment 4): the sheet under it, before it and laid on none; the side; the gap, a reference to the
+    named sizes; and where its outline's origin lies."""
+    what = f"The sheet {ident}"
+    on = _keys(raw, f"{what}'s place", ("sheet", "side", "gap_mm", "at_mm"))
+    under = next((sheet for sheet in sheets if sheet.id == on["sheet"]), None)
+    if under is None:
+        raise RecipeRefused(f"{what} is laid on {str(on['sheet'])[:NAME_LONGEST]}, which is no sheet before it")
+    if under.on is not None:
+        raise RecipeRefused(f"{what} is laid on {under.id}, which is itself laid on {under.on}: lay both on the sheet under them")
+    if on["side"] not in ("a", "b"):
+        raise RecipeRefused(f"{what} is laid on side a or side b of {under.id}")
+    if not isinstance(on["gap_mm"], dict):
+        raise RecipeRefused(f"{what}'s gap to {under.id} is stated as a number: state it as a named size (bond_gap_mm), since the gap "
+                            "between two mid-surfaces is half of each layup's thickness and the adhesive's, which the layup stage sets")
+    gap = reader.size(on["gap_mm"], f"{what}'s gap to {under.id}", ident, "on.gap_mm")
+    used = reader.used[-1]
+    at = reader.pair(on["at_mm"], f"{what}'s origin", ident, "on.at_mm")
+    return Sheet(ident, outline, under.id, on["side"], gap, {"terms": copy.deepcopy(used["terms"]), "plus": used["plus"]}, at)
+
+
 def _turn_degrees(one: np.ndarray, two: np.ndarray) -> float:
     cosine = float(np.dot(one, two) / (np.linalg.norm(one) * np.linalg.norm(two)))
     return math.degrees(math.acos(max(-1.0, min(1.0, cosine))))
@@ -567,23 +605,25 @@ def read_recipe(description: Any) -> Recipe:
         seen.add(ident)
         kind = move.get("move")
         if kind == "sheet":
-            found = _keys(move, f"The sheet {ident}", ("id", "move", "outline"))
-            sheets.append(Sheet(ident, _outline(found["outline"], reader, ident)))
+            found = _keys(move, f"The sheet {ident}", ("id", "move", "outline"), ("on",))
+            outline = _outline(found["outline"], reader, ident)
+            sheets.append(Sheet(ident, outline) if "on" not in found else _laid(found["on"], ident, outline, reader, sheets))
         elif kind == "cutout":
             found = _keys(move, f"The cutout {ident}", ("id", "move", "in", "shape", "at_mm"), ("repeat",))
             if found["in"] not in {sheet.id for sheet in sheets}:
                 raise RecipeRefused(f"The cutout {ident} is in {str(found['in'])[:NAME_LONGEST]}, which is no sheet before it")
             shape = _shape(found["shape"], reader, ident)
             at = reader.pair(found["at_mm"], f"The cutout {ident}'s centre", ident, "at_mm")
+            z = next(sheet.z for sheet in sheets if sheet.id == found["in"])
             if "repeat" not in found:
-                cuts.append(Cut(ident, ident, found["in"], shape, at))
+                cuts.append(Cut(ident, ident, found["in"], shape, at, z))
             else:
                 repeat = _keys(found["repeat"], f"The cutout {ident}'s repeat", ("count", "step_mm"))
                 count = reader.count(repeat["count"], f"The cutout {ident}'s count", ident, "repeat.count")
                 step = reader.pair(repeat["step_mm"], f"The cutout {ident}'s step", ident, "repeat.step_mm")
                 if count > 1 and math.hypot(*step) < SMALLEST_MM:
                     raise RecipeRefused(f"The cutout {ident} repeats {count} times with no step, so its copies are one place")
-                cuts += [Cut(ident, f"{ident}.{k}", found["in"], shape, (at[0] + (k - 1) * step[0], at[1] + (k - 1) * step[1]))
+                cuts += [Cut(ident, f"{ident}.{k}", found["in"], shape, (at[0] + (k - 1) * step[0], at[1] + (k - 1) * step[1]), z)
                          for k in range(1, count + 1)]
         elif kind == "flange":
             walls.append(_flange(move, ident, reader, {sheet.id for sheet in sheets} | {w.id for w in walls if isinstance(w, Flange)}))
@@ -697,16 +737,30 @@ def _stadium(occ, shape: Shape, at: tuple[float, float]) -> int:
 
 
 def _cut_surface(occ, cut: Cut) -> int:
+    """The cutout as a plane surface in its sheet's plane."""
     shape, (x, y) = cut.shape, cut.at
     if shape.is_ == "round":
-        return occ.addDisk(x, y, 0.0, shape.diameter_mm / 2, shape.diameter_mm / 2)
-    if shape.is_ == "rectangle":
-        return occ.addRectangle(x - shape.width_mm / 2, y - shape.height_mm / 2, 0.0, shape.width_mm, shape.height_mm)
-    if shape.is_ == "slot":
-        return _stadium(occ, shape, cut.at)
-    tags = [occ.addPoint(x + u, y + v, 0.0) for u, v in shape.points]
-    lines = [occ.addLine(tags[k], tags[(k + 1) % len(tags)]) for k in range(len(tags))]
-    return occ.addPlaneSurface([occ.addCurveLoop(lines)])
+        tag = occ.addDisk(x, y, 0.0, shape.diameter_mm / 2, shape.diameter_mm / 2)
+    elif shape.is_ == "rectangle":
+        tag = occ.addRectangle(x - shape.width_mm / 2, y - shape.height_mm / 2, 0.0, shape.width_mm, shape.height_mm)
+    elif shape.is_ == "slot":
+        tag = _stadium(occ, shape, cut.at)
+    else:
+        tags = [occ.addPoint(x + u, y + v, 0.0) for u, v in shape.points]
+        lines = [occ.addLine(tags[k], tags[(k + 1) % len(tags)]) for k in range(len(tags))]
+        tag = occ.addPlaneSurface([occ.addCurveLoop(lines)])
+    if cut.z:
+        occ.translate([(2, tag)], 0.0, 0.0, cut.z)
+    return tag
+
+
+def _sheet_surface(occ, sheet: Sheet) -> tuple[int, list[tuple[float, float, float]]]:
+    """The sheet's outline as one plane surface in its plane, its origin where it is laid, and the points its curves pass through."""
+    tag, through = _outline_surface(occ, sheet.outline)
+    (x, y), z = sheet.at, sheet.z
+    if x or y or z:
+        occ.translate([(2, tag)], x, y, z)
+    return tag, [(u + x, v + y, z) for u, v in through]
 
 
 def _on_boundary(cut: Cut, point: np.ndarray) -> float:
@@ -768,6 +822,8 @@ class _Wall:
     cut_of_hole: dict[str, Cut] = field(default_factory=dict)
     outline: Outline | None = None  # a sheet's
     edge_names: dict[str, str] = field(default_factory=dict)
+    offset: np.ndarray | None = None  # a sheet's: where its outline's origin lies, [x, y, z]
+    overlap: tuple[float, list[list[float]]] | None = None  # a laid sheet's: its area over the sheet under it, and that area's box in x-y
 
 
 @dataclass
@@ -783,6 +839,7 @@ class _Built:
     joins: list[_Join]
     moves: dict[str, list[str]]  # a move that makes several walls -> their features, in order
     kind: str | None  # the part's kind as the reader must name it, where the description fixes it
+    laid: dict[str, Sheet] = field(default_factory=dict)  # each sheet laid on another, by its id
 
 
 def _side_a(normal: np.ndarray) -> np.ndarray:
@@ -815,7 +872,7 @@ def _sheets(gmsh, recipe: Recipe) -> list[_Wall]:
     outlines: dict[str, int] = {}
     for sheet in recipe.sheets:
         what = f"The sheet {sheet.id}"
-        tag, through = _outline_surface(occ, sheet.outline)
+        tag, through = _sheet_surface(occ, sheet)
         occ.synchronize()
         if len(gmsh.model.getEntities(2)) != len(outlines) + 1:
             raise ShapeError(f"{what} was not built as one surface")
@@ -824,8 +881,8 @@ def _sheets(gmsh, recipe: Recipe) -> list[_Wall]:
             expected = abs(_shoelace(sheet.outline.points)) if sheet.outline.is_ != "circle" else math.pi * sheet.outline.width_mm**2 / 4
             if abs(area - expected) > AREA_SHARE * expected:
                 raise ShapeError(f"{what} was not built with its outline's area")
-        for x, y in through:
-            point = occ.addPoint(x, y, 0.0)
+        for x, y, z in through:
+            point = occ.addPoint(x, y, z)
             reach = min(_distance(occ, (0, point), (1, curve)) for curve in _boundary(gmsh, 2, tag))
             occ.remove([(0, point)])
             if reach > THROUGH_MM:
@@ -889,8 +946,31 @@ def _sheets(gmsh, recipe: Recipe) -> list[_Wall]:
         if abs(area - (outline_area - removed)) > AREA_SHARE * outline_area:
             raise ShapeError(f"The sheet {sheet.id} was not built with the area of its outline less its cutouts")
         made.append(_Wall(sheet.id, "sheet", True, area, surfaces[0], holes_cut=holes, notches=notches, normal=np.array([0.0, 0.0, 1.0]),
-                          outline=sheet.outline))
+                          outline=sheet.outline, offset=np.array([*sheet.at, sheet.z])))
+    for sheet in (s for s in recipe.sheets if s.on is not None):
+        _overlap(gmsh, sheet, next(w for w in made if w.feature == sheet.id), next(w for w in made if w.feature == sheet.on))
     return made
+
+
+def _overlap(gmsh, sheet: Sheet, wall: _Wall, under: _Wall) -> None:
+    """Where a laid sheet lies over the sheet under it, both as cut: refused where it lies over none of it."""
+    occ = gmsh.model.occ
+    moved = occ.copy([(2, wall.tag)])
+    occ.translate(moved, 0.0, 0.0, -sheet.z)
+    _, pieces = occ.intersect(occ.copy([(2, under.tag)]), moved)
+    found = sorted({piece for listed in pieces for piece in listed if piece[0] == 2})
+    area = sum(occ.getMass(2, t) for _, t in found)
+    if area <= AREA_SHARE * wall.area:
+        occ.remove(found, recursive=True)
+        occ.synchronize()
+        raise RecipeRefused(f"The sheet {sheet.id}, laid on {sheet.on} with its origin at [{sheet.at[0]:.6g}, {sheet.at[1]:.6g}] mm, lies "
+                            f"over none of it: a sheet is laid where it lies over the sheet under it")
+    boxes = np.array([occ.getBoundingBox(2, t) for _, t in found])
+    occ.remove(found, recursive=True)
+    occ.synchronize()
+    # the kernel widens a box by its tolerance: kept to the micrometre's thousandth, as the map keeps places
+    low, high = boxes[:, :2].min(axis=0), boxes[:, 3:5].max(axis=0)
+    wall.overlap = (round(area, 6), [[round(float(v), 6) + 0.0 for v in low], [round(float(v), 6) + 0.0 for v in high]])
 
 
 def _apart(a: np.ndarray, b: np.ndarray) -> bool:
@@ -1044,7 +1124,7 @@ def _measure(gmsh, recipe: Recipe) -> _Built:
         for edge, _ in edges:
             middle = _middle(gmsh, edge["curves"][0])
             for notch in wall.notches:
-                if abs(middle[2]) <= READ_MM and _on_boundary(notch, middle) <= READ_MM:
+                if abs(middle[2] - notch.z) <= READ_MM and _on_boundary(notch, middle) <= READ_MM:
                     wall.notch_of_edge[edge["id"]] = notch.feature
         for hole in holes:
             middle = _middle(gmsh, hole["curves"][0])
@@ -1057,7 +1137,7 @@ def _measure(gmsh, recipe: Recipe) -> _Built:
         if any(notch.feature not in wall.notch_of_edge.values() for notch in wall.notches):
             raise ShapeError(f"A notch of the sheet {wall.feature} changed no edge of it")
         wall.edge_names = _edge_names(wall, {e["id"]: [_middle(gmsh, c) for c in e["curves"]] for e, _ in edges})
-    return _Built(walls, joins, moves, _expected_kind(walls, joins, recipe))
+    return _Built(walls, joins, moves, _expected_kind(walls, joins, recipe), {s.id: s for s in recipe.sheets if s.on is not None})
 
 
 def _nearest_side(corners: list[np.ndarray], p: np.ndarray, closed: bool = True) -> tuple[int, float]:
@@ -1118,7 +1198,7 @@ def _edge_names(wall: _Wall, middles: dict[str, list[np.ndarray]]) -> dict[str, 
                     part, along = _cut_part(notch.shape, middle[:2] - np.asarray(notch.at, dtype=float))
                     parts.append((f"{notch.feature}:{part}", along))
                 else:
-                    parts.append(_outline_part(wall.outline, middle[:2]))
+                    parts.append(_outline_part(wall.outline, middle[:2] - wall.offset[:2]))
             elif wall.geometry[0] == "quad":
                 k, along = _nearest_side([np.asarray(c, dtype=float) for c in wall.geometry[1]], middle)
                 parts.append((f"side.{k + 1}", along))
@@ -1146,7 +1226,7 @@ def _wall_box(wall: _Wall) -> tuple[np.ndarray, np.ndarray]:
         else:
             corners = np.asarray(outline.points, dtype=float)
         low, high = corners.min(axis=0), corners.max(axis=0)
-        return np.array([low[0], low[1], 0.0]), np.array([high[0], high[1], 0.0])
+        return np.array([low[0], low[1], 0.0]) + wall.offset, np.array([high[0], high[1], 0.0]) + wall.offset
     if wall.geometry[0] == "quad":
         corners = np.asarray(wall.geometry[1], dtype=float)
         return corners.min(axis=0), corners.max(axis=0)
@@ -1170,7 +1250,7 @@ def _build(gmsh, recipe: Recipe, built: _Built) -> None:
     other wall as the check build placed it, and all of them cut where they meet."""
     occ = gmsh.model.occ
     for sheet in recipe.sheets:
-        outline, _ = _outline_surface(occ, sheet.outline)
+        outline, _ = _sheet_surface(occ, sheet)
         tools = [(2, _cut_surface(occ, cut)) for cut in recipe.cuts if cut.sheet == sheet.id]
         if tools:
             occ.cut([(2, outline)], tools)
@@ -1238,9 +1318,15 @@ def _read_back(mapped: dict, built: _Built) -> tuple[dict[str, dict[str, Any]], 
             features[cut.feature] = {"is": "hole", "wall": wall["id"], "hole": read["id"], "centre_mm": read["centre_mm"]}
         for notch in one.notches:
             edges = sorted((edge_of[e] for e, f in one.notch_of_edge.items() if f == notch.feature), key=lambda e: int(e[1:]))
-            features[notch.feature] = {"is": "notch", "wall": wall["id"], "edges": edges, "centre_mm": [*map(float, notch.at), 0.0]}
+            features[notch.feature] = {"is": "notch", "wall": wall["id"], "edges": edges, "centre_mm": [*map(float, notch.at), notch.z]}
     for move, made in built.moves.items():
         features[move] = {"is": "walls", "walls": [wall_of[f] for f in made]}
+    for one in built.walls:
+        sheet = built.laid.get(one.feature)
+        if sheet is not None:  # what the setup bonds the two walls by (ADR-0204), and the sizes the layup stage sets the gap through
+            area, box = one.overlap
+            features[one.feature]["laid_on"] = {"wall": wall_of[sheet.on], "sheet": sheet.on, "side": sheet.side, "gap_mm": sheet.gap_mm,
+                                                "gap_from": copy.deepcopy(sheet.gap_from), "overlap_mm2": area, "overlap_box_mm": box}
     read = {frozenset((j["wall"], j["with"])): j for j in mapped["wall_joins"]}
     drawn = {frozenset((wall_of[j.walls[0]], wall_of[j.walls[1]])): j for j in built.joins}
     if set(read) != set(drawn):
