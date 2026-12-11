@@ -22,7 +22,7 @@
 
 ## Decision
 
-- **Engine** (`repair/changes.py`): a description may state `parent.weave`, `patch.weave` and `cover.weave` ("tape" or "woven"), apart from the material. As the page's `withWeave`: a typed ply writes "woven" and leaves the key out for a tape; the fracture energies only the other weave has leave the table. A library material writes either, so the reader holds it to the record's ("its weave is 'tape', not 'woven'"). Its words: "a woven fabric, its fibres running both ways" or "a unidirectional tape, its fibres all along 1". A description that holds the panel flat again takes its gauge with it, unless it states one, as the page does.
+- **Engine** (`repair/changes.py`): a description may state `parent.weave`, `patch.weave` and `cover.weave` ("tape" or "woven"), apart from the material. As the page's `withWeave`: a typed ply writes "woven" and leaves the key out for a tape; the fracture energies only the other weave has leave the table. A weave belongs to a material, so two are refused in plain words (amended after the first real-model check, below): plies made of another table's ply (the example's patch is the laminate's ply: "The patch's plies are the laminate's ply, so their weave is that ply's ..."), and a library material whose record says the other weave ("The laminate is the library's IM7 / 8552, a unidirectional tape by its record: a woven fabric is another material ..."). Its words: "a woven fabric, its fibres running both ways" or "a unidirectional tape, its fibres all along 1". A description that holds the panel flat again takes its gauge with it, unless it states one, as the page does.
 - **Tool list** (`tool_groups/repair.py`): three planner steps after `regroup_steps`, each carried as the engine's `describe`:
   - `hold`: `choice` ends or flat, and the length free between the grips (`value`, `unit`) or null.
   - `gauge`: its length (`value`, `unit`, required) and the face it reads (`choice` back or front, or null).
@@ -35,6 +35,8 @@
   - A question of them ("what is a gauge length", "is the laminate woven?") is asked, never planned.
 - The gap entry `repair-gauge-grips-weave-in-chat` (ADR-0217) now says what remains: with no model, the page's patterns cannot state them.
 - `tests/fixtures/tool-list/repair-planner-tools.json` and `tests/fixtures/specialists/words.json` are written again on purpose with the three steps and the instructions' new paragraph.
+
+- **After the first real-model check** (5 new questions, 2026-12-11: 0 hold, 3 weak, 2 fail): both weave questions got a plan refused with no plain reason and no question. The model is now shown each table's weave (`materials[...].weave`: the record's, the table's, or none for plies of another's ply) and the panel's shape, hold and gauge (`panel`); the Repair agent asks one question rather than planning a weave where it cannot belong, or a grip on a round repair (never making it a strip unasked), and a gauge question asks for the length and the face.
 
 ## Why (evidence)
 

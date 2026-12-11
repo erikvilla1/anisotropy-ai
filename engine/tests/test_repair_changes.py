@@ -605,11 +605,12 @@ def test_a_typed_plys_weave_is_stated_apart_from_its_material_and_takes_the_othe
         Stated(path="patch.weave", text="braided")
 
 
-def test_a_library_materials_weave_stated_is_held_to_its_record():
-    """ADR-0219: a library material's record says how its fibres run; a weave stated against it is written, and the reader refuses it
-    in its own words, never kept silently as the record's."""
-    out = described(said("parent.weave", text="woven"))
-    assert out["parent"]["weave"] == "woven" and out["parent"]["library"] == EXAMPLE["parent"]["library"]
-    with pytest.raises(RepairError, match="its weave is 'tape', not 'woven'"):
-        repair_from_dict(out)
-    assert repair_from_dict(described(said("parent.weave", text="tape")))[0].parent_material.weave == "tape"
+def test_a_weave_belongs_to_a_material_so_a_library_record_of_the_other_weave_or_anothers_ply_is_refused_in_plain_words():
+    """ADR-0219: a library material's record says how its fibres run, and plies made of another table's ply have that ply's weave; a
+    weave stated against either is another material, refused in words that say so, never written as a relabel."""
+    with pytest.raises(RepairError, match=r"The laminate is the library's .*, a unidirectional tape by its record: a woven fabric is another material"):
+        described(said("parent.weave", text="woven"))
+    with pytest.raises(RepairError, match=r"The patch's plies are the laminate's ply, so their weave is that ply's"):
+        described(said("patch.weave", text="woven"))
+    out = described(said("parent.weave", text="tape"))
+    assert "weave" not in out["parent"] and repair_from_dict(out)[0].parent_material.weave == "tape"

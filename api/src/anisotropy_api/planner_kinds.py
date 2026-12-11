@@ -29,7 +29,7 @@ from typing import Any, get_args
 from pydantic import ValidationError
 
 from anisotropy_engine.repair import RepairChange, RepairSweep, bond_needs, ply_needs, preview_change as preview_repair_change, repair_from_dict, solve_needs, sweep_repair
-from anisotropy_engine.library import list_datasets
+from anisotropy_engine.library import library_material, list_datasets
 from anisotropy_engine.repair.changes import CHOICES, QUANTITIES, STATED_PATHS, Stated
 from anisotropy_engine.units import UNIT_SYSTEMS
 from anisotropy_engine.wing.changes import PARTS, PlyChange, change_wing, preview_change as preview_wing_change
@@ -464,13 +464,31 @@ def repair_view(ask: str, repair: dict[str, Any], refused: dict[str, Any] | None
         "sentence": ask,
         "repair": {"units": repair.get("units"), "patch": "bonded on top" if repair.get("kind") == "external" else "flush",
                    "steps": steps.get("count"), "plies_per_step": steps.get("plies", 1), "patch_plies_listed": isinstance(patch.get("layup"), list),
-                   "quantities": quantities, "materials": _materials_held(repair)},
+                   "quantities": quantities, "materials": _materials_held(repair), "panel": _panel_held(repair)},
         "paths": [{"path": path, "is": PATH_WORDS[path]} for path in STATED_PATHS],
         "tools": [{"name": name, "does": REPAIR_TOOL_WORDS[name][0], "takes": dict(REPAIR_TOOL_WORDS[name][1])} for name in REPAIR_TOOLS],
         "cases_done": list(cases_done or [])}
     if refused is not None:
         view["refused"] = {"plan": refused["plan"], "reasons": list(refused["reasons"])}
     return view
+
+
+def _weave_held(stated: dict[str, Any]) -> str | None:
+    """How a table's own material's fibres run, as its library record or its table says (ADR-0219); None for plies of another's ply."""
+    if "library" in stated:
+        try:
+            return "woven" if library_material(stated["library"], stated.get("dataset")).woven else "tape"
+        except ValueError:
+            return None
+    return ("woven" if stated.get("weave") == "woven" else "tape") if "E1" in stated else None
+
+
+def _panel_held(repair: dict[str, Any]) -> dict[str, Any]:
+    """The repair's shape and how its panel is held, with its gauge (ADR-0219): only a strip is gripped, and a gauge reads a gripped one."""
+    patch = repair.get("patch") if isinstance(repair.get("patch"), dict) else {}
+    panel = repair.get("panel") if isinstance(repair.get("panel"), dict) else {}
+    return {"shape": patch.get("shape", "round"), "held": panel.get("held", "flat"), "gauge": panel.get("gauge"),
+            "gauge_face": panel.get("gauge_face", "back") if "gauge" in panel else None}
 
 
 def _materials_held(repair: dict[str, Any]) -> dict[str, Any]:
@@ -486,7 +504,7 @@ def _materials_held(repair: dict[str, Any]) -> dict[str, Any]:
             continue
         material = f"the library's {stated['library']}" if "library" in stated else "typed" if "E1" in stated else "the laminate's"
         layup = stated.get("layup")
-        held[table] = {"material": material, "plies": len(layup) if isinstance(layup, list) else None}
+        held[table] = {"material": material, "plies": len(layup) if isinstance(layup, list) else None, "weave": _weave_held(stated)}
         if table in thick:
             held[table]["ply_thickness"] = thick[table]
     return held

@@ -288,8 +288,9 @@ def test_a_repair_described_in_words_is_one_step_the_engine_writes_and_an_answer
     left = preview_repair_change(repair(), change)["repair"]
     assert left["parent"]["layup"] == [0.0] * 6 and left["steps"] == {"count": 3, "length": 10.0}
     view = kinds.repair_view(DESCRIBE_ASK, repair())
-    assert view["repair"]["materials"] == {"parent": {"material": "the library's im7-8552", "plies": 8, "ply_thickness": "0.18288 mm"}, "patch": None,
-                                           "cover": {"material": "the laminate's", "plies": 1, "ply_thickness": "0.18288 mm"}}
+    assert view["repair"]["materials"] == {"parent": {"material": "the library's im7-8552", "plies": 8, "weave": "tape", "ply_thickness": "0.18288 mm"},
+                                           "patch": None, "cover": {"material": "the laminate's", "plies": 1, "weave": None, "ply_thickness": "0.18288 mm"}}
+    assert view["repair"]["panel"] == {"shape": "round", "held": "flat", "gauge": None, "gauge_face": None}  # only a strip is gripped (ADR-0219)
     assert {p["path"] for p in view["paths"]} == set(STATED_PATHS) and "glass" not in json.dumps(view["repair"])
 
 
@@ -963,7 +964,11 @@ def test_a_plys_weave_is_a_typed_step_and_a_library_record_says_its_own():
     ask = "make the laminate a woven fabric"
     woven = repair_step("weave", "make the laminate a woven fabric", table="parent", choice="woven")
     refused = kinds.check_repair_plan(plan(woven), ask, repair())
-    assert not refused.ok and "its weave is 'tape', not 'woven'" in " ".join(refused.reasons)
+    assert not refused.ok and "a unidirectional tape by its record: a woven fabric is another material" in " ".join(refused.reasons)
+    patch = kinds.check_repair_plan(plan(repair_step("weave", "make the patch plies a woven fabric", table="patch", choice="woven")),
+                                    "make the patch plies a woven fabric", repair())
+    assert patch.reasons == ["step 1: The patch's plies are the laminate's ply, so their weave is that ply's: a woven fabric for the patch is a "
+                             "material of its own, a library one of that weave or one typed by its constants"]
     typed = repair()
     typed["parent"] = {"name": "glass-epoxy", "E1": 25000.0, "E2": 24000.0, "G12": 4000.0, "nu12": 0.12, "ply_thickness": 0.2, "E3": 9000.0,
                        "G13": 3500.0, "G23": 3500.0, "nu13": 0.3, "nu23": 0.3, "layup": typed["parent"]["layup"]}

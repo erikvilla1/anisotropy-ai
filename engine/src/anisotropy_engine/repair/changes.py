@@ -29,6 +29,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
+from ..library import library_material
 from ..units import UNIT_SYSTEMS, to_si
 from .description import GAUGE_FACES, PANEL_HOLDS, PATCH_SHAPES, REPAIR_KINDS, WEAVES, RepairError
 from .repair_file import ENERGIES, EVERY_ENERGY, STRENGTHS, THROUGH, WOVEN_ENERGIES
@@ -376,13 +377,31 @@ def _stated_material(table: str, given: dict[str, Stated], kept: dict, data: dic
     return new
 
 
-def _woven(table: dict, weave: str) -> dict:
-    """A material table with its weave stated (ADR-0197, as the page's `withWeave`): a typed ply writes "woven" and a tape leaves the key
-    out, as the file reads it; a library material writes either, so the reader holds it to the record's; and the fracture energies that
-    belong to the other weave leave the table, so the engine asks for the new weave's."""
+WEAVE_WORDS = {"tape": "a unidirectional tape", "woven": "a woven fabric"}
+OWN_PLY = {"patch": "the laminate's", "cover": "the patch's"}  # whose ply a table with no material of its own is made of
+
+
+def _woven(where: str, table: dict, weave: str) -> dict:
+    """A material table with its weave stated (ADR-0197, as the page's `withWeave`): a typed ply writes "woven" and leaves the key out
+    for a tape, as the file reads it, and the fracture energies that belong to the other weave leave the table, so the engine asks for
+    the new weave's. A weave belongs to a material, so plies made of another table's ply, or a library material whose record says the
+    other weave, are refused in plain words: a woven one is another material, never this one relabelled (ADR-0219)."""
+    said = f"{TABLE_WORDS[where][0].upper()}{TABLE_WORDS[where][1:]}"
+    if "library" not in table and "E1" not in table:
+        raise RepairError(f"{said}'s plies are {OWN_PLY.get(where, 'its own')} ply, so their weave is that ply's: {WEAVE_WORDS[weave]} "
+                          f"for {TABLE_WORDS[where]} is a material of its own, a library one of that weave or one typed by its constants")
+    if "library" in table:
+        try:
+            record = library_material(table["library"], table.get("dataset"))
+        except ValueError as error:
+            raise RepairError(str(error)) from error
+        found = "woven" if record.woven else "tape"
+        if found != weave:
+            raise RepairError(f"{said} is the library's {record.name}, {WEAVE_WORDS[found]} by its record: {WEAVE_WORDS[weave]} is another "
+                              "material, a library one of that weave or one typed by its constants")
     own = WOVEN_ENERGIES if weave == "woven" else ENERGIES
     kept = {key: value for key, value in table.items() if key != "weave" and (key not in EVERY_ENERGY or key in own)}
-    if weave == "woven" or "library" in table:
+    if weave == "woven":
         kept["weave"] = weave
     return kept
 
@@ -423,7 +442,7 @@ def describe_repair(data: dict, stated: tuple[Stated, ...]) -> dict:
                                   "number of plies, its angle changing nothing; the angles of any other ply are stated, never guessed")
             changed[table]["layup"] = [0.0] * int(one[f"{table}.plies"].value)
         if f"{table}.weave" in one:
-            changed[table] = _woven(changed.get(table) if isinstance(changed.get(table), dict) else {}, one[f"{table}.weave"].text)
+            changed[table] = _woven(table, changed.get(table) if isinstance(changed.get(table), dict) else {}, one[f"{table}.weave"].text)
     if any(path.startswith("steps.") for path in one):
         steps = changed.get("steps") if isinstance(changed.get("steps"), dict) else {}
         changed["steps"] = steps
