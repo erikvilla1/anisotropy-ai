@@ -216,7 +216,12 @@ ROUND = {"is": "round", "diameter_mm": 10}
     (part(profile([[0, 0]])), "2 to 200 points [u, v]"),
     (part(profile([[0, 0], [10, 0], [20, 0]])), "lie on one straight line"),
     (part(profile([[0, 0], [10, 0], [5, 0]])), "turns back on itself at point 2"),
-    (part(profile([[0, 0], [10, 0], [10, 10], [0, 0]])), "a closed section is a tube"),
+    # a profile's section may close round a cell (ADR-0226 amendment 18): at least three segments, at a corner; a branch never closes
+    (part(profile([[0, 0], [10, 0], [0, 0]])), "The profile section's section closes on itself in 2 segments; a closed section has at least"),
+    (part(profile([[0, 5], [0, 0], [10, 0], [10, 10], [0, 10], [0, 5]])),
+     "The profile section's section runs straight on where it closes; start a closed section at a corner"),
+    (part(branched([[0, 0], [100, 0]], [[50, 0], [50, 30], [60, 30], [50, 0]])),
+     "The profile section's branch 1 closes on itself; only a profile's section closes round a cell, and its branches stand on it"),
     (part(profile([[0, 0], [10, 0], [10, 10], [5, -5]])), "segments 1 and 3 cross"),
     (part(profile([[0, 0], [10, 0]], along="w")), "runs along x, y or z"),
     # a section's branches (ADR-0226 amendment 15) stand on a segment before them, an end of one inside the other
@@ -675,6 +680,27 @@ def test_a_sections_wall_drawn_in_two_pieces_with_a_branch_standing_between_them
     lean = part(branched([[0, 0], [35, 0], [100, 0]], [[35, 0], [35 + 30 / math.tan(math.radians(60)), 30]]))
     joins = draw_recipe(read_recipe(lean), tmp_path / "lean.step").part_map["wall_joins"]
     assert sorted((j["is"], j["angle_degrees"]) for j in joins) == [("corner", 60.0), ("corner", 120.0), ("smooth", 0.0)]
+
+
+@needs_gmsh
+def test_a_section_that_closes_round_a_cell_is_a_ring_of_walls_its_branches_standing_inside_it(tmp_path):
+    # ADR-0226 amendment 18: a box beam stated as its section, the polyline ending where it starts, is the box a rectangle tube draws
+    box = part(profile([[-15, -20], [15, -20], [15, 20], [-15, 20], [-15, -20]], 800, along="z"))
+    drawn = draw_recipe(read_recipe(box), tmp_path / "box.step")
+    assert drawn.part_map["kind"]["is"] == "box beam" and len(drawn.features["section"]["walls"]) == 4
+    assert sorted((j["is"], j["angle_degrees"]) for j in drawn.part_map["wall_joins"]) == [("corner", 90.0)] * 4
+    tubed = draw_recipe(read_recipe(part(tube({"is": "rectangle", "width_mm": 30, "height_mm": 40}, 800))), tmp_path / "tube.step")
+    assert same_part(tubed.part_map, drawn.part_map, 1e-3) == (True, [])
+    # two cells: a web standing inside the box on both its skins, and a hole in the box's side placed in that wall's own axes
+    cells = part(branched([[0, 0], [300, 0], [300, 60], [0, 60], [0, 0]], [[120, 0], [120, 60]], length=800),
+                 cutout("h", [400, 30], "section.2", **ROUND))
+    drawn = draw_recipe(read_recipe(cells), tmp_path / "cells.step")
+    walls = [drawn.features[f"section.{k}"]["wall"] for k in range(1, 6)]  # lower, side, upper, side, web
+    assert sorted(w["area_mm2"] for w in drawn.part_map["walls"]) == pytest.approx([48000 - math.pi * 25, 48000, 48000, 240000, 240000])
+    joins = {(frozenset((j["wall"], j["with"])), j["is"]) for j in drawn.part_map["wall_joins"]}
+    assert joins == {(frozenset((walls[k], walls[(k + 1) % 4])), "corner") for k in range(4)} | {
+        (frozenset((walls[4], walls[k])), "tee") for k in (0, 2)}
+    assert drawn.features["h"]["centre_mm"] == pytest.approx([300, 400, 30], abs=1e-6)
 
 
 def holed_box(*cutouts, inset=30):

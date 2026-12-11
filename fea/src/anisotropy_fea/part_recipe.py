@@ -71,15 +71,17 @@ recipe and the model record keeps as `drawn`:
     it, its depth to the bottom of that round and the round starting where the bend ends or past it ("rectangle", the default, is
     square).
   - `profile` (amendment 1): an open polyline `section_mm` [[u, v], ...] swept straight from 0 to `length_mm` `along` x, y or z, one
-    flat wall per segment (`id.1`, `id.2`, ...) joined where the section turns: an L, a C, a Z, a hat. Along x the section's [u, v]
+    flat wall per segment (`id.1`, `id.2`, ...) joined where the section turns: an L, a C, a Z, a hat. The section may close round a
+    cell (amendment 18), its last point its first, at least three segments and a corner where it closes: a box beam, a trapezoid, a
+    ring of flat walls joined at each turn, the last wall to the first. Along x the section's [u, v]
     lies in (y, z), along y in (x, z), along z in (x, y) (`FRAMES`). With `branches_mm` (ADR-0226 amendment 15), [[[u, v], ...], ...],
     its section has more polylines, each swept the same way, its walls numbered on after the section's: each stands on a segment of
     one before it, or one before it stands on it, where an end of a segment lies inside another, at least `SMALLEST_MM` from its ends
     and leaving it at more than `TEE_DEGREES` (a tee: an I or T beam, a panel with blades, a wing box whose skins run past its spars).
     A polyline runs straight on only at a point where an end of one other polyline stands, leaving the line at more than
     `TEE_DEGREES` (amendment 17, a split: an I beam drawn for meshing, each flange two walls in one plane each side of the web), each
-    piece joined to it at a corner. Polylines meet nowhere else. The walls a tee joins are not cut where they meet, as a customer's
-    surface model draws them.
+    piece joined to it at a corner. Polylines meet nowhere else; only the section closes, a branch never (a box's inner web is a
+    branch with both ends on it). The walls a tee joins are not cut where they meet, as a customer's surface model draws them.
   - `tube` (amendment 1): a closed `section` swept the same way, centred on the axis: `round` {diameter_mm}, one curved wall, or
     `rectangle` {width_mm along u, height_mm along v}, four flat walls (`id.1` at -v/2 first, then round the section toward +u).
   Walls meet only where a move joins them (a flange's edge, a section's turn): walls that touch or cross anywhere else are refused.
@@ -255,7 +257,7 @@ class Flange:
 
 @dataclass(frozen=True)
 class Swept:
-    """A section swept straight from 0 to `length_mm` along an axis: a profile (an open polyline, one wall per segment) or a tube
+    """A section swept straight from 0 to `length_mm` along an axis: a profile (a polyline, open or closed, one wall per segment) or a tube
     (round, one curved wall; or a rectangle, four walls), its section's [u, v] laid on the axes `FRAMES` gives `along`."""
 
     id: str
@@ -790,25 +792,38 @@ def _flange(move: dict, ident: str, reader: _Reader, walls: set[str]) -> Flange:
                   found.get("relief_shape", "rectangle"))
 
 
-def _polyline(xy: np.ndarray, what: str) -> list[int]:
-    """An open polyline of a profile's section: no segment of no length, none running back, none crossing another. Answers the points
-    where it runs straight on (counted from 0), which only a branch standing there allows (`_straight_on`, amendment 17)."""
+def _closes(xy: Any) -> bool:
+    """Whether a polyline's last point is its first: a closed section, a cell (ADR-0226 amendment 18)."""
+    return len(xy) > 3 and float(np.linalg.norm(np.asarray(xy[0], dtype=float) - np.asarray(xy[-1], dtype=float))) < SMALLEST_MM
+
+
+def _polyline(xy: np.ndarray, what: str, closes: bool = False) -> list[int]:
+    """A polyline of a profile's section: no segment of no length, none running back, none crossing another; open, or where `closes`
+    (the section itself, amendment 18) closed on itself, its last point its first, at least three segments round a cell and a corner
+    where it closes. Answers the points where it runs straight on (counted from 0), which only a branch standing there allows
+    (`_straight_on`, amendment 17)."""
     n = len(xy) - 1
     for k in range(n):
         if float(np.linalg.norm(xy[k + 1] - xy[k])) < SMALLEST_MM:
             raise RecipeRefused(f"{what}: points {k + 1} and {k + 2} are one point")
-    if n > 1 and float(np.linalg.norm(xy[0] - xy[-1])) < SMALLEST_MM:
-        raise RecipeRefused(f"{what} closes on itself: a closed section is a tube")
+    closed = n > 1 and float(np.linalg.norm(xy[0] - xy[-1])) < SMALLEST_MM
+    if closed and not closes:
+        raise RecipeRefused(f"{what} closes on itself; only a profile's section closes round a cell, and its branches stand on it")
+    if closed and n < 3:
+        raise RecipeRefused(f"{what} closes on itself in {n} segments; a closed section has at least three")
     straight = []
-    for k in range(n - 1):
-        turn = _turn_degrees(xy[k + 1] - xy[k], xy[k + 2] - xy[k + 1])
+    for k in range(n - 1 + closed):
+        after = xy[k + 2] if k + 2 <= n else xy[1]  # round the cell where it closes
+        turn = _turn_degrees(xy[k + 1] - xy[k], after - xy[k + 1])
+        if turn < 1e-6 and k + 1 == n:
+            raise RecipeRefused(f"{what} runs straight on where it closes; start a closed section at a corner")
         if turn < 1e-6:
             straight.append(k + 1)
         if turn > 180 - 1e-6:
-            raise RecipeRefused(f"{what} turns back on itself at point {k + 2}")
+            raise RecipeRefused(f"{what} turns back on itself at point {k + 2 if k + 1 < n else 1}")
     for i in range(n):
         for j in range(i + 2, n):
-            if _segments_cross(xy[i], xy[i + 1], xy[j], xy[j + 1]):
+            if not (closed and i == 0 and j == n - 1) and _segments_cross(xy[i], xy[i + 1], xy[j], xy[j + 1]):
                 raise RecipeRefused(f"{what}: its segments {i + 1} and {j + 1} cross")
     return straight
 
@@ -856,6 +871,8 @@ def _tees(polylines: list[np.ndarray], what: str, straight: list[list[int]] | No
     linked: set[tuple[int, int]] = set()
     handled: set[frozenset[int]] = set()
     for n, line in enumerate(polylines):  # the splits: an end of a polyline on a point where another runs straight on
+        if _closes(line):
+            continue  # a closed section has no end (amendment 18)
         for stem, end, away in ((first[n], line[0], line[1]), (first[n] + len(line) - 2, line[-1], line[-2])):
             for m, other in enumerate(polylines):
                 for k in (k for k in straight[m] if m != n and float(np.linalg.norm(other[k] - end)) <= READ_MM):
@@ -907,7 +924,7 @@ def _profile(move: dict, ident: str, reader: _Reader) -> Swept:
     what = f"The profile {ident}"
     found = _keys(move, what, ("id", "move", "section_mm", "length_mm", "along"), ("branches_mm",))
     section = reader.points(found["section_mm"], f"{what}'s section", ident, "section_mm", fewest=2, axes="uv")
-    straight = [_polyline(np.asarray(section, dtype=float), f"{what}'s section")]
+    straight = [_polyline(np.asarray(section, dtype=float), f"{what}'s section", closes=True)]
     branches: list[tuple[tuple[float, float], ...]] = []
     if "branches_mm" in found:
         raw = found["branches_mm"]
@@ -1962,7 +1979,10 @@ def _swept_walls(gmsh, swept: Swept) -> tuple[list[_Wall], list[_Join]]:
     walls, joins = [], []
     for n, line in enumerate(lines):
         points = [a * u + b * v for a, b in line]
-        count = len(points) if closed else len(points) - 1
+        ring = closed or n == 0 and _closes(line)  # a tube, or a profile's section closed round a cell (amendment 18)
+        if ring and not closed:
+            points = points[:-1]  # its last point is its first
+        count = len(points) if ring else len(points) - 1
         first = len(walls)
         for k in range(count):
             start, end = points[k], points[(k + 1) % len(points)]
@@ -1971,13 +1991,14 @@ def _swept_walls(gmsh, swept: Swept) -> tuple[list[_Wall], list[_Join]]:
             walls.append(_Wall(f"{swept.id}.{len(walls) + 1}", swept.move, True, float(np.linalg.norm(end - start)) * swept.length_mm,
                                _wall_surface(occ, geometry), geometry, normal=normal, run=f"{swept.id}#{n}" if swept.branches else None,
                                axes=None if closed else _profile_axes(start, end, axis)))
-        for k in range(count if closed else count - 1):
+        for k in range(count if ring else count - 1):
             one, two = walls[first + k], walls[first + (k + 1) % count]
             turn = _turn_degrees(points[(k + 1) % len(points)] - points[k], points[(k + 2) % len(points)] - points[(k + 1) % len(points)])
             joins.append(_Join((one.feature, two.feature), _joined(turn), turn))
     if swept.branches:
         arrays = [np.asarray(line, dtype=float) for line in lines]
-        tees, splits = _tees(arrays, f"The profile {swept.id}", [_polyline(line, f"The profile {swept.id}") for line in arrays])
+        tees, splits = _tees(arrays, f"The profile {swept.id}", [_polyline(line, f"The profile {swept.id}", closes=n == 0)
+                                                                for n, line in enumerate(arrays)])
         for stem, base, planes in tees:
             joins.append(_Join((walls[base].feature, walls[stem].feature), "tee", planes, walls[stem].feature))
         ends = [w.geometry[1][:2] for w in walls]  # each wall's segment of the section, where the sweep starts

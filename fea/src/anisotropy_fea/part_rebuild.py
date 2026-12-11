@@ -14,9 +14,11 @@ a rectangle along a straight side of the wall it stands on (amendment 4), the wh
 same walls joined by round bends, drawn as a solid of one thickness (read at its mid-surfaces) or as surfaces, rebuilt as the part
 drawn sharp with each bend's radius a size (amendment 5); a flange's holes placed in its own axes (amendment 6); and walls of a file of
 surfaces standing on each other (a tee), each a rectangle as long as the others, as one section swept along the part (`_section`,
-amendment 15), with holes in its walls placed in each wall's own axes (amendment 16). A solid whose walls meet at sharp corners (welded or machined), walls that close round (a tube, a box), walls that meet
-along part of a side of each, an outline of curves that is no four-digit airfoil or an arc that is not a rounded corner is said not
-to be read yet, never guessed.
+amendment 15), with holes in its walls placed in each wall's own axes (amendment 16), a wall drawn in two pieces where another
+stands (amendment 17) and flat walls closing round a cell at corners (amendment 18: a box beam, a box with a web inside it). A solid
+whose walls meet at sharp corners (welded or machined), curved walls that close round (a tube), walls that meet along part of a side
+of each, an outline of curves that is no four-digit airfoil or an arc that is not a rounded corner is said not to be read yet, never
+guessed.
 
 How a description is written (`rebuild`):
 
@@ -1544,15 +1546,32 @@ SECTION = "section"  # the id of the profile move a part of one section is rebui
 
 
 def _stands_in(part_map: Any) -> bool:
-    """Whether a wall of the part stands on another inside it: a tee (a web on a skin, a blade on a panel), or two flat walls running
-    on from each other in one plane (amendment 17), as a surface model drawn for meshing draws a flange in two pieces where its web
-    stands."""
+    """Whether the part is rebuilt as a section swept along its length (`_section`): a wall of it stands on another inside it, a tee
+    (a web on a skin, a blade on a panel); two flat walls run on from each other in one plane (amendment 17), as a surface model drawn
+    for meshing draws a flange in two pieces where its web stands; or its walls, every one flat, close round on themselves at corners
+    (amendment 18: a box beam, a cell)."""
     joins = part_map.get("wall_joins") if isinstance(part_map, dict) else None
     if not isinstance(joins, list):
         return False
     flat = {str(w.get("id")) for w in part_map.get("walls") or [] if isinstance(w, dict) and (w.get("shape") or {}).get("is") == "flat"}
-    return any(isinstance(j, dict) and (j.get("is") == "tee" or j.get("is") == "smooth" and {str(j.get("wall")), str(j.get("with"))} <= flat)
-               for j in joins)
+    if any(isinstance(j, dict) and (j.get("is") == "tee" or j.get("is") == "smooth" and {str(j.get("wall")), str(j.get("with"))} <= flat)
+           for j in joins):
+        return True
+    # flat walls closing round on themselves at corners (amendment 18): a box beam, a cell of a section
+    root = {ident: ident for ident in flat}
+
+    def top(ident: str) -> str:
+        while root[ident] != ident:
+            ident = root[ident]
+        return ident
+
+    for j in joins:
+        a, b = (str(j.get(k)) for k in ("wall", "with")) if isinstance(j, dict) else ("", "")
+        if isinstance(j, dict) and j.get("is") == "corner" and a in flat and b in flat:
+            if top(a) == top(b):
+                return len(flat) == len(part_map.get("walls") or [])
+            root[top(a)] = top(b)
+    return False
 
 
 def _rectangle(wall: dict[str, Any], what: str) -> np.ndarray:
@@ -1596,14 +1615,44 @@ def _splits(joins: list[tuple[str, str, str, str | None]], corners: dict[str, np
     return found
 
 
+def _ring(start: str, near: dict[str, list[str]], ends: dict[str, list[np.ndarray]], key) -> tuple[list[str], list[np.ndarray]]:
+    """Walls joined at corners round a cell (amendment 18), as one closed polyline: its walls in order and its points, the last its
+    first, from the corner whose place comes first (`key`) toward the nearer of its two neighbours, so the polyline does not depend on
+    the order the file lists its walls in."""
+    chain, previous = [start], None
+    while True:
+        onward = [n for n in near[chain[-1]] if n != previous]
+        if onward[0] == start or len(chain) > len(near):
+            break
+        previous, chain = chain[-1], chain + onward[:1]
+    corners = []  # corners[k]: where chain[k - 1] meets chain[k], so chain[k] runs from corners[k] to corners[k + 1]
+    for k, ident in enumerate(chain):
+        a, b = ends[ident]
+        corners.append(a if min(float(np.linalg.norm(a - q)) for q in ends[chain[k - 1]]) <= SAME_MM else b)
+    n = len(chain)
+    first = min(range(n), key=lambda k: key(corners[k]))
+    if key(corners[(first + 1) % n]) <= key(corners[(first - 1) % n]):
+        order = [(first + k) % n for k in range(n)]
+        walls = [chain[k] for k in order]
+    else:
+        order = [(first - k) % n for k in range(n)]
+        walls = [chain[(k - 1) % n] for k in order]
+    points = [corners[k] for k in order]
+    return walls, points + [points[0]]
+
+
 def _section(part_map: dict[str, Any]) -> tuple[dict[str, Any], _Frame]:
     """A part whose walls stand on each other (a tee) rebuilt as one section swept straight along its length (amendment 15): every wall
     flat, a rectangle with no hole, square to the section, as long as the others and its ends in line with theirs (an I or T beam, a
     panel with blades, a wing box whose skins run past its spars). The section is the walls' segments in it: the segments joined at
     corners are one polyline, and each polyline stands on another, or another on it, where a tee joins them. Two walls running on
     from each other in one plane with one wall standing where they meet are one polyline through that point, and the wall standing
-    a branch whose end stands there (amendment 17, `_splits`: an I beam drawn for meshing, its flanges in two pieces at its web). The first polyline is the
-    one with the wall most walls stand on (the base), then the longest; the others follow as they meet those before them. Axes: y
+    a branch whose end stands there (amendment 17, `_splits`: an I beam drawn for meshing, its flanges in two pieces at its web). Walls
+    joined at corners round a cell are one closed polyline (amendment 18, `_ring`: a box beam, a box with webs inside it), its last
+    point its first, from its corner whose place comes first; a section closes round one cell, and walls closing round two apart are
+    not rebuilt yet. The first polyline is the closed one, or else the one with the wall most walls stand on (the base); the others
+    follow as they meet those before them. The base is the wall most walls stand on, then the one most others are square or
+    parallel to (amendment 18, so a tapering box lies on its square side), then the widest. Axes: y
     along the length, z the base wall's normal turned toward the walls standing on it, x across (y x z); the origin where x, y and z
     are least. Where walls tie as the base, or the section is alike both ways across or up, the choice whose places come first from
     the least, then whose holes do (amendment 16), so that the description does not depend on how the file was turned. Each wall's
@@ -1683,11 +1732,16 @@ def _section(part_map: dict[str, Any]) -> tuple[dict[str, Any], _Frame]:
         low = [min(float(p @ a) for c in corners.values() for p in c) for a in axes]
         return sorted(tuple(round((float(c @ a) - lo) / SAME_MM) for a, lo in zip(axes, low, strict=True)) for c in centres)
 
-    # The base: the wall most walls stand on, then the widest; z its normal toward the walls standing on it (where as many stand each
-    # way, the way whose places come first from the least), x across (y x z), the way whose places come first from the least. Where
-    # walls tie as the base, or a way is alike both ways, the choice whose places, then whose holes (amendment 16), come first: so the
-    # description does not depend on how the file was turned, nor on the order its walls are listed in.
-    rank = {ident: (-stems[ident], -round(width_of[ident] / SAME_MM)) for ident in by_id}
+    # The base: the wall most walls stand on, then the most lined up with, then the widest; z its normal toward the walls standing on
+    # it (where as many stand each way, the way whose places come first from the least), x across (y x z), the way whose places come
+    # first from the least. Where walls tie as the base, or a way is alike both ways, the choice whose places, then whose holes
+    # (amendment 16), come first: so the description does not depend on how the file was turned, nor on the order its walls are listed.
+    facing = {ident: _vector(wall.get("normal"), "A wall's facing") for ident, wall in by_id.items()}
+    square = math.sin(math.radians(TANGENT_DEGREES))
+    aligned = {ident: sum(1 for other in by_id if other != ident and (abs(float(facing[ident] @ facing[other])) <= square
+                                                                      or abs(float(facing[ident] @ facing[other])) >= 1 - square))
+               for ident in by_id}  # the walls square or parallel to it: a ring's base is a wall the others line up with (amendment 18)
+    rank = {ident: (-stems[ident], -aligned[ident], -round(width_of[ident] / SAME_MM)) for ident in by_id}
     tied = sorted((i for i in by_id if rank[i] == min(rank.values())), key=lambda i: (int(i[1:]) if i[1:].isdigit() else 0, i))
     choices = []
     for n, ident in enumerate(tied):
@@ -1730,13 +1784,23 @@ def _section(part_map: dict[str, Any]) -> tuple[dict[str, Any], _Frame]:
             raise _NotRead(f"Three or more of its walls meet at one corner (at {ident}), which is not rebuilt yet")
     lines: list[list[np.ndarray]] = []
     chains: list[list[str]] = []  # each polyline's walls, in the order its segments run
+    ring: int | None = None  # the polyline closed round a cell, which the description states first (its section)
     line_of: dict[str, int] = {}
     key = lambda p: (round(float(p[0]) / SAME_MM), round(float(p[1]) / SAME_MM))  # noqa: E731
     for start in sorted(by_id, key=lambda i: (len(near[i]), i)):
         if start in line_of:
             continue
-        if len(near[start]) == 2:
-            raise _NotRead("Its walls close round on themselves at corners (a closed cell of the section), which is not rebuilt yet")
+        if len(near[start]) == 2:  # every wall of it between two others: a ring round a cell (amendment 18)
+            if ring is not None:
+                raise _NotRead("Its walls close round two cells at corners apart from each other, and a section is rebuilt with one "
+                               "closed polyline, its branches standing on it, today")
+            ring = len(lines)
+            chain, points = _ring(start, near, ends, key)
+            for ident in chain:
+                line_of[ident] = len(lines)
+            lines.append(points)
+            chains.append(chain)
+            continue
         chain, previous = [start], None
         while True:
             onward = [n for n in near[chain[-1]] if n != previous]
@@ -1759,8 +1823,6 @@ def _section(part_map: dict[str, Any]) -> tuple[dict[str, Any], _Frame]:
             line_of[ident] = len(lines)
         lines.append(points)
         chains.append(chain)
-    if any(len(near[i]) == 2 for i in by_id if i not in line_of):
-        raise _NotRead("Its walls close round on themselves at corners (a closed cell of the section), which is not rebuilt yet")
     linked: dict[int, set[int]] = {n: set() for n in range(len(lines))}
     for a, b, kind, _ in joins:
         if kind == "tee":
@@ -1769,7 +1831,8 @@ def _section(part_map: dict[str, Any]) -> tuple[dict[str, Any], _Frame]:
     for stem, piece, _ in splits:
         linked[line_of[stem]].add(line_of[piece])
         linked[line_of[piece]].add(line_of[stem])
-    order, edge = [line_of[base]], [line_of[base]]
+    order = [line_of[base] if ring is None else ring]
+    edge = list(order)
     while edge:
         nxt = sorted({m for n in edge for m in linked[n] if m not in order}, key=lambda m: key(lines[m][0]))
         order += nxt

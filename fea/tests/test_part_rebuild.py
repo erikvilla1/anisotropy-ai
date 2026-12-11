@@ -1058,6 +1058,14 @@ def boxed_web(occ):
         occ.addPlaneSurface([occ.addCurveLoop([occ.addLine(tags[k], tags[(k + 1) % 4]) for k in range(4)])])
 
 
+def two_boxes(occ):
+    # two closed boxes side by side, a web between them standing inside a wall of each
+    for x, z, dx, dz in ((0, 0, 100, 0), (0, 40, 100, 0), (0, 0, 0, 40), (100, 0, 0, 40), (200, 0, 100, 0), (200, 40, 100, 0),
+                         (200, 0, 0, 40), (300, 0, 0, 40), (100, 20, 100, 0)):
+        tags = [occ.addPoint(*p) for p in ((x, 0, z), (x + dx, 0, z + dz), (x + dx, 300, z + dz), (x, 300, z))]
+        occ.addPlaneSurface([occ.addCurveLoop([occ.addLine(tags[k], tags[(k + 1) % 4]) for k in range(4)])])
+
+
 def solid_tee(occ):
     occ.fuse([(3, occ.addBox(0, 0, 0, 100, 400, 2))], [(3, occ.addBox(49, 0, 2, 2, 400, 30))])
 
@@ -1066,8 +1074,9 @@ def test_walls_standing_on_each_other_that_are_no_one_section_say_why(tmp_path):
     assert rebuild(surfaces(tmp_path, "short", short_blade)).reasons == (
         "Its walls are not one section swept along one length (each as long as the others, square to the section, their ends in line), "
         "and a part whose walls stand on each other is rebuilt as such a section today",)
-    assert rebuild(surfaces(tmp_path, "cell", boxed_web)).reasons == (
-        "Its walls close round on themselves at corners (a closed cell of the section), which is not rebuilt yet",)
+    assert rebuild(surfaces(tmp_path, "cells", two_boxes)).reasons == (
+        "Its walls close round two cells at corners apart from each other, and a section is rebuilt with one closed polyline, its "
+        "branches standing on it, today",)
     found, _ = solid(tmp_path, "solid-tee", solid_tee)  # a solid's walls meet at corners, a tee among them: welded or machined
     assert rebuild(found).reasons == ("Its walls W1 and W2 meet at a sharp corner in a solid (a welded or machined part), and a solid of "
                                       "several walls is rebuilt when they are joined by bends today",)
@@ -1159,6 +1168,56 @@ def test_a_wing_box_with_holes_in_its_spars_and_skin_is_rebuilt_alike_however_th
     assert {round(f["centre_mm"][2], 6) for f in deeper.features.values() if f["is"] == "hole" and f["wall"] != skin} == {40.0}
 
 
+def closed(sizes, main, *branches, cutouts=()):
+    """A part of one section swept along x whose section closes round a cell (ADR-0226 amendment 18), as another CAD program would draw
+    it: a box beam, a box with webs inside it or walls standing on it."""
+    move = {"id": "box", "move": "profile", "section_mm": main, "length_mm": 400, "along": "x"}
+    if branches:
+        move["branches_mm"] = list(branches)
+    return {"schema": "anisotropy.drawn-part.v2", "sizes": sizes, "moves": [move, *cutouts]}
+
+
+BOX = [[0, 0], [300, 0], [300, 60], [0, 60], [0, 0]]
+CELLS = [
+    pytest.param(closed({}, BOX), {"width_mm": 300, "height_mm": 60, "length_mm": 400}, id="box beam"),
+    pytest.param(closed({}, BOX, [[120, 0], [120, 60]]), {"width_mm": 300, "height_mm": 60, "length_mm": 400, "step_x1_mm": 120},
+                 id="two cells, a web inside"),
+    pytest.param(closed({}, [[0, 0], [120, 0], [300, 0], [300, 60], [120, 60], [0, 60], [0, 0]], [[120, 0], [120, 60]]),
+                 {"width_mm": 300, "height_mm": 60, "length_mm": 400, "step_x1_mm": 120}, id="two cells, skins in pieces at the web"),
+    pytest.param(closed({}, [[0, 0], [300, 0], [300, 40], [0, 60], [0, 0]]), {"width_mm": 300, "height_mm": 60, "length_mm": 400,
+                                                                               "step_z1_mm": 20}, id="tapering box"),
+    pytest.param(closed({}, BOX, [[50, 60], [50, 80]]), {"width_mm": 300, "height_mm": 80, "length_mm": 400, "step_x1_mm": 50,
+                                                         "step_z1_mm": 60}, id="box with a blade on it"),
+    pytest.param(closed({}, BOX, cutouts=[{"id": "hole", "move": "cutout", "in": "box.2", "shape": {"is": "round", "diameter_mm": 20},
+                                           "at_mm": [200, 30]}]),
+                 {"width_mm": 300, "height_mm": 60, "length_mm": 400, "hole_diameter_mm": 20}, id="box with a hole in a web"),
+]
+
+
+@pytest.mark.parametrize("flip", [False, True])
+@pytest.mark.parametrize("recipe, sizes", CELLS)
+def test_walls_closing_round_a_cell_are_one_closed_section_wherever_the_file_lies(tmp_path, flip, recipe, sizes):
+    # ADR-0226 amendment 18: walls joined at corners round a cell are the section's one closed polyline, from its corner whose place
+    # comes first; walls standing inside it or on it are its branches; the base a wall the others are square or parallel to, so a
+    # tapering box lies on its square side; the description is the same whichever way the file was turned
+    found = drawn_file(tmp_path, "box", recipe, flip=flip)
+    rebuilt = rebuild(found)
+    assert rebuilt.reasons == ()
+    assert rebuilt.description["sizes"] == pytest.approx(sizes)
+    move = rebuilt.description["moves"][0]
+    assert move["section_mm"][0] == move["section_mm"][-1] and len(move.get("branches_mm", [])) == len(recipe["moves"][0].get("branches_mm", []))
+    assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
+
+
+def test_a_box_with_a_web_inside_drawn_by_another_cad_program_is_a_closed_section_and_a_branch(tmp_path):
+    # amendment 18: a closed box of four walls meeting at corners, a web standing inside it from its floor to its lid, half way across
+    answer = rebuild_part(surfaces(tmp_path, "cell", boxed_web), tmp_path / "again.step")
+    assert answer["rebuilt"], answer["why_not"]
+    assert {s["name"]: s["value"] for s in answer["sizes"]} == {"width_mm": 100, "height_mm": 40, "length_mm": 300}
+    (move,) = answer["description"]["moves"]
+    assert move["branches_mm"] == [[[_s("width_mm", 0.5), 0], [_s("width_mm", 0.5), _s("height_mm")]]]
+
+
 def _library():
     return [pytest.param(json.loads(path.read_text(encoding="utf-8")), id=path.stem) for path in sorted(DESIGNS.glob("*.json"))]
 
@@ -1171,7 +1230,8 @@ def test_each_design_of_the_library_drawn_as_a_customer_would_send_it_is_rebuilt
     found = part_recipe.draw_recipe(part_recipe.read_recipe(recipe), tmp_path / "theirs.step").part_map
     answer = rebuild_part(found, tmp_path / "again.step")
     moves = [move["move"] for move in recipe["moves"]]
-    if moves.count("sheet") + moves.count("profile") == 1 and set(moves) <= {"sheet", "cutout", "flange", "profile"}:
+    boxed = moves == ["tube"] and recipe["moves"][0]["section"]["is"] == "rectangle"  # a box beam: a closed section (amendment 18)
+    if boxed or moves.count("sheet") + moves.count("profile") == 1 and set(moves) <= {"sheet", "cutout", "flange", "profile"}:
         assert answer["rebuilt"], answer["why_not"]
         # at most three sizes more than the design names, and three more where the airfoil it names by its digits is named by the
         # numbers they stand for (ADR-0226 amendment 14)
@@ -1202,9 +1262,9 @@ def test_a_part_of_several_walls_or_a_curved_outline_that_is_no_naca_airfoil_say
     (reason,) = rebuild(found).reasons
     assert reason.startswith("Its outline has curved edges that are no NACA four-digit airfoil (the nearest, NACA ") and reason.endswith(
         "mm from it), and an outline is rebuilt from straight edges, rounded corners, whole circles and NACA four-digit airfoils today")
-    box = json.loads((DESIGNS / "box-spar.json").read_text(encoding="utf-8"))["recipe"]
-    found = part_recipe.draw_recipe(part_recipe.read_recipe(box), tmp_path / "box.step").part_map
-    assert rebuild(found).reasons == ("Its walls close round on themselves (a tube, a box or a ring of walls), which is not rebuilt yet",)
+    tube = json.loads((DESIGNS / "tube-spar.json").read_text(encoding="utf-8"))["recipe"]
+    found = part_recipe.draw_recipe(part_recipe.read_recipe(tube), tmp_path / "tube.step").part_map
+    assert rebuild(found).description is None and rebuild(found).reasons
     assert rebuild({"walls": "none"}).description is None
 
 
