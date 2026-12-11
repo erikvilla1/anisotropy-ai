@@ -34,7 +34,22 @@ def lowest_buckling_factor(answer: dict) -> float:
     return answer["buckling"]["lowest_factor"]
 
 
-ANSWER_OF = {"lowest_buckling_factor": lowest_buckling_factor}  # each value an example's design states, where the part job answers it
+def p1_deflection_down(answer: dict) -> float:
+    return -next(probe for probe in answer["probes"] if probe["id"] == "P1")["displacement_mm"][2]
+
+
+def largest_fibre_stress(answer: dict) -> float:
+    return max(wall["largest_stress"]["sigma1_tension"]["MPa"] for wall in answer["walls"])
+
+
+def mode_hz(n: int):
+    return lambda answer: answer["modes"][n - 1]["hz"]
+
+
+# each value a published example states (a design's here, an example of library/fe-examples in test_fe_examples.py), where the part
+# job answers it
+ANSWER_OF = {"lowest_buckling_factor": lowest_buckling_factor, "p1_deflection_down_mm": p1_deflection_down,
+             "largest_fibre_stress_MPa": largest_fibre_stress, "mode_1_hz": mode_hz(1), "mode_3_hz": mode_hz(3)}
 
 
 def designs() -> list[dict]:
