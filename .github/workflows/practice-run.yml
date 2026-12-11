@@ -35,6 +35,10 @@ on:
         description: "Print each attempt's record (stages, plans, questions, answers) to the log, for whoever cannot download the artifact"
         type: boolean
         default: false
+      memory:
+        description: "Measure memory instead (ADR-0222 amendment 6): work the problems with no past job shown, then with the other problems' keys remembered"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -89,6 +93,7 @@ jobs:
           MODEL: ${{ inputs.model }}
           AGENTS_PLAN: ${{ inputs.agents_plan }}
           LOG_ATTEMPTS: ${{ inputs.log_attempts }}
+          MEMORY: ${{ inputs.memory }}
         run: |
           [[ "$BUDGET" =~ ^[0-9]*\.?[0-9]+$ ]] && awk -v b="$BUDGET" 'BEGIN { exit !(b > 0 && b <= 1) }' \
             || { echo "::error::The budget is a number of dollars above 0 and at most 1"; exit 2; }
@@ -96,6 +101,11 @@ jobs:
           if [ -n "$MODEL" ]; then
             [[ "$MODEL" =~ ^claude-[a-z0-9-]{1,60}$ ]] || { echo "::error::The model input is not a model id such as claude-sonnet-5-5"; exit 2; }
             export ANISOTROPY_ASSISTANT_MODEL="$MODEL"
+          fi
+          if [ "$MEMORY" = "true" ]; then # the same problems, store and budget, worked both ways (scripts/memory-measure.py)
+            uv run --project api python scripts/memory-measure.py --bank tests/practice-problems --memory tests/practice-problems --store practice \
+              --only "$ONLY" --budget "$BUDGET" $([ "$BATCH" = "true" ] && echo --batch) $([ "$AGENTS_PLAN" = "true" ] && echo --agents-plan)
+            exit $?
           fi
           uv run --project api python scripts/practice-run.py --bank tests/practice-problems --store practice --only "$ONLY" --budget "$BUDGET" \
             --label "${GITHUB_SHA::12}" --log-report $([ "$BATCH" = "true" ] && echo --batch) $([ "$AGENTS_PLAN" = "true" ] && echo --agents-plan) \
@@ -107,7 +117,12 @@ jobs:
         run: if [ -f practice/spend.json ]; then uv run --project api python scripts/record-check-spend.py practice/spend.json; fi
       - name: The report, on the run's page
         if: always()
-        run: if [ -f practice/report.md ]; then cat practice/report.md >> "$GITHUB_STEP_SUMMARY"; fi
+        env:
+          MEMORY: ${{ inputs.memory }}
+        run: |
+          if [ "$MEMORY" = "true" ]; then
+            if [ -f practice/memory-report.md ]; then cat practice/memory-report.md >> "$GITHUB_STEP_SUMMARY"; fi
+          elif [ -f practice/report.md ]; then cat practice/report.md >> "$GITHUB_STEP_SUMMARY"; fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

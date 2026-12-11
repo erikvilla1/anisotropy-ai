@@ -10,6 +10,10 @@ rule, as code:
 - Nothing gets worse: no problem that passed stops passing, none is graded lower, and none that passes both ways takes more rounds.
 - Enough was measured: at least `LEAST_PROBLEMS` problems.
 
+How a measure is made (amendment 6): `scripts/memory-measure.py` works the practice problems both ways, with the keys of the
+other problems remembered as closed jobs are kept and a problem never shown its own key or a near twin's; only a problem that was
+shown a past job is in the measure.
+
 With no file, or a file the rule refuses, memory at the start is off, and the deployment's switch for it is refused at startup
 (`settings.past_jobs_at_start`): the switch cannot be turned on ahead of the measure. Nothing here calls a model or reads a database.
 """
