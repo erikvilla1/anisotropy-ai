@@ -1,4 +1,4 @@
-"""Time the agents' own requests at standard speed and in fast mode, side by side (ADR-0224).
+"""Time the agents' own requests at standard speed and in fast mode, side by side (ADR-0225).
 
 The site's slowest waits are the orchestrator listing a sentence's stages (`plan_stages`) and a planner planning a stage (`plan_steps`):
 each is one call that writes a few hundred to a few thousand tokens, and a request makes them one after another. Fast mode asks the same
@@ -171,7 +171,7 @@ def summary(times: list[dict[str, Any]], spent: Decimal) -> str:
             gains.append(f"{name}: fast took {medians['fast'] / medians['standard']:.0%} of the standard time")
     errors = [f"{t['request']} {t['speed']} run {t['run']}: {t['error']}" for t in times if "error" in t]
     downgraded = [t for t in times if t.get("asked") == "fast" and t.get("speed") != "fast" and "seconds" in t]
-    return "\n".join(["Speed probe: the same requests at standard speed and in fast mode (ADR-0224)", "", *lines, "", *gains,
+    return "\n".join(["Speed probe: the same requests at standard speed and in fast mode (ADR-0225)", "", *lines, "", *gains,
                       *([f"{len(downgraded)} fast call(s) were answered at standard speed."] if downgraded else []),
                       *(["Not answered:", *errors] if errors else []), f"Spent ${spent:.4f} at the list prices."])
 

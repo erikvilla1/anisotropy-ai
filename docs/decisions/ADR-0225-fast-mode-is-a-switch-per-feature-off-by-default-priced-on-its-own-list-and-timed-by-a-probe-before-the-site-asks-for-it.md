@@ -1,4 +1,4 @@
-# ADR-0224: Fast mode is a switch per feature, off by default, priced on its own list, and timed by a probe before the site asks for it
+# ADR-0225: Fast mode is a switch per feature, off by default, priced on its own list, and timed by a probe before the site asks for it
 
 - Status: Proposed
 - Date: 2026-12-11

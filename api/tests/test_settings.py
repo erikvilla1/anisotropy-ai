@@ -104,7 +104,7 @@ def test_a_named_provider_needs_its_model_and_a_credential():
 
 
 def test_fast_mode_is_asked_only_for_the_features_a_deployment_names_and_a_wrong_name_is_refused():
-    """ADR-0224: unset, no call asks for fast mode; named, only those features' calls; a name not a feature, or a model with no fast
+    """ADR-0225: unset, no call asks for fast mode; named, only those features' calls; a name not a feature, or a model with no fast
     price, stops the start."""
     from anisotropy_api.settings import FAST_FEATURES_VARIABLE
 

@@ -130,7 +130,7 @@ def test_the_claude_writer_keeps_a_draft_the_guard_passes():
 
 
 def test_only_the_features_named_fast_ask_for_fast_mode_and_a_fast_rate_limit_is_asked_again_at_standard_speed():
-    """ADR-0224: a call of a feature the deployment names fast sends `speed: "fast"`, once and without the SDK's retries; past fast
+    """ADR-0225: a call of a feature the deployment names fast sends `speed: "fast"`, once and without the SDK's retries; past fast
     mode's own rate limit it is asked again at once at standard speed; every other feature's call is as before."""
     import anthropic
     import httpx2 as httpx

@@ -38,7 +38,7 @@ def calls_of(entries: list[dict]) -> list:
         model = str(entry["model"])
         tokens = Tokens(model=model, input=int(usage.get("input_tokens") or 0), cache_write_5m=written - hour, cache_write_1h=hour,
                         cache_read=int(usage.get("cache_read_input_tokens") or 0), output=int(usage.get("output_tokens") or 0))
-        cost = price(tokens, fast=str(usage.get("speed") or "").lower() == "fast")  # a call in fast mode at the fast list (ADR-0224)
+        cost = price(tokens, fast=str(usage.get("speed") or "").lower() == "fast")  # a call in fast mode at the fast list (ADR-0225)
         if cost is not None and entry.get("batch"):
             cost *= BATCH_FACTOR
         calls.append(ModelCall(

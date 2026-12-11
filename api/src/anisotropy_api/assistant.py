@@ -469,7 +469,7 @@ class ClaudeAssistant:
         self.model = model
         self._client = client
         self._factory = client_factory
-        self.fast = frozenset(fast)  # the features whose calls ask for fast mode (ADR-0224); none unless the deployment names them
+        self.fast = frozenset(fast)  # the features whose calls ask for fast mode (ADR-0225); none unless the deployment names them
 
     @property
     def client(self) -> Any:
@@ -509,7 +509,7 @@ class ClaudeAssistant:
         started = time.monotonic()
         try:
             if feature in self.fast:
-                try:  # fast mode has a rate limit of its own: past it, the call is asked at standard speed at once (ADR-0224)
+                try:  # fast mode has a rate limit of its own: past it, the call is asked at standard speed at once (ADR-0225)
                     response = self._once().beta.messages.create(**request, speed="fast")
                 except anthropic.RateLimitError:
                     response = self.client.beta.messages.create(**request)

@@ -87,7 +87,7 @@ ORCHESTRATOR_COST_CAP_VARIABLE = "ANISOTROPY_ORCHESTRATOR_COST_CAP_USD"
 # words and the tools of that stage's agents only; unset, blank or `off`, every stage is planned with the part planner whole, as before.
 # It changes what the model is shown, so it is set only after the part's questions were asked of the real model with it on.
 AGENTS_PLAN_VARIABLE = "ANISOTROPY_AGENTS_PLAN"
-# Fast mode (ADR-0224): the features, by their names in `model_costs.FEATURES` separated by commas, whose calls ask the model for fast
+# Fast mode (ADR-0225): the features, by their names in `model_costs.FEATURES` separated by commas, whose calls ask the model for fast
 # mode, its output written up to 2.5 times faster at twice the price; unset or blank, none. A name not a feature, or a model with no fast
 # price, is refused at startup. It changes what a call costs and how fast it answers, never what the model is shown.
 FAST_FEATURES_VARIABLE = "ANISOTROPY_FAST_FEATURES"
@@ -105,7 +105,7 @@ class AssistantSettings:
 
     provider: str | None
     model: str | None
-    fast: tuple[str, ...] = ()  # the features whose calls ask for fast mode (ADR-0224)
+    fast: tuple[str, ...] = ()  # the features whose calls ask for fast mode (ADR-0225)
 
     @property
     def on(self) -> bool:
@@ -485,7 +485,7 @@ def assistant_settings(environ: Mapping[str, str]) -> AssistantSettings:
 
 
 def fast_features(environ: Mapping[str, str], model: str) -> tuple[str, ...]:
-    """The features whose calls ask for fast mode (ADR-0224), as the deployment names them; none when unset or blank. A name that is
+    """The features whose calls ask for fast mode (ADR-0225), as the deployment names them; none when unset or blank. A name that is
     not a feature, or a model the fast price list does not hold, is refused at startup, never read as none."""
     from .model_costs import FAST_PRICES, FEATURES
 

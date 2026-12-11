@@ -1,4 +1,4 @@
-"""The speed probe (`scripts/speed-probe.py`, ADR-0224): it takes the orchestrator's and the part planner's first requests exactly as the
+"""The speed probe (`scripts/speed-probe.py`, ADR-0225): it takes the orchestrator's and the part planner's first requests exactly as the
 API builds them, sends nothing on a dry run, and sums each request's times at each speed. Nothing here calls a model."""
 
 from __future__ import annotations

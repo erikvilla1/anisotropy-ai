@@ -52,7 +52,7 @@ LONG_PROMPT_TOKENS = 100_000
 LONG_PROMPT_PRICES: dict[str, tuple[str, str, str, str, str]] = {
     "claude-haiku-5-5": ("0.50", "0.625", "1", "0.05", "2.50"),
 }
-# Fast mode (`speed: "fast"`, ADR-0224): the same model writing up to 2.5 times faster, priced apart on the same page, read 2026-12-11:
+# Fast mode (`speed: "fast"`, ADR-0225): the same model writing up to 2.5 times faster, priced apart on the same page, read 2026-12-11:
 # Claude Opus 5.5 at $8 and $40 per million tokens in and out, Claude Fable 5.2 at $16 and $80, the prompt cache's multipliers on top
 # (1.25x and 2x the input price to write, 0.05x and 0.025x to read). A model not listed here has no fast price: its call is not priced.
 FAST_PRICES_AS_OF = "2026-12-11"
@@ -143,7 +143,7 @@ def measure(feature: str, asked_model: str, effort: str | None, response: Any, a
     iterations = list(getattr(usage, "iterations", None) or [])
     attempts = [_tokens(entry, str(getattr(entry, "model", None) or asked_model)) for entry in iterations] or [_tokens(usage, answered_by)]
     us_only = str(getattr(usage, "inference_geo", "") or "").lower() == "us"
-    fast = str(getattr(usage, "speed", "") or "").lower() == "fast"  # fast mode is priced on its own list (ADR-0224)
+    fast = str(getattr(usage, "speed", "") or "").lower() == "fast"  # fast mode is priced on its own list (ADR-0225)
     costs = [price(attempt, us_only, fast) for attempt in attempts]
     cost = None if any(c is None for c in costs) else sum(costs, Decimal(0)).quantize(CENT_FRACTION)
     details = getattr(usage, "output_tokens_details", None)

@@ -94,7 +94,7 @@ def test_a_long_prompt_a_us_only_call_fast_mode_and_an_unknown_model():
     fast = usage()
     fast.speed = "fast"
     quick = measure("explain_result", "claude-opus-5-5", "low", answer(used=fast), "", 1.0)
-    assert quick.cost_usd == Decimal("0.060000") and quick.prices_as_of == FAST_PRICES_AS_OF  # fast mode's list: twice the standard (ADR-0224)
+    assert quick.cost_usd == Decimal("0.060000") and quick.prices_as_of == FAST_PRICES_AS_OF  # fast mode's list: twice the standard (ADR-0225)
     unpriced = measure("explain_result", "claude-sonnet-5-5", "low", answer(model="claude-sonnet-5-5", used=fast), "", 1.0)
     assert unpriced.cost_usd is None and unpriced.prices_as_of is None and unpriced.output_tokens == 900  # no fast price for it
     other = measure("explain_result", "claude-unlisted-9", "low", answer(model="claude-unlisted-9"), "", 1.0)

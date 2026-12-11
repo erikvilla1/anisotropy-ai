@@ -1,7 +1,7 @@
 name: Speed probe
 
 # The agents' two slowest requests, the orchestrator's list of stages and the part planner's plan, sent as the API builds them at
-# standard speed and in fast mode, side by side (ADR-0224): each one's seconds, output tokens per second and cost, and how much faster
+# standard speed and in fast mode, side by side (ADR-0225): each one's seconds, output tokens per second and cost, and how much faster
 # fast mode was. Nothing is kept, planned or solved. Started by hand from the Actions tab, before the founder decides whether the site
 # asks for fast mode. It needs the repository secret ANTHROPIC_API_KEY_QUESTION_CHECKER (or ANTHROPIC_API_KEY), which only the founder
 # sets. A run spends at most $1, within the founder's $2 a day for answer checks (2026-12-07); three runs of each cost about $0.30 to $0.60.
