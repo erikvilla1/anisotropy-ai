@@ -307,7 +307,10 @@ class Attempt:
         from anisotropy_api import orchestrator
 
         self.at = "read"
-        made = orchestrator.make_stages(self.assistant, ask, "part", calls, self.part is not None, answer=answer)
+        from anisotropy_api import account
+
+        sizes = account.part_lengths(self.part["map"]) if self.part is not None else None  # a held part's lengths are its own (main)
+        made = orchestrator.make_stages(self.assistant, ask, "part", calls, self.part is not None, answer=answer, sizes_mm=sizes)
         request = {"ask": ask, "state": made.state, "question": made.question, "reason": made.reason,
                    "stages": [{"n": s["n"], "agents": s["agents"], "words": list(s["words"]), "from_result": s["from_result"]} for s in made.stages]}
         self.record["requests"].append(request)
@@ -335,7 +338,7 @@ class Attempt:
                     raise Ended(f"the request {state}: {request.get('reason') or 'no reason given'}")
         finally:
             request["stages"] = [{"n": s["n"], "agents": s["agents"], "words": list(s["words"]), "from_result": s["from_result"],
-                                  "state": s["state"], "note": s.get("note")} for s in stages]
+                                  "state": s["state"], "note": s.get("note"), "again": s.get("again")} for s in stages]
             self.record["not_placed"] = self._not_placed(ask, stages)
 
     def _spent(self, calls: list[Any]) -> tuple[int, Decimal]:
@@ -351,7 +354,7 @@ class Attempt:
             request["reason"] = capped
             return "capped"
         self.at = "read"
-        if stage["from_result"]:
+        if stage["from_result"] and not stage.get("given_back"):  # a stage planned again carries the words it was planned with
             chosen, reason = orchestrator.make_next(self.assistant, request["ask"], stages, stage["n"], calls)
             if chosen is None:
                 request["reason"] = reason
@@ -371,9 +374,18 @@ class Attempt:
             if capped:
                 request["reason"] = capped
                 return "capped"
-        plan = self._plan_stage(request["ask"], stage, calls)
-        self.record["plans"].append(plan)
-        stage["plan"] = plan
+        while True:  # a plan refused goes back to its planner once more, with why, before the request stops (ADR-0191 am. 16)
+            with planner.given_back(stage.pop("given_back", None)):
+                plan = self._plan_stage(request["ask"], stage, calls)
+            self.record["plans"].append(plan)
+            stage["plan"] = plan
+            if plan["state"] != "refused" or not orchestrator.plan_again(stage, [], plan["reason"]):
+                break
+            capped = orchestrator.capped_reason(*self._spent(calls), self.cost_cap)
+            if capped:
+                stage.pop("given_back", None)
+                request["reason"] = capped
+                return "capped"
         if plan["state"] == "question":
             stage["note"] = plan["question"]
             return "question"
@@ -390,7 +402,9 @@ class Attempt:
         if plan["state"] == "stopped":
             stage["facts"] = orchestrator.plan_facts(plan["state"], plan["steps"])
             note = next((s.get("note") for s in plan["steps"] if s.get("state") == "failed" and s.get("note")), "the stage's plan stopped")
-            return self._fail(request, stage, note)
+            if not orchestrator.plan_again(stage, plan["steps"], note):  # given back once, with the step and why (am. 16)
+                return self._fail(request, stage, note)
+            return orchestrator.state_of(stages)  # planned again: the request's next step plans it, the model as it stands
         raise Ended(f"stage {stage['n']}'s plan waits with nothing the page carries ({plan['state']})")
 
     def _fail(self, request: dict[str, Any], stage: dict[str, Any], note: str | None) -> str:
