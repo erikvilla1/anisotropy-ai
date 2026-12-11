@@ -1,5 +1,5 @@
 /** What the pages decide themselves in a practice problem's attempt (ADR-0212), with the pages' own code and no browser: where the
- * workspace's start box sends a statement (`routeWorkspace`, `namedDesignStarts`, `startsAPart`, `draftOutcome`, as `components/workspace/chooser.tsx`
+ * workspace's start box sends a statement (`routeWorkspace`, `namedDesignStarts`, `plateNeedsAPart`, `startsAPart`, `draftOutcome`, as `components/workspace/chooser.tsx`
  * reads them, the model reading and plates offered as on the site), where a message on the part's page goes (`readPartAsk`, and the
  * composer's `MAX_MESSAGE`), and, once a stage's plan is approved and its solve has ended, each
  * answer the page gives from the result (`partPlanAnswer`, as `components/workspace/part-plan.tsx` gives it) and what it reports to
@@ -10,7 +10,7 @@ import { draftOutcome, routeWorkspace } from "../lib/draft";
 import { readPartAsk } from "../lib/part-chat";
 import { partPlanAnswer } from "../lib/part-page";
 import { kindReports, kindViews, type PlanAnswer, readyToAnswer } from "../lib/plan-kinds";
-import { namedDesignStarts, startsAPart, statesSizes } from "../lib/part-start";
+import { namedDesignStarts, plateNeedsAPart, startsAPart, statesSizes } from "../lib/part-start";
 import { planCount } from "../lib/plan-steps";
 import { MAX_MESSAGE, type PartMap, type PartSolve, type Plan } from "../lib/studio-api";
 
@@ -22,7 +22,8 @@ type Ask =
 
 /** The start box's first reading of a statement, as `start()` in the chooser reads it on the site (a model reads, plates are offered):
  * a first draft on a template's CAD page, a section opened, the three offered, and whether it starts a part. `named` is the name the
- * library's find says the words call a design by (`designNamed`); `namedDesign`, whether the statement is that design's part (ADR-0215). */
+ * library's find says the words call a design by (`designNamed`); `namedDesign`, whether the statement is that design's part (ADR-0215);
+ * `needsAPart`, whether a plate held or loaded at a point or a corner starts as a part on every deployment (ADR-0206 amendment 27). */
 function start(ask: Extract<Ask, { kind: "start" }>) {
   if (ask.message.length > MAX_MESSAGE) return { route: "too long" };
   const read = routeWorkspace(ask.message, { modelReads: true, plates: true });
@@ -30,6 +31,7 @@ function start(ask: Extract<Ask, { kind: "start" }>) {
   return { route: read.route, page: read.route === "draft" ? read.page : null, target: read.route === "workspace-open" ? read.target : null,
     startsAPart: startsAPart(ask.message, read), statesSizes: statesSizes(ask.message),
     namedDesign: namedDesignStarts(ask.message, ask.named ?? null, (words) => routeWorkspace(words, { modelReads: true, plates: true })),
+    needsAPart: plateNeedsAPart(ask.message, read, { plates: true }),
     asBefore: asBefore.route === "workspace-open" ? asBefore.target : null };
 }
 
