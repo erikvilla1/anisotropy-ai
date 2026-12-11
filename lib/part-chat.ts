@@ -33,6 +33,10 @@ const MODELS = new RegExp([
   /\bleaves? out\b|\bleft out\b|\brules? of thumb\b|\bdesign rules?\b|\bguidelines?\b|\bgood practice\b|\bshould (?:i|we|my)\b/.source,
   /\bbuckl\w*|\bfatigue\b|\bimpact\b|\bshell (?:model|elements?)\b|\bmid-?surface\b|\binterlaminar\b|\bdelaminat\w*/.source,
 ].join("|"), "i");
+/** A part's buckling asked as a number of this part (ADR-0171 amendment 11): its buckling load or factor, the load or factor it buckles
+ * at, or the factors found; planned, as a solve with its buckling. Whether the check includes buckling, or why a skin buckles, is still
+ * answered from our pages. */
+const BUCKLING_ASKED = /\bbuckl\w*\s+(?:loads?|factors?|modes?|shapes?|pressures?|forces?|eigen\w*|multipliers?)\b|\b(?:loads?|factors?|force|pressure|compression)\b[^?.]*\bbuckl\w*|\b(?:at what|how much|when)\b[^?.]*\bbuckl\w*|\bcrippl\w*/i;
 
 /** How the part's chat answers a message: from our pages, or planned by the API. `asking` is true when the plan before asked a question
  * back, which this message answers: it is planned again with the sentence it answers, whatever it says. */
@@ -40,6 +44,7 @@ export function readPartAsk(message: string, asking = false): PartAsk {
   const text = message.toLowerCase().replace(/[’‘]/g, "'").trim();
   if (asking || !text) return { route: "plan" };
   if (clauses(text, DOING).some((part) => ASKS_DONE.test(part))) return { route: "plan" }; // a change, a run or an answer asked for
+  if (BUCKLING_ASKED.test(text) && !EXPLAINS.test(text) && !/\binclud|\bmodell?(?:ed|ing)\b|\bleaves? out\b|\baccount/.test(text)) return { route: "plan" };
   return EXPLAINS.test(text) || MODELS.test(text) ? { route: "part-reference" } : { route: "plan" };
 }
 
