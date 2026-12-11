@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- The part agent reads the common ways engineers state a part's problem (ADR-0171 amendment 10): a support in the supports library's words ("rests on", "latched", "gripped"), a pressure in bar or mbar, Tsai-Wu with its interaction term, an edge load per unit of width, a count of plies at one angle (a woven ply's 0/90 its warp and fill) and a woven ply named by its weave.
 - The airfoil shelf (ADR-0218): twelve NACA four-digit airfoils (0006 to 0021, 2412 to 2418, 4412 to 4418) as reviewed files in `library/airfoils/`, each proved against its name by a test; found by name (`airfoil_library.by_name`) and by the one search (`search_references`), which also says plainly which airfoils are not held so none is guessed.
 - A part's setup may state its own load cases (ADR-0169 amendment 13, proposed): `patterns` name groups of its loads and `cases` sum them by factors (limit and ultimate loads, a wing's flight envelope), up to 40. On our shell each load is solved once and every case summed from those solutions, its ply ratios read from its own stresses; the answer is the governing case whole, with every case's ratio, displacement, loads, probes, paths and solver beside it as `load_cases`.
 - The part's chat says the library design a file was matched to (ADR-0215): in the card that says what the part reads as, with how many named sizes the file gave and the same two answers as the tree; once taken, that a sentence can change a size.

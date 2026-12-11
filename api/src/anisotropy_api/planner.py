@@ -361,7 +361,7 @@ def _unit_word(word: str, angle: bool) -> str | None:
     if angle:
         return word if word in ANGLE_WORDS else None
     named = unit_named(word)
-    return named if named in COUPON_UNITS else None
+    return named if named in COUPON_UNITS or named in ("bar", "mbar") else None  # a part's pressure may be in bar (`part_planner`)
 
 
 def units_beside(sentence: str, number: Decimal, angle: bool = False) -> list[str | None]:
