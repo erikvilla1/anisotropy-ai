@@ -198,13 +198,13 @@ ANSWER_SYSTEM = (
     "sections hold the reason or the meaning asked for. When they do not, set it to false, say what the fact sheet shows about the "
     "matter and that the theory pages do not explain it yet, and give no reason of your own. When the question is not about this "
     "result or its theory, set 'covered' to false and say in one sentence what can be asked here. "
-    # where a value stands, as the sheet counts it (ADR-0102 amendment 9): an answer named the bottom interface when the uppermost one was
-    # asked, whose digits only matched because that laminate was mirror-symmetric
+    # where a value stands, as the sheet counts it (ADR-0102 amendment 9): an answer named one interface when another was asked, whose
+    # digits only matched because that laminate was mirror-symmetric; its example is made up
     "The sheet counts plies from the bottom face: ply 1 is the bottom ply and the highest number the top ply, and z is measured up "
     "from the mid-plane, so a negative z is below it. Name an interface by the two plies either side of it and its z, as the sheet "
-    "prints them, and take the one the question names (the uppermost interface lies between the two highest numbers). Give every "
-    "value with its sign as the sheet prints it; where the sheet gives a value at two places with opposite signs, give both, each "
-    "with its place. Do not use markdown." + VOICE + VERDICT
+    "prints them, and take the one the question names (for example, on four plies the lowest interface lies between plies 1 and 2, "
+    "below the mid-plane). Give every value with its sign as the sheet prints it; where the sheet gives a value at two places with "
+    "opposite signs, give both, each with its place. Do not use markdown." + VOICE + VERDICT
 )
 
 
