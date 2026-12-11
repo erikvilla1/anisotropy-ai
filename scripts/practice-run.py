@@ -257,15 +257,19 @@ class Attempt:
     # the start box --------------------------------------------------------------------------------------------------------------
     def _front_door(self, sentence: str, replies: list[str]) -> str:
         """The statement as the workspace's start box takes it (`chooser.tsx`, `start` and `draft`): a part started where the words
-        name a design of the library before any other kind of work (ADR-0215); a template's first draft asked for where the box reads
-        one, opened on its CAD page when it is made; a part started where the sentence states sizes, the statement carried whole to
-        the part's page (the API works sentences as stages, ADR-0206 amendment 9); a section opened or the three offered otherwise.
-        The statement the part's page receives, or `Ended` where it goes elsewhere."""
+        name a design of the library before any other kind of work (ADR-0215), or where a plate is held or loaded at a point or a
+        corner (ADR-0206 amendment 27); a template's first draft asked for where the box reads one, opened on its CAD page when it is
+        made; a part started where the sentence states sizes, the statement carried whole to the part's page (the API works sentences
+        as stages, ADR-0206 amendment 9); a section opened or the three offered otherwise. The statement the part's page receives, or
+        `Ended` where it goes elsewhere."""
         self.at = "read"
         named = self.tools.named(sentence)
         read = self.tools.shown({"kind": "start", "message": sentence, "named": named})
         if read.get("namedDesign"):  # a statement that names a design of the library is that part, whatever else it would open (ADR-0215)
             self.record["start"] = {"design named": named}
+            return sentence
+        if read.get("needsAPart"):  # a plate held or loaded at a point or a corner, which its page cannot state (ADR-0206 amendment 27)
+            self.record["start"] = {"held or loaded at a point": True}
             return sentence
         drafting = read["route"] == "draft"
         while drafting:
