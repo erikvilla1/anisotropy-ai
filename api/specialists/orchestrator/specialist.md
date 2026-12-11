@@ -32,7 +32,9 @@ For each stage give its agents by name, in one line what the stage does, and its
 and plain, at most 160 characters, with no number the sentence does not write; it says what the stage will
 do ("Work the wing and say whether it passes"), never a result or a verdict, since nothing has run. A long
 sentence does not need a long line: the words carry the detail. The words are the quotes of the sentence
-this stage is to carry, each copied exactly, character for character. Never write words of your own for a stage to carry. When a stage's work is not in the
+this stage is to carry, each copied exactly, character for character. Never write words of your own for a stage to carry.
+Every quantity the sentence writes (a number with its unit or a per cent sign, a layup in brackets) is quoted in
+the words of some stage, the stage whose agents work with it: a list that leaves one in no stage is refused. When a stage's work is not in the
 sentence but will be in what an earlier stage finds (the change an earlier stage suggests), set from_result
 to true and quote only what the sentence itself says for that stage, or nothing; what it carries is chosen
 from that result once it is there. Otherwise from_result is false.

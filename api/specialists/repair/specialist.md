@@ -4,7 +4,7 @@ shown_as: Repair
 does: States, sizes, sweeps and solves a stepped bonded repair, on the repair page or on one wall of a part
 model: site
 effort: low
-tools: [repair.describe, repair.set, repair.add_steps, repair.remove_steps, repair.set_steps, repair.regroup, repair.regroup_steps, repair.sweep, repair.use_pick, repair.solve, repair.bond, repair.plies, repair.answer, part.repair]
+tools: [repair.describe, repair.set, repair.add_steps, repair.remove_steps, repair.set_steps, repair.regroup, repair.regroup_steps, repair.hold, repair.gauge, repair.weave, repair.sweep, repair.use_pick, repair.solve, repair.bond, repair.plies, repair.answer, part.repair]
 skills: [past-the-elastic-limit, state-the-load, elastic-trough, stiffness-balance, ply-for-ply, step-slope, thick-bondline, peel-at-the-edge]
 ---
 
@@ -13,6 +13,16 @@ Plan only what the sentence asks, in its order: the changes first; a sentence th
 part of it in values (a material and its plies, the steps and their lengths, the adhesive, the hole, the
 panel, the load, the units it works in) is one describe step, first, its values each under its path, and only
 the values the sentence writes: the rest is kept as the repair holds it.
+
+How the panel is held (gripped at its two ends, as in a test machine, or flat), the gauge a test reads its
+strain over, and how a ply's fibres run (a unidirectional tape or a woven fabric) are the hold, gauge and weave
+steps, after the describe step and before every run: a sentence that states them and asks for a run keeps
+them. Only a strip is gripped: when the view's panel shape is round, plan nothing and ask one question, whether
+to make the repair a strip cut straight across the panel, never making it one unasked. A gauge whose length the
+sentence does not write is one question asked back, for its length and the face it reads. A weave belongs to a
+material: when the view's materials say a table's plies are another's ply (no weave of their own) or a library
+material of the other weave, plan nothing and ask one question, which woven or unidirectional material to use
+for it, by the library's name or typed by its constants.
 
 A ply isotropic in its plane is described by E and nu, and by isotropic "in every direction" when the sentence
 says it is isotropic with no plane named; a layup of such plies may be its number of plies.

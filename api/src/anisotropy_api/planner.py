@@ -28,8 +28,10 @@ the workspace's own tools (`setup_tools.py`, ADR-0143), which work out every cha
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -1001,14 +1003,30 @@ def _asked(assistant: Any, view: dict[str, Any], schema: dict[str, Any], system:
     return assistant.plan(view, schema) if system is None else assistant.plan(view, schema, system=system)
 
 
+# A plan given back to its planner (ADR-0191 amendment 16): a stage whose plan was refused, or stopped at a step when it was applied,
+# is planned once more, and the planner's first view then holds that plan and why, where it holds its own refused plan on its one
+# more try. Every planner plans through `plan_with`, so the one place here serves each of them.
+_GIVEN_BACK: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar("plan_given_back", default=None)
+
+
+@contextlib.contextmanager
+def given_back(seed: dict[str, Any] | None) -> Iterator[None]:
+    """While this holds, a plan made with `plan_with` is first asked with `seed` (`{"plan", "reasons"}`) as its refused plan."""
+    token = _GIVEN_BACK.set(seed)
+    try:
+        yield
+    finally:
+        _GIVEN_BACK.reset(token)
+
+
 def plan_with(assistant: Any, calls: list, *, view: Callable[[dict[str, Any] | None], dict[str, Any]], schema: dict[str, Any],
               check: Callable[[dict[str, Any]], Checked], system: str | None = None) -> Planned:
-    """A plan of any kind: one call to the model with `view(None)`; when its plan fails `check`, one more with `view({"plan",
+    """A plan of any kind: one call to the model with `view(None)` (or with the plan given back to it, `given_back`); when its plan fails `check`, one more with `view({"plan",
     "reasons"})`; then the plan, the question asked back, or `refused` with why. An answer the checks settle as `final` (a part's
     service not available yet, ADR-0171) is refused at once in the server's words, with no more try. With no model, or none that
     answered, `unavailable` with the writer's reason and the page reads the sentence as before. Every call made is added to `calls`, kept
     or not (ADR-0120)."""
-    reading = _billed(calls, _asked(assistant, view(None), schema, system))
+    reading = _billed(calls, _asked(assistant, view(_GIVEN_BACK.get()), schema, system))
     if reading.raw is None:
         return Planned("unavailable", reason=reading.reason, writer="template")
     checked = check(reading.raw)

@@ -121,6 +121,20 @@ def _what(key: str) -> str:
     return f"the setup's own material {key}" if re.fullmatch(r"M\d+", key) else f"the library's {key}"
 
 
+def ansys_offset(region) -> str:
+    """Where a section's nodes lie in its stack (ADR-0169 amendment 15): MID, TOP (side A's face, the element normal's side) or BOT
+    (side B's), and otherwise USER with the nodes' distance from the middle in mm along the element normal, as Ansys locates a
+    shell's nodes from its section's middle."""
+    half = region.thickness_m / 2
+    if not region.offset_m:
+        return "SECOFFSET,MID"
+    if abs(region.offset_m + half) <= 1e-12:
+        return "SECOFFSET,TOP"
+    if abs(region.offset_m - half) <= 1e-12:
+        return "SECOFFSET,BOT"
+    return f"SECOFFSET,USER,{number(-region.offset_m / MM)}"
+
+
 def abaqus_file(model: PartModel, setup: Setup, applied, title: str = "A part's surfaces") -> str:
     """The solved model as an Abaqus/Standard input file, in mm, N and MPa (see the module)."""
     mesh = model.mesh
@@ -150,7 +164,10 @@ def abaqus_file(model: PartModel, setup: Setup, applied, title: str = "A part's 
         out.append(f"*Elset, elset={group.name}")
         out += _labels(group.members + 1)
         out += [f"*Orientation, name=ORI-{group.name}", ", ".join(number(float(v)) for v in (*group.reference, *side)), "3, 0."]
-        out.append(f"*Shell Section, elset={group.name}, composite, orientation=ORI-{group.name}")
+        # a drawn surface off the plies' middle (ADR-0169 amendment 15): offset, in thicknesses along the normal, is where the
+        # nodes' surface lies from the middle
+        shifted = f", offset={number(-region.offset_m / region.thickness_m)}" if region.offset_m else ""
+        out.append(f"*Shell Section, elset={group.name}, composite, orientation=ORI-{group.name}{shifted}")
         for k, ply in reversed(list(enumerate(region.plies))):  # side B first: Abaqus stacks from the negative-normal face
             out.append(f"{number(ply.thickness_m / MM)}, {SECTION_POINTS}, {names[ply.material]}, {number(ply.angle_deg)}, {region.id}-P{k + 1}")
     owned, holds = held_nodes(model, setup)
@@ -255,7 +272,7 @@ def ansys_file(model: PartModel, setup: Setup, applied, title: str = "A part's s
         out.append(f"SECTYPE,{k},SHELL,,{region.id}")
         for ply in reversed(region.plies):
             out.append(f"SECDATA,{number(ply.thickness_m / MM)},{numbers[ply.material]},{number(ply.angle_deg)},{SECTION_POINTS}")
-        out.append("SECOFFSET,MID")
+        out.append(ansys_offset(region))
     out += _comment("Elements: material, type, real constant, section, element system, birth, solid model, shape, node count, unused, number, nodes.")
     out.append(f"EBLOCK,19,SOLID,{mesh.elements.shape[0]:10d},{mesh.elements.shape[0]:10d}")
     out.append("(19i10)")

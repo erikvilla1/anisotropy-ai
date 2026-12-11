@@ -1,6 +1,6 @@
 {
  "staged": {
-  "id": "640c69c2-6d10-4a54-8828-34bffc787a74",
+  "id": "387f2561-5ec7-4fae-a40c-22b5b680525b",
   "kind": "repair",
   "project": null,
   "ask": "find the smallest repair that stays elastic at 300 N/mm, then solve it",
@@ -8,7 +8,7 @@
   "stages": [
    {
     "n": 1,
-    "id": "d86ff948-7ab2-4622-bf66-308389bbc116",
+    "id": "9c7128a4-aa5c-4d36-9db3-e7373e6a0294",
     "agents": [
      "repair"
     ],
@@ -30,7 +30,8 @@
     "facts": null,
     "note": null,
     "changes": [],
-    "replaced": []
+    "replaced": [],
+    "again": []
    }
   ],
   "question": null,
@@ -41,13 +42,13 @@
   "most_calls": 12,
   "most_stages": 6,
   "requests_left": 30,
-  "created_at": "2026-12-08T09:28:06.013002+00:00",
+  "created_at": "2026-12-11T01:04:00.118567+00:00",
   "withheld": false,
-  "run_id": "fd1eb428-8eea-464d-ab4e-1e6eda930912",
+  "run_id": "9195cc07-69d3-440a-a4ae-01071e0f55ff",
   "not_placed": []
  },
  "planned": {
-  "id": "640c69c2-6d10-4a54-8828-34bffc787a74",
+  "id": "387f2561-5ec7-4fae-a40c-22b5b680525b",
   "kind": "repair",
   "project": null,
   "ask": "find the smallest repair that stays elastic at 300 N/mm, then solve it",
@@ -55,7 +56,7 @@
   "stages": [
    {
     "n": 1,
-    "id": "d86ff948-7ab2-4622-bf66-308389bbc116",
+    "id": "9c7128a4-aa5c-4d36-9db3-e7373e6a0294",
     "agents": [
      "repair"
     ],
@@ -72,7 +73,7 @@
     "approval": "engineer",
     "state": "waiting",
     "plan": {
-     "id": "02057a7f-9c3b-41a8-9c79-df8c180ef5ed",
+     "id": "b49fe171-6b3b-4d33-9382-9c342f873e50",
      "kind": "repair",
      "project": null,
      "ask": "find the smallest repair that stays elastic at 300 N/mm. then solve it.",
@@ -143,7 +144,7 @@
      "job": null,
      "version": null,
      "requests_left": 29,
-     "created_at": "2026-12-08T09:28:06.161490+00:00",
+     "created_at": "2026-12-11T01:04:00.222964+00:00",
      "approved_at": null,
      "withheld": false,
      "run_id": null,
@@ -159,7 +160,8 @@
     "facts": null,
     "note": null,
     "changes": [],
-    "replaced": []
+    "replaced": [],
+    "again": []
    }
   ],
   "question": null,
@@ -170,9 +172,9 @@
   "most_calls": 12,
   "most_stages": 6,
   "requests_left": 29,
-  "created_at": "2026-12-08T09:28:06.013002+00:00",
+  "created_at": "2026-12-11T01:04:00.118567+00:00",
   "withheld": false,
-  "run_id": "67695da3-16d3-4792-8082-e21361e5801c",
+  "run_id": "caebd24a-8c64-413a-8e1b-44f920c975e1",
   "not_placed": []
  }
 }
