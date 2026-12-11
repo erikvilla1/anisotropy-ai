@@ -563,7 +563,11 @@ class CaseRow(Base):
     it stood (`model_sha256`), the versions that solved it (`solver`: the engine's and the API's versions, the commit, the run and when
     it ended) and the versions of the agents that worked on the project (`agents`: the orchestrator's file, each planner's and each
     agent's files by digest, the models asked). A closed job may be withdrawn, by whom, when and why: the row stays, and the job is no
-    longer found. `history` lists each closing and withdrawal in order. It goes with its project and is the project owner's alone."""
+    longer found. `history` lists each closing and withdrawal in order. It goes with its project and is the project owner's alone.
+
+    What it keeps of the job (amendment 2, migration 0034): `model`, the model as it stood when it was closed, and `record`, the case
+    record read from it, from the closed solve's answer and from what the project's requests left (`case_records.case_record`). Both
+    are written at each closing and are null for a row closed before the migration."""
 
     __tablename__ = "case_records"
 
@@ -581,6 +585,8 @@ class CaseRow(Base):
     solver: Mapped[dict] = mapped_column(JSONB, nullable=False)
     agents: Mapped[dict] = mapped_column(JSONB, nullable=False)
     history: Mapped[list] = mapped_column(JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb"))
+    model: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    record: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
@@ -1712,12 +1718,34 @@ def agents_of_project(engine: Engine, project_id: uuid.UUID) -> dict:
             "agents": {name: sorted(found) for name, found in sorted(agents.items())}, "models": sorted(models)}
 
 
+def requests_of_project(engine: Engine, project_id: uuid.UUID, limit: int = 60) -> list[dict]:
+    """What was asked on a project, the oldest first: each request worked as stages with when it was asked, the engineer's sentence, how
+    it ended, and each stage's agents, what it was to do and how it ended. The last `limit` requests."""
+    with Session(engine) as session:
+        rows = list(session.scalars(select(AgentRequestRow).where(AgentRequestRow.project_id == project_id)
+                                    .order_by(AgentRequestRow.created_at.desc(), AgentRequestRow.id).limit(limit)))
+    return [{"at": row.created_at.isoformat(), "ask": row.ask, "state": row.state,
+             "stages": [{"agents": list(stage.get("agents") or []), "does": stage.get("does"), "state": stage.get("state")}
+                        for stage in (row.stages or []) if isinstance(stage, dict)]} for row in reversed(rows)]
+
+
+def last_report_of_project(engine: Engine, project_id: uuid.UUID) -> dict | None:
+    """The last report written for a project that was not set aside, by its id, title and time; None when there is none."""
+    with Session(engine) as session:
+        row = session.scalars(select(AgentReportRow).where(AgentReportRow.project_id == project_id, AgentReportRow.withheld.is_(False))
+                              .order_by(AgentReportRow.created_at.desc(), AgentReportRow.id).limit(1)).first()
+    return None if row is None else {"id": str(row.id), "title": row.title, "at": row.created_at.isoformat(), "writer": row.writer}
+
+
 def close_case(engine: Engine, *, project_id: uuid.UUID, closed_by: str, job_id: str, model_sha256: str, solver: dict, agents: dict,
-               design: dict | None, now: dt.datetime) -> CaseRow:
+               design: dict | None, now: dt.datetime, model: dict | None = None, record: dict | None = None,
+               design_result: dict | None = None) -> CaseRow:
     """A model project closed as verified (ADR-0222), in one transaction: its case record written (again, when it was closed or withdrawn
     before, its history kept), owned as the project is, and its design written onto its owner's shelf as it stands now (`design`, what
-    `design_library.kept_design` reads of the model), or removed when the model has none to keep. LookupError when the project is gone;
-    `DesignTaken`, writing nothing, when the design's id is not the project's or is held by a design that is not this project's."""
+    `design_library.kept_design` reads of the model), or removed when the model has none to keep. `model` is the model as it is
+    closed and `record` what is read of the job (amendment 2); `design_result`, the closed solve's answer as the design's one result
+    (its job, analysis, summary as printed, solver, whether it settled when the solve says, and when). LookupError when the project is
+    gone; `DesignTaken`, writing nothing, when the design's id is not the project's or is held by a design that is not this project's."""
     with Session(engine, expire_on_commit=False) as session:
         project = session.get(ProjectRow, project_id, with_for_update=True)
         if project is None:
@@ -1729,6 +1757,7 @@ def close_case(engine: Engine, *, project_id: uuid.UUID, closed_by: str, job_id:
         row.actor, row.user_email, row.status, row.closed_by, row.closed_at = project.actor, project.user_email, "closed", closed_by, now
         row.withdrawn_by = row.withdrawn_at = row.withdrawn_why = None
         row.job_id, row.model_sha256, row.solver, row.agents, row.updated_at = job_id, model_sha256, solver, agents, now
+        row.model, row.record = model, record
         row.history = [*row.history, {"did": "closed", "by": closed_by, "at": now.isoformat(), "job": job_id, "model_sha256": model_sha256}]
         if design is None:
             session.execute(delete(DesignRow).where(DesignRow.project_id == project_id, DesignRow.source == CUSTOMER_SOURCE))
@@ -1736,6 +1765,13 @@ def close_case(engine: Engine, *, project_id: uuid.UUID, closed_by: str, job_id:
                                                                     user_email=project.user_email, now=now):
             session.rollback()
             raise DesignTaken(design["id"])
+        else:  # the one result a customer's design has is the answer of the solve its job was closed on
+            session.flush()
+            session.execute(delete(DesignResultRow).where(DesignResultRow.design_id == design["id"]))
+            if design_result is not None:
+                session.add(DesignResultRow(design_id=design["id"], job_id=design_result["job_id"], analysis=design_result["analysis"],
+                                            summary=design_result["summary"], solver=design_result["solver"],
+                                            settled=design_result.get("settled"), made_at=design_result["made_at"]))
         session.commit()
         return row
 
