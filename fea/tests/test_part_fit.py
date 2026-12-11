@@ -225,7 +225,8 @@ def _library_designs(flat):
     found = []
     for path in sorted((Path(__file__).resolve().parents[2] / "library" / "designs").glob("*.json")):
         design = json.loads(path.read_text(encoding="utf-8"))
-        if ({move["move"] for move in design["recipe"]["moves"]} <= {"sheet", "cutout"}) == flat:
+        moves = [move["move"] for move in design["recipe"]["moves"]]
+        if (set(moves) <= {"sheet", "cutout"} and moves.count("sheet") == 1) == flat:
             found.append(pytest.param(design["recipe"], id=design["id"]))
     return found
 
@@ -236,7 +237,8 @@ ANYWHERE = (about([1, 2, 3], 37) @ about([1, 0, 0], 180), [250, -80, 33.3])
 @pytest.mark.parametrize("recipe", _library_designs(flat=False))
 @pytest.mark.parametrize("scale", [1.0, 1.3])
 def test_each_library_design_of_several_walls_or_a_curved_one_is_matched_at_its_own_sizes_and_a_third_larger_wherever_it_lies(tmp_path, recipe, scale):
-    # a channel, a Z, a hat, a box, a tube, a bracket: fitted with no rule for any of them, by drawing the design with each size moved
+    # a channel, a Z, a hat, a box, a tube, a bracket, two or three sheets laid on one another: fitted with no rule for any of them,
+    # by drawing the design with each size moved
     asked = {name: (value if not name.endswith("_mm") else round(value * scale, 3)) for name, value in recipe["sizes"].items()}
     theirs = moved(drawn_at(recipe, asked, tmp_path / "theirs.step"), *ANYWHERE)
     found = match_design(recipe, theirs, tmp_path / "ours.step")
