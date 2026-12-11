@@ -41,8 +41,8 @@ def our_file(design_id: str) -> dict:
 def test_our_designs_read_and_each_file_is_named_for_its_design():
     found = design_library.ours()
     assert [d["id"] for d in found] == ["angle-bracket", "box-spar", "c-channel", "double-lap-joint", "doubler-on-skin",
-                                        "flat-wing-rib", "hat-stringer", "l-shaped-plate", "lightened-plate", "single-lap-joint",
-                                        "tube-spar", "z-stiffener"]
+                                        "flat-wing-rib", "hat-stringer", "i-beam", "l-shaped-plate", "lightened-plate",
+                                        "single-lap-joint", "t-stiffener", "tube-spar", "z-stiffener"]
     for design in found:
         if design["source"] == "ours":
             assert design["licence"] == "ours" and design["model"] is None  # no usual setup until it can be cited
@@ -56,7 +56,7 @@ def test_our_designs_read_and_each_file_is_named_for_its_design():
 def test_a_designs_kinds_are_the_ones_our_part_reader_names():
     source = PART_ROLES.read_text(encoding="utf-8")
     named = set()
-    for first, second in re.findall(r'_kind\("([a-z ]+)"(?: if \w+ else "([a-z ]+)")?', source):
+    for first, second in re.findall(r'_kind\("([A-Za-z ]+)"(?: if \w+ else "([A-Za-z ]+)")?', source):
         named |= {first, second} - {""}
     assert set(design_library.KINDS) == named
 
