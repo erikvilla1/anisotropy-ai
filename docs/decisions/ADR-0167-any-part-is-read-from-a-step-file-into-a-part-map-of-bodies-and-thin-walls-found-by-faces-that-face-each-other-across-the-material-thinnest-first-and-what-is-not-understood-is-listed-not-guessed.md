@@ -1,6 +1,6 @@
 # ADR-0167: Any part is read from a STEP file into a part map of bodies and thin walls, found by faces that face each other across the material, thinnest first; what is not understood is listed, not guessed
 
-- Status: Proposed; a solid wall's edge along a free curve is centred on its curves by length since amendment 8; a flat face bounded by a free curve is integrated along its curves and a curved outline's box turned to its longest reach since amendment 7; a flat wall's outline is traced as loops and its holes and sizes measured on the curves since amendment 6; a file whose stated faces are read as none is refused saying so since amendment 5; surface models, the file's names and the seams where surfaces meet are read since amendment 1; each wall's role and the part's kind are read from the map since amendment 2; a light drawing of the walls is answered beside the map since amendment 3; a wall under a face other walls share is measured and drawn on its own side, and a step joins its neighbours only, since amendment 4; a seam that ends inside a surface (a stiffener running out on a skin) is a tee since amendment 9; a web between two flanges is named an I beam, and tubes joined end to end with a bend a bent tube, since amendment 10; skins with webs standing between them round one cell or more (a wing box whose covers run past its spars, a box of two cells) are named a box beam of skins and webs, since amendment 11
+- Status: Proposed; a flat solid wall other walls stand on is measured on its whole side, and an end face several walls share gives each its own edge's centre, since amendment 12; a solid wall's edge along a free curve is centred on its curves by length since amendment 8; a flat face bounded by a free curve is integrated along its curves and a curved outline's box turned to its longest reach since amendment 7; a flat wall's outline is traced as loops and its holes and sizes measured on the curves since amendment 6; a file whose stated faces are read as none is refused saying so since amendment 5; surface models, the file's names and the seams where surfaces meet are read since amendment 1; each wall's role and the part's kind are read from the map since amendment 2; a light drawing of the walls is answered beside the map since amendment 3; a wall under a face other walls share is measured and drawn on its own side, and a step joins its neighbours only, since amendment 4; a seam that ends inside a surface (a stiffener running out on a skin) is a tee since amendment 9; a web between two flanges is named an I beam, and tubes joined end to end with a bend a bent tube, since amendment 10; skins with webs standing between them round one cell or more (a wing box whose covers run past its spars, a box of two cells) are named a box beam of skins and webs, since amendment 11
 - Date: 2026-12-03
 - Decided by: Founder, 2026-12-03 ("we need to develop code for what we have been talking about", after asking on 2026-12-02 for "an agentic system where it understands what it is reading" for any customer part, "not hard coded to a wing, or a coupon"); 2026-12-03 (amendment 1: "Surfaces, names, joins next", on trying the reader on his wing: "our AI needs to understand what it is reading, needs to undesrtand eveything of the part"); 2026-12-03 (amendment 2: "continue with the slices, deploy parallel agents, make no mistakes", the build order naming roles and the part's kind as step 1c); 2026-12-03 (amendment 3: the same words, on slice 4c, the part's page; the workspace layout "Chat right", 2026-11-21) | Drafted by: Claude Code
 - Related: `api/src/anisotropy_api/main.py` (`read_part_map`), `api/tests/test_part_map_api.py`, [ADR-0147](ADR-0147-a-flat-panel-is-read-from-a-step-file-into-a-plates-size-rows-on-the-server-previewed-and-applied-as-typed-changes-and-the-file-is-not-kept.md) (the flat panel reader, whose file checks this reuses), [ADR-0146](ADR-0146-a-coupon-or-a-plate-leaves-the-workspace-as-a-step-file-of-one-solid-per-part-at-its-real-thickness-and-the-layup-goes-with-it-as-a-part-table.md), [ADR-0067](ADR-0067-we-build-on-open-source-solvers-our-kernel-stays-the-fast-path-for-flat-linear-laminates-and-new-physics-comes-from-calculix-under-our-composite-layer.md), [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md), `fea/src/anisotropy_fea/part_map.py`, `fea/tests/part_library.py`, `fea/tests/test_part_map.py`, `fea/tools/studio_tool.py` (`part-map`)
@@ -270,3 +270,33 @@ wing box of four surfaces, its webs named front and rear spar, joins the reader'
 `wing-box-surfaces`) and the part agent's maps (`tests/fixtures/part-agent/wing-box-surfaces.json`); no other kept map changed. Two
 questions join `tests/assistant-questions/part-agent.json` (113 in the part planner's bank): a layup for "the spars" and another for
 "the skins", and a pressure on "the upper skin" alone; their real-model check is owed.
+
+## Amendment 12, 2026-12-11 (a wall other walls stand on is measured on its whole side; within the plan the founder asked to deploy, ADR-0226)
+
+**Context.** A flat solid wall is measured on side A, its upward face, unless a face of side A is one another wall shares
+(`_own_side`, the face over a step in thickness). A solid T's flange has the web standing on its side A, and the web's foot cuts that
+side into two strips. The flange was measured on them: its outline the larger strip and a "hole" loop the smaller one (named by an
+edge, "E2", in the part agent's kept T-joint map); its area the mean of its sides, short by half the web's foot (19 800 mm2 for a
+200 x 100 skin); its end edges 196 mm long, where the strips meet the end face, at that face's centre (5.67 mm up a 4 mm skin). The
+end face of a T, an angle or a box beam is one face through every wall's thickness, so each wall's end edge took that face's centre:
+the web's ends 5.67 mm up where its middle is 24. Found building ADR-0226 amendment 19 (a solid of walls meeting sharp, rebuilt at
+its mid-surfaces), where the strip outline could not be carried.
+
+**Options.** (1) Leave the reader and carry the strips: the hole loop is no hole, and the agent reads the map. (2) Measure every
+flat wall on its larger side: a wall with bevelled edges has a larger side and its mid-surface is the mean. (3) **Chosen:** a side is
+not the whole wall (`_partial`) where it is bounded by more loops than the other side: a foot standing on it cuts it apart or leaves
+a hole the other side does not have. The wall is then measured on the other side, as it already is under a shared face: its outline,
+edges, holes and size there, its area that side's, its centre that side's moved half its thickness into the material. An edge whose
+face several walls' edges share (`common`) takes the middle of where it meets the wall's own side, moved half the wall's thickness in.
+
+**Decision.** `part_map._partial` and `_loop_count` (loops of a side's boundary curves joined at their points) choose the side; `_area`,
+`_mid_shift`, `_wall_centre` and `_own_side` take the partial side, and `_holes` the common end faces. `_drawn_sides` reads the same
+choice from the map and the file open in the kernel, so the drawing draws each wall on the side it is measured on. A wall with walls
+standing on both its sides (a cross) is unchanged: neither side is whole, and its outline is still the larger piece with a loop that
+bounds no hole (FINDINGS).
+
+**Evidence.** `fea/tests/test_part_rebuild.py`: solid T, T off its middle, I beam, box, box with a web, angle, channel and T with a
+hole in its flange, each turned anywhere, read with their flanges whole and are rebuilt and proved (ADR-0226 amendment 19). The part
+agent's kept T-joint map changes (`tests/fixtures/part-agent/t-joint.json`): its skin 20 000 mm2, one outline loop, end edges 200 mm
+at its mid-thickness, the rib's end edges at its mid-height; no other kept map changed. fea part set: 873 of 874 passed before that
+map was written again.

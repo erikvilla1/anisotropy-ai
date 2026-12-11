@@ -2677,6 +2677,8 @@ def as_mid_surface(part_map: dict[str, Any]) -> dict[str, Any]:
     middle of its thickness, tangent to its two walls' mid-surfaces, and each wall's edges as a surface model's are, one a piece of its
     outline, those along a bend meeting it. A description draws a sheet at its mid-surface, and the layup gives its thickness: this is
     the map that drawing is compared with, by a part's rebuild (`part_rebuild`) and by its match to a design (`part_fit.match_design`).
+    A body of flat walls meeting sharp (machined, welded or extruded: a T, an I, an angle, a box) is carried whole too (`_mid_sharp`,
+    amendment 19): each wall's side at a join carried to the other wall's mid-surface, as a surface model drawn sharp meets there.
     A wall that is not flat or not of one thickness, and its body, are left as they are."""
     out = copy.deepcopy(part_map)
     moved: set[str] = set()
@@ -2693,13 +2695,167 @@ def as_mid_surface(part_map: dict[str, Any]) -> dict[str, Any]:
     by_id = {wall.get("id"): wall for wall in out.get("walls") or []}
     for body in out.get("bodies") or []:
         if body.get("is") == "walls" and body.get("walls") and set(body["walls"]) <= moved:
-            body["is"] = "surfaces"
+            walls = {ident: by_id[ident] for ident in body["walls"] if ident in by_id}
+            joins = [j for j in out.get("wall_joins") or [] if j.get("wall") in walls and j.get("with") in walls]
+            if len(walls) == 1 and not joins or len(walls) == len(body["walls"]) and _mid_sharp(walls, joins):
+                body["is"] = "surfaces"
+            else:  # walls of a solid that meet some other way: left a solid, its holes alone carried
+                for ident in walls:
+                    walls[ident]["drawn_as"] = "solid"
         elif body.get("is") == "walls" and body.get("walls") and set(body["walls"]) & moved:
             walls = {ident: by_id[ident] for ident in body["walls"] if ident in by_id}
             joins = [j for j in out.get("wall_joins") or [] if j.get("wall") in walls and j.get("with") in walls]
             if len(walls) == len(body["walls"]) and _mid_bends(walls, joins, moved):
                 body["is"] = "surfaces"
     return out
+
+
+SHARP_MM = 1e-3  # a solid wall's side lies at another's face when within half that wall's thickness and this of its mid-surface
+
+
+def _mid_sharp(walls: dict[str, dict], joins: list[dict]) -> bool:
+    """A solid's flat walls of one thickness (already at their mid-surfaces, `as_mid_surface`) that meet sharp, carried to where their
+    mid-surfaces meet, in place (ADR-0226 amendment 19); False, with nothing changed, unless every join is a corner and each is read
+    so. At each join a wall's side along it that lies at the other wall (within half the other's thickness of its mid-surface: at its
+    face) is carried to the other's mid-surface, along the wall's own plane. Where only one wall's side lies at the other, that wall
+    stands on the other inside its outline: a tee, the wall its stem (a web on a flange). Where each wall's side lies at the other,
+    the two turn a corner (the leg of an angle, a box's corner, whichever wall the file gave the corner's block to). Each wall's
+    area, centre, size and edges are then those of its outline carried; a side carried is an edge that meets the other wall."""
+    def outline_of(wall: dict) -> list[dict] | None:
+        loop = next((lp for lp in wall.get("loops") or [] if lp.get("is") == "outline"), None)
+        pieces = (loop or {}).get("pieces") or []
+        return pieces if pieces and all(pc.get("is") == "line" for pc in pieces) else None
+
+    outlines = {ident: outline_of(wall) for ident, wall in walls.items()}
+    if not joins or any(o is None for o in outlines.values()) or any(j.get("is") != "corner" for j in joins):
+        return False
+    if any(loop.get("is") == "hole" and not loop.get("hole") for wall in walls.values() for loop in wall.get("loops") or []):
+        return False  # a loop no hole of the wall bounds: the feet of walls standing on both its sides, its outline not its own
+    plane = {ident: (np.asarray(w["normal"], dtype=float), np.asarray(w["centre_mm"], dtype=float)) for ident, w in walls.items()}
+
+    def side_at(ident: str, other: str, line: np.ndarray) -> int | None:
+        normal, centre = plane[other]
+        reach = float(walls[other]["thickness_mm"]) / 2 + SHARP_MM
+        found = []
+        for k, piece in enumerate(outlines[ident]):
+            a, b = np.asarray(piece["from_mm"], dtype=float), np.asarray(piece["to_mm"], dtype=float)
+            if abs(float((b - a) @ line)) < math.cos(math.radians(0.1)) * float(np.linalg.norm(b - a)):
+                continue
+            off = max(abs(float((a - centre) @ normal)), abs(float((b - centre) @ normal)))
+            if off <= reach:
+                found.append((off, k))
+        return min(found)[1] if len(found) == 1 else None
+
+    moves: list[tuple[str, int, str]] = []  # (wall, its outline piece, the wall it is carried to)
+    read: list[tuple[dict, str | None]] = []
+    for join in joins:
+        one, two = join["wall"], join["with"]
+        line = np.cross(plane[one][0], plane[two][0])
+        if float(np.linalg.norm(line)) < 1e-9:
+            return False
+        line = line / np.linalg.norm(line)
+        at_one, at_two = side_at(one, two, line), side_at(two, one, line)
+        if at_one is None and at_two is None:
+            return False
+        moves += [(one, at_one, two)] if at_one is not None else []
+        moves += [(two, at_two, one)] if at_two is not None else []
+        read.append((join, None if at_one is not None and at_two is not None else one if at_one is not None else two))
+    if len({(ident, k) for ident, k, _ in moves}) != len(moves):
+        return False  # one side at two walls: three meeting at one line
+    if {(ident, (k + step) % len(outlines[ident])) for ident, k, _ in moves for step in (-1, 1)} & {(ident, k) for ident, k, _ in moves}:
+        return False  # two sides of a wall next to each other both carried: a wall between two walls along one end
+    carried: list[tuple[str, int, list[float], list[float]]] = []
+    for ident, k, other in moves:
+        pieces = outlines[ident]
+        normal, centre = plane[other]
+        a, b = (np.asarray(pieces[k][key], dtype=float) for key in ("from_mm", "to_mm"))
+        way = np.cross(plane[ident][0], b - a)
+        way = way / np.linalg.norm(way)
+        if abs(float(way @ normal)) < 1e-6:
+            return False
+        ends = [at - float((at - centre) @ normal) / float(way @ normal) * way for at in (a, b)]
+        carried.append((ident, k, *([round(float(v), 9) + 0.0 for v in at] for at in ends)))
+    for ident, k, start, end in carried:  # each side carried, and the sides beside it to its new ends
+        pieces = outlines[ident]
+        pieces[k]["from_mm"] = pieces[k - 1]["to_mm"] = start
+        pieces[k]["to_mm"] = pieces[(k + 1) % len(pieces)]["from_mm"] = end
+
+    for ident, wall in walls.items():  # each wall's area and centre: its outline's, less its holes'
+        along = np.asarray(wall["along"], dtype=float)
+        across = np.cross(plane[ident][0], along)
+        origin = np.asarray(outlines[ident][0]["from_mm"], dtype=float)
+        area, moment = 0.0, np.zeros(2)
+        for loop in wall.get("loops") or []:
+            loop_area, loop_mid = _loop_measure(loop.get("pieces") or [], origin, along, across, plane[ident][0])
+            sign = 1.0 if loop.get("is") == "outline" else -1.0
+            area += sign * loop_area
+            moment += sign * loop_area * loop_mid
+        points = [np.asarray(pc["from_mm"], dtype=float) for pc in outlines[ident]]
+        wall["area_mm2"] = round(area, 6) + 0.0
+        wall["centre_mm"] = [round(float(v), 6) + 0.0 for v in origin + moment[0] / area * along + moment[1] / area * across]
+        wall["size_mm"] = [round(float(np.ptp([p @ axis for p in points])), 6) + 0.0 for axis in (along, across)]
+    for ident, wall in walls.items():
+        edges = {edge["id"]: edge for edge in wall.get("edges") or []}
+        meets = {k: other for wall_id, k, other in moves if wall_id == ident}
+        for k, piece in enumerate(outlines[ident]):
+            a, b = np.asarray(piece["from_mm"], dtype=float), np.asarray(piece["to_mm"], dtype=float)
+            if piece.get("edge") not in edges:
+                number = 1 + max((int(e[1:]) for e in edges if e[1:].isdigit()), default=0)
+                piece["edge"] = f"E{number}"
+                edges[piece["edge"]] = {"id": piece["edge"]}
+            edge = edges[piece["edge"]]
+            edge["length_mm"] = round(float(np.linalg.norm(b - a)), 6) + 0.0
+            edge["centre_mm"] = [round(float(v), 6) + 0.0 for v in (a + b) / 2]
+            edge["meets"] = [meets[k]] if k in meets else []
+        wall["edges"] = sorted(edges.values(), key=lambda e: int(e["id"][1:]) if e["id"][1:].isdigit() else 0)
+    for join, stem in read:
+        join["is"] = "tee" if stem else "corner"
+        if stem:
+            join["stem"] = stem
+        owner, other = (stem, join["with"] if stem == join["wall"] else join["wall"]) if stem else (join["wall"], join["with"])
+        side = next(outlines[ident][k] for ident, k, to in moves if ident == owner and to == other)
+        join["length_mm"] = round(float(np.linalg.norm(np.asarray(side["to_mm"]) - np.asarray(side["from_mm"]))), 6) + 0.0
+    return True
+
+
+def _loop_measure(pieces: list[dict], origin: np.ndarray, along: np.ndarray, across: np.ndarray, normal: np.ndarray) -> tuple[float, np.ndarray]:
+    """The area a loop of a wall's outline (`part_map._loops`: lines, arcs and curves, counterclockwise seen along `normal`) bounds
+    and its centroid, in the wall's plane (`along`, `across` from `origin`): the polygon through its pieces' ends and a curve's
+    points, and each arc's segment beyond its chord (r^2 (t - sin t) / 2, its centroid 4 r sin^3(t/2) / (3 (t - sin t)) from the
+    arc's centre toward its middle; a whole circle is its disc)."""
+    def flat(point) -> np.ndarray:
+        offset = np.asarray(point, dtype=float) - origin
+        return np.asarray([float(offset @ along), float(offset @ across)])
+
+    ring: list[np.ndarray] = []
+    segments: list[tuple[float, np.ndarray]] = []
+    for piece in pieces:
+        if piece.get("is") == "curve":
+            ring += [flat(point) for point in piece["points_mm"][:-1]]
+            continue
+        ring.append(flat(piece["from_mm"]))
+        if piece.get("is") == "arc":
+            turn = math.radians(float(piece["turn_degrees"]))
+            radius = float(piece["radius_mm"])
+            centre, start = flat(piece["centre_mm"]), flat(piece["from_mm"])
+            if float(normal @ np.cross(along, across)) < 0:
+                turn = -turn
+            angle = math.atan2(*(start - centre)[::-1]) + turn / 2
+            size = abs(turn)
+            area = radius ** 2 * (size - math.sin(size)) / 2
+            reach = 4 * radius * math.sin(size / 2) ** 3 / (3 * (size - math.sin(size))) if size > 1e-9 else radius
+            segments.append((math.copysign(area, turn), centre + reach * np.asarray([math.cos(angle), math.sin(angle)])))
+    area, moment = 0.0, np.zeros(2)
+    for p, q in zip(ring, ring[1:] + ring[:1], strict=True):
+        cross = float(p[0] * q[1] - q[0] * p[1])
+        area += cross / 2
+        moment += cross * (p + q) / 6
+    for segment, mid in segments:
+        area += segment
+        moment += segment * mid
+    if abs(area) < 1e-12:
+        return 0.0, np.zeros(2)
+    return abs(area), moment / area
 
 
 def _mid_bends(walls: dict[str, dict], joins: list[dict], flat: set[str]) -> bool:
