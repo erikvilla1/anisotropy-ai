@@ -731,8 +731,7 @@ def part_match(request_path: Path, out: Path) -> str:
     `MOST_DRAWN` that fit are then drawn at those sizes and each drawing's map compared with the part's (`part_fit.match_design`);
     where fewer fit, the first designs built with other moves than one sheet and its cutouts (a profile, a tube, a flange, a sheet laid
     on another), which the algebra does not judge, are fitted by drawing them (`part_fit.fit_drawn`), and after them the first flat
-    designs that did not fit
-    are held again with a drawing of their own, which finds a cutout that is a notch.
+    designs that did not fit are held again with a drawing of their own, which finds a cutout that is a notch.
     Returns `matched` with `matches`, one per design in the order asked: its `id`, `fits`, the `sizes` with which were `measured` and
     which `kept`, `changeable` (the redrawn part is the same part) with the `description` at those sizes, `why_not`, and `drawn`,
     whether a drawing was made for it (a design that fits and was not drawn is not known to be changeable or not); `refused` (the

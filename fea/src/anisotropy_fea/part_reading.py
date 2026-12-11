@@ -637,13 +637,22 @@ def _supports_and_loads(part_map: dict, setup: dict, walls: dict[str, dict], mas
             force, moment_sum = np.zeros(3), np.zeros(3)
             pressure = float(load.get("pressure_kPa") or 0.0)
             sign = -1.0 if load.get("pushes_on") == "side_a" else 1.0  # side A's normal points out of it: pushed on A, it moves toward B
-            for wall_id in on_walls:
+            acts = _vector((load.get("acts") or {}).get("along")) if isinstance(load.get("acts"), dict) else None
+            if load.get("varies") or load.get("distribution") == "sine":  # its size over the walls is the mesh's to add up (am. 12)
+                unsummed.append(f"{load.get('id')}, which varies over its walls")
+                force = None
+            for wall_id in on_walls if force is not None else []:
                 normal, centre = _vector(walls[wall_id].get("normal")), _vector(walls[wall_id].get("centre_mm"))
-                if normal is None or centre is None:
+                if normal is None or centre is None or (load.get("acts") is not None and acts is None):
                     unsummed.append(f"{load.get('id')} on {wall_id}")
                     force = None
                     break
-                f = sign * pressure * float(walls[wall_id]["area_mm2"]) * KPA_MM2_TO_N * normal / np.linalg.norm(normal)
+                unit = normal / np.linalg.norm(normal)
+                if acts is not None and np.linalg.norm(acts) > 0:  # along its direction, per the area seen along it (am. 12)
+                    along = acts / np.linalg.norm(acts)
+                    f = pressure * float(walls[wall_id]["area_mm2"]) * KPA_MM2_TO_N * abs(float(unit @ along)) * along
+                else:
+                    f = sign * pressure * float(walls[wall_id]["area_mm2"]) * KPA_MM2_TO_N * unit
                 force = force + f
                 moment_sum += np.cross(centre - origin, f)
             if force is not None:

@@ -1281,8 +1281,8 @@ def test_the_repairs_values_are_read_only_where_the_words_tie_them():
 REFUSALS = [
     # (what, plan, sentence, part, the reasons)
     ("a tool not on offer", plan(step("check", "check it")), "check it", "skin-panel-surface",
-     ["step 1: check is not a tool on offer here; the tools are material, layup, hold, force, point_force, pressure, criterion, free, unload, probe, solve, study, cases, design, "
-      "repair, answer"]),
+     ["step 1: check is not a tool on offer here; the tools are material, layup, hold, force, point_force, pressure, criterion, free, unload, probe, bond_walls, solve, study, "
+      "cases, design, repair, answer"]),
     ("a quote the sentence does not hold", plan(step("solve", "run it twice")), "solve it", "skin-panel-surface", None),
     ("two solves", plan(*PANEL_PLAN["steps"], step("solve", "solve")), PANEL_ASK, "skin-panel-surface", ["step 5: the plan solves the part once"]),
     ("an answer before the solve", plan(step("answer", "tell me if it holds", question="Does it hold?"), step("solve", "solve")),
@@ -1740,7 +1740,7 @@ def test_a_pull_along_the_panels_shorter_side_makes_that_side_the_coupons_length
           service=None), "Lay up IM7/8552 [0/90]2s and pull it", "open-hole-panel-surface", "the coupon step is the plan's only step"),
     (plan(step("coupon", "pull it"), service=None), "pull it and read the stress at the holes", "skin-panel-surface",
      "step 1: coupon is not a tool on offer here; the tools are material, layup, hold, force, point_force, pressure, criterion, free, unload, "
-     "probe, solve, study, cases, design, repair, answer"),
+     "probe, bond_walls, solve, study, cases, design, repair, answer"),
     (plan(step("coupon", "pull it hard"), service=None), "pull it and read the stress at the hole", "open-hole-panel-surface",
      "step 1: "),
 ])
@@ -1799,3 +1799,97 @@ def test_a_stage_planned_by_its_agents_alone_is_offered_their_tools_only_and_a_s
     # a coupon step on a part that is one is the FEA agent's: a stage without it is not opened as a coupon
     hole = offer("open-hole-panel-surface")
     assert "coupon" in pp.tools_on_offer(hole) and "coupon" not in pp.tools_on_offer(dataclasses.replace(hole, stage_tools=layup.tools_offered("part")))
+
+
+# --------------------------------------------------------------------------------------------------- two walls bonded (amendment 9)
+
+DOUBLER = "doubler-on-plate-surfaces"  # a base 200 x 80 and a doubler 80 x 80 over it, their mid-surfaces 1.3 mm apart
+BOND_LAYUPS = (step("layup", "Lay up IM7/8552 [0/90]2s on the base", walls=["W1"], material="im7-8552", layup="[0/90]2s"),
+               step("layup", "[0/90]s on the doubler", walls=["W2"], material="im7-8552", layup="[0/90]s"))
+BOND_SAYS = ("Lay up IM7/8552 [0/90]2s on the base and [0/90]s on the doubler, bond the doubler to the base with FM 300 adhesive 0.2 mm "
+             "thick, shear modulus 800 MPa, Poisson's ratio 0.35")
+BOND_QUOTE = "bond the doubler to the base with FM 300 adhesive 0.2 mm thick, shear modulus 800 MPa, Poisson's ratio 0.35"
+BOND_VALUES = [{"what": "adhesive_name", "text": "FM 300"}, {"what": "adhesive_thickness", "text": "0.2 mm thick"},
+               {"what": "shear_modulus", "text": "shear modulus 800 MPa"}, {"what": "poisson_ratio", "text": "Poisson's ratio 0.35"}]
+
+
+def bonded(*steps, sentence: str = BOND_SAYS, setup: dict | None = None):
+    return checked(plan(*steps, service=None), sentence, DOUBLER, setup)
+
+
+def test_a_bond_is_the_setups_own_connection_the_wall_bonded_to_first_through_the_layer_the_sentence_gives():
+    """The step writes the setup's connection as the solve and the joint reader take it (ADR-0204 amendment 1), every value the
+    sentence's own, the name as written; its line says which wall is bonded on which, and the check finds the walls where a bond needs
+    them (the drawing's 1.3 mm: half the two layups and the 0.2 mm layer)."""
+    out = bonded(*BOND_LAYUPS, step("bond_walls", BOND_QUOTE, walls=["W1", "W2"], quantities=BOND_VALUES))
+    assert not out.reasons and out.question is None, (out.reasons, out.question)
+    bond = out.steps[-1]
+    assert bond["tool"] == "bond_walls" and bond["regions"] == ["W1", "W2"]
+    assert bond["change"] == {"action": "bond", "walls": ["W1", "W2"], "effect": {"made": ["J1"], "emptied": [], "changed": []},
+                              "adhesive": {"name": "FM 300", "thickness_mm": 0.2, "shear_modulus_mpa": 800.0, "poisson_ratio": 0.35}}
+    assert bond["line"] == ("Bond the doubler (W2) on the base (W1) face to face through an adhesive layer (FM 300) 0.2 mm thick, shear "
+                            "modulus 800 MPa and Poisson's ratio 0.35")
+    setup, _ = pp.change_part_setup(empty(), pp.changes_of(out.steps))
+    assert setup["connections"] == [{"id": "J1", "is": "bonded", "walls": ["W1", "W2"],
+                                     "adhesive": {"name": "FM 300", "thickness_mm": 0.2, "shear_modulus_mpa": 800.0, "poisson_ratio": 0.35}}]
+    assert not [p for p in checker(part_map(DOUBLER), setup)["problems"] if str(p.get("where", "")).startswith("J")]
+
+
+def test_a_bond_takes_the_place_of_a_bond_of_the_same_two_walls_in_either_order():
+    first = {"action": "bond", "walls": ["W1", "W2"], "adhesive": {"thickness_mm": 0.2, "shear_modulus_mpa": 800.0, "poisson_ratio": 0.35}}
+    setup, _ = pp.change_part_setup(empty(), [first])
+    again, effects = pp.change_part_setup(setup, [{"action": "bond", "walls": ["W2", "W1"]}])
+    assert again["connections"] == [{"id": "J2", "is": "bonded", "walls": ["W2", "W1"]}]
+    assert effects == [{"made": ["J2"], "emptied": ["J1"], "changed": []}]
+    assert "connections" not in empty() and setup["connections"][0]["id"] == "J1", "the setup given is never changed"
+
+
+@pytest.mark.parametrize(("what", "bond", "sentence", "reason"), [
+    ("one wall", step("bond_walls", "bond the doubler to the base", walls=["W2"]), "bond the doubler to the base",
+     "a bond names its two walls by id: the wall bonded to, then the wall bonded on it"),
+    ("every wall", step("bond_walls", "bond the doubler to the base", walls=["all"]), "bond the doubler to the base",
+     "a bond names its two walls by id"),
+    ("a wall on itself", step("bond_walls", "bond the doubler to the base", walls=["W2", "W2"]), "bond the doubler to the base",
+     "a bond names its two walls by id"),
+    ("a copy that is not the sentence's", step("bond_walls", "bond the doubler to the base with an adhesive 0.2 mm thick", walls=["W1", "W2"],
+                                                quantities=[{"what": "adhesive_thickness", "text": "0.25 mm thick"}]),
+     "bond the doubler to the base with an adhesive 0.2 mm thick", "its copy of the adhesive's thickness is not words of the sentence"),
+    ("a copy that is another value", step("bond_walls", "bond the doubler to the base, adhesive 0.2 mm thick, shear modulus 800 MPa",
+                                          walls=["W1", "W2"], quantities=[{"what": "shear_modulus", "text": "0.2 mm"}]),
+     "bond the doubler to the base, adhesive 0.2 mm thick, shear modulus 800 MPa",
+     "its copy of the adhesive's shear modulus is not one number with its unit"),
+    ("a Poisson's ratio past a half", step("bond_walls", "bond the doubler with an adhesive 0.2 mm thick, G = 800 MPa, nu = 0.6",
+                                           walls=["W1", "W2"]),
+     "bond the doubler with an adhesive 0.2 mm thick, G = 800 MPa, nu = 0.6", "an adhesive's Poisson's ratio is from 0 to 0.49"),
+    ("a value a bond does not take", step("bond_walls", "bond the doubler", walls=["W1", "W2"], quantities=[{"what": "damage", "text": "doubler"}]),
+     "bond the doubler", "damage is not a value a bond takes"),
+])
+def test_a_bond_the_sentence_does_not_state_is_refused_with_its_reason(what, bond, sentence, reason):
+    out = bonded(bond, sentence=sentence)
+    assert any(reason in r for r in out.reasons), (what, out.reasons)
+
+
+def test_a_layups_thickness_in_its_own_words_is_no_adhesives_and_a_bond_with_no_layer_is_tied_directly():
+    """The bond is read without the other steps' quotes: a layup "1.4 mm thick in total" names no adhesive layer, so the walls are tied
+    directly, and the check asks back, in its words, why they do not lie where tied walls lie (half the layups, 1.066 mm, not 1.3)."""
+    sentence = ("Lay up IM7/8552 [0/90]2s on the base 1.4 mm thick in total and [0/90]s on the doubler, then bond the doubler to the "
+                "base, clamp the end at x = 0, pull the end at x = 200 with 2 kN and solve")
+    out = bonded(step("layup", "Lay up IM7/8552 [0/90]2s on the base 1.4 mm thick in total", walls=["W1"], material="im7-8552",
+                      layup="[0/90]2s", quantities=[{"what": "total_thickness", "text": "1.4 mm thick in total"}]),
+                 BOND_LAYUPS[1], step("bond_walls", "bond the doubler to the base", walls=["W1", "W2"]),
+                 step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+                 step("force", "pull the end at x = 200 with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
+                 step("solve", "solve"), sentence=sentence)
+    assert not out.reasons, out.reasons
+    bond = next(s for s in out.steps if s["tool"] == "bond_walls")
+    assert "adhesive" not in bond["change"] and bond["line"].endswith("tied directly with no adhesive layer between them")
+    assert out.question.startswith("The setup is not ready to solve") and "W2's mid-surface lies 1.3 mm from W1's" in out.question
+    assert "1.066 mm" in out.question, out.question
+
+
+def test_a_support_on_the_wall_bonded_on_is_refused_in_the_checks_words():
+    """The wall bonded on moves with the wall under it (ADR-0204): a support on it is the hold step's fault, refused as the check says."""
+    sentence = f"{BOND_SAYS}, clamp the doubler's edges"
+    out = bonded(*BOND_LAYUPS, step("bond_walls", BOND_QUOTE, walls=["W1", "W2"], quantities=BOND_VALUES),
+                 step("hold", "clamp the doubler's edges", edges=["end-z-high"], walls=["W2"], holds="clamped"), sentence=sentence)
+    assert any("bonded on in J1" in r and r.startswith("step 4") for r in out.reasons), out.reasons

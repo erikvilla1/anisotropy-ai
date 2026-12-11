@@ -94,7 +94,12 @@ const edgeList = (on: readonly (string | { wall: string; edge: string })[]): str
 function loadWords(load: PartLoad): string {
   if (load.is === "pressure" && typeof load.pressure_kPa === "number") {
     const sine = load.distribution === "sine" ? " at the middle, falling as a double half-sine to nothing on the sides" : "";
-    return `Pressure ${shown(load.pressure_kPa, 4)} kPa${sine}${load.pushes_on ? `, pushing on ${load.pushes_on === "side_a" ? "side A" : "side B"}` : ""}`;
+    const vector = (v: readonly number[]) => `(${v.map((x) => shown(x, 4)).join(", ")})`;
+    // a line along directions and a fixed direction per projected area (ADR-0169 amendment 12)
+    const varies = Array.isArray(load.varies) && load.varies.length
+      ? `, times its factor along ${load.varies.map((v) => vector(v.along)).join(" and ")}` : "";
+    const acts = load.acts && Array.isArray(load.acts.along) ? `, acting along ${vector(load.acts.along)} per projected area` : "";
+    return `Pressure ${shown(load.pressure_kPa, 4)} kPa${sine}${varies}${acts}${load.pushes_on ? `, pushing on ${load.pushes_on === "side_a" ? "side A" : "side B"}` : ""}`;
   }
   if (load.is === "edge moment" && Array.isArray(load.moment_N_mm)) { // a couple spread along edges (ADR-0193 amendment 3)
     return `Edge moment (${(load.moment_N_mm as number[]).map((v) => shown(v, 4)).join(", ")}) N·mm`;

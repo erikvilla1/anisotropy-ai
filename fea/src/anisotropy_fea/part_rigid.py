@@ -74,7 +74,7 @@ def free_motions(rows: np.ndarray) -> np.ndarray:
 def load_resultant(model, setup, centre: np.ndarray, size: float) -> tuple[np.ndarray, float]:
     """The loads' resultant as the work they do per unit of q, (6,): the total force and the total moment about the centre over L; and
     the loads' own size, the sum of each one's force and moment over L, against which a work is small."""
-    from .part_solve import acceleration_traction, sine_shape
+    from .part_solve import acceleration_traction, pressure_shape
     from .part_shell import element_means
 
     nodes = model.mesh.nodes
@@ -105,12 +105,15 @@ def load_resultant(model, setup, centre: np.ndarray, size: float) -> tuple[np.nd
             force = pieces.sum(axis=0)
             moment = np.cross(middle[on] - centre, pieces).sum(axis=0)
         else:  # a pressure, positive pushing on side A, toward side B: against the normal
-            on = np.flatnonzero(np.isin(model.wall_of, list(load.on)))
-            signed = np.full(on.size, load.pressure_Pa if load.pushes_on == "side_a" else -load.pressure_Pa)
-            if load.axes is not None:  # a sine: each element carries the sine's mean over it
-                shape = sine_shape(nodes[np.unique(model.mesh.elements[on])], load.axes)
-                signed = signed * element_means(corners[on], shape)
-            pieces = -signed[:, None] * area[on]
+            mask = np.isin(model.wall_of, list(load.on))
+            on = np.flatnonzero(mask)
+            shape = pressure_shape(model.mesh, load, mask)  # a sine or a line: each element carries its mean over it
+            means = np.ones(on.size) if shape is None else element_means(corners[on], shape)
+            if load.acts is not None:  # along its direction, per the area seen along it (ADR-0169 amendment 12)
+                pieces = (load.pressure_Pa * means * np.abs(area[on] @ load.acts))[:, None] * load.acts[None, :]
+            else:
+                signed = (load.pressure_Pa if load.pushes_on == "side_a" else -load.pressure_Pa) * means
+                pieces = -signed[:, None] * area[on]
             force = pieces.sum(axis=0)
             moment = np.cross(middle[on] - centre, pieces).sum(axis=0)
         total += np.concatenate([force, moment / size])
