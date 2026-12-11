@@ -297,7 +297,7 @@ def _box(reading: _Reading) -> dict | None:
     if not all(reading.faces_along(reading.walls[w]) for w in ends):
         return None
     if len(ring) < 3 or not all(len(reading.corners[w] & ring) == 2 for w in ring) or not _connected(
-            ring, lambda w: reading.corners[w] & ring):
+            ring, lambda w: reading.corners[w] & ring) or _in_one_plane(reading, ring):
         return _skins_and_webs(reading, ring, ends)
     for w in ring:
         reading.roles[w] = ("box wall", "flat, along the length, joined to two others edge to edge round the section")
@@ -308,6 +308,23 @@ def _box(reading: _Reading) -> dict | None:
             f"{_count(len(ring), 'wall')} round its section" + (f" and {_count(len(ends), 'end wall')}" if ends else ", its ends open"))
     return _kind("closed box" if closed else "box beam", says, [f"{_ids(ring)} joined into a ring round the length"],
                  _layup_open(*reading.walls.values()))
+
+
+def _in_one_plane(reading: _Reading, ring: set[str]) -> bool:
+    """Whether two walls of a ring lie in one plane (ADR-0167 amendment 13): a ring round a cell has each wall in a plane of its own,
+    while four walls meeting at one line (a cross, a skin with a blade standing on each side of it at one place) are joined each
+    to two others and close round nothing."""
+    walls = sorted(ring, key=lambda w: int(w[1:]))
+    for k, one in enumerate(walls):
+        normal = np.asarray(reading.walls[one]["normal"], dtype=float)
+        centre = np.asarray(reading.walls[one]["centre_mm"], dtype=float)
+        for two in walls[k + 1:]:
+            other = np.asarray(reading.walls[two]["normal"], dtype=float)
+            apart = float((np.asarray(reading.walls[two]["centre_mm"], dtype=float) - centre) @ normal)
+            thick = max(float(reading.walls[w].get("thickness_mm") or 0.0) for w in (one, two))
+            if abs(abs(float(normal @ other)) - 1.0) < 1e-6 and abs(apart) <= thick / 2 + 1e-6:
+                return True
+    return False
 
 
 def _skins_and_webs(reading: _Reading, along: set[str], ends: set[str]) -> dict | None:
@@ -451,6 +468,8 @@ def _strip(reading: _Reading) -> dict | None:
         return None
     if not _connected(set(walls), lambda w: links[w]) or sum(len(n) for n in links.values()) != 2 * (len(walls) - 1):
         return None  # not one open chain
+    if any(walls[w]["shape"]["is"] != "flat" and links[w] - reading.smooth[w] for w in walls):
+        return None  # a curved wall another meets sharp is no bend (a fin on a tube; amendment 13)
     flats = [w for w in walls if walls[w]["shape"]["is"] == "flat"]
     bends = [w for w in walls if walls[w]["shape"]["is"] != "flat"]
     ends = [w for w in walls if len(links[w]) == 1]
