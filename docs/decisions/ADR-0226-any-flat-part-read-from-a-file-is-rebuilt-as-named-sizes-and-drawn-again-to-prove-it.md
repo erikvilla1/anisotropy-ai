@@ -566,6 +566,6 @@ flush), reliefs 1 mm wide and 6 mm deep, bend 4 mm, proved; drawn again with dee
 up, of sharp and bent tabs, set in and relieved alone or together, a tab run to the end of its side, and two tabs that differ
 (`tab_inset_a_mm`, `relief_b_depth_mm`): all proved with no `step_` size. A sheet stepped 1 mm beside one end of a tab and 2 mm
 beside the other stays a proved polygon. `fea/tests/test_part_recipe.py`: the drawn outline point by point, areas, and nine
-refusals. The fea part tests: 325 passed. API (rebuilt part, part start and its bank, part match, plans, designs, orchestrator):
-see the pull request. One question joins `tests/assistant-questions/part-start.json` (56): "Make the bend reliefs 8 mm deep."; its
-real-model check is owed.
+refusals. The fea part tests: 325 passed. API (rebuilt part, part start and its bank, part match, plans, designs, orchestrator,
+report, verification, draft, joint and planner kinds): 470 passed. One question joins
+`tests/assistant-questions/part-start.json` (56): "Make the bend reliefs 8 mm deep."; its real-model check is owed.
