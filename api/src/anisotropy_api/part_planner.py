@@ -2784,9 +2784,13 @@ def _bond(args: dict[str, Any], sentence: str, offer: Offer, quote: str, others:
     missing = [BOND_WORDS[what] for what in BOND_NEEDS if {"adhesive_thickness": "thickness_mm", "shear_modulus": "shear_modulus_mpa",
                                                              "poisson_ratio": "poisson_ratio"}[what] not in read]
     if missing:
-        out.ask = (f"An adhesive layer is bonded only with the values the sentence writes, and it does not give the adhesive's "
-                   f"{_listed(missing)}: {'what is it' if len(missing) == 1 else 'what are they'}? Or say to bond {pair} directly, with "
-                   "no layer.")
+        # a value with a unit that no word ties to what it is ("adhesive: 0.2 mm, 800 MPa, 0.35") is never guessed from its unit or
+        # its place: the question says so; it ends on its question mark (a question back is a question, plan-faults.ts)
+        untied = sum(len(_measures(text, table)) for table in (LENGTH_UNITS, STRESS_UNITS)) > sum(len(v) for v in tied.values())
+        said = (f"no word in it says which of its values is the adhesive's {_listed(missing)}" if untied else
+                f"it does not give the adhesive's {_listed(missing)}")
+        out.ask = (f"An adhesive layer is bonded only with the values the sentence writes, and {said}. "
+                   f"{'What is it' if len(missing) == 1 else 'What are they'}, or should {pair} be bonded directly, with no layer?")
         out.walls = []
         return out
     adhesive = {**({"name": name} if name else {}), **read}
