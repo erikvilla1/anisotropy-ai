@@ -46,6 +46,7 @@ test("every bank is well formed: its kinds, styles and pages are known, it names
       // a part's page holds a part read from a STEP file and the setup a plan left on it (ADR-0172): a map of the fea library's public
       // parts, and a setup of the part page's fixtures made on that same map; no other page holds either
       // a part solved is a setup's fixture whose last poll holds the result (ADR-0121 amendment 17)
+      if (q.past !== undefined) assert.ok(q.past === true && q.page === "part" && q.route === "plan", `${where}: past jobs are shown only to a plan on page part`);
       if (q.solved) assert.ok(q.setup && JSON.parse(readFileSync(`tests/fixtures/part-page/${q.setup}.json`, "utf8")).polls?.at(-1)?.result,
         `${where}: solved, but the setup ${q.setup} holds no solve that ended done`);
       if (q.page !== "part") assert.ok(q.part === undefined && q.setup === undefined && q.solved === undefined, `${where}: a part, a setup or a solve on page ${q.page}`);

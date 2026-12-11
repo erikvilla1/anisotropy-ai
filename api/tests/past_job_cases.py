@@ -141,16 +141,18 @@ PAIRS: list[tuple[str, dict | None, str | None, str | None]] = [
 ]
 
 
-def close_jobs(session, *, user_email: str | None, actor: str = "browser", jobs: dict[str, tuple[dict, str]] | None = None) -> dict[str, uuid.UUID]:
+def close_jobs(session, *, user_email: str | None, actor: str = "browser", jobs: dict[str, tuple[dict, str]] | None = None,
+               setup=setup_of, answer=answer_of, sources=lambda name: {}) -> dict[str, uuid.UUID]:
     """Each job of `jobs` (all of `JOBS` by default) as a model project of that owner's, closed with its record as a closing writes
-    it (`case_records.case_record`), a minute apart in the order given: the project ids by name."""
+    it (`case_records.case_record`), a minute apart in the order given: the project ids by name. Another set of made-up jobs gives
+    its own `setup`, `answer` and `sources` by name (the model's sources: what stated each thing of the setup, and in which words)."""
     made = {}
     for n, (name, (part_map, ask)) in enumerate((jobs or JOBS).items()):
         # the same ids every time, so the answers kept for the MCP server's stand-in (tests/fixtures/past-jobs/find.json) stay the same
         pid, at = uuid.uuid5(uuid.NAMESPACE_OID, f"past-job/{user_email or actor}/{name}"), NOW + dt.timedelta(minutes=n)
-        model = {"schema": "anisotropy.model.v1", "part_map": copy.deepcopy(part_map), "setup": setup_of(name), "sources": {}, "drawn": None,
-                 "design": None, "file": {"name": "part.step", "bytes": 10, "sha256": "0" * 64}, "solve": {"job": str(uuid.uuid4()), "setup": setup_of(name)}}
-        record = case_records.case_record(name, model, answer_of(name), asked=[{"at": at.isoformat(), "ask": ask, "state": "done", "stages": []}], report=None)
+        model = {"schema": "anisotropy.model.v1", "part_map": copy.deepcopy(part_map), "setup": setup(name), "sources": sources(name), "drawn": None,
+                 "design": None, "file": {"name": "part.step", "bytes": 10, "sha256": "0" * 64}, "solve": {"job": str(uuid.uuid4()), "setup": setup(name)}}
+        record = case_records.case_record(name, model, answer(name), asked=[{"at": at.isoformat(), "ask": ask, "state": "done", "stages": []}], report=None)
         session.add(ProjectRow(id=pid, kind="model", name=name, actor=actor, user_email=user_email, content={"model": model}, created_at=at, updated_at=at))
         session.flush()
         session.add(CaseRow(project_id=pid, actor=actor, user_email=user_email, status="closed", closed_by=CLOSER, closed_at=at,

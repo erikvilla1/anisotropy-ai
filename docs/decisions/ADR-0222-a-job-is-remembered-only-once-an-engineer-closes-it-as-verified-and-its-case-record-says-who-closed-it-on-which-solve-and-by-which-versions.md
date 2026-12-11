@@ -1,9 +1,9 @@
 # ADR-0222: A job is remembered only once an engineer closes it as verified, and its case record says who closed it, on which solve and by which versions
 
-- Status: Proposed; the part's page shows the job's state and the control to close it since amendment 1; a closing keeps the model as closed and the job's case record since amendment 2; the engineer's own closed jobs are found by likeness, as a starting point with no value of a past result, since amendment 3; a solver fault fixed since a job's solve pulls the job back since amendment 4
+- Status: Proposed; the part's page shows the job's state and the control to close it since amendment 1; a closing keeps the model as closed and the job's case record since amendment 2; the engineer's own closed jobs are found by likeness, as a starting point with no value of a past result, since amendment 3; a solver fault fixed since a job's solve pulls the job back since amendment 4; a part's planner may be shown the engineer's own closed jobs beside a sentence, behind a switch that is off and cannot be turned on before memory is measured to help, since amendment 5
 - Date: 2026-12-11
 - Decided by: the founder ("ok i approve the plan", 2026-12-10, on the Memory and reflection build plan; "ahh ok yes my team", 2026-12-10, on who closes a job) | Drafted by: Claude (agent developer)
-- Related: migration `0033_case_records`; `api/src/anisotropy_api/case_records.py`; `api/src/anisotropy_api/records.py` (`CaseRow`, `close_case`, `withdraw_case`, `_owners_designs`); `api/tests/test_case_records.py`; `api/src/anisotropy_api/past_jobs.py`, `api/src/anisotropy_api/tool_groups/memory.py`, `api/tests/test_past_jobs.py`, `tests/assistant-questions/past-jobs.json` (amendment 3); `api/src/anisotropy_api/solver_faults.py`, `library/solver-faults/`, `api/tests/test_solver_faults.py` (amendment 4); [ADR-0214](ADR-0214-the-design-library-keeps-our-designs-as-reviewed-files-written-into-tables-a-customers-design-under-its-owner-alone-and-finds-the-closest-by-kind-sizes-and-meaning.md) (the private shelf, amendments 1 and 2), ADR-0206 (the model project, its kept file and its last solve), ADR-0104 (owner-only records), ADR-0183 (the one tool list), ADR-0139 (what a model's words may not decide)
+- Related: migration `0033_case_records`; `api/src/anisotropy_api/case_records.py`; `api/src/anisotropy_api/records.py` (`CaseRow`, `close_case`, `withdraw_case`, `_owners_designs`); `api/tests/test_case_records.py`; `api/src/anisotropy_api/past_jobs.py`, `api/src/anisotropy_api/tool_groups/memory.py`, `api/tests/test_past_jobs.py`, `tests/assistant-questions/past-jobs.json` (amendment 3); `api/src/anisotropy_api/solver_faults.py`, `library/solver-faults/`, `api/tests/test_solver_faults.py` (amendment 4); `api/src/anisotropy_api/memory_measure.py`, `api/src/anisotropy_api/part_planner.py` (`PAST_JOBS_RULE`), `api/tests/test_past_jobs_at_start.py`, `tests/assistant-questions/past-jobs-at-start.json` (amendment 5); [ADR-0214](ADR-0214-the-design-library-keeps-our-designs-as-reviewed-files-written-into-tables-a-customers-design-under-its-owner-alone-and-finds-the-closest-by-kind-sizes-and-meaning.md) (the private shelf, amendments 1 and 2), ADR-0206 (the model project, its kept file and its last solve), ADR-0104 (owner-only records), ADR-0183 (the one tool list), ADR-0139 (what a model's words may not decide)
 - Area: api, data, assistant, website
 
 ## Context
@@ -268,3 +268,66 @@ which customers' jobs a fault pulled back (it reads no customer's job, as before
 design stays on its owner's shelf, since a fault in the solver does not make a shape wrong; its one stored result
 (`design_results`) is read by nothing today and must respect the pull-back when something reads it. A fault in the engine's
 laminate theory or in a coupon's or a wing's solve pulls nothing back yet, because only a part's model can be closed.
+
+## Amendment 5, 2026-12-11 (a part's planner may be shown the engineer's own closed jobs beside a sentence; off by a switch that cannot be turned on before memory is measured to help; the plan's step 4 at the start of a job and its gates 5, 7 and 8, approved by the founder with the plan)
+
+**Context.** Amendment 3 gave the find to an assistant that asks for it through the MCP server. The plan also names what is
+missing where our own agents start a job: no "similar past job" step. The agent that sets a part up is the part's planner, and its
+checks are strict: every value of a step (a layup, a material, a kind of support, a load, a criterion) is copied from the
+engineer's sentence or the step is refused, and a question asked back may write no number the sentence or the page did not. The
+plan's gates still open were 5 (agents do not write their own lessons), 7 (measured before it stays on: "No gain, no memory") and 8
+(exam questions against blind copying).
+
+**Options.**
+- A tool the planner calls to find past jobs. Rejected: the planner answers in one call with a plan; a second round for a find
+  doubles its cost and time for every sentence, with or without memory.
+- A step that copies a past job's setup onto the part, to be approved. Rejected for now: a past part's walls and edges name nothing
+  on another part, so a copy needs a mapping nobody has checked, and it is the reuse gate 2 warns of. It may come later as its own
+  step, asked for by name ("the same layup as my hatch panel job") and shown as proposed; today such a sentence is asked back.
+- Put the rule on past jobs in the planner's own file. Rejected: every request would change, memory or none, and every kept answer
+  of the checks with it.
+- Show the closest jobs in what the planner is shown, with the rule beside them, and change no check. Chosen.
+
+**Decision.**
+- `past_jobs.jobs_at_start(sentence, part_map)` reads the requester's own closed jobs as the find does (closed, with their record,
+  not pulled back, the owner's alone) and keeps at most `AT_START` (2), each at least `START_LEAST` (0.6) close by the part and the
+  sentence together. Each is worded by `start_example`: its name, the day it was closed, what our reader said its part is, what its
+  engineer asked, and how that was set up, in words (each layup, support and load by what it is, with the engineer's words that
+  stated it where the model kept them). No id of a wall or an edge of the past part, no size of a load, and nothing of its result.
+- `part_planner.part_view` shows them under `past_jobs` with `past_jobs_rule` (`PAST_JOBS_RULE`): they show how words like these
+  were read before; every value of a step is one this sentence writes; where the sentence says other than a past job the sentence
+  is right; where it leaves out something a past job had, that is left out and the software asks. With no past job the view is the
+  one it was, byte for byte, and the planner's own words do not change either way.
+- The checks are unchanged and read the sentence alone, so they hold gates 2 and 8 whatever the model does: a step with a value a
+  past job had and the sentence does not write is refused, and a question back that writes a past job's number is refused (the
+  numbers a question may write are read from the view with no past job in it).
+- Gate 7 is `memory_measure.py`. A measure is a reviewed file, `library/memory-measure.json`
+  (`anisotropy.memory-measure.v1`): the same whole problems worked by our agents with memory off and on, each with whether it
+  passed, its grade and its rounds to pass. `stays_on` is the rule: something improves (more problems pass, or the grades are
+  higher, or the passing ones take fewer rounds), nothing gets worse (no problem stops passing, is graded lower or takes more
+  rounds), and at least 10 problems were worked. The deployment's switch `ANISOTROPY_PAST_JOBS_AT_START` is off unless set, and
+  `on` is refused at startup while there is no measure or the rule says no. There is no measure yet, so it cannot be on anywhere.
+- Both of a part's plan routes (`POST /v1/part-plans` and a stage of a part's request) show them where the switch is on. The run
+  record of a plan keeps the ids of the jobs shown (`past_jobs_shown`). Where the rows cannot be read the sentence is planned with
+  none: memory is a help, never a need.
+- Gate 5: the tools of the `memory` group only read, no tool of the list reaches a job's closing, and what reads memory
+  (`past_jobs.py`, `part_planner.py`, `memory_measure.py`) holds no way to write a row. A lesson is a change of ours to a rule, a
+  check or a tool, reviewed like any other.
+- The exam (gate 8) is the bank `past-jobs-at-start`: 12 sentences on parts of the bank, each asked with made-up closed jobs that
+  look like the part beside it (`api/tests/past_job_exam.py`, `tests/fixtures/past-jobs/at-start.json`), and each asking for
+  something the past job did not have: another layup, the other end, another kind of support, another load or unit, or less (the
+  past job's own sentence with its layup left out; "like last time"; "the same supports as the vent cover"; a past job's result).
+
+**Evidence.** `cd api && uv run pytest tests/test_past_jobs_at_start.py`: 44 passed. For each of the 12 questions a scripted model
+that answers from the sentence is kept as the bank expects, and one that copies the past job (its layup, its end, its kind of
+support, its load, its unit) is refused twice and nothing of it is kept; a question back with a past job's ply count, load or angle
+is refused. Through the route with made-up closed jobs: with the switch off the request is the one it was; with it on the owner's
+two closest jobs and the rule are added and nothing else changes, the run record names them, no row of `case_records` is written,
+and another sign-in with the same part and sentence is shown none. The switch is refused with no measure, with a measure where
+nothing improved and with one that cannot be read, and taken with one where a problem more passes and none got worse; nine problems
+better and one worse is off. The real-model check of the bank has not run yet (the merge desk's), and whether memory helps is not
+known: no measure exists, which is the plan's step 6.
+
+**What it does not do.** The page does not yet say which past jobs a plan was read beside: that line is owed before the switch is
+turned on on the hosted site, where a founder sees what a customer sees. Nothing is copied from a past job on request (see the
+second option). The MCP door's find of amendment 3 is not changed.
