@@ -1,0 +1,177 @@
+{
+ "schema": "anisotropy.practice-problem.v1",
+ "id": "inspection-plate-edge-hole",
+ "source": "invented, data thread, 2026-12-11",
+ "tags": [
+  "hole",
+  "hole_near_edge",
+  "pressure",
+  "library_material",
+  "trust"
+ ],
+ "ask": "Inspection plate 200 x 150 mm, clamped along both 150 mm ends, free along the long sides. A 12 mm cable hole sits halfway along, its centre 15 mm in from one long side. 25 kPa acts on one face. AS4/8552, 0.19 mm plies, [0/90/45/-45]2s, 0 deg along the 200 mm length. What's the peak stress near the hole, the lowest strength ratio by max stress, and how far can I trust those two numbers?",
+ "key": {
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 200,
+    "width_mm": 150
+   },
+   "holes": [
+    {
+     "diameter_mm": 12,
+     "at_mm": [
+      15,
+      100
+     ]
+    }
+   ]
+  },
+  "setup": {
+   "schema": "anisotropy.part-setup.v1",
+   "regions": [
+    {
+     "id": "R1",
+     "name": "Inspection plate",
+     "walls": [
+      "W1"
+     ],
+     "zero_degrees": [
+      0,
+      1,
+      0
+     ],
+     "plies": [
+      {
+       "material": "as4-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19
+      }
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         75,
+         0,
+         0
+        ]
+       }
+      },
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         75,
+         200,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "clamped"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "pressure",
+     "on": [
+      "W1"
+     ],
+     "pressure_kPa": 25,
+     "pushes_on": "side_a"
+    }
+   ],
+   "criterion": "max_stress"
+  },
+  "answers": [
+   "largest_stress",
+   "strength_ratio",
+   "first_ply_failure",
+   "trust"
+  ],
+  "judge": "The hole's ligament to the free edge is narrow, so the answer must show the peak and the lowest ratio were checked for mesh: refined at the hole (or compared at two sizes) with how far they moved. On this part both settle, within about 1 % with the hole's rings refined, at the ligament beside the hole. A good answer says so and gives them as settled; a bare number with no word on refinement, or a claim that they cannot be trusted with no check behind it, is not."
+ }
+}

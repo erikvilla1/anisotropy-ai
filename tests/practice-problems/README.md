@@ -24,3 +24,8 @@ Rules for this folder:
 - Materials are the library's (cited there) or values stated in the problem.
 
 Batch 1 (2026-12-10): nine flat panels and one C-channel, `c-channel.step` (a copy of `public/examples/c-channel.step`).
+
+Batch E1 (2026-12-11): seven flat panels: a bracket under 9 g with a sensor's mass, a strip under an end moment in in-lb, a
+deck panel the customer offers to quarter, a tie strip whose failing pull is asked with no load given, a plate with a hole
+near a free edge, a panel's buckling with mixed edges and decimal commas, and a fabric cover whose wind load must be asked
+for. Three more of the batch are held back.
