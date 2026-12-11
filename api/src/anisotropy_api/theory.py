@@ -459,8 +459,16 @@ def airfoil_section(entry: dict) -> Section:
     """One airfoil of the shelf as the one search holds it: what its name says, how it is drawn, its open trailing edge, how to use it,
     the names it is called by and its source."""
     family, source = AIRFOIL_FAMILIES[entry["family"]], entry["source"]
-    drawn = (f"Drawn from its digits by Anisotropy's own code from the {family} series' formulas, so a part drawn with it is exact to the "
-             "formula." if entry["naca"] is not None else f"Its points are those of {source['table']}, page {source['page']}, as printed.")
+    public = entry["rights"] == "Public domain"
+    if entry["naca"] is not None:
+        drawn = (f"Drawn from its digits by Anisotropy's own code from the {family} series' formulas, so a part drawn with it is exact to "
+                 "the formula.")
+    elif public:
+        drawn = f"Its points are those of {source['table']}, page {source['page']}, as printed."
+    else:  # the private store (ADR-0218 amendment 1): the publisher's file, held for our agents and never republished
+        drawn = f"Its points are those of the published file {source['table']}, held for our agents alone and never republished."
+    checked = ("Our tests check this entry against its name on every change" if public else
+               "The store checks this entry when it is loaded and again when it is read")
     shape = "symmetric" if not entry["camber"]["ratio"] else "cambered"
     text = "\n\n".join([
         entry["means"],
@@ -468,30 +476,83 @@ def airfoil_section(entry: dict) -> Section:
         f"To use it: name it as the airfoil of a rib's outline or a wing by its name, {entry['name']}, at the chord the part has; its "
         "outline is in fractions of the chord, so the chord scales it.",
         "Also called: " + ", ".join(entry["words"]) + ".",
-        f"Source: {source['report']} ({entry['rights'].lower()}). Our tests check this entry against its name on every change: x "
-        "increasing on both surfaces, no crossing, its thickness and camber within 0.1 % of the chord."])
+        f"Source: {source['report']} ({entry['rights'].lower()}). {checked}: x increasing on both surfaces, no crossing, its "
+        "thickness and camber within 0.1 % of the chord."])
     shares = [f"pct{percent(entry['thickness']['ratio'])} thick"] + ([f"pct{percent(entry['camber']['ratio'])} camber"] if entry["camber"]["ratio"] else [])
     return Section(f"airfoils:{entry['id']}", "airfoils", "Airfoils", entry["name"], text, "airfoils",
                    ", ".join([AIRFOIL_WORDS, shape, family.lower(), *entry["words"], *shares]))
 
 
-def airfoil_gap_section(entries: list[dict]) -> Section:
-    """What the shelf does not hold, found by the names an engineer may use, so an agent asks for the coordinates rather than guess them."""
+def airfoil_gap_section(entries: list[dict], stored: tuple[dict, ...] = ()) -> Section:
+    """What the shelf does not hold, found by the names an engineer may use, so an agent asks for the coordinates rather than guess them.
+    With the private store (ADR-0218 amendment 1) it says how many of each family the store adds, and a name the store holds is no
+    longer one of the names this section is found by."""
     held = ", ".join(entry["name"] for entry in entries)
-    text = (f"The airfoil shelf holds these airfoils alone: {held}. An airfoil it does not hold (a NACA five-digit such as 23012, a "
-            "6-series, an Eppler, Selig, Wortmann or Clark section, or any other) is never drawn from a guess or from a near name: say "
-            "that the shelf does not hold its coordinates and ask for them, pasted or as a .dat file, which stay with that model alone; "
-            "offer a held airfoil as a stand-in only as a question.\n\nSource: Anisotropy's own airfoil shelf.")
+    if stored:
+        counts: dict[str, int] = {}
+        for entry in stored:
+            counts[AIRFOIL_FAMILIES[entry["family"]]] = counts.get(AIRFOIL_FAMILIES[entry["family"]], 0) + 1
+        eppler = sum(entry["name"].lower().startswith("eppler") for entry in stored)
+        families = ", ".join(f"{n} {label}" + (f" ({eppler} of them Eppler)" if label == "other" and eppler else "")
+                             for label, n in counts.items())
+        holds = (f"The airfoil shelf holds {held}, drawn from their digits, and {len(stored)} more sections of the UIUC Airfoil "
+                 f"Coordinates Database ({families}), each found by its name. An airfoil that no name finds (a Selig, Wortmann or "
+                 "Clark section, or any other)")
+        names = {name.replace(" ", "").replace("-", "") for entry in stored for name in (entry["id"], *entry["words"])}
+        not_held = [name for name in NOT_HELD if name not in names]
+    else:
+        holds = (f"The airfoil shelf holds these airfoils alone: {held}. An airfoil it does not hold (a NACA five-digit such as 23012, a "
+                 "6-series, an Eppler, Selig, Wortmann or Clark section, or any other)")
+        not_held = list(NOT_HELD)
+    text = (f"{holds} is never drawn from a guess or from a near name: say that the shelf does not hold its coordinates and ask for "
+            "them, pasted or as a .dat file, which stay with that model alone; offer a held airfoil as a stand-in only as a question."
+            "\n\nSource: Anisotropy's own airfoil shelf.")
     return Section("airfoils:not-held", "airfoils", "Airfoils", "An airfoil the shelf does not hold", text, "airfoils",
                    f"{AIRFOIL_WORDS}, not held, coordinates, dat file, five-digit, 6-series, eppler, selig, wortmann, clark y, custom airfoil, "
-                   + ", ".join(NOT_HELD))
+                   + ", ".join(not_held))
+
+
+# the private store's entries (ADR-0218 amendment 1), already proved, handed here by `airfoil_library.keep_level`: this module reads no
+# database, so the MCP server's tests can load it alone
+_stored_airfoils: tuple[dict, ...] = ()
+# their sections' ids, which `find` leaves out of its word counts, each with the words of its names that hold a digit (e387, 23012,
+# naca23012), one of which a question must hold for `find` to score that section
+_stored_ids: dict[str, frozenset[str]] = {}
+
+
+_stored_keys: frozenset[str] = frozenset()
+
+
+def joined_words(question: str) -> set[str]:
+    """Up to five neighbouring pieces of letters and digits of a question, joined: "NACA 64-008A" gives "naca64008a"."""
+    pieces = re.findall(r"[a-z0-9]+", question.lower())
+    return {"".join(pieces[i:j]) for i in range(len(pieces)) for j in range(i + 1, min(i + 5, len(pieces)) + 1)}
+
+
+def _name_keys(entry: dict) -> frozenset[str]:
+    names = [entry["id"], entry["name"], *entry["words"]]
+    found = {word for name in names for word in words_of(name)} | {word for name in names for word in named_words(name)}
+    found |= {re.sub(r"[^a-z0-9]", "", name.lower()) for name in names}
+    return frozenset(word for word in found if len(word) >= 3 and any(c.isdigit() for c in word) and not word.startswith("pct"))
+
+
+def hold_stored_airfoils(entries: tuple[dict, ...]) -> None:
+    """The one search holds the private store's entries from now on; the shelf's sections are made again only when they changed."""
+    global _stored_airfoils, _stored_ids, _stored_keys
+    if entries is not _stored_airfoils and entries != _stored_airfoils:
+        _stored_airfoils = entries
+        _stored_ids = {f"airfoils:{entry['id']}": _name_keys(entry) for entry in entries}
+        _stored_keys = frozenset(key for keys in _stored_ids.values() for key in keys)
+        airfoil_sections.cache_clear()
 
 
 @lru_cache(maxsize=1)
 def airfoil_sections() -> tuple[Section, ...]:
-    """Every airfoil of the shelf, by its file's name, then what the shelf does not hold (ADR-0218)."""
+    """Every airfoil of the shelf, by its file's name, then the private store's by id, then what neither holds (ADR-0218)."""
     entries = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(AIRFOILS.glob("*.json"))]
-    return tuple(airfoil_section(entry) for entry in entries) + ((airfoil_gap_section(entries),) if entries else ())
+    stored = _stored_airfoils
+    return (tuple(airfoil_section(entry) for entry in (*entries, *stored))
+            + ((airfoil_gap_section(entries, stored),) if entries else ()))
 
 
 def shelf_sections() -> tuple[Section, ...]:
@@ -507,19 +568,26 @@ def find(question: str, among: tuple[Section, ...] | None = None, limit: int = 2
     the order and the score are the words' and the meaning's together (`fused`)."""
     among = of_subject() if among is None else among
     asked = set(words_of(question)) | set(named_words(question))
+    if _stored_keys:  # a stored airfoil's name written in pieces ("NACA 64-008A", "64(2)-215"), joined as its section holds it
+        asked |= joined_words(question) & _stored_keys
     if not asked or not among:
         return []
     bags = [section.words for section in among]
-    average = sum(len(bag) for bag in bags) / len(bags)
-    holding = {word: sum(word in bag for bag in map(set, bags)) for word in asked}
+    # how rare a word is and how long a section is on average are counted without the private airfoil store's sections (ADR-0218
+    # amendment 1), so holding them moves no other section's rank: they are scored by the same counts as every other
+    counted = [bag for section, bag in zip(among, bags) if section.id not in _stored_ids] or bags
+    average = sum(len(bag) for bag in counted) / len(counted)
+    holding = {word: sum(word in bag for bag in map(set, counted)) for word in asked}
     scored: list[tuple[Section, float]] = []
     for section, bag in zip(among, bags):
+        if section.id in _stored_ids and not asked & _stored_ids[section.id]:
+            continue  # a stored airfoil is found by its name alone, never by the words every airfoil shares
         score = 0.0
         for word in asked:
             count = bag.count(word)
             if not count:
                 continue
-            rarity = math.log(1 + (len(among) - holding[word] + 0.5) / (holding[word] + 0.5))
+            rarity = math.log(1 + (len(counted) - holding[word] + 0.5) / (holding[word] + 0.5))
             score += rarity * count * (K1 + 1) / (count + K1 * (1 - B + B * len(bag) / average))
         if score > 0:
             scored.append((section, round(score, 6)))

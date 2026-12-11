@@ -548,6 +548,32 @@ class DesignResultRow(Base):
     made_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+# The airfoil store (ADR-0218 amendment 1, migration 0032): named airfoils the agents read that are not ours to republish.
+AIRFOIL_FAMILIES = ("naca4", "naca5", "naca6", "other")
+AIRFOIL_RIGHTS = ("Public domain", "Open publisher data")
+
+
+class AirfoilRow(Base):
+    """An airfoil of the private store (ADR-0218 amendment 1): its whole `anisotropy.airfoil.v1` entry as the private repository's file
+    states it, read and proved before it is written (`airfoil_library.load`) and again when it is read. The public shelf is the
+    repository's own files; nothing serves this table whole."""
+
+    __tablename__ = "airfoils"
+
+    id: Mapped[str] = mapped_column(String(60), primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    family: Mapped[str] = mapped_column(String(10), nullable=False)
+    rights: Mapped[str] = mapped_column(String(30), nullable=False)
+    entry: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    loaded_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint(f"family IN ({_sql_list(AIRFOIL_FAMILIES)})", name="airfoils_family_known"),
+        CheckConstraint(f"rights IN ({_sql_list(AIRFOIL_RIGHTS)})", name="airfoils_rights_known"),
+    )
+
+
 CONNECT_TIMEOUT_S = 5
 # TCP keepalives and the user timeout, libpq's own parameters: a connection whose network went away under it (a container's can,
 # ADR-0056 amendment 5) fails within about half a minute instead of waiting for an answer that never comes. A system without one of
@@ -1605,3 +1631,48 @@ def keep_customer_design(engine: Engine, design: dict, *, project_id: uuid.UUID,
         session.add_all(_design_sizes(design["id"], design["sizes"]))
         session.commit()
     return True
+
+
+def airfoil_digest(entry: dict) -> str:
+    """An airfoil entry's sha256 over its JSON with sorted keys: the same entry, the same digest."""
+    return hashlib.sha256(json.dumps(entry, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def write_airfoils(engine: Engine, entries: list[dict], now: dt.datetime) -> dict[str, int]:
+    """The store made the entries given, every one already read and proved (ADR-0218 amendment 1): a new id added, a changed entry
+    rewritten, an unchanged one left as it is, and an id no longer given removed, all in one transaction. Answers how many of each."""
+    counts = {"added": 0, "changed": 0, "same": 0, "removed": 0}
+    given = {entry["id"]: entry for entry in entries}
+    with Session(engine) as session, session.begin():
+        held = {row.id: row for row in session.scalars(select(AirfoilRow))}
+        for airfoil_id, entry in given.items():
+            digest = airfoil_digest(entry)
+            row = held.get(airfoil_id)
+            if row is None:
+                session.add(AirfoilRow(id=airfoil_id, name=entry["name"], family=entry["family"], rights=entry["rights"], entry=entry,
+                                       digest=digest, loaded_at=now))
+                counts["added"] += 1
+            elif row.digest != digest:
+                row.name, row.family, row.rights, row.entry, row.digest, row.loaded_at = (entry["name"], entry["family"], entry["rights"],
+                                                                                          entry, digest, now)
+                counts["changed"] += 1
+            else:
+                counts["same"] += 1
+        gone = sorted(set(held) - set(given))
+        if gone:
+            session.execute(delete(AirfoilRow).where(AirfoilRow.id.in_(gone)))
+        counts["removed"] = len(gone)
+    return counts
+
+
+def stored_airfoils(engine: Engine) -> list[dict]:
+    """Every entry of the airfoil store, by id: not yet proved here (`airfoil_library.stored` proves each)."""
+    with Session(engine) as session:
+        return [row.entry for row in session.scalars(select(AirfoilRow).order_by(AirfoilRow.id))]
+
+
+def airfoils_digest(engine: Engine) -> str:
+    """One digest of the whole store (its ids and their digests), cheap to read: what a process compares before it reads the store again."""
+    with Session(engine) as session:
+        rows = session.execute(select(AirfoilRow.id, AirfoilRow.digest).order_by(AirfoilRow.id)).all()
+    return hashlib.sha256("".join(f"{i}:{d};" for i, d in rows).encode("utf-8")).hexdigest()
