@@ -1,6 +1,6 @@
 # ADR-0167: Any part is read from a STEP file into a part map of bodies and thin walls, found by faces that face each other across the material, thinnest first; what is not understood is listed, not guessed
 
-- Status: Proposed; a solid wall's edge along a free curve is centred on its curves by length since amendment 8; a flat face bounded by a free curve is integrated along its curves and a curved outline's box turned to its longest reach since amendment 7; a flat wall's outline is traced as loops and its holes and sizes measured on the curves since amendment 6; a file whose stated faces are read as none is refused saying so since amendment 5; surface models, the file's names and the seams where surfaces meet are read since amendment 1; each wall's role and the part's kind are read from the map since amendment 2; a light drawing of the walls is answered beside the map since amendment 3; a wall under a face other walls share is measured and drawn on its own side, and a step joins its neighbours only, since amendment 4; a seam that ends inside a surface (a stiffener running out on a skin) is a tee since amendment 9
+- Status: Proposed; a solid wall's edge along a free curve is centred on its curves by length since amendment 8; a flat face bounded by a free curve is integrated along its curves and a curved outline's box turned to its longest reach since amendment 7; a flat wall's outline is traced as loops and its holes and sizes measured on the curves since amendment 6; a file whose stated faces are read as none is refused saying so since amendment 5; surface models, the file's names and the seams where surfaces meet are read since amendment 1; each wall's role and the part's kind are read from the map since amendment 2; a light drawing of the walls is answered beside the map since amendment 3; a wall under a face other walls share is measured and drawn on its own side, and a step joins its neighbours only, since amendment 4; a seam that ends inside a surface (a stiffener running out on a skin) is a tee since amendment 9; a web between two flanges is named an I beam, and tubes joined end to end with a bend a bent tube, since amendment 10
 - Date: 2026-12-03
 - Decided by: Founder, 2026-12-03 ("we need to develop code for what we have been talking about", after asking on 2026-12-02 for "an agentic system where it understands what it is reading" for any customer part, "not hard coded to a wing, or a coupon"); 2026-12-03 (amendment 1: "Surfaces, names, joins next", on trying the reader on his wing: "our AI needs to understand what it is reading, needs to undesrtand eveything of the part"); 2026-12-03 (amendment 2: "continue with the slices, deploy parallel agents, make no mistakes", the build order naming roles and the part's kind as step 1c); 2026-12-03 (amendment 3: the same words, on slice 4c, the part's page; the workspace layout "Chat right", 2026-11-21) | Drafted by: Claude Code
 - Related: `api/src/anisotropy_api/main.py` (`read_part_map`), `api/tests/test_part_map_api.py`, [ADR-0147](ADR-0147-a-flat-panel-is-read-from-a-step-file-into-a-plates-size-rows-on-the-server-previewed-and-applied-as-typed-changes-and-the-file-is-not-kept.md) (the flat panel reader, whose file checks this reuses), [ADR-0146](ADR-0146-a-coupon-or-a-plate-leaves-the-workspace-as-a-step-file-of-one-solid-per-part-at-its-real-thickness-and-the-layup-goes-with-it-as-a-part-table.md), [ADR-0067](ADR-0067-we-build-on-open-source-solvers-our-kernel-stays-the-fast-path-for-flat-linear-laminates-and-new-physics-comes-from-calculix-under-our-composite-layer.md), [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md), `fea/src/anisotropy_fea/part_map.py`, `fea/tests/part_library.py`, `fea/tests/test_part_map.py`, `fea/tools/studio_tool.py` (`part-map`)
@@ -202,3 +202,36 @@ that holds a curve embedded does not end there. Nothing else in a map changes.
 **Evidence.** `fea/tests/test_part_map.py`: the blade 200 mm long on a 100 x 400 mm skin is a tee 200 mm long, its stem the blade,
 90 degrees, the skin's edges free, and the part a stiffened panel. The fea part set (map, recipe, rebuild, fit, onto, replace, joint,
 airfoil file, designs, standing): 494 passed; no kept map changed.
+
+## Amendment 10, 2026-12-11 (an I beam and a bent tube are named; within the plan the founder asked to deploy, ADR-0226)
+
+**Context.** The part reader named an I-section cantilever drawn for meshing (each flange split at the web) "walls": "5 walls joined
+by 4 corners, 2 smooths", "no rule of a known kind fits it"; an I beam whose flanges are single walls with the web standing on them
+read the same way ("3 walls joined by 2 tees"). A round tube bent a quarter turn between two straight lengths read as "a bent strip:
+0 straight parts and 3 bends", its straight lengths called bends. FINDINGS row 163 (design library D4). Every wall of such parts had
+the role "wall", so an agent asked to lay up "the flanges" had no wall the map called one.
+
+**Options.** (1) Leave the parts as walls and let the agent work them out from sizes: every agent would do it its own way, and the
+words a customer uses (web, flange, elbow) would name nothing in the map. (2) One kind per section (I, H, T, channel, Z): a T already
+reads as a stiffened panel and a channel as a bent strip, which the agents and the design library use; renaming them would change
+what is answered for parts that work today. (3) **Chosen:** two kinds added where the reader had none: an I beam (an H beam when its
+flanges are about as wide as it is deep), and a bent tube; the kinds already named stay as they are.
+
+**Decision.** `part_roles._beam`: every wall flat and along the part's length, the walls joined smoothly into one plane grouped, three
+groups: one wall, the web, and two flanges, each either one wall the web stands on (a tee) or two pieces at a corner with the web on
+its two sides; the flanges parallel, the web square to them, nothing else joined. It says the length, the web's depth (the distance
+between the flanges' planes, kept as `depth_mm`) and the flanges' widths, that a flange is drawn in two pieces, and "an H beam" where
+the narrower flange is at least 0.9 of the depth wide. Roles `web` and `flange`; a name with "web" or "flange" agrees with them.
+`part_roles._bent_tube`: walls each curved and closed round on itself (a surface's two edges; a solid's free end faces with the walls
+joined to it, two in all), joined end to end in one open chain, with at least one bend (a wall curved both ways) or sharp corner;
+roles `tube wall` (straight lengths) and `bend`; a name with "tube", "pipe" or "elbow" agrees. The design library's list of kinds
+(`api/src/anisotropy_api/design_library.py` `KINDS`) gains both.
+
+**Evidence.** `fea/tests/test_part_map.py`: the library's I beam (`library/fe-examples/i-beam-loaded-at-its-tip.step`) reads as an I
+beam 200 mm long, its web 40 mm deep between two flanges 20 mm wide, each drawn in two pieces; an I beam of whole flanges 60 and 80
+mm wide, and one with flanges as wide as its depth (an H beam), read so; a T stays a stiffened panel, a channel a bent strip, and a
+box of skins past two spars stays walls. An elbow drawn as three surfaces, and as a solid 2 mm thick, reads as a bent tube 40 mm
+across with 2 straight lengths and 1 bend. A named I beam of five surfaces joins the reader's library of parts (`fea/tests/
+part_library.py` `i-beam-surfaces`) and the part agent's maps (`tests/fixtures/part-agent/i-beam-surfaces.json`); no other kept map
+changed. Two questions join `tests/assistant-questions/part-agent.json` (111 in the part planner's bank): a layup for "the web" and
+another for "the flanges", and a force on "the web's free end" alone; their real-model check is owed.

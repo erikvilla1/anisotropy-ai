@@ -3,12 +3,12 @@
 The part map (`part_map.py`) says what the file holds: walls, their sizes, directions and holes, and how they meet. This module reads
 that map the way an engineer reads a drawing and adds two things to it:
 
-- each wall's role: a skin, a spar, a rib or a stiffener; a leg of an angle, a bend, a wall of a box; a plate, a panel, a tube's
-  wall or a shell. The role comes from the shape: which way the wall runs against the part's own length, what it stands on, what
+- each wall's role: a skin, a spar, a rib or a stiffener; a web or a flange of a beam; a leg of an angle, a bend, a wall of a box;
+  a plate, a panel, a tube's wall or a shell. The role comes from the shape: which way the wall runs against the part's own length, what it stands on, what
   stands on it, and how it meets the rest. A name the file gives the wall is then checked against it (`name_agrees`): a name says
   what someone called a part, the shape says what it does, and where they disagree the map says so instead of choosing;
-- the part's kind: a plate, a tube, an angle, a bent strip, a stiffened panel, a box beam or a closed box, a wing, a pinned joint,
-  parts that touch, or walls joined some other way. Each kind says in a sentence what was found (`says`), the facts that decided it
+- the part's kind: a plate, a tube, an angle, a bent strip, a stiffened panel, a box beam or a closed box, a wing, an I beam or a
+  bent tube (amendment 10), a pinned joint, parts that touch, or walls joined some other way. Each kind says in a sentence what was found (`says`), the facts that decided it
   (`why`), and what the shape cannot tell and someone must be asked (`open`): which end of a wing is its root, for example.
 
 Nothing here reads the file again or guesses a number: every size is the map's. A part no rule fits is still described, as walls
@@ -30,18 +30,21 @@ SHARP_DEGREES = 120.0  # two skins meeting at a corner turned past this are a sh
 # The words a name may use for a role, and the roles they agree with. A name with none of them is not checked.
 _NAME_WORDS = {
     "skin": {"skin", "panel", "plate"}, "panel": {"skin", "panel", "plate"}, "plate": {"skin", "panel", "plate", "lug"},
-    "spar": {"spar"}, "web": {"spar", "stiffener"}, "rib": {"rib", "end wall"}, "bulkhead": {"rib", "end wall"},
-    "frame": {"rib", "end wall"}, "stiffener": {"stiffener"}, "stringer": {"stiffener"}, "tube": {"tube wall"},
-    "pipe": {"tube wall"}, "leg": {"leg"}, "flange": {"leg", "stiffener", "box wall"}, "lug": {"lug", "plate"},
+    "spar": {"spar"}, "web": {"spar", "stiffener", "web"}, "rib": {"rib", "end wall"}, "bulkhead": {"rib", "end wall"},
+    "frame": {"rib", "end wall"}, "stiffener": {"stiffener"}, "stringer": {"stiffener"}, "tube": {"tube wall", "bend"},
+    "pipe": {"tube wall", "bend"}, "elbow": {"bend"}, "leg": {"leg"}, "flange": {"leg", "stiffener", "box wall", "flange"},
+    "lug": {"lug", "plate"},
 }
+H_FLANGE = 0.9  # an I beam whose flanges are at least this share of its depth wide is an H beam (a wide-flange I beam)
 
 
 def describe(mapped: dict) -> None:
     """Adds each wall's `role` and the part's `kind` to a part map, in place."""
     walls = {wall["id"]: wall for wall in mapped["walls"]}
     reading = _Reading(mapped, walls)
-    kind = (_nothing(reading) or _single(reading) or _wing(reading) or _stiffened(reading) or _box(reading) or _strip(reading)
-            or _pinned(reading) or _touching(reading) or _stepped(reading) or _joined(reading))
+    kind = (_nothing(reading) or _single(reading) or _wing(reading) or _beam(reading) or _stiffened(reading) or _box(reading)
+            or _bent_tube(reading) or _strip(reading) or _pinned(reading) or _touching(reading) or _stepped(reading)
+            or _joined(reading))
     for wall in mapped["walls"]:
         role = reading.roles.get(wall["id"], ("wall", "no rule of what a wall does fits it"))
         agrees = _name_agrees(wall["name"], role[0])
@@ -209,6 +212,61 @@ def _wing(reading: _Reading) -> dict | None:
     return _kind("wing", says, why, open_, span_mm=span, span_axis=_direction(reading.length))
 
 
+def _beam(reading: _Reading) -> dict | None:
+    """A web standing between two flanges, every wall flat and along the part's length: an I or H beam (ADR-0167 amendment 10). Each
+    flange is one wall the web stands on, or two pieces in one plane either side of the web, joined smoothly, each at a corner with
+    the web, as a surface model drawn for meshing draws it."""
+    walls = reading.walls
+    if reading.length is None or len(walls) < 3 or any(w["shape"]["is"] != "flat" or w["normal"] is None or not reading.runs_along(w)
+                                                       for w in walls.values()):
+        return None
+    groups: list[set[str]] = []  # walls joined smoothly into one plane: each a flange, or the web
+    for w in sorted(walls, key=lambda w: int(w[1:])):
+        if not any(w in group for group in groups):
+            group, queue = set(), [w]
+            while queue:
+                one = queue.pop()
+                if one not in group:
+                    group.add(one)
+                    queue.extend(reading.smooth[one])
+            groups.append(group)
+    if len(groups) != 3:
+        return None
+    for web in (next(iter(g)) for g in groups if len(g) == 1):
+        flanges = [g for g in groups if web not in g]
+        normal = np.asarray(walls[web]["normal"], dtype=float)
+        centre = np.asarray(walls[web]["centre_mm"], dtype=float)
+        if reading.joined(web) != flanges[0] | flanges[1] or any(reading.joined(p) - g != {web} for g in flanges for p in g):
+            continue
+        sides = [sorted(np.sign(round(float((np.asarray(walls[p]["centre_mm"]) - centre) @ normal), 6)) for p in g) for g in flanges]
+        whole = [len(g) == 1 and g <= reading.stands_on[web] for g in flanges]
+        split = [len(g) == 2 and g <= reading.corners[web] and side == [-1.0, 1.0] for g, side in zip(flanges, sides, strict=True)]
+        planes = [np.asarray(walls[next(iter(g))]["normal"], dtype=float) for g in flanges]
+        if not all(a or b for a, b in zip(whole, split, strict=True)) or _angle(*planes) > PARALLEL_DEGREES or any(
+                _angle(plane, normal) < 90 - PARALLEL_DEGREES for plane in planes):
+            continue
+        depth = abs(float((np.asarray(walls[next(iter(flanges[0]))]["centre_mm"]) - np.asarray(walls[next(iter(flanges[1]))]["centre_mm"]))
+                          @ planes[0]))
+        widths = sorted(sum(walls[p]["size_mm"][1] for p in g) for g in flanges)
+        reading.roles[web] = ("web", "flat, along the length, standing between the two flanges")
+        for g, cut in zip(flanges, split, strict=True):
+            for p in g:
+                reading.roles[p] = ("flange", "flat, along the length, one of two pieces of a flange either side of the web" if cut
+                                    else "flat, along the length, the web standing on it")
+        wide = widths[0] >= H_FLANGE * depth
+        name = "an H beam" if wide else "an I beam"
+        flanged = (f"two flanges {_n(widths[0])} mm wide" if _n(widths[0]) == _n(widths[1])
+                   else f"two flanges {_n(widths[0])} and {_n(widths[1])} mm wide")
+        says = f"{name} {_n(reading.length_mm)} mm long along {_axis_name(reading.length)}: a web {_n(depth)} mm deep between {flanged}"
+        if any(split):
+            says += ", " + ("each" if all(split) else "one") + " drawn in two pieces either side of the web"
+        why = [f"{web} flat along the length, standing between {_ids(flanges[0] | flanges[1])}"]
+        why += [f"{_ids(g)} one flange in two pieces in one plane either side of {web}" for g, cut in zip(flanges, split, strict=True) if cut]
+        why += ["its flanges about as wide as it is deep: an H beam, an I beam with wide flanges"] if wide else []
+        return _kind("I beam", says, why, _layup_open(*walls.values()), depth_mm=depth)
+    return None
+
+
 def _stiffened(reading: _Reading) -> dict | None:
     """Flat walls standing on another wall, each with a free edge or nothing standing on it: stiffeners on a skin."""
     stems = {w for w, bases in reading.stands_on.items() if len(bases) == 1 and not reading.bases[w]
@@ -247,6 +305,37 @@ def _box(reading: _Reading) -> dict | None:
             f"{_count(len(ring), 'wall')} round its section" + (f" and {_count(len(ends), 'end wall')}" if ends else ", its ends open"))
     return _kind("closed box" if closed else "box beam", says, [f"{_ids(ring)} joined into a ring round the length"],
                  _layup_open(*reading.walls.values()))
+
+
+def _bent_tube(reading: _Reading) -> dict | None:
+    """Walls each closed round on itself, joined end to end one after another: a tube with bends in it, an elbow (ADR-0167 amendment
+    10). A wall is closed round on itself where it is curved and has two ends and no side: drawn as a surface, two edges; drawn as a
+    solid, whose edges are its free faces, as many as it has ends not joined to the next wall. A wall curved one way is a straight
+    length, one curved both ways a bend."""
+    walls = reading.walls
+    links = {w: reading.smooth[w] | reading.corners[w] for w in walls}
+    if len(walls) < 2 or any(w["shape"]["is"] == "flat" or len(w["edges"]) + (len(links[i]) if w["drawn_as"] == "solid" else 0) != 2
+                             for i, w in walls.items()):
+        return None
+    if any(reading.joined(w) - links[w] for w in walls) or any(len(n) > 2 for n in links.values()):
+        return None
+    if not _connected(set(walls), lambda w: links[w]) or sum(len(n) for n in links.values()) != 2 * (len(walls) - 1):
+        return None  # not one open chain
+    straight = [w for w in walls if walls[w]["shape"]["is"] == "curved one way"]
+    bends = [w for w in walls if walls[w]["shape"]["is"] != "curved one way"]
+    mitres = sum(1 for w in walls for n in reading.corners[w]) // 2
+    if not bends and not mitres:
+        return None
+    for w in straight:
+        reading.roles[w] = ("tube wall", "curved one way and closed round on itself: a straight length of the tube")
+    for w in bends:
+        reading.roles[w] = ("bend", "curved both ways and closed round on itself: the tube turning between its straight lengths")
+    across = sorted({_n(2 * walls[w]["shape"]["radius_mm"][0]) for w in straight}, key=float)
+    says = (f"a bent tube{' ' + _and([a + ' mm' for a in across]) + ' across' if across else ''}: "
+            f"{_count(len(straight), 'straight length')} and {_count(len(bends), 'bend')}"
+            + (f", turning at {_count(mitres, 'sharp corner')}" if mitres else ""))
+    why = [f"{_ids(set(walls))} each closed round on itself, joined end to end"]
+    return _kind("bent tube", says, why, _layup_open(*walls.values()))
 
 
 def _strip(reading: _Reading) -> dict | None:
