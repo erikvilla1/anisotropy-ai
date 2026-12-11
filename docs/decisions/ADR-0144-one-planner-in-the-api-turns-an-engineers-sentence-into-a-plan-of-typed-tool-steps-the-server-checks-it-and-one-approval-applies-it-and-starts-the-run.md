@@ -287,7 +287,7 @@ Amendment 6 is the bond's limit in a repair's plan (PR #412); this one follows i
 
 **Context.** Amendment 2 had the page ask a plan's answer steps one at a time in the plan's order, and none after one that was not given. Each answer is its own question of the same result, read from the same fact sheet, so the order bought nothing:
 - Asked in turn, each answer waited on the one before it. A plan's answers took one model call after another, with the page's report of each step between them. In the plate strip of 2026-12-11 (live commit 984a1dab, read from `model_call_times`), three answers took 12 s in turn, each call 2 to 4 s.
-- One answer that could not be read ("No answer to read in this result") skipped every answer after it, and the server stopped the plan at it. In the same run, answer 3 of 5 was not read, answers 4 and 5 were never asked, and the stage was given back to its planner for two more calls (ADR-0191 amendment 16).
+- One answer that could not be read ("No answer to read in this result") skipped every answer after it, and the server stopped the plan at it. In the same run the last of the three answers was not read, and the stage was given back to its planner for two more calls (ADR-0191 amendment 16).
 - The wing, repair, part and joint pages already asked every ready answer at once (`components/workspace/*-plan.tsx`), but their steps' view (`kindViews`) still skipped every answer after one that failed. An answer given before it then showed as skipped, and its report was refused.
 
 The founder asked on 2026-12-11 that the agents answer faster, and approved the plan whose fourth part is to run in parallel what does not depend on another step ("ok lets start making this fast i like your plan").
