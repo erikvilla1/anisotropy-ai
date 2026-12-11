@@ -154,6 +154,9 @@ on their own shelf in a later pull request.
   ours among theirs. `read_design` refuses any other shape with a sentence. Its licence names the author, the example and the commit.
 - `GET /v1/designs/{id}` answers such a model's `setup` and `cites` alone. `find_designs`, `shown_designs` and `part_shown` carry no
   model, as before. The row keeps the file's model whole.
+- An example's setup is its proof, stated on the example's own drawing: it is never carried into a customer's model. A part started
+  from such a design takes its shape and named sizes alone (`use_design` reads the id and sizes), so the example's steel, supports and
+  load never become a customer's; carrying any design's setup into a model would need its own decision and the founder's yes.
 - A design's `called` says what the part is ("l-shaped plate", never a bare "plate"), as for ours.
 - `fea/tests/test_library_designs.py` draws every design's recipe and reads it back as its `reads_as` says; for an example's design it
   checks the setup on its own drawing with the part solve's check and solves it with the part job at the rule's element size: within
