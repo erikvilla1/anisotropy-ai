@@ -11,15 +11,15 @@ import { PartFilePicker, PartForget } from "./part-stage";
 const NAMES: TreeNames = { geometry: { list: "part-tree-walls", row: "data-wall" }, materials: { list: "part-tree-materials", row: "data-material" },
   layups: { list: "part-tree-regions", row: "data-region" }, supports: { list: "part-tree-supports", row: "data-support" },
   loads: { list: "part-tree-loads", row: "data-load" }, reads: { list: "part-tree-probes", row: "data-probe" },
-  analysis: { list: "part-tree-analysis", row: "data-analysis" } };
+  analysis: { list: "part-tree-analysis", row: "data-analysis" }, design: { list: "part-tree-design", row: "data-size" } };
 
 /** The part's model tree (ADR-0172), read-only, drawn as the one tree (ADR-0206 amendment 4): the part as the file was read, then what
  * the approved plans left, each with where it came from, then what a plan proposes and nobody approved yet. It changes only by a plan
  * approved in the chat. */
 export function PartRail() {
-  const { map, file, setup, check, sources, proposals } = usePart();
-  const tree = useMemo(() => (map ? partTree({ map, setup, check, fileName: file?.name ?? null, drawn: file?.name === DRAWN_FILE_NAME, sources, proposals }) : null),
-    [map, setup, check, file, sources, proposals]);
+  const { map, file, setup, check, sources, proposals, libraryDesign, takeDesign, leaveDesign } = usePart();
+  const tree = useMemo(() => (map ? partTree({ map, setup, check, fileName: file?.name ?? null, drawn: file?.name === DRAWN_FILE_NAME, sources, proposals, design: libraryDesign }) : null),
+    [map, setup, check, file, sources, proposals, libraryDesign]);
   if (!tree) {
     return (
       <div className="studio-form ws-rail-panels ws-tree" data-testid="part-rail">
@@ -27,5 +27,15 @@ export function PartRail() {
       </div>
     );
   }
-  return <ModelTree tree={tree} testId="part-rail" names={NAMES} under={{ geometry: <div className="studio-buttons"><PartFilePicker compact /><PartForget /></div> }} />;
+  return <ModelTree tree={tree} testId="part-rail" names={NAMES} under={{ geometry: <div className="studio-buttons"><PartFilePicker compact /><PartForget /></div>,
+    // a design the library proposes waits for the engineer's word (ADR-0215): taken, the model names it; left, it names none
+    design: libraryDesign?.proposed ? (
+      <div className="part-design-offer" data-testid="part-design-offer">
+        <p className="studio-hint">The CAD agent matched your file to a design of the library and read these sizes off it.</p>
+        <div className="studio-buttons">
+          <button type="button" className="studio-text-button" onClick={takeDesign} data-testid="part-design-take">Use these named sizes</button>
+          <button type="button" className="studio-text-button" onClick={leaveDesign} data-testid="part-design-leave">Not this design</button>
+        </div>
+      </div>
+    ) : null }} />;
 }

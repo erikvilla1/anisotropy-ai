@@ -64,6 +64,7 @@
    "free",
    "unload",
    "probe",
+   "bond_walls",
    "solve",
    "study",
    "cases",

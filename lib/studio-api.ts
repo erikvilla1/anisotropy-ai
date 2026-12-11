@@ -1585,13 +1585,24 @@ export async function askPartStart(apiBase: string, ask: string, signal?: AbortS
 
 /** A part drawn from its description (ADR-0206): the STEP file the part's page then opens as one brought in, or the sentence of why
  * it cannot be drawn. */
-export type PartDrawn = { state: "drawn"; file_base64: string } | { state: "refused"; problem: string };
+export type PartDrawn = { state: "drawn"; file_base64: string; again?: PartDrawnAgain } | { state: "refused"; problem: string };
+/** What a part drawn again at other named sizes comes with (ADR-0215): the description that draws it now, the design with every size
+ * as drawn, the setup carried over to the new drawing, and everything of the setup that could not be carried, each with where it
+ * was and why. */
+export type PartDrawnAgain = { description: Record<string, unknown>; design: ModelDesign; setup: PartSetup; notFound: { id: string; was: string; says: string }[] };
 
 export function readPartDrawn(payload: unknown): PartDrawn {
   if (!isObject(payload)) throw unreadable("the drawn part");
   if (payload.state === "refused") return { state: "refused", problem: isText(payload.problem) ? payload.problem : "This part could not be drawn." };
   if (payload.state !== "drawn" || !isText(payload.file_base64)) throw unreadable("the drawn part");
-  return { state: "drawn", file_base64: payload.file_base64 };
+  if (!isObject(payload.setup)) return { state: "drawn", file_base64: payload.file_base64 };
+  // drawn again: the setup carried is the part's from here on, so an answer that does not read whole is not taken in part
+  const design = readModelDesign(payload.design);
+  const setup = payload.setup as Partial<PartSetup>;
+  if (!design || !isObject(payload.description) || !Array.isArray(setup.regions) || !Array.isArray(setup.supports) || !Array.isArray(setup.loads)) throw unreadable("the part drawn again");
+  const notFound = (Array.isArray(payload.not_found) ? payload.not_found : []).filter(isObject)
+    .map((entry) => ({ id: isText(entry.id) ? entry.id : "", was: isText(entry.was) ? entry.was : "", says: isText(entry.says) ? entry.says : "It could not be carried over." }));
+  return { state: "drawn", file_base64: payload.file_base64, again: { description: payload.description, design, setup: payload.setup as unknown as PartSetup, notFound } };
 }
 
 export async function drawPart(apiBase: string, description: Record<string, unknown>, signal?: AbortSignal): Promise<PartDrawn> {
@@ -1696,7 +1707,10 @@ export type PartEdgeRef = { wall: string; edge: string };
 export type PartSupport = { id: string; on: PartEdgeRef[]; holds: string; freedoms?: string[]; normal?: string; moves_mm?: number[] };
 /** A load: an edge force or a pressure acts `on` edges or walls, a point force on one `wall` at its point `at_mm` (ADR-0168 amendment 1). */
 export type PartLoad = { id: string; is: string; on?: (string | PartEdgeRef)[]; wall?: string; at_mm?: number[]; pressure_kPa?: number; pushes_on?: string; distribution?: "uniform" | "sine";
-  force_N?: number[] } & Record<string, unknown>;
+  force_N?: number[];
+  /** A pressure's size along one or two directions, each a line of [s_mm, factor] points, and a direction it acts along per projected
+   * area in place of its walls' normal (ADR-0169 amendment 12). */
+  varies?: { along: number[]; points: number[][] }[]; acts?: { along: number[]; per: "projected area" } } & Record<string, unknown>;
 /** A point of a wall where the solve reads the displacement (ADR-0168 amendment 1). */
 export type PartProbe = { id: string; wall: string; at_mm: number[]; name?: string | null };
 /** A part's setup (`anisotropy.part-setup.v1`, ADR-0168): its regions with their plies, its supports and loads, the points read when it
@@ -2020,7 +2034,14 @@ export type ModelSources = Record<string, { source: "said" | "file" | "agent" | 
  * receipt of the file the part was read from, which the server writes. */
 export type KeptModel = { id: string; name: string; partMap: PartMap; setup: PartSetup; sources: ModelSources; file: { name: string; bytes: number } | null;
   /** the last solve that ended done, and the setup it was solved on: read again when the model is opened */
-  solve: KeptSolve | null };
+  solve: KeptSolve | null;
+  /** the description the part is drawn from (`anisotropy.drawn-part.v1` or `.v2`), or null for a part known by its file alone */
+  drawn: Record<string, unknown> | null;
+  /** the library design the part is, with its named sizes as this part has them (ADR-0215), or null */
+  design: ModelDesign | null };
+/** A library design named on a model: its id and its named sizes. The sizes can be changed only while the model holds the
+ * description that draws the part (`drawn`); a part matched by its file alone shows them as read. */
+export type ModelDesign = { id: string; sizes: Record<string, number> };
 export type KeptSolve = { job: string; setup: PartSetup };
 
 const SOURCES = ["said", "file", "agent", "rule"];
@@ -2037,12 +2058,25 @@ export function readKeptModel(record: ProjectRecord): KeptModel | null {
   const file = isObject(model.file) && typeof model.file.name === "string" && typeof model.file.bytes === "number"
     ? { name: model.file.name, bytes: model.file.bytes } : null; // the file's digest stays the server's
   const solved = isObject(model.solve) && typeof model.solve.job === "string" && isObject(model.solve.setup) ? { job: model.solve.job, setup: model.solve.setup as unknown as PartSetup } : null;
-  return { id: record.id, name: record.name, partMap: model.part_map as unknown as PartMap, setup: model.setup as unknown as PartSetup, sources, file, solve: solved };
+  return { id: record.id, name: record.name, partMap: model.part_map as unknown as PartMap, setup: model.setup as unknown as PartSetup, sources, file, solve: solved,
+    drawn: isObject(model.drawn) ? model.drawn : null, design: readModelDesign(model.design) };
+}
+
+const SIZE_ENDINGS = ["_mm", "_count", "_degrees"];
+/** A model's design as kept, or null when there is none or it does not read: an id and sizes that are numbers under size names. */
+export function readModelDesign(value: unknown): ModelDesign | null {
+  if (!isObject(value) || typeof value.id !== "string" || !value.id || !isObject(value.sizes)) return null;
+  const sizes: Record<string, number> = {};
+  for (const [name, size] of Object.entries(value.sizes)) {
+    if (typeof size !== "number" || !Number.isFinite(size) || !SIZE_ENDINGS.some((ending) => name.endsWith(ending))) return null;
+    sizes[name] = size;
+  }
+  return { id: value.id, sizes };
 }
 
 /** The model as the page holds it, kept under its id: created the first time, replaced after. The file's receipt stays the server's. */
-export async function saveModel(apiBase: string, id: string, name: string, model: { partMap: PartMap; setup: PartSetup; sources: ModelSources; solve?: KeptSolve | null }, signal?: AbortSignal): Promise<KeptModel | null> {
-  const content = { model: { schema: MODEL_SCHEMA, part_map: model.partMap, setup: model.setup, sources: model.sources, drawn: null, solve: model.solve ?? null } };
+export async function saveModel(apiBase: string, id: string, name: string, model: { partMap: PartMap; setup: PartSetup; sources: ModelSources; solve?: KeptSolve | null; drawn?: Record<string, unknown> | null; design?: ModelDesign | null }, signal?: AbortSignal): Promise<KeptModel | null> {
+  const content = { model: { schema: MODEL_SCHEMA, part_map: model.partMap, setup: model.setup, sources: model.sources, drawn: model.drawn ?? null, design: model.design ?? null, solve: model.solve ?? null } };
   return readKeptModel(await putProject(apiBase, id, { kind: "model", name, content, form_version: null, units: null }, signal));
 }
 
@@ -2191,6 +2225,54 @@ export function readPartPlate(payload: unknown): PartPlate {
 export async function partAsPlate(apiBase: string, partMap: PartMap, setup: PartSetup, signal?: AbortSignal): Promise<PartPlate> {
   const body = JSON.stringify({ part_map: partMap, setup });
   return readPartPlate(await call(`${base(apiBase)}/v1/part-plates`, { method: "POST", headers, body, signal }, "reading the part as a plate"));
+}
+
+// ------------------------------------------------------------------------------------------ a part held against the design library (ADR-0215)
+
+/** One named size of a matched design as the part has it; `measured` says the file's shape gave the value. */
+export type PartMatchSize = { name: string; role: string; value: number; unit: string; measured: boolean };
+/** The library design a read part is: its id, name and kind, its named sizes as the part has them, and the description that draws it. */
+export type PartMatch = { design: string; name: string; kind: string; sizes: PartMatchSize[]; drawn: Record<string, unknown> };
+
+/** `/v1/part-matches` read: the match, or null when the part is no design of the library or the answer does not read. */
+export function readPartMatch(payload: unknown): PartMatch | null {
+  if (!isObject(payload) || payload.state !== "matched" || !isObject(payload.match)) return null;
+  const m = payload.match;
+  if (typeof m.design !== "string" || typeof m.name !== "string" || typeof m.kind !== "string" || !Array.isArray(m.sizes) || !isObject(m.drawn)) return null;
+  const sizes: PartMatchSize[] = [];
+  for (const size of m.sizes) {
+    if (!isObject(size) || typeof size.name !== "string" || typeof size.role !== "string" || typeof size.value !== "number" || !Number.isFinite(size.value)
+      || typeof size.unit !== "string" || typeof size.measured !== "boolean") return null;
+    sizes.push({ name: size.name, role: size.role, value: size.value, unit: size.unit, measured: size.measured });
+  }
+  return { design: m.design, name: m.name, kind: m.kind, sizes, drawn: m.drawn };
+}
+
+/** The library design a read part is, with its named sizes, or null: no model is asked, the part's map is held against the library. */
+export async function matchPart(apiBase: string, partMap: PartMap, signal?: AbortSignal): Promise<PartMatch | null> {
+  const body = JSON.stringify({ part_map: partMap });
+  return readPartMatch(await call(`${base(apiBase)}/v1/part-matches`, { method: "POST", headers, body, signal }, "holding the part against the library"));
+}
+
+/** The name the engineer's words call a design of the library by ("wing rib"), as the library's find answers it for its closest
+ * design; null when the words name none, or the find cannot be asked. No model is asked. */
+export async function designNamed(apiBase: string, words: string, signal?: AbortSignal): Promise<string | null> {
+  try {
+    const payload = await call(`${base(apiBase)}/v1/designs/find`, { method: "POST", headers, body: JSON.stringify({ words: words.slice(0, 4000), limit: 1 }), signal }, "reading the library design");
+    const first = isObject(payload) && Array.isArray(payload.designs) ? payload.designs[0] : null;
+    return isObject(first) && typeof first.named === "string" && first.named.trim() ? first.named : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A library design's name and what each of its named sizes is, for a kept model that names it; null when it is no longer there. */
+export async function readDesignNames(apiBase: string, id: string, signal?: AbortSignal): Promise<{ name: string; sizes: { name: string; role: string; unit: string }[] } | null> {
+  const payload = await call(`${base(apiBase)}/v1/designs/${encodeURIComponent(id)}`, { method: "GET", headers, signal }, "reading the library design");
+  if (!isObject(payload) || typeof payload.name !== "string" || !Array.isArray(payload.sizes)) return null;
+  const sizes = payload.sizes.filter((s): s is { name: string; role: string; unit: string } => isObject(s) && typeof s.name === "string" && typeof s.role === "string" && typeof s.unit === "string")
+    .map((s) => ({ name: s.name, role: s.role, unit: s.unit }));
+  return { name: payload.name, sizes };
 }
 
 /** A part's solve as it stands now. */

@@ -404,7 +404,7 @@ class Attempt:
 
         if orchestrator.is_shape_stage(stage):
             statement = " ".join([ask, *stage.get("changes", [])])
-            made = part_start.make_start(self.assistant, statement, calls, self.tools.drawer())
+            made = part_start.make_start(self.assistant, statement, calls, self.tools.drawer(), *part_start.library_for(statement))
             steps = [s for s in made.steps if s.get("tool") != "carry"]
             return {"kind": "draft", "ask": statement, "state": made.state, "steps": steps, "question": made.question,
                     "unread": list(made.unread), "reason": made.reason}

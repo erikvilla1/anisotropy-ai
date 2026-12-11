@@ -240,6 +240,9 @@ def plate_of(part_map: dict, setup: dict, element_size_mm: float | None = None) 
     for load in setup["loads"]:
         if load["is"] == "point force":
             reasons.append(f"{load['id']} is a force at a point, and a plate's forces are on edges")
+        elif load["is"] == "pressure" and ("varies" in load or "acts" in load):
+            reasons.append(f"{load['id']} varies along a line or acts along a direction (ADR-0169 amendment 12), and a plate's pressure is "
+                           "uniform or a sine along its own normal")
         elif load["is"] == "pressure":
             on_top = (load["pushes_on"] == "side_a") == side_a_up
             pressure = load["pressure_kPa"] * MPA_PER_KPA * (1.0 if on_top else -1.0)

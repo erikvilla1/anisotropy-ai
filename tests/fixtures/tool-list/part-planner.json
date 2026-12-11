@@ -10,6 +10,7 @@
   "free",
   "unload",
   "probe",
+  "bond_walls",
   "solve",
   "study",
   "cases",
@@ -101,6 +102,13 @@
     "walls": "the one wall the point is on, by id",
     "at": "the point's x, y and z in the part's axes, three values each copied exactly as the sentence writes it with its unit (such as [\"250 mm\", \"-40 mm\", \"12.5 mm\"]); a coordinate the sentence writes only in words (the root, a wall's plane) is taken from the part's walls and the sentence's own numbers, never made up; [] for any other tool",
     "quantities": "each height through the thickness the sentence asks the stresses at, as {\"what\": \"height\", \"text\": copied exactly as written, such as \"z = +h/4\", \"the top surface (z = +h/2)\", \"the mid-plane (z = 0)\" or \"z = 0.5 mm\"}; [] when it asks none"
+   }
+  ],
+  "bond_walls": [
+   "Bond two walls face to face, such as a doubler on a skin, a flange on a web or one strap lapped on another: the wall bonded on moves with the wall under it wherever it lies over it. Through the adhesive layer the sentence gives (its thickness, shear modulus and Poisson's ratio, and its shear and peel strengths when written), or tied directly when the sentence names no adhesive. It takes the place of a bond between the same two walls.",
+   {
+    "walls": "the two walls, by id: the wall bonded to first, then the wall bonded on it (the skin, then the doubler)",
+    "quantities": "each value of the adhesive the sentence writes, by what it is, copied exactly as written with its label and unit: adhesive_thickness (such as \"0.2 mm thick\"), shear_modulus (such as \"shear modulus 800 MPa\"), poisson_ratio (such as \"Poisson's ratio 0.35\"), shear_strength, peel_strength, and adhesive_name (its name as written, without its values); leave out what it does not write, and [] for any other tool"
    }
   ],
   "solve": [

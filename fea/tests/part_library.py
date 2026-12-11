@@ -256,6 +256,14 @@ def angle_surfaces(occ) -> None:
     occ.rotate([(2, leg)], 0, 0, 0, 0, 1, 0, -math.pi / 2)
 
 
+def doubler_on_plate_surfaces(occ) -> None:
+    """A base plate 200 x 80 and a doubler 80 x 80 over its middle, each drawn at its mid-surface, flat and parallel, 1.3 mm apart: the gap
+    of an 8-ply base and a 4-ply doubler of 0.18288 mm plies with an adhesive layer 0.2 mm thick between them (ADR-0204 amendment 1).
+    Two parts that do not touch: a bond, not a seam, joins them."""
+    occ.addRectangle(0, 0, 0, 200, 80)
+    occ.addRectangle(60, 0, 1.3, 80, 80)
+
+
 def tube_surface(occ) -> None:
     """A tube 40 mm across and 200 long as its mid-surface: one closed surface, its side A outside."""
     import gmsh
@@ -351,6 +359,10 @@ LIBRARY: tuple[Part, ...] = (
         bodies=2, walls=(Wall(None, "flat", size=(100, 40), name="Base", role="leg"),
                          Wall(None, "flat", size=(60, 40), body="B2", name="Upright", role="leg")),
         seams=(("corner", 90.0, 40.0, False),), name="Angle", kind="angle"), written=named("Base", "Upright", whole="Angle")),
+    Part("doubler-on-plate-surfaces", doubler_on_plate_surfaces, Facts(
+        bodies=2, walls=(Wall(None, "flat", area=200 * 80, size=(200, 80), name="Base", role="wall"),
+                         Wall(None, "flat", area=80 * 80, size=(80, 80), body="B2", name="Doubler", role="wall")),
+        name="Panel", kind="walls"), written=named("Base", "Doubler", whole="Panel")),
     Part("tube-surface", tube_surface, Facts(
         bodies=1, walls=(Wall(None, "curved one way", area=2 * math.pi * 20 * 200, size=(200, 40), role="tube wall"),), kind="tube")),
     Part("box-surfaces", box_surfaces, Facts(

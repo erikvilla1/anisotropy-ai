@@ -4,6 +4,7 @@ import base64
 import binascii
 import hashlib
 import json
+import math
 import uuid
 from typing import Annotated, Any, Literal, Self
 
@@ -1356,9 +1357,10 @@ class CouponSummary(Contract):
 
 PROJECT_KINDS = ("fea", "laminate")
 MODEL_SCHEMA = "anisotropy.model.v1"
-MODEL_KEYS = ("schema", "part_map", "setup", "sources", "drawn", "file", "solve")
+MODEL_KEYS = ("schema", "part_map", "setup", "sources", "drawn", "design", "file", "solve")
 MODEL_LIMIT_BYTES = 2_000_000  # a part map lists every wall and edge: a nine-wall wing's is 15 kB, a part of hundreds of walls far more
 MODEL_SOURCES = ("said", "file", "agent", "rule")
+MODEL_SIZE_ENDINGS = ("_mm", "_count", "_degrees")  # how a named size of a drawn part is named (anisotropy.drawn-part.v2)
 
 
 def model_problem(content: dict[str, Any]) -> None:
@@ -1366,7 +1368,9 @@ def model_problem(content: dict[str, Any]) -> None:
     (ADR-0167), the setup on it (ADR-0168) and where each thing of the setup came from, by its id. The map and the setup are checked
     by the fea package where they are used (`/v1/part-setups`, a plan, a solve), never here; here only the shape of the record. `drawn`
     holds the description a part stated in words was drawn from (`anisotropy.drawn-part.v1`), or null; `file` is the kept file's
-    receipt, written by the server alone."""
+    receipt, written by the server alone. `design` names the library design the part was drawn from or is proposed to be (ADR-0215),
+    its `id` and its named `sizes` as this part has them, or null; the sizes can be changed only while `drawn` holds the description
+    that draws this part."""
     model = content.get("model")
     if not isinstance(model, dict) or set(content) != {"model"}:
         raise ValueError("a model project's content holds the model as an object under `model`, and nothing beside it (ADR-0206)")
@@ -1384,6 +1388,14 @@ def model_problem(content: dict[str, Any]) -> None:
         raise ValueError(f"a model's `sources` name, by a setup id, a `source` ({', '.join(MODEL_SOURCES)}) and the `quote` it was read from or null")
     if model.get("drawn") is not None and not isinstance(model["drawn"], dict):
         raise ValueError("a model's `drawn` is the description its part was drawn from, or null")
+    design = model.get("design")
+    if design is not None and not (
+            isinstance(design, dict) and set(design) == {"id", "sizes"} and isinstance(design["id"], str) and 0 < len(design["id"]) <= 200
+            and isinstance(design["sizes"], dict) and all(
+                isinstance(name, str) and name.endswith(MODEL_SIZE_ENDINGS) and isinstance(value, (int, float)) and not isinstance(value, bool)
+                and math.isfinite(value) for name, value in design["sizes"].items())):
+        raise ValueError("a model's `design` is the library design its part is, its `id` and its named `sizes` (each a number, named "
+                         f"with an ending of {', '.join(MODEL_SIZE_ENDINGS)}), or null (ADR-0215)")
     solve = model.get("solve")
     if solve is not None and not (isinstance(solve, dict) and set(solve) == {"job", "setup"} and isinstance(solve["job"], str) and isinstance(solve["setup"], dict)):
         raise ValueError("a model's `solve` is its last done solve, the `job` and the `setup` it was solved on, or null (ADR-0206 amendment 8)")
@@ -1775,6 +1787,11 @@ class PartDrawingResponse(Contract):
     seconds: float
     shape: dict[str, Any] | None = None  # the shape judged by the CAD agent's rules of thumb, with its skills (ADR-0208 amendment 1)
     features: dict[str, Any] | None = None  # a v2 description's moves, each as what it became in the map (ADR-0213)
+    # a part drawn again at other named sizes (ADR-0215): the setup carried over to the new drawing, everything of it that could not be
+    # carried (each with where it was and why), and the design the part is with its sizes as drawn
+    setup: dict[str, Any] | None = None
+    not_found: list[dict[str, Any]] | None = None
+    design: dict[str, Any] | None = None
 
 
 PART_SETUP_LIMIT_BYTES = FORM_LIMIT_BYTES  # a part's setup with its part map, as sent (ADR-0168): a map of 4000 walls is a few megabytes
@@ -1807,6 +1824,47 @@ class PartSetupResponse(Contract):
     state: Literal["ready", "incomplete", "refused"]
     problem: str | None = None
     check: dict[str, Any] | None = None
+    seconds: float
+
+
+class PartMatchRequest(Contract):
+    """A read part to hold against the design library (ADR-0215): `part_map`, the map as `/v1/part-maps` answered it."""
+
+    part_map: dict[str, Any]
+
+
+class PartMatchSize(Contract):
+    """One named size of a matched design as the part has it: `measured` says the file's shape gave the value, false that it is the
+    design's own value, which the file does not show."""
+
+    name: str
+    role: str
+    value: float
+    unit: str
+    measured: bool
+
+
+class PartMatch(Contract):
+    """The library design a read part is (ADR-0215): the design's `design` id, `name` and `kind`, its named `sizes` as this part has
+    them, and `drawn`, the design's description at those sizes, which draws this part: its sizes can be changed."""
+
+    design: str
+    name: str
+    kind: str
+    sizes: list[PartMatchSize]
+    drawn: dict[str, Any]
+
+
+class PartMatchResponse(Contract):
+    """A read part held against the design library (ADR-0215). `state` is `matched`, with `match`: the part is that design at the
+    sizes given, shown as a proposal for the engineer to accept; `none`: no design of the library, drawn at sizes fitted to the part,
+    is this part; or `refused`, with `problem`. `held` counts the designs it was held against. Nothing is kept."""
+
+    run_id: str | None
+    state: Literal["matched", "none", "refused"]
+    match: PartMatch | None = None
+    held: int = 0
+    problem: str | None = None
     seconds: float
 
 
@@ -2115,7 +2173,7 @@ class PlanStep(Contract):
     tool: Literal["hold", "move", "force", "pressure", "free", "unload", "row", "check", "run", "qa", "answer",
                   "add_plies", "remove_plies", "analyze", "layup", "criterion",
                   "describe", "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps", "sweep", "use_pick", "solve", "bond", "plies",
-                  "template", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib", "fea", "design", "repair", "coupon", "panel", "hole", "carry"]
+                  "template", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib", "fea", "design", "repair", "coupon", "panel", "hole", "use_design", "change_size", "carry"]
     line: str
     quote: str | None
     regions: list[str]
@@ -2351,6 +2409,16 @@ def _map_with_setup(part_map: Any, setup: Any) -> None:
         raise ValueError("a part's map and its setup come together, or neither when no part is held yet")
 
 
+class PartDesignHeld(Contract):
+    """The library design a held part is, as the page's model names it (ADR-0215): the design's `id`, its named `sizes` as the part
+    has them, and `description`, the `anisotropy.drawn-part.v2` that draws the part at those sizes. With it the part's sizes can be
+    changed by a sentence."""
+
+    id: Annotated[str, Field(min_length=1, max_length=200)]
+    sizes: dict[str, float]
+    description: dict[str, Any]
+
+
 class PartRequestIn(PlanRequest):
     """A part's sentence to be worked as stages (ADR-0191 amendment 11): with the part's map and setup as the page holds them, or
     with neither when the part is still to be drawn from the sentence (ADR-0206 amendment 9: a statement in words, no file). `project`
@@ -2360,12 +2428,15 @@ class PartRequestIn(PlanRequest):
     part_map: dict[str, Any] | None = None
     setup: dict[str, Any] | None = None
     project: uuid.UUID | None = None
+    design: PartDesignHeld | None = None
 
     @model_validator(mode="after")
     def held(self) -> Self:
         _map_with_setup(self.part_map, self.setup)
         if self.part_map is None and self.project is not None:
             raise ValueError("a kept model has its part: send its map and setup with it")
+        if self.part_map is None and self.design is not None:
+            raise ValueError("a design is of a part held: send its map and setup with it")
         return self
 
 
@@ -2377,13 +2448,24 @@ class PartAdvanceIn(Contract):
     setup: dict[str, Any] | None = None
     # the kept model the drawn part became (ADR-0206 amendment 10): a request asked before its part is named on it once, from here on
     project: uuid.UUID | None = None
+    design: PartDesignHeld | None = None
 
     @model_validator(mode="after")
     def held(self) -> Self:
         _map_with_setup(self.part_map, self.setup)
         if self.project is not None and self.part_map is None:
             raise ValueError("a kept model has its part: send its map and its setup with it")
+        if self.part_map is None and self.design is not None:
+            raise ValueError("a design is of a part held: send its map and its setup with it")
         return self
+
+
+class PartStageDrawIn(Contract):
+    """What a shape stage's drawing is sent (ADR-0215): nothing for a part stated in words; for named sizes changed on a part held,
+    `setup`, the part's setup as the page holds it, carried over to the part drawn again, and `part_map`, the map it is stated on."""
+
+    setup: dict[str, Any] | None = None
+    part_map: dict[str, Any] | None = None
 
 
 class PartStageChangeIn(PartAdvanceIn):
