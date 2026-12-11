@@ -39,3 +39,8 @@ Batch E3 (2026-12-11): seven parts brought as STEP files, each drawn with the pr
 a Z stringer, a box beam under a torque, a strip bent through 120 degrees, a round tube at three wall thicknesses, a strap with a
 row of slots, a tray's first frequency against a requirement and a hat beam under crown pressure; and a plate with a hole whose
 mesh study is asked in words. Two more of the batch are held back.
+
+Batch E4 (2026-12-11): three questions the AI must ask back (no material, "our usual layup", ply sizes that contradict
+the total), a half model offered on a two-hole plate, a strip twisted by a moment in N·m, an in-plane load swept in kN, a
+walkway that rests on rails with latched ends, and a skin squeezed edge-on asked "is that OK?". Two more of the batch are
+held back. With step E the set holds 50 problems, 40 public here and 10 held back.

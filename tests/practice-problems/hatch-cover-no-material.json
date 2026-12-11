@@ -1,0 +1,199 @@
+{
+ "schema": "anisotropy.practice-problem.v1",
+ "id": "hatch-cover-no-material",
+ "source": "invented, data thread, 2026-12-11",
+ "tags": [
+  "asks_back",
+  "no_material",
+  "pressure"
+ ],
+ "ask": "Hatch cover, flat, 450 x 300 mm, clamped all round, 3 kPa on top. How much does it bend in the middle?",
+ "replies": [
+  "It's AS4/8552 tape, 0.19 mm plies, [0/45/-45/90]2s, with 0 deg along the 450 mm side."
+ ],
+ "key": {
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 450,
+    "width_mm": 300
+   },
+   "holes": []
+  },
+  "setup": {
+   "schema": "anisotropy.part-setup.v1",
+   "regions": [
+    {
+     "id": "R1",
+     "name": "Hatch cover",
+     "walls": [
+      "W1"
+     ],
+     "zero_degrees": [
+      0,
+      1,
+      0
+     ],
+     "plies": [
+      {
+       "material": "as4-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19
+      }
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         150,
+         0,
+         0
+        ]
+       }
+      },
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         150,
+         450,
+         0
+        ]
+       }
+      },
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         0,
+         225,
+         0
+        ]
+       }
+      },
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         300,
+         225,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "clamped"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "pressure",
+     "on": [
+      "W1"
+     ],
+     "pressure_kPa": 3,
+     "pushes_on": "side_a"
+    }
+   ],
+   "probes": [
+    {
+     "id": "P1",
+     "wall": "W1",
+     "at_mm": [
+      150,
+      225,
+      0
+     ]
+    }
+   ]
+  },
+  "asks": [
+   "material"
+  ],
+  "answers": [
+   "displacement"
+  ]
+ }
+}
