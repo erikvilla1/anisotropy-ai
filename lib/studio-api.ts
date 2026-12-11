@@ -1707,7 +1707,10 @@ export type PartEdgeRef = { wall: string; edge: string };
 export type PartSupport = { id: string; on: PartEdgeRef[]; holds: string; freedoms?: string[]; normal?: string; moves_mm?: number[] };
 /** A load: an edge force or a pressure acts `on` edges or walls, a point force on one `wall` at its point `at_mm` (ADR-0168 amendment 1). */
 export type PartLoad = { id: string; is: string; on?: (string | PartEdgeRef)[]; wall?: string; at_mm?: number[]; pressure_kPa?: number; pushes_on?: string; distribution?: "uniform" | "sine";
-  force_N?: number[] } & Record<string, unknown>;
+  force_N?: number[];
+  /** A pressure's size along one or two directions, each a line of [s_mm, factor] points, and a direction it acts along per projected
+   * area in place of its walls' normal (ADR-0169 amendment 12). */
+  varies?: { along: number[]; points: number[][] }[]; acts?: { along: number[]; per: "projected area" } } & Record<string, unknown>;
 /** A point of a wall where the solve reads the displacement (ADR-0168 amendment 1). */
 export type PartProbe = { id: string; wall: string; at_mm: number[]; name?: string | null };
 /** A part's setup (`anisotropy.part-setup.v1`, ADR-0168): its regions with their plies, its supports and loads, the points read when it

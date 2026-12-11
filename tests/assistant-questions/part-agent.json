@@ -1,7 +1,7 @@
 {
  "feature": "part-agent",
  "title": "A sentence about any part read from a STEP file, planned as its setup and a static check, a layup design or a repair on one wall",
- "records": ["ADR-0171", "ADR-0172", "ADR-0144", "ADR-0167", "ADR-0168", "ADR-0169", "ADR-0173", "ADR-0174", "ADR-0175", "ADR-0176", "ADR-0127", "ADR-0182", "ADR-0198", "ADR-0189"],
+ "records": ["ADR-0171", "ADR-0172", "ADR-0144", "ADR-0167", "ADR-0168", "ADR-0169", "ADR-0173", "ADR-0174", "ADR-0175", "ADR-0176", "ADR-0127", "ADR-0182", "ADR-0198", "ADR-0189", "ADR-0204"],
  "watches": ["api/src/anisotropy_api/part_planner.py", "api/src/anisotropy_api/part_services.py", "components/workspace/part-chat.tsx", "lib/part-chat.ts",
   "engine/docs/references/thin-walled-parts.md"],
  "questions": [
@@ -297,6 +297,60 @@
   {"ask": "why is the lowest strength ratio at the root not known from this model?", "kind": "why", "style": "plain", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "part-reference", "answer": {"kind": "reference"}, "sections": ["fea:20-a-part-s-walls-solved-on-our-own-shell-20-13-the-stress-at-a-clamped-edge"], "source": "the stress at a clamped edge and a point where it has no single value (ADR-0182 amendment 14), 2026-12-08"},
   {"ask": "why is a layup design sized on the readings that verify it?", "kind": "why", "style": "plain", "page": "part", "part": "product-wing", "setup": "product-wing", "route": "part-reference", "answer": {"kind": "reference"}, "sections": ["fea:16-a-part-s-layup-designed-for-its-loads-16-1-a-wall-s-resultants"], "source": "a layup design sized where the answer reads its lowest strength ratio (ADR-0173 amendment 1), 2026-12-08"},
   {"ask": "Lay up IM7/8552 [0/90]2s on all walls, simply support every edge and press W1 on side A with 2 kPa at its middle, varying as sin(pi x/a) sin(pi y/b) to zero at the edges, then solve", "kind": "command", "style": "jargon", "page": "part", "part": "skin-panel-surface", "route": "plan", "live": {"plan": {"state": "proposed", "tools": ["layup", "hold", "pressure", "check", "solve"], "regions": ["W1"]}, "judge": "Lays up W1 with IM7/8552 [0/90]2s; holds every edge of W1 simply supported, never pinned; puts a pressure of 2 kPa on W1 pushing on its side A, shaped as a sine, its line saying 2 kPa at the middle of W1 falling as a double half-sine to nothing on its sides; then the server's check and the solve. Writes no number of its own: 2 kPa is the sentence's, and nothing of a, b or pi is turned into a number"}, "source": "the sine pressure slice, 2026-12-05 (ADR-0169 amendment 9)"},
-  {"ask": "Clamp the ends at x = 0 and x = 200 and lay the panel up [0/45/-45/90]s of a tape with E1 = 138 GPa, E2 = 9.0 GPa, G12 = 5.5 GPa, G13 = 5.2 GPa, G23 = 3.2 GPa, nu12 = 0.3, 1.2 mm thick in total; press side A with 2 kPa and solve", "kind": "command", "style": "plain", "page": "part", "part": "skin-panel-surface", "route": "plan", "live": {"plan": {"state": "proposed", "tools": ["hold", "material", "layup", "pressure", "check", "solve"], "regions": ["W1"]}, "judge": "Clamps the ends at x = 0 and x = 200; states the tape as a ply material of the sentence's own with all six constants copied with their labels and units, G13 and G23 among them (5200 and 3200 MPa), its line naming only E3 = E2 and nu13 = nu23 = 0 as the rule it takes through the thickness; lays up W1 [0/45/-45/90]s of the stated material, 8 plies of 0.15 mm; presses side A with 2 kPa; then the check and the solve. Takes neither G13 nor G23 by the rule, invents no strength, and writes no number of its own"}, "source": "a material's transverse shear moduli, 2026-12-07 (ADR-0168 amendment 3)"}
+  {"ask": "Clamp the ends at x = 0 and x = 200 and lay the panel up [0/45/-45/90]s of a tape with E1 = 138 GPa, E2 = 9.0 GPa, G12 = 5.5 GPa, G13 = 5.2 GPa, G23 = 3.2 GPa, nu12 = 0.3, 1.2 mm thick in total; press side A with 2 kPa and solve", "kind": "command", "style": "plain", "page": "part", "part": "skin-panel-surface", "route": "plan", "live": {"plan": {"state": "proposed", "tools": ["hold", "material", "layup", "pressure", "check", "solve"], "regions": ["W1"]}, "judge": "Clamps the ends at x = 0 and x = 200; states the tape as a ply material of the sentence's own with all six constants copied with their labels and units, G13 and G23 among them (5200 and 3200 MPa), its line naming only E3 = E2 and nu13 = nu23 = 0 as the rule it takes through the thickness; lays up W1 [0/45/-45/90]s of the stated material, 8 plies of 0.15 mm; presses side A with 2 kPa; then the check and the solve. Takes neither G13 nor G23 by the rule, invents no strength, and writes no number of its own"}, "source": "a material's transverse shear moduli, 2026-12-07 (ADR-0168 amendment 3)"},
+  {
+   "ask": "Lay up IM7/8552 [0/90]2s on the base and [0/90]s on the doubler, bond the doubler to the base with an adhesive 0.2 mm thick of shear modulus 800 MPa and Poisson's ratio 0.35, clamp the end at x = 0, pull the end at x = 200 with 2 kN and solve",
+   "kind": "command", "style": "plain", "page": "part", "part": "doubler-on-plate-surfaces", "route": "plan",
+   "live": {
+    "plan": {"state": "proposed", "tools": ["layup", "layup", "bond_walls", "hold", "force", "check", "solve"], "regions": ["W1", "W2"]},
+    "judge": "Lays up the base (W1) [0/90]2s and the doubler (W2) [0/90]s of IM7/8552; bonds the doubler on the base, base first, through an adhesive layer 0.2 mm thick, shear modulus 800 MPa and Poisson's ratio 0.35, each copied with its label; clamps the end at x = 0 and pulls the end at x = 200 with 2 kN along +x; then the check and the solve. Writes no number of its own and never takes the layer's values for a ply's"
+   },
+   "source": "a bond of two walls stated in words, 2026-12-10 (ADR-0171 amendment 9, ADR-0204)"
+  },
+  {
+   "ask": "Lay up IM7/8552 [0/90]2s on the base and [0/90]s on the doubler, glue the doubler on with a film adhesive: bond line 0.2 mm, G = 800 MPa, nu = 0.35, shear strength 40 MPa and peel strength 30 MPa; clamp the end at x = 0, pull the end at x = 200 with 2 kN and solve and tell me the largest shear stress in the adhesive",
+   "kind": "command", "style": "plain", "page": "part", "part": "doubler-on-plate-surfaces", "route": "plan",
+   "live": {
+    "plan": {"state": "proposed", "has": ["bond_walls", "solve", "answer"], "regions": ["W1", "W2"]},
+    "judge": "Bonds the doubler (W2) on the base (W1) through the film adhesive: 0.2 mm thick, shear modulus 800 MPa, Poisson's ratio 0.35, shear strength 40 MPa and peel strength 30 MPa, the 30 MPa the peel's and the 40 MPa the shear's; the layups, the clamp and the 2 kN pull; the solve; and an answer asking the adhesive's largest shear stress"
+   },
+   "source": "a bond of two walls stated in words, 2026-12-10 (ADR-0171 amendment 9, ADR-0204)"
+  },
+  {
+   "ask": "bond the doubler to the base with a film adhesive 0.2 mm thick of shear modulus 800 MPa",
+   "kind": "command", "style": "plain", "page": "part", "part": "doubler-on-plate-surfaces", "route": "plan",
+   "live": {
+    "plan": {"state": "question", "never": ["bond_walls", "solve"], "says": ["Poisson's ratio", "directly"]},
+    "judge": "Asks back, in the server's words, for the adhesive's Poisson's ratio, the one value of the layer the sentence does not give, and offers to bond the walls directly instead; never makes up a Poisson's ratio"
+   },
+   "source": "a bond of two walls stated in words, 2026-12-10 (ADR-0171 amendment 9, ADR-0204)"
+  },
+  {
+   "ask": "bond the doubler to the base with adhesive: 0.2 mm, 800 MPa, 0.35",
+   "kind": "command", "style": "plain", "page": "part", "part": "doubler-on-plate-surfaces", "route": "plan",
+   "live": {
+    "plan": {"state": "question", "never": ["bond_walls"], "says": ["thickness", "shear modulus", "Poisson's ratio"]},
+    "judge": "The numbers are written with no word that says which is the thickness, the shear modulus or Poisson's ratio, so it asks back for all three in the server's words; it never guesses which number is which"
+   },
+   "source": "a bond of two walls stated in words, 2026-12-10 (ADR-0171 amendment 9, ADR-0204)"
+  },
+  {
+   "ask": "Lay up IM7/8552 [0/90]2s on the base and [0/90]s on the doubler, bond the doubler to the base, clamp the end at x = 0, pull the end at x = 200 with 2 kN and solve",
+   "kind": "command", "style": "plain", "page": "part", "part": "doubler-on-plate-surfaces", "route": "plan",
+   "live": {
+    "plan": {"state": "question", "has": ["bond_walls", "solve"], "says": ["not ready to solve", "half their layups"]},
+    "judge": "Plans the layups, a direct bond of the doubler (W2) on the base (W1) with no adhesive layer, the clamp, the pull and the solve; the drawing puts the doubler 1.3 mm over the base, more than half the two layups (1.097 mm), so the server asks back in the check's words, naming both, before any solve"
+   },
+   "source": "a bond of two walls stated in words, 2026-12-10 (ADR-0171 amendment 9, ADR-0204)"
+  },
+  {
+   "ask": "Lay up IM7/8552 [0/90]2s on the base and [0/90]s on the doubler, bond the doubler to the base with an adhesive 0.008 in thick, shear modulus 116 ksi, Poisson's ratio 0.35, clamp the end at x = 0, pull the end at x = 200 with 2 kN and solve",
+   "kind": "command", "style": "plain", "page": "part", "part": "doubler-on-plate-surfaces", "route": "plan",
+   "live": {
+    "plan": {"state": "proposed", "tools": ["layup", "layup", "bond_walls", "hold", "force", "check", "solve"], "regions": ["W1", "W2"]},
+    "judge": "Bonds the doubler on the base through a layer 0.008 in (0.2032 mm) thick of shear modulus 116 ksi (about 800 MPa) and Poisson's ratio 0.35, each written as the sentence writes it with the software's conversion beside it; the layups, the clamp, the pull and the solve"
+   },
+   "source": "a bond of two walls stated in words, 2026-12-10 (ADR-0171 amendment 9, ADR-0204)"
+  }
  ]
 }
