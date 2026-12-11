@@ -3444,6 +3444,39 @@ class LibraryFound(Contract):
     sizes: list[dict[str, Any]]
 
 
+class PastJobsFindRequest(Contract):
+    """What `POST /v1/past-jobs/find` is asked (ADR-0222 amendment 3): the engineer's words, a part map our reader made, or both."""
+
+    words: str | None = Field(default=None, min_length=1, max_length=4000)
+    part_map: dict[str, Any] | None = None
+    limit: int = Field(default=3, ge=1, le=5)
+
+
+class PastJobFound(Contract):
+    """One past job a find answered (ADR-0222 amendment 3): the requester's own job an engineer closed as verified. What it is and
+    why it was found; `start`, its layups, supports, loads and analysis as closed, a starting point to propose for a part that is
+    then solved itself; `governed`, what limited it in words (the wall, ply, angle, mode and criterion) and `checks` by name; and
+    `came_from`, who closed it and when and which versions solved it. No value of its result is given: a past answer answers no other part."""
+
+    job: str
+    name: str | None
+    score: float
+    why: list[str]
+    part: dict[str, Any]
+    asked: list[str]
+    start: dict[str, Any]
+    governed: dict[str, Any] | None
+    checks: list[dict[str, Any]]
+    came_from: dict[str, Any]
+
+
+class PastJobsFindResponse(Contract):
+    """The past jobs found, best first; none when the requester has no closed job close to it, and there is then no memory to start from."""
+
+    run_id: str | None
+    jobs: list[PastJobFound]
+
+
 class DesignFindResponse(Contract):
     """The designs found, best first; none when none is close, and the part is then built from moves alone."""
 
