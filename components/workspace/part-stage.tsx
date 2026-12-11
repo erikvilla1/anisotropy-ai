@@ -20,6 +20,8 @@ import { PartModelFiles } from "./part-model-files";
 import { PlateOffer, PlateResults, usePlateRun } from "./part-plate";
 import { JointOffer, JointWorked, useJointWork } from "./part-joint";
 import { CaseControl } from "./part-case";
+import { SizeStudyCard, SizeStudyDetails, SizeStudyOffer, useSizeRole, useSizeStudy } from "./part-size-study";
+import { valueWords } from "@/lib/part-size-study";
 
 const css = (rgb: readonly [number, number, number]) => `rgb(${rgb.join(",")})`;
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
@@ -110,19 +112,19 @@ function DropZone() {
 /** A done solve's values by element and node (ADR-0223), read once the solve is the one shown; null before, for a design's or a repair's
  * result, and for a solve that kept none (one of before the field, or one whose field could not be written): the walls then keep one
  * colour each. */
-function useResultField(apiBaseUrl: string, job: string | null): PartField | null {
-  const [read, setRead] = useState<{ job: string; field: PartField } | null>(null);
+function useResultField(apiBaseUrl: string, job: string | null, sample: number | null = null): PartField | null {
+  const [read, setRead] = useState<{ job: string; sample: number | null; field: PartField } | null>(null);
   useEffect(() => {
     if (!job) return;
     const abort = new AbortController();
-    partSolveField(apiBaseUrl, job, abort.signal)
-      .then((payload) => setRead({ job, field: readField(payload) }))
+    partSolveField(apiBaseUrl, job, abort.signal, sample ?? undefined)
+      .then((payload) => setRead({ job, sample, field: readField(payload) }))
       .catch((error: unknown) => { // a solve that kept none (404) is drawn as before; any other miss is said on the console only
         if (!abort.signal.aborted && !(error instanceof StudioError && error.status === 404)) console.warn("the solve's values by element were not drawn:", error);
       });
     return () => abort.abort();
-  }, [apiBaseUrl, job]);
-  return read && read.job === job ? read.field : null;
+  }, [apiBaseUrl, job, sample]);
+  return read && read.job === job && read.sample === sample ? read.field : null;
 }
 
 /** The walls' key: each role in its tone before a solve, or the strength used once solved, the wing's legend; with the solve's values by
@@ -181,8 +183,16 @@ export function PartStage() {
   // where it fails first, marked once solved (ADR-0172 amendment 8); a repair's site takes its place while a repair is shown
   const spot = useMemo(() => (result && !repaired ? partSpot(result) : null), [result, repaired]);
   const peak = useMemo(() => (result && !repaired ? partPeakSpot(result) : null), [result, repaired]);
-  // each element's values, from the solve's own field, while the solve's result is the one shown (ADR-0223)
-  const field = useResultField(apiBaseUrl, solve?.state === "done" && result !== null && result === solve.result && !repaired && !designed ? solve.job_id : null);
+  // a study of a size (ADR-0224): the size picked, at first the one the answer is of; its values by element are drawn in place of the answer's
+  const study = useSizeStudy();
+  const role = useSizeRole(study);
+  const [pick, setPick] = useState<{ job: string; n: number } | null>(null);
+  const sampled = study && solve ? (pick?.job === solve.job_id ? pick.n : study.shown + 1) : null;
+  const pickedSample = study && sampled !== null ? study.samples[sampled - 1] : null;
+  const onPick = (n: number) => { if (solve) setPick({ job: solve.job_id, n }); };
+  // each element's values, from the solve's own field, while the solve's result is the one shown (ADR-0223); a study's picked size's own
+  const field = useResultField(apiBaseUrl, solve?.state === "done" && result !== null && result === solve.result && !repaired && !designed
+    && (!pickedSample || pickedSample.field !== null) ? solve.job_id : null, study ? sampled : null);
   const stale = solve?.state === "done" ? result !== null && solvedSetup !== null && solvedAs(JSON.parse(solvedSetup) as PartSetup) !== solvedAs(setup)
     : designed && applied === design?.job_id ? JSON.stringify(designed.setup) !== JSON.stringify(setup) : false;
   const colours = useMemo(() => {
@@ -213,7 +223,7 @@ export function PartStage() {
     <div className="part-stage" data-testid="part-stage" data-shows={result ? "result" : "roles"}>
       {drawing ? (
         <PartModel3D drawing={drawing} colours={colours} touched={touched} pointed={pointed?.id ?? null} picked={picked?.id ?? null} ring={ring} spot={spot} peak={peak}
-          field={field} wallName={(id) => { const w = map.walls.find((x) => x.id === id); return w?.name ? `${id} (${w.name})` : id; }}
+          field={field} shows={study && pickedSample ? `Shown: ${role ?? study.size} at ${valueWords(pickedSample.value, study.unit)}` : undefined} wallName={(id) => { const w = map.walls.find((x) => x.id === id); return w?.name ? `${id} (${w.name})` : id; }}
           onPoint={(id, at) => setPointed(id && at ? { id, at } : null)} onPick={(id, at) => setPicked(id && at ? { id, at } : null)} />
       ) : <p className="studio-muted wing-canvas-empty" data-testid="part-undrawn">The part was read, but not drawn: its walls are listed in the model tree.</p>}
       <Slot name="project">
@@ -237,7 +247,9 @@ export function PartStage() {
       <Slot name="answer">
         {repaired ? <RepairCard repair={repaired} map={map} />
           : designed ? <DesignCard design={designed} map={map} choice={design && applied === design.job_id ? "applied" : design && kept === design.job_id ? "kept" : null} />
-          : words ? (
+          : study && sampled !== null ? (
+            <SizeStudyCard study={study} picked={sampled} onPick={onPick} details={slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null} />
+          ) : words ? (
           <section className="cv-answer-short part-answer" data-testid="part-card-answer">
             <dl className="part-answer-rows">
               {words.buckling ? (
@@ -291,17 +303,20 @@ export function PartStage() {
         )}
         <PlateOffer plate={plate} onStarted={() => slots?.setDetails(true)} />
         <JointOffer joint={joint} onWorked={() => slots?.setDetails(true)} />
+        {repaired || designed ? null : <SizeStudyOffer />}
         {/* the engineer's sign-off (ADR-0222): shown to a sign-in that may close jobs, and to nobody else */}
-        {repaired || designed ? null : <CaseControl />}
+        {/* a study's answer is of a size the model is not drawn at: the size is taken, and solved, before the job is signed off */}
+        {repaired || designed || study ? null : <CaseControl />}
       </Slot>
       {plate.job ? <Slot name="details"><PlateResults plate={plate} /></Slot> : null}
       {joint.answer ? <Slot name="details"><JointWorked joint={joint} /></Slot> : null}
       {repaired ? <Slot name="details"><RepairDetails repair={repaired} map={map} /></Slot> : null}
       {designed ? <Slot name="details"><DesignDetails design={designed} map={map} /></Slot> : null}
+      {study && sampled !== null && !designed && !repaired ? <Slot name="details"><SizeStudyDetails study={study} picked={sampled} onPick={onPick} /></Slot> : null}
       {words && result && !designed && !repaired ? (
         <Slot name="details">
           <section className="studio-panel" data-testid="part-details">
-            <p className="cv-eyebrow">Part · static, linear{words.buckling ? ", then linear buckling" : ""}</p>
+            <p className="cv-eyebrow">Part · static, linear{words.buckling ? ", then linear buckling" : ""}{study ? ` · at ${valueWords(study.samples[study.shown].value, study.unit)}, ${study.best === study.shown ? "the lightest size that passes" : "the first size solved"}` : ""}</p>
             <h2>Largest displacement {words.displacement}</h2>
             <p className="studio-muted" data-testid="part-basis">{words.basis}</p>
             {stale ? <p className="studio-alert" role="status">The setup changed since this solve: these numbers are for the setup as it was.</p> : null}

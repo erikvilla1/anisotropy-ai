@@ -125,6 +125,52 @@ def test_a_stopped_plan_takes_no_step_start_and_the_same_end_reported_again_rewr
     assert twice[5]["note"] == "still asking"
 
 
+def with_answers(*states: str) -> list[dict]:
+    """The contract's plan with two more answers after its own (steps 7 and 8), each its own question, and these states."""
+    steps = steps_as(*states[:6])
+    for n, now in zip((7, 8), states[6:]):
+        steps.append({**json.loads(json.dumps(steps[5])), "n": n, "question": f"question {n}", "line": f"Answer: question {n}", "state": now})
+    return steps
+
+
+def test_an_answer_not_given_stops_no_other_answer():
+    # ADR-0144 amendment 15: the page asks a plan's answers at once; one that is not given fails alone, the others are reported to their end
+    steps = with_answers("done", "done", "done", "done", "done", "running", "running", "running")
+    assert planner.report_step(steps, 7, "failed", "No answer to read in this result") == "running"  # two answers still under way
+    assert states(steps) == ["done", "done", "done", "done", "done", "running", "failed", "running"] and steps[6]["note"] == "No answer to read in this result"
+    assert planner.report_step(steps, 6, "done", "Yes, it holds at 2 kN.") == "running"
+    assert planner.report_step(steps, 8, "done", "The largest deflection is 0.4 mm.") == "stopped"  # every answer ended, one not given
+    assert states(steps)[5:] == ["done", "failed", "done"] and steps[7]["note"] == "The largest deflection is 0.4 mm."
+    # an answer that had not started when another failed still starts (a page that asks them one by one)
+    later = with_answers("done", "done", "done", "done", "done", "failed", "planned", "planned")
+    assert planner.plan_state(later) == "running"
+    assert planner.report_step(later, 7, "running", None) == "running" and planner.report_step(later, 7, "done", None) == "running"
+    assert planner.report_step(later, 8, "skipped", None) == "stopped"  # a page that does not ask it skips it, and the plan has stopped
+    # every answer given: done, as before
+    given = with_answers("done", "done", "done", "done", "done", "running", "running", "running")
+    for n in (6, 7, 8):
+        planner.report_step(given, n, "done", None)
+    assert planner.plan_state(given) == "done"
+
+
+def test_a_step_that_is_not_an_answer_still_stops_every_answer():
+    stopped = with_answers("done", "done", "done", "done", "running", "planned", "planned", "planned")
+    assert planner.report_step(stopped, 5, "failed", "Stop: the result does not hold up") == "stopped"
+    assert states(stopped)[4:] == ["failed", "skipped", "skipped", "skipped"]
+    for said in ("running", "done"):
+        with pytest.raises(planner.StepRefused, match="has ended: it is skipped"):
+            planner.report_step(stopped, 7, said, None)
+    # a row whose QA failed but whose answers were left planned: no answer starts on it
+    old = with_answers("done", "done", "done", "done", "failed", "planned", "planned", "planned")
+    with pytest.raises(planner.StepRefused, match="the plan stopped at step 5, so step 7 does not start"):
+        planner.report_step(old, 7, "running", None)
+    assert planner.plan_state(old) == "stopped"
+    # an answer reported failed before the QA was: the QA, which had not started, never will; the other answers still may
+    early = with_answers("done", "done", "done", "done", "planned", "planned", "planned", "planned")
+    assert planner.report_step(early, 7, "failed", "no answer to read") == "running"
+    assert states(early)[4:] == ["skipped", "planned", "failed", "planned"]
+
+
 # ------------------------------------------------------------------------------------------- the routes
 
 @contextmanager

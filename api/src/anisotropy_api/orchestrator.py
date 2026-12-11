@@ -82,7 +82,15 @@ RESIZE_TOOL = "change_size"
 PART_IS_A_DESIGN = ("The part held has named sizes: it is a design of our library, or the engineer's own part rebuilt from its file. A "
                     "change of the part's shape or size is the cad agent's "
                     "stage, alone: it changes named sizes, and the part is drawn again with its setup carried over. A stage after it "
-                    "works on the part as drawn again.")
+                    "works on the part as drawn again. A study of one named size over several values, for the lightest that passes rules "
+                    "the sentence states, is the optimization agent's stage, alone and last: it works on the part as it is set up, and "
+                    "the engineer takes one of its values.")
+# The same held part: the Optimization agent is on offer too, with the one step that studies a named size over several values (ADR-0224
+# amendment 1). Its stage is its own and the request's last, planned in the agent's own call on the setup the stages before it leave
+# (`size_study.py`); it waits for the engineer's approval as a plan does, and changes nothing until they take a value.
+STUDY_AGENT = "optimization"
+STUDY_TOOL = "size_study"
+STUDY_TOOL_ID = "start.size_study"
 
 
 def shape_offer(sized: bool = False) -> dict[str, Any]:
@@ -101,6 +109,23 @@ def shape_offer(sized: bool = False) -> dict[str, Any]:
     return {"name": SHAPE_AGENT, "shown_as": spec.shown_as, "does": planner.does, "only_reads": False, "tools": [{"name": t, "does": words[t][0]} for t in names]}
 
 
+def study_offer() -> dict[str, Any]:
+    """The Optimization agent as a held part with named sizes (a library design, or rebuilt from its file) is offered it: the one step
+    that studies a named size."""
+    spec = specialists.agent(STUDY_AGENT)
+    tool = tool_list.tool(STUDY_TOOL_ID)
+    if STUDY_TOOL_ID not in spec.tools or "part" not in tool.fits:
+        raise specialists.SpecialistFileError(f"{STUDY_TOOL_ID} is no tool of {STUDY_AGENT} on a part")
+    return {"name": STUDY_AGENT, "shown_as": spec.shown_as, "does": "Studies one named size of the part over several values: "
+            "the part is drawn and solved at each, and the lightest that passes is offered", "only_reads": False,
+            "tools": [{"name": STUDY_TOOL, "does": tool.words}]}
+
+
+def is_study_stage(stage: dict[str, Any]) -> bool:
+    """A stage that studies a named size of a held library design: the Optimization agent's alone, on a part."""
+    return stage.get("agents") == [STUDY_AGENT]
+
+
 def is_shape_stage(stage: dict[str, Any]) -> bool:
     """A stage that states the part's shape: the CAD agent's alone. It is planned with no part and ends in a part drawn."""
     return stage.get("agents") == [SHAPE_AGENT]
@@ -117,8 +142,9 @@ def offer(kind: str, part_held: bool = True, sized: bool = False) -> list[dict[s
     shows (a read tool's, the list's own). An agent with no tool that fits the kind is not offered. The planner's own tools, which no
     agent owns yet (a coupon's `row`), are any working stage's (`shared`)."""
     _held_as(kind, part_held, sized)
-    if sized:  # a held part that is a library design: the CAD agent with the step that changes a size, then the agents as ever
-        return [shape_offer(sized=True), *offer(kind)]
+    if sized:  # a held part that is a library design: the CAD agent with the step that changes a size, the Optimization agent with
+        # the step that studies one (ADR-0224 amendment 1), then the agents as ever
+        return [shape_offer(sized=True), study_offer(), *offer(kind)]
     if not part_held:  # a part's request before its part: the CAD agent first, then the agents as ever
         if kind != "part":
             raise ValueError(f"only a part's request comes before its part, not a {kind}'s")
@@ -261,6 +287,13 @@ def check_stages(raw: dict[str, Any], sentence: str, kind: str, part_held: bool 
             found.reasons.append(f"stage {n} puts cad with other agents: a change of the part's sizes is a stage of its own, and the part "
                                  "is drawn again before the next")
             continue
+        study = sized and agents == [STUDY_AGENT]
+        if sized and STUDY_AGENT in agents and not study:
+            found.reasons.append(f"stage {n} puts {STUDY_AGENT} with other agents: a study of a size is a stage of its own")
+            continue
+        if study and n != len(listed):
+            found.reasons.append(f"stage {n} is the study of a size, which comes last: the engineer takes one of its values before "
+                                 "anything more is worked on the part")
         if not part_held and (agents == [SHAPE_AGENT]) != (n == 1):
             found.reasons.append("no part is held yet: stage 1 is the cad agent's alone, stating the shape" if n == 1
                                  else f"stage {n} names cad, whose one stage is the first: the part is drawn once")
@@ -286,7 +319,8 @@ def check_stages(raw: dict[str, Any], sentence: str, kind: str, part_held: bool 
             found.reasons.append(f"stage {n} is {last[0]}'s, which comes last: it tells what the stages before it did")
         if not reads and not from_result and not words:
             found.reasons.append(f"stage {n} carries no words of the sentence and waits on no result, so it has nothing to do")
-        if not reads and not from_result and before_works and not before_reads and not (not part_held and n == 2) and not before_shape:
+        # a study is planned in its own call on the setup the stage before it leaves, so it follows a working stage as a stage of its own
+        if not reads and not from_result and before_works and not before_reads and not (not part_held and n == 2) and not before_shape and not study:
             found.reasons.append(f"stages {n - 1} and {n} work on the same model with no result between them: they are one stage")
         before_reads, before_works = reads, not reads
         before_shape = sized and agents == [SHAPE_AGENT]  # the part is drawn again between that stage and the next
@@ -321,6 +355,13 @@ def check_carried(found: Checked, sentence: str, answer: str | None = None, size
                                  "a stage, the stage whose agents work with it")
             found.stages = []
     return found
+
+
+def answers_alone_failed(steps: list[dict[str, Any]]) -> bool:
+    """Whether a plan stopped only because answers could not be read from its result (amendment 18): every step that failed is an
+    answer, which comes after the run, so the run ended and planning the stage again would only plan the same work once more."""
+    failed = [s for s in steps if isinstance(s, dict) and s.get("state") == "failed"]
+    return bool(failed) and all(s.get("tool") == "answer" for s in failed)
 
 
 def plan_again(stage: dict[str, Any], steps: list[dict[str, Any]], reason: str | None) -> bool:

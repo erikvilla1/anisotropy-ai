@@ -685,6 +685,32 @@ def test_a_plan_that_stops_at_a_step_goes_back_to_its_planner_once_with_the_step
 
 
 @needs_test_database
+def test_a_plan_that_stops_only_at_an_answer_after_its_run_is_not_planned_again_and_its_stage_ends(staged, monkeypatch):
+    """ADR-0191 amendment 18: a live run of 2026-12-11 answered two of its three questions, could not read the third from the result,
+    and the stage was planned again after the run; the plan, which could only repeat the work, was refused twice and the request
+    stopped. An answer comes after the run, so a plan whose only failed steps are answers ends its stage with what it found."""
+    model = scripted(monkeypatch, GOOD, GO, WING_PLAN)
+    client = staged.client
+    pid = project(client, {"wing": capped()}, kind="wing")
+    rid = client.post(f"/v1/projects/{pid}/requests", json={"ask": ASK}).json()["id"]
+    client.post(f"/v1/projects/{pid}/requests/{rid}/advance")
+    the_plan = client.post(f"/v1/projects/{pid}/requests/{rid}/advance").json()["stages"][1]["plan"]
+    assert client.post(f"/v1/projects/{pid}/plans/{the_plan['id']}/approve", json={"base": the_plan["base"]}).status_code == 200
+    assert client.post(f"/v1/projects/{pid}/plans/{the_plan['id']}/steps/2", json={"state": "done", "note": None}).status_code == 200
+    unread = "No answer to read in this result"
+    assert client.post(f"/v1/projects/{pid}/plans/{the_plan['id']}/steps/3", json={"state": "failed", "note": unread}).status_code == 200
+    ended_ = client.post(f"/v1/projects/{pid}/requests/{rid}/advance").json()
+    two = ended_["stages"][1]
+    assert two["state"] == "done" and not two.get("again") and len(model.asked) == 3, "no more call: the planner is not asked again"
+    assert ended_["state"] == "done", ended_
+    assert [(s["tool"], s["state"], s["note"]) for s in two["facts"]["steps"]][-1] == ("answer", "failed", unread), "what it could not answer stays said"
+    steps = [{"tool": "check", "state": "done"}, {"tool": "answer", "state": "failed"}, {"tool": "answer", "state": "done"}]
+    assert orchestrator.answers_alone_failed(steps)
+    assert not orchestrator.answers_alone_failed([{"tool": "check", "state": "failed"}, {"tool": "answer", "state": "skipped"}])
+    assert not orchestrator.answers_alone_failed([{"tool": "answer", "state": "done"}]), "nothing failed"
+
+
+@needs_test_database
 def test_a_list_that_leaves_a_stated_quantity_in_no_stage_is_asked_again_with_what_it_left_out_and_refused_when_it_still_does(staged, monkeypatch):
     """ADR-0191 amendment 16, on a made-up statement: a number with a unit and a layup in brackets are looked for; a bare number is not."""
     said = ("Make the skin [0/45/-45/90]2s, pull the tip with 350 N in 3 steps and check it with the finite element model. "
@@ -1291,7 +1317,8 @@ def test_a_held_part_that_is_a_library_design_is_offered_the_cad_agent_with_the_
     from test_part_start import PANEL
     sentence = "Make the chord 500 mm and solve it again."
     held, sized = orchestrator.stages_view(PANEL, "part"), orchestrator.stages_view(PANEL, "part", sized=True)
-    assert [a["name"] for a in sized["agents"]] == ["cad", *[a["name"] for a in held["agents"]]]
+    # ... and the Optimization agent with the one step that studies a size (ADR-0224 amendment 1), alone and last (test_size_study.py)
+    assert [a["name"] for a in sized["agents"]] == ["cad", "optimization", *[a["name"] for a in held["agents"]]]
     assert [t["name"] for t in sized["agents"][0]["tools"]] == ["change_size"] and sized["part_is_a_design"] == orchestrator.PART_IS_A_DESIGN
     assert {k: v for k, v in sized.items() if k not in ("agents", "part_is_a_design")} == {k: v for k, v in held.items() if k != "agents"}
     assert "change_size" not in json.dumps(orchestrator.stages_view(PANEL, "part", part_held=False)), "a part not yet drawn has no size to change"

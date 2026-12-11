@@ -1363,6 +1363,24 @@ MODEL_SOURCES = ("said", "file", "agent", "rule")
 MODEL_SIZE_ENDINGS = ("_mm", "_count", "_degrees")  # how a named size of a drawn part is named (anisotropy.drawn-part.v2)
 
 
+def size_limits_problem(may_change: Any, sizes: Any) -> str | None:
+    """Why what an engineer lets change of a design's named sizes (ADR-0224 amendment 1) is not one, or None: an object of the
+    design's own size names, each false (fixed) or the range it may take, `from` below `to`, each a finite number. A size left out is
+    not marked: it may take any value."""
+    if not isinstance(may_change, dict):
+        return "`may_change` is an object of named sizes"
+    for name, limit in may_change.items():
+        if not isinstance(sizes, dict) or name not in sizes:
+            return f"`may_change` names {str(name)[:64]!r}, which is no named size of the design"
+        if limit is False:
+            continue
+        if not (isinstance(limit, dict) and set(limit) == {"from", "to"} and all(
+                isinstance(limit[k], (int, float)) and not isinstance(limit[k], bool) and math.isfinite(limit[k]) for k in ("from", "to"))
+                and limit["from"] < limit["to"]):
+            return f"`may_change` gives {name} false (fixed) or the range it may take, `from` below `to`"
+    return None
+
+
 def model_problem(content: dict[str, Any]) -> None:
     """A model project's content (ADR-0206 amendment 6): under `model`, the one general model as the page holds it, a part map
     (ADR-0167), the setup on it (ADR-0168) and where each thing of the setup came from, by its id. The map and the setup are checked
@@ -1390,12 +1408,16 @@ def model_problem(content: dict[str, Any]) -> None:
         raise ValueError("a model's `drawn` is the description its part was drawn from, or null")
     design = model.get("design")
     if design is not None and not (
-            isinstance(design, dict) and set(design) == {"id", "sizes"} and isinstance(design["id"], str) and 0 < len(design["id"]) <= 200
+            isinstance(design, dict) and set(design) - {"may_change"} == {"id", "sizes"} and isinstance(design["id"], str) and 0 < len(design["id"]) <= 200
             and isinstance(design["sizes"], dict) and all(
                 isinstance(name, str) and name.endswith(MODEL_SIZE_ENDINGS) and isinstance(value, (int, float)) and not isinstance(value, bool)
                 and math.isfinite(value) for name, value in design["sizes"].items())):
         raise ValueError("a model's `design` is the library design its part is, its `id` and its named `sizes` (each a number, named "
                          f"with an ending of {', '.join(MODEL_SIZE_ENDINGS)}), or null (ADR-0215)")
+    if design is not None and "may_change" in design:
+        limits = size_limits_problem(design["may_change"], design["sizes"])
+        if limits:
+            raise ValueError(f"a model's design: {limits} (ADR-0224 amendment 1)")
     solve = model.get("solve")
     if solve is not None and not (isinstance(solve, dict) and set(solve) == {"job", "setup"} and isinstance(solve["job"], str) and isinstance(solve["setup"], dict)):
         raise ValueError("a model's `solve` is its last done solve, the `job` and the `setup` it was solved on, or null (ADR-0206 amendment 8)")
@@ -2033,15 +2055,34 @@ class PartJobRequest(Contract):
         return self._file
 
 
-class PartSweep(Contract):
-    """A part solved once for each of listed values of one quantity, as cases (ADR-0171 amendment 7), as
-    `anisotropy_fea.part_cases.read_sweep` reads it: a total thickness in mm on the walls named, or a load's size (N for a force, kPa
-    for a pressure) by the load's id; two to eight values, each above 0, none twice."""
+class PartStudyRules(Contract):
+    """What a study of a size holds each sample to (ADR-0224), as `anisotropy_fea.part_size_study.judge` reads it: the lowest strength
+    ratio, the lowest buckling factor and the narrowest web round its holes in mm a sample must reach to pass; each above 0, any left
+    out not judged."""
 
-    what: Literal["total_thickness", "load"]
+    least_strength_ratio: Annotated[FiniteFloat, Field(gt=0)] | None = None
+    least_buckling_factor: Annotated[FiniteFloat, Field(gt=0)] | None = None
+    least_web_mm: Annotated[FiniteFloat, Field(gt=0)] | None = None
+
+
+PART_SWEEP_CASES = 8  # the cases one sweep of a thickness or a load solves (anisotropy_fea.part_cases.MOST_CASES)
+PART_STUDY_SAMPLES = 10  # the samples one study of a size draws and solves (anisotropy_fea.part_size_study.MOST_SAMPLES)
+
+
+class PartSweep(Contract):
+    """A part solved once for each of listed values of one quantity. As cases (ADR-0171 amendment 7), as
+    `anisotropy_fea.part_cases.read_sweep` reads it: a total thickness in mm on the walls named, or a load's size (N for a force, kPa
+    for a pressure) by the load's id; two to eight values, each above 0, none twice. Or as a study of a size (ADR-0224), as
+    `anisotropy_fea.part_size_study.read_study` reads it: `size`, a named size of `description`, the `anisotropy.drawn-part.v2` the part
+    was drawn from, the part drawn again and solved at each of two to ten values, none twice, and held to `rules`."""
+
+    what: Literal["total_thickness", "load", "size"]
     walls: list[Annotated[str, Field(min_length=1, max_length=64)]] | None = Field(default=None, max_length=200)
     load: Annotated[str, Field(min_length=1, max_length=64)] | None = None
-    values: list[Annotated[FiniteFloat, Field(gt=0)]] = Field(min_length=2, max_length=8)
+    size: Annotated[str, Field(min_length=1, max_length=64)] | None = None
+    description: dict[str, Any] | None = None
+    rules: PartStudyRules | None = None
+    values: list[FiniteFloat] = Field(min_length=2, max_length=PART_STUDY_SAMPLES)
 
     @model_validator(mode="after")
     def names_what_it_changes(self) -> Self:
@@ -2049,6 +2090,14 @@ class PartSweep(Contract):
             raise ValueError("a sweep of a total thickness names its walls")
         if self.what == "load" and not self.load:
             raise ValueError("a sweep of a load names the load, by its id")
+        if self.what == "size" and (not self.size or self.description is None):
+            raise ValueError("a study of a size names the size and carries the description the part was drawn from")
+        if self.what == "size" and (self.walls is not None or self.load is not None):
+            raise ValueError("a study of a size changes the size alone: it names no walls and no load")
+        if self.what != "size" and (self.size is not None or self.description is not None or self.rules is not None):
+            raise ValueError("only a study of a size names a size, a description and rules")
+        if self.what != "size" and (len(self.values) > PART_SWEEP_CASES or any(v <= 0 for v in self.values)):
+            raise ValueError(f"a sweep of a thickness or a load lists up to {PART_SWEEP_CASES} values, each above 0")
         if len(set(self.values)) != len(self.values):
             raise ValueError("a sweep lists each value once")
         return self
@@ -2057,7 +2106,8 @@ class PartSweep(Contract):
 class PartSolveRequest(PartJobRequest):
     """A part's solve started as a job (ADR-0170): what every job on a part is sent, and `mesh_study`: true solves the part on three
     meshes, each finer everywhere by 1.5, and answers with the study (ADR-0189), or `sweep`: the part solved once for each value listed,
-    the cases' numbers in its answer (ADR-0171 amendment 7); not both. A design or a repair is not sent either."""
+    the cases' numbers in its answer (ADR-0171 amendment 7), or drawn again at each value of a size and solved, the study beside its
+    answer (ADR-0224); not both. A design or a repair is not sent either."""
 
     mesh_study: bool = False
     sweep: PartSweep | None = None
@@ -2543,6 +2593,17 @@ class PartDesignHeld(Contract):
     id: Annotated[str, Field(min_length=1, max_length=200)]
     sizes: dict[str, float]
     description: dict[str, Any]
+    # what the engineer lets change of the sizes (ADR-0224 amendment 1): each size false (fixed) or the range it may take; a size left
+    # out may take any value
+    may_change: dict[str, Any] | None = None
+
+    @model_validator(mode="after")
+    def limits(self) -> Self:
+        if self.may_change is not None:
+            problem = size_limits_problem(self.may_change, self.sizes)
+            if problem:
+                raise ValueError(problem)
+        return self
 
 
 class PartRequestIn(PlanRequest):

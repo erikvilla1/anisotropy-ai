@@ -95,7 +95,7 @@ export function ringPoints(drawing: PartDrawing, ring: PartRing): [number, numbe
  * fails first is marked, its words beside the mark (amendment 7). Point at a wall to name it; click it to keep it named. Drag to turn,
  * scroll to zoom. With a solve's result field (ADR-0223), the solved mesh is drawn in the walls' place, each element coloured in twelve
  * bands by what the Display menu shows, with its legend, its edges and a probe of the element pointed at; clicking it names its wall. */
-export function PartModel3D({ drawing, colours, touched, pointed, picked, ring = null, spot = null, peak = null, field = null, wallName = (id) => id, onPoint, onPick }: {
+export function PartModel3D({ drawing, colours, touched, pointed, picked, ring = null, spot = null, peak = null, field = null, shows, wallName = (id) => id, onPoint, onPick }: {
   drawing: PartDrawing;
   colours: Map<string, readonly [number, number, number]>;
   touched: { walls: Set<string>; edges: Set<string> } | null;
@@ -107,6 +107,8 @@ export function PartModel3D({ drawing, colours, touched, pointed, picked, ring =
   peak?: { at: [number, number, number]; words: string } | null;
   /** the solve's values by element and node, once read (ADR-0223) */
   field?: PartField | null;
+  /** what the field shows, in the page's own words, in place of the field's: a study's size picked (ADR-0224) */
+  shows?: string;
   /** a wall's name as the page writes it, for the probe */
   wallName?: (id: string) => string;
   onPoint: (id: string | null, pointer: Pointer | null) => void;
@@ -214,7 +216,7 @@ export function PartModel3D({ drawing, colours, touched, pointed, picked, ring =
           <FieldControls field={field} display={display} onDisplay={(next) => setShownAs({ field, display: next })} view={look.view}
             onView={(view) => setLook((v) => ({ view, n: v.n + 1 }))} edges={edges} onEdges={setEdges} />
           <FieldLegend field={field} display={display} scale={scale} />
-          {showsWords(field) ? <p className="part-field-shows" data-testid="part-field-shows">{showsWords(field)}</p> : null}
+          {shows ?? showsWords(field) ? <p className="part-field-shows" data-testid="part-field-shows">{shows ?? showsWords(field)}</p> : null}
         </div>
       ) : null}
       {field && display && probe ? <FieldProbe frame={frame} probe={probe} lines={probeLines(field, display, probe.element, nearestCorner(field, probe.element, probe.point), wallName)} /> : null}

@@ -1,0 +1,13 @@
+{
+ "agent": "optimization",
+ "about": "Questions the Optimization agent answers: a sentence that asks for a study of one named size of a part that is a library design, read into its values and rules (route study).",
+ "questions": {
+  "routes": [
+   "study"
+  ]
+ },
+ "banks": [
+  "size-study.json"
+ ],
+ "count": 13
+}

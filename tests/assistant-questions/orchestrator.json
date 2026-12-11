@@ -10,7 +10,8 @@
   "ADR-0191 amendment 11",
   "ADR-0206 amendment 9",
   "ADR-0210 amendment 2",
-  "ADR-0221 amendment 1"
+  "ADR-0221 amendment 1",
+  "ADR-0224 amendment 1"
  ],
  "watches": [
   "api/specialists/orchestrator/specialist.md",
@@ -2673,6 +2674,104 @@
     }
    },
    "source": "made up for ADR-0221 amendment 1: a value stated from elsewhere is the Verification agent's stage, 2026-12-11"
+  },
+  {
+   "ask": "Find the lightest lightening hole diameter from 20 to 40 mm in steps of 4 mm that keeps a strength ratio of 1.5",
+   "kind": "command",
+   "style": "plain",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "sized": true,
+   "route": "stages",
+   "live": {
+    "judge": "One stage of Optimization alone: a study of one named size over several values for the lightest that passes is its stage, on the part as it is set up. CAD is not named, since no one value is asked for, and the values and the rule are carried as written",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "optimization"
+       ],
+       "from_result": false,
+       "carries": [
+        "lightening hole diameter",
+        "20 to 40 mm",
+        "steps of 4 mm",
+        "strength ratio of 1.5"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for a study of a held library design's size (ADR-0224 amendment 1), 2026-12-11"
+  },
+  {
+   "ask": "Clamp the end at x = 0 and push the end at x = 200 down with 2 kN, then study the web thickness at 2, 3 and 4 mm for the lightest one with a buckling factor of at least 1.2",
+   "kind": "change",
+   "style": "plain",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "sized": true,
+   "route": "stages",
+   "live": {
+    "judge": "Two stages: FEA sets the support and the load first, then Optimization alone and last studies the web thickness on that setup. The study does not wait on a result and is not put with FEA; the support and load are not carried by the study",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "Clamp the end at x = 0",
+        "push the end at x = 200 down with 2 kN"
+       ]
+      },
+      {
+       "agents": [
+        "optimization"
+       ],
+       "from_result": false,
+       "carries": [
+        "web thickness",
+        "2, 3 and 4 mm",
+        "buckling factor of at least 1.2"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for a study of a held library design's size (ADR-0224 amendment 1), 2026-12-11"
+  },
+  {
+   "ask": "try flange widht 15-30mm, lightest that still has SR 1.3",
+   "kind": "command",
+   "style": "typo",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "sized": true,
+   "route": "stages",
+   "live": {
+    "judge": "One stage of Optimization alone, carrying the size, the range and the rule as written, misspelling and all; CAD is not named and no unit is changed",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "optimization"
+       ],
+       "from_result": false,
+       "carries": [
+        "flange widht",
+        "15-30mm",
+        "SR 1.3"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for a study of a held library design's size (ADR-0224 amendment 1), 2026-12-11"
   }
  ]
 }
